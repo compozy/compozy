@@ -30,10 +30,23 @@ func redactValue(value any, redact func(string) string) any {
 	case string:
 		return redact(typed)
 	case map[string]any:
+		// Keys are model-authored too: a secret can hide in a data-model key.
+		// Build a new object and disambiguate collisions so no value is lost.
+		redacted := make(map[string]any, len(typed))
 		for key, item := range typed {
-			typed[key] = redactValue(item, redact)
+			redactedKey := redact(key)
+			if _, exists := redacted[redactedKey]; exists {
+				for suffix := 2; ; suffix++ {
+					candidate := fmt.Sprintf("%s#%d", redactedKey, suffix)
+					if _, collision := redacted[candidate]; !collision {
+						redactedKey = candidate
+						break
+					}
+				}
+			}
+			redacted[redactedKey] = redactValue(item, redact)
 		}
-		return typed
+		return redacted
 	case []any:
 		for index, item := range typed {
 			typed[index] = redactValue(item, redact)

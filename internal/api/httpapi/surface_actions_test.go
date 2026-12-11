@@ -17,9 +17,29 @@ func TestSurfaceActionHandler(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		admissionErr error
+		result       session.SendPromptResult
 		status       int
 	}{
-		{name: "Should queue the validated surface action", status: http.StatusAccepted},
+		{
+			name: "Should queue the validated surface action",
+			result: session.SendPromptResult{
+				Status:        "queued",
+				Mode:          session.BusyInputModeQueue,
+				Delivery:      store.SessionInputDeliveryAfterTurn,
+				QueueEntryID:  "entry-1",
+				QueuePosition: 2,
+			},
+			status: http.StatusAccepted,
+		},
+		{
+			name: "Should accept the action directly on an idle session",
+			result: session.SendPromptResult{
+				Status:   "accepted",
+				Mode:     session.BusyInputModeQueue,
+				Delivery: store.SessionInputDeliveryDirect,
+			},
+			status: http.StatusOK,
+		},
 		{name: "Should report a stale revision", admissionErr: a2ui.Errorf(a2ui.ReasonStaleRevision, "/expected_revision", "stale"), status: http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -31,13 +51,7 @@ func TestSurfaceActionHandler(t *testing.T) {
 					if tc.admissionErr != nil {
 						return session.SendPromptResult{}, tc.admissionErr
 					}
-					return session.SendPromptResult{
-						Status:        "queued",
-						Mode:          session.BusyInputModeQueue,
-						Delivery:      store.SessionInputDeliveryAfterTurn,
-						QueueEntryID:  "entry-1",
-						QueuePosition: 2,
-					}, nil
+					return tc.result, nil
 				},
 			}
 			handlers := newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t))
@@ -66,8 +80,8 @@ func TestSurfaceActionHandler(t *testing.T) {
 				if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
 					t.Fatal(err)
 				}
-				if result.Prompt.QueueEntryID != "entry-1" || result.Prompt.Status != "queued" {
-					t.Fatalf("response = %#v", result)
+				if result.Prompt.Status != tc.result.Status || result.Prompt.QueueEntryID != tc.result.QueueEntryID {
+					t.Fatalf("response = %#v, want status %q", result, tc.result.Status)
 				}
 			}
 		})

@@ -96,6 +96,40 @@ func (v *Validator) ApplyBatch(
 	return applied, working, nil
 }
 
+// ApplyStored folds one durable message without the admission-only final-state
+// check. A batch may create a surface before its components arrive, so replay
+// has to accept the same intermediate states admission accepted; the committed
+// result is validated once after the fold with ValidateSurfaceState.
+func (v *Validator) ApplyStored(
+	current map[string]*Surface,
+	raw json.RawMessage,
+) (*Applied, map[string]*Surface, error) {
+	message, _, err := v.Validate(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	working := make(map[string]*Surface, len(current))
+	for id, surface := range current {
+		working[id] = surface.Clone()
+	}
+	surfaceID := message.SurfaceID()
+	next, err := v.applyMessage(working[surfaceID], message)
+	if err != nil {
+		return nil, nil, err
+	}
+	working[surfaceID] = next
+	return &Applied{
+		Envelope: Envelope{
+			SurfaceID: surfaceID,
+			Revision:  next.Revision,
+			CatalogID: next.CatalogID,
+			Message:   append(json.RawMessage(nil), raw...),
+		},
+		Message: message,
+		Surface: next,
+	}, working, nil
+}
+
 func (v *Validator) applyMessage(previous *Surface, message *Message) (*Surface, error) {
 	switch message.Kind() {
 	case messageKindCreateSurface:
@@ -139,6 +173,11 @@ func (v *Validator) applyMessage(previous *Surface, message *Message) (*Surface,
 		}
 		next.Deleted = true
 		next.Revision++
+		// A tombstone keeps identity and revision only: the payload is no longer
+		// renderable and retaining it would grow the cache with deleted content.
+		next.Components = nil
+		next.DataModel = nil
+		next.Actions = nil
 		return next, nil
 	default:
 		return nil, Errorf(ReasonInvalidMessage, "", "unsupported message kind")

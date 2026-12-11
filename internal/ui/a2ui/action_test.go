@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -120,6 +123,58 @@ func TestValidateActionRejectsDeletedSurface(t *testing.T) {
 	}
 }
 
+func TestValidateActionRejectsExternalSchemaReference(t *testing.T) {
+	t.Parallel()
+	validator := mustValidator(t)
+	external := filepath.Join(t.TempDir(), "params.json")
+	if err := os.WriteFile(external, []byte(`{"type":"object"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	schema := fmt.Sprintf(`{"type":"object","properties":{"party":{"$ref":"file://%s"}}}`, external)
+	surface := &Surface{
+		ID:        "booking",
+		CatalogID: CatalogID,
+		Revision:  1,
+		Components: []Component{
+			{ID: "root", Kind: "Button", Raw: json.RawMessage(
+				`{"id":"root","component":"Button","child":"label","action":{"event":{"name":"confirm"}}}`,
+			)},
+			{ID: "label", Kind: "Text", Raw: json.RawMessage(`{"id":"label","component":"Text","text":"Confirm"}`)},
+		},
+		Actions: ActionRegistry{
+			"confirm": {Params: json.RawMessage(schema)},
+		},
+	}
+	err := validator.ValidateAction(surface, actionEnvelope(t, "confirm", `{"party":2}`), 1)
+	if !errors.Is(err, ErrInvalidValue) {
+		t.Fatalf("ValidateAction() error = %v, want invalid value", err)
+	}
+}
+
+func TestValidateActionAllowsInDocumentSchemaReference(t *testing.T) {
+	t.Parallel()
+	validator := mustValidator(t)
+	surface := &Surface{
+		ID:        "booking",
+		CatalogID: CatalogID,
+		Revision:  1,
+		Components: []Component{
+			{ID: "root", Kind: "Button", Raw: json.RawMessage(
+				`{"id":"root","component":"Button","child":"label","action":{"event":{"name":"confirm"}}}`,
+			)},
+			{ID: "label", Kind: "Text", Raw: json.RawMessage(`{"id":"label","component":"Text","text":"Confirm"}`)},
+		},
+		Actions: ActionRegistry{
+			"confirm": {Params: json.RawMessage(
+				`{"type":"object","properties":{"party":{"$ref":"#/$defs/party"}},"$defs":{"party":{"type":"integer"}}}`,
+			)},
+		},
+	}
+	if err := validator.ValidateAction(surface, actionEnvelope(t, "confirm", `{"party":2}`), 1); err != nil {
+		t.Fatalf("ValidateAction() error = %v", err)
+	}
+}
+
 func TestRedactSurfacePayloadCoversEveryString(t *testing.T) {
 	t.Parallel()
 	payload := Payload{
@@ -145,5 +200,45 @@ func TestRedactSurfacePayloadCoversEveryString(t *testing.T) {
 	}
 	if !bytes.Contains(redacted, []byte("[redacted]")) {
 		t.Fatalf("redacted payload lost the replacement")
+	}
+}
+
+func TestRedactSurfacePayloadCoversObjectKeys(t *testing.T) {
+	t.Parallel()
+	payload := Payload{
+		SurfaceID: "booking",
+		Revision:  1,
+		DataModel: map[string]any{
+			"secret-a": "first",
+			"secret-b": "second",
+		},
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("Marshal(payload) error = %v", err)
+	}
+	redacted, err := RedactSurfacePayload(raw, func(value string) string {
+		if strings.Contains(value, "secret") {
+			return "[redacted]"
+		}
+		return value
+	})
+	if err != nil {
+		t.Fatalf("RedactSurfacePayload() error = %v", err)
+	}
+	if bytes.Contains(redacted, []byte("secret")) {
+		t.Fatalf("redacted payload still carries a secret in a key: %s", redacted)
+	}
+	var decoded Payload
+	if err := json.Unmarshal(redacted, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	dataModel, ok := decoded.DataModel.(map[string]any)
+	if !ok {
+		t.Fatalf("data model = %#v", decoded.DataModel)
+	}
+	// Both keys redact to the same token; neither value may be lost.
+	if len(dataModel) != 2 {
+		t.Fatalf("data model keys after redaction = %#v, want both entries", dataModel)
 	}
 }

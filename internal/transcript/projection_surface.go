@@ -35,19 +35,23 @@ func projectSurfaceEntry(events []store.SessionEvent, identity EntryIdentity) (*
 		if current := state[surfaceID]; current != nil && envelope.Revision <= current.Revision {
 			continue
 		}
-		applied, next, err := validator.ApplyBatch(state, []json.RawMessage{envelope.Message})
+		applied, next, err := validator.ApplyStored(state, envelope.Message)
 		if err != nil {
 			// A message that no longer validates keeps the last valid surface.
 			continue
 		}
-		if len(applied) != 1 || applied[0].Envelope.SurfaceID != surfaceID ||
-			applied[0].Envelope.Revision != envelope.Revision {
+		if applied.Envelope.SurfaceID != surfaceID || applied.Envelope.Revision != envelope.Revision {
 			continue
 		}
 		state = next
 	}
 	surface := state[surfaceID]
 	if surface == nil {
+		return nil, nil
+	}
+	// The entry's event history is a sequence of committed batches, so the last
+	// state is the one admission validated as a whole.
+	if err := validator.ValidateSurfaceState(surface); err != nil {
 		return nil, nil
 	}
 	payload := surface.Payload()

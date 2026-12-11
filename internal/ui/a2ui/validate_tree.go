@@ -60,26 +60,40 @@ func (v *Validator) validateSurfaceState(surface *Surface, live int) error {
 	return v.checkTree(surface)
 }
 
+// ValidateSurfaceState validates one folded surface against the tree, depth,
+// root, and byte budgets. The live-surface count is a session budget that only
+// admission knows; one surface can never exceed it on its own.
+func (v *Validator) ValidateSurfaceState(surface *Surface) error {
+	return v.validateSurfaceState(surface, 1)
+}
+
 func (v *Validator) checkTree(surface *Surface) error {
-	seen := make(map[string]int, len(surface.Components))
 	visiting := make(map[string]struct{}, len(surface.Components))
+	expanded := 0
 	var walk func(id string, depth int, path string) error
 	walk = func(id string, depth int, path string) error {
+		expanded++
+		if expanded > MaxExpandedNodes {
+			return Errorf(
+				ReasonBudgetExceeded,
+				path,
+				"expanded component tree exceeds %d occurrences",
+				MaxExpandedNodes,
+			)
+		}
 		if depth > MaxDepth {
 			return Errorf(ReasonBudgetExceeded, path, "component tree exceeds %d levels", MaxDepth)
 		}
 		if _, cycle := visiting[id]; cycle {
 			return Errorf(ReasonInvalidValue, path, "component graph has a cycle at %q", id)
 		}
-		if seen[id] > 0 {
-			return nil
-		}
 		component, ok := surface.Component(id)
 		if !ok {
 			return Errorf(ReasonInvalidValue, path, "component %q does not exist", id)
 		}
+		// Every occurrence counts, including a repeated child id and every item a
+		// list template expands to, because the renderer instantiates each one.
 		visiting[id] = struct{}{}
-		seen[id]++
 		children, err := v.childIDs(component, surface)
 		if err != nil {
 			return err
@@ -129,6 +143,11 @@ func (v *Validator) childIDs(component Component, surface *Surface) ([]string, e
 		return nil, Errorf(ReasonInvalidValue, "/components", "component %q template has no componentId", component.ID)
 	}
 	items := templateItems(surface.DataModel, template.Path)
+	if len(items) > MaxExpandedNodes {
+		// The renderer would instantiate every item; stop at the admission budget
+		// so a large data model cannot force an unbounded expansion.
+		items = items[:MaxExpandedNodes+1]
+	}
 	ids = make([]string, 0, len(items))
 	for range items {
 		ids = append(ids, template.ComponentID)

@@ -57,6 +57,11 @@ func surfaceActionOperationSpec() OperationSpec {
 		},
 		RequestBody: contract.SurfaceActionRequest{},
 		Responses: []ResponseSpec{
+			{
+				Status:      200,
+				Description: "Surface action accepted by the idle session",
+				Body:        contract.SendPromptResultResponse{},
+			},
 			{Status: 202, Description: "Surface action queued", Body: contract.SendPromptResultResponse{}},
 			{Status: 400, Description: "Invalid surface action", Body: contract.ErrorPayload{}},
 			{Status: 403, Description: "Action requires an authenticated operator", Body: contract.ErrorPayload{}},

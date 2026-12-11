@@ -67240,6 +67240,15 @@ export interface operations {
       };
     };
     responses: {
+      /** @description Surface action accepted by the idle session */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SendPromptResultResponse"];
+        };
+      };
       /** @description Surface action queued */
       202: {
         headers: {

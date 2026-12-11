@@ -168,17 +168,25 @@ native card with two-way-bound inputs and queue-backed actions.
   cancel surface exists. New `a2ui_*` reason codes cover validation, budget, integrity, and stale
   revision. Operator-only inventory and revision-guarded clear routes support the session inspector.
   App access is denied: only an authenticated operator (never an agent or app token)
-  may dispatch an action or clear a surface.
+  may dispatch an action or clear a surface. The action route declares both receipts: `200`
+  when an idle session admits the action directly and `202` when it is queued or replayed.
 - **Extensibility / hooks / config.** No new config keys, hooks, or extension contracts.
 - **User state / isolation.** A new durable event type `session.surface` and a new transcript entry
   kind `EntryKindSurface` fold every surface message into one `data-compozy-surface` part. Surface
   state is reconstructed by replaying these events; no schema migration is required because events
-  append with deterministic `surface:<id>:<revision>` IDs. Surface content is redacted across all
-  strings before display, and model-authored text is never rendered as HTML, links, or media.
+  append with deterministic `surface:<id>:<revision>` IDs. A tool batch commits in one writer-owned
+  transaction and replay folds the same per-message rules before validating the committed result, so
+  a staged `createSurface` plus `updateComponents` reconstructs exactly as admitted. The folded cache
+  is invalidated when a conversation clear or rewind commits, and replay reads only unarchived events.
+  Surface content is redacted across all strings and object keys before display, action-parameter
+  schemas cannot load external `$ref` resources, tombstones drop their payload, and the admission
+  budget bounds expanded template and repeated-child occurrences, not only unique component ids.
+  Model-authored text is never rendered as HTML, links, or media.
 - **Subagents.** A provider-native subagent's surface lands in the parent session inline, with no
   new attribution field. A hosted (delegated) child owns its own surface store; the parent records a
   durable `session.surface_ref` with `{child_session_id, surface_id, revision}` and renders a
-  reference card that opens the child, so parent and child never duplicate surface state.
+  reference card that opens the child, so parent and child never duplicate surface state. The
+  surface owner publishes references for every write, including an operator clear's tombstone.
 - **Web / Docs / official skill.** `web/src/components/assistant-ui/a2ui/` renders the closed
   catalog over `@compozy/ui`, including the existing generic `Chart` primitive in `packages/ui`. The
   official skill documents the new tools in `references/native-tools.md`.

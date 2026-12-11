@@ -84,12 +84,30 @@ func (s *SessionDB) prepareTranscriptWrite(
 		}
 	}()
 	if ifAbsent {
-		existing, found, err := s.findIdenticalEvent(ctx, tx, events[0])
-		if err != nil {
-			return plan, err
+		existing := make([]store.SessionEvent, 0, len(events))
+		missing := 0
+		for _, event := range events {
+			found, isExisting, err := s.findIdenticalEvent(ctx, tx, event)
+			if err != nil {
+				return plan, err
+			}
+			if !isExisting {
+				missing++
+				continue
+			}
+			existing = append(existing, found)
 		}
-		if found {
-			return transcriptWritePlan{events: []store.SessionEvent{existing}, existing: true}, nil
+		switch {
+		case missing == 0:
+			return transcriptWritePlan{events: existing, existing: true}, nil
+		case missing < len(events):
+			// Part of the batch is already durable. Inserting the rest would
+			// duplicate a boundary the replayed fold cannot reconstruct.
+			return plan, fmt.Errorf(
+				"%w: batch partially exists at %q",
+				ErrEventIdentityCollision,
+				events[0].ID,
+			)
 		}
 	}
 	plan.before, err = loadProjectionState(ctx, tx)

@@ -46630,6 +46630,10 @@ export type PostSessionSurfaceActionError =
 
 export type PostSessionSurfaceActionResponses = {
   /**
+   * Surface action accepted by the idle session
+   */
+  200: SendPromptResultResponse;
+  /**
    * Surface action queued
    */
   202: SendPromptResultResponse;

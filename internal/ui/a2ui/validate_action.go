@@ -212,9 +212,13 @@ func validateActionContext(surface *Surface, action Action) error {
 }
 
 // validateSchemaBytes validates raw JSON against a raw JSON Schema document.
+// The action registry is model-authored, so the compiler must never resolve a
+// reference against the host filesystem or network; only references that stay
+// inside the submitted document are allowed.
 func validateSchemaBytes(schemaRaw, valueRaw json.RawMessage) error {
 	compiler := jsonschema.NewCompiler()
 	compiler.DefaultDraft(jsonschema.Draft2020)
+	compiler.UseLoader(embeddedSchemaLoader{})
 	schemaDoc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaRaw))
 	if err != nil {
 		return err
@@ -231,4 +235,13 @@ func validateSchemaBytes(schemaRaw, valueRaw json.RawMessage) error {
 		return err
 	}
 	return schema.Validate(value)
+}
+
+// embeddedSchemaLoader rejects every external schema resource. Action params
+// schemas are in-memory data, so a $ref outside the submitted document is a
+// host-access request, not a schema lookup.
+type embeddedSchemaLoader struct{}
+
+func (embeddedSchemaLoader) Load(url string) (any, error) {
+	return nil, fmt.Errorf("a2ui: external schema resource %q is not allowed", url)
 }

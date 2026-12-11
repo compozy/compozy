@@ -14,6 +14,9 @@ const (
 	MaxComponents = 64
 	// MaxDepth bounds the component tree depth.
 	MaxDepth = 8
+	// MaxExpandedNodes bounds the occurrences the renderer instantiates after
+	// list templates and repeated child ids expand the component graph.
+	MaxExpandedNodes = 512
 	// MaxLiveSurfaces bounds concurrently live surfaces per session.
 	MaxLiveSurfaces = 8
 	// MaxSurfaceBytes bounds one folded surface payload.

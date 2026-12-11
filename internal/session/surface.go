@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/ui/a2ui"
 )
 
@@ -101,6 +102,7 @@ func (m *Manager) PublishSurface(ctx context.Context, batch SurfaceBatch) (Surfa
 		return SurfacePublishResult{}, err
 	}
 	m.storeSurfaceState(sessionID, next, through)
+	m.publishHostedSurfaceRefs(ctx, sessionID, info.WorkspaceID, next, applied)
 	result := SurfacePublishResult{Surfaces: make([]SurfaceSummary, 0, len(applied))}
 	for _, item := range applied {
 		result.Surfaces = append(result.Surfaces, SurfaceSummary{
@@ -133,7 +135,7 @@ func (m *Manager) appendAppliedSurfaceEvents(
 	timestamp time.Time,
 	agentName string,
 ) (int64, error) {
-	var through int64
+	events := make([]store.SessionEvent, 0, len(applied))
 	for _, item := range applied {
 		content, err := json.Marshal(item.Envelope)
 		if err != nil {
@@ -143,7 +145,7 @@ func (m *Manager) appendAppliedSurfaceEvents(
 		if eventTurnID == "" {
 			eventTurnID = "surface:" + item.Envelope.SurfaceID
 		}
-		persisted, inserted, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
+		events = append(events, store.SessionEvent{
 			ID:        a2ui.EventID(item.Envelope.SurfaceID, item.Envelope.Revision),
 			SessionID: sessionID,
 			TurnID:    eventTurnID,
@@ -152,24 +154,31 @@ func (m *Manager) appendAppliedSurfaceEvents(
 			Content:   string(content),
 			Timestamp: timestamp.UTC(),
 		})
-		if err != nil {
-			return 0, fmt.Errorf("session: append surface event: %w", err)
+	}
+	// The batch commits atomically: a failure leaves no durable prefix and
+	// nothing is broadcast before the commit.
+	persisted, inserted, err := m.appendDurableSessionEvents(ctx, sessionID, events)
+	if err != nil {
+		if errors.Is(err, sessiondb.ErrEventIdentityCollision) {
+			return 0, a2ui.Errorf(
+				a2ui.ReasonIntegrityError,
+				"/surfaceId",
+				"surface batch events already exist with different content",
+			)
 		}
-		if persisted.Sequence > through {
-			through = persisted.Sequence
+		return 0, fmt.Errorf("session: append surface events: %w", err)
+	}
+	var through int64
+	for _, event := range persisted {
+		if event.Sequence > through {
+			through = event.Sequence
 		}
-		if !inserted {
-			if persisted.Content != string(content) {
-				return 0, a2ui.Errorf(
-					a2ui.ReasonIntegrityError,
-					"/surfaceId",
-					"event %q already exists with different content",
-					persisted.ID,
-				)
-			}
-			continue
-		}
-		m.publishSessionEventByID(ctx, sessionID, persisted)
+	}
+	if !inserted {
+		return through, nil
+	}
+	for _, event := range persisted {
+		m.publishSessionEventByID(ctx, sessionID, event)
 	}
 	return through, nil
 }
@@ -275,6 +284,75 @@ func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) er
 	return nil
 }
 
+// publishHostedSurfaceRefs points a hosted subagent's parent at the child
+// surface revisions just published. Every surface write path (agent tool and
+// operator clear) goes through PublishSurface, so a delete publishes the
+// tombstone reference here instead of only in the agent tool. A parent-side
+// failure never invalidates the child surface that is already durable.
+func (m *Manager) publishHostedSurfaceRefs(
+	ctx context.Context,
+	childSessionID, workspaceID string,
+	next map[string]*a2ui.Surface,
+	applied []a2ui.Applied,
+) {
+	if m == nil || m.subagents == nil || len(applied) == 0 {
+		return
+	}
+	workspaceID = strings.TrimSpace(workspaceID)
+	if workspaceID == "" {
+		info, err := m.Status(ctx, childSessionID)
+		if err != nil {
+			return
+		}
+		workspaceID = strings.TrimSpace(info.WorkspaceID)
+		if workspaceID == "" {
+			return
+		}
+	}
+	row, err := m.subagents.GetByChildSession(ctx, workspaceID, childSessionID)
+	if err != nil || strings.TrimSpace(row.ParentSessionID) == "" {
+		return
+	}
+	revisions := make(map[string]int, len(applied))
+	for _, item := range applied {
+		revisions[item.Envelope.SurfaceID] = item.Envelope.Revision
+	}
+	for surfaceID, revision := range revisions {
+		surface := next[surfaceID]
+		if surface == nil {
+			continue
+		}
+		err := m.PublishSurfaceRef(ctx, SurfaceRefBatch{
+			SessionID:      row.ParentSessionID,
+			ChildSessionID: childSessionID,
+			SurfaceID:      surfaceID,
+			Revision:       revision,
+			CatalogID:      surface.CatalogID,
+			Deleted:        surface.Deleted,
+		})
+		if err != nil {
+			m.clearLogger().Warn(
+				"session.surface_ref.publish_failed",
+				"child_session_id", childSessionID,
+				"surface_id", surfaceID,
+				"error", err,
+			)
+		}
+	}
+}
+
+// invalidateSurfaceCache drops a session's folded surface snapshot. The cache
+// is keyed by the durable event store, so a conversation clear or rewind has to
+// start from the new store instead of replaying surfaces from the previous one.
+func (m *Manager) invalidateSurfaceCache(sessionID string) {
+	if m == nil {
+		return
+	}
+	m.surfacesMu.Lock()
+	defer m.surfacesMu.Unlock()
+	delete(m.surfaces, sessionID)
+}
+
 // Surface returns the live folded state of one surface.
 func (m *Manager) Surface(ctx context.Context, sessionID, surfaceID string) (*a2ui.Surface, error) {
 	sessionID = strings.TrimSpace(sessionID)
@@ -347,12 +425,14 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 	maps.Copy(state.surfaces, cached.surfaces)
 	after := state.through
 	highWater := after
+	touched := make(map[string]struct{})
 	for {
 		events, err := m.Events(ctx, sessionID, store.EventQuery{
 			Type:          a2ui.SurfaceEventType,
 			AfterSequence: after,
 			Forward:       true,
 			Limit:         500,
+			Archive:       store.EventArchiveUnarchived,
 		})
 		if err != nil {
 			return nil, err
@@ -375,15 +455,30 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 			if current := state.surfaces[envelope.SurfaceID]; current != nil && envelope.Revision <= current.Revision {
 				continue
 			}
-			applied, next, err := validator.ApplyBatch(state.surfaces, []json.RawMessage{envelope.Message})
-			if err != nil || len(applied) != 1 || applied[0].Envelope.SurfaceID != envelope.SurfaceID ||
-				applied[0].Envelope.Revision != envelope.Revision {
+			applied, next, err := validator.ApplyStored(state.surfaces, envelope.Message)
+			if err != nil || applied.Envelope.SurfaceID != envelope.SurfaceID ||
+				applied.Envelope.Revision != envelope.Revision {
 				continue
 			}
 			state.surfaces = next
+			touched[envelope.SurfaceID] = struct{}{}
 		}
 		if len(events) < 500 {
 			break
+		}
+	}
+	// Replay folds each durable message the way admission did, then validates
+	// the committed result once: an accepted batch may stage a create without a
+	// root before its updateComponents message arrives. A touched surface that
+	// still fails validation was never admitted as a whole; keep the last valid
+	// snapshot instead of surfacing partial durable state.
+	for surfaceID := range touched {
+		surface := state.surfaces[surfaceID]
+		if surface == nil {
+			continue
+		}
+		if err := validator.ValidateSurfaceState(surface); err != nil {
+			delete(state.surfaces, surfaceID)
 		}
 	}
 	state.through = highWater

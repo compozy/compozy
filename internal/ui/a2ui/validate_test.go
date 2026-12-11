@@ -308,6 +308,104 @@ func TestBudgets(t *testing.T) {
 	}
 }
 
+func TestApplyStoredReplaysStagedCreate(t *testing.T) {
+	t.Parallel()
+	validator := mustValidator(t)
+	create := json.RawMessage(`{"version":"1.0","createSurface":{"surfaceId":"s1"}}`)
+	update := json.RawMessage(
+		`{"version":"1.0","updateComponents":{"surfaceId":"s1","components":[{"id":"root","component":"Text","text":"hello"}]}}`,
+	)
+	applied, accepted, err := validator.ApplyBatch(nil, []json.RawMessage{create, update})
+	if err != nil {
+		t.Fatalf("ApplyBatch() error = %v", err)
+	}
+	if len(applied) != 2 || accepted["s1"].Revision != 2 {
+		t.Fatalf("accepted = %#v, want two revisions", applied)
+	}
+	replayed := map[string]*Surface{}
+	for index, raw := range []json.RawMessage{create, update} {
+		next, state, err := validator.ApplyStored(replayed, raw)
+		if err != nil {
+			t.Fatalf("ApplyStored() error = %v", err)
+		}
+		if next.Envelope.Revision != index+1 {
+			t.Fatalf("replayed revision = %d, want %d", next.Envelope.Revision, index+1)
+		}
+		replayed = state
+	}
+	if err := validator.ValidateSurfaceState(replayed["s1"]); err != nil {
+		t.Fatalf("replayed surface is invalid: %v", err)
+	}
+	if _, ok := replayed["s1"].Component("root"); !ok {
+		t.Fatal("replayed surface lost its root")
+	}
+}
+
+func TestDeleteSurfaceDropsPayload(t *testing.T) {
+	t.Parallel()
+	validator := mustValidator(t)
+	create := json.RawMessage(
+		`{"version":"1.0","createSurface":{"surfaceId":"s1","dataModel":{"secret":"x"},"components":[{"id":"root","component":"Text","text":"hello"}]}}`,
+	)
+	deleteMessage := json.RawMessage(`{"version":"1.0","deleteSurface":{"surfaceId":"s1"}}`)
+	_, state, err := validator.ApplyBatch(nil, []json.RawMessage{create, deleteMessage})
+	if err != nil {
+		t.Fatalf("ApplyBatch() error = %v", err)
+	}
+	surface := state["s1"]
+	if !surface.Deleted || surface.Revision != 2 {
+		t.Fatalf("deleted surface = %#v", surface)
+	}
+	if len(surface.Components) != 0 || surface.DataModel != nil || len(surface.Actions) != 0 {
+		t.Fatalf("tombstone retained payload: %#v", surface)
+	}
+}
+
+func TestExpandedTreeBudget(t *testing.T) {
+	t.Parallel()
+	validator := mustValidator(t)
+	repeat := func(id string) string {
+		children := make([]string, 0, 10)
+		for range 10 {
+			children = append(children, fmt.Sprintf(`"%s"`, id))
+		}
+		return strings.Join(children, ",")
+	}
+	nested := fmt.Sprintf(
+		`{"version":"1.0","createSurface":{"surfaceId":"s1","components":[
+			{"id":"root","component":"Column","children":[%s]},
+			{"id":"a","component":"Column","children":[%s]},
+			{"id":"b","component":"Column","children":[%s]},
+			{"id":"c","component":"Text","text":"x"}]}}`,
+		repeat("a"),
+		repeat("b"),
+		repeat("c"),
+	)
+	if _, _, err := validator.ApplyBatch(nil, []json.RawMessage{json.RawMessage(nested)}); !errors.Is(
+		err,
+		ErrBudgetExceeded,
+	) {
+		t.Fatalf("repeated children error = %v, want budget exceeded", err)
+	}
+
+	items := make([]string, 0, MaxExpandedNodes+1)
+	for index := 0; index <= MaxExpandedNodes; index++ {
+		items = append(items, fmt.Sprintf(`{"name":"%d"}`, index))
+	}
+	templated := fmt.Sprintf(
+		`{"version":"1.0","createSurface":{"surfaceId":"s1","dataModel":{"items":[%s]},"components":[
+			{"id":"root","component":"Column","children":{"componentId":"item","path":"/items"}},
+			{"id":"item","component":"Text","text":{"@path":"name"}}]}}`,
+		strings.Join(items, ","),
+	)
+	if _, _, err := validator.ApplyBatch(nil, []json.RawMessage{json.RawMessage(templated)}); !errors.Is(
+		err,
+		ErrBudgetExceeded,
+	) {
+		t.Fatalf("template fan-out error = %v, want budget exceeded", err)
+	}
+}
+
 func TestCheckTreeRejectsDanglingChildAndCycle(t *testing.T) {
 	t.Parallel()
 	validator := mustValidator(t)

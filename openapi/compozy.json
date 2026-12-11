@@ -117599,6 +117599,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendPromptResultResponse"
+                }
+              }
+            },
+            "description": "Surface action accepted by the idle session"
+          },
           "202": {
             "content": {
               "application/json": {

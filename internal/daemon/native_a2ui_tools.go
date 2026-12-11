@@ -16,13 +16,6 @@ import (
 // nativeSurfacePublisher is the narrow session surface contract the UI tools use.
 type nativeSurfacePublisher interface {
 	PublishSurface(context.Context, session.SurfaceBatch) (session.SurfacePublishResult, error)
-	Surface(context.Context, string, string) (*a2ui.Surface, error)
-}
-
-// nativeSurfaceRefPublisher records a parent-side reference to a hosted
-// child session's surface. The child still owns the surface content.
-type nativeSurfaceRefPublisher interface {
-	PublishSurfaceRef(context.Context, session.SurfaceRefBatch) error
 }
 
 type uiSurfaceInput struct {
@@ -109,7 +102,6 @@ func (n *daemonNativeTools) publishUISurface(
 		ack.SurfaceID = last.SurfaceID
 		ack.Revision = last.Revision
 	}
-	n.publishSurfaceRefs(ctx, scope, publisher, published)
 	result, err := structuredResult(ack, uiSurfacePreview(ack))
 	if err != nil {
 		return toolspkg.ToolResult{}, err
@@ -118,65 +110,6 @@ func (n *daemonNativeTools) publishUISurface(
 	// the acknowledgement as host instructions.
 	result.Trust = toolspkg.ResultTrustUntrustedModel
 	return result, nil
-}
-
-// publishSurfaceRefs points a hosted subagent's parent at the child surface
-// revision it just published. A parent-side failure never invalidates the
-// child surface that is already durable.
-func (n *daemonNativeTools) publishSurfaceRefs(
-	ctx context.Context,
-	scope toolspkg.Scope,
-	publisher nativeSurfacePublisher,
-	published session.SurfacePublishResult,
-) {
-	if len(published.Surfaces) == 0 || n == nil || n.deps == nil || n.deps.Subagents == nil {
-		return
-	}
-	refs, ok := publisher.(nativeSurfaceRefPublisher)
-	if !ok {
-		return
-	}
-	subagents := n.deps.Subagents()
-	if subagents == nil {
-		return
-	}
-	childSessionID := strings.TrimSpace(scope.SessionID)
-	row, err := subagents.GetByChildSession(ctx, scope.WorkspaceID, childSessionID)
-	if err != nil || strings.TrimSpace(row.ParentSessionID) == "" {
-		return
-	}
-	for _, summary := range published.Surfaces {
-		surface, err := publisher.Surface(ctx, childSessionID, summary.SurfaceID)
-		if err != nil {
-			n.warnSurfaceRef("read", childSessionID, summary.SurfaceID, err)
-			continue
-		}
-		err = refs.PublishSurfaceRef(ctx, session.SurfaceRefBatch{
-			SessionID:      row.ParentSessionID,
-			ChildSessionID: childSessionID,
-			SurfaceID:      summary.SurfaceID,
-			Revision:       summary.Revision,
-			CatalogID:      surface.CatalogID,
-			Deleted:        surface.Deleted,
-		})
-		if err != nil {
-			n.warnSurfaceRef("publish", childSessionID, summary.SurfaceID, err)
-		}
-	}
-}
-
-func (n *daemonNativeTools) warnSurfaceRef(action, childSessionID, surfaceID string, err error) {
-	if n == nil || n.deps == nil || n.deps.Logger == nil {
-		return
-	}
-	n.deps.Logger.WarnContext(
-		context.Background(),
-		"daemon: surface reference step failed",
-		"action", action,
-		"child_session_id", childSessionID,
-		"surface_id", surfaceID,
-		"error", err,
-	)
 }
 
 func (n *daemonNativeTools) readUICatalog(
