@@ -1,4 +1,4 @@
-import type { PanelBlock, PanelRow } from "../types";
+import type { PanelBlock, PanelRow } from "@/systems/session-panels/types";
 
 function detail(row: PanelRow, part: string) {
   return row.detail?.find(
