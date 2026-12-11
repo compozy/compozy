@@ -227,6 +227,11 @@ describe("A2UI official core", () => {
     // Without `steps` the range must be continuous, not rounded to whole units.
     expect(Number(slider.step)).toBeGreaterThan(0);
     expect(Number(slider.step)).toBeLessThan(0.01);
+    // The slider writes its edit through the bound data model.
+    fireEvent.change(slider, { target: { value: "0.25" } });
+    const level = surface.dataModel.get("/level") as number;
+    expect(level).toBeGreaterThan(0);
+    expect(level).toBeLessThan(1);
     view.unmount();
     processor.dispose();
   });
