@@ -1,4 +1,4 @@
-import { Button, cn, Spinner } from "@compozy/ui";
+import { Button, cn, Icon, Spinner } from "@compozy/ui";
 import {
   ChevronRight,
   CircleAlert,
@@ -40,10 +40,13 @@ function ActivityTime({ timestamp }: { timestamp?: string }) {
 }
 
 function CallLine({ call }: { call: MemberCall }) {
-  const Glyph = getToolIcon(call.name);
   return (
     <li className="flex min-w-0 items-center gap-2 py-1 text-meta">
-      <Glyph aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      <Icon
+        as={getToolIcon(call.name)}
+        aria-hidden="true"
+        className="size-3.5 text-muted-foreground"
+      />
       <span className="min-w-0 flex-1 font-mono text-fg [overflow-wrap:anywhere]">{call.name}</span>
       <span className={cn("flex items-center gap-1.5", tones[call.state])}>
         <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
@@ -113,6 +116,8 @@ function ContextLink({ onClick }: { onClick: () => void }) {
   );
 }
 
+const rowLabels = { input: "Input", reply: "Reply", error: "Session error" };
+
 const rowIcons = {
   input: CornerDownRight,
   reply: MessageSquare,
@@ -122,7 +127,6 @@ const rowIcons = {
 
 function ActivityEntry({ row, onContext }: { row: MemberActivityRow; onContext?: () => void }) {
   if (row.kind === "tools") return <ToolGroup calls={row.calls} onContext={onContext} />;
-  const labels = { input: "Input", reply: "Reply", error: "Session error" };
   return (
     <>
       <div
@@ -131,7 +135,7 @@ function ActivityEntry({ row, onContext }: { row: MemberActivityRow; onContext?:
           row.kind === "error" ? "text-destructive" : "text-fg-strong"
         )}
       >
-        {labels[row.kind]}
+        {rowLabels[row.kind]}
         <ActivityTime timestamp={row.timestamp} />
       </div>
       {row.kind !== "error" && (
