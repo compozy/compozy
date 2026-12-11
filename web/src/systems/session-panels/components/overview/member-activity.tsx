@@ -54,11 +54,11 @@ function CallLine({ call }: { call: MemberCall }) {
   );
 }
 
-function ToolGroup({ calls, filtered }: { calls: MemberCall[]; filtered: boolean }) {
+function ToolGroup({ calls, onContext }: { calls: MemberCall[]; onContext?: () => void }) {
   const listId = useId();
   const failures = calls.filter(failedCall).length;
   const [choice, setChoice] = useState<boolean>();
-  const expanded = choice ?? (filtered || failures > 0);
+  const expanded = choice ?? (Boolean(onContext) || failures > 0);
   const names = [...new Set(calls.map(call => call.name))].join(" · ");
   return (
     <>
@@ -87,7 +87,29 @@ function ToolGroup({ calls, filtered }: { calls: MemberCall[]; filtered: boolean
           <CallLine key={call.id} call={call} />
         ))}
       </ol>
+      {onContext && (
+        <ContextLink
+          onClick={() => {
+            setChoice(true);
+            onContext();
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function ContextLink({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      variant="quiet"
+      size="xs"
+      type="button"
+      className="mt-1 text-brand-cyan"
+      onClick={onClick}
+    >
+      Show context
+    </Button>
   );
 }
 
@@ -98,8 +120,8 @@ const rowIcons = {
   tools: Terminal,
 };
 
-function ActivityEntry({ row, filtered }: { row: MemberActivityRow; filtered: boolean }) {
-  if (row.kind === "tools") return <ToolGroup calls={row.calls} filtered={filtered} />;
+function ActivityEntry({ row, onContext }: { row: MemberActivityRow; onContext?: () => void }) {
+  if (row.kind === "tools") return <ToolGroup calls={row.calls} onContext={onContext} />;
   const labels = { input: "Input", reply: "Reply", error: "Session error" };
   return (
     <>
@@ -117,6 +139,7 @@ function ActivityEntry({ row, filtered }: { row: MemberActivityRow; filtered: bo
           {row.text}
         </p>
       )}
+      {onContext && <ContextLink onClick={onContext} />}
     </>
   );
 }
@@ -207,21 +230,17 @@ function ActivityList({ rows, partial }: { rows: MemberActivityRow[]; partial: b
                 )}
               />
               <div className="min-w-0">
-                <ActivityEntry row={row} filtered={filter !== "All"} />
-                {filter !== "All" && (
-                  <Button
-                    variant="quiet"
-                    size="xs"
-                    type="button"
-                    className="mt-1 text-brand-cyan"
-                    onClick={() => {
-                      focusRow.current = row.id;
-                      setFilter("All");
-                    }}
-                  >
-                    Show context
-                  </Button>
-                )}
+                <ActivityEntry
+                  row={row}
+                  onContext={
+                    filter === "All"
+                      ? undefined
+                      : () => {
+                          focusRow.current = row.id;
+                          setFilter("All");
+                        }
+                  }
+                />
               </div>
             </li>
           );
