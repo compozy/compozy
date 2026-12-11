@@ -692,7 +692,8 @@ func requireWorkspaceProfilePage(t *testing.T, data, workspaceID string) {
 			workspaceProfilePageSize, workspaceProfileTotal, len(page.Sessions),
 			*page.Page.Total, page.Page.HasMore, page.Page.NextCursor)
 	}
-	for _, row := range page.Sessions {
+	for i := range page.Sessions {
+		row := &page.Sessions[i]
 		if row.WorkspaceID != workspaceID {
 			t.Fatalf("session %q belongs to workspace %q, want %q", row.ID, row.WorkspaceID, workspaceID)
 		}
