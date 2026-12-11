@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/loop/dsl"
-	"github.com/compozy/compozy/internal/task"
 )
 
 // Invariant: a wait.monitor node parks with the rendered spec, no timer resume,
@@ -48,7 +47,7 @@ func TestCoordinatorRunnerShouldParkMonitorWaitControl(t *testing.T) {
 		resolved,
 	)
 	runner.now = func() time.Time { return now }
-	plan, err := runner.Run(t.Context(), task.RunID(coordinatorRun.ID))
+	plan, err := runner.Run(t.Context(), coordinatorRun.ID)
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}

@@ -31,7 +31,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 		{name: "bootWorktrees", run: func() error { return d.bootWorktrees(ctx, state, cleanup) }},
 		{
 			name: "bootSessionMoves",
-			run: func() error { d.bootSessionMoves(state); d.bootMoveCoordinator(ctx, state, cleanup); return nil },
+			run:  func() error { d.bootSessionMoves(state); d.bootMoveCoordinator(ctx, state, cleanup); return nil },
 		},
 		{name: "bootLoopRuntime", run: func() error { return d.bootLoopRuntime(ctx, state, cleanup) }},
 		{name: "bootMonitorWaits", run: func() error {
