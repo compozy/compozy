@@ -31,7 +31,7 @@ func (r *runtimeRootRegistry) GetWorkspace(ctx context.Context, id string) (work
 }
 
 func runtimeRootFixture(
-	tb testing.TB, healthy int, opts ...workspace.Option,
+	ctx context.Context, tb testing.TB, healthy int, opts ...workspace.Option,
 ) (*runtimeRootRegistry, *workspace.Resolver, config.HomePaths, []workspace.Workspace) {
 	tb.Helper()
 	base := tb.TempDir()
@@ -42,12 +42,12 @@ func runtimeRootFixture(
 	if err := config.EnsureHomeLayout(home); err != nil {
 		tb.Fatal(err)
 	}
-	db, err := openDaemonTestGlobalDBAtPath(tb.Context(), filepath.Join(base, store.GlobalDatabaseName))
+	db, err := openDaemonTestGlobalDBAtPath(ctx, filepath.Join(base, store.GlobalDatabaseName))
 	if err != nil {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() {
-		if err := db.Close(context.Background()); err != nil {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
 			tb.Error(err)
 		}
 	})
@@ -70,7 +70,7 @@ func runtimeRootFixture(
 			}
 		}
 		rows[i] = workspace.Workspace{ID: fmt.Sprintf("ws_%016x", i+1), Name: name, RootDir: root}
-		if err := registry.InsertWorkspace(tb.Context(), rows[i]); err != nil {
+		if err := registry.InsertWorkspace(ctx, rows[i]); err != nil {
 			tb.Fatal(err)
 		}
 	}
@@ -78,7 +78,7 @@ func runtimeRootFixture(
 }
 
 func BenchmarkRuntimeWorkspaceHookRebuild(b *testing.B) {
-	registry, resolver, _, _ := runtimeRootFixture(b, 3)
+	registry, resolver, _, _ := runtimeRootFixture(b.Context(), b, 3)
 	state := &bootState{registry: registry, workspaceResolver: resolver, logger: discardLogger(),
 		skillsRegistry: skills.NewRegistry(skills.RegistryConfig{})}
 	load := chainDeclarationProviders(new(Daemon).hookBindingProviders(state, nil)...)
@@ -94,7 +94,7 @@ func BenchmarkRuntimeWorkspaceHookRebuild(b *testing.B) {
 }
 
 func BenchmarkRuntimeMissingWorkspaceWorktrees(b *testing.B) {
-	registry, resolver, home, rows := runtimeRootFixture(b, 0)
+	registry, resolver, home, rows := runtimeRootFixture(b.Context(), b, 0)
 	allowed := make(map[string]bool)
 	now := time.Now().UTC()
 	for i := range 40 {
@@ -130,21 +130,24 @@ func BenchmarkRuntimeMissingWorkspaceWorktrees(b *testing.B) {
 	b.ReportMetric(float64(registry.reads)/float64(b.N), "workspace-reads/op")
 }
 
-func runtimeCatalogFixture(tb testing.TB) (*runtimeRootRegistry, *session.Manager, session.ListQuery) {
+func runtimeCatalogFixture(
+	ctx context.Context,
+	tb testing.TB,
+) (*runtimeRootRegistry, *session.Manager, session.ListQuery) {
 	tb.Helper()
-	registry, resolver, home, rows := runtimeRootFixture(tb, 0)
+	registry, resolver, home, rows := runtimeRootFixture(ctx, tb, 0)
 	git, err := worktree.NewRealGitRunner(0)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	prs := worktree.NewPullRequestService(tb.Context(), registry.Worktrees, nil, git, nil)
+	prs := worktree.NewPullRequestService(ctx, registry.Worktrees, nil, git, nil)
 	tb.Cleanup(prs.Close)
 	manager, err := session.NewManager(session.WithHomePaths(home), session.WithSessionCatalog(registry.GlobalDB))
 	if err != nil {
 		tb.Fatal(err)
 	}
 	tb.Cleanup(func() {
-		if err := manager.Shutdown(context.Background()); err != nil {
+		if err := manager.Shutdown(context.WithoutCancel(ctx)); err != nil {
 			tb.Error(err)
 		}
 	})
@@ -159,7 +162,7 @@ func runtimeCatalogFixture(tb testing.TB) (*runtimeRootRegistry, *session.Manage
 }
 
 func BenchmarkRuntimeMissingWorkspaceCatalogFacets(b *testing.B) {
-	registry, manager, query := runtimeCatalogFixture(b)
+	registry, manager, query := runtimeCatalogFixture(b.Context(), b)
 	registry.reads = 0
 	b.ReportAllocs()
 	for b.Loop() {
@@ -175,6 +178,18 @@ func BenchmarkRuntimeNativeSkillFilter(b *testing.B) {
 	profile := sessionSkillInjectionProfile{
 		sessionID: "session", provider: "claude", nativeRoots: map[string]struct{}{root: {}},
 		logger: slog.New(slog.NewJSONHandler(io.Discard, nil)),
+	}
+	// CI copies this workload to the base revision, where filter predates
+	// caller context. Bind the signature once outside the timed loop.
+	var filter func(*skills.Skill) bool
+	switch apply := any(profile.filter).(type) {
+	case func(*skills.Skill) bool:
+		filter = apply
+	case func(context.Context, *skills.Skill) bool:
+		ctx := b.Context()
+		filter = func(skill *skills.Skill) bool { return apply(ctx, skill) }
+	default:
+		b.Fatalf("unsupported skill filter signature %T", apply)
 	}
 	rows := make([]skills.Skill, 96)
 	for i := range rows {
@@ -198,7 +213,7 @@ func BenchmarkRuntimeNativeSkillFilter(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		for i := range rows {
-			if profile.filter(&rows[i]) {
+			if filter(&rows[i]) {
 				b.Fatal("native winner was injected")
 			}
 		}

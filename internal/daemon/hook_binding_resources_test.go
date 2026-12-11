@@ -482,7 +482,7 @@ func TestNewHookBindingPublisherUsesResourceBackedSync(t *testing.T) {
 				}
 				return cfg, nil
 			})
-			registry, resolver, _, rows := runtimeRootFixture(t, 0, loader)
+			registry, resolver, _, rows := runtimeRootFixture(t.Context(), t, 0, loader)
 			state := &bootState{registry: registry, workspaceResolver: resolver, logger: discardLogger(),
 				skillsRegistry: skills.NewRegistry(skills.RegistryConfig{})}
 			load := chainDeclarationProviders(new(Daemon).hookBindingProviders(state, nil)...)

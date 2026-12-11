@@ -16,7 +16,7 @@ func BenchmarkRuntimeCatalogFacets(b *testing.B) {
 		b.Fatal(err)
 	}
 	b.Cleanup(func() {
-		if err := db.Close(context.Background()); err != nil {
+		if err := db.Close(context.WithoutCancel(ctx)); err != nil {
 			b.Error(err)
 		}
 	})

@@ -1198,8 +1198,8 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 	t.Parallel()
 	t.Run("Should resolve missing roots once per scoped catalog operation", func(t *testing.T) {
 		t.Parallel()
-		registry, manager, query := runtimeCatalogFixture(t)
 		ctx := t.Context()
+		registry, manager, query := runtimeCatalogFixture(ctx, t)
 		if _, err := manager.CatalogFacets(ctx, query); err != nil {
 			t.Fatal(err)
 		}
@@ -1435,7 +1435,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := manager.Shutdown(context.Background()); err != nil {
+			if err := manager.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 				t.Error(err)
 			}
 		})
