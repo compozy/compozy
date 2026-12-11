@@ -3322,7 +3322,7 @@ func TestBootRetainsCorruptSessionDatabaseIntegration(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				copy(contents[:16], []byte("not a sqlite db!"))
+				copy(contents[:16], "not a sqlite db!")
 				if err := os.WriteFile(path, contents, 0o600); err != nil {
 					t.Fatal(err)
 				}
