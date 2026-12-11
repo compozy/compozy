@@ -153,7 +153,8 @@ function localValue(local: unknown, key: string): unknown {
  * The server owns the keys it changed: the changed key takes the server's
  * value, and a key the server removed stays removed. Every other key keeps the
  * live value, which is where the operator's own edit lives: the server did not
- * change it, so it must not overwrite it.
+ * change it, so it must not overwrite it. A key the server never carried is
+ * the operator's own, so it stays as well.
  */
 function rebuildWithServerValue(
   local: unknown,
@@ -185,7 +186,7 @@ function rebuildWithServerValue(
   // A key the server never carried is the operator's own: it stays, so a form
   // field the operator filled in is not lost by an unrelated server change.
   for (const key of Object.keys(local)) {
-    if (key in server) continue;
+    if (Object.prototype.hasOwnProperty.call(server, key)) continue;
     if (Object.prototype.hasOwnProperty.call(previousKeys, key)) continue;
     entries.push([key, cloneJSON(local[key])]);
   }
