@@ -32,6 +32,7 @@ type swarmPanelView struct {
 	hidden     bool
 	needsReset bool
 	tabSeq     int64
+	memberSeq  int64
 }
 
 func (p *provider) panelHandlers() sdk.PanelHandlers {
@@ -166,7 +167,7 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 	}
 	input.SwarmID = id
 	input.selection = swarmPanelSelection{}
-	input.messages, input.member = panelMessageQuery{}, ""
+	input.messages = panelMessageQuery{}
 	// The first option follows the session's latest swarm as new swarms start.
 	if header := v.tree.Header; input.historyOffset == 0 && header != nil && len(header.Filters) > 0 &&
 		header.Filters[0].ID == id {
@@ -176,6 +177,8 @@ func (v *swarmPanelView) selectHistory(ctx context.Context, event sdk.PanelEvent
 		return err
 	}
 	v.input = input
+	// An earlier focus may still be queued for a member with the same name in the previous Swarm.
+	v.memberSeq = max(v.memberSeq, event.Seq)
 	return nil
 }
 

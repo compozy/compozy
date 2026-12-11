@@ -28,7 +28,6 @@ type panelReadInput struct {
 	sdk.PanelReadRequest
 	SwarmID       string `json:"swarm_id,omitempty"`
 	messages      panelMessageQuery
-	member        string
 	selection     swarmPanelSelection
 	historyOffset int
 }
@@ -125,9 +124,9 @@ func (refresh *panelRefresh) render(
 	if err != nil {
 		return contracts.Panel{}, page, err
 	}
-	roster := &panelRoster{statusResult: r, catalog: source.catalog, usage: source.usage, selected: in.member}
-	if in.member != "" {
-		roster.recent, err = readRosterMessages(ctx, c.db, id, in.member)
+	roster := &panelRoster{statusResult: r, catalog: source.catalog, usage: source.usage, selected: selection.member}
+	if selection.member != "" {
+		roster.recent, err = readRosterMessages(ctx, c.db, id, selection.member)
 		if err != nil {
 			return contracts.Panel{}, page, err
 		}
