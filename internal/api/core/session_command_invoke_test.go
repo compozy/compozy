@@ -55,7 +55,7 @@ func TestInvokeSessionCommandHandler(t *testing.T) {
 	t.Parallel()
 	var received session.AgentCommandRequest
 	stub := &sessionCommandInvokeManagerStub{
-		StubSessionManager: {
+		StubSessionManager: testutil.StubSessionManager{
 			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 				return &session.Info{ID: id, WorkspaceID: "ws-command", AgentName: "coder"}, nil
 			},
@@ -180,7 +180,7 @@ func TestInvokeSessionCommandHandlerMapsDomainErrors(t *testing.T) {
 		t.Run("Should map "+test.name, func(t *testing.T) {
 			t.Parallel()
 			stub := &sessionCommandInvokeManagerStub{
-				StubSessionManager: {
+				StubSessionManager: testutil.StubSessionManager{
 					StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 						return &session.Info{ID: id, WorkspaceID: "ws-command"}, nil
 					},
@@ -227,7 +227,7 @@ func TestInvokeSessionCommandHandlerMapsDomainErrors(t *testing.T) {
 func TestInvokeSessionCommandHandlerMapsRefusal(t *testing.T) {
 	t.Parallel()
 	stub := &sessionCommandInvokeManagerStub{
-		StubSessionManager: {
+		StubSessionManager: testutil.StubSessionManager{
 			StatusFn: func(_ context.Context, id string) (*session.Info, error) {
 				return &session.Info{ID: id, WorkspaceID: "ws-command"}, nil
 			},
