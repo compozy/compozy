@@ -97,6 +97,7 @@ type uiMessageBuilder struct {
 	parts            []UIMessagePart
 	activePartType   string
 	activePartIndex  int
+	activeText       strings.Builder
 	textPartSeq      int
 	reasoningPartSeq int
 	toolIndices      map[string]int
@@ -305,7 +306,18 @@ func (b *uiMessageBuilder) appendReasoning(text string) {
 
 func (b *uiMessageBuilder) appendStreamText(index int, text string) {
 	if !b.projectParts {
-		b.parts[index].Text += text
+		part := &b.parts[index]
+		if part.Text == "" {
+			part.Text = text
+			return
+		}
+		// Start buffering on the second chunk. Builder appends preserve earlier snapshots.
+		if b.activeText.Len() == 0 {
+			b.activeText.Grow(len(part.Text) + len(text))
+			b.activeText.WriteString(part.Text)
+		}
+		b.activeText.WriteString(text)
+		part.Text = b.activeText.String()
 	} else if b.partChanges != nil && text != "" {
 		b.partForUpdate(index)
 		b.partChanges.text[index] = append(b.partChanges.text[index], text)
@@ -352,6 +364,7 @@ func (b *uiMessageBuilder) closeActiveStreamPart() {
 	case uiPartText, uiPartReasoning:
 		b.partForUpdate(b.activePartIndex).State = uiPartStateDone
 	}
+	b.activeText.Reset()
 	b.activePartType = ""
 	b.activePartIndex = -1
 }

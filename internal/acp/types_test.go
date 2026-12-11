@@ -114,6 +114,29 @@ func TestAgentEventToolPayloadPreservesValueSemantics(t *testing.T) {
 		}
 	})
 
+	t.Run("Should isolate JSON across metadata updates and card replacements", func(t *testing.T) {
+		t.Parallel()
+
+		const original = `{"id":"original"}`
+		raw := json.RawMessage(original)
+		event := (AgentEvent{}).WithTool("Read", raw, false).WithSubagentCard(raw).WithSessionMessageCard(raw)
+		clear(raw)
+		updated := event.WithRequestID("request")
+		clear(updated.ToolInput())
+		clear(updated.SubagentCard())
+		clear(updated.SessionMessageCard())
+		replaced := updated.WithSubagentCard(nil).WithSessionMessageCard(nil)
+		if replaced.SubagentCard() != nil || replaced.SessionMessageCard() != nil {
+			t.Fatal("cleared cards still present")
+		}
+		for _, snapshot := range []AgentEvent{event, updated} {
+			if string(snapshot.ToolInput()) != original || string(snapshot.SubagentCard()) != original ||
+				string(snapshot.SessionMessageCard()) != original {
+				t.Fatal("caller mutation or card replacement changed a published payload")
+			}
+		}
+	})
+
 	t.Run("Should isolate tool input and copied event payloads", func(t *testing.T) {
 		t.Parallel()
 

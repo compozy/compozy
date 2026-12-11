@@ -59,13 +59,12 @@ func (e AgentEvent) clonePayload() *agentEventPayload {
 	if e.payload == nil {
 		return &agentEventPayload{}
 	}
+	// Tool input and card bytes are immutable inside the payload. Their setters
+	// and getters copy at the boundary, so metadata updates can share them.
 	cloned := *e.payload
 	cloned.goal = CloneGoalPromptMeta(e.payload.goal)
 	cloned.origin = ClonePromptOriginMeta(e.payload.origin)
 	cloned.delivery = cloneDeliveryManifest(e.payload.delivery)
-	cloned.toolInput = CloneRawMessage(e.payload.toolInput)
-	cloned.subagentCard = CloneRawMessage(e.payload.subagentCard)
-	cloned.sessionMessageCard = CloneRawMessage(e.payload.sessionMessageCard)
 	cloned.promptRuntime = ClonePromptRuntime(e.payload.promptRuntime)
 	if e.payload.availableCommands != nil {
 		cloned.availableCommands = NewAvailableCommandSet(e.payload.availableCommands.Values())

@@ -538,6 +538,44 @@ func TestToUIMessagesPermissionDataParts(t *testing.T) {
 
 // UT-039: existing legacy fixture projections retain their ordered parts unchanged.
 func TestToUIMessagesOrderedAssistantParts(t *testing.T) {
+	t.Run("Should preserve stream snapshots across reasoning and parent changes", func(t *testing.T) {
+		t.Parallel()
+
+		identity := EntryIdentity{Kind: EntryKindAssistant, MessageID: "turn"}
+		fold, err := NewEntryFold(identity)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+		var sequence int64
+		appendChunks := func(kind, parent string, chunks ...string) {
+			t.Helper()
+			for _, chunk := range chunks {
+				sequence++
+				event := acp.AgentEvent{Type: kind, TurnID: "turn", Text: chunk, Timestamp: at}
+				event = event.WithProviderToolMetadata(parent, "", "")
+				stored := mustUIAgentSessionEvent(t, fmt.Sprintf("ev-%d", sequence), sequence, at, event)
+				if err := fold.Append([]store.SessionEvent{stored}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		appendChunks(acp.EventTypeThought, "", "one", " ")
+		before := fold.Entry(identity)
+		appendChunks(acp.EventTypeThought, "", "two")
+		appendChunks(acp.EventTypeAgentMessage, "", "first", "\n")
+		appendChunks(acp.EventTypeAgentMessage, "child", "next", " part")
+		if before == nil || len(before.Message.Parts) != 1 || before.Message.Parts[0].Text != "one " ||
+			before.Message.Parts[0].State != uiPartStateStreaming {
+			t.Fatalf("previous snapshot changed: %#v", before)
+		}
+		parts := fold.Entry(identity).Message.Parts
+		if len(parts) != 3 || parts[0].Text != "one two" || parts[1].Text != "first\n" ||
+			parts[2].Text != "next part" || parts[2].ParentToolCallID != "child" {
+			t.Fatalf("unexpected stream boundaries: %#v", parts)
+		}
+	})
+
 	t.Run("Should retain legacy compaction calls as ordinary tool rows", func(t *testing.T) {
 		t.Parallel()
 
