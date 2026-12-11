@@ -53,12 +53,12 @@ export function GraphMessageSheet({
       className="flex min-h-0 flex-col border-t border-line bg-canvas"
       data-slot="panel-graph-message-sheet"
     >
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line-soft bg-canvas-soft px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-micro">
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-line-soft bg-canvas-soft px-2 py-1.5">
+        <div className="flex min-w-0 flex-1 basis-48 items-center gap-1.5 text-meta">
           {from ? <Participant name={from} /> : null}
           {to ? (
             <>
-              <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+              <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-brand-cyan" />
               <Participant name={to} />
             </>
           ) : null}

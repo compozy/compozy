@@ -3,6 +3,8 @@ import "@xyflow/react/style.css";
 import {
   Button,
   Empty,
+  Eyebrow,
+  cn,
   PillGroup,
   Table,
   TableBody,
@@ -11,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@compozy/ui";
-import { Network } from "@compozy/ui/icons";
+import { ArrowRight, Network } from "@compozy/ui/icons";
 import {
   Background,
   BackgroundVariant,
@@ -19,7 +21,7 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
-import type { CSSProperties, Ref } from "react";
+import { useId, type CSSProperties, type Ref } from "react";
 
 import { useThemePreference } from "@/systems/theme";
 
@@ -34,6 +36,7 @@ import {
 import type { PanelBlock, PanelNode } from "../../types";
 import { PanelGraphEdgeView, PanelGraphNodeView } from "./graph-elements";
 import { GraphMessageSheet } from "./graph-message-sheet";
+import { PanelMemberAvatar } from "./panel-member-avatar";
 
 // The Loop editor's token mapping, so both read-only canvases share one look.
 const FLOW_TOKEN_STYLE = {
@@ -65,19 +68,21 @@ function GraphTable({
   selectedKey: string | null;
   onSelect: (link: PanelGraphLink) => void;
 }) {
+  const max = Math.max(1, ...links.map(link => link.weight));
   return (
-    <div className="overflow-x-auto rounded-md border border-line" data-slot="panel-graph-table">
-      <Table aria-label={label}>
+    <div className="max-h-[min(46vh,26rem)] overflow-y-auto" data-slot="panel-graph-table">
+      <Table className="table-fixed" overflowX="hidden" aria-label={label}>
         <TableHeader>
           <TableRow>
             <TableHead>From</TableHead>
             <TableHead>To</TableHead>
-            <TableHead className="text-right">Count</TableHead>
+            <TableHead className="w-1/4 text-right">Count</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {links.map(link => (
             <TableRow
+              className="relative focus-within:bg-surface-2"
               data-graph-link={link.key}
               data-state={selectedKey === link.key ? "selected" : undefined}
               key={link.key}
@@ -85,22 +90,97 @@ function GraphTable({
               <TableCell className="font-medium text-fg-strong">
                 <button
                   aria-pressed={selectedKey === link.key}
-                  className="rounded-xs text-left outline-none hover:underline focus-visible:shadow-focus-ring"
+                  className="block max-w-full truncate rounded-xs text-left outline-none after:absolute after:inset-0 focus-visible:shadow-focus-ring"
+                  aria-description={`To ${nodeTitle(nodes, link.to)}, count ${formatGraphWeight(link.weight)}`}
+                  title={`${nodeTitle(nodes, link.from)} → ${nodeTitle(nodes, link.to)}`}
                   onClick={() => onSelect(link)}
                   type="button"
                 >
                   {nodeTitle(nodes, link.from)}
                 </button>
               </TableCell>
-              <TableCell className="text-fg">{nodeTitle(nodes, link.to)}</TableCell>
+              <TableCell className="text-fg">
+                <span className="flex items-center gap-1.5">
+                  <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+                  <span className="truncate">{nodeTitle(nodes, link.to)}</span>
+                </span>
+              </TableCell>
               <TableCell className="text-right tabular-nums">
                 {formatGraphWeight(link.weight)}
+                <span aria-hidden="true" className="mt-1 block h-0.5 rounded-pill bg-surface-2">
+                  <span
+                    className="ml-auto block h-full rounded-pill bg-brand-cyan/70"
+                    style={{ width: `${(100 * Math.max(0, link.weight)) / max}%` }}
+                  />
+                </span>
               </TableCell>
             </TableRow>
           ))}
         </TableBody>
       </Table>
     </div>
+  );
+}
+
+/** A keyboard route to the busiest directed links even when the canvas is crowded. */
+function GraphRoutes({
+  links,
+  nodes,
+  selectedKey,
+  onSelect,
+}: {
+  links: readonly PanelGraphLink[];
+  nodes: readonly PanelNode[];
+  selectedKey: string | null;
+  onSelect: (link: PanelGraphLink) => void;
+}) {
+  const ranked = [...links].sort((a, b) => b.weight - a.weight).slice(0, 4);
+  const max = Math.max(1, ranked[0]?.weight ?? 0);
+  return (
+    <section aria-label="Top links" className="flex min-w-0 flex-col gap-1">
+      <Eyebrow>Top links</Eyebrow>
+      {ranked.map(link => {
+        const from = nodeTitle(nodes, link.from);
+        const to = nodeTitle(nodes, link.to);
+        const count = formatGraphWeight(link.weight);
+        return (
+          <button
+            type="button"
+            key={link.key}
+            aria-pressed={selectedKey === link.key}
+            aria-label={`${from} to ${to}, ${count} ${link.weight === 1 ? "mention" : "mentions"}`}
+            className="grid min-w-0 grid-cols-[1fr_auto_1fr_18%_auto] items-center gap-2 rounded-xs py-1.5 text-left text-meta outline-none hover:bg-canvas-soft focus-visible:shadow-focus-ring aria-pressed:bg-surface-2"
+            onClick={() => onSelect(link)}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <PanelMemberAvatar name={from} size={18} />
+              <span className="truncate" title={from}>
+                {from}
+              </span>
+            </span>
+            <ArrowRight aria-hidden="true" className="size-3.5 text-subtle" />
+            <span className="flex min-w-0 items-center gap-1.5">
+              <PanelMemberAvatar name={to} size={18} />
+              <span className="truncate" title={to}>
+                {to}
+              </span>
+            </span>
+            <span aria-hidden="true" className="h-1 rounded-pill bg-surface-2">
+              <span
+                className={cn(
+                  "block h-full rounded-pill",
+                  selectedKey === link.key ? "bg-brand-cyan" : "bg-brand-cyan/55"
+                )}
+                style={{ width: `${(Math.max(0, link.weight) / max) * 100}%` }}
+              />
+            </span>
+            <span className="min-w-5 text-right font-mono text-micro text-fg-2 tabular-nums">
+              {count}
+            </span>
+          </button>
+        );
+      })}
+    </section>
   );
 }
 
@@ -197,26 +277,59 @@ function GraphCanvas({
   onClear: () => void;
 }) {
   const { resolvedTheme } = useThemePreference();
-  const canvasHeight = Math.max(200, Math.min(layout.compact ? 360 : 280, layout.height + 16));
+  const canvasId = useId();
+  const radial = layout.nodes[0]?.data.radial === true;
+  const canvasHeight = radial
+    ? layout.height
+    : Math.max(200, Math.min(layout.compact ? 360 : 280, layout.height + 16));
   return (
     <figure
       aria-label={label}
-      className="relative w-full overflow-hidden rounded-md border border-line bg-canvas"
+      className="relative m-0 w-full overflow-hidden border-y border-line-soft bg-canvas"
+      onFocus={event => {
+        const target = event.target;
+        if (target.classList.contains("react-flow__node"))
+          onHoverNode(target.getAttribute("data-id"));
+      }}
+      onBlur={() => onHoverNode(null)}
+      onKeyDownCapture={event => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const id = target.getAttribute("data-id");
+        if (!id) return;
+        // React Flow's default keyboard selection does not call its click handlers.
+        if (target.classList.contains("react-flow__node")) onSelectNode(id);
+        else if (target.classList.contains("react-flow__edge")) {
+          const link = layout.links.find(entry => entry.key === id);
+          if (link) onSelectLink(link);
+        } else return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       data-slot="panel-graph-canvas"
       ref={measureRef}
       style={{ ...FLOW_TOKEN_STYLE, height: canvasHeight }}
     >
       <ReactFlow
+        id={canvasId}
+        deleteKeyCode={null}
+        zoomOnScroll={false}
+        preventScrolling={false}
         edgeTypes={EDGE_TYPES}
         edges={layout.edges}
         edgesReconnectable={false}
         elementsSelectable
         fitView
-        fitViewOptions={{ padding: 0.08, minZoom: layout.compact ? 0.45 : 0.7, maxZoom: 1.05 }}
+        fitViewOptions={{
+          padding: radial ? 0.24 : 0.08,
+          minZoom: 0.15,
+          maxZoom: radial ? 1.2 : 1.05,
+        }}
         forceColorMode={resolvedTheme}
         key={`${layout.density}-${nodeCount}`}
         maxZoom={1.5}
-        minZoom={0.4}
+        minZoom={0.15}
         nodeTypes={NODE_TYPES}
         nodes={layout.nodes}
         nodesConnectable={false}
@@ -302,6 +415,14 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
               graph.selectNode(name);
             }
           }}
+        />
+      ) : null}
+      {graph.viewOwned && graph.view === "graph" ? (
+        <GraphRoutes
+          links={layout.links}
+          nodes={nodes}
+          onSelect={graph.selectLink}
+          selectedKey={selection.edgeKey}
         />
       ) : null}
       {feed || graph.viewOwned ? null : (
