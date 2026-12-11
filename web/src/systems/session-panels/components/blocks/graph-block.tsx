@@ -21,7 +21,7 @@ import {
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
-import { useId, type CSSProperties, type Ref } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type Ref } from "react";
 
 import { useThemePreference } from "@/systems/theme";
 
@@ -262,7 +262,7 @@ function GraphViewBar({
 function GraphCanvas({
   label,
   layout,
-  nodeCount,
+  canvasWidth,
   measureRef,
   onSelectLink,
   onSelectNode,
@@ -271,7 +271,7 @@ function GraphCanvas({
 }: {
   label: string;
   layout: PanelGraphLayout;
-  nodeCount: number;
+  canvasWidth: number;
   measureRef: Ref<HTMLElement>;
   onSelectLink: (link: PanelGraphLink) => void;
   onSelectNode: (id: string) => void;
@@ -281,6 +281,18 @@ function GraphCanvas({
   const { resolvedTheme } = useThemePreference();
   const canvasId = useId();
   const radial = layout.nodes[0]?.data.radial === true;
+  // React Flow measures the avatar only. Labels extend up to 26px beyond it, and
+  // v13 takes numeric padding in whole CSS pixels, not a fraction of the viewport.
+  const fitOptions = {
+    padding: radial || layout.density === "avatar" ? 32 : 12,
+    minZoom: 0.15,
+    maxZoom: 1.05,
+  };
+  const refit = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    // fitView handles mount. The flow's own resize observer updates dimensions only.
+    if (canvasWidth > 0) refit.current?.();
+  }, [canvasWidth]);
   const canvasHeight = radial
     ? layout.height
     : Math.max(200, Math.min(layout.compact ? 360 : 280, layout.height + 16));
@@ -323,13 +335,11 @@ function GraphCanvas({
         edgesReconnectable={false}
         elementsSelectable
         fitView
-        fitViewOptions={{
-          padding: radial ? 0.24 : 0.08,
-          minZoom: 0.15,
-          maxZoom: radial ? 1.2 : 1.05,
+        fitViewOptions={fitOptions}
+        onInit={flow => {
+          refit.current = () => void flow.fitView(fitOptions);
         }}
         forceColorMode={resolvedTheme}
-        key={`${layout.density}-${nodeCount}`}
         maxZoom={1.5}
         minZoom={0.15}
         nodeTypes={NODE_TYPES}
@@ -398,10 +408,11 @@ export function GraphBlock({ block }: { block: PanelBlock }) {
         />
       ) : (
         <GraphCanvas
+          key={`${layout.density}-${nodes.length}`}
           label={graph.label}
           layout={layout}
           measureRef={graph.measureRef}
-          nodeCount={nodes.length}
+          canvasWidth={graph.canvasWidth}
           onClear={graph.clear}
           onHoverNode={graph.hoverNode}
           onSelectLink={graph.selectLink}
