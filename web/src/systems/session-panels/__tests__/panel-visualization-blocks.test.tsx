@@ -61,13 +61,15 @@ function renderBlocks(blocks: PanelBlock[], overrides: Partial<PanelBlockHost> =
     headerCondensed: false,
     ...overrides,
   };
-  return render(
+  const view = (next: PanelBlock[]) => (
     <UIProvider>
       <PanelBlockHostContext value={host}>
-        <PanelBlockList blocks={blocks} />
+        <PanelBlockList blocks={next} />
       </PanelBlockHostContext>
     </UIProvider>
   );
+  const result = render(view(blocks));
+  return { ...result, updateBlocks: (next: PanelBlock[]) => result.rerender(view(next)) };
 }
 
 const ACTIVITY_NODES = [
@@ -123,6 +125,15 @@ const ACTIVITY_VIEWS: PanelBlock = {
     },
   ],
 };
+
+function withTimeline(changes: Partial<PanelBlock>): PanelBlock {
+  return {
+    ...ACTIVITY_VIEWS,
+    tabs: ACTIVITY_VIEWS.tabs?.map(tab =>
+      tab.id === "lanes" ? { ...tab, blocks: [{ ...ACTIVITY_TIMELINE, ...changes }] } : tab
+    ),
+  };
+}
 
 const SHORT_BUDGET_BLOCK: PanelBlock = {
   ...VISUALIZATION_FIXTURES.budget_meter,
@@ -444,6 +455,70 @@ describe("visualization block renderers", () => {
     expect(mark).toHaveFocus();
     expect(mark).toHaveAttribute("aria-pressed", "true");
     expect(sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("Should pin each coincident mark even when an explicit ID resembles a duplicate suffix", () => {
+    const sendEvent = vi.fn();
+    const marks = ["x", "x", "x#1"].map((id, index) => ({
+      id,
+      ref: String(31 + index),
+      lane: "api",
+      at: 3000,
+    }));
+    renderBlocks([withTimeline({ marks })], { sendEvent });
+    const buttons = screen.getAllByRole("button", { name: /^API: #3[123],/ });
+    expect(buttons).toHaveLength(3);
+    const details = screen.getByRole("region", { name: "Event details" });
+    for (const [index, button] of buttons.entries()) {
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      expect(details).toHaveTextContent(`#${index + 31}`);
+    }
+    expect(sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("Should retain a pinned legacy turn across prepends and display its new outcome", () => {
+    const turn = { lane: "api", from: 4000, label: "Compile", tone: "working" };
+    const { updateBlocks } = renderBlocks([withTimeline({ spans: [turn] })]);
+    fireEvent.click(screen.getByRole("button", { name: /^API: Compile,/ }));
+    updateBlocks([
+      withTimeline({
+        spans: [
+          { lane: "api", from: 1000, to: 2000, label: "Setup", tone: "done" },
+          { ...turn, to: 6500, tone: "failed", detail: "Compiler stopped" },
+          { lane: "web", from: 7000, label: "Review", tone: "working" },
+        ],
+      }),
+    ]);
+    expect(screen.getByRole("button", { name: /^API: Compile, Failed/ })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    expect(screen.getByRole("region", { name: "Event details" })).toHaveTextContent(
+      "Compiler stopped"
+    );
+  });
+
+  it("Should establish a historical cutoff when jumping to the last mark at the initial cursor", () => {
+    const sendEvent = vi.fn();
+    renderBlocks(
+      [
+        withTimeline({
+          window: { first: 41, last: 80, total: 125, has_earlier: true },
+          marks: [{ ref: "42", lane: "api", at: 11000 }],
+        }),
+      ],
+      { sendEvent }
+    );
+    const last = screen.getByRole("button", { name: /^API: #42,/ });
+    fireEvent.mouseEnter(last);
+    fireEvent.click(last);
+    fireEvent.click(screen.getByRole("button", { name: "End" }));
+    expect(sendEvent).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Jump here" }));
+    expect(sendEvent).toHaveBeenCalledExactlyOnceWith("replay", [
+      { block: "turns", at: 11000, live: false },
+    ]);
   });
 
   it("Should distinguish a paused replay and the separate event and link windows", async () => {

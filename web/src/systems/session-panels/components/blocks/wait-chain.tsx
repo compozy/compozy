@@ -78,11 +78,13 @@ function WaitNeighbors({
   follow: (name: string) => void;
 }) {
   const label = incoming ? "Waiting for this member" : "Waits on";
+  const gutter = incoming ? "@min-[32rem]/waits:pe-9" : "@min-[32rem]/waits:ps-9";
   return (
     <div role="group" aria-label={label} className="relative flex min-w-0 flex-col">
       <div
         className={cn(
           "mb-1 flex flex-wrap items-center gap-x-1 text-micro text-muted-foreground @min-[32rem]/waits:absolute @min-[32rem]/waits:bottom-full @min-[32rem]/waits:w-full",
+          gutter,
           incoming && "@min-[32rem]/waits:justify-end"
         )}
       >
@@ -104,7 +106,11 @@ function WaitNeighbors({
       ) : null}
       {names.length === 0 ? (
         <span
-          className={cn("py-2 text-micro text-subtle", incoming && "@min-[32rem]/waits:text-end")}
+          className={cn(
+            "py-2 text-micro text-subtle",
+            gutter,
+            incoming && "@min-[32rem]/waits:text-end"
+          )}
         >
           None reported
         </span>

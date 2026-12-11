@@ -17,8 +17,12 @@ import { PanelGraphViewContext } from "../../contexts/panel-block-context";
 import type { PanelReplayPreset, usePanelReplay } from "../../hooks/use-panel-replay";
 import { panelTimelineAt, usePanelTimeline } from "../../hooks/use-panel-timeline";
 import { laneSpanTone, panelRefLabel, panelShortName } from "../../lib/panel-format";
-import { panelKeyedEntries } from "../../lib/panel-keys";
-import { replayClock, replayConcurrency, replayEntries } from "../../lib/panel-timeline-replay";
+import {
+  replayClock,
+  replayConcurrency,
+  replayEntries,
+  timelineEntriesWithIds,
+} from "../../lib/panel-timeline-replay";
 import { laneArcsModel, laneMilestonesModel, panelIsoAt } from "../../lib/panel-viz-adapters";
 import type { PanelBlock, PanelMark, PanelSpan } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
@@ -47,13 +51,20 @@ const POSITION_ITEMS: { value: PanelReplayPreset | ""; label: string }[] = [
 
 function chartSpans(spans: readonly PanelSpan[]): LaneChartSpan[] {
   const out: LaneChartSpan[] = [];
-  spans.forEach((span, index) => {
+  const keyed = timelineEntriesWithIds(spans, span => [
+    "turn",
+    span.lane,
+    span.from,
+    span.ref,
+    span.label ?? span.text,
+  ]);
+  keyed.forEach(({ entry: span, id }) => {
     const from = panelIsoAt(span.from);
     const to = panelIsoAt(span.to ?? span.from);
     if (!span.lane || !from || !to) return;
     const tone = laneSpanTone(span.tone);
     out.push({
-      id: span.id ?? `${span.lane}-${index}`,
+      id,
       lane: span.lane,
       from,
       to,
@@ -76,15 +87,12 @@ function markTone(tone: string | undefined): LaneChartMark["tone"] {
 
 function chartMarks(marks: readonly PanelMark[]): LaneChartMark[] {
   const out: LaneChartMark[] = [];
-  const keyed = panelKeyedEntries(
-    marks,
-    mark => mark.id ?? JSON.stringify([mark.lane, mark.ref, mark.at])
-  );
-  keyed.forEach(({ entry: mark, key }) => {
+  const keyed = timelineEntriesWithIds(marks, mark => ["mark", mark.lane, mark.ref, mark.at]);
+  keyed.forEach(({ entry: mark, id }) => {
     const at = panelIsoAt(mark.at);
     if (!at) return;
     out.push({
-      id: key,
+      id,
       lane: mark.lane,
       at,
       label: mark.label || panelRefLabel(mark.ref),
@@ -293,7 +301,7 @@ function PanelLaneChart({ block }: { block: PanelBlock }) {
           entries={replayEntries(spans, marks, range.from, cursorMs)}
           range={range}
           cursorMs={cursorMs}
-          onSeek={replay.scrubTo}
+          onSeek={historical ? replay.jumpToHistory : replay.scrubTo}
         />
       ) : (
         <LaneChart
