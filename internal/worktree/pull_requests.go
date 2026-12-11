@@ -212,15 +212,25 @@ func (s *PullRequestService) Refresh(ctx context.Context, key PullRequestKey) (P
 }
 
 // RefreshDue is Refresh for a background watcher: while a recorded failure's
-// RetryAfter still holds it returns that cached entry without contacting the forge.
+// RetryAfter still holds it returns that cached entry without contacting the forge,
+// and a successful read is reused for the polling interval so watchers that start
+// on different ticks share one forge request per branch instead of multiplying it.
 func (s *PullRequestService) RefreshDue(ctx context.Context, key PullRequestKey) (PullRequestEntry, error) {
 	entries, err := s.store.ReadPullRequests(ctx, []PullRequestKey{key})
 	if err != nil {
 		return PullRequestEntry{}, err
 	}
-	if entry, ok := entries[key]; ok && entry.RetryAfter != nil && s.now().Before(*entry.RetryAfter) {
-		entry.Stale = s.stale(key, entry, s.now())
-		return entry, nil
+	now := s.now()
+	if entry, ok := entries[key]; ok {
+		if entry.RetryAfter != nil && now.Before(*entry.RetryAfter) {
+			entry.Stale = s.stale(key, entry, now)
+			return entry, nil
+		}
+		if entry.LookupState == pullRequestLookupOK && entry.AttemptAt != nil &&
+			now.Sub(*entry.AttemptAt) < pullRequestOpenTTL {
+			entry.Stale = s.stale(key, entry, now)
+			return entry, nil
+		}
 	}
 	return s.Refresh(ctx, key)
 }
