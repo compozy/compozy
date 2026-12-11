@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import type { PanelMemberCell } from "../lib/panel-member-roster";
 import { panelReconnectDelay } from "../lib/panel-session";
@@ -12,16 +12,80 @@ interface FocusTarget {
 
 type FocusRequest = FocusTarget & { block: string } & (
     | { status: "pending"; response: Promise<boolean> }
-    | { status: "acknowledged" | "refused" }
+    | { status: "admitted" | "refused" }
   );
 
 function sameTarget(a: FocusTarget, b: FocusTarget) {
   return a.viewSession === b.viewSession && a.sessionId === b.sessionId && a.member === b.member;
 }
 
-/** The daemon holds member enrichment per view. A new frame alone must not request another. */
-export function usePanelMemberFocus(viewSession: string | undefined, selected?: PanelMemberCell) {
-  const { sendEvent, trySendEvent } = usePanelBlockHost();
+interface PendingClear {
+  target: FocusTarget;
+  retry?: () => void;
+  timer?: number;
+}
+
+/** Post before a tab jump. Only the same binding in the still-open view can retry. */
+function useClearMemberFocus(
+  viewSession: string | undefined,
+  cells: readonly PanelMemberCell[],
+  inspecting: boolean
+) {
+  const { trySendEvent } = usePanelBlockHost();
+  const pending = useRef<PendingClear | null>(null);
+
+  useLayoutEffect(() => {
+    const clear = pending.current;
+    if (!clear) return;
+    const { target } = clear;
+    const cell = cells.find(
+      entry => entry.row.id === target.member && entry.row.session_id === target.sessionId
+    );
+    if (inspecting || target.viewSession !== viewSession || !cell || !trySendEvent) {
+      window.clearTimeout(clear.timer);
+      pending.current = null;
+      return;
+    }
+    // The transport reads the latest revision. A new frame can also move the roster row.
+    clear.retry = () => void trySendEvent("focus", [{ block: cell.blockId, member: "" }]);
+  }, [cells, inspecting, trySendEvent, viewSession]);
+
+  useLayoutEffect(
+    () => () => {
+      window.clearTimeout(pending.current?.timer);
+      pending.current = null;
+    },
+    []
+  );
+
+  return (target: FocusRequest) => {
+    if (!trySendEvent || target.viewSession !== viewSession) return;
+    const clear: PendingClear = { target };
+    pending.current = clear;
+    void trySendEvent("focus", [{ block: target.block, member: "" }]).then(admitted => {
+      if (pending.current !== clear) return;
+      if (admitted) {
+        pending.current = null;
+        return;
+      }
+      clear.timer = window.setTimeout(() => {
+        if (pending.current !== clear) return;
+        pending.current = null;
+        clear.retry?.();
+      }, panelReconnectDelay(0));
+    });
+  };
+}
+
+/** HTTP 202 admits an intent. Only a subsequent panel frame supplies member enrichment. */
+export function usePanelMemberFocus(
+  viewSession: string | undefined,
+  selected: PanelMemberCell | undefined,
+  cells: readonly PanelMemberCell[],
+  inspecting: boolean
+) {
+  const { trySendEvent } = usePanelBlockHost();
+  const clear = useClearMemberFocus(viewSession, cells, inspecting);
   const latest = useRef<FocusRequest | null>(null);
   const member = selected?.row.id;
   const sessionId = selected?.row.session_id;
@@ -32,7 +96,7 @@ export function usePanelMemberFocus(viewSession: string | undefined, selected?: 
     if (!sameTarget(target, { viewSession, sessionId, member })) return;
     const previous = latest.current;
     if (previous && sameTarget(previous, target)) {
-      if (previous.status === "acknowledged") return;
+      if (previous.status === "admitted") return;
       if (previous.status === "pending") return previous;
     }
     const block = selected.blockId;
@@ -54,15 +118,15 @@ export function usePanelMemberFocus(viewSession: string | undefined, selected?: 
     const send = async (canRetry: boolean) => {
       const attempt = post(target);
       if (!attempt) return;
-      const accepted = await attempt.response;
+      const admitted = await attempt.response;
       if (disposed || latest.current !== attempt) return;
       const settled: FocusRequest = {
         ...target,
         block: attempt.block,
-        status: accepted ? "acknowledged" : "refused",
+        status: admitted ? "admitted" : "refused",
       };
       latest.current = settled;
-      if (!accepted && canRetry) {
+      if (!admitted && canRetry) {
         retry = window.setTimeout(() => {
           if (latest.current === settled) void send(false);
         }, panelReconnectDelay(0));
@@ -76,11 +140,9 @@ export function usePanelMemberFocus(viewSession: string | undefined, selected?: 
   }, [viewSession, member, sessionId]);
 
   return () => {
-    // Clear even an unacknowledged request: the server may already have applied it.
+    // A pending focus can still be admitted after Back.
     const previous = latest.current;
     latest.current = null;
-    if (previous && previous.viewSession === viewSession) {
-      sendEvent?.("focus", [{ block: previous.block, member: "" }]);
-    }
+    if (previous) clear(previous);
   };
 }
