@@ -830,16 +830,6 @@ func TestMonitorSessionTargets(t *testing.T) {
 
 		// Invariant: an orphaned row has no process and no runtime, so it reads as gone for a
 		// monitor that may observe it, and stays unknown for a scope that may not.
-		stub := &monitorTargetManagerStub{
-			reads: map[string]int{},
-			infos: map[string]*session.Info{
-				"sess-orphan": {ID: "sess-orphan", Name: "Orphan", WorkspaceID: "ws-1", ProfileID: "p",
-					State: session.StateOrphaned},
-				"sess-foreign-orphan": {ID: "sess-foreign-orphan", Name: "Foreign", WorkspaceID: "ws-2",
-					ProfileID: "p", State: session.StateOrphaned},
-			},
-		}
-		targets := monitorSessionTargets{sessions: func() any { return stub }}
 		for _, testCase := range []struct {
 			name string
 			spec monitorpkg.Spec
@@ -871,6 +861,19 @@ func TestMonitorSessionTargets(t *testing.T) {
 			t.Run(testCase.name, func(t *testing.T) {
 				t.Parallel()
 
+				// Each case owns its stub: the stub counts reads in a map the
+				// read path writes without a lock, so two parallel cases cannot
+				// share one.
+				stub := &monitorTargetManagerStub{
+					reads: map[string]int{},
+					infos: map[string]*session.Info{
+						"sess-orphan": {ID: "sess-orphan", Name: "Orphan", WorkspaceID: "ws-1", ProfileID: "p",
+							State: session.StateOrphaned},
+						"sess-foreign-orphan": {ID: "sess-foreign-orphan", Name: "Foreign", WorkspaceID: "ws-2",
+							ProfileID: "p", State: session.StateOrphaned},
+					},
+				}
+				targets := monitorSessionTargets{sessions: func() any { return stub }}
 				got := targets.ReadTargets(testutil.Context(t), testCase.spec)
 				if !slices.Equal(got, testCase.want) {
 					t.Fatalf("ReadTargets() = %+v, want %+v", got, testCase.want)
