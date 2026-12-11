@@ -649,12 +649,15 @@ describe("Swarm member inspection", () => {
       {
         type: "composer",
         title: "Message api",
-        id: "send-api",
+        text: "@api ",
+        placeholder: "Write a message",
+        id: "run-1-post-api",
         submit: {
           field: "text",
           action: {
-            id: "send-api",
+            id: "run-1-post-api",
             label: "Send",
+            fields: ["text"],
             tool: "ext__swarm__post",
             input: { swarm_id: "run-1" },
           },
@@ -676,7 +679,7 @@ describe("Swarm member inspection", () => {
   };
   const scope = { workspaceId: WORKSPACE, sessionId: "sess-lead", profile: "default" };
 
-  function mountInspector(children: ReactNode, initial: PanelTab = members) {
+  function mountInspector(children: ReactNode, initial: PanelTab = members, swarmId = "run-1") {
     const sendEvent = vi.fn();
     const escape = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -690,7 +693,7 @@ describe("Swarm member inspection", () => {
                 if (event.key === "Escape") escape();
               }}
             >
-              <MemberInspectorHost scope={scope} swarmId="run-1" available tabs={tabs}>
+              <MemberInspectorHost scope={scope} swarmId={swarmId} available tabs={tabs}>
                 {children}
               </MemberInspectorHost>
             </div>
@@ -809,6 +812,17 @@ describe("Swarm member inspection", () => {
     expect(screen.getByText("Original Swarm update")).toBeVisible();
     expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open full session" })).toBeNull();
+  });
+
+  it("Should reject a targeted composer issued by a different Swarm for the same session", async () => {
+    const user = userEvent.setup();
+    mountInspector(sessionLink(), members, "run-2");
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions for api" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open full session" })).toBeNull();
+    expect(io.transcript).not.toHaveBeenCalled();
   });
 
   it("Should keep the reused lead's current activity out of a finished Swarm", async () => {
