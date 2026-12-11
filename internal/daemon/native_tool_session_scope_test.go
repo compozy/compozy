@@ -20,6 +20,8 @@ type sessionScopeNotifyManager struct {
 	notifications int
 }
 
+var _ operatorNotificationPublisher = (*sessionScopeNotifyManager)(nil)
+
 func (m *sessionScopeNotifyManager) PublishOperatorNotification(
 	context.Context,
 	session.NotifyRequest,
