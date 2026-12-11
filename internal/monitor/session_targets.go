@@ -90,6 +90,9 @@ func defaultTargetStates() []string {
 	}
 }
 
+// DefaultTargetStates returns the states a session condition selects when none is given.
+func DefaultTargetStates() []string { return defaultTargetStates() }
+
 func selectableTargetState(state string) bool {
 	switch state {
 	case TargetStateIdle, TargetStateWaitingForInput, TargetStateWaitingForAuth, TargetStateNeedsAttention,
@@ -175,6 +178,12 @@ func targetMatched(status TargetStatus, spec Spec) bool {
 	default:
 		return slices.Contains(spec.States, status.State)
 	}
+}
+
+// EvaluateTargets marks each status and reports whether the condition holds. It is
+// exported for daemon consumers that evaluate a session condition outside a monitor.
+func EvaluateTargets(spec Spec, statuses []TargetStatus) ([]TargetStatus, bool) {
+	return evaluateTargets(spec, statuses)
 }
 
 // evaluateTargets marks each status and reports whether the condition holds.
