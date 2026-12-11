@@ -2,6 +2,8 @@ import { Button, Empty, Separator, Spinner, VirtualList } from "@compozy/ui";
 import { ArrowDown, ChevronUp, MessageSquare, RotateCcw, SearchX, X } from "@compozy/ui/icons";
 
 import { usePanelFeed, type PanelFeed } from "../../hooks/use-panel-feed";
+import { usePanelCitationTrace } from "../../hooks/use-panel-citation-trace";
+import { FeedCitationTrace } from "./feed-citation-trace";
 import type { FeedRow } from "../../lib/panel-feed";
 import type { PanelBlock } from "../../types";
 import { PanelFeedItemRow } from "./feed-item-row";
@@ -157,73 +159,85 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
   const citation = host.feedCitation?.block === block.id ? host.feedCitation?.number : undefined;
   const feed = usePanelFeed(block, host.sendEvent, citation);
   const { list, rows } = feed;
+  const trace = usePanelCitationTrace(block);
   // In a work panel only the controls and a small reading area set the minimum.
   // Size containment keeps the virtual spacer out of that intrinsic measurement.
   return (
     <div
-      className="-mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3 @min-[0px]/work-panel:min-h-auto"
+      className="relative -mx-4 flex min-h-72 min-w-0 flex-1 flex-col first:-mt-3 last:-mb-3 @min-[0px]/work-panel:min-h-auto"
       data-slot="panel-feed-block"
     >
-      <PanelFeedToolbar feed={feed} />
-      <PanelFeedFilterBar feed={feed} />
-      <MarkedBand feed={feed} />
-      {rows.length === 0 ? (
-        <FeedEmpty block={block} feed={feed} />
-      ) : (
-        <div className="relative flex min-h-0 flex-1 @min-[0px]/work-panel:min-h-24 @min-[0px]/work-panel:[contain:size]">
-          <VirtualList
-            aria-label="Feed"
-            className="min-w-0 flex-1 px-3 py-2"
-            data-testid="panel-feed-viewport"
-            header={<EarlierControl feed={feed} />}
-            list={list}
-            renderItem={(row, index) => (
-              <>
-                {row.day ? <DayDivider label={row.day} /> : null}
-                {row.unread ? (
-                  <UnreadDivider count={feed.unreadCount} onMarkRead={feed.markRead} />
-                ) : null}
-                <PanelFeedItemRow
-                  assetUrl={host.assetUrl}
-                  flashing={row.number !== null && row.number === feed.flashingNumber}
-                  highlight={feed.filters.query}
-                  marked={row.number !== null && row.number === feed.markedNumber}
-                  onCite={feed.jumpTo}
-                  onFlashEnd={feed.endFlash}
-                  onName={feed.filters.selectName}
-                  row={row}
-                  separated={separatedFrom(rows[index - 1], row)}
-                />
-              </>
-            )}
-          />
-          {block.rail ? (
-            <FeedPositionRail
-              activeKey={list.activeKey}
-              markedNumber={feed.markedNumber}
-              onJump={feed.jumpTo}
-              rows={rows}
-              visibleKeys={list.visibleKeys}
+      <div inert={trace.origin !== null} className="flex min-h-0 flex-1 flex-col">
+        <PanelFeedToolbar feed={feed} />
+        <PanelFeedFilterBar feed={feed} />
+        <MarkedBand feed={feed} />
+        {rows.length === 0 ? (
+          <FeedEmpty block={block} feed={feed} />
+        ) : (
+          <div className="relative flex min-h-0 flex-1 @min-[0px]/work-panel:min-h-24 @min-[0px]/work-panel:[contain:size]">
+            <VirtualList
+              aria-label="Feed"
+              className="min-w-0 flex-1 px-3 py-2"
+              data-testid="panel-feed-viewport"
+              header={<EarlierControl feed={feed} />}
+              list={list}
+              renderItem={(row, index) => (
+                <>
+                  {row.day ? <DayDivider label={row.day} /> : null}
+                  {row.unread ? (
+                    <UnreadDivider count={feed.unreadCount} onMarkRead={feed.markRead} />
+                  ) : null}
+                  <PanelFeedItemRow
+                    assetUrl={host.assetUrl}
+                    flashing={row.number !== null && row.number === feed.flashingNumber}
+                    highlight={feed.filters.query}
+                    marked={row.number !== null && row.number === feed.markedNumber}
+                    onCite={feed.jumpTo}
+                    onTrace={trace.actionFor(row.number)}
+                    onFlashEnd={feed.endFlash}
+                    onName={feed.filters.selectName}
+                    row={row}
+                    separated={separatedFrom(rows[index - 1], row)}
+                  />
+                </>
+              )}
             />
-          ) : null}
-          {feed.showNewest ? (
-            <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
-              <Button
-                aria-label={block.label || `Go to newest, ${list.newBelowCount} new`}
-                className="pointer-events-auto rounded-pill shadow-pop"
-                data-testid="panel-feed-go-newest"
-                onClick={feed.goToNewest}
-                size="xs"
-                type="button"
-                variant="primary"
-              >
-                <ArrowDown aria-hidden="true" className="size-3.5" />
-                <span className="tabular-nums">{block.label || `${list.newBelowCount} new`}</span>
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      )}
+            {block.rail ? (
+              <FeedPositionRail
+                activeKey={list.activeKey}
+                markedNumber={feed.markedNumber}
+                onJump={feed.jumpTo}
+                rows={rows}
+                visibleKeys={list.visibleKeys}
+              />
+            ) : null}
+            {feed.showNewest ? (
+              <div className="pointer-events-none absolute right-6 bottom-3 left-3 z-20 flex justify-center">
+                <Button
+                  aria-label={block.label || `Go to newest, ${list.newBelowCount} new`}
+                  className="pointer-events-auto rounded-pill shadow-pop"
+                  data-testid="panel-feed-go-newest"
+                  onClick={feed.goToNewest}
+                  size="xs"
+                  type="button"
+                  variant="primary"
+                >
+                  <ArrowDown aria-hidden="true" className="size-3.5" />
+                  <span className="tabular-nums">{block.label || `${list.newBelowCount} new`}</span>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+      {trace.origin !== null ? (
+        <FeedCitationTrace
+          origin={trace.origin}
+          entries={trace.entries}
+          onClose={trace.close}
+          onJump={feed.jumpTo}
+        />
+      ) : null}
     </div>
   );
 }
