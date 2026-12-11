@@ -3454,7 +3454,7 @@ func TestIsolatedSubagentRecoveryIntegration(t *testing.T) {
 			}
 			row, _, err := db.ReserveSubagent(
 				t.Context(),
-				store.SessionSubagent{
+				&store.SessionSubagent{
 					ID:                 "sub-recovery",
 					WorkspaceID:        ws,
 					ParentSessionID:    parent.ID,
