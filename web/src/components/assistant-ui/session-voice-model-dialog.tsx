@@ -27,7 +27,8 @@ export type VoiceModelDialogProps = Pick<
  * into the browser. Closing it never stops a download: the daemon keeps going in the background.
  */
 export function VoiceModelDialog({ step, model, error, accept, close }: VoiceModelDialogProps) {
-  const total = model?.totalBytes ?? 0;
+  // Unknown until the daemon answers; zero would read as an empty download.
+  const total = model?.totalBytes;
   const done = model?.downloadedBytes ?? 0;
   return (
     <Dialog open={step !== "closed"} onOpenChange={open => (open ? undefined : close())}>
@@ -36,8 +37,8 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
           <DialogTitle>Set up dictation on this device</DialogTitle>
           <DialogDescription>
             Dictation runs Whisper on this computer&apos;s graphics card. CompozyOS downloads the
-            speech model once ({megabytes(total)}) and checks every file before keeping it. Your
-            voice never leaves this device.
+            speech model once{total === undefined ? "" : ` (${megabytes(total)})`} and checks every
+            file before keeping it. Your voice never leaves this device.
           </DialogDescription>
         </DialogHeader>
         {step === "downloading" ? (
@@ -48,7 +49,11 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
             value={done}
           >
             <ProgressLabel>Downloading the speech model…</ProgressLabel>
-            <ProgressValue>{() => `${megabytes(done)} of ${megabytes(total)}`}</ProgressValue>
+            <ProgressValue>
+              {() =>
+                total === undefined ? megabytes(done) : `${megabytes(done)} of ${megabytes(total)}`
+              }
+            </ProgressValue>
           </Progress>
         ) : null}
         {step === "loading" ? (
@@ -67,7 +72,11 @@ export function VoiceModelDialog({ step, model, error, accept, close }: VoiceMod
           </Button>
           {step === "offer" || step === "failed" ? (
             <Button data-testid="composer-voice-model-accept" onClick={accept}>
-              {step === "failed" ? "Try again" : `Download ${megabytes(total)}`}
+              {step === "failed"
+                ? "Try again"
+                : total === undefined
+                  ? "Download"
+                  : `Download ${megabytes(total)}`}
             </Button>
           ) : null}
         </DialogFooter>

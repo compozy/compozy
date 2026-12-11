@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  addChunk,
   isQuiet,
-  partBytesMargin,
   isSound,
   LEVEL_SAMPLE_MS,
   newPart,
@@ -11,13 +11,12 @@ import {
   shouldCutPart,
 } from "../lib/voice-dictation-parts";
 import {
-  CHUNK_MS,
   DISCARD_UNDO_MS,
+  FALLBACK_MICROPHONE_NOTICE,
   MAX_RECORDING_MS,
   MIN_RECORDING_MS,
   microphoneErrorMessage,
-  RECORDING_BITS_PER_SECOND,
-  supportedRecordingType,
+  startRecorder,
   untranscribedMessage,
   voiceRecordingSupported,
 } from "../lib/voice-dictation-support";
@@ -27,6 +26,7 @@ import type {
   VoiceDictationOptions,
   VoiceDictationPhase,
 } from "../lib/voice-dictation-types";
+import { discardForUndo, type HeldResult } from "../lib/voice-dictation-discard";
 import { openMicrophone, savedMicrophoneId, stopTracks } from "../lib/voice-microphone";
 import { switchMicrophone } from "../lib/voice-microphone-switch";
 import { VoicePartQueue, type VoicePartQueueResult } from "../lib/voice-part-queue";
@@ -50,6 +50,7 @@ export function useVoiceDictation({
   onText,
   onProgress,
   onError,
+  onWarning,
   onNotice,
   onUntranscribed,
 }: VoiceDictationOptions): VoiceDictation {
@@ -59,7 +60,7 @@ export function useVoiceDictation({
   const [atLimit, setAtLimit] = useState(false);
   const [failedParts, setFailedParts] = useState(0);
   // Set while a finished dictation sits in the Undo window; its result waits here.
-  const heldRef = useRef<{ result: VoicePartQueueResult | null } | null>(null);
+  const heldRef = useRef<HeldResult | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const partRef = useRef<Part | null>(null);
@@ -74,19 +75,28 @@ export function useVoiceDictation({
   // Runs the cut rules from each chunk too: background tabs slow the level timer, not the chunks.
   const checkCutRef = useRef<() => void>(() => undefined);
   const microphoneLostRef = useRef(false);
+  const finishingRef = useRef<MediaRecorder | null>(null); // Finish pressed, `stop` not delivered yet
   const {
     current: pendingDiscard,
     open: openDiscard,
+    pending: discardPending,
     forget: forgetDiscard,
     settle: settlePendingDiscard,
     undo,
   } = usePendingDiscard();
   // A discarded recorder may still fire `stop` after a new dictation began; it must not touch it.
   const discardedRef = useRef(new WeakSet<MediaRecorder>());
-  const callbacksRef = useRef({ onText, onProgress, onError, onNotice, onUntranscribed });
+  const callbacksRef = useRef({
+    onText,
+    onProgress,
+    onError,
+    onWarning,
+    onNotice,
+    onUntranscribed,
+  });
   // The recorder callbacks outlive the render that created them; read the newest handlers.
   useLayoutEffect(() => {
-    callbacksRef.current = { onText, onProgress, onError, onNotice, onUntranscribed };
+    callbacksRef.current = { onText, onProgress, onError, onWarning, onNotice, onUntranscribed };
   });
 
   const resetDictationClock = useCallback(() => {
@@ -168,25 +178,18 @@ export function useVoiceDictation({
     enterPhase("recording");
   }, [elapsedNow, enterPhase, setSegment]);
 
-  /** Starts recording a new part on the open microphone. */
+  /**
+   * Starts recording a new part on the open microphone. The part becomes the current one only once
+   * its recorder started: when it cannot start, this throws and the previous part keeps recording.
+   */
   const beginPart = useCallback(
     (media: MediaStream) => {
-      const mimeType = supportedRecordingType();
-      const recorder = new MediaRecorder(media, {
-        ...(mimeType ? { mimeType } : {}),
-        audioBitsPerSecond: RECORDING_BITS_PER_SECOND,
-      });
+      // Its events arrive on a later task, after the handlers below are in place.
+      const { recorder, type } = startRecorder(media);
       const part = newPart(recorder, elapsedNow(), partQueue().open(), partQueue().token());
-      const type = recorder.mimeType || mimeType || "audio/webm";
       recorder.ondataavailable = event => {
-        if (event.data.size > 0) {
-          part.chunks.push(event.data);
-          part.bytes += event.data.size;
-        }
-        if (part.replaced || recorder.state !== "recording") return;
-        // Cut before the daemon's ceiling rather than lose the part to a 413.
-        if (maxBytes > 0 && part.bytes >= maxBytes - partBytesMargin(maxBytes)) part.cutNow = true;
-        checkCutRef.current();
+        const live = recorder.state === "recording";
+        if (addChunk(part, event.data, live, maxBytes)) checkCutRef.current();
       };
       recorder.onstop = () => {
         const recording = new Blob(part.chunks, { type });
@@ -197,6 +200,7 @@ export function useVoiceDictation({
           return;
         }
         if (recorderRef.current !== recorder) return;
+        if (finishingRef.current === recorder) finishingRef.current = null;
         if (pendingDiscard()?.recorder === recorder) {
           // The microphone went away during the Undo window: the discard simply becomes final.
           forgetDiscard();
@@ -210,8 +214,14 @@ export function useVoiceDictation({
           resetDictationClock();
           return;
         }
+        // Discarded after Finish: the audio waits for Undo, out of sight, like a finished dictation.
+        const held = heldRef.current;
         if (recordedMsRef.current < MIN_RECORDING_MS) {
           partQueue().reset();
+          if (held !== null) {
+            held.result = { text: "", parts: [], error: null, failed: 0 };
+            return;
+          }
           callbacksRef.current.onError("Nothing was recorded.");
           enterPhase("idle");
           resetDictationClock();
@@ -222,13 +232,12 @@ export function useVoiceDictation({
             "The microphone disconnected. Transcribing what was recorded."
           );
         }
-        enterPhase("transcribing");
+        if (held === null) enterPhase("transcribing");
         partQueue().addPart(part, recording, recordedMsRef.current);
         partQueue().finish();
       };
       partRef.current = part;
       recorderRef.current = recorder;
-      recorder.start(CHUNK_MS);
     },
     [
       elapsedNow,
@@ -244,15 +253,25 @@ export function useVoiceDictation({
     ]
   );
 
-  /** The new part starts before the old one stops (and the old one keeps going if it cannot). */
+  /**
+   * The new part starts before the old one stops. When it cannot start, the old one keeps going and
+   * the next attempt waits a full part length (or the next chunk near the size ceiling).
+   */
   const cutPart = useCallback(
     (part: Part, media: MediaStream) => {
       quietSinceRef.current = null;
       const endedAtMs = elapsedNow();
-      beginPart(media);
+      try {
+        beginPart(media);
+      } catch {
+        part.cutNow = false;
+        part.startedAtMs = endedAtMs;
+        return false;
+      }
       part.replaced = true;
       part.endedAtMs = endedAtMs;
       part.recorder.stop();
+      return true;
     },
     [beginPart, elapsedNow]
   );
@@ -265,7 +284,7 @@ export function useVoiceDictation({
       quietSinceRef.current = null;
       return;
     }
-    const now = Date.now();
+    const now = performance.now();
     const level = probeRef.current?.read();
     if (level !== undefined) {
       if (level > 0) part.heard = true;
@@ -325,9 +344,7 @@ export function useVoiceDictation({
           return;
         }
         if (fellBack) {
-          callbacksRef.current.onNotice?.(
-            "The chosen microphone is not available. Recording from the system default."
-          );
+          callbacksRef.current.onNotice?.(FALLBACK_MICROPHONE_NOTICE);
         }
         // Held before the recorder exists, so a recorder that fails to start still frees the mic.
         streamRef.current = media;
@@ -358,6 +375,7 @@ export function useVoiceDictation({
     watchTracks,
   ]);
 
+  const switchRequestRef = useRef(0);
   const switchToMicrophone = useCallback(
     (id: string) =>
       switchMicrophone(id, {
@@ -366,84 +384,69 @@ export function useVoiceDictation({
         phase: phaseRef,
         probe: probeRef,
         recorder: recorderRef,
+        request: switchRequestRef,
+        attempt: attemptRef,
+        cancelled: cancelledRef,
         showStream: setStream,
         watchTracks,
         cutPart,
-        onError: message => callbacksRef.current.onError(message),
+        onWarning: message => callbacksRef.current.onWarning?.(message),
+        onNotice: message => callbacksRef.current.onNotice?.(message),
       }),
     [cutPart, watchTracks]
   );
 
   const stop = useCallback(() => {
     const recorder = recorderRef.current;
-    if (recorder && recorder.state !== "inactive") recorder.stop();
+    if (!recorder || recorder.state === "inactive") return;
+    finishingRef.current = recorder;
+    recorder.stop();
   }, []);
 
-  const cancel = useCallback(() => {
-    settlePendingDiscard();
-    const current = phaseRef.current;
-    const recorder = recorderRef.current;
-    if ((current === "recording" || current === "paused") && recorder) {
-      // Keep the recorder paused instead of stopping it, so Undo can bring the recording back.
-      if (recorder.state === "recording") recorder.pause();
-      setSegment(false);
-      enterPhase("idle");
-      const finalize = () => {
-        discardedRef.current.add(recorder);
-        if (recorderRef.current === recorder) {
-          releaseMicrophone();
-          partQueue().reset();
-          resetDictationClock();
-        }
-        if (recorder.state !== "inactive") recorder.stop();
-      };
-      const restore = () => {
-        if (recorder.state === "inactive") return false;
-        enterPhase("paused");
-        return true;
-      };
-      openDiscard({ recorder, restore, finalize });
-      return;
-    }
-    if (current === "transcribing" || current === "failed") {
-      // The audio stays in the queue during the Undo window; a result that lands meanwhile waits.
-      const held: { result: VoicePartQueueResult | null } = { result: null };
-      heldRef.current = held;
-      enterPhase("idle");
-      openDiscard({
-        recorder: null,
-        restore: () => {
-          heldRef.current = null;
-          if (held.result !== null) finishRef.current(held.result);
-          else enterPhase(current);
-          return true;
+  const cancel = useCallback(
+    (onUndoEnd?: () => void): number | null => {
+      settlePendingDiscard();
+      const id = discardForUndo(
+        {
+          phase: phaseRef,
+          recorder: recorderRef,
+          finishing: finishingRef,
+          held: heldRef,
+          discarded: discardedRef,
+          finish: finishRef,
+          enterPhase,
+          setSegment,
+          releaseMicrophone,
+          reset: () => {
+            partQueue().reset();
+            resetDictationClock();
+          },
+          open: openDiscard,
         },
-        finalize: () => {
-          if (heldRef.current === held) heldRef.current = null;
-          partQueue().reset();
-          resetDictationClock();
-        },
-      });
-      return;
-    }
-    cancelledRef.current = true;
-    partQueue().reset();
-    releaseMicrophone();
-    resetDictationClock();
-    // A pending microphone request is let go: its late answer sees a newer attempt number.
-    attemptRef.current += 1;
-    enterPhase("idle");
-  }, [
-    enterPhase,
-    openDiscard,
-    partQueue,
-    releaseMicrophone,
-    resetDictationClock,
-    setSegment,
-    settlePendingDiscard,
-  ]);
+        onUndoEnd
+      );
+      if (id !== undefined) return id;
+      cancelledRef.current = true;
+      partQueue().reset();
+      releaseMicrophone();
+      resetDictationClock();
+      // A pending microphone request is let go: its late answer sees a newer attempt number.
+      attemptRef.current += 1;
+      enterPhase("idle");
+      return null;
+    },
+    [
+      enterPhase,
+      openDiscard,
+      partQueue,
+      releaseMicrophone,
+      resetDictationClock,
+      setSegment,
+      settlePendingDiscard,
+    ]
+  );
 
-  const undoCancel = useCallback(() => phaseRef.current === "idle" && undo(), [undo]);
+  const undoCancel = useCallback((id: number) => phaseRef.current === "idle" && undo(id), [undo]);
 
   const retry = useCallback(() => {
     if (phaseRef.current !== "failed") return;
@@ -488,6 +491,7 @@ export function useVoiceDictation({
     pause,
     resume,
     cancel,
+    canUndoCancel: discardPending,
     undoCancel,
     retry,
     keepTranscribed,

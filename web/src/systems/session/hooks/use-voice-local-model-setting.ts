@@ -7,6 +7,8 @@ export interface VoiceLocalModelSetting {
   model?: VoiceLocalModel;
   remove: () => void;
   removing: boolean;
+  /** Why the last removal failed; the model stays listed so the operator can try again. */
+  removeError?: string;
 }
 
 /** The on-device dictation model as the settings page shows it, with a way to free its disk space. */
@@ -17,5 +19,10 @@ export function useVoiceLocalModelSetting(): VoiceLocalModelSetting {
     mutationFn: removeVoiceLocalModel,
     onSuccess: next => queryClient.setQueryData(voiceLocalModelOptions(false).queryKey, next),
   });
-  return { model: model.data, remove: () => removal.mutate(), removing: removal.isPending };
+  return {
+    model: model.data,
+    remove: () => removal.mutate(),
+    removing: removal.isPending,
+    removeError: removal.error?.message,
+  };
 }

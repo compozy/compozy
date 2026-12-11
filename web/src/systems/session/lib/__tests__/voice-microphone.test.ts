@@ -48,12 +48,16 @@ describe("voice microphone", () => {
   });
 
   it("Should not hide a refused permission behind the fallback", async () => {
-    stubDevices({
-      getUserMedia: vi.fn(async () => {
-        throw new DOMException("denied", "NotAllowedError");
-      }),
+    const getUserMedia = vi.fn(async () => {
+      throw new DOMException("denied", "NotAllowedError");
     });
+    stubDevices({ getUserMedia });
+    saveMicrophoneId("headset");
+
     await expect(openMicrophone("headset")).rejects.toThrow("denied");
+    // A retry with the default would get the same refusal and would forget a working choice.
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(savedMicrophoneId()).toBe("headset");
   });
 
   it("Should list the system default first and every other input by name", async () => {

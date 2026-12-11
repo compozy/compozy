@@ -25,6 +25,17 @@ export function supportedRecordingType(): string | undefined {
 }
 
 /** Whether this browser can record at all: a secure context with a microphone API. */
+/** A recorder on `media`, already started, in the best supported format; throws if it cannot start. */
+export function startRecorder(media: MediaStream): { recorder: MediaRecorder; type: string } {
+  const mimeType = supportedRecordingType();
+  const recorder = new MediaRecorder(media, {
+    ...(mimeType ? { mimeType } : {}),
+    audioBitsPerSecond: RECORDING_BITS_PER_SECOND,
+  });
+  recorder.start(CHUNK_MS);
+  return { recorder, type: recorder.mimeType || mimeType || "audio/webm" };
+}
+
 export function voiceRecordingSupported(): boolean {
   return (
     typeof navigator !== "undefined" &&
@@ -32,6 +43,9 @@ export function voiceRecordingSupported(): boolean {
     typeof MediaRecorder !== "undefined"
   );
 }
+
+export const FALLBACK_MICROPHONE_NOTICE =
+  "The chosen microphone is not available. Recording from the system default.";
 
 export function microphoneErrorMessage(error: unknown): string {
   const name = error instanceof DOMException ? error.name : "";

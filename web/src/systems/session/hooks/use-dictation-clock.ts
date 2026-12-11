@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from "react";
 
 /**
- * Recorded time of a dictation. Pauses and transcription do not count, and the values live in
- * refs too because recorder callbacks read them outside React renders.
+ * Recorded time of a dictation, on the monotonic clock. Pauses and transcription do not count, and
+ * the values live in refs too because recorder callbacks read them outside React renders.
  */
 export function useDictationClock() {
   const [recordedMs, setRecordedMs] = useState(0);
@@ -13,8 +13,8 @@ export function useDictationClock() {
   /** Starts or ends a timed segment. */
   const setSegment = useCallback((running: boolean) => {
     const startedAt = segmentStartedAtRef.current;
-    if (startedAt !== null) recordedMsRef.current += Date.now() - startedAt;
-    segmentStartedAtRef.current = running ? Date.now() : null;
+    if (startedAt !== null) recordedMsRef.current += performance.now() - startedAt;
+    segmentStartedAtRef.current = running ? performance.now() : null;
     setRecordedMs(recordedMsRef.current);
     setSegmentStartedAt(segmentStartedAtRef.current);
   }, []);
@@ -28,7 +28,7 @@ export function useDictationClock() {
 
   const elapsedNow = useCallback(() => {
     const startedAt = segmentStartedAtRef.current;
-    return recordedMsRef.current + (startedAt === null ? 0 : Date.now() - startedAt);
+    return recordedMsRef.current + (startedAt === null ? 0 : performance.now() - startedAt);
   }, []);
 
   return { recordedMs, segmentStartedAt, recordedMsRef, setSegment, resetClock, elapsedNow };

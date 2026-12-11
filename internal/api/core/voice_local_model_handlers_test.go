@@ -6,9 +6,12 @@ package core_test
 // Boundary OUT: the download itself, covered by the localmodel store tests.
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -25,8 +28,14 @@ func newVoiceLocalModelEngine(t *testing.T) *gin.Engine {
 	cfg := testutil.ConfigForTest(paths)
 	cfg.Session.Voice = config.DefaultSessionVoiceConfig()
 	cfg.Session.Voice.Language = " pt "
+	store := localmodel.NewStore(t.Context(), filepath.Join(paths.HomeDir, config.VoiceModelsDirName))
+	t.Cleanup(func() {
+		if err := store.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Errorf("close voice model store: %v", err)
+		}
+	})
 	handlers := core.NewBaseHandlers(
-		&core.BaseHandlerConfig{Config: cfg, HomePaths: paths, MaskInternalErrors: false},
+		&core.BaseHandlerConfig{Config: cfg, HomePaths: paths, MaskInternalErrors: false, VoiceModels: store},
 	)
 	engine := gin.New()
 	engine.GET(contract.VoiceStatusPath, handlers.GetVoiceStatus)
@@ -67,8 +76,16 @@ func TestVoiceLocalModelHandlers(t *testing.T) {
 		t.Parallel()
 		engine := newVoiceLocalModelEngine(t)
 		path := "/api/voice/local-model/files/model/config.json"
-		if code := serveVoiceLocalModel(t, engine, http.MethodGet, path).Code; code != http.StatusConflict {
-			t.Fatalf("status = %d, want 409", code)
+		recorder := serveVoiceLocalModel(t, engine, http.MethodGet, path)
+		if recorder.Code != http.StatusConflict {
+			t.Fatalf("status = %d, want 409: %s", recorder.Code, recorder.Body.String())
+		}
+		var got contract.ErrorPayload
+		if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if !strings.Contains(got.Error, localmodel.ErrNotReady.Error()) {
+			t.Fatalf("error = %q, want %q", got.Error, localmodel.ErrNotReady)
 		}
 	})
 
@@ -79,12 +96,36 @@ func TestVoiceLocalModelHandlers(t *testing.T) {
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
 		}
+		var got contract.VoiceLocalModelResponse
+		if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if got.State != contract.VoiceLocalModelAbsent || got.DownloadedBytes != 0 {
+			t.Fatalf("model after removal = %+v, want absent with zero bytes", got)
+		}
+	})
+
+	t.Run("Should answer 500 when no model store was injected", func(t *testing.T) {
+		t.Parallel()
+		paths := testutil.NewTestHomePaths(t)
+		handlers := core.NewBaseHandlers(
+			&core.BaseHandlerConfig{Config: testutil.ConfigForTest(paths), HomePaths: paths},
+		)
+		engine := gin.New()
+		engine.GET(contract.VoiceLocalModelPath, handlers.GetVoiceLocalModel)
+		recorder := serveVoiceLocalModel(t, engine, http.MethodGet, contract.VoiceLocalModelPath)
+		if recorder.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500: %s", recorder.Code, recorder.Body.String())
+		}
 	})
 
 	t.Run("Should tell the browser engine the configured language", func(t *testing.T) {
 		t.Parallel()
 		engine := newVoiceLocalModelEngine(t)
 		recorder := serveVoiceLocalModel(t, engine, http.MethodGet, contract.VoiceStatusPath)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body.String())
+		}
 		var got contract.VoiceStatusResponse
 		if err := json.Unmarshal(recorder.Body.Bytes(), &got); err != nil {
 			t.Fatalf("decode: %v", err)

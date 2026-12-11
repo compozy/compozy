@@ -1,7 +1,8 @@
 // Suite: dictation engine choice and the on-device model setup
 // Invariant: a configured endpoint always wins; without one the browser engine is offered only where
 // WebGPU runs it, nothing is downloaded before the operator agrees, and dictation starts by itself
-// once the model is loaded, unless the operator closed the dialog meanwhile.
+// once the model is loaded, unless the operator closed the dialog or the composer stopped accepting
+// prompts meanwhile. A dialog the operator hid stays hidden whatever the setup does afterwards.
 // Boundary IN: useVoiceEngine, the voice adapter and TanStack Query.
 // Boundary OUT: the network seam (fetch) and the browser engine module.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -28,6 +29,8 @@ interface Daemon {
   endpoint: boolean;
   model: { state: string; downloaded_bytes: number; total_bytes: number; error?: string };
   downloads: number;
+  /** When set, the download request waits for it and then fails. */
+  downloadRefused?: Promise<void>;
 }
 
 function json(body: unknown, status = 200): Response {
@@ -48,6 +51,10 @@ function stubDaemon(daemon: Daemon) {
       }
       if (pathname === "/api/voice/local-model" && request.method === "POST") {
         daemon.downloads += 1;
+        if (daemon.downloadRefused !== undefined) {
+          await daemon.downloadRefused;
+          return json({ error: "disk full" }, 507);
+        }
         daemon.model = { ...daemon.model, state: "downloading" };
         return json(daemon.model, 202);
       }
@@ -172,5 +179,76 @@ describe("useVoiceEngine", () => {
     unmount();
     await act(async () => finishLoading());
     expect(onLoaded).not.toHaveBeenCalled();
+  });
+
+  it("Should keep a hidden dialog closed when the model then fails to load", async () => {
+    let failLoading = () => {};
+    engine.prepare.mockReturnValue(
+      new Promise<undefined>((_, reject) => {
+        failLoading = () => reject(new Error("WebGPU device lost"));
+      })
+    );
+    stubDaemon({ endpoint: false, model: { ...absent, state: "ready" }, downloads: 0 });
+    const { result } = renderEngine();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    act(() => result.current.offer());
+    act(() => result.current.accept());
+    act(() => result.current.close());
+    await act(async () => failLoading());
+    expect(result.current.step).toBe("closed");
+    expect(result.current.error).toBe("");
+  });
+
+  it("Should keep a hidden dialog closed when the download request then fails", async () => {
+    let refuse = () => {};
+    const daemon: Daemon = {
+      endpoint: false,
+      model: absent,
+      downloads: 0,
+      downloadRefused: new Promise<void>(resolve => {
+        refuse = resolve;
+      }),
+    };
+    stubDaemon(daemon);
+    const { result } = renderEngine();
+    await waitFor(() => expect(result.current.kind).toBe("local"));
+    act(() => result.current.offer());
+    act(() => result.current.accept());
+    await waitFor(() => expect(daemon.downloads).toBe(1));
+    act(() => result.current.close());
+    await act(async () => {
+      refuse();
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    expect(result.current.step).toBe("closed");
+  });
+
+  it("Should still show a load failure while the dialog stays open", async () => {
+    engine.prepare.mockRejectedValue(new Error("WebGPU device lost"));
+    stubDaemon({ endpoint: false, model: { ...absent, state: "ready" }, downloads: 0 });
+    const { result } = renderEngine();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    act(() => result.current.offer());
+    act(() => result.current.accept());
+    await waitFor(() => expect(result.current.step).toBe("failed"));
+    expect(result.current.error).toContain("device lost");
+  });
+
+  it("Should not start dictation when the prompt gate closed while the model loaded", async () => {
+    let finishLoading = () => {};
+    engine.prepare.mockReturnValue(
+      new Promise<undefined>(resolve => {
+        finishLoading = () => resolve(undefined);
+      })
+    );
+    stubDaemon({ endpoint: false, model: { ...absent, state: "ready" }, downloads: 0 });
+    const { result, onLoaded } = renderEngine();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    act(() => result.current.offer());
+    act(() => result.current.accept());
+    act(() => result.current.allowStart(false));
+    await act(async () => finishLoading());
+    expect(onLoaded).not.toHaveBeenCalled();
+    expect(result.current.step).toBe("closed");
   });
 });

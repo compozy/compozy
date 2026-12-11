@@ -187,7 +187,8 @@ func (t *Transcriber) requestBody(audio Audio) (io.Reader, string, error) {
 }
 
 func (t *Transcriber) decodeResponse(resp *http.Response) (string, error) {
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, t.maxReply))
+	// One byte past the bound tells a reply that fits exactly from one that was cut short.
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, t.maxReply+1))
 	if err != nil {
 		// Headers followed by a stalled body is a timeout, not a malformed reply.
 		if isTimeout(err) {
@@ -195,8 +196,15 @@ func (t *Transcriber) decodeResponse(resp *http.Response) (string, error) {
 		}
 		return "", fmt.Errorf("%w: read response: %w", ErrEndpointFailed, err)
 	}
+	oversized := int64(len(raw)) > t.maxReply
+	if oversized {
+		raw = raw[:t.maxReply]
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return "", fmt.Errorf("%w: status %d: %s", ErrEndpointFailed, resp.StatusCode, endpointMessage(raw))
+	}
+	if oversized {
+		return "", fmt.Errorf("%w: response exceeds %d bytes", ErrEndpointFailed, t.maxReply)
 	}
 	var payload struct {
 		Text *string `json:"text"`

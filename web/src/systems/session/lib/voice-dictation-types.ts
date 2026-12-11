@@ -7,6 +7,13 @@ export type VoiceDictationPhase =
   /** Recording ended but some parts could not be transcribed; their audio is kept. */
   | "failed";
 
+/**
+ * What a microphone switch ended with: the device now recording ("" for the system default), null
+ * when it failed and the previous microphone keeps recording, undefined when a newer switch or the
+ * end of the dictation made it moot.
+ */
+export type MicrophoneSwitchResult = string | null | undefined;
+
 export interface VoiceDictationOptions {
   /** Turns one recorded part into text: the configured endpoint or the on-device model. */
   transcribe: (recording: Blob, signal: AbortSignal) => Promise<string>;
@@ -15,7 +22,10 @@ export interface VoiceDictationOptions {
   onText: (text: string, parts: readonly string[]) => void;
   /** Final text of the parts transcribed so far, reported while recording continues. */
   onProgress?: (text: string, parts: readonly string[]) => void;
+  /** The dictation ended without text. */
   onError: (message: string) => void;
+  /** Something failed but the dictation keeps going, such as a microphone that could not be switched to. */
+  onWarning?: (message: string) => void;
   /** Non-error state changes worth telling the operator about. */
   onNotice?: (message: string) => void;
   /** Some parts failed; their audio is kept and the dictation waits in the `failed` phase. */
@@ -26,7 +36,10 @@ export interface VoiceDictation {
   phase: VoiceDictationPhase;
   /** Milliseconds recorded before the current segment; pauses do not count. */
   recordedMs: number;
-  /** `Date.now()` when the current recording segment began; null unless recording. */
+  /**
+   * `performance.now()` when the current recording segment began; null unless recording. Monotonic,
+   * so a system clock change neither shortens nor stretches the recording.
+   */
   segmentStartedAt: number | null;
   /**
    * True once the recording reached `MAX_RECORDING_MS`. Everything recorded is transcribed and the
@@ -41,16 +54,22 @@ export interface VoiceDictation {
   stop: () => void;
   pause: () => void;
   resume: () => void;
-  /** Discards the recording; it stays recoverable through `undoCancel` for `DISCARD_UNDO_MS`. */
-  cancel: () => void;
-  /** Brings back the last discarded recording; false once it is gone. */
-  undoCancel: () => boolean;
+  /**
+   * Discards the recording; it stays recoverable through `undoCancel` for `DISCARD_UNDO_MS`.
+   * Returns the discard's id when it can be undone, null otherwise; `onUndoEnd` runs once that
+   * discard can no longer be undone.
+   */
+  cancel: (onUndoEnd?: () => void) => number | null;
+  /** True while the discard with this id can still be undone. */
+  canUndoCancel: (id: number) => boolean;
+  /** Brings back the discard with this id; false once it is gone or a newer one replaced it. */
+  undoCancel: (id: number) => boolean;
   /** In the `failed` phase, sends the untranscribed parts again. */
   retry: () => void;
   /** In the `failed` phase, keeps the text transcribed so far and drops the failed parts. */
   keepTranscribed: () => void;
   /** Remembers the microphone and, mid-recording, moves to it after cutting the part so far. */
-  switchMicrophone: (id: string) => void;
+  switchMicrophone: (id: string) => Promise<MicrophoneSwitchResult>;
 }
 
 /** One standalone recording inside the dictation; see `voice-dictation-parts`. */
@@ -79,6 +98,8 @@ export interface Part {
 }
 
 export interface PendingDiscard {
+  /** Tells this discard apart from later ones, so an old Undo cannot restore a newer discard. */
+  id: number;
   /** The recorder kept paused for Undo; null when the discard came after recording ended. */
   recorder: MediaRecorder | null;
   timer: number;
@@ -86,4 +107,6 @@ export interface PendingDiscard {
   restore: () => boolean;
   /** Drops the recording for good. */
   finalize: () => void;
+  /** Runs once the discard can no longer be undone, however that happened. */
+  onEnd?: () => void;
 }

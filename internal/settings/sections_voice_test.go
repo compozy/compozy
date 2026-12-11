@@ -22,7 +22,7 @@ func TestGeneralSettingsVoice(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := db.Close(context.Background()); err != nil {
+			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)
 			}
 		})

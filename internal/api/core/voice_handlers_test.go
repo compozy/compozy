@@ -7,11 +7,15 @@ package core_test
 // Boundary OUT: HTTP route registration, transport body limits, and the speech-to-text engine.
 
 import (
+	"bufio"
 	"bytes"
+	"errors"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -259,6 +263,60 @@ func TestVoiceTranscriptionRouteWaitsAcrossTheBridge(t *testing.T) {
 		t.Parallel()
 		if computers.WaitsForWork(http.MethodGet, contract.VoiceStatusPath) {
 			t.Fatal("computers.WaitsForWork(GET, voice status) = true, want the usual bridge timeout")
+		}
+	})
+}
+
+func TestVoiceUploadTooLargeOverLiveConnection(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should answer 413 without waiting for a stalled chunked upload to finish", func(t *testing.T) {
+		t.Parallel()
+		voiceCfg := config.DefaultSessionVoiceConfig()
+		voiceCfg.Endpoint = "http://127.0.0.1:1/v1/audio/transcriptions"
+		voiceCfg.MaxBytes = 16
+		server := httptest.NewServer(newVoiceEngine(t, voiceCfg))
+		t.Cleanup(server.Close)
+
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		t.Cleanup(func() {
+			if err := conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				t.Errorf("close connection: %v", err)
+			}
+		})
+		const boundary = "voiceboundary"
+		part := "--" + boundary + "\r\n" +
+			"Content-Disposition: form-data; name=\"file\"; filename=\"recording.webm\"\r\n" +
+			"Content-Type: audio/webm\r\n\r\n" + strings.Repeat("a", 64)
+		// One chunk past the ceiling and no terminating chunk: the client stalls mid-upload.
+		request := "POST " + contract.VoiceTranscriptionPath + " HTTP/1.1\r\n" +
+			"Host: " + server.Listener.Addr().String() + "\r\n" +
+			"Content-Type: multipart/form-data; boundary=" + boundary + "\r\n" +
+			"Transfer-Encoding: chunked\r\n\r\n" +
+			strconv.FormatInt(int64(len(part)), 16) + "\r\n" + part + "\r\n"
+		if _, err := io.WriteString(conn, request); err != nil {
+			t.Fatalf("write request: %v", err)
+		}
+		if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			t.Fatalf("set read deadline: %v", err)
+		}
+		response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatalf("read response: %v (the 413 waited for the stalled upload)", err)
+		}
+		t.Cleanup(func() {
+			if err := response.Body.Close(); err != nil {
+				t.Errorf("close response body: %v", err)
+			}
+		})
+		if response.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Fatalf("status = %d, want 413", response.StatusCode)
+		}
+		if !response.Close {
+			t.Fatal("response must close the connection instead of draining the upload")
 		}
 	})
 }

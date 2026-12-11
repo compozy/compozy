@@ -4,34 +4,14 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/compozy/compozy/internal/api/contract"
-	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/voice/localmodel"
 	"github.com/gin-gonic/gin"
 )
 
 var errVoiceModelUnavailable = errors.New("the on-device dictation model has no storage directory")
-
-// voiceModelHolder creates the store on first use, so a daemon that never dictates never touches the disk.
-type voiceModelHolder struct {
-	once  sync.Once
-	store *localmodel.Store
-}
-
-func (h *BaseHandlers) voiceModelStore() *localmodel.Store {
-	h.voiceModel.once.Do(func() {
-		// Derived here instead of stored in HomePaths: one more field makes that struct too large
-		// to pass by value (gocritic hugeParam in its callers).
-		if home := strings.TrimSpace(h.HomePaths.HomeDir); home != "" {
-			h.voiceModel.store = localmodel.NewStore(filepath.Join(home, config.VoiceModelsDirName))
-		}
-	})
-	return h.voiceModel.store
-}
 
 func voiceLocalModelPayload(status localmodel.Status) contract.VoiceLocalModelResponse {
 	return contract.VoiceLocalModelResponse{
@@ -44,7 +24,7 @@ func voiceLocalModelPayload(status localmodel.Status) contract.VoiceLocalModelRe
 
 // GetVoiceLocalModel reports the on-device model download.
 func (h *BaseHandlers) GetVoiceLocalModel(c *gin.Context) {
-	store := h.voiceModelStore()
+	store := h.voiceModels
 	if store == nil {
 		h.respondError(c, http.StatusInternalServerError, errVoiceModelUnavailable)
 		return
@@ -54,7 +34,7 @@ func (h *BaseHandlers) GetVoiceLocalModel(c *gin.Context) {
 
 // DownloadVoiceLocalModel starts the download the user agreed to; it returns before the download ends.
 func (h *BaseHandlers) DownloadVoiceLocalModel(c *gin.Context) {
-	store := h.voiceModelStore()
+	store := h.voiceModels
 	if store == nil {
 		h.respondError(c, http.StatusInternalServerError, errVoiceModelUnavailable)
 		return
@@ -65,12 +45,12 @@ func (h *BaseHandlers) DownloadVoiceLocalModel(c *gin.Context) {
 
 // RemoveVoiceLocalModel stops a running download and frees the disk.
 func (h *BaseHandlers) RemoveVoiceLocalModel(c *gin.Context) {
-	store := h.voiceModelStore()
+	store := h.voiceModels
 	if store == nil {
 		h.respondError(c, http.StatusInternalServerError, errVoiceModelUnavailable)
 		return
 	}
-	if err := store.Remove(); err != nil {
+	if err := store.Remove(c.Request.Context()); err != nil {
 		h.respondError(c, http.StatusInternalServerError, err)
 		return
 	}
@@ -79,7 +59,7 @@ func (h *BaseHandlers) RemoveVoiceLocalModel(c *gin.Context) {
 
 // ReadVoiceLocalModelFile serves one verified model file; names outside the manifest are not found.
 func (h *BaseHandlers) ReadVoiceLocalModelFile(c *gin.Context) {
-	store := h.voiceModelStore()
+	store := h.voiceModels
 	if store == nil {
 		h.respondError(c, http.StatusInternalServerError, errVoiceModelUnavailable)
 		return

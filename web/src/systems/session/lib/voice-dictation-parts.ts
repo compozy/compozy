@@ -1,4 +1,3 @@
-import { MIN_RECORDING_MS } from "./voice-dictation-support";
 import type { Part } from "./voice-dictation-types";
 
 /**
@@ -147,18 +146,30 @@ export function newPart(
   };
 }
 
-/** Shorter tails after a cut are never sent: they start in a pause and hold no whole word. */
+/** Keeps a recorded chunk; true when the cut rules should run now, as for a live part. */
+export function addChunk(part: Part, data: Blob, live: boolean, maxBytes: number): boolean {
+  if (data.size > 0) {
+    part.chunks.push(data);
+    part.bytes += data.size;
+  }
+  if (part.replaced || !live) return false;
+  // Cut before the daemon's ceiling rather than lose the part to a 413.
+  if (maxBytes > 0 && part.bytes >= maxBytes - partBytesMargin(maxBytes)) part.cutNow = true;
+  return true;
+}
+
+/** A last part shorter than this is never sent: it starts in a pause and holds no whole word. */
 export const MIN_TAIL_MS = 500;
 
 /**
- * A part is skipped when it is empty, never rose above silence, or is a tail too short for a word;
- * Whisper turns such a tail (a click, a breath) into "Thank you.". Other speech is always sent.
+ * A part is skipped when it is empty, measurably silent, or the last part and too short for a
+ * word; Whisper turns such a tail (a click, a breath) into "Thank you.". A part cut while recording
+ * went on (a microphone switch can cut one early) and any part whose level could not be measured
+ * are always sent.
  */
 export function partWorthSending(part: Part, size: number, endedAtMs: number): boolean {
   const silent = part.heard && !part.voiced;
-  const ms = endedAtMs - part.startedAtMs;
-  const tail = part.index > 0;
-  const crumb = tail && ms < MIN_TAIL_MS;
-  const sliver = tail && ms < MIN_RECORDING_MS && !part.voiced;
-  return size > 0 && !silent && !crumb && !sliver;
+  const tail = part.index > 0 && !part.replaced;
+  const crumb = tail && endedAtMs - part.startedAtMs < MIN_TAIL_MS;
+  return size > 0 && !silent && !crumb;
 }

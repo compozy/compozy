@@ -213,6 +213,40 @@ func TestTranscriberTranscribe(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should reject a valid reply followed by bytes past MaxResponseBytes and keep one that fits",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range []struct {
+				reply   string
+				want    string
+				wantErr bool
+			}{
+				{reply: `{"text":"ok"}X`, wantErr: true},
+				{reply: `{"text":"ok"}`, want: "ok"},
+			} {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					writeReply(t, w, tc.reply)
+				}))
+				t.Cleanup(server.Close)
+				transcriber, err := NewTranscriber(server.URL, WithModel("whisper-1"), WithMaxResponseBytes(13))
+				if err != nil {
+					t.Fatalf("NewTranscriber() error = %v", err)
+				}
+				got, err := transcriber.Transcribe(t.Context(), Audio{Data: []byte("x")})
+				if tc.wantErr {
+					if !errors.Is(err, ErrEndpointFailed) {
+						t.Fatalf("Transcribe(%q) = %q, %v; want ErrEndpointFailed", tc.reply, got, err)
+					}
+					continue
+				}
+				if err != nil || got != tc.want {
+					t.Fatalf("Transcribe(%q) = %q, %v; want %q", tc.reply, got, err, tc.want)
+				}
+			}
+		},
+	)
+
 	t.Run("Should reject a success reply without a text field", func(t *testing.T) {
 		t.Parallel()
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

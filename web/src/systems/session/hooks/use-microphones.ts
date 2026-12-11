@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import type { MicrophoneSwitchResult } from "../lib/voice-dictation-types";
 import { listMicrophones, type MicrophoneOption, savedMicrophoneId } from "../lib/voice-microphone";
 
 export interface Microphones {
@@ -10,7 +11,10 @@ export interface Microphones {
 }
 
 /** The microphones to offer while recording, refreshed when a device is plugged in or removed. */
-export function useMicrophones(active: boolean, switchTo: (id: string) => void): Microphones {
+export function useMicrophones(
+  active: boolean,
+  switchTo: (id: string) => Promise<MicrophoneSwitchResult>
+): Microphones {
   const [options, setOptions] = useState<MicrophoneOption[]>([]);
   const [selectedId, setSelectedId] = useState(savedMicrophoneId);
 
@@ -38,10 +42,15 @@ export function useMicrophones(active: boolean, switchTo: (id: string) => void):
 
   const select = useCallback(
     (id: string) => {
+      const previous = selectedId;
       setSelectedId(id);
-      switchTo(id);
+      // Show the microphone that records now: the default after a fallback, the old one on failure.
+      void switchTo(id).then(applied => {
+        if (applied === undefined) return;
+        setSelectedId(applied ?? previous);
+      });
     },
-    [switchTo]
+    [selectedId, switchTo]
   );
   return { options, selectedId, select };
 }

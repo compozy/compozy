@@ -8530,12 +8530,15 @@ describe("SessionThread composer dictation", () => {
     composerAui = null;
     // Recordings under a second are dropped, so the clock must move between start and finish.
     vi.useFakeTimers({ toFake: ["Date"] });
+    // Recorded time runs on the monotonic clock; here it follows the fake system clock.
+    vi.spyOn(performance, "now").mockImplementation(() => Date.now());
     sessionStore.trigger.composerDraftDiscarded({ sessionId: primarySessionFixture.id });
     sessionStore.trigger.firstPromptSent({ sessionId: primarySessionFixture.id });
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.mocked(performance.now).mockRestore();
     vi.unstubAllGlobals();
     Reflect.deleteProperty(navigator, "mediaDevices");
     act(() => {
@@ -8807,6 +8810,10 @@ describe("SessionThread composer dictation", () => {
 describe("SessionThread composer dictation in parts", () => {
   const trackStop = vi.fn();
   let recorder: { emitChunk: () => void } | null = null;
+  /** Recorders that will refuse to start, like a device that stopped answering. */
+  let failingStarts = 0;
+  /** While set, `stop` delivers its last chunk at once and `onstop` only when flushed. */
+  let deferredStops: (() => void)[] | null = null;
 
   class LiveMediaRecorder {
     static isTypeSupported = (type: string) => type.startsWith("audio/webm");
@@ -8814,14 +8821,22 @@ describe("SessionThread composer dictation in parts", () => {
     mimeType = "audio/webm;codecs=opus";
     ondataavailable: ((event: { data: Blob }) => void) | null = null;
     onstop: (() => void) | null = null;
-    constructor() {
-      recorder = this;
+    /** The recording's bytes name its microphone, so a test can tell the uploads apart. */
+    private readonly source: string;
+    constructor(stream?: MediaStream) {
+      this.source = stream?.getTracks?.()[0]?.label ?? "";
     }
     start() {
+      if (failingStarts > 0) {
+        failingStarts -= 1;
+        throw new DOMException("The recorder could not start.", "NotSupportedError");
+      }
       this.state = "recording";
+      recorder = this;
     }
     emitChunk() {
-      this.ondataavailable?.({ data: new Blob(["opus-chunk"], { type: this.mimeType }) });
+      const bytes = this.source === "" ? "opus-chunk" : `opus-${this.source}`;
+      this.ondataavailable?.({ data: new Blob([bytes], { type: this.mimeType }) });
     }
     pause() {
       this.state = "paused";
@@ -8835,7 +8850,8 @@ describe("SessionThread composer dictation in parts", () => {
     stop() {
       this.state = "inactive";
       this.emitChunk();
-      this.onstop?.();
+      if (deferredStops !== null) deferredStops.push(() => this.onstop?.());
+      else this.onstop?.();
     }
   }
 
@@ -8843,6 +8859,19 @@ describe("SessionThread composer dictation in parts", () => {
     return fetchMock.mock.calls.filter(
       ([input]) => getPathname(input) === "/api/voice/transcriptions"
     ).length;
+  }
+
+  /** The audio of each transcription request, in request order. */
+  async function uploadedRecordings(fetchMock: ReturnType<typeof createFetchMock>) {
+    const requests = fetchMock.mock.calls
+      .filter(([input]) => getPathname(input) === "/api/voice/transcriptions")
+      .map(([input]) => input as Request);
+    return Promise.all(
+      requests.map(async request => {
+        const form = await request.clone().formData();
+        return (form.get("file") as Blob).text();
+      })
+    );
   }
 
   /** Lets recorded time pass, then delivers one recorded chunk. */
@@ -8868,8 +8897,12 @@ describe("SessionThread composer dictation in parts", () => {
   beforeEach(() => {
     composerAui = null;
     recorder = null;
+    failingStarts = 0;
+    deferredStops = null;
     trackStop.mockClear();
     vi.useFakeTimers({ toFake: ["Date"] });
+    // Recorded time runs on the monotonic clock; here it follows the fake system clock.
+    vi.spyOn(performance, "now").mockImplementation(() => Date.now());
     vi.stubGlobal("MediaRecorder", LiveMediaRecorder);
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
@@ -8883,6 +8916,7 @@ describe("SessionThread composer dictation in parts", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.mocked(performance.now).mockRestore();
     vi.unstubAllGlobals();
     Reflect.deleteProperty(navigator, "mediaDevices");
     act(() => {
@@ -9063,7 +9097,8 @@ describe("SessionThread composer dictation in parts", () => {
     expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte dois");
     act(() => requireComposerAui().composer.setText("Por favor, parte dois editada"));
 
-    speakFor(500);
+    // A last part under half a second holds no word and is not sent.
+    speakFor(300);
     await user.click(screen.getByTestId("composer-voice-done"));
     await waitFor(() =>
       expect(requireComposerAui().composer.getState().text).toBe(
@@ -9168,6 +9203,240 @@ describe("SessionThread composer dictation in parts", () => {
         expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um parte dois")
       );
       expect(transcriptionCalls(fetchMock)).toBe(2);
+      // Each upload holds only what its own microphone recorded, in recording order.
+      const [laptopPart, headsetPart] = await uploadedRecordings(fetchMock);
+      expect(laptopPart).toMatch(/^(opus-Laptop Microphone)+$/);
+      expect(headsetPart).toMatch(/^(opus-Headset Microphone)+$/);
+      expect(headsetStop).toHaveBeenCalled();
+    } finally {
+      window.localStorage.removeItem(MICROPHONE_STORAGE_KEY);
+    }
+  });
+
+  /** A laptop microphone as the default and a headset whose request the test controls. */
+  function stubTwoMicrophones(openHeadset: () => Promise<MediaStream>) {
+    const laptopStop = vi.fn();
+    const getUserMedia = vi.fn(async (constraints?: MediaStreamConstraints) => {
+      const audio = constraints?.audio as MediaTrackConstraints;
+      if (audio.deviceId !== undefined) return openHeadset();
+      return {
+        getTracks: () => [{ label: "Laptop Microphone", stop: laptopStop, onended: null }],
+      } as unknown as MediaStream;
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia,
+        enumerateDevices: vi.fn(async () => [
+          { kind: "audioinput", deviceId: "laptop", label: "Laptop Microphone" },
+          { kind: "audioinput", deviceId: "headset", label: "Headset Microphone" },
+        ]),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    return { getUserMedia, laptopStop };
+  }
+
+  async function chooseHeadset(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByTestId("composer-voice-microphone"));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Headset Microphone" }));
+  }
+
+  it("Should leave a newer dictation alone when an older discard's Undo is clicked", async () => {
+    const info = vi.spyOn(toast, "info").mockReturnValue("toast");
+    const { user } = await startDictation(["parte um", "parte dois", "parte três"]);
+    speakFor(29_000);
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
+    );
+    await user.keyboard("{Escape}");
+    const [, options] = info.mock.calls.at(-1) ?? [];
+    const olderUndo = (options as { action: { onClick: () => void } }).action;
+
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+    speakFor(29_000);
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte dois")
+    );
+
+    act(() => olderUndo.onClick());
+    expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte dois");
+    expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
+
+    speakFor(3_000);
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte dois parte três")
+    );
+  });
+
+  it("Should take the Undo action away once the discard became final", async () => {
+    vi.spyOn(toast, "info").mockReturnValue("discard-toast");
+    const dismiss = vi.spyOn(toast, "dismiss");
+    const { user } = await startDictation(["parte um"]);
+    speakFor(3_000);
+    await user.keyboard("{Escape}");
+    expect(dismiss).not.toHaveBeenCalledWith("discard-toast");
+
+    // A new dictation makes the earlier discard final, whatever the toast's own timer says.
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+    expect(dismiss).toHaveBeenCalledWith("discard-toast");
+  });
+
+  it("Should keep the audio for Undo when discarded right after Finish", async () => {
+    const info = vi.spyOn(toast, "info").mockReturnValue("toast");
+    const { user } = await startDictation(["ditado final"]);
+    speakFor(3_000);
+    deferredStops = [];
+    await user.click(screen.getByTestId("composer-voice-done"));
+    // The recorder has not delivered `stop` yet when the operator discards.
+    await user.keyboard("{Escape}");
+    const pending = deferredStops;
+    deferredStops = null;
+    act(() => {
+      for (const deliver of pending) deliver();
+    });
+    expect(requireComposerAui().composer.getState().text).toBe("Por favor,");
+
+    const [, options] = info.mock.calls.at(-1) ?? [];
+    act(() => (options as { action: { onClick: () => void } }).action.onClick());
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, ditado final")
+    );
+  });
+
+  it("Should not send the draft while Enter is held after finishing", async () => {
+    let open = () => {};
+    const gate = new Promise<void>(resolve => {
+      open = () => resolve();
+    });
+    const fetchMock = createFetchMock({
+      voiceTranscripts: ["ditado final"],
+      voiceGate: () => gate,
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const user = userEvent.setup();
+    renderComposer({});
+    const input = await screen.findByTestId("composer-input");
+    act(() => requireComposerAui().composer.setText("Por favor,"));
+    await user.click(await screen.findByTestId("composer-voice-button"));
+    await screen.findByTestId("composer-voice-recording");
+    speakFor(3_000);
+
+    // With a running session the composer queues or steers on any Enter it receives.
+    const reachedComposer = vi.fn();
+    input.addEventListener("keydown", event => {
+      if (event.key === "Enter") reachedComposer(event.repeat);
+    });
+    fireEvent.keyDown(input, { key: "Enter" });
+    for (let i = 0; i < 3; i += 1) fireEvent.keyDown(input, { key: "Enter", repeat: true });
+    expect(reachedComposer).not.toHaveBeenCalled();
+    await act(async () => {
+      open();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, ditado final")
+    );
+    expect(fetchMock.mock.calls.some(([input]) => getPathname(input).endsWith("/prompt"))).toBe(
+      false
+    );
+  });
+
+  it("Should let Enter press a focused composer button while recording", async () => {
+    const { user } = await startDictation(["ditado"]);
+    speakFor(1_500);
+    screen.getByTestId("composer-voice-pause").focus();
+
+    await user.keyboard("{Enter}");
+
+    expect(screen.getByTestId("composer-voice-resume")).toBeInTheDocument();
+    expect(screen.queryByTestId("composer-voice-busy")).not.toBeInTheDocument();
+  });
+
+  it("Should keep recording on the current part when the next one cannot start", async () => {
+    const { fetchMock, user } = await startDictation(["parte um inteira"]);
+    failingStarts = 1;
+    speakFor(29_000);
+    expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
+    expect(transcriptionCalls(fetchMock)).toBe(0);
+
+    speakFor(1_000);
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await waitFor(() =>
+      expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um inteira")
+    );
+    expect(transcriptionCalls(fetchMock)).toBe(1);
+  });
+
+  it("Should not repeat shown text when switching to a blocked microphone", async () => {
+    const error = vi.spyOn(toast, "error").mockReturnValue("toast");
+    stubTwoMicrophones(async () => {
+      throw new DOMException("Permission denied", "NotAllowedError");
+    });
+    try {
+      const { user } = await startDictation(["parte um", "parte dois"]);
+      speakFor(29_000);
+      await waitFor(() =>
+        expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um")
+      );
+
+      await chooseHeadset(user);
+      await waitFor(() => expect(error).toHaveBeenCalled());
+      expect(screen.getByTestId("composer-voice-recording")).toBeInTheDocument();
+      await user.click(screen.getByTestId("composer-voice-microphone"));
+      expect(
+        await screen.findByRole("menuitemradio", { name: "Headset Microphone" })
+      ).not.toBeChecked();
+      await user.click(screen.getByTestId("composer-voice-microphone"));
+
+      speakFor(3_000);
+      await user.click(screen.getByTestId("composer-voice-done"));
+      await waitFor(() =>
+        expect(requireComposerAui().composer.getState().text).toBe("Por favor, parte um parte dois")
+      );
+      expect(window.localStorage.getItem(MICROPHONE_STORAGE_KEY)).toBeNull();
+    } finally {
+      window.localStorage.removeItem(MICROPHONE_STORAGE_KEY);
+    }
+  });
+
+  it("Should not record from a microphone granted after the composer closed", async () => {
+    const headsetStop = vi.fn();
+    let grant: (stream: MediaStream) => void = () => {};
+    stubTwoMicrophones(
+      () =>
+        new Promise<MediaStream>(resolve => {
+          grant = resolve;
+        })
+    );
+    try {
+      const fetchMock = createFetchMock({ voiceTranscripts: ["parte um"] });
+      vi.stubGlobal("fetch", fetchMock);
+      const user = userEvent.setup();
+      const view = renderComposer({});
+      await screen.findByTestId("composer-input");
+      await user.click(await screen.findByTestId("composer-voice-button"));
+      await screen.findByTestId("composer-voice-recording");
+      speakFor(3_000);
+      // The recorder that unmount stops delivers `stop` only later, as a real one does.
+      deferredStops = [];
+      await chooseHeadset(user);
+      const before = recorder;
+
+      view.unmount();
+      await act(async () => {
+        grant({
+          getTracks: () => [{ label: "Headset Microphone", stop: headsetStop, onended: null }],
+        } as unknown as MediaStream);
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+
+      expect(recorder).toBe(before);
       expect(headsetStop).toHaveBeenCalled();
     } finally {
       window.localStorage.removeItem(MICROPHONE_STORAGE_KEY);

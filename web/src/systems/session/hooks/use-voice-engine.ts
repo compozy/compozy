@@ -33,6 +33,11 @@ export interface VoiceEngine {
   /** Downloads the model the operator agreed to, then loads it into the browser. */
   accept: () => void;
   close: () => void;
+  /**
+   * Whether the composer accepts prompts now. A model that finishes loading while it does not
+   * leaves dictation idle instead of opening the microphone.
+   */
+  allowStart: (allowed: boolean) => void;
 }
 
 /**
@@ -59,6 +64,12 @@ export function useVoiceEngine(
 
   /** A dialog closed while loading means the operator moved on: dictation must not start by itself. */
   const waitingRef = useRef(false);
+  const startAllowedRef = useRef(true);
+  /**
+   * Each accept starts an attempt and each close dismisses it. A load or download request that
+   * settles after its attempt was dismissed must not reopen the dialog the operator hid.
+   */
+  const attemptRef = useRef(0);
   // Leaving the composer while the model loads must not start a recording nobody can see.
   useEffect(
     () => () => {
@@ -67,14 +78,16 @@ export function useVoiceEngine(
     []
   );
   const loadEngine = useCallback(() => {
+    const attempt = attemptRef.current;
     waitingRef.current = true;
     prepareLocalEngine().then(
       () => {
-        setStep("closed");
-        if (waitingRef.current) onLoaded();
+        if (attempt === attemptRef.current) setStep("closed");
+        if (waitingRef.current && startAllowedRef.current) onLoaded();
         waitingRef.current = false;
       },
       (cause: unknown) => {
+        if (attempt !== attemptRef.current) return;
         setError(cause instanceof Error ? cause.message : String(cause));
         setStep("failed");
       }
@@ -92,6 +105,8 @@ export function useVoiceEngine(
   const shownError = downloadFailed ? (model.data?.error ?? "") : error;
 
   const accept = useCallback(() => {
+    attemptRef.current += 1;
+    const attempt = attemptRef.current;
     setError("");
     if (state === "ready") {
       setStep("loading");
@@ -100,8 +115,10 @@ export function useVoiceEngine(
     }
     setStep("downloading");
     downloadVoiceLocalModel().then(
+      // The download runs on the daemon whether or not the dialog is still open.
       next => queryClient.setQueryData(voiceLocalModelOptions(true).queryKey, next),
       (cause: unknown) => {
+        if (attempt !== attemptRef.current) return;
         setError(cause instanceof Error ? cause.message : String(cause));
         setStep("failed");
       }
@@ -128,8 +145,12 @@ export function useVoiceEngine(
     offer: useCallback(() => setStep("offer"), []),
     accept,
     close: useCallback(() => {
+      attemptRef.current += 1;
       waitingRef.current = false;
       setStep("closed");
+    }, []),
+    allowStart: useCallback((allowed: boolean) => {
+      startAllowedRef.current = allowed;
     }, []),
   };
 }

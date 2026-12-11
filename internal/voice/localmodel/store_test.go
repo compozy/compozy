@@ -1,6 +1,7 @@
 package localmodel
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -8,10 +9,42 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func newTestStore(t *testing.T, dir string, opts ...Option) *Store {
+	t.Helper()
+	store := NewStore(t.Context(), dir, opts...)
+	t.Cleanup(func() {
+		if err := store.Close(context.WithoutCancel(t.Context())); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	return store
+}
+
+func writeBody(t *testing.T, w http.ResponseWriter, body string) {
+	t.Helper()
+	if _, err := w.Write([]byte(body)); err != nil {
+		t.Errorf("write fixture %q: %v", body, err)
+	}
+}
+
+// blockingTransport holds every request until release closes, ignoring cancellation, so a
+// download outlives the context that should stop it.
+type blockingTransport struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	b.entered <- struct{}{}
+	<-b.release
+	return nil, req.Context().Err()
+}
 
 func fixture(t *testing.T, name, body string, server *httptest.Server) File {
 	t.Helper()
@@ -39,14 +72,14 @@ func TestStore(t *testing.T) {
 		t.Parallel()
 		bodies := map[string]string{"/model/config.json": `{"a":1}`, "/runtime/ort.wasm": "wasm-bytes"}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte(bodies[r.URL.Path]))
+			writeBody(t, w, bodies[r.URL.Path])
 		}))
 		t.Cleanup(server.Close)
 		files := []File{
 			fixture(t, "model/config.json", bodies["/model/config.json"], server),
 			fixture(t, "runtime/ort.wasm", bodies["/runtime/ort.wasm"], server),
 		}
-		store := NewStore(t.TempDir(), WithFiles(files), WithHTTPClient(server.Client()))
+		store := newTestStore(t, t.TempDir(), WithFiles(files), WithHTTPClient(server.Client()))
 		if got := store.Status(); got.State != StateAbsent || got.Total != 17 {
 			t.Fatalf("initial status = %+v, want absent with total 17", got)
 		}
@@ -62,7 +95,11 @@ func TestStore(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Path() error = %v", err)
 		}
-		if raw, _ := os.ReadFile(path); string(raw) != `{"a":1}` {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read stored file: %v", err)
+		}
+		if string(raw) != `{"a":1}` {
 			t.Fatalf("stored file = %q", raw)
 		}
 		for _, name := range []string{"model/../complete", "complete", "model/other.json"} {
@@ -70,7 +107,11 @@ func TestStore(t *testing.T) {
 				t.Fatalf("Path(%q) error = %v, want ErrNotExist", name, err)
 			}
 		}
-		if reopened := NewStore(filepath.Dir(store.dir), WithFiles(files)); reopened.Status().State != StateReady {
+		if reopened := newTestStore(
+			t,
+			filepath.Dir(store.dir),
+			WithFiles(files),
+		); reopened.Status().State != StateReady {
 			t.Fatal("a new store over the same directory must find the model ready")
 		}
 	})
@@ -78,15 +119,15 @@ func TestStore(t *testing.T) {
 	t.Run("Should refuse a file whose content does not match the pinned digest", func(t *testing.T) {
 		t.Parallel()
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte("tampered"))
+			writeBody(t, w, "tampered")
 		}))
 		t.Cleanup(server.Close)
 		file := fixture(t, "model/config.json", "original", server)
-		store := NewStore(t.TempDir(), WithFiles([]File{file}), WithHTTPClient(server.Client()))
+		store := newTestStore(t, t.TempDir(), WithFiles([]File{file}), WithHTTPClient(server.Client()))
 		store.Start()
 		status := waitFor(t, store, StateFailed)
-		if status.Error == "" {
-			t.Fatal("failed status must say why")
+		if !strings.Contains(status.Error, "content does not match the pinned digest") {
+			t.Fatalf("failed status error = %q, want the digest mismatch", status.Error)
 		}
 		target := filepath.Join(store.dir, "model", "config.json")
 		for _, path := range []string{target, target + ".partial"} {
@@ -107,11 +148,11 @@ func TestStore(t *testing.T) {
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
-			_, _ = w.Write([]byte(r.URL.Path))
+			writeBody(t, w, r.URL.Path)
 		}))
 		t.Cleanup(server.Close)
 		files := []File{fixture(t, "a", "/a", server), fixture(t, "b", "/b", server)}
-		store := NewStore(t.TempDir(), WithFiles(files), WithHTTPClient(server.Client()))
+		store := newTestStore(t, t.TempDir(), WithFiles(files), WithHTTPClient(server.Client()))
 		store.Start()
 		waitFor(t, store, StateFailed)
 		fail.Store(false)
@@ -120,7 +161,7 @@ func TestStore(t *testing.T) {
 		if got := requests.Load(); got != 3 {
 			t.Fatalf("requests = %d, want 3 (a once, b twice)", got)
 		}
-		if err := store.Remove(); err != nil {
+		if err := store.Remove(t.Context()); err != nil {
 			t.Fatalf("Remove() error = %v", err)
 		}
 		if got := store.Status(); got.State != StateAbsent {
@@ -128,6 +169,88 @@ func TestStore(t *testing.T) {
 		}
 		if _, err := os.Stat(store.dir); !os.IsNotExist(err) {
 			t.Fatal("Remove() must delete the model directory")
+		}
+	})
+
+	t.Run("Should not start a download while a removal is in progress", func(t *testing.T) {
+		t.Parallel()
+		var requests atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests.Add(1)
+			writeBody(t, w, r.URL.Path)
+		}))
+		t.Cleanup(server.Close)
+		store := newTestStore(t, t.TempDir(), WithFiles([]File{fixture(t, "a", "/a", server)}),
+			WithHTTPClient(server.Client()))
+		store.beforeRemoveFiles = func() {
+			store.Start()
+			if got := store.Status(); got.State == StateDownloading {
+				t.Errorf("Start() during Remove() began a download: %+v", got)
+			}
+		}
+		if err := store.Remove(t.Context()); err != nil {
+			t.Fatalf("Remove() error = %v", err)
+		}
+		if got := requests.Load(); got != 0 {
+			t.Fatalf("requests = %d, want none while removing", got)
+		}
+		store.beforeRemoveFiles = nil
+		store.Start()
+		waitFor(t, store, StateReady)
+	})
+
+	t.Run("Should stop waiting for the download when the removal context ends", func(t *testing.T) {
+		t.Parallel()
+		transport := &blockingTransport{entered: make(chan struct{}, 1), release: make(chan struct{})}
+		store := newTestStore(t, t.TempDir(), WithFiles([]File{{Name: "a", URL: "http://model.test/a", Size: 1}}),
+			WithHTTPClient(&http.Client{Transport: transport}))
+		store.Start()
+		<-transport.entered
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := store.Remove(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Remove() error = %v, want context.Canceled", err)
+		}
+		close(transport.release)
+		waitFor(t, store, StateAbsent)
+	})
+
+	t.Run("Should stop a running download on Close and refuse to start again", func(t *testing.T) {
+		t.Parallel()
+		entered := make(chan struct{}, 1)
+		server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			entered <- struct{}{}
+			<-r.Context().Done()
+		}))
+		t.Cleanup(server.Close)
+		store := NewStore(t.Context(), t.TempDir(), WithFiles([]File{fixture(t, "a", "/a", server)}),
+			WithHTTPClient(server.Client()))
+		store.Start()
+		<-entered
+		if err := store.Close(t.Context()); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+		if got := store.Status(); got.State != StateAbsent {
+			t.Fatalf("status after Close = %+v, want absent", got)
+		}
+		store.Start()
+		if got := store.Status(); got.State != StateAbsent {
+			t.Fatalf("Start() after Close changed the state: %+v", got)
+		}
+	})
+
+	t.Run("Should fail a file that exceeds the configured timeout", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done()
+		}))
+		t.Cleanup(server.Close)
+		store := newTestStore(t, t.TempDir(), WithFiles([]File{fixture(t, "a", "/a", server)}),
+			WithHTTPClient(server.Client()), WithFileTimeout(50*time.Millisecond))
+		store.Start()
+		status := waitFor(t, store, StateFailed)
+		if !strings.Contains(status.Error, context.DeadlineExceeded.Error()) {
+			t.Fatalf("failed status error = %q, want the file timeout", status.Error)
 		}
 	})
 

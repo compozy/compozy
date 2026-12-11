@@ -54,6 +54,10 @@ func (h *BaseHandlers) TranscribeVoice(c *gin.Context) {
 	}
 	audio, err := readVoiceUpload(c, cfg.MaxBytes)
 	if err != nil {
+		if errors.Is(err, errVoiceTooLarge) && c.Request.ProtoMajor == 1 {
+			// Otherwise net/http drains the unread upload before replying, and a stalled one holds the 413.
+			c.Header("Connection", "close")
+		}
 		h.respondError(c, statusForVoiceError(err), fmt.Errorf("read voice recording: %w", err))
 		return
 	}

@@ -1,8 +1,9 @@
 import type { Dispatch, SetStateAction } from "react";
 
-import { useVoiceLocalModelSetting } from "@/systems/session/hooks/use-voice-local-model-setting";
+import { SessionVoiceLocalModelRow } from "@/systems/session/components/session-voice-local-model-row";
+import { useVoiceLocalModelSetting } from "@/systems/session";
 import { SettingRow, SettingsGroup, type SettingsGeneralSection } from "@/systems/settings";
-import { Button, Input, NativeSelect, NativeSelectOption } from "@compozy/ui";
+import { Input, NativeSelect, NativeSelectOption } from "@compozy/ui";
 
 type GeneralConfig = SettingsGeneralSection["config"];
 type VoiceConfig = NonNullable<GeneralConfig["voice"]>;
@@ -52,18 +53,21 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
 
   return (
     <SettingsGroup
+      className="@container/voice"
       data-testid="settings-page-general-voice"
       description="Without an endpoint, the composer microphone runs Whisper in this browser after a one-time download you approve. With one, recordings go to a speech-to-text service you run, such as a local whisper.cpp server. No agent or model tokens are used."
       title="Voice dictation"
     >
       <SettingRow
+        // A URL needs room: in a narrow pane the field moves under its label and takes the row.
+        className="@max-xl/voice:flex-col @max-xl/voice:items-stretch [&>div:last-child]:max-w-full"
         data-testid="settings-page-general-voice-endpoint"
         help="Applies after CompozyOS restarts. Leave empty to transcribe on this device."
         description="OpenAI-compatible /v1/audio/transcriptions URL."
         label="Speech-to-text endpoint"
         control={
           <Input
-            className="w-80 font-mono"
+            className="w-80 max-w-full font-mono @max-xl/voice:w-full"
             data-testid="settings-page-general-voice-endpoint-input"
             disabled={disabled}
             onChange={event => update({ endpoint: event.target.value })}
@@ -114,39 +118,15 @@ export function VoiceDictationSection({ draft, setDraft, disabled = false }: Voi
   );
 }
 
-function megabytes(bytes: number): string {
-  return `${Math.round(bytes / 1_000_000).toLocaleString()} MB`;
-}
-
-/** The on-device model lives on this daemon; removing it frees the disk until the next dictation. */
+/** Reads the on-device model from the daemon for the settings row. */
 function LocalModelRow() {
-  const { model, remove, removing } = useVoiceLocalModelSetting();
-  if (model === undefined || model.state === "absent") return null;
-  const label =
-    model.state === "ready"
-      ? `Downloaded, ${megabytes(model.totalBytes)}`
-      : model.state === "downloading"
-        ? `Downloading, ${megabytes(model.downloadedBytes)} of ${megabytes(model.totalBytes)}`
-        : "Download failed";
+  const { model, remove, removing, removeError } = useVoiceLocalModelSetting();
   return (
-    <SettingRow
-      data-testid="settings-page-general-voice-local-model"
-      description="Whisper large-v3 turbo, used for dictation when no endpoint is set."
-      label="On-device model"
-      control={
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-muted-foreground tabular-nums">{label}</span>
-          <Button
-            data-testid="settings-page-general-voice-local-model-remove"
-            disabled={removing}
-            onClick={remove}
-            size="sm"
-            variant="outline"
-          >
-            Remove
-          </Button>
-        </div>
-      }
+    <SessionVoiceLocalModelRow
+      model={model}
+      onRemove={remove}
+      removeError={removeError}
+      removing={removing}
     />
   );
 }

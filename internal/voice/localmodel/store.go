@@ -29,8 +29,8 @@ const (
 	StateFailed State = "failed"
 
 	readyMarker = "complete"
-	// fileTimeout bounds one file; the largest is about 370 MB.
-	fileTimeout = 30 * time.Minute
+	// defaultFileTimeout bounds one file; the largest is about 370 MB.
+	defaultFileTimeout = 30 * time.Minute
 )
 
 // ErrNotReady reports a file request before the model finished downloading.
@@ -61,11 +61,24 @@ func WithFiles(files []File) Option {
 	return func(s *Store) { s.files = files }
 }
 
+// WithFileTimeout bounds the download of one file; a non-positive value keeps the default.
+func WithFileTimeout(timeout time.Duration) Option {
+	return func(s *Store) {
+		if timeout > 0 {
+			s.fileTimeout = timeout
+		}
+	}
+}
+
 // Store keeps the model under one directory per pinned revision.
 type Store struct {
-	dir    string
-	client *http.Client
-	files  []File
+	dir         string
+	client      *http.Client
+	files       []File
+	fileTimeout time.Duration
+	// lifetime bounds every download; stop ends it when the owner closes the store.
+	lifetime context.Context
+	stop     context.CancelFunc
 
 	mu         sync.Mutex
 	state      State
@@ -73,11 +86,25 @@ type Store struct {
 	failure    string
 	cancel     context.CancelFunc
 	done       chan struct{}
+	// removing counts removals in progress; Start does nothing while one runs, so a worker
+	// cannot recreate files a removal is about to delete or has just deleted.
+	removing int
+	closed   bool
+	// beforeRemoveFiles runs between waiting for the worker and deleting the files; tests use it.
+	beforeRemoveFiles func()
 }
 
-// NewStore returns a Store rooted at dir.
-func NewStore(dir string, opts ...Option) *Store {
-	s := &Store{dir: filepath.Join(dir, ModelRevision), files: Files()}
+// NewStore returns a Store rooted at dir. Downloads run under ctx, not under the request that
+// starts them, and stop when ctx ends or Close is called. Nothing is downloaded until Start.
+func NewStore(ctx context.Context, dir string, opts ...Option) *Store {
+	lifetime, stop := context.WithCancel(ctx)
+	s := &Store{
+		dir:         filepath.Join(dir, ModelRevision),
+		files:       Files(),
+		fileTimeout: defaultFileTimeout,
+		lifetime:    lifetime,
+		stop:        stop,
+	}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -124,27 +151,42 @@ func (s *Store) Status() Status {
 	return status
 }
 
-// Start begins the download in the background; it returns at once and is a no-op while running or ready.
+// Start begins the download in the background; it returns at once and is a no-op while running,
+// ready, being removed, or after Close.
 func (s *Store) Start() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.state == StateDownloading || s.complete() {
+	if s.closed || s.removing > 0 || s.lifetime.Err() != nil || s.state == StateDownloading || s.complete() {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.lifetime)
 	s.state, s.downloaded, s.failure = StateDownloading, 0, ""
 	s.cancel, s.done = cancel, make(chan struct{})
 	go s.download(ctx, s.done)
 }
 
-// Remove stops a running download and deletes every stored file.
-func (s *Store) Remove() error {
+// Remove stops a running download and deletes every stored file. It stops waiting for the download
+// to end when ctx ends, and then leaves the files in place.
+func (s *Store) Remove(ctx context.Context) error {
 	s.mu.Lock()
+	s.removing++
 	cancel, done := s.cancel, s.done
 	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.removing--
+		s.mu.Unlock()
+	}()
 	if cancel != nil {
 		cancel()
-		<-done
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return fmt.Errorf("remove on-device dictation model: %w", context.Cause(ctx))
+		}
+	}
+	if s.beforeRemoveFiles != nil {
+		s.beforeRemoveFiles()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -153,6 +195,24 @@ func (s *Store) Remove() error {
 		return fmt.Errorf("remove on-device dictation model: %w", err)
 	}
 	return nil
+}
+
+// Close stops a running download and waits for it until ctx ends; Start does nothing afterwards.
+func (s *Store) Close(ctx context.Context) error {
+	s.mu.Lock()
+	s.closed = true
+	done := s.done
+	s.mu.Unlock()
+	s.stop()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("stop on-device dictation model download: %w", context.Cause(ctx))
+	}
 }
 
 // Path returns the stored file for a manifest name; other names are never resolved.
@@ -211,7 +271,7 @@ func (s *Store) fetch(ctx context.Context, file File, target string) (err error)
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(target), err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, fileTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.fileTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, file.URL, http.NoBody)
 	if err != nil {

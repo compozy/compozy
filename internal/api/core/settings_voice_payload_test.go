@@ -1,6 +1,8 @@
 package core
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -56,13 +58,23 @@ func TestVoiceSettingsFromPayload(t *testing.T) {
 
 	t.Run("Should reject an invalid endpoint or timeout as a validation error", func(t *testing.T) {
 		t.Parallel()
-		for _, payload := range []contract.SettingsVoicePayload{
-			{Endpoint: "ftp://127.0.0.1/transcribe"},
-			{Endpoint: "http://user:secret@127.0.0.1/v1/audio/transcriptions"},
-			{Timeout: "soon"},
+		for _, tc := range []struct {
+			payload contract.SettingsVoicePayload
+			message string
+		}{
+			{contract.SettingsVoicePayload{Endpoint: "ftp://127.0.0.1/transcribe"}, "must use http or https"},
+			{
+				contract.SettingsVoicePayload{Endpoint: "http://user:secret@127.0.0.1/v1/audio/transcriptions"},
+				"must not embed credentials",
+			},
+			{contract.SettingsVoicePayload{Timeout: "soon"}, "general.config.voice.timeout"},
 		} {
-			if _, err := voiceSettingsFromPayload(&payload); err == nil {
-				t.Fatalf("voiceSettingsFromPayload(%#v) accepted an invalid value", payload)
+			_, err := voiceSettingsFromPayload(&tc.payload)
+			if !errors.Is(err, ErrSettingsValidation) {
+				t.Fatalf("voiceSettingsFromPayload(%#v) error = %v, want ErrSettingsValidation", tc.payload, err)
+			}
+			if !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("voiceSettingsFromPayload(%#v) error = %q, want it to mention %q", tc.payload, err, tc.message)
 			}
 		}
 	})

@@ -19,13 +19,18 @@ export function voiceStatusOptions(computerId?: ComputerId) {
   });
 }
 
-/** The on-device model's download; polled every second while a download runs. */
+/**
+ * The on-device model's download; polled every second while a download runs. The cached state
+ * also drives polling, so a reader that did not start the download (the settings page) follows it
+ * until it ends.
+ */
 export function voiceLocalModelOptions(polling: boolean) {
   return queryOptions({
     queryKey: sessionKeys.voiceLocalModel(),
     queryFn: ({ signal }) => fetchVoiceLocalModel(signal),
     staleTime: polling ? 0 : 60_000,
-    refetchInterval: polling ? 1_000 : false,
+    refetchInterval: query =>
+      polling || query.state.data?.state === "downloading" ? 1_000 : false,
     refetchOnWindowFocus: false,
     retry: false,
   });

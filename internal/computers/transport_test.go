@@ -288,13 +288,17 @@ func TestTunnelPatientTransport(t *testing.T) {
 		if err := response.Body.Close(); err != nil {
 			t.Fatalf("close transcription response: %v", err)
 		}
-		if response, err := roundTrip(http.MethodGet, "/api/voice"); err == nil {
+		response, err = roundTrip(http.MethodGet, "/api/voice")
+		if err == nil {
 			t.Cleanup(func() {
 				if err := response.Body.Close(); err != nil {
 					t.Errorf("close status response: %v", err)
 				}
 			})
 			t.Fatal("status round trip succeeded, want the usual header timeout to apply")
+		}
+		if timeout, ok := errors.AsType[net.Error](err); !ok || !timeout.Timeout() {
+			t.Fatalf("status round trip error = %v, want a header timeout", err)
 		}
 	})
 }

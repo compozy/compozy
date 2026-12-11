@@ -92,6 +92,17 @@ describe("voice dictation part filter", () => {
     expect(partWorthSending(partAt(0, true, true), 0, 20_000)).toBe(false);
   });
 
+  it("Should send a short last part whose level could not be measured", () => {
+    // Without a working probe neither flag is ever set; 0.75 s can still hold a word.
+    expect(partWorthSending(partAt(1, false, false), 10, 10_750)).toBe(true);
+  });
+
+  it("Should send a short part cut while recording went on", () => {
+    // A microphone switch right after a pause cut leaves a short but voiced part behind.
+    const switched = { ...partAt(1, true, true), replaced: true };
+    expect(partWorthSending(switched, 10, 10_200)).toBe(true);
+  });
+
   it("Should count quiet speech as sound", () => {
     expect(isSound(0.03)).toBe(true);
     expect(isSound(0.01)).toBe(false);

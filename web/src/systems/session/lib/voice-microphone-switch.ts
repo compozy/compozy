@@ -1,6 +1,6 @@
 import { type LevelProbe, openLevelProbe } from "./voice-dictation-parts";
-import { microphoneErrorMessage } from "./voice-dictation-support";
-import type { Part, VoiceDictationPhase } from "./voice-dictation-types";
+import { FALLBACK_MICROPHONE_NOTICE, microphoneErrorMessage } from "./voice-dictation-support";
+import type { MicrophoneSwitchResult, Part, VoiceDictationPhase } from "./voice-dictation-types";
 import { openMicrophone, saveMicrophoneId, stopTracks } from "./voice-microphone";
 
 interface Ref<T> {
@@ -14,38 +14,75 @@ export interface MicrophoneSwitchTarget {
   phase: Ref<VoiceDictationPhase>;
   probe: Ref<LevelProbe | null>;
   recorder: Ref<MediaRecorder | null>;
+  /** Counts switch requests; only the newest one is applied. */
+  request: Ref<number>;
+  /** Changes with each dictation; a request from an earlier one is never applied. */
+  attempt: Ref<number>;
+  /** Set once the dictation was left, as when the composer unmounts. */
+  cancelled: Ref<boolean>;
   showStream: (media: MediaStream) => void;
   watchTracks: (media: MediaStream) => void;
-  cutPart: (part: Part, media: MediaStream) => void;
-  onError: (message: string) => void;
+  /** False when the new part could not start; the current one then keeps recording. */
+  cutPart: (part: Part, media: MediaStream) => boolean;
+  /** The switch failed and the dictation goes on with the previous microphone. */
+  onWarning: (message: string) => void;
+  onNotice: (message: string) => void;
 }
 
 /**
  * Remembers `id` and, while recording or paused, moves the dictation to that microphone: the part
  * recorded so far is cut and transcribed, and the old microphone is freed once that part stops.
  */
-export function switchMicrophone(id: string, target: MicrophoneSwitchTarget): void {
-  saveMicrophoneId(id);
+export async function switchMicrophone(
+  id: string,
+  target: MicrophoneSwitchTarget
+): Promise<MicrophoneSwitchResult> {
+  const capturing = () => target.phase.current === "recording" || target.phase.current === "paused";
+  if (target.part.current === null || target.stream.current === null || !capturing()) {
+    saveMicrophoneId(id);
+    return id;
+  }
+  target.request.current += 1;
+  const request = target.request.current;
+  const attempt = target.attempt.current;
+  const moot = () =>
+    target.cancelled.current ||
+    attempt !== target.attempt.current ||
+    request !== target.request.current ||
+    !capturing();
+  let opened: Awaited<ReturnType<typeof openMicrophone>>;
+  try {
+    opened = await openMicrophone(id);
+  } catch (error) {
+    if (moot()) return undefined;
+    target.onWarning(microphoneErrorMessage(error));
+    return null;
+  }
+  const { media, fellBack } = opened;
+  // A part cut meanwhile is fine: the switch applies to whichever part is recording now.
   const part = target.part.current;
   const previous = target.stream.current;
-  const capturing = () => target.phase.current === "recording" || target.phase.current === "paused";
-  if (part === null || previous === null || !capturing()) return;
-  void openMicrophone(id)
-    .then(({ media }) => {
-      // Finished, discarded or cut meanwhile: the new microphone has nothing left to record.
-      if (!capturing() || target.part.current !== part || target.stream.current !== previous) {
-        stopTracks(media);
-        return;
-      }
-      for (const track of previous.getTracks()) track.onended = null;
-      part.release = () => stopTracks(previous);
-      target.stream.current = media;
-      target.probe.current?.close();
-      target.probe.current = openLevelProbe(media);
-      target.watchTracks(media);
-      target.showStream(media);
-      target.cutPart(part, media);
-      if (target.phase.current === "paused") target.recorder.current?.pause();
-    })
-    .catch((error: unknown) => target.onError(microphoneErrorMessage(error)));
+  if (moot() || part === null || previous === null) {
+    stopTracks(media);
+    return undefined;
+  }
+  part.release = () => stopTracks(previous);
+  if (!target.cutPart(part, media)) {
+    part.release = undefined;
+    stopTracks(media);
+    target.onWarning(
+      "Could not record from that microphone. Still recording from the previous one."
+    );
+    return null;
+  }
+  saveMicrophoneId(fellBack ? "" : id);
+  for (const track of previous.getTracks()) track.onended = null;
+  target.stream.current = media;
+  target.probe.current?.close();
+  target.probe.current = openLevelProbe(media);
+  target.watchTracks(media);
+  target.showStream(media);
+  if (target.phase.current === "paused") target.recorder.current?.pause();
+  if (fellBack) target.onNotice(FALLBACK_MICROPHONE_NOTICE);
+  return fellBack ? "" : id;
 }

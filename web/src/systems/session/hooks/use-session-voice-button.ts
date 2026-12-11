@@ -2,7 +2,7 @@ import { useAui } from "@assistant-ui/react";
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { notifyUser } from "@/lib/user-feedback";
+import { dismissNotice, notifyUser } from "@/lib/user-feedback";
 import { unshownText } from "../lib/voice-dictation-parts";
 import { prepareLocalEngine } from "../lib/voice-local-engine";
 import { microphoneName } from "../lib/voice-microphone";
@@ -18,7 +18,9 @@ export function appendToDraft(current: string, dictated: string): string {
   return /\s$/.test(current) ? `${current}${dictated}` : `${current} ${dictated}`;
 }
 
-export interface SessionVoiceButtonState extends VoiceDictation {
+export interface SessionVoiceButtonState extends Omit<VoiceDictation, "cancel"> {
+  /** Discards the dictation, offering Undo while it can still be brought back. */
+  cancel: () => void;
   enabled: boolean;
   elapsedMs: number;
   /** Recent microphone loudness, 0 to 1, oldest first. */
@@ -30,6 +32,16 @@ export interface SessionVoiceButtonState extends VoiceDictation {
   engine: VoiceEngine;
   /** Attach to an element inside this composer, so its shortcuts ignore other composers. */
   anchorRef: RefObject<HTMLElement | null>;
+}
+
+/** A focused button, link or menu trigger keeps Enter for itself, inside the composer too. */
+function isControlTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return (
+    target.closest(
+      'button, a[href], select, [role="button"], [role="menuitem"], [aria-haspopup]'
+    ) !== null
+  );
 }
 
 /** Typing targets keep plain letters; shortcuts without a modifier only apply outside them. */
@@ -112,6 +124,8 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
       draftRef.current = null;
       notifyUser({ message, tone: "error" });
     },
+    // The dictation goes on, so the draft keeps its record of what it already shows.
+    onWarning: message => notifyUser({ message, tone: "error" }),
     onNotice: message => notifyUser({ message, tone: "info" }),
     // The dictation stays open with its audio, so the draft keeps its link to it.
     onUntranscribed: message => notifyUser({ message, tone: "error" }),
@@ -125,6 +139,7 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     stop,
     pause,
     resume,
+    canUndoCancel,
     undoCancel,
     retry,
     switchMicrophone,
@@ -161,29 +176,36 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
     if (owned) aui.composer.setText(draft.base);
     draftRef.current = null;
     // Everything after the microphone opened holds speech, so every such discard can be undone.
-    const undoable = phase !== "idle" && phase !== "requesting";
-    cancelDictation();
-    if (!undoable) return;
-    notifyUser({
+    let notice: string | number | null = null;
+    let ended = false;
+    // The Undo button goes away with the discard, not on the toast's own clock.
+    const id = cancelDictation(() => {
+      ended = true;
+      if (notice !== null) dismissNotice(notice);
+    });
+    if (id === null || ended) return;
+    notice = notifyUser({
       message: "Dictation discarded",
       tone: "info",
       durationMs: DISCARD_UNDO_MS,
       action: {
         label: "Undo",
         onClick: () => {
+          // An Undo for an older discard leaves a newer dictation and its draft alone.
+          if (!canUndoCancel(id)) return;
           // The draft comes back before the dictation does: a transcript that finished during the
           // discard window is delivered by `undoCancel` and must see the draft it belongs to.
           // Put the dictated text back only if nobody touched the draft since the discard.
           const restoreText = owned && readDraft() === draft.base;
           if (restoreText) aui.composer.setText(shown);
           draftRef.current = draft;
-          if (undoCancel()) return;
+          if (undoCancel(id)) return;
           draftRef.current = null;
           if (restoreText) aui.composer.setText(draft.base);
         },
       },
     });
-  }, [aui, cancelDictation, ownsDraft, phase, readDraft, undoCancel]);
+  }, [aui, cancelDictation, canUndoCancel, ownsDraft, readDraft, undoCancel]);
 
   const anchorRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -201,14 +223,22 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
         return;
       }
       if (!plain || event.isComposing) return;
-      if (phase === "failed" && event.key === "Enter" && !event.shiftKey) {
+      const enter = event.key === "Enter" && !event.shiftKey;
+      if (enter && isControlTarget(event.target)) return;
+      if (enter && event.repeat) {
+        // A held Enter finishes once; only a fresh press may send the draft afterwards.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (phase === "failed" && enter) {
         event.preventDefault();
         event.stopImmediatePropagation();
         retry();
         return;
       }
       if (!capturing) return;
-      if (event.key === "Enter" && !event.shiftKey) {
+      if (enter) {
         // Enter finishes the dictation; sending stays a separate, deliberate Enter afterwards.
         event.preventDefault();
         event.stopImmediatePropagation();

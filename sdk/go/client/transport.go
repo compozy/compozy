@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"strings"
+	"time"
 )
 
 const jsonContentType = "application/json"
@@ -32,17 +33,25 @@ func (c *Client) do(ctx context.Context, method, path string, headers http.Heade
 	return c.doContent(ctx, method, path, headers, body, out, jsonContentType, jsonContentType)
 }
 
+// fallbackTimeout bounds a request whose caller set no deadline; an explicit deadline always wins.
+func fallbackTimeout(method, path string) time.Duration {
+	switch {
+	case method == http.MethodGet && strings.HasPrefix(path, "/api/daemon/profile/"):
+		return profileRequestTimeout
+	case method == http.MethodPost && path == voicePath:
+		return voiceRequestTimeout
+	default:
+		return requestTimeout
+	}
+}
+
 func (c *Client) doContent(
 	ctx context.Context, method, path string, headers http.Header, body, out any,
 	requestContentType, responseContentType string,
 ) (err error) {
 	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
-		timeout := requestTimeout
-		if method == http.MethodGet && strings.HasPrefix(path, "/api/daemon/profile/") {
-			timeout = profileRequestTimeout
-		}
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
+		ctx, cancel = context.WithTimeout(ctx, fallbackTimeout(method, path))
 		defer cancel()
 	}
 	headers = headers.Clone()
