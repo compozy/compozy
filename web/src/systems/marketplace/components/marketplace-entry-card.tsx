@@ -31,11 +31,13 @@ interface MarketplaceEntryCardProps {
   "data-testid"?: string;
 }
 
-/**
- * The identity and description form one detail link. Actions stay outside it in both views.
- * Only Installed supplies contents. Categories keep neutral ink.
- */
-function MarketplaceEntryCard({
+type MarketplaceEntryLinkProps = Omit<
+  MarketplaceEntryCardProps,
+  "flashing" | "onFlashEnd" | "trail" | "className" | "data-testid"
+>;
+
+/** The same link owns the name, logo and descriptions so the whole target disables together. */
+function MarketplaceEntryLink({
   entry,
   title,
   description,
@@ -44,6 +46,65 @@ function MarketplaceEntryCard({
   contents,
   unverified = false,
   link,
+  pending,
+  compact,
+}: MarketplaceEntryLinkProps) {
+  const metadataId = useId();
+  const descriptionId = useId();
+  const hasMetadata = Boolean(contents || words.length || unverified);
+  const name = title ?? entry.name;
+  const text = compact ? "" : (description?.trim() ?? "");
+  const describedBy = [hasMetadata && metadataId, text && descriptionId].filter(Boolean).join(" ");
+  return (
+    <Link
+      {...link}
+      aria-label={`View ${name} details`}
+      aria-describedby={describedBy || undefined}
+      disabled={pending}
+      tabIndex={pending ? -1 : undefined}
+      className="group/entry-link col-span-2 grid min-w-0 grid-cols-subgrid items-center rounded-md outline-none focus-visible:shadow-focus-ring"
+    >
+      <MarketplaceEntryLogo entry={entry} size="md" />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <CatalogCard.Title
+            className={cn(
+              "max-w-full underline-offset-2",
+              !pending && "group-hover/entry-link:underline"
+            )}
+            title={name}
+          >
+            {highlightQuery(name, query)}
+          </CatalogCard.Title>
+          {hasMetadata ? (
+            <CatalogCard.Meta className="gap-y-0.5 font-normal" id={metadataId}>
+              {contents ? <span>{contents}</span> : null}
+              {words.map(word => (
+                <span key={word}>{word}</span>
+              ))}
+              {unverified ? (
+                <Pill form="hollow" size="xs" tone="warning">
+                  unverified
+                </Pill>
+              ) : null}
+            </CatalogCard.Meta>
+          ) : null}
+        </div>
+        {text ? (
+          <CatalogCard.Description
+            className="line-clamp-2 text-eyebrow leading-snug @min-[960px]:line-clamp-1"
+            id={descriptionId}
+            title={text}
+          >
+            {highlightQuery(text, query)}
+          </CatalogCard.Description>
+        ) : null}
+      </div>
+    </Link>
+  );
+}
+
+function MarketplaceEntryCard({
   pending = false,
   flashing = false,
   onFlashEnd,
@@ -51,13 +112,8 @@ function MarketplaceEntryCard({
   compact = false,
   className,
   "data-testid": testId,
+  ...details
 }: MarketplaceEntryCardProps) {
-  const metadataId = useId();
-  const descriptionId = useId();
-  const hasMetadata = Boolean(contents || words.length || unverified);
-  const name = title ?? entry.name;
-  const text = compact ? "" : (description?.trim() ?? "");
-  const describedBy = [hasMetadata && metadataId, text && descriptionId].filter(Boolean).join(" ");
   return (
     <CatalogCard
       actionable={!pending}
@@ -73,51 +129,7 @@ function MarketplaceEntryCard({
         if (event.currentTarget === event.target) onFlashEnd?.();
       }}
     >
-      <Link
-        {...link}
-        aria-label={`View ${name} details`}
-        aria-describedby={describedBy || undefined}
-        disabled={pending}
-        tabIndex={pending ? -1 : undefined}
-        className="group/entry-link col-span-2 grid min-w-0 grid-cols-subgrid items-center rounded-md outline-none focus-visible:shadow-focus-ring"
-      >
-        <MarketplaceEntryLogo entry={entry} size="md" />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-            <CatalogCard.Title
-              className={cn(
-                "max-w-full underline-offset-2",
-                !pending && "group-hover/entry-link:underline"
-              )}
-              title={name}
-            >
-              {highlightQuery(name, query)}
-            </CatalogCard.Title>
-            {hasMetadata ? (
-              <CatalogCard.Meta className="gap-y-0.5 font-normal" id={metadataId}>
-                {contents ? <span>{contents}</span> : null}
-                {words.map(word => (
-                  <span key={word}>{word}</span>
-                ))}
-                {unverified ? (
-                  <Pill form="hollow" size="xs" tone="warning">
-                    unverified
-                  </Pill>
-                ) : null}
-              </CatalogCard.Meta>
-            ) : null}
-          </div>
-          {text ? (
-            <CatalogCard.Description
-              className="line-clamp-2 text-eyebrow leading-snug @min-[960px]:line-clamp-1"
-              id={descriptionId}
-              title={text}
-            >
-              {highlightQuery(text, query)}
-            </CatalogCard.Description>
-          ) : null}
-        </div>
-      </Link>
+      <MarketplaceEntryLink {...details} pending={pending} compact={compact} />
       <div
         className="flex min-w-0 flex-wrap items-center justify-end gap-2 @max-lg/entry:has-[>:nth-child(2)]:col-span-full"
         data-slot="marketplace-trail"
