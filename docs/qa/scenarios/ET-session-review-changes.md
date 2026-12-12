@@ -36,7 +36,9 @@ Walk:
    the tool call.
 7. Edit a file outside the agent and choose **Refresh**: the new line appears.
 8. In the turn's "Edited N files" row, choose **Review changes in <file>**: Changes selects that
-   file and scrolls it into view.
+   file and scrolls it into view. Repeat with two long matching filenames in different
+   directories. Use Enter on one and tap the other. Verify that the selected path follows
+   the chosen directory in both cases.
 9. In a project with more than 200 changed files, the panel shows "This diff is large, showing one
    file at a time" with `1 of N`. The next-file stepper moves to `2 of N` while the tree lists every
    file.
