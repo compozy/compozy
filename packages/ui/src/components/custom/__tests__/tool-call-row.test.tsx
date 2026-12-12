@@ -159,11 +159,16 @@ describe("ToolCallRow", () => {
       </ToolCallRow>
     );
     const trigger = screen.getByRole("button");
-
+    expect(trigger).toHaveAccessibleDescription("compozy.config.toml");
+    expect(trigger).not.toHaveAttribute("aria-controls");
     expect(container.querySelector('[data-slot="tool-call-row-body"]')).toBeNull();
     await user.click(trigger);
     expect(container.querySelector('[data-slot="tool-call-row-body"]')).not.toBeNull();
+    expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBe(
+      container.querySelector('[data-slot="tool-call-row-body"]')
+    );
     await user.keyboard("{Enter}");
+    expect(trigger).not.toHaveAttribute("aria-controls");
     expect(container.querySelector('[data-slot="tool-call-row-body"]')).toBeNull();
     await user.keyboard(" ");
     expect(container.querySelector('[data-slot="tool-call-row-body"]')).not.toBeNull();

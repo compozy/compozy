@@ -135,6 +135,7 @@ function ToolCallRowInner({
         <ToolCallRowHeader
           isExpanded={isExpanded}
           onToggle={toggle}
+          previewId={preview ? `${toolNameId}-preview` : undefined}
           statLabel={stat ? statLabel : undefined}
           status={status}
           toolNameId={toolNameId}
@@ -145,7 +146,12 @@ function ToolCallRowInner({
         <ToolCallRowStatic>{line}</ToolCallRowStatic>
       )}
       {expandable && isExpanded ? (
-        <ToolCallRowBody errorMessage={errorMessage} status={status} variant={bodyVariant}>
+        <ToolCallRowBody
+          id={`${toolNameId}-details`}
+          errorMessage={errorMessage}
+          status={status}
+          variant={bodyVariant}
+        >
           {children}
         </ToolCallRowBody>
       ) : null}

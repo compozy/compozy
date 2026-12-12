@@ -27,7 +27,7 @@ const meta: Meta<typeof Alert> = {
   },
   decorators: [
     Story => (
-      <div className="w-[480px] bg-background p-4 text-foreground">
+      <div className="w-[480px] max-w-[calc(100dvw-2rem)] bg-background p-4 text-foreground">
         <Story />
       </div>
     ),

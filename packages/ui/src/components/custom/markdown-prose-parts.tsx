@@ -20,7 +20,7 @@ export function MarkdownAnchor({ className, node: _node, ...props }: MdProps<"a"
       className={cn(
         PROSE_LINK.text,
         PROSE_LINK.underline,
-        "underline decoration-1 underline-offset-[3px] hover:decoration-2",
+        "underline decoration-1 underline-offset-[3px] hover:decoration-2 focus-visible:rounded-xs focus-visible:shadow-focus-ring focus-visible:outline-none",
         className
       )}
       {...props}
@@ -155,7 +155,10 @@ export function MarkdownTable({ className, node: _node, ...props }: MdProps<"tab
   return (
     <div
       data-slot="markdown-table"
-      className="w-full overflow-x-auto rounded-sm border border-line-strong"
+      role="region"
+      aria-label="Table"
+      tabIndex={0}
+      className="w-full min-w-0 overflow-x-auto rounded-sm border border-line-strong focus-visible:shadow-focus-ring focus-visible:outline-none"
     >
       <table
         className={cn(

@@ -220,3 +220,13 @@ The reported visual jump was not reproduced in either environment before the
 fix; see the PR for the measurements.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Per-pane deck tabs are retired; the bounded-summary note now names the desktop tab bar's tabs, whose titles still truncate inside their own tighter bound. Wording only; the summary bounds this scenario verifies are unchanged. Status unchanged.
+
+### Narrow and keyboard review
+
+At 320 and 720 CSS pixels, open a tool with a long name and preview. Confirm the
+preview is announced with its trigger, the trigger points to the expanded body,
+and touch users can see the available actions before tapping. Tab into a wide
+Markdown table, a code block with a long caption and a diff. Scroll each without
+moving the session sideways. Copy the code and confirm the caption is excluded.
+With reduced motion enabled, check that running, typing and loading indicators
+remain visible without spinning or bouncing.

@@ -292,3 +292,13 @@ export const StandaloneCopyButton: Story = {
     </div>
   ),
 };
+
+export const LongCaption: Story = {
+  args: {
+    caption:
+      "web/src/systems/session/components/assistant-ui/session-thread-composer-toolbar.stories.tsx",
+    language: "tsx",
+    code: "export const Toolbar = () => <ComposerToolbar session={activeSession} />;",
+    wrapLines: true,
+  },
+};

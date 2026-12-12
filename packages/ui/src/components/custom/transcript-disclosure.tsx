@@ -1,3 +1,4 @@
+import { useReducedMotionConfig } from "motion/react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { ChevronRight } from "../../icons";
@@ -36,6 +37,7 @@ export function TranscriptDisclosure({
   className,
   ...props
 }: TranscriptDisclosureProps) {
+  const reduced = useReducedMotionConfig();
   const turn = variant === "turn";
 
   return (
@@ -45,11 +47,11 @@ export function TranscriptDisclosure({
       aria-expanded={expanded}
       onClick={onToggle}
       className={cn(
-        "group/disclosure",
+        "group/disclosure min-w-0 max-w-full",
         turn
           ? "-ml-0.5 inline-flex items-center gap-1 rounded-xs px-1 py-px text-transcript-body text-subtle tabular-nums"
           : "inline-flex min-h-transcript-line w-fit items-center gap-transcript-inline-gap rounded-md px-1 text-left text-small-body text-subtle",
-        "transition-colors duration-base ease-out",
+        !reduced && "transition-colors duration-base ease-out",
         turn ? "hover:text-fg" : "hover:text-muted-foreground",
         "focus-visible:shadow-focus-ring focus-visible:outline-none",
         className
@@ -60,6 +62,7 @@ export function TranscriptDisclosure({
           aria-hidden="true"
           className={cn(
             "size-2.75 shrink-0 text-faint transition-transform duration-slow ease-out motion-reduce:transition-none",
+            reduced && "transition-none",
             expanded ? "rotate-90" : null
           )}
         />
@@ -69,6 +72,7 @@ export function TranscriptDisclosure({
             data-slot="transcript-disclosure-icon"
             className={cn(
               "flex items-center justify-center transition-opacity duration-base ease-out motion-reduce:transition-none",
+              reduced && "transition-none",
               expanded
                 ? "opacity-0"
                 : "group-hover/disclosure:opacity-0 group-focus-visible/disclosure:opacity-0"
@@ -82,6 +86,7 @@ export function TranscriptDisclosure({
             className={cn(
               "absolute",
               CHEVRON_CLASS,
+              reduced && "transition-none",
               expanded
                 ? "rotate-90 opacity-100"
                 : "opacity-0 group-hover/disclosure:opacity-100 group-focus-visible/disclosure:opacity-100"
@@ -89,7 +94,9 @@ export function TranscriptDisclosure({
           />
         </span>
       )}
-      <span className={cn("min-w-0", turn ? null : "shrink truncate")}>{label}</span>
+      <span className={cn("min-w-0", turn ? "wrap-anywhere text-left" : "shrink truncate")}>
+        {label}
+      </span>
       {trailing}
     </button>
   );
