@@ -190,9 +190,12 @@ export function SessionSentCard({
           {lineTwo ? (
             <span
               className={cn(
-                "min-w-0 truncate text-transcript-caption",
-                failed ? "text-destructive" : "text-muted-foreground"
+                "min-w-0 text-transcript-caption",
+                failed
+                  ? "wrap-anywhere whitespace-pre-wrap text-destructive"
+                  : "truncate text-muted-foreground"
               )}
+              dir={failed ? "auto" : undefined}
               data-testid="session-sent-line-two"
             >
               {lineTwo}

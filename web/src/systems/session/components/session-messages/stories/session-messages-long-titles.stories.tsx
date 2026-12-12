@@ -116,6 +116,9 @@ type Story = StoryObj<typeof meta>;
 
 export const LongTitles: Story = { render: () => <LongTitleStates /> };
 
+const sendError =
+  "Cannot reach session sess_6bd41cd3712b4acf92af23aab4c861d8. Check the session ID and try again.";
+
 /** The sender must stay actionable when delivery, reply request and time all compete for space. */
 export const CompactHeaders: Story = {
   tags: ["play-fn"],
@@ -135,6 +138,16 @@ export const CompactHeaders: Story = {
       ))}
       <div className="flex flex-col gap-3" dir="rtl">
         <LongTitleCards />
+        <SessionSentCard
+          target={longTitleTarget}
+          callState="failed"
+          mode="queue"
+          firstLine={QUESTION}
+          error={sendError}
+          reply="none"
+          timestampMs={at(5)}
+          onOpenTarget={onOpen}
+        />
       </div>
     </div>
   ),
@@ -143,6 +156,10 @@ export const CompactHeaders: Story = {
     await canvasElement.ownerDocument.fonts.ready;
     const senders = canvas.getAllByRole("button", { name: "Refactor billing" });
     expect(senders).toHaveLength(2);
+    const failure = canvas.getByText(sendError);
+    expect(getComputedStyle(failure).direction).toBe("ltr");
+    expect(failure.scrollWidth).toBeLessThanOrEqual(failure.clientWidth);
+    expect(failure.scrollHeight).toBeLessThanOrEqual(failure.clientHeight);
     for (const card of canvas.getAllByRole("article")) {
       const header = within(card);
       const link = header.queryByTestId("session-message-party-link")?.getBoundingClientRect();
