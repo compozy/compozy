@@ -100,21 +100,21 @@ func cloneMCPServer(src MCPServer) MCPServer {
 		Transport:        src.Transport,
 		Command:          src.Command,
 		CWD:              src.CWD,
-		Args:             append([]string(nil), src.Args...),
-		Env:              mergeStringMaps(nil, src.Env),
-		SecretEnv:        mergeStringMaps(nil, src.SecretEnv),
+		Args:             slices.Clone(src.Args),
+		Env:              maps.Clone(src.Env),
+		SecretEnv:        maps.Clone(src.SecretEnv),
 		URL:              src.URL,
-		Headers:          mergeStringMaps(nil, src.Headers),
-		SecretHeaders:    mergeStringMaps(nil, src.SecretHeaders),
+		Headers:          maps.Clone(src.Headers),
+		SecretHeaders:    maps.Clone(src.SecretHeaders),
 		Auth:             cloneMCPAuthConfig(src.Auth),
 		CatalogEntry:     src.CatalogEntry,
 		CatalogVersion:   src.CatalogVersion,
-		ReadOnlyTools:    append([]string(nil), src.ReadOnlyTools...),
+		ReadOnlyTools:    slices.Clone(src.ReadOnlyTools),
 	}
 }
 
 func cloneMCPAuthConfig(src MCPAuthConfig) MCPAuthConfig {
-	src.Scopes = append([]string(nil), src.Scopes...)
+	src.Scopes = slices.Clone(src.Scopes)
 	return src
 }
 
@@ -131,9 +131,5 @@ func mergeStringMaps(base map[string]string, overlay map[string]string) map[stri
 }
 
 func cloneStrings(values []string) []string {
-	if len(values) == 0 {
-		return nil
-	}
-
-	return append([]string(nil), values...)
+	return slices.Clone(values)
 }

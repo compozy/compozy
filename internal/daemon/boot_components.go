@@ -19,8 +19,8 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 	d.serving.Store(false)
 	steps := []bootStep{
 		{name: "bootConfig", run: func() error { return d.bootConfig(state, cleanup) }},
-		{name: "bootPromptProviders", run: func() error { return d.bootPromptProviders(ctx, state) }},
 		{name: "bootRuntimeFoundation", run: func() error { return d.bootRuntimeFoundation(ctx, state, cleanup) }},
+		{name: "bootPromptProviders", run: func() error { return d.bootPromptProviders(ctx, state) }},
 		{name: "bootSessionAttachments", run: func() error { return d.bootSessionAttachments(ctx, state, cleanup) }},
 		{name: "bootRuntime", run: func() error { return d.bootRuntime(ctx, state, cleanup) }},
 		{name: "bootSessionRepair", run: func() error { return d.bootSessionRepair(ctx, state) }},

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/config/lifecycle"
@@ -13,16 +12,6 @@ import (
 const (
 	configApplyNoChangesReason = "no_changes_detected"
 )
-
-type activeConfigState struct {
-	mu          sync.Mutex
-	initialized bool
-	hash        string
-	generation  int64
-	config      compozyconfig.Config
-	// Scoped overlays are outside the global config hash and become active on daemon boot.
-	scopedRestartRequired bool
-}
 
 // ApplySection persists a section mutation through the config apply lifecycle.
 func (s *service) ApplySection(ctx context.Context, req SectionUpdateRequest) (ApplyResult, error) {
@@ -142,33 +131,38 @@ func (s *service) Reload(ctx context.Context) (ApplyResult, error) {
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
+	desired, err := s.desiredStateForProfile(state.profileName)
 	if err != nil {
 		return s.recordFailedApply(ctx, "", ScopeUser, "", lifecycle.RestartRequired, err)
 	}
-	if desiredHash == state.hash {
-		return skippedReloadResult(&state, desiredHash), nil
+	// Compare the candidate to the last reconciled snapshot, and check the global divergence
+	// separately so a profile overlay cannot mask a pending restart-required global write.
+	globalDiverged := desired.globalHash != state.globalHash
+	viewDiverged := desired.viewHash != state.reconciledHash
+	if !globalDiverged && !viewDiverged {
+		return skippedReloadResult(&state, desired.viewHash), nil
 	}
-
-	configLifecycle := classifyReloadLifecycle(&state.config, &desiredConfig)
+	changed := reloadChangedPaths(&state.global, &desired.global)
+	if viewDiverged {
+		changed = append(changed, reloadChangedPaths(&state.reconciled, &desired.view)...)
+	}
+	configLifecycle := classifyReloadPaths(changed)
 	var warnings []string
 	if configLifecycle == lifecycle.RestartRequired {
-		if ids := changedProviderEnabledIDs(&state.config, &desiredConfig); len(ids) > 0 {
-			split, splitWarnings, applied, splitErr := s.reloadWithEnabledProjection(
-				ctx, &state, desiredHash, &desiredConfig, ids,
-			)
+		if ids := reloadEnabledProjectionIDs(&state, &desired); len(ids) > 0 {
+			split, splitWarnings, applied, splitErr := s.reloadWithEnabledProjection(ctx, &state, &desired, ids)
 			if splitErr != nil || applied {
 				return split, splitErr
 			}
 			warnings = splitWarnings
 		}
 	}
+	projection := s.desiredProjection(&desired)
 	record, plan, err := s.persistRuntimeApply(
 		ctx,
 		&state,
-		desiredHash,
-		desiredHash,
-		&desiredConfig,
+		desired.viewHash,
+		&projection,
 		configLifecycle,
 		false,
 		"",
@@ -195,6 +189,15 @@ func (s *service) ActiveConfig(ctx context.Context) (compozyconfig.Config, error
 		return compozyconfig.Config{}, err
 	}
 	return state.config, nil
+}
+
+// ReconciledConfig returns the snapshot last applied to runtime dependencies.
+func (s *service) ReconciledConfig(ctx context.Context) (compozyconfig.Config, error) {
+	state, err := s.ensureActiveConfigState(ctx)
+	if err != nil {
+		return compozyconfig.Config{}, err
+	}
+	return state.reconciled, nil
 }
 
 // ListApplyRecords returns apply history rows.

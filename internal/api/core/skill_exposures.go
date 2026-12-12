@@ -172,7 +172,11 @@ func (h *BaseHandlers) resolveSkillExposureScope(
 		return nil, "", err
 	}
 	if profileName != "" && profileName != compozyconfig.DefaultProfileDirName {
-		return h.profileOnlySkillScope(actor.ReadScope.ProfileID, profileName), "", nil
+		resolved, err := h.profileOnlySkillScope(c.Request.Context(), actor.ReadScope.ProfileID, profileName)
+		if err != nil {
+			return nil, "", err
+		}
+		return resolved, "", nil
 	}
 	return nil, "", nil
 }

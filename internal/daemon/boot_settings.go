@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	profilepkg "github.com/compozy/compozy/internal/profile"
 	settingspkg "github.com/compozy/compozy/internal/settings"
 )
 
@@ -31,10 +32,13 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bo
 	if !ok {
 		return errors.New("daemon: shell scope revision store is required")
 	}
+	// A registry wrapper that is not a *globaldb.GlobalDB boots without a profile manager;
+	// keep the typed-nil pointer out of the interface so settings falls back to the global config.
 	service, err := settingspkg.NewService(d.homePaths, settingspkg.Dependencies{
 		WorkspaceResolver:       state.workspaceResolver,
 		RuntimeMCPInventory:     state.runtimeMCPInventory,
 		ProfileResolver:         state.profiles,
+		ActiveProfileResolver:   settingsActiveProfileResolver(state.profiles),
 		AttentionWorkspaceMutes: state.registry,
 		ShellScopeRevisions:     scopeRevisions,
 		GeneralRuntime:          surface,
@@ -89,4 +93,13 @@ func (d *Daemon) bootSettings(ctx context.Context, state *bootState, cleanup *bo
 	state.updateManager = updateManager
 	surface.startMCPAuthRenewal(ctx, d.readyCh, cleanup)
 	return nil
+}
+
+// settingsActiveProfileResolver keeps a typed-nil profile manager out of the settings
+// dependency so the active config stays global-only when boot skipped the profile manager.
+func settingsActiveProfileResolver(profiles *profilepkg.Manager) settingspkg.ActiveProfileResolver {
+	if profiles == nil {
+		return nil
+	}
+	return profiles
 }

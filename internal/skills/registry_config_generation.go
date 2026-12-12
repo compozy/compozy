@@ -108,7 +108,7 @@ func (r *Registry) ApplyConfigGeneration(
 		r.mu.Unlock()
 		return false, err
 	}
-	r.cfg = cloneRegistryConfig(*r.pendingConfig)
+	r.installAppliedConfigLocked(*r.pendingConfig)
 	r.clearPendingConfigGenerationLocked()
 	r.globalSnapshots, r.globalSnapshotRoots = filesnap.Clone(snapshots), slices.Clone(r.cfg.GlobalSkillRoots)
 	r.globalDiagnostics = cloneDiagnostics(diagnostics)
@@ -147,7 +147,7 @@ func (r *Registry) CommitConfigGeneration(ctx context.Context, generation int64)
 		r.mu.Unlock()
 		return err
 	}
-	r.cfg = cloneRegistryConfig(*r.pendingConfig)
+	r.installAppliedConfigLocked(*r.pendingConfig)
 	r.applyResourceProjectionLocked(r.pendingRevision, projection)
 	r.globalDiagnostics = cloneDiagnostics(r.pendingGlobalDiagnostics)
 	r.resourceWorkspaceDiagnostics = cloneWorkspaceDiagnosticMap(r.pendingWorkspaceDiagnostics)
@@ -178,6 +178,14 @@ func (r *Registry) clearPendingConfigGenerationLocked() {
 	r.pendingRevision = 0
 	r.pendingGlobalDiagnostics = nil
 	r.pendingWorkspaceDiagnostics = make(map[string][]SkillDiagnostic)
+}
+
+// installAppliedConfigLocked records the generation's policy as the active one and as the
+// profile-free base the registry published, so a later apply can tell whether the registry still
+// carries that base.
+func (r *Registry) installAppliedConfigLocked(cfg RegistryConfig) {
+	r.cfg = cloneRegistryConfig(cfg)
+	r.appliedBase = cloneRegistryConfig(cfg)
 }
 
 func cloneWorkspaceDiagnosticMap(source map[string][]SkillDiagnostic) map[string][]SkillDiagnostic {

@@ -38,17 +38,17 @@ func (s *service) recordMutationApply(ctx context.Context, result MutationResult
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, desiredConfig, err := s.currentDesiredConfigHash()
+	desired, err := s.desiredStateForProfile(state.profileName)
 	if err != nil {
 		return ApplyResult{}, err
 	}
+	projection := s.desiredProjection(&desired)
 	return s.recordProjectedMutationApply(
 		ctx,
 		result,
 		&state,
-		desiredHash,
-		desiredHash,
-		&desiredConfig,
+		desired.viewHash,
+		&projection,
 	)
 }
 
@@ -67,7 +67,7 @@ func (s *service) recordFailedApply(
 	if configLifecycle == "" {
 		configLifecycle = lifecycle.RestartRequired
 	}
-	desiredHash, _, hashErr := s.currentDesiredConfigHash()
+	desiredHash, _, hashErr := s.currentDesiredConfigHash(ctx)
 	if hashErr != nil {
 		desiredHash = state.hash
 	}

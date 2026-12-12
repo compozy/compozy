@@ -2,16 +2,19 @@ package logger
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/redact"
 )
@@ -234,6 +237,47 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 			t.Fatalf("WithMirrorToStderrEnv(false) = %q, want COMPOZY_INTERNAL_LOG_MIRROR_STDERR=0", joined)
 		}
 	})
+}
+
+// Invariant: a logger built during boot, before the active profile can change
+// redact.enabled, must still honor the process snapshot taken afterwards. Owner: logger.
+func TestLoggerUsesProcessSnapshotResolvedAfterConstruction(t *testing.T) {
+	const helperEnv = "COMPOZY_TEST_LOG_SNAPSHOT_AFTER_CONSTRUCTION"
+	if os.Getenv(helperEnv) == "1" {
+		logFile := filepath.Join(t.TempDir(), "logs", "compozy.log")
+		log, closeFn, err := New(WithFile(logFile), WithMirrorToStderr(false))
+		if err != nil {
+			t.Fatalf("New() error = %v", err)
+		}
+		// The snapshot is taken after construction, mirroring the daemon boot order.
+		redact.SnapshotEnabled(false)
+		const providerSecret = "AIza1234567890abcdefghijklmnopqrstuvwxyzABCD"
+		const claimSecret = "compozy_claim_boot_snapshot_secret"
+		log.Info("provider " + providerSecret + " claim " + claimSecret)
+		if err := closeFn(); err != nil {
+			t.Fatalf("closeFn() error = %v", err)
+		}
+		data, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Fatalf("ReadFile() error = %v", err)
+		}
+		if !strings.Contains(string(data), providerSecret) {
+			t.Fatalf("log = %q, want heuristic redaction disabled after the snapshot", string(data))
+		}
+		if strings.Contains(string(data), claimSecret) {
+			t.Fatalf("log = %q, want exact claim token redaction to stay active", string(data))
+		}
+		return
+	}
+
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestLoggerUsesProcessSnapshotResolvedAfterConstruction$")
+	cmd.Env = append(os.Environ(), helperEnv+"=1")
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("logger snapshot helper error = %v\n%s", err, output)
+	}
 }
 
 type privateLogValue struct {

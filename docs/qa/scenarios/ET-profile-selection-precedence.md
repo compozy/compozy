@@ -51,3 +51,46 @@ qa-impact: 2026-10-18 issue #792. The remembered selection is one global slot (l
 slots resolve in the CLI with a deprecation warning until v0.5.0), and agent-created sessions bind the
 caller's profile. Steps 1 and 4 changed;
 re-walk them.
+
+QA impact 2026-12-09 (profile-runtime): the remembered profile is also the daemon's config layer for
+effective runtime reads. With `compozy profile use pv1`, `compozy agent info <agent> -o json` and
+`compozy agent list -o json` must report the model/provider `compozy config get --scope profile`
+returns for `pv1`, without a daemon restart; `--profile pv2` keeps selecting the resource catalog
+and must not swap the runtime layer; `--workspace` keeps the workspace and workspace-profile layers
+above the remembered one; `default` adds no layer. Automated coverage lives in
+`internal/settings/config_apply_state_test.go`, `internal/api/core/agent_handlers_test.go`,
+`internal/api/core/agent_conversions_test.go`, and `internal/cli/config_display_test.go`. The live
+walk of this addition remains owned by the next QA cycle.
+
+QA continuation 2026-12-10, SHA 3760cb6748f0685d624aa16d0accabe24ebd4c8e: operator CLI observed remembered-profile runtime switching, matching config reads, default, workspace override, and distinct config hashes. Catalog isolation, workspace-profile precedence, and internal profile-lookup failure recovery remain unverified; this partial continuation does not replace the historical scenario verdict. See `docs/qa/reports/2026-12-10-profile-runtime-2231-operator-tcp.md`.
+
+QA continuation 2026-12-10, exact SHA 3760cb6748f0685d624aa16d0accabe24ebd4c8e: CLI and loopback HTTP agreed on runtime models for remembered pv1, pv2, and default; workspace override and rejection of a missing profile were observed. The CI lookup-error recovery test passed on this SHA. Distinct profile catalog, workspace-profile precedence, nonempty global runtime without a remembered selection, and live fault recovery remain unverified. The partial result does not replace the historical scenario verdict. See `docs/qa/reports/2026-12-10-profile-runtime-2231-exact.md`.
+
+QA impact 2026-12-11 (profile-runtime redaction): a remembered profile may set `[redact].enabled`.
+The daemon now freezes process redaction from the effective boot config (global base plus the
+remembered profile layer), so runtime logs and persisted event summaries follow the profile value,
+including across restarts. Automated coverage lives in
+`internal/daemon/boot_runtime_foundation_test.go` and `internal/logger/logger_test.go`; the live
+walk of this addition remains owned by the next QA cycle.
+
+QA impact 2026-12-11 (profile-runtime skills isolation): the remembered profile may also set
+`skills.disabled_skills`. The shared skills registry keeps the profile-free global base, and a
+profile's disabled list applies only to scopes resolved under that profile, so a workspace or
+session bound to another profile keeps its skills enabled. Profile-only skill reads load the
+selected profile's skills settings, while live registry updates use the captured profile-free
+generation instead of rereading the global file. The live apply gate compares that captured base
+against the policy the registry actually installed, so a global-only change to
+`skills.disabled_skills` is applied even when the profile-aware snapshots hide it. Automated
+coverage lives in `internal/daemon/boot_finalize_test.go`, `internal/api/core/skills_scope_test.go`,
+and `internal/daemon/settings_runtime_applier_test.go`; the live walk of this addition remains owned
+by the next QA cycle.
+
+QA impact 2026-12-11 (profile-runtime canceled config load): a request that owns its lifetime
+reads configuration through the context-aware loader, which observes the caller's context before
+every layer read. A canceled request stops at the next layer boundary, including before the
+workspace-profile overlay, so it performs no further file read and a malformed overlay cannot
+replace the cancellation with a parse error. The returned error names the canceled stage while
+`errors.Is(err, context.Canceled)` still holds, and the transport keeps its client-closed
+classification. This is an internal read-path contract with no observable CLI, HTTP or UDS
+payload change, so the walk of this addition is covered by automated coverage in
+`internal/config/config_load_test.go`; the live walk remains owned by the next QA cycle.

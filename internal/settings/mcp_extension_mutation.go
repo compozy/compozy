@@ -130,7 +130,7 @@ func (s *service) recordExtensionMCPApply(ctx context.Context, result MutationRe
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	desiredHash, _, err := s.currentDesiredConfigHash()
+	desiredHash, _, err := s.currentDesiredConfigHash(ctx)
 	if err != nil {
 		return ApplyResult{}, fmt.Errorf("settings: read desired config after MCP override: %w", err)
 	}

@@ -1,3 +1,57 @@
+## Active profile config layer for effective runtime — 2026-12-09
+
+Owner: profile-runtime, branch `spec/profile-runtime`.
+
+- **Runtime / native tools / CLI / HTTP / UDS:** no route, flag, config key, DTO, OpenAPI, SDK,
+  native tool ID or output shape changes. The daemon active config now loads the remembered
+  profile's config layer, so global `agent info`/`agent list` project the same
+  `effective_runtime` a profile preset declares, and the active generation hash covers that
+  layer. `--profile` keeps selecting the resource catalog. `config get|show` and
+  `profile use|list|create|delete` are unchanged.
+- **Config / compatibility / isolation:** layer precedence stays global → profile → workspace →
+  workspace profile. The remembered profile is read per request, so `profile use` applies to the
+  next read without a restart or reload; an absent, default, or archived selection uses the
+  global-only config, while resolver or storage errors propagate to the caller. Switching the
+  profile rebuilds only the read view and its generation; it never promotes unrelated pending
+  global settings into the active base. Reload compares the candidate read view with the last
+  reconciled snapshot and the global layers separately, while pending-restart detection compares
+  the global layer and the read view separately, so a profile overlay cannot mask a blocked global
+  change. A profile config edit remains a restart-required apply until the next boot, even if the
+  read view already shows the new value. The shared skills registry keeps a profile-free base
+  disabled list: the remembered profile's `skills.disabled_skills` reach only scopes resolved under
+  that profile and never union into another profile or workspace. The live skills apply gate
+  compares the captured profile-free base against the policy the registry actually installed
+  (`Registry.InstalledGlobalPolicy`), because a global-only change to `skills.disabled_skills` is
+  invisible in the profile-aware snapshots and would otherwise leave the registry on the previous
+  base while Settings records the new global layer as applied. The context-aware config loader
+  (`LoadForHomeContext`) observes the caller's context before every layer read, including the
+  workspace-profile overlay, so a canceled request stops at the next layer boundary and a
+  malformed overlay cannot replace the cancellation with a parse error. Every cancellation
+  checkpoint wraps the context error with the stage it stopped at (`load global config`,
+  `load workspace profile config`, and the sibling layers), so the error names the canceled
+  stage while `errors.Is(err, context.Canceled)` still holds. No SQLite shape, secret,
+  or workspace-boundary change.
+- **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
+  profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
+  records the redaction, skills-isolation and cancellation additions; no route, flag or payload
+  shape changed.
+- **Tests:** `internal/settings/config_apply_state_test.go` covers the profile layer, default,
+  no-profile, hash/generation, lookup-error recovery, reload after a switch, partial applies
+  re-projecting only the allowed field over the active global base, a managed profile edit staying
+  pending until boot, and a profile overlay not masking a pending global field;
+  `internal/api/core/agent_handlers_test.go` covers the global, `--profile` and workspace reads;
+  `agent_conversions_test.go` pins config-get parity; `internal/cli/config_display_test.go` guards
+  the CLI profile-scope read; `internal/daemon/boot_finalize_test.go` proves the registry base
+  stays profile-free and two profiles keep their skill-disabled lists isolated;
+  `internal/api/core/skills_scope_test.go` proves a profile-only skill read applies that profile's
+  disabled list; `internal/daemon/settings_runtime_applier_test.go` proves a live skill change
+  uses the captured profile-free generation instead of the boot loader, and that a global base
+  change the profile-aware snapshots hide still rebuilds the registry;
+  `internal/config/config_load_test.go` proves the context-aware load stops at the next layer
+  boundary on cancellation, refuses to read the workspace-profile overlay after the cancellation,
+  never reports success for a canceled caller, and reports the canceled stage while keeping the
+  cancellation matchable with `errors.Is`.
+
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 
 - **Native tools:** six new IDs in the `sessions` toolset. `compozy__session_computer_move_propose` (agent proposal, risk `write`, not forwardable) and `compozy__session_computer_move_status` (risk `read`, forwardable with `sessions:operate`, never adopts) are agent-usable. `compozy__session_computer_move_start`, `_confirm`, `_cancel` and `_release_checkout` are operator-only: the calling side refuses an agent caller or app token with `move_operator_only` before it calls or forwards. `_release_checkout` is forwardable with `sessions:operate` + `files:write`. `compozy__session_describe`, `_list` and `_status` add `computer_move` and `computer_move_request`; `_list` hides prepared targets; `compozy__session_fork` accepts a sealed source and returns `code_source`, `forked_from_moved` and `uncommitted_unavailable`. Gated write tools return `session_moved` or `session_move_in_progress`.

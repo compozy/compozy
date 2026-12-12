@@ -64,6 +64,8 @@ func (e *Engine) redactStringWithSecrets(value string, secrets []string) string 
 
 // SnapshotEnabled freezes the process-wide additive heuristic setting. Later
 // calls cannot change it; configuration changes therefore require a restart.
+// Callers must resolve the effective boot config first, including the active
+// profile layer, so a profile's redact.enabled is not lost to the global value.
 func SnapshotEnabled(enabled bool) {
 	processSnapshot.Do(func() {
 		processEngine.Store(New(Options{Disabled: !enabled}))
