@@ -15,6 +15,7 @@ import type { TerminalWindowClose } from "../lib/terminal-window-close";
 export function TerminalCloseDialog({ controller }: { controller: TerminalWindowClose }) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmation = useAtom(controller.confirmation);
+  const terminalCount = confirmation?.terminals.length ?? 0;
   return (
     <Dialog
       open={confirmation !== null}
@@ -29,9 +30,9 @@ export function TerminalCloseDialog({ controller }: { controller: TerminalWindow
       >
         <DialogHeader>
           <DialogTitle>
-            {confirmation?.terminals.length === 1
-              ? "Close running terminal?"
-              : "Close running terminals?"}
+            {terminalCount > 1
+              ? `Close ${terminalCount} running terminals?`
+              : "Close running terminal?"}
           </DialogTitle>
           <DialogDescription>
             Closing terminates these terminals and their running work, including work visible in

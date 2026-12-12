@@ -166,23 +166,25 @@ export function TerminalInputRequestCard({
               type={request.redacted ? "password" : "text"}
             />
           </div>
-          <Button
-            data-testid={`terminal-input-request-decline-${request.id}`}
-            onClick={onReject}
-            type="button"
-            variant="secondary"
-          >
-            Decline
-          </Button>
-          {/* Enter in the field submits the form, so the ↵ hint is the real key. */}
-          <Button
-            data-testid={`terminal-input-request-send-${request.id}`}
-            kbd="↵"
-            type="submit"
-            variant="primary"
-          >
-            Send
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              data-testid={`terminal-input-request-decline-${request.id}`}
+              onClick={onReject}
+              type="button"
+              variant="secondary"
+            >
+              Decline
+            </Button>
+            {/* Enter in the field submits the form, so the ↵ hint is the real key. */}
+            <Button
+              data-testid={`terminal-input-request-send-${request.id}`}
+              kbd="↵"
+              type="submit"
+              variant="primary"
+            >
+              Send
+            </Button>
+          </div>
         </form>
       ) : null}
     </RequestPin>
