@@ -97,6 +97,7 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
           <InputGroup className="h-control-compact flex-1 @max-[14rem]/search:basis-full">
             <InputGroupInput
               ref={inputRef}
+              dir={options.regex ? "ltr" : "auto"}
               aria-label="Search"
               placeholder="Search"
               value={search.draft}
@@ -161,6 +162,7 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
         </div>
         {search.state.kind === "invalid" ? (
           <p
+            dir="auto"
             id={errorId}
             role="alert"
             className="text-xs break-words text-destructive"
@@ -176,6 +178,7 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
                 Include
               </InputGroupAddon>
               <InputGroupInput
+                dir="ltr"
                 aria-label="files to include"
                 placeholder="src/**"
                 value={options.include}
@@ -189,6 +192,7 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
                 Exclude
               </InputGroupAddon>
               <InputGroupInput
+                dir="ltr"
                 aria-label="files to exclude"
                 placeholder="*.test.ts"
                 value={options.exclude}

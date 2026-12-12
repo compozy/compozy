@@ -39,9 +39,16 @@ function FileRow({
         )}
       />
       <File aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 truncate font-medium text-fg">{name}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{directory}</span>
-      <span className="shrink-0 rounded-pill bg-surface-2 px-1.5 text-meta text-muted-foreground tabular-nums">
+      <bdi dir="ltr" className="min-w-0 truncate font-medium text-fg">
+        {name}
+      </bdi>
+      <bdi dir="ltr" className="min-w-0 flex-1 truncate text-muted-foreground">
+        {directory}
+      </bdi>
+      <span
+        dir="ltr"
+        className="shrink-0 rounded-pill bg-surface-2 px-1.5 text-meta text-muted-foreground tabular-nums"
+      >
         {file.truncated_matches ? "100+" : file.matches.length}
       </span>
     </button>
@@ -83,7 +90,7 @@ function MatchRow({
       >
         {match.line}
       </span>
-      <span className="min-w-0 flex-1 truncate whitespace-pre">
+      <span dir="ltr" className="min-w-0 flex-1 truncate whitespace-pre">
         {excerpt.leading ? <span className="text-faint">…</span> : null}
         <HighlightedText text={excerpt.text} ranges={excerpt.ranges} />
         {excerpt.trailing ? <span className="text-faint">…</span> : null}

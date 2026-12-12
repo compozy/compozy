@@ -119,12 +119,12 @@ export function FileViewerHeader({
       className="flex min-h-9 min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-soft px-3 py-1"
     >
       <div className="flex min-w-0 grow basis-44 items-center gap-2">
-        <p className="flex min-w-0 flex-1 font-mono text-xs" title={path}>
+        <p dir="ltr" className="flex min-w-0 flex-1 font-mono text-xs" title={path}>
           <span className="min-w-0 truncate text-muted-foreground">{directory}</span>
           <span className="max-w-full shrink-0 truncate font-medium text-fg">{name}</span>
         </p>
         {size !== undefined ? (
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          <span dir="ltr" className="shrink-0 text-xs text-muted-foreground tabular-nums">
             {formatFileSize(size)}
           </span>
         ) : null}

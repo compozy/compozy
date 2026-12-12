@@ -17,6 +17,7 @@ function Line({
 }) {
   return (
     <p
+      dir="auto"
       data-testid={testId}
       className={cn(
         "text-xs wrap-anywhere text-muted-foreground",
@@ -80,7 +81,10 @@ export function FilesSearchStatus({
         body = (
           <>
             <Line testId="files-search-empty" tone="fg">
-              No results for <code className="font-mono">{draft}</code>
+              No results for{" "}
+              <code dir={options.regex ? "ltr" : "auto"} className="font-mono">
+                {draft}
+              </code>
             </Line>
             {filters ? <Line testId="files-search-filters">{filters}</Line> : null}
           </>

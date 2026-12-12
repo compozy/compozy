@@ -28,7 +28,7 @@ function TabsList({ activateOnFocus = true, className, ...props }: TabsPrimitive
       data-slot="tabs-list"
       activateOnFocus={activateOnFocus}
       className={cn(
-        "group/tabs-list inline-flex min-w-0 items-center gap-1 border-b border-line data-[orientation=horizontal]:min-h-(--height-tabs-list) data-[orientation=horizontal]:shrink-0 data-[orientation=horizontal]:overflow-x-auto data-[orientation=vertical]:h-fit data-[orientation=vertical]:flex-col data-[orientation=vertical]:border-b-0 data-[orientation=vertical]:border-e",
+        "group/tabs-list inline-flex min-w-0 items-center gap-1 border-b border-line data-[orientation=horizontal]:min-h-tabs-list data-[orientation=horizontal]:shrink-0 data-[orientation=horizontal]:overflow-x-auto data-[orientation=vertical]:h-fit data-[orientation=vertical]:flex-col data-[orientation=vertical]:border-b-0 data-[orientation=vertical]:border-e",
         className
       )}
       {...props}

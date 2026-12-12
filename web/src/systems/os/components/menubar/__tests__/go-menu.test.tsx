@@ -2,7 +2,8 @@
 // Invariant: only a shared app outage collapses reasons. Every disabled command keeps its explanation.
 // Boundary IN: GoMenu, the real dock order, registry context and menubar primitives.
 // Boundary OUT: daemon availability evaluation and execution. MenubarCommandItem owns single-item projection.
-import { render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -37,7 +38,14 @@ const loops = resolvedPaletteCommand({
   reason,
 });
 
-function fixture(apps: ResolvedPaletteCommand[], onRun = vi.fn()) {
+function GoMenuFixture({
+  apps,
+  onRun,
+}: {
+  apps: ResolvedPaletteCommand[];
+  onRun: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
   const registry = paletteRegistryFixture([
     resolvedPaletteCommand({ id: "palette.open", title: "Command palette" }),
     ...apps,
@@ -47,11 +55,24 @@ function fixture(apps: ResolvedPaletteCommand[], onRun = vi.fn()) {
     <UIProvider reducedMotion="never" skipAnimations>
       <CmdPaletteRegistryProvider registry={registry}>
         <Menubar>
-          <GoMenu open onOpenChange={vi.fn()} onRun={onRun} />
+          <GoMenu open={open} onOpenChange={setOpen} onRun={onRun} />
         </Menubar>
       </CmdPaletteRegistryProvider>
     </UIProvider>
   );
+}
+
+async function openGoMenu(apps: ResolvedPaletteCommand[], onRun = vi.fn()) {
+  const user = userEvent.setup();
+  const view = render(<GoMenuFixture apps={apps} onRun={onRun} />);
+  await user.click(screen.getByRole("menuitem", { name: "Go" }));
+  // Base UI mounts the portal before its positioner has measured the trigger.
+  await waitFor(() => expect(screen.getByRole("menu")).toBeVisible());
+  return {
+    user,
+    rerender: (next: ResolvedPaletteCommand[]) =>
+      view.rerender(<GoMenuFixture apps={next} onRun={onRun} />),
+  };
 }
 
 function item(command: ResolvedPaletteCommand) {
@@ -60,9 +81,8 @@ function item(command: ResolvedPaletteCommand) {
 
 describe("Go menu", () => {
   it("Should share one visible reason across disabled dock groups and restore local reasons on reconnect", async () => {
-    const user = userEvent.setup();
     const onRun = vi.fn();
-    const view = render(fixture([loops, agents, terminal], onRun));
+    const { user, rerender } = await openGoMenu([loops, agents, terminal], onRun);
 
     const menu = within(screen.getByTestId("os-menu-go"));
     expect(menu.getByText(reason)).toBeVisible();
@@ -81,7 +101,7 @@ describe("Go menu", () => {
     await user.click(item(terminal));
     expect(onRun).not.toHaveBeenCalled();
 
-    view.rerender(fixture([{ ...terminal, available: true, reason: "" }, agents, loops], onRun));
+    rerender([{ ...terminal, available: true, reason: "" }, agents, loops]);
     expect(within(item(agents)).getByText(reason)).toBeVisible();
     expect(within(item(loops)).getByText(reason)).toBeVisible();
     expect(item(terminal)).not.toHaveAccessibleDescription(reason);
@@ -89,14 +109,14 @@ describe("Go menu", () => {
     expect(onRun).toHaveBeenCalledExactlyOnceWith(terminal.id);
   });
 
-  it("Should keep distinct reasons and a lone app reason on their own rows", () => {
+  it("Should keep distinct reasons and a lone app reason on their own rows", async () => {
     const other = { ...terminal, reason: "requires a project" };
-    const view = render(fixture([other, agents, loops]));
+    const { rerender } = await openGoMenu([other, agents, loops]);
     for (const command of [other, agents, loops]) {
       expect(within(item(command)).getByText(command.reason)).toBeVisible();
     }
 
-    view.rerender(fixture([terminal]));
+    rerender([terminal]);
     expect(within(item(terminal)).getByText(reason)).toBeVisible();
   });
 });

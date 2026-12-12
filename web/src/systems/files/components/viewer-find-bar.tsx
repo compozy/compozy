@@ -97,6 +97,7 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
           <InputGroup className="h-control-compact min-w-0 flex-1 @max-xs/find:basis-full">
             <InputGroupInput
               ref={inputRef}
+              dir="auto"
               aria-label="Find"
               placeholder="Find"
               value={find.query}
@@ -114,7 +115,7 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
             aria-live="polite"
             data-testid="viewer-find-count"
           >
-            {label}
+            <bdi dir="ltr">{label}</bdi>
           </span>
           <Tooltip>
             <TooltipTrigger

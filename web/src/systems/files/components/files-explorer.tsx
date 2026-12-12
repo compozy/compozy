@@ -96,13 +96,13 @@ function TreeHeader({
           className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs font-medium text-fg @max-[14rem]/file-tree-head:basis-full"
           data-testid="files-root-name"
         >
-          <span className="truncate" title={root?.name}>
+          <span dir="auto" className="truncate" title={root?.name}>
             {root?.name ?? ""}
           </span>
           {root?.branch ? (
             <span className="inline-flex min-w-0 items-center gap-1 font-normal text-muted-foreground">
               <GitBranch aria-hidden className="size-3 shrink-0" />
-              <span className="truncate" title={root.branch}>
+              <span dir="ltr" className="truncate" title={root.branch}>
                 {root.branch}
               </span>
             </span>
@@ -122,6 +122,7 @@ function TreeHeader({
         {root ? <OpenRootInMenu root={rootRef} /> : null}
       </div>
       <SearchInput
+        dir="auto"
         aria-label="Filter files"
         placeholder="Filter files…"
         value={filter}
