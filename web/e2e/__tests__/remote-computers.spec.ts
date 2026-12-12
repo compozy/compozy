@@ -687,6 +687,26 @@ test.describe("Hosted browser", () => {
       const phoneRow = phone.getByTestId("phone-sessions-list").getByText(title, { exact: true });
       const phoneViewport = { width: 390, height: 844 };
 
+      // Reopen the controller's account page for a fresh device list on each side of Retry.
+      const signedInBrowserRow = async () => {
+        const account = await openSettings(page, "account");
+        await expect(
+          account
+            .getByTestId("account-identity")
+            .getByText(`${lab.email} · Signed in with Google`, { exact: true })
+        ).toBeVisible();
+        const row = account
+          .getByTestId("account-devices")
+          .locator('[data-device-id]:not([data-this-device="true"])')
+          .filter({ has: page.getByText("Browser", { exact: true }) });
+        await expect(row).toHaveCount(1, { timeout: 15_000 });
+        await expect(row).toBeVisible({ timeout: 15_000 });
+        return row;
+      };
+      const beforeRetry = await signedInBrowserRow();
+      const browserDeviceId = await beforeRetry.getAttribute("data-device-id");
+      if (!browserDeviceId) throw new Error("Browser device row did not expose data-device-id.");
+
       await test.step("Retry a failed phone module load in the signed-in browser", async () => {
         const isPhoneModule = (url: URL) =>
           url.origin === `https://${hostname}` &&
@@ -711,6 +731,8 @@ test.describe("Hosted browser", () => {
         expect(moduleResponse.ok()).toBe(true);
         await expect(phoneRow).toBeVisible();
       });
+      const browserRow = await signedInBrowserRow();
+      await expect(browserRow).toHaveAttribute("data-device-id", browserDeviceId);
 
       // Exercise a successful desktop resize in a fresh document with no resolved lazy import.
       await hostedPage.setViewportSize(desktopViewport);
@@ -727,17 +749,7 @@ test.describe("Hosted browser", () => {
       await expect(hostedPage.getByTestId("root-shell")).toBeVisible();
       await expect(phone).toHaveCount(0);
 
-      // Context 1: revoke the browser device in Settings -> Account -> Devices.
-      const accountSettings = await openSettings(page, "account");
-      const browserRow = accountSettings
-        .getByTestId("account-devices")
-        .locator('[data-device-id]:not([data-this-device="true"])')
-        .filter({ hasText: "Browser" })
-        .first();
-      await expect(browserRow).toBeVisible({ timeout: 15_000 });
-      const browserDeviceId = await browserRow.getAttribute("data-device-id");
-      if (!browserDeviceId) throw new Error("Browser device row did not expose data-device-id.");
-
+      // Revoke the browser identified before Retry.
       await browserRow.getByRole("button", { name: "Revoke" }).click();
       const revoked = page.waitForResponse(
         response =>
