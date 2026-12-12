@@ -5,7 +5,7 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"net/http"
@@ -433,8 +433,13 @@ func TestAccountRefresh(t *testing.T) {
 
 		cloud.stream = "event: approval.pending\ndata:\n\n"
 		connected, err := s.receiveFeed(t.Context(), g)
-		if _, ok := errors.AsType[*json.SyntaxError](err); !connected || !ok {
-			t.Fatalf("receiveFeed = %v, %v, want true and *json.SyntaxError for the named event", connected, err)
+		syntaxErr, ok := errors.AsType[*jsontext.SyntacticError](err)
+		if !connected || !ok || !errors.Is(syntaxErr, io.ErrUnexpectedEOF) {
+			t.Fatalf(
+				"receiveFeed = %v, %v, want true and *jsontext.SyntacticError wrapping io.ErrUnexpectedEOF for the named event",
+				connected,
+				err,
+			)
 		}
 	})
 
