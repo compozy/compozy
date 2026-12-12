@@ -210,6 +210,7 @@ type Manager struct {
 	// leaves it nil; tests use it to synchronize without fixed sleeps.
 	asyncResumeWaitEntered  func()
 	pendingPromptAdmissions map[string]int
+	queuedInputSelectors    map[string]bool
 	spawnMu                 lifecycleMutex
 	managedInputMu          sync.Mutex
 	managedInputLeases      map[string]managedInputLease

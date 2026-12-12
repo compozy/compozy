@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -485,6 +486,43 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 		}
 	})
 
+	t.Run("Should suppress only the completion already delivered by a creator reply", func(t *testing.T) {
+		t.Parallel()
+		notifier := &recordingSpawnWakeNotifier{}
+		h, db, service, parent, child, watch := replyWatchFixtureWith(t, []Option{WithSpawnWakeNotifier(notifier)})
+		h.manager.SetReplyWatchService(service)
+		h.manager.restartInputsHeld.Store(parent.ID, true)
+		input := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "watched", Text: "report back"}.
+			WithMessageID(watch.MessageID).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindSession, SessionID: parent.ID, WorkspaceID: h.workspaceID,
+			Hop: 1, NotifyOnComplete: true, ReplyWatchID: watch.ID,
+		})
+		recordReplyEvent(t, h, child, input)
+		laterInput := store.SessionEvent{
+			TurnID: "watched", Type: acp.EventTypeUserMessage, AgentName: child.AgentName,
+			Content: `{"type":"user_message","text":"later guidance"}`, Timestamp: h.manager.now(),
+		}
+		laterInputs := slices.Repeat([]store.SessionEvent{laterInput}, 200)
+		if _, err := recordPersistedSessionEventBatch(t.Context(), child.recorderHandle(), laterInputs); err != nil {
+			t.Fatal(err)
+		}
+		recordReplyCompletion(t, h, child, "watched", "child answer", acp.EventTypeDone)
+		service.OnTurnSettled(t.Context(), child.ID, "watched")
+		requireReplyWake(t, h, db, parent, watch.ID, store.ReplyWatchDelivered)
+
+		info := child.Info()
+		info.Lineage = &store.SessionLineage{ParentSessionID: parent.ID, NotifyCreator: true}
+		h.manager.dispatchSpawnWakeForTurn(t.Context(), info, BadgeDone, "watched")
+		if _, wakes := notifier.calls(); len(wakes) != 0 {
+			t.Fatalf("duplicate completion = %+v", wakes)
+		}
+		info.AttentionRevision++
+		h.manager.dispatchSpawnWakeForTurn(t.Context(), info, BadgeDone, "later")
+		if _, wakes := notifier.calls(); len(wakes) != 1 {
+			t.Fatalf("later completion = %+v", wakes)
+		}
+	})
+
 	t.Run("Should deliver an opted-in completion when queued input keeps the monitor waiting", func(t *testing.T) {
 		t.Parallel()
 		db := openManagerInputQueueStore(t)
@@ -576,6 +614,25 @@ func TestManagerDispatchSpawnWake(t *testing.T) {
 // Owner: session lifecycle; canonical suite: spawn_wake_test.go.
 func TestAlwaysOnChildSettleWake(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve the child's completion receipt past nested tool turns", func(t *testing.T) {
+		t.Parallel()
+		h, parent, notifier := newAlwaysOnWakeHarness(t)
+		child := createAlwaysOnWakeChild(t, h, parent.ID)
+		stream, err := h.manager.Prompt(t.Context(), child.ID, "complete the assignment")
+		if err != nil {
+			t.Fatal(err)
+		}
+		collectEvents(t, stream)
+		for _, kind := range []string{acp.EventTypeUserMessage, acp.EventTypeDone} {
+			recordReplyEvent(t, h, child, acp.AgentEvent{Type: kind, TurnID: "nested-turn"}.
+				WithProviderToolMetadata("nested-call", "", ""))
+		}
+		h.manager.retryChildSettleWake(t.Context(), child.Info())
+		_, wakes := notifier.calls()
+		if len(wakes) != 1 || wakes[0].completedTurnID == "nested-turn" {
+			t.Fatalf("child wakes = %+v, want only the original completion", wakes)
+		}
+	})
 	// Invariant: a same-badge completion survives lookup failure and an older reply watch.
 	// Owner: session lifecycle receipt selection; canonical child-settle suite.
 	for _, interleaving := range []string{"a failed lookup", "an older reply watch"} {

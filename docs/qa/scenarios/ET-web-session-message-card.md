@@ -4,17 +4,46 @@ area: ET
 title: See who sent a session message, and the reply it got back
 persona: Bruno
 journey: J-13-follow-a-live-run
-expected: A message one agent session sends another with compozy__session_prompt renders in the receiver's transcript as a left-aligned framed card (the sender's provider mark with no status dot, "From {current title}" as a link, a Steered / Interrupted / Superseded chip only when it arrived that way, "Reply requested" when notify_on_complete was set, the time, and the body with the operator bubble's 176px clamp and Show more), never as a right-aligned operator bubble; a deleted sender reads "From a deleted session" with no link, a renamed one shows its current title, and one in another workspace adds its folder and workspace name; while queued it shows in the queue strip as "From {title}" with the provider mark and Remove only (no Steer or edit); in the sender's transcript the call renders as a "Sent to {title}" card outside the work group (Sending… → Waiting for reply with a pulsing success dot → Replied / Failed / Canceled / Dropped / Unknown, or no reply state when none was requested, or "Could not send to {title}" with the error) and the reply lands as a left-aligned "Reply from {title}" card with the target's mark, an outcome dot and word, and the answer, a fixed sentence for dropped / unknown, "No reply text." when the turn left none, and "Reply truncated · Read the full turn" when cut at 12,000 characters; every surface matches its VC in docs/design/opendesign/agent-collaboration/.
+expected: A message one agent session sends another with compozy__session_prompt renders in the receiver's transcript as a left-aligned framed card (the sender's provider mark with no status dot, "From {current title}" linked once the destination is known, a Steered / Interrupted / Superseded chip only when it arrived that way, "Reply requested" when notify_on_complete was set, the time, and the body with the operator bubble's 176px clamp and Show more), never as a right-aligned operator bubble; a deleted sender reads "From a deleted session" with no link, a renamed one shows its current title, and one in another workspace adds its folder and workspace name; while queued it shows in the queue strip as "From {title}" with the provider mark and Steer and Remove when eligible (no edit); in the sender's transcript the call renders as a "Sent to {title}" card outside the work group (Sending… → Waiting for reply with a pulsing success dot → Replied / Failed / Canceled / Dropped / Unknown, or no reply state when none was requested, or "Could not send to {title}" with the error) and the reply lands as a left-aligned "Reply from {title}" card with the target's mark, an outcome dot and word, and the answer, a fixed sentence for dropped / unknown, "No reply text." when the turn left none, and "Reply truncated · Read the full turn" when cut at 12,000 characters; every surface matches its VC in docs/design/opendesign/agent-collaboration/.
 entry_points: web session window transcript (SessionMessageCard, SessionReplyCard, SessionSentCard); composer queue strip (SessionQueueEntryRow); docs/design/opendesign/agent-collaboration/agent-collaboration-transcript.html (VC-01…VC-04) and agent-collaboration-composer.html (VC-05)
-qa_status: partial
+qa_status: untested
 bug_ids: compozy/compozy#742; compozy/compozy#1097
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: branch fix/issue-742-session-message-cards
-evidence:; docs/qa/reports/artifacts/2026-11-03-stays-on-hardening-qa/ (2026-11-03 always-on QA walk)
+evidence: docs/qa/reports/artifacts/2026-11-03-stays-on-hardening-qa/ (2026-11-03 always-on QA walk)
 last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
 overlaps: RT-session-message-origin; RT-session-message-reply; ET-web-session-transcript-calm-grammar; ET-web-subagent-card
 ---
+
+## Attribution and message identity
+
+1. Open both sessions side by side. Send a multiline question, then have the recipient send a
+   progress note with `in_reply_to` before the watched turn finishes. Check the full question,
+   linked sender, reply status and final answer at desktop and narrow widths. Expand a long
+   question with **Show more**, then collapse it. Verify each message is readable after reload.
+2. Have both sessions send a message with ID `plan`. Answer each direction. **In reply** on an
+   incoming answer jumps to this session's sent card. On an outgoing answer it jumps to the
+   received question. With only the other direction loaded, the chip has no jump action.
+3. Replay a running send and its result within one turn, including a split around a queued input.
+   Expect one sent card with the original text. In a later turn reuse the provider call ID and
+   send identical text. Both turns must remain visible. Repeat with a failed second send.
+4. Inspect a peer card and an automated notice with keyboard and pointer. Neither offers **Edit
+   message**, **Rewind to here** or **Fork from here**. Send the same text from the composer and
+   check the operator's actions and queue attribution in a writable main session.
+5. From a workspace session, exchange messages with a session in **User** scope. Record both
+   session IDs. Include a truncated reply. On a fresh load, delay the lookup of the other
+   session's owner, then repeat with a failed lookup. On **From**, **Sent to** and **Reply from**
+   cards, the body stays readable. A recorded title or fallback session ID is plain text.
+   Tab skips it, clicking it opens nothing and **Read the full turn** is unavailable.
+6. Allow the lookup to resolve. Open the title with Enter, then use ⌘/Ctrl-click in a separate
+   run. Check the current window and the new window respectively against the recorded **User**
+   session ID and scope. **Read the full turn** must open that same session. Repeat with a
+   session in another workspace and confirm its workspace and ID. Delete the target and reload.
+   The deleted-session label and reply text remain readable without either navigation action.
+
+Use the SessionThreadMessages stories **Swarm and Operator** and **Interleaved Exchanges** for
+the visual states. Repeat on a running session for the delivery and reload checks.
 
 Spec: `.compozy/tasks/agent-collaboration/_uiux.md` S1–S4; copy in `COPY.md` §6 "Session Message
 Terms". Automated owners: UT-060…UT-067, E2E-001 (session message card), E2E-002 (queued session
@@ -46,7 +75,7 @@ is the real-provider walk with visual parity against the boards.
    answer, and the sent card reads `Replied`. Drive failed (danger dot and error body), canceled,
    dropped, unknown, an empty answer (`No reply text.`), and a truncated answer (`Reply truncated ·
    Read the full turn`). A call the daemon refuses (hop limit) reads `Could not send to Billing
-   reviewer` with the error and no reply state. Other synthetic wakes still render nothing.
+   reviewer` with the error and no reply state. Monitor and child updates show their own status without the internal instructions.
 5. **Accessibility.** Cards are articles named `Message from …` / `Reply from …, {outcome}` /
    `Sent to …, {reply state}`; links are keyboard-operable (Enter); outcome and reply state are
    words, never colour alone.
@@ -73,7 +102,7 @@ existing transcripts are reprojected on open (projection version 3). Automated o
 `TestTranscriptProjectionUpgrade` (version 2 → 3), `TestStaticRoutesServeEmbeddedIndexForRootAndDeepLinks`,
 and the Web timeline and thread suites. The real-provider walk in steps 7–8 remains to be run.
 
-7. **Replies and groups (#760).** A message sent with `in_reply_to` shows the `In reply` chip; clicking it
+9. **Replies and groups (#760).** A message sent with `in_reply_to` shows the `In reply` chip; clicking it
    scrolls to the original when loaded. Three consecutive messages from one sender render as one group
    `Refactor billing · 3 messages` (latest shown, toggle expands). An expired watch reads `No reply` on
    the sent card, with the body `No reply arrived in time. The message may still be pending; check the

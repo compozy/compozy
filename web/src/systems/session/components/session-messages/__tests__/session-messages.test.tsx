@@ -7,9 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
+import { sessionOwnerKeys } from "@/systems/session/lib/query-options";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import {
+  extensionMessageSource,
+  isOperatorPrompt,
   sessionMessageOriginFromPayload,
   sessionMessageOrigin,
   sessionMonitorWakeMeta,
@@ -109,6 +112,25 @@ afterEach(() => {
 });
 
 describe("session message payload adapter", () => {
+  it("Should distinguish verified notices, peer prompts and operator-confirmed actions", () => {
+    expect(
+      extensionMessageSource({ origin: { kind: "extension", provenance: "extension:swarm" } })
+    ).toBe("Swarm");
+    expect(
+      extensionMessageSource({ origin: { kind: "extension", provenance: "extension:reports" } })
+    ).toBe("reports");
+    expect(extensionMessageSource({ origin: { kind: "extension" } })).toBe("Extension");
+    const origin = { kind: "extension", provenance: `extension:sha256:${"a".repeat(64)}` };
+    expect(extensionMessageSource({ origin })).toBe("Extension");
+    expect(extensionMessageSource({ custom: { origin } })).toBe("Extension");
+    expect(isOperatorPrompt({ message_id: "swarm:notice:1" })).toBe(true);
+    expect(isOperatorPrompt({ origin: { kind: "component", provenance: "component:123" } })).toBe(
+      true
+    );
+    expect(isOperatorPrompt({ origin: { kind: "session" } })).toBe(false);
+    expect(isOperatorPrompt({ synthetic: { kind: "monitor" } })).toBe(false);
+  });
+
   it("Should read a session origin and ignore every other origin kind", () => {
     const origin = {
       kind: "session",
@@ -318,12 +340,48 @@ describe("session message replies (#760)", () => {
       inbound("msg-from-peer"),
     ]);
     // The sender's side: the answer points at the turn holding the "Sent to" card.
-    expect(sessionReplyTargetMessageId(index, "msg-ask-1", SENDER_ID)).toBe("turn-ask");
+    expect(sessionReplyTargetMessageId(index, "msg-ask-1", SENDER_ID, "incoming")).toBe("turn-ask");
     // The target's side: the received prompt's thread id is its message id.
-    expect(sessionReplyTargetMessageId(index, "msg-from-peer", SENDER_ID)).toBe("msg-from-peer");
-    expect(sessionReplyTargetMessageId(index, "msg-not-loaded", SENDER_ID)).toBeNull();
+    expect(sessionReplyTargetMessageId(index, "msg-from-peer", SENDER_ID, "outgoing")).toBe(
+      "msg-from-peer"
+    );
+    expect(sessionReplyTargetMessageId(index, "msg-not-loaded", SENDER_ID, "incoming")).toBeNull();
     expect(index.answered.has(sessionReplyKey(SENDER_ID, "msg-ask-1"))).toBe(true);
     expect(index.answered.has(sessionReplyKey(SENDER_ID, "msg-from-peer"))).toBe(false);
+  });
+
+  it("Should link to the sender's authored id even when the rendered id was uniquified", () => {
+    const peer = inbound("ask-2");
+    const index = sessionMessageReplyIndex([
+      { id: "ask", role: "user" },
+      { ...peer, metadata: { custom: { ...peer.metadata.custom, message_id: "ask" } } },
+    ]);
+    expect(sessionReplyTargetMessageId(index, "ask", SENDER_ID, "outgoing")).toBe("ask-2");
+    expect(sessionReplyTargetMessageId(index, "ask", "another-session", "outgoing")).toBeNull();
+  });
+
+  it("Should only jump to the opposite direction when both sessions sent the same id", () => {
+    const outgoing = sent("turn-plan", "plan");
+    const incoming = inbound("plan");
+    const both = sessionMessageReplyIndex([outgoing, incoming]);
+    expect(sessionReplyTargetMessageId(both, "plan", SENDER_ID, "incoming")).toBe("turn-plan");
+    expect(sessionReplyTargetMessageId(both, "plan", SENDER_ID, "outgoing")).toBe("plan");
+    expect(
+      sessionReplyTargetMessageId(
+        sessionMessageReplyIndex([incoming]),
+        "plan",
+        SENDER_ID,
+        "incoming"
+      )
+    ).toBeNull();
+    expect(
+      sessionReplyTargetMessageId(
+        sessionMessageReplyIndex([outgoing]),
+        "plan",
+        SENDER_ID,
+        "outgoing"
+      )
+    ).toBeNull();
   });
 
   it("Should keep replies apart when one message id went to two targets", () => {
@@ -335,8 +393,10 @@ describe("session message replies (#760)", () => {
     // Only the target that answered (SENDER_ID) is marked replied and linked.
     expect(index.answered.has(sessionReplyKey(SENDER_ID, "plan"))).toBe(true);
     expect(index.answered.has(sessionReplyKey("sess-target-a", "plan"))).toBe(false);
-    expect(sessionReplyTargetMessageId(index, "plan", SENDER_ID)).toBe("turn-plan-b");
-    expect(sessionReplyTargetMessageId(index, "plan", "sess-target-a")).toBe("turn-plan-a");
+    expect(sessionReplyTargetMessageId(index, "plan", SENDER_ID, "incoming")).toBe("turn-plan-b");
+    expect(sessionReplyTargetMessageId(index, "plan", "sess-target-a", "incoming")).toBe(
+      "turn-plan-a"
+    );
   });
 
   it("Should group consecutive inbound messages per sender across silent rows only", () => {
@@ -478,24 +538,30 @@ describe("long party titles (#1097)", () => {
   const long = (party: SessionMessageParty) => ({ ...party, title: LONG });
 
   it("Should keep the full title as the link's name and tooltip on every card", () => {
+    const crossWorkspace = {
+      ...long(sender),
+      workspaceId: "ws_site",
+      workspaceName: "compozy-site",
+    };
+    const onOpenSender = vi.fn();
     render(
       <>
         <SessionSentCard
           target={long(target)}
           callState="sent"
           mode="steer"
-          firstLine="Converse em português brasileiro."
+          text="Converse em português brasileiro."
           error={null}
           reply="waiting"
           timestampMs={AT}
           onOpenTarget={vi.fn()}
         />
         <SessionMessageCard
-          sender={{ ...long(sender), workspaceName: "compozy-site" }}
-          delivery={null}
-          replyRequested={false}
+          sender={crossWorkspace}
+          delivery="steered"
+          replyRequested
           timestampMs={AT}
-          onOpenSender={vi.fn()}
+          onOpenSender={onOpenSender}
         >
           Hi
         </SessionMessageCard>
@@ -517,6 +583,11 @@ describe("long party titles (#1097)", () => {
       "title",
       "compozy-site"
     );
+    const incoming = within(screen.getByRole("article", { name: `Message from ${LONG}` }));
+    expect(incoming.getByText("Steered")).toBeVisible();
+    expect(incoming.getByText("Reply requested")).toBeVisible();
+    fireEvent.click(incoming.getByRole("button", { name: LONG }), { ctrlKey: true });
+    expect(onOpenSender).toHaveBeenCalledWith(crossWorkspace, { newWindow: true });
   });
 
   it("Should keep the full title as the tooltip when the title is not a link", () => {
@@ -540,6 +611,68 @@ describe("useSessionLabel", () => {
   beforeEach(() => {
     alwaysOn.instances = [];
     stubDetailReads({ [SENDER_ID]: sessionDetail(SENDER_ID, "Billing refactor · PR split") });
+  });
+
+  it("Should open a resolved User sender and drop the link when the owner disappears", async () => {
+    const client = new QueryClient();
+    const openSession = vi.fn();
+    let deleted = false;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://x");
+      if (url.pathname.endsWith("/owner") && !deleted) {
+        return Response.json({ session_id: SENDER_ID, workspace_id: "" });
+      }
+      if (decodeURIComponent(url.pathname) === `/api/workspaces/@user/sessions/${SENDER_ID}`) {
+        const { session } = sessionDetail(SENDER_ID, "Personal review");
+        return Response.json({ session: { ...session, workspace_id: "" } });
+      }
+      return Response.json({ error: "Session not found" }, { status: 404 });
+    });
+
+    function IncomingMessage() {
+      const party = useSessionLabel({
+        sessionId: SENDER_ID,
+        workspaceId: "",
+        currentWorkspaceId: WS,
+        agentName: "claude",
+        titleAtSend: "Refactor billing",
+      });
+      const onOpen = useSessionMessageOpen();
+      return (
+        <SessionMessageCard
+          sender={party}
+          delivery="steered"
+          replyRequested
+          timestampMs={AT}
+          onOpenSender={onOpen}
+        >
+          Check the retry budget.
+        </SessionMessageCard>
+      );
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <UIProvider>
+          <SubagentNavigationContext value={{ openSession }}>
+            <IncomingMessage />
+          </SubagentNavigationContext>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    expect(screen.getByText("Refactor billing")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Personal review" }), {
+      metaKey: true,
+    });
+    expect(openSession).toHaveBeenCalledWith(
+      { sessionId: SENDER_ID, agentName: "claude", workspaceId: "" },
+      { newWindow: true }
+    );
+    deleted = true;
+    await client.invalidateQueries({ queryKey: sessionOwnerKeys.detail(SENDER_ID) });
+    expect(await screen.findByText("a deleted session")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("Should name an always-on agent's current main by the agent, not its session (UT-080)", async () => {
@@ -648,6 +781,14 @@ describe("useSessionLabel", () => {
   });
 
   it("Should read a 404 as a deleted session (UT-063)", async () => {
+    alwaysOn.instances = [
+      agentInstanceFixture({
+        id: "ainst-1",
+        agent_name: INSTANCE_AGENT,
+        label: "Triage Lead",
+        main_session_id: "sess-gone",
+      }),
+    ];
     const { result } = renderHook(
       () =>
         useSessionLabel({
@@ -732,6 +873,29 @@ describe("useSessionLabel", () => {
 });
 
 describe("SessionReplyCard", () => {
+  it("Should keep the answer readable without title or full-turn links until the owner resolves", () => {
+    const onOpenTarget = vi.fn();
+    const user = { ...target, workspaceId: "", ownerResolved: true };
+    const reply = (party: SessionMessageParty) => (
+      <SessionReplyCard
+        target={party}
+        outcome="completed"
+        text="Per job."
+        truncated
+        timestampMs={AT}
+        onOpenTarget={onOpenTarget}
+      />
+    );
+    const { rerender } = render(reply({ ...user, ownerResolved: false }), { wrapper });
+    expect(screen.getByText("Billing reviewer")).toBeVisible();
+    expect(screen.getByText("Per job.")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(reply(user));
+    fireEvent.click(screen.getByRole("button", { name: "Read the full turn" }));
+    expect(onOpenTarget).toHaveBeenCalledWith(user, { newWindow: false });
+    rerender(reply({ ...user, title: null }));
+    expect(screen.queryByRole("button")).toBeNull();
+  });
   it("Should show the outcome word and the answer, with a truncation note (UT-066)", () => {
     render(
       <SessionReplyCard
@@ -834,7 +998,7 @@ describe("SessionReplyCard", () => {
           target={pending}
           callState="sent"
           mode="queue"
-          firstLine="Hi"
+          text="Hi"
           error={null}
           reply="waiting"
           timestampMs={AT}
@@ -843,7 +1007,7 @@ describe("SessionReplyCard", () => {
           target={pending}
           callState="failed"
           mode="queue"
-          firstLine="Hi"
+          text="Hi"
           error="Message chain limit reached."
           reply="none"
           timestampMs={AT}
@@ -893,11 +1057,24 @@ describe("SessionSentCard", () => {
     target,
     callState: "sent",
     mode: "queue",
-    firstLine: "Is the retry budget per request or per job?",
+    text: "Is the retry budget per request or per job?",
     error: null,
     reply: "waiting",
     timestampMs: AT,
   };
+
+  it("Should keep a fallback session ID readable without opening an unknown workspace", () => {
+    const unresolved = {
+      ...target,
+      workspaceId: "",
+      title: target.sessionId,
+      ownerResolved: false,
+    };
+    render(<SessionSentCard {...base} target={unresolved} onOpenTarget={vi.fn()} />, { wrapper });
+    expect(screen.getByText(target.sessionId)).toBeVisible();
+    expect(screen.queryByRole("button", { name: target.sessionId })).toBeNull();
+    expect(screen.getByText("Waiting for reply")).toBeVisible();
+  });
 
   it.each([
     ["waiting", "Waiting for reply", "Sent to Billing reviewer, waiting for reply"],
@@ -1015,6 +1192,7 @@ describe("SessionQueueEntryRow session message", () => {
     const row = screen.getByTestId("composer-queued-prompt-row");
     expect(within(row).queryByTestId("composer-queued-owner")).not.toBeInTheDocument();
     expect(row).not.toHaveTextContent("synthetic");
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
     expect(within(row).getByTestId("composer-queued-held")).toHaveTextContent(
       "Held until it resumes"
     );
@@ -1094,16 +1272,58 @@ describe("SessionQueueEntryRow session message", () => {
     );
   });
 
+  it("Should open a User sender only after resolving the owner, keeping the empty workspace ID", async () => {
+    const openSession = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), "http://x");
+        if (url.pathname.endsWith("/owner")) {
+          return Response.json({ session_id: SENDER_ID, workspace_id: "" });
+        }
+        if (decodeURIComponent(url.pathname) === `/api/workspaces/@user/sessions/${SENDER_ID}`) {
+          const { session } = sessionDetail(SENDER_ID, "Personal review");
+          return Response.json({ session: { ...session, workspace_id: "" } });
+        }
+        return Response.json({ error: "Unexpected scope" }, { status: 404 });
+      })
+    );
+    render(
+      <SubagentNavigationContext value={{ openSession }}>
+        <SessionQueueEntryRow
+          prompt={{ ...prompt, sender: { ...prompt.sender!, workspaceId: "" } }}
+          disabled={false}
+          actionsHidden={false}
+          onSteer={vi.fn()}
+          onRemove={vi.fn()}
+        />
+      </SubagentNavigationContext>,
+      { wrapper }
+    );
+
+    const label = within(screen.getByTestId("composer-queued-sender"));
+    expect(label.getByText("Refactor billing")).toBeVisible();
+    expect(label.queryByRole("button")).toBeNull();
+    const link = await label.findByRole("button", { name: "Open Personal review" });
+    fireEvent.click(link, { ctrlKey: true });
+    expect(openSession).toHaveBeenCalledWith(
+      { sessionId: SENDER_ID, agentName: "claude", workspaceId: "" },
+      { newWindow: true }
+    );
+  });
+
   it("Should read a deleted sender in the row (UT-064)", async () => {
     stubDetailReads({});
     render(
-      <SessionQueueEntryRow
-        prompt={prompt}
-        disabled={false}
-        actionsHidden={false}
-        onSteer={vi.fn()}
-        onRemove={vi.fn()}
-      />,
+      <SubagentNavigationContext value={{ openSession: vi.fn() }}>
+        <SessionQueueEntryRow
+          prompt={prompt}
+          disabled={false}
+          actionsHidden={false}
+          onSteer={vi.fn()}
+          onRemove={vi.fn()}
+        />
+      </SubagentNavigationContext>,
       { wrapper }
     );
     await waitFor(() =>
@@ -1111,6 +1331,7 @@ describe("SessionQueueEntryRow session message", () => {
         /From\s*a deleted session$/
       )
     );
+    expect(within(screen.getByTestId("composer-queued-sender")).queryByRole("button")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Remove message from a deleted session" })
     ).toBeInTheDocument();

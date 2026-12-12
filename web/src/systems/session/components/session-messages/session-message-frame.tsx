@@ -16,6 +16,7 @@ import {
 import {
   DELETED_SESSION_LABEL,
   SESSION_MESSAGE_FRAME_CLASS,
+  canOpenSessionParty,
   type SessionMessageOpen,
   type SessionMessageParty,
 } from "./session-message-party";
@@ -46,7 +47,7 @@ export function SessionMessagePartyLabel({
       className={cn(
         "inline-grid min-w-0 max-w-max items-baseline gap-1 text-transcript-meta whitespace-nowrap text-subtle",
         party.workspaceName
-          ? "flex-[1_1_11rem] grid-cols-[auto_minmax(1.5rem,1fr)_fit-content(33%)]"
+          ? "flex-[1_1_15rem] grid-cols-[auto_minmax(1.5rem,1fr)_fit-content(33%)]"
           : "flex-[1_1_10rem] grid-cols-[auto_minmax(1.5rem,1fr)]"
       )}
       data-slot="session-message-party"
@@ -65,24 +66,25 @@ export function SessionMessagePartyLabel({
         >
           {DELETED_SESSION_LABEL}
         </span>
-      ) : onOpen ? (
+      ) : onOpen && canOpenSessionParty(party) ? (
         <Button
           type="button"
           variant="link"
           size="xs"
           onClick={handleOpen}
           title={party.title}
-          // The Button is a flex box, where `truncate` on the box itself never
-          // ellipsizes: the inner text clips and the button fills the track.
-          className="h-auto min-h-6 min-w-0 justify-start px-0 text-transcript-meta font-medium text-fg-strong"
+          className="h-auto min-h-6 min-w-0 max-w-full justify-self-start px-0 text-transcript-meta font-medium text-fg-strong"
           data-testid="session-message-party-link"
         >
-          <span className="truncate" dir="auto">
+          <span className="min-w-0 max-w-[36ch] truncate" dir="auto">
             {party.title}
           </span>
         </Button>
       ) : (
-        <span className="min-w-0 truncate font-medium text-fg-strong" title={party.title}>
+        <span
+          className="min-w-0 max-w-[36ch] truncate font-medium text-fg-strong"
+          title={party.title}
+        >
           {party.title}
         </span>
       )}

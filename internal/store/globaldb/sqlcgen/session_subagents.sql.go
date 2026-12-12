@@ -61,6 +61,42 @@ func (q *Queries) AssociateSubagentWorktree(ctx context.Context, arg AssociateSu
 	return result.RowsAffected()
 }
 
+const bindNativeSubagentRun = `-- name: BindNativeSubagentRun :execrows
+UPDATE session_subagents SET
+ native_resume_seq = CASE WHEN native_resume_seq > 0 THEN ?1 ELSE 0 END,
+ usage_total_tokens = CASE WHEN usage_run_id = '' THEN usage_total_tokens END,
+ usage_tool_uses = CASE WHEN usage_run_id = '' THEN usage_tool_uses END,
+ usage_run_id = ?2,
+ updated_at = MAX(updated_at, ?3)
+WHERE id = ?4 AND origin = 'provider_native' AND status = 'running'
+ AND parent_turn_id = ?5 AND ?1 >= native_resume_seq
+ AND ?2 > usage_run_id
+`
+
+type BindNativeSubagentRunParams struct {
+	NativeResumeSeq int64  `json:"native_resume_seq"`
+	RunID           string `json:"run_id"`
+	UpdatedAt       any    `json:"updated_at"`
+	ID              string `json:"id"`
+	Turn            string `json:"turn"`
+}
+
+// First binding keeps historical figures. A later run starts with unknown usage.
+// After a resume, replay starts where the provider identified the new run.
+func (q *Queries) BindNativeSubagentRun(ctx context.Context, arg BindNativeSubagentRunParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, bindNativeSubagentRun,
+		arg.NativeResumeSeq,
+		arg.RunID,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.Turn,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const cancelEmptyParentSubagentWakes = `-- name: CancelEmptyParentSubagentWakes :exec
 UPDATE session_subagent_wakes SET state = 'canceled',updated_at = ? WHERE session_subagent_wakes.parent_session_id = ? AND state = 'open' AND NOT EXISTS (SELECT 1 FROM session_subagents WHERE session_subagents.wake_message_id = session_subagent_wakes.wake_message_id AND delivery = 'claimed')
 `
@@ -140,7 +176,7 @@ func (q *Queries) DeleteSubagent(ctx context.Context, arg DeleteSubagentParams) 
 }
 
 const disposeSubagents = `-- name: DisposeSubagents :many
-UPDATE session_subagents SET delivery = 'disposed',wake_message_id = NULL,updated_at = ?1 WHERE origin = 'delegated' AND parent_session_id = ?2 AND (?3 = '' OR parent_turn_id = ?3) AND (?4 = '[]' OR id IN (SELECT value FROM json_each(?4))) AND delivery IN ('none','pending','claimed') RETURNING id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id
+UPDATE session_subagents SET delivery = 'disposed',wake_message_id = NULL,updated_at = ?1 WHERE origin = 'delegated' AND parent_session_id = ?2 AND (?3 = '' OR parent_turn_id = ?3) AND (?4 = '[]' OR id IN (SELECT value FROM json_each(?4))) AND delivery IN ('none','pending','claimed') RETURNING id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq
 `
 
 type DisposeSubagentsParams struct {
@@ -218,6 +254,7 @@ func (q *Queries) DisposeSubagents(ctx context.Context, arg DisposeSubagentsPara
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -345,7 +382,7 @@ func (q *Queries) GetOpenSubagentWake(ctx context.Context, parentSessionID strin
 }
 
 const getSubagent = `-- name: GetSubagent :one
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE id = ?
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE id = ?
 `
 
 func (q *Queries) GetSubagent(ctx context.Context, id string) (SessionSubagent, error) {
@@ -405,12 +442,13 @@ func (q *Queries) GetSubagent(ctx context.Context, id string) (SessionSubagent, 
 		&i.UsageTotalTokens,
 		&i.UsageToolUses,
 		&i.UsageRunID,
+		&i.NativeResumeSeq,
 	)
 	return i, err
 }
 
 const getSubagentByChild = `-- name: GetSubagentByChild :one
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE child_session_id = ?
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE child_session_id = ?
 `
 
 func (q *Queries) GetSubagentByChild(ctx context.Context, childSessionID sql.NullString) (SessionSubagent, error) {
@@ -470,12 +508,13 @@ func (q *Queries) GetSubagentByChild(ctx context.Context, childSessionID sql.Nul
 		&i.UsageTotalTokens,
 		&i.UsageToolUses,
 		&i.UsageRunID,
+		&i.NativeResumeSeq,
 	)
 	return i, err
 }
 
 const getSubagentByKey = `-- name: GetSubagentByKey :one
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE parent_session_id = ? AND idempotency_key = ?
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE parent_session_id = ? AND idempotency_key = ?
 `
 
 type GetSubagentByKeyParams struct {
@@ -540,6 +579,7 @@ func (q *Queries) GetSubagentByKey(ctx context.Context, arg GetSubagentByKeyPara
 		&i.UsageTotalTokens,
 		&i.UsageToolUses,
 		&i.UsageRunID,
+		&i.NativeResumeSeq,
 	)
 	return i, err
 }
@@ -658,8 +698,8 @@ func (q *Queries) LinkSubagentChild(ctx context.Context, arg LinkSubagentChildPa
 }
 
 const listNativeReplayCandidatesSubagents = `-- name: ListNativeReplayCandidatesSubagents :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents
-WHERE origin = 'provider_native' AND status IN ('completed','failed','canceled')
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents
+WHERE origin = 'provider_native' AND status IN ('completed','failed','canceled','interrupted')
  AND settled_at >= ?1
  AND (?2 = '' OR (settled_at,id) < (?3,?2))
 ORDER BY settled_at DESC, id DESC LIMIT ?4
@@ -740,6 +780,7 @@ func (q *Queries) ListNativeReplayCandidatesSubagents(ctx context.Context, arg L
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -820,7 +861,7 @@ func (q *Queries) ListOrphanSubagentSessions(ctx context.Context) ([]string, err
 }
 
 const listPendingSubagents = `-- name: ListPendingSubagents :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE delivery = 'pending' ORDER BY created_at,id
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE delivery = 'pending' ORDER BY created_at,id
 `
 
 func (q *Queries) ListPendingSubagents(ctx context.Context) ([]SessionSubagent, error) {
@@ -886,6 +927,7 @@ func (q *Queries) ListPendingSubagents(ctx context.Context) ([]SessionSubagent, 
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -901,7 +943,7 @@ func (q *Queries) ListPendingSubagents(ctx context.Context) ([]SessionSubagent, 
 }
 
 const listPendingSubagentsByParent = `-- name: ListPendingSubagentsByParent :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents
 WHERE parent_session_id = ?1 AND delivery = 'pending'
 ORDER BY created_at,id
 `
@@ -969,6 +1011,7 @@ func (q *Queries) ListPendingSubagentsByParent(ctx context.Context, parentID str
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -1026,7 +1069,7 @@ func (q *Queries) ListSessionTreeDescendantIDs(ctx context.Context, arg ListSess
 }
 
 const listStaleReservedSubagents = `-- name: ListStaleReservedSubagents :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE origin = 'delegated' AND status = 'queued' AND created_at < ? ORDER BY created_at,id
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE origin = 'delegated' AND status = 'queued' AND created_at < ? ORDER BY created_at,id
 `
 
 func (q *Queries) ListStaleReservedSubagents(ctx context.Context, createdAt string) ([]SessionSubagent, error) {
@@ -1092,6 +1135,7 @@ func (q *Queries) ListStaleReservedSubagents(ctx context.Context, createdAt stri
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -1151,7 +1195,7 @@ func (q *Queries) ListSubagentArchiveFamily(ctx context.Context, arg ListSubagen
 }
 
 const listSubagentWakeRows = `-- name: ListSubagentWakeRows :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE wake_message_id = ? ORDER BY created_at,id
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE wake_message_id = ? ORDER BY created_at,id
 `
 
 func (q *Queries) ListSubagentWakeRows(ctx context.Context, wakeMessageID sql.NullString) ([]SessionSubagent, error) {
@@ -1217,6 +1261,7 @@ func (q *Queries) ListSubagentWakeRows(ctx context.Context, wakeMessageID sql.Nu
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -1278,7 +1323,7 @@ func (q *Queries) ListSubagentWakesByParent(ctx context.Context, arg ListSubagen
 }
 
 const listSubagentWorktreeCleanupPending = `-- name: ListSubagentWorktreeCleanupPending :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE worktree_cleanup = 'pending' ORDER BY created_at,id
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE worktree_cleanup = 'pending' ORDER BY created_at,id
 `
 
 func (q *Queries) ListSubagentWorktreeCleanupPending(ctx context.Context) ([]SessionSubagent, error) {
@@ -1344,6 +1389,7 @@ func (q *Queries) ListSubagentWorktreeCleanupPending(ctx context.Context) ([]Ses
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -1359,7 +1405,7 @@ func (q *Queries) ListSubagentWorktreeCleanupPending(ctx context.Context) ([]Ses
 }
 
 const listSubagentsByParent = `-- name: ListSubagentsByParent :many
-SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, child.archived_at AS child_archived_at
+SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, session_subagents.native_resume_seq, child.archived_at AS child_archived_at
 FROM session_subagents
 LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
@@ -1463,6 +1509,7 @@ func (q *Queries) ListSubagentsByParent(ctx context.Context, arg ListSubagentsBy
 			&i.SessionSubagent.UsageTotalTokens,
 			&i.SessionSubagent.UsageToolUses,
 			&i.SessionSubagent.UsageRunID,
+			&i.SessionSubagent.NativeResumeSeq,
 			&i.ChildArchivedAt,
 		); err != nil {
 			return nil, err
@@ -1479,7 +1526,7 @@ func (q *Queries) ListSubagentsByParent(ctx context.Context, arg ListSubagentsBy
 }
 
 const listSubagentsByParentUrgency = `-- name: ListSubagentsByParentUrgency :many
-SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, child.archived_at AS child_archived_at
+SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, session_subagents.native_resume_seq, child.archived_at AS child_archived_at
 FROM session_subagents
 LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
@@ -1597,6 +1644,7 @@ func (q *Queries) ListSubagentsByParentUrgency(ctx context.Context, arg ListSuba
 			&i.SessionSubagent.UsageTotalTokens,
 			&i.SessionSubagent.UsageToolUses,
 			&i.SessionSubagent.UsageRunID,
+			&i.SessionSubagent.NativeResumeSeq,
 			&i.ChildArchivedAt,
 		); err != nil {
 			return nil, err
@@ -1613,7 +1661,7 @@ func (q *Queries) ListSubagentsByParentUrgency(ctx context.Context, arg ListSuba
 }
 
 const listSubagentsByWorkspace = `-- name: ListSubagentsByWorkspace :many
-SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, child.archived_at AS child_archived_at
+SELECT session_subagents.id, session_subagents.workspace_id, session_subagents.parent_session_id, session_subagents.parent_turn_id, session_subagents.parent_tool_call_id, session_subagents.child_session_id, session_subagents.origin, session_subagents.provider_tool_call_id, session_subagents.idempotency_key, session_subagents.request_fingerprint, session_subagents.title, session_subagents.role, session_subagents.task_chars, session_subagents.pending_task, session_subagents.runtime_agent, session_subagents.runtime_provider, session_subagents.runtime_model, session_subagents.runtime_reasoning_effort, session_subagents.runtime_speed, session_subagents.depth, session_subagents.status, session_subagents.work_state, session_subagents.progress, session_subagents.result, session_subagents.result_truncated, session_subagents.error, session_subagents.wake_policy, session_subagents.delivery, session_subagents.wake_message_id, session_subagents.acknowledged_turn_id, session_subagents.started_at, session_subagents.settled_at, session_subagents.created_at, session_subagents.updated_at, session_subagents.isolation, session_subagents.worktree_id, session_subagents.worktree_name, session_subagents.worktree_branch, session_subagents.worktree_base_ref, session_subagents.worktree_path, session_subagents.worktree_base_sha, session_subagents.worktree_cleanup, session_subagents.git_head_sha, session_subagents.git_commits_ahead, session_subagents.git_dirty_files, session_subagents.git_observed_at, session_subagents.pr_status, session_subagents.pr_url, session_subagents.pr_number, session_subagents.child_activity, session_subagents.usage_total_tokens, session_subagents.usage_tool_uses, session_subagents.usage_run_id, session_subagents.native_resume_seq, child.archived_at AS child_archived_at
 FROM session_subagents
 LEFT JOIN sessions child ON child.id = session_subagents.child_session_id
  AND child.workspace_id = session_subagents.workspace_id AND session_subagents.origin = 'delegated'
@@ -1714,6 +1762,7 @@ func (q *Queries) ListSubagentsByWorkspace(ctx context.Context, arg ListSubagent
 			&i.SessionSubagent.UsageTotalTokens,
 			&i.SessionSubagent.UsageToolUses,
 			&i.SessionSubagent.UsageRunID,
+			&i.SessionSubagent.NativeResumeSeq,
 			&i.ChildArchivedAt,
 		); err != nil {
 			return nil, err
@@ -1730,7 +1779,7 @@ func (q *Queries) ListSubagentsByWorkspace(ctx context.Context, arg ListSubagent
 }
 
 const listUnfinalizedDelegatedSubagents = `-- name: ListUnfinalizedDelegatedSubagents :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE origin = 'delegated' AND status IN ('queued','running','waiting') ORDER BY created_at,id
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE origin = 'delegated' AND status IN ('queued','running','waiting') ORDER BY created_at,id
 `
 
 func (q *Queries) ListUnfinalizedDelegatedSubagents(ctx context.Context) ([]SessionSubagent, error) {
@@ -1796,6 +1845,7 @@ func (q *Queries) ListUnfinalizedDelegatedSubagents(ctx context.Context) ([]Sess
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -1811,7 +1861,7 @@ func (q *Queries) ListUnfinalizedDelegatedSubagents(ctx context.Context) ([]Sess
 }
 
 const listUnfinalizedNativeSubagents = `-- name: ListUnfinalizedNativeSubagents :many
-SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id FROM session_subagents WHERE origin = 'provider_native' AND status IN ('queued','running','waiting') ORDER BY parent_session_id,id
+SELECT id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq FROM session_subagents WHERE origin = 'provider_native' AND status IN ('queued','running','waiting') ORDER BY parent_session_id,id
 `
 
 func (q *Queries) ListUnfinalizedNativeSubagents(ctx context.Context) ([]SessionSubagent, error) {
@@ -1877,6 +1927,7 @@ func (q *Queries) ListUnfinalizedNativeSubagents(ctx context.Context) ([]Session
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -1947,7 +1998,7 @@ UPDATE session_subagents SET child_activity = 'stopped', updated_at = ?1
 WHERE origin = 'delegated' AND child_activity IN ('working','idle')
  AND status IN ('completed','failed','canceled','interrupted')
  AND (child_session_id IS NULL OR child_session_id IN (SELECT id FROM sessions WHERE state = 'stopped'))
-RETURNING id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id
+RETURNING id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq
 `
 
 func (q *Queries) ReconcileStoppedSubagentChildActivity(ctx context.Context, now string) ([]SessionSubagent, error) {
@@ -2013,6 +2064,7 @@ func (q *Queries) ReconcileStoppedSubagentChildActivity(ctx context.Context, now
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -2143,26 +2195,29 @@ func (q *Queries) ReserveSubagent(ctx context.Context, arg ReserveSubagentParams
 
 const resumeNativeSubagent = `-- name: ResumeNativeSubagent :execrows
 UPDATE session_subagents SET status = 'running', work_state = 'working',
- parent_turn_id = ?1, result = NULL, error = NULL, result_truncated = 0,
- usage_total_tokens = CASE WHEN ?2 > usage_run_id THEN NULL ELSE usage_total_tokens END,
- usage_tool_uses = CASE WHEN ?2 > usage_run_id THEN NULL ELSE usage_tool_uses END,
- usage_run_id = MAX(usage_run_id, ?2),
- progress = '', settled_at = NULL, updated_at = ?3
-WHERE id = ?4 AND origin = 'provider_native'
+ native_resume_seq = ?1, parent_turn_id = ?2, result = NULL, error = NULL, result_truncated = 0,
+ usage_total_tokens = CASE WHEN ?3 > usage_run_id THEN NULL ELSE usage_total_tokens END,
+ usage_tool_uses = CASE WHEN ?3 > usage_run_id THEN NULL ELSE usage_tool_uses END,
+ usage_run_id = MAX(usage_run_id, ?3),
+ progress = '', settled_at = NULL, updated_at = ?4
+WHERE id = ?5 AND origin = 'provider_native'
  AND status IN ('completed','failed','canceled','interrupted')
- AND (?2 = '' OR ?2 >= usage_run_id)
- AND settled_at < ?3
+ AND (?3 = '' OR ?3 >= usage_run_id)
+ AND ?1 > native_resume_seq
+ AND settled_at < ?4
 `
 
 type ResumeNativeSubagentParams struct {
-	Turn  string `json:"turn"`
-	RunID string `json:"run_id"`
-	Now   string `json:"now"`
-	ID    string `json:"id"`
+	NativeResumeSeq int64  `json:"native_resume_seq"`
+	Turn            string `json:"turn"`
+	RunID           string `json:"run_id"`
+	Now             string `json:"now"`
+	ID              string `json:"id"`
 }
 
 func (q *Queries) ResumeNativeSubagent(ctx context.Context, arg ResumeNativeSubagentParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, resumeNativeSubagent,
+		arg.NativeResumeSeq,
 		arg.Turn,
 		arg.RunID,
 		arg.Now,
@@ -2336,7 +2391,7 @@ func (q *Queries) SettleSubagentWake(ctx context.Context, arg SettleSubagentWake
 }
 
 const settleSubagentWakeRows = `-- name: SettleSubagentWakeRows :many
-UPDATE session_subagents SET delivery = ?1,wake_message_id = CASE WHEN ?1 = 'pending' AND (SELECT attempts FROM session_subagent_wakes WHERE session_subagent_wakes.wake_message_id = ?2) = 0 THEN NULL ELSE wake_message_id END,updated_at = ?3 WHERE wake_message_id = ?2 AND delivery = 'claimed' RETURNING id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id
+UPDATE session_subagents SET delivery = ?1,wake_message_id = CASE WHEN ?1 = 'pending' AND (SELECT attempts FROM session_subagent_wakes WHERE session_subagent_wakes.wake_message_id = ?2) = 0 THEN NULL ELSE wake_message_id END,updated_at = ?3 WHERE wake_message_id = ?2 AND delivery = 'claimed' RETURNING id, workspace_id, parent_session_id, parent_turn_id, parent_tool_call_id, child_session_id, origin, provider_tool_call_id, idempotency_key, request_fingerprint, title, role, task_chars, pending_task, runtime_agent, runtime_provider, runtime_model, runtime_reasoning_effort, runtime_speed, depth, status, work_state, progress, result, result_truncated, error, wake_policy, delivery, wake_message_id, acknowledged_turn_id, started_at, settled_at, created_at, updated_at, isolation, worktree_id, worktree_name, worktree_branch, worktree_base_ref, worktree_path, worktree_base_sha, worktree_cleanup, git_head_sha, git_commits_ahead, git_dirty_files, git_observed_at, pr_status, pr_url, pr_number, child_activity, usage_total_tokens, usage_tool_uses, usage_run_id, native_resume_seq
 `
 
 type SettleSubagentWakeRowsParams struct {
@@ -2408,6 +2463,7 @@ func (q *Queries) SettleSubagentWakeRows(ctx context.Context, arg SettleSubagent
 			&i.UsageTotalTokens,
 			&i.UsageToolUses,
 			&i.UsageRunID,
+			&i.NativeResumeSeq,
 		); err != nil {
 			return nil, err
 		}
@@ -2631,6 +2687,7 @@ UPDATE session_subagents SET
  updated_at = MAX(updated_at, ?4)
 WHERE id = ?5 AND origin = 'provider_native'
  AND ?1 >= usage_run_id
+ AND (status <> 'interrupted' OR usage_run_id = '' OR ?1 = usage_run_id)
  AND (?1 > usage_run_id OR usage_total_tokens IS NULL OR usage_total_tokens < ?2
   OR usage_tool_uses IS NULL OR usage_tool_uses < ?3)
 `
@@ -2644,6 +2701,7 @@ type UpdateSubagentUsageParams struct {
 }
 
 // An unbound row can contain historical usage. First binding preserves its figures.
+// Only a resume can replace an interrupted run once its identity is known.
 func (q *Queries) UpdateSubagentUsage(ctx context.Context, arg UpdateSubagentUsageParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateSubagentUsage,
 		arg.RunID,

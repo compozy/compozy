@@ -4,6 +4,8 @@ package contracts
 
 import "time"
 
+type SessionRuntimeStatus string
+
 type SessionRuntimeTransition string
 
 type SessionSoulRefreshParams struct {
@@ -160,6 +162,7 @@ type SessionsListParams struct {
 }
 
 type SessionsPromptParams struct {
+	ExtensionNotice   bool                           `json:"extension_notice,omitempty"`
 	WorkspaceID       string                         `json:"workspace_id"`
 	SessionID         string                         `json:"session_id"`
 	Message           string                         `json:"message"`
@@ -206,9 +209,4 @@ type SessionsVerdictResult struct {
 	StopError      string `json:"stop_error,omitempty"`
 	ArchiveError   string `json:"archive_error,omitempty"`
 	DurationMS     int64  `json:"duration_ms"`
-}
-
-type ShutdownRequest struct {
-	Reason     string `json:"reason"`
-	DeadlineMS int64  `json:"deadline_ms"`
 }

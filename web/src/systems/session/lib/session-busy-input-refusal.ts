@@ -103,6 +103,31 @@ export function sessionBusyInputRefusalFromError(
   return { attachmentCount, code: "not_delivered", currentTurnId: null, message, queueCap: null };
 }
 
+/** A queue action mutates an existing entry. A refusal says nothing about a new send or draft. */
+export function describeQueuedPromptRefusal(
+  error: unknown,
+  action: "edit" | "steer" | "remove"
+): string | null {
+  if (!(error instanceof SessionApiError)) return null;
+  if (error.status === 404) return "This queue item is no longer available.";
+  if (error.status !== 409) return null;
+  switch (error.code) {
+    case "entry_terminal":
+      return "This message is no longer in the queue.";
+    case "entry_dispatching":
+      return "This message is already sending.";
+    case "input_held":
+      return "This message is held until the agent resumes.";
+    case "input_protected":
+      return "This automated message can’t be edited or steered.";
+    case "input_agent_authored":
+      if (action === "steer") return "You can only steer the original message.";
+      return action === "edit" ? "You can’t edit this message." : null;
+    default:
+      return null;
+  }
+}
+
 /** The plain sentence the composer shows; the code rides beside it as mono. */
 export function describeSessionBusyInputRefusal(refusal: SessionBusyInputRefusal): string {
   switch (refusal.code) {
@@ -126,7 +151,7 @@ export function describeSessionBusyInputRefusal(refusal: SessionBusyInputRefusal
     case "send_conflict":
       return "Not sent — this message changed while it was sending. Send it again as a new message.";
     case "input_agent_authored":
-      return "This message was sent by another session and can't be edited. Cancel it instead.";
+      return "You can’t edit this message.";
     case "send_in_flight":
       return "Not sent — another send is still in flight. Your draft is back.";
     case "disconnected":

@@ -6,6 +6,7 @@ import {
 
 import type { SessionMessage } from "../types";
 import { flattenTranscriptMessages, type SessionTranscriptData } from "./session-transcript-query";
+import { SESSION_MESSAGE_PART_NAME } from "./session-message-payload";
 import { toolPartResult } from "./tool-part-error";
 
 type SessionMessagePart = NonNullable<SessionMessage["parts"]>[number];
@@ -249,6 +250,16 @@ function toThreadPart(
 
   if (type.startsWith("data-")) {
     const data = (part as { data?: unknown }).data;
+    // assistant-ui rebuilds data-* shorthand with only name, data and id. A send needs
+    // the same turnId as its tool call even when a queued prompt split the turn.
+    if (type === SESSION_MESSAGE_PART_NAME) {
+      return {
+        type: "data",
+        name: type.slice("data-".length),
+        data,
+        ...threadPartMetadata(part, partIndex),
+      };
+    }
     return {
       type: type as `data-${string}`,
       data: type === "data-compozy-event" ? normalizeCompozyEvent(data) : data,

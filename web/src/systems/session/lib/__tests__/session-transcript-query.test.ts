@@ -1,3 +1,5 @@
+import { swarmAndOperatorTranscript } from "../../mocks/session-message-transcripts";
+import { extensionMessageSource, isOperatorPrompt } from "../session-message-payload";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -46,6 +48,26 @@ function transcriptData(messages: SessionMessage[]): SessionTranscriptData {
 }
 
 describe("session transcript presentation", () => {
+  it("Should preserve origin across repeated deltas and restore without merging identical assistant turns", () => {
+    const sameAnswer = (id: string) => message(id, [{ type: "text", text: "Acknowledged." }]);
+    const restored = transcriptData([
+      ...swarmAndOperatorTranscript,
+      sameAnswer("turn-a"),
+      sameAnswer("turn-b"),
+    ]);
+    const page = restored.pages[0]!;
+    const delta = { ...page, session_id: "sess-lead", has_more: false, cursor: page.max_sequence };
+    const first = applyTranscriptDelta(transcriptData([]), delta, page.max_sequence);
+    const repeated = applyTranscriptDelta(first, delta, page.max_sequence);
+    for (const data of [restored, repeated]) {
+      const messages = toReadonlyThreadMessages(flattenTranscriptMessages(data));
+      expect(messages.map(item => item.id)).toEqual(page.entries.map(entry => entry.message.id));
+      const inputs = messages.filter(item => item.role === "user");
+      expect(inputs.map(item => extensionMessageSource(item.metadata))).toEqual(["Swarm", null]);
+      expect(inputs.map(item => isOperatorPrompt(item.metadata))).toEqual([false, true]);
+    }
+  });
+
   // Invariant: admission reconciliation preserves pagination/cursor continuity
   // and cannot cross a history reset. Owner: transcript cache; canonical suite: this file.
   it("keeps the cursor and older entries while rejecting stale admission reads", () => {

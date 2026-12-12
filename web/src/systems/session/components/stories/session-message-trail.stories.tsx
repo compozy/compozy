@@ -6,6 +6,7 @@ import { CenteredSurface } from "@/storybook/story-layout";
 import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { primarySessionFixture } from "@/systems/session/mocks";
+import { billingPeer, swarmNotice } from "@/systems/session/mocks/session-message-transcripts";
 
 import type { SessionTranscriptOutlineResponse } from "../../types";
 import { SessionMessageTrail } from "../session-message-trail";
@@ -36,9 +37,9 @@ function outline(count: number): SessionTranscriptOutlineResponse {
   };
 }
 
-function outlineHandler(count: number) {
+function outlineHandler(response: SessionTranscriptOutlineResponse) {
   return storybookMswParameters({
-    session: [compozyApiMock.get(OUTLINE_ROUTE, () => HttpResponse.json(outline(count)))],
+    session: [compozyApiMock.get(OUTLINE_ROUTE, () => HttpResponse.json(response))],
   });
 }
 
@@ -55,14 +56,14 @@ const meta: Meta<typeof SessionMessageTrail> = {
     docs: {
       description: {
         component:
-          "One 2px tick per operator message: rest ticks faint, in-view stronger, the reading anchor wider and `aria-current`; width breathes toward the pointer like a dock. Spacing shrinks with the count and past the pane share the ticks spread proportionally. One roving tab stop.",
+          "Each tick represents a sent message. Hover or focus to see the recorded sender, the message and its final reply. Arrow keys move between ticks. Enter jumps to the message.",
       },
     },
   },
   decorators: [
     Story => (
       <CenteredSurface>
-        <div className="relative flex h-80 w-full max-w-3xl rounded-lg border border-line bg-canvas p-3">
+        <div className="relative flex h-80 w-full max-w-3xl items-center justify-end rounded-lg border border-line bg-canvas p-3">
           <Story />
         </div>
       </CenteredSurface>
@@ -83,16 +84,64 @@ type Story = StoryObj<typeof meta>;
 
 /** VC-04 — six sent messages: anchor on the second, the third and fourth in view. */
 export const FewTicks: Story = {
-  parameters: outlineHandler(6),
+  parameters: outlineHandler(outline(6)),
+};
+
+/** Focus the second tick, then move down to compare the notice with an identical manual prompt. */
+export const MixedOrigins: Story = {
+  parameters: outlineHandler({
+    entries: [
+      {
+        sequence: 10,
+        turn_id: "billing",
+        at: "2026-12-11T19:10:00Z",
+        preview: "Check how retries share the billing budget.",
+        reply_preview: "I’ll ask the billing reviewer.",
+        origin: {
+          kind: "component",
+          provenance: "component:ext.billing",
+          title_at_send: "Billing report",
+        },
+      },
+      {
+        sequence: 20,
+        turn_id: "budget",
+        at: "2026-12-11T19:11:00Z",
+        preview: "All requests share one retry budget per job.",
+        reply_preview: "I’ll document that limit in the runbook.",
+        origin: {
+          kind: "session",
+          session_id: billingPeer.id,
+          title_at_send: billingPeer.name,
+        },
+      },
+      {
+        sequence: 30,
+        turn_id: "notice",
+        at: "2026-12-11T19:12:00Z",
+        preview: swarmNotice,
+        reply_preview: "The reviewer stopped. I’ll check the feed.",
+        origin: { kind: "extension", provenance: "extension:swarm" },
+      },
+      {
+        sequence: 40,
+        turn_id: "manual",
+        at: "2026-12-11T19:13:00Z",
+        preview: swarmNotice,
+        reply_preview: "",
+        origin: { kind: "operator" },
+      },
+    ],
+  }),
 };
 
 /** Twenty-four messages: the gap has shrunk, nothing is compressed yet. */
 export const ManyTicks: Story = {
-  parameters: outlineHandler(24),
+  parameters: outlineHandler(outline(24)),
 };
 
 /** VC-05 — sixty messages spread proportionally across the pane share; hover to magnify. */
 export const Dense: Story = {
   args: { paneHeightPx: 220 },
-  parameters: outlineHandler(60),
+  parameters: outlineHandler(outline(60)),
 };
