@@ -1,7 +1,10 @@
 package logger
 
 import (
+	"bytes"
+	"encoding"
 	"log/slog"
+	"math/big"
 	"reflect"
 	"slices"
 )
@@ -58,6 +61,17 @@ func copyLogValue(v reflect.Value, seen map[logReference]reflect.Value) reflect.
 			copyLogElements(out, v, seen)
 			return out
 		}
+		// Copy private backing storage through its owner without changing the type seen by ReplaceAttr.
+		switch value := out.Addr().Interface().(type) {
+		case *big.Int:
+			return reflect.ValueOf(new(big.Int).Set(value)).Elem()
+		case *big.Rat:
+			return reflect.ValueOf(new(big.Rat).Set(value)).Elem()
+		case *big.Float:
+			return reflect.ValueOf(new(big.Float).Copy(value)).Elem()
+		case *bytes.Buffer:
+			return reflect.ValueOf(bytes.NewBuffer(bytes.Clone(value.Bytes()))).Elem()
+		}
 		for i := range v.NumField() {
 			if out.Field(i).CanSet() {
 				out.Field(i).Set(copyLogValue(v.Field(i), seen))
@@ -73,8 +87,14 @@ func copyLogReference(v reflect.Value, ref logReference, seen map[logReference]r
 	case reflect.Map:
 		out := reflect.MakeMapWithSize(v.Type(), v.Len())
 		seen[ref] = out
+		// Freeze mutable JSON key text without changing ordinary pointer-key identity.
+		copyKeys := v.Type().Key().Implements(reflect.TypeFor[encoding.TextMarshaler]())
 		for it := v.MapRange(); it.Next(); {
-			out.SetMapIndex(it.Key(), copyLogValue(it.Value(), seen))
+			key := it.Key()
+			if copyKeys {
+				key = copyLogValue(key, seen)
+			}
+			out.SetMapIndex(key, copyLogValue(it.Value(), seen))
 		}
 		return out
 	case reflect.Slice:

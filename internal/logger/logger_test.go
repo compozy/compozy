@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"math/big"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -265,6 +266,37 @@ func TestRedactingHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve opaque mutable values when rebinding a JSON handler", func(t *testing.T) {
+		t.Parallel()
+		var output bytes.Buffer
+		extra := big.NewInt(123)
+		ratio := big.NewRat(4, 7)
+		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).
+			With("extra", extra, "values", map[*big.Int]*big.Rat{extra: ratio})
+		extra.SetInt64(456)
+		ratio.SetInt64(1)
+		log.Info("before")
+		unregister := redact.RegisterDynamicSecret("runtime-number-rebind-material")
+		t.Cleanup(unregister)
+		log.Info("registered")
+		unregister()
+		log.Info("after")
+
+		decoder := json.NewDecoder(&output)
+		for i := range 3 {
+			var got struct {
+				Extra  int
+				Values map[string]string
+			}
+			if err := decoder.Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Extra != 123 || got.Values["123"] != "4/7" {
+				t.Fatalf("record %d observed a later mutation: %+v", i, got)
+			}
+		}
+	})
+
 	t.Run("Should expose identical concrete values to ReplaceAttr before and after a rebind", func(t *testing.T) {
 		t.Parallel()
 		type detail struct{ Values []int }
@@ -274,6 +306,10 @@ func TestRedactingHandler(t *testing.T) {
 				switch value := attr.Value.Any().(type) {
 				case json.Number:
 					return slog.String(attr.Key, "number="+value.String())
+				case *bytes.Buffer:
+					return slog.String(attr.Key, "buffer="+value.String())
+				case *big.Float:
+					return slog.String(attr.Key, "float="+value.Text('f', 2))
 				case *detail:
 					if value != nil && len(value.Values) == 1 && value.Values[0] == 7 {
 						return slog.String(attr.Key, "bound detail")
@@ -283,19 +319,25 @@ func TestRedactingHandler(t *testing.T) {
 			},
 		})
 		data := &detail{Values: []int{7}}
-		log := WithRedaction(slog.New(handler)).With("bound", json.Number("42"), "extra", data)
+		buffer := bytes.NewBufferString("original")
+		number := big.NewFloat(3.25)
+		log := WithRedaction(slog.New(handler)).With("bound", json.Number("42"), "extra", data,
+			"buffer", buffer, "floating", number)
 		data.Values[0] = 9
+		buffer.Bytes()[0] = 'x'
+		number.SetFloat64(7.5)
 		log.Info("first", "record", json.Number("42"))
 		t.Cleanup(redact.RegisterDynamicSecret("runtime-number-test-material"))
 		log.Info("second", "record", json.Number("42"))
 
 		decoder := json.NewDecoder(&output)
 		for i := range 2 {
-			var got struct{ Bound, Record, Extra string }
+			var got struct{ Bound, Record, Extra, Buffer, Floating string }
 			if err := decoder.Decode(&got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Bound != "number=42" || got.Record != got.Bound || got.Extra != "bound detail" {
+			if got.Bound != "number=42" || got.Record != got.Bound || got.Extra != "bound detail" ||
+				got.Buffer != "buffer=original" || got.Floating != "float=3.25" {
 				t.Fatalf("record %d changed ReplaceAttr values: %+v", i, got)
 			}
 		}
