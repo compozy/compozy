@@ -30,7 +30,10 @@ report's session matrix in a future QA cycle.
 
 At 390 and 1440 CSS pixels, open Start session. Use the keyboard to choose Advanced.
 Check that the session name and destination remain readable. Create a worktree and confirm
-that the pending launch keeps its selected agent, computer, project and profile fixed. The
-one Cancel action stops the worktree and restores the draft. During session submission,
-Cancel and Start session are disabled. On rejection, the form announces the full error and
+that the pending launch keeps its mode, agent, computer, project and profile fixed.
+Cancel stops worktree creation and restores the previous environment, preserving the
+session name and staged prompt. Check that you can change modes again. Repeat and use
+Close or Escape during worktree creation to cancel it and dismiss the dialog. During
+session submission, both modes, Cancel and Start session are disabled. Close is hidden
+and Escape leaves the dialog open. On rejection, the form announces the full error and
 lets you retry. With a long project path, check the footer for clipping.
