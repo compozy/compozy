@@ -44,7 +44,7 @@ export function SessionMessagePartyLabel({
   return (
     <span
       className={cn(
-        "inline-grid items-baseline gap-1 text-transcript-meta whitespace-nowrap text-subtle",
+        "inline-grid min-w-0 items-baseline gap-1 text-transcript-meta whitespace-nowrap text-subtle",
         party.workspaceName
           ? "grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)]"
           : "grid-cols-[auto_minmax(0,1fr)]"
@@ -55,7 +55,7 @@ export function SessionMessagePartyLabel({
       {party.pending ? (
         <Skeleton
           aria-hidden="true"
-          className="inline-block h-3 w-20 self-center rounded-xs"
+          className="inline-block h-3 w-20 max-w-full self-center rounded-xs"
           data-testid="session-message-party-pending"
         />
       ) : party.title === null ? (
@@ -132,7 +132,7 @@ export function SessionMessageTime({ timestampMs }: { timestampMs: number | null
     <time
       dateTime={new Date(timestampMs).toISOString()}
       title={formatMessageTimestampFull(timestampMs)}
-      className="ml-auto shrink-0 pl-2 font-mono text-transcript-caption text-faint tabular-nums"
+      className="ml-auto shrink-0 pl-2 font-mono text-transcript-caption text-subtle tabular-nums"
       data-testid="session-message-time"
     >
       {formatMessageTimestamp(timestampMs)}

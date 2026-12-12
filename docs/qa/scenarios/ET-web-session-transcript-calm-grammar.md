@@ -230,3 +230,5 @@ Markdown table, a code block with a long caption and a diff. Scroll each without
 moving the session sideways. Copy the code and confirm the caption is excluded.
 With reduced motion enabled, check that running, typing and loading indicators
 remain visible without spinning or bouncing.
+
+In a 320px session, expand a tool group with a long read path, a mixed command result and a large payload. Check the filename, count and payload size, then focus the output, scroll with the keyboard and toggle Show all and Show less. Download must remain reachable. Inspect a failed artifact and a long activity detail. With reduced motion on, confirm the live label remains readable without spinning or pulsing.

@@ -1,13 +1,4 @@
-import {
-  Bot,
-  FileEdit,
-  FileText,
-  FolderOpen,
-  LoaderCircle,
-  Search,
-  Terminal,
-  Wrench,
-} from "@compozy/ui/icons";
+import { Bot, FileEdit, FileText, FolderOpen, Search, Terminal, Wrench } from "@compozy/ui/icons";
 import type { LucideIcon } from "@compozy/ui/icons";
 import { createElement } from "react";
 
@@ -18,7 +9,7 @@ import {
   type SessionToolSummaryCategory,
 } from "./session-timeline-summary";
 import { isStreamingState, type SessionWorkRow } from "./session-timeline.logic";
-import { TranscriptDisclosure } from "@compozy/ui";
+import { Spinner, TranscriptDisclosure } from "@compozy/ui";
 
 export interface SessionToolGroupRowProps {
   row: SessionWorkRow;
@@ -73,10 +64,7 @@ export function SessionToolGroupRow({ row, turnFailed, onToggle }: SessionToolGr
         aria-controls={detailsId}
         icon={
           busy ? (
-            <LoaderCircle
-              aria-hidden="true"
-              className="size-3 shrink-0 animate-spin text-subtle motion-reduce:animate-none"
-            />
+            <Spinner aria-hidden="true" className="size-3 shrink-0 text-subtle" />
           ) : (
             createElement(summaryIcon(summary), {
               "aria-hidden": true,
