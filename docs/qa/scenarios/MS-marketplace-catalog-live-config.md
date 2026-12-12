@@ -5,7 +5,7 @@ title: Apply curated marketplace feed configuration live
 persona: Vera
 journey: J-extension-policy-admin
 expected: Valid marketplace.catalog base_url, ttl, and timeout values load and apply live from user config; profile and workspace overlays and scoped writes are rejected before persistence; invalid URLs or non-positive durations are rejected; a live user apply changes the source used by the next catalog refresh without restarting the daemon.
-entry_points: user config.toml; compozy config set marketplace.catalog.* --scope user; compozy__config_set scope=user; rejected profile and workspace config.toml/write attempts; marketplace.catalog.refresh event summaries; compozy.com/docs/configuration (config docs)
+entry_points: Settings → Marketplace; user config.toml; compozy config set marketplace.catalog.* --scope user; compozy__config_set scope=user; rejected profile and workspace config.toml/write attempts; marketplace.catalog.refresh event summaries; compozy.com/docs/configuration (config docs)
 qa_status: skipped
 bug_ids: BUG-20260715-marketplace-config-set-live; BUG-20260715-marketplace-native-config-policy; BUG-20260715-config-set-late-metadata
 fix_status: fixed
@@ -15,6 +15,12 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-marketplace-northstar-20260715-2
 last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: MS-033; ET-marketplace-kill-switch
 ---
+
+Settings → Marketplace follow-up (untested). Open the help beside Feed URL, Refresh every,
+and Timeout. Each explanation includes its matching configuration key. Close the hints and
+check that timeout fallback and duration units remain visible. Clear a duration and confirm the
+inline error is associated with that input and saving is blocked. Restore the draft and verify
+that opening help by keyboard or touch leaves all values unchanged.
 
 Marketplace catalog task02 (2026-09-13): HTTP(S) and file roots read only v3/extensions.json and v3/marketplaces.json. Missing or malformed v3 fails without root fallback, retaining last-good data as stale when available. Configured base_url stays unchanged. Apply a live source change and confirm these rules without restarting. Final tasks09/10 own the walk; earlier evidence below is historical.
 

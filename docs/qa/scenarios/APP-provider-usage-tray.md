@@ -122,6 +122,10 @@ Key-based providers and settings:
 - with an OpenRouter or Vercel AI Gateway key bound to the profile, the row shows balance and cap
   amounts in native units; a z.ai key without a coding plan reads `No coding plan on this key`;
   a provider without a key reads `Signed out`;
+- In Settings → Provider usage, open **About background refresh** by keyboard and then by touch.
+  Check that opening the popover and choosing Refresh are distinguished. Dismiss the hint and
+  verify the selected interval, effects of turning off collection, and privacy notices stay visible.
+  This help interaction still needs a walkthrough.
 - Settings → Provider usage: the interval select offers 1m–1h and applies live; a provider switch
   off removes its row from the tray, popover, Usage app, and unfiltered CLI list (`list <id>` shows
   `disabled`); **Show provider usage** off removes the meter, and `compozy provider usage list`

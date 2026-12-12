@@ -45,7 +45,8 @@ export function TerminalShellSettingsSection({
           />
         }
         data-testid="settings-terminal-shell-integration-row"
-        description="Lets CompozyOS tell where each command starts and ends, for better history and agent use."
+        help="Shell markers help agents distinguish individual commands in the terminal history."
+        helpLabel="About command boundaries"
         error={validationErrors.shell_integration}
         label="Mark command boundaries"
       />

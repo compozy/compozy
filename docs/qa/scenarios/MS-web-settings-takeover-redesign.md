@@ -136,3 +136,4 @@ historical verdicts above are unchanged.
 
 1. Open General and Terminal in a narrow Settings window. Confirm long controls wrap below their labels before they crowd the text. Switches stay beside the first line when space permits. Check that errors and consequences remain visible at increased text scale.
 2. Tab to Automations under Manage in Automation, then to Settings file changes in General. Verify the focus outline is visible within the panel, including at its edges. Activate each row and confirm that its destination or action is unchanged.
+3. Search Settings for **shell** and open Terminal. Focus **About command boundaries** beside **Mark command boundaries**. Read the hint, press Escape, then open it by touch and tap outside. The switch and any pending edits stay unchanged. Confirm a validation error remains attached to its field when help is closed.

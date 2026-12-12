@@ -53,7 +53,8 @@ export function ProviderUsageCollectionSection({ draft, onChange, disabled }: Dr
         <SettingRow
           data-testid="settings-provider-usage-interval-row"
           label="Refresh in the background"
-          description="Opening the usage popover or pressing Refresh still updates right away."
+          help="Opening the usage popover checks for stale data. Select Refresh to request an update now."
+          helpLabel="About background refresh"
           control={
             <NativeSelect
               aria-label="Refresh in the background"
