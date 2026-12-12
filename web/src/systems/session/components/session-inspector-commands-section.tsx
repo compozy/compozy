@@ -310,6 +310,49 @@ function BoundUnlistedCommandForm({
   );
 }
 
+/**
+ * The confirmation that sends a command the agent never announced. It opens
+ * for whichever row the daemon refused as unadvertised, whether the catalog
+ * listed it or the operator named it by hand.
+ */
+function UnadvertisedCommandDialog({
+  confirming,
+  onCancel,
+  onConfirm,
+}: {
+  confirming: SessionCommandPayload | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open={confirming !== null} onOpenChange={open => !open && onCancel()}>
+      <DialogContent data-testid="session-command-unadvertised-dialog">
+        <DialogHeader>
+          <DialogTitle>Send {confirming?.canonical_token} anyway?</DialogTitle>
+          <DialogDescription>
+            This agent did not announce the command and may not support it. It is sent as literal
+            text; the agent may ignore it or answer with an error.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <DialogClose render={<Button size="sm" type="button" variant="quiet" />}>
+            Cancel
+          </DialogClose>
+          <Button
+            data-testid="session-command-unadvertised-confirm"
+            onClick={onConfirm}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            Send anyway
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function SessionInspectorCommandsControl({
   workspaceId,
   sessionId,
@@ -331,6 +374,18 @@ function SessionInspectorCommandsControl({
     rows: commands.filter(command => command.lane === lane),
   })).filter(section => section.rows.length > 0);
 
+  const dialog = (
+    <UnadvertisedCommandDialog
+      confirming={invocation.confirming}
+      onCancel={() => invocation.setConfirming(null)}
+      onConfirm={() => {
+        const target = invocation.confirming;
+        invocation.setConfirming(null);
+        if (target) invocation.run(target, true);
+      }}
+    />
+  );
+
   if (loading && commands.length === 0) {
     return <p className="text-small-body text-subtle">Loading commands…</p>;
   }
@@ -343,6 +398,7 @@ function SessionInspectorCommandsControl({
           title="No commands"
         />
         <BoundUnlistedCommandForm disabled={!runnable} invocation={invocation} />
+        {dialog}
       </>
     );
   }
@@ -377,40 +433,7 @@ function SessionInspectorCommandsControl({
         Catalog revision {catalog?.revision.slice(0, 12)}
       </span>
       <BoundUnlistedCommandForm disabled={!runnable} invocation={invocation} />
-      <Dialog
-        open={invocation.confirming !== null}
-        onOpenChange={open => {
-          if (!open) invocation.setConfirming(null);
-        }}
-      >
-        <DialogContent data-testid="session-command-unadvertised-dialog">
-          <DialogHeader>
-            <DialogTitle>Send {invocation.confirming?.canonical_token} anyway?</DialogTitle>
-            <DialogDescription>
-              This agent did not announce the command and may not support it. It is sent as literal
-              text; the agent may ignore it or answer with an error.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <DialogClose render={<Button size="sm" type="button" variant="quiet" />}>
-              Cancel
-            </DialogClose>
-            <Button
-              data-testid="session-command-unadvertised-confirm"
-              onClick={() => {
-                const target = invocation.confirming;
-                invocation.setConfirming(null);
-                if (target) invocation.run(target, true);
-              }}
-              size="sm"
-              type="button"
-              variant="secondary"
-            >
-              Send anyway
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {dialog}
     </div>
   );
 }
