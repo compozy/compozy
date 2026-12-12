@@ -13,7 +13,7 @@ import {
   redirect,
   type RouterHistory,
 } from "@tanstack/react-router";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { OsHydration, OsOpenTarget, OsWindow, OsWindowRoute } from "../os-types";
 import { connectRouterEntries, RouterEntryBridge } from "../router-entry-bridge";
@@ -1537,65 +1537,73 @@ describe("RoutingCoordinator", () => {
       actions.push(event.action.type);
       loads.push(router.load(event));
     });
+    const drainLoads = async () => {
+      const results = await Promise.allSettled(loads.splice(0));
+      const failures = results.flatMap(result =>
+        result.status === "rejected" ? [result.reason] : []
+      );
+      if (failures.length) throw new AggregateError(failures, "Router loads failed");
+    };
     const { coordinator, store, currentKey, disconnect } = connectCoordinator(
       [vault, terminal, settings],
       router
     );
-    try {
-      await router.load();
-      coordinator.reportRouteMatch(settings.route, currentKey());
-      coordinator.completeHydration();
-
-      history.back();
-      const vaultKey = currentKey();
-      await vaultStarted.promise;
-      history.back();
-      const missingKey = currentKey();
-      await appStarted.promise;
-
-      // The first navigation can wait for the second, even after its Vault request finishes.
-      vaultReady.resolve();
-      store.setAuthoritativeFocus(vault.id);
-      coordinator.reportAuthoritativeState();
-      expect(actions).toEqual(["BACK", "BACK"]);
-      expect(currentKey()).toBe(missingKey);
-      expect(history.location.pathname).toBe(missing);
-
-      appReady.resolve();
-      await Promise.all(loads);
-      expect(router.state.resolvedLocation).toMatchObject({
-        pathname: missing,
-        state: { __TSR_key: missingKey },
-      });
-      expect(stayInApp).toHaveBeenCalledWith(expect.objectContaining({ status: "success" }));
-      expect(enterVault).not.toHaveBeenCalled();
-      expect(actions).toEqual(["BACK", "BACK"]);
-
-      store.setAuthoritativeFocus(terminal.id);
-      coordinator.reportAuthoritativeState();
-      await Promise.all(loads);
-      expect(history.location.pathname).toBe(terminal.route.pathname);
-      coordinator.reportRouteMatch(terminal.route, currentKey());
-      coordinator.reportAuthoritativeState();
-      expect(actions).toEqual(["BACK", "BACK", "REPLACE"]);
-      expect(history.length).toBe(3);
-
-      history.forward();
-      await Promise.all(loads);
-      expect(currentKey()).toBe(vaultKey);
-      expect(history.location.pathname).toBe(vault.route.pathname);
-      expect(enterVault).toHaveBeenCalledOnce();
-      coordinator.reportRouteMatch(vault.route, currentKey());
-      await expect(store.openOrFocus.mock.results.at(-1)?.value.completion).resolves.toBe(true);
-      expect(store.getState().focusedId).toBe(vault.id);
-      expect(actions).toEqual(["BACK", "BACK", "REPLACE", "FORWARD"]);
-    } finally {
+    onTestFinished(async () => {
       vaultReady.resolve();
       appReady.resolve();
       stopLoading();
       disconnect();
-      await Promise.all(loads);
-    }
+      await drainLoads();
+    });
+
+    await router.load();
+    coordinator.reportRouteMatch(settings.route, currentKey());
+    coordinator.completeHydration();
+
+    history.back();
+    const vaultKey = currentKey();
+    await vaultStarted.promise;
+    history.back();
+    const missingKey = currentKey();
+    await appStarted.promise;
+
+    // Let the Vault loader's promise settle while the missing page waits in beforeLoad.
+    vaultReady.resolve();
+    await vaultReady.promise;
+    store.setAuthoritativeFocus(vault.id);
+    coordinator.reportAuthoritativeState();
+    expect(actions).toEqual(["BACK", "BACK"]);
+    expect(currentKey()).toBe(missingKey);
+    expect(history.location.pathname).toBe(missing);
+
+    appReady.resolve();
+    await drainLoads();
+    expect(router.state.resolvedLocation).toMatchObject({
+      pathname: missing,
+      state: { __TSR_key: missingKey },
+    });
+    expect(stayInApp).toHaveBeenCalledWith(expect.objectContaining({ status: "success" }));
+    expect(enterVault).not.toHaveBeenCalled();
+    expect(actions).toEqual(["BACK", "BACK"]);
+
+    store.setAuthoritativeFocus(terminal.id);
+    coordinator.reportAuthoritativeState();
+    await drainLoads();
+    expect(history.location.pathname).toBe(terminal.route.pathname);
+    coordinator.reportRouteMatch(terminal.route, currentKey());
+    coordinator.reportAuthoritativeState();
+    expect(actions).toEqual(["BACK", "BACK", "REPLACE"]);
+    expect(history.length).toBe(3);
+
+    history.forward();
+    await drainLoads();
+    expect(currentKey()).toBe(vaultKey);
+    expect(history.location.pathname).toBe(vault.route.pathname);
+    expect(enterVault).toHaveBeenCalledOnce();
+    coordinator.reportRouteMatch(vault.route, currentKey());
+    await expect(store.openOrFocus.mock.results.at(-1)?.value.completion).resolves.toBe(true);
+    expect(store.getState().focusedId).toBe(vault.id);
+    expect(actions).toEqual(["BACK", "BACK", "REPLACE", "FORWARD"]);
   });
 
   it.each(["before", "after"] as const)(
