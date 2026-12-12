@@ -1,4 +1,4 @@
-import { useState, type ComponentProps } from "react";
+import { useId, useState, type ComponentProps } from "react";
 import type { LucideIcon } from "@compozy/ui/icons";
 import {
   AlertCircle,
@@ -23,7 +23,12 @@ import { buildAutomationRunView } from "../../lib/automation-run-model";
 import type { AutomationRunIcon, AutomationRunView } from "../../lib/automation-run-model";
 import type { AutomationRun } from "../../types";
 import { WorkspaceBadge, type WorkspaceBadgeIdentity } from "@/systems/workspace";
-import { PANEL_SHELL, RUN_ROW_GRID } from "./automation-run-list-classes";
+import {
+  PANEL_SHELL,
+  RUN_ROW_CHEVRON,
+  RUN_ROW_GRID,
+  RUN_ROW_RESULT,
+} from "./automation-run-list-classes";
 import { AutomationRunRowsSkeleton } from "./automation-run-list-skeleton";
 import { AutomationDetailSection } from "./automation-detail-section";
 
@@ -63,7 +68,7 @@ function RunDrawerActions({ view, onSetUpRetries, className, ...props }: RunDraw
   const retries = view.offerRetries && onSetUpRetries;
   if (!view.link && !retries) return null;
   return (
-    <div className={cn("mt-2.5 flex items-center gap-2", className)} {...props}>
+    <div className={cn("mt-2.5 flex flex-wrap items-center gap-2", className)} {...props}>
       {view.link ? (
         <Button
           data-testid={`automation-run-open-${view.id}`}
@@ -101,7 +106,7 @@ interface RunRowProps extends Omit<ComponentProps<"li">, "children"> {
 
 function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props }: RunRowProps) {
   const MetaIcon = RUN_ICONS[view.icon];
-  const drawerId = `automation-run-drawer-${view.id}`;
+  const drawerId = useId();
   return (
     <li className={cn("border-t border-line-soft first:border-t-0", className)} {...props}>
       <button
@@ -124,7 +129,12 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
           <StateGlyph state={view.glyph} />
           <span className="truncate">{view.statusLabel}</span>
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-small-body text-muted-foreground">
+        <span
+          className={cn(
+            RUN_ROW_RESULT,
+            "flex items-center gap-1.5 text-small-body text-muted-foreground"
+          )}
+        >
           {view.project ? (
             <WorkspaceBadge
               className="max-w-[40%] shrink"
@@ -137,29 +147,35 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
             {view.meta.text}
           </span>
           {view.meta.monoId ? (
-            <span className="shrink-0 font-mono text-mono-id text-subtle">{view.meta.monoId}</span>
+            <span className="max-w-1/2 truncate font-mono text-mono-id text-subtle">
+              {view.meta.monoId}
+            </span>
           ) : null}
         </span>
-        <span className="hidden text-right font-mono text-form-hint tabular-nums text-subtle md:block">
-          {view.duration}
-        </span>
-        <span className="hidden text-right text-form-hint text-subtle md:block">
+        <span className="text-right text-meta tabular-nums text-subtle">{view.duration}</span>
+        <span className="text-right text-meta tabular-nums text-muted-foreground">
           {view.at ? <Time iso={view.at} /> : "—"}
         </span>
         <ChevronRight
           aria-hidden="true"
           className={cn(
-            "size-3.5 text-subtle transition-transform duration-base ease-out",
-            open && "rotate-90"
+            RUN_ROW_CHEVRON,
+            "text-subtle transition-transform duration-base ease-out motion-reduce:transition-none",
+            open && "rotate-90 text-fg"
           )}
         />
       </button>
       <div
-        className="bg-sunken px-4 pt-2.5 pb-3.5"
-        data-testid={drawerId}
+        className="space-y-1 bg-sunken px-4 pt-2.5 pb-3.5 wrap-anywhere"
+        data-testid={`automation-run-drawer-${view.id}`}
         hidden={!open}
         id={drawerId}
       >
+        {view.meta.monoId ? (
+          <p className="select-text font-mono text-mono-id text-muted-foreground">
+            {view.meta.monoId}
+          </p>
+        ) : null}
         {view.drawerLines.map(line => (
           <p
             className={cn(

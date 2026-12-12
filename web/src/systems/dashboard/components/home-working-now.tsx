@@ -130,7 +130,7 @@ function HomeLoopCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds
         {stepsTotal > 0 ? (
           <span
             aria-hidden="true"
-            className="h-1 w-14 overflow-hidden rounded-pill bg-surface-2 max-[760px]:hidden"
+            className="h-1 w-14 overflow-hidden rounded-pill bg-surface-2 @max-xl/home:hidden"
           >
             <span
               className="block h-full rounded-pill bg-viz-bar"
@@ -211,7 +211,10 @@ function HomeWorkingColumn({
 
 function HomeWorkingNowEmpty({ onStartSession }: { onStartSession: () => void }) {
   return (
-    <Surface className="flex items-center justify-between gap-3" data-slot="home-working-now-empty">
+    <Surface
+      className="flex flex-wrap items-center justify-between gap-3"
+      data-slot="home-working-now-empty"
+    >
       <p className="text-small-body text-subtle">No agents working right now.</p>
       <Button onClick={onStartSession} size="sm" variant="neutral">
         Start a session

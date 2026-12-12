@@ -1,7 +1,10 @@
 import { MenubarContent, MenubarMenu, MenubarTrigger } from "@compozy/ui";
+import { Command, FolderOpen } from "@compozy/ui/icons";
 
 import { usePaletteRegistry } from "../../hooks/use-palette-registry";
 import { dockApps } from "../../lib/app-registry";
+import { dockIconForApp } from "../../lib/os-dock-model";
+import { DockIcon } from "../os-dock-icons";
 import { MenubarCommandGroups } from "./menubar-command-groups";
 import { MenubarCommandItem } from "./menubar-command-item";
 
@@ -35,7 +38,11 @@ export function GoMenu({ open, onOpenChange, onRun }: GoMenuProps) {
             {
               id: "palette",
               content: has("palette.open") ? (
-                <MenubarCommandItem commandId="palette.open" onRun={onRun} />
+                <MenubarCommandItem
+                  commandId="palette.open"
+                  icon={<Command aria-hidden="true" />}
+                  onRun={onRun}
+                />
               ) : null,
             },
             ...dockGroups.map(group => ({
@@ -45,6 +52,7 @@ export function GoMenu({ open, onOpenChange, onRun }: GoMenuProps) {
                   {group.map(app => (
                     <MenubarCommandItem
                       commandId={`app.open.${app.id}`}
+                      icon={<DockIcon name={dockIconForApp(app)} className="size-4" />}
                       key={app.id}
                       onRun={onRun}
                     />
@@ -55,7 +63,11 @@ export function GoMenu({ open, onOpenChange, onRun }: GoMenuProps) {
             {
               id: "workspace",
               content: has("workspace.picker") ? (
-                <MenubarCommandItem commandId="workspace.picker" onRun={onRun} />
+                <MenubarCommandItem
+                  commandId="workspace.picker"
+                  icon={<FolderOpen aria-hidden="true" />}
+                  onRun={onRun}
+                />
               ) : null,
             },
           ]}

@@ -69,3 +69,7 @@ qa-impact: 2026-11-13 window-tabs-split S10. The Window menu now follows `web/sr
 
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). The CompozyOS menu's settings group adds
 Settings → Shortcuts after Layouts. Earlier results above are history.
+
+### Go and Window menus
+
+Open Go by keyboard. Match each app glyph to the dock and confirm the item order, names and shortcuts still match the live commands. Move across to Window and check unavailable commands on an empty desktop. Their reasons stay legible while activation remains disabled. Press Escape and repeat with reduced motion enabled.

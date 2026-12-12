@@ -132,12 +132,12 @@ function HomeAttentionRow({
 
   return (
     <div
-      className="grid grid-cols-[14px_minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-3 transition-colors duration-base hover:bg-surface-2 max-[760px]:grid-cols-[14px_minmax(0,1fr)_auto]"
+      className="grid grid-cols-[14px_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors duration-fast hover:bg-surface-2 focus-within:bg-surface-2 @max-2xl/attention:grid-cols-[14px_minmax(0,1fr)_auto] @max-sm/attention:grid-cols-[14px_minmax(0,1fr)]"
       data-kind={item.kind}
       data-slot="home-attention-row"
     >
       <StateGlyph label={glyph.label} state={glyph.state} />
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 items-center gap-2 @max-2xl/attention:col-[2/-1] @max-2xl/attention:flex-wrap">
         {showProject && item.project ? (
           <WorkspaceBadge
             className="max-w-32 shrink-[1000]"
@@ -150,11 +150,11 @@ function HomeAttentionRow({
             Needs a decision
           </Pill>
         ) : null}
-        <span className="min-w-0 truncate text-small-body text-muted-foreground max-[760px]:whitespace-normal">
+        <span className="min-w-0 truncate text-small-body text-muted-foreground @max-2xl/attention:wrap-anywhere @max-2xl/attention:whitespace-normal">
           <span className="font-medium text-fg-strong">{item.title}</span> · {item.sentence}
         </span>
       </span>
-      <span className="flex items-center gap-2 text-eyebrow tabular-nums text-subtle max-[760px]:hidden">
+      <span className="flex flex-wrap items-center gap-x-2 text-meta tabular-nums text-subtle @max-2xl/attention:col-start-2">
         {item.expiresAt ? (
           <span className="text-warning">
             closes <Time iso={item.expiresAt} />
@@ -162,7 +162,7 @@ function HomeAttentionRow({
         ) : null}
         <Time iso={item.occurredAt} />
       </span>
-      <span className="flex items-center justify-end gap-1.5">
+      <span className="flex flex-wrap items-center justify-end gap-1.5 @max-sm/attention:col-start-2 @max-sm/attention:justify-start">
         {item.canMarkRead && item.notificationId ? (
           <Button
             aria-label={`Mark ${item.title} as read`}
@@ -351,7 +351,7 @@ export function HomeAttentionZone({
           acknowledgementError={actions.acknowledgementError}
           partial={needsYou.status === "partial"}
         />
-        <div className="divide-y divide-line-soft">
+        <div className="@container/attention divide-y divide-line-soft">
           {visible.map(item => (
             <HomeAttentionRow
               acknowledgementDisabled={acknowledgementDisabled}

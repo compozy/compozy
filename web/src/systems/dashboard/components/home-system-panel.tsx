@@ -63,7 +63,7 @@ export function HomeSystemPanel({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="border-t border-line-soft p-4">
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 min-[1080px]:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 @xl/home:grid-cols-2 @5xl/home:grid-cols-3">
               {system.tiles.map(tile => (
                 <MetadataTile
                   detail={

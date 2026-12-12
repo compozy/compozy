@@ -38,3 +38,7 @@ flashes the unavailable message. A completed 404 still shows the unavailable sta
 browser validation; manual walk pending.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Removed `Open task` action and Task detail block; saved pre-v0.9.0 `job.task` definitions render disabled/read-only with retained run history.
+
+### Run history in split windows
+
+Show the same schedule with recorded runs in two windows. Make one Runs panel narrower than 512 px. Check that duration and relative time stay beside the status, with the result on the next line. Use the keyboard to expand a completed run. Its full recorded output ID must be readable and selectable even when the summary is truncated. Its trigger must control only its own window's drawer. Open a failure and check the complete error, any retry action and the single-open behavior. The other window must stay unchanged.

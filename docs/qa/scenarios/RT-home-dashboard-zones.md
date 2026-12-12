@@ -108,3 +108,7 @@ suite and shared coordinator suite own these boundaries; the broader browser/dae
 scenario retains its existing verdict until a separate walk is recorded.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Home no longer queries `/api/observe/tasks/dashboard` or renders Task runs/approvals. Outcomes reads `GET /api/loop-executions/summary`, Finished today reads `GET /api/sessions/finished-summary`, Working now surfaces live sessions and Loop executions, and Needs you includes quarantined Loop nodes (`GET /api/loop-nodes?attention=true`) plus retired `task.run.pre_claim` safety notices (preserved across Clear all until individually dismissed). Status stays `untested`.
+
+### Narrow Home windows
+
+With a populated Home window on a wide desktop, resize only the window through 1024, 640 and 360 px of content width. Compare loading and loaded layouts. Paired sections should stack before data collides. Usage keeps the time range above the value and sparkline. Check that Active and Runtime stay labeled when the Agents panel drops secondary columns. In Needs you, find an expiring request and confirm its deadline and action remain visible. Tab through the linked metrics and row actions, checking that the focus indicator stays visible.
