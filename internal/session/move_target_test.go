@@ -396,8 +396,8 @@ func TestSessionMoveTargetCheck(t *testing.T) {
 		input.Session.PermissionPolicy.WorkspacePaths = []string{"/an/absolute/source/path"}
 		_, err = f.s.CheckTarget(t.Context(), &input)
 		requireMoveEqual(t, "move_policy_unsupported", MoveErrorCode(err))
-		var pathErr *MovePolicyPathError
-		if !errors.As(err, &pathErr) || pathErr.Path != "/an/absolute/source/path" {
+		pathErr, ok := errors.AsType[*MovePolicyPathError](err)
+		if !ok || pathErr.Path != "/an/absolute/source/path" {
 			t.Fatalf("error %v does not carry blocking path /an/absolute/source/path", err)
 		}
 	})

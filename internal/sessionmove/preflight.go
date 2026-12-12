@@ -169,13 +169,11 @@ func (c *Coordinator) inspectTarget(
 	default:
 		capabilities, err = c.checkComputer(ctx, target, targetScopes)
 	}
-	// Portable add-dir tokens can only be resolved by a target that advertises
-	// the token capability. An older target would store the token literally, so
-	// refuse before sending the policy rather than silently losing the grant.
-	if err == nil && session.MovePolicyHasAdditionalDirTokens(flight.inspection.Session.PermissionPolicy) &&
-		!moveTargetSupportsAddDirTokens(capabilities) {
-		name := cmp.Or(strings.TrimSpace(target.Name), "The target computer")
-		err = refusal("move_unsupported_version", "Update "+name+" to move this session's extra directories there.")
+	if err == nil {
+		err = addDirTokenCapabilityError(
+			target, capabilities,
+			session.MovePolicyHasAdditionalDirTokens(flight.inspection.Session.PermissionPolicy),
+		)
 	}
 	if err == nil {
 		check, err = c.checkPeerMoveTarget(ctx, id, flight, target, profile)
@@ -189,12 +187,7 @@ func (c *Coordinator) inspectTarget(
 		return view, check
 	}
 	view.Profile = &contract.ComputerMoveProfile{ID: check.Target.ProfileID, Name: check.ProfileName}
-	for _, warning := range check.PermissionWarnings {
-		view.Warnings = append(view.Warnings, contract.ComputerMoveWarning{
-			Code: warning.Code,
-			Path: warning.Path,
-		})
-	}
+	appendMovePermissionWarnings(&view, check.PermissionWarnings)
 	if check.MissingProject {
 		c.missingProject(ctx, &view, target, flight.inspection.OriginURL)
 		return view, check
@@ -231,6 +224,17 @@ func (c *Coordinator) inspectTarget(
 	view.Fetch = check.Prerequisites.Fetch
 	view.SetupTimeout = (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
 	return view, check
+}
+
+func appendMovePermissionWarnings(
+	view *contract.ComputerMovePreflightTarget, warnings []session.MovePermissionWarning,
+) {
+	for _, warning := range warnings {
+		view.Warnings = append(view.Warnings, contract.ComputerMoveWarning{
+			Code: warning.Code,
+			Path: warning.Path,
+		})
+	}
 }
 
 func (c *Coordinator) checkPeerMoveTarget(
@@ -327,6 +331,17 @@ func moveTargetSupportsAddDirTokens(capabilities []string) bool {
 		return true
 	}
 	return slices.Contains(capabilities, remoteproto.SessionMoveAddDirTokensCapability)
+}
+
+// addDirTokenCapabilityError refuses a token-bearing move to a target that does
+// not advertise token resolution, before the policy is sent to check-target.
+func addDirTokenCapabilityError(target session.MoveComputer, capabilities []string, hasTokens bool) error {
+	if !hasTokens || moveTargetSupportsAddDirTokens(capabilities) {
+		return nil
+	}
+	name := cmp.Or(strings.TrimSpace(target.Name), "The target computer")
+	return refusal("move_unsupported_version",
+		"Update "+name+" to move this session's extra directories there.")
 }
 
 func (c *Coordinator) computerIDs(ctx context.Context, exclude string) []session.MoveComputer {

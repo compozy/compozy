@@ -12,17 +12,16 @@ import (
 )
 
 func tokenInspection() Inspection {
-	return Inspection{
-		MoveSourceInspection: session.MoveSourceInspection{
-			Session: session.MoveSessionSummary{
-				// "." is the portable workspace-root marker; "add-dir:repo" is the
-				// portable extra-directory token defined by the move wire format.
-				PermissionPolicy: store.NormalizeSessionPermissionPolicy(store.SessionPermissionPolicy{
-					WorkspacePaths: []string{".", "add-dir:repo"},
-				}),
-			},
+	source := session.MoveSourceInspection{
+		Session: session.MoveSessionSummary{
+			// "." is the portable workspace-root marker; "add-dir:repo" is the
+			// portable extra-directory token defined by the move wire format.
+			PermissionPolicy: store.NormalizeSessionPermissionPolicy(store.SessionPermissionPolicy{
+				WorkspacePaths: []string{".", "add-dir:repo"},
+			}),
 		},
 	}
+	return Inspection{MoveSourceInspection: source}
 }
 
 func TestPreflightAddDirTokenCapabilityGate(t *testing.T) {

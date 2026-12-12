@@ -113,8 +113,8 @@ func moveExecutionPathKey(path string) string {
 	// Existing directories are compared on their real path so a symlinked
 	// registration still matches the resolved grant; a removed path falls back
 	// to the cleaned absolute form and simply cannot match a current root.
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		path = real
+	if resolvedReal, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolvedReal
 	}
 	return filepath.Clean(path)
 }

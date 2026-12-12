@@ -140,8 +140,8 @@ func moveMessage(code string, err error) string {
 	case "move_policy_unsupported":
 		message := "The target computer can't apply this session's permission settings. " +
 			"Register the matching workspace directory there or remove the unavailable extra directory, then try again."
-		var pathErr *session.MovePolicyPathError
-		if errors.As(err, &pathErr) && strings.TrimSpace(pathErr.Path) != "" {
+		if pathErr, ok := errors.AsType[*session.MovePolicyPathError](err); ok &&
+			strings.TrimSpace(pathErr.Path) != "" {
 			message += " Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
 		}
 		return message

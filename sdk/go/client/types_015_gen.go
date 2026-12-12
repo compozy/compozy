@@ -391,14 +391,15 @@ type MovePermissionWarning struct {
 
 // MovePreparedReceipt is a daemon API value.
 type MovePreparedReceipt struct {
-	MoveID           string `json:"move_id"`
-	ComputerID       string `json:"computer_id"`
-	SessionID        string `json:"session_id"`
-	Attempt          int64  `json:"attempt"`
-	ManifestDigest   string `json:"manifest_digest"`
-	SourceSigningKID string `json:"source_signing_kid"`
-	ProfileID        string `json:"profile_id"`
-	PolicyDigest     string `json:"policy_digest"`
+	MoveID             string                  `json:"move_id"`
+	ComputerID         string                  `json:"computer_id"`
+	SessionID          string                  `json:"session_id"`
+	Attempt            int64                   `json:"attempt"`
+	ManifestDigest     string                  `json:"manifest_digest"`
+	SourceSigningKID   string                  `json:"source_signing_kid"`
+	ProfileID          string                  `json:"profile_id"`
+	PolicyDigest       string                  `json:"policy_digest"`
+	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
 }
 
 // MovePrerequisites is a daemon API value.

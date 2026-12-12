@@ -15742,6 +15742,7 @@ export interface components {
       computer_id: string;
       manifest_digest: string;
       move_id: string;
+      permission_warnings?: components["schemas"]["MovePermissionWarning"][];
       policy_digest: string;
       profile_id: string;
       session_id: string;
