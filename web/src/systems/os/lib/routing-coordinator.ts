@@ -89,7 +89,7 @@ export class RoutingCoordinator {
    * history entry's own key (`__TSR_key`).
    */
   reportRouteMatch(route: OsWindowRoute, entryKey: string | null = null): void {
-    this.entries.matched(entryKey);
+    this.entries.settleTraversal(entryKey);
     // The router echoing the coordinator's own navigation is never intent: authoritative focus
     // may have moved on since, and the URL follows it instead; its canonical form waits for
     // settled focus (`CanonicalCandidate`). During hydration every location stays the held intent.

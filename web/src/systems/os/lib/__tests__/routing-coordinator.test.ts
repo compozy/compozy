@@ -1436,6 +1436,31 @@ describe("RoutingCoordinator", () => {
     expect(store.getState().focusedId).toBe(vault.id);
   });
 
+  it("Should resume focus updates only when the current Back entry resolves without a match", () => {
+    const vault = windowFixture("vault", "/vault");
+    const settings = windowFixture("settings", "/settings/general");
+    const { coordinator, store, history, router } = createCoordinator([vault, settings]);
+    coordinator.completeHydration();
+    vi.mocked(router.replace).mockClear();
+    const missing = history.link("/missing");
+    const loading = history.link("/files");
+    history.link(settings.route.pathname);
+
+    expect(history.back()).toBe(loading);
+    expect(history.back()).toBe(missing);
+    store.setAuthoritativeFocus(vault.id);
+    history.resolve(loading);
+    coordinator.reportAuthoritativeState();
+    expect(history.current()).toBe(missing);
+    expect(router.replace).not.toHaveBeenCalled();
+
+    // The not-found page never reports a route match.
+    history.resolve(missing);
+    coordinator.reportAuthoritativeState();
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(vault.route);
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
   it.each(["before", "after"] as const)(
     "Should preserve both neighbors when Back occurs %s drawer rejection",
     async when => {

@@ -28,3 +28,9 @@ report's session matrix in a future QA cycle.
 qa-impact: 2026-11-13 window-tabs-split S10. Zoom, minimize and restore are retired; a window only opens or closes, and moves between tabs, splits and desktops. Expected and the walk rewritten to the tab/split transitions (tab drag, split resize, Move to new tab, Move to desktop, close and Reopen closed tab). Walk the paragraph above with the task-detail deep link; confirm one window, one route owner and one history entry after each transition. Reset for the current build.
 
 qa-impact: 2026-11-13 #1655. Open-or-focus (dock, palette, Go menu) writes one entry even when the stream shows the new focus first. Walk: Tasks focused → dock Files with no Files window, Back once → Tasks; dock Files again (window open), Back once → Tasks; repeat from the palette and the Go menu. The keyboard follows a focus change you make: two windows in a split, caret in the left composer, focus-right chord, type → the text lands in the right window; chord back → the caret is in the left composer again; Back to an earlier window's entry → that window holds the keyboard. Kept behavior: after a project switch, Back opens the entry's page in the current project (the URL names no project).
+
+QA impact for #2255. Use Back twice in quick succession to reach an entry whose loader now
+fails or returns a not-found page. While it loads, a focus update from another client must
+leave the destination intact, even if the previous load finishes. After the error page settles,
+focus another window from the CLI. Its URL must replace the current entry once, and Forward
+must still reach the next entry. Covered by `routing-coordinator.test.ts`. Live walk pending.

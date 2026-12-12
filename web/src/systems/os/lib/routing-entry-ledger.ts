@@ -74,6 +74,8 @@ export class RoutingEntryLedger {
         break;
       case "resolved":
         this.loading.delete(event.key);
+        // A loader error or not-found page can finish without mounting a route sync controller.
+        this.settleTraversal(event.key);
         return;
     }
     this.current = event.key;
@@ -85,7 +87,7 @@ export class RoutingEntryLedger {
     return this.traversal !== null;
   }
 
-  matched(key: string | null): void {
+  settleTraversal(key: string | null): void {
     if (this.traversal === key) this.traversal = null;
   }
 
