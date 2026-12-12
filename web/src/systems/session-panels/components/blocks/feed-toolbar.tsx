@@ -25,6 +25,7 @@ import {
 import { useRef, type ReactNode } from "react";
 
 import type { PanelFeed } from "../../hooks/use-panel-feed";
+import { panelScrollEdges } from "../../lib/panel-scroll";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
 const shortcuts = [
@@ -38,8 +39,7 @@ const shortcuts = [
 function observeFilterRail(rail: HTMLDivElement | null) {
   if (!rail) return;
   const update = () => {
-    const left = rail.scrollLeft > 1;
-    const right = rail.scrollWidth - rail.clientWidth - rail.scrollLeft > 1;
+    const { canScrollLeft: left, canScrollRight: right } = panelScrollEdges(rail);
     const start = left ? "transparent, black 20px" : "black";
     const end = right ? "black calc(100% - 20px), transparent" : "black";
     rail.style.maskImage = left || right ? `linear-gradient(to right, ${start}, ${end})` : "";
