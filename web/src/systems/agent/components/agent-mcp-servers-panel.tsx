@@ -80,7 +80,7 @@ export function AgentMcpServersPanel({
                     <ListingRow.Meta data-testid={`agent-mcp-keys-${server.name}`}>
                       {envKeys.map(key => (
                         <Pill
-                          className="h-auto min-h-(--height-pill-sm) max-w-full whitespace-normal rounded-md py-0.5 wrap-anywhere leading-tight"
+                          className="h-auto min-h-pill-sm max-w-full whitespace-normal rounded-md py-0.5 wrap-anywhere leading-tight"
                           key={`env:${key}`}
                           mono
                           size="sm"
@@ -91,7 +91,7 @@ export function AgentMcpServersPanel({
                       ))}
                       {secretKeys.map(key => (
                         <Pill
-                          className="h-auto min-h-(--height-pill-sm) max-w-full whitespace-normal rounded-md py-0.5 wrap-anywhere leading-tight"
+                          className="h-auto min-h-pill-sm max-w-full whitespace-normal rounded-md py-0.5 wrap-anywhere leading-tight"
                           key={`secret:${key}`}
                           mono
                           size="sm"

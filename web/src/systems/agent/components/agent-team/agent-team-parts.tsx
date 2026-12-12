@@ -138,7 +138,7 @@ export function AgentFlags({ member }: { member: AgentTeamMember }) {
     <>
       {member.origin ? (
         <Pill
-          className="h-auto min-h-(--height-pill-xs) min-w-0 max-w-full rounded-md py-0.5 text-start leading-tight whitespace-normal"
+          className="h-auto min-h-pill-xs min-w-0 max-w-full rounded-md py-0.5 text-start leading-tight whitespace-normal"
           size="xs"
         >
           <span className="min-w-0 wrap-anywhere" dir="auto">

@@ -64,7 +64,7 @@ export function VaultSecretsCard({
       <CatalogCard.Actions className="justify-between">
         {trimmedKind ? (
           <Pill
-            className="h-auto min-h-(--height-pill-sm) max-w-full rounded-md py-0.5 whitespace-normal wrap-anywhere leading-tight"
+            className="h-auto min-h-pill-sm max-w-full rounded-md py-0.5 whitespace-normal wrap-anywhere leading-tight"
             mono
             data-testid={`vault-secrets-kind-${secret.ref}`}
             size="sm"

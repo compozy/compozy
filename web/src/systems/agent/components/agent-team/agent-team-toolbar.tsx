@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 
 import {
   Button,
+  Eyebrow,
   Filters,
   FiltersWithSearch,
   ListingToolbar,
@@ -89,12 +90,12 @@ export function AgentTeamToolbar({
         ) : null}
       </ListingToolbar.Leading>
       {definitionsFor ? (
-        <span
-          className="min-w-0 max-w-full text-eyebrow wrap-anywhere text-muted-foreground"
+        <Eyebrow
+          className="min-w-0 max-w-full wrap-anywhere text-muted-foreground"
           data-testid="agent-fleet-definitions-for"
         >
           Definitions for {definitionsFor}
-        </span>
+        </Eyebrow>
       ) : null}
       <ListingToolbar.Trailing className="max-w-full justify-between @max-md/listing-toolbar:has-[>:nth-child(2)]:w-full">
         {focusItems.length > 1 ? (
