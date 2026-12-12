@@ -2339,11 +2339,7 @@ func sessionMigrationPrefixBefore(t *testing.T, excludedMigration string) store.
 func writeInlineTranscriptFixture(t *testing.T, db *SessionDB, events []SessionEvent) []SessionEvent {
 	t.Helper()
 	ctx := t.Context()
-	before, err := loadProjectionState(ctx, db.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, err := nextEventSequence(ctx, db.db)
+	before, next, err := loadTranscriptWriteHead(ctx, db.db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3626,6 +3622,99 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		})
 		if !errors.Is(err, transcript.ErrProjectionCorrupt) {
 			t.Fatalf("TranscriptPage(corrupt prefix) error = %v, want ErrProjectionCorrupt", err)
+		}
+	})
+
+	t.Run("Should advance the event sequence without rewriting an unchanged active entry key", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-projection-head")
+		if _, err := db.db.ExecContext(ctx, `
+			CREATE TRIGGER reject_redundant_projection_state
+			BEFORE UPDATE ON transcript_projection_state
+			WHEN OLD.projection_version = NEW.projection_version AND OLD.generation = NEW.generation
+				AND OLD.active_entry_key IS NEW.active_entry_key
+			BEGIN
+				SELECT RAISE(ABORT, 'unchanged routing state');
+			END`); err != nil {
+			t.Fatal(err)
+		}
+		appendEvent := func(kind, text string, archived bool, wantSeq int64) {
+			t.Helper()
+			event := canonicalStoreEvent(t, acp.AgentEvent{
+				Type: kind, Text: text, SessionID: db.SessionID(), TurnID: "turn-head",
+				Timestamp: time.Unix(wantSeq, 0).UTC(),
+			}, "coder")
+			event.Archived = archived
+			stored, err := db.RecordPersisted(ctx, event)
+			if err != nil || stored.Sequence != wantSeq {
+				t.Fatalf("append %q = sequence %d, %v, want %d", text, stored.Sequence, err, wantSeq)
+			}
+		}
+		appendEvent(acp.EventTypeAgentMessage, "first", false, 1)
+		if _, err := db.db.ExecContext(ctx, `
+			CREATE TRIGGER protect_published_identity
+			BEFORE UPDATE OF message_id, turn_id, logical_id, base_message_id ON transcript_entries
+			WHEN OLD.message_id IS NOT NULL
+			BEGIN
+				SELECT RAISE(ABORT, 'rewrote published identity');
+			END`); err != nil {
+			t.Fatal(err)
+		}
+		appendEvent(acp.EventTypeAgentMessage, " second", false, 2)
+		appendEvent(acp.EventTypeAgentMessage, "archived", true, 3)
+		state, next, err := loadTranscriptWriteHead(ctx, db.db)
+		if err != nil || state.ActiveEntryKey == "" || next != 4 {
+			t.Fatalf("active head = %+v, next %d, %v", state, next, err)
+		}
+		appendEvent(acp.EventTypeUserMessage, "new question", false, 4)
+		state, next, err = loadTranscriptWriteHead(ctx, db.db)
+		if err != nil || state.ActiveEntryKey != "" || next != 5 {
+			t.Fatalf("next head = %+v, next %d, %v", state, next, err)
+		}
+		changes, err := db.TranscriptChanges(ctx, transcript.ChangeQuery{Limit: 10})
+		if err != nil || len(changes.Entries) != 2 || changes.MaxSequence != 4 ||
+			transcript.UIMessageText(changes.Entries[0].Message) != "first second" ||
+			transcript.UIMessageText(changes.Entries[1].Message) != "new question" {
+			t.Fatalf("transcript after boundary = %+v, %v", changes, err)
+		}
+	})
+
+	t.Run("Should roll back an append if a published entry was not updated", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-projection-skipped-update")
+		chunk := func(text string) SessionEvent {
+			t.Helper()
+			return canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, Text: text, SessionID: db.SessionID(),
+				TurnID: "turn-update", Timestamp: time.Unix(1, 0).UTC(),
+			}, "coder")
+		}
+		if err := db.Record(ctx, chunk("one")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(ctx, `CREATE TRIGGER ignore_entry_update
+			BEFORE UPDATE ON transcript_entries BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Record(ctx, chunk(" two")); !errors.Is(err, transcript.ErrProjectionCorrupt) {
+			t.Fatalf("skipped update = %v, want projection corruption", err)
+		}
+		events, err := db.Query(ctx, EventQuery{})
+		if err != nil || len(events) != 1 || events[0].Sequence != 1 {
+			t.Fatalf("ledger after skipped update = %+v, %v", events, err)
+		}
+		if _, err := db.db.ExecContext(ctx, "DROP TRIGGER ignore_entry_update"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Record(ctx, chunk(" three")); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+		if err != nil || len(page.Entries) != 1 || page.MaxSequence != 2 ||
+			transcript.UIMessageText(page.Entries[0].Message) != "one three" {
+			t.Fatalf("projection after retry = %+v, %v", page, err)
 		}
 	})
 

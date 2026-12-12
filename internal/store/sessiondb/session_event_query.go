@@ -46,11 +46,3 @@ func (s *SessionDB) History(ctx context.Context, query store.EventQuery) ([]stor
 func currentMaxSequence(ctx context.Context, db *sql.DB) (int64, error) {
 	return sqlcgen.New(db).MaxEventSequence(ctx)
 }
-
-func nextEventSequence(ctx context.Context, tx projectionDB) (int64, error) {
-	current, err := sqlcgen.New(tx).MaxEventSequence(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("store: query next session event sequence: %w", err)
-	}
-	return current + 1, nil
-}
