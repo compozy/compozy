@@ -204,7 +204,7 @@ function TranscriptsSection({ draft, setDraft }: DraftSectionProps) {
       <SettingsFieldRow
         data-testid="settings-page-observability-transcripts-enabled"
         label="Save full transcripts"
-        help="Keep every prompt and reply so you can replay a session"
+        description="Keep every prompt and reply so you can replay a session"
         control={
           <Switch
             data-testid="settings-page-observability-transcripts-enabled-switch"

@@ -48,3 +48,7 @@ runtime apply fails.
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+### Compact source controls
+
+Open a degraded source at 320px and read its full name, warning and diagnostic. Confirm the source toggle remains separate from the disclosure, and that both are reachable with touch and keyboard. Repeat with reduced motion and right-to-left reading order.

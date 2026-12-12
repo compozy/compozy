@@ -144,3 +144,7 @@ historical verdicts above are unchanged.
 - In General, check the update recommendation and apply history in a narrow sheet. Read each hash and diagnostic. Check privacy, time zone and memory reporting for visible restart requirements. Open help with touch and keyboard, dismiss with Escape and continue editing.
 - Cause a settings revision conflict. Read the complete message and tab from Reload latest to Reapply changes. Verify both actions are reachable without horizontal scrolling. Confirm a save warning remains visible beside its status or below it. In Skills, add and remove a long allowed hook name.
 - Check Automation's full running state and synchronization times and Diagnostics' storage total, percentage and status together. Turn on reduced motion and change storage usage. The gauge updates without animating.
+
+### Diagnostics and support consent
+
+In Diagnostics, read what saving a transcript retains without opening help. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
