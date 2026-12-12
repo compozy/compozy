@@ -27,3 +27,8 @@ Visible count is porcelain `changed_files`. Untracked additions are listed by na
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+## Commit scope and prompt review
+
+1. Open Commit with long untracked paths and a bounded file list. Verify the paths wrap and the limit stays visible after collapsing Untracked additions with the keyboard.
+2. With a bound session, verify the agent action explains where to review the prompt. Use it and check that the prompt is staged without sending it or making a commit.

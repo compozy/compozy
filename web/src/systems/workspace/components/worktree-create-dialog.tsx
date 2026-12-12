@@ -1,11 +1,9 @@
-import { ArrowRight, ChevronDown, FolderGit2 } from "@compozy/ui/icons";
+import { ArrowRight, FolderGit2 } from "@compozy/ui/icons";
 import { useState, type ComponentProps } from "react";
 
 import {
   Button,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
+  Disclosure,
   Dialog,
   DialogContent,
   dialogShellClass,
@@ -14,13 +12,11 @@ import {
   EntityDialogHeader,
   Field,
   FieldError,
-  FieldHeader,
+  FieldDescription,
   FieldLabel,
-  HelpTip,
   Icon,
   Input,
   MonoId,
-  Spinner,
   StateGlyph,
   Surface,
 } from "@compozy/ui";
@@ -51,6 +47,8 @@ export function WorktreeCreateDialog({
   const [branchPickerOpen, setBranchPickerOpen] = useState(false);
   const { draft, setDraft, fieldError, refusal, isSubmitting, heldByWorktree } = model;
 
+  const showSummary = !fieldError || (fieldError !== "name" && !model.advancedOpen);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -79,10 +77,7 @@ export function WorktreeCreateDialog({
         >
           <EntityDialogBody data-testid="worktree-create-dialog-body">
             <Field>
-              <FieldHeader>
-                <FieldLabel htmlFor="worktree-name">Name</FieldLabel>
-                <HelpTip label="About name">Leave empty to accept {model.generatedName}.</HelpTip>
-              </FieldHeader>
+              <FieldLabel htmlFor="worktree-name">Name</FieldLabel>
               <Input
                 id="worktree-name"
                 data-testid="worktree-create-name"
@@ -92,48 +87,62 @@ export function WorktreeCreateDialog({
                 // prefilling it would claim the user chose this name.
                 placeholder={model.generatedName}
                 aria-invalid={fieldError === "name" || undefined}
+                aria-describedby={
+                  fieldError === "name" ? "worktree-name-error" : "worktree-name-hint"
+                }
                 onChange={event => setDraft({ name: event.target.value })}
               />
               {fieldError === "name" ? (
-                <FieldError data-testid="worktree-create-name-error">{refusal?.message}</FieldError>
-              ) : null}
+                <FieldError data-testid="worktree-create-name-error" id="worktree-name-error">
+                  {refusal?.message}
+                </FieldError>
+              ) : (
+                <FieldDescription id="worktree-name-hint">
+                  Leave blank to use the suggested name.
+                </FieldDescription>
+              )}
             </Field>
 
-            <Collapsible
+            <Disclosure
+              className="mt-3"
+              label="Advanced"
               open={model.advancedOpen}
               onOpenChange={model.setAdvancedOpen}
-              className="mt-4"
+              triggerProps={{
+                "data-testid": "worktree-create-advanced-toggle",
+                disabled: isSubmitting,
+                className: "min-h-8 max-[760px]:min-h-button-cta-lg",
+              }}
+              contentProps={{ className: "pt-3" }}
             >
-              <CollapsibleTrigger
-                data-testid="worktree-create-advanced-toggle"
-                disabled={isSubmitting}
-                className="inline-flex items-center gap-1.5 text-form-label text-subtle hover:text-fg"
-              >
-                <Icon as={ChevronDown} size="sm" />
-                Advanced
-              </CollapsibleTrigger>
-              <CollapsibleContent className="pt-4">
-                <WorktreeCreateAdvancedFields
-                  model={model}
-                  branchPickerOpen={branchPickerOpen}
-                  onBranchPickerOpenChange={setBranchPickerOpen}
-                />
-              </CollapsibleContent>
-            </Collapsible>
+              <WorktreeCreateAdvancedFields
+                model={model}
+                branchPickerOpen={branchPickerOpen}
+                onBranchPickerOpenChange={setBranchPickerOpen}
+              />
+            </Disclosure>
+            {refusal && showSummary ? (
+              <FieldError className="mt-2">{refusal.message}</FieldError>
+            ) : null}
 
+            {isSubmitting ? (
+              <p className="mt-3 text-form-hint text-muted-foreground">
+                Closing this dialog leaves creation running in the background.
+              </p>
+            ) : null}
             {model.pendingWorktree ? (
               <Surface
                 variant="sunken"
                 size="compact"
                 data-testid="worktree-create-pending"
-                className="mt-4 flex items-center gap-3"
+                className="mt-4 flex flex-wrap items-center gap-3"
               >
                 <StateGlyph state="running" />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-small-body text-fg">
+                <span role="status" className="flex min-w-0 grow basis-36 flex-col gap-0.5">
+                  <span className="text-small-body font-medium wrap-anywhere text-fg">
                     {model.pendingWorktree.name}
                   </span>
-                  <span className="font-mono text-micro text-faint">
+                  <span className="text-form-hint wrap-anywhere text-muted-foreground">
                     {model.pendingWorktree.pending_phase
                       ? `${model.pendingWorktree.pending_phase}…`
                       : "materializing…"}
@@ -145,31 +154,26 @@ export function WorktreeCreateDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
+                  aria-busy={model.isCancelling}
                   disabled={model.isCancelling}
                   data-testid="worktree-create-cancel-creation"
                   onClick={model.cancelCreate}
                 >
-                  Cancel creation
+                  {model.isCancelling ? "Cancelling…" : "Cancel creation"}
                 </Button>
               </Surface>
             ) : null}
 
             {model.cancelError ? (
-              <p
-                className="mt-2 text-form-hint text-destructive"
-                data-testid="worktree-create-cancel-error"
-              >
+              <FieldError className="mt-2" data-testid="worktree-create-cancel-error">
                 {model.cancelError}
-              </p>
+              </FieldError>
             ) : null}
 
             {model.materializationError ? (
-              <p
-                className="mt-2 text-form-hint text-destructive"
-                data-testid="worktree-create-error"
-              >
+              <FieldError className="mt-2" data-testid="worktree-create-error">
                 {model.materializationError}
-              </p>
+              </FieldError>
             ) : null}
 
             {heldByWorktree && onSelectHoldingWorktree ? (
@@ -191,8 +195,7 @@ export function WorktreeCreateDialog({
           </EntityDialogBody>
 
           <EntityDialogFooter
-            // Cancel stays live while submitting: dismissing the dialog is not
-            // an abort, so disabling it would imply a rollback that never runs.
+            cancelLabel={isSubmitting ? "Close" : "Cancel"}
             cancelDisabled={false}
             cancelTestId="worktree-create-cancel"
             hint={<WorktreeCreateFooterHint model={model} />}
@@ -225,15 +228,21 @@ function WorktreeCreateFooterHint({ model }: { model: WorktreeCreateDialogModel 
   if (!model.preview || model.fieldError === "branch") return destination;
 
   return (
-    <span className="flex min-w-0 w-full items-center gap-1.5 overflow-hidden">
-      <MonoId className="shrink-0" value={model.preview.branch} preserveCase size="sm" />
-      {model.preview.path ? (
-        <>
-          <Icon as={ArrowRight} size="xs" className="shrink-0 text-faint" />
-          <WorktreePath className="min-w-0 flex-1" path={model.preview.path} />
-        </>
-      ) : null}
-      {model.isSubmitting ? <Spinner className="size-3" /> : null}
+    <span className="flex w-full min-w-0 flex-col items-start gap-1">
+      <span className="flex w-full min-w-0 items-center gap-1.5">
+        <MonoId
+          className={model.preview.path ? "max-w-1/2" : "max-w-full"}
+          title={model.preview.branch}
+          value={model.preview.branch}
+          preserveCase
+        />
+        {model.preview.path ? (
+          <>
+            <Icon as={ArrowRight} size="xs" className="shrink-0 text-faint" />
+            <WorktreePath className="min-w-0 flex-1" path={model.preview.path} />
+          </>
+        ) : null}
+      </span>
       {destination}
     </span>
   );

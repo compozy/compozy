@@ -61,31 +61,7 @@ export function ProviderModelCatalogStatus({
   }
 
   if (statusQuery.isLoading) {
-    return (
-      <SkeletonRegion
-        className="flex flex-col gap-3"
-        data-testid={`${testId}-loading`}
-        label={inspecting ? "Loading model list" : "Loading catalog status"}
-      >
-        <div className="flex flex-col gap-1.5">
-          {SKELETON_SOURCES.map(source => (
-            <Item aria-hidden="true" className={SOURCE_ITEM_CLASS} key={source} size="xs">
-              <ItemContent className={SOURCE_CONTENT_CLASS}>
-                <ItemTitle className="text-small-body text-fg">
-                  <SkeletonText className="w-40 max-w-full" />
-                </ItemTitle>
-                <SkeletonText className="w-28 max-w-full text-form-hint" />
-              </ItemContent>
-              <ItemActions className={SOURCE_ACTIONS_CLASS}>
-                <Skeleton className="h-pill-sm w-16 rounded-pill" />
-                <SkeletonText className="w-16 text-form-hint" />
-              </ItemActions>
-            </Item>
-          ))}
-        </div>
-        <Skeleton className="h-button-sm w-32 rounded-pill" />
-      </SkeletonRegion>
-    );
+    return <CatalogLoading inspecting={inspecting} testId={testId} />;
   }
 
   const sources = statusQuery.data?.sources ?? [];
@@ -110,35 +86,12 @@ export function ProviderModelCatalogStatus({
           {queryError}
         </p>
       ) : null}
-      {sources.length === 0 && !queryError ? (
-        inspecting ? (
-          <Empty
-            data-testid={`${testId}-empty`}
-            fill={false}
-            size="compact"
-            title="No model list yet"
-          />
-        ) : (
-          <p className="text-form-hint text-subtle" data-testid={`${testId}-empty`}>
-            No catalog sources reporting yet.
-          </p>
-        )
-      ) : null}
-      {sources.length > 0 ? (
-        <ItemGroup
-          className="[&>li+li]:border-t [&>li+li]:border-line-soft [&>li+li]:pt-2"
-          data-testid={`${testId}-list`}
-        >
-          {sources.map(source => (
-            <CatalogSourceRow
-              key={source.source_id}
-              source={source}
-              inspecting={inspecting}
-              testId={`${testId}-source-${source.source_id}`}
-            />
-          ))}
-        </ItemGroup>
-      ) : null}
+      <CatalogSources
+        sources={sources}
+        inspecting={inspecting}
+        testId={testId}
+        hasError={Boolean(queryError)}
+      />
       {refreshError ? (
         <p
           role="alert"
@@ -169,22 +122,87 @@ export function ProviderModelCatalogStatus({
   );
 }
 
+interface CatalogViewProps {
+  inspecting: boolean;
+  testId: string;
+}
+
+function CatalogLoading({ inspecting, testId }: CatalogViewProps) {
+  return (
+    <SkeletonRegion
+      className="flex flex-col gap-3"
+      data-testid={`${testId}-loading`}
+      label={inspecting ? "Loading model list" : "Loading catalog status"}
+    >
+      <div className="flex flex-col gap-1.5">
+        {SKELETON_SOURCES.map(source => (
+          <Item aria-hidden="true" className={SOURCE_ITEM_CLASS} key={source} size="xs">
+            <ItemContent className={SOURCE_CONTENT_CLASS}>
+              <ItemTitle className="text-small-body text-fg">
+                <SkeletonText className="w-40 max-w-full" />
+              </ItemTitle>
+              <SkeletonText className="w-28 max-w-full text-form-hint" />
+            </ItemContent>
+            <ItemActions className={SOURCE_ACTIONS_CLASS}>
+              <Skeleton className="h-pill-sm w-16 rounded-pill" />
+              <SkeletonText className="w-16 text-form-hint" />
+            </ItemActions>
+          </Item>
+        ))}
+      </div>
+      <Skeleton className="h-button-sm w-32 rounded-pill" />
+    </SkeletonRegion>
+  );
+}
+
+function CatalogSources({
+  sources,
+  inspecting,
+  testId,
+  hasError,
+}: CatalogViewProps & { sources: readonly ProviderModelSourceStatus[]; hasError: boolean }) {
+  if (sources.length === 0) {
+    if (hasError) return null;
+    return inspecting ? (
+      <Empty
+        data-testid={`${testId}-empty`}
+        fill={false}
+        size="compact"
+        title="No model list yet"
+      />
+    ) : (
+      <p className="text-form-hint text-subtle" data-testid={`${testId}-empty`}>
+        No catalog sources reporting yet.
+      </p>
+    );
+  }
+
+  return (
+    <ItemGroup
+      className="[&>li+li]:border-t [&>li+li]:border-line-soft [&>li+li]:pt-2"
+      data-testid={`${testId}-list`}
+    >
+      {sources.map(source => (
+        <CatalogSourceRow
+          key={source.source_id}
+          source={source}
+          inspecting={inspecting}
+          testId={`${testId}-source-${source.source_id}`}
+        />
+      ))}
+    </ItemGroup>
+  );
+}
+
 function CatalogSourceRow({
   source,
   inspecting,
   testId,
-}: {
-  source: ProviderModelSourceStatus;
-  inspecting: boolean;
-  testId: string;
-}) {
+}: CatalogViewProps & { source: ProviderModelSourceStatus }) {
   const failure = modelSourceFailureMessage(source);
-  const needsAuth = source.failure_reason === "auth_required";
   const lastSuccess = source.last_success?.trim();
   const timestamp = lastSuccess || source.last_refresh?.trim();
   const noun = inspecting ? "model" : "row";
-  const state = source.refresh_state;
-  const staleLabel = inspecting ? "Out of date" : "stale";
 
   return (
     <Item className={SOURCE_ITEM_CLASS} size="xs" data-testid={testId}>
@@ -207,17 +225,34 @@ function CatalogSourceRow({
           {source.row_count} {noun}
           {source.row_count === 1 ? "" : "s"}
         </span>
-        <Pill tone={needsAuth || state === "stale" ? "warning" : modelRefreshStateTone(state)}>
-          {needsAuth ? "Sign in" : state === "stale" ? staleLabel : state}
-        </Pill>
-        {source.stale && (state !== "stale" || needsAuth) ? (
-          <Pill tone="warning">{staleLabel}</Pill>
-        ) : null}
+        <CatalogSourceCues source={source} inspecting={inspecting} />
       </ItemActions>
       {failure ? (
         <p className="basis-full text-form-hint leading-normal wrap-anywhere text-fg">{failure}</p>
       ) : null}
     </Item>
+  );
+}
+
+function CatalogSourceCues({
+  source,
+  inspecting,
+}: {
+  source: ProviderModelSourceStatus;
+  inspecting: boolean;
+}) {
+  const needsAuth = source.failure_reason === "auth_required";
+  const state = source.refresh_state;
+  const staleLabel = inspecting ? "Out of date" : "stale";
+  return (
+    <>
+      <Pill tone={needsAuth || state === "stale" ? "warning" : modelRefreshStateTone(state)}>
+        {needsAuth ? "Sign in" : state === "stale" ? staleLabel : state}
+      </Pill>
+      {source.stale && (state !== "stale" || needsAuth) ? (
+        <Pill tone="warning">{staleLabel}</Pill>
+      ) : null}
+    </>
   );
 }
 

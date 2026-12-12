@@ -59,6 +59,10 @@ Walk:
 12. Open a `.pdf` (pages render and scroll), an `.mp4`/`.webm` (plays and seeks), an `.mp3` and an
     image larger than 5 MB: each streams from the daemon. Repeat one from a paired device. A `.env`
     stays gated: its raw route answers 403.
+13. Open a Markdown file under a long directory path and narrow the viewer to 240 px. The filename
+    takes priority over the directory. Hover the path to read it in full. Tab through the mode
+    switch and file actions and check that none are clipped. Widen the viewer and check that the
+    controls return to a single row when there is room.
 
 Persistence: the root and the open path persist per project under `compozy:files:v1:<workspace_id>`;
 the view mode persists per preview kind under `compozy:files:viewer-mode:v1`.

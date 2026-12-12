@@ -4,7 +4,7 @@ area: RT
 title: Create and adopt worktrees through the desktop shell
 persona: Ada
 journey: J-worktree-management
-expected: Creation is name-first with the generated name in the placeholder only, a live `branch → path` preview, and field-level name-collision, branch-held, and base-ref refusals; after acceptance, Cancel stays live until the exact row reaches ready, then the Web selects it and closes the dialog. A failed setup still completes as ready, while cancellation or materialization failure stays distinct. Selecting a discovered row confirms adoption, validates the linked checkout, refuses the main checkout without touching it, and does not re-run bootstrap.
+expected: Creation is name-first with the generated name in the placeholder only, a live `branch → path` preview, and field-level name-collision, branch-held, and base-ref refusals; after acceptance, Close dismisses the dialog while Cancel creation stays live until the exact row reaches ready, then the Web selects it and closes the dialog. A failed setup still completes as ready, while cancellation or materialization failure stays distinct. Selecting a discovered row confirms adoption, validates the linked checkout, refuses the main checkout without touching it, and does not re-run bootstrap.
 entry_points: S4 Workspace menu → New worktree; S1|S3 nest → discovered row; S2 overview menu → discovered row Adopt / New worktree footer row; S5 Worktree row/status
 qa_status: skipped
 bug_ids: BUG-20260813-pending-worktree-marked-missing; BUG-20260813-base-ref-accepted-before-validation
@@ -81,3 +81,9 @@ with `create_error`; the dialog must show that cause (not the generic rolled-bac
 must stay in the list as "creation failed" until dismissed. Covered by the dialog hook suite; the
 cause-bearing row was verified through CLI/HTTP in the isolated lab walk recorded in
 `RT-worktree-cli-lifecycle`.
+
+## Creation feedback and destination
+
+1. Open New worktree with All profiles selected. Verify the empty name field explains the suggested value. Make the window narrow and confirm the destination profile remains visible below the branch and path.
+2. Trigger a branch refusal, then close Advanced. The refusal stays visible. Expand Advanced again. Verify the failing branch control is marked invalid and announces its error. Repeat with a missing base ref.
+3. While a creation is pending, verify that Close dismisses the dialog and leaves creation running. In a separate attempt, use Cancel creation and verify that the accepted operation is canceled.
