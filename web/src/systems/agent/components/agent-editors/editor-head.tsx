@@ -20,7 +20,7 @@ export function EditorHead({
   children?: ReactNode;
 }) {
   return (
-    <header className="flex items-center gap-4">
+    <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
       <AgentMark
         {...agentEditorMark(agent)}
         provider={agent.provider}
@@ -28,9 +28,9 @@ export function EditorHead({
         size={56}
         state={state}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 basis-36 flex-col gap-0.5">
         <h2 className="text-ui-title-lg font-medium text-fg">{title}</h2>
-        <p className="truncate text-body text-muted-foreground">{subtitle}</p>
+        <p className="text-pretty wrap-anywhere text-body text-muted-foreground">{subtitle}</p>
       </div>
       {children}
     </header>

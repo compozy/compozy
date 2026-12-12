@@ -155,3 +155,11 @@ Create two definitions with the same agent name in projects whose long names dif
 end. In a narrow split, compare Cards and Rows on touch. Read each full project name without hover
 and open the intended definition. In right-to-left mode, check the alignment of the name, usage
 summary and actions.
+
+### Split profile and editors
+
+At 360px and again at 1024px, open a profile with long project names and recent work. Check that
+edit affordances are visible on touch. Open a finding and a recent session by keyboard, then return
+to the profile. Check the setup summaries and model retry state. Inspect Instructions, Heartbeat
+and Memory. Their secondary panels should stack at 360px and sit alongside the editor at 1024px.
+Check that every save or discard action is reachable with reduced motion enabled.

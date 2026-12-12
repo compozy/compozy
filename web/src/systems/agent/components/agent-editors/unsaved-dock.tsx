@@ -20,12 +20,17 @@ export function UnsavedDock({
     <div className="pointer-events-none sticky bottom-5 z-10 flex justify-center">
       <div
         className={cn(
-          "pointer-events-auto flex items-center gap-3 rounded-pill bg-card py-1.5 pr-1.5 pl-4 shadow-overlay",
-          "animate-in fade-in slide-in-from-bottom-2 duration-base motion-reduce:animate-none"
+          "pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-1.5 rounded-lg bg-card py-1.5 pe-1.5 ps-3 shadow-overlay",
+          "app-motion-safe:animate-in fade-in slide-in-from-bottom-2 duration-base"
         )}
         role="status"
       >
-        <span className={cn("text-small-body", blocked ? "text-destructive" : "text-fg-2")}>
+        <span
+          className={cn(
+            "min-w-0 wrap-anywhere text-small-body",
+            blocked ? "text-destructive" : "text-fg-2"
+          )}
+        >
           {blocked ?? `${count} unsaved ${count === 1 ? "change" : "changes"}`}
         </span>
         <div className="flex items-center gap-1">
