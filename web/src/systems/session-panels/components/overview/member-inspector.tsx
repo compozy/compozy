@@ -1,6 +1,6 @@
 import { Button, Eyebrow, Panel, Skeleton } from "@compozy/ui";
 import { ArrowLeft } from "@compozy/ui/icons";
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 
 import type { PanelScope } from "@/systems/session-panels/adapters/session-panels-api";
 import { RowActions } from "@/systems/session-panels/components/blocks/list-row";
@@ -114,6 +114,7 @@ export function MemberInspector({
   onViewMembers,
   onOpenFull,
 }: InspectorProps) {
+  const sizeLimitId = useId();
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     back.current?.focus({ preventScroll: true });
@@ -144,15 +145,22 @@ export function MemberInspector({
       {cell ? (
         <InspectedMember cell={cell} swarmId={swarmId} scope={scope} onOpenFull={onOpenFull} />
       ) : onViewMembers ? (
-        <Button
-          className="self-start"
-          onClick={onViewMembers}
-          size="sm"
-          type="button"
-          variant="quiet"
-        >
-          View members
-        </Button>
+        <>
+          <p id={sizeLimitId} role="status" className="m-0 text-small-body text-muted-foreground">
+            The panel reached its size limit. Open Members and select the member again when the list
+            loads.
+          </p>
+          <Button
+            aria-describedby={sizeLimitId}
+            className="self-start"
+            onClick={onViewMembers}
+            size="sm"
+            type="button"
+            variant="quiet"
+          >
+            View members
+          </Button>
+        </>
       ) : (
         <UnavailableMember />
       )}
