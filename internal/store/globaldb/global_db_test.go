@@ -1006,7 +1006,8 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			}
 		})
 		listed, err := reopened.ListUnfinalizedNative(ctx)
-		if err != nil || len(listed) != 1 || listed[0].ID != row.ID || listed[0].NativeResumeSeq != 23 {
+		if err != nil || len(listed) != 1 || listed[0].ID != row.ID || listed[0].NativeResumeSeq != 23 ||
+			listed[0].NativeRunID() != "0003" || listed[0].Usage != nil {
 			t.Fatalf("reopened native rows = %#v, error = %v", listed, err)
 		}
 	}

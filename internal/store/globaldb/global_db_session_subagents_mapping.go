@@ -70,7 +70,7 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 	if err != nil {
 		return out, fmt.Errorf("store: subagent UpdatedAt: %w", err)
 	}
-	return out, nil
+	return out.WithNativeRunID(row.UsageRunID), nil
 }
 
 func subagentWorktreeFromSQL(row *sqlcgen.SessionSubagent) (*store.SubagentWorktreeState, error) {

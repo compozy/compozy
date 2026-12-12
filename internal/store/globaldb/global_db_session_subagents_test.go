@@ -1366,6 +1366,100 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 			t.Fatal(untouched, changed, err)
 		}
 	})
+	t.Run("Should persist the active native run before its counters arrive", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		row, _, err := db.ReserveSubagent(ctx, store.SessionSubagent{
+			ID: "native", WorkspaceID: workspace, ParentSessionID: parent, ParentTurnID: "turn",
+			Origin: store.SubagentOriginProviderNative, ProviderToolCallID: "tool", IdempotencyKey: "tool",
+			RequestFingerprint: "native:tool", Title: "Task", Depth: 1, Status: store.SubagentStatusRunning,
+			WakePolicy: store.SubagentWakePolicySettledOnly, CreatedAt: at, UpdatedAt: at,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		usage := store.SubagentUsage{TotalTokens: 40, ToolUses: 2}
+		if _, _, err := db.UpdateSubagentUsage(ctx, row.ID, "", usage, at); err != nil {
+			t.Fatal(err)
+		}
+		first, changed, err := db.BindNativeSubagentRun(ctx, row.ID, "turn", "0001", 1, nil, at)
+		if err != nil || !changed || first.Usage == nil || *first.Usage != usage || first.NativeRunID() != "0001" {
+			t.Fatalf("first binding = %+v, changed = %t, error = %v", first, changed, err)
+		}
+		next, changed, err := db.BindNativeSubagentRun(ctx, row.ID, "turn", "0002", 2, nil, at.Add(time.Second))
+		if err != nil || !changed || next.Usage != nil || next.NativeRunID() != "0002" || next.NativeResumeSeq != 0 ||
+			first.NativeRunID() != "0001" || *first.Usage != usage {
+			t.Fatalf("replacement = %+v, prior = %+v, changed = %t, error = %v", next, first, changed, err)
+		}
+		for _, frame := range []struct{ turn, run string }{{"turn", "0001"}, {"turn", "0002"}, {"other", "0003"}} {
+			if _, changed, err := db.BindNativeSubagentRun(
+				ctx,
+				row.ID,
+				frame.turn,
+				frame.run,
+				3,
+				nil,
+				at,
+			); err != nil ||
+				changed {
+				t.Fatalf("unexpected binding for %+v, changed = %t, error = %v", frame, changed, err)
+			}
+		}
+		stop := at.Add(2 * time.Second)
+		if _, _, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: row.ID, Status: store.SubagentStatusInterrupted, SettledAt: stop,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		listed, err := db.ListNativeReplayCandidates(ctx, at, store.NativeReplayCursor{}, 1)
+		if err != nil || len(listed) != 1 || listed[0].NativeRunID() != "0002" || listed[0].Usage != nil {
+			t.Fatalf("persisted replay candidates = %+v, error = %v", listed, err)
+		}
+		if _, changed, err := db.BindNativeSubagentRun(
+			ctx,
+			row.ID,
+			"turn",
+			"0003",
+			4,
+			nil,
+			stop,
+		); err != nil ||
+			changed {
+			t.Fatalf("terminal binding changed = %t, error = %v", changed, err)
+		}
+		got, changed, err := db.UpdateSubagentUsage(ctx, row.ID, "0003", usage, stop.Add(time.Second))
+		if err != nil || changed || got.Usage != nil || got.NativeRunID() != "0002" {
+			t.Fatalf("foreign totals = %+v, changed = %t, error = %v", got, changed, err)
+		}
+		got, changed, err = db.UpdateSubagentUsage(ctx, row.ID, "0002", usage, stop.Add(2*time.Second))
+		if err != nil || !changed || got.Usage == nil || *got.Usage != usage ||
+			got.Status != store.SubagentStatusInterrupted {
+			t.Fatalf("matching totals = %+v, changed = %t, error = %v", got, changed, err)
+		}
+		// Anonymous activity retains the old owner until a newer identified
+		// frame replaces both the accounting run and the replay boundary.
+		resumed, changed, err := db.ResumeNativeSubagent(ctx, row.ID, "turn", "", 5, stop.Add(3*time.Second))
+		if err != nil || !changed || resumed.NativeResumeSeq != 5 || resumed.NativeRunID() != "0002" {
+			t.Fatalf("anonymous resume = %+v, changed = %t, error = %v", resumed, changed, err)
+		}
+		boundAt := stop.Add(4 * time.Second)
+		reported := store.SubagentUsage{TotalTokens: 7, ToolUses: 1}
+		got, changed, err = db.BindNativeSubagentRun(ctx, row.ID, "turn", "0003", 7, &reported, boundAt)
+		if err != nil || !changed || got.NativeResumeSeq != 7 || got.NativeRunID() != "0003" ||
+			got.Usage == nil || *got.Usage != reported {
+			t.Fatalf("bound replacement = %+v, usage = %+v, changed = %t, error = %v", got, got.Usage, changed, err)
+		}
+		got, changed, err = db.BindNativeSubagentRun(ctx, row.ID, "turn", "0004", 6, &usage, boundAt)
+		if err != nil || changed || got.NativeResumeSeq != 7 || got.NativeRunID() != "0003" ||
+			got.Usage == nil || *got.Usage != reported {
+			t.Fatalf("stale binding = %+v, usage = %+v, changed = %t, error = %v", got, got.Usage, changed, err)
+		}
+		got, changed, err = db.BindNativeSubagentRun(ctx, row.ID, "turn", "0004", 8, nil, boundAt)
+		if err != nil || !changed || got.NativeResumeSeq != 8 || got.NativeRunID() != "0004" || got.Usage != nil {
+			t.Fatalf("counterless binding = %+v, changed = %t, error = %v", got, changed, err)
+		}
+	})
 	// Once bound, an interrupted task keeps its run even when another run reports higher totals.
 	t.Run("Should bind final usage once and preserve the interrupted run", func(t *testing.T) {
 		t.Parallel()

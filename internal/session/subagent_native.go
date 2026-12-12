@@ -78,8 +78,7 @@ func (s *subagentService) ingestNative(ctx context.Context, parent string, ev Na
 	if ev.ParentTurnID != "" && ev.ParentTurnID != row.ParentTurnID {
 		return created, nil
 	}
-	ev.Background = ev.Background || row.NativeResumeSeq > 0
-	call := s.rememberNativeCall(parent, row.ParentTurnID, ev)
+	call := s.rememberNativeCall(&row, &ev)
 	changed, err := s.finalizeNativeToolResult(ctx, &row, ev, call.background)
 	if err != nil || !changed {
 		return created, err
@@ -134,9 +133,13 @@ func (s *subagentService) finalizeNativeToolResult(
 type nativeCall struct {
 	turnID     string
 	background bool
+	anonymous  *nativeAnonymousResume
 }
 
-func (s *subagentService) rememberNativeCall(parent, turn string, ev NativeSubagentEvent) nativeCall {
+// Called for launch metadata and for task activity only after the store
+// accepts a resume. Later launch receipts must preserve that evidence.
+func (s *subagentService) rememberNativeCall(row *store.SessionSubagent, ev *NativeSubagentEvent) nativeCall {
+	parent := row.ParentSessionID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.nativeKnown == nil {
@@ -146,8 +149,18 @@ func (s *subagentService) rememberNativeCall(parent, turn string, ev NativeSubag
 		s.nativeKnown[parent] = make(map[string]nativeCall)
 	}
 	call := s.nativeKnown[parent][ev.ProviderToolCallID]
-	call.turnID = turn
-	call.background = call.background || ev.Background
+	if call.turnID != row.ParentTurnID {
+		call = nativeCall{turnID: row.ParentTurnID}
+	}
+	call.background = call.background || ev.Background || row.NativeResumeSeq > 0
+	if ev.Task != nil {
+		call.anonymous = nil
+		if ev.Task.RunID == "" && row.NativeRunID() != "" {
+			call.anonymous = &nativeAnonymousResume{
+				sequence: row.NativeResumeSeq, at: row.UpdatedAt, priorRun: row.NativeRunID(),
+			}
+		}
+	}
 	s.nativeKnown[parent][ev.ProviderToolCallID] = call
 	return call
 }

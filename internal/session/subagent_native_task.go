@@ -66,14 +66,9 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		return false, err
 	}
 	if resumed {
-		call = s.rememberNativeCall(
-			parent,
-			row.ParentTurnID,
-			NativeSubagentEvent{
-				ProviderToolCallID: ev.ProviderToolCallID,
-				Background:         true,
-			},
-		)
+		call = s.rememberNativeCall(&row, &ev)
+	} else if !call.acceptsResumedTask(&row, &ev) {
+		return false, nil
 	}
 
 	// A frame of another turn is stale: it never touches a later turn's row.
@@ -81,26 +76,32 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		s.logger.DebugContext(ctx, "subagent.native_task_stale", "subagent_id", row.ID, "turn_id", ev.ParentTurnID)
 		return false, nil
 	}
+	return s.projectNativeTask(ctx, &row, &ev, call.background)
+}
+
+func (s *subagentService) projectNativeTask(
+	ctx context.Context, row *store.SessionSubagent, ev *NativeSubagentEvent, background bool,
+) (bool, error) {
 	if row.Status == store.SubagentStatusInterrupted {
-		return false, s.recordInterruptedNativeUsage(ctx, &row, &ev)
+		return false, s.recordInterruptedNativeUsage(ctx, row, ev)
 	}
-	if err := s.recordNativeUsage(ctx, &row, &ev); err != nil {
+	if err := s.recordNativeUsage(ctx, row, ev); err != nil {
 		return false, err
 	}
 	status, terminal := nativeTaskOutcome(ev.Task)
 	switch {
 	case !terminal:
 		if !store.IsSubagentStatusTerminal(row.Status) {
-			s.queueProgress(row.WorkspaceID, parent, row.ID, ev.Task.Progress, ev.sequence)
+			s.queueProgress(row.WorkspaceID, row.ParentSessionID, row.ID, ev.Task.Progress, ev.sequence)
 		}
 		return false, nil
 	case store.IsSubagentStatusTerminal(row.Status):
-		return false, s.enrichNativeResult(ctx, &row, status, ev.Task, ev.At)
-	case !call.background:
+		return false, s.enrichNativeResult(ctx, row, status, ev.Task, ev.At)
+	case !background:
 		// A foreground call's own tool result carries its full outcome.
 		return false, nil
 	default:
-		return s.finalizeNativeTask(ctx, &row, status, ev.Task, ev.At)
+		return s.finalizeNativeTask(ctx, row, status, ev.Task, ev.At)
 	}
 }
 
@@ -361,7 +362,8 @@ func (s *subagentService) readNativeReplay(
 func sameNativeReplayRow(current, listed *store.SessionSubagent) bool {
 	if current.Origin != store.SubagentOriginProviderNative || current.ParentSessionID != listed.ParentSessionID ||
 		current.ProviderToolCallID != listed.ProviderToolCallID || current.ParentTurnID != listed.ParentTurnID ||
-		current.Status != listed.Status || current.NativeResumeSeq != listed.NativeResumeSeq {
+		current.Status != listed.Status || current.NativeResumeSeq != listed.NativeResumeSeq ||
+		current.NativeRunID() != listed.NativeRunID() {
 		return false
 	}
 	// A later run can finish with the same outcome. Unrelated progress edits do not change ownership.
@@ -386,7 +388,7 @@ func (s *subagentService) replayNativeCall(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := s.replayNativeTask(ctx, row, &ev); err != nil {
+		if err := s.replayNativeTask(ctx, row, &ev, call.resumeRunID); err != nil {
 			return err
 		}
 	}
@@ -394,7 +396,7 @@ func (s *subagentService) replayNativeCall(
 }
 
 func (s *subagentService) replayNativeTask(
-	ctx context.Context, row *store.SessionSubagent, ev *NativeSubagentEvent,
+	ctx context.Context, row *store.SessionSubagent, ev *NativeSubagentEvent, resumeRunID string,
 ) error {
 	active := nativeTaskActive(ev.Task)
 	if active {
@@ -402,7 +404,7 @@ func (s *subagentService) replayNativeTask(
 			ctx,
 			row.ID,
 			ev.ParentTurnID,
-			ev.Task.RunID,
+			resumeRunID,
 			ev.sequence,
 			ev.At,
 		)
@@ -412,6 +414,7 @@ func (s *subagentService) replayNativeTask(
 		*row = updated
 		if changed {
 			s.publish(ctx, updated)
+			s.runtime.PublishParent(ctx, updated.ParentSessionID)
 		}
 	}
 	// A stale provider run can fail the store's resume guard. Neither

@@ -61,6 +61,42 @@ func (q *Queries) AssociateSubagentWorktree(ctx context.Context, arg AssociateSu
 	return result.RowsAffected()
 }
 
+const bindNativeSubagentRun = `-- name: BindNativeSubagentRun :execrows
+UPDATE session_subagents SET
+ native_resume_seq = CASE WHEN native_resume_seq > 0 THEN ?1 ELSE 0 END,
+ usage_total_tokens = CASE WHEN usage_run_id = '' THEN usage_total_tokens END,
+ usage_tool_uses = CASE WHEN usage_run_id = '' THEN usage_tool_uses END,
+ usage_run_id = ?2,
+ updated_at = MAX(updated_at, ?3)
+WHERE id = ?4 AND origin = 'provider_native' AND status = 'running'
+ AND parent_turn_id = ?5 AND ?1 >= native_resume_seq
+ AND ?2 > usage_run_id
+`
+
+type BindNativeSubagentRunParams struct {
+	NativeResumeSeq int64  `json:"native_resume_seq"`
+	RunID           string `json:"run_id"`
+	UpdatedAt       any    `json:"updated_at"`
+	ID              string `json:"id"`
+	Turn            string `json:"turn"`
+}
+
+// First binding keeps historical figures. A later run starts with unknown usage.
+// After a resume, replay starts where the provider identified the new run.
+func (q *Queries) BindNativeSubagentRun(ctx context.Context, arg BindNativeSubagentRunParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, bindNativeSubagentRun,
+		arg.NativeResumeSeq,
+		arg.RunID,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.Turn,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const cancelEmptyParentSubagentWakes = `-- name: CancelEmptyParentSubagentWakes :exec
 UPDATE session_subagent_wakes SET state = 'canceled',updated_at = ? WHERE session_subagent_wakes.parent_session_id = ? AND state = 'open' AND NOT EXISTS (SELECT 1 FROM session_subagents WHERE session_subagents.wake_message_id = session_subagent_wakes.wake_message_id AND delivery = 'claimed')
 `

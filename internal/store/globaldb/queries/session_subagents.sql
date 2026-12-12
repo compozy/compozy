@@ -259,6 +259,19 @@ UPDATE session_subagents SET
 WHERE id = @id AND origin = 'provider_native'
  AND ((@runtime_model <> '' AND runtime_model <> @runtime_model) OR (@role <> '' AND role <> @role));
 
+-- name: BindNativeSubagentRun :execrows
+-- First binding keeps historical figures. A later run starts with unknown usage.
+-- After a resume, replay starts where the provider identified the new run.
+UPDATE session_subagents SET
+ native_resume_seq = CASE WHEN native_resume_seq > 0 THEN @native_resume_seq ELSE 0 END,
+ usage_total_tokens = CASE WHEN usage_run_id = '' THEN usage_total_tokens END,
+ usage_tool_uses = CASE WHEN usage_run_id = '' THEN usage_tool_uses END,
+ usage_run_id = @run_id,
+ updated_at = MAX(updated_at, @updated_at)
+WHERE id = @id AND origin = 'provider_native' AND status = 'running'
+ AND parent_turn_id = @turn AND @native_resume_seq >= native_resume_seq
+ AND @run_id > usage_run_id;
+
 -- name: UpdateSubagentUsage :execrows
 -- An unbound row can contain historical usage. First binding preserves its figures.
 -- Only a resume can replace an interrupted run once its identity is known.

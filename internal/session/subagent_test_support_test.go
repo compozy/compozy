@@ -15,12 +15,12 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 type memorySubagents struct {
 	mu                   sync.Mutex
 	rows                 map[string]store.SessionSubagent
-	usageRuns            map[string]string
 	wakes                map[string]store.SessionSubagentWake
 	writes               int
 	worktreeCleanupErr   error
@@ -738,10 +738,9 @@ func runSubagentLifecycleDuringRead(t *testing.T, callback func() error) error {
 func newSubagentTestService(t *testing.T) (*subagentService, *memorySubagents, *subagentTestRuntime) {
 	t.Helper()
 	db := &memorySubagents{
-		rows:      make(map[string]store.SessionSubagent),
-		usageRuns: make(map[string]string),
-		wakes:     make(map[string]store.SessionSubagentWake),
-		rewrites:  make(map[string]string),
+		rows:     make(map[string]store.SessionSubagent),
+		wakes:    make(map[string]store.SessionSubagentWake),
+		rewrites: make(map[string]string),
 	}
 	runtime := &subagentTestRuntime{
 		snapshots: map[string]subagentSnapshot{
@@ -856,6 +855,38 @@ func (d *memorySubagents) UpdateNativeSubagentRuntime(
 	return row, changed, nil
 }
 
+func (d *memorySubagents) BindNativeSubagentRun(
+	_ context.Context, id, turn, runID string, seq int64, usage *store.SubagentUsage, at time.Time,
+) (store.SessionSubagent, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	row := d.rows[id]
+	if row.Origin != store.SubagentOriginProviderNative || row.Status != store.SubagentStatusRunning ||
+		row.ParentTurnID != turn || seq < row.NativeResumeSeq || runID <= row.NativeRunID() {
+		return row, false, nil
+	}
+	if row.NativeRunID() != "" {
+		row.Usage = nil
+	}
+	if row.NativeResumeSeq > 0 {
+		row.NativeResumeSeq = seq
+	}
+	if usage != nil {
+		peak := *usage
+		if row.Usage != nil {
+			peak.TotalTokens = max(peak.TotalTokens, row.Usage.TotalTokens)
+			peak.ToolUses = max(peak.ToolUses, row.Usage.ToolUses)
+		}
+		row.Usage = &peak
+	}
+	row = row.WithNativeRunID(runID)
+	if at.After(row.UpdatedAt) {
+		row.UpdatedAt = at
+	}
+	d.rows[id] = row
+	return row, true, nil
+}
+
 func (d *memorySubagents) UpdateSubagentUsage(
 	_ context.Context,
 	id, runID string,
@@ -865,7 +896,7 @@ func (d *memorySubagents) UpdateSubagentUsage(
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	row := d.rows[id]
-	currentRun := d.usageRuns[id]
+	currentRun := row.NativeRunID()
 	if row.Origin != store.SubagentOriginProviderNative || runID < currentRun ||
 		(row.Status == store.SubagentStatusInterrupted && currentRun != "" && runID != currentRun) {
 		return row, false, nil
@@ -877,7 +908,7 @@ func (d *memorySubagents) UpdateSubagentUsage(
 			return row, false, nil
 		}
 	}
-	d.usageRuns[id] = runID
+	row = row.WithNativeRunID(runID)
 	row.Usage, row.UpdatedAt = &usage, at
 	d.rows[id] = row
 	return row, true, nil
@@ -901,6 +932,25 @@ func (d *memorySubagents) ListWakesByParent(
 		}
 	}
 	return out, nil
+}
+
+func storedNativeTaskFrame(
+	t *testing.T, seq int64, at time.Time, turn string, task acp.NativeTaskObservation,
+) store.SessionEvent {
+	t.Helper()
+	task.TaskID = task.ToolCallID
+	event := acp.AgentEvent{
+		Type:       acp.EventTypeNativeTask,
+		TurnID:     turn,
+		ToolCallID: task.ToolCallID,
+	}.WithNativeTask(
+		&task,
+	)
+	content, err := transcript.MarshalAgentEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.SessionEvent{Sequence: seq, TurnID: turn, Type: event.Type, Content: content, Timestamp: at}
 }
 
 func (r *subagentTestRuntime) NativeTurnEvents(
@@ -1154,7 +1204,7 @@ func (d *memorySubagents) ResumeNativeSubagent(
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	row := d.rows[id]
-	currentRun := d.usageRuns[id]
+	currentRun := row.NativeRunID()
 	changed := row.Origin == store.SubagentOriginProviderNative && store.IsSubagentStatusTerminal(row.Status) &&
 		(runID == "" || runID >= currentRun) && row.SettledAt != nil &&
 		at.After(*row.SettledAt) && seq > row.NativeResumeSeq
@@ -1162,7 +1212,7 @@ func (d *memorySubagents) ResumeNativeSubagent(
 		row.NativeResumeSeq = seq
 		if runID > currentRun {
 			row.Usage = nil
-			d.usageRuns[id] = runID
+			row = row.WithNativeRunID(runID)
 		}
 		row.Status, row.WorkState, row.ParentTurnID = store.SubagentStatusRunning, store.SubagentWorkStateWorking, turn
 		row.Result, row.Error, row.SettledAt = nil, nil, nil

@@ -160,9 +160,10 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
-	// NativeResumeSeq is the parent transcript sequence of the last committed resume.
+	// NativeResumeSeq starts replay at the latest resume or its subsequent run binding.
 	// Zero means the row has no recorded resume boundary.
 	NativeResumeSeq int64 `json:"-"`
+	nativeRunID     *string
 	Isolation       string
 	Worktree        *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
@@ -207,6 +208,23 @@ type SessionSubagent struct {
 	SettledAt          *time.Time
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+}
+
+// NativeRunID identifies the current provider run even before it reports usage.
+func (s SessionSubagent) NativeRunID() string {
+	if s.nativeRunID == nil {
+		return ""
+	}
+	return *s.nativeRunID
+}
+
+// WithNativeRunID returns a new snapshot without changing earlier readers' run identity.
+func (s SessionSubagent) WithNativeRunID(runID string) SessionSubagent {
+	s.nativeRunID = nil
+	if runID != "" {
+		s.nativeRunID = new(runID)
+	}
+	return s
 }
 
 // SubagentWorktreeState is present only after an isolated checkout is associated.
@@ -386,6 +404,10 @@ type SubagentStore interface {
 	// An empty value keeps the recorded one.
 	UpdateNativeSubagentRuntime(
 		ctx context.Context, id, model, role string, at time.Time,
+	) (SessionSubagent, bool, error)
+	// BindNativeSubagentRun records the new active run and any counters on the same frame.
+	BindNativeSubagentRun(
+		ctx context.Context, id, turn, runID string, seq int64, usage *SubagentUsage, at time.Time,
 	) (SessionSubagent, bool, error)
 	// UpdateSubagentUsage raises usage within one run and fences older SDK runs.
 	UpdateSubagentUsage(
