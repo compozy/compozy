@@ -291,7 +291,9 @@ func applyConfigLayers(
 }
 
 // applyWorkspaceConfigLayers overlays the workspace and workspace-profile layers onto cfg, checking
-// the caller's context before every layer.
+// the caller's context before every layer. The workspace-profile overlay needs its own checkpoint:
+// it is read after the workspace MCP sidecar, and a malformed overlay would otherwise turn a
+// cancellation into a parse error.
 func applyWorkspaceConfigLayers(
 	ctx context.Context,
 	cfg *Config,
@@ -309,6 +311,9 @@ func applyWorkspaceConfigLayers(
 	}
 	if strings.TrimSpace(profileName) == "" {
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := applyProfileConfigOverlayFile(
 		workspaceProfileConfigFile(workspaceRoot, profileName),

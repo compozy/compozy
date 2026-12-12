@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -51,6 +52,55 @@ func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
 		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 6}
 		if _, err := LoadForHomeContext(ctx, homePaths); !errors.Is(err, context.Canceled) {
 			t.Fatalf("LoadForHomeContext(canceled before completion) error = %v, want context.Canceled", err)
+		}
+	})
+
+	t.Run("Should stop before the workspace profile overlay", func(t *testing.T) {
+		t.Parallel()
+
+		// The workspace-profile overlay is read after the workspace MCP sidecar, so it needs its
+		// own checkpoint. The fixture writes a malformed overlay on purpose: without the
+		// checkpoint the canceled load reads it and reports the parse error instead of the
+		// cancellation.
+		homePaths := configLoadTestHome(t)
+		workspaceRoot := filepath.Join(t.TempDir(), "workspace")
+		writeFile(t, workspaceConfigFile(workspaceRoot), "[subagents]\nresult_max_chars = 30000\n")
+		writeFile(t, workspaceProfileConfigFile(workspaceRoot, "pv1"), "[skills\ndisabled_skills = [\n")
+		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 9}
+		if _, err := LoadForHomeContext(
+			ctx,
+			homePaths,
+			WithWorkspaceRoot(workspaceRoot),
+			WithProfile("pv1"),
+		); !errors.Is(err, context.Canceled) {
+			t.Fatalf("LoadForHomeContext(canceled before workspace profile) error = %v, want context.Canceled", err)
+		}
+	})
+
+	t.Run("Should read the workspace profile overlay when the context is live", func(t *testing.T) {
+		t.Parallel()
+
+		// The companion of the cancellation case: it proves the fixture sits on the path the
+		// loader reads, so the cancellation case is not vacuous.
+		homePaths := configLoadTestHome(t)
+		workspaceRoot := filepath.Join(t.TempDir(), "workspace")
+		writeFile(t, workspaceConfigFile(workspaceRoot), "[subagents]\nresult_max_chars = 30000\n")
+		writeFile(
+			t,
+			workspaceProfileConfigFile(workspaceRoot, "pv1"),
+			"[skills]\ndisabled_skills = [\"profile-only\"]\n",
+		)
+		cfg, err := LoadForHomeContext(
+			t.Context(),
+			homePaths,
+			WithWorkspaceRoot(workspaceRoot),
+			WithProfile("pv1"),
+		)
+		if err != nil {
+			t.Fatalf("LoadForHomeContext(live) error = %v", err)
+		}
+		if got, want := cfg.Skills.DisabledSkills, []string{"profile-only"}; !slices.Equal(got, want) {
+			t.Fatalf("LoadForHomeContext(live).Skills.DisabledSkills = %#v, want %#v", got, want)
 		}
 	})
 
