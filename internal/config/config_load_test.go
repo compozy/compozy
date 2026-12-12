@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -22,9 +23,8 @@ func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
 		homePaths := configLoadTestHome(t)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if _, err := LoadForHomeContext(ctx, homePaths); !errors.Is(err, context.Canceled) {
-			t.Fatalf("LoadForHomeContext(canceled) error = %v, want context.Canceled", err)
-		}
+		_, err := LoadForHomeContext(ctx, homePaths)
+		assertCanceledStage(t, err, "load config")
 	})
 
 	t.Run("Should stop between layers when the context is canceled mid-load", func(t *testing.T) {
@@ -34,9 +34,8 @@ func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
 		// at a later check proves the load stops between layers instead of running to completion.
 		homePaths := configLoadTestHome(t)
 		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 4}
-		if _, err := LoadForHomeContext(ctx, homePaths); !errors.Is(err, context.Canceled) {
-			t.Fatalf("LoadForHomeContext(canceled mid-load) error = %v, want context.Canceled", err)
-		}
+		_, err := LoadForHomeContext(ctx, homePaths)
+		assertCanceledStage(t, err, "load global MCP JSON")
 		if ctx.checks < 4 {
 			t.Fatalf("LoadForHomeContext() context checks = %d, want the load to reach the later layer", ctx.checks)
 		}
@@ -50,9 +49,8 @@ func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
 		// checks a successful load performs, so only the final one can observe the cancellation.
 		homePaths := configLoadTestHome(t)
 		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 6}
-		if _, err := LoadForHomeContext(ctx, homePaths); !errors.Is(err, context.Canceled) {
-			t.Fatalf("LoadForHomeContext(canceled before completion) error = %v, want context.Canceled", err)
-		}
+		_, err := LoadForHomeContext(ctx, homePaths)
+		assertCanceledStage(t, err, "load config")
 	})
 
 	t.Run("Should stop before the workspace profile overlay", func(t *testing.T) {
@@ -67,14 +65,13 @@ func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
 		writeFile(t, workspaceConfigFile(workspaceRoot), "[subagents]\nresult_max_chars = 30000\n")
 		writeFile(t, workspaceProfileConfigFile(workspaceRoot, "pv1"), "[skills\ndisabled_skills = [\n")
 		ctx := &cancelAfterChecksContext{Context: t.Context(), limit: 9}
-		if _, err := LoadForHomeContext(
+		_, err := LoadForHomeContext(
 			ctx,
 			homePaths,
 			WithWorkspaceRoot(workspaceRoot),
 			WithProfile("pv1"),
-		); !errors.Is(err, context.Canceled) {
-			t.Fatalf("LoadForHomeContext(canceled before workspace profile) error = %v, want context.Canceled", err)
-		}
+		)
+		assertCanceledStage(t, err, "load workspace profile config")
 	})
 
 	t.Run("Should read the workspace profile overlay when the context is live", func(t *testing.T) {
@@ -116,6 +113,19 @@ func TestLoadForHomeContextHonorsCancellation(t *testing.T) {
 			t.Fatalf("LoadForHomeContext().Defaults.Agent = %q, want %q", cfg.Defaults.Agent, DefaultAgentName)
 		}
 	})
+}
+
+// assertCanceledStage asserts that a canceled load reports the stage it stopped at while keeping
+// the cancellation matchable with errors.Is, so wrapping cannot hide the caller's cancellation.
+func assertCanceledStage(t *testing.T, err error, stage string) {
+	t.Helper()
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("LoadForHomeContext(canceled) error = %v, want context.Canceled", err)
+	}
+	if got := err.Error(); !strings.Contains(got, stage) {
+		t.Fatalf("LoadForHomeContext(canceled) error = %v, want the %q stage", got, stage)
+	}
 }
 
 // cancelAfterChecksContext reports cancellation once the loader has observed the context at least

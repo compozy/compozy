@@ -136,7 +136,7 @@ func LoadForHomeContext(ctx context.Context, homePaths HomePaths, opts ...LoadOp
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return Config{}, err
+		return Config{}, fmt.Errorf("load config: %w", err)
 	}
 
 	workspaceRoot, err := resolveWorkspaceRoot(options.workspaceRoot)
@@ -154,7 +154,7 @@ func LoadForHomeContext(ctx context.Context, homePaths HomePaths, opts ...LoadOp
 	}
 
 	if err := ctx.Err(); err != nil {
-		return Config{}, err
+		return Config{}, fmt.Errorf("load global config: %w", err)
 	}
 
 	return loadWithHome(
@@ -216,7 +216,7 @@ func loadWithHome(
 
 	// The last checkpoint: a load that was canceled while it ran must not report success.
 	if err := ctx.Err(); err != nil {
-		return Config{}, err
+		return Config{}, fmt.Errorf("load config: %w", err)
 	}
 
 	return cfg, nil
@@ -248,13 +248,13 @@ func applyConfigLayers(
 	skipWorkspaceOverlayFiles bool,
 ) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("load global config: %w", err)
 	}
 	if err := ApplyConfigOverlayFile(homePaths.ConfigFile, cfg); err != nil {
 		return fmt.Errorf("load global config: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("load global MCP JSON: %w", err)
 	}
 	if err := ApplyConfigMCPSidecarFile(globalMCPJSONFile(homePaths), cfg); err != nil {
 		return fmt.Errorf("load global MCP JSON: %w", err)
@@ -265,7 +265,7 @@ func applyConfigLayers(
 			return fmt.Errorf("load profile config: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return fmt.Errorf("load profile config: %w", err)
 		}
 		if err := applyProfileConfigOverlayFile(
 			profileConfigFile(homePaths, profileName),
@@ -275,14 +275,14 @@ func applyConfigLayers(
 			return fmt.Errorf("load profile config: %w", err)
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return fmt.Errorf("load profile MCP JSON: %w", err)
 		}
 		if err := ApplyConfigMCPSidecarFile(profileMCPJSONFile(homePaths, profileName), cfg); err != nil {
 			return fmt.Errorf("load profile MCP JSON: %w", err)
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("load workspace config: %w", err)
 	}
 	if skipWorkspaceOverlayFiles || !hasDistinctWorkspaceOverlay(homePaths, workspaceRoot) {
 		return nil
@@ -304,7 +304,7 @@ func applyWorkspaceConfigLayers(
 		return fmt.Errorf("load workspace config: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("load workspace MCP JSON: %w", err)
 	}
 	if err := ApplyConfigMCPSidecarFile(workspaceMCPJSONFile(workspaceRoot), cfg); err != nil {
 		return fmt.Errorf("load workspace MCP JSON: %w", err)
@@ -313,7 +313,7 @@ func applyWorkspaceConfigLayers(
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("load workspace profile config: %w", err)
 	}
 	if err := applyProfileConfigOverlayFile(
 		workspaceProfileConfigFile(workspaceRoot, profileName),
@@ -323,7 +323,7 @@ func applyWorkspaceConfigLayers(
 		return fmt.Errorf("load workspace profile config: %w", err)
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("load workspace profile MCP JSON: %w", err)
 	}
 	if err := ApplyConfigMCPSidecarFile(
 		workspaceProfileMCPJSONFile(workspaceRoot, profileName),

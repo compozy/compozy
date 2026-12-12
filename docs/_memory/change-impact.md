@@ -26,7 +26,10 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   base while Settings records the new global layer as applied. The context-aware config loader
   (`LoadForHomeContext`) observes the caller's context before every layer read, including the
   workspace-profile overlay, so a canceled request stops at the next layer boundary and a
-  malformed overlay cannot replace the cancellation with a parse error. No SQLite shape, secret,
+  malformed overlay cannot replace the cancellation with a parse error. Every cancellation
+  checkpoint wraps the context error with the stage it stopped at (`load global config`,
+  `load workspace profile config`, and the sibling layers), so the error names the canceled
+  stage while `errors.Is(err, context.Canceled)` still holds. No SQLite shape, secret,
   or workspace-boundary change.
 - **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
   profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
@@ -46,7 +49,8 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   change the profile-aware snapshots hide still rebuilds the registry;
   `internal/config/config_load_test.go` proves the context-aware load stops at the next layer
   boundary on cancellation, refuses to read the workspace-profile overlay after the cancellation,
-  and never reports success for a canceled caller.
+  never reports success for a canceled caller, and reports the canceled stage while keeping the
+  cancellation matchable with `errors.Is`.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 

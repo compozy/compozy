@@ -89,7 +89,8 @@ QA impact 2026-12-11 (profile-runtime canceled config load): a request that owns
 reads configuration through the context-aware loader, which observes the caller's context before
 every layer read. A canceled request stops at the next layer boundary, including before the
 workspace-profile overlay, so it performs no further file read and a malformed overlay cannot
-replace the cancellation with a parse error. This is an internal read-path contract with no
-observable CLI, HTTP or UDS payload change, so the walk of this addition is covered by automated
-coverage in `internal/config/config_load_test.go`; the live walk remains owned by the next QA
-cycle.
+replace the cancellation with a parse error. The returned error names the canceled stage while
+`errors.Is(err, context.Canceled)` still holds, and the transport keeps its client-closed
+classification. This is an internal read-path contract with no observable CLI, HTTP or UDS
+payload change, so the walk of this addition is covered by automated coverage in
+`internal/config/config_load_test.go`; the live walk remains owned by the next QA cycle.
