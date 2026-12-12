@@ -267,17 +267,17 @@ func (s *ReadOnlySessionDB) Query(
 	if ctx == nil {
 		return nil, errors.New("store: query read-only session database context is required")
 	}
-	sqlQuery, args, err := buildEventQuerySQL(sessionEventProjection(query), query)
+	plan, err := buildEventQuerySQL(sessionEventProjection(query), query)
 	if err != nil {
 		return nil, err
 	}
 
 	// dynamic-sql: buildEventQuerySQL composes the selected projection, optional filters, cursors, and limiting.
-	rows, err := s.db.QueryContext(ctx, sqlQuery, args...)
+	rows, err := s.db.QueryContext(ctx, plan.statement, plan.args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query read-only session events: %w", err)
 	}
-	return scanSessionEvents(rows, s.owner.SessionID, "read-only session event")
+	return scanSessionEvents(rows, plan.reverse, s.owner.SessionID, "read-only session event")
 }
 
 // EventWindowSequences finds the sequence bounds for events in [since, until).

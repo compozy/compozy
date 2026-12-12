@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
@@ -34,7 +35,7 @@ func (s *SessionDB) scanHookRunRecords(
 // Reuse destinations for a single result set. Scanning into strings and
 // appending the event by value keeps every payload independent of Next.
 func scanSessionEvents(
-	rows *sql.Rows, sessionID, label string,
+	rows *sql.Rows, reverse bool, sessionID, label string,
 ) (events []store.SessionEvent, err error) {
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil {
@@ -43,20 +44,41 @@ func scanSessionEvents(
 	}()
 	event := store.SessionEvent{SessionID: sessionID}
 	var timestamp string
-	events = make([]store.SessionEvent, 0)
-	for rows.Next() {
+	return scanEventPage(rows, reverse, label+"s", &event, func() error {
 		if err := rows.Scan(&event.ID, &event.Sequence, &event.TurnID, &event.Type,
 			&event.AgentName, &event.Content, &event.Archived, &timestamp); err != nil {
-			return nil, fmt.Errorf("store: scan %s: %w", label, err)
+			return fmt.Errorf("store: scan %s: %w", label, err)
 		}
-		event.Timestamp, err = store.ParseTimestamp(timestamp)
-		if err != nil {
-			return nil, err
+		parsed, err := store.ParseTimestamp(timestamp)
+		event.Timestamp = parsed
+		return err
+	})
+}
+
+func scanEventPage[T any](rows *sql.Rows, reverse bool, label string, event *T, scan func() error) ([]T, error) {
+	events := make([]T, 0)
+	var firstErr error
+	for rows.Next() {
+		if err := scan(); err != nil {
+			if !reverse {
+				return nil, err
+			}
+			// Older rows arrive last on a reverse scan and take precedence in public sequence order.
+			firstErr = err
+			continue
 		}
-		events = append(events, event)
+		if firstErr == nil {
+			events = append(events, *event)
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate %ss: %w", label, err)
+		return nil, errors.Join(firstErr, fmt.Errorf("store: iterate %s: %w", label, err))
+	}
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	if reverse {
+		slices.Reverse(events)
 	}
 	return events, nil
 }

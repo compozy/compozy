@@ -4540,6 +4540,9 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				query     store.EventQuery
 				sequences []int64
 			}{
+				{query: store.EventQuery{Limit: 2}, sequences: []int64{2, 3}},
+				{query: store.EventQuery{BeforeSequence: 3, Limit: 2}, sequences: []int64{1, 2}},
+				{query: store.EventQuery{AfterSequence: 1, Limit: 2}, sequences: []int64{2, 3}},
 				{query: store.EventQuery{BeforeSequence: 3, Limit: 1}, sequences: []int64{2}},
 				{query: store.EventQuery{AfterSequence: 1, Limit: 1}, sequences: []int64{2}},
 				{query: store.EventQuery{TurnID: "turn-2"}, sequences: []int64{2}},
@@ -4570,6 +4573,14 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 						t.Fatalf("metadata[%d]=%#v, want=%#v", index, metadata[index], want)
 					}
 				}
+			}
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, err := reader.Query(canceled, EventQuery{Limit: 2}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("Query(canceled) error = %v, want context.Canceled", err)
+			}
+			if _, err := reader.QueryEventMetadata(canceled, EventQuery{Limit: 2}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("QueryEventMetadata(canceled) error = %v, want context.Canceled", err)
 			}
 			maximum, err := reader.MaxEventSequence(ctx)
 			if err != nil || maximum != 3 {
@@ -5284,6 +5295,91 @@ func TestSessionDBQueryOrderedBySequence(t *testing.T) {
 
 		if gotSeqs := eventSequences(events); !equalInt64Slices(gotSeqs, []int64{1, 2, 3}) {
 			t.Fatalf("eventSequences() = %#v, want %#v", gotSeqs, []int64{1, 2, 3})
+		}
+	})
+
+	t.Run("Should preserve the replay projection and order across an archived gap", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-replay-page")
+		for i := 1; i <= 4; i++ {
+			event := canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, TurnID: fmt.Sprintf("turn-%d", i), Text: "full message",
+			}, "coder")
+			event.Archived = i == 3
+			if err := db.Record(ctx, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		query := EventQuery{ReplayShape: true, Archive: store.EventArchiveUnarchived}
+		all, err := db.Query(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertEventSequences(t, all, []int64{1, 2, 4})
+		query.Limit = 2
+		page, err := db.Query(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(page, all[1:]) {
+			t.Fatalf("bounded replay = %#v, want %#v", page, all[1:])
+		}
+		for _, event := range page {
+			if storedAgentText(t, event) != "x" || strings.Contains(event.Content, "full message") {
+				t.Fatalf("unexpected replay shape for sequence %d: %s", event.Sequence, event.Content)
+			}
+		}
+	})
+
+	t.Run("Should report the earliest malformed timestamp within the selected page", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-page-errors")
+		for i := 1; i <= 4; i++ {
+			if err := db.Record(ctx, SessionEvent{
+				TurnID: fmt.Sprintf("turn-%d", i), Type: "agent_message", AgentName: "coder", Content: "message",
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx,
+			`UPDATE events SET timestamp = 'invalid-' || sequence WHERE sequence IN (1, 2, 4)`,
+		); err != nil {
+			t.Fatal(err)
+		}
+		reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reader.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		assertTimestamp := func(err error, want string) {
+			t.Helper()
+			var parseErr *time.ParseError
+			if !errors.As(err, &parseErr) || parseErr.Value != want {
+				t.Fatalf("timestamp error = %v, want parse error for %q", err, want)
+			}
+		}
+		for _, source := range []store.EventReadCloser{db, reader} {
+			page := EventQuery{Limit: 3}
+			full, err := source.Query(ctx, page)
+			assertTimestamp(err, "invalid-2")
+			metadata, err := source.QueryEventMetadata(ctx, page)
+			assertTimestamp(err, "invalid-2")
+			if full != nil || metadata != nil {
+				t.Fatalf("unexpected partial page with %d events and %d metadata rows", len(full), len(metadata))
+			}
+			page.Forward = true
+			_, err = source.Query(ctx, page)
+			assertTimestamp(err, "invalid-1")
+			_, err = source.QueryEventMetadata(ctx, page)
+			assertTimestamp(err, "invalid-1")
 		}
 	})
 }

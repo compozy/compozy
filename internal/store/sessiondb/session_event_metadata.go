@@ -47,12 +47,12 @@ func queryEventMetadata(
 	sessionID string,
 	query store.EventQuery,
 ) (events []store.EventMetadata, err error) {
-	sqlQuery, args, err := buildEventQuerySQL(sessionEventMetadataColumns, query)
+	plan, err := buildEventQuerySQL(sessionEventMetadataColumns, query)
 	if err != nil {
 		return nil, err
 	}
 	// dynamic-sql: buildEventQuerySQL composes the existing metadata projection, filters, and cursor bounds.
-	rows, err := db.QueryContext(ctx, sqlQuery, args...)
+	rows, err := db.QueryContext(ctx, plan.statement, plan.args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query session event metadata: %w", err)
 	}
@@ -63,8 +63,7 @@ func queryEventMetadata(
 	}()
 	event := store.EventMetadata{SessionID: sessionID}
 	var timestamp string
-	events = make([]store.EventMetadata, 0)
-	for rows.Next() {
+	return scanEventPage(rows, plan.reverse, "session event metadata", &event, func() error {
 		if err := rows.Scan(
 			&event.ID,
 			&event.Sequence,
@@ -73,16 +72,10 @@ func queryEventMetadata(
 			&event.AgentName,
 			&timestamp,
 		); err != nil {
-			return nil, fmt.Errorf("store: scan session event metadata: %w", err)
+			return fmt.Errorf("store: scan session event metadata: %w", err)
 		}
-		event.Timestamp, err = store.ParseTimestamp(timestamp)
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate session event metadata: %w", err)
-	}
-	return events, nil
+		parsed, err := store.ParseTimestamp(timestamp)
+		event.Timestamp = parsed
+		return err
+	})
 }
