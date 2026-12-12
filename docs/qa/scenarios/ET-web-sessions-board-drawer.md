@@ -55,6 +55,12 @@ parent with a running child, open a session window and switch it to Kanban (1600
    switch is pending. Select A again before the reply. Try both a successful switch and
    HTTP 503. The board must keep B's identity while showing B's route. Returning to A
    must never save A's route under B's session. Reload and verify the selected session.
+   Repeat with A and B in the same project. Hold B's request after the browser sends it.
+   Close B and choose A from the ordinary command palette before releasing the request.
+   If the switch succeeds, B stays on the board with its drawer closed and A opens once
+   in full on a new tab. If the switch fails before applying, the original window shows
+   A in full and no second A opens. Repeat with another client opening A before the
+   palette request reaches the daemon. A revision conflict must focus that client's A.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.

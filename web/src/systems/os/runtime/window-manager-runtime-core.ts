@@ -48,9 +48,11 @@ export interface WindowManagerRuntimeBinding {
   clientId: string;
 }
 
-interface RouteDependency {
-  windowId: string;
-  instanceKey: string | null;
+type RouteDependency = Required<Pick<WindowRouteIntent, "windowId" | "instanceKey">>;
+
+/** A displaced instance is resolved in its original queue slot, before constructing the wire command. */
+export interface QueuedWindowCommand extends WindowManagerCommandInput {
+  resolveOpen?: (snapshot: WindowManagerSnapshot) => WindowManagerCommandInput;
 }
 
 /** Query/client lifecycle and semantic command transport shared by the OS runtime. */
@@ -174,13 +176,7 @@ export abstract class WindowManagerRuntimeCore {
   };
 
   bind(binding: WindowManagerRuntimeBinding): void {
-    if (
-      this.binding?.workspaceId === binding.workspaceId &&
-      this.binding.profileId === binding.profileId &&
-      this.binding.clientId === binding.clientId
-    ) {
-      return;
-    }
+    if (this.binding && sameRuntimeBinding(this.binding, binding)) return;
     this.snapshotRefresher.reset();
     this.focusTurns.reset();
     this.binding = { ...binding };
@@ -261,8 +257,18 @@ export abstract class WindowManagerRuntimeCore {
   }
 
   /** Resolves once the surface has re-read the layout after a revision conflict. */
-  protected awaitConflictRecovery(): Promise<boolean> {
-    return this.conflicts.awaitRecovery();
+  protected awaitConflictRecovery(deadline?: AbortSignal): Promise<boolean> {
+    const recovery = this.conflicts.awaitRecovery();
+    if (!deadline) return recovery;
+    if (deadline.aborted) return Promise.resolve(false);
+    // Layout recovery continues independently when the originating gesture expires.
+    return new Promise((resolve, reject) => {
+      const expire = () => resolve(false);
+      deadline.addEventListener("abort", expire, { once: true });
+      void recovery
+        .then(resolve, reject)
+        .finally(() => deadline.removeEventListener("abort", expire));
+    });
   }
 
   async refreshSnapshot(options: { authoritative?: boolean } = {}): Promise<boolean> {
@@ -386,33 +392,32 @@ export abstract class WindowManagerRuntimeCore {
   }
 
   private runCommand(
-    command: WindowManagerCommandInput,
+    queued: QueuedWindowCommand,
     enqueuedBinding: WindowManagerRuntimeBinding,
     deadline: AbortSignal,
     ticket: FocusTicket | null,
-    dependency: RouteDependency | undefined
+    dependency: RouteDependency | undefined,
+    retry = true
   ): Promise<boolean> {
     const binding = this.binding;
-    if (binding === null) {
-      this.reportClientUnavailable();
+    if ((queued.resolveOpen || dependency) && binding !== enqueuedBinding)
       return Promise.resolve(false);
-    }
-    if (!sameRuntimeBinding(binding, enqueuedBinding)) return Promise.resolve(false);
+    if (binding && !sameRuntimeBinding(binding, enqueuedBinding)) return Promise.resolve(false);
     const snapshot = this.snapshot();
-    if (snapshot === null || this.client === null) {
+    if (!binding || !snapshot || !this.client) {
       this.reportClientUnavailable();
       return Promise.resolve(false);
     }
-    // A failed re-key leaves the old owner in place. Sending the new route
-    // without its instance key would attach it to that unrelated owner.
+    if (queued.resolveOpen && deadline.aborted) return Promise.resolve(false);
+    // A failed re-key must not attach a new route to the old owner.
     if (
       dependency &&
-      (binding !== enqueuedBinding ||
-        snapshot.windows[dependency.windowId]?.instanceKey !== dependency.instanceKey)
+      snapshot.windows[dependency.windowId]?.instanceKey !== dependency.instanceKey
     ) {
       return Promise.resolve(false);
     }
 
+    const command = queued.resolveOpen?.(snapshot) ?? queued;
     const requestId = randomWindowManagerId("wm-command");
     if (
       !this.focusTurns.takeoff(ticket) ||
@@ -464,6 +469,15 @@ export abstract class WindowManagerRuntimeCore {
           binding
         );
         if (windowManagerStore.getSnapshot().context.commandState.status === "conflict") {
+          if (queued.resolveOpen && retry) {
+            const recovered = this.awaitConflictRecovery(deadline);
+            this.publish();
+            return recovered.then(
+              fresh =>
+                fresh &&
+                this.runCommand(queued, enqueuedBinding, deadline, ticket, dependency, false)
+            );
+          }
           void this.conflicts.recover();
         } else {
           this.conflicts.scheduleDiagnosticExpiry();

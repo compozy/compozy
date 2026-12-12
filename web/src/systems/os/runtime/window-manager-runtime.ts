@@ -1,6 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { focusWindowCommand, openWindowCommand } from "../lib/window-manager-command-builders";
+import {
+  focusWindowCommand,
+  navigateWindowCommand,
+  openWindowCommand,
+} from "../lib/window-manager-command-builders";
 import { mruWindowInstance, randomOsWindowId } from "../lib/window-instance-lookup";
 import {
   activeTabCandidates,
@@ -22,11 +26,15 @@ import type {
   FocusWindowOptions,
   WindowManagerCommandId,
   WindowManagerCommandInput,
+  WindowManagerSnapshot,
 } from "../lib/window-manager-types";
 import { sameOsWindowRoute } from "../lib/window-manager-route";
 import { buildOsDesktopRuntimeView } from "../lib/window-manager-view";
 import { windowManagerStore } from "../stores/window-manager-store";
-import type { WindowManagerRuntimeBinding } from "./window-manager-runtime-core";
+import type {
+  QueuedWindowCommand,
+  WindowManagerRuntimeBinding,
+} from "./window-manager-runtime-core";
 import { WindowManagerDesktopRuntime } from "./window-manager-desktop-commands";
 import { PendingSwaps } from "./window-manager-pending-swaps";
 import { WindowManagerSemanticOpenCoordinator } from "./window-manager-semantic-open";
@@ -178,19 +186,20 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     this.balanceTab(focused.tabId);
   }
 
-  protected buildView(): OsDesktopRuntimeStore {
+  protected buildView(lookupSnapshot?: WindowManagerSnapshot): OsDesktopRuntimeStore {
     const { seamPreview, connectionStatus, workArea, routeIntents } =
       windowManagerStore.getSnapshot().context;
     return {
       ...buildOsDesktopRuntimeView({
-        snapshot: this.snapshot(),
+        snapshot: lookupSnapshot ?? this.snapshot(),
         globalConfig: this.config(),
         client: this.client,
         workArea: this.workArea(),
         workAreaOrigin: workArea?.origin ?? { x: 0, y: 0 },
         viewportWidth: workArea?.viewportWidth,
         seamPreview,
-        routeIntents,
+        // A queued lookup must not see projections from choices made after it.
+        routeIntents: lookupSnapshot ? {} : routeIntents,
         connectionStatus,
         loadError: this.currentLoadError(),
         wallpaper: this.wallpaper,
@@ -242,6 +251,9 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     if (desktopId === null || desktopId === undefined) {
       return { windowId: id, accepted: false, completion: Promise.resolve(false) };
     }
+    if (recoverTopologyConflict && this.switchHidesInstance(state.snapshot, target)) {
+      return this.openAfterSwitch(target, id, desktopId);
+    }
     const outcome = this.dispatch({
       ...openWindowCommand(target, id, desktopId),
       // Identity lookups keep their revision fence. Deliberate new windows
@@ -252,6 +264,58 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     });
     this.publish();
     return this.recoverOpenOrFocus(target, id, outcome, recoverTopologyConflict);
+  }
+
+  private switchHidesInstance(
+    snapshot: WindowManagerSnapshot | null,
+    target: OsOpenTarget
+  ): boolean {
+    if (!snapshot || !target.instanceKey || target.forceNewInstance || target.afterWindowId)
+      return false;
+    return Object.values(windowManagerStore.getSnapshot().context.routeIntents).some(intent => {
+      if (intent.instanceKey === undefined || intent.instanceKey === target.instanceKey)
+        return false;
+      const owner = snapshot.windows[intent.windowId];
+      return owner?.app === target.app && owner.instanceKey === target.instanceKey;
+    });
+  }
+
+  // A switch can release the old instance or leave it in place. Decide only after
+  // preceding commands settle, while reserving this gesture's order and deadline.
+  private openAfterSwitch(
+    target: OsOpenTarget,
+    id: string,
+    desktopId: string
+  ): WindowManagerOpenOutcome {
+    const open = openWindowCommand(target, id, desktopId);
+    let landed = id;
+    const queued: QueuedWindowCommand = {
+      ...open,
+      resolveOpen: snapshot => {
+        const state = this.buildView(snapshot);
+        const existing = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], target);
+        landed = existing?.id ?? id;
+        if (!existing) return { ...open, expectedRevision: snapshot.revision };
+        const command =
+          target.route && !sameOsWindowRoute(existing.route, target.route)
+            ? navigateWindowCommand(landed, target.route, target.navigateMode)
+            : focusWindowCommand(landed);
+        // A placement-only rebase cannot prove that this window still owns the instance.
+        return {
+          commandId: command.commandId,
+          payload: command.payload,
+          expectedRevision: snapshot.revision,
+        };
+      },
+    };
+    const outcome = this.dispatch(queued);
+    this.publish();
+    return {
+      get windowId() {
+        return landed;
+      },
+      ...outcome,
+    };
   }
 
   private recoverOpenOrFocus(
