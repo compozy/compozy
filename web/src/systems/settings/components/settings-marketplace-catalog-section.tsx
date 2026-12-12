@@ -11,7 +11,7 @@ export interface SettingsMarketplaceCatalogSectionProps {
 
 const TEST_ID = "settings-page-marketplace-catalog";
 
-function catalogHelp(key: keyof SettingsMarketplaceCatalogConfig, explanation: string) {
+function catalogHelp(key: keyof SettingsMarketplaceCatalogConfig, explanation?: string) {
   return (
     <span className="flex min-w-0 flex-col gap-1">
       {explanation}
@@ -35,7 +35,8 @@ export function SettingsMarketplaceCatalogSection({
       <SettingRow
         data-testid={`${TEST_ID}-base-url`}
         error={draft.base_url.trim() === "" ? "Enter the feed URL." : undefined}
-        help={catalogHelp("base_url", "CompozyOS loads the extension list from this address.")}
+        description="CompozyOS loads the extension list from this URL."
+        help={catalogHelp("base_url")}
         label="Feed URL"
         control={
           <Input
@@ -51,7 +52,8 @@ export function SettingsMarketplaceCatalogSection({
       <SettingRow
         data-testid={`${TEST_ID}-ttl`}
         error={draft.ttl.trim() === "" ? "Enter a duration." : undefined}
-        help={catalogHelp("ttl", "This interval applies to both the catalog and its marketplaces.")}
+        description="Refreshes the catalog and its marketplaces."
+        help={catalogHelp("ttl")}
         label="Refresh every"
         control={
           <Input
