@@ -512,9 +512,10 @@ test.describe("Hosted browser", () => {
       ],
     });
     try {
+      const desktopViewport = { width: 1280, height: 800 };
       const hostedContext = await hostedBrowser.newContext({
         ignoreHTTPSErrors: true,
-        viewport: { width: 1280, height: 800 },
+        viewport: desktopViewport,
       });
       const hostedPage = await hostedContext.newPage();
 
@@ -546,17 +547,47 @@ test.describe("Hosted browser", () => {
       });
       expect(manifest).toEqual({ status: 200, display: "standalone" });
 
-      // The same authorized browser can resize into the phone UI or boot there directly.
       const phone = hostedPage.getByTestId("hosted-phone-app");
       const phoneRow = phone.getByTestId("phone-sessions-list").getByText(title, { exact: true });
-      await hostedPage.setViewportSize({ width: 390, height: 844 });
+      const phoneViewport = { width: 390, height: 844 };
+
+      await test.step("Retry a failed phone module load in the signed-in browser", async () => {
+        const isPhoneModule = (url: URL) =>
+          url.origin === `https://${hostname}` &&
+          /^\/assets\/hosted-phone-app-[^/]+\.js$/.test(url.pathname);
+        await hostedPage.route(isPhoneModule, route => route.abort("failed"), { times: 1 });
+        const [failed] = await Promise.all([
+          hostedPage.waitForEvent("requestfailed", request =>
+            isPhoneModule(new URL(request.url()))
+          ),
+          hostedPage.setViewportSize(phoneViewport),
+        ]);
+        await expect(
+          hostedPage.getByText("This screen didn't load. Reload to try again.", { exact: true })
+        ).toBeVisible();
+        await expect(hostedPage.getByTestId("root-shell")).toHaveCount(0);
+
+        const [moduleResponse] = await Promise.all([
+          hostedPage.waitForResponse(response => response.url() === failed.url()),
+          hostedPage.waitForEvent("domcontentloaded"),
+          hostedPage.getByRole("button", { name: "Retry", exact: true }).click(),
+        ]);
+        expect(moduleResponse.ok()).toBe(true);
+        await expect(phoneRow).toBeVisible();
+      });
+
+      // Exercise a successful desktop resize in a fresh document with no resolved lazy import.
+      await hostedPage.setViewportSize(desktopViewport);
+      await hostedPage.reload({ waitUntil: "domcontentloaded" });
+      await expect(hostedPage.getByTestId("root-shell")).toBeVisible();
+      await hostedPage.setViewportSize(phoneViewport);
       await expect(phoneRow).toBeVisible();
       await expect(hostedPage.getByTestId("root-shell")).toHaveCount(0);
       await hostedPage.reload({ waitUntil: "domcontentloaded" });
       await phoneRow.click();
       await expect(phone.getByTestId("phone-session-view")).toBeVisible();
       await expect(phone.getByText("echo from testhost", { exact: true })).toBeVisible();
-      await hostedPage.setViewportSize({ width: 1280, height: 800 });
+      await hostedPage.setViewportSize(desktopViewport);
       await expect(hostedPage.getByTestId("root-shell")).toBeVisible();
       await expect(phone).toHaveCount(0);
 

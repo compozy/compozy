@@ -22,6 +22,8 @@ qa_status: pending
 
 Before revoking access, open a signed-in desktop tab and resize it below 1024 px. Check that the phone view loads. In a fresh tab, block the phone module request and repeat the resize. The error screen must offer **Retry**. Unblock the request and select **Retry**. Verify the document reloads into the phone view and that the same account and device remain selected.
 
-E2E-006 covers revocation in both open hosted browser tabs. E2E-007 revokes the second signed-in CLI device from Settings → Account. Its `compozy computer status testhost --json` must show `device_revoked` within three seconds of the revoke response.
+E2E-006 uses one signed-in hosted tab. It blocks the first phone module request, checks that **Retry** reloads the document and restores the seeded session list, then repeats a successful resize from a fresh desktop document. It also checks the live transcript, phone reload and device removal within three seconds. Step 8 still requires a manual walk on two hosted origins.
+
+E2E-007 revokes the second signed-in CLI device from Settings → Account. Its `compozy computer status testhost --json` must show `device_revoked` within three seconds of the revoke response.
 
 Walk this scenario after integrating the host, controller, and hosted browser UI. `IT-072` and `IT-077` cover hosted browser authorization and stream closure in the daemon integration suite. Record timestamps and redacted event IDs in the QA report.
