@@ -1,5 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { ReactFlowProvider, useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { http, HttpResponse, type HttpHandler } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +26,16 @@ import {
   loopEditorChromeStore,
 } from "../../hooks/use-loop-editor-chrome-state";
 import { LoopEditor } from "../editor/loop-editor";
+import { LoopEditorCanvas } from "../editor/loop-editor-canvas";
+import { LoopEditorToolbar } from "../editor/loop-editor-toolbar";
 import { LoopEditorPublishRejectedStrip } from "../editor/loop-editor-publish-rejected-strip";
+import { definitionToGraph } from "../../lib/codec";
+import {
+  EDITOR_NODE_WIDTH,
+  editorNodeHeight,
+  layoutEditorGraph,
+} from "../../lib/loop-editor-layout";
+import { releaseTrainDetail } from "../../mocks/fixture-release-train";
 import type { LoopDetail } from "../../types";
 import { handlers } from "../../mocks";
 import {
@@ -185,6 +204,72 @@ describe("LoopEditor", () => {
     resetProfileViews();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it("Should fit the full graph at 360px and let zoom controls return to the overview", async () => {
+    const graph = definitionToGraph(releaseTrainDetail.definition);
+    const nodes = layoutEditorGraph(graph.nodes, graph.edges, []).map(node => ({
+      ...node,
+      selected: node.id === "apply-migration",
+      measured: { width: EDITOR_NODE_WIDTH, height: editorNodeHeight(node) },
+    }));
+    const noop = () => undefined;
+    const { result } = renderHook(
+      () => ({ flow: useReactFlow(), viewport: useReactFlowStoreApi().viewportStore }),
+      {
+        wrapper: ({ children }) => (
+          <ReactFlowProvider>
+            {children}
+            <LoopEditorToolbar
+              busy={false}
+              inspectorOpen
+              onAddNode={noop}
+              onAutoLayout={noop}
+              onSaveLayout={noop}
+              onToggleInspector={noop}
+              onTogglePalette={noop}
+              onViewChange={noop}
+              paletteMode="expanded"
+              positionsDirty={false}
+              view="graph"
+            />
+            <LoopEditorCanvas
+              edges={[]}
+              nodes={nodes}
+              onConnect={noop}
+              onEdgesChange={noop}
+              onNodesChange={noop}
+              onSelectNode={noop}
+              readOnly={false}
+              revealSeq={0}
+              selectedNodeId="apply-migration"
+            />
+          </ReactFlowProvider>
+        ),
+      }
+    );
+    const { flow, viewport } = result.current;
+    act(() => {
+      viewport.setState({ width: 360, height: 315 });
+      void flow.fitView();
+    });
+    await waitFor(() => expect(flow.getZoom()).toBeCloseTo(0.4));
+    fireEvent.click(screen.getByRole("button", { name: "Fit view" }));
+    await waitFor(() => expect(flow.getZoom()).toBeLessThan(0.4));
+    const { x, y, zoom } = flow.getViewport();
+    const bounds = flow.getNodesBounds(flow.getNodes());
+    expect(x + bounds.x * zoom).toBeGreaterThan(0);
+    expect(y + bounds.y * zoom).toBeGreaterThan(0);
+    expect(x + (bounds.x + bounds.width) * zoom).toBeLessThan(360);
+    expect(y + (bounds.y + bounds.height) * zoom).toBeLessThan(315);
+    expect(nodeCard("apply-migration")).toHaveAttribute("data-node-selected", "true");
+    expect(nodeCard("apply-migration")).toHaveAttribute("data-node-focused", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(flow.getZoom()).toBeGreaterThan(zoom);
+    expect(flow.getZoom()).toBeLessThan(0.4);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(flow.getZoom()).toBeCloseTo(zoom);
   });
 
   // Invariant: an editor draft and its publish request belong to one profile/workspace.

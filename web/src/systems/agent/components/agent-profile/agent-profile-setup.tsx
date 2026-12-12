@@ -41,7 +41,7 @@ export function SetupRow({
     <button
       className={cn(
         HOME_RUN_ROW_CLASS,
-        "w-full text-left transition-colors duration-base hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
+        "w-full text-start transition-colors duration-base hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
       )}
       data-testid={testId}
       onClick={onOpen}
@@ -53,7 +53,7 @@ export function SetupRow({
           <span className="truncate">{title}</span>
         </span>
         <span className={HOME_RUN_SUBTITLE_CLASS}>
-          <span className="truncate pl-6">{summary}</span>
+          <span className="wrap-anywhere ps-6">{summary}</span>
         </span>
       </span>
       <Trail aria-hidden="true" className="size-3.5 text-faint" />

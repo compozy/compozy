@@ -19,19 +19,19 @@ function rowsOf<T>(items: readonly T[], size: number): T[][] {
 export function MetricGridBlock({ block }: { block: PanelBlock }) {
   const metrics: readonly PanelMetric[] = block.metrics ?? [];
   return (
-    <dl className="m-0 flex flex-col" data-slot="panel-metric-grid-block">
+    <dl className="@container/metrics m-0 flex flex-col" data-slot="panel-metric-grid-block">
       {rowsOf(metrics, 2).map((row, index) => (
         <div
           className={cn(
-            "grid grid-cols-2 gap-x-6 py-2.5 first:pt-0",
+            "grid grid-cols-2 gap-x-6 gap-y-2.5 py-2.5 first:pt-0 @max-[15rem]/metrics:grid-cols-1",
             index > 0 && "border-t border-line-soft"
           )}
           key={row.map(metric => metric.label).join("|")}
         >
           {row.map(metric => (
-            <div className="flex min-w-0 flex-col gap-0.5" key={metric.label}>
-              <dt className="truncate text-micro text-muted-foreground">{metric.label}</dt>
-              <dd className="m-0 truncate text-heading font-semibold text-fg-strong tabular-nums">
+            <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere" key={metric.label}>
+              <dt className="text-micro text-muted-foreground">{metric.label}</dt>
+              <dd className="m-0 text-heading font-semibold text-fg-strong tabular-nums">
                 {panelMetricValue(metric.value)}
               </dd>
               {metric.hint ? (
@@ -123,8 +123,8 @@ export function ProgressBlock({ block }: { block: PanelBlock }) {
   }
   return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="panel-progress-block">
-      <div className="flex min-w-0 items-baseline justify-between gap-2">
-        <span className="truncate text-small-body font-medium text-fg-strong">{label}</span>
+      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+        <span className="wrap-anywhere text-small-body font-medium text-fg-strong">{label}</span>
         <span className="shrink-0 text-micro text-subtle tabular-nums">
           {sum.toLocaleString()} / {total.toLocaleString()}
         </span>
@@ -164,13 +164,13 @@ export function EmptyBlock({ block }: { block: PanelBlock }) {
     <div data-slot="panel-empty-block">
       <Empty
         action={bound ? <PanelActionButton action={bound} /> : undefined}
-        className="min-h-0 flex-row items-center justify-start gap-2.5 px-3 py-2 text-left [&_[data-slot=empty-action]]:mt-0 [&_[data-slot=empty-action]]:shrink-0 [&_[data-slot=empty-title]]:min-w-0 [&_[data-slot=empty-title]]:flex-1"
+        className="min-h-0 flex-row flex-wrap items-center justify-start gap-2.5 px-3 py-2 text-left [&_[data-slot=empty-action]]:mt-0 [&_[data-slot=empty-action]]:shrink-0 [&_[data-slot=empty-title]]:min-w-0 [&_[data-slot=empty-title]]:flex-1"
         framed
         icon={Inbox}
         size="compact"
         title={
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate text-meta font-medium text-fg">{block.text}</span>
+            <span className="wrap-anywhere text-meta font-medium text-fg">{block.text}</span>
             {block.hint ? (
               <span className="text-micro font-normal leading-snug text-muted-foreground">
                 {block.hint}

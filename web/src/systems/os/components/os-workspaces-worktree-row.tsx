@@ -88,7 +88,7 @@ export function OsWorkspacesWorktreeRow({
         aria-describedby={descriptionId}
         tabIndex={focused ? 0 : -1}
         data-testid={`os-workspaces-worktree-row-${entry.key}`}
-        className="grid min-h-11 min-w-0 items-center py-1.5 pl-2 text-left outline-none select-none focus-visible:outline-none"
+        className="grid min-h-11 min-w-0 items-center py-1.5 ps-2 text-start outline-none select-none focus-visible:outline-none"
         onClick={inert ? undefined : onSelect}
         onKeyDown={openActionsFromKeyboard}
       >
@@ -105,12 +105,12 @@ export function OsWorkspacesWorktreeRow({
           aria-label={`Actions for ${entry.name}`}
           data-testid={`os-workspaces-worktree-actions-${entry.key}`}
           className={cn(
-            "mr-1 grid size-button-icon-xs flex-none place-items-center rounded-sm text-faint opacity-0",
+            "me-1 grid size-button-icon-xs flex-none place-items-center rounded-sm text-muted-foreground opacity-0 pointer-coarse:opacity-100",
             "transition-[opacity,background-color,color] duration-base ease-out",
             "group-hover/wtnest:opacity-100 group-focus-within/wtnest:opacity-100",
             "group-data-[on=true]/wtnest:opacity-100 aria-expanded:opacity-100",
             "hover:bg-surface-2 hover:text-fg-strong",
-            "focus-visible:bg-surface-2 focus-visible:text-fg-strong focus-visible:opacity-100 focus-visible:outline-none"
+            "focus-visible:bg-surface-2 focus-visible:text-fg-strong focus-visible:opacity-100 focus-visible:shadow-focus-inset focus-visible:outline-none"
           )}
         >
           <EllipsisVertical className="size-deck-glyph" />

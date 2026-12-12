@@ -12,7 +12,7 @@ export function UnsupportedPanelBlock({
 }) {
   return (
     <div
-      className="flex items-start gap-3 rounded-md border border-dashed border-line-strong bg-sunken px-3.5 py-3"
+      className="flex items-start gap-3 wrap-anywhere rounded-md border border-dashed border-line-strong bg-sunken px-3.5 py-3"
       data-block-type={blockType}
       data-testid="panel-unsupported-block"
       role="status"
@@ -68,7 +68,7 @@ export class PanelBlockBoundary extends Component<
     if (!error) return this.props.children;
     return (
       <div
-        className="flex items-start gap-3 rounded-md border border-dashed border-line-strong bg-sunken px-3.5 py-3"
+        className="flex items-start gap-3 wrap-anywhere rounded-md border border-dashed border-line-strong bg-sunken px-3.5 py-3"
         data-block-type={this.props.blockType}
         data-testid="panel-invalid-block"
         role="alert"

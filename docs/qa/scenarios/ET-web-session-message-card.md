@@ -98,3 +98,18 @@ QA impact 2026-11-08 (#1388): a message from an automation run or another non-op
 whose name equals its agent reads "From {agent}" (for example "From issue-triage") instead of "From
 New session". An operator's untitled sender still reads "From New session". Owner:
 `session-messages.test.tsx` (useSessionLabel). Not walked.
+
+In **SessionMessages / LongTitles / CompactHeaders**, check a 320 px pane with
+8 px side insets. Repeat in both text directions in the transcript. With
+**Reply requested** and either **Steered** or **Interrupted**, check that the
+sender, each chip and the full time remain visible without overlapping. Tab to
+the sender and press Enter to open the source session. Check a long title from
+another workspace on received, sent and reply cards. The title may truncate,
+but its link, workspace, outcome and time must remain distinct. Widen the pane
+and check that the header returns to one line when the items fit.
+
+In the same narrow pane, compare a normal sent message with a failed send.
+Keep the normal preview on one line. Read the complete failure and recovery
+instruction without hovering or scrolling horizontally. A long session ID
+wraps within the card. In a right-to-left transcript, the English error still
+reads left to right. Check that the target link and time remain usable.

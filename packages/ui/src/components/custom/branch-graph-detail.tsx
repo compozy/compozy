@@ -32,7 +32,7 @@ function CommitFacts({ commit }: { commit: BranchGraphCommit }) {
         />
       ) : null}
       {commit.sourceBranch ? (
-        <span className="inline-flex items-center gap-1">
+        <span className="inline-flex min-w-0 items-center gap-1">
           <GitMerge aria-hidden="true" className="size-3 text-subtle" />
           <MonoId className="text-fg" value={commit.sourceBranch} />
         </span>
@@ -84,7 +84,7 @@ export function CommitExpandedDetail({
         />
       </div>
 
-      <div className="my-1.5 ml-2 flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-line bg-canvas-soft p-3.5 text-meta text-muted-foreground">
+      <div className="my-1.5 ms-2 flex min-w-0 flex-1 flex-col gap-2.5 rounded-lg border border-line bg-canvas-soft p-3.5 wrap-anywhere text-meta text-muted-foreground">
         {commit.detail ? (
           <p className="m-0 text-small-body leading-relaxed text-fg">{commit.detail}</p>
         ) : null}
@@ -98,11 +98,12 @@ export function CommitExpandedDetail({
         <CommitFacts commit={commit} />
 
         {commit.trailer ? (
-          <MonoId
-            className="self-start rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs text-fg-2"
-            preserveCase
-            value={commit.trailer}
-          />
+          <code
+            className="max-w-full self-start rounded-xs bg-surface-2 px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-fg-2 select-text"
+            dir="ltr"
+          >
+            {commit.trailer}
+          </code>
         ) : null}
       </div>
     </div>

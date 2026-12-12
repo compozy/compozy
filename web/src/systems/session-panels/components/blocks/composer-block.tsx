@@ -5,6 +5,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Spinner,
   Textarea,
 } from "@compozy/ui";
 import { ArrowUp, AtSign } from "@compozy/ui/icons";
@@ -84,7 +85,7 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
   const { disabled, sending } = composer;
   const placeholder = block.placeholder ?? "Write a message";
   return (
-    <div className="flex min-w-0 flex-col gap-1" data-slot="panel-composer-block">
+    <div className="flex min-w-0 flex-col gap-1 wrap-anywhere" data-slot="panel-composer-block">
       <div
         className={cn(
           "flex items-end gap-2 rounded-lg border border-line bg-canvas-soft p-2 focus-within:border-line-focus focus-within:shadow-focus-ring",
@@ -115,7 +116,11 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
           type="button"
           variant="primary"
         >
-          <ArrowUp aria-hidden="true" className="size-3.5" />
+          {sending ? (
+            <Spinner aria-hidden="true" className="size-3.5" />
+          ) : (
+            <ArrowUp aria-hidden="true" className="size-3.5" />
+          )}
         </Button>
       </div>
       <MentionSuggestions onPick={composer.insertMention} suggestions={composer.suggestions} />

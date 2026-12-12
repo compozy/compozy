@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Trash2, TriangleAlert } from "@compozy/ui/icons";
 
 import {
@@ -68,6 +69,7 @@ export function WorktreeRemoveDialog({
   onCommitAndPush,
   onOpenSession,
 }: WorktreeRemoveDialogProps) {
+  const branchId = useId();
   const stage = resolveRemoveStage(refusal, forceRequested, boundSessions);
   const risk = refusal?.risk ?? null;
   const isRefusal = stage === "dirty-refusal" || stage === "orphaned" || stage === "bound-running";
@@ -75,16 +77,19 @@ export function WorktreeRemoveDialog({
     !isRefusal && worktree.branch !== "" ? (
       <Field orientation="horizontal">
         <Checkbox
-          id="worktree-remove-delete-branch"
-          aria-describedby="worktree-remove-delete-branch-hint"
+          id={branchId}
+          aria-describedby={`${branchId}-hint`}
           checked={deleteBranch}
           disabled={isRemoving}
           data-testid="worktree-remove-delete-branch"
           onCheckedChange={checked => onDeleteBranchChange(checked === true)}
         />
         <div className="grid gap-1">
-          <FieldLabel htmlFor="worktree-remove-delete-branch">Also delete local branch</FieldLabel>
-          <FieldDescription id="worktree-remove-delete-branch-hint">
+          <FieldLabel htmlFor={branchId}>Also delete local branch</FieldLabel>
+          <FieldDescription
+            className="rtl:text-right rtl:[unicode-bidi:plaintext]"
+            id={`${branchId}-hint`}
+          >
             {stage === "force" ? FORCE_DELETE_BRANCH_HINT : DELETE_BRANCH_HINT}
           </FieldDescription>
         </div>
@@ -94,10 +99,16 @@ export function WorktreeRemoveDialog({
   const facts = (
     <MetadataList data-testid="worktree-remove-facts">
       <MetadataList.Row label="Branch">
-        <MonoId value={worktree.branch} preserveCase size="sm" />
+        <MonoId
+          dir="ltr"
+          className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
+          value={worktree.branch}
+          preserveCase
+          size="sm"
+        />
       </MetadataList.Row>
       <MetadataList.Row label="Path">
-        <WorktreePath className="w-full" path={worktree.path} />
+        <WorktreePath wrap path={worktree.path} />
       </MetadataList.Row>
     </MetadataList>
   );
@@ -144,7 +155,7 @@ export function WorktreeRemoveDialog({
           {stage === "dirty-refusal" ? (
             // Ghost-danger doorway to the second confirm — never the direct
             // action, and it sits after Cancel in DOM and tab order.
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 variant="ghost"

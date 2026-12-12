@@ -68,14 +68,14 @@ export function SessionProcessesComposerControl({
       <PopoverContent
         side="top"
         align="start"
-        className="w-96 max-w-[calc(100vw-2rem)] gap-2"
+        className="max-h-[var(--available-height)] w-96 max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto overscroll-contain"
         data-testid="composer-processes-popover"
       >
-        <div className="flex items-baseline gap-2 px-0.5">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-0.5">
           <PopoverTitle className="text-transcript-meta font-semibold text-fg-strong">
             Processes
           </PopoverTitle>
-          <span className="text-transcript-caption text-faint">Started by this session</span>
+          <span className="text-transcript-caption text-subtle">Started by this session</span>
           {canStopAll ? (
             <Button
               type="button"

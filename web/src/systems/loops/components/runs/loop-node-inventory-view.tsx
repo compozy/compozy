@@ -305,7 +305,7 @@ function InventoryRows({
       <InventoryHeadRow />
       {rows.map((row, index) => (
         <Link
-          className={`${INVENTORY_ROW_CLASS} hover:bg-surface-2 focus-visible:bg-surface-2 ${
+          className={`${INVENTORY_ROW_CLASS} hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none ${
             index > 0 ? "border-t border-line-soft" : ""
           }`}
           data-testid={`loop-node-inventory-row-${row.key}`}
@@ -318,21 +318,23 @@ function InventoryRows({
             <StateGlyph className="mt-0.5" state={LOOP_NODE_INVENTORY_GLYPHS[row.state]} />
             <span className="min-w-0">
               <span
-                className="block truncate text-ws-name font-medium text-fg-strong"
+                className="block wrap-anywhere text-ws-name font-medium text-fg-strong"
                 title={row.nodeId}
               >
                 {row.label}
               </span>
-              <span className="mt-0.5 block truncate text-small-body text-faint">{row.micro}</span>
+              <span className="mt-0.5 block wrap-anywhere text-small-body text-subtle">
+                {row.micro}
+              </span>
             </span>
           </span>
           <span
-            className="hidden min-w-0 flex-1 truncate text-small-body text-muted-foreground lg:block"
+            className="hidden min-w-0 flex-1 truncate text-small-body text-muted-foreground @4xl/inventory:block"
             title={row.runId}
           >
             {row.loopName}
           </span>
-          <span className="hidden min-w-0 flex-1 truncate text-small-body text-muted-foreground md:block">
+          <span className="hidden min-w-0 flex-1 wrap-anywhere text-small-body text-muted-foreground @2xl/inventory:block">
             {row.reason}
           </span>
           <span className="w-24 shrink-0 text-right">

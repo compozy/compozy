@@ -111,6 +111,26 @@ describe("panel actions [UT-048]", () => {
     expect(button).not.toBeDisabled();
   });
 
+  it("Should describe an invalid field and clear the error when corrected without invoking the action", () => {
+    const invoke = vi.fn<Invoke>(async () => RESULT);
+    renderAction(
+      {
+        type: "form",
+        fields: [{ id: "suite", type: "text", label: "Test suite", required: true }],
+        submit: { action: RERUN_ACTION },
+      },
+      deps(invoke)
+    );
+    const field = screen.getByRole("textbox", { name: /Test suite/ });
+    fireEvent.click(screen.getByTestId("panel-action-rerun"));
+    expect(field).toHaveAccessibleDescription("Test suite is required.");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    fireEvent.change(field, { target: { value: "web" } });
+    expect(field).not.toHaveAttribute("aria-describedby");
+    expect(field).not.toHaveAttribute("aria-invalid");
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   it("Should render a denied action unavailable with the reason", async () => {
     const invoke = vi.fn<Invoke>(async () => {
       throw new SessionPanelApiError("Tool access is off for this profile.", 403, "tool_denied");

@@ -97,3 +97,32 @@ export const TooLong: Story = {
     await expect(body.getByRole("button", { name: "Add" })).toBeDisabled();
   },
 };
+
+export const LongDestinationAndDependency: Story = {
+  args: {
+    action: "install",
+    entry: storyCatalog.context7,
+    destination: {
+      scope: "workspace",
+      profile: "customer-experience-internationalization-preview",
+    },
+    preview: {
+      name: "context7",
+      declared_profiles: [],
+      placements: [],
+      inputs: [],
+      dependencies: [
+        {
+          name: "customer-experience-internationalization",
+          source: "github",
+          ref: "example/customer-experience-internationalization",
+          required_by: ["context7"],
+          depth: 1,
+          state: "missing",
+          version: "1.0.0",
+          consent_required: true,
+        },
+      ],
+    },
+  },
+};

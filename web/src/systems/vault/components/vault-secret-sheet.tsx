@@ -45,7 +45,7 @@ export function VaultSecretSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className="grid w-full grid-rows-[auto_1fr_auto] gap-0 p-0 sm:max-w-(--width-modal-sm)"
+        className="grid w-full grid-rows-[auto_minmax(0,1fr)_auto] gap-0 p-0 sm:max-w-(--width-modal-sm)"
         data-testid="vault-secret-sheet"
         showCloseButton={false}
         side="right"
@@ -66,10 +66,10 @@ export function VaultSecretSheet({
               />
             </div>
             <footer
-              className="flex items-center justify-between gap-3 border-t border-line-soft px-5 py-3"
+              className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-5 py-3"
               data-testid="vault-secret-sheet-destructive"
             >
-              <p className="min-w-0 text-form-hint leading-snug text-muted-foreground">
+              <p className="min-w-0 flex-1 basis-40 text-form-hint leading-snug text-muted-foreground">
                 Anything that uses this secret stops working.
               </p>
               <Button
@@ -92,7 +92,7 @@ export function VaultSecretSheet({
 
 function SheetHead({ secret, onClose }: { secret: VaultSecret; onClose: () => void }) {
   return (
-    <header className="flex items-start gap-3 border-b border-line px-5 py-4.5">
+    <header className="flex max-h-[35dvh] overflow-y-auto items-start gap-3 border-b border-line px-5 py-4.5">
       <span
         aria-hidden="true"
         className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-2 text-muted-foreground"
@@ -101,14 +101,14 @@ function SheetHead({ secret, onClose }: { secret: VaultSecret; onClose: () => vo
       </span>
       <div className="min-w-0 flex-1">
         <h2
-          className="break-all text-item-title font-medium tracking-tight text-fg"
+          className="wrap-anywhere text-item-title font-medium tracking-tight text-fg"
           data-testid="vault-secret-sheet-title"
           id="vault-secret-sheet-title"
         >
           {vaultSecretTitle(secret.ref)}
         </h2>
         <div className="mt-1 flex min-w-0 items-center gap-1 font-mono text-mono-id text-muted-foreground">
-          <span className="min-w-0 truncate" data-testid="vault-secret-sheet-ref">
+          <span className="min-w-0 wrap-anywhere" data-testid="vault-secret-sheet-ref">
             {secret.ref}
           </span>
           <CopyIconButton
@@ -192,11 +192,11 @@ function SheetReplaceSection({
   return (
     <section className="mb-4.5" data-testid="vault-secret-sheet-replace">
       <Eyebrow className="mb-2.5 text-subtle">Replace value</Eyebrow>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           aria-label="New secret value"
           autoComplete="off"
-          className="min-w-0 flex-1 font-mono"
+          className="min-w-0 flex-1 basis-44 font-mono"
           data-testid="vault-secret-sheet-replace-input"
           onChange={event => onReplaceValueChange(event.target.value)}
           placeholder="Paste the new value"
@@ -205,6 +205,7 @@ function SheetReplaceSection({
           value={replaceValue}
         />
         <Button
+          className="ms-auto"
           data-testid="vault-secret-sheet-replace-save"
           disabled={!isValid || isPending}
           onClick={onReplace}
@@ -216,7 +217,7 @@ function SheetReplaceSection({
       </div>
       {error ? (
         <p
-          className="mt-1.5 text-form-hint text-destructive"
+          className="mt-1.5 text-form-hint wrap-anywhere text-destructive"
           data-testid="vault-secret-sheet-replace-error"
         >
           {error}

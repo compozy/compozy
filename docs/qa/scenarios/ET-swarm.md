@@ -54,6 +54,11 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    from 720 to 360 px. Use the keyboard to reach all five tabs, including
    **Progress**. Check that the selected tab scrolls into view, focus stays
    visible and the panel body fits without horizontal scrolling.
+   Repeat in a right-to-left layout. Open the panel at 320 px with **Progress**
+   selected, then widen it to 720 px and narrow it again. Check that **Progress**
+   stays visible. Use the keyboard to return to **Overview**. Only edges with
+   hidden tabs should fade. With reduced motion enabled, the tab strip should
+   move immediately.
    In steps 9 to 12, switch between light and dark themes while a member
    works. At both widths, check that you can read the member's state,
    wait links, unread divider, cited numbers and active turn count. Check
@@ -101,6 +106,9 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     in that message. Check the count and matches against the numbered feed.
     Press Escape in search and verify that both filters remain selected and
     focus returns to Search. Switch to **Done**, then clear the filters.
+    At 320 px in both text directions, scroll the filter rows to each end
+    while members join and post. Check that the fades follow the hidden
+    filters and disappear when the row fits.
     Have two replies cite the same post. Cite one of those replies from a
     later post. Choose **Trace** on the intermediate reply. Follow **Cites**
     and **Cited by** in both directions. Verify only loaded replies appear.

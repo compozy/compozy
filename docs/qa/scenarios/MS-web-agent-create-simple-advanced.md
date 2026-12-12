@@ -72,3 +72,7 @@ Always-on and Decide later. When that provider exists globally, keep the model a
 selection and create the global definition without starting an instance. If the provider is absent
 globally, clear the runtime overrides and require a valid destination selection. The owning hook
 suite covers both cases; `agents.spec.ts` always-on vocabulary journeys own the real browser walk.
+
+In a narrow dialog check name, avatar options and instructions before scrolling to the preview and
+run settings. Check that the footer stays reachable. Repeat with the advanced tools section and a
+provider error. Widen the dialog and check that both columns scroll independently.

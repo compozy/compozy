@@ -49,7 +49,7 @@ export function WorktreePhaseSteps({ phases }: WorktreePhaseStepsProps) {
         return (
           <li
             className={cn(
-              "flex items-center gap-2 text-badge text-muted-foreground",
+              "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-form-hint text-muted-foreground",
               phase.state === "pending" && "text-faint",
               phase.state === "failed" && "text-destructive",
               phase.state === "completed" && "text-fg"

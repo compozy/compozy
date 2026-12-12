@@ -49,14 +49,14 @@ export function LoopRunActiveNotice({ run, concurrency }: LoopRunActiveNoticePro
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
         <LoopStatusMark status={run.status} />
         <span
-          className="min-w-0 truncate text-form-hint text-subtle"
+          className="min-w-0 wrap-anywhere text-form-hint text-subtle"
           data-testid="loop-run-active-id"
           title={run.id}
         >
           {loopRunOriginLine(run)}
         </span>
         <Link
-          className={cn(buttonVariants({ size: "sm", variant: "ghost" }), "ml-auto")}
+          className={cn(buttonVariants({ size: "sm", variant: "ghost" }), "ms-auto")}
           data-testid="loop-run-active-link"
           params={{ runId: run.id }}
           search={bindingSearch}
@@ -67,7 +67,7 @@ export function LoopRunActiveNotice({ run, concurrency }: LoopRunActiveNoticePro
         </Link>
       </div>
       {note ? (
-        <p className="border-t border-line-soft px-4 py-3 text-form-hint leading-relaxed text-faint">
+        <p className="border-t border-line-soft px-4 py-3 text-form-hint leading-relaxed text-subtle">
           {note}
         </p>
       ) : null}

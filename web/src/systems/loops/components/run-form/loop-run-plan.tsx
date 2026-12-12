@@ -10,7 +10,10 @@ interface LoopRunPlanProps {
 export function LoopRunPlan({ plan }: LoopRunPlanProps) {
   const inputEntries = Object.entries(plan.resolved_inputs ?? {});
   return (
-    <div className="rounded-lg bg-card shadow-card p-4" data-testid="loop-run-plan">
+    <div
+      className="@container/plan rounded-lg bg-card shadow-card p-4 wrap-anywhere"
+      data-testid="loop-run-plan"
+    >
       <div className="flex items-center gap-2">
         <Eyebrow className="text-muted-foreground">Dry run · round {plan.generation} plan</Eyebrow>
       </div>
@@ -19,12 +22,15 @@ export function LoopRunPlan({ plan }: LoopRunPlanProps) {
       </p>
       {inputEntries.length > 0 ? (
         <div className="mt-3">
-          <Eyebrow className="text-faint">Inputs</Eyebrow>
+          <Eyebrow className="text-subtle">Inputs</Eyebrow>
           <dl className="mt-1.5 flex flex-col gap-1">
             {inputEntries.map(([key, value]) => (
-              <div key={key} className="flex items-baseline justify-between gap-3 text-form-label">
+              <div
+                key={key}
+                className="grid grid-cols-1 gap-x-3 gap-y-0.5 text-form-label @sm/plan:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
+              >
                 <dt className="font-mono text-subtle">{key}</dt>
-                <dd className="truncate font-mono text-fg" title={String(value)}>
+                <dd className="font-mono text-fg select-text">
                   {typeof value === "string" ? value : JSON.stringify(value)}
                 </dd>
               </div>
@@ -33,17 +39,17 @@ export function LoopRunPlan({ plan }: LoopRunPlanProps) {
         </div>
       ) : null}
       <div className="mt-3">
-        <Eyebrow className="text-faint">
+        <Eyebrow className="text-subtle">
           Plan · {plan.nodes.length} {plan.nodes.length === 1 ? "step" : "steps"}
         </Eyebrow>
         <ol className="mt-1.5 flex flex-col gap-1">
           {plan.nodes.map((node, index) => (
             <li
               key={node.id}
-              className="flex items-center gap-2.5 text-form-label"
+              className="flex flex-wrap items-center gap-2.5 text-form-label"
               data-testid="loop-run-plan-node"
             >
-              <span className="w-4 shrink-0 font-mono text-mono-id text-faint">{index + 1}</span>
+              <span className="w-4 shrink-0 font-mono text-mono-id text-subtle">{index + 1}</span>
               <span className="text-fg-strong" title={node.id}>
                 {humanizeLoopNodeId(node.id)}
               </span>

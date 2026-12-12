@@ -1,7 +1,7 @@
 /*
  * MCP OAuth callback page (approved prototype: web/src/drafts/mcp-oauth-callback), in the boot
  * window's grammar: ink ground, the gradient symbol, points on one 8 px pitch, display type for
- * the one headline, one mono status line. The handshake row is the only illustration; Atmosphere
+ * the headline and a mono status footer. The handshake row is the only illustration; Atmosphere
  * (`converge` feeding the symbol when connected, `horizon` otherwise) is dark-only and never sits
  * behind text. Aliases come from the generated tokens.gen.css. Only opacity and transform
  * animate, once, on load; reduced motion shows the final frame.
@@ -28,11 +28,12 @@ body {
 
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   justify-items: center;
   gap: 40px;
   min-block-size: 100dvh;
-  padding: 56px 32px 24px;
+  padding: clamp(24px, 8dvh, 56px) clamp(16px, 5vw, 32px) 24px;
   overflow: hidden;
   background: var(--ink);
   color: var(--fg);
@@ -71,7 +72,9 @@ body {
   align-self: safe center;
   align-items: center;
   inline-size: 100%;
+  min-inline-size: 0;
   max-inline-size: 480px;
+  overflow-wrap: anywhere;
 }
 
 /* ── Handshake: symbol · points · mark · points · server ────────────────────────────────── */
@@ -80,8 +83,8 @@ body {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-block-end: 36px;
+  gap: clamp(4px, 5vw - 12px, 10px);
+  margin-block-end: clamp(20px, 5dvh, 36px);
 }
 /* Connected only: the brand's converge visual feeds the handshake, scattered points ordering
    themselves into the row that reaches the symbol. Dark only, behind no text. */
@@ -113,13 +116,13 @@ body {
   display: grid;
   flex: none;
   place-items: center;
-  inline-size: 56px;
-  block-size: 56px;
+  inline-size: clamp(44px, 14vw, 56px);
+  block-size: clamp(44px, 14vw, 56px);
   animation: cb-enter 320ms var(--ease) both;
 }
 .cb__symbol {
-  inline-size: 56px;
-  block-size: 56px;
+  inline-size: clamp(44px, 14vw, 56px);
+  block-size: clamp(44px, 14vw, 56px);
 }
 .cb__node--server {
   border-radius: 16px;
@@ -249,7 +252,8 @@ body {
 
 /* ── Message ─────────────────────────────────────────────────────────────────────────────── */
 
-.cb__eyebrow {
+.cb__eyebrow,
+.cb__status {
   margin: 0;
   color: var(--muted);
   font-family: var(--mono);
@@ -304,6 +308,12 @@ body {
   gap: 16px;
   padding: 11px 16px;
 }
+@media (max-width: 26rem) {
+  .cb__facts > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
 .cb__facts > div + div {
   box-shadow: inset 0 1px 0 var(--line);
 }
@@ -328,17 +338,16 @@ body {
 }
 .cb__fact-mono {
   min-inline-size: 0;
-  overflow: hidden;
   color: var(--muted);
   font-family: var(--mono);
   font-size: 11.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .cb__scopes {
   gap: 6px !important;
 }
 .cb__scope {
+  max-inline-size: 100%;
   padding: 1px 7px;
   border-radius: 6px;
   box-shadow: inset 0 0 0 1px var(--line-strong);
@@ -354,7 +363,8 @@ body {
   text-align: start;
 }
 .cb__diagnostic summary {
-  inline-size: max-content;
+  inline-size: fit-content;
+  max-inline-size: 100%;
   margin-inline: auto;
   color: var(--muted);
   cursor: pointer;
@@ -386,7 +396,7 @@ body {
 .cb__btn {
   display: inline-flex;
   align-items: center;
-  min-block-size: 34px;
+  min-block-size: 40px;
   border: 0;
   border-radius: 999px;
   padding-inline: 16px;
@@ -398,8 +408,6 @@ body {
   font-weight: 500;
   text-decoration: none;
   transition: background-color 120ms var(--ease);
-}
-.cb__btn {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 .cb__btn:hover {
@@ -423,14 +431,11 @@ body {
 .cb__status {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 11.5px;
-  line-height: 16px;
+  max-inline-size: 100%;
+  gap: 4px 8px;
   font-variant-numeric: tabular-nums;
 }
 .cb__status-mark {
@@ -440,11 +445,22 @@ body {
   background: var(--tone);
 }
 .cb__status-word {
+  max-inline-size: calc(100% - 14px); /* Reserve the dot and its gap. */
   color: var(--fg);
 }
 .cb__status-hint::before {
   content: "·";
   margin-inline-end: 8px;
+}
+
+@media (max-width: 26rem) {
+  .cb__status-hint {
+    flex-basis: 100%;
+    text-wrap: balance;
+  }
+  .cb__status-hint::before {
+    content: none;
+  }
 }
 
 @keyframes cb-enter {

@@ -74,10 +74,12 @@ export function KeyFingerprint({
       title={value}
     >
       {label ? <span className="font-sans text-faint">{label}</span> : null}
-      <span className="min-w-0 truncate select-all">{compactDisplay}</span>
+      <span dir="ltr" className="min-w-0 wrap-anywhere select-all">
+        {compactDisplay}
+      </span>
       {copyable ? (
         <CopyIconButton
-          className="size-5 text-subtle hover:text-fg"
+          className="size-6 shrink-0 text-subtle hover:text-fg"
           copiedLabel="Fingerprint copied"
           copiedToastLabel="Fingerprint copied"
           copyLabel="Copy key fingerprint"
@@ -110,7 +112,7 @@ function FingerprintGrid({
       data-slot="key-fingerprint"
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="eyebrow text-subtle">
+        <span className="eyebrow min-w-0 wrap-anywhere text-subtle">
           {label ?? (prefix ? `${prefix} fingerprint` : "Key fingerprint")}
         </span>
         {copyable ? (
@@ -127,6 +129,7 @@ function FingerprintGrid({
           "grid gap-x-3 gap-y-1 font-mono text-small-body tracking-wide text-fg tabular-nums select-all",
           resolvedColumns === 3 ? "grid-cols-3" : "grid-cols-4"
         )}
+        dir="ltr"
         title={value}
       >
         {chunks.map((chunk, idx) => (

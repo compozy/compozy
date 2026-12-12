@@ -59,7 +59,7 @@ export function LoopRunOverrides({
         {fields.map(field => (
           <div
             key={field.key}
-            className="flex items-center justify-between gap-2.5 border-t border-line-soft py-2 first:border-t-0"
+            className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line-soft py-2 first:border-t-0"
             data-testid={`loop-run-override-${field.key}`}
           >
             <label
@@ -83,14 +83,14 @@ export function LoopRunOverrides({
                 value={draft.values[field.key] !== undefined ? String(draft.values[field.key]) : ""}
                 onChange={event => onChange(setOverrideValue(draft, field, event.target.value))}
               />
-              <span className="shrink-0 text-form-hint whitespace-nowrap text-faint">
+              <span className="shrink-0 text-form-hint whitespace-nowrap text-subtle">
                 {field.ceilingLabel}
               </span>
             </div>
           </div>
         ))}
         <div
-          className="flex items-center justify-between gap-2.5 border-t border-line-soft py-2"
+          className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line-soft py-2"
           data-testid="loop-run-override-budget_on_exceeded"
         >
           <label className="text-form-label text-subtle" htmlFor="loop-run-override-policy">
@@ -113,7 +113,7 @@ export function LoopRunOverrides({
           </NativeSelect>
         </div>
       </div>
-      <p className="border-t border-line-soft px-4 py-3 text-form-hint text-faint">
+      <p className="border-t border-line-soft px-4 py-3 text-form-hint text-subtle">
         These limits apply to this run only.
       </p>
     </LoopRailSection>

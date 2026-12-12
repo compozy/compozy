@@ -84,7 +84,7 @@ export function RolePanel({
         onEnabledChange={enabled => setRoleEnabled(role, enabled)}
       />
       <CollapsibleContent id={bodyId} keepMounted>
-        <div className="flex flex-col gap-4 px-4 pt-1 pb-4 pl-10">
+        <div className="flex flex-col gap-4 px-2 pt-1 pb-4 @lg:pe-4 @lg:ps-10">
           <RoleDiagnosticsNotice
             diagnostics={status.diagnostics}
             data-testid={`${testId}-diagnostics`}

@@ -17,3 +17,7 @@ overlaps: ET-044; MS-031
 ---
 
 Added by marketplace Task 07. `/settings/hooks-extensions` has no alias or redirect.
+
+### Compact hook review
+
+Open a retired safety hook in a narrow window. Read the complete matcher and command, confirm the safety warning stays visible, then tab to its actions. Repeat with right-to-left reading order.

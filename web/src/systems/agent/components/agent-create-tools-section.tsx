@@ -23,7 +23,7 @@ export function AgentCreateToolsSection({
       icon={Wrench}
       title={AGENT_ACCESS_COPY.title}
     >
-      <div className="grid gap-3.5 md:grid-cols-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3.5">
         <TokenListField
           error={errors.tools}
           description={AGENT_ACCESS_COPY.tools.description}

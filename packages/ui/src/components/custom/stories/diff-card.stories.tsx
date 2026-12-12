@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { DiffCard, type DiffCardLine } from "../diff-card";
 
@@ -16,7 +17,7 @@ const meta: Meta<typeof DiffCard> = {
   },
   decorators: [
     Story => (
-      <div className="w-[720px] bg-background p-6">
+      <div className="w-full max-w-[720px] bg-background p-3 sm:p-6">
         <Story />
       </div>
     ),
@@ -70,5 +71,40 @@ export const WithFooter: Story = {
       text: `.session-rail-step-${index} { position: relative; }`,
     })),
     footer: <span className="text-transcript-meta text-subtle">Show full diff (60 lines)</span>,
+  },
+};
+
+export const LongPath: Story = {
+  args: {
+    ...Edit.args,
+    path: "web/src/systems/session/components/assistant-ui/session-thread-composer-toolbar.stories.tsx",
+  },
+};
+
+export const Overflowing: Story = {
+  args: {
+    path: "src/app.ts",
+    additions: 20,
+    lines: Array.from({ length: 20 }, (_, index) => ({
+      id: `a${index}`,
+      kind: "add" as const,
+      text: `const entry${index} = registerWorkspaceCommand("session-transcript-search", options);`,
+    })),
+  },
+  decorators: [
+    Story => (
+      <div className="w-72 max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const region = within(canvasElement).getByRole("region", { name: "Changes in src/app.ts" });
+    await expect(region.scrollWidth).toBeGreaterThan(region.clientWidth);
+    await expect(region.scrollHeight).toBeGreaterThan(region.clientHeight);
+    await waitFor(() => expect(region).toHaveAttribute("tabindex", "0"));
+    await userEvent.tab();
+    await expect(region).toHaveFocus();
   },
 };

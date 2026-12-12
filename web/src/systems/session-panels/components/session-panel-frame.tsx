@@ -75,7 +75,9 @@ export function SessionPanelFrame({
           className="size-4 shrink-0 text-muted-foreground"
           token={icon}
         />
-        <span className="min-w-0 truncate text-item-title font-medium text-fg-strong">{title}</span>
+        <span className="min-w-0 truncate text-item-title font-medium text-fg-strong" title={title}>
+          {title}
+        </span>
         {titleAccessory ? (
           <span className="flex shrink-0 items-center gap-1.5">{titleAccessory}</span>
         ) : null}
@@ -135,7 +137,7 @@ export function SessionPanelFrame({
           </div>
         ) : null}
         <div
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto focus-visible:shadow-focus-inset focus-visible:outline-none"
           data-slot="session-panel-body"
         >
           {children}

@@ -32,7 +32,7 @@ export function AgentSettingsAccessSection({
         onPatch={onPatch}
         readOnly={readOnly}
       />
-      <div className="grid gap-3.5 md:grid-cols-2">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3.5">
         <TokenListField
           description={AGENT_ACCESS_COPY.tools.description}
           help={AGENT_ACCESS_COPY.tools.help}

@@ -1,6 +1,6 @@
 import { cva } from "class-variance-authority";
 
-const progressIndicatorVariants = cva("h-full transition-[width] duration-slow ease-out", {
+const progressIndicatorVariants = cva("h-full", {
   variants: {
     tone: {
       brand: "bg-brand",

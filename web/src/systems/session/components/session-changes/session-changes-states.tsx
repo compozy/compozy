@@ -159,7 +159,10 @@ export function ChangesRefreshFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <Alert variant="warning" className="rounded-none border-x-0 border-t-0 py-1.5" role="status">
       <AlertCircle aria-hidden />
-      <AlertDescription className="flex items-center gap-2" data-testid="changes-refresh-failed">
+      <AlertDescription
+        className="flex flex-wrap items-center gap-x-2 gap-y-1"
+        data-testid="changes-refresh-failed"
+      >
         Couldn't refresh
         <span aria-hidden className="text-faint">
           ·

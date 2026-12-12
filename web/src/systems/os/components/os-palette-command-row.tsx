@@ -44,7 +44,10 @@ export function OsPaletteCommandRow({ command, pending, onSelect }: OsPaletteCom
       forceMount
       aria-busy={pending === true ? true : undefined}
       aria-describedby={command.available ? undefined : reasonId}
-      className={cn(paletteRowClass, !command.available && "text-muted-foreground")}
+      className={cn(
+        paletteRowClass,
+        !command.available && "h-auto flex-wrap gap-y-1 py-1.5 text-muted-foreground"
+      )}
       data-palette-row={command.id}
       data-testid={`os-palette-command-${command.id}`}
       key={command.id}
@@ -74,15 +77,15 @@ export function OsPaletteCommandRow({ command, pending, onSelect }: OsPaletteCom
         {command.alias ? <span className="text-muted-foreground"> ({command.alias})</span> : null}
       </span>
       {extension ? (
-        <Pill className="shrink-0" size="xs" tone="neutral">
-          {extension}
+        <Pill className="max-w-1/3 shrink-0" size="xs" tone="neutral">
+          <span className="truncate">{extension}</span>
         </Pill>
       ) : null}
       {command.available ? null : (
         <span
           aria-hidden="true"
           id={reasonId}
-          className="min-w-0 truncate text-small-body leading-none text-subtle"
+          className="order-last min-w-0 basis-full ps-6 text-eyebrow leading-snug wrap-anywhere text-muted-foreground"
           data-slot="os-palette-reason"
         >
           {command.reason}

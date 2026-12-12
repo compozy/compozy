@@ -31,7 +31,7 @@ export function ScopedComputerSkeleton({
       }
       role="status"
     >
-      <span className="text-micro text-muted-foreground">
+      <span className="text-micro leading-snug wrap-anywhere text-muted-foreground rtl:text-right rtl:[unicode-bidi:plaintext]">
         Loading sessions from {computerName}…
       </span>
       {Array.from({ length: rows }, (_, index) => (
@@ -61,7 +61,7 @@ export function ScopedComputerError({
   return (
     <div
       className={cn(
-        "flex items-center justify-between gap-2 rounded-md border border-line bg-surface-2/70 px-2.5 py-1.5 text-eyebrow text-muted-foreground",
+        "flex min-w-0 items-center justify-between gap-2 rounded-md border border-line bg-surface-2/70 px-2.5 py-1.5 text-eyebrow text-muted-foreground",
         className
       )}
       data-computer-id={computerId}
@@ -70,9 +70,11 @@ export function ScopedComputerError({
     >
       <span className="flex min-w-0 items-center gap-1.5">
         <AlertCircle aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
-        <span className="truncate">Couldn&apos;t load sessions from {computerName}</span>
+        <span className="min-w-0 text-pretty wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
+          Couldn&apos;t load sessions from {computerName}
+        </span>
       </span>
-      <Button onClick={onRetry} size="xs" type="button" variant="secondary">
+      <Button className="min-h-6" onClick={onRetry} size="xs" type="button" variant="secondary">
         <RefreshCw aria-hidden="true" data-icon="inline-start" />
         Retry
       </Button>

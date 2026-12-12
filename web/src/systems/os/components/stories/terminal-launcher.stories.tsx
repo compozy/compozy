@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { useState } from "react";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 import { TERMINAL_FIXTURES } from "@/systems/terminal/mocks/terminal-fixtures";
@@ -10,6 +11,8 @@ import {
   terminalLauncherDestinations,
   terminalLauncherProjectDestinations,
 } from "../../lib/terminal-launcher-model";
+import { TerminalWindowClose } from "../../lib/terminal-window-close";
+import { TerminalCloseDialog } from "../terminal-close-dialog";
 import { TerminalLauncher } from "../terminal-launcher";
 
 const WORKSPACES = [
@@ -57,7 +60,7 @@ const meta: Meta<typeof TerminalLauncher> = {
     projectNames: new Map(WORKSPACES.map(workspace => [workspace.id, workspace.name])),
     onOpenNew: fn(),
     onAttach: fn(),
-    className: "w-[32rem] rounded-lg border border-line",
+    className: "w-[32rem] max-w-[calc(100dvw-5rem)] rounded-lg border border-line",
   },
   decorators: [
     Story => (
@@ -120,5 +123,49 @@ export const SingleProject: Story = {
       "aria-expanded",
       "true"
     );
+  },
+};
+
+/** A captured close scope with long titles and enough rows to scroll. */
+export const CloseRunningTerminals: Story = {
+  render: function CloseScope() {
+    const [controller] = useState(() => {
+      const close = new TerminalWindowClose();
+      close.confirmation.set({
+        terminals: Array.from({ length: 10 }, (_, index) => ({
+          ...TERMINAL_FIXTURES[0]!,
+          id: `terminal-${index}`,
+          title: `workspace/build-and-release/worker-${index + 1}`,
+          profile_name: index % 2 ? "staging" : "work",
+        })),
+        answer: () => close.confirmation.set(null),
+      });
+      return close;
+    });
+    return <TerminalCloseDialog controller={controller} />;
+  },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const dialog = within(await page.findByRole("dialog", { name: "Close 10 running terminals?" }));
+    await expect(
+      dialog.getByRole("heading", { name: "Close 10 running terminals?" })
+    ).toBeVisible();
+    await expect(dialog.getAllByRole("listitem")).toHaveLength(10);
+    await expect(dialog.getByRole("button", { name: "Terminate and close" })).toBeVisible();
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    const list = dialog.getByRole("list", { name: "Running terminals" });
+    const viewport = list.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    if (!viewport) throw new Error("Missing running terminals viewport");
+    await waitFor(() =>
+      expect(viewport.tabIndex).toBe(viewport.scrollHeight > viewport.clientHeight ? 0 : -1)
+    );
+    if (viewport.scrollHeight > viewport.clientHeight) {
+      await userEvent.tab({ shift: true });
+      await expect(viewport).toHaveFocus();
+      await userEvent.tab();
+      await expect(cancel).toHaveFocus();
+    }
   },
 };

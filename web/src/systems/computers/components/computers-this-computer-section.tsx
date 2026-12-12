@@ -94,7 +94,7 @@ function HostedRouteDescription({
   return (
     <span className="inline-flex items-center gap-1.5 text-warning">
       <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="truncate">
+      <span className="wrap-anywhere">
         {local.hostedRouteError ?? "Hosted route is temporarily unreachable"}
       </span>
     </span>
@@ -191,7 +191,7 @@ function LocalDeviceSummary({
       <ComputerPlatformIcon deviceKind={device.kind} size="sm" tone="muted" />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="truncate text-small-body font-medium text-fg">{device.name}</span>
+          <span className="wrap-anywhere text-small-body font-medium text-fg">{device.name}</span>
           <LocalDeviceBadges admin={device.admin} thisDevice={device.thisDevice} />
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-eyebrow text-faint">
@@ -219,7 +219,7 @@ function LocalDeviceRow({
 
   return (
     <div
-      className="border-t border-line-soft py-2.5 first:border-t-0"
+      className="@container/device border-t border-line-soft py-2.5 first:border-t-0"
       data-local-device-id={device.id}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -250,13 +250,13 @@ function LocalDeviceRow({
       </div>
 
       {scopesOpen && !device.thisDevice ? (
-        <div className="mt-2.5 grid grid-cols-2 gap-x-5 gap-y-2 border-t border-line-soft pt-2.5 pl-6.5 sm:grid-cols-3">
+        <div className="mt-2.5 grid grid-cols-1 gap-x-5 gap-y-2 border-t border-line-soft pt-2.5 ps-6.5 @xs/device:grid-cols-2 @lg/device:grid-cols-3">
           {DISPLAYED_REMOTE_SCOPES.map(item => {
             const checked = granted.has(item.scope);
             const id = `local-scope-${device.id}-${item.scope}`;
             return (
               <label
-                className="flex cursor-pointer items-center gap-2 text-meta text-fg"
+                className="flex min-h-6 cursor-pointer items-center gap-2 text-meta text-fg"
                 htmlFor={id}
                 key={item.scope}
               >
@@ -415,7 +415,7 @@ export function ComputersThisComputerSection({
                         />
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="truncate text-small-body font-medium text-fg">
+                            <span className="wrap-anywhere text-small-body font-medium text-fg">
                               {approval.deviceName}
                             </span>
                             {approval.state === "delivering" ? (

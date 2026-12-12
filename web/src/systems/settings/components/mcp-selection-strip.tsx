@@ -49,12 +49,12 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
   return (
     <Alert data-testid="settings-page-mcp-selection" role="region" aria-label={server.name}>
       <AlertTitle>
-        <span className="font-mono">{server.name}</span>
+        <span className="font-mono wrap-anywhere">{server.name}</span>
         {extension ? (
-          <span className="ml-1.5 font-normal text-muted-foreground">from {extension}</span>
+          <span className="ms-1.5 font-normal text-muted-foreground">from {extension}</span>
         ) : null}
       </AlertTitle>
-      <AlertDescription className="flex flex-col gap-3">
+      <AlertDescription className="flex min-w-0 flex-col gap-3 wrap-anywhere">
         <span data-testid="settings-page-mcp-selection-provenance">
           {mcpServerProvenanceLine(server)}
           {runtimeName ? ` · agents see it as ${runtimeName}` : null}
@@ -65,7 +65,7 @@ export function MCPSelectionStrip({ server, onEdit, onRemove, onClear }: MCPSele
         <MetadataList>
           <MetadataListRow label={mcpTransportLabel(server.transport)}>
             <span
-              className="block truncate font-mono text-mono-id text-muted-foreground"
+              className="block font-mono wrap-anywhere text-mono-id text-muted-foreground"
               data-testid={`${rowTestId}-endpoint`}
             >
               {endpoint || "-"}

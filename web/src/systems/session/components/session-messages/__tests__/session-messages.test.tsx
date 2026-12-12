@@ -945,7 +945,7 @@ describe("SessionSentCard", () => {
     );
     const card = screen.getByRole("article", { name: "Could not send to Billing reviewer" });
     expect(within(card).getByTestId("session-sent-line-two")).toHaveTextContent(
-      "Message chain limit reached (8 hops)."
+      "Message chain limit reached (8 hops). Ask the operator to continue."
     );
     expect(within(card).queryByTestId("session-sent-reply-state")).not.toBeInTheDocument();
   });

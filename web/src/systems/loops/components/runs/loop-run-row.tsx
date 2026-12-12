@@ -60,7 +60,10 @@ export function LoopRunRow({ row, owner, project, nowMs }: LoopRunRowProps) {
             {owner ? <ProfileOwnerTag className="shrink-0" owner={owner} /> : null}
           </span>
           {row.summaryLine ? (
-            <span className="truncate text-small-body text-subtle" data-testid="loop-run-summary">
+            <span
+              className="line-clamp-2 whitespace-normal wrap-anywhere text-small-body text-subtle"
+              data-testid="loop-run-summary"
+            >
               {row.summaryLine}
             </span>
           ) : null}

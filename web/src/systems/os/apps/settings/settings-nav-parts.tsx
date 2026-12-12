@@ -90,7 +90,7 @@ export function SettingsNavItemContent({
       </span>
       {badge && badge.count > 0 ? (
         <Pill
-          className="ml-auto shrink-0"
+          className="ms-auto shrink-0"
           data-testid={section.slug ? `settings-section-badge-${section.slug}` : undefined}
           size="xs"
           tone={badge.tone ?? "warning"}

@@ -18,7 +18,7 @@ function ListingToolbar({ className, ...props }: ListingToolbarRootProps) {
     <div
       data-slot="listing-toolbar"
       data-testid="listing-toolbar"
-      className={cn("flex flex-wrap items-center gap-2.5", className)}
+      className={cn("@container/listing-toolbar flex flex-wrap items-center gap-2.5", className)}
       {...props}
     />
   );

@@ -33,6 +33,10 @@ export const LoadingForm: Story = {
   args: { slug: "general", state: "loading" },
 };
 
+export const LoadingAppearance: Story = {
+  args: { slug: "appearance", state: "loading" },
+};
+
 /** A listing section at the wide column: toolbar and provider cards. */
 export const LoadingListing: Story = {
   args: { slug: "providers", state: "loading" },

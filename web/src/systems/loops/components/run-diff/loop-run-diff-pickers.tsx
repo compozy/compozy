@@ -43,7 +43,7 @@ interface GenerationSelectProps {
   value: number | null;
 }
 
-const PICKER_CLASS = "w-full min-w-44 sm:w-44";
+const PICKER_CLASS = "w-full @xl/comparison:w-44";
 
 function GenerationSelect({
   generations,
@@ -55,7 +55,7 @@ function GenerationSelect({
   value,
 }: GenerationSelectProps) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="flex min-w-0 flex-col gap-1.5 @max-xl/comparison:w-full">
       <Label className="eyebrow text-subtle" htmlFor={id}>
         {label}
       </Label>
@@ -141,7 +141,7 @@ export function LoopRunDiffPickers({
           value={againstGeneration}
         />
       ) : (
-        <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1.5 @max-xl/comparison:w-full">
           <Label className="eyebrow text-subtle" htmlFor={`${fieldId}-run`}>
             Against
           </Label>

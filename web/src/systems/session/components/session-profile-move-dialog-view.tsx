@@ -94,7 +94,11 @@ export function SessionProfileMoveDialogView({
               </p>
             ) : null}
             {error !== null ? (
-              <p className="text-destructive" data-testid="session-profile-move-error" role="alert">
+              <p
+                className="wrap-anywhere text-destructive"
+                data-testid="session-profile-move-error"
+                role="alert"
+              >
                 {error}
               </p>
             ) : null}
@@ -115,7 +119,7 @@ export function SessionProfileMoveDialogView({
             cancelDisabled={pending}
             cancelTestId="session-profile-move-cancel"
             hint={
-              <span className="truncate" data-testid="session-profile-move-source-note">
+              <span className="wrap-anywhere" data-testid="session-profile-move-source-note">
                 <b className="font-medium text-fg">{title}</b>
               </span>
             }
