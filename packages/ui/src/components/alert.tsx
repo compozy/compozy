@@ -6,9 +6,9 @@ import { alertVariants } from "./alert-variants";
 
 type AlertProps = React.ComponentProps<"div"> & VariantProps<typeof alertVariants>;
 
-// Read each paragraph in its own direction while keeping the alert's alignment.
+// Plaintext resolves "start" from the sentence. Align to the slot's direction instead.
 const ALERT_TEXT_FLOW =
-  "[unicode-bidi:plaintext] [text-align:match-parent] [&>p:not([dir])]:[unicode-bidi:plaintext]";
+  "text-left [&:dir(rtl)]:text-right [unicode-bidi:plaintext] [&>p:not([dir])]:[unicode-bidi:plaintext]";
 
 function Alert({ className, variant, role = "alert", ...props }: AlertProps) {
   return (
