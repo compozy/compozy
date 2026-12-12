@@ -87,7 +87,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 			ID: watch.ID, Kind: watch.Kind, RecreateOnTarget: watch.Kind == "pull_request" && !watch.Undelivered,
 		})
 	}
-	result.response.Capture = buildMoveCapture(inspection)
+	result.response.Capture = buildMoveCapture(&inspection)
 	if request.Target.Computer != "" {
 		view, checked, tokensSupported := c.inspectTarget(
 			ctx,
@@ -112,7 +112,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 	return result
 }
 
-func buildMoveCapture(inspection Inspection) *contract.ComputerMoveCapture {
+func buildMoveCapture(inspection *Inspection) *contract.ComputerMoveCapture {
 	capture := &contract.ComputerMoveCapture{
 		Branch:                    inspection.Git.Branch,
 		UnpushedCommits:           inspection.Git.UnpushedCommits,
