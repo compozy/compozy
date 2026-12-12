@@ -528,6 +528,7 @@ type subagentTestRuntime struct {
 	completedWakeTurns              map[string]bool
 	nativeTasks                     []store.SessionEvent
 	nativeTurnReads                 int
+	beforeNativeRead                func()
 }
 
 var _ subagentRuntime = (*subagentTestRuntime)(nil)
@@ -885,6 +886,9 @@ func (d *memorySubagents) ListWakesByParent(
 func (r *subagentTestRuntime) NativeTurnEvents(
 	_ context.Context, _, turnID string, types []string, afterSequence int64, limit int,
 ) ([]store.SessionEvent, error) {
+	if r.beforeNativeRead != nil {
+		r.beforeNativeRead()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.nativeTurnReads++

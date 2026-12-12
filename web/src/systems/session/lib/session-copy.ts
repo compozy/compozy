@@ -29,6 +29,15 @@ const COPY_NOUN: Record<SessionCopyKind, string> = {
   IDs: "IDs",
 };
 
+/** Keep an interrupted annotation available without touching the composer or clipboard. */
+export function offerQueuedEditCopy(reason: string, annotation: string) {
+  toast.error(reason, {
+    action: { label: "Copy edit", onClick: () => void copySessionText(annotation, "Edit") },
+    closeButton: true,
+    duration: Number.POSITIVE_INFINITY,
+  });
+}
+
 /** Use the same clipboard and toast policy for session actions. */
 export async function copySessionText(value: string, kind: SessionCopyKind): Promise<void> {
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;

@@ -52,7 +52,9 @@ export function useSessionLabel({
     ...sessionOwnerOptions(sessionId, computerId),
     enabled: workspaceId === "" && sessionId !== "",
   });
-  const resolvedWorkspaceId = workspaceId || ownerWorkspaceSelector(owner.data);
+  // A failed refetch can leave stale owner data in the cache.
+  const resolvedWorkspaceId =
+    workspaceId || ownerWorkspaceSelector(owner.isSuccess ? owner.data : undefined);
   const detail = useQuery({
     ...sessionDetailOptions(resolvedWorkspaceId, sessionId, computerId),
     enabled: resolvedWorkspaceId !== "" && sessionId !== "",
@@ -72,7 +74,7 @@ export function useSessionLabel({
     profile: detail.data?.profile_name,
   });
   const alwaysOn = useAlwaysOnIdentity(sessionId, computerId);
-  const labelRead = workspaceId === "" && !owner.data ? owner : detail;
+  const labelRead = resolvedWorkspaceId === "" ? owner : detail;
   const { title, pending } = sessionLabelTitle(
     { data: detail.data, error: labelRead.error, isError: labelRead.isError },
     sessionId,
@@ -81,7 +83,7 @@ export function useSessionLabel({
   );
   return {
     sessionId,
-    ownerResolved: workspaceId !== "" || owner.data !== undefined,
+    ownerResolved: resolvedWorkspaceId !== "",
     workspaceId: userDestination ? "" : resolvedWorkspaceId,
     ...alwaysOnParty(title, pending, alwaysOn),
     agentName: detail.data?.agent_name || agentName,
@@ -108,7 +110,8 @@ function alwaysOnParty(
   pending: boolean | undefined,
   alwaysOn: ReportAgent | null
 ): Pick<SessionMessageParty, "title" | "pending" | "alwaysOn"> {
-  if (alwaysOn) return { title: alwaysOn.label, alwaysOn };
+  // The cached agent list can still name a deleted session as its main.
+  if (alwaysOn && (pending || title !== null)) return { title: alwaysOn.label, alwaysOn };
   return pending ? { title, pending } : { title };
 }
 

@@ -6,9 +6,9 @@ import { sessionBusyInputLogic } from "./session-busy-input-store";
 import type { SessionComposerSubmission } from "./use-session-composer-state";
 import {
   composeQuotedPrompt,
-  copySessionText,
   describeQueuedPromptRefusal,
   findUnconfirmedSend,
+  offerQueuedEditCopy,
   oppositeSessionBusyInputMode,
   sessionBusyInputRefusalFromError,
   splitQuotedPrompt,
@@ -49,13 +49,7 @@ function reportRefusedEdit(reason: string, annotation: string, original: string)
     toast.error(reason);
     return;
   }
-  // A refetch may already have closed the editor. Keep the annotation available
-  // without adding the entry to an operator draft or copying terminal context.
-  toast.error(reason, {
-    action: { label: "Copy edit", onClick: () => void copySessionText(annotation, "Edit") },
-    closeButton: true,
-    duration: Number.POSITIVE_INFINITY,
-  });
+  offerQueuedEditCopy(reason, annotation);
 }
 
 export function useSessionBusyInputActions({

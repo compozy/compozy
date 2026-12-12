@@ -12,6 +12,7 @@ import {
   type SessionMessageBodyTone,
 } from "./session-message-frame";
 import {
+  canOpenSessionParty,
   sessionPartyMark,
   sessionPartyPhrase,
   type SessionMessageOpen,
@@ -116,7 +117,7 @@ export function SessionReplyCard({
           >
             <Scissors aria-hidden="true" className="size-3 text-faint" />
             Reply truncated
-            {target.title !== null && onOpenTarget ? (
+            {canOpenSessionParty(target) && onOpenTarget ? (
               <>
                 <span aria-hidden="true">·</span>
                 <Button

@@ -7343,8 +7343,87 @@ describe("SessionThread composer running semantics", () => {
       "Edit this queued prompt."
     );
     expect(onReplaceQueuedPrompt).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
     // Without a replace handler the edit verb is absent, never disabled.
     expect(screen.getByTestId("composer-queued-edit")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["cleared", "This message is no longer in the queue."],
+    ["dispatching", "This message is already sending."],
+  ])(
+    "Should offer a changed annotation once when the last row is %s before Save",
+    async (status, reason) => {
+      const user = userEvent.setup();
+      const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      onTestFinished(() => write.mockRestore());
+      const quote = buildTerminalQuote({
+        terminalId: "term-4f21c9a03b7e",
+        fromLine: 1,
+        lines: ["FAIL"],
+      });
+      const row = {
+        id: "inq-1",
+        owner: null,
+        position: 1,
+        text: composeQuotedPrompt("Review", quote),
+      };
+      const controls = {
+        onReplaceQueuedPrompt: vi.fn(),
+        onSteerQueuedPrompt: vi.fn(),
+        onRemoveQueuedPrompt: vi.fn(),
+      };
+      const view = renderComposerRerenderable({ ...controls, queuedPrompts: [row] });
+      await setComposerText("Keep this draft");
+      await user.click(await screen.findByTestId("composer-queued-edit"));
+      const editor = screen.getByTestId("composer-queued-editor");
+      expect(editor).toHaveValue("Review");
+      await user.clear(editor);
+      await user.type(editor, "Review the failure");
+
+      view.rerender({
+        ...controls,
+        queuedPrompts: status === "dispatching" ? [{ ...row, status }] : [],
+      });
+      expect(screen.queryByTestId("composer-queued-editor")).toBeNull();
+      view.rerender({ ...controls, queuedPrompts: [] });
+      expect(screen.queryByTestId("composer-queued-prompts")).toBeNull();
+      expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        reason,
+        expect.objectContaining({ action: expect.objectContaining({ label: "Copy edit" }) })
+      );
+      expect(write).not.toHaveBeenCalled();
+      vi.mocked(toast.error).mock.calls[0]?.[1]?.action?.onClick();
+      await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure"));
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it("Should discard an untouched edit silently and scope changed edits to their session", async () => {
+    const user = userEvent.setup();
+    const row = { id: "inq-1", owner: null, position: 1, text: "Review this" };
+    const controls = {
+      onReplaceQueuedPrompt: vi.fn(),
+      onSteerQueuedPrompt: vi.fn(),
+      onRemoveQueuedPrompt: vi.fn(),
+    };
+    const view = renderComposerRerenderable({ ...controls, queuedPrompts: [row] });
+    await user.click(await screen.findByTestId("composer-queued-edit"));
+    view.rerender({ ...controls, queuedPrompts: [] });
+    expect(toast.error).not.toHaveBeenCalled();
+
+    view.rerender({ ...controls, queuedPrompts: [row] });
+    await user.click(await screen.findByTestId("composer-queued-edit"));
+    await user.type(screen.getByTestId("composer-queued-editor"), " privately");
+    view.rerender({
+      ...controls,
+      sessionId: "sess-other",
+      queuedPrompts: [{ ...row, text: "Other session" }],
+    });
+    expect(screen.queryByTestId("composer-queued-editor")).toBeNull();
+    expect(screen.getByTestId("composer-queued-preview")).toHaveTextContent("Other session");
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("Should hand an edit refused as entry_dispatching to the composer as a fresh draft", async () => {

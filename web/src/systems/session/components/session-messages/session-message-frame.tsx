@@ -16,6 +16,7 @@ import {
 import {
   DELETED_SESSION_LABEL,
   SESSION_MESSAGE_FRAME_CLASS,
+  canOpenSessionParty,
   type SessionMessageOpen,
   type SessionMessageParty,
 } from "./session-message-party";
@@ -65,7 +66,7 @@ export function SessionMessagePartyLabel({
         >
           {DELETED_SESSION_LABEL}
         </span>
-      ) : onOpen ? (
+      ) : onOpen && canOpenSessionParty(party) ? (
         <Button
           type="button"
           variant="link"

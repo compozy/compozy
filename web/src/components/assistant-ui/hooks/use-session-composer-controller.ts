@@ -129,9 +129,8 @@ export function useSessionComposerController({
     canPrompt,
     draftTextLength: trimmedComposerText.length,
     hasQueueHandler: Boolean(onQueuePrompt),
-    hasQueuedStrip:
-      (queuedPrompts.length > 0 || unconfirmedSends.length > 0) &&
-      Boolean(onRemoveQueuedPrompt && onSteerQueuedPrompt),
+    // The strip must observe the last row leaving to recover an interrupted edit.
+    hasQueuedStrip: Boolean(onRemoveQueuedPrompt && onSteerQueuedPrompt),
     hasStagedQuote: Boolean(stagedQuote),
     hasSteerHandler: Boolean(onSteerPrompt),
     isBusyInputPending,
@@ -290,6 +289,7 @@ export function useSessionComposerController({
       quoteSlot,
       runtimeControl,
       sessionId,
+      sessionKey,
       unconfirmedSends,
     },
   };

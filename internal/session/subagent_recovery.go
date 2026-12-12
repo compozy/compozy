@@ -203,20 +203,22 @@ func (s *subagentService) inFlight(id string) bool {
 // recoverNative settles the unfinalized native rows of one parent turn.
 func (s *subagentService) recoverNative(ctx context.Context, rows []store.SessionSubagent) error {
 	parent, turn := rows[0].ParentSessionID, rows[0].ParentTurnID
+	if active, err := s.nativeTurnActive(ctx, parent, turn); err != nil || active {
+		return err
+	}
+	calls, err := s.readNativeReplay(ctx, rows, true)
+	if err != nil {
+		return err
+	}
 	unlock := s.lock(parent)
-	snap, err := s.runtime.Snapshot(ctx, parent)
-	if err != nil && !errors.Is(err, ErrSessionNotFound) {
+	if active, err := s.nativeTurnActive(ctx, parent, turn); err != nil || active {
 		unlock()
 		return err
 	}
-	if snap.Active && snap.TurnID == turn {
-		unlock()
-		return nil
-	}
-	// Committed tool results and task evidence win over interruption; a row
-	// they settled makes the interrupt below a no-op.
-	err = s.replayNativeTurn(ctx, rows, true)
-	for _, row := range rows {
+	// Only rows still owned by this turn may be interrupted. The store skips
+	// those settled by the committed tool results and task evidence.
+	current, err := s.applyNativeReplay(ctx, rows, calls)
+	for _, row := range current {
 		if err == nil {
 			err = s.finalizeInterruptedNative(ctx, row)
 		}
@@ -229,6 +231,61 @@ func (s *subagentService) recoverNative(ctx context.Context, rows []store.Sessio
 		return err
 	}
 	return s.OnChildSettled(ctx, parent)
+}
+
+func (s *subagentService) nativeTurnActive(ctx context.Context, parent, turn string) (bool, error) {
+	snap, err := s.runtime.Snapshot(ctx, parent)
+	if errors.Is(err, ErrSessionNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("session: check native parent turn %q: %w", turn, err)
+	}
+	return snap.Active && snap.TurnID == turn, nil
+}
+
+func (s *subagentService) replayNativeResults(ctx context.Context, rows []store.SessionSubagent) error {
+	calls, err := s.readNativeReplay(ctx, rows, false)
+	if err != nil {
+		return err
+	}
+	unlock := s.lock(rows[0].ParentSessionID)
+	defer unlock()
+	_, err = s.applyNativeReplay(ctx, rows, calls)
+	return err
+}
+
+// The caller holds the parent lock. A stop or a later run may have changed
+// ownership or settled the row while the transcript was being read.
+func (s *subagentService) applyNativeReplay(
+	ctx context.Context, rows []store.SessionSubagent, calls map[string]*nativeReplayCall,
+) ([]store.SessionSubagent, error) {
+	var replayed []store.SessionSubagent
+	var errs []error
+	for _, row := range rows {
+		call := calls[row.ProviderToolCallID]
+		if store.IsSubagentStatusTerminal(row.Status) && len(call.tasks) == 0 {
+			continue
+		}
+		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
+		if errors.Is(err, store.ErrSubagentNotFound) {
+			continue
+		}
+		if err == nil && !sameNativeReplayRow(&current, &row) {
+			continue
+		}
+		if err == nil {
+			err = s.replayNativeCall(ctx, current, call)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("session: replay native row %s: %w", row.ID, err))
+			continue
+		}
+		if !store.IsSubagentStatusTerminal(current.Status) {
+			replayed = append(replayed, current)
+		}
+	}
+	return replayed, errors.Join(errs...)
 }
 
 func (s *subagentService) recoverWakes(ctx context.Context) error {
@@ -297,6 +354,9 @@ func (s *subagentService) recoverSentWake(
 	// Dispatch releases the parent lock before submission. Only a snapshot taken
 	// after reading the sent receipt can identify the turn that consumed it.
 	snap, err := s.runtime.Snapshot(ctx, wake.ParentSessionID)
+	if errors.Is(err, ErrSessionNotFound) {
+		return s.OnParentStopped(ctx, wake.ParentSessionID)
+	}
 	if err != nil {
 		return fmt.Errorf("session: read parent turn for wake %q: %w", wake.WakeMessageID, err)
 	}

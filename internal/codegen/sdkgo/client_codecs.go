@@ -20,15 +20,16 @@ func renderClientCodecs(g *typeGenerator, origin ClientPromptOrigin) []*jen.Stat
 }
 
 func renderOriginVariant(kind string, includeTitle bool) *jen.Statement {
+	const jsonTagKey = "json"
 	fields := []jen.Code{
-		jen.Id("Kind").String().Tag(map[string]string{"json": "kind"}),
-		jen.Id("Provenance").String().Tag(map[string]string{"json": "provenance"}),
+		jen.Id("Kind").String().Tag(map[string]string{jsonTagKey: "kind"}),
+		jen.Id("Provenance").String().Tag(map[string]string{jsonTagKey: "provenance"}),
 	}
 	values := []jen.Code{jen.Id("m").Dot("Kind"), jen.Id("m").Dot("Provenance")}
 	if includeTitle {
 		fields = append(
 			fields,
-			jen.Id("TitleAtSend").String().Tag(map[string]string{"json": "title_at_send,omitempty"}),
+			jen.Id("TitleAtSend").String().Tag(map[string]string{jsonTagKey: "title_at_send,omitempty"}),
 		)
 		values = append(values, jen.Id("m").Dot("TitleAtSend"))
 	}

@@ -140,14 +140,8 @@ func (h *HostAPIHandler) hostAPIPromptOrigin(
 	if err != nil {
 		return nil, err
 	}
-	if found && origin != nil {
-		if params.ExtensionNotice && origin.IsExtension() && origin.InvocationSessionID == sender.ID &&
-			origin.Provenance == acp.ExtensionPromptOrigin(invocation.instance.Name).Provenance {
-			return origin, nil
-		}
-		if !params.ExtensionNotice && origin.IsSessionMessage() && origin.SessionID == sender.ID {
-			return origin, nil
-		}
+	if found && hostAPIPromptReplayMatches(origin, sender.ID, invocation.instance.Name, params.ExtensionNotice) {
+		return origin, nil
 	}
 	// A tool-triggered notice still goes through the invoking session's delivery policy.
 	origin, err = manager.SessionMessageOrigin(ctx, session.MessageOriginRequest{
@@ -162,6 +156,14 @@ func (h *HostAPIHandler) hostAPIPromptOrigin(
 	notice := acp.ExtensionPromptOrigin(invocation.instance.Name)
 	notice.InvocationSessionID, notice.Hop = sender.ID, origin.Hop
 	return notice, nil
+}
+
+func hostAPIPromptReplayMatches(origin *acp.PromptOriginMeta, senderID, extensionName string, notice bool) bool {
+	if notice {
+		return origin.IsExtension() && origin.InvocationSessionID == senderID &&
+			origin.Provenance == acp.ExtensionPromptOrigin(extensionName).Provenance
+	}
+	return origin.IsSessionMessage() && origin.SessionID == senderID
 }
 
 func hostAPIPromptRPCError(err error) error {

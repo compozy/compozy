@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
 
 import { SubagentNavigationContext } from "@/systems/session/contexts/session-subagents-context-value";
+import { sessionOwnerKeys } from "@/systems/session/lib/query-options";
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import {
@@ -612,6 +613,68 @@ describe("useSessionLabel", () => {
     stubDetailReads({ [SENDER_ID]: sessionDetail(SENDER_ID, "Billing refactor · PR split") });
   });
 
+  it("Should open a resolved User sender and drop the link when the owner disappears", async () => {
+    const client = new QueryClient();
+    const openSession = vi.fn();
+    let deleted = false;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://x");
+      if (url.pathname.endsWith("/owner") && !deleted) {
+        return Response.json({ session_id: SENDER_ID, workspace_id: "" });
+      }
+      if (decodeURIComponent(url.pathname) === `/api/workspaces/@user/sessions/${SENDER_ID}`) {
+        const { session } = sessionDetail(SENDER_ID, "Personal review");
+        return Response.json({ session: { ...session, workspace_id: "" } });
+      }
+      return Response.json({ error: "Session not found" }, { status: 404 });
+    });
+
+    function IncomingMessage() {
+      const party = useSessionLabel({
+        sessionId: SENDER_ID,
+        workspaceId: "",
+        currentWorkspaceId: WS,
+        agentName: "claude",
+        titleAtSend: "Refactor billing",
+      });
+      const onOpen = useSessionMessageOpen();
+      return (
+        <SessionMessageCard
+          sender={party}
+          delivery="steered"
+          replyRequested
+          timestampMs={AT}
+          onOpenSender={onOpen}
+        >
+          Check the retry budget.
+        </SessionMessageCard>
+      );
+    }
+
+    render(
+      <QueryClientProvider client={client}>
+        <UIProvider>
+          <SubagentNavigationContext value={{ openSession }}>
+            <IncomingMessage />
+          </SubagentNavigationContext>
+        </UIProvider>
+      </QueryClientProvider>
+    );
+    expect(screen.getByText("Refactor billing")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Personal review" }), {
+      metaKey: true,
+    });
+    expect(openSession).toHaveBeenCalledWith(
+      { sessionId: SENDER_ID, agentName: "claude", workspaceId: "" },
+      { newWindow: true }
+    );
+    deleted = true;
+    await client.invalidateQueries({ queryKey: sessionOwnerKeys.detail(SENDER_ID) });
+    expect(await screen.findByText("a deleted session")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("Should name an always-on agent's current main by the agent, not its session (UT-080)", async () => {
     alwaysOn.instances = [
       agentInstanceFixture({
@@ -718,6 +781,14 @@ describe("useSessionLabel", () => {
   });
 
   it("Should read a 404 as a deleted session (UT-063)", async () => {
+    alwaysOn.instances = [
+      agentInstanceFixture({
+        id: "ainst-1",
+        agent_name: INSTANCE_AGENT,
+        label: "Triage Lead",
+        main_session_id: "sess-gone",
+      }),
+    ];
     const { result } = renderHook(
       () =>
         useSessionLabel({
@@ -802,6 +873,29 @@ describe("useSessionLabel", () => {
 });
 
 describe("SessionReplyCard", () => {
+  it("Should keep the answer readable without title or full-turn links until the owner resolves", () => {
+    const onOpenTarget = vi.fn();
+    const user = { ...target, workspaceId: "", ownerResolved: true };
+    const reply = (party: SessionMessageParty) => (
+      <SessionReplyCard
+        target={party}
+        outcome="completed"
+        text="Per job."
+        truncated
+        timestampMs={AT}
+        onOpenTarget={onOpenTarget}
+      />
+    );
+    const { rerender } = render(reply({ ...user, ownerResolved: false }), { wrapper });
+    expect(screen.getByText("Billing reviewer")).toBeVisible();
+    expect(screen.getByText("Per job.")).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    rerender(reply(user));
+    fireEvent.click(screen.getByRole("button", { name: "Read the full turn" }));
+    expect(onOpenTarget).toHaveBeenCalledWith(user, { newWindow: false });
+    rerender(reply({ ...user, title: null }));
+    expect(screen.queryByRole("button")).toBeNull();
+  });
   it("Should show the outcome word and the answer, with a truncation note (UT-066)", () => {
     render(
       <SessionReplyCard
@@ -968,6 +1062,19 @@ describe("SessionSentCard", () => {
     reply: "waiting",
     timestampMs: AT,
   };
+
+  it("Should keep a fallback session ID readable without opening an unknown workspace", () => {
+    const unresolved = {
+      ...target,
+      workspaceId: "",
+      title: target.sessionId,
+      ownerResolved: false,
+    };
+    render(<SessionSentCard {...base} target={unresolved} onOpenTarget={vi.fn()} />, { wrapper });
+    expect(screen.getByText(target.sessionId)).toBeVisible();
+    expect(screen.queryByRole("button", { name: target.sessionId })).toBeNull();
+    expect(screen.getByText("Waiting for reply")).toBeVisible();
+  });
 
   it.each([
     ["waiting", "Waiting for reply", "Sent to Billing reviewer, waiting for reply"],

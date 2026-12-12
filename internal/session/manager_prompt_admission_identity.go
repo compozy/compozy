@@ -200,17 +200,19 @@ func promptAdmissionFingerprintVersion(
 		AttachmentIDs:    attachmentIdentities,
 	}
 	if version == sessionPromptFingerprintVersion {
-		canonical.Actor = "operator"
-		if req.meta.Origin.IsComponent() {
+		switch {
+		case req.meta.Origin.IsComponent():
 			canonical.Actor = req.meta.Origin.Provenance
 			canonical.AuthoredText = req.authoredMessage
-		} else if req.meta.Origin.IsExtension() {
+		case req.meta.Origin.IsExtension():
 			canonical.Actor = store.ExtensionPromptActor(
 				req.meta.Origin.Provenance,
 				req.meta.Origin.InvocationSessionID,
 			)
-		} else if req.meta.Origin.IsSessionMessage() {
+		case req.meta.Origin.IsSessionMessage():
 			canonical.Actor = req.meta.Origin.Kind + ":" + req.meta.Origin.SessionID
+		default:
+			canonical.Actor = "operator"
 		}
 		canonical.NotifyOnComplete = new(req.notifyOnComplete)
 		if req.meta.Origin != nil {

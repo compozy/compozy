@@ -313,20 +313,11 @@ type nativeReplayCall struct {
 	tasks      []NativeSubagentEvent
 }
 
-// replayNativeTurn applies a parent turn's committed native evidence to that
-// turn's rows before recovery classifies them: the ledger commits before
-// projection, so a crash between them leaves the evidence only in the
-// transcript. It pages through the turn once for all rows and exhausts it
-// before applying anything. With toolResults, a foreground call's own tool
-// result settles its row first, as on the live path, so its full answer wins
-// over the shorter task summary; a task summary settles a foreground row only
-// when no tool result was committed, since none can arrive after the turn.
-func (s *subagentService) replayNativeTurn(
+// readNativeReplay exhausts the transcript once per group before any projection.
+// Recorder access can wait on stop finalization, which needs the parent lock.
+func (s *subagentService) readNativeReplay(
 	ctx context.Context, rows []store.SessionSubagent, toolResults bool,
-) error {
-	if len(rows) == 0 {
-		return nil
-	}
+) (map[string]*nativeReplayCall, error) {
 	parent, turn, workspace := rows[0].ParentSessionID, rows[0].ParentTurnID, rows[0].WorkspaceID
 	if !toolResults {
 		turn = ""
@@ -343,7 +334,7 @@ func (s *subagentService) replayNativeTurn(
 	for {
 		events, err := s.runtime.NativeTurnEvents(ctx, parent, turn, types, after, nativeTaskReplayEventPage)
 		if err != nil {
-			return err
+			return nil, fmt.Errorf("session: read native replay for parent %q: %w", parent, err)
 		}
 		for _, stored := range events {
 			ev, ok, err := NativeSubagentEventFromStored(workspace, stored)
@@ -357,31 +348,33 @@ func (s *subagentService) replayNativeTurn(
 		}
 		next := events[len(events)-1].Sequence
 		if next <= after {
-			return fmt.Errorf("session: native task replay cursor did not advance past %d", after)
+			return nil, fmt.Errorf("session: native task replay cursor did not advance past %d", after)
 		}
 		after = next
 	}
-	var errs []error
-	for _, row := range rows {
-		if err := s.replayNativeCall(ctx, row, calls[row.ProviderToolCallID]); err != nil {
-			errs = append(errs, fmt.Errorf("session: replay native row %s: %w", row.ID, err))
-		}
-	}
-	return errors.Join(errs...)
+	return calls, nil
 }
 
+func sameNativeReplayRow(current, listed *store.SessionSubagent) bool {
+	if current.Origin != store.SubagentOriginProviderNative || current.ParentSessionID != listed.ParentSessionID ||
+		current.ProviderToolCallID != listed.ProviderToolCallID || current.ParentTurnID != listed.ParentTurnID ||
+		current.Status != listed.Status {
+		return false
+	}
+	// A later run can finish with the same outcome. Unrelated progress edits do not change ownership.
+	if current.SettledAt == nil || listed.SettledAt == nil {
+		return current.SettledAt == listed.SettledAt
+	}
+	return current.SettledAt.Equal(*listed.SettledAt)
+}
+
+// A foreground tool result carries the full answer and takes precedence over task summaries.
 func (s *subagentService) replayNativeCall(
 	ctx context.Context, row store.SessionSubagent, call *nativeReplayCall,
 ) error {
-	if call.result != nil {
-		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
-		if err != nil {
+	if call.result != nil && !store.IsSubagentStatusTerminal(row.Status) {
+		if _, err := s.finalizeNativeToolResult(ctx, row, *call.result, call.background); err != nil {
 			return err
-		}
-		if !store.IsSubagentStatusTerminal(current.Status) {
-			if _, err := s.finalizeNativeToolResult(ctx, current, *call.result, call.background); err != nil {
-				return err
-			}
 		}
 	}
 	for _, ev := range call.tasks {
@@ -461,9 +454,7 @@ func (s *subagentService) recoverNativeResults(ctx context.Context) error {
 			return err
 		}
 		for _, turn := range groupNativeReplayRows(rows, false) {
-			unlock := s.lock(turn[0].ParentSessionID)
-			err := s.replayNativeTurn(ctx, turn, false)
-			unlock()
+			err := s.replayNativeResults(ctx, turn)
 			s.recoveryResult(ctx, turn[0].ParentSessionID, "native_result", err)
 		}
 		if len(rows) < nativeTaskReplayRowPage {

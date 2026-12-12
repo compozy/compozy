@@ -3016,6 +3016,79 @@ func TestSubagentWakeFailureLimit(t *testing.T) {
 // Invariant: interrupted native work stops contributing live children, and terminal-first calls produce results.
 // Owner: session native lifecycle and recovery.
 func TestSubagentNativeRecoveryEdges(t *testing.T) {
+	for _, tc := range []struct {
+		name, resumeTurn string
+		resultsOnly      bool
+	}{
+		{name: "Should let stop finish and preserve a newer turn during native recovery", resumeTurn: "next-turn"},
+		{name: "Should preserve a resumed run while replaying the previous result", resumeTurn: "turn", resultsOnly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, r := newSubagentTestService(t)
+			launch := NativeSubagentEvent{
+				WorkspaceID: "ws", ParentTurnID: "turn", ProviderToolCallID: "native", ToolName: "Agent",
+			}
+			if err := s.OnNativeToolEvent(ctx, "parent", launch); err != nil {
+				t.Fatal(err)
+			}
+			if tc.resultsOnly {
+				launch.Status = store.SubagentStatusCompleted
+				if err := s.OnNativeToolEvent(ctx, "parent", launch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			id := subagentID("parent", "native")
+			rows := []store.SessionSubagent{db.rows[id]}
+			snap := r.snapshots["parent"]
+			snap.TurnID = tc.resumeTurn
+			r.snapshots["parent"] = snap
+			event := acp.AgentEvent{Type: acp.EventTypeNativeTask, TurnID: "turn", ToolCallID: "native"}.WithNativeTask(
+				&acp.NativeTaskObservation{Kind: acp.NativeTaskKindState, TaskID: "native", ToolCallID: "native",
+					Status: acp.NativeTaskStatusCompleted, Summary: new("previous run")})
+			content, err := transcript.MarshalAgentEvent(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.nativeTasks = []store.SessionEvent{{Sequence: 1, TurnID: "turn", Type: event.Type, Content: content}}
+			// Model a recorder that cannot return until the parent lifecycle callback finishes.
+			r.beforeNativeRead = func() {
+				done := make(chan error, 1)
+				go func() {
+					if !tc.resultsOnly {
+						if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+							done <- err
+							return
+						}
+					}
+					resume := nativeTaskEvent("native", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+					resume.ParentTurnID, resume.At = tc.resumeTurn, s.now().Add(time.Second)
+					done <- s.OnNativeToolEvent(ctx, "parent", resume)
+				}()
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Fatal(err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("native replay blocked parent lifecycle while waiting for the transcript")
+				}
+			}
+			if tc.resultsOnly {
+				err = s.recoverNativeResults(ctx)
+			} else {
+				err = s.recoverNative(ctx, rows)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := db.rows[id]; r.nativeTurnReads != 1 || got.Status != store.SubagentStatusRunning ||
+				got.ParentTurnID != tc.resumeTurn || got.Result != nil || got.SettledAt != nil {
+				t.Fatalf("stale recovery changed the live run: %+v, reads = %d", got, r.nativeTurnReads)
+			}
+		})
+	}
 	// Invariant: one row's projection failure does not stop independent rows or hide its error.
 	t.Run("Should apply independent native rows after a replay failure", func(t *testing.T) {
 		t.Parallel()
@@ -3042,7 +3115,7 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 		}
 		failure := errors.New("row read unavailable")
 		s.store = &countingNativeSubagentStore{SubagentStore: db, failID: rows[0].ID, lookupErr: failure}
-		if err := s.replayNativeTurn(t.Context(), rows, false); !errors.Is(err, failure) ||
+		if err := s.replayNativeResults(t.Context(), rows); !errors.Is(err, failure) ||
 			!strings.Contains(err.Error(), rows[0].ID) {
 			t.Fatalf("replay error = %v, want the failed row and original cause", err)
 		}
@@ -3919,6 +3992,33 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 }
 
 func TestSubagentRecoveryIsolation(t *testing.T) {
+	t.Run("Should dispose a sent wake when its parent disappears before the second snapshot", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		if err := s.OnWakeDispatched(t.Context(), "parent", wake.WakeMessageID); err != nil {
+			t.Fatal(err)
+		}
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "wake-turn"},
+		}
+		r.afterSnapshot = func(snap subagentSnapshot) {
+			if snap.Info.ID == "parent" {
+				r.mu.Lock()
+				delete(r.snapshots, "parent")
+				r.mu.Unlock()
+			}
+		}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateCanceled ||
+			db.rows[row.ID].Delivery != store.SubagentDeliveryDisposed || len(r.queues) != 0 {
+			t.Fatalf("orphan delivery = %+v, wake = %+v, queues = %v", db.rows[row.ID], db.wakes, r.queues)
+		}
+	})
 	t.Run("Should keep a wake dispatched when its turn starts before recovery reads the receipt", func(t *testing.T) {
 		t.Parallel()
 		s, db, r := newSubagentTestService(t)

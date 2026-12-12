@@ -1,6 +1,6 @@
 import { Trash2 } from "@compozy/ui/icons";
 import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { Button, Spinner, toast } from "@compozy/ui";
@@ -14,6 +14,7 @@ import {
   type QueuedPrompt,
   type QueuedPromptEditOutcome,
 } from "../lib/queued-prompt";
+import { offerQueuedEditCopy } from "../lib/session-copy";
 import { splitQuotedPrompt } from "../lib/session-terminal-quote-prompt";
 import type { UnconfirmedSend } from "../lib/session-unconfirmed-send";
 import { SessionQueueEditingRow } from "./session-queue-strip-editor";
@@ -53,12 +54,26 @@ export interface SessionQueueStripProps {
  * row verbs are absent whenever the strip is not idle.
  */
 type StripMode =
-  | { kind: "idle" }
-  | { kind: "editing"; id: string; text: string; saving: boolean }
+  | { kind: "idle"; recovery?: { reason: string; annotation: string } }
+  | { kind: "editing"; id: string; original: string; text: string; saving: boolean }
   | { kind: "confirming-clear"; ids: string[] }
   | { kind: "clearing" };
 
 const IDLE: StripMode = { kind: "idle" };
+
+function interruptedEdit(
+  edit: Extract<StripMode, { kind: "editing" }>,
+  prompts: QueuedPrompt[]
+): StripMode {
+  // A pending Save owns its own refusal, recovery or handoff to the composer.
+  if (edit.saving || edit.text.trim() === edit.original.trim()) return IDLE;
+  const row = prompts.find(prompt => prompt.id === edit.id);
+  const reason =
+    row?.status === "dispatching"
+      ? "This message is already sending."
+      : "This message is no longer in the queue.";
+  return { kind: "idle", recovery: { reason, annotation: edit.text } };
+}
 
 function SessionQueueHeader({
   count,
@@ -284,18 +299,25 @@ export function SessionQueueStrip({
   const staleConfirmation =
     mode.kind === "confirming-clear" &&
     (mode.ids.length !== queuedCount || mode.ids.some((id, index) => id !== queuedIds[index]));
-  if (staleConfirmation || (mode.kind === "editing" && !editing)) setMode(IDLE);
+  if (staleConfirmation) setMode(IDLE);
+  if (mode.kind === "editing" && !editing) setMode(interruptedEdit(mode, prompts));
+  const recovery = mode.kind === "idle" ? mode.recovery : undefined;
+  useEffect(() => {
+    if (recovery) offerQueuedEditCopy(recovery.reason, recovery.annotation);
+  }, [recovery]);
   if (prompts.length === 0 && unconfirmedSends.length === 0) return null;
 
   const handleEditRequested = (prompt: QueuedPrompt) => {
     if (!idle || disabled || !canEditQueuedPrompt(prompt)) return;
     // The editor holds the annotation only; the terminal-context envelope
     // (when any) rides back unchanged on save.
+    const { annotation } = splitQuotedPrompt(prompt.text);
     setMode({
       id: prompt.id,
       kind: "editing",
       saving: false,
-      text: splitQuotedPrompt(prompt.text).annotation,
+      original: annotation,
+      text: annotation,
     });
   };
 

@@ -16,6 +16,7 @@ export {
   type QueuedPromptStatus,
 } from "./lib/queued-prompt";
 export { queuedPromptPreview, type QueuedPromptPreview } from "./lib/queued-prompt-preview";
+export { offerQueuedEditCopy } from "./lib/session-copy";
 export {
   beginUnconfirmedRetry,
   findUnconfirmedSend,
