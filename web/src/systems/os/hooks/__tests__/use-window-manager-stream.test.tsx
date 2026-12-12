@@ -436,6 +436,7 @@ describe("useWindowManagerStream", () => {
 
   it.each([
     "command reply",
+    "heartbeat during grace",
     "next command during fallback",
     "reply during fallback",
     "new fence during fallback",
@@ -523,6 +524,25 @@ describe("useWindowManagerStream", () => {
           return;
         }
         expect(read).not.toHaveBeenCalled();
+        if (scenario === "heartbeat during grace") {
+          read.mockReturnValueOnce(fallback.promise);
+          act(() =>
+            sockets[0]?.message({
+              type: "heartbeat",
+              workspace_id: binding.workspaceId,
+              revision: 0,
+            })
+          );
+          queryClient.setQueryData(key, snapshot(2));
+          trigger.commandCompleted({ commandId: "first" });
+          await act(async () => fallback.resolve(snapshot(0)));
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot(2));
+          await act(() => vi.advanceTimersByTimeAsync(55));
+          expect(onSnapshot).toHaveBeenCalledOnce();
+          expect(read).toHaveBeenCalledOnce();
+          expect(onError).not.toHaveBeenCalled();
+          return;
+        }
         if (scenario.endsWith("during fallback")) {
           await act(() => vi.advanceTimersByTimeAsync(55));
           expect(read).toHaveBeenCalledOnce();
@@ -617,7 +637,16 @@ describe("useWindowManagerStream", () => {
     }
   );
 
-  it.each(["retry", "event during resync", "heartbeat during resync"])(
+  const fallbackRecoveries = [
+    "retry",
+    "event during resync",
+    "heartbeat during resync",
+    "stale resync before retry",
+    "failed resync before retry",
+    "retry before stale resync",
+    "higher revision pending",
+  ] as const;
+  it.each(fallbackRecoveries)(
     "Should restore layout commands from a cached reply after a failed fallback (%s)",
     async recovery => {
       vi.useFakeTimers();
@@ -639,7 +668,9 @@ describe("useWindowManagerStream", () => {
       const { factory, sockets } = createSocketFactory();
       const failure = new Error("Layout temporarily unavailable");
       const read = vi.mocked(fetchWindowManagerSnapshot).mockRejectedValueOnce(failure);
-      const onSnapshot = vi.fn(() => runtime.setLoadError(null));
+      const onSnapshot = vi.fn<(value: WindowManagerSnapshot) => void>(() =>
+        runtime.setLoadError(null)
+      );
       const stream = renderHook(
         () =>
           useWindowManagerStream({
@@ -671,6 +702,9 @@ describe("useWindowManagerStream", () => {
         expect(runtime.getState().loadError).toBe(failure);
         expect(windowManagerCommandsAvailable(runtime.getState())).toBe(false);
 
+        if (recovery === "higher revision pending") {
+          act(() => sockets[0]?.message(rawEventFrame(3)));
+        }
         const resync = deferred<WindowManagerSnapshot>();
         if (recovery !== "retry") {
           read.mockReturnValueOnce(resync.promise);
@@ -686,7 +720,7 @@ describe("useWindowManagerStream", () => {
         queryClient.setQueryData(key, snapshot(2));
         trigger.commandCompleted({ commandId: "first" });
         const heartbeat = { type: "heartbeat", workspace_id: binding.workspaceId, revision: 2 };
-        if (recovery !== "retry") {
+        if (recovery === "event during resync" || recovery === "heartbeat during resync") {
           const frame = recovery === "event during resync" ? rawEventFrame(2) : heartbeat;
           act(() => sockets[0]?.message(frame));
           expect(read.mock.calls[1]?.[2]?.aborted).toBe(true);
@@ -695,6 +729,31 @@ describe("useWindowManagerStream", () => {
           expect(onSnapshot).toHaveBeenCalledTimes(2);
           await act(async () => resync.resolve(snapshot(0)));
           expect(queryClient.getQueryData(key)).toMatchObject({ revision: 2 });
+        } else if (recovery !== "retry") {
+          if (recovery === "retry before stale resync") {
+            await act(() => vi.advanceTimersByTimeAsync(500));
+            expect(onSnapshot).toHaveBeenCalledTimes(2);
+          }
+          if (recovery === "failed resync before retry") {
+            await act(async () => resync.reject(new Error("obsolete heartbeat read")));
+          } else {
+            await act(async () => resync.resolve(snapshot(0)));
+          }
+          expect(queryClient.getQueryData(key)).toMatchObject({ revision: 2 });
+          if (recovery === "higher revision pending") {
+            expect(onSnapshot).toHaveBeenCalledOnce();
+            expect(windowManagerCommandsAvailable(runtime.getState())).toBe(false);
+            read.mockResolvedValueOnce(snapshot(3));
+            await act(() => vi.advanceTimersByTimeAsync(500));
+            expect(read).toHaveBeenCalledTimes(3);
+            expect(onSnapshot).toHaveBeenCalledTimes(2);
+            expect(onSnapshot).toHaveBeenLastCalledWith(snapshot(3));
+            expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+            return;
+          }
+          expect(onSnapshot).toHaveBeenLastCalledWith(snapshot(2));
+          expect(runtime.getState().loadError).toBeNull();
+          expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
         }
         // An ordinary equal heartbeat must not publish a snapshot or consume a pending retry.
         act(() => sockets[0]?.message(heartbeat));

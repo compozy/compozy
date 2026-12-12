@@ -258,7 +258,9 @@ export function useWindowManagerStream({
         ) {
           return false;
         }
-        applySnapshot(current);
+        // A covering reply also settles the event retry or command grace. If a higher
+        // revision is pending, leave that refresh intact and still discard the stale read.
+        eventRefresh.acceptReply();
         return true;
       };
       void fetchWindowManagerSnapshot(workspaceId, profileId, request.controller.signal)

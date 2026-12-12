@@ -49,6 +49,7 @@ export function createWindowManagerEventRefresh(
 ) {
   let minimum = -1;
   let pendingCommandRevision = -1;
+  let publishedRevision = -1;
   let generation = 0;
   let stopped = false;
   let inFlight: AbortController | undefined;
@@ -73,6 +74,7 @@ export function createWindowManagerEventRefresh(
   function reset() {
     generation++;
     minimum = -1;
+    publishedRevision = -1;
     inFlight?.abort();
     inFlight = undefined;
     clearRetry();
@@ -84,6 +86,7 @@ export function createWindowManagerEventRefresh(
     if (snapshot.revision >= pendingCommandRevision) cancelGrace();
     try {
       snapshots.apply(snapshot);
+      publishedRevision = snapshot.revision;
     } catch (cause) {
       // Applying the layout failed. Only a reconnect fence can repair it (#1543).
       snapshots.recover(
@@ -97,9 +100,9 @@ export function createWindowManagerEventRefresh(
     const cached = snapshots.current();
     if (!cached || cached.workspaceId !== binding.workspaceId || cached.revision < minimum)
       return false;
-    // Command replies write Query directly. They still need the stream's
-    // success notification to recover hydration after a failed fallback.
-    apply(cached);
+    // A heartbeat reread and an event refresh can observe the same command reply.
+    // Publish it once to recover hydration, even if the retry timer won the race.
+    if (cached.revision !== publishedRevision) apply(cached);
     return true;
   }
 
