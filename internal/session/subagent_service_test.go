@@ -793,7 +793,7 @@ func TestSubagentDelegate(t *testing.T) {
 			req.Mode = "wait"
 			req.Timeout = time.Second
 			row := requireSubagent(t, s, req)
-			if !row.WaitTimedOut || db.rows[row.ID].WakePolicy != "always" {
+			if !row.WaitTimedOut || db.rows[row.ID].WakePolicy != store.SubagentWakePolicyAlways {
 				t.Fatal(row)
 			}
 		})
@@ -839,12 +839,12 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 	}
 	t.Run("Should apply wake policy and disposition UT-022 UT-024 UT-025 UT-026", func(t *testing.T) {
 		t.Parallel()
-		row := store.SessionSubagent{WakePolicy: "always", ParentTurnID: "turn", Delivery: "none"}
+		row := store.SessionSubagent{WakePolicy: store.SubagentWakePolicyAlways, ParentTurnID: "turn", Delivery: "none"}
 		parent := subagentSnapshot{Info: &Info{State: StateActive}, TurnID: "turn", Active: true}
 		if planSubagentDelivery(row, parent, false) != "claim" || planSubagentDelivery(row, parent, true) != "pending" {
 			t.Fatal("async route")
 		}
-		row.WakePolicy = "settled_only"
+		row.WakePolicy = store.SubagentWakePolicySettledOnly
 		if planSubagentDelivery(row, parent, false) != "none" {
 			t.Fatal("wait route")
 		}
@@ -863,7 +863,7 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 	})
 	t.Run("Should steer only eligible batches UT-027 UT-057", func(t *testing.T) {
 		t.Parallel()
-		rows := []store.SessionSubagent{{WakePolicy: "always"}}
+		rows := []store.SessionSubagent{{WakePolicy: store.SubagentWakePolicyAlways}}
 		parent := subagentSnapshot{Active: true, CanSteer: true}
 		if !canSteerSubagentWake(parent, rows) {
 			t.Fatal("missing steer")
@@ -873,11 +873,11 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 			t.Fatal("displaced user")
 		}
 		parent.UserSteer = false
-		rows[0].WakePolicy = "settled_only"
+		rows[0].WakePolicy = store.SubagentWakePolicySettledOnly
 		if canSteerSubagentWake(parent, rows) {
 			t.Fatal("wait steer")
 		}
-		rows[0].WakePolicy = "always"
+		rows[0].WakePolicy = store.SubagentWakePolicyAlways
 		parent.CanSteer = false
 		if canSteerSubagentWake(parent, rows) {
 			t.Fatal("unsupported steer")
@@ -2724,7 +2724,7 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 			Depth:              1,
 			Status:             "queued",
 			WorkState:          "working",
-			WakePolicy:         "always",
+			WakePolicy:         store.SubagentWakePolicyAlways,
 			Delivery:           "none",
 			PendingTask:        new("task"),
 			CreatedAt:          s.now().Add(-5 * time.Minute),
@@ -5001,8 +5001,9 @@ func TestRecoverFinalizesOrphanedDelegation(t *testing.T) {
 }
 
 func TestRecoverWakesParentAfterCallerCancellation(t *testing.T) {
-	for _, policy := range []string{store.SubagentWakePolicyAlways, store.SubagentWakePolicySettledOnly} {
-		t.Run("Should wake the parent after recovery cancellation with "+policy, func(t *testing.T) {
+	policies := []store.SubagentWakePolicy{store.SubagentWakePolicyAlways, store.SubagentWakePolicySettledOnly}
+	for _, policy := range policies {
+		t.Run("Should wake the parent after recovery cancellation with "+policy.String(), func(t *testing.T) {
 			t.Parallel()
 			s, db, r := newSubagentTestService(t)
 			row := orphanedDelegationRow()

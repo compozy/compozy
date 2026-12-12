@@ -3741,7 +3741,7 @@ func TestGlobalDBSubagentMigration(t *testing.T) {
 				IdempotencyKey:  "invalid",
 				Origin:          "invalid",
 				Depth:           1,
-				WakePolicy:      "always",
+				WakePolicy:      store.SubagentWakePolicyAlways,
 			},
 		); err == nil {
 			t.Fatal("missing origin check")
@@ -3756,7 +3756,7 @@ func TestGlobalDBSubagentMigration(t *testing.T) {
 				IdempotencyKey:  "foreign",
 				Origin:          "delegated",
 				Depth:           1,
-				WakePolicy:      "always",
+				WakePolicy:      store.SubagentWakePolicyAlways,
 			},
 		); err == nil {
 			t.Fatal("missing scoped parent foreign key")

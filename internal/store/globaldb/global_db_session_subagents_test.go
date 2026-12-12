@@ -66,7 +66,8 @@ func reserveSubagent(
 func reserveSubagentWithPolicy(
 	t *testing.T,
 	s store.SubagentStore,
-	workspace, parent, id, policy string,
+	workspace, parent, id string,
+	policy store.SubagentWakePolicy,
 	now time.Time,
 ) store.SessionSubagent {
 	t.Helper()
@@ -842,6 +843,59 @@ func TestGlobalDBSubagents(t *testing.T) {
 }
 
 func TestGlobalDBSubagentStateUpdates(t *testing.T) {
+	// Wake policy names remain text across SQLite and serialized subagent rows.
+	t.Run("Should round trip wake policies without defaulting an unknown name", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, at := subagentFixture(t)
+		for _, tc := range []struct {
+			policy store.SubagentWakePolicy
+			name   string
+		}{
+			{store.SubagentWakePolicyUnset, ""},
+			{store.SubagentWakePolicyAlways, "always"},
+			{store.SubagentWakePolicySettledOnly, "settled_only"},
+		} {
+			row := store.SessionSubagent{WakePolicy: tc.policy}
+			// Only the two named policies are permitted by the SQLite constraint.
+			if tc.name != "" {
+				row = reserveSubagentWithPolicy(t, db, workspace, parent, tc.name, tc.policy, at)
+				stored, err := db.SessionRepo.readQueries.GetSubagent(t.Context(), row.ID)
+				if err != nil || stored.WakePolicy != tc.name || row.WakePolicy != tc.policy {
+					t.Fatalf(
+						"stored policy = %q, decoded = %q, want %q, err = %v",
+						stored.WakePolicy,
+						row.WakePolicy,
+						tc.name,
+						err,
+					)
+				}
+				stored.WakePolicy = "unexpected"
+				if _, err := subagentFromSQL(&stored); err == nil || !strings.Contains(err.Error(), "unexpected") {
+					t.Fatalf("unknown stored policy error = %v", err)
+				}
+			}
+			data, err := json.Marshal(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var wire struct{ WakePolicy *string }
+			if err := json.Unmarshal(data, &wire); err != nil || wire.WakePolicy == nil || *wire.WakePolicy != tc.name {
+				t.Fatalf("serialized WakePolicy = %s, want %q, err = %v", data, tc.name, err)
+			}
+			var decoded store.SessionSubagent
+			if err := json.Unmarshal(data, &decoded); err != nil || decoded.WakePolicy != tc.policy {
+				t.Fatalf("decoded policy = %q, want %q, err = %v", decoded.WakePolicy, tc.name, err)
+			}
+		}
+		row := store.SessionSubagent{WakePolicy: store.SubagentWakePolicyAlways}
+		if err := json.Unmarshal([]byte(`{"WakePolicy":"unexpected"}`), &row); err == nil ||
+			row.WakePolicy != store.SubagentWakePolicyAlways {
+			t.Fatalf("unknown policy changed the row: policy = %q, err = %v", row.WakePolicy, err)
+		}
+		if _, err := json.Marshal(store.SessionSubagent{WakePolicy: store.SubagentWakePolicy(255)}); err == nil {
+			t.Fatal("serialized an invalid wake policy")
+		}
+	})
 	// Invariant: deleting a child stops its cached activity even if a stale observation arrives later.
 	t.Run("Should stop deleted children before counting or ordering settled delegations", func(t *testing.T) {
 		t.Parallel()
@@ -954,7 +1008,7 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 			priorError   *string
 			priorSettled *time.Time
 			wantError    string
-			wakePolicy   string
+			wakePolicy   store.SubagentWakePolicy
 			archived     bool
 		}{
 			{

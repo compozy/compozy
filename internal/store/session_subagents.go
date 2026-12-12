@@ -82,11 +82,52 @@ const (
 	SubagentDeliveryDisposed     = "disposed"
 )
 
-// Subagent wake policies.
+// SubagentWakePolicy controls when a delegation wakes its parent. Rows
+// carry the compact value while storage and serialized views use its name.
+type SubagentWakePolicy uint8
+
 const (
-	SubagentWakePolicyAlways      = "always"
-	SubagentWakePolicySettledOnly = "settled_only"
+	SubagentWakePolicyUnset SubagentWakePolicy = iota
+	SubagentWakePolicyAlways
+	SubagentWakePolicySettledOnly
 )
+
+var subagentWakePolicyNames = [...]string{"", "always", "settled_only"}
+
+func (p SubagentWakePolicy) String() string {
+	if int(p) >= len(subagentWakePolicyNames) {
+		return fmt.Sprintf("SubagentWakePolicy(%d)", uint8(p))
+	}
+	return subagentWakePolicyNames[p]
+}
+
+// ParseSubagentWakePolicy decodes a persisted name without defaulting unknown policies.
+func ParseSubagentWakePolicy(value string) (SubagentWakePolicy, error) {
+	for i, name := range subagentWakePolicyNames {
+		if name == value {
+			return SubagentWakePolicy(i), nil
+		}
+	}
+	return SubagentWakePolicyUnset, fmt.Errorf("store: invalid subagent wake policy %q", value)
+}
+
+// MarshalText preserves the string representation of WakePolicy in serialized rows.
+func (p SubagentWakePolicy) MarshalText() ([]byte, error) {
+	if int(p) >= len(subagentWakePolicyNames) {
+		return nil, fmt.Errorf("store: invalid subagent wake policy %d", p)
+	}
+	return []byte(p.String()), nil
+}
+
+// UnmarshalText accepts the same names as the store.
+func (p *SubagentWakePolicy) UnmarshalText(text []byte) error {
+	policy, err := ParseSubagentWakePolicy(string(text))
+	if err != nil {
+		return err
+	}
+	*p = policy
+	return nil
+}
 
 // Subagent wake batch states and routes.
 const (
@@ -142,6 +183,7 @@ type SessionSubagent struct {
 	TaskChars          int32
 	ResultTruncated    bool
 	ChildActivity      SubagentChildActivity
+	WakePolicy         SubagentWakePolicy
 	// PendingTask holds the child's first-prompt text from reserve until the
 	// first prompt is admitted (MarkFirstPromptAdmitted clears it), so boot
 	// recovery can re-admit it. NULL afterwards; the task then lives in the
@@ -158,7 +200,6 @@ type SessionSubagent struct {
 	Progress           string
 	Result             *string
 	Error              *string
-	WakePolicy         string
 	Delivery           string
 	WakeMessageID      *string
 	AcknowledgedTurnID string
