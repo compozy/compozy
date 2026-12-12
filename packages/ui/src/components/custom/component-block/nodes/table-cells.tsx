@@ -20,9 +20,9 @@ import type { BlockTone, TableCell, TableColumn } from "../types";
 
 export type TableAlignment = "left" | "center" | "right";
 const BAR_ALIGNMENT: Record<TableAlignment, string> = {
-  left: "justify-[left]",
+  left: "[justify-content:left]",
   center: "justify-center",
-  right: "justify-[right]",
+  right: "[justify-content:right]",
 };
 
 function DeltaChip({ value, format }: { value: number; format?: string }) {
