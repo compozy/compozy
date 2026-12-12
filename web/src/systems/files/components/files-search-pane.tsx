@@ -1,5 +1,4 @@
-import type { KeyboardEvent } from "react";
-import { useEffect, useId, useRef } from "react";
+import { useId } from "react";
 
 import {
   Button,
@@ -17,8 +16,8 @@ import { cn } from "@/lib/utils";
 
 import type { FileSearchFile, FileSearchMatch, FilesRootRef } from "../adapters/files-api";
 import { useFilesSearch } from "../hooks/use-files-search";
+import { useFilesSearchInput } from "../hooks/use-files-search-input";
 import { useFilesSearchPrefs, type FilesSearchOptions } from "../hooks/use-files-search-prefs";
-import { useSearchHistoryCursor } from "../hooks/use-search-history-cursor";
 import type { ViewerFindSeed } from "../lib/file-viewer-target";
 import { firstMatchedText } from "../lib/search-excerpt";
 import { splitGlobs } from "../lib/search-globs";
@@ -78,25 +77,7 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
   const prefs = useFilesSearchPrefs(root);
   const { options, setOptions } = prefs;
   const search = useFilesSearch(root, options);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const history = useSearchHistoryCursor(prefs.history, search.setDraft);
-
-  useEffect(() => {
-    if (focusToken === 0) return;
-    inputRef.current?.focus();
-    inputRef.current?.select();
-  }, [focusToken]);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      search.submit();
-      if (search.draft.trim()) prefs.recordQuery(search.draft);
-    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-      event.preventDefault();
-      history.step(event.key === "ArrowUp" ? 1 : -1);
-    }
-  };
+  const { inputRef, onChange, onKeyDown } = useFilesSearchInput(focusToken, search, prefs);
   const openMatch = (file: FileSearchFile, match: FileSearchMatch) => {
     const pattern = search.submitted?.pattern ?? search.draft;
     prefs.recordQuery(pattern);
@@ -121,10 +102,7 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
               value={search.draft}
               aria-invalid={invalid || undefined}
               aria-describedby={invalid ? errorId : undefined}
-              onChange={event => {
-                history.reset();
-                search.setDraft(event.target.value);
-              }}
+              onChange={onChange}
               onKeyDown={onKeyDown}
               data-testid="files-search-input"
             />
