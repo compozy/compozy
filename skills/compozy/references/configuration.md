@@ -15,6 +15,7 @@
 - Profile selection environment
 - Automation schedules
 - Session rebuild bounds
+- Session surface replay bounds
 - Session moves
 - Host load management
 - Stdio MCP server processes
@@ -396,11 +397,15 @@ recovery, and `session continue|fork`. The replay never exceeds `max_replay_byte
 lowering `max_message_bytes` too. Edit these keys in `config.toml`; `compozy config set` does not accept
 them.
 
+## Session Surface Replay Bounds
+
 `[session.surface]` sets `replay_page_size` (default `500`, between `10` and `10000`). It bounds the
 durable A2UI surface replay: the daemon reads the `session.surface` events in pages, folds them and
 validates the committed result. The read limit and the termination check read the same value, so a
-replay never stops early nor loops on a full page. Set it with `compozy config set
-session.surface.replay_page_size 500` or edit `config.toml`. Changes are restart-required.
+replay never stops early nor loops on a full page. The path is agent-mutable and restart-required;
+set it with `compozy config set session.surface.replay_page_size 500`, `compozy__config_set`, or
+edit `config.toml`. A workspace config overlay supplies the effective value, and an invalid one
+fails validation with `session.surface.replay_page_size must be between 10 and 10000`.
 
 Claude sessions accept `providers.claude.auto_compact_window` (100000–1000000 tokens),
 capped at the model window and always forwarded as a full token count,
