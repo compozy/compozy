@@ -9,13 +9,16 @@ import {
   ZoomIn,
   ZoomOut,
 } from "@compozy/ui/icons";
-import { useReactFlow, useViewport } from "@xyflow/react";
+import { useOptionsStore, useReactFlow, useViewportStore } from "@xyflow/react";
 import type { ReactNode } from "react";
 
 import { Button, cn, PillGroup, type PillGroupItem } from "@compozy/ui";
 
 import type { LoopEditorView } from "../../hooks/use-loop-editor-state";
-import { LOOP_EDITOR_FIT_VIEW_OPTIONS } from "../../lib/loop-editor-layout";
+import {
+  EDITOR_MIN_READABLE_ZOOM,
+  LOOP_EDITOR_FIT_VIEW_OPTIONS,
+} from "../../lib/loop-editor-layout";
 import type { PaletteItem } from "../../lib/loop-palette";
 import type { LoopEditorPaletteMode } from "../../lib/loop-editor-types";
 import { EDITOR_TOOLBAR_CLASS } from "./loop-editor-chrome-parts";
@@ -75,8 +78,17 @@ export function LoopEditorToolbar({
   onToggleInspector,
 }: LoopEditorToolbarProps) {
   const flow = useReactFlow();
-  const { zoom } = useViewport();
+  const setMinZoom = useOptionsStore(state => state.setMinZoom);
+  const zoom = useViewportStore(state => state.transform[2]);
   const paletteExpanded = paletteMode === "expanded";
+
+  async function fitGraph() {
+    // Only an explicit overview may go below the initial reading scale. Keep that
+    // overview reachable by wheel, pinch and buttons without snapping back on the next zoom.
+    if (await flow.fitView({ ...LOOP_EDITOR_FIT_VIEW_OPTIONS, minZoom: 0 })) {
+      setMinZoom(Math.min(EDITOR_MIN_READABLE_ZOOM, flow.getZoom()));
+    }
+  }
 
   return (
     <div className={EDITOR_TOOLBAR_CLASS}>
@@ -116,16 +128,13 @@ export function LoopEditorToolbar({
           <ToolIcon label="Zoom out" onClick={() => void flow.zoomOut()}>
             <ZoomOut aria-hidden="true" className="size-3.5" />
           </ToolIcon>
-          <span className="min-w-10 px-1 text-center font-mono text-mono-id text-subtle">
-            {Math.round(zoom * 100)}%
+          <span className="min-w-10 px-1 text-center font-mono text-mono-id text-subtle" dir="ltr">
+            {zoom < 0.01 ? "<1" : Math.round(zoom * 100)}%
           </span>
           <ToolIcon label="Zoom in" onClick={() => void flow.zoomIn()}>
             <ZoomIn aria-hidden="true" className="size-3.5" />
           </ToolIcon>
-          <ToolIcon
-            label="Fit view"
-            onClick={() => void flow.fitView(LOOP_EDITOR_FIT_VIEW_OPTIONS)}
-          >
+          <ToolIcon label="Fit view" onClick={() => void fitGraph()}>
             <Maximize aria-hidden="true" className="size-3.5" />
           </ToolIcon>
         </div>

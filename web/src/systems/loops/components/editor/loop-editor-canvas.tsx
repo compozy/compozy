@@ -18,7 +18,10 @@ import { useThemePreference } from "@/systems/theme";
 
 import { useLoopEditorViewport } from "../../hooks/use-loop-editor-viewport";
 import type { EditorEdge, EditorNode } from "../../lib/codec";
-import { LOOP_EDITOR_FIT_VIEW_OPTIONS } from "../../lib/loop-editor-layout";
+import {
+  EDITOR_MIN_READABLE_ZOOM,
+  LOOP_EDITOR_FIT_VIEW_OPTIONS,
+} from "../../lib/loop-editor-layout";
 import { buildDisplayEdges, LOOP_EDITOR_EDGE_TYPE } from "../../lib/loop-editor-route-edges";
 import type { LoopEditorConnectionDrop } from "../../lib/loop-editor-types";
 import type { LoopEnvironmentSpec } from "../../types";
@@ -145,7 +148,7 @@ export function LoopEditorCanvas({
       fitView
       fitViewOptions={LOOP_EDITOR_FIT_VIEW_OPTIONS}
       elevateEdgesOnSelect={false}
-      minZoom={0.4}
+      minZoom={EDITOR_MIN_READABLE_ZOOM}
       maxZoom={1.6}
       proOptions={{ hideAttribution: true }}
       data-testid="loop-editor-canvas"
