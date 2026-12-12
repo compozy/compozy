@@ -233,7 +233,7 @@ function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"spa
     <span
       data-slot="dropdown-menu-shortcut"
       className={cn(
-        "ml-auto shrink-0 font-keys text-kbd tracking-kbd text-subtle group-focus/dropdown-menu-item:text-fg-2",
+        "ms-auto shrink-0 font-keys text-kbd tracking-kbd text-subtle group-focus/dropdown-menu-item:text-fg-2",
         className
       )}
       {...props}
