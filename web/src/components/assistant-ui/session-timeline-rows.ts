@@ -66,7 +66,13 @@ export interface SessionWorkingRow extends SessionBaseRow {
   startedAt?: number;
 }
 
-export type SessionWorkEntry = SessionTimelineToolPart | SessionTimelineReasoningPart;
+/** An allowed receipt with no provider call id match is a peer of the calls in the group. */
+export type SessionGroupReceipt = SessionTimelineDataPart & { name: "data-compozy-permission" };
+
+export type SessionWorkEntry =
+  | SessionTimelineToolPart
+  | SessionTimelineReasoningPart
+  | SessionGroupReceipt;
 
 /** Allowed permission parts by the tool call they approved, in arrival order. */
 export type SessionWorkApprovals = ReadonlyMap<string, readonly SessionTimelineDataPart[]>;
@@ -78,7 +84,7 @@ export type SessionWorkComponents = ReadonlyMap<string, readonly SessionTimeline
 export interface SessionWorkRow extends SessionBaseRow {
   kind: "work";
   groupId: string;
-  /** Original reasoning and tool parts in chronological order. */
+  /** Original reasoning, tool and receipt parts in chronological order. */
   entries: SessionWorkEntry[];
   /** Receipts of this row's calls; persisted parts stay as they are. */
   approvals?: SessionWorkApprovals;

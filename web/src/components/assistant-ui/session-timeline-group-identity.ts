@@ -20,7 +20,7 @@ export function workGroupId(
 ): string {
   const first = entries[0]!;
   const turnPrefix = `work:${first.turnId ?? "none"}:`;
-  const identities = entries.map(workEntryIdentity);
+  const identities = entries.filter(entry => entry.kind !== "data").map(workEntryIdentity);
   const identitySet = new Set(identities);
 
   const retainedAnchors = [...(options.workGroupAnchors?.values() ?? [])].filter(
@@ -65,6 +65,6 @@ function compareIdentities(left: string, right: string): number {
 }
 
 /** Use the logical tool call or a namespaced reasoning part as the group anchor. */
-export function workEntryIdentity(entry: SessionWorkEntry): string {
+export function workEntryIdentity(entry: Exclude<SessionWorkEntry, { kind: "data" }>): string {
   return entry.kind === "tool" ? entry.toolCallId.trim() || entry.id : `reasoning:${entry.id}`;
 }

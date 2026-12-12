@@ -220,6 +220,14 @@ function workEntriesEqual(a: readonly SessionWorkEntry[], b: readonly SessionWor
       tool.turnId !== other.turnId
     )
       return false;
+    if (tool.kind === "data") {
+      return (
+        other.kind === "data" &&
+        tool.data === other.data &&
+        tool.timestamp === other.timestamp &&
+        tool.state === other.state
+      );
+    }
     if (tool.kind === "reasoning") {
       return (
         other.kind === "reasoning" &&

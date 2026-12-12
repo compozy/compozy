@@ -16,6 +16,18 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-session-thread-full-bleed
 ---
 
+## Native approvals in tool groups
+
+1. Run two commands and two file reads in one turn. Interleave native approval receipts with
+   provider call IDs that differ from the approval IDs. Leave a fifth call running.
+2. Confirm one summary counts two commands and two reads. Only the running call sits below it.
+3. Expand the group. Both approvals should appear once in arrival order. Collapse it and let
+   the turn finish with a text answer. Reopen the turn and locate each receipt with Find.
+4. Repeat across a reply and a supervised terminal block. Each must still separate the runs.
+
+The `NativeApprovals` and `NativeApprovalsExpanded` Storybook captures cover steps 1 and 2
+and the expanded list in step 3. The live provider and Find walk remains unverified.
+
 ## Message trail across senders
 
 1. Open a wide session with the message trail enabled. Send a prompt, confirm a component

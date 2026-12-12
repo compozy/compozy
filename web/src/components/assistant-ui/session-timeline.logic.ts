@@ -31,7 +31,11 @@ import {
 import { foldSettledTurns } from "./session-timeline-fold";
 import type { SessionWorkGroupAnchor } from "./session-timeline-group-identity";
 import { markerClusterKey } from "./session-timeline-markers";
-import { attachApprovals, partitionAllowedPermissions } from "./session-timeline-permissions";
+import {
+  attachApprovals,
+  isGroupReceipt,
+  partitionAllowedPermissions,
+} from "./session-timeline-permissions";
 import {
   attachComponents,
   componentRow,
@@ -249,7 +253,7 @@ function deriveBaseRows(
     if (part.kind === "data" && isProgressTick(part)) continue;
     const joinsProse = !separated;
     separated = false;
-    if (part.kind === "tool" || part.kind === "reasoning") {
+    if (part.kind === "tool" || part.kind === "reasoning" || isGroupReceipt(part)) {
       flushMarkerCluster();
       const previous = workCluster.at(-1);
       if (previous && previous.turnId !== part.turnId) {
@@ -381,7 +385,7 @@ function rowFromPart(
   }
 }
 
-function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDataRow {
+export function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDataRow {
   const first = parts[0]!;
   return {
     kind: "data",
@@ -402,34 +406,24 @@ function findLiveTailClusterStart(
   parts: readonly SessionTimelinePart[],
   activeTurnId: string | undefined
 ): string | null {
-  let index = parts.length - 1;
-  while (index >= 0) {
+  let first: SessionWorkEntry | undefined;
+  let running = false;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index]!;
-    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part))) {
-      index -= 1;
+    if (!first && part.kind === "working") continue;
+    if (part.kind === "data" && isProgressTick(part)) continue;
+    if (first && part.turnId !== first.turnId) break;
+    if (part.kind !== "tool" && part.kind !== "reasoning" && !isGroupReceipt(part)) break;
+    // Receipts can delimit a turn, but only activity can anchor its live row.
+    if (part.kind === "data") {
+      first ??= part;
       continue;
     }
-    break;
+    first = part;
+    running ||= part.kind === "tool" ? part.status === "running" : isStreamingState(part.state);
   }
-  const last = index >= 0 ? parts[index] : undefined;
-  if (!last || (last.kind !== "tool" && last.kind !== "reasoning")) return null;
-  const cluster: SessionWorkEntry[] = [last];
-  for (let scan = index - 1; scan >= 0; scan -= 1) {
-    const previous = parts[scan]!;
-    if (previous.kind === "data" && isProgressTick(previous)) continue;
-    if (
-      (previous.kind !== "tool" && previous.kind !== "reasoning") ||
-      previous.turnId !== last.turnId
-    )
-      break;
-    cluster.unshift(previous);
-  }
-  const hasRunning = cluster.some(part =>
-    part.kind === "tool" ? part.status === "running" : isStreamingState(part.state)
-  );
-  const activeTurn =
-    activeTurnId !== undefined && activeTurnId !== "" && last.turnId === activeTurnId;
-  return hasRunning || activeTurn ? (cluster[0]?.id ?? null) : null;
+  if (!first || first.kind === "data") return null;
+  return running || (activeTurnId && first.turnId === activeTurnId) ? first.id : null;
 }
 
 /**
