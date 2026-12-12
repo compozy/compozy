@@ -194,7 +194,6 @@ export function useWindowManagerStream({
     let stopped = false;
     let receivedSnapshot = false;
     let clientRecoveryRequested = false;
-    const refreshController = new AbortController();
     const key = windowManagerKeys.snapshot(workspaceId, profileId);
     const currentTopologyRevision = () =>
       queryClient.getQueryData<WindowManagerSnapshot>(key)?.revision ?? -1;
@@ -303,7 +302,7 @@ export function useWindowManagerStream({
       { workspaceId, profileId, clientId },
       {
         current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
-        read: () => fetchWindowManagerSnapshot(workspaceId, profileId, refreshController.signal),
+        read: signal => fetchWindowManagerSnapshot(workspaceId, profileId, signal),
         apply: applySnapshot,
         onError: cause => publishError(cause),
         recover: cause => recoverStream(cause),
@@ -410,19 +409,21 @@ export function useWindowManagerStream({
           applyClient(frame.client);
           return;
         }
-        if (resync !== null) {
-          // A newer event already proves the old heartbeat read cannot be the latest fence.
-          if (frame.revision > resync.cachedRevision) cancelResync();
-          else resync.announced = Math.max(resync.announced, frame.revision);
-        }
+        const supersedesResync = resync !== null && frame.revision > resync.cachedRevision;
+        if (supersedesResync) cancelResync();
+        else if (resync !== null) resync.announced = Math.max(resync.announced, frame.revision);
+        // A cancelled heartbeat read can no longer publish the command reply that recovered Query.
         if (frame.type === "heartbeat") {
           const cachedRevision = currentTopologyRevision();
           if (frame.revision > cachedRevision) eventRefresh.refresh(frame.revision);
           else if (frame.revision < cachedRevision) resyncSnapshot(cachedRevision);
+          else if (supersedesResync) eventRefresh.acceptReply();
           return;
         }
         lifecycleStore.trigger.topologyObserved({ revision: frame.revision });
-        eventRefresh.receive(frame.event);
+        if (supersedesResync && frame.event.revision <= currentTopologyRevision()) {
+          eventRefresh.acceptReply();
+        } else eventRefresh.receive(frame.event);
       } catch (cause) {
         recoverStream(
           cause instanceof Error ? cause : new Error("The window-manager stream was invalid.")
@@ -451,7 +452,6 @@ export function useWindowManagerStream({
         contextRefreshTimerRef.current = null;
       }
       eventRefresh.stop();
-      refreshController.abort();
       cancelResync();
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
       socket.close();

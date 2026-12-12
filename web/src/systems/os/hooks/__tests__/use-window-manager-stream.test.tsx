@@ -527,12 +527,26 @@ describe("useWindowManagerStream", () => {
           await act(() => vi.advanceTimersByTimeAsync(55));
           expect(read).toHaveBeenCalledOnce();
           if (scenario === "new fence during fallback") {
+            const obsolete = read.mock.calls[0]?.[2];
+            expect(obsolete?.aborted).toBe(false);
             act(() => sockets[0]?.message(rawSnapshotFrame(0)));
+            expect(obsolete?.aborted).toBe(true);
+            const replacement = deferred<WindowManagerSnapshot>();
+            read.mockReturnValueOnce(replacement.promise);
+            act(() => sockets[0]?.message(rawEventFrame(1)));
+            const active = read.mock.calls[1]?.[2];
+            expect(active?.aborted).toBe(false);
             await act(async () => fallback.resolve(snapshot(3)));
             expect(queryClient.getQueryData(key)).toMatchObject({ revision: 0 });
             expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(
               expect.objectContaining({ revision: 0 })
             );
+            act(() => sockets[0]?.message(rawEventFrame(1)));
+            expect(read).toHaveBeenCalledTimes(2);
+            expect(active?.aborted).toBe(false);
+            await act(async () => replacement.resolve(snapshot(1)));
+            expect(onSnapshot).toHaveBeenLastCalledWith(snapshot(1));
+            expect(onError).not.toHaveBeenCalled();
             return;
           }
           queryClient.setQueryData(key, snapshot(2));
@@ -580,6 +594,10 @@ describe("useWindowManagerStream", () => {
           });
           act(() => sockets[0]?.message(event));
           expect(read).not.toHaveBeenCalled();
+          await act(() => vi.advanceTimersByTimeAsync(14));
+          expect(read).not.toHaveBeenCalled();
+          await act(() => vi.advanceTimersByTimeAsync(1));
+          expect(read).toHaveBeenCalledOnce();
         }
         await act(async () => {
           await vi.advanceTimersByTimeAsync(60);
@@ -599,80 +617,111 @@ describe("useWindowManagerStream", () => {
     }
   );
 
-  it("Should restore layout commands from a cached reply after a failed fallback", async () => {
-    vi.useFakeTimers();
-    const queryClient = new QueryClient();
-    const binding = {
-      workspaceId: "workspace:test",
-      profileId: "marketing",
-      clientId: "client:web",
-    };
-    const key = windowManagerKeys.snapshot(binding.workspaceId, binding.profileId);
-    queryClient.setQueryData(
-      windowManagerKeys.config(binding.workspaceId, binding.clientId, binding.profileId),
-      SETTINGS_SECTION
-    );
-    const runtime = new WindowManagerRuntime(queryClient);
-    runtime.start();
-    runtime.bind(binding);
-    runtime.setClient(client(1));
-    const { factory, sockets } = createSocketFactory();
-    const failure = new Error("Layout temporarily unavailable");
-    const read = vi.mocked(fetchWindowManagerSnapshot).mockRejectedValueOnce(failure);
-    const stream = renderHook(
-      () =>
-        useWindowManagerStream({
-          ...binding,
-          registrationEpoch: 0,
-          currentClient: client(1),
-          enabled: true,
-          afterRevision: 0,
-          socketFactory: factory,
-          onStatusChange: status => runtime.setConnectionStatus(status),
-          onSnapshot: () => runtime.setLoadError(null),
-          onClient: vi.fn(),
-          onClientInvalidated: vi.fn(),
-          onError: error =>
-            runtime.setLoadError(error instanceof Error ? error : new Error(error.error)),
-        }),
-      { wrapper: wrapper(queryClient) }
-    );
-    try {
-      act(() => sockets[0]?.open());
-      act(() => sockets[0]?.message(rawSnapshotFrame(1)));
-      expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
-      const { trigger } = windowManagerStore;
-      trigger.commandBegan({
-        command: { id: "first", kind: "window.navigate", expectedRevision: 1 },
-      });
-      act(() => sockets[0]?.message(rawEventFrame(2)));
-      await act(() => vi.advanceTimersByTimeAsync(55));
-      expect(runtime.getState().loadError).toBe(failure);
-      expect(windowManagerCommandsAvailable(runtime.getState())).toBe(false);
+  it.each(["retry", "event during resync", "heartbeat during resync"])(
+    "Should restore layout commands from a cached reply after a failed fallback (%s)",
+    async recovery => {
+      vi.useFakeTimers();
+      const queryClient = new QueryClient();
+      const binding = {
+        workspaceId: "workspace:test",
+        profileId: "marketing",
+        clientId: "client:web",
+      };
+      const key = windowManagerKeys.snapshot(binding.workspaceId, binding.profileId);
+      queryClient.setQueryData(
+        windowManagerKeys.config(binding.workspaceId, binding.clientId, binding.profileId),
+        SETTINGS_SECTION
+      );
+      const runtime = new WindowManagerRuntime(queryClient);
+      runtime.start();
+      runtime.bind(binding);
+      runtime.setClient(client(1));
+      const { factory, sockets } = createSocketFactory();
+      const failure = new Error("Layout temporarily unavailable");
+      const read = vi.mocked(fetchWindowManagerSnapshot).mockRejectedValueOnce(failure);
+      const onSnapshot = vi.fn(() => runtime.setLoadError(null));
+      const stream = renderHook(
+        () =>
+          useWindowManagerStream({
+            ...binding,
+            registrationEpoch: 0,
+            currentClient: client(1),
+            enabled: true,
+            afterRevision: 0,
+            socketFactory: factory,
+            onStatusChange: status => runtime.setConnectionStatus(status),
+            onSnapshot,
+            onClient: vi.fn(),
+            onClientInvalidated: vi.fn(),
+            onError: error =>
+              runtime.setLoadError(error instanceof Error ? error : new Error(error.error)),
+          }),
+        { wrapper: wrapper(queryClient) }
+      );
+      try {
+        act(() => sockets[0]?.open());
+        act(() => sockets[0]?.message(rawSnapshotFrame(1)));
+        expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+        const { trigger } = windowManagerStore;
+        trigger.commandBegan({
+          command: { id: "first", kind: "window.navigate", expectedRevision: 1 },
+        });
+        act(() => sockets[0]?.message(rawEventFrame(2)));
+        await act(() => vi.advanceTimersByTimeAsync(55));
+        expect(runtime.getState().loadError).toBe(failure);
+        expect(windowManagerCommandsAvailable(runtime.getState())).toBe(false);
 
-      queryClient.setQueryData(key, snapshot(2));
-      trigger.commandCompleted({ commandId: "first" });
-      await act(() => vi.advanceTimersByTimeAsync(500));
-      expect(runtime.getState().loadError).toBeNull();
-      expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+        const resync = deferred<WindowManagerSnapshot>();
+        if (recovery !== "retry") {
+          read.mockReturnValueOnce(resync.promise);
+          act(() =>
+            sockets[0]?.message({
+              type: "heartbeat",
+              workspace_id: binding.workspaceId,
+              revision: 0,
+            })
+          );
+          expect(read.mock.calls[1]?.[2]?.aborted).toBe(false);
+        }
+        queryClient.setQueryData(key, snapshot(2));
+        trigger.commandCompleted({ commandId: "first" });
+        const heartbeat = { type: "heartbeat", workspace_id: binding.workspaceId, revision: 2 };
+        if (recovery !== "retry") {
+          const frame = recovery === "event during resync" ? rawEventFrame(2) : heartbeat;
+          act(() => sockets[0]?.message(frame));
+          expect(read.mock.calls[1]?.[2]?.aborted).toBe(true);
+          expect(runtime.getState().loadError).toBeNull();
+          expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+          expect(onSnapshot).toHaveBeenCalledTimes(2);
+          await act(async () => resync.resolve(snapshot(0)));
+          expect(queryClient.getQueryData(key)).toMatchObject({ revision: 2 });
+        }
+        // An ordinary equal heartbeat must not publish a snapshot or consume a pending retry.
+        act(() => sockets[0]?.message(heartbeat));
+        expect(onSnapshot).toHaveBeenCalledTimes(recovery === "retry" ? 1 : 2);
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        expect(onSnapshot).toHaveBeenCalledTimes(2);
+        expect(runtime.getState().loadError).toBeNull();
+        expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
 
-      trigger.commandBegan({
-        command: { id: "next", kind: "window.navigate", expectedRevision: 2 },
-      });
-      act(() => sockets[0]?.message(rawEventFrame(3)));
-      queryClient.setQueryData(key, snapshot(3));
-      trigger.commandCompleted({ commandId: "next" });
-      await act(() => vi.advanceTimersByTimeAsync(55));
-      expect(runtime.getState().hydration).toBe("live");
-      expect(read).toHaveBeenCalledOnce();
-    } finally {
-      stream.unmount();
-      runtime.unbind();
-      runtime.stop();
-      read.mockReset();
-      queryClient.clear();
+        trigger.commandBegan({
+          command: { id: "next", kind: "window.navigate", expectedRevision: 2 },
+        });
+        act(() => sockets[0]?.message(rawEventFrame(3)));
+        queryClient.setQueryData(key, snapshot(3));
+        trigger.commandCompleted({ commandId: "next" });
+        await act(() => vi.advanceTimersByTimeAsync(55));
+        expect(runtime.getState().hydration).toBe("live");
+        expect(read).toHaveBeenCalledTimes(recovery === "retry" ? 1 : 2);
+      } finally {
+        stream.unmount();
+        runtime.unbind();
+        runtime.stop();
+        read.mockReset();
+        queryClient.clear();
+      }
     }
-  });
+  );
 
   it("Should serialize burst refreshes until Query reaches the highest announced revision", async () => {
     const queryClient = new QueryClient();

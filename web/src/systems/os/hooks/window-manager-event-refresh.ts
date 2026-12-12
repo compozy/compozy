@@ -37,7 +37,7 @@ function matchesPendingCommand(
 
 interface SnapshotRefresh {
   current: () => WindowManagerSnapshot | undefined;
-  read: () => Promise<WindowManagerSnapshot>;
+  read: (signal: AbortSignal) => Promise<WindowManagerSnapshot>;
   apply: (snapshot: WindowManagerSnapshot) => void;
   onError: (error: Error) => void;
   recover: (error: Error) => void;
@@ -51,7 +51,7 @@ export function createWindowManagerEventRefresh(
   let pendingCommandRevision = -1;
   let generation = 0;
   let stopped = false;
-  let reading = false;
+  let inFlight: AbortController | undefined;
   let retryAttempt = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let grace: ReturnType<typeof setTimeout> | undefined;
@@ -73,7 +73,8 @@ export function createWindowManagerEventRefresh(
   function reset() {
     generation++;
     minimum = -1;
-    reading = false;
+    inFlight?.abort();
+    inFlight = undefined;
     clearRetry();
     cancelGrace();
   }
@@ -92,6 +93,7 @@ export function createWindowManagerEventRefresh(
   }
 
   function acceptReply() {
+    if (stopped) return false;
     const cached = snapshots.current();
     if (!cached || cached.workspaceId !== binding.workspaceId || cached.revision < minimum)
       return false;
@@ -112,12 +114,13 @@ export function createWindowManagerEventRefresh(
 
   async function read(active: number) {
     const before = snapshots.current()?.revision ?? -1;
+    inFlight = new AbortController();
     let snapshot: WindowManagerSnapshot;
     try {
-      snapshot = await snapshots.read();
+      snapshot = await snapshots.read(inFlight.signal);
     } catch (cause) {
       if (active !== generation) return;
-      reading = false;
+      inFlight = undefined;
       if (acceptReply()) return;
       snapshots.onError(
         cause instanceof Error ? cause : new Error("Unable to refresh the window layout.")
@@ -126,7 +129,7 @@ export function createWindowManagerEventRefresh(
       return;
     }
     if (active !== generation) return;
-    reading = false;
+    inFlight = undefined;
     const current = snapshots.current()?.revision ?? before;
     if (snapshot.revision <= current || snapshot.workspaceId !== binding.workspaceId) {
       if (!acceptReply()) scheduleRetry();
@@ -145,8 +148,7 @@ export function createWindowManagerEventRefresh(
     if (stopped) return;
     minimum = Math.max(minimum, revision, pendingCommandRevision);
     cancelGrace();
-    if (reading || acceptReply() || retry !== undefined) return;
-    reading = true;
+    if (inFlight || acceptReply() || retry !== undefined) return;
     void read(generation);
   }
 
@@ -157,6 +159,7 @@ export function createWindowManagerEventRefresh(
       reset();
     },
     refresh,
+    acceptReply,
     receive(event: WindowManagerEvent) {
       const current = snapshots.current()?.revision ?? -1;
       if (stopped || event.revision <= current) return;
