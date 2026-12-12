@@ -201,7 +201,7 @@ export function layoutPanelGraph(
     const dimmed = focus ? !focus.linkKeys.has(link.key) : selectedLink !== null && !selected;
     const stroke =
       selected || (focus && !dimmed)
-        ? "var(--color-brand-cyan)"
+        ? "var(--color-brand-strong)"
         : dimmed
           ? "var(--color-line)"
           : "var(--color-subtle)";
@@ -212,7 +212,7 @@ export function layoutPanelGraph(
       type: "panelEdge",
       ariaRole: "button",
       ariaLabel: `${titles.get(link.from)} to ${titles.get(link.to)}, ${link.weight}`,
-      className: "focus-visible:[&>path:first-child]:stroke-brand-cyan!",
+      className: "focus-visible:[&>path:first-child]:stroke-ring!",
       domAttributes: { "aria-pressed": selected },
       markerEnd: {
         type: MarkerType.ArrowClosed,

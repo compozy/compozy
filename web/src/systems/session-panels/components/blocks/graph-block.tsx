@@ -111,7 +111,7 @@ function GraphTable({
                 {formatGraphWeight(link.weight)}
                 <span aria-hidden="true" className="mt-1 block h-0.5 rounded-pill bg-surface-2">
                   <span
-                    className="ml-auto block h-full rounded-pill bg-brand-cyan/70"
+                    className="ml-auto block h-full rounded-pill bg-brand-strong/85"
                     style={{ width: `${(100 * Math.max(0, link.weight)) / max}%` }}
                   />
                 </span>
@@ -173,7 +173,7 @@ function GraphRoutes({
               <span
                 className={cn(
                   "block h-full rounded-pill",
-                  selectedKey === link.key ? "bg-brand-cyan" : "bg-brand-cyan/55"
+                  selectedKey === link.key ? "bg-brand-strong" : "bg-brand-strong/75"
                 )}
                 style={{ width: `${(Math.max(0, link.weight) / max) * 100}%` }}
               />

@@ -175,7 +175,7 @@ function TimelinePlayback({
     <section aria-label="Activity replay" className="flex min-w-0 flex-col gap-2.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-meta tabular-nums">
         <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-          <strong className="text-base font-medium text-brand-cyan">{active}</strong>
+          <strong className="text-base font-medium text-brand-strong">{active}</strong>
           <span className="text-fg">active</span>
           <span className="text-muted-foreground">· Peak {peak}</span>
           <span className="text-micro text-subtle">· Visible lanes in this window</span>
@@ -186,7 +186,7 @@ function TimelinePlayback({
       </div>
       <div className="px-1.5">
         <svg
-          className="block h-9 w-full overflow-visible text-brand-cyan"
+          className="block h-9 w-full overflow-visible text-brand-strong"
           role="img"
           aria-label={`Concurrent spans on visible lanes in this window: ${active} active, peak ${peak}`}
           viewBox="0 0 1000 36"
@@ -217,7 +217,7 @@ function TimelinePlayback({
         </svg>
         <Slider<number>
           aria-label="Replay position"
-          className="-mx-1.5 data-horizontal:w-[calc(100%+0.75rem)] [&_[data-slot=slider-range]]:bg-brand-cyan/60 [&_[data-slot=slider-thumb]]:border-brand-cyan"
+          className="-mx-1.5 data-horizontal:w-[calc(100%+0.75rem)] [&_[data-slot=slider-range]]:bg-brand-strong/85 [&_[data-slot=slider-thumb]]:border-brand-strong"
           getAriaValueText={() => replayClock(cursorMs)}
           min={0}
           max={100}

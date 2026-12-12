@@ -123,7 +123,7 @@ export function SessionPanelFrame({
                   "[&_[data-slot=tabs-trigger-label]]:shrink-0",
                   views && [
                     "[&_[data-slot=tabs-trigger]]:grow [&_[data-slot=tabs-trigger]]:justify-center [&_[data-slot=tabs-trigger]]:text-meta",
-                    "[&_[data-slot=tabs-trigger]]:data-active:after:bg-brand-teal [&_[data-slot=tabs-trigger]]:data-active:[&_svg]:text-brand-teal",
+                    "[&_[data-slot=tabs-trigger]]:data-active:after:bg-brand-strong [&_[data-slot=tabs-trigger]]:data-active:[&_svg]:text-brand-strong",
                     "[&_[data-slot=tabs-trigger-count]]:rounded-sm [&_[data-slot=tabs-trigger-count]]:bg-surface-2 [&_[data-slot=tabs-trigger-count]]:px-1 [&_[data-slot=tabs-trigger-count]]:text-micro [&_[data-slot=tabs-trigger-count]]:text-fg-2",
                     "[&_[data-slot=tabs-trigger]:has([data-work-view=overview])_[data-slot=tabs-trigger-count]]:bg-warning-tint [&_[data-slot=tabs-trigger]:has([data-work-view=overview])_[data-slot=tabs-trigger-count]]:text-warning",
                   ]

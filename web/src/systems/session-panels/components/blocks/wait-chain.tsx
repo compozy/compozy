@@ -33,7 +33,7 @@ function WaitSource({ report }: { report: WaitReport }) {
       {report.source.length ? (
         <PanelSpanRun
           spans={report.source}
-          className="text-meta text-fg-2 [&_button]:font-mono [&_button]:text-brand-cyan"
+          className="text-meta text-fg-2 [&_button]:font-mono [&_button]:text-brand-strong"
         />
       ) : null}
     </div>
@@ -158,7 +158,7 @@ function WaitNeighbors({
             </span>
             <ChevronRight
               aria-hidden="true"
-              className="size-3 shrink-0 text-subtle group-hover:text-brand-cyan"
+              className="size-3 shrink-0 text-subtle group-hover:text-brand-strong"
             />
           </button>
         </div>
@@ -179,7 +179,7 @@ function WaitMember({
   const { memberSessionId, inspectMember } = usePanelBlockHost();
   const session = memberSessionId?.(name);
   return (
-    <div className="relative order-first col-span-2 flex min-w-0 flex-wrap items-center justify-center gap-2 rounded-lg border border-brand-cyan/30 bg-brand-cyan/5 px-2 py-2 @min-[32rem]/waits:order-none @min-[32rem]/waits:col-span-1 @min-[32rem]/waits:flex-col @min-[32rem]/waits:gap-1">
+    <div className="relative order-first col-span-2 flex min-w-0 flex-wrap items-center justify-center gap-2 rounded-lg border border-brand-dim bg-brand-glow px-2 py-2 @min-[32rem]/waits:order-none @min-[32rem]/waits:col-span-1 @min-[32rem]/waits:flex-col @min-[32rem]/waits:gap-1">
       <PanelMemberAvatar name={name} size={28} />
       <span
         className="min-w-0 break-all text-center text-small-body font-semibold text-fg-strong"
@@ -196,7 +196,7 @@ function WaitMember({
           aria-label={`Inspect ${name}`}
           size="xs"
           variant="quiet"
-          className="text-brand-cyan"
+          className="text-brand-strong"
           onClick={event => inspectMember(session, event.currentTarget)}
         >
           Inspect
