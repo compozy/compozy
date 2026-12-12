@@ -8,12 +8,12 @@ import { Skeleton, SkeletonRegion, SkeletonText } from "@compozy/ui";
 export function NewTabWindowSkeleton() {
   return (
     <SkeletonRegion
-      className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center"
+      className="flex min-w-0 flex-1 flex-col items-center justify-center-safe gap-3 px-4 py-6 text-center"
       data-testid="new-tab-loading"
       label="Loading new tab"
     >
       <SkeletonText className="w-28 text-small-body leading-relaxed" />
-      <Skeleton className="h-button-sm w-40 rounded-pill" />
+      <Skeleton className="h-button-sm w-40 max-w-full rounded-pill" />
       <SkeletonText className="w-36 text-small-body" />
     </SkeletonRegion>
   );
