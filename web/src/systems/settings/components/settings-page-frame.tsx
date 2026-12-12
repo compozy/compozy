@@ -109,14 +109,16 @@ export function SettingsPageFrame({
         hasSubhead ? (
           <>
             {description ? (
-              <span className="max-w-settings-page-description">{description}</span>
+              <span className="max-w-settings-page-description">
+                <bdi>{description}</bdi>
+              </span>
             ) : null}
             {meta?.map((entry, index) => (
               <span className="inline-flex min-w-0 items-center gap-2" key={entry.key}>
                 {description || index > 0 ? (
-                  <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
+                  <span aria-hidden="true" className="size-0.5 shrink-0 rounded-full bg-faint" />
                 ) : null}
-                {entry.content}
+                <bdi className="min-w-0">{entry.content}</bdi>
               </span>
             ))}
           </>

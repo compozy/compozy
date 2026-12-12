@@ -98,9 +98,9 @@ export function HooksSection({
             className="flex flex-wrap items-center gap-2"
             data-testid="settings-page-hooks-listbar"
           >
-            <span className="text-small-body text-subtle">
+            <bdi className="text-small-body text-subtle">
               Registered <span className="font-medium text-muted-foreground">{rows.length}</span>
-            </span>
+            </bdi>
             <SearchInput
               aria-label="Search hooks & events"
               containerClassName="w-56"
@@ -172,12 +172,12 @@ function HookRowMeta({ row }: { row: HookDisplayRow }) {
             className="min-w-0 font-mono text-mono-id wrap-anywhere whitespace-normal text-subtle"
             data-testid={`settings-page-hooks-row-${row.name}-matcher`}
           >
-            {matcherSummary}
+            <bdi dir="ltr">{matcherSummary}</bdi>
           </span>
         ) : null}
         {row.commandLine ? (
           <span className="min-w-0 font-mono text-mono-id wrap-anywhere whitespace-normal text-subtle">
-            {row.commandLine}
+            <bdi dir="ltr">{row.commandLine}</bdi>
           </span>
         ) : null}
       </span>
@@ -186,7 +186,7 @@ function HookRowMeta({ row }: { row: HookDisplayRow }) {
           className={retirementClass}
           data-testid={`settings-page-hooks-row-${row.name}-retired`}
         >
-          {retirement.note}
+          <bdi>{retirement.note}</bdi>
         </span>
       ) : null}
     </ListingRow.Main>

@@ -75,7 +75,7 @@ function SettingsGroupHeader({
         <SettingsGroupTitle help={help} title={title} />
         {description ? (
           <p className="max-w-settings-page-description text-form-label leading-normal wrap-anywhere text-pretty text-muted-foreground">
-            {description}
+            <bdi>{description}</bdi>
           </p>
         ) : null}
       </div>

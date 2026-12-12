@@ -36,6 +36,12 @@ report's session matrix in a future QA cycle.
 
 2026-11-16 qa-impact (MCP UX redesign S3): the Simple/Advanced toolbar is replaced by the prototype layout (`web/src/drafts/mcp-settings-redesign/server-dialogs.tsx`): name and scope first, one URL-or-command field with JSON paste and a preview, "Key it needs" with SecretField, and a framed More options fold whose trigger keeps the `settings-mcp-servers-editor-mode-advanced` test id. A new server can now pick All projects or Only <project>; the name check reads the picked scope's own list. Covered by focused component, model and Settings page tests; not walked in the real app, so the status stays as recorded above.
 
+### Compact toolbar and server actions
+
+At 320px, switch between Personal and Project. The search and **About MCP servers** share a row below the scope controls when space runs out. Type `github`, open help by keyboard or touch, then dismiss it with Escape or an outside tap. Keep the query, selected project and reachable touch target. Check the gap before the first server group.
+
+Open sign-in and choose manual paste. Review a project server, inspect a failed connection and add a coding agent's server to CompozyOS. Each panel must visibly open beside its action. In right-to-left layout, read the complete approval question, warning and command, including any flags. Cancel without making changes. For the editor captures, use Add MCP server → More options and Edit on an extension row. Verify the actual editor is visible before capturing it.
+
 ### Compact editor
 
 In a 320px window, select a project with a long name. Check both transports and the JSON server picker, then add a local environment variable. Enter an invalid key and verify that both inputs reference its visible error. Edit an extension override. Keep the key, value and remove action reachable in that order when the pair stacks. Widen the editor and verify that the same values stay in place.
