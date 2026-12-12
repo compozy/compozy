@@ -76,4 +76,4 @@ page follows the system light/dark theme and loads with no CSP console errors.
 
 ### Narrow browser callback
 
-In an isolated connected callback at 320px, read the entire synthetic server hostname and every long scope. The connection graphic fits, and labels sit above their values. On a failed callback, expand the diagnostic and tab to the recovery action. Repeat at desktop width with reduced motion. Keep codes, tokens and provider data out of captures.
+In an isolated connected callback at 320px, read the entire synthetic server hostname and every long scope. The connection graphic fits, and labels sit above their values. On a failed callback, expand the diagnostic and tab to the recovery action. Check that the status dot stays with the status, the time includes its AM or PM marker on the same line, and the footer hint starts on its own centered line. Try a long localized value and verify it wraps inside the page. Repeat at desktop width with reduced motion and check the single-line footer. Keep codes, tokens and provider data out of captures.
