@@ -78,7 +78,7 @@ export function BrandStage({
   return (
     <main
       className={cn(
-        "flex min-h-0 flex-1 flex-col bg-canvas text-fg lg:flex-row-reverse",
+        "flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-fg lg:flex-row-reverse",
         className
       )}
       data-slot={dataSlot}
@@ -87,7 +87,7 @@ export function BrandStage({
     >
       <aside
         aria-hidden="true"
-        className="dark relative m-2 flex h-36 shrink-0 flex-col justify-between overflow-hidden rounded-xl bg-black p-5 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] sm:m-3 sm:h-44 lg:h-auto lg:w-[42%] lg:max-w-[640px] lg:p-10"
+        className="dark relative m-2 flex h-[min(9rem,22dvh)] shrink-0 flex-col justify-between overflow-hidden rounded-xl bg-black p-5 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] sm:m-3 sm:h-[min(11rem,22dvh)] lg:h-auto lg:w-[42%] lg:max-w-[640px] lg:p-10"
         data-slot="brand-stage-panel"
       >
         <img
@@ -123,13 +123,15 @@ export function BrandStage({
 
       <div
         className={cn(
-          "relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-8 sm:px-8 sm:py-10",
+          "relative flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-10",
           contentClassName
         )}
         data-slot="brand-stage-content"
       >
         {/* `my-auto` centers when there is room and never clips the top when the column scrolls. */}
-        <div className="my-auto flex w-full flex-col items-center">{children}</div>
+        <div className="my-auto flex w-full min-w-0 shrink-0 flex-col items-center wrap-anywhere">
+          {children}
+        </div>
       </div>
     </main>
   );

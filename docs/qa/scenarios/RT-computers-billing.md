@@ -28,3 +28,7 @@ qa_status: pending
     Confirm that the billing footer still links to Terms, Privacy, and Refunds.
 
 Use IT-111 for deletion and IT-060 through IT-066, IT-074, IT-082, IT-109, E2E-012, and E2E-013 as the integration evidence.
+
+### Review the account before checkout
+
+With synthetic data, compare the upgrade card and plan chooser at 320px and desktop width. Read a long account address through the identity, redirect and confirmation views. Verify the usage counters, the price and the action labels remain readable at enlarged text size. Use isolated fixtures without initiating checkout.

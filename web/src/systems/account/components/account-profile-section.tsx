@@ -151,6 +151,7 @@ function SignedOutIdentityCard({
           <div className="flex flex-wrap items-center gap-3">
             <code
               className="rounded-md border border-line bg-code-bg px-3 py-1.5 font-mono text-base font-semibold tracking-widest text-fg-strong select-all"
+              dir="ltr"
               data-testid="account-sign-in-code"
             >
               {loginAttempt.user_code}
@@ -199,7 +200,7 @@ function SignedOutIdentityCard({
       )}
       {loginError ? (
         <div
-          className="border-t border-line-soft px-4 py-2.5 text-meta text-destructive"
+          className="border-t border-line-soft px-4 py-2.5 text-form-hint wrap-anywhere text-destructive"
           role="alert"
         >
           {loginError}
@@ -244,7 +245,7 @@ function LinkOnlyIdentityCard({
           data-testid="account-link-mismatch-notice"
           role="alert"
         >
-          <div className="flex min-w-0 flex-1 items-start gap-2.5 text-small-body text-fg">
+          <div className="flex min-w-0 grow basis-48 items-start gap-2.5 wrap-anywhere text-small-body text-fg">
             <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
             <span>
               This computer is linked to {email} for remote access. Unlink it before signing in with

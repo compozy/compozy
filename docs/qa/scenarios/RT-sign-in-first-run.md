@@ -52,3 +52,7 @@ The S1b HTTP and Postgres integration suite covers the cloud portion with fake p
 The daemon and Postgres integration suite covers enrollment, sign-out, cloud unavailability, and account stream isolation (IT-010, IT-011, IT-012, IT-099, IT-103).
 
 The hosted browser backend integration covers key activation, account ownership, peer discovery, and approval retry (UT-114, IT-072, IT-073, IT-077, IT-080). The hosted sign-in screens are exercised by E2E-006 after UI integration.
+
+### Verification in a short window
+
+Use synthetic sign-in data. Compare waiting and browser activation at 320×480 and on desktop with larger text. Read the full provider and code, reach Copy verification code without covering a character, then tab to Reopen browser and Cancel. Check left-to-right code order in a right-to-left document. Keep user codes out of recorded evidence except fixture values.

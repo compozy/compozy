@@ -94,7 +94,9 @@ export function AccountDevicesSection({
 
             <ListingRow.Main>
               <ListingRow.Name className="flex-wrap gap-y-1">
-                <ListingRow.Title>{device.name}</ListingRow.Title>
+                <ListingRow.Title className="wrap-anywhere whitespace-normal">
+                  {device.name}
+                </ListingRow.Title>
                 {device.thisDevice ? (
                   <Pill size="xs" tone="neutral">
                     This device
@@ -127,9 +129,11 @@ export function AccountDevicesSection({
 
             <ListingRow.Trail>
               {device.thisDevice ? (
-                <div className="flex shrink-0 items-center gap-3">{renameButton}</div>
+                <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
+                  {renameButton}
+                </div>
               ) : (
-                <div className="flex shrink-0 items-center gap-3">
+                <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
                   <div className="flex items-center gap-2">
                     <label
                       className="text-meta text-muted-foreground select-none"

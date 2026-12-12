@@ -18,3 +18,7 @@ qa_status: pending
 7. After migrating retired Gateway credentials, create a backup under the former Gateway directory and restart. Verify the backup is still present.
 
 Use IT-094, IT-095, IT-097, IT-101, and IT-102 for the related automated evidence.
+
+### Account recovery and identity
+
+In compact Account settings, read a long installation name, a pending approval and the sign-in recovery message. Reach each available action with Tab. Check the offline and payment warnings in a short window and use synthetic accounts only.
