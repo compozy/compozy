@@ -57,7 +57,7 @@ func (n *daemonNativeTools) nativeToolAvailability() nativeToolAvailabilitySet {
 		return n.deps.Terminals != nil && n.deps.Terminals() != nil
 	})
 	availability.windowManager = n.windowManagerAvailability()
-	availability.sessionMonitors = n.dependencyAvailability(func() bool {
+	availability.sessionMonitors = n.sessionAwareAvailability(func() bool {
 		return n.sessionMonitors() != nil
 	})
 	return availability
@@ -106,7 +106,7 @@ func (n *daemonNativeTools) applySessionNativeToolAvailability(availability *nat
 	availability.sessionClarifyAnswer = n.dependencyAvailability(func() bool {
 		return n.deps.Sessions != nil && n.deps.Workspaces != nil && n.clarifyBroker() != nil
 	})
-	availability.notifications = n.dependencyAvailability(func() bool {
+	availability.notifications = n.sessionAwareAvailability(func() bool {
 		_, ok := n.deps.Sessions.(operatorNotificationPublisher)
 		return ok && n.deps.Workspaces != nil
 	})

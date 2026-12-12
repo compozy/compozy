@@ -65,6 +65,7 @@ const (
 			permissions_json,
 			checksum,
 			lifecycle_token,
+			installation_token,
 			registry_slug,
 			registry_name,
 			remote_version,

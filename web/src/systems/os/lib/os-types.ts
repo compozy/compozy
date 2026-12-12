@@ -155,6 +155,11 @@ export interface WindowManagerCommandOutcome {
   accepted: boolean;
   /** Total completion: diagnosed runtime failures resolve false instead of rejecting. */
   completion: Promise<boolean>;
+  /** Confirmed navigation only. Recheck the live route when the local commit event arrives. */
+  observeNavigation?: (notify: () => void) => {
+    visible: (applied: boolean) => boolean;
+    unsubscribe: () => void;
+  };
 }
 
 export interface WindowManagerOpenOutcome extends WindowManagerCommandOutcome {

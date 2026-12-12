@@ -34,6 +34,7 @@ export function rowMeta({
   runtime,
   signal,
   orphanedSubagent,
+  archiveShelf = false,
 }: {
   /** What the row calls the agent; `agent_name` stays its id. */
   agentLabel?: string;
@@ -41,6 +42,8 @@ export function rowMeta({
   runtime: { label: string; next?: { label: string } } | null;
   signal: ReturnType<typeof sessionBadgeSignal>;
   orphanedSubagent: boolean;
+  /** In the Archived list only a row that is not archived carries a note about it. */
+  archiveShelf?: boolean;
 }): RowMeta {
   const attention: string[] = [];
   // The mark carries the state; the word speaks up whenever the glyph is shared.
@@ -54,7 +57,9 @@ export function rowMeta({
   // A moved copy reads where it went, like the status line (session-machine-handoff S8).
   const movedTo = sessionMovedTargetName(session.computer_move);
   if (movedTo !== null) notes.push(`Moved to ${movedTo}`);
-  else if (session.archived_at !== null) notes.push("Archived");
+  else if (archiveShelf) {
+    if (session.archived_at === null) notes.push("Not archived");
+  } else if (session.archived_at !== null) notes.push("Archived");
   const later = sessionLaterSpoken(sessionLaterDetails(session), formatAbsoluteTime);
   const spoken = [
     runtime?.next ? `${runtime.label}, next message: ${runtime.next.label}` : runtime?.label,

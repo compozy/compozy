@@ -67,14 +67,17 @@ export function TerminalLimitDialog({
             the limit in Settings.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col border-line border-y" data-testid="terminal-limit-list">
+        <div
+          className="flex min-h-0 flex-col overflow-y-auto border-line border-y"
+          data-testid="terminal-limit-list"
+        >
           {terminals.map(terminal => {
             const isSelected = terminal.id === selectedId;
             return (
               <Item
                 aria-pressed={isSelected}
                 as="button"
-                className="rounded-none px-5"
+                className="shrink-0 rounded-none px-5"
                 data-testid={`terminal-limit-row-${terminal.id}`}
                 key={terminal.id}
                 onClick={() => setPicked(terminal.id)}
@@ -83,7 +86,7 @@ export function TerminalLimitDialog({
                 size="sm"
               >
                 <ItemContent>
-                  <ItemTitle className="min-w-0 truncate font-normal text-muted-foreground">
+                  <ItemTitle className="min-w-0 whitespace-normal wrap-anywhere font-normal text-muted-foreground">
                     {terminalDisplayTitle(terminal)}
                   </ItemTitle>
                 </ItemContent>
@@ -95,13 +98,14 @@ export function TerminalLimitDialog({
           })}
         </div>
         <DialogFooter className="justify-end gap-3" variant="ruled">
-          <span className="flex items-center gap-1">
+          <span className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
             {onOpenSettings ? (
               <Button onClick={onOpenSettings} type="button" variant="ghost">
                 Open Settings
               </Button>
             ) : null}
             <Button
+              className="h-auto min-h-button-default min-w-0 max-w-full py-1 whitespace-normal wrap-anywhere"
               data-testid="terminal-limit-close"
               disabled={selected === null}
               onClick={() => {

@@ -972,6 +972,65 @@ func TestSessionNewRejectsRelativeCWD(t *testing.T) {
 }
 
 func TestSessionListPassesServerOwnedPageFilters(t *testing.T) {
+	t.Parallel()
+	t.Run("Should encode repeatable facets and ancestor scope as catalog query parameters", func(t *testing.T) {
+		t.Parallel()
+		var seenQuery SessionListQuery
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			listSessionPageFn: func(_ context.Context, query SessionListQuery) (SessionListPage, error) {
+				seenQuery = query
+				return SessionListPage{
+					Sessions:  []SessionRecord{{ID: "child"}},
+					Ancestors: []SessionRecord{{ID: "parent"}},
+					Page:      contract.CountedCursorPagePayload{Total: 1, Limit: 50},
+				}, nil
+			},
+		})
+		out, _, err := executeRootCommand(t, deps, "session", "list", "--all-workspaces", "--archived",
+			"--workspace-ids", "ws-a", "--workspace-ids", "@user", "--workspace-match", "is_not",
+			"--kind", "child", "--kind", "subagent", "--kind-match", "is",
+			"--agents", "reviewer", "--agents", "coder", "--agents-match", "is_not",
+			"--model", "codex/*", "--model", "openrouter/vendor/model", "--model-match", "is",
+			"--include-ancestors", "--ancestor-scope", "thread", "-o", "json",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values := sessionListValues(seenQuery)
+		for key, want := range map[string][]string{
+			"workspace_ids": {"ws-a", "@user"}, "workspace_match": {"is_not"},
+			"kind": {"child", "subagent"}, "kind_match": {"is"},
+			"agents": {"reviewer", "coder"}, "agents_match": {"is_not"},
+			"model": {"codex/*", "openrouter/vendor/model"}, "model_match": {"is"},
+			"include_ancestors": {"true"}, "ancestor_scope": {"thread"},
+		} {
+			if !slices.Equal(values[key], want) {
+				t.Fatalf("%s = %v, want %v", key, values[key], want)
+			}
+		}
+		var page SessionListPage
+		if err := json.Unmarshal([]byte(out), &page); err != nil {
+			t.Fatal(err)
+		}
+		if page.Page.Total != 1 || len(page.Ancestors) != 1 || page.Ancestors[0].ID != "parent" {
+			t.Fatalf("output = %s, want one ranked session and separate ancestor", out)
+		}
+	})
+	t.Run("Should reject the aggregate workspace match flag for a scoped session list", func(t *testing.T) {
+		t.Parallel()
+		deps := newWorkspaceTestDeps(t, &stubClient{
+			listSessionPageFn: func(context.Context, SessionListQuery) (SessionListPage, error) {
+				t.Fatal("scoped request reached the catalog with an aggregate filter")
+				return SessionListPage{}, nil
+			},
+		})
+		_, _, err := executeRootCommand(
+			t, deps, "session", "list", "--workspace", "ws-a", "--workspace-ids", "ws-b", "--workspace-match", "is_not",
+		)
+		if err == nil || !strings.Contains(err.Error(), "--workspace-ids requires --all-workspaces") {
+			t.Fatalf("scoped workspace match error = %v", err)
+		}
+	})
 	t.Run("Should pass every server-owned session page filter", func(t *testing.T) {
 		t.Parallel()
 
@@ -4752,6 +4811,10 @@ func TestSessionNavigationCommands(t *testing.T) {
 					return contract.SessionTranscriptOutlineResponse{
 						Entries: []transcript.OutlineEntry{
 							{
+								Origin: &transcript.OutlineOrigin{
+									Kind:       "extension",
+									Provenance: "extension:swarm",
+								},
 								Sequence:     1,
 								TurnID:       "turn-1",
 								Preview:      "question",
@@ -4772,7 +4835,8 @@ func TestSessionNavigationCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(result.Entries) != 1 || result.Entries[0].ReplyPreview != "reply" ||
-			!result.Entries[0].At.Equal(fixedTestNow) {
+			!result.Entries[0].At.Equal(fixedTestNow) || result.Entries[0].Origin == nil ||
+			result.Entries[0].Origin.Provenance != "extension:swarm" {
 			t.Fatalf("outline JSON = %s", stdout)
 		}
 	})

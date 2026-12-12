@@ -6,9 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Response } from "@playwright/test";
 
 import { reloadDaemonServedPage } from "../fixtures/navigation";
+import { openSessionsCatalog, setGlobalScope } from "../fixtures/os-navigation";
 import type { BrowserRuntime, RuntimePaths, WorkspacePayload } from "../fixtures/runtime";
 import { runBrowserRuntimeCLIJSON } from "../fixtures/scenario-contracts";
 import { sessionClarifySelectors } from "../fixtures/selectors";
@@ -16,11 +17,14 @@ import { seedSessionsBoard } from "../fixtures/sessions-board";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
 
+import { specCyclePanelTree } from "@/systems/session-panels/mocks/panel-spec-cycle-tree";
+
 // Invariant: an extension panel activated by the session's annotation shares the session's right
 // region with Review. Review and the panel exclude each other without changing Review's diff mode.
 // The panel's size and root tab are per session: a second window and a reload show the same
 // state. A stopped extension process turns the panel into a crash band with Retry, and the
-// transcript still takes a prompt (E2E-004).
+// transcript still takes a prompt (E2E-004). All projects can reopen the panel, with the daemon
+// still rejecting an attachment issued for the global desktop as proof for the panel's project.
 // Owner: session window right region + panel host against a real daemon and a real Go extension.
 // Block rendering, store reducers and reconnect timing are owned by the Vitest suites.
 // Use the blank page fixture: the seeder restarts the daemon, so loading the app before seeding
@@ -222,12 +226,23 @@ async function createLiveSession(
   return session.id;
 }
 
-async function installPanelExtension(runtime: BrowserRuntime, root: string) {
-  const sourceDir = path.join(root, extensionName);
+interface PanelExtensionSource {
+  name: string;
+  main: string;
+  /** Extra files beside main.go, such as an embedded panel tree. */
+  files?: Record<string, string>;
+}
+
+async function installPanelExtension(
+  runtime: BrowserRuntime,
+  root: string,
+  source: PanelExtensionSource = { name: extensionName, main: panelExtensionSource }
+) {
+  const sourceDir = path.join(root, source.name);
   await mkdir(sourceDir, { recursive: true });
   await writeFile(
     path.join(sourceDir, "go.mod"),
-    `module example.com/${extensionName}
+    `module example.com/${source.name}
 
 go 1.26.4
 
@@ -236,7 +251,10 @@ require github.com/compozy/compozy/sdk/go v0.0.0
 replace github.com/compozy/compozy/sdk/go => ${path.join(repoRoot, "sdk", "go")}
 `
   );
-  await writeFile(path.join(sourceDir, "main.go"), panelExtensionSource);
+  await writeFile(path.join(sourceDir, "main.go"), source.main);
+  for (const [file, content] of Object.entries(source.files ?? {})) {
+    await writeFile(path.join(sourceDir, file), content);
+  }
   const build = await runBrowserRuntimeCLIJSON<{ generation_dir: string }>(
     runtime,
     ["extension", "build", sourceDir],
@@ -254,7 +272,7 @@ replace github.com/compozy/compozy/sdk/go => ${path.join(repoRoot, "sdk", "go")}
       async () =>
         (
           await runtime.requestJSON<{ extension: { state: string } }>(
-            `/api/extensions/${extensionName}`
+            `/api/extensions/${source.name}`
           )
         ).extension.state,
       { timeout: 60_000 }
@@ -486,6 +504,144 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       );
     });
 
+    const panelOpenPath = `/api/workspaces/${workspace.id}/sessions/${sessionId}/panels/${panelId}/open`;
+    const workspaceRegistrationPath = `/api/workspaces/${workspace.id}/window-manager/clients`;
+    const isPanelOpen = (response: Response) =>
+      new URL(response.url()).pathname === panelOpenPath && response.request().method() === "POST";
+
+    await test.step("the project panel reopens from the All projects desktop", async () => {
+      await second.getByTestId(`session-panel-toggle-${panelId}`).click();
+      const globalRegistration = page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === "/api/workspaces/global/window-manager/clients" &&
+          response.request().method() === "POST" &&
+          response.status() === 201
+      );
+      await setGlobalScope(page, true);
+      const { attachment_token: globalToken } = await (await globalRegistration).json();
+      const wrongScope = await page.request.post(runtime.url(panelOpenPath), {
+        data: { attachment_token: globalToken },
+      });
+      expect(wrongScope.status()).toBe(401);
+      expect(await wrongScope.json()).toMatchObject({
+        error: { code: "attachment_token_invalid" },
+      });
+      const wrongPartition = await page.request.post(runtime.url(panelOpenPath), {
+        data: { attachment_token: globalToken },
+        headers: { "X-Compozy-Client-Workspace": workspace.id },
+      });
+      expect(wrongPartition.status()).toBe(401);
+      expect(await wrongPartition.json()).toMatchObject({
+        error: { code: "attachment_token_invalid" },
+      });
+
+      const catalog = await openSessionsCatalog(page);
+      await catalog.getByTestId(`os-sessions-modal-session-${sessionId}`).first().click();
+      await expect(catalog).toBeHidden();
+      const globalToggle = page.getByTestId(`session-panel-toggle-${panelId}`);
+      const globalSlot = page.getByTestId("session-extension-panel-slot");
+      const firstOpen = page.waitForResponse(isPanelOpen);
+      const streamOpened = page.waitForResponse(
+        response =>
+          /^\/api\/cmd-palette\/view-sessions\/[^/]+\/stream$/.test(
+            new URL(response.url()).pathname
+          ) && response.status() === 200
+      );
+      await globalToggle.click();
+      const firstResponse = await firstOpen;
+      expect(firstResponse.status()).toBe(201);
+      expect(firstResponse.request().headers()["x-compozy-client-workspace"]).toBe("global");
+      await streamOpened;
+      await expect(globalSlot.getByText("Details body")).toBeVisible();
+
+      await globalToggle.click();
+      await expect(globalSlot).toHaveCount(0);
+
+      await globalToggle.click();
+      await expect(globalSlot.getByText("Details body")).toBeVisible();
+      await expect(page.getByTestId("os-global-scope-toggle")).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      );
+    });
+
+    await test.step("a rotated project attachment recovers automatically on reopen", async () => {
+      const registration = page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === workspaceRegistrationPath &&
+          response.request().method() === "POST" &&
+          response.status() === 201
+      );
+      await setGlobalScope(page, false);
+      await activateWindow(page, "e2e-panel-second");
+      await expectPanelOnDetails(second, share);
+      const response = await registration;
+      const { client_id: clientId } = await response.json();
+      const projectToggle = second.getByTestId(`session-panel-toggle-${panelId}`);
+      await projectToggle.click();
+      await expect(second.getByTestId("session-extension-panel-slot")).toHaveCount(0);
+      await runtime.requestJSON(workspaceRegistrationPath + new URL(response.url()).search, {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: workspace.id, client_id: clientId, kind: "browser" }),
+      });
+
+      const rejected = page.waitForResponse(isPanelOpen);
+      const recovered = page.waitForResponse(
+        response => isPanelOpen(response) && response.status() === 201
+      );
+      await projectToggle.click();
+      const refusal = await rejected;
+      expect(refusal.status()).toBe(401);
+      expect(await refusal.json()).toMatchObject({ error: { code: "attachment_token_invalid" } });
+      const reopened = await recovered;
+      await expectPanelOnDetails(second, share);
+
+      // Rotate again with the pane open. A stale event must recover without a toggle.
+      await runtime.requestJSON(workspaceRegistrationPath + new URL(response.url()).search, {
+        method: "POST",
+        body: JSON.stringify({ workspace_id: workspace.id, client_id: clientId, kind: "browser" }),
+      });
+      const issued = (await reopened.json()).view_session;
+      const isVisibility = (candidate: Response) => {
+        const request = candidate.request();
+        return (
+          request.method() === "POST" &&
+          /^\/api\/cmd-palette\/view-sessions\/[^/]+\/events$/.test(
+            new URL(candidate.url()).pathname
+          ) &&
+          request.postDataJSON()?.handler === "visibility"
+        );
+      };
+      const refusedEvent = page.waitForResponse(
+        candidate =>
+          isVisibility(candidate) && candidate.url().includes(issued) && candidate.status() === 403
+      );
+      const hostId = reopened.request().postDataJSON().host_id;
+      const repaired = page.waitForResponse(
+        candidate =>
+          isPanelOpen(candidate) &&
+          candidate.status() === 201 &&
+          candidate.request().postDataJSON().host_id === hostId
+      );
+      const recoveredStream = page.waitForResponse(async candidate => {
+        const path = new URL(candidate.url()).pathname;
+        if (candidate.status() !== 200 || !path.endsWith("/stream")) return false;
+        const { view_session: view } = await (await repaired).json();
+        return path === `/api/cmd-palette/view-sessions/${view}/stream`;
+      });
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect(await (await refusedEvent).json()).toMatchObject({ error: "session_forbidden" });
+      const fresh = (await (await repaired).json()).view_session;
+      await recoveredStream;
+      const accepted = page.waitForResponse(
+        candidate =>
+          isVisibility(candidate) && candidate.url().includes(fresh) && candidate.status() === 202
+      );
+      await expectPanelOnDetails(second, share);
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      await accepted;
+    });
+
     await test.step("a stopped extension process shows the crash band with Retry", async () => {
       await runBrowserRuntimeCLIJSON(runtime, ["tool", "invoke", crashToolId, "--input", "{}"]);
       const band = second.getByTestId("session-panel-crash-band");
@@ -509,6 +665,190 @@ test("E2E-004: an extension panel trades the right region with Review, keeps its
       );
       await expect(second.getByText("Updated src/b.go.")).toBeVisible({ timeout: 60_000 });
       await expect(second.getByTestId("session-panel-crash-band")).toBeVisible();
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// Invariant: a panel built from the rich visualization kinds opens in the session window, and
+// every kind draws with its production renderer, not its fallback. Each tab shows one visible
+// fact per kind from the shared spec-cycle fixture tree.
+// Owner: panel host + block registry against a real daemon (tree validation, capability
+// negotiation) and a real Go extension. Per-kind props and interaction are owned by Vitest.
+const vizExtensionName = "panel-viz-e2e";
+const vizPanelTitle = "Spec cycle";
+const vizPanelId = `ext.${vizExtensionName}.spec`;
+
+// The panel tree is the web fixture, serialized beside main.go and embedded at build time.
+const vizExtensionSource = `package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"os"
+
+	compozysdk "github.com/compozy/compozy/sdk/go"
+	"github.com/compozy/compozy/sdk/go/contracts"
+)
+
+//go:embed tree.json
+var treeJSON []byte
+
+func main() {
+	extension := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+		Name:        "${vizExtensionName}",
+		Version:     "0.1.0",
+		Description: "Visualization panel E2E fixture",
+		Subprocess:  compozysdk.DescribeSubprocess{Command: "./bin"},
+		Resources: compozysdk.DescribeResources{SessionPanels: []contracts.SessionPanelManifest{{
+			ID: "spec", Title: "${vizPanelTitle}", Icon: "activity", Program: true,
+			Activation: &contracts.PanelActivation{Annotation: contracts.PanelAnnotationMatch{
+				Namespace: "${vizExtensionName}", Kinds: []string{"lead"},
+			}},
+			Source: contracts.PanelSource{Tool: "ext__${vizExtensionName.replaceAll("-", "_")}__panel_read"},
+		}}},
+	})
+	must(compozysdk.Tool[compozysdk.PanelReadRequest](extension, "panel_read", compozysdk.ToolOptions{
+		Description: "Read the visualization panel",
+		ReadOnly:    true,
+		InputSchema: map[string]any{"type": "object"},
+	}, func(context.Context, compozysdk.ToolRequest[compozysdk.PanelReadRequest]) (compozysdk.ToolResult, error) {
+		tree, err := specTree()
+		if err != nil {
+			return compozysdk.ToolResult{}, err
+		}
+		return compozysdk.StructuredResult(contracts.PanelSourceResult{Tree: &tree})
+	}))
+	must(extension.SessionPanel("spec", compozysdk.PanelHandlers{
+		Open: func(context.Context, compozysdk.PanelOpenRequest) (compozysdk.Panel, error) {
+			return specTree()
+		},
+	}))
+	must(extension.Run(context.Background()))
+}
+
+func specTree() (contracts.Panel, error) {
+	var tree contracts.Panel
+	if err := json.Unmarshal(treeJSON, &tree); err != nil {
+		return contracts.Panel{}, fmt.Errorf("decode panel tree: %w", err)
+	}
+	return tree, nil
+}
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+`;
+
+test("a panel of rich visualization blocks draws every kind with its production renderer", async ({
+  page,
+  browserArtifacts,
+  runtime,
+}) => {
+  test.setTimeout(600_000);
+  const paths = requireLaunchPaths(runtime);
+  const root = await mkdtemp(path.join(os.tmpdir(), "compozy-session-panel-viz-e2e-"));
+  try {
+    await seedBranchRepository(paths.workspaceDir);
+    const workspace = await resolveWorkspace(runtime);
+    const sessionId = await createLiveSession(runtime, workspace.id, agentName, "Spec lead");
+    await seedSessionsBoard(runtime, {
+      workspaceId: workspace.id,
+      agentName,
+      prefix: "sess-e2eviz",
+      annotationNamespace: vizExtensionName,
+      annotateSession: sessionId,
+    });
+    await installPanelExtension(runtime, root, {
+      name: vizExtensionName,
+      main: vizExtensionSource,
+      files: { "tree.json": JSON.stringify(specCyclePanelTree()) },
+    });
+    await expect
+      .poll(async () => {
+        const { panels } = await runtime.requestJSON<{
+          panels: Array<{ id: string; healthy: boolean }>;
+        }>(`/api/workspaces/${workspace.id}/sessions/${sessionId}/panels`);
+        return panels.find(panel => panel.id === vizPanelId)?.healthy ?? false;
+      })
+      .toBe(true);
+
+    await reloadDaemonServedPage(page, runtime, "/", { readyTestId: "os-desktop" });
+    await ensureProjectWorkspace(page, runtime);
+    const surface = await openSessionWindow(page, runtime, workspace.id, sessionId, "e2e-viz");
+    await surface.getByTestId(`session-panel-toggle-${vizPanelId}`).click();
+    const slot = surface.getByTestId("session-extension-panel-slot");
+    await expect(slot).toHaveAttribute("data-panel", vizPanelId);
+    const tabs = slot.getByRole("tablist", { name: `${vizPanelTitle} views` });
+    const kind = (name: string) =>
+      slot.locator(`[data-slot="panel-${name.replaceAll("_", "-")}-block"]`);
+    const openTab = async (name: string) => {
+      await tabs.getByRole("tab", { name }).click();
+      await expect(tabs.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+    };
+
+    await test.step("Overview draws the stage track, the critical path and the usage meter", async () => {
+      await expect(slot.getByText("Billing export").first()).toBeVisible();
+      await expect(
+        kind("stage_track").getByRole("button", { name: "Combine: In progress" })
+      ).toBeVisible();
+      await expect(
+        kind("critical_path").getByRole("button", { name: /^S5 Async export queue runner/ })
+      ).toBeVisible();
+      await expect(kind("budget_meter").getByRole("list", { name: "Usage parts" })).toContainText(
+        "Building"
+      );
+      await browserArtifacts.captureScreenshot("session-panel-viz-overview", page);
+    });
+
+    await test.step("Parts draws the dependency map", async () => {
+      await openTab("Parts");
+      // The producer sends the full scope in the title and the face name in short_label.
+      await expect(
+        kind("dag").getByRole("button", { name: /^Async export queue Backend/ })
+      ).toBeVisible();
+    });
+
+    await test.step("Activity draws the lanes and the history", async () => {
+      await openTab("Activity");
+      await expect(kind("lanes")).toContainText("Conductor");
+      await expect(kind("activity_log")).toContainText("sent back for a fix");
+    });
+
+    await test.step("Integration draws the branch graph and the file overlaps", async () => {
+      await openTab("Integration");
+      await expect(
+        kind("branch_graph").getByRole("region", { name: /on feat\/billing-export$/ })
+      ).toBeVisible();
+      await expect(kind("conflict_matrix")).toContainText("1 conflict open");
+    });
+
+    await test.step("Review draws the findings", async () => {
+      await openTab("Review");
+      await expect(
+        kind("findings").getByRole("button", {
+          name: /Expired download links return a server error/,
+        })
+      ).toBeVisible();
+    });
+
+    await test.step("Delivery draws the run transit and the checks", async () => {
+      await openTab("Delivery");
+      await expect(
+        kind("run_transit").getByRole("progressbar", {
+          name: /^Combined work to Pull request #418/,
+        })
+      ).toBeVisible();
+      await expect(
+        kind("checks").getByRole("button", { name: /Web type check\s*, Failed/ })
+      ).toBeVisible();
+      await browserArtifacts.captureScreenshot("session-panel-viz-delivery", page);
     });
   } finally {
     await rm(root, { recursive: true, force: true });

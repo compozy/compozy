@@ -32,7 +32,7 @@ export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
           <p className="text-form-label text-destructive">CompozyOS refused this layout</p>
           {diagnostics.map(diagnostic => (
             <p
-              className="font-mono text-form-hint leading-normal text-muted-foreground"
+              className="font-mono text-form-hint leading-normal wrap-anywhere text-muted-foreground"
               key={`${diagnostic.code}:${diagnostic.path ?? ""}`}
             >
               <span className="text-destructive">{diagnostic.code}</span>{" "}
@@ -55,11 +55,11 @@ export function LayoutReviewBar({ editor }: LayoutReviewBarProps) {
           ) : (
             <Pill.Dot tone={status.tone} />
           )}
-          <span className="truncate">{status.message}</span>
+          <span className="wrap-anywhere">{status.message}</span>
         </span>
         <span className="flex-1" />
         {error ? (
-          <span className="truncate text-form-hint text-destructive" role="alert">
+          <span className="wrap-anywhere text-form-hint text-destructive" role="alert">
             {error}
           </span>
         ) : null}

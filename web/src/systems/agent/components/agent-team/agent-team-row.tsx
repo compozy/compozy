@@ -14,7 +14,7 @@ import { AgentAddPlaceButton, AgentFlags, AgentNowLine, AgentPlaceChips } from "
 function RowPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?: AgentPulseRead }) {
   const pulse = pulseRead?.pulse;
   return (
-    <span className="w-20 shrink-0">
+    <span className="w-20 shrink-0 @max-2xl/listing-row:empty:hidden">
       {pulse?.values.some(value => value > 0) ? (
         <Sparkline
           ariaLabel={`${member.label}'s activity over the last 2 weeks`}
@@ -39,11 +39,13 @@ export function AgentTeamRow({
   const alwaysOn = member.kind === "always_on";
   const preload = useIntentPreload(() => actions.onPreload?.(member), Boolean(actions.onPreload));
   return (
-    <ListingRow data-testid={`agent-row-${member.name}`}>
+    <ListingRow className="flex flex-wrap" data-testid={`agent-row-${member.name}`}>
       <ListingRow.Link
+        className="grow basis-64 text-start @max-sm/listing-row:basis-full"
         render={
           <button
             {...preload}
+            aria-description={member.origin}
             aria-label={`Open ${member.label}`}
             data-testid={`agent-fleet-row-link-${member.name}`}
             onClick={() => actions.onOpen(member)}
@@ -63,7 +65,7 @@ export function AgentTeamRow({
           />
         </ListingRow.Icon>
         <ListingRow.Main>
-          <ListingRow.Name>
+          <ListingRow.Name className="flex-wrap">
             <ListingRow.Title>{member.label}</ListingRow.Title>
             <AgentFlags member={member} />
           </ListingRow.Name>
@@ -78,17 +80,20 @@ export function AgentTeamRow({
           </ListingRow.Meta>
         </ListingRow.Main>
       </ListingRow.Link>
-      <ListingRow.Trail className="gap-4">
+      <ListingRow.Trail className="ms-auto max-w-full justify-end gap-2 @max-md/listing-row:flex-nowrap @min-2xl/listing-row:gap-3">
         {alwaysOn ? (
           <>
-            <AgentPlaceChips member={member} />
-            <RowPulse member={member} pulseRead={pulseRead} />
+            <div className="flex min-w-20 flex-col items-end gap-0.5 @min-2xl/listing-row:flex-row @min-2xl/listing-row:items-center @min-2xl/listing-row:gap-3">
+              <AgentPlaceChips member={member} />
+              <RowPulse member={member} pulseRead={pulseRead} />
+            </div>
             <AgentAddPlaceButton add={actions.add} member={member} />
           </>
         ) : (
           <>
-            <span className="text-eyebrow text-subtle">{agentUsageLine(member)}</span>
-            <span className="w-20 shrink-0" />
+            <span className="min-w-0 text-end text-eyebrow wrap-anywhere text-muted-foreground tabular-nums">
+              {agentUsageLine(member)}
+            </span>
             <AgentFleetNewSessionButton
               agentName={member.name}
               disabled={actions.newSessionDisabled}

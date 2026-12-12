@@ -14,6 +14,9 @@ import (
 // HostAPIMethod identifies one extension -> Compozy Host API request.
 type HostAPIMethod = extensionprotocol.HostAPIMethod
 
+// HostAPIRateLimitedCode is the JSON-RPC error code for Host API backpressure.
+const HostAPIRateLimitedCode = -32002
+
 // NamedType links a generated TypeScript export name to a Go type.
 type NamedType struct {
 	Name  string
@@ -90,6 +93,8 @@ type SessionsVerdictParams struct {
 
 // SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
+	// ExtensionNotice attributes generated content to the host-bound extension even when a tool call triggered it.
+	ExtensionNotice   bool                                       `json:"extension_notice,omitempty"`
 	WorkspaceID       string                                     `json:"workspace_id"`
 	SessionID         string                                     `json:"session_id"`
 	Message           string                                     `json:"message"`
@@ -190,6 +195,13 @@ type SessionTargetParams struct {
 	SessionID   string `json:"session_id"`
 }
 
+// SessionArchiveParams archives a stopped session and optionally terminates its owned processes.
+type SessionArchiveParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	SessionID   string `json:"session_id"`
+	Processes   string `json:"processes,omitempty"`
+}
+
 // SessionReadParams identifies one session within the extension's workspace.
 type SessionReadParams struct {
 	WorkspaceID string `json:"workspace_id,omitempty"`
@@ -209,8 +221,9 @@ type SessionReadResult struct {
 
 // SessionReadMessage contains visible text from a user or assistant message.
 type SessionReadMessage struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
+	Origin *SessionInputOrigin `json:"origin,omitempty"`
+	Role   string              `json:"role"`
+	Text   string              `json:"text"`
 }
 
 // SessionEventsParams filters persisted session events.

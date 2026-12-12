@@ -51,6 +51,13 @@ SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events;
 -- name: MaxActiveEventSequence :one
 SELECT CAST(COALESCE(MAX(sequence), 0) AS INTEGER) FROM events WHERE archived = 0;
 
+-- name: EventWindowSequences :one
+SELECT CAST(COALESCE(MIN(sequence), 0) AS INTEGER) AS first_sequence,
+       CAST(COALESCE(MAX(sequence), 0) AS INTEGER) AS last_sequence
+FROM events INDEXED BY idx_events_timestamp
+WHERE type = sqlc.arg(event_type)
+  AND timestamp >= sqlc.arg(since) AND timestamp < sqlc.arg(until);
+
 -- name: GetEventByID :one
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events

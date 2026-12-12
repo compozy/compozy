@@ -76,7 +76,8 @@ func claudeTestKeychainItem(t *testing.T, trusted bool) string {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := exec.CommandContext(ctx, "/usr/bin/security", "delete-generic-password", "-s", service, "-a", "compozy-qa").Run(); err != nil {
+		if err := exec.CommandContext(ctx, "/usr/bin/security", "delete-generic-password", "-s", service, "-a", "compozy-qa").
+			Run(); err != nil {
 			t.Errorf("remove disposable Keychain item: %v", err)
 		}
 	})

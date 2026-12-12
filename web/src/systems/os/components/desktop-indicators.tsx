@@ -1,5 +1,6 @@
 import { Ellipsis } from "@compozy/ui/icons";
-import type * as React from "react";
+import { useReducedMotionConfig } from "motion/react";
+import * as React from "react";
 
 import { Button, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, cn } from "@compozy/ui";
 
@@ -42,11 +43,14 @@ export interface DesktopIndicatorsProps extends Omit<React.ComponentProps<"nav">
 }
 
 function IndicatorDot({ active, needsYou }: { active: boolean; needsYou: boolean }) {
+  const reduced = useReducedMotionConfig();
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "block h-1.5 shrink-0 rounded-pill transition-[width,background-color] duration-shell-base ease-spring motion-reduce:transition-none",
+        "block h-1.5 shrink-0 rounded-pill",
+        !reduced &&
+          "app-motion-safe:transition-[width,background-color] duration-shell-base ease-spring",
         active && "w-4.5 bg-fg",
         !active && "w-1.5",
         !active && (needsYou ? "bg-attn" : "bg-indicator group-hover/button:bg-muted-foreground")
@@ -83,6 +87,34 @@ export function DesktopIndicators({
   const { controlProps, rove } = useDesktopIndicatorRoving(controls, activeDesktopId);
   const dragging = dragSourceDesktopId !== null;
 
+  const listRef = React.useRef<HTMLOListElement>(null);
+  const activePosition = controls.findIndex(
+    control => control.kind === "desktop" && control.desktop.id === activeDesktopId
+  );
+  // The compact tray can leave room for just one dot. Keep focus in view
+  // while roving, and otherwise follow the active desktop on resize.
+  React.useLayoutEffect(() => {
+    const list = listRef.current;
+    const strip = list?.parentElement;
+    if (!list || !strip || dragging || controls.length < 2) return;
+    const reveal = () => {
+      if (strip.scrollWidth <= strip.clientWidth) return;
+      const target =
+        list.querySelector<HTMLElement>("button:focus") ??
+        list.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!target) return;
+      const { left, right } = target.getBoundingClientRect();
+      const bounds = strip.getBoundingClientRect();
+      if (left < bounds.left) strip.scrollLeft += left - bounds.left;
+      else if (right > bounds.right) strip.scrollLeft += right - bounds.right;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [activePosition, controls.length, dragging]);
+
   if (desktops.length === 0) return null;
 
   const openOverflow = (control: Extract<DesktopBarControl, { kind: "overflow" }>) => {
@@ -100,13 +132,15 @@ export function DesktopIndicators({
       data-slot="desktop-indicators"
       data-dragging={dragging ? "true" : undefined}
       className={cn(
-        "no-scrollbar mr-1 min-w-0 shrink overflow-x-auto overscroll-x-contain",
+        "no-scrollbar me-1 min-w-6 shrink overflow-x-auto overscroll-x-contain @max-[30rem]/bar:me-0",
+        dragging && "@min-[60rem]/bar:max-w-[40cqi]",
         className
       )}
       {...props}
     >
       <TooltipProvider>
         <ol
+          ref={listRef}
           aria-label="Desktop positions"
           className={cn("flex w-max items-center", dragging && "gap-1")}
         >
@@ -143,7 +177,7 @@ export function DesktopIndicators({
                             {...controlProps(control)}
                             {...overflowAttribute}
                             aria-label={label}
-                            className="h-7.5 w-6 min-w-0 rounded-sm p-0 hover:bg-rail-hover active:translate-y-0"
+                            className="h-7.5 w-6 min-w-0 rounded-sm p-0 hover:bg-rail-hover focus-visible:shadow-focus-inset active:translate-y-0"
                             data-direction={control.direction}
                             data-slot="desktop-indicator-overflow"
                             type="button"
@@ -216,7 +250,7 @@ export function DesktopIndicators({
                             aria-disabled={canSwitchDesktop ? undefined : true}
                             aria-label={label}
                             className={cn(
-                              "h-7.5 w-6 min-w-0 rounded-sm p-0 hover:bg-rail-hover active:translate-y-0",
+                              "h-7.5 w-6 min-w-0 rounded-sm p-0 hover:bg-rail-hover focus-visible:shadow-focus-inset active:translate-y-0",
                               "group-data-popup-open/indicator:bg-rail-hover",
                               "aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                             )}

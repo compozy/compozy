@@ -44,7 +44,7 @@ const STRATEGY_CARDS: StrategyCard[] = [
 export function LoopConfigureStrategy({ value, disabled, onChange }: LoopConfigureStrategyProps) {
   return (
     <div
-      className="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
+      className="grid grid-cols-1 gap-2.5 @lg/configure:grid-cols-3"
       data-testid="loop-configure-strategy"
       role="radiogroup"
       aria-label="If a round fails"

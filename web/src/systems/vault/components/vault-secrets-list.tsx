@@ -8,7 +8,7 @@ import { VaultSecretsCard, VaultSecretsCardSkeleton } from "./vault-secrets-card
 import { VaultSecretsRow } from "./vault-secrets-row";
 
 // The loading skeleton sits in the same containers as the loaded list.
-const VAULT_CARDS_CLASS = "grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3";
+const VAULT_CARDS_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-3";
 const VAULT_ROWS_CLASS = "overflow-hidden rounded-lg bg-card shadow-card";
 
 interface VaultSecretsListProps {

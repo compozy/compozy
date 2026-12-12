@@ -104,6 +104,40 @@ body {
   max-inline-size: 460px;
   padding-block-end: 56px;
 }
+/* Keep recovery controls in view. The lead can still scroll at high text zoom. */
+.boot__lead:has(.boot__actions:not([hidden])) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 4px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+.boot__lead:has(.boot__actions:not([hidden])) > * {
+  flex-shrink: 0;
+}
+/* renderRunner measures the full reason first. Only then may the reason scroll. */
+.boot__lead:has(.boot__actions:not([hidden])):has(.boot__runner[hidden]) .boot__detail {
+  flex-shrink: 1;
+  min-block-size: 2lh;
+}
+.boot:has(.boot__actions:not([hidden])) .boot__atmosphere {
+  display: none;
+}
+.boot[data-layout="center"] .boot__lead:has(.boot__actions:not([hidden])) {
+  justify-content: safe center;
+  padding-block: 4px;
+}
+.boot__lead:has(.boot__actions:not([hidden])) .boot__symbol {
+  inline-size: 48px;
+  block-size: 48px;
+}
+.boot__lead:has(.boot__actions:not([hidden])) :is(.boot__title, .boot__actions) {
+  margin-block-start: 12px;
+}
+.boot__panel-foot {
+  flex: none;
+  flex-wrap: wrap;
+}
 .boot__symbol {
   flex: none;
   inline-size: 56px;
@@ -168,6 +202,7 @@ body {
   text-underline-offset: 3px;
 }
 .boot__detail {
+  -webkit-app-region: no-drag;
   max-inline-size: 34ch;
   margin: 16px 0 0;
   color: var(--muted);
@@ -177,7 +212,7 @@ body {
   text-wrap: pretty;
   max-block-size: 10lh;
   overflow-y: auto;
-  /* The reason never gives up its lines; the waiting game yields the space instead. */
+  /* Let the waiting game yield before the explanation starts scrolling. */
   flex: none;
 }
 .boot[data-layout="center"] .boot__detail {
@@ -214,6 +249,10 @@ body {
   inset-block-end: 0;
   margin: 0;
 }
+.boot__actions:not([hidden]) ~ .boot__status {
+  position: static;
+  padding-block-start: 12px;
+}
 .boot__status-mark {
   flex: none;
   inline-size: 6px;
@@ -226,6 +265,7 @@ body {
 }
 .boot__status-word {
   color: var(--fg);
+  overflow-wrap: anywhere;
 }
 .boot__status-activity {
   overflow: hidden;

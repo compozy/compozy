@@ -312,7 +312,7 @@ function SentCardStates() {
   const base = {
     target: billingReviewer,
     mode: "queue" as const,
-    firstLine: QUESTION,
+    text: QUESTION,
     error: null,
     timestampMs: at(0),
     onOpenTarget: onOpen,
@@ -327,7 +327,7 @@ function SentCardStates() {
           {...base}
           callState="sent"
           reply="none"
-          firstLine="FYI: I moved the billing client to internal/billing/client."
+          text="FYI: I moved the billing client to internal/billing/client."
         />
       </Cell>
       <Cell label="waiting for reply · success pulse">
@@ -342,7 +342,7 @@ function SentCardStates() {
           callState="sent"
           mode="steer"
           reply="waiting"
-          firstLine="Also check whether webhook retries share that budget."
+          text="Also check whether webhook retries share that budget."
           timestampMs={at(4)}
         />
       </Cell>
@@ -355,7 +355,7 @@ function SentCardStates() {
           callState="sent"
           mode="interrupt"
           reply="canceled"
-          firstLine="Stop the audit. The budget question is all I need."
+          text="Stop the audit. The budget question is all I need."
           timestampMs={at(6)}
         />
       </Cell>
@@ -392,7 +392,7 @@ function SenderFlow() {
         target={billingReviewer}
         callState="sent"
         mode="queue"
-        firstLine={QUESTION}
+        text={QUESTION}
         error={null}
         reply="completed"
         timestampMs={at(0)}

@@ -110,7 +110,7 @@ export function TimezonePicker({
         <Button
           variant="link"
           size="sm"
-          className="h-auto whitespace-normal p-0 text-left"
+          className="h-auto whitespace-normal p-0 text-start"
           disabled={value === hostTimezone}
           onClick={() => onChange(hostTimezone)}
         >

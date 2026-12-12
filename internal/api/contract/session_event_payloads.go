@@ -11,6 +11,7 @@ import (
 // SessionEventPayload is the shared session event response payload.
 type SessionEventPayload struct {
 	Origin        *PromptOriginMeta `json:"origin,omitzero"`
+	SyntheticKind string            `json:"synthetic_kind,omitempty"`
 	ID            string            `json:"id"`
 	SessionID     string            `json:"session_id"`
 	Sequence      int64             `json:"sequence"`

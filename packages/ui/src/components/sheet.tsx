@@ -2,7 +2,7 @@
 
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
-import { AnimatePresence, m, type Variants } from "motion/react";
+import { AnimatePresence, m, useReducedMotionConfig, type Variants } from "motion/react";
 import * as React from "react";
 
 import { XIcon } from "../icons";
@@ -82,15 +82,16 @@ function SheetPortal({ container, ...props }: SheetPrimitive.Portal.Props) {
 }
 
 function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
+  const reduced = useReducedMotionConfig();
   return (
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
       render={
         <m.div
-          initial={{ opacity: 0 }}
+          initial={reduced ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: MOTION_DURATION_SLOW, ease: MOTION_EASE_OUT }}
+          transition={{ duration: reduced ? 0 : MOTION_DURATION_SLOW, ease: MOTION_EASE_OUT }}
         />
       }
       className={cn("fixed inset-0 z-50 bg-overlay-scrim", className)}
@@ -121,8 +122,8 @@ const SIDE_VARIANTS: Record<SheetSide, Variants> = {
 const SIDE_CLASSES: Record<SheetSide, string> = {
   top: "inset-x-0 top-0 h-auto rounded-b-lg",
   bottom: "inset-x-0 bottom-0 h-auto rounded-t-lg",
-  left: "inset-y-0 left-0 h-full w-3/4 rounded-r-lg sm:max-w-sm",
-  right: "inset-y-0 right-0 h-full w-3/4 rounded-l-lg sm:max-w-sm",
+  left: "inset-y-0 left-0 h-full w-full rounded-r-lg sm:max-w-sm",
+  right: "inset-y-0 right-0 h-full w-full rounded-l-lg sm:max-w-sm",
 };
 
 interface SheetContentProps extends SheetPrimitive.Popup.Props {
@@ -140,6 +141,7 @@ function SheetContent({
   ...props
 }: SheetContentProps) {
   const { actionsRef, open } = useSheetMotion();
+  const reduced = useReducedMotionConfig();
   const popupRef = React.useRef<HTMLDivElement | null>(null);
   const mergedPopupRef = useMergedRefs(popupRef, ref);
   const resolvedInitialFocus = initialFocus ?? (() => defaultDialogInitialFocus(popupRef.current));
@@ -161,15 +163,19 @@ function SheetContent({
             render={
               <m.div
                 variants={SIDE_VARIANTS[side]}
-                initial="hidden"
+                initial={reduced ? false : "hidden"}
                 animate="visible"
                 exit="hidden"
-                transition={{ duration: MOTION_DURATION_SLOW, ease: MOTION_EASE_IN_OUT }}
+                transition={{
+                  duration: reduced ? 0 : MOTION_DURATION_SLOW,
+                  ease: MOTION_EASE_IN_OUT,
+                }}
               />
             }
             className={cn(
-              "fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-small-body text-fg shadow-overlay outline-none",
+              "fixed z-50 flex max-h-full max-w-full min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain bg-popover bg-clip-padding text-small-body text-fg shadow-overlay outline-none",
               SIDE_CLASSES[side],
+              showCloseButton && "[&>[data-slot=sheet-header]:first-child]:pe-14",
               className
             )}
             {...props}
@@ -181,7 +187,7 @@ function SheetContent({
                 render={
                   <Button
                     variant="quiet"
-                    className={cn("absolute top-3 right-3", DIALOG_CLOSE_BUTTON_CLASS)}
+                    className={cn("absolute top-3 end-3", DIALOG_CLOSE_BUTTON_CLASS)}
                     size="icon-sm"
                   />
                 }
@@ -201,7 +207,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex flex-col gap-0.5 p-4", className)}
+      className={cn("flex min-w-0 shrink-0 flex-col gap-1 p-4 wrap-anywhere", className)}
       {...props}
     />
   );
@@ -211,7 +217,7 @@ function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-4", className)}
+      className={cn("mt-auto flex shrink-0 flex-col gap-2 p-4", className)}
       {...props}
     />
   );

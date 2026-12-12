@@ -39,7 +39,10 @@ export function SkillExposePanel({
   const pending = model.pendingTargets.filter(target => !listed.has(target));
 
   return (
-    <div className="flex flex-col gap-2.5 px-3.5 py-1.5" data-testid={TEST_ID}>
+    <div
+      className="flex min-w-0 flex-col gap-2.5 px-3.5 py-1.5 wrap-anywhere"
+      data-testid={TEST_ID}
+    >
       {model.failure !== null ? (
         <div
           className="flex flex-col gap-1.5 rounded-md border bg-destructive-tint px-3 py-2"
@@ -130,7 +133,7 @@ function ExposureActions({
   onUnexpose: () => void;
 }) {
   return (
-    <span className="flex shrink-0 items-center gap-1">
+    <span className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-1">
       {exposure.repairable ? (
         <Button
           data-testid={`${testId}-expose-again`}
@@ -181,7 +184,7 @@ function ExposureRow({
   const untouchable = pending || exposure.status === "foreign_conflict";
   return (
     <div
-      className="flex min-w-0 items-start gap-2 border-b border-line-soft py-2 last:border-b-0"
+      className="flex min-w-0 flex-wrap items-start gap-2 border-b border-line-soft py-2 last:border-b-0"
       data-status={exposure.status}
       data-testid={testId}
     >
@@ -191,7 +194,7 @@ function ExposureRow({
         tone={pending ? "faint" : exposure.tone}
         variant={untouchable ? "ring" : "solid"}
       />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div className="flex min-w-0 grow basis-40 flex-col gap-0.5">
         <span className="flex min-w-0 flex-wrap items-baseline gap-1.5">
           <b className="text-body font-medium text-fg">{label}</b>
           <span
@@ -203,7 +206,7 @@ function ExposureRow({
         </span>
         <span
           className={cn(
-            "truncate font-mono text-badge text-faint",
+            "font-mono text-mono-id wrap-anywhere text-muted-foreground",
             exposure.stale ? "line-through" : null
           )}
           title={exposure.path}
@@ -229,7 +232,7 @@ function PendingRow({ label, action }: { label: string; action: PendingAction })
   const status = pendingStatusWord(action);
   return (
     <div
-      className="flex min-w-0 items-center gap-2 border-b border-line-soft py-2 last:border-b-0"
+      className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line-soft py-2 last:border-b-0"
       data-testid={`${TEST_ID}-pending-${label}`}
     >
       <StatusDot label={status} tone="faint" variant="ring" />

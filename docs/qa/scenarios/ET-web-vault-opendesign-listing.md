@@ -40,3 +40,11 @@ qa-impact: 2026-09-30 shell rail Q2. Type-to-confirm dialogs (vault delete, and 
 QA impact 2026-12-07: the Namespace filter lists all eight daemon namespaces, including `profiles`
 and `observability`, and `?namespace=profiles` / `?namespace=observability` deep links keep the
 filter instead of falling back to all secrets.
+
+### Narrow inventory and detail
+
+Use synthetic metadata for two same-named secrets in namespaces with long, similar paths. At 320px,
+read both paths in rows and cards and check each Open and Delete control describes the correct ref.
+Keep values masked. Compare the loading grid with the loaded grid as the pane widens. Open a sheet
+in a short window, locate the full reference, copy control, replacement warning and delete consequence,
+then close it without saving or deleting. Check the session panel with long synthetic references.

@@ -93,11 +93,9 @@ export function RemoteSessionsSidebar({
         onGroupByChange={next => sidebar.setGroupBy(next === "project" ? "project" : "none")}
         onNewSession={() => onNewSession?.()}
         onShelfChange={() => undefined}
-        onShowAutomationChange={() => undefined}
         onShowEmptyProjectsChange={() => undefined}
         onSortChange={() => undefined}
         shelf={shelf}
-        showAutomation={false}
         showEmptyProjects={false}
         sort="created"
         testIdPrefix="remote-rail"

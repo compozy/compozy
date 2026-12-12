@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -36,13 +38,8 @@ func (s *subagentService) Recover(ctx context.Context) error {
 		return err
 	}
 	s.recoveryResult(ctx, "", "child_activity", s.recoverChildActivity(ctx))
-	s.recoveryResult(ctx, "", "native_results", s.recoverNativeResults(ctx))
-	native, err := s.store.ListUnfinalizedNative(ctx)
-	if err != nil {
+	if err := s.recoverNativeRows(ctx); err != nil {
 		return err
-	}
-	for _, turn := range groupNativeReplayRows(native, true) {
-		s.recoveryResult(ctx, turn[0].ParentTurnID, "native_interrupted", s.recoverNative(ctx, turn))
 	}
 	if err := s.recoverWakes(ctx); err != nil {
 		return err
@@ -201,32 +198,62 @@ func (s *subagentService) inFlight(id string) bool {
 // recoverNative settles the unfinalized native rows of one parent turn.
 func (s *subagentService) recoverNative(ctx context.Context, rows []store.SessionSubagent) error {
 	parent, turn := rows[0].ParentSessionID, rows[0].ParentTurnID
+	if active, err := s.nativeTurnActive(ctx, parent, turn); err != nil || active {
+		return err
+	}
+	calls, err := s.readNativeReplay(ctx, rows, true)
+	if err != nil {
+		return err
+	}
 	unlock := s.lock(parent)
-	snap, err := s.runtime.Snapshot(ctx, parent)
-	if err != nil && !errors.Is(err, ErrSessionNotFound) {
+	if active, err := s.nativeTurnActive(ctx, parent, turn); err != nil || active {
 		unlock()
 		return err
 	}
-	if snap.Active && snap.TurnID == turn {
-		unlock()
-		return nil
-	}
-	// Committed tool results and task evidence win over interruption; a row
-	// they settled makes the interrupt below a no-op.
-	err = s.replayNativeTurn(ctx, rows, true)
-	for _, row := range rows {
-		if err == nil {
-			err = s.finalizeInterruptedNative(ctx, row)
+	// A row error leaves its siblings' ownership and evidence intact.
+	current, replayErr := s.applyNativeReplay(ctx, rows, calls)
+	errs := []error{replayErr}
+	for _, row := range current {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := s.finalizeInterruptedNative(ctx, row); err != nil {
+			errs = append(errs, fmt.Errorf("session: interrupt native row %s: %w", row.ID, err))
 		}
 	}
+	// Let the persisted live count decide whether the parent can settle,
+	// even after an individual projection or interruption failed.
+	err = ctx.Err()
 	if err == nil {
 		err = s.settleParent(ctx, parent)
 	}
 	unlock()
+	if err == nil {
+		err = s.OnChildSettled(ctx, parent)
+	}
+	return errors.Join(append(errs, err)...)
+}
+
+func (s *subagentService) nativeTurnActive(ctx context.Context, parent, turn string) (bool, error) {
+	snap, err := s.runtime.Snapshot(ctx, parent)
+	if errors.Is(err, ErrSessionNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("session: check native parent turn %q: %w", turn, err)
+	}
+	return snap.Active && snap.TurnID == turn, nil
+}
+
+func (s *subagentService) replayNativeResults(ctx context.Context, rows []store.SessionSubagent) error {
+	calls, err := s.readNativeReplay(ctx, rows, false)
 	if err != nil {
 		return err
 	}
-	return s.OnChildSettled(ctx, parent)
+	unlock := s.lock(rows[0].ParentSessionID)
+	defer unlock()
+	_, err = s.applyNativeReplay(ctx, rows, calls)
+	return errors.Join(err, ctx.Err())
 }
 
 func (s *subagentService) recoverWakes(ctx context.Context) error {
@@ -251,17 +278,20 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 	if !subagentParentAcceptsWake(snap.Info) {
 		return s.OnParentStopped(ctx, wake.ParentSessionID)
 	}
-	unlock := s.lock(wake.ParentSessionID)
+	unlock := sync.OnceFunc(s.lock(wake.ParentSessionID))
 	defer unlock()
 	current, rows, err := s.store.GetWake(ctx, wake.WakeMessageID)
 	if err != nil {
 		return err
 	}
-	status, err := s.runtime.WakeInputStatus(ctx, current)
+	if current.State == store.SubagentWakeStateSettled || current.State == store.SubagentWakeStateCanceled {
+		return nil
+	}
+	input, err := s.runtime.WakeInput(ctx, current)
 	if err != nil {
 		return err
 	}
-	switch status {
+	switch input.Status {
 	case store.SessionInputQueueStatusFailed:
 		return s.failWake(ctx, wake.ParentSessionID, wake.WakeMessageID)
 	case store.SessionInputQueueStatusCanceled:
@@ -269,16 +299,10 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 	case store.SessionInputQueueStatusQueued, store.SessionInputQueueStatusDispatching:
 		return nil
 	case store.SessionInputQueueStatusSent:
-		if snap.Active {
-			return s.store.MarkWakeDispatched(ctx, wake.WakeMessageID)
-		}
-		completed, err := s.runtime.WakeTurnCompleted(ctx, current)
-		if err != nil {
-			return err
-		}
-		// An admitted wake whose turn never completed (the daemon died first)
-		// returns its rows to pending for the parent's next resume.
-		return s.settleWake(ctx, wake.ParentSessionID, wake.WakeMessageID, !completed)
+		// Snapshot takes lifecycle locks and transcript reads can wait for stop
+		// finalization. Let lifecycle callbacks settle the wake during those reads.
+		unlock()
+		return s.recoverSentWake(ctx, &current, input.TurnID)
 	}
 	if current.State == store.SubagentWakeStateDispatched && current.Route == store.SubagentWakeRouteQueue {
 		return s.failWake(ctx, wake.ParentSessionID, wake.WakeMessageID)
@@ -289,6 +313,48 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 		}
 	}
 	return s.deliver(ctx, current, rows, true)
+}
+
+// A sent wake stays in flight only while the parent is running the turn that consumed it.
+func (s *subagentService) recoverSentWake(
+	ctx context.Context, wake *store.SessionSubagentWake, turnID string,
+) error {
+	// Dispatch releases the parent lock before submission. Only a snapshot taken
+	// after reading the sent receipt can identify the turn that consumed it.
+	snap, err := s.runtime.Snapshot(ctx, wake.ParentSessionID)
+	if errors.Is(err, ErrSessionNotFound) {
+		return s.OnParentStopped(ctx, wake.ParentSessionID)
+	}
+	if err != nil {
+		return fmt.Errorf("session: read parent turn for wake %q: %w", wake.WakeMessageID, err)
+	}
+	// Finishing a prompt clears activity before it releases the current turn ID.
+	// A stopping parent can still commit a successful result before cancellation.
+	running := snap.Active && turnID != "" && snap.TurnID == turnID && snap.Info != nil &&
+		(snap.Info.State == StateActive || snap.Info.State == StateStopping)
+	var completed bool
+	if !running {
+		completed, err = s.runtime.WakeTurnCompleted(ctx, wake.ParentSessionID, turnID)
+		if err != nil {
+			return fmt.Errorf("session: check completion of wake turn %q: %w", turnID, err)
+		}
+	}
+
+	unlock := s.lock(wake.ParentSessionID)
+	defer unlock()
+	current, _, err := s.store.GetWake(ctx, wake.WakeMessageID)
+	if err != nil {
+		return fmt.Errorf("session: recheck sent wake %q: %w", wake.WakeMessageID, err)
+	}
+	if current.InputEntryID != wake.InputEntryID || current.State == store.SubagentWakeStateSettled ||
+		current.State == store.SubagentWakeStateCanceled {
+		return nil
+	}
+	if running {
+		return s.store.MarkWakeDispatched(ctx, wake.WakeMessageID)
+	}
+	// If the daemon died before the turn completed, return the rows to pending for the next resume.
+	return s.settleWake(ctx, wake.ParentSessionID, wake.WakeMessageID, !completed)
 }
 
 func (s *subagentService) recoverPending(ctx context.Context) error {

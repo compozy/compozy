@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -212,14 +213,23 @@ func awaitComputerConnected(f *fixture, d daemonInstance, id remoteproto.Compute
 // daemons accept this origin only with the integration-only loopback option.
 func startMoveOrigin(f *fixture) string {
 	f.Helper()
+	return startMoveOriginWithFiles(f, "origin", nil)
+}
+
+func startMoveOriginWithFiles(f *fixture, name string, files fs.FS) string {
+	f.Helper()
 	root := f.TempDir()
 	seed := filepath.Join(root, "seed")
 	runMoveFixtureGit(f, root, "init", "-q", "-b", "main", seed)
-	writeFile(f, filepath.Join(seed, "README.md"), "# Storefront\n")
+	if files == nil {
+		writeFile(f, filepath.Join(seed, "README.md"), "# Storefront\n")
+	} else if err := os.CopyFS(seed, files); err != nil {
+		f.Fatal(err)
+	}
 	writeFile(f, filepath.Join(seed, ".gitignore"), ".env\n")
 	runMoveFixtureGit(f, seed, "add", ".")
-	runMoveFixtureGit(f, seed, "commit", "-q", "-m", "Seed storefront")
-	origin := filepath.Join(root, "fixtures", "origin.git")
+	runMoveFixtureGit(f, seed, "commit", "-q", "-m", "Add project sources")
+	origin := filepath.Join(root, "fixtures", name+".git")
 	if err := os.Mkdir(filepath.Dir(origin), 0o700); err != nil {
 		f.Fatal(err)
 	}
@@ -231,12 +241,17 @@ func startMoveOrigin(f *fixture) string {
 	server := httptest.NewServer(&cgi.Handler{Path: git, Root: "/", Dir: root, Args: []string{"http-backend"},
 		Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}})
 	f.Cleanup(server.Close)
-	return server.URL + "/fixtures/origin.git"
+	return server.URL + "/fixtures/" + name + ".git"
 }
 
 func cloneMoveProject(f *fixture, origin, home string) string {
 	f.Helper()
-	dir := filepath.Join(home, moveProjectName)
+	return cloneMoveProjectAs(f, origin, home, moveProjectName)
+}
+
+func cloneMoveProjectAs(f *fixture, origin, home, name string) string {
+	f.Helper()
+	dir := filepath.Join(home, name)
 	runMoveFixtureGit(f, home, "clone", "-q", origin, dir)
 	runMoveFixtureGit(f, dir, "config", "user.name", "Compozy E2E")
 	runMoveFixtureGit(f, dir, "config", "user.email", "e2e@example.com")

@@ -259,8 +259,22 @@ UPDATE session_subagents SET
 WHERE id = @id AND origin = 'provider_native'
  AND ((@runtime_model <> '' AND runtime_model <> @runtime_model) OR (@role <> '' AND role <> @role));
 
+-- name: BindNativeSubagentRun :execrows
+-- First binding keeps historical figures. A later run starts with unknown usage.
+-- After a resume, replay starts where the provider identified the new run.
+UPDATE session_subagents SET
+ native_resume_seq = CASE WHEN native_resume_seq > 0 THEN @native_resume_seq ELSE 0 END,
+ usage_total_tokens = CASE WHEN usage_run_id = '' THEN usage_total_tokens END,
+ usage_tool_uses = CASE WHEN usage_run_id = '' THEN usage_tool_uses END,
+ usage_run_id = @run_id,
+ updated_at = MAX(updated_at, @updated_at)
+WHERE id = @id AND origin = 'provider_native' AND status = 'running'
+ AND parent_turn_id = @turn AND @native_resume_seq >= native_resume_seq
+ AND @run_id > usage_run_id;
+
 -- name: UpdateSubagentUsage :execrows
 -- An unbound row can contain historical usage. First binding preserves its figures.
+-- Only a resume can replace an interrupted run once its identity is known.
 UPDATE session_subagents SET
  usage_total_tokens = CASE WHEN usage_run_id <> '' AND @run_id > usage_run_id THEN @total_tokens
   ELSE MAX(COALESCE(usage_total_tokens, 0), @total_tokens) END,
@@ -270,6 +284,7 @@ UPDATE session_subagents SET
  updated_at = MAX(updated_at, @updated_at)
 WHERE id = @id AND origin = 'provider_native'
  AND @run_id >= usage_run_id
+ AND (status <> 'interrupted' OR usage_run_id = '' OR @run_id = usage_run_id)
  AND (@run_id > usage_run_id OR usage_total_tokens IS NULL OR usage_total_tokens < @total_tokens
   OR usage_tool_uses IS NULL OR usage_tool_uses < @tool_uses);
 
@@ -292,7 +307,7 @@ WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id) AND parent_ses
 
 -- name: ListNativeReplayCandidatesSubagents :many
 SELECT * FROM session_subagents
-WHERE origin = 'provider_native' AND status IN ('completed','failed','canceled')
+WHERE origin = 'provider_native' AND status IN ('completed','failed','canceled','interrupted')
  AND settled_at >= sqlc.arg(since)
  AND (sqlc.arg(cursor_id) = '' OR (settled_at,id) < (sqlc.arg(cursor_time),sqlc.arg(cursor_id)))
 ORDER BY settled_at DESC, id DESC LIMIT sqlc.arg(row_limit);
@@ -333,7 +348,7 @@ SELECT EXISTS (
 
 -- name: ResumeNativeSubagent :execrows
 UPDATE session_subagents SET status = 'running', work_state = 'working',
- parent_turn_id = sqlc.arg(turn), result = NULL, error = NULL, result_truncated = 0,
+ native_resume_seq = sqlc.arg(native_resume_seq), parent_turn_id = sqlc.arg(turn), result = NULL, error = NULL, result_truncated = 0,
  usage_total_tokens = CASE WHEN @run_id > usage_run_id THEN NULL ELSE usage_total_tokens END,
  usage_tool_uses = CASE WHEN @run_id > usage_run_id THEN NULL ELSE usage_tool_uses END,
  usage_run_id = MAX(usage_run_id, @run_id),
@@ -341,6 +356,7 @@ UPDATE session_subagents SET status = 'running', work_state = 'working',
 WHERE id = sqlc.arg(id) AND origin = 'provider_native'
  AND status IN ('completed','failed','canceled','interrupted')
  AND (@run_id = '' OR @run_id >= usage_run_id)
+ AND sqlc.arg(native_resume_seq) > native_resume_seq
  AND settled_at < sqlc.arg(now);
 
 -- name: RenameDelegatedSubagentByChild :execrows

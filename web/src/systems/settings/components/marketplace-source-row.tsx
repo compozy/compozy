@@ -32,7 +32,8 @@ import {
 } from "./marketplace-source-labels";
 
 const SOURCE_ROW_CLASS = "flex min-w-0 flex-col border-b border-line last:border-b-0";
-const SOURCE_SUMMARY_CLASS = "flex min-h-11 min-w-0 items-center gap-2 px-3";
+const SOURCE_SUMMARY_CLASS =
+  "flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1";
 const SOURCE_SKELETON_ROWS = ["catalog", "official", "preset", "custom"] as const;
 
 export interface MarketplaceSourceRowProps {
@@ -90,8 +91,8 @@ function MarketplaceSourceDiagnostics({
             className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-form-hint text-muted-foreground"
             key={diagnostic.id || `${diagnostic.code}:${diagnostic.message}`}
           >
-            <MonoId className="shrink-0 text-faint" preserveCase value={diagnostic.code} />
-            <span className="min-w-0">{diagnostic.message}</span>
+            <MonoId className="max-w-full text-subtle" preserveCase value={diagnostic.code} />
+            <span className="min-w-0 wrap-anywhere">{diagnostic.message}</span>
           </li>
         ))}
       </ul>
@@ -112,7 +113,7 @@ function MarketplaceSourceSummary({
     <div className={SOURCE_SUMMARY_CLASS}>
       <CollapsibleTrigger
         className={cn(
-          "group/marketplace-source flex min-w-0 flex-1 items-center gap-2 py-2 text-left",
+          "group/marketplace-source flex min-w-[min(100%,--spacing(36))] flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-start",
           "rounded-sm focus-visible:shadow-focus-ring focus-visible:outline-none"
         )}
         data-testid={`${testId}-disclosure`}
@@ -122,10 +123,10 @@ function MarketplaceSourceSummary({
           aria-hidden="true"
           className={cn(
             "size-3.5 shrink-0 -rotate-90 text-faint",
-            "transition-transform duration-base group-data-panel-open/marketplace-source:rotate-0"
+            "transition-transform duration-base motion-reduce:transition-none in-[html[data-reduce-motion=true]]:transition-none group-data-panel-open/marketplace-source:rotate-0"
           )}
         />
-        <span className="truncate text-body text-fg">{source.name}</span>
+        <span className="min-w-0 wrap-anywhere text-body text-fg">{source.name}</span>
         {source.kind === "custom" ? (
           <Pill data-testid={`${testId}-custom`} form="hollow" size="xs">
             custom
@@ -137,7 +138,7 @@ function MarketplaceSourceSummary({
           </Pill>
         ) : null}
       </CollapsibleTrigger>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         {pending ? <Spinner aria-hidden="true" className="size-3 text-subtle" /> : null}
         {!source.enabled ? (
           <span className="text-form-hint text-subtle" data-testid={`${testId}-off`}>
@@ -180,7 +181,7 @@ function MarketplaceSourceDetails({
   const reason = marketplaceSourceReason(source);
   return (
     <CollapsibleContent>
-      <div className="flex min-w-0 flex-col gap-1 px-3 pb-2.5 pl-8.5">
+      <div className="flex min-w-0 flex-col gap-1 pe-3 pb-2.5 ps-8.5 wrap-anywhere">
         <MarketplaceSourceRecoveryNotice source={source} />
         <PropertyRow
           data-testid={`${testId}-origin`}
@@ -319,7 +320,7 @@ export function MarketplaceSourceRowSkeletons() {
               <Skeleton className="size-3.5 shrink-0 rounded-xs" />
               <SkeletonText className="w-40 text-body" />
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
               <Skeleton className="h-pill-xs w-14 rounded-pill" />
               <Skeleton className="h-switch-sm w-switch-sm rounded-pill" />
             </div>

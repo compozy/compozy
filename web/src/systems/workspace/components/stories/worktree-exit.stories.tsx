@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { StorySurface } from "@/storybook/story-layout";
 
@@ -26,6 +26,8 @@ import {
   worktreeStatusDivergedFixture,
   worktreeStatusUnknownFixture,
 } from "../../mocks/worktree-exit-fixtures";
+import { exitProgressHookFailureFixture } from "../../mocks/worktree-exit-progress-fixtures";
+import { WorktreeExitProgressSurface } from "../worktree-exit-progress-surface";
 import { WorktreeDetailDialog } from "../worktree-detail-dialog";
 import { WorktreeExitControl } from "../worktree-exit-control";
 import { WorktreeMergedEvidence } from "../worktree-merged-evidence";
@@ -66,6 +68,38 @@ function detailModel(
     ...overrides,
   };
 }
+
+export const DetachedHookFailure: Story = {
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const surface = within(canvasElement).getByRole("complementary", {
+      name: "Worktree exit progress",
+    });
+    const { left, right, top, bottom } = surface.getBoundingClientRect();
+    await expect(left).toBeGreaterThanOrEqual(0);
+    await expect(top).toBeGreaterThanOrEqual(0);
+    await expect(right).toBeLessThanOrEqual(
+      canvasElement.ownerDocument.documentElement.clientWidth
+    );
+    await expect(bottom).toBeLessThanOrEqual(
+      canvasElement.ownerDocument.documentElement.clientHeight
+    );
+    await expect(surface.scrollWidth).toBeLessThanOrEqual(surface.clientWidth);
+    const stream = surface.querySelector<HTMLElement>('[data-slot="worktree-exit-hook-stream"]');
+    if (!stream) throw new Error("Missing hook output");
+    await expect(stream.scrollWidth).toBeLessThanOrEqual(stream.clientWidth);
+  },
+  args: { ladder: toWorktreeExitLadder(exitPlanCommitFixture), onAction: fn() },
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <WorktreeExitProgressSurface
+      model={detailModel({
+        ladder: toWorktreeExitLadder(exitPlanCommitFixture),
+        progress: exitProgressHookFailureFixture,
+      })}
+    />
+  ),
+};
 
 function control(plan: typeof exitPlanCommitFixture) {
   return (
@@ -144,7 +178,7 @@ export const PausedWhileSessionRunning: Story = {
 export const StatusUnreadable: Story = {
   args: { ladder: toWorktreeExitLadder(exitPlanStatusUnreadableFixture), onAction: () => {} },
   render: () => (
-    <StorySurface className="flex flex-col gap-3 p-6">
+    <StorySurface className="flex w-[min(36rem,calc(100dvw-2rem))] flex-col gap-3 p-6">
       <WorktreeStatusStrip status={worktreeStatusUnknownFixture.status} />
       <WorktreeExitControl
         ladder={toWorktreeExitLadder(exitPlanStatusUnreadableFixture)}

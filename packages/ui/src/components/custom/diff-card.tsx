@@ -1,6 +1,9 @@
+"use client";
+
 import type * as React from "react";
 
 import { cn } from "../../lib/utils";
+import { useOverflowFocus } from "./hooks/use-overflow-focus";
 
 export type DiffCardLineKind = "add" | "del" | "context";
 
@@ -47,6 +50,7 @@ export function DiffCard({
   className,
   ...props
 }: DiffCardProps) {
+  const scrollFocus = useOverflowFocus();
   const hasStat = additions !== undefined || deletions !== undefined;
   return (
     <div
@@ -60,10 +64,10 @@ export function DiffCard({
       {path || hasStat ? (
         <div
           data-slot="diff-card-header"
-          className="flex min-w-0 items-center gap-2 border-b border-line-soft px-2.5 py-1.5"
+          className="flex min-w-0 items-start gap-2 border-b border-line-soft px-2.5 py-1.5"
         >
           {path ? (
-            <span className="min-w-0 flex-1 truncate font-mono text-transcript-caption font-medium text-muted-foreground">
+            <span className="min-w-0 flex-1 wrap-anywhere font-mono text-transcript-caption font-medium text-muted-foreground">
               {path}
             </span>
           ) : (
@@ -80,7 +84,13 @@ export function DiffCard({
           ) : null}
         </div>
       ) : null}
-      <div data-slot="diff-card-lines" className="max-h-60 overflow-auto py-1 select-text">
+      <div
+        data-slot="diff-card-lines"
+        role="region"
+        aria-label={typeof path === "string" ? `Changes in ${path}` : "Changes"}
+        {...scrollFocus}
+        className="max-h-60 overflow-auto py-1 select-text focus-visible:shadow-focus-inset focus-visible:outline-none"
+      >
         <div className="w-max min-w-full">
           {lines.map(line => {
             const tone = LINE_TONE[line.kind];
@@ -89,12 +99,12 @@ export function DiffCard({
                 key={line.id}
                 data-slot="diff-card-line"
                 data-kind={line.kind}
-                className={cn("relative flex items-baseline pr-3", tone.row)}
+                className={cn("relative flex items-baseline pe-3", tone.row)}
               >
                 {tone.bar ? (
                   <span
                     aria-hidden="true"
-                    className={cn("absolute inset-y-0 left-0 w-0.5", tone.bar)}
+                    className={cn("absolute inset-y-0 start-0 w-0.5", tone.bar)}
                   />
                 ) : null}
                 <span

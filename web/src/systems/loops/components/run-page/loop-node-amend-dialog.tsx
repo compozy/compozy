@@ -123,7 +123,7 @@ function LoopNodeAmendDialogForm({
       body={
         <>
           {answer ? <LoopControlAnswerAlert answer={answer} /> : null}
-          <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
             <section className="flex min-w-0 flex-col gap-1.5">
               <Eyebrow className="text-subtle" id={ORIGINAL_LABEL_ID}>
                 Original

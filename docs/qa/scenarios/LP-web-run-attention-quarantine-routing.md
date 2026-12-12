@@ -25,3 +25,7 @@ blocked-decision: walking this requires a fresh fan-out Loop dogfood run that re
 src: web/src/systems/loops/components/run-page/loop-run-parked-panels.tsx; web/src/systems/loops/components/run-page/loop-quarantine-sheet.tsx; internal/loop/coordinator_quarantine.go; internal/store/globaldb/global_db_loop_node_requeue.go
 
 inventory: Needs QA
+
+### Compact layout follow-up
+
+Open a quarantined step with a long ID and input reference. Check the whole reference and explanation, and tab to Cancel and the applicable recovery action with a narrow sheet.

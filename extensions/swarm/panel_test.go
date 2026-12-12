@@ -2,14 +2,17 @@ package swarm
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
+	"github.com/compozy/compozy/sdk/go/panel"
 )
 
 // The Swarm provider owns projections from its SQLite roster and the Host API catalog.
@@ -17,13 +20,221 @@ func TestSwarmPanel(t *testing.T) {
 	t.Parallel()
 	t.Run("Should agree on operator attention across read, open, status and badge [UT-053]", testPanelAttention)
 	t.Run("Should bound a large feed and fold retired members [UT-054]", testPanelMessagesAndMembers)
+	t.Run("Should anchor reported waits to the current blocked post and isolate circular reports", testPanelWaits)
+	t.Run("Should keep wait summaries before dropping tabs at the wire limit", testPanelWaitBudget)
 	t.Run("Should group members by urgency and nest helpers in the same state", testPanelRosterUrgency)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
+	t.Run("Should discard delayed feed actions after the lead starts another Swarm", testPanelFeedScope)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
+	t.Run("Should bound feed items and find older indexed messages", testPanelBoundedFeed)
+	t.Run("Should page the lead history selector", testPanelHistoryPages)
 	t.Run("Should replay stored turns and count mentions [UT-055]", testPanelActivity)
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
+	t.Run("Should preserve the selected tab when a capture jump crosses Swarms", testPanelCaptureRollover)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
 	t.Run("Should replay lanes and graph across a member's retirement [UT-055]", testPanelReplayRetirement)
+	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
+	t.Run("Should keep the latest tab when selection handlers execute out of order", testPanelTabSequence)
+	t.Run("Should order roster focus and clear independently per view", testPanelMemberSequence)
+	t.Run("Should isolate member focus when following or selecting Swarm history", testPanelMemberHistory)
+	t.Run("Should bind focus and message filters to the published Swarm", testPanelMemberRollover)
+	t.Run("Should recover the latest member intent after render and patch failures", testPanelMemberRecovery)
+	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
+	t.Run("Should retry the same foreground patch after a definitive rate refusal", testPanelPatchBackpressure)
+	t.Run("Should send a full tree after an uncertain patch", testPanelPatchRecovery)
+}
+
+func testPanelTabSequence(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	startTestSwarm(t, p, c)
+	view := openActivityView(t, p, c)
+	selectTab := func(tab string, sequence int64) {
+		t.Helper()
+		err := p.panelEvent(t.Context(), sdk.PanelEvent{
+			ViewSession: "view", Seq: sequence, Args: []any{tab},
+			Name: panelEventTabSelect, Updates: &panelTestUpdates{},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	selectTab(overviewTab, 2)
+	selectTab(messagesTab, 1)
+	if view.input.Tab != overviewTab {
+		t.Fatalf("delayed tab selection replaced the latest choice: %q", view.input.Tab)
+	}
+	selectTab(messagesTab, 3)
+	if view.input.Tab != messagesTab {
+		t.Fatalf("newer tab selection was ignored: %q", view.input.Tab)
+	}
+}
+
+func testPanelBoundedFeed(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	id := startTestSwarm(t, p, c).SwarmID
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(10) UNION ALL SELECT n+1 FROM history WHERE n < 2200)
+		INSERT INTO messages (swarm_id, seq, time, author_name, author_kind, kind, text)
+		SELECT ?, n, '2026-12-10T12:00:00Z', 'lead', 'lead', 'note', 'ordinary history' FROM history`, id)
+	applySQL(t, c.db, `UPDATE messages SET text = ? WHERE swarm_id = ? AND seq = 10`,
+		"unique indexed phrase "+strings.Repeat("世", 48*1024), id)
+	q := panelMessageQuery{search: "INDEXED phrase"}
+	got, err := readPanelMessages(t.Context(), c.db, id, q)
+	if err != nil || got.window.Total != 1 || len(got.items) != 1 || *got.items[0].Number != 10 ||
+		!strings.HasSuffix(got.items[0].Text, "…") {
+		t.Fatalf("bounded old search result = %v, items = %d, error = %v", got.window, len(got.items), err)
+	}
+	short, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "un"})
+	if err != nil || short.window.Total != 1 || len(short.items) != 1 || *short.items[0].Number != 10 {
+		t.Fatalf("short query missed an older item: %v, %v", short.window, err)
+	}
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 2201, 'lead', 'lead', 'note', 'urgent uncertainty')`, id)
+	updated, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "un"})
+	if err != nil || updated.window.Total != 2 {
+		t.Fatalf("short query did not include the newly appended match: %v, %v", updated.window, err)
+	}
+	applySQL(t, c.db, `INSERT INTO messages (swarm_id, seq, author_name, author_kind, kind, text)
+		VALUES (?, 2202, 'lead', 'lead', 'note', ?)`, id, "literal\x00boundary")
+	nul, err := readPanelMessages(t.Context(), c.db, id, panelMessageQuery{search: "l\x00b"})
+	if err != nil || nul.window.Total != 1 || len(nul.items) != 1 || *nul.items[0].Number != 2202 {
+		t.Fatalf("literal NUL search = %+v, %v", nul.window, err)
+	}
+	raw, err := json.Marshal(got.items)
+	if err != nil || len(raw) > panelFeedBytes {
+		t.Fatalf("feed items use %d bytes: %v", len(raw), err)
+	}
+}
+
+func testPanelHistoryPages(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	startTestSwarm(t, p, c)
+	applySQL(t, c.db, `WITH RECURSIVE history(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM history WHERE n < ?)
+		INSERT INTO swarms (id, workspace_id, lead_session_id, objective, title, state,
+			request_id, limit_live_members, helpers_enabled, stall_minutes)
+		SELECT 'sw-past-' || n, ?, ?, 'Past objective', 'Past title', 'finished', 'past-' || n, 8, 1, 5 FROM history`,
+		panelHistoryPageSize, c.workspace, c.caller.SessionID)
+	first, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 0)
+	if err != nil || len(first) != panelHistoryPageSize+1 || first[len(first)-1].ID != panelHistoryOlder {
+		t.Fatalf("first history page = %v, %v", first, err)
+	}
+	second, err := panelHistory(t.Context(), c.db, c.caller.SessionID, panelHistoryPageSize)
+	if err != nil || len(second) != 2 || second[0].ID != panelHistoryNewer ||
+		slices.ContainsFunc(first, func(item contracts.PanelFilter) bool { return item.ID == second[1].ID }) {
+		t.Fatalf("second history page = %v, %v", second, err)
+	}
+	empty, err := panelHistory(t.Context(), c.db, c.caller.SessionID, 2*panelHistoryPageSize)
+	if err != nil || len(empty) != 1 || empty[0].ID != panelHistoryNewer {
+		t.Fatalf("an empty older page hid the return control: %v, %v", empty, err)
+	}
+}
+
+func testPanelBudget(t *testing.T) {
+	t.Parallel()
+	large := panel.Text(contracts.PanelBlock{Text: strings.Repeat("x", 80*1024)})
+	overview := panel.Text(contracts.PanelBlock{Text: "Current status"})
+	tree := panel.New(panel.Header(contracts.PanelBlock{ID: "swarm", Title: "Swarm"}), panel.Tabs(
+		panel.Tab(overviewTab, "Overview", overview),
+		panel.Tab(progressTab, "Progress", large),
+		panel.Tab(activityTab, "Activity", large),
+		panel.Tab(membersTab, "Members", large),
+		panel.Tab(messagesTab, "Messages", large),
+	))
+	for _, limit := range []int{panelLiveTreeBudget, panelReadTreeBudget} {
+		bounded, err := limitSwarmPanel(tree, limit, progressTab)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fits, err := panelFitsBudget(bounded, limit); !fits || err != nil {
+			t.Fatalf("reduced tree exceeds %d bytes: %v", limit, err)
+		}
+		if panelTabWasReduced(bounded, progressTab) || panelTabWasReduced(bounded, overviewTab) ||
+			!panelTabWasReduced(bounded, activityTab) {
+			t.Fatal("the reduced tree must prioritize the selected tab and keep the overview")
+		}
+	}
+}
+
+func testPanelSharedRefresh(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, "idle")
+	updates := []*panelTestUpdates{{}, {}}
+	for index, sink := range updates {
+		_, err := p.openScopedPanel(t.Context(), c, sdk.PanelOpenRequest{
+			ViewSession: string(rune('a' + index)), Session: sdk.PanelSessionContext{ID: lead.ID}, Updates: sink,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	requirePost(t, c, postInput{Text: "Shared refresh update", RequestID: "shared-refresh"})
+	reads, usageReads := 0, 0
+	host.onList = func(contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		reads++
+		return contracts.SessionsAnnotatedListResult{
+			Sessions: []contracts.AnnotatedSessionSummary{lead},
+			Complete: true,
+		}, nil
+	}
+	host.onRequest = func(method sdk.HostAPIMethod, _, _ any) (bool, error) {
+		if method == sdk.HostAPIMethodSessionsUsageSummary {
+			usageReads++
+			return true, nil
+		}
+		return false, nil
+	}
+	for range 40 {
+		p.queuePanelRefresh(c.workspace)
+	}
+	p.runBackgroundBatch(t.Context(), host)
+	if reads != 1 || usageReads != 1 || updates[0].patchCalls != 1 || updates[1].patchCalls != 1 {
+		t.Fatalf("refresh read catalog %d times and usage %d times, updated %d and %d views",
+			reads, usageReads, updates[0].patchCalls, updates[1].patchCalls)
+	}
+	p.queuePanelRefresh(c.workspace)
+	p.runBackgroundBatch(t.Context(), host)
+	if usageReads != 1 {
+		t.Fatalf("unchanged turns caused %d usage reads", usageReads)
+	}
+}
+
+func testPanelPatchRecovery(t *testing.T) {
+	t.Parallel()
+	initial := panel.New(panel.Text(contracts.PanelBlock{Text: "initial"}))
+	next := panel.New(panel.Text(contracts.PanelBlock{Text: "updated"}))
+	view := swarmPanelView{tree: initial}
+	updates := &panelTestUpdates{patchErr: errInterrupted}
+	if err := view.patchTree(t.Context(), next, updates); !errors.Is(err, errInterrupted) {
+		t.Fatalf("ambiguous patch error = %v", err)
+	}
+	if !reflect.DeepEqual(view.tree, initial) {
+		t.Fatal("the failed patch committed the new local tree")
+	}
+	if err := view.patchTree(t.Context(), next, updates); err != nil {
+		t.Fatal(err)
+	}
+	if updates.patchCalls != 1 || !reflect.DeepEqual(updates.reset, next) || !reflect.DeepEqual(view.tree, next) {
+		t.Fatalf("patch recovery sent %d incremental patches and reset %+v", updates.patchCalls, updates.reset)
+	}
+}
+
+func testPanelPatchBackpressure(t *testing.T) {
+	t.Parallel()
+	initial := panel.New(panel.Text(contracts.PanelBlock{Text: "initial"}))
+	next := panel.New(panel.Text(contracts.PanelBlock{Text: "filtered results"}))
+	view := swarmPanelView{tree: initial}
+	updates := &panelTestUpdates{patchOnce: sdk.NewRPCError(extensioncontract.HostAPIRateLimitedCode,
+		"Rate limited", details{"retry_after_ms": 1})}
+	if err := view.patchTree(t.Context(), next, updates); err != nil {
+		t.Fatal(err)
+	}
+	if updates.patchCalls != 2 || !reflect.DeepEqual(updates.firstPatch, updates.patch) ||
+		!reflect.DeepEqual(view.tree, next) || view.needsReset {
+		t.Fatalf("foreground patch did not recover in order: calls=%d reset=%v", updates.patchCalls, view.needsReset)
+	}
 }
 
 func testPanelAttention(t *testing.T) {
@@ -61,6 +272,7 @@ func testPanelAttention(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(source.Tree, &open) {
 		t.Fatalf("open and read differ: open = %+v, read = %+v, error = %v", open, source.Tree, err)
 	}
+	requireReconciliation(t, p, c, time.Now())
 	status, err := status(t.Context(), c, statusInput{SwarmID: id})
 	if err != nil {
 		t.Fatal(err)
@@ -319,6 +531,60 @@ func testPanelRosterUrgency(t *testing.T) {
 	}
 }
 
+func testPanelFeedScope(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	previous := startTestSwarm(t, p, c).SwarmID
+	postLeadReports(t, c)
+	view := openActivityView(t, p, c)
+	current := nextPanelSwarm(t, p, c)
+	requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 6, Name: "resync", Updates: &panelTestUpdates{}})
+	if view.tree.Header.ID != current {
+		t.Fatal("the panel did not follow the lead")
+	}
+
+	send := func(seq int64, id, name string, args map[string]any) {
+		t.Helper()
+		args["block"], args["swarm_id"] = messagesFeed, id
+		updates := &panelTestUpdates{}
+		requirePanelEvent(t, p, sdk.PanelEvent{
+			ViewSession: "view", Seq: seq, Name: name, Args: []any{args}, Updates: updates,
+		})
+		if id == previous &&
+			(updates.patchCalls != 0 || updates.collection.Block != "" || updates.reset.Header != nil) {
+			t.Fatalf("a stale %s event published a frame", name)
+		}
+	}
+	const cursor = "SELECT operator_read_seq FROM swarms WHERE id = ?"
+	send(7, current, "search", map[string]any{"query": "Receipts"})
+	assertFocusedPanelMessages(t, view.tree, 3)
+	send(1, previous, panelEventFocus, map[string]any{"newest": true})
+	send(2, previous, panelEventFocus, map[string]any{"read_through": 2})
+	send(3, previous, "search", map[string]any{"query": "Invoices"})
+	send(4, previous, panelEventFilter, map[string]any{"filters": []string{"kind:system"}})
+	send(5, previous, panelEventRange, map[string]any{"first": 1, "last": 2, "citation": true})
+	if got := number(t, c.db, cursor, current); got != 0 {
+		t.Fatalf("delayed reads advanced the current Swarm cursor to %d", got)
+	}
+	assertFocusedPanelMessages(t, view.tree, 3)
+
+	send(8, current, panelEventFocus, map[string]any{"read_through": 2})
+	if got := number(t, c.db, cursor, current); got != 2 {
+		t.Fatalf("read through #2 left the cursor at %d", got)
+	}
+	send(9, current, panelEventFocus, map[string]any{"newest": true})
+	if got := number(t, c.db, cursor, current); got != 3 {
+		t.Fatalf("newest left the cursor at %d", got)
+	}
+	send(10, current, panelEventFilter, map[string]any{"filters": []string{"kind:note"}, "query": ""})
+	assertFocusedPanelMessages(t, view.tree, 2, 3)
+	send(11, current, panelEventRange, map[string]any{"first": 1, "last": 2, "citation": true})
+	assertFocusedPanelMessages(t, view.tree, 1, 2)
+	if got := number(t, c.db, cursor, previous); got != 0 {
+		t.Fatalf("current reads changed the previous Swarm cursor to %d", got)
+	}
+}
+
 func testPanelMessageFilters(t *testing.T) {
 	t.Parallel()
 	_, c, id, _ := reconciliationFixture(t)
@@ -367,6 +633,10 @@ type panelTestUpdates struct {
 	collection contracts.ViewCollection
 	patch      []contracts.PatchOp
 	patchCalls int
+	patchErr   error
+	patchOnce  error
+	firstPatch []contracts.PatchOp
+	reset      contracts.Panel
 }
 
 func (u *panelTestUpdates) Collection(update contracts.ViewCollection) error {
@@ -374,8 +644,19 @@ func (u *panelTestUpdates) Collection(update contracts.ViewCollection) error {
 	return nil
 }
 
+func (u *panelTestUpdates) Reset(tree contracts.Panel) error {
+	u.reset = tree
+	return nil
+}
+
 func (u *panelTestUpdates) Patch(ops ...contracts.PatchOp) error {
 	u.patchCalls++
+	if u.patchOnce != nil {
+		err := u.patchOnce
+		u.patchOnce = nil
+		u.firstPatch = slices.Clone(ops)
+		return err
+	}
 	u.patch = append(u.patch, ops...)
-	return nil
+	return u.patchErr
 }

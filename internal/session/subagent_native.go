@@ -31,7 +31,7 @@ func (s *subagentService) OnNativeToolEvent(ctx context.Context, parent string, 
 		}
 		// A nested event is the native subagent's heartbeat: it records progress
 		// and bumps updated_at without changing the row's status.
-		s.queueProgress(ev.WorkspaceID, parent, subagentID(parent, ev.ProviderToolCallID), ev.Progress)
+		s.queueProgress(ev.WorkspaceID, parent, subagentID(parent, ev.ProviderToolCallID), ev.Progress, ev.sequence)
 		return nil
 	}
 	unlock := s.lock(parent)
@@ -71,15 +71,15 @@ func (s *subagentService) ingestNative(ctx context.Context, parent string, ev Na
 	if err := s.updateNativeRuntime(ctx, &row, &ev); err != nil {
 		return false, err
 	}
-	if store.IsSubagentStatusTerminal(row.Status) {
+	if store.IsSubagentStatusTerminal(row.Status) || ev.sequence < row.NativeResumeSeq {
 		return created, nil
 	}
 	// Metadata can arrive late, but an explicit foreign turn cannot change call state.
 	if ev.ParentTurnID != "" && ev.ParentTurnID != row.ParentTurnID {
 		return created, nil
 	}
-	call := s.rememberNativeCall(parent, row.ParentTurnID, ev)
-	changed, err := s.finalizeNativeToolResult(ctx, row, ev, call.background)
+	call := s.rememberNativeCall(&row, &ev)
+	changed, err := s.finalizeNativeToolResult(ctx, &row, ev, call.background)
 	if err != nil || !changed {
 		return created, err
 	}
@@ -92,7 +92,7 @@ func (s *subagentService) ingestNative(ctx context.Context, parent string, ev Na
 // reports a terminal state (subagent_native_task.go) or, as a fallback, the
 // launching turn ends.
 func (s *subagentService) finalizeNativeToolResult(
-	ctx context.Context, row store.SessionSubagent, ev NativeSubagentEvent, background bool,
+	ctx context.Context, row *store.SessionSubagent, ev NativeSubagentEvent, background bool,
 ) (bool, error) {
 	terminal := ev.Status == store.SubagentStatusCompleted || ev.Status == store.SubagentStatusFailed
 	if !terminal || background && ev.Status == store.SubagentStatusCompleted {
@@ -119,20 +119,27 @@ func (s *subagentService) finalizeNativeToolResult(
 		ID: row.ID, Status: ev.Status, WorkState: store.SubagentWorkStateResultAvailable,
 		Result: new(string(result)), Error: failure, ResultTruncated: truncated, SettledAt: at,
 	})
-	if err != nil || !changed {
+	if err != nil {
 		return false, err
 	}
-	s.publishTerminal(ctx, updated)
-	return true, nil
+	if changed {
+		s.publishTerminal(ctx, updated)
+	}
+	*row = updated
+	return changed, nil
 }
 
 // nativeCall is what the parent's stream has shown about one native Agent/Task call.
 type nativeCall struct {
 	turnID     string
 	background bool
+	anonymous  *nativeAnonymousResume
 }
 
-func (s *subagentService) rememberNativeCall(parent, turn string, ev NativeSubagentEvent) nativeCall {
+// Called for launch metadata and for task activity only after the store
+// accepts a resume. Later launch receipts must preserve that evidence.
+func (s *subagentService) rememberNativeCall(row *store.SessionSubagent, ev *NativeSubagentEvent) nativeCall {
+	parent := row.ParentSessionID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.nativeKnown == nil {
@@ -142,8 +149,18 @@ func (s *subagentService) rememberNativeCall(parent, turn string, ev NativeSubag
 		s.nativeKnown[parent] = make(map[string]nativeCall)
 	}
 	call := s.nativeKnown[parent][ev.ProviderToolCallID]
-	call.turnID = turn
-	call.background = call.background || ev.Background
+	if call.turnID != row.ParentTurnID {
+		call = nativeCall{turnID: row.ParentTurnID}
+	}
+	call.background = call.background || ev.Background || row.NativeResumeSeq > 0
+	if ev.Task != nil {
+		call.anonymous = nil
+		if ev.Task.RunID == "" && row.NativeRunID() != "" {
+			call.anonymous = &nativeAnonymousResume{
+				sequence: row.NativeResumeSeq, at: row.UpdatedAt, priorRun: row.NativeRunID(),
+			}
+		}
+	}
 	s.nativeKnown[parent][ev.ProviderToolCallID] = call
 	return call
 }
@@ -403,7 +420,9 @@ func (m *Manager) publishNativeSubagentEvent(
 		err = service.OnNativeToolEvent(ctx, child.ID, native)
 	}
 	if err == nil && !ok && event.ParentToolCallID() != "" {
-		nested := NativeSubagentEvent{WorkspaceID: info.WorkspaceID, ProviderToolCallID: event.ParentToolCallID()}
+		nested := NativeSubagentEvent{
+			WorkspaceID: info.WorkspaceID, ProviderToolCallID: event.ParentToolCallID(), sequence: persisted.Sequence,
+		}
 		if event.Type == acp.EventTypeToolCall || event.Type == acp.EventTypeThought {
 			nested.Progress = cmp.Or(event.Title, event.Text)
 		}

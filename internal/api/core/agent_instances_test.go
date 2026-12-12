@@ -1382,6 +1382,16 @@ func TestAgentInstanceReadFacets(t *testing.T) {
 				flag: true, wantMainIDs: []string{"main-attention", "main-quiet"}, attention: 1,
 			},
 			{
+				name:  "Should count only instances matched by the repeatable agent facet",
+				query: "all_workspaces=true&agents=quiet", flag: true,
+				wantMainIDs: []string{"main-attention", "main-quiet"},
+			},
+			{
+				name:  "Should count only instances outside the negated agent facet",
+				query: "all_workspaces=true&agents=quiet&agents_match=is_not", flag: true,
+				wantMainIDs: []string{"main-attention", "main-quiet"}, attention: 1,
+			},
+			{
 				name:  "Should exclude Global mains in an explicit User aggregate",
 				query: "all_workspaces=true&workspace_ids=@user", flag: true,
 				wantMainIDs: []string{"main-attention", "main-quiet"}, attention: 1,

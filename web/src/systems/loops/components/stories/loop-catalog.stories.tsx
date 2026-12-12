@@ -99,6 +99,16 @@ export const Default: Story = {
   render: () => <CatalogHarness />,
 };
 
+/** A tiled catalog stays narrower than the desktop viewport. */
+export const TiledWindow: Story = {
+  args: {},
+  render: () => (
+    <div className="mx-auto w-full max-w-[800px]">
+      <CatalogHarness />
+    </div>
+  ),
+};
+
 export const Cards: Story = {
   args: {},
   render: () => <CatalogHarness initialView="cards" />,

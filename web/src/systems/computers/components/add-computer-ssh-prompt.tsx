@@ -49,7 +49,7 @@ function FingerprintPinCell({ label, value }: { label: string; value: string }) 
       <div className="flex items-center justify-between gap-2">
         <span className="eyebrow text-subtle">{label}</span>
         <CopyIconButton
-          className="size-5 text-subtle hover:text-fg"
+          className="size-6 shrink-0 text-subtle hover:text-fg"
           copiedLabel="Fingerprint copied"
           copiedToastLabel="Fingerprint copied"
           copyLabel={`Copy ${label.toLowerCase()} fingerprint`}
@@ -57,6 +57,7 @@ function FingerprintPinCell({ label, value }: { label: string; value: string }) 
         />
       </div>
       <div
+        dir="ltr"
         className="grid grid-cols-3 gap-x-2.5 gap-y-0.5 font-mono text-mono-id tracking-wide text-fg tabular-nums select-all"
         title={value}
       >
@@ -89,25 +90,28 @@ export function AddComputerHostKeyCard({
 }: AddComputerHostKeyCardProps) {
   if (mode === "changed") {
     return (
-      <div className="flex flex-col gap-3" data-slot="ssh-host-key-changed-card">
+      <div
+        className="@container/pin flex flex-col gap-3 wrap-anywhere"
+        data-slot="ssh-host-key-changed-card"
+      >
         <Alert variant="destructive">
           <ShieldAlert aria-hidden="true" />
           <AlertTitle>{hostLabel}&apos;s key changed since you trusted it.</AlertTitle>
           <AlertDescription>
             CompozyOS blocked this connection to protect your credentials. Check the key directly on{" "}
-            <span className="font-mono text-mono-id text-fg">{target}</span> before clearing the old
-            pin.
+            <span className="wrap-anywhere font-mono text-mono-id text-fg">{target}</span> before
+            clearing the old pin.
           </AlertDescription>
         </Alert>
 
-        <div className="overflow-hidden rounded-md border border-line bg-code-bg divide-y divide-line-soft">
+        <div className="overflow-hidden rounded-md border border-line bg-code-bg divide-y divide-line-soft wrap-anywhere">
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-eyebrow">
             <span className="text-subtle">
               Pin entry <span className="font-mono text-mono-id text-fg">{pinEntry ?? target}</span>
             </span>
             <span className="font-mono text-micro text-faint">{keyType} · SHA256</span>
           </div>
-          <div className="grid grid-cols-1 divide-y divide-line-soft sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+          <div className="grid grid-cols-1 divide-y divide-line-soft @md/pin:grid-cols-2 @md/pin:divide-x @md/pin:divide-y-0">
             {previousFingerprint ? (
               <FingerprintPinCell label="Pinned" value={previousFingerprint} />
             ) : null}
@@ -136,7 +140,7 @@ export function AddComputerHostKeyCard({
 
   return (
     <div
-      className="flex flex-col gap-2.5 border-l-2 border-warning pl-3.5 py-0.5"
+      className="flex flex-col gap-2.5 border-s-2 border-warning ps-3.5 py-0.5 wrap-anywhere"
       data-slot="ssh-host-key-trust-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -216,8 +220,8 @@ export function AddComputerSecretCard({
     <div
       className={
         expired
-          ? "flex flex-col gap-2.5 border-l-2 border-warning pl-3.5 py-0.5"
-          : "flex flex-col gap-2.5 border-l-2 border-line-strong pl-3.5 py-0.5"
+          ? "flex flex-col gap-2.5 border-s-2 border-warning ps-3.5 py-0.5 wrap-anywhere"
+          : "flex flex-col gap-2.5 border-s-2 border-line-strong ps-3.5 py-0.5 wrap-anywhere"
       }
       data-slot="ssh-secret-prompt-card"
     >

@@ -6,9 +6,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { windowManagerStore } from "../../stores/window-manager-store";
+import { sessionRowKey } from "@/systems/session";
+
+import type { OsDesktopRuntimeStore } from "../../lib/os-types";
 import {
   completePaletteNewTabOpen,
   completePaletteSplitOpen,
+  focusedSessionRowKey,
   paletteInvokeIdentity,
 } from "../use-desktop-shell-body";
 
@@ -88,5 +92,31 @@ describe("desktop shell palette invoke identity", () => {
       attachmentToken: "attachment-token",
     });
     expect(paletteInvokeIdentity(null)).toEqual({});
+  });
+});
+
+// Invariant: the Previous/Next session walk names the focused session by the row key the list
+// renders, so a focused remote subagent keeps its row in a filtered, folded thread.
+describe("desktop shell focused session row key", () => {
+  const focused = (window: { app: string; instanceKey: string | null; computer?: string }) =>
+    ({
+      focusedId: "w-1",
+      windows: {
+        "w-1": {
+          app: window.app,
+          instanceKey: window.instanceKey,
+          route: window.computer ? { search: { computer: window.computer } } : undefined,
+        },
+      },
+    }) as unknown as OsDesktopRuntimeStore;
+
+  it("Should key a remote session window the way the list keys its row", () => {
+    expect(
+      focusedSessionRowKey(
+        focused({ app: "session", instanceKey: "cmp_remote:sess-1", computer: "cmp_remote" })
+      )
+    ).toBe(sessionRowKey({ computerId: "cmp_remote", sessionId: "sess-1" }));
+    expect(focusedSessionRowKey(focused({ app: "session", instanceKey: "sess-1" }))).toBe("sess-1");
+    expect(focusedSessionRowKey(focused({ app: "files", instanceKey: "sess-1" }))).toBeUndefined();
   });
 });

@@ -79,7 +79,7 @@ function PromptPreview({ prompt, templated }: { prompt: string; templated: boole
 }
 
 const MAPPING_ROW =
-  "grid grid-cols-[minmax(88px,auto)_18px_minmax(0,1fr)_auto] items-center gap-2 border-t border-line-soft px-3 py-1.75 first:border-t-0";
+  "grid grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1 @md/mapping:grid-cols-[minmax(0,1fr)_1.125rem_minmax(0,1.5fr)_auto] border-t border-line-soft px-3 py-1.75 first:border-t-0";
 
 /** `←` reads a field off the event; `=` is a value fixed when the automation was made. */
 function LoopInputs({ target }: { target: LoopTargetProjection }) {
@@ -87,29 +87,36 @@ function LoopInputs({ target }: { target: LoopTargetProjection }) {
   const statics = Object.entries(target.inputs);
   if (mapped.length === 0 && statics.length === 0) return null;
   return (
-    <div className="mt-2 overflow-hidden rounded-lg bg-sunken" data-testid="automation-loop-inputs">
+    <div
+      className="@container/mapping mt-2 overflow-hidden rounded-lg bg-sunken"
+      data-testid="automation-loop-inputs"
+    >
       {mapped.map(([key, path]) => (
         <div className={MAPPING_ROW} key={`map-${key}`}>
-          <span className="font-mono text-form-hint text-fg">{key}</span>
+          <span className="font-mono text-form-hint text-fg @max-md/mapping:col-span-full">
+            {key}
+          </span>
           <span aria-hidden="true" className="text-center text-small-body text-faint">
             ←
           </span>
           <span className="min-w-0">
             <AutomationValueBadge fill value={path} />
           </span>
-          <span className="text-badge text-faint">from the event</span>
+          <span className="text-badge text-subtle @max-md/mapping:col-start-2">from the event</span>
         </div>
       ))}
       {statics.map(([key, value]) => (
         <div className={MAPPING_ROW} key={`static-${key}`}>
-          <span className="font-mono text-form-hint text-fg">{key}</span>
+          <span className="font-mono text-form-hint text-fg @max-md/mapping:col-span-full">
+            {key}
+          </span>
           <span aria-hidden="true" className="text-center text-small-body text-faint">
             =
           </span>
           <span className="min-w-0">
             <AutomationValueBadge fill value={formatAutomationInputValue(value)} />
           </span>
-          <span className="text-badge text-faint">always</span>
+          <span className="text-badge text-subtle @max-md/mapping:col-start-2">always</span>
         </div>
       ))}
     </div>
@@ -185,7 +192,7 @@ function LoopDoes({
         <TargetChip>
           <Repeat2 className="size-3" />
         </TargetChip>
-        <b className="min-w-0 truncate text-form-input font-medium text-fg-strong">
+        <b className="min-w-0 wrap-anywhere text-form-input font-medium text-fg-strong">
           Start the Loop{" "}
           {missing ? (
             <span data-testid="automation-loop-name">{target.loopName}</span>
@@ -251,7 +258,7 @@ export function AutomationRuleDoes({
           quietIdle
           size={20}
         />
-        <span className="min-w-0 truncate text-form-input text-fg">
+        <span className="min-w-0 wrap-anywhere text-form-input text-fg">
           Ask{" "}
           <b className="font-medium text-fg-strong">
             <AgentIdentityLabel

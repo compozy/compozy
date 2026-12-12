@@ -50,6 +50,21 @@ export const Disabled: Story = {
   ),
 };
 
+export const RightToLeft: Story = {
+  render: () => (
+    <div dir="rtl" className="grid grid-cols-4 place-items-center gap-8">
+      {(["default", "sm"] as const).map(size => (
+        <div key={size} className="contents">
+          <Switch size={size} aria-label={`Notifications (${size})`} />
+          <Switch size={size} aria-label={`Stream responses (${size})`} defaultChecked />
+          <Switch size={size} aria-label={`Workspace lock (${size})`} defaultChecked readOnly />
+          <Switch size={size} aria-label={`Telemetry (${size})`} disabled />
+        </div>
+      ))}
+    </div>
+  ),
+};
+
 export const TogglesOnClick: Story = {
   render: () => (
     <div className="flex items-center gap-3">

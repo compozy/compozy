@@ -150,11 +150,19 @@ function SwapMenu({ onRun }: { onRun: (commandId: string) => void }) {
   if (family === null) return null;
   if (!family.available || directions.length === 0) {
     return (
-      <MenubarItem data-testid="os-menu-swap" disabled>
+      <MenubarItem
+        className={
+          family.reason
+            ? "data-disabled:text-muted-foreground data-disabled:opacity-100"
+            : undefined
+        }
+        data-testid="os-menu-swap"
+        disabled
+      >
         <span className="min-w-0 flex-1">
           <span className="block">Swap</span>
           {!family.available && family.reason ? (
-            <span className="block text-eyebrow text-muted-foreground">{family.reason}</span>
+            <span className="mt-0.5 block text-meta text-subtle">{family.reason}</span>
           ) : null}
         </span>
       </MenubarItem>
@@ -252,10 +260,14 @@ export function WindowMenu({ open, onOpenChange, onRun }: WindowMenuProps) {
               ) : canMoveToDesktop ? (
                 // One desktop: the destination list is empty, so the entry
                 // stays in place disabled with its reason instead of vanishing.
-                <MenubarItem data-testid="os-menu-move-to-desktop" disabled>
+                <MenubarItem
+                  className="data-disabled:text-muted-foreground data-disabled:opacity-100"
+                  data-testid="os-menu-move-to-desktop"
+                  disabled
+                >
                   <span className="min-w-0 flex-1">
                     <span className="block">Move to desktop</span>
-                    <span className="block text-eyebrow text-muted-foreground">
+                    <span className="mt-0.5 block text-meta text-subtle">
                       {MOVE_NEEDS_DESKTOP_REASON}
                     </span>
                   </span>

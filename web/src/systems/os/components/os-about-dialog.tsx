@@ -68,14 +68,14 @@ export function OsAboutDialog({ open, onOpenChange }: OsAboutDialogProps) {
         data-testid="os-about-dialog"
         className="flex max-h-[min(var(--height-modal-md),80vh)] w-full flex-col sm:max-w-(--width-modal-sm)"
       >
-        <DialogHeader variant="ruled" className="flex-row items-center gap-3">
+        <DialogHeader variant="ruled" className="flex-row items-center gap-3 pe-14">
           <Logo variant="symbol" decorative className="size-6" />
           <div className="flex min-w-0 flex-col gap-1">
             <DialogTitle>CompozyOS</DialogTitle>
             <DialogDescription>An operating system for AI agents.</DialogDescription>
           </div>
         </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 wrap-anywhere">
           {daemon.isPending ? <AboutRowsSkeleton /> : null}
           {daemon.isError ? (
             <p className="text-small-body text-destructive" role="status">

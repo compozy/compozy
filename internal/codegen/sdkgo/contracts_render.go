@@ -46,7 +46,15 @@ func renderHostContracts(specs []extensioncontract.HostAPIMethodSpec) ([]byte, e
 		if namedValueIsList(spec.Result.Value) {
 			resultType = jen.Index().Add(resultType)
 		}
-		file.Var().Id("HostAPI"+identifier+"Contract").Op("=").
+		symbol := "HostAPI" + identifier + "Contract"
+		if spec.Method == extensioncontract.HostAPIMethodSessionsArchive {
+			file.Comment("HostAPISessionsArchiveContract retains the original target parameters for existing callers.")
+			file.Var().Id(symbol).Op("=").
+				Id("HostAPIMethodContract").
+				Types(jen.Id("SessionTargetParams"), jen.Id(spec.Result.Name)).Values(values)
+			symbol = "HostAPISessionsArchiveWithProcessesContract"
+		}
+		file.Var().Id(symbol).Op("=").
 			Id("HostAPIMethodContract").Types(jen.Id(spec.Params.Name), resultType).Values(values)
 	}
 	return renderJenniferFile(file)

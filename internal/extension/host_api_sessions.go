@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	apicontract "github.com/compozy/compozy/internal/api/contract"
-
+	"github.com/compozy/compozy/internal/diagnostics"
+	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
-
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func (h *HostAPIHandler) handleSessionsInputsList(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -22,10 +23,7 @@ func (h *HostAPIHandler) handleSessionsInputsList(ctx context.Context, raw json.
 	if strings.TrimSpace(params.SessionID) == "" {
 		return nil, invalidParamsRPCError(errors.New("session_id is required"))
 	}
-	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
-		return nil, err
-	}
-	manager, err := h.pendingInputManager()
+	manager, err := h.scopedPendingInputManager(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -54,10 +52,7 @@ func (h *HostAPIHandler) handleSessionsInputsReplace(ctx context.Context, raw js
 	if err := request.Validate(); err != nil {
 		return nil, invalidParamsRPCError(err)
 	}
-	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
-		return nil, err
-	}
-	manager, err := h.pendingInputManager()
+	manager, err := h.scopedPendingInputManager(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +78,11 @@ func (h *HostAPIHandler) handleSessionsInputsCancel(ctx context.Context, raw jso
 	if err := validateHostAPISessionInputTarget(params.WorkspaceID, params.SessionID, params.QueueEntryID); err != nil {
 		return nil, err
 	}
-	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
+	info, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
 		return nil, err
 	}
 	manager, err := h.pendingInputManager()
@@ -112,10 +111,7 @@ func (h *HostAPIHandler) handleSessionsInputsPromote(ctx context.Context, raw js
 	if err := request.Validate(); err != nil {
 		return nil, invalidParamsRPCError(err)
 	}
-	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
-		return nil, err
-	}
-	manager, err := h.pendingInputManager()
+	manager, err := h.scopedPendingInputManager(ctx, params.WorkspaceID, params.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +143,19 @@ func validateHostAPISessionInputTarget(workspaceID string, sessionID string, que
 	return nil
 }
 
+func (h *HostAPIHandler) scopedPendingInputManager(
+	ctx context.Context, workspaceID, sessionID string,
+) (hostAPIPendingInputSessionManager, error) {
+	info, err := h.requireHostAPISessionWorkspace(ctx, workspaceID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
+		return nil, err
+	}
+	return h.pendingInputManager()
+}
+
 func (h *HostAPIHandler) pendingInputManager() (hostAPIPendingInputSessionManager, error) {
 	if h == nil || h.sessions == nil {
 		return nil, errors.New("extension: session manager is not configured")
@@ -158,8 +167,28 @@ func (h *HostAPIHandler) pendingInputManager() (hostAPIPendingInputSessionManage
 	return manager, nil
 }
 
+func hostAPIInputOrigin(raw json.RawMessage) *extensioncontract.SessionInputOrigin {
+	var origin acp.PromptOriginMeta
+	if len(raw) == 0 || json.Unmarshal(raw, &origin) != nil || origin.Validate() != nil {
+		return nil
+	}
+	origin = origin.Normalize()
+	result := &extensioncontract.SessionInputOrigin{Kind: origin.Kind}
+	switch origin.Kind {
+	case acp.PromptOriginKindSession:
+		result.SessionID = diagnostics.Redact(origin.SessionID)
+	case acp.PromptOriginKindExtension, acp.PromptOriginKindComponent:
+		result.Provenance = diagnostics.Redact(origin.Provenance)
+	}
+	return result
+}
+
 func hostAPISessionInputFromPending(input session.PendingInput) hostAPISessionInput {
 	result := hostAPISessionInput{
+		Origin:          hostAPIInputOrigin(input.Origin),
+		OwnerKind:       input.OwnerKind,
+		SyntheticKind:   input.SyntheticKind,
+		CoalescedWakes:  input.CoalescedWakes,
 		ID:              input.ID,
 		SessionID:       input.SessionID,
 		MessageID:       input.MessageID,
@@ -189,6 +218,9 @@ func (h *HostAPIHandler) handleSessionsStop(ctx context.Context, raw json.RawMes
 		return nil, invalidParamsRPCError(errors.New("session_id is required"))
 	}
 	if _, err := h.requireHostAPISessionWorkspace(ctx, params.WorkspaceID, params.SessionID); err != nil {
+		return nil, err
+	}
+	if err := h.captureProcessesBeforeStop(ctx, params.SessionID); err != nil {
 		return nil, err
 	}
 	if err := h.sessions.Stop(
@@ -234,10 +266,8 @@ func (h *HostAPIHandler) handleSessionsEvents(ctx context.Context, raw json.RawM
 	if err != nil {
 		return nil, err
 	}
-	if params.Forward {
-		if err := requireHostAPIPromptProfile(ctx, info); err != nil {
-			return nil, err
-		}
+	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
+		return nil, err
 	}
 	events, err := h.sessions.Events(ctx, params.SessionID, store.EventQuery{
 		Type:          strings.TrimSpace(params.Type),
@@ -261,7 +291,7 @@ func (h *HostAPIHandler) handleSessionsEvents(ctx context.Context, raw json.RawM
 			TurnID:    event.TurnID,
 			Type:      event.Type,
 			Timestamp: event.Timestamp,
-			Data:      decodeJSONValue(event.Content),
+			Data:      decodeJSONValue(transcript.DisplayEventContent(event)),
 		})
 	}
 	return result, nil

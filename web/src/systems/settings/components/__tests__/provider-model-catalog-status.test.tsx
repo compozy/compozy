@@ -87,6 +87,33 @@ describe("ProviderModelCatalogStatus", () => {
     expect(row.closest("li")?.parentElement).toBe(list);
   });
 
+  it("Should show a single stale warning and a model count in the provider inspector", () => {
+    mockStatusQuery.data.sources[0].row_count = 1;
+    render(
+      <UIProvider reducedMotion="always" skipAnimations>
+        <ProviderModelCatalogStatus
+          variant="inspector"
+          providerId="codex"
+          testId="inspect-catalog"
+        />
+      </UIProvider>
+    );
+
+    expect(screen.getByText("succeeded")).toBeVisible();
+    expect(screen.getByText("Out of date")).toBeVisible();
+    expect(screen.queryByText("stale")).not.toBeInTheDocument();
+    expect(screen.getByText("1 model")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Refresh model list" })).toBeEnabled();
+  });
+
+  it("Should prevent duplicate refreshes and announce a pending request", () => {
+    mockRefreshMutation.isPending = true;
+    renderStatus();
+    const refresh = screen.getByRole("button", { name: "Refreshing…" });
+    expect(refresh).toHaveAttribute("aria-busy", "true");
+    expect(refresh).toBeDisabled();
+  });
+
   it("Should explain an authentication failure on its source", () => {
     mockStatusQuery.data.sources[0].refresh_state = "failed";
     mockStatusQuery.data.sources[0].failure_reason = "auth_required";

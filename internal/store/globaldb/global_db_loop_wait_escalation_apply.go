@@ -121,7 +121,7 @@ func waitEscalationExpiry(node dsl.Node, kind string, requestExpireAfter string)
 			return nil, fmt.Errorf("%w: approval wait node %q is not a gate", looppkg.ErrValidation, node.ID)
 		}
 		return node.Expires, nil
-	case looppkg.NodeWaitKindTimer, looppkg.NodeWaitKindEvent:
+	case looppkg.NodeWaitKindTimer, looppkg.NodeWaitKindEvent, looppkg.NodeWaitKindMonitor:
 		var params dsl.WaitParams
 		if err := node.Params.Decode(&params); err != nil {
 			return nil, fmt.Errorf("%w: decode wait node %q expiry: %v", looppkg.ErrValidation, node.ID, err)

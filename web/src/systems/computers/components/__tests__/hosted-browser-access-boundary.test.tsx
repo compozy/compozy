@@ -15,7 +15,6 @@ import {
 
 import { HostedBrowserAccessBoundary } from "../hosted-browser-access-boundary";
 import { HostedComputerMenu } from "../hosted-computer-menu";
-import { HostedPhoneApp } from "../hosted-phone-app";
 import { useHostedBrowserContext } from "../../hooks/use-hosted-browser-context";
 
 function createMemoryKeyStore(): BrowserKeyStore {
@@ -510,15 +509,76 @@ describe("HostedBrowserAccessBoundary & phone layout (UT-072, U8)", () => {
 
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <HostedBrowserAccessBoundary phoneApp={<HostedPhoneApp />}>
+        <HostedBrowserAccessBoundary>
           <DesktopHostedProbe />
         </HostedBrowserAccessBoundary>
       </QueryClientProvider>
     );
 
+    expect(screen.getByTestId("hosted-browser-checking")).toBeVisible();
+    await act(() => vi.dynamicImportSettled());
     await expect(screen.findByTestId("hosted-phone-app")).resolves.toBeVisible();
     expect(screen.getByTestId("phone-tab-sessions")).toBeInTheDocument();
     expect(screen.getByTestId("phone-tab-approvals")).toBeInTheDocument();
     expect(screen.queryByTestId("phone-tab-terminal")).not.toBeInTheDocument();
+  });
+
+  it("offers a document reload if the phone import fails after resizing a ready desktop", async () => {
+    // Isolate the lazy import from the successful phone boot in this suite.
+    vi.resetModules();
+    const loadPhone = vi.fn(() => {
+      throw new Error("Phone chunk unavailable");
+    });
+    vi.doMock("../hosted-phone-app", loadPhone);
+    try {
+      const auth = await import("@/lib/hosted-browser-auth");
+      auth.setBrowserKeyStore(createMemoryKeyStore());
+      auth.setHostedBrowserMode(true);
+      const { HostedBrowserAccessBoundary: Boundary } =
+        await import("../hosted-browser-access-boundary");
+      const { QueryClientProvider: Provider } = await import("@tanstack/react-query");
+      const user = userEvent.setup();
+      const viewport = Object.assign(new EventTarget(), { matches: true });
+      vi.stubGlobal("matchMedia", () => viewport);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof globalThis.fetch>().mockImplementation(async input => {
+          const url = input instanceof Request ? input.url : String(input);
+          return jsonResponse(url.endsWith("/status") ? { state: "active" } : { peers: [] });
+        })
+      );
+
+      render(
+        <Provider client={createQueryClient()}>
+          <Boundary>
+            <div data-testid="desktop-hosted-shell" />
+          </Boundary>
+        </Provider>
+      );
+      await expect(screen.findByTestId("desktop-hosted-shell")).resolves.toBeVisible();
+      expect(loadPhone).not.toHaveBeenCalled();
+
+      act(() => {
+        viewport.matches = false;
+        viewport.dispatchEvent(new Event("change"));
+      });
+      await act(() => vi.dynamicImportSettled());
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      expect(loadPhone).toHaveBeenCalledOnce();
+      expect(screen.queryByTestId("desktop-hosted-shell")).not.toBeInTheDocument();
+      const reload = vi.fn();
+      vi.stubGlobal("location", { ...window.location, reload });
+      await user.click(retry);
+      expect(reload).toHaveBeenCalledOnce();
+
+      act(() => {
+        viewport.matches = true;
+        viewport.dispatchEvent(new Event("change"));
+      });
+      expect(screen.getByTestId("desktop-hosted-shell")).toBeVisible();
+    } finally {
+      vi.doUnmock("../hosted-phone-app");
+      vi.resetModules();
+    }
   });
 });

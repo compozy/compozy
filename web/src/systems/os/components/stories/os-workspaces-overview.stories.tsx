@@ -131,6 +131,24 @@ export const FocusNonCurrent: Story = {
   render: () => <OsWorkspacesOverview {...baseProps()} />,
 };
 
+export const LongProjectPath: Story = {
+  args: {},
+  render: () => (
+    <OsWorkspacesOverview
+      {...baseProps()}
+      workspaces={[
+        workspace(
+          "ws_long",
+          "integration-worker",
+          "/Users/ada/projects/integration-worker-europe-west-production-003/checkout"
+        ),
+      ]}
+      worktreesByWorkspace={{}}
+      activeWorkspaceId="ws_long"
+    />
+  ),
+};
+
 /** Zero project workspaces: the one primary on this surface; User caption. */
 export const Empty: Story = {
   args: {},

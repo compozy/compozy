@@ -23,3 +23,7 @@ Added by the loops visual-contract parity pass (2026-08-14). The dry-run gating 
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+### Compact layout follow-up
+
+Use a long text or structured input, expand overrides and request a dry run in a narrow window. Check the active-run warning, full input values, units and step classes before starting anything.

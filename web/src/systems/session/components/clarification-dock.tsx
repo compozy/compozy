@@ -196,7 +196,8 @@ export function ClarificationDock({
             <Dock.Title
               multiline
               data-testid="clarification-dock-question"
-              className="col-start-2 row-start-1 min-h-0 self-stretch overflow-y-auto py-1"
+              tabIndex={0}
+              className="col-start-2 row-start-1 min-h-0 self-stretch overflow-y-auto rounded-xs py-1 wrap-anywhere focus-visible:shadow-focus-inset focus-visible:outline-none"
             >
               {clarification.question}
             </Dock.Title>
@@ -209,10 +210,13 @@ export function ClarificationDock({
             </Dock.Title>
           )}
           {hasMeta ? (
-            <div className="col-start-2 row-start-2 flex items-center gap-2.5 @md:col-start-3 @md:row-start-1 @md:h-6.5">
+            <div className="col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 @md:col-start-3 @md:row-start-1 @md:h-6.5">
               {countLabel ? <Dock.Count>{countLabel}</Dock.Count> : null}
               {deadlineHint ? (
-                <Dock.Deadline data-testid="clarification-dock-deadline" className="ml-0">
+                <Dock.Deadline
+                  data-testid="clarification-dock-deadline"
+                  className="ml-0 text-subtle"
+                >
                   times out {deadlineHint}
                 </Dock.Deadline>
               ) : null}

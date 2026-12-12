@@ -183,6 +183,29 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
   automation schedules page, and `skills/compozy/references/{configuration,tools-and-skills}.md`
   describe the keys and the clock block. QA owner: `TA-web-automations-shell-entry`.
 
+## Loop monitor waits (`wait.params.monitor`)
+
+Owner: native Loop wait implementation, branch `spec/monitor-wait`.
+
+- **Native tools / CLI / HTTP / UDS:** no new tool, verb, route, or DTO. `kind: wait` accepts a fourth
+  discriminator, `params.monitor`, with kinds `terminal`, `timer`, `pull_request`, and `session`. The
+  resumed output is a uniform JSON envelope (`kind`, `status`, `reason`, `observed_at`,
+  `elapsed_ms`) plus the kind object; `pull_request` reuses the `session pr --refresh` payload.
+- **Extensibility / hooks / config:** no hook or config change. The extension `watch-source` and the
+  session `compozy__monitor_create` path keep their current contracts; `wait.for`, `wait.until`, and
+  `wait.event` are unchanged.
+- **User state / isolation:** migration `00239_schema.sql` adds nullable `monitor_spec_json` and the
+  `monitor` kind to `loop_node_waits`, preserving every existing row. The daemon observes only the
+  run's workspace/profile through existing terminal, session, and pull request readers. Terminal
+  screens stay untrusted. Limits are per run (8), workspace (64), and daemon (256).
+- **Web / Docs / official skill:** the loop reference documents the discriminator, kinds, deadline
+  requirement, envelope, and fail-closed causes. The external `create-pr` catalog loop is
+  operator-owned outside this repository; the documented replacement pattern drops the agent waiter
+  and reads `pull_request.checks.state`.
+- **QA:** `docs/qa/scenarios/LP-durable-wait-restart.md` gains the restart re-arm and expiry steps.
+  Unit/store suites cover the linter, coordinator intent, runner resume/cancel/caps/boot, watchers,
+  parked listing, and expiry routing. No live scenario lab was walked in this session.
+
 ## Sessions by computer
 
 - **CLI, HTTP, and UDS.** `compozy config get|set shell.sessions.computers` manages the global default.
@@ -7373,6 +7396,32 @@ Owner: [#1887](https://github.com/compozy/compozy/issues/1887).
   `computers.md` reference, the controller, remote-host, and account security docs, the glossary
   Device entry, `RT-computers-rename`, and a release-note fragment describe the behavior.
 
+## Session-scoped tools require a caller session — 2026-12-09
+
+Owner: session-scope-required spec, branch `spec/session-scope-required`.
+
+- **Native tools.** Adds `session_required` to the documented reason set. `compozy__monitor_create`,
+  `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify` and `compozy__agent_memory_*`
+  without a caller session classify the error internally as `session_required`, with the static
+  `operator_cause: session_id is required` and recovery guidance; previously they returned
+  `tool_invalid_input` / `schema_invalid` without a cause. Input schemas are unchanged: the session
+  remains dispatch scope (`--session`), never an input field. With a session, behavior is unchanged.
+- **Availability.** The monitor, notifications and agent-memory availability groups now also require
+  `scope.SessionID` and stay scoped (`Shared: false`), so `tool info`/`tool list` report
+  `unavailable`/`callable: false` without a session and never reuse one scope's answer for another.
+  Admission precedes input validation, so a sessionless call reports the scope before any schema
+  error; with a session the existing schema-first order is unchanged.
+- **CLI / HTTP / UDS.** During v0.8.7 error payloads preserve HTTP 400 / `tool_invalid_input` / `schema_invalid`,
+  while cause and recovery explain the missing session and warn that v0.8.8 changes the code to
+  `tool_denied` / `session_required`. The reason-code enum
+  in the OpenAPI document gains `session_required`; no route, DTO or config key changes.
+- **Extensibility, hooks and state.** No new tools, hooks, extension contracts, config keys,
+  migrations or persisted shapes. `session_denied`, `session_lineage`, and the `goal_get`/
+  `goal_report` contract are unchanged.
+- **Official skill, docs and QA.** `skills/compozy/references/tools-and-skills.md` notes that session
+  tools need `--session`; `ET-compozy-native-tool-invocation` gains the re-walk contract, and a
+  release-note fragment describes the classification change. Web is unaffected.
+
 ## Loop run usage Host API — 2026-12-02
 
 Owner: `run-usage`.
@@ -7526,3 +7575,51 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
 - **QA:** `ET-swarm` (S8, steps through S25) and `ET-session-panels` (S14, web host S19–S22). Browser
   coverage: E2E-003 (S9), E2E-004 (S19) and E2E-002 (S26). The integrated live walk of both scenarios
   is pending.
+
+
+## Swarm panel attachment and lifecycle recovery — #2239
+
+- **Web, HTTP and SDK:** Panel open accepts the optional shared desktop
+  partition header alongside the existing attachment token. Without it,
+  older callers use the session workspace. A panel still reads its session
+  and extension data from the original workspace and profile. All projects
+  uses its own attachment. Browser Retry reads current credentials and
+  recovers a rotated attachment. Go and TypeScript generated clients
+  expose the optional header, host identity, and resume sequence. Separate
+  mounted hosts have independent event counters and streams. A cross-profile
+  panel directs the operator to its owning profile. Obsolete panel views expire and provider reload
+  closes its views across desktop partitions.
+- **Native tools and CLI:** Bundled extension logs are readable by an
+  operator in the owning profile when workspace logs are absent. Agents
+  receive an explicit refusal for the shared profile-wide log. Swarm list
+  adds limits and a cursor. Status returns a persisted read-only snapshot.
+  Post, Read and Done retain the shipped inputs with warnings for unknown
+  Post keys, limits above 100, more than eight captures, captions over 500
+  bytes, and series names over 64 bytes until v0.9.0. Stop, Retire
+  and Finish publish their destructive risk. The same workspace and profile
+  may read a swarm without joining it.
+- **Host API and extension SDK:** `sessions/archive` accepts optional
+  `processes: "terminate"` for extension-created children with unchanged
+  behavior when omitted. The existing typed Go symbol remains through the
+  compatibility release. The extended contract has a separate symbol. Session
+  errors retain their JSON-RPC shape and add stable session codes.
+  Usage summaries accept optional per-session time windows and report
+  incomplete receipt coverage. Annotation results expose whether a session
+  is in Later. Bundled Swarm
+  uses independent profile/workspace rate budgets and respects structured
+  backpressure. No new hook or daemon configuration key.
+- **User state:** Additive Swarm migrations 00007 through 00010 preserve
+  message history, read cursors and existing swarms. They add per-member
+  usage baselines, snapshots, retention and capture cleanup, and search
+  indexes. 00011 and 00012 add recovery checkpoints and indexed timeline
+  counts. 00013 records wake coverage and 00014 adds timeline checkpoints.
+  00015 orders usage samples. Global migration 00246 fences runtime lifecycle
+  changes by profile, and 00247 persists incomplete process capture.
+  Finished swarms stay indefinitely unless the operator enables
+  retention, with a full interval before cleanup begins. Each deletion
+  rechecks the current policy and grace period.
+- **Docs and QA:** The bundled Swarm skill and member agent, official CompozyOS
+  skill, Swarm guide and extension SDK documentation cover archive and
+  resume, wake recovery, usage limits, retention and read-only recovery.
+  ET-swarm and ET-session-panels, plus the palette, browser identity and
+  extension logs scenarios, own the affected QA journeys.

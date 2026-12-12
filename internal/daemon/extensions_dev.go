@@ -254,10 +254,13 @@ func (s *daemonExtensionService) ExtensionLogs(
 	if err != nil {
 		return contract.ExtensionLogsResponse{}, err
 	}
-	snapshot, err := runtime.Logs(
-		extensionpkg.ProfileInstanceKey(name, profile.ID, workspaceID),
-		extensionpkg.ExtensionLogCursor{Sequence: after, StreamEpoch: strings.TrimSpace(streamEpoch)},
-	)
+	cursor := extensionpkg.ExtensionLogCursor{Sequence: after, StreamEpoch: strings.TrimSpace(streamEpoch)}
+	snapshot, err := runtime.Logs(extensionpkg.ProfileInstanceKey(name, profile.ID, workspaceID), cursor)
+	if errors.Is(err, extensionpkg.ErrExtensionNotDevLinked) && workspaceID != "" && actor.Scope.Operator {
+		// Global and bundled runtimes share stderr across workspaces in the profile.
+		// Only an operator can read that stream when there is no workspace-owned instance.
+		snapshot, err = runtime.Logs(extensionpkg.ProfileInstanceKey(name, profile.ID, ""), cursor)
+	}
 	if err != nil {
 		return contract.ExtensionLogsResponse{}, err
 	}

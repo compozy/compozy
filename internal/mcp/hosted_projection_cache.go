@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"maps"
 	"sync"
 
 	"github.com/compozy/compozy/internal/profiling"
@@ -212,13 +211,13 @@ func buildHostedProjection(
 		var views []tools.ToolView
 		ctx = tools.EnsureProjectionListings(ctx)
 		if runtime, ok := registry.(*tools.RuntimeRegistry); ok {
-			// hostedProjectionResponse takes its own copy of the selected descriptors.
+			// The memo owns a detached snapshot of the selected descriptors.
 			views, err = runtime.HostedSessionProjection(tools.WithImmutableProjection(ctx), record.scope())
 		} else {
 			views, err = registry.List(ctx, record.scope())
 		}
 		if err == nil {
-			response = hostedProjectionResponse(views, record.digestMemo)
+			response = record.digestMemo.snapshot(views)
 		}
 	}, "operation", "hosted_mcp_projection", "session_id", record.sessionID)
 	return response, err
@@ -314,14 +313,9 @@ func waitHostedProjectionFlight(
 // cloneHostedProjectionResponse detaches a shared snapshot before it reaches a caller that may mutate it.
 func cloneHostedProjectionResponse(response HostedProjectionResponse) HostedProjectionResponse {
 	return HostedProjectionResponse{
-		Catalog: tools.AdvertisedCatalog{
-			Digest:        response.Catalog.Digest,
-			Servers:       maps.Clone(response.Catalog.Servers),
-			ServerDigests: maps.Clone(response.Catalog.ServerDigests),
-			NativeDigest:  response.Catalog.NativeDigest,
-		},
-		Tools:  cloneToolViews(response.Tools),
-		Digest: response.Digest,
+		Catalog: cloneHostedCatalog(response.Catalog),
+		Tools:   cloneToolViews(response.Tools),
+		Digest:  response.Digest,
 	}
 }
 

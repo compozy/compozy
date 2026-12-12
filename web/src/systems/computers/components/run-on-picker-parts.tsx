@@ -73,7 +73,8 @@ export function RunOnTriggerInner({
       {current.suffix ? (
         <span
           className={cn(
-            "inline-flex shrink-0 items-center gap-1 text-eyebrow",
+            "inline-flex items-center gap-1 text-eyebrow",
+            current.kind === "auto" && !current.degraded ? "min-w-0" : "shrink-0",
             suffixToneClass(current.degraded)
           )}
         >
@@ -81,7 +82,7 @@ export function RunOnTriggerInner({
             <Spinner aria-hidden="true" className="size-3" />
           ) : null}
           {current.kind !== "auto" ? <span aria-hidden="true">·</span> : null}
-          <span>{current.suffix}</span>
+          <span className="truncate">{current.suffix}</span>
         </span>
       ) : null}
     </span>
@@ -125,12 +126,17 @@ function RunOnAutoItem({
           <span>Auto</span>
           {autoLoading ? <Spinner aria-hidden="true" className="size-3" /> : null}
           {!autoLoading && autoResolution ? (
-            <span className="font-normal text-muted-foreground">
+            <span className="min-w-0 font-normal wrap-anywhere text-muted-foreground">
               → {autoResolution.computerName}
             </span>
           ) : null}
         </span>
-        <span className={cn("truncate text-eyebrow", healthy ? "text-subtle" : "text-warning")}>
+        <span
+          className={cn(
+            "wrap-anywhere text-eyebrow",
+            healthy ? "text-muted-foreground" : "text-warning"
+          )}
+        >
           {autoDescription(autoLoading, autoResolution)}
         </span>
       </span>
@@ -188,9 +194,9 @@ export function RunOnDefaultGroup({
           />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="truncate text-small-body font-medium text-fg">This computer</span>
-            <span className="flex items-center gap-1.5 truncate text-eyebrow text-subtle">
+            <span className="flex items-center gap-1.5 text-eyebrow text-muted-foreground">
               <StatusDot size="sm" tone="success" />
-              <span className="truncate">{localComputer.name}</span>
+              <span className="min-w-0 wrap-anywhere">{localComputer.name}</span>
             </span>
           </span>
           <ComputerLoadMeter computerName={localComputer.name} load={localComputer.load} />

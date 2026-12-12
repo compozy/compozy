@@ -40,7 +40,7 @@ const LOOP_EDITOR_KIND_ICON_REGISTRY = {
 } satisfies KindIconRegistry;
 
 const HANDLE_NUB =
-  "!h-5 !min-h-0 !min-w-0 !w-2 !border-line !bg-line transition-[width,left,right] duration-150 group-hover:!w-2.5";
+  "!h-5 !min-h-0 !min-w-0 !w-2 !border-line !bg-line app-motion-safe:transition-[width,left,right] duration-150 group-hover:!w-2.5";
 
 const ORIGIN = { x: 0, y: 0 };
 

@@ -442,7 +442,10 @@ func TestHookBindingResourceReconcileFiresLoopExecutionHookThroughDaemonBridge(t
 	select {
 	case payload := <-executionPayloads:
 		if payload.ExecutionID != "exec-1" || payload.LoopRunID != "loop-run-1" || payload.WorkspaceID != "ws-1" {
-			t.Fatalf("loop execution payload = %#v, want execution and workspace metadata", payload.LoopExecutionClaimContext)
+			t.Fatalf(
+				"loop execution payload = %#v, want execution and workspace metadata",
+				payload.LoopExecutionClaimContext,
+			)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for resource-backed loop.execution.enqueued hook")

@@ -102,7 +102,7 @@ function SupportBundleRow() {
           className="mx-4 mb-3 flex flex-col gap-3 rounded-lg bg-sunken px-4 py-3"
           data-testid="settings-page-observability-support-bundle-consent-panel"
         >
-          <label className="flex items-start gap-3 text-small-body text-subtle">
+          <label className="flex items-start gap-3 text-small-body text-fg">
             <Checkbox
               checked={approved}
               className="mt-0.5"
@@ -114,7 +114,7 @@ function SupportBundleRow() {
             />
             <span>I approve creating a privacy-safe support bundle.</span>
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               data-testid="settings-page-observability-support-bundle-create"
               disabled={supportBundle.isPending || !approved}
@@ -150,7 +150,7 @@ function SupportBundleRow() {
           ) : null}
           {errorMessage ? (
             <p
-              className="text-small-body text-destructive"
+              className="text-small-body wrap-anywhere text-destructive"
               data-testid="settings-page-observability-support-bundle-error"
               role="alert"
             >

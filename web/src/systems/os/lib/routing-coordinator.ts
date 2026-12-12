@@ -15,7 +15,9 @@ import {
 } from "./routing-default-view-intent";
 import { KeyboardFocusHandoff } from "./keyboard-focus-handoff";
 import { CanonicalCandidate, focusedRouteOrDesktop } from "./routing-route-decision";
+import { DrawerNavigation } from "./routing-drawer";
 import { RoutingEntryLedger } from "./routing-entry-ledger";
+import { matchesRetarget, OptimisticRetargets, type WindowRetarget } from "./routing-retarget";
 import { RouteReconciler } from "./routing-route-reconciler";
 import { WindowActivations } from "./routing-window-activation";
 import { sameOsWindowRoute } from "./window-manager-route";
@@ -23,29 +25,16 @@ import { defaultOsWindowRoute } from "./window-manager-view";
 
 export type { OsRouterPort } from "./routing-coordinator-contract";
 
-/**
- * Opening, retargeting to, or navigating to a session is an explicit activation: the caret
- * follows it into that session's composer (#1868), which claims the request when it can.
- */
+/** Explicit session activation hands the caret to its composer (#1868). */
 function requestActivatedComposer(app: string, instanceKey: string | null | undefined): void {
   if (app === "session" && instanceKey) requestSessionComposerFocus(instanceKey);
 }
 
 /**
  * The routing coordinator is the ONLY URL↔WM bridge (Safety Invariant 13).
- * Every transition carries an explicit cause:
- *
- * - `route-pop` (browser back/forward, deep link, in-window `<Link>` match):
- *   reconciles URL → store and never writes history.
- * - `user-open` / `user-focus` (dock, palette, rail, window activation): the
- *   store updates first, then exactly one `navigate` (push) reflects the
- *   focused window in the URL.
- * - `hydrate`: the daemon snapshot applies before the initial URL intent; a
- *   cold deep link wins focus without losing the restored desktop.
- * - `workspace-switch`: swap + rehydrate, then one navigate to the target
- *   workspace's focused window route (or `/`).
+ * Route matches reconcile without writing history. User actions push, hydration replaces,
+ * and workspace switches push unless a deep link already owns the destination.
  */
-
 export class RoutingCoordinator {
   private readonly manager: RoutingManager;
   private readonly router: OsRouterPort;
@@ -56,14 +45,12 @@ export class RoutingCoordinator {
   private heldRoute: OsWindowRoute | null = null;
   private desktopDefaultViewIntentPending = false;
   private nextUserRetargetToken = 0;
-  /**
-   * Bumped by every navigation the coordinator did not write itself and by every explicit
-   * user navigation or focus choice. A user command still waiting on the daemon compares its
-   * token before writing history or taking focus: a newer intent already owns the URL, and a
-   * late push would drag the operator back to a destination they left (rule 3 coalescing).
-   */
+  // External navigation and explicit focus choices supersede older commands (rule 3).
   private nextUserIntentToken = 0;
+  private deferredReport: { entry: string | null; intent: number } | null = null;
   private readonly activations = new WindowActivations();
+  private readonly drawers = new DrawerNavigation();
+  private readonly retargets = new OptimisticRetargets();
   /**
    * Keyboard handoffs for the focus changes this client asks for itself (#1655); the pane hosts
    * take them. Foreign focus (client views, snapshots) never requests one.
@@ -92,14 +79,9 @@ export class RoutingCoordinator {
     });
   }
 
-  /**
-   * Sync-controllers report every matched location here (cause: route-pop).
-   * During hydration the location is held as the final focus intent — on a
-   * workspace switch this is exactly the cross-workspace deep link that must
-   * win over the target workspace's restored focus (US-016.EC-2). `entryKey` is the reported
-   * history entry's own key (`__TSR_key`).
-   */
+  /** During hydration the matched deep link wins over restored focus (US-016.EC-2). */
   reportRouteMatch(route: OsWindowRoute, entryKey: string | null = null): void {
+    this.entries.settleTraversal(entryKey);
     // The router echoing the coordinator's own navigation is never intent: authoritative focus
     // may have moved on since, and the URL follows it instead; its canonical form waits for
     // settled focus (`CanonicalCandidate`). During hydration every location stays the held intent.
@@ -108,6 +90,7 @@ export class RoutingCoordinator {
       this.reportAuthoritativeState();
       return;
     }
+    this.deferredReport = null;
     if (isDesktopDefaultViewIntent(route)) this.desktopDefaultViewIntentPending = true;
     // The coordinator sets `currentRoute` before its own pushes and replaces, so
     // a report that differs is external intent: a link, back/forward, a deep link.
@@ -173,14 +156,9 @@ export class RoutingCoordinator {
     if (focused) this.replaceRoute(focused.route);
   }
 
-  /**
-   * Daemon/client events report authoritative focus here after their runtime
-   * projection is applied. Remote transitions replace the current entry:
-   * user actions already own pushes, and repeated snapshot/client frames must
-   * not manufacture browser history.
-   */
+  /** Remote focus replaces the current entry. Only user actions push history. */
   reportAuthoritativeState(): void {
-    if (this.phase !== "ready" || this.heldRoute) return;
+    if (this.phase !== "ready" || this.heldRoute || this.entries.awaitingTraversalMatch) return;
     if (this.desktopDefaultViewIntentPending) {
       const pending = this.reconciler.pending;
       if (pending === null) {
@@ -195,13 +173,17 @@ export class RoutingCoordinator {
       if (!pending.inFlight) this.reconciler.reconcilePending();
       return;
     }
-    // A window activation in flight writes the URL once it settles (`activate`).
-    if (this.activations.settling) return;
+    if (this.activations.settling) {
+      this.deferredReport = { entry: this.entries.currentKey, intent: this.nextUserIntentToken };
+      return;
+    }
+    this.deferredReport = null;
     this.currentRoute = this.canonical.settle(this.manager, this.currentRoute);
     const state = this.manager.getState();
     if (state.client === null) return;
     const focused = state.focusedId !== null ? state.windows[state.focusedId] : null;
     if (state.focusedId !== null && !focused) return;
+    if (focused && this.drawers.holdsEntry(focused)) return;
     const route = focused?.route ?? { pathname: "/", search: {} };
     if (sameOsWindowRoute(this.currentRoute, route)) return;
     this.replaceRoute(route);
@@ -330,21 +312,20 @@ export class RoutingCoordinator {
   }
 
   /**
-   * Window activation (pointerdown, Tab, Enter — Routing Model rule 5). When
-   * the activation target is a link, the link's own navigation writes the one
-   * history entry and reconciliation follows it (rule 3 coalescing). `keyboard`
-   * marks an activation from a chord or the palette (tab next/previous/jump,
-   * "Focus last window"): the keyboard follows it into the window. A pointer or
-   * pane activation leaves focus where the operator put it.
+   * Links write their own entry (rule 3). Reselecting a tab preserves its pending switch or drawer.
+   * Chords and palette actions move keyboard focus. Pointer and pane activations leave it in place.
    */
   async userFocus(
     windowId: string,
-    opts: { viaLink?: boolean; keyboard?: boolean } = {}
+    opts: { viaLink?: boolean; viaTab?: boolean; keyboard?: boolean } = {}
   ): Promise<boolean> {
     const state = this.manager.getState();
     const win = state.windows[windowId];
     const alreadyActive = state.focusedId === windowId && win?.shown === true;
     if (!win || opts.viaLink) return false;
+    const repeatedTab = alreadyActive && opts.viaTab;
+    if (repeatedTab && this.drawers.holdsEntry(win)) return false;
+    if (repeatedTab && this.retargets.requestFor(win)?.ownsEntry()) return false;
     this.nextUserIntentToken += 1;
     if (alreadyActive) return false;
     return this.activate(windowId, opts.keyboard === true);
@@ -388,47 +369,65 @@ export class RoutingCoordinator {
     return landed;
   }
 
-  /**
-   * In-place session/instance switch from inside a window (sidebar rows). The ≤1-window-per-
-   * instance invariant wins: a target instance with a live window is activated and reconciled
-   * to the target route; otherwise this window is re-keyed. One history entry follows.
-   */
-  async userRetarget(
-    windowId: string,
-    target: { app: OsOpenTarget["app"]; instanceKey: string; route: OsWindowRoute }
-  ): Promise<boolean> {
+  /** Activate the target's existing window or re-key this one. Each switch owns one entry. */
+  async userRetarget(windowId: string, target: WindowRetarget): Promise<boolean> {
     const state = this.manager.getState();
     const win = state.windows[windowId];
     if (!win) return false;
-    // Another session, or another page of it; a search-only change (the board drawer) is not.
-    if (win.instanceKey !== target.instanceKey || win.route.pathname !== target.route.pathname) {
-      requestActivatedComposer(target.app, target.instanceKey);
-    }
+    const { app, instanceKey, route } = target;
+    const searchOnly = win.instanceKey === instanceKey && win.route.pathname === route.pathname;
+    if (!searchOnly) requestActivatedComposer(app, instanceKey);
+    const existing = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], target);
+    const sameWindow = existing?.id === windowId;
+    const localSearch = sameWindow && searchOnly;
+    const pending = localSearch ? this.drawers.requestFor(win) : undefined;
+    if (pending && sameOsWindowRoute(pending.route, route)) return pending.completion;
+    const matched =
+      !pending && existing && sameOsWindowRoute(existing.route, route) ? existing : null;
+    if (matched && sameWindow) return this.retargets.requestFor(win)?.completion ?? true;
     const retargetToken = ++this.nextUserRetargetToken;
-    const existing = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], {
-      app: target.app,
-      instanceKey: target.instanceKey,
-    });
-    if (existing && existing.id !== windowId) {
-      if (sameOsWindowRoute(existing.route, target.route)) {
-        return this.userActivateWindow(existing.id);
-      }
-      const outcome = this.manager.openOrFocus(target);
-      if (!(await outcome.completion)) return false;
-      if (retargetToken === this.nextUserRetargetToken) this.pushRoute(target.route);
+    if (matched) return this.userActivateWindow(matched.id);
+    const intent = this.nextUserIntentToken;
+    const entry = this.entries.currentKey;
+    const ownsEntry = () =>
+      retargetToken === this.nextUserRetargetToken &&
+      intent === this.nextUserIntentToken &&
+      entry === this.entries.currentKey &&
+      !this.entries.awaitingTraversalMatch &&
+      !this.heldRoute &&
+      this.phase === "ready";
+    const commit = (switchedWindow = false) => {
+      if (!switchedWindow && sameOsWindowRoute(this.currentRoute, route)) return false;
+      this.pushRoute(route);
       return true;
+    };
+    if (localSearch && state.focusedId === windowId && this.drawers.changes(win, route)) {
+      const result = await this.drawers.navigate(this.manager, win, route, ownsEntry, commit);
+      if (!result.pushed && ownsEntry() && !this.activations.settling)
+        this.reportAuthoritativeState();
+      return result.applied;
     }
-    if (existing && existing.id === windowId) {
-      if (sameOsWindowRoute(win.route, target.route)) return true;
-      const navigated = this.manager.navigateWindow(windowId, target.route);
-      if (!(await navigated.completion)) return false;
-      if (retargetToken === this.nextUserRetargetToken) this.pushRoute(target.route);
-      return true;
-    }
-    const outcome = this.manager.retargetWindow(windowId, target.instanceKey, target.route);
-    if (!(await outcome.completion)) return false;
-    if (retargetToken === this.nextUserRetargetToken) this.pushRoute(target.route);
-    return true;
+
+    // Both a search and an instance switch publish synchronously. Protect the entry first.
+    const priorReport = this.deferredReport;
+    const start = this.activations.begin(state, existing?.id ?? windowId, intent);
+    const finish = (applied: boolean | undefined, landed: string, projected: boolean) => {
+      if (!this.activations.finish(start)) return;
+      const report = this.deferredReport;
+      const relevant =
+        report?.intent === this.nextUserIntentToken && report.entry === this.entries.currentKey;
+      const current = ownsEntry() && applied !== undefined;
+      const view = current && applied ? this.manager.getState() : null;
+      const focused = view?.focusedId === landed;
+      // A snapshot can arrive under the route overlay. Read the binding after it clears.
+      const reported = relevant && report !== priorReport;
+      const displaced = projected && reported && !matchesRetarget(view?.windows[landed], target);
+      if (focused && !displaced && commit(start.startedOn !== landed)) return;
+      // Do not manufacture a report from another command's optimistic projection.
+      if (this.activations.settling) return;
+      if ((current && !focused) || relevant) this.reportAuthoritativeState();
+    };
+    return this.retargets.navigate(this.manager, windowId, existing, target, ownsEntry, finish);
   }
 
   /** Drop `sessionId`'s instance, unless the window moved on; the frame stays on the empty route. */
@@ -465,6 +464,10 @@ export class RoutingCoordinator {
     if (this.phase === "hydrating" && this.cycle === "workspace-switch") return;
     this.reconciler.invalidate();
     this.activations.abandon();
+    this.nextUserRetargetToken += 1;
+    this.retargets.abandon();
+    this.drawers.abandon();
+    this.deferredReport = null;
     this.phase = "hydrating";
     this.cycle = "workspace-switch";
   }
@@ -479,10 +482,7 @@ export class RoutingCoordinator {
     this.handOffKeyboard(focus.windowId, keyboardSince);
   }
 
-  /**
-   * The keyboard follows a focus change this client asked for, once it is still the focus and no
-   * pointer press placed focus since the change began (`since`).
-   */
+  /** Only hand off focus if no pointer press has placed it since the request. */
   private handOffKeyboard(windowId: string, since: number): void {
     if (this.manager.getState().focusedId === windowId) this.keyboardFocus.request(windowId, since);
   }

@@ -24,6 +24,7 @@ import { transcriptPayload } from "./session-thread-story-transcripts";
  */
 
 export const QUEUE_STORY_TURN_ID = "turn-story-queue";
+const loadedAt = Date.now();
 
 /**
  * The primary fixture as a public user session mid-turn: `canPromptSession`
@@ -44,7 +45,7 @@ export const queueStorySession: SessionPayload = {
     iteration_current: 1,
     iteration_max: 1,
     turn_id: QUEUE_STORY_TURN_ID,
-    turn_started_at: "2026-09-06T14:05:12Z",
+    turn_started_at: new Date(loadedAt - 48_000).toISOString(),
   },
   badge: "running",
   state: "active",
@@ -56,7 +57,10 @@ export interface QueueStoryEntry {
   status?: SessionInputPayload["status"];
   owner_kind?: string;
   owner_id?: string;
-  /** `PromptOriginMeta` of a message another session sent (S4). */
+  held?: boolean;
+  held_reason?: string;
+  synthetic_kind?: string;
+  coalesced_wakes?: number;
   origin?: PromptOriginPayload;
 }
 
@@ -82,17 +86,15 @@ export const QUEUE_STORY_OTHER_ACTOR_ENTRIES: QueueStoryEntry[] = [
   },
 ];
 
-/** The sender sessions the S4 rows name; any other peer id answers 404 (deleted). */
-const QUEUE_STORY_PEERS: Record<string, SessionPayload> = {
-  "sess-7f3a2c11d09e4b58": {
-    ...primarySessionFixture,
-    id: "sess-7f3a2c11d09e4b58",
-    name: "Refactor billing",
-    agent_name: "claude",
-  },
+/** Each scene has one live sender. Other peer IDs answer 404 (deleted). */
+const queueStoryPeer: SessionPayload = {
+  ...primarySessionFixture,
+  id: "sess-7f3a2c11d09e4b58",
+  name: "Refactor billing",
+  agent_name: "claude",
 };
 
-function sessionOrigin(sessionId: string, titleAtSend: string): PromptOriginPayload {
+export function sessionOrigin(sessionId: string, titleAtSend: string): PromptOriginPayload {
   return {
     kind: "session",
     session_id: sessionId,
@@ -123,6 +125,33 @@ export const QUEUE_STORY_SESSION_MESSAGE_ENTRIES: QueueStoryEntry[] = [
     owner_id: "release-1.4",
     owner_kind: "agent",
     text: "Run the release checklist",
+  },
+];
+
+export const QUEUE_STORY_MIXED_ENTRIES: QueueStoryEntry[] = [
+  {
+    id: "inp_dispatch",
+    status: "dispatching",
+    text: "Check the retry limit on the billing worker",
+  },
+  { id: "inp_operator", text: "Include the timeout case in the release notes" },
+  {
+    id: "inp_peer",
+    origin: sessionOrigin("sess-7f3a2c11d09e4b58", "Refactor billing"),
+    text: "The worker retries each job twice.",
+  },
+  {
+    id: "inp_wake",
+    origin: { kind: "extension", provenance: "extension:swarm" },
+    text: "[swarm sw_billing] Updates for the lead",
+  },
+  {
+    id: "inp_monitor",
+    owner_kind: "synthetic",
+    synthetic_kind: "monitor",
+    coalesced_wakes: 3,
+    text: "The billing checks finished.",
+    held: true,
   },
 ];
 
@@ -164,7 +193,7 @@ function clearedMarkerPart(entryId: string, turnId: string, at: string): Transcr
 export const queueStoryClearedTranscript: TranscriptMessage[] = [
   ...liveToolTranscript,
   ...QUEUE_STORY_ENTRIES.flatMap((entry, index) => {
-    const at = `2026-09-06T14:06:0${index}Z`;
+    const at = new Date(loadedAt - (QUEUE_STORY_ENTRIES.length - index) * 1_000).toISOString();
     const marker = clearedMarkerPart(entry.id, QUEUE_STORY_TURN_ID, at);
     const data = (
       marker as unknown as { data: { marker: unknown; type: string; timestamp: string } }
@@ -192,8 +221,9 @@ export const queueStoryClearedTranscript: TranscriptMessage[] = [
 function inputFromEntry(entry: QueueStoryEntry): SessionInputPayload {
   return {
     delivery: "after_turn",
-    held: false,
-    enqueued_at: "2026-09-06T14:05:30Z",
+    held: entry.held ?? false,
+    held_reason: entry.held_reason,
+    enqueued_at: new Date(loadedAt - 30_000).toISOString(),
     id: entry.id,
     idempotency_key: `idk_${entry.id}`,
     message_id: `msg_${entry.id}`,
@@ -202,6 +232,8 @@ function inputFromEntry(entry: QueueStoryEntry): SessionInputPayload {
     session_id: primarySessionFixture.id,
     status: entry.status ?? "queued",
     text: entry.text,
+    synthetic_kind: entry.synthetic_kind,
+    coalesced_wakes: entry.coalesced_wakes,
     ...(entry.owner_kind ? { owner_id: entry.owner_id, owner_kind: entry.owner_kind } : {}),
     ...(entry.origin ? { origin: entry.origin } : {}),
   };
@@ -231,12 +263,13 @@ export type QueueStoryPromptBehavior =
 
 export interface QueueStorySceneOptions {
   entries: QueueStoryEntry[];
+  peer?: SessionPayload;
   cap?: number;
   transcript?: TranscriptMessage[];
   /** How the prompt route answers a queue/steer/interrupt send from the composer. */
   prompt?: QueueStoryPromptBehavior;
-  /** Whether an in-row Save is accepted or refused because the entry started dispatching. */
-  replace?: "replaced" | "entry_dispatching";
+  /** A concurrent dispatch or clear may win the race with an in-row Save. */
+  replace?: "replaced" | "entry_dispatching" | "entry_terminal";
 }
 
 const STREAM_ENCODER = new TextEncoder();
@@ -287,6 +320,7 @@ function queueStoryStreamResponse(transcript: TranscriptMessage[]): Response {
  */
 export function queueStoryHandlers({
   entries: initial,
+  peer = queueStoryPeer,
   cap = QUEUE_STORY_CAP,
   transcript = liveToolTranscript,
   prompt = "queued",
@@ -307,8 +341,7 @@ export function queueStoryHandlers({
       if (params.session_id === queueStorySession.id) {
         return HttpResponse.json({ session: queueStorySession });
       }
-      const peer = QUEUE_STORY_PEERS[String(params.session_id)];
-      return peer
+      return params.session_id === peer.id
         ? HttpResponse.json({ session: peer })
         : HttpResponse.json(
             { error: `Session not found: ${String(params.session_id)}` },
@@ -332,6 +365,13 @@ export function queueStoryHandlers({
         const entry = entries.find(candidate => candidate.id === id);
         if (!entry) {
           return HttpResponse.json({ error: `Queued input not found: ${id}` }, { status: 404 });
+        }
+        if (replace === "entry_terminal") {
+          entries = entries.filter(candidate => candidate.id !== id);
+          return HttpResponse.json(
+            { code: replace, error: "Queue entry canceled" },
+            { status: 409 }
+          );
         }
         if (replace === "entry_dispatching") {
           entry.status = "dispatching";

@@ -38,10 +38,10 @@ export function ToastFrame({
   return (
     <div
       data-testid={testId}
-      className="pointer-events-auto relative flex w-full items-start gap-2.5 rounded-lg bg-popover p-3 text-left shadow-pop"
+      className="pointer-events-auto relative flex w-full items-start gap-2.5 rounded-lg bg-popover p-3 text-start shadow-pop"
     >
       {mark}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
         {onActivate ? (
           // The title's stretched overlay makes the whole card the jump without
           // nesting the action button inside another interactive element.
@@ -49,20 +49,27 @@ export function ToastFrame({
             type="button"
             onClick={onActivate}
             className={cn(
-              "truncate text-left text-small-body font-semibold text-fg-strong focus-visible:outline-none",
+              "line-clamp-2 text-start text-small-body font-semibold text-fg-strong focus-visible:outline-none",
               "after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring"
             )}
           >
             {title}
           </button>
         ) : (
-          <span className="truncate text-small-body font-medium text-fg-strong">{title}</span>
+          <span className="line-clamp-2 text-small-body font-medium text-fg-strong">{title}</span>
         )}
         {body ? <span className="text-small-body text-fg">{body}</span> : null}
-        {meta ? <span className="mt-0.5 font-mono text-eyebrow text-faint">{meta}</span> : null}
+        {meta ? (
+          <span className="mt-0.5 font-mono text-eyebrow text-muted-foreground">{meta}</span>
+        ) : null}
         {action ? (
           <span className="relative z-10 mt-1.5 flex">
-            <Button size="sm" variant="secondary" onClick={action.onClick}>
+            <Button
+              className="h-auto min-h-8 max-w-full whitespace-normal"
+              size="sm"
+              variant="secondary"
+              onClick={action.onClick}
+            >
               {action.label}
             </Button>
           </span>

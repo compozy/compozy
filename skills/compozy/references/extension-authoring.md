@@ -141,6 +141,11 @@ history; it is not an action result.
 Goal-engine prompts are excluded from these operator queue reads and mutations. Control Goals
 through their dedicated lifecycle operations.
 
+Read `origin.kind` on queued inputs and `sessions/read` user excerpts when present. A
+`session` origin includes `session_id`. An `extension` or `component` origin includes
+`provenance`. Queue entries can also carry `owner_kind`, `synthetic_kind` and
+`coalesced_wakes`. Older entries may lack origin. Never infer a sender from message text.
+
 Every mutating input operation names `workspace_id`, `session_id`, and `queue_entry_id`. Replace and
 promote also require fresh `text`, `message_id`, and `idempotency_key`; promote requires the current
 `expected_turn_id`. Read the list again after an action instead of maintaining a private queue or
@@ -155,10 +160,22 @@ carry a sender header and follow the daemon's hop and pair limits. A session-les
 carries operator origin. Use the stamped `caller.kind` to identify a human tool caller and
 `subject_session_id` to identify a session the human selected.
 
+For background prompts, omit `invocation_id`. For a generated notice triggered by a tool
+call, pass its `invocation_id` with `extension_notice: true`. The host validates the call
+and attributes the notice to the bound extension. Leave this flag unset when relaying the
+caller's message.
+
+The host checks profile and workspace ownership for prompts, session events and queue operations.
+Without an invocation, the host adds the extension sender header. Its queued notices follow
+operator and session messages, wait through instance pauses and cannot be edited or promoted.
+Use the original invocation for messages you forward on behalf of its caller.
+
 Set `wait: "admission"` to return after acceptance or queueing. Set `when_busy: "queue"` to
 deliver after the current turn. Send this field without `mode`. Read
 `sessions/prompt/status` with the workspace, session, and idempotency key after an uncertain
 delivery. Reuse the message identity and idempotency key when repeating the same admission.
+For a pre-upgrade Swarm notice with an operator receipt, recover by status. Resubmitting it as
+an extension notice returns `session_prompt_idempotency_conflict`. Keep the original receipt.
 Pass `refuse_if_stopped_by: ["human"]` when a wake must respect an operator stop. The host
 returns `session_stopped` before starting a turn if the last stop actor matches.
 

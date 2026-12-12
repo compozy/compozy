@@ -31,8 +31,14 @@ export function CatalogEmptyState({
   ...props
 }: CatalogEmptyStateProps) {
   return (
-    <div className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", className)} {...props}>
-      <div className="m-auto flex w-full max-w-180 flex-col gap-5.5 px-6 py-7">
+    <div
+      className={cn(
+        "@container/empty-catalog flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto",
+        className
+      )}
+      {...props}
+    >
+      <div className="m-auto flex w-full min-w-0 max-w-180 flex-col gap-4 px-3 py-4 @md/empty-catalog:gap-5.5 @md/empty-catalog:px-6 @md/empty-catalog:py-7">
         <Empty
           action={action}
           description={support}
@@ -89,7 +95,7 @@ export function CatalogEmptyPanel({
     >
       {children}
       {footer ? (
-        <footer className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2.5 text-form-hint text-subtle">
+        <footer className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere border-t border-line px-4 py-2.5 text-form-hint text-subtle">
           {footer}
         </footer>
       ) : null}

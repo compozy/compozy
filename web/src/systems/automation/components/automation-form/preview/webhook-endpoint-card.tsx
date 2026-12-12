@@ -16,7 +16,9 @@ export function WebhookEndpointCard({ url, curl }: WebhookEndpointCardProps) {
         <span className="rounded-xs bg-success-tint px-1.5 py-0.5 font-mono text-badge font-semibold text-success">
           POST
         </span>
-        <span className="flex-1 truncate font-mono text-form-hint text-fg">{url}</span>
+        <span className="min-w-0 flex-1 wrap-anywhere select-text font-mono text-form-hint text-fg">
+          {url}
+        </span>
         <CopyIconButton copyLabel="Copy webhook URL" copiedLabel="Webhook URL copied" value={url} />
       </div>
       <pre className="overflow-x-auto rounded-md border border-line-soft bg-rail p-3 font-mono text-form-hint leading-relaxed whitespace-pre text-fg">

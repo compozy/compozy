@@ -35,7 +35,7 @@ function ListingRowLink({ className, render, ...props }: ListingRowLinkProps) {
     props: mergeProps<"a">(
       {
         className: cn(
-          "col-span-2 grid min-w-0 grid-cols-[var(--size-icon-well-row)_minmax(0,1fr)] items-center gap-3.5 rounded-sm outline-none focus-visible:shadow-focus-inset",
+          "col-span-2 grid min-w-0 grid-cols-[var(--size-icon-well-row)_minmax(0,1fr)] items-center gap-3 rounded-sm outline-none focus-visible:shadow-focus-inset",
           className
         ),
       } as Record<string, unknown>,
@@ -72,7 +72,10 @@ function ListingRowName({ mono = false, className, ...props }: ListingRowNamePro
       <div
         data-slot="listing-row-name"
         data-mono={mono ? "true" : undefined}
-        className={cn("flex min-w-0 items-center gap-2", className)}
+        className={cn(
+          "flex min-w-0 items-center gap-x-2 gap-y-1 @max-md/listing-row:flex-wrap",
+          className
+        )}
         {...props}
       />
     </ListingRowNameContext.Provider>
@@ -100,7 +103,10 @@ function ListingRowSlug({ className, ...props }: ListingRowSlugProps) {
   return (
     <span
       data-slot="listing-row-slug"
-      className={cn("shrink-0 whitespace-nowrap text-eyebrow text-muted-foreground", className)}
+      className={cn(
+        "min-w-0 max-w-full truncate text-eyebrow tabular-nums text-muted-foreground",
+        className
+      )}
       {...props}
     />
   );
@@ -110,7 +116,7 @@ function ListingRowDescription({ className, ...props }: ListingRowDescriptionPro
   return (
     <p
       data-slot="listing-row-description"
-      className={cn("mt-1 truncate text-small-body text-muted-foreground", className)}
+      className={cn("mt-0.5 truncate text-small-body text-muted-foreground", className)}
       {...props}
     />
   );
@@ -120,7 +126,10 @@ function ListingRowMeta({ className, ...props }: ListingRowMetaProps) {
   return (
     <div
       data-slot="listing-row-meta"
-      className={cn("mt-1.5 flex flex-wrap items-center gap-2 text-eyebrow text-faint", className)}
+      className={cn(
+        "mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-eyebrow wrap-anywhere text-subtle",
+        className
+      )}
       {...props}
     />
   );
@@ -141,7 +150,10 @@ function ListingRowTrail({ className, ...props }: ListingRowTrailProps) {
   return (
     <div
       data-slot="listing-row-trail"
-      className={cn("flex shrink-0 items-center gap-3", className)}
+      className={cn(
+        "flex shrink-0 items-center gap-3 @max-md/listing-row:has-[>:nth-child(2)]:col-span-full @max-md/listing-row:flex-wrap @max-md/listing-row:justify-end @max-md/listing-row:gap-2",
+        className
+      )}
       {...props}
     />
   );
@@ -173,7 +185,7 @@ function ListingRowStatLabel({ className, ...props }: React.ComponentProps<"span
   return (
     <span
       data-slot="listing-row-stat-label"
-      className={cn("text-badge text-faint", className)}
+      className={cn("text-badge text-subtle", className)}
       {...props}
     />
   );

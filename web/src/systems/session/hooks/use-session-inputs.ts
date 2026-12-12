@@ -139,11 +139,29 @@ export function useCancelSessionInput(workspaceId: string, sessionId: string) {
 /** What the daemon's clear answer leaves in the list: every entry it did not cancel. */
 function survivingInputs(
   current: SessionInputsResponse | undefined,
-  response: SessionInputClearResponse
-): SessionInputsResponse {
+  response: SessionInputClearResponse,
+  cacheChanged: boolean
+): SessionInputsResponse | undefined {
+  // The clear transaction lists all survivors in dispatch order, including
+  // steers that started dispatching after the last queue read.
+  if (!cacheChanged) {
+    return withCachedInputs(
+      current,
+      response.inputs.filter(input => input.status !== "canceled")
+    );
+  }
+  // A refetch may already have observed a new admission or the end of a
+  // dispatch while the clear response was in flight. Preserve that list's
+  // order and only reconcile the entries this clear actually touched.
+  if (!current) return undefined;
+  const changes = new Map(response.inputs.map(input => [input.id, input]));
   return withCachedInputs(
     current,
-    response.inputs.filter(input => input.status !== "canceled")
+    current.inputs.flatMap(input => {
+      const change = changes.get(input.id);
+      if (!change || input.queue_generation > response.queue_generation) return [input];
+      return change.status === "canceled" ? [] : [change];
+    })
   );
 }
 
@@ -151,15 +169,18 @@ export function useClearSessionInputs(workspaceId: string, sessionId: string) {
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId();
   const queryKey = sessionKeys.forComputer(computerId).inputQueue(workspaceId, sessionId);
-  return useMutation<SessionInputClearResponse, Error, void>({
-    mutationFn: () => clearSessionInputs(workspaceId, sessionId, undefined, computerId),
-    onSuccess: response => {
+  return useMutation<SessionInputClearResponse, Error, string[], number>({
+    retry: false,
+    // Structural sharing can reuse the same list even after a successful refresh.
+    onMutate: () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0,
+    mutationFn: expectedQueuedIds =>
+      clearSessionInputs(workspaceId, sessionId, expectedQueuedIds, undefined, computerId),
+    onSuccess: (response, _expectedQueuedIds, initialUpdates) => {
+      const updates = queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
       queryClient.setQueryData<SessionInputsResponse>(queryKey, current =>
-        survivingInputs(current, response)
+        survivingInputs(current, response, updates !== initialUpdates)
       );
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey, exact: true });
-    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey, exact: true }),
   });
 }

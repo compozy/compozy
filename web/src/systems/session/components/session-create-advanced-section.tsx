@@ -23,7 +23,7 @@ function SessionCreateAdvancedSection({
   return (
     <>
       {environment ? (
-        <SessionEnvironmentField {...environment} />
+        <SessionEnvironmentField {...environment} disabled={isSubmitting || environment.disabled} />
       ) : environmentListingState === "loading" ? (
         <Field>
           <FieldLabel>Environment</FieldLabel>

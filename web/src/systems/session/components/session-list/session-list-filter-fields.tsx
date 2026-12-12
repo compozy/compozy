@@ -1,0 +1,122 @@
+/**
+ * The session list's Filter facets: one per question a person asks of a long list. Facets AND
+ * together; values inside a facet OR. Automation runs is a toggle facet. Model uses the runtime
+ * selector's picker, and its provider chips cover the Provider question.
+ */
+import {
+  Blocks,
+  Bot,
+  FolderGit2,
+  ListTree,
+  MessageSquare,
+  Repeat2,
+  Sparkles,
+  UserRound,
+  Zap,
+} from "@compozy/ui/icons";
+
+import { Icon, type FilterFieldConfig } from "@compozy/ui";
+
+import type { SessionListAgentOption } from "../../hooks/use-session-list-filter-sources";
+import { SESSION_LIST_FILTER_OPERATORS, type SessionListKind } from "../../lib/session-list-filter";
+import {
+  SessionListAgentOptionMark,
+  SessionListFilterChipValues,
+  SessionListModelChipValues,
+  SessionListModelFilterPanel,
+} from "./session-list-filter-values";
+
+const OPERATORS = [
+  { value: SESSION_LIST_FILTER_OPERATORS.is, label: "is" },
+  { value: SESSION_LIST_FILTER_OPERATORS.is_not, label: "is not" },
+];
+
+const TYPE_OPTIONS: readonly { value: SessionListKind; label: string; icon: typeof Bot }[] = [
+  { value: "root", label: "Started by you", icon: MessageSquare },
+  { value: "child", label: "Child session", icon: ListTree },
+  { value: "subagent", label: "Subagent", icon: Bot },
+  { value: "always_on", label: "Always-on", icon: Repeat2 },
+];
+
+const chipValues: FilterFieldConfig<string>["customValueRenderer"] = (values, options) => (
+  <SessionListFilterChipValues options={options} values={values} />
+);
+
+export interface SessionListFilterFieldSources {
+  agents: readonly SessionListAgentOption[];
+  /** The projects a list that spans them offers; `null` leaves Project out. */
+  projects: readonly { id: string; name: string }[] | null;
+}
+
+/** The facets, in menu order; Project shows only where the list spans projects. */
+export function sessionListFilterFields({
+  agents,
+  projects,
+}: SessionListFilterFieldSources): FilterFieldConfig<string>[] {
+  return [
+    {
+      key: "type",
+      label: "Type",
+      icon: <Icon as={Blocks} size="sm" />,
+      type: "multiselect",
+      operators: OPERATORS,
+      defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
+      customValueRenderer: chipValues,
+      options: TYPE_OPTIONS.map(option => ({
+        value: option.value,
+        label: option.label,
+        icon: <Icon as={option.icon} size="sm" />,
+      })),
+    },
+    {
+      key: "agent",
+      label: "Agent",
+      icon: <Icon as={UserRound} size="sm" />,
+      type: "multiselect",
+      searchable: true,
+      operators: OPERATORS,
+      defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
+      customValueRenderer: chipValues,
+      options: agents.map(agent => ({
+        value: agent.name,
+        label: agent.label,
+        icon: <SessionListAgentOptionMark name={agent.name} />,
+      })),
+    },
+    {
+      key: "model",
+      label: "Model",
+      icon: <Icon as={Sparkles} size="sm" />,
+      type: "multiselect",
+      operators: OPERATORS,
+      defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
+      customValueRenderer: values => <SessionListModelChipValues values={values} />,
+      menuPopupClassName: "w-[min(320px,94vw)] overflow-hidden p-0",
+      options: [],
+      optionsRenderer: ({ values, onChange }) => (
+        <SessionListModelFilterPanel onChange={onChange} values={values} />
+      ),
+    },
+    ...(projects
+      ? [
+          {
+            key: "project",
+            label: "Project",
+            icon: <Icon as={FolderGit2} size="sm" />,
+            type: "multiselect" as const,
+            searchable: true,
+            operators: OPERATORS,
+            defaultOperator: SESSION_LIST_FILTER_OPERATORS.is,
+            customValueRenderer: chipValues,
+            options: projects.map(project => ({ value: project.id, label: project.name })),
+          },
+        ]
+      : []),
+    {
+      key: "automation",
+      label: "Automation runs",
+      icon: <Icon as={Zap} size="sm" />,
+      type: "toggle",
+    },
+  ];
+}

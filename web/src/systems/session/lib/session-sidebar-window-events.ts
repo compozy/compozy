@@ -78,7 +78,7 @@ export function withScopeState(
     ...next,
     view: DEFAULT_SCOPE_STATE.view,
     hideChildren: DEFAULT_SCOPE_STATE.hideChildren,
-    showAutomation: DEFAULT_SCOPE_STATE.showAutomation,
+    filters: DEFAULT_SCOPE_STATE.filters,
     collapsedBoardColumns: previousShell?.collapsedBoardColumns ?? {},
     sort: previousShell?.sort ?? null,
     groupBy: previousShell?.groupBy ?? null,

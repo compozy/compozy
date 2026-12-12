@@ -1512,6 +1512,30 @@ func TestListSessionsHandlerFiltersByWorkspace(t *testing.T) {
 	if response.Page.Total != 1 {
 		t.Fatalf("page total = %d, want workspace-scoped total 1", response.Page.Total)
 	}
+	t.Run("Should route thread context requests through the UDS catalog", func(t *testing.T) {
+		t.Parallel()
+		manager := &stubSessionManager{
+			ListPageFn: func(_ context.Context, query session.ListQuery) (session.ListPage, error) {
+				if query.WorkspaceID != "ws-workspace" || !query.IncludeAncestors ||
+					query.AncestorScope != session.AncestorScopeThread {
+					t.Fatalf("list query = %#v", query)
+				}
+				return session.ListPage{
+					Sessions: []*session.Info{infoA}, Ancestors: []*session.Info{newSessionInfo("parent")},
+					Total: 1, Limit: 50,
+				}, nil
+			},
+		}
+		engine := newTestRouter(t, newTestHandlersWithWorkspace(t, manager, stubObserver{}, workspaces, homePaths))
+		recorder := performRequest(t, engine, http.MethodGet,
+			"/api/workspaces/alpha/sessions?include_ancestors=true&ancestor_scope=thread", nil,
+		)
+		var page contract.SessionCatalogResponse
+		decodeJSONResponse(t, recorder, &page)
+		if recorder.Code != http.StatusOK || len(page.Ancestors) != 1 || page.Ancestors[0].ID != "parent" {
+			t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body)
+		}
+	})
 }
 
 func TestHookEventsHandlerAvailableOnUDSRouter(t *testing.T) {
@@ -2150,7 +2174,12 @@ func TestSessionInputClearHandlerUsesSharedQueueContract(t *testing.T) {
 	t.Run("Should preserve per-entry clear outcomes over UDS", func(t *testing.T) {
 		t.Parallel()
 		manager := &stubSessionManager{
-			ClearPendingInputsFn: func(_ context.Context, id string, caller session.PromptCaller) (session.ClearPendingInputsResult, error) {
+			ClearPendingInputsFn: func(
+				_ context.Context, id string, caller session.PromptCaller, expected ...string,
+			) (session.ClearPendingInputsResult, error) {
+				if !slices.Equal(expected, []string{"removed"}) {
+					t.Fatalf("clear precondition = %v", expected)
+				}
 				if id != "sess-123" || caller.Kind != "human" || caller.ID == "" || caller.Source == "" {
 					t.Fatalf("clear identity = %q, %#v", id, caller)
 				}
@@ -2164,7 +2193,7 @@ func TestSessionInputClearHandlerUsesSharedQueueContract(t *testing.T) {
 		}
 		engine := newTestRouter(t, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
 		recorder := performRequest(t, engine, http.MethodDelete,
-			"/api/workspaces/ws-workspace/sessions/sess-123/prompt/queue", nil)
+			"/api/workspaces/ws-workspace/sessions/sess-123/prompt/queue?expected_queued_ids=%5B%22removed%22%5D", nil)
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("clear status = %d, body=%s", recorder.Code, recorder.Body.String())
 		}

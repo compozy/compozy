@@ -65,26 +65,31 @@ type scenarioManifest struct {
 	HostedURL          string           `json:"hosted_url,omitempty"`
 	StripeURL          string           `json:"stripe_url,omitempty"`
 	// Session move fixtures: the source session's managed worktree and its project on the target.
-	SourceComputer string `json:"source_computer,omitempty"`
-	SourceWorktree string `json:"source_worktree,omitempty"`
-	TargetProject  string `json:"target_project,omitempty"`
+	SourceComputer    string `json:"source_computer,omitempty"`
+	SourceWorktree    string `json:"source_worktree,omitempty"`
+	TargetProject     string `json:"target_project,omitempty"`
+	RemoteProject     string `json:"remote_project,omitempty"`
+	RemoteSessionID   string `json:"remote_session_id,omitempty"`
+	RemoteWorkspaceID string `json:"remote_workspace_id,omitempty"`
 	// BarrierDir holds the session move fixture barriers: the E2E test creates their files.
 	BarrierDir string `json:"barrier_dir,omitempty"`
 }
 
 type computerTarget struct {
-	ID        remoteproto.ComputerID `json:"id,omitempty"`
-	Name      string                 `json:"name"`
-	Socket    string                 `json:"socket"`
-	Container string                 `json:"container,omitempty"`
+	ID          remoteproto.ComputerID `json:"id,omitempty"`
+	Name        string                 `json:"name"`
+	Socket      string                 `json:"socket"`
+	Container   string                 `json:"container,omitempty"`
+	WorkspaceID string                 `json:"workspace_id,omitempty"`
+	Project     string                 `json:"project,omitempty"`
 }
 
 func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	f.Helper()
 	if name != sshAdd && name != accountAdd && name != revokeDevice && name != remoteSession &&
 		name != browserPurchase && name != hostedPurchase && name != hostedBrowser && name != freeUpgrade &&
-		name != signInFirstRun && name != signInSignOut && name != accountDeletePro && name != gatewayUpgrade &&
-		name != sessionMove {
+		name != signInFirstRun && name != signInSignOut && name != remoteLinkSignedOut && name != accountDeletePro && name != gatewayUpgrade &&
+		name != sessionMove && name != remoteDemo {
 		f.Fatalf("unknown remotetest scenario %q", name)
 	}
 	const pgEnv = "COMPOZY_CLOUD_TEST_POSTGRES"
@@ -119,14 +124,17 @@ func prepareScenario(f *fixture, repo, name string) scenarioManifest {
 	if name == freeUpgrade {
 		return prepareFreeUpgrade(f, db, assets)
 	}
-	if name == signInFirstRun {
-		return prepareSignInFirstRun(f, db)
+	if name == signInFirstRun || name == remoteLinkSignedOut {
+		return prepareSignInFirstRun(f, db, name)
 	}
 	if name == signInSignOut {
 		return prepareSignInSignOut(f, db)
 	}
 	if name == accountDeletePro {
 		return prepareAccountDeletePro(f, db)
+	}
+	if name == remoteDemo {
+		return prepareRemoteDemo(f, db)
 	}
 	if name == sessionMove {
 		return prepareSessionMove(f, db)
@@ -344,14 +352,16 @@ func prepareAccountHost(f *fixture, db *remotetest.Database, cloudURL, mock stri
 
 func configureLocalAgent(f *fixture, host daemonInstance, mock string) {
 	f.Helper()
+	configureLabAgent(f, host, mock, remotetest.SSHAgent)
+}
+
+func configureLabAgent(f *fixture, host daemonInstance, mock, name string) {
+	f.Helper()
 	paths, err := config.ResolveHomePathsFrom(host.Home)
 	if err != nil {
 		f.Fatal(err)
 	}
-	registered, err := acpmock.Register(
-		paths,
-		acpmock.RegisterOptions{FixturePath: mock, FixtureAgent: remotetest.SSHAgent},
-	)
+	registered, err := acpmock.Register(paths, acpmock.RegisterOptions{FixturePath: mock, FixtureAgent: name})
 	if err != nil {
 		f.Fatal(err)
 	}

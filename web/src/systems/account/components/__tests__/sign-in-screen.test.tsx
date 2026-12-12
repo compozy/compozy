@@ -17,9 +17,9 @@ import {
   type AccountStatusPayload,
 } from "../../adapters/account-api";
 import { accountKeys } from "../../lib/query-keys";
+import { continueAfterSignIn } from "../../lib/sign-in-continuation";
 import {
   COMPOZY_PRIVACY_URL,
-  COMPOZY_STATUS_URL,
   COMPOZY_SUPPORT_MAILTO,
   COMPOZY_TERMS_URL,
   COMPOZY_WHY_SIGN_IN_URL,
@@ -304,7 +304,7 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
     fireEvent.click(unlinkButton);
     await waitFor(() => expect(mocks.unlinkRemoteHost).toHaveBeenCalledTimes(1));
 
-    // Cloud unreachable disables provider buttons and shows Status link.
+    // Cloud unreachable disables provider buttons and offers a retry.
     const cloudUnavailable = new AccountApiError(
       "Can't reach Compozy Cloud.",
       503,
@@ -316,10 +316,7 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
     expect(
       await screen.findByText("Can't reach CompozyOS. Check your connection.")
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Status/i })).toHaveAttribute(
-      "href",
-      COMPOZY_STATUS_URL
-    );
+    expect(screen.queryByRole("link", { name: "Status" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Continue with Google/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Continue with GitHub/i })).toBeDisabled();
 
@@ -405,7 +402,7 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
     expect(screen.getByRole("button", { name: /Continue with GitHub/i })).toBeEnabled();
   });
 
-  it("UT-138: GateGraceBannerView renders offline variant with Try again and Status and no dismiss", () => {
+  it("UT-138: GateGraceBannerView renders the offline retry without external status or dismiss actions", () => {
     const onTryAgain = vi.fn();
     render(
       <GateGraceBannerView
@@ -421,10 +418,7 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Try again/i }));
     expect(onTryAgain).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("link", { name: /Status/i })).toHaveAttribute(
-      "href",
-      COMPOZY_STATUS_URL
-    );
+    expect(screen.queryByRole("link", { name: "Status" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Dismiss/i })).not.toBeInTheDocument();
   });
 
@@ -483,6 +477,41 @@ describe("U0 SignInScreen states and legal/help links (UT-120, UT-138)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { email: "original@example.test", shouldResume: true },
+    { email: "different@example.test", shouldResume: false },
+  ])(
+    "retries the account read before resuming an action (same account: $shouldResume)",
+    async ({ email, shouldResume }) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const redirect = "/settings/computers";
+      const run = vi.fn().mockResolvedValue(undefined);
+      continueAfterSignIn(client, { redirect, email: "original@example.test", run });
+      mocks.fetchAccountStatus
+        .mockResolvedValueOnce(makeStatus())
+        .mockRejectedValueOnce(new Error("Account status is temporarily unavailable"))
+        .mockResolvedValue(
+          makeStatus({ state: "signed_in", signed_in: true, source: "session", email })
+        );
+
+      render(
+        <QueryClientProvider client={client}>
+          <LiveSignInHarness redirectTo={redirect} />
+        </QueryClientProvider>
+      );
+      await waitFor(() => expect(client.getQueryData(accountKeys.status())).toEqual(makeStatus()));
+      await act(async () => {
+        streamHandlers?.onState?.({ state: "signed_in", signed_out_reason: null });
+      });
+
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith({ href: redirect, replace: true })
+      );
+      expect(run).toHaveBeenCalledTimes(shouldResume ? 1 : 0);
+      expect(client.getQueryData(accountKeys.status())).toMatchObject({ signed_in: true, email });
+    }
+  );
 
   // Regression test for AST-010: completing sign-in on /sign-in must cancel and remove all prior
   // account- and computer-scoped queries and seed only the newly confirmed account status.

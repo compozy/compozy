@@ -166,3 +166,21 @@ export const Compact: Story = {
     );
   },
 };
+
+export const SimilarNames: Story = {
+  render: () => (
+    <Frame open>
+      <WorkspaceCommandSelect
+        workspaces={["production", "preview"].map(id => ({
+          id,
+          name: `customer-experience-internationalization-${id}`,
+        }))}
+        value="production"
+        onChange={fn()}
+        onAddWorkspace={fn()}
+        open
+        onOpenChange={fn()}
+      />
+    </Frame>
+  ),
+};

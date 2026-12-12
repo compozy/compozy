@@ -68,7 +68,7 @@ func TestDaemonSwarmWakes(t *testing.T) {
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message after the member reads")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, nextWakeMessage, 6)
 	})
-	t.Run("Should pause only queued swarm input and resume as the operator [IT-030]", testDaemonSwarmPause)
+	t.Run("Should pause only queued swarm input and attribute resumed notices to Swarm [IT-030]", testDaemonSwarmPause)
 }
 
 func testDaemonSwarmPause(t *testing.T) {
@@ -103,7 +103,7 @@ func testDaemonSwarmPause(t *testing.T) {
 		t.Fatalf("resume = %#v", paused)
 	}
 	assertFeedResult(t, ctx, h, member, busyWakeMessage)
-	assertOperatorSwarmWake(t, h)
+	assertResumedSwarmWake(t, h)
 }
 
 func queueSwarmOperatorInput(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, path string) string {
@@ -141,7 +141,7 @@ func swarmInputQueue(
 	return queue.Inputs
 }
 
-func assertOperatorSwarmWake(t *testing.T, h *e2etest.RuntimeHarness) {
+func assertResumedSwarmWake(t *testing.T, h *e2etest.RuntimeHarness) {
 	t.Helper()
 	records, err := acpmock.ReadDiagnostics(filepath.Join(h.HomePaths.LogsDir, "swarm-fixture.jsonl"))
 	if err != nil {
@@ -149,9 +149,10 @@ func assertOperatorSwarmWake(t *testing.T, h *e2etest.RuntimeHarness) {
 	}
 	wakes := slices.DeleteFunc(records, func(r acpmock.DiagnosticsRecord) bool { return r.TurnName != "wake" })
 	if len(wakes) != 1 || wakes[0].PromptMeta.Origin == nil ||
-		wakes[0].PromptMeta.Origin.Kind != acp.PromptOriginKindOperator ||
-		!strings.Contains(wakes[0].Prompt, "[Message from the operator via an extension]") {
-		t.Fatalf("provider woke without one operator origin: %#v", wakes)
+		wakes[0].PromptMeta.Origin.Kind != acp.PromptOriginKindExtension ||
+		wakes[0].PromptMeta.Origin.Provenance != "extension:swarm" ||
+		!strings.Contains(wakes[0].Prompt, `[Automated message from extension "swarm"]`) {
+		t.Fatalf("provider woke without one Swarm origin: %#v", wakes)
 	}
 }
 

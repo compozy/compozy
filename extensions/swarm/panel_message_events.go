@@ -3,7 +3,6 @@ package swarm
 import (
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,39 +11,7 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-type panelFeedEvent struct {
-	Block       string   `json:"block"`
-	First       int64    `json:"first"`
-	Last        int64    `json:"last"`
-	Filters     []string `json:"filters"`
-	Query       *string  `json:"query"`
-	ReadThrough int64    `json:"read_through"`
-	Newest      bool     `json:"newest"`
-	Citation    bool     `json:"citation"`
-	Member      string   `json:"member"`
-}
-
-func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) error {
-	if len(event.Args) != 1 || v.tree.Header == nil {
-		return nil
-	}
-	wire, err := jsonv2.Marshal(event.Args[0])
-	if err != nil {
-		return err
-	}
-	var payload panelFeedEvent
-	if err := jsonv2.Unmarshal(wire, &payload); err != nil {
-		return nil
-	}
-	if event.Name == panelEventFocus &&
-		(payload.Block == membersList || strings.HasPrefix(payload.Block, membersList+"-")) {
-		input := v.input
-		input.member = payload.Member
-		return v.updateInput(ctx, input, event.Updates)
-	}
-	if payload.Block != messagesFeed {
-		return nil
-	}
+func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent, payload panelBlockEvent) error {
 	input := v.input
 	query := &input.messages
 	switch event.Name {
@@ -66,12 +33,23 @@ func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) er
 	return v.updateInput(ctx, input, event.Updates)
 }
 
-func (v *swarmPanelView) updateInput(ctx context.Context, input panelReadInput, updates sdk.PanelSession) error {
-	if err := v.update(ctx, input, updates); err != nil {
-		return err
+func isRosterBlock(id string) bool {
+	suffix, ok := strings.CutPrefix(id, membersList+"-")
+	if !ok {
+		return id == membersList
 	}
-	v.input = input
-	return nil
+	index, err := strconv.Atoi(suffix)
+	return err == nil && index > 0 && strconv.Itoa(index) == suffix
+}
+
+func (v *swarmPanelView) focusMember(ctx context.Context, event sdk.PanelEvent, member *string) error {
+	if event.Seq <= v.memberSeq || member == nil || (*member != "" && *member != roleLead && !validName(*member)) {
+		return nil
+	}
+	// Keep the latest intent, including a clear, for refresh even if rendering or publishing fails.
+	v.memberSeq = event.Seq
+	v.input.selection.member = *member
+	return v.updateInput(ctx, v.input, event.Updates)
 }
 
 func (v *swarmPanelView) validFeedFilters(requested []string) []string {
@@ -89,7 +67,7 @@ func (v *swarmPanelView) validFeedFilters(requested []string) []string {
 }
 
 func (v *swarmPanelView) focusMessages(
-	ctx context.Context, updates sdk.PanelSession, event panelFeedEvent,
+	ctx context.Context, updates sdk.PanelSession, event panelBlockEvent,
 ) error {
 	input := v.input
 	block := messagesBlock(v.tree)
@@ -107,13 +85,13 @@ func (v *swarmPanelView) focusMessages(
 }
 
 func (v *swarmPanelView) messageRange(
-	ctx context.Context, updates sdk.PanelSession, event panelFeedEvent,
+	ctx context.Context, updates sdk.PanelSession, event panelBlockEvent,
 ) error {
 	if event.First < 1 || event.Last < event.First {
 		return nil
 	}
 	query := v.input.messages
-	selection := v.panelSelectionInput().selection
+	selection := v.input.selection
 	query.first, query.last = event.First, event.Last
 	if event.Citation {
 		query = panelMessageQuery{first: event.First, last: event.Last}
@@ -127,6 +105,11 @@ func (v *swarmPanelView) messageRange(
 		// A filtered window can span sparse message numbers. Query backward from its edge.
 		query.first = 0
 	}
+	if v.needsReset {
+		input := v.input
+		input.messages = query
+		return v.updateInput(ctx, input, updates)
+	}
 	page, err := readPanelMessages(ctx, v.scope.db, v.tree.Header.ID, selection.messageQuery(query))
 	if err != nil {
 		return err
@@ -135,9 +118,7 @@ func (v *swarmPanelView) messageRange(
 	if block == nil || len(page.items) == 0 {
 		return nil
 	}
-	prepend := !event.Citation && event.Last == block.Window.First-1 &&
-		(query.first == 0 || page.window.Last == event.Last || len(query.filters) > 0 || query.search != "")
-	collection, err := messageCollection(block, page, prepend)
+	collection, err := messageCollection(block, page, panelRangePrepends(event, query, block.Window, page.window))
 	if err != nil {
 		return err
 	}
@@ -147,6 +128,13 @@ func (v *swarmPanelView) messageRange(
 	query.first, query.last = block.Window.First, block.Window.Last
 	v.input.messages = query
 	return nil
+}
+
+func panelRangePrepends(
+	event panelBlockEvent, query panelMessageQuery, current *contracts.PanelWindow, page contracts.PanelWindow,
+) bool {
+	return !event.Citation && event.Last == current.First-1 &&
+		(query.first == 0 || page.Last == event.Last || len(query.filters) > 0 || query.search != "")
 }
 
 func (v *swarmPanelView) publishMessageRange(
@@ -165,9 +153,11 @@ func (v *swarmPanelView) publishMessageRange(
 	}
 	if window.HasEarlier != block.Window.HasEarlier || window.Total != block.Window.Total || label != block.Label {
 		if err := v.patchMessageRange(updates, collection, window, label); err != nil {
+			v.needsReset = true
 			return err
 		}
 	} else if err := updates.Collection(collection); err != nil {
+		v.needsReset = true
 		return err
 	}
 	block.Items, block.Window, block.Label = items, &window, label
@@ -243,7 +233,7 @@ func canPrependMessages(block *contracts.PanelBlock, p panelMessagePage) (bool, 
 
 func messagesBlock(tree contracts.Panel) *contracts.PanelBlock {
 	for _, tab := range tree.Tabs {
-		if tab.ID == messagesTab && len(tab.Blocks) > 0 {
+		if tab.ID == messagesTab && len(tab.Blocks) > 0 && tab.Blocks[0].ID == messagesFeed {
 			return &tab.Blocks[0]
 		}
 	}

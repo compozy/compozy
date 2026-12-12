@@ -10342,7 +10342,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Get the full retained operator-message trail with reply previews for a Global session
+   * Get the full retained sent-message trail with reply previews for a Global session
    */
   public getGlobalSessionTranscriptOutline<ThrowOnError extends boolean = true>(
     options: Options<GetGlobalSessionTranscriptOutlineData, ThrowOnError>
@@ -12159,7 +12159,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Get the full retained operator-message trail with reply previews
+   * Get the full retained sent-message trail with reply previews
    */
   public getSessionTranscriptOutline<ThrowOnError extends boolean = true>(
     options: Options<GetSessionTranscriptOutlineData, ThrowOnError>

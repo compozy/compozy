@@ -2,6 +2,7 @@
 // program owns the data: it serves a window of items, ranges on demand, and filtered or searched
 // results. The host owns only view state: scroll, the marked item and the dismissed divider.
 
+import { panelSignalTone } from "./panel-format";
 import type { PanelBlock, PanelItem, PanelSpan } from "../types";
 
 export type PanelWindow = NonNullable<PanelBlock["window"]>;
@@ -177,20 +178,19 @@ export function feedAuthors(items: readonly PanelItem[]): string[] {
   return [...authors];
 }
 
-/**
- * Splits the program's filters the way the Messages prototype draws them: a filter that names a
- * known author is a member chip; every other filter is a kind in the filter menu. The v1 schema
- * carries no filter type, so the host reads it from the authors it has seen.
- */
+/** Explicit filter IDs take precedence over the author heuristic for untyped filters. */
 export function feedFilterGroups(
   filters: readonly FeedFilterOption[],
   authors: readonly string[]
 ): { members: FeedFilterOption[]; kinds: FeedFilterOption[] } {
   const known = new Set(authors);
-  const isMember = (filter: FeedFilterOption) =>
-    filter.id.startsWith("member:") ||
-    known.has(filter.id.toLowerCase()) ||
-    known.has(filter.label.replace(/^@/, "").toLowerCase());
+  const isMember = (filter: FeedFilterOption) => {
+    if (filter.id.startsWith("member:")) return true;
+    if (filter.id.startsWith("kind:") || filter.id === "mentions_me") return false;
+    return (
+      known.has(filter.id.toLowerCase()) || known.has(filter.label.replace(/^@/, "").toLowerCase())
+    );
+  };
   return {
     members: filters.filter(isMember),
     kinds: filters.filter(filter => !isMember(filter)),
@@ -203,10 +203,23 @@ export function feedFilterFor(
   name: string
 ): string | null {
   const wanted = name.replace(/^@/, "").toLowerCase();
+  const member = filters.find(filter => filter.id.toLowerCase() === `member:${wanted}`);
+  if (member) return member.id;
   const match = filters.find(
-    filter => filter.id.toLowerCase() === wanted || filter.label.toLowerCase() === wanted
+    filter =>
+      filter.id.toLowerCase() === wanted || filter.label.replace(/^@/, "").toLowerCase() === wanted
   );
   return match?.id ?? null;
+}
+
+/** Shared by the message label and navigation rail. */
+export function feedKindTone(kind?: string): "attn" | "success" | "destructive" | "neutral" {
+  if (kind === "blocked") return "attn";
+  if (kind === "done") return "success";
+  const signal = panelSignalTone(kind);
+  if (signal === "danger") return "destructive";
+  if (signal === "attention") return "attn";
+  return "neutral";
 }
 
 /** Height guess for a row before it is measured. */

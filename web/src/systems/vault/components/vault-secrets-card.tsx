@@ -38,8 +38,9 @@ export function VaultSecretsCard({
       selected={selected}
     >
       <button
+        aria-description={secret.ref}
         aria-label={`Open ${title}`}
-        className="flex min-w-0 flex-col gap-3 text-left"
+        className="flex min-w-0 flex-col gap-3 text-start rounded-sm focus-visible:outline-none focus-visible:shadow-focus-ring"
         data-testid={`vault-secrets-select-${secret.ref}`}
         disabled={!selectable}
         onClick={() => onSelect?.(secret)}
@@ -51,8 +52,10 @@ export function VaultSecretsCard({
             <KeyRound aria-hidden="true" className="size-3.5" />
           </CatalogCard.Logo>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <CatalogCard.Title>{title}</CatalogCard.Title>
-            <span className="truncate text-eyebrow text-subtle">
+            <CatalogCard.Title className="whitespace-normal wrap-anywhere">
+              {title}
+            </CatalogCard.Title>
+            <span className="wrap-anywhere text-eyebrow text-subtle">
               {vaultSecretLocation(secret.ref) || secret.namespace}
             </span>
           </div>
@@ -60,18 +63,25 @@ export function VaultSecretsCard({
       </button>
       <CatalogCard.Actions className="justify-between">
         {trimmedKind ? (
-          <Pill mono data-testid={`vault-secrets-kind-${secret.ref}`} size="sm" tone="neutral">
+          <Pill
+            className="h-auto min-h-pill-sm max-w-full rounded-md py-0.5 whitespace-normal wrap-anywhere leading-tight"
+            mono
+            data-testid={`vault-secrets-kind-${secret.ref}`}
+            size="sm"
+            tone="neutral"
+          >
             {trimmedKind}
           </Pill>
         ) : null}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ms-auto flex items-center gap-1">
           <Time
-            className="text-eyebrow text-faint"
+            className="text-eyebrow text-subtle"
             data-testid={`vault-secrets-updated-${secret.ref}`}
             iso={secret.updated_at}
           />
           {onDelete ? (
             <Button
+              aria-description={secret.ref}
               aria-label={`Delete ${title}`}
               data-testid={`vault-secrets-delete-${secret.ref}`}
               onClick={event => {
@@ -122,7 +132,7 @@ export function VaultSecretsCardSkeleton({ count = 6 }: { count?: number }) {
           </div>
           <CatalogCard.Actions className="justify-between">
             <Skeleton className="h-pill-sm w-16 rounded-pill" />
-            <Skeleton className="ml-auto size-button-icon-sm" />
+            <Skeleton className="ms-auto size-button-icon-sm" />
           </CatalogCard.Actions>
         </CatalogCardSkeleton>
       ))}
