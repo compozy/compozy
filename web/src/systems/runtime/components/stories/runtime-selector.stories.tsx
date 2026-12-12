@@ -227,6 +227,20 @@ export const PopupAdvancedOptions: Story = {
   },
 };
 
+export const PopupLongOptions: Story = {
+  ...PopupAdvancedOptions,
+  args: {
+    ...PopupAdvancedOptions.args,
+    acpOptions: advancedOptions.map(option => ({
+      ...option,
+      description:
+        option.id === "context_window"
+          ? "Maximum context for the next run, including previous messages, attached files and tool results."
+          : "Allow the provider to spend more time reasoning before it starts the next response.",
+    })),
+  },
+};
+
 /** ACP speed request (PR #267): the wired switch shares the footer line with the slider. */
 export const PopupSpeedControl: Story = {
   args: {

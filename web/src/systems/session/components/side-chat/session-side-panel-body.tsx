@@ -43,7 +43,10 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
       );
     case "opening":
       return (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 p-4" data-testid="side-chat-opening">
+        <div
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 wrap-anywhere"
+          data-testid="side-chat-opening"
+        >
           <SessionSideQuestion message={state.message} />
           <p
             className="flex items-center gap-2 text-small-body text-muted-foreground"
@@ -56,7 +59,10 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
       );
     case "failed":
       return (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 p-4" data-testid="side-chat-failed">
+        <div
+          className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 wrap-anywhere"
+          data-testid="side-chat-failed"
+        >
           <SessionSideQuestion message={state.message} />
           <div className="flex flex-col items-start gap-2" role="alert">
             <p className="text-small-body text-destructive">{state.error}</p>
@@ -101,7 +107,7 @@ export function SessionSidePanelBody({ state }: { state: SessionSidePanelBodySta
 function SessionSideQuestion({ message }: { message: string }) {
   return (
     <p
-      className="self-end rounded-lg bg-surface-2 px-3 py-2 text-body whitespace-pre-wrap text-fg"
+      className="max-w-full self-end rounded-lg bg-surface-2 px-3 py-2 text-body wrap-anywhere whitespace-pre-wrap text-fg"
       data-testid="side-chat-question"
     >
       {message}

@@ -70,7 +70,10 @@ export function SessionSideHeader(props: SessionSideHeaderProps) {
           </span>
           <ChevronDown aria-hidden="true" data-icon="inline-end" />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto">
+        <DropdownMenuContent
+          align="start"
+          className="max-h-[min(20rem,var(--available-height))] w-72 max-w-[calc(100dvw-2rem)] overflow-y-auto overscroll-contain"
+        >
           {sides.length > 0 ? (
             <>
               <DropdownMenuRadioGroup
@@ -85,7 +88,9 @@ export function SessionSideHeader(props: SessionSideHeaderProps) {
                     key={side.id}
                     value={side.id}
                   >
-                    <span className="min-w-0 flex-1 truncate">{sideChatTitle(side)}</span>
+                    <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal">
+                      {sideChatTitle(side)}
+                    </span>
                     {sideChatNeedsYou(side) ? (
                       <StateGlyph label="Needs you" size="sm" state="attention" />
                     ) : null}

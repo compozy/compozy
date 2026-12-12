@@ -43,3 +43,5 @@ the authorized local validation is generation and `go build ./...`; integration 
     Verify the workspace list and catalog still load and omit the child. Open the child by its ID
     and confirm its runtime is still active. Repeat the list and ID reads with an upgraded fixture
     whose side chat was already deleted.
+
+In a narrow pane, send a long question containing an unbroken path. Check the opening and failed states, including Retry. Open the switcher and verify long titles wrap while the attention marker stays visible.
