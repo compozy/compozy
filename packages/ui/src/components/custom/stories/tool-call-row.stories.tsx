@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 
 import { CodeBlock } from "../code-block";
 import { ToolCallRow, type ToolCallStatus } from "../tool-call-row";
@@ -260,4 +261,34 @@ export const LongToolName: Story = {
       <ToolCallRow.Output source={SHORT_OUTPUT} format="code" language="go" />
     </ToolCallRow>
   ),
+};
+
+export const ComposedName: Story = {
+  ...LongToolName,
+  args: {
+    ...LongToolName.args,
+    toolName: (
+      <span>
+        Read <strong>workspace configuration and project defaults</strong>
+      </span>
+    ),
+    preview: "src/settings/workspaces/example/workspace-config.json",
+  },
+  decorators: [
+    Story => (
+      <div className="w-64 max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", {
+      name: /Read workspace configuration and project defaults/,
+    });
+    const label = canvasElement.querySelector<HTMLElement>('[data-slot="tool-call-row-tool"]')!;
+    await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+    await expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  },
 };

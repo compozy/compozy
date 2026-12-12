@@ -3,6 +3,7 @@
 // header stat names additions and deletions.
 // Boundary IN: DiffCard. Boundary OUT: diff computation (owned by callers).
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { DiffCard } from "../diff-card";
@@ -31,6 +32,17 @@ describe("DiffCard", () => {
       "−  return 1;",
       "+  return 2;",
     ]);
+  });
+
+  it.each([
+    { path: "src/app.ts", name: "Changes in src/app.ts" },
+    { path: <span>src/app.ts</span>, name: "Changes" },
+  ])("Should reach the $name region by keyboard", async ({ path, name }) => {
+    const user = userEvent.setup();
+    render(<DiffCard path={path} lines={[{ id: "a0", kind: "add", text: "value".repeat(100) }]} />);
+    const region = screen.getByRole("region", { name });
+    await user.tab();
+    expect(region).toHaveFocus();
   });
 
   it("Should omit the header when neither a path nor a stat is given", () => {
