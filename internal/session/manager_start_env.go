@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"os"
 	"runtime"
 	"strings"
@@ -14,6 +15,7 @@ import (
 )
 
 func (m *Manager) sessionStartOpts(
+	ctx context.Context,
 	s *sessionStartSpec,
 	session *Session,
 	resolved compozyconfig.ResolvedAgent,
@@ -51,7 +53,7 @@ func (m *Manager) sessionStartOpts(
 		RuntimeGeneration:  max(session.RuntimeGeneration, 1),
 		Command:            resolved.Command,
 		Cwd:                s.cwd,
-		AdditionalDirs:     s.executionAdditionalDirs(),
+		AdditionalDirs:     s.executionAdditionalDirs(ctx),
 		Env:                env,
 		MCPServers:         mcpServers,
 		Permissions:        m.startPermissions(startSpecPermissions(s, resolved.Permissions)),

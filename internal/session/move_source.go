@@ -175,10 +175,7 @@ func (m *Manager) moveSessionSummary(
 	if err != nil {
 		return MoveSessionSummary{}, err
 	}
-	policy, err := sourceMovePermissionPolicy(info, workspaceRoot)
-	if err != nil {
-		return MoveSessionSummary{}, err
-	}
+	policy := sourceMovePermissionPolicy(info, workspaceRoot)
 	return MoveSessionSummary{
 		Title:            info.Name,
 		AgentName:        info.AgentName,

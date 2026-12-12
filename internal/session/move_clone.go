@@ -21,10 +21,17 @@ func (s *MoveService) inspectMissingProject(ctx context.Context, in *MoveTargetC
 	if s.env.ProfileName != nil {
 		name = s.env.ProfileName(ctx, profile)
 	}
+	// A project that does not exist yet is cloned with only its repository root;
+	// none of the source's extra directories are registered, so every portable
+	// add-dir token is unavailable and must be warned about before the clone.
+	_, permissionWarnings := resolveTargetMovePermissionPolicy(
+		in.Session.PermissionPolicy, "", nil,
+	)
 	return MoveTargetInspection{
-		Target:         MoveTarget{MoveComputer: in.Target, ProfileID: profile},
-		ProfileName:    name,
-		MissingProject: true,
+		Target:             MoveTarget{MoveComputer: in.Target, ProfileID: profile},
+		ProfileName:        name,
+		MissingProject:     true,
+		PermissionWarnings: permissionWarnings,
 	}, nil
 }
 

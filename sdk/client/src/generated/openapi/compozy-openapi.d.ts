@@ -11035,6 +11035,7 @@ export interface components {
       runtime?: components["schemas"]["ComputerMoveRuntime"] | null;
       setup_timeout?: string;
       status: string;
+      warnings?: components["schemas"]["ComputerMoveWarning"][];
     };
     ComputerMoveProfile: {
       id: string;
@@ -11136,6 +11137,10 @@ export interface components {
     ComputerMoveTargetInput: {
       computer: string;
       profile?: string;
+    };
+    ComputerMoveWarning: {
+      code: string;
+      path?: string;
     };
     ComputerMoveWorktreePayload: {
       disposition: string;
@@ -15727,6 +15732,10 @@ export interface components {
       omitted_count?: number;
       sha256: string;
     };
+    MovePermissionWarning: {
+      code: string;
+      path: string;
+    };
     MovePreparedReceipt: {
       /** Format: int64 */
       attempt: number;
@@ -15785,6 +15794,7 @@ export interface components {
     };
     MoveTargetInspection: {
       missing_project?: boolean;
+      permission_warnings?: components["schemas"]["MovePermissionWarning"][];
       release_preview?: components["schemas"]["ReleasePreview"] | null;
     };
     MoveWorkspaceRequest: {

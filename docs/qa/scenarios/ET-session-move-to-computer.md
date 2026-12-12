@@ -26,8 +26,10 @@ Preconditions:
   stub, and their results do not claim this walk.
 - Two real computers on one Compozy Pro account. Use a signed-in laptop as the controller.
   Start with the laptop unlinked and add a linked Linux devbox over SSH. Both run the release under test and report
-  `session_move/1` in `GET /api/status/identity` `capabilities`. The devbox has **Run agents here**
-  on and the provider signed in.
+  `session_move/1` and, for extra-directory token moves, `session_move/2` in `GET /api/status/identity` `capabilities`.
+  The devbox has **Run agents here**
+  on and the provider signed in. A target that reports only `session_move/1` refuses a move whose policy contains
+  `add-dir:` tokens with `move_unsupported_version` and an update prompt, while ordinary root-only moves still work.
 - A git project with an `https` or `ssh` `origin` registered on both computers, and a second
   project registered only on the laptop. An agent that can run a long command (acpmock or a real
   provider).
@@ -113,5 +115,25 @@ Walk:
     attachment still opens from **Earlier conversation** on the new computer while devbox is offline.
 17. On a signed-out fixture, delay the initial link response and select **Not now**.
     Release the response. Confirm the move dialog stays closed and Cloud rejects the returned code.
+18. Extra directories (`compozy workspace edit --add-dir`): register an extra directory for the
+    project on the laptop and make sure the session's permission policy includes it, then move to
+    devbox. Verify both the warning and the directories the moved agent can actually access.
+    - Matched: register a directory with the same base name under a different path on devbox. The
+      target row shows no warning, the stored move policy resolves the grant to the devbox path,
+      and the moved agent can read and write that directory from a terminal or file tool.
+    - Missing: do not register a matching base name on devbox. The row shows a non-blocking warning
+      naming the directory; the move stays eligible and completes, and the moved agent's launch
+      roots contain only the project root, so the unmatched directory is not accessible (a request
+      outside the roots is blocked or asks for approval per the session mode).
+    - Ambiguous: register two different directories with the same base name on devbox. The row
+      warns that the name is ambiguous; neither candidate is added to the stored policy or the
+      launch roots, and the agent cannot access either.
+    - Stale: remove the extra directory on the laptop after the session lineage already recorded
+      its absolute path, then move. The stale grant is carried and resolved like any other; it
+      does not refuse the move and is reported unavailable when devbox has no matching name.
+    - Add project: for a laptop-only project that has extra directories, choose **Add project and
+      move**. The missing-project row lists each unavailable extra directory as a warning before
+      submit; after the clone registers only the repository root, the move completes with just that
+      root in the launch roots.
 
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.

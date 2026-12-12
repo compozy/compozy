@@ -128,6 +128,10 @@ function targetRow(
     status: statusOf(target.status),
     projectPath: target.project?.path ?? null,
     refusal: refused ? target.refusal?.message || `${target.computer_name} can't take it.` : null,
+    permissionWarnings: (target.warnings ?? []).map(warning => ({
+      code: warning.code,
+      path: warning.path,
+    })),
     // The refusal names no clone path: the target clones into its projects folder.
     clone: clone ? { originUrl: clone.originUrl, path: "the projects folder" } : null,
     derivedBranch: derived,

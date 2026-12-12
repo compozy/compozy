@@ -24,7 +24,7 @@ func (m *Manager) prepareSessionLaunch(
 	runtime *sessionStartRuntime,
 	run *sessionStartRun,
 ) (acp.StartOpts, error) {
-	startOpts, err := m.sessionStartOpts(spec, session, runtime.agent, runtime.mcpServers)
+	startOpts, err := m.sessionStartOpts(ctx, spec, session, runtime.agent, runtime.mcpServers)
 	if err != nil {
 		return acp.StartOpts{}, startupFailure("session runtime adapter failed", err)
 	}
