@@ -104,6 +104,32 @@ export const Default: Story = {
   render: () => <BasicDialog />,
 };
 
+/** At short viewport heights the bottom actions remain reachable by scrolling or Tab. */
+export const ShortViewport: Story = {
+  render: () => (
+    <Dialog defaultOpen>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Review changes to workspace defaults</DialogTitle>
+          <DialogDescription>
+            These defaults apply to new sessions in this workspace.
+          </DialogDescription>
+        </DialogHeader>
+        {["Default agent", "Profile", "Working directory"].map(label => (
+          <label className="grid gap-1" key={label}>
+            {label}
+            <Input />
+          </label>
+        ))}
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline">Cancel</Button>} />
+          <Button>Save defaults</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  ),
+};
+
 /** Interaction contract for focus and immediate portal unmount on Escape. */
 export const OpenAndFocus: Story = {
   args: {},

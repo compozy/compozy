@@ -7,6 +7,10 @@ import { DirectoryPickerInput, type DirectoryPickerSuggestion } from "../directo
 
 const TREE: Record<string, string[]> = {
   "~/": ["code", "Desktop", "Documents", "notes"],
+  "~/projects/": [
+    "customer-support-automation-internationalization-production",
+    "customer-support-automation-internationalization-preview",
+  ],
   "~/code/": ["checkout-platform", "compozy", "website"],
 };
 
@@ -95,4 +99,21 @@ export const WithBrowse: Story = {
 export const Invalid: Story = {
   args: { value: "", onValueChange: noop, suggestions: [] },
   render: () => <Harness browse error="No folder at this path." initial="~/code/missing" />,
+};
+
+export const SimilarFolders: Story = {
+  tags: ["play-fn"],
+  args: { value: "", onValueChange: noop, suggestions: [] },
+  render: () => (
+    <div className="w-64">
+      <Harness initial="~/projects/" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const input = within(canvasElement).getByRole("combobox", { name: "Project folder" });
+    await userEvent.click(input);
+    await userEvent.type(input, "cu");
+    const options = await within(canvasElement.ownerDocument.body).findAllByRole("option");
+    await expect(options).toHaveLength(2);
+  },
 };

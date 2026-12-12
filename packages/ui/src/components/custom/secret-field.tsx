@@ -203,7 +203,7 @@ function SecretFieldPresence({
       </span>
       <span className="sr-only">Value stored and hidden</span>
       {presenceLabel ? (
-        <span className="min-w-0 truncate text-form-hint text-muted-foreground">
+        <span className="min-w-0 text-form-hint wrap-anywhere text-muted-foreground">
           {presenceLabel}
         </span>
       ) : null}
@@ -213,7 +213,7 @@ function SecretFieldPresence({
         </Pill>
       ) : null}
       <Button
-        className={cn("ml-auto", DIALOG_TOUCH_TARGET_CLASS)}
+        className={cn("ms-auto", DIALOG_TOUCH_TARGET_CLASS)}
         data-testid={scopedTestId(testIdPrefix, "replace")}
         disabled={saving}
         onClick={onReplace}
@@ -274,8 +274,8 @@ function SecretFieldValueInput({
         value={value}
       />
       {rotating ? (
-        <div className="flex items-center gap-2">
-          <p className="mr-auto text-form-hint text-subtle">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="me-auto text-form-hint text-subtle">
             Cancel keeps the stored value in place.
           </p>
           <Button

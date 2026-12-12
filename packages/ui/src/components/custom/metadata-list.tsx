@@ -39,7 +39,7 @@ function MetadataListRow({
       <div
         data-slot="metadata-list-row"
         className={cn(
-          "grid min-w-0 grid-cols-[var(--width-kv-label)_minmax(0,1fr)] items-center gap-3",
+          "grid min-w-0 grid-cols-[min(40%,var(--width-kv-label))_minmax(0,1fr)] items-baseline gap-3",
           className
         )}
         {...props}
@@ -69,7 +69,7 @@ function MetadataListTerm({ className, ...props }: MetadataListTermProps) {
   return (
     <dt
       data-slot="metadata-list-term"
-      className={cn("eyebrow shrink-0 text-subtle", className)}
+      className={cn("eyebrow min-w-0 wrap-anywhere text-subtle", className)}
       {...props}
     />
   );
@@ -79,7 +79,7 @@ function MetadataListValue({ className, ...props }: MetadataListValueProps) {
   return (
     <dd
       data-slot="metadata-list-value"
-      className={cn("min-w-0 text-small-body text-muted-foreground", className)}
+      className={cn("min-w-0 wrap-anywhere text-small-body text-muted-foreground", className)}
       {...props}
     />
   );
