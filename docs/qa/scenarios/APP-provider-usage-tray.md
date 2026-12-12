@@ -255,3 +255,7 @@ and forbids QA daemons and real credentials.
 
 `TestCollectors`, `TestCollectorBoundaries`, `TestUsageService`, and `TestProviderUsageAliasSelector`
 cover the collector, publication, and routing in CI. The live account walkthrough is pending.
+
+### Reading limits in narrow panels
+
+In the tray popover and a narrow Usage window, tab through provider rows and expand a row by keyboard. Check that the focus outline stays inside the scroll area and the active row remains identifiable while focus moves to its action. Read the entire balance, cap, currency, expiry and reset text without hovering. Compare a long source or account label against the provider response. If Antigravity returns a provider-unavailable message, it appears once with Retry. Check that a different diagnostic still appears below the status.

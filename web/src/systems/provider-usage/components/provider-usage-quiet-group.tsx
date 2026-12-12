@@ -39,10 +39,10 @@ export function ProviderUsageQuietGroup({
   const label = quietGroupLabel(rows.length);
   return (
     <Collapsible data-slot="provider-usage-quiet-group" className="flex min-w-0 flex-col">
-      <CollapsibleTrigger className="group/quiet flex w-full items-center gap-1 rounded-lg px-2 py-2 text-left text-meta text-muted-foreground transition-colors duration-base hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none">
+      <CollapsibleTrigger className="group/quiet flex w-full items-center gap-1 rounded-lg px-2 py-2 text-left text-meta text-muted-foreground transition-colors duration-fast hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-inset data-panel-open:text-fg focus-visible:outline-none">
         <ChevronRight
           aria-hidden="true"
-          className="size-3 shrink-0 text-faint transition-transform duration-base group-data-panel-open/quiet:rotate-90 motion-reduce:transition-none"
+          className="size-3 shrink-0 text-subtle transition-transform duration-base ease-out group-data-panel-open/quiet:rotate-90 motion-reduce:transition-none"
         />
         {label}
       </CollapsibleTrigger>
@@ -63,7 +63,9 @@ export function ProviderUsageQuietGroup({
                   size="sm"
                   tone="muted"
                 />
-                <span className="truncate text-small-body text-fg">{row.target.provider_name}</span>
+                <span className="min-w-0 text-small-body wrap-anywhere text-fg">
+                  {row.target.provider_name}
+                </span>
               </span>
               <ProviderUsageStatusLine
                 target={row.target}

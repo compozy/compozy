@@ -181,6 +181,27 @@ export const SignedOutExpanded: Story = {
   play: expandRows("Cursor"),
 };
 
+/** An unavailable provider reports one reason and keeps its recovery action visible. */
+export const ProviderUnavailable: Story = {
+  args: {
+    viewModel: rowsOf([
+      usageTarget({
+        provider_id: "agy",
+        provider_name: "Antigravity",
+        status: "error",
+        error: {
+          code: "provider_unavailable",
+          action: "retry",
+          message: "The provider is temporarily unavailable",
+          retry_after: null,
+        },
+      }),
+    ]),
+  },
+  tags: ["play-fn"],
+  play: expandRows("Antigravity"),
+};
+
 /** US-005.EC-3: daemon unreachable — cached rows under a banner, Refresh absent. */
 export const DaemonUnavailable: Story = { args: { daemonUnavailable: true } };
 
