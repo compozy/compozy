@@ -17,16 +17,21 @@ import type {
   TableNode,
   TableRow as TableRowData,
 } from "../types";
-import { TableCellContent } from "./table-cells";
+import { TableCellContent, type TableAlignment } from "./table-cells";
 
 const VISIBLE_ROWS = 8;
 const NUMERIC_KINDS = new Set(["number", "delta", "bar", "sparkline"]);
+const ALIGNMENT_CLASS: Record<TableAlignment, string> = {
+  left: "text-left",
+  center: "text-center",
+  right: "text-right tabular-nums",
+};
 
-function alignClass(column: TableColumn): string {
-  if (column.align === "end" || column.align === "right") return "text-right tabular-nums";
-  if (column.align === "start" || column.align === "left") return "text-left";
-  if (column.align === "center") return "text-center";
-  return NUMERIC_KINDS.has(column.kind ?? "text") ? "text-right tabular-nums" : "text-left";
+function columnAlignment(column: TableColumn): TableAlignment {
+  if (column.align === "end" || column.align === "right") return "right";
+  if (column.align === "start" || column.align === "left") return "left";
+  if (column.align === "center") return "center";
+  return NUMERIC_KINDS.has(column.kind ?? "text") ? "right" : "left";
 }
 
 function cellAt(row: TableRowData, key: string): TableCellValue | undefined {
@@ -110,7 +115,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                 className={cn(
                   "h-8 px-2.5 text-eyebrow font-medium text-subtle first:pl-4 last:pr-4",
                   colIndex === 0 && "sticky left-0 z-10 bg-card",
-                  alignClass(column)
+                  ALIGNMENT_CLASS[columnAlignment(column)]
                 )}
                 key={column.key}
               >
@@ -141,11 +146,12 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                             highlighted ? "bg-surface-2/55" : "bg-card"
                           )
                         : "text-fg-2",
-                      alignClass(column)
+                      ALIGNMENT_CLASS[columnAlignment(column)]
                     )}
                     key={column.key}
                   >
                     <TableCellContent
+                      alignment={columnAlignment(column)}
                       cell={cellAt(row, column.key)}
                       column={column}
                       max={maxima.get(column.key)}
@@ -165,11 +171,12 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                   className={cn(
                     "h-9 px-2.5 py-2 text-small-body font-medium text-fg-strong first:pl-4 last:pr-4",
                     colIndex === 0 && "sticky left-0 z-10 bg-surface-2/35",
-                    alignClass(column)
+                    ALIGNMENT_CLASS[columnAlignment(column)]
                   )}
                   key={column.key}
                 >
                   <TableCellContent
+                    alignment={columnAlignment(column)}
                     cell={cellAt(totals, column.key)}
                     column={column}
                     max={maxima.get(column.key)}

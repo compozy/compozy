@@ -571,6 +571,19 @@ describe("OpenUIFence", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
+  it("ignores an action with a malformed element ID and keeps valid fence content", () => {
+    const code = [
+      'root = Card("Links", [bad, Text("Body"), Link("Open", "https://a.b")])',
+      'bad = {type: "element", typeName: "Copy", props: {title: "Invalid", text: "Example"}, componentId: {toString: "invalid"}}',
+    ].join("\n");
+    render(<OpenUIFence code={code} host={host()} />);
+
+    expect(screen.getByRole("heading", { name: "Links" })).toBeVisible();
+    expect(screen.getByText("Body")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Invalid" })).not.toBeInTheDocument();
+  });
+
   it("UT-043: replays a snapshot after the extension left the library", () => {
     const resolveExtensionNode = resolver({ kind: "dropped" });
     render(

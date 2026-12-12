@@ -29,7 +29,11 @@ import { createStreamEventSource } from "@/lib/ticketed-event-source";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { createMswFetch } from "@/test/msw-fetch";
 
-import type { SessionComponentPart } from "../../lib/component-part";
+import {
+  SESSION_COMPONENT_PART_NAME,
+  sessionComponentPart,
+  type SessionComponentPart,
+} from "../../lib/component-part";
 import { sessionDetailOptions } from "../../lib/query-options";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { primarySessionFixture } from "../../mocks/fixtures";
@@ -282,6 +286,26 @@ describe("ComponentBlockRow actions", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     observed.callback = null;
+  });
+
+  it("renders a saved card with the extension name when its footer is invalid", () => {
+    const snapshot = sessionComponentPart(SESSION_COMPONENT_PART_NAME, {
+      block_id: part.blockId,
+      origin: "tool",
+      status: "ok",
+      extension: "fixture",
+      block: {
+        block: "v1",
+        root: { type: "card", props: { title: "Saved issue" } },
+        footer: 42,
+      },
+    });
+    if (!snapshot) throw new Error("Could not decode the fixture component.");
+
+    renderRow(snapshot);
+
+    expect(screen.getByRole("heading", { name: "Saved issue" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "fixture" })).toBeVisible();
   });
 
   it("keeps an unexpected action scope failure inside the component row", () => {
