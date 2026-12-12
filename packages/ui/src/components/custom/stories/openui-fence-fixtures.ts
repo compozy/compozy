@@ -92,6 +92,11 @@ export const POSITIONAL_TABLE_FENCE = [
   'steps = Table(["Etapa", "Situação"], [["Identificar cliente", "Concluída"], ["Preparar contrato", "Aguardando revisão"]])',
 ].join("\n");
 
+export const BAR_ALIGNMENT_FENCE = [
+  'root = Card("Release checks", [metrics])',
+  'metrics = Table([{key: "passed", label: "Checks passed", kind: "bar", align: "left"}, {key: "total", label: "Total checks", kind: "bar", align: "right"}], [[18, 24], [15, 22]])',
+].join("\n");
+
 export const RENDER_FAILURE_HOST: OpenUIFenceHost = {
   library: OPENUI_LIBRARY,
   ActionScope: () => {

@@ -86,8 +86,9 @@ deltas with the delayed fixture renderer.
 7. Open the OpenUI Fence **Render Failure** story. Confirm the source is visible inside the fence
    and the text before and after it stays visible.
 
-E2E-002 covers positional table rendering and transcript replay in the acpmock lab. The shared UI
-tests cover exceptions in the block renderer and in the fence host.
+E2E-002 covers positional tables and transcript replay in the acpmock lab. It also compares bar
+positions in left-to-right and right-to-left tables. The shared UI tests cover exceptions in the
+block renderer and in the fence host.
 
 ## Run actions from the issue card
 

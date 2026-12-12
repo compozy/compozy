@@ -4,6 +4,7 @@ import { expect, within } from "storybook/test";
 import { OpenUIFence } from "../component-block/openui-fence";
 import { StreamMarkdown } from "../stream-markdown";
 import {
+  BAR_ALIGNMENT_FENCE,
   INACTIVE_HOST,
   MALFORMED_FENCE,
   PENDING_HOST,
@@ -69,6 +70,20 @@ export const ParseFailure: Story = {
 
 export const PositionalTable: Story = {
   args: { code: POSITIONAL_TABLE_FENCE },
+};
+
+export const BarAlignment: Story = {
+  args: { code: BAR_ALIGNMENT_FENCE },
+  render: args => (
+    <div className="flex w-[640px] max-w-full flex-col gap-4">
+      <section aria-label="Left-to-right table" dir="ltr">
+        <OpenUIFence {...args} />
+      </section>
+      <section aria-label="Right-to-left table" dir="rtl">
+        <OpenUIFence {...args} />
+      </section>
+    </div>
+  ),
 };
 
 export const RenderFailure: Story = {
