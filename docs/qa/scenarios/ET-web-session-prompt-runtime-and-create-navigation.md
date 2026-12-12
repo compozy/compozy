@@ -39,7 +39,8 @@ QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/
 
 ### Responsive feedback verification
 
-At 320 and 390 CSS pixels, focus the new session editor with the keyboard. Check that the
-focus ring surrounds the composer and the whole placeholder fits above the tools. Type a
+At 320 and 390 CSS pixels, focus the new session editor with the keyboard. Check that a
+faint grey hairline surrounds the composer, not the cyan focus ring. Check that the whole
+placeholder fits above the tools. Type a
 long message and select a model. Verify that a runtime notice or availability error wraps
 without covering Retry or Send. Repeat with reduced motion enabled in the app.
