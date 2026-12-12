@@ -27,7 +27,10 @@ export function LoopCatalogSkeleton({ view, workspaceLabel }: LoopCatalogSkeleto
   const groupLabel = <SkeletonText className="w-16" />;
   const groupCount = <SkeletonText className="w-3" />;
   return (
-    <SkeletonRegion className="flex flex-col gap-5" label="Loading Loops">
+    <SkeletonRegion
+      className="@container/catalog flex min-w-0 flex-col gap-5"
+      label="Loading Loops"
+    >
       <LoopCatalogLedeSkeleton workspaceLabel={workspaceLabel} />
       <section>
         {view === "cards" ? (
@@ -37,7 +40,7 @@ export function LoopCatalogSkeleton({ view, workspaceLabel }: LoopCatalogSkeleto
               count={groupCount}
               label={groupLabel}
             />
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 @2xl/catalog:grid-cols-2 @5xl/catalog:grid-cols-3">
               <CatalogCardSkeleton count={SKELETON_ROWS} />
             </div>
           </>
@@ -47,7 +50,12 @@ export function LoopCatalogSkeleton({ view, workspaceLabel }: LoopCatalogSkeleto
             count={groupCount}
             label={groupLabel}
           >
-            <ListingRowSkeleton count={SKELETON_ROWS} description trail="pill" />
+            <ListingRowSkeleton
+              className="@max-lg/catalog:*:data-[slot=listing-row-trail]:col-span-full @max-lg/catalog:*:data-[slot=listing-row-trail]:justify-end"
+              count={SKELETON_ROWS}
+              description
+              trail="pill"
+            />
           </ListGroup>
         )}
       </section>

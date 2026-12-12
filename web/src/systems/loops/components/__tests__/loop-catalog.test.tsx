@@ -122,6 +122,7 @@ describe("LoopCatalog", () => {
     const link = within(card).getByRole("link", { name: "Open implement-tasks" });
     const runButton = within(card).getByTestId("loop-catalog-run-implement-tasks");
     expect(link).not.toContainElement(runButton);
+    expect(runButton).toHaveAccessibleDescription("implement-tasks");
     fireEvent.click(runButton);
     expect(onRun).toHaveBeenCalledTimes(1);
     expect(onRun.mock.calls[0][0].name).toBe("implement-tasks");
@@ -140,6 +141,7 @@ describe("LoopCatalog", () => {
       name: "Open implement-tasks",
     });
     expect(link).not.toContainElement(runButton);
+    expect(runButton).toHaveAccessibleDescription("implement-tasks");
     fireEvent.click(runButton);
     expect(onRun).toHaveBeenCalledTimes(1);
     expect(onRun.mock.calls[0][0].name).toBe("implement-tasks");

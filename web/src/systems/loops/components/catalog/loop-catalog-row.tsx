@@ -31,11 +31,7 @@ export function LoopCatalogRow({
 }: LoopCatalogRowProps) {
   const activity = loopMonthActivity(entry.aggregate_30d.runs, entry.success_rate_30d);
   return (
-    <ListingRow
-      className="max-sm:grid-cols-[var(--size-icon-well-row)_minmax(0,1fr)]"
-      data-testid="loop-catalog-row"
-      data-loop={entry.name}
-    >
+    <ListingRow data-testid="loop-catalog-row" data-loop={entry.name}>
       <ListingRow.Link
         render={
           <Link
@@ -68,11 +64,13 @@ export function LoopCatalogRow({
           </ListingRow.Meta>
         </ListingRow.Main>
       </ListingRow.Link>
-      <ListingRow.Trail className="col-span-2 justify-between gap-3 sm:col-auto sm:justify-self-auto">
-        {entry.last_run ? <LoopStatusMark status={entry.last_run.status} /> : null}
+      <ListingRow.Trail className="justify-end @max-lg/catalog:col-span-full">
+        {entry.last_run ? (
+          <LoopStatusMark className="@max-lg/catalog:mr-auto" status={entry.last_run.status} />
+        ) : null}
         {/* max-content keeps "N runs this month" on one line beside its rate. */}
         <ListingRow.Stat
-          className="hidden min-w-max xl:flex"
+          className="hidden min-w-max xl:@4xl/catalog:flex"
           data-testid="loop-catalog-row-activity"
         >
           <ListingRow.Stat.Value>{activity.rate}</ListingRow.Stat.Value>

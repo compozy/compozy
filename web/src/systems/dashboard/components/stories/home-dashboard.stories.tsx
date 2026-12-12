@@ -78,7 +78,7 @@ function HomeDashboardStory({
     <SessionCreateProvider store={STORY_SESSION_CREATE_STORE}>
       <div className="mx-auto w-full max-w-[1240px] px-9 pt-6 pb-20">
         <HomePageMeta today={new Date(STORY_NOW)} workspaceName="launch-hq" />
-        <div className="flex flex-col gap-6">
+        <div className={HOME_ZONE_STACK_CLASS}>
           <HomeAttentionZone
             actions={attentionActions}
             needsYou={needsYou}

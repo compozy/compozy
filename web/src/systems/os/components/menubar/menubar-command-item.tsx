@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { MenubarItem, MenubarShortcut } from "@compozy/ui";
 
 import { usePaletteCommand } from "../../hooks/use-palette-registry";
@@ -5,6 +7,8 @@ import { usePaletteCommand } from "../../hooks/use-palette-registry";
 export interface MenubarCommandItemProps {
   /** Registry command id; the menu curates order, the registry defines the item. */
   commandId: string;
+  /** Decorative navigation glyph. The registry supplies the entire accessible label. */
+  icon?: ReactNode;
   /** Runs the command through the one dispatch seam. */
   onRun: (commandId: string) => void;
 }
@@ -20,19 +24,23 @@ export interface MenubarCommandItemProps {
  * in place with the runtime's reason; it never vanishes mid-session
  * (US-035.EC-1).
  */
-export function MenubarCommandItem({ commandId, onRun }: MenubarCommandItemProps) {
+export function MenubarCommandItem({ commandId, icon, onRun }: MenubarCommandItemProps) {
   const command = usePaletteCommand(commandId);
   if (command === null) return null;
   return (
     <MenubarItem
+      className={
+        command.reason ? "data-disabled:text-muted-foreground data-disabled:opacity-100" : undefined
+      }
       data-testid={`os-menubar-command-${commandId}`}
       disabled={!command.available}
       onClick={() => onRun(commandId)}
     >
-      <span className="min-w-0 flex-1">
+      {icon}
+      <span className="min-w-0 flex-1 wrap-anywhere">
         <span className="block">{command.title}</span>
         {!command.available && command.reason ? (
-          <span className="block text-eyebrow text-muted-foreground">{command.reason}</span>
+          <span className="mt-0.5 block text-meta text-subtle">{command.reason}</span>
         ) : null}
       </span>
       {command.chords.length > 0 ? <MenubarShortcut>{command.chords[0]}</MenubarShortcut> : null}
