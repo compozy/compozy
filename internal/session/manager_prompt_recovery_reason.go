@@ -153,7 +153,8 @@ func (m *Manager) stoppedPromptRecovery(
 	ctx context.Context, session *Session, state *promptTurnDispatchState, trigger acp.AgentEvent,
 	reason store.SessionRuntimeRecoveryReason,
 ) (bool, *acp.AgentEvent, error) {
-	if session.promptCancellationRequested(state.turnID) || state.recovery.executionCtx.Err() != nil ||
+	if session.promptCancellationRequested(state.turnID) ||
+		(state.recovery != nil && state.recovery.executionCtx != nil && state.recovery.executionCtx.Err() != nil) ||
 		m.daemonShuttingDown() {
 		// Shutdown now closes recovery before the checkpoint scan runs, so the turn is checkpointed
 		// here; a turn the user canceled is skipped by the capture itself.

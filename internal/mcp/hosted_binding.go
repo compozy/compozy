@@ -275,6 +275,13 @@ func (s *HostedService) callRecord(
 	return response, nil
 }
 
+// ErrHostedLaunchMissing reports that a BindRun targeted a session with no
+// live hosted launch record. A nil return from BindRun means the run identity
+// was installed; this error lets callers distinguish a successful bind from a
+// no-op against a vanished launch (e.g. after a runtime replacement replay
+// spawn failure dropped the renewed launch record).
+var ErrHostedLaunchMissing = errors.New("mcp: hosted launch record is missing for session")
+
 // BindRun installs the authoritative active run identity for a hosted session.
 func (s *HostedService) BindRun(ctx context.Context, sessionID, runID string, generation int64) error {
 	if err := ctxErr(ctx); err != nil {
@@ -287,15 +294,17 @@ func (s *HostedService) BindRun(ctx context.Context, sessionID, runID string, ge
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if launch := s.launches[sessionID]; launch != nil {
-		launch.runID = runID
-		launch.generation = generation
-		launch.runTrace.bind(trace.SpanContextFromContext(ctx))
-		if bind := s.binds[launch.bindID]; bind != nil {
-			bind.runID = runID
-			bind.generation = generation
-			bind.runTrace = launch.runTrace
-		}
+	launch := s.launches[sessionID]
+	if launch == nil {
+		return ErrHostedLaunchMissing
+	}
+	launch.runID = runID
+	launch.generation = generation
+	launch.runTrace.bind(trace.SpanContextFromContext(ctx))
+	if bind := s.binds[launch.bindID]; bind != nil {
+		bind.runID = runID
+		bind.generation = generation
+		bind.runTrace = launch.runTrace
 	}
 	return nil
 }

@@ -1,0 +1,899 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
+
+	acpsdk "github.com/coder/acp-go-sdk"
+	"github.com/compozy/compozy/internal/store"
+)
+
+// codexThreadIdleUpdate is the v1-visible codex-acp mapping of the app-server
+// thread/status/changed notification: a session_info_update carrying the
+// terminal thread status under _meta.codex.threadStatus. On ACP protocol v1
+// codex-acp emits no terminal session/prompt-style stop event for the turn it
+// starts itself after an async clarify answer (#2170).
+func codexThreadIdleUpdate(t *testing.T, statusType string) []byte {
+	t.Helper()
+	return []byte(`{
+		"sessionId":"sess-boundary",
+		"update":{
+			"sessionUpdate":"session_info_update",
+			"_meta":{"codex":{"threadStatus":{"type":"` + statusType + `"}}}
+		}
+	}`)
+}
+
+// drainUntilDone reads the external-turn stream until a terminal Done event or
+// the deadline. It returns the Done event and whether one was observed.
+func drainExternalTurnUntilDone(t *testing.T, source <-chan AgentEvent, timeout time.Duration) (AgentEvent, bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return AgentEvent{}, false
+		}
+		select {
+		case ev, ok := <-source:
+			if !ok {
+				return AgentEvent{}, false
+			}
+			if ev.Type == EventTypeDone {
+				return ev, true
+			}
+		case <-time.After(remaining):
+			return AgentEvent{}, false
+		}
+	}
+}
+
+// TestExternalTurnSynthesizesDoneOnCodexIdle is the #2170 terminal-boundary
+// contract: after the adapter-started resume turn has produced activity and
+// codex reports the root thread idle, the host-owned external turn must receive
+// a synthetic Done so the session pump releases the run binding and clears the
+// active turn. Before the boundary detector existed, the stream stayed open
+// forever and the resumed turn never settled.
+func TestExternalTurnSynthesizesDoneOnCodexIdle(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	source, finish, err := proc.BeginExternalTurn(ctx, "resume-turn-done", "run-resume-done", 3)
+	if err != nil {
+		t.Fatalf("BeginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	// The resumed turn is live: at least one event must be observed before an
+	// idle status is accepted as terminal (guards against a stale idle from the
+	// originating turn arriving around attachment).
+	if !proc.emitPromptEvent(AgentEvent{
+		Type: EventTypeAgentMessage, SessionID: "sess-boundary", TurnID: "resume-turn-done",
+	}) {
+		t.Fatal("emitPromptEvent() = false, want resumed turn activity routed")
+	}
+
+	if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "idle")); err != nil {
+		t.Fatalf("handleSessionUpdate(idle) error = %v", err)
+	}
+
+	done, ok := drainExternalTurnUntilDone(t, source, 3*time.Second)
+	if !ok {
+		t.Fatal("timed out waiting for synthetic Done after codex thread idle")
+	}
+	if done.TurnID != "resume-turn-done" {
+		t.Fatalf("synthetic Done TurnID = %q, want resume-turn-done", done.TurnID)
+	}
+	if done.PromptStopReason != PromptStopReasonEndTurn {
+		t.Fatalf("synthetic Done stop reason = %q, want %q", done.PromptStopReason, PromptStopReasonEndTurn)
+	}
+}
+
+func fastBoundaryConfig(now func() time.Time) externalBoundaryConfig {
+	return externalBoundaryConfig{
+		settle:   40 * time.Millisecond,
+		fallback: 40 * time.Millisecond,
+		tick:     5 * time.Millisecond,
+		now:      now,
+	}
+}
+
+func TestCodexThreadStatusType(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"idle", `{"sessionUpdate":"session_info_update","_meta":{"codex":{"threadStatus":{"type":"idle"}}}}`, "idle"},
+		{"active", `{"_meta":{"codex":{"threadStatus":{"type":"active","activeFlags":[]}}}}`, "active"},
+		{"other codex meta", `{"_meta":{"codex":{"title":"x"}}}`, ""},
+		{"no meta", `{"sessionUpdate":"session_info_update"}`, ""},
+		{"malformed", `{not-json`, ""},
+	}
+	for _, tc := range cases {
+		t.Run("Should "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := codexThreadStatusType(json.RawMessage(tc.raw)); got != tc.want {
+				t.Fatalf("codexThreadStatusType() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExternalTurnBoundaryEvaluate(t *testing.T) {
+	t.Parallel()
+	base := time.Unix(1_700_000_000, 0)
+	cfg := externalBoundaryConfig{
+		settle:   time.Second,
+		fallback: 60 * time.Second,
+		tick:     time.Millisecond,
+		now:      func() time.Time { return base },
+	}
+	idleRaw := json.RawMessage(`{"_meta":{"codex":{"threadStatus":{"type":"idle"}}}}`)
+
+	newBoundary := func(tools map[string]toolCallProjection) *externalTurnBoundary {
+		active := &activePromptState{seenToolCalls: tools}
+		b := newExternalTurnBoundary(nil, active, cfg)
+		b.startStartupClock()
+		return b
+	}
+
+	t.Run("Should not complete without activity within the short quiet window", func(t *testing.T) {
+		t.Parallel()
+		b := newBoundary(nil)
+		if b.evaluate(base.Add(time.Second)) {
+			t.Fatal("evaluate() = true, want false before fallback window")
+		}
+	})
+
+	t.Run("Should complete on the fallback quiet window only after activity", func(t *testing.T) {
+		t.Parallel()
+		b := newBoundary(nil)
+		b.noteEvent(AgentEvent{Type: EventTypeAgentMessage}) // arm at base
+		if !b.evaluate(base.Add(61 * time.Second)) {
+			t.Fatal("evaluate() = false, want true after armed fallback window")
+		}
+	})
+
+	t.Run("Should not kill an unarmed silent start early but self-heal at startup timeout", func(t *testing.T) {
+		t.Parallel()
+		b := newBoundary(nil) // no activity at all: slow first token / cold start
+		if b.evaluate(base.Add(61 * time.Second)) {
+			t.Fatal("evaluate() = true at 61s for an unarmed turn, want false before startup timeout")
+		}
+		if !b.evaluate(base.Add(3 * time.Minute)) {
+			t.Fatal("evaluate() = false past the unarmed startup timeout, want true to release the slot")
+		}
+	})
+
+	t.Run("Should not arm on idle reported before activity", func(t *testing.T) {
+		t.Parallel()
+		b := newBoundary(nil)
+		b.signalIdle()
+		b.noteEvent(AgentEvent{Type: EventTypeSystem, Raw: idleRaw}) // status event must not arm
+		if b.evaluate(base.Add(5 * time.Second)) {
+			t.Fatal("evaluate() = true for stale idle with no turn activity, want false")
+		}
+	})
+
+	t.Run("Should arm on active status and clear a stale idle", func(t *testing.T) {
+		t.Parallel()
+		b := newBoundary(nil)
+		b.signalIdle() // ignored while unarmed
+		activeRaw := json.RawMessage(
+			`{"_meta":{"codex":{"threadStatus":{"type":"active"}}}}`,
+		)
+		b.noteEvent(AgentEvent{Type: EventTypeSystem, Raw: activeRaw})
+		if b.armed.Load() != true || b.idleSeen.Load() {
+			t.Fatalf(
+				"active status state armed=%v idle=%v, want armed=true idle=false",
+				b.armed.Load(), b.idleSeen.Load(),
+			)
+		}
+	})
+
+	t.Run("Should not complete when idle is armed before settle", func(t *testing.T) {
+		t.Parallel()
+		b := newBoundary(nil)
+		b.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+		b.signalIdle()
+		if b.evaluate(base.Add(500 * time.Millisecond)) {
+			t.Fatal("evaluate() = true before settle window, want false")
+		}
+	})
+
+	t.Run("Should complete when idle is armed after settle", func(t *testing.T) {
+		t.Parallel()
+		b := newBoundary(nil)
+		b.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+		b.signalIdle()
+		if !b.evaluate(base.Add(1500 * time.Millisecond)) {
+			t.Fatal("evaluate() = false after settle window, want true")
+		}
+	})
+
+	t.Run("Should complete on idle despite a stale open tool projection", func(t *testing.T) {
+		t.Parallel()
+		// codex-acp v1 silently clears unmatched calls at turn/completed, so an
+		// unpaired projection must not pin the idle boundary forever (#2170).
+		tools := map[string]toolCallProjection{"tool-1": {hasResult: false}}
+		b := newBoundary(tools)
+		b.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+		b.signalIdle()
+		if !b.evaluate(base.Add(10 * time.Second)) {
+			t.Fatal("evaluate() = false for authoritative idle with a stale tool, want true")
+		}
+	})
+
+	t.Run("Should block fallback while a tool call is open", func(t *testing.T) {
+		t.Parallel()
+		tools := map[string]toolCallProjection{"tool-1": {hasResult: false}}
+		b := newBoundary(tools)
+		b.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+		if b.evaluate(base.Add(10 * time.Minute)) {
+			t.Fatal("evaluate() = true with an outstanding tool call and no idle, want false")
+		}
+	})
+}
+
+// TestExternalTurnIdleRestartsSettleClock guards the Major race where an idle
+// report arriving after a long quiet gap set idleSeen without renewing the
+// activity timestamp, so the next tick could emit Done before the settle window
+// protected trailing results. The idle arrival itself must start the clock.
+func TestExternalTurnIdleRestartsSettleClock(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   time.Second,
+		fallback: time.Minute,
+		tick:     time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	active := &activePromptState{}
+	b := newExternalTurnBoundary(nil, active, cfg)
+
+	// Arm with real progress at base, then let a long gap pass with no events.
+	b.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+	clock = base.Add(5 * time.Second)
+
+	// Idle arrives at the late time. Under the old code the settle check still
+	// measured from base and completed immediately at this same timestamp.
+	b.signalIdle()
+	if b.evaluate(clock) {
+		t.Fatal("evaluate() = true immediately after idle, want false (settle must restart at idle)")
+	}
+	if b.evaluate(clock.Add(900 * time.Millisecond)) {
+		t.Fatal("evaluate() = true before the full settle window after idle, want false")
+	}
+	clock = clock.Add(1100 * time.Millisecond)
+	if !b.evaluate(clock) {
+		t.Fatal("evaluate() = false after the settle window following idle, want true")
+	}
+}
+
+// TestExternalTurnBoundaryRenewsQuietWindow verifies new activity pushes the
+// quiet deadline forward.
+func TestExternalTurnBoundaryRenewsQuietWindow(t *testing.T) {
+	t.Parallel()
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   time.Second,
+		fallback: 60 * time.Second,
+		tick:     time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	b := newExternalTurnBoundary(nil, &activePromptState{}, cfg)
+	b.noteEvent(AgentEvent{Type: EventTypeAgentMessage}) // at base
+	clock = base.Add(59 * time.Second)
+	b.noteEvent(AgentEvent{Type: EventTypeAgentMessage}) // renew at +59s
+	clock = base.Add(60 * time.Second)
+	if b.evaluate(clock) {
+		t.Fatal("evaluate() = true one second after renewed activity, want false")
+	}
+	clock = base.Add(121 * time.Second)
+	if !b.evaluate(clock) {
+		t.Fatal("evaluate() = false after the fallback window from the last activity, want true")
+	}
+}
+
+// TestExternalTurnBoundaryIdleCompletesWithStaleToolProjection locks the M3
+// fix: an authoritative idle settles even if a tool projection was never
+// paired, because codex-acp v1 silently clears unmatched calls at turn end.
+func TestExternalTurnBoundaryIdleCompletesWithStaleToolProjection(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	source, finish, err := proc.beginExternalTurn(
+		ctx, "resume-tool", "run-tool", 1, fastBoundaryConfig(time.Now),
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	if !proc.emitPromptEvent(AgentEvent{Type: EventTypeAgentMessage, TurnID: "resume-tool"}) {
+		t.Fatal("arm event not routed")
+	}
+	if !proc.emitPromptEvent(AgentEvent{Type: EventTypeToolCall, ToolCallID: "tool-open", TurnID: "resume-tool"}) {
+		t.Fatal("open tool call not routed")
+	}
+	// Prove the owning pairing invariant before idle: exactly one projection is
+	// still open, so the later completion is driven by authoritative idle rather
+	// than an accidentally paired call.
+	if active := proc.currentPrompt(); active == nil {
+		t.Fatal("active prompt missing before idle")
+	} else if open := active.openToolCallCount(); open != 1 {
+		t.Fatalf("open tool projections before idle = %d, want 1", open)
+	}
+	if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "idle")); err != nil {
+		t.Fatalf("handleSessionUpdate(idle) error = %v", err)
+	}
+
+	done, ok := drainExternalTurnUntilDone(t, source, 2*time.Second)
+	if !ok {
+		t.Fatal("timed out waiting for idle Done despite unpaired tool projection")
+	}
+	if done.PromptStopReason != PromptStopReasonEndTurn {
+		t.Fatalf("stop reason = %q, want end_turn", done.PromptStopReason)
+	}
+}
+
+// TestExternalTurnBoundaryFallbackWaitsForToolPairing proves the no-idle
+// fallback still respects an open tool call: it must not settle until the
+// result pairs the projection and the quiet window elapses.
+func TestExternalTurnBoundaryFallbackWaitsForToolPairing(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	cfg := externalBoundaryConfig{
+		settle:   40 * time.Millisecond,
+		fallback: 80 * time.Millisecond,
+		tick:     5 * time.Millisecond,
+		now:      time.Now,
+	}
+	source, finish, err := proc.beginExternalTurn(ctx, "resume-fb-tool", "run-fb-tool", 1, cfg)
+	if err != nil {
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	// Make the open tool call the FIRST progress event: its admission both arms
+	// the boundary and creates the open-tool projection in one critical section,
+	// so under -race preemption the short fallback cannot settle in the gap
+	// between a separate arming message and the tool projection (#2220 review).
+	if !proc.emitPromptEvent(AgentEvent{Type: EventTypeToolCall, ToolCallID: "tool-fb", TurnID: "resume-fb-tool"}) {
+		t.Fatal("open tool call not routed")
+	}
+	// Well past the fallback window, the open tool must still block Done.
+	if done, ok := drainExternalTurnUntilDone(t, source, 250*time.Millisecond); ok {
+		t.Fatalf("Done %+v arrived while fallback tool was unanswered", done)
+	}
+
+	if !proc.emitPromptEvent(AgentEvent{Type: EventTypeToolResult, ToolCallID: "tool-fb", TurnID: "resume-fb-tool"}) {
+		t.Fatal("tool result not routed")
+	}
+	if done, ok := drainExternalTurnUntilDone(t, source, 2*time.Second); !ok {
+		t.Fatal("timed out waiting for fallback Done after tool paired")
+	} else if done.PromptStopReason != PromptStopReasonEndTurn {
+		t.Fatalf("stop reason = %q, want end_turn", done.PromptStopReason)
+	}
+}
+
+// TestExternalTurnBoundaryStaleIdleDoesNotCloseEmptyResume ensures an idle
+// report emitted before any real resumed-turn event cannot terminate the sink.
+func TestExternalTurnBoundaryStaleIdleDoesNotCloseEmptyResume(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	source, finish, err := proc.beginExternalTurn(
+		ctx,
+		"resume-stale",
+		"run-stale",
+		1,
+		externalBoundaryConfig{
+			settle:   40 * time.Millisecond,
+			fallback: time.Hour,
+			tick:     5 * time.Millisecond,
+			now:      time.Now,
+		},
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "idle")); err != nil {
+		t.Fatalf("handleSessionUpdate(idle) error = %v", err)
+	}
+	if done, ok := drainExternalTurnUntilDone(t, source, 200*time.Millisecond); ok {
+		t.Fatalf("stale idle synthesized premature Done %+v", done)
+	}
+
+	// The negative drain above also returns false if the stream was closed.
+	// Prove the sink survived: real progress arms the turn and a fresh idle then
+	// settles a Done on the SAME source (#2220 review).
+	if !proc.emitPromptEvent(AgentEvent{
+		Type: EventTypeAgentMessage, SessionID: proc.SessionID, TurnID: "resume-stale",
+	}) {
+		t.Fatal("progress event after stale idle not routed")
+	}
+	if err := proc.handleSessionUpdate(codexThreadIdleUpdate(t, "idle")); err != nil {
+		t.Fatalf("handleSessionUpdate(fresh idle) error = %v", err)
+	}
+	done, ok := drainExternalTurnUntilDone(t, source, 2*time.Second)
+	if !ok {
+		t.Fatal("sink closed or no Done after valid progress + fresh idle")
+	}
+	if done.TurnID != "resume-stale" || done.Type != EventTypeDone {
+		t.Fatalf("terminal event = %+v, want Done for resume-stale", done)
+	}
+}
+
+// TestExternalTurnInvalidSessionInfoDoesNotRecordIdle locks the review fix:
+// a session_info_update carrying valid codex idle metadata but an invalid
+// typed field (numeric title) is rejected by decoding, so the boundary must not
+// record idle and settle a turn the SDK would reject (#2220 review).
+func TestExternalTurnInvalidSessionInfoDoesNotRecordIdle(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	_, finish, err := proc.beginExternalTurn(
+		ctx, "resume-bad-title", "run-bad-title", 1,
+		externalBoundaryConfig{
+			settle:   time.Hour,
+			fallback: time.Hour,
+			tick:     5 * time.Millisecond,
+			now:      time.Now,
+		},
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	boundary := proc.currentPrompt().externalBoundary.Load()
+	boundary.noteEvent(AgentEvent{Type: EventTypeAgentMessage}) // arm so a valid idle would stick
+
+	updateRaw := []byte(`{
+		"sessionUpdate":"session_info_update",
+		"title":123,
+		"_meta":{"codex":{"threadStatus":{"type":"idle"}}}
+	}`)
+	// The concrete typed update rejects the numeric title with a field-level
+	// UnmarshalTypeError (the SDK variant wrapper only reports a generic
+	// "invalid variant payload", so assert the cause at the typed boundary).
+	var info acpsdk.SessionInfoUpdate
+	if err := json.Unmarshal(updateRaw, &info); err == nil {
+		t.Fatal("typed SessionInfoUpdate decode of numeric title expected error, got nil")
+	} else if typeErr, matched := errors.AsType[*json.UnmarshalTypeError](err); !matched {
+		t.Fatalf("typed decode error = %T %v, want *json.UnmarshalTypeError", err, err)
+	} else if !strings.Contains(strings.ToLower(typeErr.Field), "title") {
+		t.Fatalf("UnmarshalTypeError field = %q, want a title field", typeErr.Field)
+	}
+
+	raw := []byte(`{
+		"sessionId":"sess-boundary",
+		"update":` + string(updateRaw) + `
+	}`)
+	if err := proc.handleSessionUpdate(raw); err == nil {
+		t.Fatal("numeric title update expected the handler decode to reject it, got nil")
+	} else if !strings.Contains(err.Error(), "acp: decode session notification:") {
+		t.Fatalf("handler error = %v, want the typed notification decode stage", err)
+	}
+	if boundary.idleSeen.Load() {
+		t.Fatal("boundary recorded idle for an update the typed decode rejected")
+	}
+}
+
+// newManualBoundary builds a fully wired process sink and boundary without
+// starting the autonomous run loop, so a commit race can be driven step by step.
+func newManualBoundary(
+	t *testing.T,
+	turnID string,
+	generation int64,
+	cfg externalBoundaryConfig,
+) (*AgentProcess, *activePromptState, *externalTurnBoundary, <-chan AgentEvent) {
+	t.Helper()
+
+	proc := newElicitationTestProcess(t)
+	active, err := proc.beginPromptForRun(
+		t.Context(), turnID, "run-"+turnID, generation, trace.SpanContext{},
+		externalTurnEventBuffer, func() {},
+	)
+	if err != nil {
+		t.Fatalf("beginPromptForRun() error = %v", err)
+	}
+	t.Cleanup(func() { proc.endPrompt(active) })
+
+	boundary := newExternalTurnBoundary(proc, active, cfg)
+	active.externalBoundary.Store(boundary)
+	boundary.startStartupClock()
+
+	return proc, active, boundary, active.events
+}
+
+// TestExternalTurnCompleteRechecksActivityAtCommit reproduces the evaluate→
+// complete race: a progress event admitted in the gap after evaluate approved
+// idle completion clears idleSeen and renews activity. complete must re-check
+// the settle condition at commit time (under the event-admission lock) and
+// withhold Done rather than finish a turn Codex is still working on (#2220).
+func TestExternalTurnCompleteRechecksActivityAtCommit(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   40 * time.Millisecond,
+		fallback: 40 * time.Millisecond,
+		tick:     5 * time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	_, _, boundary, source := newManualBoundary(t, "resume-race", 1, cfg)
+
+	// Arm and report an authoritative idle, then let the settle window pass.
+	boundary.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+	boundary.signalIdle()
+	clock = base.Add(60 * time.Millisecond)
+	if !boundary.evaluate(clock) {
+		t.Fatal("evaluate() = false, want idle completion before the racing event")
+	}
+
+	// A new progress event lands in the evaluate→complete gap: it clears the
+	// idle and renews the quiet window.
+	clock = base.Add(61 * time.Millisecond)
+	boundary.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+
+	if boundary.complete() {
+		t.Fatal("complete() = true after fresh progress invalidated idle, want false")
+	}
+	if done, ok := drainExternalTurnUntilDone(t, source, 200*time.Millisecond); ok {
+		t.Fatalf("Done %+v arrived despite rejected commit", done)
+	}
+}
+
+// TestExternalTurnCompleteFencesTerminalEventToOwnSink reproduces the
+// wrong-sink race: a delayed boundary commit for turn A runs after A detached
+// and turn B attached. A's Done must never be delivered to B's stream
+// (#2220, CodeRabbit Major).
+func TestExternalTurnCompleteFencesTerminalEventToOwnSink(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// Freeze A's boundary clock during setup so the autonomous loop cannot emit
+	// a valid Done in the gap between signalIdle and finishA; otherwise the
+	// A-stream assertion could mistake that pre-detach Done for a late one.
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfgA := externalBoundaryConfig{
+		settle:   40 * time.Millisecond,
+		fallback: time.Hour,
+		startup:  time.Minute,
+		tick:     5 * time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	sourceA, finishA, err := proc.beginExternalTurn(
+		ctx, "turn-A", "run-A", 1, cfgA,
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn(A) error = %v", err)
+	}
+	activeA := proc.currentPrompt()
+	boundaryA := activeA.externalBoundary.Load()
+
+	// Make A's boundary ready to commit (clock still frozen at base).
+	boundaryA.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+	boundaryA.signalIdle()
+
+	// A detaches and B attaches before A's delayed commit runs.
+	finishA()
+
+	sourceB, finishB, err := proc.beginExternalTurn(
+		ctx, "turn-B", "run-B", 2, fastBoundaryConfig(time.Now),
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn(B) error = %v", err)
+	}
+	defer finishB()
+
+	// Advance A's clock and run its stale commit now. A is already closed by
+	// finishA, so the fenced commit must not emit anywhere. Assert the commit
+	// is actually reached: a false return would make the stream assertions
+	// vacuous (neither stream receives Done).
+	clock = base.Add(100 * time.Millisecond)
+	if !boundaryA.complete() {
+		t.Fatal("boundaryA.complete() = false after the idle settle window, want the fenced commit to run")
+	}
+
+	// B must not receive A's terminal event.
+	select {
+	case ev, ok := <-sourceB:
+		t.Fatalf("B received event %+v (ok=%v) from A's stale commit; terminal event must be fenced to A", ev, ok)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// A's own stream is torn down with its sink; it must not carry a stray Done.
+	select {
+	case ev, ok := <-sourceA:
+		if ok && ev.Type == EventTypeDone {
+			t.Fatalf("A received a late Done after detach: %+v", ev)
+		}
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+// TestExternalTurnCompleteFencesToOwnSinkDeterministic is the race-free version
+// of the sink-fence invariant. It uses a manual boundary (no autonomous run loop)
+// and reproduces the endPrompt window where ownership is cleared but the closed
+// flag is not yet set, so B attaches before A's explicit commit. A's Done must
+// reach A's stream and never B's (#2220, CodeRabbit test finding).
+func TestExternalTurnCompleteFencesToOwnSinkDeterministic(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   time.Second,
+		fallback: time.Minute,
+		tick:     time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	proc, _, boundaryA, sourceA := newManualBoundary(t, "turn-A", 1, cfg)
+
+	boundaryA.noteEvent(AgentEvent{Type: EventTypeAgentMessage})
+	boundaryA.signalIdle()
+	clock = base.Add(2 * time.Second)
+
+	// Clear ownership (the promptMu phase of endPrompt) without setting closed
+	// yet, opening the window in which B attaches.
+	proc.promptMu.Lock()
+	proc.activePrompt = nil
+	proc.promptMu.Unlock()
+
+	activeB, err := proc.beginPromptForRun(
+		t.Context(), "turn-B", "run-B", 2, trace.SpanContext{}, externalTurnEventBuffer, func() {},
+	)
+	if err != nil {
+		t.Fatalf("beginPromptForRun(B) error = %v", err)
+	}
+	t.Cleanup(func() { proc.endPrompt(activeB) })
+	sourceB := activeB.events
+
+	if !boundaryA.complete() {
+		t.Fatal("boundaryA.complete() = false, want a committed terminal event")
+	}
+
+	select {
+	case ev, ok := <-sourceB:
+		t.Fatalf("B received event %+v (ok=%v) from A's stale commit; terminal event must be fenced to A", ev, ok)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	gotDone := false
+	for time.Now().Before(deadline) && !gotDone {
+		select {
+		case ev := <-sourceA:
+			if ev.Type == EventTypeDone && ev.TurnID == "turn-A" {
+				gotDone = true
+			}
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	if !gotDone {
+		t.Fatal("A did not receive its own fenced terminal Done")
+	}
+}
+
+// TestExternalTurnBoundaryFailsWhenProcessExits reproduces Greptile P1: when
+// Codex dies during an adapter-started external turn there is no prompt RPC to
+// return an error and process exit alone does not close the ingest gate. The
+// boundary must watch proc.Done and inject a terminal error on its own sink so
+// the pump can run recovery/final cleanup instead of waiting minutes (#2220).
+func TestExternalTurnBoundaryFailsWhenProcessExits(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	source, finish, err := proc.beginExternalTurn(
+		ctx, "resume-crash", "run-crash", 1, fastBoundaryConfig(time.Now),
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	// Simulate the subprocess exiting (the direct test process owns this chan
+	// and no waitForExit goroutine closes it).
+	close(proc.done)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case ev, ok := <-source:
+			if !ok {
+				t.Fatal("source closed before a terminal process-exit error was delivered")
+			}
+			if ev.Type == EventTypeError {
+				if ev.Failure == nil || ev.Failure.Kind != store.FailureProcess {
+					t.Fatalf("process-exit error Failure = %+v, want kind %q", ev.Failure, store.FailureProcess)
+				}
+				return
+			}
+			if ev.Type == EventTypeDone {
+				t.Fatalf("process crash produced clean Done %+v, want an error terminal", ev)
+			}
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	t.Fatal("timed out waiting for process-exit error after proc.Done closed")
+}
+
+// TestExternalTurnStartupClockWaitsForExplicitStart locks the review fix: the
+// unarmed startup deadline must not run while the host is still inside the
+// pre-Accept turn.start hook. The clock starts only when the host calls
+// startStartupClock after the hook finishes.
+func TestExternalTurnStartupClockWaitsForExplicitStart(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		startup: 100 * time.Millisecond,
+		now:     func() time.Time { return clock },
+	}
+	b := newExternalTurnBoundary(nil, &activePromptState{}, cfg)
+
+	// Even well past the startup window, an unstarted clock must not fire.
+	clock = base.Add(time.Hour)
+	if b.evaluate(clock) {
+		t.Fatal("evaluate() = true before the startup clock starts, want false")
+	}
+
+	// Starting anchors the deadline at the current clock: an immediate evaluate
+	// must be false even though the pre-start timestamp was an hour old.
+	b.startStartupClock()
+	if b.evaluate(clock) {
+		t.Fatal("evaluate() = true immediately after startStartupClock, want false (deadline must reset)")
+	}
+	clock = base.Add(time.Hour + 150*time.Millisecond)
+	if !b.evaluate(clock) {
+		t.Fatal("evaluate() = false after the started startup deadline, want true")
+	}
+}
+
+// TestExternalTurnStartupTimeoutReportsErrorNotCleanDone locks the :228 quick
+// win: an unarmed attachment that reaches the startup deadline must emit a
+// timeout-classified error, not a clean end_turn Done with no failure evidence.
+func TestExternalTurnStartupTimeoutReportsErrorNotCleanDone(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   40 * time.Millisecond,
+		fallback: time.Hour,
+		startup:  100 * time.Millisecond,
+		tick:     5 * time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	_, _, boundary, source := newManualBoundary(t, "resume-start-timeout", 1, cfg)
+
+	clock = base.Add(150 * time.Millisecond)
+	if !boundary.complete() {
+		t.Fatal("complete() = false at startup deadline, want true")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case ev, ok := <-source:
+			if !ok {
+				t.Fatal("source closed before the timeout error was delivered")
+			}
+			if ev.Type == EventTypeDone {
+				t.Fatalf("startup timeout produced clean Done %+v, want a timeout error", ev)
+			}
+			if ev.Type == EventTypeError {
+				if ev.Failure == nil || ev.Failure.Kind != store.FailureTimeout {
+					t.Fatalf("startup error Failure = %+v, want %q", ev.Failure, store.FailureTimeout)
+				}
+				return
+			}
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	t.Fatal("timed out waiting for startup timeout error")
+}
+
+// TestExternalTurnStartupDeadlineIgnoresStaleUpdates locks the M1 quick win:
+// unrelated/stale updates that renew lastActivity without arming the turn must
+// not push out the unarmed startup timeout, which is anchored at attachment.
+func TestExternalTurnStartupDeadlineIgnoresStaleUpdates(t *testing.T) {
+	t.Parallel()
+
+	base := time.Unix(1_700_000_000, 0)
+	clock := base
+	cfg := externalBoundaryConfig{
+		settle:   time.Second,
+		fallback: time.Minute,
+		startup:  2 * time.Minute,
+		tick:     time.Millisecond,
+		now:      func() time.Time { return clock },
+	}
+	boundary := newExternalTurnBoundary(nil, &activePromptState{}, cfg)
+	boundary.startStartupClock()
+
+	// Non-progress metadata/status events renew activity but never arm.
+	for i := range 20 {
+		clock = base.Add(time.Duration(i+1) * 5 * time.Second)
+		boundary.noteEvent(AgentEvent{Type: EventTypeSystem, Raw: json.RawMessage(`{"unrelated":true}`)})
+		if boundary.armed.Load() {
+			t.Fatal("unrelated metadata event armed the boundary")
+		}
+	}
+	// Last stale update is at +100s, but attachment was at base; the startup
+	// deadline (+120s from attachment) must still fire.
+	clock = base.Add(121 * time.Second)
+	if !boundary.evaluate(clock) {
+		t.Fatal("evaluate() = false past the attachment-anchored startup timeout despite stale updates")
+	}
+}
+
+// TestExternalTurnBoundaryFallbackQuietCompletesWithoutIdle covers adapters
+// that never emit the codex threadStatus idle report.
+func TestExternalTurnBoundaryFallbackQuietCompletesWithoutIdle(t *testing.T) {
+	t.Parallel()
+
+	proc := newElicitationTestProcess(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	source, finish, err := proc.beginExternalTurn(
+		ctx, "resume-fallback", "run-fallback", 1, fastBoundaryConfig(time.Now),
+	)
+	if err != nil {
+		t.Fatalf("beginExternalTurn() error = %v", err)
+	}
+	defer finish()
+
+	if !proc.emitPromptEvent(AgentEvent{Type: EventTypeAgentMessage, TurnID: "resume-fallback"}) {
+		t.Fatal("event not routed")
+	}
+	done, ok := drainExternalTurnUntilDone(t, source, 2*time.Second)
+	if !ok {
+		t.Fatal("timed out waiting for fallback Done after quiet window")
+	}
+	if done.TurnID != "resume-fallback" {
+		t.Fatalf("Done TurnID = %q, want resume-fallback", done.TurnID)
+	}
+}

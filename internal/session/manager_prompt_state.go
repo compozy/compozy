@@ -31,6 +31,16 @@ type promptTurnDispatchState struct {
 	recovery      *promptRecoveryState
 	costBaselines map[string]float64
 	turnTrace     *promptTurnTrace
+	// detachExternalSink, when set, releases an adapter-owned external-turn ACP
+	// sink during pump finalization BEFORE the session turn slot is cleared and
+	// queued input is admitted. It is idempotent; the post-pump finish call is
+	// only a backstop (#2220).
+	detachExternalSink func()
+	// abandonEventSink releases the ACP ingest forwarder once the pump has
+	// stopped consuming the event stream, for both ordinary and external turns.
+	// It only frees a goroutine blocked on a full channel; normal completion has
+	// already drained the terminal event by the time the pump exits.
+	abandonEventSink func()
 }
 
 type promptRecoveryState struct {
