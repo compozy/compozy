@@ -53,3 +53,46 @@ func BenchmarkRuntimeLogScoped(b *testing.B) {
 		log.Warn("missing root", "session_id", "sess-0123456789abcdef")
 	}
 }
+
+// BenchmarkRuntimeLogHookDispatch includes binding the scalar fields of Hooks.dispatchLogger.
+func BenchmarkRuntimeLogHookDispatch(b *testing.B) {
+	for _, tc := range []struct {
+		name    string
+		records int
+	}{
+		{"Single", 1},
+		{"Burst4", 4},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			var sink runtimeLogRecordSink
+			handler := slog.NewJSONHandler(&sink, &slog.HandlerOptions{Level: slog.LevelDebug})
+			log := WithRedaction(slog.New(handler))
+			ctx := b.Context()
+			b.ReportAllocs()
+			for b.Loop() {
+				scoped := log.With(
+					"session_id", "sess-0123456789abcdef", "workspace_id", "ws-0123456789abcdef",
+					"turn_id", "turn-001", "task_id", "task-001", "run_id", "run-001",
+					"loop_run_id", "loop-001", "coordinator_session_id", "sess-0000000000000001",
+					"actor_id", "actor-001",
+				)
+				for range tc.records {
+					scoped.DebugContext(ctx, "hook.dispatch.started",
+						"event", "event.pre_record", "dispatch_depth", 1, "sync_hooks", 1, "async_hooks", 0)
+				}
+			}
+			if want := b.N * tc.records; sink.records != want {
+				b.Fatalf("emitted %d records, want %d", sink.records, want)
+			}
+			b.ReportMetric(float64(sink.records)/float64(b.N), "records/op")
+		})
+	}
+}
+
+type runtimeLogRecordSink struct{ records int }
+
+func (s *runtimeLogRecordSink) Write(p []byte) (int, error) {
+	// slog.JSONHandler writes each complete record once.
+	s.records++
+	return len(p), nil
+}
