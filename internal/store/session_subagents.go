@@ -212,7 +212,7 @@ type SessionSubagent struct {
 }
 
 // NativeRunID identifies the current provider run even before it reports usage.
-func (s SessionSubagent) NativeRunID() string {
+func (s *SessionSubagent) NativeRunID() string {
 	if s.nativeRunID == nil {
 		return ""
 	}
@@ -220,12 +220,13 @@ func (s SessionSubagent) NativeRunID() string {
 }
 
 // WithNativeRunID returns a new snapshot without changing earlier readers' run identity.
-func (s SessionSubagent) WithNativeRunID(runID string) SessionSubagent {
-	s.nativeRunID = nil
+func (s *SessionSubagent) WithNativeRunID(runID string) SessionSubagent {
+	next := *s
+	next.nativeRunID = nil
 	if runID != "" {
-		s.nativeRunID = new(runID)
+		next.nativeRunID = new(runID)
 	}
-	return s
+	return next
 }
 
 // SubagentWorktreeState is present only after an isolated checkout is associated.

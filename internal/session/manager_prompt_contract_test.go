@@ -4509,7 +4509,7 @@ func (r interleavedTaskRecorder) Record(ctx context.Context, event store.Session
 }
 
 func requireNestedProgressAfterResume(
-	t *testing.T, m *Manager, parent *Session, s *subagentService, row store.SessionSubagent, batch bool,
+	t *testing.T, m *Manager, parent *Session, s *subagentService, row *store.SessionSubagent, batch bool,
 ) {
 	t.Helper()
 	// Model an open coalescing window at the resume boundary. The service
@@ -4549,7 +4549,7 @@ func requireNestedProgressAfterResume(
 }
 
 func requireNativeFailureAfterResume(
-	t *testing.T, h *deriveHarness, parent *Session, row store.SessionSubagent, tool string, batch bool,
+	t *testing.T, h *deriveHarness, parent *Session, row *store.SessionSubagent, tool string, batch bool,
 ) {
 	t.Helper()
 	ctx := t.Context()
@@ -4719,8 +4719,8 @@ func TestNativeSubagentPersistenceOrder(t *testing.T) {
 			if err != nil || row.Status != store.SubagentStatusRunning || row.NativeResumeSeq != rows[1].Sequence {
 				t.Fatalf("resumed row = %+v, %v, want running at sequence %d", row, err, rows[1].Sequence)
 			}
-			requireNestedProgressAfterResume(t, h.manager, parent, s, row, tc.batch)
-			requireNativeFailureAfterResume(t, h, parent, row, tc.tool, tc.batch)
+			requireNestedProgressAfterResume(t, h.manager, parent, s, &row, tc.batch)
+			requireNativeFailureAfterResume(t, h, parent, &row, tc.tool, tc.batch)
 		})
 	}
 	t.Run("Should reject unverified task sequences without querying unrelated events", func(t *testing.T) {
