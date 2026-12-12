@@ -167,7 +167,7 @@ export function HomeKpiStrip({
       ) : null}
       <div className="min-w-0 rounded-lg" data-slot="home-kpi-usage">
         <Metric
-          className="h-full"
+          className="h-full [&_[data-slot=metric-value-row]]:flex-wrap [&_[data-slot=metric-subtext]]:whitespace-normal"
           label={homeUsageLabel(overview.usage.window_days)}
           subtext={usageCostDetail(overview)}
           detail={

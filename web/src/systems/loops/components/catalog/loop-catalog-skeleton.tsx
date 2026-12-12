@@ -51,10 +51,10 @@ export function LoopCatalogSkeleton({ view, workspaceLabel }: LoopCatalogSkeleto
             label={groupLabel}
           >
             <ListingRowSkeleton
-              className="@max-lg/catalog:*:data-[slot=listing-row-trail]:col-span-full @max-lg/catalog:*:data-[slot=listing-row-trail]:justify-end"
+              className="@max-2xl/catalog:*:data-[slot=listing-row-trail]:col-span-full @max-2xl/catalog:*:data-[slot=listing-row-trail]:justify-end"
               count={SKELETON_ROWS}
               description
-              trail="pill"
+              trail="stat"
             />
           </ListGroup>
         )}

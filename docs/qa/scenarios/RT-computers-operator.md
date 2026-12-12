@@ -49,6 +49,7 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
     Confirm the daemon clears the old link and Settings links the computer again.
 18. In a narrow **Settings → Computers** pane, expand routes and then **Permissions** with the keyboard.
     Confirm full addresses, identity warnings, grant states and the device scope note remain readable.
+    Repeat in RTL. In one column, states align at the end. In two or three columns, they sit beside their own labels.
 19. Open **Run on** with Auto resolved and a plan-limited computer in the list.
     Verify the resolved name and selected checkmark. Focus **Upgrade** and press Enter.
     Confirm the upgrade action starts and the execution target stays unchanged.

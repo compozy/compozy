@@ -18,7 +18,7 @@ export const HOME_KPI_LABELS = {
   finishedToday: "Finished today",
 } as const;
 
-/** The usage tile's sparkline height; its placeholder sits beside the total. */
+/** The usage tile's sparkline height; the live chart can wrap below long totals. */
 export const HOME_KPI_SPARKLINE_HEIGHT = 22;
 
 export function homeUsageLabel(windowDays: number): string {

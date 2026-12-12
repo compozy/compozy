@@ -30,10 +30,10 @@ export function AutomationRunRowsSkeleton() {
               <SkeletonText className="w-40 max-w-full" />
             </span>
             <span className="text-meta">
-              <SkeletonText className="ml-auto w-10" />
+              <SkeletonText className="ms-auto w-10" />
             </span>
             <span className="text-meta">
-              <SkeletonText className="ml-auto w-14" />
+              <SkeletonText className="ms-auto w-14" />
             </span>
             <Skeleton className={RUN_ROW_CHEVRON} />
           </div>

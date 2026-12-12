@@ -121,7 +121,7 @@ function AgentCount({
         ? "text-faint"
         : "text-muted-foreground";
   return (
-    <span className={cn("text-right text-small-body tabular-nums", color, className)} {...props}>
+    <span className={cn("text-end text-small-body tabular-nums", color, className)} {...props}>
       {value}
     </span>
   );
