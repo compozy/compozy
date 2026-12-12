@@ -53,3 +53,7 @@ operator acted on; the ordinary removal-of-target behavior above still applies. 
 palette root/surface suite owns simultaneous ranking coverage, and Herdr E2E-016 owns the
 real keyboard activation and Escape ladder. This focused regression does not replace the
 remaining full scenario walk recorded above.
+
+In a narrow window, select an unavailable extension command. Read the full reason beneath the title,
+then open the action panel. Check the panel stays in the viewport, long actions wrap next to their
+shortcuts, the reason remains reachable, and Escape closes just the panel.

@@ -30,7 +30,7 @@ function PaletteArgFieldRow({
   onSubmit,
 }: PaletteArgFieldRowProps) {
   return (
-    <div className="flex min-w-[8rem] flex-1 flex-col gap-1">
+    <div className="flex min-w-0 flex-1 basis-44 wrap-anywhere flex-col gap-1">
       <label className="text-form-label text-subtle" htmlFor={`os-palette-arg-${field.name}`}>
         {field.name}
       </label>
@@ -148,8 +148,8 @@ export function PaletteArgsBar({ state, onChange, onSubmit }: PaletteArgsBarProp
     if (blocked !== null) fieldNodes.get(blocked)?.focus();
   };
   return (
-    <div className="flex flex-col gap-2.5 px-2 pt-3 pb-2.5" data-testid="os-palette-args">
-      <div className="flex items-center gap-2 px-1 text-small-body text-fg-strong">
+    <div className="flex flex-col gap-3 px-4 py-3" data-testid="os-palette-args">
+      <div className="flex items-center gap-2 text-small-body text-fg-strong">
         {emoji ? (
           <span aria-hidden="true" className="text-badge leading-none">
             {state.icon}
@@ -162,7 +162,7 @@ export function PaletteArgsBar({ state, onChange, onSubmit }: PaletteArgsBarProp
             registry={cmdPaletteIconRegistry}
           />
         )}
-        <span className="min-w-0 truncate">{state.title}</span>
+        <span className="min-w-0 wrap-anywhere">{state.title}</span>
       </div>
       <div
         className="flex flex-wrap items-start gap-2"
