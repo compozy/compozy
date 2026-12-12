@@ -153,7 +153,7 @@ function ComputerPermissionsPanel({ computer }: { computer: ComputerFixture }) {
             <div className="flex items-center gap-2 text-meta" key={item.scope}>
               <StateGlyph size="sm" state={allowed ? "done" : "stopped"} />
               <span className={allowed ? "text-fg" : "text-muted-foreground"}>{item.label}</span>
-              <span className="ml-auto shrink-0 text-eyebrow text-muted-foreground">
+              <span className="ml-auto shrink-0 text-eyebrow text-muted-foreground @lg/computer:ml-0">
                 {allowed ? "Allowed" : "Not granted"}
               </span>
             </div>
