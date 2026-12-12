@@ -5,11 +5,13 @@ import type { ReactNode } from "react";
 import { PanelMemberAvatar } from "@/systems/session-panels/components/blocks/panel-member-avatar";
 import { MemberSessionState } from "@/systems/session-panels/components/blocks/panel-session-row";
 import type { PanelSessionFacts } from "@/systems/session-panels/lib/panel-bound-session";
+import type { PanelBlock } from "@/systems/session-panels/types";
 
 interface MemberDetailProps {
   title: string;
   subtitle?: string;
   updates: ReactNode;
+  evidence?: readonly PanelBlock[];
   current?: {
     facts: PanelSessionFacts;
     onOpenFull?: () => void;
@@ -20,17 +22,27 @@ interface MemberDetailProps {
 
 function MemberRuntime({
   facts,
+  evidence,
   onOpenFull,
 }: {
   facts: PanelSessionFacts;
+  evidence?: readonly PanelBlock[];
   onOpenFull?: () => void;
 }) {
+  // The roster reports the worktree branch. Keep the session branch if it differs.
+  const repeated = evidence?.some(
+    block =>
+      block.type === "text" &&
+      block.spans?.some(span => span.type === "code" && span.text === facts.branch)
+  );
+  const branch = repeated ? "" : facts.branch;
+  if (!facts.runtime && !branch && !onOpenFull) return null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta text-muted-foreground">
       {facts.runtime ? <span className="min-w-0 truncate">{facts.runtime}</span> : null}
-      {facts.branch ? (
-        <span className="min-w-0 truncate font-mono text-mono-id" title={facts.branch}>
-          {facts.branch}
+      {branch ? (
+        <span className="min-w-0 truncate font-mono text-mono-id" title={branch}>
+          {branch}
         </span>
       ) : null}
       {onOpenFull ? (
@@ -42,7 +54,7 @@ function MemberRuntime({
   );
 }
 
-export function MemberDetail({ title, subtitle, updates, current }: MemberDetailProps) {
+export function MemberDetail({ title, subtitle, updates, evidence, current }: MemberDetailProps) {
   return (
     <>
       <div className="flex min-w-0 flex-col gap-3">
@@ -63,7 +75,13 @@ export function MemberDetail({ title, subtitle, updates, current }: MemberDetail
         {subtitle ? (
           <p className="m-0 text-small-body text-fg [overflow-wrap:anywhere]">{subtitle}</p>
         ) : null}
-        {current ? <MemberRuntime facts={current.facts} onOpenFull={current.onOpenFull} /> : null}
+        {current ? (
+          <MemberRuntime
+            facts={current.facts}
+            evidence={evidence}
+            onOpenFull={current.onOpenFull}
+          />
+        ) : null}
       </div>
       {current?.activity}
       {updates ? (
