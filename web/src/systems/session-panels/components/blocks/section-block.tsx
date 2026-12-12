@@ -7,6 +7,9 @@ import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { panelSignalTone } from "../../lib/panel-format";
 import { panelNoticeGlyph } from "../../lib/panel-viz-status";
 import type { PanelBlock } from "../../types";
+import { assignmentTotals } from "../overview/assignment-counts";
+import { AssignmentLinks, AssignmentSummary } from "../overview/assignment-summary";
+import { WorkProgressContext, WorkViewsContext } from "../overview/work-views";
 
 /** The `(?)` beside a section title: the section's `hint`. */
 function SectionHelp({ block }: { block: PanelBlock }) {
@@ -116,40 +119,110 @@ function DisclosureSection({ block, framed }: { block: PanelBlock; framed: boole
   );
 }
 
+type SectionKind = "assignments" | "group" | "plain";
+
+function sectionKind(id: string | undefined, depth: number): SectionKind {
+  if (depth === 0 && id === "assignments") return "assignments";
+  if (depth === 1 && id?.startsWith("group-")) return "group";
+  return "plain";
+}
+
+function PlainSectionHeading({
+  block,
+  kind,
+  total,
+  collapsed,
+  onToggle,
+}: {
+  block: PanelBlock;
+  kind: SectionKind;
+  total?: number;
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
+  if (!block.title) return null;
+  const assignments = kind === "assignments";
+  const group = kind === "group";
+  return (
+    <div className="flex items-center gap-1">
+      <button
+        aria-expanded={!collapsed}
+        className="group flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left outline-none focus-visible:shadow-focus-ring"
+        onClick={onToggle}
+        type="button"
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 shrink-0 text-subtle transition-transform duration-fast ease-out motion-reduce:transition-none",
+            !collapsed && "rotate-90"
+          )}
+        />
+        {assignments || group ? (
+          <span
+            className={cn(
+              "min-w-0 text-small-body font-medium text-fg-strong [overflow-wrap:anywhere]",
+              assignments && "text-item-title font-semibold"
+            )}
+          >
+            {block.title}
+          </span>
+        ) : (
+          <Eyebrow className="text-muted-foreground group-hover:text-fg">{block.title}</Eyebrow>
+        )}
+        {total !== undefined ? (
+          <span className="text-meta text-muted-foreground tabular-nums">
+            {total.toLocaleString()}
+          </span>
+        ) : null}
+        {block.subtitle ? (
+          <span
+            className={cn(
+              "ml-auto text-micro text-subtle",
+              group && "text-right text-meta text-muted-foreground tabular-nums"
+            )}
+          >
+            {block.subtitle}
+          </span>
+        ) : null}
+      </button>
+      <SectionHelp block={block} />
+      {assignments ? <AssignmentLinks /> : null}
+    </div>
+  );
+}
+
 /** A titled section with a flat hairline heading that folds its children. */
 function PlainSection({ block }: { block: PanelBlock }) {
   const [collapsed, setCollapsed] = useState(Boolean(block.collapsed));
+  const views = use(WorkViewsContext);
+  const { depth } = use(PanelSectionContext);
+  const kind = views ? sectionKind(block.id, depth) : "plain";
+  const assignments = kind === "assignments";
+  const group = kind === "group";
+  const totals = assignments ? assignmentTotals(block) : null;
   return (
     <section
-      className="flex min-w-0 flex-col gap-1.5 border-t border-line-soft pt-2.5 first:border-t-0 first:pt-0"
+      className={cn(
+        "flex min-w-0 flex-col gap-1.5 border-t border-line-soft pt-2.5 first:border-t-0 first:pt-0",
+        assignments && "gap-3 pt-4",
+        group && "gap-2 pt-3"
+      )}
       data-slot="panel-section-block"
     >
-      {block.title ? (
-        <div className="flex items-center gap-1">
-          <button
-            aria-expanded={!collapsed}
-            className="group flex min-w-0 flex-1 items-center gap-1.5 rounded-sm text-left outline-none focus-visible:shadow-focus-ring"
-            onClick={() => setCollapsed(previous => !previous)}
-            type="button"
-          >
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                "size-3.5 shrink-0 text-subtle transition-transform duration-fast ease-out motion-reduce:transition-none",
-                !collapsed && "rotate-90"
-              )}
-            />
-            <Eyebrow className="text-muted-foreground group-hover:text-fg">{block.title}</Eyebrow>
-            {block.subtitle ? (
-              <span className="ml-auto text-micro text-subtle">{block.subtitle}</span>
-            ) : null}
-          </button>
-          <SectionHelp block={block} />
-        </div>
-      ) : null}
+      <PlainSectionHeading
+        block={block}
+        kind={kind}
+        total={totals?.total}
+        collapsed={collapsed}
+        onToggle={() => setCollapsed(previous => !previous)}
+      />
       {collapsed ? null : (
-        <div className="flex min-w-0 flex-col gap-2">
-          <SectionChildren block={block} card={false} />
+        <div className={cn("flex min-w-0 flex-col gap-2", assignments && "gap-4")}>
+          {totals ? <AssignmentSummary counts={totals} /> : null}
+          <WorkProgressContext value={group ? "assignment" : null}>
+            <SectionChildren block={block} card={false} />
+          </WorkProgressContext>
         </div>
       )}
     </section>

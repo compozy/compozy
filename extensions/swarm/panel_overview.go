@@ -21,9 +21,9 @@ func panelOverview(r statusResult, attention swarmAttention) []contracts.PanelBl
 	case r.State != stateFinished:
 		blocks = append(blocks, panel.Text(contracts.PanelBlock{Text: "Nothing needs your input right now."}))
 	}
-	if waiting := waitingChain(r.Members); r.State != stateFinished && len(waiting) > 0 {
+	if waiting := waitingChain(r); len(waiting) > 0 {
 		blocks = append(blocks, panel.List(contracts.PanelBlock{
-			ID: "waiting-chain", Groups: []contracts.PanelRowGroup{{
+			ID: waitingChainID, Groups: []contracts.PanelRowGroup{{
 				Title: "Waiting on another member", Count: len(waiting), Rows: waiting,
 			}},
 		}))
@@ -31,9 +31,13 @@ func panelOverview(r statusResult, attention swarmAttention) []contracts.PanelBl
 	return append(blocks, assignmentGroups(r))
 }
 
-func waitingChain(members []memberSummary) []contracts.PanelRow {
+func waitingChain(r statusResult) []contracts.PanelRow {
+	if r.State == stateFinished {
+		return nil
+	}
+	cycles := waitCycles(r.Members)
 	var rows []contracts.PanelRow
-	for _, member := range members {
+	for _, member := range r.Members {
 		if len(member.BlockedOn) == 0 {
 			continue
 		}
@@ -42,6 +46,7 @@ func waitingChain(members []memberSummary) []contracts.PanelRow {
 			Title:     member.Name,
 			Subtitle:  "waits on " + strings.Join(member.BlockedOn, ", "),
 			SessionID: member.SessionID,
+			Detail:    waitEvidence(member, cycles[member.Name]),
 		})
 	}
 	return rows
