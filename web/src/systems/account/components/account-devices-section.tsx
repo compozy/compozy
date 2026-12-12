@@ -92,7 +92,7 @@ export function AccountDevicesSection({
               />
             </ListingRow.Icon>
 
-            <ListingRow.Main>
+            <ListingRow.Main className="@max-2xl/listing-row:col-span-2">
               <ListingRow.Name className="flex-wrap gap-y-1">
                 <ListingRow.Title className="wrap-anywhere whitespace-normal">
                   {device.name}
@@ -127,7 +127,7 @@ export function AccountDevicesSection({
               </ListingRow.Meta>
             </ListingRow.Main>
 
-            <ListingRow.Trail>
+            <ListingRow.Trail className="min-w-0 justify-end @max-2xl/listing-row:col-span-full">
               {device.thisDevice ? (
                 <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
                   {renameButton}
