@@ -177,9 +177,9 @@ func (s *SessionDB) prepareFoldedEntry(
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	fold, _ := cached.fold.(*transcript.EntryFold)
+	fold, ok := cached.fold.(*transcript.EntryFold)
 	useDecoded := len(addedDecoded) == len(added)
-	if fold == nil {
+	if !ok || fold == nil {
 		var merged []store.SessionEvent
 		fold, merged, err = s.restorePartFold(ctx, tx, identity, added)
 		if err != nil {
@@ -223,8 +223,8 @@ func (s *SessionDB) prepareSurfaceEntry(
 	if err != nil {
 		return nil, err
 	}
-	fold, _ := cached.fold.(*transcript.SurfaceFold)
-	if fold == nil {
+	fold, ok := cached.fold.(*transcript.SurfaceFold)
+	if !ok || fold == nil {
 		// A cache miss rebuilds the fold from the durable history of the entry
 		// and folds the appended messages with it.
 		fold, err = s.restoreSurfaceFold(ctx, tx, identity, added)
