@@ -6,12 +6,12 @@ import { Command, CommandInput } from "@compozy/ui";
 import { CenteredSurface } from "@/storybook/story-layout";
 import { storyAgentNames } from "@/storybook/fintech-scenario";
 import { agentFixtures } from "@/systems/agent/mocks";
+import { withStoryAgentCategories } from "@/systems/agent/mocks/agent-command-fixtures";
 import type { AgentPayload } from "@/systems/agent/types";
 
 import { AgentCommandSelect } from "../agent-command-select";
 import { AgentCommandMultiSelect } from "../agent-command-multi-select";
 import { AgentCommandList } from "../agent-command-list";
-import { withStoryAgentCategories } from "./agent-command-fixtures";
 
 const categorizedAgents: AgentPayload[] = withStoryAgentCategories(agentFixtures);
 
