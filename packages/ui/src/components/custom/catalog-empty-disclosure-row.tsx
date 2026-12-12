@@ -77,8 +77,7 @@ export function CatalogEmptyDisclosureRow({
             <ChevronRight
               aria-hidden="true"
               className={cn(
-                "mt-1 size-3 text-muted-foreground app-motion-safe:transition-transform duration-base ease-out",
-                "motion-reduce:transition-none",
+                "mt-1 size-3 text-muted-foreground app-motion-safe:transition-transform app-motion-safe:duration-base ease-out",
                 "group-data-panel-open/collapsible-trigger:rotate-90"
               )}
             />
@@ -112,7 +111,7 @@ export function CatalogEmptyDisclosureRow({
         <CollapsibleContent
           className={cn(
             "h-(--collapsible-panel-height) overflow-hidden",
-            "app-motion-safe:transition-[height] duration-slow ease-out",
+            "app-motion-safe:transition-[height] app-motion-safe:duration-slow ease-out",
             "data-ending-style:h-0 data-starting-style:h-0"
           )}
         >
