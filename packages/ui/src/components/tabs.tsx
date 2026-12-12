@@ -27,7 +27,7 @@ function TabsList({ activateOnFocus = true, className, ...props }: TabsPrimitive
       data-slot="tabs-list"
       activateOnFocus={activateOnFocus}
       className={cn(
-        "group/tabs-list inline-flex min-w-0 items-center gap-1 border-b border-line group-data-[orientation=horizontal]/tabs:h-tabs-list group-data-[orientation=horizontal]/tabs:overflow-x-auto group-data-[orientation=horizontal]/tabs:overflow-y-hidden group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col group-data-[orientation=vertical]/tabs:border-b-0 group-data-[orientation=vertical]/tabs:border-r",
+        "group/tabs-list inline-flex min-w-0 items-center gap-1 border-b border-line data-[orientation=horizontal]:h-tabs-list data-[orientation=horizontal]:overflow-x-auto data-[orientation=horizontal]:overflow-y-hidden data-[orientation=vertical]:h-fit data-[orientation=vertical]:flex-col data-[orientation=vertical]:border-b-0 data-[orientation=vertical]:border-r",
         className
       )}
       {...props}
@@ -66,9 +66,9 @@ function TabsTrigger({
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "group/tab relative inline-flex h-full shrink-0 items-center gap-1.5 px-2 text-body font-medium tracking-body whitespace-nowrap text-muted-foreground transition-colors duration-base ease-out hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-inset group-data-[orientation=vertical]/tabs:min-h-8 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/tab relative inline-flex h-full shrink-0 items-center gap-1.5 px-2 text-body font-medium tracking-body whitespace-nowrap text-muted-foreground transition-colors duration-base ease-out hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-inset data-[orientation=vertical]:min-h-8 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         "data-active:bg-transparent data-active:text-fg-strong",
-        "after:absolute after:bg-fg-strong after:opacity-0 after:transition-[opacity,scale] after:duration-base after:ease-out motion-reduce:after:transition-none group-data-[orientation=horizontal]/tabs:after:scale-x-75 group-data-[orientation=vertical]/tabs:after:scale-y-75 group-data-[orientation=horizontal]/tabs:after:right-0 group-data-[orientation=horizontal]/tabs:after:bottom-0 group-data-[orientation=horizontal]/tabs:after:left-0 group-data-[orientation=horizontal]/tabs:after:h-tab-underline group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-px group-data-[orientation=vertical]/tabs:after:w-(--height-tab-underline) data-active:after:opacity-100 group-data-[orientation=horizontal]/tabs:data-active:after:scale-x-100 group-data-[orientation=vertical]/tabs:data-active:after:scale-y-100",
+        "after:absolute after:bg-fg-strong after:opacity-0 after:transition-[opacity,scale] after:duration-base after:ease-out motion-reduce:after:transition-none motion-safe:data-[orientation=horizontal]:not-data-active:after:scale-x-75 motion-safe:data-[orientation=vertical]:not-data-active:after:scale-y-75 data-[orientation=horizontal]:after:right-0 data-[orientation=horizontal]:after:bottom-0 data-[orientation=horizontal]:after:left-0 data-[orientation=horizontal]:after:h-tab-underline data-[orientation=vertical]:after:inset-y-0 data-[orientation=vertical]:after:-right-px data-[orientation=vertical]:after:w-(--height-tab-underline) data-active:after:opacity-100",
         className
       )}
       {...props}
