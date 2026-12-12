@@ -366,14 +366,7 @@ function withBoundedTranscriptHead(
 ): SessionTranscriptData {
   const headLimit = Math.max(1, head.limit);
   const headSplit = Math.max(0, head.entries.length - headLimit);
-  // Without overflow, only the head changes. Leave mismatched page parameters
-  // to the repair path below.
-  if (headSplit === 0 && data?.pages[0] && data.pageParams.length === data.pages.length) {
-    const pages = data.pages.slice();
-    pages[0] = head;
-    return { pages, pageParams: data.pageParams };
-  }
-
+  // Within the limit (the common live delta) the head keeps its entries array.
   let overflow = headSplit === 0 ? [] : head.entries.slice(0, headSplit);
   const boundedHead = headSplit === 0 ? head : { ...head, entries: head.entries.slice(headSplit) };
   const existingHistory = data?.pages.slice(1) ?? [];

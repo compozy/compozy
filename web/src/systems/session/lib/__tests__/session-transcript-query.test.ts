@@ -168,9 +168,7 @@ describe("session transcript presentation", () => {
     ]);
   });
 
-  // The transcript cache can share pagination across a full head revision only
-  // when every loaded page already has a matching parameter.
-  it("keeps loaded pages stable and repairs mismatched page parameters on a tail revision", () => {
+  it("preserves history and aligns page parameters when a tail revision advances the cursor", () => {
     const older = { ...transcriptData([entry(1, 1, "older").message]).pages[0]!, limit: 1 };
     const head = {
       ...older,
@@ -200,11 +198,11 @@ describe("session transcript presentation", () => {
 
     const current = revise(single);
     expect(current.pages).toEqual([{ ...head, cursor: 4, entries: [revision], max_sequence: 3 }]);
-    expect(current.pageParams).toBe(single.pageParams);
+    expect(current.pageParams).toStrictEqual([undefined]);
     const paged = revise(loaded);
     expect(paged.pages).toEqual([current.pages[0], older]);
     expect(paged.pages[1]).toBe(older);
-    expect(paged.pageParams).toBe(loaded.pageParams);
+    expect(paged.pageParams).toStrictEqual(loaded.pageParams);
 
     const short = revise({ ...loaded, pageParams: single.pageParams });
     const long = revise({ ...single, pageParams: loaded.pageParams });
