@@ -86,7 +86,7 @@ export function SessionVaultPanel({
                   Vault secret
                 </ItemTitle>
                 <ItemDescription
-                  className="block min-w-0 truncate font-mono text-eyebrow text-faint"
+                  className="min-w-0 line-clamp-none wrap-anywhere font-mono text-eyebrow text-faint"
                   data-testid="session-inspector-vault-ref"
                   title={secret.ref}
                 >

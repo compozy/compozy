@@ -90,17 +90,21 @@ function TreeHeader({
 }) {
   const root = bridge.root.status === "ready" ? bridge.root.root : null;
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-b border-line-soft px-2 py-2">
-      <div className="flex min-w-0 items-center gap-1.5">
+    <div className="@container/file-tree-head flex shrink-0 flex-col gap-1.5 border-b border-line-soft px-2 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
         <p
-          className="min-w-0 flex-1 truncate text-xs font-medium text-fg"
+          className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs font-medium text-fg @max-[14rem]/file-tree-head:basis-full"
           data-testid="files-root-name"
         >
-          {root?.name ?? ""}
+          <span className="truncate" title={root?.name}>
+            {root?.name ?? ""}
+          </span>
           {root?.branch ? (
-            <span className="ml-1.5 inline-flex items-center gap-1 font-normal text-muted-foreground">
-              <GitBranch aria-hidden className="size-3" />
-              {root.branch}
+            <span className="inline-flex min-w-0 items-center gap-1 font-normal text-muted-foreground">
+              <GitBranch aria-hidden className="size-3 shrink-0" />
+              <span className="truncate" title={root.branch}>
+                {root.branch}
+              </span>
             </span>
           ) : null}
         </p>

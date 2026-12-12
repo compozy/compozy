@@ -95,3 +95,8 @@ In a 320px pane, scroll a wide CSV horizontally and down. Row numbers and the he
 visible and match each cell. Open a notebook in the same pane. The prompt sits above the code,
 markdown uses the pane width, and long code scrolls inside its cell. Widen the pane and check that
 prompts return to the gutter and saved output stays with the matching cell.
+
+Reduce the tree to its minimum width. Read the project and branch on separate lines and reach the
+tree actions. In the root picker check a long worktree branch. Use Go to file in a short pane with
+two identically named recent files from different folders. Read the parent paths and navigate to
+the last result with the keyboard. Check narrow Markdown and Mermaid previews use the available width.
