@@ -31,7 +31,13 @@ const widerDecisionActions = {
   submit: fn(),
 };
 
-function WiderDecisionCanvas() {
+function WiderDecisionCanvas({
+  pending = false,
+  error = null,
+}: {
+  pending?: boolean;
+  error?: string | null;
+}) {
   return (
     <>
       <Canvas />
@@ -43,8 +49,8 @@ function WiderDecisionCanvas() {
           scope: "agent",
           agentName: "claude-code",
         }}
-        error={null}
-        isPending={false}
+        error={error}
+        isPending={pending}
         onChange={widerDecisionActions.change}
         onOpenChange={widerDecisionActions.openChange}
         onSubmit={widerDecisionActions.submit}
@@ -128,4 +134,14 @@ export const Loading: Story = {
 export const WiderDecisionForm: Story = {
   args: {},
   render: () => <WiderDecisionCanvas />,
+};
+
+export const SavingRule: Story = {
+  args: {},
+  render: () => <WiderDecisionCanvas pending />,
+};
+
+export const RuleFailure: Story = {
+  args: {},
+  render: () => <WiderDecisionCanvas error="Couldn’t save this rule. The daemon is unavailable." />,
 };

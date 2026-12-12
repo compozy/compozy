@@ -98,7 +98,15 @@ describe("ToolApprovalGrantsSection", () => {
     expect(
       await screen.findByText("Reads in project ws_proto, profile p-target")
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId(`tool-approval-grant-revoke-${grant.id}`));
+    const revoke = screen.getByTestId(`tool-approval-grant-revoke-${grant.id}`);
+    expect(revoke).toHaveAccessibleDescription(
+      /Allowed.*Reads in project ws_proto, profile p-target/
+    );
+    fireEvent.click(revoke);
+    const confirmation = await screen.findByTestId(`${TEST_ID}-revoke`);
+    expect(confirmation).toHaveTextContent("User scope");
+    expect(confirmation).toHaveTextContent("Reads in project ws_proto, profile p-target");
+    expect(confirmation).not.toHaveTextContent("exact input");
     fireEvent.click(await screen.findByTestId(`${TEST_ID}-revoke-confirm`));
     await waitFor(() => expect(revokeScope).toBe("@user"));
     expect(revokedID).toBe(grant.id);
@@ -253,6 +261,33 @@ describe("ToolApprovalGrantsSection", () => {
 
     await waitFor(() => expect(screen.getByTestId(`${TEST_ID}-empty`)).toBeInTheDocument());
     expect(screen.getByTestId(`${TEST_ID}-set-open`)).toBeDisabled();
+  });
+
+  it("Should require an explicit decision when changing the rule scope by keyboard", async () => {
+    stubFetch([listHandler([])]);
+    renderSection();
+    await screen.findByTestId(`${TEST_ID}-empty`);
+    fireEvent.click(screen.getByTestId(`${TEST_ID}-set-open`));
+
+    const one = await screen.findByTestId("tool-approval-grant-scope-agent");
+    const every = screen.getByTestId("tool-approval-grant-scope-tool");
+    expect(one).toHaveAttribute("aria-checked", "false");
+    expect(every).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(one);
+    expect(screen.getByRole("textbox", { name: "Agent" })).toBeInTheDocument();
+    fireEvent.keyDown(one, { key: "ArrowRight" });
+
+    expect(every).toHaveFocus();
+    expect(every).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("textbox", { name: "Agent" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Tool" }), {
+      target: { value: "compozy__workspace_list" },
+    });
+    const submit = screen.getByTestId("tool-approval-grant-set-confirm");
+    expect(submit).toBeDisabled();
+    fireEvent.keyDown(screen.getByTestId("tool-approval-grant-decision-allow"), { key: "End" });
+    expect(screen.getByTestId("tool-approval-grant-decision-reject")).toHaveFocus();
+    expect(submit).toBeEnabled();
   });
 
   it("Should set an explicit agent-wide decision and render daemon truth", async () => {
