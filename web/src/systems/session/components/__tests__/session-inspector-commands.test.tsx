@@ -163,6 +163,118 @@ describe("SessionInspector commands", () => {
     expect(screen.queryByTestId("session-command-receipt")).not.toBeInTheDocument();
   });
 
+  it("clears the previous receipt before a new attempt is refused", async () => {
+    mockJsonResponse(
+      {
+        session_id: session.id,
+        turn_id: "turn-9",
+        kind: "agent_command",
+        resolved_command: "compact",
+        advertised: true,
+        status: "accepted",
+      },
+      { status: 202 }
+    );
+    renderInspector(
+      catalog([
+        {
+          id: "agent:compact",
+          canonical_token: "/compact",
+          display_name: "/compact",
+          description: "Compact the conversation",
+          lane: "agent",
+          source: { kind: "acp", scope: "session" },
+          placements: ["standalone"],
+          available: true,
+        },
+      ])
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("session-command-receipt")).toHaveTextContent(
+        "Accepted · turn turn-9"
+      )
+    );
+
+    mockJsonResponse(
+      { code: "command_not_advertised", error: "session: command is not advertised" },
+      { status: 409 }
+    );
+    await user.click(screen.getByRole("button", { name: "Run" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("session-command-error")).toHaveTextContent(
+        "command is not advertised"
+      )
+    );
+    expect(screen.queryByTestId("session-command-receipt")).not.toBeInTheDocument();
+  });
+
+  it("records each started command's own result", async () => {
+    const responses = [
+      new Response(
+        JSON.stringify({
+          session_id: session.id,
+          turn_id: "turn-9",
+          kind: "agent_command",
+          resolved_command: "compact",
+          advertised: true,
+          status: "accepted",
+        }),
+        { status: 202, headers: { "Content-Type": "application/json" } }
+      ),
+      new Response(
+        JSON.stringify({
+          code: "command_not_advertised",
+          error: "session: command is not advertised",
+        }),
+        { status: 409, headers: { "Content-Type": "application/json" } }
+      ),
+    ];
+    vi.mocked(globalThis.fetch)
+      .mockImplementationOnce(() => Promise.resolve(responses[0]!))
+      .mockImplementationOnce(() => Promise.resolve(responses[1]!));
+    renderInspector(
+      catalog([
+        {
+          id: "agent:compact",
+          canonical_token: "/compact",
+          display_name: "/compact",
+          description: "Compact the conversation",
+          lane: "agent",
+          source: { kind: "acp", scope: "session" },
+          placements: ["standalone"],
+          available: true,
+        },
+        {
+          id: "agent:deploy",
+          canonical_token: "/deploy",
+          display_name: "/deploy",
+          description: "Deploy",
+          lane: "agent",
+          source: { kind: "acp", scope: "session" },
+          placements: ["standalone"],
+          available: true,
+        },
+      ])
+    );
+
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: "Run" })[0]!);
+    await user.click(screen.getAllByRole("button", { name: "Run" })[1]!);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("session-command-error")).toHaveTextContent(
+        "command is not advertised"
+      )
+    );
+    expect(screen.getByTestId("session-command-receipt")).toHaveTextContent(
+      "Accepted · turn turn-9"
+    );
+  });
+
   it("offers a confirmed opt-in when the agent did not advertise the command", async () => {
     mockJsonResponse(
       { code: "command_not_advertised", error: "session: command is not advertised" },

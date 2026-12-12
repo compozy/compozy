@@ -7,6 +7,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Eyebrow,
   FieldError,
   Input,
   Spinner,
@@ -153,9 +154,9 @@ function CommandRow({
     >
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="truncate font-mono text-mono-id text-fg">{command.canonical_token}</span>
-        <span className="ml-auto shrink-0 text-mono-id uppercase tracking-wide text-faint">
+        <Eyebrow className="ml-auto shrink-0 text-faint" variant="caps">
           {LANE_LABEL[command.lane] ?? command.lane}
-        </span>
+        </Eyebrow>
       </div>
       <CommandRowDetails
         args={args}
@@ -217,9 +218,9 @@ function SessionInspectorCommandsControl({
     <div className="flex flex-col gap-3" data-testid="session-inspector-commands">
       {sections.map(section => (
         <div className="flex flex-col gap-1.5" key={section.lane}>
-          <span className="text-mono-id uppercase tracking-wide text-faint">
+          <Eyebrow className="text-faint" variant="caps">
             {LANE_LABEL[section.lane] ?? section.lane}
-          </span>
+          </Eyebrow>
           <ul className="flex flex-col gap-1.5">
             {section.rows.map(command => (
               <CommandRow
@@ -230,10 +231,7 @@ function SessionInspectorCommandsControl({
                 onArgsChange={value => invocation.setArgs(command, value)}
                 onRun={() => invocation.run(command)}
                 onSendAnyway={() => invocation.setConfirming(command)}
-                pending={
-                  invocation.pending &&
-                  invocation.pendingName === command.canonical_token.replace(/^\//u, "")
-                }
+                pending={invocation.pendingTokens.has(command.canonical_token)}
                 receipt={invocation.receiptByToken[command.canonical_token]}
                 runnable={runnable}
                 unadvertised={invocation.refused?.id === command.id}
