@@ -35,10 +35,17 @@ Use Back twice to reach a missing page that keeps the desktop open. A remote foc
 and the previous load finishing must leave the second destination intact while it loads.
 Once the missing page settles, use the CLI to focus a different window in this browser.
 Its URL must replace the current entry once. Forward must still reach the next entry.
-`routing-coordinator.test.ts` controls the order of the two resolutions and checks the
-single replacement. It does not run a failing loader or exercise Forward in that case.
-A root loader error removes the desktop, and a slow navigation can show the shell skeleton.
-The live walk remains pending.
+
+`routing-coordinator.test.ts` uses TanStack Router with in-memory history to go Back from
+Settings through a loading Vault to `/vault/missing`. Focusing Vault while the missing
+page loads must leave the URL intact. Once the page settles, focusing Terminal must
+replace that entry exactly once. Forward must return to the original Vault entry and
+focus Vault. A separate test covers a stale entry key because the router can cancel the
+first navigation without reporting a resolution for it.
+
+The live walk remains pending. Confirm the desktop stays open and the “Page not found”
+toast appears in the browser. A slow navigation can show the shell skeleton. A root
+loader error removes the desktop and exercises a different path.
 
 In All projects, open Vault, launch a Terminal in a project, then open Settings. Go Back.
 Once Terminal has focus, delay the focus reply and use the window manager to reopen the

@@ -4,12 +4,14 @@
 // history write.
 // Owning layer: the sole URL ↔ window-manager bridge.
 import {
+  type AnyRouter,
   createMemoryHistory,
   createRootRoute,
   createRoute,
   createRouter,
   defaultParseSearch,
   redirect,
+  type RouterHistory,
 } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vitest";
 
@@ -304,6 +306,20 @@ function createCoordinator(initialWindows: readonly OsWindow[] = []) {
   };
 }
 
+function connectCoordinator(initialWindows: readonly OsWindow[], router: AnyRouter) {
+  const store = createStore(initialWindows);
+  const entries = new RoutingEntryLedger();
+  const history: RouterHistory = router.history;
+  const bridge = new RouterEntryBridge(
+    history,
+    route => `${route.pathname}${router.options.stringifySearch(route.search)}`
+  );
+  const disconnect = connectRouterEntries(router, bridge, entries);
+  const coordinator = new RoutingCoordinator(store, bridge.port, entries);
+  const currentKey = () => history.location.state.__TSR_key ?? null;
+  return { coordinator, store, currentKey, disconnect };
+}
+
 /**
  * The coordinator over the real router, history and bridge, with a navigation blocker registered
  * as a dirty agent editor's unsaved guard does. Session routes canonicalize with a same-path
@@ -340,15 +356,14 @@ function createBridgedCoordinator(
     ]),
     history: createMemoryHistory({ initialEntries: ["/vault"] }),
   });
-  const store = createStore(initialWindows);
-  const entries = new RoutingEntryLedger();
-  const bridge = new RouterEntryBridge(
-    router.history,
-    route => `${route.pathname}${router.options.stringifySearch(route.search)}`
-  );
   // As the mounted Transitioner does: the router loads each history change.
   const stopLoading = router.history.subscribe(() => void router.load());
-  const stopEntries = connectRouterEntries(router, bridge, entries);
+  const {
+    coordinator,
+    store,
+    currentKey,
+    disconnect: stopEntries,
+  } = connectCoordinator(initialWindows, router);
   const releaseBlocker = router.history.block({ blockerFn, enableBeforeUnload: false });
   // The key of every entry a push committed, so a test names a write after its redirect landed.
   const pushed: string[] = [];
@@ -356,8 +371,6 @@ function createBridgedCoordinator(
     const key = location.state.__TSR_key;
     if (action.type === "PUSH" && key !== undefined) pushed.push(key);
   });
-  const coordinator = new RoutingCoordinator(store, bridge.port, entries);
-  const currentKey = () => router.history.location.state.__TSR_key ?? null;
   return {
     coordinator,
     router,
@@ -1471,6 +1484,118 @@ describe("RoutingCoordinator", () => {
     coordinator.reportAuthoritativeState();
     expect(router.replace).toHaveBeenCalledExactlyOnceWith(vault.route);
     expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it("Should preserve Forward after two Back navigations reach a missing child", async () => {
+    const vault = windowFixture("vault", "/vault");
+    const terminal = windowFixture("terminal", "/terminal/term-a", "term-a");
+    const settings = windowFixture("settings", "/settings");
+    const missing = "/vault/missing";
+    const vaultStarted = createDeferred<void>();
+    const vaultReady = createDeferred<void>();
+    const appStarted = createDeferred<void>();
+    const appReady = createDeferred<void>();
+    const stayInApp = vi.fn();
+    const enterVault = vi.fn();
+    const root = createRootRoute();
+    const app = createRoute({
+      getParentRoute: () => root,
+      id: "_app",
+      beforeLoad: ({ location }) => {
+        if (location.pathname !== missing) return;
+        appStarted.resolve();
+        return appReady.promise;
+      },
+      notFoundComponent: () => null,
+      onStay: stayInApp,
+    });
+    const vaultRoute = createRoute({
+      getParentRoute: () => app,
+      path: "/vault",
+      loader: () => {
+        vaultStarted.resolve();
+        return vaultReady.promise;
+      },
+      onEnter: enterVault,
+    });
+    const history = createMemoryHistory({
+      initialEntries: [missing, vault.route.pathname, settings.route.pathname],
+    });
+    const router = createRouter({
+      history,
+      routeTree: root.addChildren([
+        app.addChildren([
+          vaultRoute,
+          createRoute({ getParentRoute: () => app, path: "/settings" }),
+          createRoute({ getParentRoute: () => app, path: "/terminal/$id" }),
+        ]),
+      ]),
+    });
+    const actions: string[] = [];
+    const loads: Promise<void>[] = [];
+    const stopLoading = history.subscribe(event => {
+      actions.push(event.action.type);
+      loads.push(router.load(event));
+    });
+    const { coordinator, store, currentKey, disconnect } = connectCoordinator(
+      [vault, terminal, settings],
+      router
+    );
+    try {
+      await router.load();
+      coordinator.reportRouteMatch(settings.route, currentKey());
+      coordinator.completeHydration();
+
+      history.back();
+      const vaultKey = currentKey();
+      await vaultStarted.promise;
+      history.back();
+      const missingKey = currentKey();
+      await appStarted.promise;
+
+      // The first navigation can wait for the second, even after its Vault request finishes.
+      vaultReady.resolve();
+      store.setAuthoritativeFocus(vault.id);
+      coordinator.reportAuthoritativeState();
+      expect(actions).toEqual(["BACK", "BACK"]);
+      expect(currentKey()).toBe(missingKey);
+      expect(history.location.pathname).toBe(missing);
+
+      appReady.resolve();
+      await Promise.all(loads);
+      expect(router.state.resolvedLocation).toMatchObject({
+        pathname: missing,
+        state: { __TSR_key: missingKey },
+      });
+      expect(stayInApp).toHaveBeenCalledWith(expect.objectContaining({ status: "success" }));
+      expect(enterVault).not.toHaveBeenCalled();
+      expect(actions).toEqual(["BACK", "BACK"]);
+
+      store.setAuthoritativeFocus(terminal.id);
+      coordinator.reportAuthoritativeState();
+      await Promise.all(loads);
+      expect(history.location.pathname).toBe(terminal.route.pathname);
+      coordinator.reportRouteMatch(terminal.route, currentKey());
+      coordinator.reportAuthoritativeState();
+      expect(actions).toEqual(["BACK", "BACK", "REPLACE"]);
+      expect(history.length).toBe(3);
+
+      history.forward();
+      await Promise.all(loads);
+      expect(currentKey()).toBe(vaultKey);
+      expect(history.location.pathname).toBe(vault.route.pathname);
+      expect(enterVault).toHaveBeenCalledOnce();
+      coordinator.reportRouteMatch(vault.route, currentKey());
+      await expect(store.openOrFocus.mock.results.at(-1)?.value.completion).resolves.toBe(true);
+      expect(store.getState().focusedId).toBe(vault.id);
+      expect(actions).toEqual(["BACK", "BACK", "REPLACE", "FORWARD"]);
+    } finally {
+      vaultReady.resolve();
+      appReady.resolve();
+      stopLoading();
+      disconnect();
+      await Promise.all(loads);
+    }
   });
 
   it.each(["before", "after"] as const)(
