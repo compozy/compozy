@@ -2466,6 +2466,62 @@ func TestSessionClarifyAnswerRendersTheChoiceSet(t *testing.T) {
 	}
 }
 
+func TestSessionClarifyAnswerSendsAChoiceSetWithCompanionText(t *testing.T) {
+	t.Parallel()
+
+	deps := newWorkspaceTestDeps(t, &stubClient{
+		answerSessionClarificationFn: func(
+			_ context.Context,
+			sessionID string,
+			requestID string,
+			request ClarificationAnswerRequest,
+		) (ClarificationAnswerRecord, error) {
+			if sessionID != "sess-1" || requestID != "req-1" {
+				t.Fatalf("answer target = %q/%q, want sess-1/req-1", sessionID, requestID)
+			}
+			if request.ChoiceIndex != nil || !slices.Equal(request.ChoiceIndices, []int{0, 2}) {
+				t.Fatalf("answer request = %#v, want zero-based indices [0 2]", request)
+			}
+			if request.Text != "and the docs" {
+				t.Fatalf("answer text = %q, want the companion text", request.Text)
+			}
+			return ClarificationAnswerRecord{
+				ChoiceIndices:  []int{0, 2},
+				Text:           "and the docs",
+				Outcome:        "answered",
+				RequestID:      requestID,
+				ResolvedAnswer: "One, Three\nand the docs",
+			}, nil
+		},
+	})
+
+	stdout, _, err := executeRootCommand(
+		t,
+		deps,
+		"session",
+		sessionClarifyCommandUse,
+		"answer",
+		"sess-1",
+		"req-1",
+		"--choices",
+		"1,3",
+		"--text",
+		"and the docs",
+		"-o",
+		"json",
+	)
+	if err != nil {
+		t.Fatalf("executeRootCommand(session clarify answer) error = %v", err)
+	}
+	var got ClarificationAnswerRecord
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("json.Unmarshal(session clarify answer) error = %v", err)
+	}
+	if !slices.Equal(got.ChoiceIndices, []int{0, 2}) || got.Text != "and the docs" {
+		t.Fatalf("clarification answer = %#v, want the marked set with its companion", got)
+	}
+}
+
 func TestSessionClarifyAnswerRequiresExactlyOneAnswerFlag(t *testing.T) {
 	t.Parallel()
 
@@ -2481,12 +2537,12 @@ func TestSessionClarifyAnswerRequiresExactlyOneAnswerFlag(t *testing.T) {
 		{
 			name:    "Should reject both answer forms",
 			args:    []string{"--choice", "1", "--text", "staging"},
-			wantErr: "exactly one of --choice, --choices or --text is required",
+			wantErr: "--choice cannot be combined with --choices or --text",
 		},
 		{
 			name:    "Should reject a choice set together with a single choice",
 			args:    []string{"--choice", "1", "--choices", "1,2"},
-			wantErr: "exactly one of --choice, --choices or --text is required",
+			wantErr: "--choice cannot be combined with --choices or --text",
 		},
 		{
 			name:    "Should reject a zero choice",
@@ -2506,6 +2562,11 @@ func TestSessionClarifyAnswerRequiresExactlyOneAnswerFlag(t *testing.T) {
 		{
 			name:    "Should reject blank text",
 			args:    []string{"--text", "   "},
+			wantErr: "--text cannot be blank",
+		},
+		{
+			name:    "Should reject blank companion text with a choice set",
+			args:    []string{"--choices", "1,2", "--text", "   "},
 			wantErr: "--text cannot be blank",
 		},
 	}

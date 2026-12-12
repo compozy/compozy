@@ -62,6 +62,9 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
   # Answer a multiple question with a set of choices
   compozy session clarify answer sess_123 req_123 --choices 1,3,5
 
+  # Answer a multiple question with a set of choices and a note
+  compozy session clarify answer sess_123 req_123 --choices 1,3 --text "and the docs"
+
   # Answer a free-text question
   compozy session clarify answer sess_123 req_123 --text "Use the staging workspace"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -105,13 +108,12 @@ func sessionClarificationAnswerRequest(
 	hasChoice := cmd.Flags().Changed(sessionClarifyChoiceFlag)
 	hasChoices := cmd.Flags().Changed(sessionClarifyChoicesFlag)
 	hasText := cmd.Flags().Changed(sessionClarifyTextFlag)
-	shapes := 0
-	for _, present := range []bool{hasChoice, hasChoices, hasText} {
-		if present {
-			shapes++
-		}
+	if hasChoice && (hasChoices || hasText) {
+		return ClarificationAnswerRequest{}, errors.New(
+			"cli: --choice cannot be combined with --choices or --text",
+		)
 	}
-	if shapes != 1 {
+	if !hasChoice && !hasChoices && !hasText {
 		return ClarificationAnswerRequest{}, errors.New(
 			"cli: exactly one of --choice, --choices or --text is required",
 		)
@@ -128,7 +130,17 @@ func sessionClarificationAnswerRequest(
 		if err != nil {
 			return ClarificationAnswerRequest{}, err
 		}
-		return ClarificationAnswerRequest{ChoiceIndices: indices}, nil
+		request := ClarificationAnswerRequest{ChoiceIndices: indices}
+		// A multiple question accepts a marked set with a free-text companion.
+		// The daemon enforces the question's own ChoicesOnly rule.
+		if hasText {
+			trimmed := strings.TrimSpace(text)
+			if trimmed == "" {
+				return ClarificationAnswerRequest{}, errors.New("cli: --text cannot be blank")
+			}
+			request.Text = trimmed
+		}
+		return request, nil
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -150,7 +162,7 @@ func parseClarifyChoiceSet(raw string) ([]int, error) {
 		}
 		choice, err := strconv.Atoi(part)
 		if err != nil {
-			return nil, fmt.Errorf("cli: --choices values must be numbers: %q", part)
+			return nil, fmt.Errorf("cli: --choices values must be numbers: %q: %w", part, err)
 		}
 		if choice < 1 {
 			return nil, errors.New("cli: --choices values are one-based and must be at least 1")

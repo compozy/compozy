@@ -21,8 +21,9 @@
   fields without `oneOf` remain unsupported.
 - **Extension SDK and CLI.** `clarify/ask` and the Go SDK accept `multiple` and return
   `choice_indices`. `compozy session clarify answer --choices 1,3,5` answers a multiple question
-  with one-based presentation converted to zero-based indices; `--choice`, `--choices` and
-  `--text` are mutually exclusive. `make cli-docs` regenerates the CLI reference.
+  with one-based presentation converted to zero-based indices, and `--choices` accepts a `--text`
+  companion for a question that allows free text; `--choice` stays mutually exclusive with both.
+  `make cli-docs` regenerates the CLI reference.
 - **Workspace isolation, config, and storage.** No config key, hook, or SQLite schema changes. The
   restart-durable attention payload gains optional `choices_only`/`multiple` flags so a rebuilt
   orphan request validates the same answer shape, and optional `answer_indices`/`answer_text` so

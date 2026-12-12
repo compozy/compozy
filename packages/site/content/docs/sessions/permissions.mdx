@@ -476,12 +476,13 @@ select "Something else…" to enter a custom answer. A choices-only question acc
 choices; the pending response reports this as `choices_only`, and a multiple question reports
 its mode as `multiple`. The HTTP/UDS wire uses a zero-based `choice_index` for a single choice
 and a non-empty `choice_indices` set for a multiple question; the CLI presents one-based choice
-numbers:
+numbers. A multiple question that allows free text also accepts the set together with a note:
 
 ```bash
 compozy session clarify pending <session-id> -o json
 compozy session clarify answer <session-id> <request-id> --choice 1 -o json
 compozy session clarify answer <session-id> <request-id> --choices 1,3,5 -o json
+compozy session clarify answer <session-id> <request-id> --choices 1,3 --text "and the docs" -o json
 compozy session clarify answer <session-id> <request-id> --text "Use staging" -o json
 ```
 
