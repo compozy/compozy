@@ -77,48 +77,50 @@ function MarketplaceInstalledTrailControls({
         </span>
       ) : null}
       <MarketplaceInstalledUpdate item={item} pending={pending} onUpdate={onUpdate} />
-      <span aria-hidden="true" className="w-6 text-right text-eyebrow text-subtle">
-        {extension.enabled ? "On" : "Off"}
-      </span>
-      <Switch
-        aria-label={
-          isDevOverlay ? `Turn on ${name} · managed on the published extension` : `Enable ${name}`
-        }
-        checked={extension.enabled}
-        data-testid={`marketplace-installed-switch-${extension.name}`}
-        disabled={pending || isDevOverlay}
-        onCheckedChange={checked => onToggleEnabled(item, checked)}
-        size="sm"
-      />
-      <DropdownMenu onOpenChange={onMenuOpenChange}>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              aria-haspopup="menu"
-              aria-label={`More for ${name}`}
-              data-testid={`marketplace-installed-more-${extension.name}`}
-              disabled={pending}
-              size="icon-sm"
-              type="button"
-              variant="quiet"
-            />
+      <div className="flex shrink-0 items-center gap-3">
+        <span aria-hidden="true" className="w-6 text-right text-eyebrow text-subtle">
+          {extension.enabled ? "On" : "Off"}
+        </span>
+        <Switch
+          aria-label={
+            isDevOverlay ? `Turn on ${name} · managed on the published extension` : `Enable ${name}`
           }
-        >
-          <MoreHorizontal aria-hidden="true" className="size-3.5" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem render={<Link {...detailLink} />}>View details</DropdownMenuItem>
-          {menuItems}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            className="text-destructive"
-            data-testid={`marketplace-installed-remove-${extension.name}`}
-            onClick={() => setRemoving(true)}
+          checked={extension.enabled}
+          data-testid={`marketplace-installed-switch-${extension.name}`}
+          disabled={pending || isDevOverlay}
+          onCheckedChange={checked => onToggleEnabled(item, checked)}
+          size="sm"
+        />
+        <DropdownMenu onOpenChange={onMenuOpenChange}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                aria-haspopup="menu"
+                aria-label={`More for ${name}`}
+                data-testid={`marketplace-installed-more-${extension.name}`}
+                disabled={pending}
+                size="icon-sm"
+                type="button"
+                variant="quiet"
+              />
+            }
           >
-            {isDevOverlay ? "Unlink local copy…" : "Remove…"}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <MoreHorizontal aria-hidden="true" className="size-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem render={<Link {...detailLink} />}>View details</DropdownMenuItem>
+            {menuItems}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="text-destructive"
+              data-testid={`marketplace-installed-remove-${extension.name}`}
+              onClick={() => setRemoving(true)}
+            >
+              {isDevOverlay ? "Unlink local copy…" : "Remove…"}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
       <RemoveExtensionDialog
         canRemovePermanently
         extension={extension}

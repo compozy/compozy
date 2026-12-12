@@ -40,13 +40,13 @@ function CardName({
   return (
     <button
       {...preload}
-      className="min-w-0 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring"
+      className="min-w-0 max-w-full text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring"
       data-testid={`agent-fleet-row-link-${member.name}`}
       onClick={() => onOpen(member)}
       title={title || undefined}
       type="button"
     >
-      <CatalogCard.Title className="line-clamp-1 whitespace-normal">
+      <CatalogCard.Title className="line-clamp-2 whitespace-normal wrap-anywhere">
         {member.label}
       </CatalogCard.Title>
     </button>
@@ -91,8 +91,8 @@ export function AgentAlwaysOnCard({
           state={agentOverallState(member)}
           surfaceClassName="ring-card"
         />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <CardName
               member={member}
               onOpen={actions.onOpen}
@@ -138,7 +138,7 @@ export function AgentOnDemandCard({
           surfaceClassName="ring-card"
         />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <CardName member={member} onOpen={actions.onOpen} onPreload={actions.onPreload} />
             <AgentFlags member={member} />
           </div>
@@ -147,8 +147,10 @@ export function AgentOnDemandCard({
           </CatalogCard.Description>
         </div>
       </div>
-      <CatalogCard.Actions className="relative z-1 mt-auto justify-between">
-        <span className="min-w-0 truncate text-eyebrow text-subtle">{agentUsageLine(member)}</span>
+      <CatalogCard.Actions className="relative z-1 mt-auto flex-nowrap justify-between">
+        <span className="min-w-0 text-eyebrow text-pretty text-muted-foreground tabular-nums">
+          {agentUsageLine(member)}
+        </span>
         <AgentFleetNewSessionButton
           agentName={member.name}
           disabled={actions.newSessionDisabled}

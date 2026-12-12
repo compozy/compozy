@@ -129,3 +129,12 @@ Automated evidence: `TestInstanceActivity`, `TestAgentInstanceActivityReach`, an
 `agent-team-page.test.tsx`; interactive desktop CPU verification remains a separate release walk.
 
 qa-impact: 2026-11-13 #1653 unsaved agent edits on window commands. Instructions, Heartbeat, Memory, Permissions and the Tools panel keep unsaved edits that a command from outside the client or a project switch takes away, and an operator close asks first. Walk: Preconditions: an isolated lab from `eng-qa-bootstrap` running this build, two projects. With unsaved edits on an agent page, run `compozy window navigate --id <agents window> --pathname /agents`: the window shows the catalog with no question; open the same page again and the edits are there, unsaved. Repeat with `compozy window close --id <agents window>` and reopen the page. Switch to All projects (or the other project) and back: the edits are there, unsaved. Change the file through the CLI first, then Save the kept edits: the conflict choice shows (Keep mine / Use theirs), nothing is overwritten. With edits on Instructions, open `/agents/<name>/settings?section=instructions` in the same window: no question. Navigate the window to Memory: the question shows. Back from the page to the agent home, Keep editing: the address bar stays on the page and the next Back asks again.
+
+## Responsive inventory checks
+
+At a 512px Agents window width, press `/`, search for a teammate and switch between Rows and
+Cards. Keep the query and status filter in place. Tab through the search, filters, view buttons and
+row actions. Rows and Cards must keep their accessible names when only the icons fit. With several
+projects and a paused agent, confirm that the pause reason stays readable and that Add to a project
+or New session can be reached without opening the agent. Widen the window and check that activity
+charts line up and that on-demand rows leave no empty chart column.

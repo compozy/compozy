@@ -6,10 +6,10 @@ persona: Bruno
 journey: J-marketplace-acquisition
 expected: The installed shelf opens a flat local extension inventory independent of catalog pagination or availability. Rows show contents, enablement and overflow actions; the updates line and Update all preserve per-item results, including partial failure.
 entry_points: /marketplace/installed; Marketplace installed-count shelf
-qa_status: pass
+qa_status: untested
 bug_ids: [BUG-20260913-marketplace-installed-plugin-panic, BUG-20260913-marketplace-instance-mutation-scope, BUG-20260913-marketplace-workspace-dev-state]
 fix_status:
-retest_status: pass
+retest_status: pending
 fix_commits:
 evidence: docs/qa/evidence/2026-11-22-gh-1845-pr-a/screenshots
 last_report: docs/qa/reports/2026-11-22-gh-1845-pr-a-extension-inputs.md
@@ -128,3 +128,11 @@ labels, still-needs-setup on an empty save, inline and 422 `input_id` field erro
 plus "Restarted acme-tool", the daemon-environment toast, the OAuth server under the sign-in hint
 (action label "Sign in") and no secret prefill. The dev-overlay hide was not walked. Earlier
 contracts above were not re-walked.
+
+## Responsive inventory checks
+
+Narrow the Installed content area to 480px with an update and a server that needs authorization.
+Confirm the contents, scope and source wrap without covering the extension name. The On or Off word,
+switch and overflow menu stay together below the identity. Reach Authorize, Update, the switch and
+More by keyboard and by touch where available. None of those actions opens the row detail link.
+Compare the placement of the controls with the loading state, then widen to 960px.

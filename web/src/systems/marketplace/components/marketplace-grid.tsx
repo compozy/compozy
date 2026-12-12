@@ -69,7 +69,9 @@ function MarketplaceGridPlaceholder({ count = 6, className }: MarketplaceGridSke
               <SkeletonText className={card.description} />
             </CatalogCard.Description>
           </div>
-          <Skeleton className="h-button-sm w-16" />
+          <div className="flex justify-end" data-slot="marketplace-trail">
+            <Skeleton className="h-button-sm w-16" />
+          </div>
         </CatalogCardSkeleton>
       ))}
     </MarketplaceGrid>
