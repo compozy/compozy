@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
 
 import { StorySurface } from "@/storybook/story-layout";
 
@@ -25,7 +25,7 @@ const meta: Meta<typeof WorktreeExitProgress> = {
     },
   },
   render: args => (
-    <StorySurface className="flex items-center justify-center p-6">
+    <StorySurface className="flex w-[calc(100dvw-2rem)] max-w-xl items-center justify-center p-6">
       <WorktreeExitProgress {...args} />
     </StorySurface>
   ),
@@ -34,8 +34,21 @@ const meta: Meta<typeof WorktreeExitProgress> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+async function expectReportWidth({ canvasElement }: { canvasElement: HTMLElement }) {
+  const report = canvasElement.querySelector<HTMLElement>('[data-slot="worktree-exit-progress"]');
+  const host = report?.parentElement;
+  if (!report || !host) throw new Error("Missing worktree progress report");
+  const style = getComputedStyle(host);
+  const available =
+    host.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  await expect(report.clientWidth).toBeGreaterThanOrEqual(Math.min(288, available));
+  await expect(report.scrollWidth).toBeLessThanOrEqual(report.clientWidth);
+}
+
 /** VC-58 — the whole sequence is visible before any of it has run. */
 export const PhasesAnnounced: Story = {
+  tags: ["play-fn"],
+  play: expectReportWidth,
   args: { progress: exitProgressAnnouncedFixture, onCancel: fn(), onDismiss: fn() },
 };
 
@@ -59,5 +72,7 @@ export const MidChainFailure: Story = {
  * because the commit dialog has already closed.
  */
 export const HookFailure: Story = {
+  tags: ["play-fn"],
+  play: expectReportWidth,
   args: { progress: exitProgressHookFailureFixture, onDismiss: fn() },
 };

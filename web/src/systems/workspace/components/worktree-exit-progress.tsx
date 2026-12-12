@@ -62,7 +62,7 @@ export function WorktreeExitProgress({
 
   return (
     <div
-      className="flex min-w-[min(100%,--spacing(72))] flex-col gap-2 wrap-anywhere"
+      className="flex w-md min-w-0 max-w-full flex-col gap-2 wrap-anywhere"
       data-slot="worktree-exit-progress"
       data-status={progress.status}
     >
