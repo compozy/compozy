@@ -1,6 +1,7 @@
 "use client";
 
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
+import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -62,13 +63,17 @@ function TabsTrigger({
   liveLabel,
   ...props
 }: TabsTriggerProps) {
+  const reduced = useReducedMotionConfig();
   return (
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "group/tab relative inline-flex min-h-8 shrink-0 items-center gap-1.5 px-2 text-body font-medium tracking-body whitespace-nowrap text-muted-foreground transition-colors duration-base ease-out hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-inset data-[orientation=horizontal]:self-stretch data-[orientation=vertical]:h-full disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start has-data-[icon=inline-end]:pe-1 has-data-[icon=inline-start]:ps-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/tab relative inline-flex min-h-8 shrink-0 items-center gap-1.5 px-2 text-body font-medium tracking-body whitespace-nowrap text-muted-foreground hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-inset data-[orientation=horizontal]:self-stretch data-[orientation=vertical]:h-full disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start has-data-[icon=inline-end]:pe-1 has-data-[icon=inline-start]:ps-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         "data-active:bg-transparent data-active:text-fg-strong",
-        "after:absolute after:bg-fg-strong after:opacity-0 after:transition-[opacity,scale] after:duration-base after:ease-out motion-reduce:after:transition-none motion-safe:data-[orientation=horizontal]:not-data-active:after:scale-x-75 motion-safe:data-[orientation=vertical]:not-data-active:after:scale-y-75 data-[orientation=horizontal]:after:inset-x-0 data-[orientation=horizontal]:after:bottom-0 data-[orientation=horizontal]:after:h-tab-underline data-[orientation=vertical]:after:inset-y-0 data-[orientation=vertical]:after:-end-px data-[orientation=vertical]:after:w-(--height-tab-underline) data-active:after:opacity-100",
+        "after:absolute after:bg-fg-strong after:opacity-0 data-[orientation=horizontal]:after:inset-x-0 data-[orientation=horizontal]:after:bottom-0 data-[orientation=horizontal]:after:h-tab-underline data-[orientation=vertical]:after:inset-y-0 data-[orientation=vertical]:after:-end-px data-[orientation=vertical]:after:w-(--height-tab-underline) data-active:after:opacity-100",
+        reduced
+          ? "transition-none after:transition-none"
+          : "transition-colors duration-base ease-out after:transition-[opacity,scale] after:duration-base after:ease-out motion-reduce:after:transition-none app-motion-safe:data-[orientation=horizontal]:not-data-active:after:scale-x-75 app-motion-safe:data-[orientation=vertical]:not-data-active:after:scale-y-75",
         className
       )}
       {...props}

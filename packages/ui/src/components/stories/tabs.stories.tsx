@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { UIProvider } from "../custom/ui-provider";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../tabs";
 
 const meta: Meta<typeof Tabs> = {
@@ -160,6 +161,17 @@ export const Wrapped: Story = {
       ))}
     </Tabs>
   ),
+};
+
+export const ReducedMotion: Story = {
+  ...Default,
+  decorators: [
+    Story => (
+      <UIProvider reducedMotion="always">
+        <Story />
+      </UIProvider>
+    ),
+  ],
 };
 
 export const Vertical: Story = {
