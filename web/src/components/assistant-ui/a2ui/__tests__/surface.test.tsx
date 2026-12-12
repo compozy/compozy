@@ -624,6 +624,45 @@ describe("SessionSurfacePart", () => {
     expect(screen.getByRole("textbox", { name: "Extra" })).toHaveValue("");
   });
 
+  it("Should not clear the model when the server removes an unaddressable key", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["name", "text"] },
+      { id: "name", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    // The server model carries an empty key, which an incremental update
+    // cannot address on its own: it collapses into the parent path.
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({ components, data_model: { "": "old", name: "Ana" } })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Ana");
+    // The server drops the empty key. Replacing the root with the merged
+    // object keeps the addressable values instead of clearing the model.
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { name: "Ana" },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    // The unrelated value survives: a root replacement with null would have
+    // cleared the whole model and the operator's own edit with it.
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Ana");
+  });
+
   it("Should keep a newer submission identity when an earlier cancellation settles", async () => {
     let releaseCancel: (() => void) | undefined;
     vi.mocked(cancelQueuedSessionPrompt).mockImplementationOnce(

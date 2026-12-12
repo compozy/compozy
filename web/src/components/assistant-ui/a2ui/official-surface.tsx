@@ -101,6 +101,20 @@ function diffDataModel(
     const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
     for (const key of keys) {
       const childPath = path === "/" ? `/${escapePointer(key)}` : `${path}/${escapePointer(key)}`;
+      if (!isAddressableSegment(key)) {
+        // The segment cannot be addressed on its own: an empty segment
+        // collapses into the parent path and the forbidden ones throw inside
+        // the official core. The parent object is replaced instead, carrying
+        // the server's new value for this key and the local value elsewhere.
+        // A key the server removed is dropped from that replacement, because
+        // its own path cannot address the removal.
+        const childNext = Object.prototype.hasOwnProperty.call(next, key) ? next[key] : undefined;
+        updates.push({
+          path,
+          value: rebuildWithServerValue(local, next, previous, key, childNext),
+        });
+        return;
+      }
       if (!Object.prototype.hasOwnProperty.call(next, key)) {
         // The server removed the key; the official core reads a null leaf as a
         // deletion, so the leaf update carries the removal. An own property
@@ -110,17 +124,6 @@ function diffDataModel(
       }
       const childNext = next[key];
       const childPrevious = previous[key];
-      if (!isAddressableSegment(key)) {
-        // The segment cannot be addressed on its own: an empty segment
-        // collapses into the parent path and the forbidden ones throw inside
-        // the official core. The parent object is replaced instead, carrying
-        // the server's new value for this key and the local value elsewhere.
-        updates.push({
-          path,
-          value: rebuildWithServerValue(local, next, previous, key, childNext),
-        });
-        return;
-      }
       if (childNext === null && JSON.stringify(childPrevious) !== JSON.stringify(childNext)) {
         // An explicit null is a value, not a deletion: the official core reads
         // a null leaf as a deletion, so the parent object is replaced instead.
