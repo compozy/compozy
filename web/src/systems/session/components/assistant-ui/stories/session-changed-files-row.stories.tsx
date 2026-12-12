@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 
 import { SessionChangedFilesRowView } from "@/components/assistant-ui/session-changed-files-row";
 import type { SessionChangedFilesRow } from "@/components/assistant-ui/session-timeline.logic";
@@ -86,7 +86,40 @@ export const DuplicateLongNames: Story = {
 };
 
 export const RightToLeft: Story = {
-  ...DuplicateLongNames,
+  args: {
+    onOpenFile: fn(),
+    row: {
+      ...row(true),
+      additions: 1270,
+      deletions: 142,
+      files: [
+        { path: `web/src/systems/session/tests/${basename}`, additions: 1218, deletions: 135 },
+        { path: "web/src/locale/العربية.ts", additions: 48, deletions: 7 },
+        { path: "README.md", additions: 4, deletions: 0 },
+      ],
+    },
+  },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const file = canvas.getByRole("button", {
+      name: "Review changes in العربية.ts (web/src/locale/)",
+    });
+    await expect(file.querySelector(":scope > span > bdi")?.textContent).toBe(
+      "web/src/locale/العربية.ts"
+    );
+    for (const [added, removed] of [
+      ["+1270", "−142"],
+      ["+48", "−7"],
+    ] as const) {
+      const plus = canvas.getByText(added);
+      const minus = canvas.getByText(removed);
+      await expect(getComputedStyle(plus).direction).toBe("ltr");
+      await expect(plus.getBoundingClientRect().left).toBeLessThan(
+        minus.getBoundingClientRect().left
+      );
+    }
+  },
   decorators: [
     Story => (
       <div dir="rtl">

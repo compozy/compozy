@@ -96,7 +96,12 @@ function codeBlockPreClassName({
     compact ? "px-3 py-2" : "px-5 py-4",
     wrapLines ? "whitespace-pre-wrap wrap-anywhere" : "whitespace-pre",
     labeled ? "pt-1.5" : null,
-    copyable && !labeled ? (compact ? "pe-10" : "pe-12") : null,
+    // The source always reads left to right. The copy button follows the frame.
+    copyable && !labeled
+      ? compact
+        ? "[:dir(ltr)>&]:pr-10 [:dir(rtl)>&]:pl-10"
+        : "[:dir(ltr)>&]:pr-12 [:dir(rtl)>&]:pl-12"
+      : null,
     clamped ? clampClass : null
   );
 }
@@ -238,6 +243,7 @@ function CodeBlock({
       ) : null}
       <pre
         data-slot="code-block-pre"
+        dir="ltr"
         tabIndex={clampedLines || !wrapLines ? 0 : undefined}
         style={
           clampedLines ? ({ "--code-block-lines": clampedLines } as React.CSSProperties) : undefined
