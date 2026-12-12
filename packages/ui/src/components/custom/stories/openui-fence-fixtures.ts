@@ -61,7 +61,7 @@ export const OPENUI_LIBRARY: OpenUILibrary = {
         [
           ["columns", "array"],
           ["rows", "array"],
-          ["totals", "object"],
+          ["totals", ["object", "array"]],
           ["highlight", "number"],
         ],
         ["columns", "rows"]

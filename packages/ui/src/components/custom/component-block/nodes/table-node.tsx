@@ -23,8 +23,9 @@ const VISIBLE_ROWS = 8;
 const NUMERIC_KINDS = new Set(["number", "delta", "bar", "sparkline"]);
 
 function alignClass(column: TableColumn): string {
-  if (column.align === "end") return "text-right tabular-nums";
-  if (column.align === "start") return "text-left";
+  if (column.align === "end" || column.align === "right") return "text-right tabular-nums";
+  if (column.align === "start" || column.align === "left") return "text-left";
+  if (column.align === "center") return "text-center";
   return NUMERIC_KINDS.has(column.kind ?? "text") ? "text-right tabular-nums" : "text-left";
 }
 
@@ -74,8 +75,8 @@ function keyRows(columns: readonly TableColumn[], rows: readonly TableRowData[])
 function columnMaxima(
   columns: readonly TableColumn[],
   rows: readonly TableRowData[]
-): Record<string, number> {
-  const maxima: Record<string, number> = {};
+): Map<string, number> {
+  const maxima = new Map<string, number>();
   for (const column of columns) {
     if (column.kind !== "bar") continue;
     let max = 0;
@@ -83,7 +84,7 @@ function columnMaxima(
       const value = cellAt(row, column.key);
       if (isFiniteNumber(value)) max = Math.max(max, value);
     }
-    maxima[column.key] = max;
+    maxima.set(column.key, max);
   }
   return maxima;
 }
@@ -147,7 +148,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                     <TableCellContent
                       cell={cellAt(row, column.key)}
                       column={column}
-                      max={maxima[column.key]}
+                      max={maxima.get(column.key)}
                     />
                   </TableCell>
                 ))}
@@ -171,7 +172,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                   <TableCellContent
                     cell={cellAt(totals, column.key)}
                     column={column}
-                    max={maxima[column.key]}
+                    max={maxima.get(column.key)}
                   />
                 </TableCell>
               ))}

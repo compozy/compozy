@@ -123,11 +123,14 @@ export function parseOpenUIStructure(code: string, rootName: string): ParseResul
 }
 
 export function isElementNode(value: unknown): value is ElementNode {
+  if (typeof value !== "object" || value === null) return false;
+  const { type, typeName, props } = value as Record<string, unknown>;
   return (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { type?: unknown }).type === "element" &&
-    typeof (value as { typeName?: unknown }).typeName === "string"
+    type === "element" &&
+    typeof typeName === "string" &&
+    typeof props === "object" &&
+    props !== null &&
+    !Array.isArray(props)
   );
 }
 

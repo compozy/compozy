@@ -56,6 +56,7 @@ const BUILTINS: Record<string, { args: Signature; required: string[] }> = {
     args: [
       ["content", "string"],
       ["tone", "string"],
+      ["weight", "string"],
     ],
     required: ["content"],
   },
@@ -85,7 +86,7 @@ const BUILTINS: Record<string, { args: Signature; required: string[] }> = {
     args: [
       ["columns", "array"],
       ["rows", "array"],
-      ["totals", "object"],
+      ["totals", ["object", "array"]],
       ["highlight", "number"],
     ],
     required: ["columns", "rows"],
@@ -261,7 +262,7 @@ describe("OpenUIFence", () => {
   it("renders positional table rows and keeps empty cells in their original columns", () => {
     const code = [
       'root = Card("Preparar fechamento comercial", [steps])',
-      'steps = Table(["Etapa", "Situação"], [["Identificar cliente", "Concluída"], ["Preparar contrato", "Aguardando revisão"], [null, true], [0, "Pendente"]])',
+      'steps = Table(["Etapa", "Situação"], [["Identificar cliente", "Concluída"], ["Preparar contrato", "Aguardando revisão"], [null, true], [0, "Pendente"]], ["Total", 4])',
     ].join("\n");
     render(<OpenUIFence code={code} host={host()} />);
 
@@ -274,6 +275,37 @@ describe("OpenUIFence", () => {
     expect(blank[0]).toBeEmptyDOMElement();
     expect(blank[1]).toHaveTextContent("true");
     expect(table.getByRole("row", { name: "0 Pendente" })).toBeVisible();
+    expect(table.getByRole("row", { name: "Total 4" })).toBeVisible();
+  });
+
+  it("renders keyed tables with SDK column alignment and skips empty rows", () => {
+    const code = [
+      'root = Card("Review", [steps])',
+      'steps = Table([{key: "stage", label: "Stage", align: "right"}], [null, {cells: {stage: "Done"}}, null], {cells: {stage: "Total"}})',
+    ].join("\n");
+    render(<OpenUIFence code={code} host={host()} />);
+
+    const table = within(screen.getByRole("table"));
+    expect(table.getByRole("columnheader", { name: "Stage" })).toBeVisible();
+    expect(table.getByRole("cell", { name: "Done" })).toBeVisible();
+    expect(table.getByRole("cell", { name: "Total" })).toBeVisible();
+  });
+
+  it("keeps a later fence visible when an earlier fence contains a malformed element", () => {
+    const transcript = [
+      "```openui",
+      'root = Card("Earlier fence", [{type: "element", typeName: "Text"}])',
+      "```",
+      "",
+      "```openui",
+      'root = Card("Later fence", [Text("Still visible")])',
+      "```",
+    ].join("\n");
+    render(<StreamMarkdown openUI={host()}>{transcript}</StreamMarkdown>);
+
+    expect(screen.getByRole("heading", { name: "Earlier fence" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Later fence" })).toBeVisible();
+    expect(screen.getByText("Still visible")).toBeVisible();
   });
 
   it("shows fence source when host rendering fails and preserves surrounding prose", () => {
@@ -321,6 +353,41 @@ describe("OpenUIFence", () => {
 
     const whole = render(<OpenUIFence code={lines.join("\n")} host={fenceHost} />);
     expect(renderedShape(whole.container)).toEqual(streamedShape);
+  });
+
+  it("keeps completed facts and table rows visible during a partial update", () => {
+    const fenceHost = host();
+    const root = 'root = Card("Summary", [facts, steps])';
+    const facts = 'facts = Metadata([{label: "Owner", value: "Ada"}])';
+    const steps = 'steps = Table(["Stage", "Status"], [["Review", "Done"]])';
+    const { rerender } = render(
+      <OpenUIFence code={[root, facts, steps].join("\n")} complete={false} host={fenceHost} />
+    );
+
+    rerender(
+      <OpenUIFence
+        code={[root, facts, 'steps = Table(["Stage", "Status"], [["Review", "Done"], ["Ship"'].join(
+          "\n"
+        )}
+        complete={false}
+        host={fenceHost}
+      />
+    );
+    expect(screen.getByRole("row", { name: "Review Done" })).toBeVisible();
+
+    rerender(
+      <OpenUIFence
+        code={[
+          root,
+          steps,
+          'facts = Metadata([{label: "Owner", value: "Ada"}, {label: "Version"',
+        ].join("\n")}
+        complete={false}
+        host={fenceHost}
+      />
+    );
+    expect(screen.getByText("Ada")).toBeVisible();
+    expect(screen.getByRole("row", { name: "Review Done" })).toBeVisible();
   });
 
   it("UT-029: falls back to an openui code block when the finished fence does not parse", () => {
@@ -607,17 +674,49 @@ describe("convertOpenUITree", () => {
   it.each([
     'Metadata([{label: "Count", value: {count: 2}}])',
     'Table([{key: "state", label: "State"}], [{cells: "Done"}])',
+    'Table(["A", null, "C"], [["a", "b"]])',
     'Chart("bar", ["Mon"], [{label: "Runs", values: 7}])',
+    'Chart("bar", ["Mon", null, "Wed"], [{label: "Runs", values: [10, 20, 30]}])',
+    'Chart("bar", ["Mon", "Tue"], [{label: "Runs", values: [10]}])',
     'Breakdown([{label: {text: "North"}, value: 2}])',
-    'List([{title: "Review", trailing: {kind: "text", value: {text: "Pending"}}}])',
-    'Timeline("steps", [{title: "Review", people: [{name: ["Ada"]}]}])',
-    'Gallery([{image: "https://example.com/a.png", title: "Review", badge: {label: ["New"]}}])',
-    'Draft("email", "Ready", [{label: {text: "To"}, value: "Ada"}])',
+    'List([{title: {text: "Review"}}])',
+    'Timeline("steps", [{title: ["Review"]}])',
+    'Gallery([{image: {src: "https://example.com/a.png"}, title: "Review"}])',
     'Sources([{id: "s", title: "Source", site: {name: "Example"}, url: "https://example.com"}])',
     'Choice("Proceed?", [{id: "yes", title: {text: "Yes"}}])',
-    'Progress(0.4, null, null, [{label: {text: "Done"}, value: 0.4}])',
   ])("drops malformed nested data in %s and keeps the valid sibling", call => {
     const parsed = parseOpenUIFence(`root = Card("Summary", [${call}, Text("Kept")])`, lib, []);
+    const tree = convertOpenUITree(parsed.root as ElementNode, context);
+
+    expect(tree.root).toMatchObject({
+      type: "card",
+      children: [{ type: "text", props: { content: "Kept" } }],
+    });
+  });
+
+  it("retains readable content when optional hints use unsupported values", () => {
+    const code = [
+      'root = Card("Summary", [body, facts, steps], null, null, {label: "Draft", tone: "green"})',
+      'body = Stack("row", "md", [Text("Kept", null, "bold")])',
+      'facts = Metadata([{label: "Files", value: 12}])',
+      'steps = Table(["Year", 2026], [["Ready", true]])',
+    ].join("\n");
+    render(<OpenUIFence code={code} host={host()} />);
+
+    expect(screen.getByRole("heading", { name: "Summary" })).toBeVisible();
+    expect(screen.getByText("Kept")).toBeVisible();
+    expect(screen.getByText("Draft")).toBeVisible();
+    expect(screen.getByText("12")).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: "2026" })).toBeVisible();
+    expect(screen.getByRole("row", { name: "Ready true" })).toBeVisible();
+  });
+
+  it("drops a positional table if the parser removes a cell reference", () => {
+    const code = [
+      'root = Card("Summary", [Table(["Owner", "Status"], [[owner, "Done"]]), Text("Kept")])',
+      "owner = null",
+    ].join("\n");
+    const parsed = parseOpenUIFence(code, lib, []);
     const tree = convertOpenUITree(parsed.root as ElementNode, context);
 
     expect(tree.root).toMatchObject({
@@ -631,9 +730,10 @@ describe("convertOpenUITree", () => {
   it("keeps every position of a numeric array and drops null object keys and list entries", () => {
     const code = [
       'root = Card("Runs", [Chart("bar", ["Mon", "Tue", "Wed", "Thu"], series)])',
-      "series = [runs, builds, null]",
+      "series = [runs, builds, empty, null]",
       'runs = {label: "Runs", values: [10, null, 30, $day], tone: null}',
       'builds = {label: "Builds", values: [1, Text("x"), 3, 4]}',
+      'empty = {label: "Empty", values: [null, null, null, null]}',
       "$day = 20",
     ].join("\n");
     const parsed = parseOpenUIFence(code, lib, []);
@@ -651,6 +751,7 @@ describe("convertOpenUITree", () => {
             series: [
               { label: "Runs", values: [10, null, 30, null] },
               { label: "Builds", values: [1, null, 3, 4] },
+              { label: "Empty", values: [null, null, null, null] },
             ],
           },
         },

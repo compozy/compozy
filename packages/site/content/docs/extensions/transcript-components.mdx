@@ -283,6 +283,14 @@ links = Actions([Link("Open the issue", "https://linear.app/acme/issue/ENG-142")
 ```
 ````
 
+For a positional `Table`, pass column labels and rows in the same order. For example,
+`Table(["Stage", "Status"], [["Review", "Done"], ["Release", "Pending"]])`.
+Include one cell per column. Use a literal `null` for an empty cell. Pass an extra row as
+the third argument to display totals.
+
+For a keyed table, pass columns with `key` and `label`. Pass a `cells` object in each row.
+Use the column keys as the keys of `cells`. Use the same row format for totals.
+
 Enabled extension components with `args` appear under `Ext_<Extension>_<Name>`. The daemon
 resolves each extension node once per message position and keeps its snapshot in the transcript.
 Use `Link(title, url)` and `Copy(title, text)` for agent-authored actions and HTTPS URLs for images.

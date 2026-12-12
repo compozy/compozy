@@ -89,8 +89,9 @@ function isAstNode(value: object): boolean {
  * data with `null`: a literal `null` stays and a removed entry becomes `null`. Other arrays drop
  * removed and `null` entries, because the block schema allows `null` only in numeric series.
  */
-function sanitizeArray(value: readonly unknown[]): unknown[] {
+function sanitizeArray(value: readonly unknown[], preservePositions = false): unknown[] {
   const items = value.map(item => sanitize(item) ?? null);
+  if (preservePositions) return items;
   const present = items.filter(item => item !== null);
   const numeric = present.length > 0 && present.every(item => typeof item === "number");
   return numeric ? items : present;
@@ -106,30 +107,56 @@ function sanitize(value: unknown): unknown {
   if (typeof value !== "object") return value;
   if (isElementNode(value) || isAstNode(value)) return undefined;
   if (Array.isArray(value)) return sanitizeArray(value);
+  return sanitizeRecord(value);
+}
+
+function sanitizeRecord(value: object, positionalKeys?: ReadonlySet<string>) {
   return Object.fromEntries(
     Object.entries(value).flatMap(([key, item]) => {
-      const clean = sanitize(item);
+      const clean =
+        positionalKeys?.has(key) && Array.isArray(item)
+          ? sanitizeArray(item, true)
+          : sanitize(item);
       return clean === undefined ? [] : [[key, clean]];
     })
   );
 }
 
+const CHART_DATA_KEYS = new Set(["values", "previous"]);
+
 function sanitizeProp(name: string, key: string, value: unknown): unknown {
-  if (name === "Table" && key === "rows" && Array.isArray(value)) {
-    // Removing a slot from a positional row would move its later cells into other columns.
-    return value.map((row: unknown) =>
-      Array.isArray(row) ? row.map(cell => sanitize(cell) ?? null) : sanitize(row)
-    );
+  if (!Array.isArray(value)) return sanitize(value);
+  // Keep indices for arrays whose entries refer to the same table column or chart label.
+  if ((name === "Table" && key === "columns") || (name === "Chart" && key === "labels")) {
+    return sanitizeArray(value, true);
+  }
+  if (name === "Table" && key === "rows") {
+    return value.flatMap((row: unknown) => {
+      const clean = Array.isArray(row) ? sanitizeArray(row, true) : sanitize(row);
+      return clean === undefined ? [] : [clean];
+    });
+  }
+  if (name === "Table" && key === "totals") {
+    return sanitizeArray(value, true);
+  }
+  if (name === "Chart" && key === "series") {
+    return value.flatMap((series: unknown) => {
+      if (series === null || typeof series !== "object" || Array.isArray(series)) {
+        return series === null ? [] : [sanitize(series)];
+      }
+      if (isElementNode(series) || isAstNode(series)) return [];
+      return [sanitizeRecord(series, CHART_DATA_KEYS)];
+    });
   }
   return sanitize(value);
 }
 
-/** Sanitized props, or `null` when a required prop is gone. Schema defaults fill gaps. */
+/** Sanitized props with defaults for omitted arguments that declare a schema default. */
 function sanitizedProps(
   element: ElementNode,
   definition: SchemaDefinition | undefined,
   skip: ReadonlySet<string>
-): Record<string, unknown> | null {
+): Record<string, unknown> {
   const props: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(element.props)) {
     if (skip.has(key)) continue;
@@ -140,8 +167,7 @@ function sanitizedProps(
   for (const key of required) {
     if (skip.has(key) || props[key] !== undefined) continue;
     const schema = definition?.properties?.[key];
-    if (!schema || !("default" in schema)) return null;
-    props[key] = schema.default;
+    if (schema && "default" in schema) props[key] = schema.default;
   }
   return props;
 }
@@ -200,8 +226,7 @@ class TreeConverter {
       this.context.definition(element.typeName),
       container ? CHILDREN_KEY : NO_KEYS
     );
-    if (!clean) return null;
-    const props = validatedBuiltinProps(type, clean);
+    const props = validatedBuiltinProps(type, clean, element.partial === true);
     if (!props) return null;
     if (container) {
       return { type, props, children: this.children(element.props.children) } as BlockNode;

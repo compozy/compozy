@@ -14,7 +14,7 @@ import {
   BlockSlotsContext,
   BlockSourcesContext,
 } from "./block-context";
-import { ComponentBlock } from "./component-block";
+import { ComponentBlock, ComponentBlockView } from "./component-block";
 import { ComponentBlockBoundary } from "./component-block-boundary";
 import { BlockNodeView, NestedCardSection } from "./component-block-node";
 import {
@@ -246,7 +246,7 @@ function OpenUIFenceView({
   return (
     <BlockSlotsContext value={fenceSlots(model.slots, results, host)}>
       <WithBlockActions block={block} blockId={null} host={host}>
-        {actions => <ComponentBlock {...actions} block={block} className={className} />}
+        {actions => <ComponentBlockView {...actions} block={block} className={className} />}
       </WithBlockActions>
     </BlockSlotsContext>
   );

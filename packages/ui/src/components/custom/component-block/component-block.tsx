@@ -154,7 +154,8 @@ export function ComponentBlock(props: ComponentBlockProps) {
   );
 }
 
-function ComponentBlockView({
+/** Use inside an owning boundary when the caller supplies its own render fallback. */
+export function ComponentBlockView({
   block,
   provenance,
   live = LIVE_IDLE,

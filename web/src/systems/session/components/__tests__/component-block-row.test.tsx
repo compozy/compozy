@@ -10,7 +10,14 @@
 // Owning layer: ComponentBlockRow with its action scope over MSW at the fetch boundary.
 // Canonical suite: this file.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  type RenderOptions,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, type HttpHandler } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -244,7 +251,7 @@ function showRow() {
   });
 }
 
-function renderRow(row: SessionComponentPart = part, readOnly = false) {
+function renderRow(row: SessionComponentPart = part, readOnly = false, options?: RenderOptions) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(
     sessionDetailOptions(WORKSPACE_ID, SESSION_ID).queryKey,
@@ -259,7 +266,8 @@ function renderRow(row: SessionComponentPart = part, readOnly = false) {
           </SessionThreadReadOnlyProvider>
         </SessionRuntimeRenderProvider>
       </UIProvider>
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    options
   );
 }
 
@@ -274,6 +282,20 @@ describe("ComponentBlockRow actions", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     observed.callback = null;
+  });
+
+  it("keeps an unexpected action scope failure inside the component row", () => {
+    const block = {
+      block: "v1",
+      root: { type: "actions", props: {} },
+    } as unknown as TranscriptBlock;
+    const onCaughtError = vi.fn();
+    renderRow({ ...part, block }, false, { onCaughtError });
+
+    expect(onCaughtError).toHaveBeenCalled();
+    expect(screen.getByTestId("component-block-row")).toHaveTextContent(
+      "Could not show this component."
+    );
   });
 
   // UT-040

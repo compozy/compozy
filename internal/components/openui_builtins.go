@@ -17,18 +17,24 @@ Structured arguments
 Use strings for labels and titles. A question mark marks an optional field.
 - Card.badge and Gallery item badges use {label, tone}.
 - Table accepts column labels and rows in column order. Example: Table(["Stage", "Done"], [["Review", true]]).
+- Include one cell per column. Use a literal null for an empty cell.
 - For keyed tables, use columns [{key, label, kind?, align?, format?}] and rows [{cells: {columnKey: value}}].
-- Table.totals uses the same {cells} shape. Table.highlight is a zero-based row index.
+- Table.totals uses the same shape as a row. Table.highlight is a zero-based row index.
 - Use strings, numbers, numeric arrays, or {text, tone?, image?, url?} for keyed cells.
 - Metadata.items and Draft.fields use [{label, value}] with string values.
-- Stat.spark uses an array of numbers. Progress.segments and Breakdown.items use [{label, value, tone?}] with numeric values.
+- Stat.spark uses an array of numbers.
+- Progress.segments and Breakdown.items use [{label, value, tone?}] with numeric values.
 - Use values from 0 to 1 for Progress.value and its segments. Use null for indeterminate progress.
-- Chart.labels uses strings. Chart.series uses [{label, values, previous?, tone?}] with numbers or null in each data array.
+- Chart.labels uses strings. Chart.series uses [{label, values, previous?, tone?}].
+- Use one number or null per label in each chart data array.
+- Chart.kind accepts line, area, bar, stacked, sparkline, or heatmap.
 - Chart.limit uses {value, label} with a numeric value.
 - List.items uses [{title, subtitle?, lead?, trailing?, href?}]. A lead or trailing object has kind and value fields.
 - Timeline.entries uses [{title, time?, end?, detail?, state?, tag?, people?}]. People use [{name, image?}].
+- Timeline.variant accepts steps or agenda. Stack uses vertical or horizontal and a gap of sm, md, or lg.
 - Gallery.items uses [{image, title, subtitle?, badge?, meta?, href?}]. Use an array of strings for meta.
 - Draft.variants uses [{id, label, body}]. Sources.items uses [{id, title, site, url, date?}].
+- Draft.kind accepts email, post, or message.
 - Choice.options uses [{id, title, summary?, recommended?}]. Use a boolean for recommended.
 `
 
@@ -46,7 +52,7 @@ var openUIBuiltins = []openUIBuiltin{
 	{"Markdown", "content:string", "content"},
 	{"Badge", "label:string tone:string", "label tone"},
 	{"Metadata", openUIArrayItems, schemaItemsKey},
-	{"Table", "columns:array rows:array totals:object highlight:number", "columns rows"},
+	{"Table", "columns:array rows:array totals:object|array highlight:number", "columns rows"},
 	{"Stat", "label:string value:string|number delta:string tone:string format:string previous:number " +
 		"goodWhen:string spark:array size:string icon:string caption:string", "label value"},
 	{openUIProgress, "value:number|null label:string tone:string segments:array variant:string warnAt:number", "value"},
