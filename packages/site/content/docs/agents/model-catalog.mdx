@@ -114,6 +114,37 @@ their account. The built-in discovery command is not inherited across account co
 An empty or failed live response remains visible in source status; it does not make static model
 IDs startable. Existing explicit `models.curated` entries still control the curated view.
 
+### Google Vertex AI routes
+
+When a native `claude` or `gemini` provider (built-in or named overlay) enables
+`[providers.<id>.vertex]`, CompozyOS maps `models.dev` enrichment to the matching Vertex catalog
+instead of the direct vendor catalog:
+
+- **Claude on Vertex:** maps `google-vertex-anthropic`.
+- **Gemini on Vertex:** maps `google-vertex`.
+
+As with all `models.dev` sources, those rows enrich display names, context windows, and pricing
+metadata without asserting account-level availability.
+
+Live discovery respects the route's Vertex backend and authentication mode:
+
+- **Claude on Vertex:** runs short-lived ACP session inspection with the route's Vertex environment
+  and Application Default Credentials (skipping `claude auth status` and `claude.ai` OAuth). Exact
+  Vertex Anthropic model IDs — including `@YYYYMMDD` pinned snapshots and `@default` identifiers
+  (for example `claude-sonnet-4-5@20250929` or `claude-opus-4-6@default`) — are preserved verbatim
+  as canonical model IDs without stripping or rewriting the `@` suffix. A Vertex overlay keeps its
+  own live catalog and never borrows rows from a non-Vertex `claude` route.
+- **Gemini on Vertex (Express Mode vs ADC):**
+  - With `vertex.auth = "api_key"` (Vertex AI Express Mode), live discovery authenticates with the
+    bound `vertex.api_key_ref` (`GOOGLE_API_KEY`) against Vertex AI instead of a direct
+    `GEMINI_API_KEY`.
+  - With `vertex.auth = "adc"`, live discovery uses the route's Vertex project, location, and
+    Application Default Credentials (`vertex.credentials_file_ref` or local gcloud ADC) and clears
+    ambient `GOOGLE_API_KEY` and `GEMINI_API_KEY` so direct keys never override ADC.
+  - When required ADC or bound Vertex credentials are missing, `provider_live:<id>` records
+    `auth_required` with redacted diagnostics and retains previously cached or curated rows as stale
+    fallback.
+
 ## Automatic model updates
 
 Live provider catalogs have a five-minute freshness window. The daemon refreshes them periodically and

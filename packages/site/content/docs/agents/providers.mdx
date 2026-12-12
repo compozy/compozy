@@ -98,6 +98,7 @@ Provider overrides and custom providers are configured in `config.toml`.
 | `session_mcp_transport` | string | no                       | How per-session stdio MCP servers, including CompozyOS native tools, reach an ACP provider. Empty or `stdio` passes them unchanged. `http` serves each one on a loopback HTTP endpoint guarded by a per-session bearer token, for agents that accept only remote MCP servers. Agents on MCP protocol versions before 2026-07-28 do not receive tool-list change notifications through it. Requires `harness = "acp"`. `copilot` defaults to `http`. |
 | `enabled`               | bool   | no                       | `false` turns the provider off: it stays listed in inventories but leaves pickers, the model catalog and usage views, and new launches fail with `provider_disabled`. Global and profile config only. See [Turn off a provider](/docs/configuration/config-toml#turn-off-a-provider).                                                                                                                                                               |
 | `credential_slots`      | array  | no                       | Bound launch-time secrets. Allowed only with `auth_mode = "bound_secret"`.                                                                                                                                                                                                                                                                                                                                                                          |
+| `vertex`                | table  | no                       | Google Vertex AI backend routing for native `claude` and `gemini` ACP providers (`vertex.enabled`, `vertex.project`, `vertex.location`, `vertex.auth`, `vertex.credentials_file_ref`, `vertex.api_key_ref`). See [Google Vertex AI (Claude Code and Gemini CLI)](#google-vertex-ai-claude-code-and-gemini-cli).                                                                                                                                      |
 | `mcp_servers`           | array  | no                       | Provider-level MCP servers merged before agent-level MCP servers.                                                                                                                                                                                                                                                                                                                                                                                   |
 
 `auth_mode = "none"` is an explicit `No auth required` contract, not an authenticated state. Set
@@ -628,6 +629,122 @@ secret_env = { GITHUB_TOKEN = "env:GITHUB_TOKEN" }
 ```
 
 Only non-empty scalar fields replace the built-in values. MCP servers merge by `name`.
+
+### Google Vertex AI (Claude Code and Gemini CLI)
+
+Native ACP `claude` and `gemini` providers (`harness = "acp"`) can route requests through Google
+Vertex AI using a `[providers.<id>.vertex]` table. Configure it directly on a built-in provider
+(`[providers.claude.vertex]` or `[providers.gemini.vertex]`) to switch the built-in route, or on a
+named overlay (`runtime_provider = "claude"` or `runtime_provider = "gemini"`) so Vertex routes
+coexist alongside the standard `claude` and `gemini` providers.
+
+Built-in override (routes `claude` itself through Vertex AI):
+
+```toml
+[providers.claude.vertex]
+project = "my-gcp-project"
+location = "us-east5"
+auth = "adc"
+```
+
+Named overlays coexisting with the built-in `claude` and `gemini` providers:
+
+```toml
+[providers.claude-vertex]
+display_name = "Claude (Vertex AI)"
+runtime_provider = "claude"
+command = "npx -y @agentclientprotocol/claude-agent-acp@latest"
+
+[providers.claude-vertex.vertex]
+project = "my-gcp-project"
+location = "us-east5"
+auth = "adc"
+# Optional: bind a service-account JSON path instead of local gcloud ADC
+# credentials_file_ref = "env:VERTEX_SA_CREDENTIALS"
+
+[providers.gemini-vertex]
+display_name = "Gemini (Vertex AI)"
+runtime_provider = "gemini"
+command = "gemini --acp"
+
+[providers.gemini-vertex.vertex]
+project = "my-gcp-project"
+location = "global"
+auth = "adc"
+
+[providers.gemini-express]
+display_name = "Gemini (Vertex Express)"
+runtime_provider = "gemini"
+command = "gemini --acp"
+
+[providers.gemini-express.vertex]
+auth = "api_key"
+api_key_ref = "vault:providers/gemini-express/vertex-api-key"
+# Or bind from the daemon environment:
+# api_key_ref = "env:GOOGLE_API_KEY"
+```
+
+| Field                         | Type   | Required                        | Runtime behavior                                                                                                                                                                                                    |
+| ----------------------------- | ------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vertex.enabled`              | bool   | no                              | Enables or disables Vertex AI routing. Defaults to `true` when any other `vertex.*` field is set; explicit `false` disables Vertex routing while keeping saved fields intact.                                       |
+| `vertex.project`              | string | required for `auth = "adc"`     | Google Cloud project ID. Optional for Gemini Express Mode (`auth = "api_key"`). Whitespace and control characters are rejected.                                                                                     |
+| `vertex.location`             | string | required for `auth = "adc"`     | Vertex AI region or `"global"` (for example `"global"`, `"us-east5"`, `"us-central1"`). Optional for Gemini Express Mode (`auth = "api_key"`). Whitespace and control characters are rejected.                      |
+| `vertex.auth`                 | string | no                              | `"adc"` or `"api_key"`. Defaults to `"api_key"` when `api_key_ref` is set without `credentials_file_ref`; otherwise `"adc"`. `"api_key"` enables Vertex AI Express Mode and is supported only for `gemini` routes. |
+| `vertex.credentials_file_ref` | string | no                              | Optional under `auth = "adc"`. Must be `env:VAR` or `vault:providers/<provider>/<slot>`. Injects `GOOGLE_APPLICATION_CREDENTIALS` through the secret-resolution boundary. Rejected when `auth = "api_key"`.         |
+| `vertex.api_key_ref`          | string | required for `auth = "api_key"` | Vertex AI Express Mode API key reference (`env:VAR` or `vault:providers/<provider>/<slot>`). Injects `GOOGLE_API_KEY` through the secret-resolution boundary. Rejected when `auth = "adc"`.                         |
+
+CompozyOS rejects `[providers.<id>.vertex]` on non-ACP harnesses (`pi_acp`) and on providers outside
+the `claude` and `gemini` families. Claude Code on Vertex AI requires `auth = "adc"`.
+
+**Auth readiness and environment isolation:**
+
+- When Vertex AI is enabled, CompozyOS skips `claude auth status` and `claude auth login` — no
+  `claude.ai` OAuth sign-in is required.
+- Readiness probes verify launch CLI availability, then check the active Vertex credential:
+  - Under `auth = "adc"` without `credentials_file_ref`, CompozyOS checks
+    `GOOGLE_APPLICATION_CREDENTIALS` or the local gcloud ADC file (`CLOUDSDK_CONFIG`,
+    `XDG_CONFIG_HOME/gcloud`, `~/.config/gcloud`, or `%APPDATA%\gcloud` on Windows). If absent, it
+    reports `needs_login` (`provider_auth_required`) with guidance to run
+    `gcloud auth application-default login` or configure `vertex.credentials_file_ref`.
+  - Under `auth = "adc"` with `credentials_file_ref`, CompozyOS resolves the reference and confirms
+    an `env:`-referenced credentials file exists; missing values or files report
+    `missing_credential` (`bind_secret`).
+  - Under `auth = "api_key"`, CompozyOS resolves `api_key_ref` and reports `missing_credential`
+    (`bind_secret`) when absent. Bound Vertex references are registered with runtime secret
+    redaction and never returned in config reads, status output, or logs.
+- CompozyOS projects Vertex routing variables and clears conflicting vendor credentials so ambient
+  daemon variables cannot hijack the route:
+  - **Claude on Vertex (`adc`):** sets `CLAUDE_CODE_USE_VERTEX=1`, `ANTHROPIC_VERTEX_PROJECT_ID`,
+    and `CLOUD_ML_REGION`; unsets `ANTHROPIC_API_KEY`.
+  - **Gemini on Vertex (`adc`):** sets `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_CLOUD_PROJECT`,
+    and `GOOGLE_CLOUD_LOCATION`; unsets `GOOGLE_API_KEY` and `GEMINI_API_KEY` so an ambient key
+    does not override ADC with Express Mode.
+  - **Gemini on Vertex (`api_key`):** sets `GOOGLE_GENAI_USE_VERTEXAI=true`, injects
+    `GOOGLE_API_KEY` from `api_key_ref`, and unsets `GOOGLE_APPLICATION_CREDENTIALS` and
+    `GEMINI_API_KEY` (project and location are passed only when configured).
+
+**Prompt cache and provider usage:**
+
+- CompozyOS automatically enables the `1h` ephemeral prompt-cache TTL for Vertex-backed Claude
+  routes without requiring an explicit `base_url`.
+- CompozyOS skips consumer subscription usage polling (such as `claude.ai`) for Vertex-enabled
+  routes and reports them as `no_collector` (`Usage collection is not supported for Vertex AI routes`).
+
+**CLI, native tool, and Settings configuration:**
+
+Manage Vertex fields through `config.toml`, **Settings → Providers** (the Vertex AI section in the
+provider editor), the `compozy__config_set` native tool, or the operator CLI:
+
+```bash
+compozy config set providers.claude-vertex.vertex.project my-gcp-project -o json
+compozy config set providers.claude-vertex.vertex.location us-east5 -o json
+compozy config set providers.claude-vertex.vertex.auth adc -o json
+compozy config set providers.claude-vertex.vertex.enabled false -o json
+```
+
+See [Provider Model Catalog](/docs/agents/model-catalog#google-vertex-ai-routes) for Vertex
+`models.dev` enrichment (`google-vertex` and `google-vertex-anthropic`) and live model discovery
+behavior.
 
 ## Native tools in Pi sessions
 

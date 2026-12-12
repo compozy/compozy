@@ -1,0 +1,116 @@
+---
+id: MS-vertex-provider-backend
+area: MS
+title: Configure and verify Google Vertex AI backend on Claude Code and Gemini CLI providers
+persona: Dora
+journey: J-22
+expected: Native Claude Code and Gemini CLI providers (built-in overrides and named overlays) route cleanly through Google Vertex AI via `[providers.<id>.vertex]` with ADC or Gemini Express Mode API key, skip `claude auth status` and `claude.ai` usage polling, project isolated Vertex env vars without conflicting direct API keys, report actionable `needs_login` or `missing_credential` diagnostics with zero secret leakage, enrich/discover Vertex models with exact `@YYYYMMDD`/`@default` IDs preserved, and round-trip cleanly through CLI, native config tools, and Settings → Providers.
+entry_points: config.toml [providers.<id>.vertex]; compozy config set providers.<id>.vertex.*; compozy__config_set; compozy provider list|inspect|auth status|models list|models refresh; HTTP/UDS settings & provider routes; web Settings → Providers Vertex AI section
+qa_status: untested
+bug_ids:
+fix_status:
+retest_status:
+fix_commits:
+evidence:
+last_report:
+overlaps: MS-provider-detail-modal; MS-web-settings-providers-redesign; MS-live-model-release-refresh
+---
+
+Verification charter for issue #2271 (Google Vertex AI backend support on native ACP `claude` and
+`gemini` providers). Run every leg in an isolated `COMPOZY_HOME` with disposable credentials only.
+
+## Claude Code on Vertex AI (ADC + overlay coexisting with `claude`)
+
+1. In an isolated lab home with an ambient `ANTHROPIC_API_KEY` set in the daemon environment and no
+   `claude.ai` OAuth login, keep the built-in `claude` provider intact and add a named overlay
+   `[providers.claude-vertex]` with `runtime_provider = "claude"`,
+   `command = "npx -y @agentclientprotocol/claude-agent-acp@latest"`, and
+   `[providers.claude-vertex.vertex]` (`project = "demo-project"`, `location = "us-east5"`,
+   `auth = "adc"`). Provide a disposable `application_default_credentials.json` under
+   `CLOUDSDK_CONFIG` (or bind `vertex.credentials_file_ref`).
+2. Run `compozy provider auth status claude --remote -o json` and
+   `compozy provider auth status claude-vertex --remote -o json`. Confirm `claude` still runs
+   `claude auth status` and reports signed out / `needs_login`, while `claude-vertex` skips
+   `claude auth status` and `claude auth login` and reports `authenticated` without a `claude.ai`
+   login.
+3. Inspect the launch environment projected for `claude-vertex` (using a command fixture or runtime
+   trace). Confirm `CLAUDE_CODE_USE_VERTEX=1`, `ANTHROPIC_VERTEX_PROJECT_ID=demo-project`, and
+   `CLOUD_ML_REGION=us-east5` are present, and `ANTHROPIC_API_KEY` is unset.
+4. Confirm prompt-cache metadata for `claude-vertex` enables the `1h` ephemeral TTL without setting
+   `base_url`.
+5. Query provider usage (`compozy provider usage -o json` / `/api/provider-usage`). Confirm
+   `claude-vertex` skips `claude.ai` subscription polling and reports `no_collector`
+   (`Usage collection is not supported for Vertex AI routes`) while standard `claude` retains its
+   own collector route.
+6. Refresh and list models for `claude-vertex` (`compozy provider models refresh claude-vertex` and
+   `compozy provider models list claude-vertex --all -o json`). Confirm `models.dev` enrichment
+   maps from `google-vertex-anthropic`, exact Vertex Anthropic model IDs (such as `@YYYYMMDD` or
+   `@default` suffixes) remain verbatim, and live rows do not leak into or borrow from the built-in
+   `claude` provider catalog.
+
+## Gemini CLI on Vertex AI (ADC and Express Mode API key)
+
+1. Configure `[providers.gemini-vertex]` (`runtime_provider = "gemini"`, `command = "gemini --acp"`,
+   `vertex.project = "demo-project"`, `vertex.location = "global"`, `vertex.auth = "adc"`) with
+   ambient `GOOGLE_API_KEY` and `GEMINI_API_KEY` in the daemon environment and a disposable gcloud
+   ADC file (or `vertex.credentials_file_ref`). Confirm readiness reports `authenticated`, launch
+   environment sets `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_CLOUD_PROJECT=demo-project`, and
+   `GOOGLE_CLOUD_LOCATION=global`, and both `GOOGLE_API_KEY` and `GEMINI_API_KEY` are unset.
+2. Configure `[providers.gemini-express]` (`runtime_provider = "gemini"`,
+   `command = "gemini --acp"`, `vertex.auth = "api_key"`,
+   `vertex.api_key_ref = "vault:providers/gemini-express/vertex-api-key"`) with `project` and
+   `location` omitted and an ambient `GOOGLE_APPLICATION_CREDENTIALS` and `GEMINI_API_KEY` in the
+   daemon environment. Seed a disposable key in Vault. Confirm readiness reports `authenticated`,
+   launch environment sets `GOOGLE_GENAI_USE_VERTEXAI=true`, injects the Vault value into
+   `GOOGLE_API_KEY`, and unsets `GOOGLE_APPLICATION_CREDENTIALS`, `GEMINI_API_KEY`,
+   `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION`. Repeat with an `env:VERTEX_API_KEY` ref.
+3. Verify catalog behavior for both Gemini Vertex routes: `models.dev` maps `google-vertex`,
+   Express Mode live discovery authenticates with `vertex.api_key_ref`, and ADC live discovery uses
+   Vertex routing without falling back to `GEMINI_API_KEY`.
+4. Verify config validation rejects invalid combinations with clear path-scoped errors:
+   - `auth = "api_key"` on `claude` or a `claude` overlay
+   - `api_key_ref` combined with `auth = "adc"`
+   - `credentials_file_ref` combined with `auth = "api_key"`
+   - missing `project` or `location` under `auth = "adc"`
+   - `[providers.<id>.vertex]` on a `pi_acp` provider or non-`claude`/`gemini` family (for example `codex`)
+
+## Missing ADC / missing Vault key diagnostics and secret redaction
+
+1. Point `claude-vertex` (with no `credentials_file_ref`) at an isolated environment containing no
+   `GOOGLE_APPLICATION_CREDENTIALS` and no `application_default_credentials.json` under
+   `CLOUDSDK_CONFIG`, `XDG_CONFIG_HOME/gcloud`, `~/.config/gcloud`, or `%APPDATA%\gcloud`. Run
+   `compozy provider auth status claude-vertex --remote -o json` and `compozy provider list -o json`.
+   Confirm state is `needs_login`, code is `provider_auth_required`, action is `login`, and the
+   message instructs the operator to run `gcloud auth application-default login` or configure
+   `vertex.credentials_file_ref`.
+2. Set `vertex.credentials_file_ref = "env:MISSING_VERTEX_CREDS"` (and separately point the env var
+   to a non-existent file path), then run `compozy provider auth status claude-vertex --remote -o json`.
+   Confirm state is `missing_credential`, code is `provider_credential_unresolved`, and action is
+   `bind_secret`.
+3. Configure `gemini-express` with `vertex.api_key_ref = "vault:providers/gemini-express/vertex-api-key"`
+   without storing the secret in Vault. Confirm readiness reports `missing_credential` /
+   `bind_secret`, and model catalog refresh records `auth_required` without crashing or clearing
+   existing curated rows.
+4. Seed a unique disposable sentinel string as the Vault value for `gemini-express` (and separately
+   in `env:` for `credentials_file_ref`). Inspect `compozy config show`, `compozy config get providers.gemini-express.vertex -o json`,
+   `compozy provider inspect gemini-express -o json`, `compozy provider auth status gemini-express --remote -o json`,
+   `compozy provider models status gemini-express -o json`, HTTP/UDS provider settings responses, and
+   `$COMPOZY_HOME/logs/compozy.log`. Confirm only reference strings and presence metadata appear and
+   the disposable secret value is absent across every surface.
+
+## Settings → Providers Vertex editor persistence and round-trip
+
+1. Open Web **Settings → Providers**, click `claude` or create/open a `claude-vertex` /
+   `gemini-express` provider, and switch to **Configure**.
+2. Fill in the Vertex AI section (`enabled`, `project`, `location`, `auth`, and
+   `credentials_file_ref` or `api_key_ref`) and click **Save provider** / **Create provider**.
+3. Reload the browser and reopen the provider modal. Confirm the Overview summary reflects the
+   Vertex AI backend and readiness state without requiring `claude.ai` sign-in, and **Configure**
+   shows every saved Vertex field verbatim.
+4. Compare with `compozy config get providers.<id>.vertex -o json` and update a field via
+   `compozy config set providers.<id>.vertex.location global -o json` (and `compozy__config_set`).
+   Reopen **Configure** in Web Settings and verify the updated value round-trips.
+5. Toggle Vertex AI off (`vertex.enabled = false` in Settings or via
+   `compozy config set providers.<id>.vertex.enabled false -o json`) and save. Confirm Vertex
+   routing disables cleanly while saved `project`, `location`, and credential reference fields remain
+   intact when re-enabled.
