@@ -655,6 +655,7 @@ describe("useWindowManagerStream", () => {
           afterRevision: 0,
           socketFactory: factory,
           onStatusChange: status => runtime.setConnectionStatus(status),
+          onNavigationEvent: runtime.navigationEvents.receive,
           onSnapshot,
           onClient: vi.fn(),
           onClientInvalidated: vi.fn(),
@@ -701,6 +702,53 @@ describe("useWindowManagerStream", () => {
       },
     };
   }
+
+  it.each(["event first", "snapshot first", "fresh fence"])(
+    "Should pair a local navigate event with its visible snapshot before the reply (%s)",
+    async order => {
+      const { runtime, send, read, current, dispose, onError } = startCommandStream();
+      const reply = deferred<WindowManagerCommandResult>();
+      vi.mocked(executeWindowManagerCommand).mockReturnValueOnce(reply.promise);
+      const { route, result } = navigationReply(2);
+      const command = runtime.navigateWindow("window:main", route, "replace", "confirmed");
+      const notify = vi.fn();
+      const observation = command.observeNavigation?.(notify);
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        const event = rawEventFrame(2);
+        event.event.changes = { window_ids: ["window:main"] };
+        read.mockResolvedValueOnce(result.snapshot);
+        if (order === "snapshot first") {
+          send(rawHeartbeatFrame(2));
+          await act(() => vi.advanceTimersByTimeAsync(0));
+          expect(current()?.revision).toBe(2);
+          expect(observation?.visible(false)).toBe(false);
+          send(event);
+        } else {
+          send(event);
+          expect(observation?.visible(false)).toBe(false);
+          if (order === "fresh fence") {
+            const fence = rawSnapshotFrame(2);
+            fence.snapshot.windows["window:main"].route = route;
+            send(fence);
+          } else await act(() => vi.advanceTimersByTimeAsync(50));
+        }
+        expect(notify).toHaveBeenCalledOnce();
+        expect(current()?.revision).toBe(2);
+        expect(observation?.visible(false)).toBe(order !== "fresh fence");
+        await act(async () => {
+          reply.resolve(result);
+          expect(await command.completion).toBe(true);
+          await vi.advanceTimersByTimeAsync(50);
+        });
+        expect(read).toHaveBeenCalledTimes(order === "fresh fence" ? 0 : 1);
+        expect(onError).not.toHaveBeenCalled();
+      } finally {
+        observation?.unsubscribe();
+        dispose();
+      }
+    }
+  );
 
   it.each(["reply before deadline", "reply past deadline", "higher heartbeat"])(
     "Should keep the original deadline when a heartbeat repeats a pending event (%s)",

@@ -33,6 +33,12 @@ parent with a running child, open a session window and switch it to Kanban (1600
    on that session even if the close command is still in flight. Reload and verify it stays open.
    With a previous and a next entry in browser history, have the daemon reject a drawer change.
    The current card and URL stay put. Back and Forward must each take one step without a duplicate.
+   Visit Vault, the board with a drawer open, then Settings. Go Back to the board. Hold the reply
+   to a window command that leaves the drawer unchanged and queue Close behind it. Close the same
+   drawer from a second browser and let the first browser show the update. Release the held reply
+   so the queued Close runs against the newer layout. The daemon reports `applied: false`
+   because the drawer is already closed. The URL loses `drawer=open`. Forward still reaches
+   Settings. Back returns to the closed board, then to Vault. This live walk is pending.
    Then delay a successful close on a wide board and select the same card before confirmation.
    The drawer ends up open on that session. A repeated press adds no duplicate history entry.
    Enable focus follows pointer. Open a card and move the pointer out of the focused pane and
@@ -93,9 +99,10 @@ unsent-input guard, Previous/Next and the shortcut, archive and
 delete focus landing, Open full session), `resizable-drawer.test.tsx` (container breakpoint, custom
 head, resolved return focus, keyboard resize), `use-session-window-sidebar.test.tsx` (card opens the
 drawer, owned-elsewhere session focuses its window in List, in-drawer navigation keeps the drawer, no
-rail reads), `routing-coordinator.test.ts` (repeated card selection, queued close and Back during
-a switch), `window-manager-runtime.test.ts` (session identity through queued drawer changes and
-an independent selection), `use-session-sidebar-state.test.ts` (per-window drawer width), `use-session-live-tail.test.tsx`
+rail reads), `routing-coordinator.test.ts` (repeated card selection, Back during a switch and
+Forward after a remote close), `window-manager-runtime.test.ts` (session identity, local command
+ownership and stale replies), `use-window-manager-stream.test.tsx` (event and snapshot ordering
+and reconnects), `use-session-sidebar-state.test.ts` (per-window drawer width), `use-session-live-tail.test.tsx`
 (catalog reread only outside the drawer), `use-session-topbar-slot.test.tsx` (drawer head drops rail
 and view toggles), `session-deeplink-search.test.ts` (`drawer=open` survives the route), E2E-005
 (`web/e2e/__tests__/sessions-board.spec.ts`).

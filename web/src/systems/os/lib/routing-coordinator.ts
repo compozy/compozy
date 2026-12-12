@@ -402,9 +402,10 @@ export class RoutingCoordinator {
       return true;
     };
     if (localSearch && state.focusedId === windowId && this.drawers.changes(win, route)) {
-      const applied = await this.drawers.navigate(this.manager, win, route, ownsEntry, commit);
-      if (!applied && ownsEntry() && !this.activations.settling) this.reportAuthoritativeState();
-      return applied;
+      const result = await this.drawers.navigate(this.manager, win, route, ownsEntry, commit);
+      if (!result.pushed && ownsEntry() && !this.activations.settling)
+        this.reportAuthoritativeState();
+      return result.applied;
     }
 
     // Both a search and an instance switch publish synchronously. Protect the entry first.

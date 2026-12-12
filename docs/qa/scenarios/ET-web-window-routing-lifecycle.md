@@ -59,6 +59,15 @@ request and hold the reply until the snapshot opens the drawer. Go Back once,
 then release the reply. When navigation settles, the drawer must be closed.
 Forward must reopen it on the same session. This live walk is pending.
 
+In a project, open a drawer whose window route has only `drawer=open`. Place
+the board between Vault and Settings in browser history and go Back to the board.
+Hold the reply to Close after the daemon applies it. From a second client, use
+the window manager to reopen the same drawer with `drawer=open` and the owning
+`workspace` ID in the search. Let the first browser read that newer snapshot
+directly, skipping the closed state. Release the older reply. The URL must show
+both search values and the drawer must stay open. Forward must still reach Settings.
+Back must return to the updated board, then to Vault. This live walk is pending.
+
 In All projects, open Vault, launch a Terminal in a project, then open Settings. Go Back.
 Once Terminal has focus, delay the focus reply and use the window manager to reopen the
 same terminal by ID in the same window without specifying a project. When the terminal

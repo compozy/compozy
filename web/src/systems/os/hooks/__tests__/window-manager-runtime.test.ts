@@ -20,12 +20,14 @@ import {
 import type { WindowCloseGuard } from "../../lib/window-close-targets";
 import { composeCloseGuards, UnsavedWindowClose } from "../../lib/unsaved-window-close";
 import type { OsWindowRoute } from "../../lib/os-types";
+import { RoutingCoordinator } from "../../lib/routing-coordinator";
 import { reconcileWindowManagerSnapshot, windowManagerKeys } from "../../lib/window-manager-query";
 import type { WindowManagerSettingsSection } from "../../lib/window-manager-settings-section";
 import type {
   LayoutDesktop,
   WindowManagerChangeSet,
   WindowManagerConfig,
+  WindowManagerEvent,
   WindowManagerSnapshot,
   WindowManagerWindow,
 } from "../../lib/window-manager-types";
@@ -1640,6 +1642,229 @@ describe("WindowManagerRuntime", () => {
         runtime.navigateWindow(id, card(key, false), "replace", "confirmed");
       return { runtime, send, close, publishSnapshot };
     }
+
+    function navigationEvent(revision: number): WindowManagerEvent {
+      return {
+        workspaceId: binding.workspaceId,
+        revision,
+        commandId: "window.navigate",
+        changes: { ...EMPTY_CHANGES, windowIds: [id] },
+        actor: { kind: "web", id: binding.clientId },
+        origin: "web",
+        occurredAt: SNAPSHOT.updatedAt,
+      };
+    }
+
+    function drawerHistory() {
+      const board = boardRuntime();
+      const router = { navigate: vi.fn(), replace: vi.fn() };
+      const coordinator = new RoutingCoordinator(board.runtime, router);
+      coordinator.completeHydration();
+      router.replace.mockClear();
+      const closeDrawer = () =>
+        coordinator.userRetarget(id, {
+          app: "session",
+          instanceKey: "a",
+          route: card("a", false),
+        });
+      return { ...board, coordinator, router, closeDrawer };
+    }
+
+    it.each(["event first", "snapshot first", "tab flush"] as const)(
+      "Should push once before the drawer reply when the visible commit belongs to this command (%s)",
+      async order => {
+        const { runtime, router, closeDrawer, publishSnapshot } = drawerHistory();
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const closing = closeDrawer();
+        await waitForCommand(1);
+        const revision = order === "tab flush" ? 9 : 8;
+        const reply = answer(revision, "a", false);
+        if (order === "tab flush") {
+          runtime.navigationEvents.receive(binding, {
+            ...navigationEvent(8),
+            commandId: "window.tab.activate",
+            actor: { kind: "system", id: "active_coalescer" },
+            origin: "active_coalescer",
+          });
+        }
+        const event = navigationEvent(revision);
+        if (order === "snapshot first") publishSnapshot(reply.snapshot);
+        else runtime.navigationEvents.receive(binding, event);
+        expect(router.navigate).not.toHaveBeenCalled();
+        if (order === "snapshot first") runtime.navigationEvents.receive(binding, event);
+        else publishSnapshot(reply.snapshot);
+        expect(router.navigate).toHaveBeenCalledExactlyOnceWith(card("a", false));
+        runtime.navigationEvents.receive(binding, event);
+        answers[0]!(reply);
+        await expect(closing).resolves.toBe(true);
+        expect(router.navigate).toHaveBeenCalledOnce();
+        expect(router.replace).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each([
+      "other client",
+      "other profile",
+      "other workspace",
+      "other window",
+      "other command",
+      "foreign origin",
+      "foreign actor",
+      "revision gap",
+      "different timestamp",
+      "reset",
+      "no event",
+    ] as const)(
+      "Should require a successful reply when a matching snapshot lacks local evidence (%s)",
+      async reason => {
+        const { runtime, router, closeDrawer, publishSnapshot } = drawerHistory();
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const closing = closeDrawer();
+        await waitForCommand(1);
+        const revision = reason === "revision gap" ? 9 : 8;
+        const reply = answer(revision, "a", false);
+        const event = navigationEvent(revision);
+        const scope = { ...binding };
+        if (reason === "other client") event.actor.id = "client:other";
+        if (reason === "other profile") scope.profileId = "other";
+        if (reason === "other workspace") event.workspaceId = "other";
+        if (reason === "other window") event.changes.windowIds = ["other"];
+        if (reason === "other command") event.commandId = "window.open";
+        if (reason === "foreign origin") event.origin = "cli";
+        if (reason === "foreign actor") event.actor.kind = "agent";
+        if (reason === "different timestamp") event.occurredAt = "2026-07-22T00:00:01Z";
+        if (reason !== "no event") runtime.navigationEvents.receive(scope, event);
+        if (reason === "reset") runtime.navigationEvents.receive(binding, null);
+        publishSnapshot(reply.snapshot);
+        expect(router.navigate).not.toHaveBeenCalled();
+        answers[0]!(reply);
+        await expect(closing).resolves.toBe(true);
+        expect(router.navigate).toHaveBeenCalledExactlyOnceWith(card("a", false));
+        expect(router.replace).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(["queued", "remote while queued", "lost reply"] as const)(
+      "Should not transfer an earlier navigate event to an identical drawer close (%s)",
+      async race => {
+        const { runtime, send, router, coordinator, closeDrawer, close, publishSnapshot } =
+          drawerHistory();
+        const first = createDeferred<CommandAnswer>();
+        const second = createDeferred<CommandAnswer>();
+        send.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        const remote = race === "remote while queued";
+        const earlier = remote ? runtime.focusWindow(id) : close("a");
+        await flushCommandQueue();
+        const closing = closeDrawer();
+        expect(send).toHaveBeenCalledOnce();
+        if (race === "lost reply") {
+          first.reject(new Error("Connection lost after admission"));
+          await expect(earlier.completion).resolves.toBe(false);
+          await flushCommandQueue();
+          expect(send).toHaveBeenCalledTimes(2);
+        }
+        const reply = answer(8, "a", false);
+        const event = navigationEvent(8);
+        if (remote) event.actor.id = "client:other";
+        runtime.navigationEvents.receive(binding, event);
+        publishSnapshot(reply.snapshot);
+        coordinator.reportAuthoritativeState();
+        expect(router.navigate).not.toHaveBeenCalled();
+        if (race !== "lost reply") {
+          first.resolve(
+            remote ? { ...answer(7, "a"), applied: false, changes: EMPTY_CHANGES } : reply
+          );
+          await expect(earlier.completion).resolves.toBe(!remote);
+          await flushCommandQueue();
+          expect(send.mock.calls[1]?.[3]).toBe(8);
+          expect(router.navigate).not.toHaveBeenCalled();
+        }
+        second.resolve({ ...reply, applied: false, changes: EMPTY_CHANGES });
+        await expect(closing).resolves.toBe(false);
+        expect(router.navigate).not.toHaveBeenCalled();
+        expect(router.replace).toHaveBeenCalledExactlyOnceWith(card("a", false));
+      }
+    );
+
+    it.each(["route", "instance"] as const)(
+      "Should reject a matching projection when the authoritative %s differs",
+      async reason => {
+        const { runtime, close, publishSnapshot } = boardRuntime();
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const command = close("a");
+        const observation = command.observeNavigation?.(vi.fn());
+        await waitForCommand(1);
+        const overlay = runtime.retargetWindow(id, "a", card("a", false));
+        runtime.navigationEvents.receive(binding, navigationEvent(8));
+        const other = answer(8, "a");
+        if (reason === "instance") {
+          other.snapshot = {
+            ...other.snapshot,
+            windows: {
+              [id]: { ...other.snapshot.windows[id], instanceKey: "b", route: card("a", false) },
+            },
+          };
+        }
+        publishSnapshot(other.snapshot);
+        expect(runtime.getState().windows[id]).toMatchObject({
+          instanceKey: "a",
+          route: card("a", false),
+        });
+        expect(observation?.visible(false)).toBe(false);
+        expect(observation?.visible(true)).toBe(false);
+        observation?.unsubscribe();
+        answers[0]!(other);
+        await waitForCommand(2);
+        answers[1]!(answer(9, "a", false));
+        await expect(overlay.completion).resolves.toBe(true);
+        expect(observation?.visible(true)).toBe(false);
+      }
+    );
+
+    it.each(["other window", "explicit refusal"] as const)(
+      "Should still allow an owned push after an unrelated failure (%s)",
+      async reason => {
+        const { runtime, router, closeDrawer, send, publishSnapshot } = drawerHistory();
+        const error =
+          reason === "other window"
+            ? new Error("Connection lost")
+            : new WindowManagerApiError("Refused", 422, null);
+        send.mockRejectedValueOnce(error);
+        const failed = runtime.navigateWindow(
+          reason === "other window" ? "other" : id,
+          card("a", false)
+        );
+        await expect(failed.completion).resolves.toBe(false);
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const closing = closeDrawer();
+        await waitForCommand(1);
+        const reply = answer(8, "a", false);
+        runtime.navigationEvents.receive(binding, navigationEvent(8));
+        publishSnapshot(reply.snapshot);
+        expect(router.navigate).toHaveBeenCalledExactlyOnceWith(card("a", false));
+        answers[0]!(reply);
+        await expect(closing).resolves.toBe(true);
+        expect(router.navigate).toHaveBeenCalledOnce();
+      }
+    );
+
+    it("Should reconcile revision 9 when the drawer reply for revision 8 arrives late", async () => {
+      const { runtime, coordinator, router, closeDrawer, publishSnapshot } = drawerHistory();
+      const { answers, waitForCommand } = deferCommandAnswers();
+      const closing = closeDrawer();
+      await waitForCommand(1);
+      runtime.navigationEvents.receive(binding, navigationEvent(8));
+      const newer = answer(9, "a").snapshot;
+      const route = { ...card("a"), search: { drawer: "open", workspace: "w" } };
+      publishSnapshot({ ...newer, windows: { [id]: { ...newer.windows[id], route } } });
+      coordinator.reportAuthoritativeState();
+      expect(router.replace).not.toHaveBeenCalled();
+      answers[0]!(answer(8, "a", false));
+      await expect(closing).resolves.toBe(true);
+      expect(runtime.getState().snapshot?.revision).toBe(9);
+      expect(router.replace).toHaveBeenCalledExactlyOnceWith(route);
+      expect(router.navigate).not.toHaveBeenCalled();
+    });
 
     it.each(["confirmed", "optimistic"] as const)(
       "Should discard a failed switch's %s close and the following reopen",

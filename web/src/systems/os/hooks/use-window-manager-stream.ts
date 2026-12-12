@@ -25,8 +25,10 @@ import type {
   WindowManagerClientView,
   WindowManagerConnectionStatus,
   WindowManagerErrorPayload,
+  WindowManagerEvent,
   WindowManagerSnapshot,
 } from "../lib/window-manager-types";
+import type { WindowManagerBinding } from "../stores/window-manager-store";
 import {
   createStreamLiveness,
   windowManagerReconnectDelay,
@@ -58,6 +60,7 @@ export interface UseWindowManagerStreamOptions {
   socketFactory?: WindowManagerSocketFactory;
   onStatusChange: (status: WindowManagerConnectionStatus) => void;
   onSnapshot: (snapshot: WindowManagerSnapshot) => void;
+  onNavigationEvent?: (binding: WindowManagerBinding, event: WindowManagerEvent | null) => void;
   onClient: (client: WindowManagerAttachedClientView) => void;
   onClientCommand?: WindowManagerClientCommandExecutor;
   onClientInvalidated: () => void;
@@ -76,6 +79,7 @@ export function useWindowManagerStream({
   socketFactory,
   onStatusChange,
   onSnapshot,
+  onNavigationEvent,
   onClient,
   onClientCommand,
   onClientInvalidated,
@@ -88,6 +92,10 @@ export function useWindowManagerStream({
   const reconnectEpoch = useSelector(lifecycleStore, snapshot => snapshot.context.reconnectEpoch);
   const publishStatus = useEffectEvent(onStatusChange);
   const publishSnapshot = useEffectEvent(onSnapshot);
+  const publishNavigation = useEffectEvent(
+    (binding: WindowManagerBinding, event: WindowManagerEvent | null) =>
+      onNavigationEvent?.(binding, event)
+  );
   const publishClient = useEffectEvent(onClient);
   const executeClientCommand = useEffectEvent(
     onClientCommand ??
@@ -195,6 +203,7 @@ export function useWindowManagerStream({
     let receivedSnapshot = false;
     let clientRecoveryRequested = false;
     const key = windowManagerKeys.snapshot(workspaceId, profileId);
+    const binding = { workspaceId, profileId, clientId };
     const currentTopologyRevision = () =>
       queryClient.getQueryData<WindowManagerSnapshot>(key)?.revision ?? -1;
     const topologyFence = Math.max(
@@ -216,7 +225,10 @@ export function useWindowManagerStream({
      */
     const applySnapshot = (snapshot: WindowManagerSnapshot, authoritative = false) => {
       if (snapshot.workspaceId !== workspaceId) return;
-      if (authoritative) eventRefresh.reset();
+      if (authoritative) {
+        eventRefresh.reset();
+        publishNavigation(binding, null);
+      }
       const cached = queryClient.getQueryData<WindowManagerSnapshot>(key);
       if (authoritative && cached !== undefined && snapshot.revision <= cached.revision) {
         lifecycleStore.trigger.snapshotObserved({ revision: snapshot.revision });
@@ -300,16 +312,13 @@ export function useWindowManagerStream({
       lifecycleStore.trigger.presentationObserved({ revision: client.presentationRevision });
     };
 
-    const eventRefresh = createWindowManagerEventRefresh(
-      { workspaceId, profileId, clientId },
-      {
-        current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
-        read: signal => fetchWindowManagerSnapshot(workspaceId, profileId, signal),
-        apply: applySnapshot,
-        onError: cause => publishError(cause),
-        recover: cause => recoverStream(cause),
-      }
-    );
+    const eventRefresh = createWindowManagerEventRefresh(binding, {
+      current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
+      read: signal => fetchWindowManagerSnapshot(workspaceId, profileId, signal),
+      apply: applySnapshot,
+      onError: cause => publishError(cause),
+      recover: cause => recoverStream(cause),
+    });
 
     const recoverMissingClient = () => {
       if (clientRecoveryRequested) return;
@@ -423,6 +432,13 @@ export function useWindowManagerStream({
           return;
         }
         lifecycleStore.trigger.topologyObserved({ revision: frame.revision });
+        // A heartbeat or another read may have delivered the snapshot before its author.
+        if (
+          frame.event.commandId === "window.navigate" ||
+          frame.event.commandId === "window.tab.activate"
+        ) {
+          publishNavigation(binding, frame.event);
+        }
         if (supersedesResync && frame.event.revision <= currentTopologyRevision()) {
           eventRefresh.acceptReply();
         } else eventRefresh.receive(frame.event);
@@ -447,6 +463,7 @@ export function useWindowManagerStream({
     };
     return () => {
       stopped = true;
+      publishNavigation(binding, null);
       liveness.dispose();
       if (boundSocketRef.current?.socket === socket) boundSocketRef.current = null;
       if (contextRefreshTimerRef.current !== null) {

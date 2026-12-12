@@ -15,7 +15,13 @@ import {
 } from "@tanstack/react-router";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import type { OsHydration, OsOpenTarget, OsWindow, OsWindowRoute } from "../os-types";
+import type {
+  OsHydration,
+  OsOpenTarget,
+  OsWindow,
+  OsWindowRoute,
+  WindowManagerCommandOutcome,
+} from "../os-types";
 import { connectRouterEntries, RouterEntryBridge } from "../router-entry-bridge";
 import { RoutingCoordinator, type OsRouterPort } from "../routing-coordinator";
 import { RoutingEntryLedger } from "../routing-entry-ledger";
@@ -128,10 +134,11 @@ function createStore(initialWindows: readonly OsWindow[] = []) {
     }
     return true;
   });
-  const navigateWindow = vi.fn((id: string, nextRoute: OsWindowRoute) =>
-    commandOutcome(() => {
-      if (windows[id]) windows[id] = { ...windows[id], route: nextRoute };
-    })
+  const navigateWindow = vi.fn(
+    (id: string, nextRoute: OsWindowRoute): WindowManagerCommandOutcome =>
+      commandOutcome(() => {
+        if (windows[id]) windows[id] = { ...windows[id], route: nextRoute };
+      })
   );
   const popWindowRoute = vi.fn((id: string) =>
     commandOutcome(() => {
@@ -251,6 +258,32 @@ function deferRetarget(store: ReturnType<typeof createStore>) {
     return { accepted: true, completion };
   });
   return reply;
+}
+
+/** The command event and visible layout can arrive in either order before the HTTP reply. */
+function deferDrawer(store: ReturnType<typeof createStore>) {
+  const reply = createDeferred<boolean>();
+  let observed = false;
+  let notify: (() => void) | undefined;
+  const unsubscribe = vi.fn(() => {
+    notify = undefined;
+  });
+  store.navigateWindow.mockReturnValueOnce({
+    accepted: true,
+    completion: reply.promise,
+    observeNavigation: listener => {
+      notify = listener;
+      return { visible: applied => applied || observed, unsubscribe };
+    },
+  });
+  return {
+    ...reply,
+    unsubscribe,
+    confirm() {
+      observed = true;
+      notify?.();
+    },
+  };
 }
 
 /** Entry keys are unique across every history in the suite, as the router's random keys are. */
@@ -1549,7 +1582,7 @@ describe("RoutingCoordinator", () => {
       const board = { ...session, route: before, shown: true, tabActive: true };
       const { coordinator, router, store, currentKey, lastPushKey, traverse, disconnect } =
         createBridgedCoordinator([board, vault], () => false);
-      const reply = createDeferred<boolean>();
+      const reply = deferDrawer(store);
       try {
         await router.load();
         coordinator.completeHydration();
@@ -1557,7 +1590,6 @@ describe("RoutingCoordinator", () => {
         const originalKey = currentKey();
         const keyboard = vi.fn((id: string) => id === board.id);
         onTestFinished(coordinator.keyboardFocus.register(keyboard));
-        store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: reply.promise });
         const changing = coordinator.userRetarget(board.id, {
           app: "session",
           instanceKey: "sess-a",
@@ -1576,6 +1608,8 @@ describe("RoutingCoordinator", () => {
         expect(keyboard).not.toHaveBeenCalled();
         expect(currentKey()).toBe(originalKey);
 
+        reply.confirm();
+        expect(currentKey()).toBe(originalKey);
         store.setAuthoritativeFocus(board.id, after);
         coordinator.reportAuthoritativeState();
         const drawerKey = currentKey();
@@ -1608,17 +1642,16 @@ describe("RoutingCoordinator", () => {
     coordinator.completeHydration();
     const entry = history.current();
     vi.mocked(router.replace).mockClear();
-    const closing = createDeferred<boolean>();
-    const reopening = createDeferred<boolean>();
-    store.navigateWindow
-      .mockReturnValueOnce({ accepted: true, completion: closing.promise })
-      .mockReturnValueOnce({ accepted: true, completion: reopening.promise });
+    const closing = deferDrawer(store);
+    const reopening = deferDrawer(store);
     const retarget = (route: OsWindowRoute) =>
       coordinator.userRetarget(current.id, { app: "session", instanceKey: "sess-a", route });
 
     const close = retarget(current.route);
     const reopen = retarget(open);
     const repeated = retarget(open);
+    expect(closing.unsubscribe).toHaveBeenCalledOnce();
+    closing.confirm();
     expect(store.navigateWindow).toHaveBeenCalledTimes(2);
     expect(store.navigateWindow).toHaveBeenLastCalledWith(current.id, open, "replace", "confirmed");
     expect(router.navigate).not.toHaveBeenCalled();
@@ -1634,6 +1667,7 @@ describe("RoutingCoordinator", () => {
     expect(history.current()).toBe(entry);
     reopening.resolve(true);
     await expect(Promise.all([reopen, repeated])).resolves.toEqual([true, true]);
+    expect(reopening.unsubscribe).toHaveBeenCalledOnce();
     await retarget(open);
     expect(store.navigateWindow).toHaveBeenCalledTimes(2);
     expect(router.navigate).not.toHaveBeenCalled();
@@ -1649,8 +1683,7 @@ describe("RoutingCoordinator", () => {
     ]);
     coordinator.completeHydration();
     const drawerEntry = history.current();
-    const pending = createDeferred<boolean>();
-    store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: pending.promise });
+    const pending = deferDrawer(store);
 
     const closing = coordinator.userRetarget(current.id, {
       app: "session",
@@ -1660,8 +1693,11 @@ describe("RoutingCoordinator", () => {
     expect(router.navigate).not.toHaveBeenCalled();
     // The snapshot reaches the live board while the HTTP response is still pending.
     store.setAuthoritativeFocus(current.id, current.route);
+    expect(router.navigate).not.toHaveBeenCalled();
+    pending.confirm();
     coordinator.reportAuthoritativeState();
     expect(router.navigate).toHaveBeenCalledWith(current.route);
+    expect(pending.unsubscribe).toHaveBeenCalledOnce();
     coordinator.reportRouteMatch(open, history.back());
     pending.resolve(true);
     await expect(closing).resolves.toBe(true);
@@ -1671,14 +1707,69 @@ describe("RoutingCoordinator", () => {
     expect(store.getState().windows[current.id]?.route).toEqual(open);
   });
 
+  it("Should replace the held entry with a newer search when a successful drawer close is stale", async () => {
+    const session = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
+    const open = route(session.route.pathname, { drawer: "open" });
+    const newer = route(session.route.pathname, { workspace: "w", drawer: "open" });
+    const { coordinator, router, store } = createCoordinator([{ ...session, route: open }]);
+    coordinator.completeHydration();
+    vi.mocked(router.replace).mockClear();
+    const reply = createDeferred<boolean>();
+    store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: reply.promise });
+    const closing = coordinator.userRetarget(session.id, {
+      app: "session",
+      instanceKey: "sess-a",
+      route: session.route,
+    });
+
+    // The stream refresh skipped the close revision. Query keeps the newer snapshot on reply.
+    store.setAuthoritativeFocus(session.id, newer);
+    coordinator.reportAuthoritativeState();
+    expect(router.replace).not.toHaveBeenCalled();
+    reply.resolve(true);
+    await expect(closing).resolves.toBe(true);
+    expect(router.replace).toHaveBeenCalledExactlyOnceWith(newer);
+    coordinator.reportAuthoritativeState();
+    expect(router.replace).toHaveBeenCalledOnce();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(["workspace switch", "unbind"])(
+    "Should retire a drawer observation on %s before a matching window returns",
+    async reason => {
+      const session = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
+      const { coordinator, store, router } = createCoordinator([session]);
+      coordinator.completeHydration();
+      const reply = deferDrawer(store);
+      const open = route(session.route.pathname, { drawer: "open" });
+      const opening = coordinator.userRetarget(session.id, {
+        app: "session",
+        instanceKey: "sess-a",
+        route: open,
+      });
+      if (reason === "workspace switch") coordinator.beginWorkspaceSwitch();
+      else {
+        store.setClientConnected(false);
+        store.setAuthoritativeFocus(session.id);
+      }
+      expect(reply.unsubscribe).toHaveBeenCalledOnce();
+      store.setClientConnected(true);
+      store.setAuthoritativeFocus(session.id, open);
+      reply.confirm();
+      reply.resolve(true);
+      await expect(opening).resolves.toBe(true);
+      expect(reply.unsubscribe).toHaveBeenCalledOnce();
+      expect(router.navigate).not.toHaveBeenCalled();
+    }
+  );
+
   it("Should leave a traversal intact when a drawer snapshot beats the route match", async () => {
     const vault = windowFixture("vault", "/vault");
     const session = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
     const { coordinator, store, history } = createCoordinator([session, vault]);
     coordinator.completeHydration();
     await coordinator.userActivateWindow(session.id);
-    const pending = createDeferred<boolean>();
-    store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: pending.promise });
+    const pending = deferDrawer(store);
     const open = route(session.route.pathname, { drawer: "open" });
     const opening = coordinator.userRetarget(session.id, {
       app: "session",
@@ -1687,6 +1778,7 @@ describe("RoutingCoordinator", () => {
     });
 
     const previous = history.back();
+    pending.confirm();
     store.setAuthoritativeFocus(session.id, open);
     coordinator.reportAuthoritativeState();
     expect(history.current()).toBe(previous);
@@ -1840,6 +1932,50 @@ describe("RoutingCoordinator", () => {
     await expect(store.openOrFocus.mock.results.at(-1)?.value.completion).resolves.toBe(true);
     expect(store.getState().focusedId).toBe(vault.id);
     expect(actions).toEqual(["BACK", "BACK", "REPLACE", "FORWARD"]);
+  });
+
+  it("Should preserve Forward when a remote close wins before the local drawer command runs", async () => {
+    const vault = windowFixture("vault", "/vault");
+    const settings = windowFixture("settings", "/settings");
+    const session = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
+    const closed = route(session.route.pathname, { workspace: "w" });
+    session.route = route(session.route.pathname, { workspace: "w", drawer: "open" });
+    const { coordinator, router, store, currentKey, lastPushKey, traverse, disconnect } =
+      createBridgedCoordinator([settings, session, vault], () => false);
+    const reply = deferDrawer(store);
+    try {
+      await router.load();
+      coordinator.completeHydration();
+      const vaultKey = currentKey();
+      await coordinator.userActivateWindow(session.id);
+      const sessionKey = currentKey();
+      await coordinator.userActivateWindow(settings.id);
+      const settingsKey = currentKey();
+      await traverse("back", sessionKey, session);
+      const closing = coordinator.userRetarget(session.id, {
+        app: "session",
+        instanceKey: "sess-a",
+        route: closed,
+      });
+
+      // The other client's close reaches this tab while our command is still queued.
+      store.setAuthoritativeFocus(session.id, closed);
+      coordinator.reportAuthoritativeState();
+      expect(lastPushKey()).toBe(settingsKey);
+      reply.resolve(false);
+      await expect(closing).resolves.toBe(false);
+      expect(reply.unsubscribe).toHaveBeenCalledOnce();
+      const replaced = currentKey();
+      expect(replaced).not.toBe(sessionKey);
+      expect(defaultParseSearch(router.history.location.search)).toEqual(closed.search);
+      expect(lastPushKey()).toBe(settingsKey);
+      await traverse("forward", settingsKey, settings);
+      await traverse("back", replaced, { ...session, route: closed });
+      await traverse("back", vaultKey, vault);
+    } finally {
+      reply.resolve(false);
+      disconnect();
+    }
   });
 
   it.each(["before", "after"] as const)(

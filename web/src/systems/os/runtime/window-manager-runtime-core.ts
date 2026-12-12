@@ -30,6 +30,7 @@ import {
 } from "./window-manager-command-outcome";
 import { WindowManagerConflictRecovery } from "./window-manager-conflict-recovery";
 import { FocusTurns, type FocusTicket } from "./window-manager-focus-turns";
+import { WindowNavigationEvents } from "./window-manager-navigation-events";
 import {
   clientViewInBinding,
   commandClockNow,
@@ -76,6 +77,7 @@ export abstract class WindowManagerRuntimeCore {
     publish: () => this.publish(),
   });
   protected readonly focusTurns = new FocusTurns<WindowManagerClientView>(v => this.adoptClient(v));
+  readonly navigationEvents = new WindowNavigationEvents();
 
   constructor(queryClient: QueryClient) {
     this.queryClient = queryClient;
@@ -126,6 +128,7 @@ export abstract class WindowManagerRuntimeCore {
     this.unsubscribePresentation = null;
     this.conflicts.cancelDiagnosticExpiry();
     this.focusTurns.reset();
+    this.navigationEvents.reset();
   }
 
   destroy(): void {
@@ -177,24 +180,23 @@ export abstract class WindowManagerRuntimeCore {
 
   bind(binding: WindowManagerRuntimeBinding): void {
     if (this.binding && sameRuntimeBinding(this.binding, binding)) return;
-    this.snapshotRefresher.reset();
-    this.focusTurns.reset();
-    this.binding = { ...binding };
-    this.client = null;
-    this.clientAttachmentToken = null;
-    this.loadError = null;
-    windowManagerStore.trigger.bindingBound({ binding });
-    this.publish();
+    this.resetBinding({ ...binding });
   }
 
   unbind(): void {
+    this.resetBinding(null);
+  }
+
+  private resetBinding(binding: WindowManagerRuntimeBinding | null): void {
     this.snapshotRefresher.reset();
     this.focusTurns.reset();
-    this.binding = null;
+    this.navigationEvents.reset();
+    this.binding = binding;
     this.client = null;
     this.clientAttachmentToken = null;
     this.loadError = null;
-    windowManagerStore.trigger.bindingUnbound();
+    if (binding) windowManagerStore.trigger.bindingBound({ binding });
+    else windowManagerStore.trigger.bindingUnbound();
     this.publish();
   }
 
@@ -400,7 +402,8 @@ export abstract class WindowManagerRuntimeCore {
     retry = true
   ): Promise<boolean> {
     const binding = this.binding;
-    if ((queued.resolveOpen || dependency) && binding !== enqueuedBinding)
+    const navigationId = this.navigationEvents.requestId(queued);
+    if ((queued.resolveOpen || navigationId || dependency) && binding !== enqueuedBinding)
       return Promise.resolve(false);
     if (binding && !sameRuntimeBinding(binding, enqueuedBinding)) return Promise.resolve(false);
     const snapshot = this.snapshot();
@@ -418,7 +421,8 @@ export abstract class WindowManagerRuntimeCore {
     }
 
     const command = queued.resolveOpen?.(snapshot) ?? queued;
-    const requestId = randomWindowManagerId("wm-command");
+    const requestId = navigationId ?? randomWindowManagerId("wm-command");
+    const revision = command.expectedRevision ?? snapshot.revision;
     if (
       !this.focusTurns.takeoff(ticket) ||
       deadline.aborted ||
@@ -438,7 +442,7 @@ export abstract class WindowManagerRuntimeCore {
       binding.workspaceId,
       binding.profileId,
       binding.clientId,
-      command.expectedRevision ?? snapshot.revision,
+      revision,
       command,
       deadline
     )
@@ -462,12 +466,10 @@ export abstract class WindowManagerRuntimeCore {
       })
       .catch(error => {
         clearSwitchTransition(command, binding);
-        reportCommandRefused(
-          requestId,
-          error,
-          command.expectedRevision ?? snapshot.revision,
-          binding
-        );
+        if (command.commandId === "window.navigate" && this.binding === binding) {
+          this.navigationEvents.failed(command, revision, error);
+        }
+        reportCommandRefused(requestId, error, revision, binding);
         if (windowManagerStore.getSnapshot().context.commandState.status === "conflict") {
           if (queued.resolveOpen && retry) {
             const recovered = this.awaitConflictRecovery(deadline);
