@@ -284,6 +284,9 @@ export const OpenLongToolName: Story = {
     await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(trigger).toHaveAccessibleName(
+      "compozy__session_transcript_search Toggle tool call (success)"
+    );
     await expect(trigger).toHaveAccessibleDescription("workspace event history");
     for (const part of [name, preview]) {
       await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
@@ -301,8 +304,17 @@ export const StaticLongToolName: Story = {
     const canvas = within(canvasElement);
     const name = canvas.getByText("compozy__session_transcript_search");
     await expect(canvas.queryByRole("button")).not.toBeInTheDocument();
+    await expect(name.textContent).toBe("compozy__session_transcript_search");
+    await expect(name).toHaveAttribute("title", name.textContent);
     await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
     await expect(name.scrollHeight).toBeLessThanOrEqual(name.clientHeight);
+
+    // The last segment fits on one line, even when the entire identifier does not.
+    const suffix = name.lastChild!;
+    const word = name.ownerDocument.createRange();
+    word.selectNodeContents(suffix);
+    word.setStart(suffix, word.toString().length - "search".length);
+    await expect(word.getClientRects()).toHaveLength(1);
   },
 };
 

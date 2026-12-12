@@ -18,6 +18,22 @@ function nativeTitle(value: React.ReactNode): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+/** Prefer identifier boundaries without adding spaces or invisible characters to copied text. */
+function wrapToolIdentifier(name: string): React.ReactNode {
+  if (/\s/.test(name)) return name;
+  const parts: React.ReactNode[] = [];
+  let start = 0;
+  for (const separator of name.matchAll(/[_.:/-]+/g)) {
+    const end = separator.index + separator[0].length;
+    if (end === name.length) break;
+    parts.push(name.slice(start, end), <wbr key={end} />);
+    start = end;
+  }
+  if (!start) return name;
+  parts.push(name.slice(start));
+  return parts;
+}
+
 function renderToolCallIcon(icon: ToolCallRowProps["icon"]): React.ReactNode {
   const iconClass =
     "size-3.5 shrink-0 text-faint transition-colors duration-base group-hover/tool-row:text-subtle";
@@ -121,11 +137,12 @@ export function ToolCallRowLine({
           data-slot="tool-call-row-tool"
           className={cn(
             "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
-            wrapName ? "max-w-full wrap-anywhere whitespace-normal" : "truncate"
+            wrapName ? "max-w-full wrap-anywhere whitespace-normal" : "truncate",
+            wrapName && typeof toolName === "string" && "text-balance"
           )}
           title={nativeTitle(toolName)}
         >
-          {toolName}
+          {wrapName && typeof toolName === "string" ? wrapToolIdentifier(toolName) : toolName}
         </span>
         {preview ? (
           <ToolCallRowPreview
