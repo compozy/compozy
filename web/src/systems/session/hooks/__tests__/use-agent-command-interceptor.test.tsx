@@ -171,8 +171,16 @@ describe("useAgentCommandInterceptor", () => {
       });
     });
 
-    const first = await expectFetchRequest({ method: "POST", callIndex: 0 });
-    const second = await expectFetchRequest({ method: "POST", callIndex: 1 });
+    const first = await expectFetchRequest({
+      callIndex: 0,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/commands/deploy/invoke",
+    });
+    const second = await expectFetchRequest({
+      callIndex: 1,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/commands/deploy/invoke",
+    });
     const firstBody = (await first.clone().json()) as {
       message_id: string;
       idempotency_key: string;
@@ -209,8 +217,16 @@ describe("useAgentCommandInterceptor", () => {
       });
     });
 
-    const first = await expectFetchRequest({ method: "POST", callIndex: 0 });
-    const second = await expectFetchRequest({ method: "POST", callIndex: 1 });
+    const first = await expectFetchRequest({
+      callIndex: 0,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/commands/deploy/invoke",
+    });
+    const second = await expectFetchRequest({
+      callIndex: 1,
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/commands/deploy/invoke",
+    });
     const firstBody = (await first.clone().json()) as { idempotency_key: string };
     const secondBody = (await second.clone().json()) as { idempotency_key: string };
     expect(secondBody.idempotency_key).not.toBe(firstBody.idempotency_key);
