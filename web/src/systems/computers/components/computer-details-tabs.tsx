@@ -118,7 +118,7 @@ export function ComputerDetailsRoutesTab({
               </div>
 
               {route.identityMismatch ? (
-                <div className="ml-6.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta">
+                <div className="ms-6.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta">
                   <span className="inline-flex items-center gap-1.5 font-medium text-warning">
                     <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
                     <span>Different computer at this address</span>

@@ -252,3 +252,9 @@ Never read or modify real credentials.
 Owning automated coverage: `TestClaudeKeychain` and `TestClaudeCollector` in
 `internal/providerusage/claude_test.go`. Not walked locally for this change: the
 operator requires CI-only verification and forbids QA daemons and real credentials.
+
+### Disclosure preferences
+
+Expand a provider with a long plan name and an unavailable provider group in a narrow Usage
+window. Confirm the expanded name, plan and status remain readable. With reduced motion set in
+the app, disclosure arrows should update without animation even when OS animations are enabled.
