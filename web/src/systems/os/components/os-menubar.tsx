@@ -189,14 +189,14 @@ function ControlTooltip({
 function WorkspaceChip({ workspace }: { workspace: OsMenuBarProps["workspace"] }) {
   return (
     <>
-      <span className="flex min-w-0 items-center gap-2.25 @max-[40rem]/bar:flex-col @max-[40rem]/bar:items-start @max-[40rem]/bar:gap-0">
-        <span className="max-w-full truncate text-item-title font-medium text-fg @max-[40rem]/bar:leading-tight">
+      <span className="flex min-w-0 items-center gap-2.25 @max-[40rem]/bar:flex-col @max-[40rem]/bar:items-start @max-[40rem]/bar:gap-0.5">
+        <span className="max-w-full truncate text-item-title font-medium text-fg @max-[40rem]/bar:leading-none">
           {workspace.name}
         </span>
         {workspace.worktree ? (
           <span
             data-slot="os-menubar-worktree"
-            className="max-w-42.5 truncate text-body text-muted-foreground @max-[40rem]/bar:max-w-full @max-[40rem]/bar:text-meta @max-[40rem]/bar:leading-tight"
+            className="max-w-42.5 truncate text-body text-muted-foreground @max-[40rem]/bar:max-w-full @max-[40rem]/bar:text-meta @max-[40rem]/bar:leading-none"
           >
             / {workspace.worktree}
           </span>
@@ -244,7 +244,7 @@ function MenuBarIdentity({
   const workspaceControl = (
     <MenuControl
       data-slot="os-menubar-workspace"
-      className="flex h-8.5 min-w-0 items-center gap-2.25 rounded-pill px-3 text-fg @max-[40rem]/bar:gap-1 @max-[40rem]/bar:px-1 @max-[23rem]/bar:px-0.5"
+      className="flex h-8.5 min-w-0 items-center gap-2.25 rounded-pill px-3 text-fg @max-[40rem]/bar:gap-1 @max-[40rem]/bar:rounded-sm @max-[40rem]/bar:px-1.5"
       menu={workspaceMenu}
     >
       <WorkspaceChip workspace={workspace} />
