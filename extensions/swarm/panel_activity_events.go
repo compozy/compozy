@@ -2,7 +2,6 @@ package swarm
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"math"
 	"slices"
 	"strconv"
@@ -12,50 +11,8 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-type panelReplayEvent struct {
-	Block string `json:"block"`
-	At    *int64 `json:"at"`
-	Live  bool   `json:"live"`
-}
-
-type panelFocusEvent struct {
-	Block string        `json:"block"`
-	Node  string        `json:"node"`
-	Edge  *panelMention `json:"edge"`
-	Ref   string        `json:"ref"`
-}
-
-func (v *swarmPanelView) activityProgressEvent(ctx context.Context, event sdk.PanelEvent) (bool, error) {
-	switch event.Name {
-	case panelEventRange:
-		var args panelFeedEvent
-		if decodeSwarmPanelEvent(event.Args, &args) {
-			switch args.Block {
-			case activityLanes, activityGraph, progressCaptures:
-				return true, v.historyRange(ctx, event.Updates, args)
-			}
-		}
-	case "replay":
-		return true, v.replayActivity(ctx, event)
-	case panelEventFocus:
-		var args panelFocusEvent
-		if decodeSwarmPanelEvent(event.Args, &args) && (args.Block == activityGraph || args.Block == progressCaptures) {
-			return true, v.focusSwarmPanel(ctx, event, args)
-		}
-	case panelEventTabSelect:
-		if len(event.Args) == 1 && v.input.selection.ref != 0 {
-			if tab, ok := event.Args[0].(string); ok && tab != messagesTab {
-				input := v.input
-				input.Tab, input.selection.ref = tab, 0
-				return true, v.updateInput(ctx, input, event.Updates)
-			}
-		}
-	}
-	return false, nil
-}
-
 func (v *swarmPanelView) historyRange(
-	ctx context.Context, updates sdk.PanelSession, args panelFeedEvent,
+	ctx context.Context, updates sdk.PanelSession, args panelBlockEvent,
 ) error {
 	block := findSwarmPanelBlock(v.tree.Tabs, args.Block)
 	if block == nil || block.Window == nil || args.First < 1 || args.First > block.Window.Total ||
@@ -77,17 +34,8 @@ func (v *swarmPanelView) historyRange(
 	return v.updateInput(ctx, input, updates)
 }
 
-func decodeSwarmPanelEvent(args []any, target any) bool {
-	if len(args) != 1 {
-		return false
-	}
-	data, err := jsonv2.Marshal(args[0])
-	return err == nil && jsonv2.Unmarshal(data, target) == nil
-}
-
-func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEvent) error {
-	var args panelReplayEvent
-	if !decodeSwarmPanelEvent(event.Args, &args) || args.Block != activityLanes || args.At == nil {
+func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEvent, args panelBlockEvent) error {
+	if args.Block != activityLanes || args.At == nil {
 		return nil
 	}
 	index := slices.IndexFunc(v.tree.Tabs, func(tab contracts.PanelTab) bool { return tab.ID == activityTab })
@@ -122,7 +70,7 @@ func (v *swarmPanelView) replayActivity(ctx context.Context, event sdk.PanelEven
 	return v.publishInput(ctx, input, next, event.Updates)
 }
 
-func (v *swarmPanelView) focusSwarmPanel(ctx context.Context, event sdk.PanelEvent, args panelFocusEvent) error {
+func (v *swarmPanelView) focusSwarmPanel(ctx context.Context, event sdk.PanelEvent, args panelBlockEvent) error {
 	input := v.input
 	switch args.Block {
 	case activityGraph:
@@ -162,7 +110,7 @@ func (s *swarmPanelSelection) clearMessageFocus() {
 	s.node, s.edge, s.ref = "", panelMention{}, 0
 }
 
-func selectMentionGraph(s *swarmPanelSelection, block *contracts.PanelBlock, args panelFocusEvent) bool {
+func selectMentionGraph(s *swarmPanelSelection, block *contracts.PanelBlock, args panelBlockEvent) bool {
 	switch {
 	case args.Node != "":
 		if !slices.ContainsFunc(block.Nodes, func(node contracts.PanelNode) bool { return node.ID == args.Node }) {

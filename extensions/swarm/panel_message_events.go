@@ -3,7 +3,6 @@ package swarm
 import (
 	"context"
 	"encoding/json"
-	jsonv2 "encoding/json/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,40 +11,7 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-type panelFeedEvent struct {
-	Block       string   `json:"block"`
-	First       int64    `json:"first"`
-	Last        int64    `json:"last"`
-	Filters     []string `json:"filters"`
-	Query       *string  `json:"query"`
-	ReadThrough int64    `json:"read_through"`
-	Newest      bool     `json:"newest"`
-	Citation    bool     `json:"citation"`
-	Member      *string  `json:"member"`
-	SwarmID     *string  `json:"swarm_id"`
-}
-
-func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent) error {
-	if len(event.Args) != 1 || v.tree.Header == nil {
-		return nil
-	}
-	wire, err := jsonv2.Marshal(event.Args[0])
-	if err != nil {
-		return err
-	}
-	var payload panelFeedEvent
-	if err := jsonv2.Unmarshal(wire, &payload); err != nil {
-		return nil
-	}
-	if event.Name == panelEventFocus && isRosterBlock(payload.Block) {
-		if payload.SwarmID != nil && *payload.SwarmID != v.tree.Header.ID {
-			return nil
-		}
-		return v.focusMember(ctx, event, payload.Member)
-	}
-	if payload.Block != messagesFeed {
-		return nil
-	}
+func (v *swarmPanelView) feedEvent(ctx context.Context, event sdk.PanelEvent, payload panelBlockEvent) error {
 	input := v.input
 	query := &input.messages
 	switch event.Name {
@@ -101,7 +67,7 @@ func (v *swarmPanelView) validFeedFilters(requested []string) []string {
 }
 
 func (v *swarmPanelView) focusMessages(
-	ctx context.Context, updates sdk.PanelSession, event panelFeedEvent,
+	ctx context.Context, updates sdk.PanelSession, event panelBlockEvent,
 ) error {
 	input := v.input
 	block := messagesBlock(v.tree)
@@ -119,7 +85,7 @@ func (v *swarmPanelView) focusMessages(
 }
 
 func (v *swarmPanelView) messageRange(
-	ctx context.Context, updates sdk.PanelSession, event panelFeedEvent,
+	ctx context.Context, updates sdk.PanelSession, event panelBlockEvent,
 ) error {
 	if event.First < 1 || event.Last < event.First {
 		return nil
@@ -165,7 +131,7 @@ func (v *swarmPanelView) messageRange(
 }
 
 func panelRangePrepends(
-	event panelFeedEvent, query panelMessageQuery, current *contracts.PanelWindow, page contracts.PanelWindow,
+	event panelBlockEvent, query panelMessageQuery, current *contracts.PanelWindow, page contracts.PanelWindow,
 ) bool {
 	return !event.Citation && event.Last == current.First-1 &&
 		(query.first == 0 || page.Last == event.Last || len(query.filters) > 0 || query.search != "")
