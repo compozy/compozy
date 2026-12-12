@@ -3,6 +3,7 @@ package terminal
 import (
 	"bytes"
 	"sync"
+	"unicode/utf8"
 )
 
 const resetSequence = "\x1bc"
@@ -211,12 +212,6 @@ func (r *Ring) trim() {
 		}
 		data := first.retained()
 		cut := safeTrimIndex(data, excess)
-		if cut < 1 {
-			cut = excess
-		}
-		for cut < len(data) && data[cut]&0xc0 == 0x80 {
-			cut++
-		}
 		first.head += cut
 		if len(data)-r.capacity > r.capacity {
 			first.data = bytes.Clone(first.retained())
@@ -233,70 +228,74 @@ func safeTrimIndex(data []byte, minimum int) int {
 	if minimum >= len(data) {
 		return len(data)
 	}
-	cut := minimum
-	if escape := bytes.IndexByte(data[:minimum], 0x1b); escape >= 0 {
-		state := byte(0)
-		cut = escape
-		for cut < len(data) {
-			state = nextEscapeState(state, data[cut])
-			cut++
-			if cut >= minimum && state == 0 {
-				break
-			}
-		}
-	}
+	cut := trimBoundary(data, minimum)
 	window := data[cut:min(cut+256, len(data))]
-	if newline := bytes.IndexByte(window, '\n'); newline >= 0 {
-		escape := bytes.IndexByte(window[:newline], 0x1b)
-		if escape < 0 {
-			return cut + newline + 1
+	for start := 0; start < len(window); {
+		newline := bytes.IndexByte(window[start:], '\n')
+		if newline < 0 {
+			break
 		}
-		// OSC and DCS payloads can contain line breaks. Only split ordinary text.
-		var state byte
-		for i := escape; i < len(window); i++ {
-			state = nextEscapeState(state, window[i])
-			if state == 0 && window[i] == '\n' {
-				return cut + i + 1
-			}
+		// A newline inside an OSC or DCS payload is not a line boundary.
+		next := trimBoundary(window[start:], newline)
+		if next == newline {
+			return cut + start + newline + 1
 		}
+		start += next
 	}
 	return cut
 }
 
-func nextEscapeState(state, value byte) byte {
-	switch state {
-	case 0:
-		if value == 0x1b {
-			return 1
-		}
-	case 1:
-		switch value {
+// Skip a whole rune or control when the requested cut would expose only its suffix.
+func trimBoundary(data []byte, minimum int) int {
+	prefix := data[:minimum]
+	if utf8.RuneStart(data[minimum]) && bytes.IndexByte(prefix, 0x1b) < 0 &&
+		bytes.IndexByte(prefix, 0x9d) < 0 && bytes.IndexByte(prefix, 0x90) < 0 && bytes.IndexByte(prefix, 0x9b) < 0 {
+		return minimum
+	}
+	offset := 0
+	for offset < minimum {
+		offset += replayUnitSize(data[offset:])
+	}
+	return offset
+}
+
+func replayUnitSize(data []byte) int {
+	value, width := utf8.DecodeRune(data)
+	if value == utf8.RuneError && width == 1 {
+		value = rune(data[0])
+	}
+	if value == 0x1b && len(data) > 1 && data[1] < utf8.RuneSelf {
+		width++
+		switch data[1] {
 		case ']':
-			return 2
+			value = 0x9d
 		case 'P':
-			return 3
+			value = 0x90
 		case '[':
-			return 4
-		}
-		return 0
-	case 2, 3:
-		if value == 0x07 {
-			return 0
-		}
-		if value == 0x1b {
-			return state + 4
-		}
-	case 4:
-		if value >= 0x40 && value <= 0x7e {
-			return 0
-		}
-	case 6, 7:
-		if value == '\\' {
-			return 0
-		}
-		if value != 0x1b {
-			return state - 4
+			value = 0x9b
+		default:
+			return width
 		}
 	}
-	return state
+	switch value {
+	case 0x9d, 0x90:
+		kind := byte('o')
+		if value == 0x90 {
+			kind = 'd'
+		}
+		end, terminator := controlEnd(data[width:], kind)
+		if end < 0 {
+			return len(data)
+		}
+		return width + end + terminator
+	case 0x9b:
+		for width < len(data) {
+			b := data[width]
+			width++
+			if b >= 0x40 && b <= 0x7e {
+				break
+			}
+		}
+	}
+	return width
 }

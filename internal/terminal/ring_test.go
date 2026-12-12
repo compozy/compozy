@@ -28,12 +28,34 @@ func TestRingReplayContract(t *testing.T) {
 			t.Fatalf("ring head = %q, want ESC or text after a complete escape", got)
 		}
 
-		for _, payload := range []string{"\x1b]9;foo\nbar\x07ok", "\x1bPfoo\nbar\x1b\\ok"} {
+		for _, payload := range []string{
+			"\x1b]9;foo\nbar\x07ok", "\x1bPfoo\nbar\x1b\\ok",
+			"\x1b[31mok", "\x9b31mok", "\u009b31mok",
+			"\u009d9;foo\nbar\u009cok", "\x9d9;foo\nbar\x9cok",
+			"\u0090foo\a\nbar\u009cok", "\x90foo\nbar\x1b\\ok",
+			"\x1b]9;✜\nbar\u009cok", "\u009d9;foo\nbar\aok",
+		} {
 			ring := NewRing(len(payload))
 			ring.Append([]byte("x" + payload))
 			got, _ := ring.Snapshot()
 			if string(got) != payload {
 				t.Fatalf("trim split a control sequence: got %q, want %q", got, payload)
+			}
+			// A cut inside the introducer or body must skip to the real terminator.
+			for cut := 1; cut < len(payload)-2; cut++ {
+				short := NewRing(len(payload) - cut)
+				short.Append([]byte(payload))
+				suffix, _ := short.Snapshot()
+				if string(suffix) != "ok" {
+					t.Fatalf("cut %d of %q retained %q, want only ok", cut, payload, suffix)
+				}
+			}
+		}
+		for _, text := range []string{"Ý", "А", "Û", "✜", "🔐"} {
+			ring := NewRing(len(text) + len("\nok"))
+			ring.Append([]byte("x" + text + "\nok"))
+			if got, _ := ring.Snapshot(); string(got) != "ok" {
+				t.Fatalf("mistook a continuation byte in %q for a control: %q", text, got)
 			}
 		}
 
