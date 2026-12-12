@@ -44,7 +44,7 @@ export function SessionSummaryDisclosure({
         </div>
         <pre
           tabIndex={0}
-          className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-transcript-body select-text [overflow-wrap:anywhere]"
+          className="max-h-64 overflow-auto rounded-xs focus-visible:shadow-focus-inset focus-visible:outline-none whitespace-pre-wrap break-words font-mono text-transcript-body select-text [overflow-wrap:anywhere]"
         >
           {detail}
         </pre>

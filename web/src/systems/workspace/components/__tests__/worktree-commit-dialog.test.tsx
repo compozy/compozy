@@ -52,7 +52,9 @@ describe("WorktreeCommitDialog agent affordance", () => {
     const onStagePrompt = vi.fn();
     const { onCommit } = renderDialog({ onStagePrompt });
 
-    await user.click(screen.getByRole("button", { name: "Have the agent write it" }));
+    const stage = screen.getByRole("button", { name: "Have the agent write it" });
+    expect(stage).toHaveAccessibleDescription("You review and send the prompt in the session.");
+    await user.click(stage);
 
     expect(onStagePrompt).toHaveBeenCalledWith(AGENT_MESSAGE_PROMPT);
     expect(onCommit).not.toHaveBeenCalled();
@@ -95,5 +97,25 @@ describe("WorktreeCommitDialog agent affordance", () => {
     expect(
       screen.queryByRole("button", { name: "Start a session in this worktree" })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("WorktreeCommitDialog scope", () => {
+  it("keeps the limit visible when the untracked list is collapsed", async () => {
+    const user = userEvent.setup();
+    const { onCommit } = renderDialog({
+      scope: { ...SCOPE, untracked_total: 3, untracked_truncated: true },
+    });
+    expect(screen.getByText("docs/notes.md")).toBeVisible();
+    const trigger = screen.getByRole("button", { name: /Untracked additions/ });
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("Showing 1 of 3 untracked additions.")).toBeVisible();
+
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("docs/notes.md")).toBeVisible();
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
+import { useReducedMotionConfig } from "motion/react";
 import type { VariantProps } from "class-variance-authority";
 
 import { cn } from "../lib/utils";
@@ -41,10 +42,15 @@ function ProgressTrack({ className, ...props }: ProgressPrimitive.Track.Props) {
 }
 
 function ProgressIndicator({ className, ...props }: ProgressPrimitive.Indicator.Props) {
+  const reduced = useReducedMotionConfig();
   return (
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
-      className={cn("h-full transition-[width] duration-slow ease-out", className)}
+      className={cn(
+        "h-full",
+        !reduced && "app-motion-safe:transition-[width] app-motion-safe:duration-slow ease-out",
+        className
+      )}
       {...props}
     />
   );

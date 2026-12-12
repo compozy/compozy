@@ -3515,6 +3515,89 @@ func TestProviderUsageAuthAdmission(t *testing.T) {
 }
 
 func TestProviderUsageResolver(t *testing.T) {
+	t.Run("Should discard partial targets when canceled during credential resolution", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		resolver := &providerUsageResolver{
+			cfg: testConfig(t, home), home: home, baseEnv: []string{"HOME=" + home.HomeDir},
+			collectors: providerusage.Registry{"openrouter": providerusage.NewOpenRouterCollector()},
+			secrets: modelcatalog.EnvSecretResolver{LookupEnv: func(string) (string, bool) {
+				cancel()
+				return "", false
+			}},
+		}
+		targets, err := resolver.Targets(ctx, store.DefaultProfileID)
+		if !errors.Is(err, context.Canceled) || targets != nil {
+			t.Fatalf("Targets returned %d targets and %v, want nil and context.Canceled", len(targets), err)
+		}
+	})
+
+	t.Run("Should preserve raw alias order and isolate environments within and across reads", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		cfg := testConfig(t, home)
+		cfg.ProviderUsage = compozyconfig.DefaultProviderUsageConfig()
+		builtins := compozyconfig.BuiltinProviders()
+		alias := compozyconfig.CloneProviderConfig(builtins["openrouter"])
+		alias.CredentialSlots[0].TargetEnv = "TEAM_SETTING"
+		cfg.Providers["first-team"] = alias
+		cfg.Providers["openrouter-gateway"] = compozyconfig.ProviderConfig{}
+		isolated := builtins["openrouter"]
+		isolated.EnvPolicy = compozyconfig.ProviderEnvPolicyIsolated
+		cfg.Providers["private-team"] = isolated
+		value := "initial"
+		resolver := &providerUsageResolver{
+			cfg:        cfg,
+			home:       home,
+			baseEnv:    []string{"HOME=" + home.HomeDir, "TEAM_SETTING=public", "EXAMPLE_TOKEN=hidden"},
+			collectors: providerusage.Registry{"openrouter": providerusage.NewOpenRouterCollector()},
+			secrets:    modelcatalog.EnvSecretResolver{LookupEnv: func(string) (string, bool) { return value, true }},
+		}
+		read := func() map[string]providerusage.ResolvedRoute {
+			t.Helper()
+			targets, err := resolver.Targets(t.Context(), store.DefaultProfileID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			routes := make(map[string]providerusage.ResolvedRoute)
+			var previous string
+			for _, target := range targets {
+				if target.ProviderID <= previous {
+					t.Fatalf("unordered or duplicate ID %q after %q", target.ProviderID, previous)
+				}
+				previous = target.ProviderID
+				routes[target.ProviderID] = target.Route
+			}
+			for _, id := range []string{"first-team", "openrouter", "openrouter-gateway", "private-team"} {
+				route := routes[id]
+				if route.BoundSecrets["api_key"] != value || slices.Contains(route.Env, "EXAMPLE_TOKEN=hidden") {
+					t.Fatalf("wrong credential routing for %s", id)
+				}
+			}
+			return routes
+		}
+		routes := read()
+		if slices.Contains(routes["first-team"].Env, "TEAM_SETTING=public") ||
+			slices.Contains(routes["private-team"].Env, "TEAM_SETTING=public") {
+			t.Fatal("credential removal or isolated policy ignored")
+		}
+		env := routes["openrouter"].Env
+		if !slices.Contains(env, "TEAM_SETTING=public") {
+			t.Fatal("another route changed the filtered environment")
+		}
+		clear(env)
+		if !slices.Contains(routes["openrouter-gateway"].Env, "TEAM_SETTING=public") {
+			t.Fatal("aliases shared a mutable environment")
+		}
+		value = "rotated"
+		resolver.baseEnv[1] = "TEAM_SETTING=updated"
+		if !slices.Contains(read()["openrouter"].Env, "TEAM_SETTING=updated") {
+			t.Fatal("stale environment across resolutions")
+		}
+	})
+
 	t.Run(
 		"Should recover only a native account from verified usage without holding config reconciliation",
 		func(t *testing.T) {

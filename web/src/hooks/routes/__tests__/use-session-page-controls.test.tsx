@@ -977,6 +977,50 @@ describe("useSessionPageControls", () => {
     );
   });
 
+  it.each([
+    ["input_held", "This message is held until the agent resumes."],
+    ["input_protected", "This automated message can’t be edited or steered."],
+    ["input_agent_authored", "You can only steer the original message."],
+    ["entry_terminal", "This message is no longer in the queue."],
+    ["entry_dispatching", "This message is already sending."],
+  ])(
+    "Should show the reason for a refused queued steer (%s) without resending",
+    (code, message) => {
+      routeHookMocks.sessionInputsQuery.data = {
+        inputs: [{ id: "inq-1", status: "queued", text: "Review billing" }],
+      };
+      const { result } = renderControls(makeSession("active", "turn-live"));
+      act(() => result.current.handleSteerQueuedPrompt(result.current.queuedPrompts[0]!));
+      const [, options] = routeHookMocks.promoteInputMutation.mutate.mock.calls[0] ?? [];
+      act(() => options.onError(new SessionApiError("internal detail", 409, "sess-1", { code })));
+
+      expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(message);
+      expect(routeHookMocks.promoteInputMutation.mutate).toHaveBeenCalledOnce();
+      expect(routeHookMocks.sendPromptMutation.mutateAsync).not.toHaveBeenCalled();
+      expect(result.current.queuedPrompts[0]?.id).toBe("inq-1");
+    }
+  );
+
+  it("Should reject a machine message even when a stale action requests a human edit or steer", async () => {
+    routeHookMocks.sessionInputsQuery.data = {
+      inputs: [
+        {
+          id: "notice",
+          status: "queued",
+          mode: "queue",
+          text: "Review billing",
+          origin: { kind: "extension", provenance: "extension:swarm" },
+        },
+      ],
+    };
+    const { result } = renderControls(makeSession("active", "turn-live"));
+    const notice = result.current.queuedPrompts[0]!;
+    await expect(result.current.handleReplaceQueuedPrompt(notice, "New text")).rejects.toThrow();
+    act(() => result.current.handleSteerQueuedPrompt(notice));
+    expect(routeHookMocks.replaceInputMutation.mutateAsync).not.toHaveBeenCalled();
+    expect(routeHookMocks.promoteInputMutation.mutate).not.toHaveBeenCalled();
+  });
+
   it("Should replace a durable queue entry with one atomic request", async () => {
     routeHookMocks.replaceInputMutation.mutateAsync.mockResolvedValue({ id: "inq-2" });
     const { result } = renderControls(makeSession("active", "turn-live"));
@@ -1041,6 +1085,16 @@ describe("useSessionPageControls", () => {
           message_id: expect.any(String),
         }),
       })
+    );
+  });
+
+  it("Should report an unavailable entry without declaring the session missing", () => {
+    const { result } = renderControls(makeSession("active", "turn-live"));
+    act(() => result.current.handleRemoveQueuedPrompt("inq-1"));
+    const [, options] = routeHookMocks.cancelInputMutation.mutate.mock.calls[0] ?? [];
+    act(() => options.onError(new SessionApiError("queue entry not found", 404)));
+    expect(routeHookMocks.toastError).toHaveBeenCalledExactlyOnceWith(
+      "This queue item is no longer available."
     );
   });
 
@@ -1150,9 +1204,11 @@ describe("useSessionPageControls", () => {
     await waitFor(() => expect(result.current.unconfirmedSends).toEqual([]));
 
     await act(async () => {
-      await result.current.handleClearQueue();
+      await result.current.handleClearQueue(["inq-1"]);
     });
-    expect(routeHookMocks.clearInputsMutation.mutateAsync).toHaveBeenCalledOnce();
+    expect(routeHookMocks.clearInputsMutation.mutateAsync).toHaveBeenCalledExactlyOnceWith([
+      "inq-1",
+    ]);
   });
 
   it("Should read the cap from the queue summary before any refusal and follow its updates", () => {

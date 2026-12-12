@@ -153,7 +153,8 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 			}
 			if deletion == "wait recovery" {
 				if _, err := d.registry.(*globaldb.GlobalDB).DB().ExecContext(ctx,
-					`UPDATE session_subagents SET wake_policy = ? WHERE id = ?`, store.SubagentWakePolicySettledOnly, row.ID,
+					`UPDATE session_subagents SET wake_policy = ? WHERE id = ?`,
+					store.SubagentWakePolicySettledOnly.String(), row.ID,
 				); err != nil {
 					t.Fatal(err)
 				}
@@ -1333,7 +1334,7 @@ func TestSubagentWaitDaemonIntegration(t *testing.T) {
 				waitForRuntimeCondition(t, "late wake", 10*time.Second, func() bool {
 					current, err := d.SubagentService().Get(t.Context(), workspace, row.ID)
 					return err == nil && current.Status == "completed" && current.Delivery == "claimed" &&
-						current.WakePolicy == "always"
+						current.WakePolicy == store.SubagentWakePolicyAlways
 				})
 			}
 		})

@@ -193,6 +193,8 @@ type SubagentCancelOutcome struct {
 // NativeSubagentEvent is a provider-native (Claude Agent/Task) tool event observed
 // on a parent session.
 type NativeSubagentEvent struct {
+	// sequence comes only from the persisted parent event, never the provider payload.
+	sequence           int64
 	WorkspaceID        string
 	ParentTurnID       string
 	ProviderToolCallID string

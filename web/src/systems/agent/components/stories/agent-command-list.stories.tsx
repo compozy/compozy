@@ -5,9 +5,9 @@ import { Command, CommandInput } from "@compozy/ui";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 import { agentFixtures } from "@/systems/agent/mocks";
+import { withStoryAgentCategories } from "@/systems/agent/mocks/agent-command-fixtures";
 
 import { AgentCommandList } from "../agent-command-list";
-import { withStoryAgentCategories } from "./agent-command-select.stories";
 
 const categorizedAgents = withStoryAgentCategories(agentFixtures);
 

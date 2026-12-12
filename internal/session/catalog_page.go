@@ -192,6 +192,9 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	if err != nil {
 		return ListPage{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return ListPage{}, fmt.Errorf("session: list page canceled: %w", err)
+	}
 	pager, ok := m.sessionCatalog.(store.SessionCatalogPager)
 	if !ok || pager == nil {
 		return ListPage{}, errors.New("session: paged session catalog is required")
@@ -204,8 +207,7 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 	var repositoryKeys map[string]string
 	var defaultBranches map[string][]string
 	if !normalized.SkipDecorations || len(normalized.Columns) > 0 {
-		repositoryKeys = m.catalogRepositoryKeys(ctx, normalized)
-		defaultBranches = m.catalogDefaultBranches(ctx, normalized)
+		repositoryKeys, defaultBranches = m.catalogRepositories(ctx, normalized)
 	}
 	durableQuery := sessionCatalogPageQuery(normalized, after, nil)
 	durableQuery.RepositoryKeys = repositoryKeys
@@ -226,7 +228,7 @@ func (m *Manager) ListPage(ctx context.Context, query ListQuery) (ListPage, erro
 		return sessionCatalogPlacedPosition(info, normalized.Sort, placements)
 	}
 
-	candidates := mergeSessionCatalogCandidates(durable.Sessions, activeMatches, after, position)
+	candidates := mergeSessionCatalogCandidates(durable.Sessions, activeMatches, after, position, normalized)
 
 	page := ListPage{Limit: normalized.Limit}
 	candidates, page.Total, page.HasMore = cutSessionCatalogPage(
@@ -266,10 +268,7 @@ func signalSessionCatalogMatches(
 	activeByID map[string]*Info,
 ) (working, needsYou int) {
 	for index := range activeMatches {
-		info := sessionInfoFromCatalog(&activeMatches[index])
-		if active := activeByID[info.ID]; active != nil {
-			info = active
-		}
+		info := activeCatalogMatch(&activeMatches[index], activeByID)
 		badge := BadgeForInfo(info)
 		if badge == BadgeRunning {
 			working++
@@ -285,6 +284,7 @@ func mergeSessionCatalogCandidates(
 	durable, activeMatches []store.SessionInfo,
 	after *store.SessionCatalogPosition,
 	position func(*store.SessionInfo) store.SessionCatalogPosition,
+	query ListQuery,
 ) []store.SessionInfo {
 	type candidate struct {
 		info     *store.SessionInfo
@@ -306,6 +306,10 @@ func mergeSessionCatalogCandidates(
 		return compareSessionCatalogPosition(a.position, b.position)
 	})
 
+	// Keep one lookahead row for HasMore. A pin can carry an entire subtree.
+	if query.Sort != ListSortPinned && len(candidates) > query.Limit+1 {
+		candidates = candidates[:query.Limit+1]
+	}
 	result := make([]store.SessionInfo, len(candidates))
 	for index, candidate := range candidates {
 		result[index] = *candidate.info

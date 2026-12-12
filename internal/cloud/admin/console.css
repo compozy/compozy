@@ -5,7 +5,9 @@
   margin: 0 auto;
   padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
+  overflow-wrap: anywhere;
 }
 
 .console nav,
@@ -28,9 +30,22 @@
   font-weight: 600;
 }
 
+.console nav form {
+  inline-size: min(100%, 28rem);
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.search-controls input[type="text"] {
+  flex: 1 1 12rem;
+  inline-size: auto;
+  min-inline-size: 0;
+}
+
 .console section,
 .account-heading {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   min-width: 0;
 }

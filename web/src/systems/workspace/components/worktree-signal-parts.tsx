@@ -28,6 +28,7 @@ export function WorktreeDirtySignal({
   return (
     <span
       data-slot="worktree-dirty"
+      dir="ltr"
       className="inline-flex shrink-0 items-center gap-[5px] font-mono text-mono-id tabular-nums"
     >
       {hasCounts ? (
@@ -61,6 +62,7 @@ export function WorktreeAheadBehindSignal({ ahead, behind }: WorktreeAheadBehind
   return (
     <span
       data-slot="worktree-ahead-behind"
+      dir="ltr"
       className="inline-flex shrink-0 items-center gap-1.5 font-mono text-mono-id tabular-nums text-subtle"
     >
       {showAhead ? (

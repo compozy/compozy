@@ -10,9 +10,6 @@ import {
   RadioGroupItem,
   SearchInput,
   StatusDot,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@compozy/ui";
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
@@ -38,10 +35,10 @@ function orderSessionMoveTargets(targets: readonly SessionMoveTargetRow[]): Sess
 }
 
 function UnavailableFlatRow({ target }: { target: SessionMoveTargetRow }) {
-  const row = (
+  return (
     <div
       aria-disabled="true"
-      className="flex min-h-9 min-w-0 items-center gap-2.5 px-3 py-2 opacity-65"
+      className="flex min-h-9 min-w-0 items-center gap-2.5 px-3 py-2"
       data-testid={`session-move-target-${target.computerId}`}
       data-unavailable="true"
     >
@@ -53,20 +50,12 @@ function UnavailableFlatRow({ target }: { target: SessionMoveTargetRow }) {
         size="sm"
         tone="muted"
       />
-      <span className="min-w-0 flex-1 truncate text-small-body text-muted-foreground">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere text-small-body text-muted-foreground">
         {target.name}
+        {target.refusal ? <span className="text-micro text-subtle">{target.refusal}</span> : null}
       </span>
       <ComputerStatusChip className="shrink-0" status={target.status} />
     </div>
-  );
-  if (!target.refusal) return row;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={row} />
-      <TooltipContent className="max-w-72" side="top">
-        {target.refusal}
-      </TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -103,12 +92,14 @@ function EligibleRow({
         size="sm"
         tone="muted"
       />
-      <span className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="shrink-0 text-small-body font-medium text-fg">{target.name}</span>
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg">
+          {target.name}
+        </span>
         {target.isThisComputer ? (
           <span className="shrink-0 text-micro text-subtle">This computer</span>
         ) : null}
-        <span className="min-w-0 flex-1 truncate font-mono text-mono-id text-subtle">
+        <span className="min-w-0 flex-[1_1_9rem] wrap-anywhere font-mono text-mono-id text-subtle">
           {target.projectPath ?? "No project yet"}
         </span>
       </span>
@@ -121,7 +112,7 @@ function EligibleRow({
  * Flush single-container radio list of target computers for the agent move card (`_uiux.md` S6).
  * It composes `RadioGroup` for selection, focus and arrow keys, and `SearchInput` above four
  * devices. The rows are the domain part: flat rows separated by hairlines (never card-in-card),
- * and unavailable computers collapsed by default with their reason on hover.
+ * and unavailable computers collapsed by default with their reason in the expanded list.
  */
 export function SessionMoveTargetList({
   targets,

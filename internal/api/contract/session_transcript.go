@@ -75,5 +75,5 @@ type SessionConsumerDegradedPayload struct {
 // SessionTranscriptSearchResponse is the bounded full-history search result.
 type SessionTranscriptSearchResponse = transcript.SearchResult
 
-// SessionTranscriptOutlineResponse is the full retained operator-message trail.
+// SessionTranscriptOutlineResponse is the full retained sent-message trail.
 type SessionTranscriptOutlineResponse = transcript.OutlineResult

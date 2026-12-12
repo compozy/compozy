@@ -12,25 +12,9 @@ import (
 
 func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error) {
 	out := store.SessionSubagent{
-		ID:        row.ID,
-		Isolation: row.Isolation,
-		Worktree: &store.SubagentWorktreeState{
-			ID:      row.WorktreeID.String,
-			Name:    row.WorktreeName.String,
-			Branch:  row.WorktreeBranch.String,
-			BaseRef: row.WorktreeBaseRef.String,
-			BaseSHA: row.WorktreeBaseSha.String,
-			Path:    row.WorktreePath.String,
-			Cleanup: row.WorktreeCleanup.String,
-			Facts: store.SubagentWorktreeFacts{
-				HeadSHA:      row.GitHeadSha.String,
-				CommitsAhead: subagentIntPointer(row.GitCommitsAhead),
-				DirtyFiles:   subagentIntPointer(row.GitDirtyFiles),
-				PRStatus:     row.PrStatus.String,
-				PRURL:        row.PrUrl.String,
-				PRNumber:     subagentIntPointer(row.PrNumber),
-			},
-		},
+		NativeResumeSeq:    row.NativeResumeSeq,
+		ID:                 row.ID,
+		Isolation:          row.Isolation,
 		WorkspaceID:        row.WorkspaceID,
 		ParentSessionID:    row.ParentSessionID,
 		ParentTurnID:       row.ParentTurnID,
@@ -56,7 +40,6 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 		Result:             subagentStringPointer(row.Result),
 		ResultTruncated:    row.ResultTruncated != 0,
 		Error:              subagentStringPointer(row.Error),
-		WakePolicy:         row.WakePolicy,
 		Delivery:           row.Delivery,
 		WakeMessageID:      subagentStringPointer(row.WakeMessageID),
 		AcknowledgedTurnID: row.AcknowledgedTurnID,
@@ -66,6 +49,12 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 		return out, err
 	}
 	var err error
+	if out.WakePolicy, err = store.ParseSubagentWakePolicy(row.WakePolicy); err != nil {
+		return out, err
+	}
+	if out.Worktree, err = subagentWorktreeFromSQL(row); err != nil {
+		return out, err
+	}
 	out.StartedAt, err = parseOptionalSessionInputTimestamp(row.StartedAt)
 	if err != nil {
 		return out, fmt.Errorf("store: subagent StartedAt: %w", err)
@@ -82,10 +71,38 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 	if err != nil {
 		return out, fmt.Errorf("store: subagent UpdatedAt: %w", err)
 	}
-	if out.Worktree.ID == "" && out.Worktree.Cleanup == "" {
-		out.Worktree = nil
+	return out.WithNativeRunID(row.UsageRunID), nil
+}
+
+func subagentWorktreeFromSQL(row *sqlcgen.SessionSubagent) (*store.SubagentWorktreeState, error) {
+	state := &store.SubagentWorktreeState{
+		ID:      row.WorktreeID.String,
+		Name:    row.WorktreeName.String,
+		Branch:  row.WorktreeBranch.String,
+		BaseRef: row.WorktreeBaseRef.String,
+		BaseSHA: row.WorktreeBaseSha.String,
+		Path:    row.WorktreePath.String,
+		Cleanup: row.WorktreeCleanup.String,
+		Facts: store.SubagentWorktreeFacts{
+			HeadSHA:      row.GitHeadSha.String,
+			CommitsAhead: subagentIntPointer(row.GitCommitsAhead),
+			DirtyFiles:   subagentIntPointer(row.GitDirtyFiles),
+			PRStatus:     row.PrStatus.String,
+			PRURL:        row.PrUrl.String,
+			PRNumber:     subagentIntPointer(row.PrNumber),
+		},
 	}
-	return out, nil
+	if row.GitObservedAt.Valid {
+		observed, err := store.ParseTimestamp(row.GitObservedAt.String)
+		if err != nil {
+			return nil, fmt.Errorf("store: subagent GitObservedAt: %w", err)
+		}
+		state.Facts.ObservedAt = observed
+	}
+	if state.ID == "" && state.Cleanup == "" {
+		return nil, nil
+	}
+	return state, nil
 }
 
 func hydrateSubagentMetadata(row *sqlcgen.SessionSubagent, out *store.SessionSubagent) error {
@@ -99,11 +116,7 @@ func hydrateSubagentMetadata(row *sqlcgen.SessionSubagent, out *store.SessionSub
 		return err
 	}
 	out.ChildActivity = childActivity
-	if !row.GitObservedAt.Valid {
-		return nil
-	}
-	out.Worktree.Facts.ObservedAt, err = store.ParseTimestamp(row.GitObservedAt.String)
-	return err
+	return nil
 }
 
 func subagentsFromSQL(rows []sqlcgen.SessionSubagent) ([]store.SessionSubagent, error) {
@@ -189,7 +202,7 @@ func subagentInsertParams(row *store.SessionSubagent) sqlcgen.ReserveSubagentPar
 		Result:                 subagentNullString(row.Result),
 		ResultTruncated:        subagentBool(row.ResultTruncated),
 		Error:                  subagentNullString(row.Error),
-		WakePolicy:             row.WakePolicy,
+		WakePolicy:             row.WakePolicy.String(),
 		Delivery:               row.Delivery,
 		WakeMessageID:          subagentNullString(row.WakeMessageID),
 		AcknowledgedTurnID:     row.AcknowledgedTurnID,

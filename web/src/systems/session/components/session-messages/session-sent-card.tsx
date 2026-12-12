@@ -12,10 +12,9 @@ import { Spinner, StatusDot, cn, type StatusDotTone } from "@compozy/ui";
 import {
   SessionMessageChip,
   SessionMessagePartyLabel,
-  SessionMessageTime,
+  SessionMessageFrame,
 } from "./session-message-frame";
 import {
-  SESSION_MESSAGE_FRAME_CLASS,
   sessionPartyPhrase,
   type SessionPartyVerb,
   type SessionMessageOpen,
@@ -31,7 +30,8 @@ const VERB: Record<SessionSentCallState, SessionPartyVerb> = {
   failed: "Could not send to",
 };
 
-const REPLY_WORD: Record<SessionReplyOutcome, string> = {
+const REPLY_WORD: Record<Exclude<SessionSentReplyState, "none">, string> = {
+  waiting: "Waiting for reply",
   completed: "Replied",
   failed: "Failed",
   canceled: "Canceled",
@@ -39,6 +39,11 @@ const REPLY_WORD: Record<SessionReplyOutcome, string> = {
   expired: "No reply",
   unknown: "Unknown",
 };
+
+function sentReplyDescription(callState: SessionSentCallState, reply: SessionSentReplyState) {
+  if (callState !== "sent" || reply === "none") return null;
+  return REPLY_WORD[reply].toLowerCase();
+}
 
 const REPLY_TONE: Record<SessionReplyOutcome, StatusDotTone> = {
   completed: "success",
@@ -60,7 +65,7 @@ function SessionSentReply({
   if (callState === "sending") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 text-transcript-caption whitespace-nowrap text-subtle"
+        className="inline-flex shrink-0 items-center gap-1.5 text-transcript-caption whitespace-nowrap text-subtle"
         data-testid="session-sent-reply-state"
         data-state="sending"
       >
@@ -71,11 +76,10 @@ function SessionSentReply({
   }
   if (callState === "failed" || reply === "none") return null;
   const tone: StatusDotTone = reply === "waiting" ? "success" : REPLY_TONE[reply];
-  const word = reply === "waiting" ? "Waiting for reply" : REPLY_WORD[reply];
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-transcript-caption whitespace-nowrap",
+        "inline-flex shrink-0 items-center gap-1.5 text-transcript-caption whitespace-nowrap",
         tone === "success"
           ? "text-muted-foreground"
           : tone === "destructive"
@@ -86,7 +90,7 @@ function SessionSentReply({
       data-state={reply}
     >
       <StatusDot tone={tone} className={cn(reply === "waiting" && !reduced && "animate-pulse")} />
-      {word}
+      {REPLY_WORD[reply]}
     </span>
   );
 }
@@ -116,8 +120,8 @@ export interface SessionSentCardProps {
   target: SessionMessageParty;
   callState: SessionSentCallState;
   mode: SessionMessageMode;
-  /** The first line of the message; on a failed call, the error replaces it. */
-  firstLine: string;
+  /** The full message; on a failed call, the error replaces it. */
+  text: string;
   error: string | null;
   reply: SessionSentReplyState;
   /** The `in_reply_to` correlation chip; absent when the send answers nothing. */
@@ -131,13 +135,13 @@ export interface SessionSentCardProps {
 /**
  * A `compozy__session_prompt` call in the sender's transcript (S3, VC-04): one
  * row with the arrow-out tile, "Sent to {title}", the steer or interrupt chip,
- * the message's first line, and whether the target answered.
+ * the full message, and whether the target answered.
  */
 export function SessionSentCard({
   target,
   callState,
   mode,
-  firstLine,
+  text,
   error,
   reply,
   replyTo,
@@ -147,61 +151,51 @@ export function SessionSentCard({
 }: SessionSentCardProps) {
   const failed = callState === "failed";
   const verb = VERB[callState];
-  const lineTwo = failed ? (error ?? firstLine) : firstLine;
-  const replyWord =
-    failed || callState === "sending" || reply === "none"
-      ? null
-      : reply === "waiting"
-        ? "waiting for reply"
-        : REPLY_WORD[reply].toLowerCase();
+  const body = failed ? (error ?? text) : text;
+  const replyWord = sentReplyDescription(callState, reply);
   const showHeld = held && !failed;
   const name = `${sessionPartyPhrase(verb, target)}${showHeld ? ", held until it resumes" : ""}`;
   return (
-    <article
+    <SessionMessageFrame
       aria-label={replyWord ? `${name}, ${replyWord}` : name}
       aria-busy={target.pending || undefined}
       data-testid="session-sent-card"
       data-state={callState}
       data-reply={reply}
       data-held={held || undefined}
-      className={cn(
-        SESSION_MESSAGE_FRAME_CLASS,
-        "grid min-h-11.5 grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1.75 pr-3 pl-2.25"
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "grid size-6 place-items-center rounded-full border bg-surface-2",
-          failed
-            ? "border-destructive/40 text-destructive"
-            : "border-line-strong text-muted-foreground"
-        )}
-      >
-        <ArrowUpRight className="size-3" />
-      </span>
-      <span className="flex min-w-0 flex-col gap-px">
-        <span className="flex min-w-0 items-center gap-1.5">
+      bodyTone={failed ? "destructive" : "default"}
+      timestampMs={timestampMs}
+      avatar={
+        <span
+          aria-hidden="true"
+          className={cn(
+            "grid size-6 place-items-center rounded-full border bg-surface-2",
+            failed
+              ? "border-destructive/40 text-destructive"
+              : "border-line-strong text-muted-foreground"
+          )}
+        >
+          <ArrowUpRight className="size-3.5" />
+        </span>
+      }
+      header={
+        <>
           <SessionMessagePartyLabel verb={verb} party={target} onOpen={onOpenTarget} />
           <SessionSentChips mode={mode} held={showHeld} />
           {replyTo}
-        </span>
-        {lineTwo ? (
-          <span
-            className={cn(
-              "min-w-0 truncate text-transcript-caption",
-              failed ? "text-destructive" : "text-muted-foreground"
-            )}
-            data-testid="session-sent-line-two"
-          >
-            {lineTwo}
-          </span>
-        ) : null}
-      </span>
-      <span className="inline-flex shrink-0 items-center gap-2.5">
-        <SessionSentReply callState={callState} reply={reply} />
-        <SessionMessageTime timestampMs={timestampMs} />
-      </span>
-    </article>
+          <SessionSentReply callState={callState} reply={reply} />
+        </>
+      }
+    >
+      {body ? (
+        <p
+          dir="auto"
+          className="wrap-anywhere whitespace-pre-wrap"
+          data-testid="session-sent-line-two"
+        >
+          {body}
+        </p>
+      ) : null}
+    </SessionMessageFrame>
   );
 }

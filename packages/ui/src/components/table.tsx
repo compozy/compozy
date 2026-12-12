@@ -13,7 +13,7 @@ function Table({ className, overflowX = "auto", ...props }: TableProps) {
   return (
     <div
       className={cn(
-        "relative w-full",
+        "relative min-w-0 w-full",
         overflowX === "hidden" ? "overflow-x-hidden" : "overflow-x-auto"
       )}
       data-overflow-x={overflowX}
@@ -66,7 +66,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-line-soft transition-colors hover:bg-sunken has-aria-expanded:bg-sunken data-[state=selected]:bg-selected",
+        "border-b border-line-soft focus-within:bg-sunken hover:bg-sunken has-aria-expanded:bg-sunken data-[state=selected]:bg-selected",
         className
       )}
       {...props}
@@ -79,7 +79,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-10 px-3 text-left align-middle text-small-body font-medium whitespace-nowrap text-muted-foreground has-[[role=checkbox]]:pr-0",
+        "h-10 px-3 text-start align-middle text-small-body font-medium whitespace-nowrap text-muted-foreground has-[[role=checkbox]]:pe-0",
         className
       )}
       {...props}
@@ -92,7 +92,7 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
     <td
       data-slot="table-cell"
       className={cn(
-        "h-12 px-3 py-2 align-middle whitespace-nowrap text-fg has-[[role=checkbox]]:pr-0",
+        "h-12 px-3 py-2 align-middle whitespace-nowrap text-fg has-[[role=checkbox]]:pe-0",
         className
       )}
       {...props}

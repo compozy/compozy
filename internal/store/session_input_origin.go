@@ -13,13 +13,25 @@ const (
 	SessionInputOriginClassSynthetic = "synthetic"
 )
 
-const sessionInputOriginKindSession = "session"
+const (
+	sessionInputOriginKindSession   = "session"
+	SessionInputOriginKindExtension = "extension"
+)
 
-// SessionInputOriginClassFor derives the persisted origin class and sender
-// session from the owner kind and the stored prompt origin. Rows owned by the
-// daemon (synthetic wakes, Goal prompts) are synthetic; rows carrying a session
-// origin are agent-authored; everything else is human operator input.
-func SessionInputOriginClassFor(ownerKind string, origin json.RawMessage) (class, senderSessionID string) {
+// ExtensionPromptActor scopes receipts and steer replacement to the bound
+// extension and its optional invoking session. It never identifies a reply target.
+func ExtensionPromptActor(provenance, invocationSessionID string) string {
+	provenance = strings.TrimSpace(provenance)
+	if sender := strings.TrimSpace(invocationSessionID); sender != "" {
+		return provenance + ":session:" + sender
+	}
+	return provenance
+}
+
+// SessionInputOriginClassFor derives dispatch priority and the sender key
+// used to supersede steers. Extension notices have synthetic priority and
+// their own key so they cannot replace operator or peer guidance.
+func SessionInputOriginClassFor(ownerKind string, origin json.RawMessage) (class, senderKey string) {
 	if strings.TrimSpace(ownerKind) != "" {
 		return SessionInputOriginClassSynthetic, ""
 	}
@@ -27,14 +39,22 @@ func SessionInputOriginClassFor(ownerKind string, origin json.RawMessage) (class
 		return SessionInputOriginClassHuman, ""
 	}
 	var decoded struct {
-		Kind      string `json:"kind"`
-		SessionID string `json:"session_id"`
+		Kind                string `json:"kind"`
+		SessionID           string `json:"session_id"`
+		Provenance          string `json:"provenance"`
+		InvocationSessionID string `json:"invocation_session_id"`
 	}
-	if err := json.Unmarshal(origin, &decoded); err != nil ||
-		strings.TrimSpace(decoded.Kind) != sessionInputOriginKindSession {
+	if err := json.Unmarshal(origin, &decoded); err != nil {
 		return SessionInputOriginClassHuman, ""
 	}
-	return SessionInputOriginClassAgent, strings.TrimSpace(decoded.SessionID)
+	switch strings.TrimSpace(decoded.Kind) {
+	case SessionInputOriginKindExtension:
+		return SessionInputOriginClassSynthetic, ExtensionPromptActor(decoded.Provenance, decoded.InvocationSessionID)
+	case sessionInputOriginKindSession:
+		return SessionInputOriginClassAgent, strings.TrimSpace(decoded.SessionID)
+	default:
+		return SessionInputOriginClassHuman, ""
+	}
 }
 
 // IsHumanSessionInputOriginClass reports whether a class belongs to the human cap and priority tier.

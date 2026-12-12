@@ -22,6 +22,12 @@ export interface RestoredSessionPromptDraft {
 
 type RecoveryListener = (draft: RestoredSessionPromptDraft) => void;
 type UnconfirmedListener = (envelope: SessionSendEnvelope) => void;
+type QueuedEdit = { sessionKey: string; reason: string; annotation: string };
+/** True only if this pane was still visible and accepted the edit. */
+type QueuedEditListener = (edit: QueuedEdit) => boolean;
+
+// A session may never reopen. Bound abandoned edits across the whole app.
+const MAX_DETACHED_EDITS = 32;
 
 export interface SessionPromptRecoveryScope {
   computerId?: ComputerId;
@@ -74,12 +80,37 @@ export class SessionPromptRecovery {
   private readonly listeners = new Map<string, Set<RecoveryListener>>();
   private readonly unconfirmed = new Map<string, SessionSendEnvelope[]>();
   private readonly unconfirmedListeners = new Map<string, Set<UnconfirmedListener>>();
+  private queuedEdits: QueuedEdit[] = [];
+  private readonly editListeners = new Set<{ sessionKey: string; receive: QueuedEditListener }>();
 
   /** Forgets staged and pending drafts; suites sharing the app-scoped owner start clean. */
   public reset(): void {
     this.drafts.clear();
     this.restored.clear();
     this.unconfirmed.clear();
+    this.queuedEdits = [];
+  }
+
+  /** The keyed composer went away during Save. Keep only its annotation, never its quote. */
+  public recoverQueuedEdit(edit: QueuedEdit): void {
+    for (const listener of this.editListeners) {
+      if (listener.sessionKey === edit.sessionKey && listener.receive(edit)) return;
+    }
+    this.queuedEdits = [...this.queuedEdits, edit].slice(-MAX_DETACHED_EDITS);
+  }
+
+  /** One returning composer claims each edit, even if it reopened before Save settled. */
+  public subscribeQueuedEdits(sessionKey: string, receive: QueuedEditListener): () => void {
+    const listener = { sessionKey, receive };
+    this.editListeners.add(listener);
+    const pending = this.queuedEdits;
+    this.queuedEdits = pending.filter(edit => edit.sessionKey !== sessionKey);
+    for (const edit of pending) {
+      if (edit.sessionKey === sessionKey) this.recoverQueuedEdit(edit);
+    }
+    return () => {
+      this.editListeners.delete(listener);
+    };
   }
 
   /**

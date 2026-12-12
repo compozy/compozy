@@ -18,7 +18,7 @@ const CANVAS_STEPS = [
 export function LoopEditorCanvasSkeleton() {
   return (
     <section className="relative flex min-h-0 flex-col bg-canvas">
-      <div aria-hidden="true" className="relative min-h-0 flex-1">
+      <div aria-hidden="true" className="relative min-h-0 flex-1 overflow-hidden">
         {CANVAS_STEPS.map(step => (
           <Skeleton className={cn("absolute h-24 w-44", step.className)} key={step.id} />
         ))}
@@ -45,7 +45,7 @@ export function LoopEditorStaticSkeleton() {
       data-testid="loop-editor-loading"
       label="Loading Loop editor"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-0">
+      <div className="@container/editor flex min-h-0 flex-1 flex-col gap-0">
         <div aria-hidden="true" className={EDITOR_TOOLBAR_CLASS}>
           <Skeleton className="size-button-icon-sm rounded-md" />
           <Skeleton className="h-control-compact w-28 rounded-pill" />

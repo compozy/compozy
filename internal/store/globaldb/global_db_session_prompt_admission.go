@@ -278,23 +278,39 @@ func encodeSessionPromptAdmissionPayload(
 	return attachmentsJSON, runtimeOptionsJSON, nil
 }
 
+func promptAdmissionFingerprintMatches(
+	admission *store.SessionPromptAdmission,
+	req *store.SessionPromptAdmissionRequest,
+) bool {
+	if admission.FingerprintVersion == req.FingerprintVersion &&
+		admission.RequestFingerprint == req.RequestFingerprint {
+		return true
+	}
+	if req.FingerprintVersion != sessionPromptOriginFingerprintVersion {
+		return false
+	}
+	// Remove both pre-attribution replay cases in v0.10.0 after the v0.9 compatibility window.
+	// Historical receipts keep their recorded origin.
+	if admission.FingerprintVersion == "session-prompt/v4" {
+		return req.LegacyRequestFingerprint != "" && admission.RequestFingerprint == req.LegacyRequestFingerprint
+	}
+	// Accept pre-stamping retries only for completed, unattributed nonhuman v5 receipts.
+	// An explicit operator origin cannot prove which extension, if any, submitted the prompt.
+	return admission.FingerprintVersion == sessionPromptOriginFingerprintVersion &&
+		admission.State == store.SessionPromptAdmissionCompleted && len(admission.Origin) == 0 &&
+		!admission.HumanIngress && !admission.AppIngress && req.UnattributedFingerprint != "" &&
+		admission.RequestFingerprint == req.UnattributedFingerprint
+}
+
 func classifyPromptAdmissionReplay(
 	admission store.SessionPromptAdmission,
 	req store.SessionPromptAdmissionRequest,
 ) (store.SessionPromptAdmission, error) {
-	fingerprintMatches := admission.FingerprintVersion == req.FingerprintVersion &&
-		admission.RequestFingerprint == req.RequestFingerprint
-	// Remove the v4 replay boundary shim in v0.5.0; historical admissions remain unattributed.
-	if admission.FingerprintVersion == "session-prompt/v4" &&
-		req.FingerprintVersion == sessionPromptOriginFingerprintVersion {
-		fingerprintMatches = req.LegacyRequestFingerprint != "" &&
-			admission.RequestFingerprint == req.LegacyRequestFingerprint
-	}
 	// A retry can adopt the original turn identity, but cannot inherit a
 	// human operator's budget exemption from a still-reserved command.
 	wouldInheritOperatorExemption := admission.State == store.SessionPromptAdmissionReserved &&
 		admission.HumanIngress && !admission.AppIngress && (!req.HumanIngress || req.AppIngress)
-	if admission.MessageID != req.MessageID || !fingerprintMatches ||
+	if admission.MessageID != req.MessageID || !promptAdmissionFingerprintMatches(&admission, &req) ||
 		admission.Operation != req.Operation || wouldInheritOperatorExemption {
 		return store.SessionPromptAdmission{}, fmt.Errorf(
 			"%w: idempotency_key %q is already bound to another request",

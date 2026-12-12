@@ -64,7 +64,10 @@ export function CatalogCardDescription({ className, ...props }: CatalogCardDescr
   return (
     <p
       data-slot="catalog-card-description"
-      className={cn("text-small-body leading-6 text-muted-foreground", className)}
+      className={cn(
+        "min-w-0 text-small-body text-pretty wrap-anywhere text-muted-foreground",
+        className
+      )}
       {...props}
     />
   );
@@ -74,7 +77,10 @@ export function CatalogCardMeta({ className, ...props }: CatalogCardMetaProps) {
   return (
     <div
       data-slot="catalog-card-meta"
-      className={cn("eyebrow flex flex-wrap items-center gap-2 text-muted-foreground", className)}
+      className={cn(
+        "eyebrow flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere text-muted-foreground",
+        className
+      )}
       {...props}
     />
   );
@@ -85,7 +91,7 @@ export function CatalogCardActions({ className, ...props }: CatalogCardActionsPr
     <div
       data-slot="catalog-card-actions"
       className={cn(
-        "mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-3",
+        "mt-auto flex flex-wrap items-center gap-2 border-t border-line-soft pt-3",
         className
       )}
       {...props}

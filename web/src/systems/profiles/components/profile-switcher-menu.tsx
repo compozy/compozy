@@ -94,22 +94,21 @@ export function ProfileSwitcherMenu({
                 current={row.current && !aggregate}
                 needsSetup={row.needsSetup}
               />
-              <span className="truncate">{row.name}</span>
+              <span className="min-w-0 wrap-anywhere whitespace-normal">{row.name}</span>
               {row.disabledReason !== "" ? (
-                <span className="ml-auto shrink-0 text-micro font-medium text-warning">
+                <span className="ms-auto shrink-0 text-form-hint font-medium text-warning">
                   {row.disabledReason}
                 </span>
               ) : manageable && onEditProfile ? (
-                // -my-1 keeps the 24px edit target from stretching the row past
-                // sibling-menu rhythm; check and edit share one cell so the row
-                // never reserves phantom trailing space.
-                <span className="relative -my-1 ml-auto grid size-button-icon-xs shrink-0 place-items-center">
+                // Touch needs both the current marker and a visible edit target.
+                // A fine pointer can reveal the action in the marker’s place.
+                <span className="relative -my-1 ms-auto grid size-button-icon-xs shrink-0 place-items-center pointer-coarse:flex pointer-coarse:size-auto pointer-coarse:items-center pointer-coarse:gap-1">
                   {row.current && !aggregate ? (
                     <Check
                       aria-hidden="true"
                       className={cn(
                         "size-3 shrink-0 text-fg transition-opacity",
-                        "group-hover/profile-row:opacity-0 group-data-[selected=true]/profile-row:opacity-0"
+                        "group-hover/profile-row:opacity-0 group-data-[selected=true]/profile-row:opacity-0 group-focus-within/profile-row:opacity-0 pointer-coarse:opacity-100!"
                       )}
                     />
                   ) : null}
@@ -123,7 +122,7 @@ export function ProfileSwitcherMenu({
                       onEditProfile(row.name);
                     }}
                     className={cn(
-                      "absolute inset-0 opacity-0 transition-opacity focus-visible:opacity-100",
+                      "absolute inset-0 opacity-0 transition-opacity focus-visible:opacity-100 pointer-coarse:static pointer-coarse:size-10 pointer-coarse:opacity-100",
                       "group-hover/profile-row:opacity-100 group-data-[selected=true]/profile-row:opacity-100"
                     )}
                   >
@@ -131,7 +130,7 @@ export function ProfileSwitcherMenu({
                   </Button>
                 </span>
               ) : row.current && !aggregate ? (
-                <Check aria-hidden="true" className="ml-auto size-3.5 shrink-0 text-fg" />
+                <Check aria-hidden="true" className="ms-auto size-3.5 shrink-0 text-fg" />
               ) : null}
             </CommandItem>
           ))}
@@ -148,7 +147,7 @@ export function ProfileSwitcherMenu({
               <ProfileGlyph decorative size="sm" aggregate name="All profiles" />
               <span>All profiles</span>
               {aggregate ? (
-                <Check aria-hidden="true" className="ml-auto size-3.5 shrink-0 text-fg" />
+                <Check aria-hidden="true" className="ms-auto size-3.5 shrink-0 text-fg" />
               ) : null}
             </CommandItem>
           ) : null}

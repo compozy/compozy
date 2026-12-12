@@ -1,4 +1,9 @@
 import {
+  queuedSessionPromptFixture,
+  runningDelegationFixture,
+  failedSessionPromptFixture,
+} from "./_messaging-tool-fixtures";
+import {
   terminalPassedFixture,
   terminalFailedFixture,
   terminalStillRunningEmptyFixture,
@@ -23,6 +28,8 @@ import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import type { UIMessage } from "@/systems/session/types";
 
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
+import { SubagentCard } from "../subagents/subagent-card";
+import { cardStates } from "../subagents/stories/subagent-story-fixtures";
 import { SessionToolCallRow } from "../tool-call-card";
 
 const meta: Meta<typeof SessionToolCallRow> = {
@@ -202,8 +209,8 @@ const truncatedToolMessageFixture: UIMessage = {
 
 function SessionToolCallRowFrame({ children }: { children: React.ReactNode }) {
   return (
-    <CenteredSurface>
-      <div className="w-full max-w-3xl">{children}</div>
+    <CenteredSurface className="w-[calc(100vw-2rem)] max-w-3xl px-0">
+      <div className="min-w-0 w-full">{children}</div>
     </CenteredSurface>
   );
 }
@@ -440,5 +447,22 @@ export const TerminalRowOpened: Story = {
         </div>
       </SessionToolCallRowFrame>
     </OsShellContext.Provider>
+  ),
+};
+
+/** A session send, a delegation and subsequent status reads, including the parent delivery state. */
+export const Messaging: Story = {
+  args: {},
+  render: () => (
+    <SessionToolCallRowFrame>
+      <div className="flex min-w-0 flex-col gap-2">
+        <SessionToolCallRow message={queuedSessionPromptFixture} defaultExpanded />
+        <SessionToolCallRow message={runningDelegationFixture} defaultExpanded />
+        <SessionToolCallRow message={failedSessionPromptFixture} />
+        <SubagentCard subagent={cardStates.waiting} />
+        <SubagentCard subagent={{ ...cardStates.completed, delivery: "pending" }} />
+        <SubagentCard subagent={cardStates.resumed} />
+      </div>
+    </SessionToolCallRowFrame>
   ),
 };

@@ -292,3 +292,45 @@ export const StandaloneCopyButton: Story = {
     </div>
   ),
 };
+
+export const LongCaption: Story = {
+  args: {
+    caption:
+      "web/src/systems/session/components/assistant-ui/session-thread-composer-toolbar.stories.tsx",
+    language: "tsx",
+    code: "export const Toolbar = () => <ComposerToolbar session={activeSession} />;",
+    wrapLines: true,
+  },
+};
+
+export const RightToLeft: Story = {
+  args: LongCaption.args,
+  tags: ["play-fn"],
+  render: args => (
+    <div className="grid min-w-0 gap-3">
+      <CodeBlock {...args} />
+      <CodeBlock code={args.code} density="compact" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const sources = canvasElement.querySelectorAll("pre");
+    await expect(sources).toHaveLength(2);
+    const full = sources[0]!;
+    const clipped = sources[1]!;
+    await expect(full.scrollWidth).toBeLessThanOrEqual(full.clientWidth);
+    await expect(clipped.scrollWidth).toBeGreaterThan(clipped.clientWidth);
+    await expect(full).not.toHaveAttribute("tabindex");
+    await waitFor(() => expect(clipped).toHaveAttribute("tabindex", "0"));
+    await expect(clipped.textContent).toBe(full.textContent);
+    for (const source of [full, clipped]) {
+      await expect(getComputedStyle(source).direction).toBe("ltr");
+    }
+  },
+  decorators: [
+    Story => (
+      <div dir="rtl" className="w-72 max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
+};

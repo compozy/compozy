@@ -71,7 +71,7 @@ export function FeedbackSection() {
         </Pill>
       }
     >
-      <div className="grid gap-3 pt-4 md:grid-cols-2">
+      <div className="grid gap-3 pt-4 @2xl/showcase:grid-cols-2">
         <Alert>
           <InfoIcon />
           <AlertTitle>Scheduled maintenance</AlertTitle>
@@ -93,7 +93,7 @@ export function FeedbackSection() {
           title="Ready for your first session"
           description="Pick an agent above or hit ⌘K to spawn a new run. Every session is replayable by default."
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap justify-center items-center gap-2">
               <Button
                 size="sm"
                 onClick={() =>

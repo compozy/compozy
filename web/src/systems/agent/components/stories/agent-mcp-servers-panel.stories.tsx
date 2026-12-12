@@ -71,7 +71,7 @@ export const WithServers: Story = {
           name: "github",
           transport: "stdio",
           command: "npx",
-          env: { GITHUB_API_URL: "redacted" },
+          env: { GITHUB_API_URL: "redacted", GITHUB_ENTERPRISE_CLOUD_ENDPOINT: "redacted" },
           secret_env: { GITHUB_TOKEN: "redacted" },
         },
       ],

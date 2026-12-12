@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { Topbar, TopbarSlotProvider, useTopbarSlotValue } from "@compozy/ui";
 
 import { storyWorkspaceIds, storyWorkspaceNames } from "@/storybook/fintech-scenario";
 
 import { filesAppPlaceStore } from "../../hooks/use-files-app-place";
+import { FilesRootPicker } from "../files-app-pickers";
 import { FilesAppWindow } from "../files-app-window";
 
 const WORKSPACE_ID = storyWorkspaceIds.hq;
@@ -174,4 +175,28 @@ export const NotebookPreview: Story = {
 export const MarkdownPreviewLight: Story = {
   ...MarkdownPreview,
   globals: { theme: "light" },
+};
+
+export const LongBranches: Story = {
+  tags: ["play-fn"],
+  render: () => (
+    <div className="flex w-60">
+      <FilesRootPicker
+        options={[
+          { label: "Project root", branch: "main", worktreeId: null },
+          {
+            label: "Preview",
+            branch: "feature/customer-experience-internationalization",
+            worktreeId: "preview",
+          },
+        ]}
+        worktreeId={null}
+        onSelect={fn()}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByTestId("files-root-picker"));
+    await within(canvasElement.ownerDocument.body).findByTestId("files-root-option-preview");
+  },
 };

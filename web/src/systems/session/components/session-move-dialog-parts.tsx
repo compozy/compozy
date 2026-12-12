@@ -132,7 +132,7 @@ export function SessionMoveLedger({ capture }: { capture: SessionMoveCapture }) 
     >
       <span className="inline-flex min-w-0 items-center gap-1.5">
         <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-        <code className="truncate rounded-sm bg-surface-2 px-1.5 py-0.5 font-mono text-mono-id text-fg">
+        <code className="wrap-anywhere rounded-sm bg-surface-2 px-1.5 py-0.5 font-mono text-mono-id text-fg">
           {capture.branch}
         </code>
       </span>
@@ -169,17 +169,17 @@ export function SessionMoveWriterList({ writers }: { writers: readonly SessionMo
         const Icon = writer.kind === "terminal" ? SquareTerminal : Cpu;
         return (
           <li
-            className="flex min-w-0 items-center gap-2.5 px-3 py-2 text-small-body"
+            className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2 text-small-body"
             key={writer.id}
           >
             <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            <span className="shrink-0 font-medium text-fg">{writer.name}</span>
+            <span className="min-w-0 wrap-anywhere font-medium text-fg">{writer.name}</span>
             {writer.isNew ? (
               <Pill className="shrink-0" form="tint" size="sm" tone="warning">
                 New
               </Pill>
             ) : null}
-            <code className="ms-auto min-w-0 truncate font-mono text-mono-id text-muted-foreground">
+            <code className="ms-auto min-w-0 wrap-anywhere font-mono text-mono-id text-muted-foreground">
               {writer.command}
             </code>
           </li>
@@ -263,7 +263,7 @@ export function SessionMoveHeadsUp({
               key={note.kind}
             >
               <GitBranch aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-              <span className="min-w-0 flex-1 truncate">
+              <span className="min-w-0 flex-1 wrap-anywhere">
                 Continues on{" "}
                 <code className="rounded-sm bg-surface-2 px-1.5 py-0.5 font-mono text-mono-id text-fg">
                   {note.derived}
@@ -351,7 +351,7 @@ export function SessionMoveNotes({
             key={note.kind}
           >
             <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            <span className="min-w-0 truncate">
+            <span className="min-w-0 wrap-anywhere">
               {sessionMoveNoteText(note, sourceName, targetName)}
             </span>
           </li>

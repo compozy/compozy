@@ -233,24 +233,78 @@ func buildCatalog(skills []*Skill, openTag string, closeTag string, instructions
 	slices.SortFunc(entries, func(left, right catalogEntry) int {
 		return strings.Compare(left.name, right.name)
 	})
-	full := renderCatalog(entries, openTag, closeTag, instructions, catalogDescriptionLimit)
-	if maxRunes <= 0 || utf8.RuneCountInString(full) <= maxRunes {
-		return full
+	limit, size := catalogBudget(entries, openTag, closeTag, instructions, maxRunes)
+	if limit < 0 {
+		return ""
 	}
+	return renderCatalog(entries, openTag, closeTag, instructions, limit, size)
+}
 
-	low, high := 0, catalogDescriptionLimit-1
-	bounded := ""
-	for low <= high {
-		limit := low + (high-low)/2
-		candidate := renderCatalog(entries, openTag, closeTag, instructions, limit)
-		if utf8.RuneCountInString(candidate) <= maxRunes {
-			bounded = candidate
-			low = limit + 1
+const (
+	catalogRowStart = `  <skill name="`
+	catalogRowBody  = `">`
+	catalogRowEnd   = "</skill>\n"
+)
+
+func catalogBudget(entries []catalogEntry, openTag, closeTag, instructions string, maxRunes int) (int, int) {
+	framing := len(entries)*len(catalogRowStart+catalogRowBody+catalogRowEnd) + 3
+	size := framing + len(openTag) + len(closeTag) + len(instructions)
+	// Byte counts bound rune counts, even when the visible prefix is entirely multibyte.
+	for i := range entries {
+		entry := &entries[i]
+		entry.name = escapeCatalogAttr(entry.name)
+		description := entry.description[:min(len(entry.description), catalogDescriptionLimit*utf8.UTFMax)]
+		escaped := min(len(description), catalogDescriptionLimit)
+		escaped += strings.Count(description, "&") * (len("&amp;") - 1)
+		escaped += (strings.Count(description, "<") + strings.Count(description, ">")) * (len("&lt;") - 1)
+		size += len(entry.name) + min(escaped, catalogDescriptionLimit*len("&amp;"))
+	}
+	if maxRunes <= 0 || size <= maxRunes {
+		return catalogDescriptionLimit, size
+	}
+	framing += utf8.RuneCountInString(openTag) + utf8.RuneCountInString(closeTag)
+	framing += utf8.RuneCountInString(instructions)
+	return boundedCatalogBudget(entries, framing, maxRunes)
+}
+
+// Charge escaped runes when they become visible, including those that replace the ellipsis.
+func boundedCatalogBudget(entries []catalogEntry, size, maxRunes int) (int, int) {
+	var ending, escapes [catalogDescriptionLimit + 1]int
+	for _, entry := range entries {
+		size += utf8.RuneCountInString(entry.name)
+		n := utf8.RuneCountInString(entry.description)
+		ending[min(n, catalogDescriptionLimit)]++
+		if !needsCatalogTextEscape(entry.description) {
 			continue
 		}
-		high = limit - 1
+		position := 0
+		for _, r := range entry.description {
+			position++
+			visibleAt := min(n, position+len(catalogEllipsis))
+			if visibleAt > catalogDescriptionLimit {
+				break
+			}
+			switch r {
+			case '&':
+				escapes[visibleAt] += len("&amp;") - 1
+			case '<', '>':
+				escapes[visibleAt] += len("&lt;") - 1
+			}
+		}
 	}
-	return bounded
+	if size > maxRunes {
+		return -1, 0
+	}
+	growing := len(entries) - ending[0]
+	for limit := 1; limit <= catalogDescriptionLimit; limit++ {
+		next := size + growing + escapes[limit]
+		if next > maxRunes {
+			return limit - 1, size
+		}
+		size = next
+		growing -= ending[limit]
+	}
+	return catalogDescriptionLimit, size
 }
 
 type catalogEntry struct {
@@ -263,18 +317,18 @@ func renderCatalog(
 	openTag string,
 	closeTag string,
 	instructions string,
-	descriptionLimit int,
+	descriptionLimit, size int,
 ) string {
 	var builder strings.Builder
-	builder.Grow(len(entries) * 64)
+	builder.Grow(size)
 	builder.WriteString(openTag)
 	builder.WriteString("\n")
 	for _, entry := range entries {
-		builder.WriteString(`  <skill name="`)
-		builder.WriteString(escapeCatalogAttr(entry.name))
-		builder.WriteString(`">`)
+		builder.WriteString(catalogRowStart)
+		builder.WriteString(entry.name)
+		builder.WriteString(catalogRowBody)
 		builder.WriteString(escapeCatalogText(truncateCatalogDescriptionToLimit(entry.description, descriptionLimit)))
-		builder.WriteString("</skill>\n")
+		builder.WriteString(catalogRowEnd)
 	}
 	builder.WriteString(closeTag)
 	builder.WriteString("\n\n")
@@ -287,7 +341,7 @@ func truncateCatalogDescriptionToLimit(description string, limit int) string {
 	if limit <= 0 {
 		return ""
 	}
-	if utf8.RuneCountInString(description) <= limit {
+	if len(description) <= limit || utf8.RuneCountInString(description) <= limit {
 		return description
 	}
 
@@ -307,7 +361,16 @@ func truncateCatalogDescriptionToLimit(description string, limit int) string {
 }
 
 func escapeCatalogText(value string) string {
+	if !needsCatalogTextEscape(value) {
+		return value
+	}
 	return catalogTextReplacer.Replace(value)
+}
+
+func needsCatalogTextEscape(value string) bool {
+	return strings.IndexByte(value, '&') >= 0 ||
+		strings.IndexByte(value, '<') >= 0 ||
+		strings.IndexByte(value, '>') >= 0
 }
 
 func escapeCatalogAttr(value string) string {

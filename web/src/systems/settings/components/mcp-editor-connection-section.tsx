@@ -160,7 +160,7 @@ function MCPTransportPicker({
   return (
     <RadioCardGroup
       aria-label="How it connects"
-      className="grid-cols-2"
+      className="grid-cols-1 @sm/editor:grid-cols-2"
       data-testid="settings-mcp-servers-editor-transport"
       iconWellSize="lg"
       onValueChange={value => onPick(value)}
@@ -221,7 +221,7 @@ function MCPEditorSourceField({
 }: MCPEditorSourceFieldProps) {
   return (
     <Field data-invalid={error ? "true" : undefined}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <FieldLabel htmlFor="mcp-editor-source">{sourceLabel(shown)}</FieldLabel>
         {isCreate ? (
           <Button
@@ -281,10 +281,12 @@ function MCPServerPreview({ draft }: { draft: MCPDraft }) {
       <KindIcon aria-hidden="true" icon={remote ? Globe : Terminal} size="sm" tone="well" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex min-w-0 flex-col">
-          <span className="truncate text-small-body font-medium text-fg-strong">
+          <span className="wrap-anywhere text-small-body font-medium text-fg-strong">
             {draft.name.trim() || "Unnamed server"}
           </span>
-          <span className="truncate font-mono text-mono-id text-faint">{mcpSourceLine(draft)}</span>
+          <span className="wrap-anywhere font-mono text-mono-id text-subtle">
+            {mcpSourceLine(draft)}
+          </span>
         </div>
         <div className="flex flex-wrap gap-1">
           {remote ? (

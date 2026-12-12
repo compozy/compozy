@@ -33,7 +33,7 @@ func sessionNavigationOperations() []OperationSpec {
 			Path:        "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline",
 			AppAccess:   AppAccessAllowed,
 			OperationID: "getSessionTranscriptOutline",
-			Summary:     "Get the full retained operator-message trail with reply previews",
+			Summary:     "Get the full retained sent-message trail with reply previews",
 			Tags:        []string{specSessionsKey},
 			Transports:  []Transport{TransportHTTP, TransportUDS},
 			Parameters: []ParameterSpec{

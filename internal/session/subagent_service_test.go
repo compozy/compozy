@@ -793,7 +793,7 @@ func TestSubagentDelegate(t *testing.T) {
 			req.Mode = "wait"
 			req.Timeout = time.Second
 			row := requireSubagent(t, s, req)
-			if !row.WaitTimedOut || db.rows[row.ID].WakePolicy != "always" {
+			if !row.WaitTimedOut || db.rows[row.ID].WakePolicy != store.SubagentWakePolicyAlways {
 				t.Fatal(row)
 			}
 		})
@@ -839,13 +839,15 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 	}
 	t.Run("Should apply wake policy and disposition UT-022 UT-024 UT-025 UT-026", func(t *testing.T) {
 		t.Parallel()
-		row := &store.SessionSubagent{WakePolicy: "always", ParentTurnID: "turn", Delivery: "none"}
+		row := &store.SessionSubagent{
+			WakePolicy: store.SubagentWakePolicyAlways, ParentTurnID: "turn", Delivery: "none",
+		}
 		parent := subagentSnapshot{Info: &Info{State: StateActive}, TurnID: "turn", Active: true}
 		if planSubagentDelivery(row, parent, false) != "claim" ||
 			planSubagentDelivery(row, parent, true) != "pending" {
 			t.Fatal("async route")
 		}
-		row.WakePolicy = "settled_only"
+		row.WakePolicy = store.SubagentWakePolicySettledOnly
 		if planSubagentDelivery(row, parent, false) != "none" {
 			t.Fatal("wait route")
 		}
@@ -864,7 +866,7 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 	})
 	t.Run("Should steer only eligible batches UT-027 UT-057", func(t *testing.T) {
 		t.Parallel()
-		rows := []store.SessionSubagent{{WakePolicy: "always"}}
+		rows := []store.SessionSubagent{{WakePolicy: store.SubagentWakePolicyAlways}}
 		parent := subagentSnapshot{Active: true, CanSteer: true}
 		if !canSteerSubagentWake(parent, rows) {
 			t.Fatal("missing steer")
@@ -874,11 +876,11 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 			t.Fatal("displaced user")
 		}
 		parent.UserSteer = false
-		rows[0].WakePolicy = "settled_only"
+		rows[0].WakePolicy = store.SubagentWakePolicySettledOnly
 		if canSteerSubagentWake(parent, rows) {
 			t.Fatal("wait steer")
 		}
-		rows[0].WakePolicy = "always"
+		rows[0].WakePolicy = store.SubagentWakePolicyAlways
 		parent.CanSteer = false
 		if canSteerSubagentWake(parent, rows) {
 			t.Fatal("unsupported steer")
@@ -2009,13 +2011,13 @@ func TestSubagentNativeLifecycle(t *testing.T) {
 		}
 		// A delayed activity frame from before completion cannot reopen the row.
 		resume := nativeTaskEvent("toolu_resume", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
-		resume.At = at
+		resume.At, resume.sequence = at, 2
 		apply(resume)
 		if db.rows[id].Status != "completed" {
 			t.Fatal(db.rows[id])
 		}
 		delete(s.nativeKnown, "parent")
-		resume.At = at.Add(2 * time.Second)
+		resume.At, resume.sequence = at.Add(2*time.Second), 4
 		resume.ParentTurnID = "next-turn"
 		snap := runtime.snapshots["parent"]
 		snap.TurnID = "next-turn"
@@ -2027,8 +2029,15 @@ func TestSubagentNativeLifecycle(t *testing.T) {
 			row.ParentTurnID != "next-turn" {
 			t.Fatal(row)
 		}
+		stale := launch
+		stale.ParentTurnID, stale.Status, stale.sequence = "next-turn", store.SubagentStatusFailed, 3
+		stale.At = resume.At
+		apply(stale)
+		if got := db.rows[id]; got.Status != store.SubagentStatusRunning || got.NativeResumeSeq != 4 {
+			t.Fatalf("older tool failure changed the resumed task: %+v", got)
+		}
 		done.ParentTurnID = "next-turn"
-		done.At = at.Add(3 * time.Second)
+		done.At, done.sequence = at.Add(3*time.Second), 5
 		done.Task.Summary = new("second answer")
 		apply(done)
 		apply(done)
@@ -2076,6 +2085,258 @@ func TestSubagentNativeLifecycle(t *testing.T) {
 			}
 		})
 	})
+	t.Run("Should bind a running task before any usage is reported", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, _ := newSubagentTestService(t)
+		apply := func(ev NativeSubagentEvent) {
+			t.Helper()
+			if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		apply(NativeSubagentEvent{
+			WorkspaceID: "ws", ParentTurnID: "turn", ProviderToolCallID: "usage", ToolName: "Agent", sequence: 1,
+		})
+		id := subagentID("parent", "usage")
+		running := nativeTaskEvent("usage", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+		running.sequence, running.At, running.Task.RunID = 2, s.now(), "0002"
+		apply(running)
+		if got := db.rows[id]; got.NativeRunID() != "0002" || got.Usage != nil || got.NativeResumeSeq != 0 {
+			t.Fatalf("running task = %+v, run = %q", got, got.NativeRunID())
+		}
+		if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+			t.Fatal(err)
+		}
+		final := nativeTaskEvent("usage", acp.NativeTaskKindState, acp.NativeTaskStatusKilled, nil)
+		final.sequence, final.At, final.Task.RunID = 3, s.now().Add(time.Second), "0003"
+		final.Task.Usage = &acp.NativeTaskUsage{TotalTokens: 900}
+		apply(final)
+		if got := db.rows[id]; got.Usage != nil || got.NativeRunID() != "0002" {
+			t.Fatalf("foreign run claimed usage: %+v", got)
+		}
+		final.sequence, final.Task.RunID, final.Task.Usage = 4, "0002", &acp.NativeTaskUsage{TotalTokens: 14}
+		apply(final)
+		if got := db.rows[id]; got.Usage == nil || got.Usage.TotalTokens != 14 ||
+			got.Status != store.SubagentStatusInterrupted {
+			t.Fatalf("matching run lost usage: %+v", got)
+		}
+	})
+
+	t.Run("Should require active evidence before a new run can settle a named resume", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, _ := newSubagentTestService(t)
+		id, at := subagentID("parent", "named"), s.now()
+		launch := NativeSubagentEvent{
+			WorkspaceID: "ws", ParentTurnID: "turn", ProviderToolCallID: "named", ToolName: "Agent", sequence: 1,
+		}
+		if err := s.OnNativeToolEvent(ctx, "parent", launch); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+			t.Fatal(err)
+		}
+		frame := func(seq int64, run, status string, tokens int64) {
+			t.Helper()
+			ev := nativeTaskEvent("named", acp.NativeTaskKindState, status, nil)
+			ev.sequence, ev.At, ev.Task.RunID = seq, at.Add(time.Duration(seq)*time.Second), run
+			ev.Task.Usage = &acp.NativeTaskUsage{TotalTokens: tokens}
+			if status == acp.NativeTaskStatusCompleted {
+				ev.Task.Summary = new("answer-" + run)
+			}
+			if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		frame(2, "0002", acp.NativeTaskStatusRunning, 21)
+		frame(3, "0003", acp.NativeTaskStatusCompleted, 900)
+		frame(4, "", acp.NativeTaskStatusCompleted, 900)
+		if got := db.rows[id]; got.Status != store.SubagentStatusRunning || got.Result != nil ||
+			got.NativeRunID() != "0002" || got.Usage == nil || got.Usage.TotalTokens != 21 || db.finalizeCalls != 1 {
+			t.Fatalf("unbound answer changed task: %+v, usage = %+v", got, got.Usage)
+		}
+		frame(5, "0003", acp.NativeTaskStatusRunning, 10)
+		frame(6, "0002", acp.NativeTaskStatusCompleted, 900)
+		frame(7, "0003", acp.NativeTaskStatusCompleted, 35)
+		got := db.rows[id]
+		if got.Status != store.SubagentStatusCompleted || got.Result == nil || *got.Result != "answer-0003" ||
+			got.NativeRunID() != "0003" || got.Usage == nil || got.Usage.TotalTokens != 35 || db.finalizeCalls != 2 {
+			t.Fatalf("replacement task = %+v, usage = %+v", got, got.Usage)
+		}
+	})
+
+	// The last named counters survive an anonymous resume, but the previous
+	// run cannot complete the resumed task. Only newer activity can identify it.
+	for _, tc := range []struct {
+		name, nextRun string
+	}{
+		{name: "Should keep the anonymous answer and prior counters after a late named result"},
+		{name: "Should accept an identified run after an anonymous resume", nextRun: "0003"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, runtime := newSubagentTestService(t)
+			id, at := subagentID("parent", "native"), s.now()
+			launch := NativeSubagentEvent{
+				WorkspaceID: "ws", ParentTurnID: "turn", ProviderToolCallID: "native", ToolName: "Agent", sequence: 1,
+			}
+			apply := func(ev NativeSubagentEvent) {
+				t.Helper()
+				if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			frame := func(seq int64, when time.Time, turn, run, status string, tokens int64) {
+				t.Helper()
+				task := acp.NativeTaskObservation{
+					Kind: acp.NativeTaskKindState, ToolCallID: "native", RunID: run, Status: status,
+				}
+				if tokens > 0 {
+					task.Usage = &acp.NativeTaskUsage{TotalTokens: tokens}
+				}
+				if status == acp.NativeTaskStatusCompleted {
+					task.Summary = new("answer-" + run)
+				}
+				ev, ok, err := NativeSubagentEventFromStored("ws", storedNativeTaskFrame(t, seq, when, turn, task))
+				if err != nil || !ok {
+					t.Fatalf("decode frame %d = %t, error = %v", seq, ok, err)
+				}
+				apply(ev)
+			}
+			apply(launch)
+			frame(2, at, "turn", "0002", acp.NativeTaskStatusRunning, 21)
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			start, later := at.Add(time.Second), at.Add(2*time.Second)
+			frame(4, start, "turn", "", acp.NativeTaskStatusRunning, 0)
+			frame(5, later, "turn", "0002", acp.NativeTaskStatusCompleted, 900)
+			// Neither a repeated receipt nor stale activity can change the owner.
+			launch.Status, launch.sequence, launch.At = store.SubagentStatusCompleted, 6, later
+			apply(launch)
+			frame(3, later, "turn", "0003", acp.NativeTaskStatusRunning, 900)
+			frame(7, at, "turn", "0003", acp.NativeTaskStatusRunning, 900)
+			frame(8, later, "other", "0003", acp.NativeTaskStatusRunning, 900)
+			frame(9, later, "turn", "0001", acp.NativeTaskStatusRunning, 900)
+			frame(10, later, "turn", "0002", acp.NativeTaskStatusRunning, 900)
+			frame(11, later, "turn", "0002", acp.NativeTaskStatusCompleted, 900)
+			frame(12, later, "turn", "0003", acp.NativeTaskStatusCompleted, 900)
+			if got := db.rows[id]; got.Status != store.SubagentStatusRunning || got.Result != nil ||
+				got.NativeResumeSeq != 4 || got.NativeRunID() != "0002" || got.Usage == nil ||
+				got.Usage.TotalTokens != 21 || db.finalizeCalls != 1 {
+				t.Fatalf("stale evidence changed the resume: %+v, usage = %+v", got, got.Usage)
+			}
+			wantRun, wantTokens := "0002", int64(21)
+			if tc.nextRun != "" {
+				frame(13, later, "turn", tc.nextRun, acp.NativeTaskStatusRunning, 0)
+				frame(14, later, "turn", "0002", acp.NativeTaskStatusCompleted, 900)
+				wantRun, wantTokens = tc.nextRun, 35
+			}
+			frame(15, later, "turn", tc.nextRun, acp.NativeTaskStatusCompleted, 35)
+			frame(16, later, "turn", "0002", acp.NativeTaskStatusCompleted, 900)
+			got := db.rows[id]
+			if got.Status != store.SubagentStatusCompleted ||
+				got.Result == nil ||
+				*got.Result != "answer-"+tc.nextRun ||
+				got.NativeRunID() != wantRun ||
+				got.Usage == nil ||
+				got.Usage.TotalTokens != wantTokens ||
+				db.finalizeCalls != 2 ||
+				len(runtime.queues) != 0 {
+				t.Fatalf("resumed task = %+v, usage = %+v, finalizations = %d", got, got.Usage, db.finalizeCalls)
+			}
+		})
+	}
+
+	// A live cancellation report can finish accounting, never settle the interrupted run again.
+	t.Run("Should accept only the interrupted run's live final totals", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s, db, runtime := newSubagentTestService(t)
+			at := s.now()
+			id := subagentID("parent", "usage")
+			apply := func(ev NativeSubagentEvent) {
+				t.Helper()
+				if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			apply(NativeSubagentEvent{
+				WorkspaceID: "ws", ParentTurnID: "turn", ProviderToolCallID: "usage", ToolName: "Agent", sequence: 1,
+			})
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			hook := &subagentTestHook{}
+			s.settled = hook
+			first := nativeTaskEvent("usage", acp.NativeTaskKindState, acp.NativeTaskStatusStopped, new("stopped"))
+			first.sequence, first.At, first.Task.RunID = 2, at.Add(time.Second), "0001"
+			first.Task.Usage = &acp.NativeTaskUsage{TotalTokens: 90, ToolUses: 2}
+			apply(first)
+			synctest.Wait()
+			if got := db.rows[id]; got.Status != store.SubagentStatusInterrupted || got.Result != nil ||
+				got.Usage == nil || *got.Usage != (store.SubagentUsage{TotalTokens: 90, ToolUses: 2}) || hook.calls != 0 {
+				t.Fatalf("first usage after interruption = %+v, hooks = %d", got, hook.calls)
+			}
+
+			resume := nativeTaskEvent("usage", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+			resume.sequence, resume.At, resume.Task.RunID = 4, at.Add(2*time.Second), "0002"
+			resume.Task.Usage = &acp.NativeTaskUsage{TotalTokens: 10, ToolUses: 1}
+			apply(resume)
+			s.now = func() time.Time { return at.Add(3 * time.Second) }
+			if err := db.UpdateProgress(ctx, id, "last progress", s.now()); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			before := db.rows[id]
+			for _, tc := range []struct {
+				seq               int64
+				turn, run, status string
+			}{
+				{3, "turn", "0002", acp.NativeTaskStatusKilled},
+				{4, "turn", "0002", acp.NativeTaskStatusKilled},
+				{5, "other", "0002", acp.NativeTaskStatusKilled},
+				{6, "turn", "0001", acp.NativeTaskStatusKilled},
+				{7, "turn", "0003", acp.NativeTaskStatusKilled},
+				{8, "turn", "0002", acp.NativeTaskStatusRunning},
+			} {
+				ev := nativeTaskEvent("usage", acp.NativeTaskKindState, tc.status, nil)
+				ev.sequence, ev.ParentTurnID, ev.Task.RunID = tc.seq, tc.turn, tc.run
+				ev.At = s.now() // Activity at the interruption time cannot resume the row.
+				ev.Task.Usage = &acp.NativeTaskUsage{TotalTokens: 999, ToolUses: 99}
+				apply(ev)
+				if got := db.rows[id]; got.Usage == nil ||
+					*got.Usage != (store.SubagentUsage{TotalTokens: 10, ToolUses: 1}) {
+					t.Fatalf("rejected frame %+v changed usage: %+v", tc, got.Usage)
+				}
+			}
+			final := nativeTaskEvent("usage", acp.NativeTaskKindState, acp.NativeTaskStatusKilled, new("canceled"))
+			final.sequence, final.At, final.Task.RunID = 9, at.Add(4*time.Second), "0002"
+			final.Task.Usage = &acp.NativeTaskUsage{TotalTokens: 45, ToolUses: 3}
+			apply(final)
+			apply(final)
+			synctest.Wait()
+			got := db.rows[id]
+			if got.Usage == nil || *got.Usage != (store.SubagentUsage{TotalTokens: 45, ToolUses: 3}) ||
+				got.Status != store.SubagentStatusInterrupted || got.NativeResumeSeq != 4 || got.Result != nil ||
+				got.Error != nil || got.Progress != before.Progress || got.SettledAt == nil || !got.SettledAt.Equal(s.now()) ||
+				got.Delivery != store.SubagentDeliveryNone || len(runtime.queues) != 0 || db.finalizeCalls != 2 || hook.calls != 1 {
+				t.Fatalf(
+					"interrupted row = %+v, finalizations = %d, hooks = %d, queues = %v",
+					got,
+					db.finalizeCalls,
+					hook.calls,
+					runtime.queues,
+				)
+			}
+		})
+	})
 	// Invariant: each run keeps its own usage even when a resumed run reports smaller figures.
 	t.Run("Should keep a native subagent's running usage", func(t *testing.T) {
 		t.Parallel()
@@ -2119,7 +2380,7 @@ func TestSubagentNativeLifecycle(t *testing.T) {
 				t.Fatal(usage)
 			}
 			resumed := frame("0002", 300, 2)
-			resumed.At = s.now().Add(time.Second)
+			resumed.At, resumed.sequence = s.now().Add(time.Second), 5
 			if err := s.OnNativeToolEvent(t.Context(), "parent", resumed); err != nil {
 				t.Fatal(err)
 			}
@@ -2553,6 +2814,13 @@ func TestSubagentSteerCompletion(t *testing.T) {
 					if err := s.OnSteerOutcome(t.Context(), "parent", wake.WakeMessageID, false); err != nil {
 						t.Fatal(err)
 					}
+					if err := s.OnSteerOutcome(t.Context(), "parent", wake.WakeMessageID, true); err != nil {
+						t.Fatal(err)
+					}
+					if db.rows[row.ID].Delivery != store.SubagentDeliveryClaimed ||
+						db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateOpen {
+						t.Fatal("late steering callback settled the queued fallback", db.rows[row.ID])
+					}
 					if len(runtime.queues) != 1 {
 						t.Fatal(runtime.queues)
 					}
@@ -2565,6 +2833,106 @@ func TestSubagentSteerCompletion(t *testing.T) {
 // IT-031 database boundary: recovery consumes persisted tasks and stale reservations against real SQLite.
 // The runtime fixture is the I/O boundary; the port, constraints and transactions are production code.
 func TestSubagentDatabaseRecovery(t *testing.T) {
+	t.Run("Should recover a delegated admission and wake only from top-level events", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		child := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+		rt := managerSubagentRuntime{h.manager}
+		row := &store.SessionSubagent{ID: "delegation", ChildSessionID: &child.ID, ParentSessionID: "parent"}
+		input := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "wake", Text: "do the work"}.
+			WithMessageID(row.ID).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindSession, SessionID: row.ParentSessionID, WorkspaceID: h.workspaceID, Hop: 1,
+		})
+		done := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "wake"}
+		recordReplyEvent(t, h, child, input.WithProviderToolMetadata("nested", "", ""))
+		recordReplyEvent(t, h, child, done.WithProviderToolMetadata("nested", "", ""))
+		if admitted, err := rt.HasAdmission(t.Context(), row); err != nil || admitted {
+			t.Fatalf("nested admission = %t, %v", admitted, err)
+		}
+		if completed, err := rt.WakeTurnCompleted(t.Context(), child.ID, "wake"); err != nil || completed {
+			t.Fatalf("nested completion = %t, %v", completed, err)
+		}
+		recordReplyEvent(t, h, child, input)
+		recordReplyEvent(t, h, child, done)
+		if admitted, err := rt.HasAdmission(t.Context(), row); err != nil || !admitted {
+			t.Fatalf("delegated admission = %t, %v", admitted, err)
+		}
+		if completed, err := rt.WakeTurnCompleted(t.Context(), child.ID, "wake"); err != nil || !completed {
+			t.Fatalf("wake completion = %t, %v", completed, err)
+		}
+	})
+	t.Run("Should recover committed cancellation totals without reopening interrupted work", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h := newDeriveHarness(t)
+		parent := createSession(t, h.harness)
+		t.Cleanup(func() { reportSessionStop(t, h.harness, parent.ID) })
+		at := h.manager.now().UTC().Add(-time.Minute)
+		row, _, err := h.db.ReserveSubagent(ctx, &store.SessionSubagent{
+			ID: "native", WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
+			Origin: store.SubagentOriginProviderNative, ProviderToolCallID: "call", IdempotencyKey: "call",
+			RequestFingerprint: "native:call", Title: "Task", Depth: 1, Status: store.SubagentStatusRunning,
+			WakePolicy: store.SubagentWakePolicySettledOnly, CreatedAt: at, UpdatedAt: at,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, changed, err := h.db.BindNativeSubagentRun(
+			ctx,
+			row.ID,
+			"turn",
+			"0002",
+			1,
+			nil,
+			at,
+		); err != nil ||
+			!changed {
+			t.Fatalf("bound = %t, error = %v", changed, err)
+		}
+		stopped, changed, err := h.db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: row.ID, Status: store.SubagentStatusInterrupted, SettledAt: at.Add(time.Second),
+		})
+		if err != nil || !changed || stopped.SettledAt == nil {
+			t.Fatalf("interrupted = %+v, changed = %t, error = %v", stopped, changed, err)
+		}
+		// Both reports commit after interruption but were stamped before or at settlement.
+		for _, task := range []acp.NativeTaskObservation{
+			{Status: acp.NativeTaskStatusKilled, Usage: &acp.NativeTaskUsage{TotalTokens: 42, ToolUses: 1}},
+			{Status: acp.NativeTaskStatusStopped, Usage: &acp.NativeTaskUsage{TotalTokens: 27, ToolUses: 3}},
+		} {
+			task.Kind, task.RunID, task.ToolCallID = acp.NativeTaskKindState, "0002", "call"
+			task.Summary = new("cancellation summary")
+			stamp := *stopped.SettledAt
+			if task.Status == acp.NativeTaskStatusKilled {
+				stamp = stamp.Add(-time.Millisecond)
+			}
+			frame := storedNativeTaskFrame(t, 0, stamp, "turn", task)
+			frame.AgentName = parent.Info().AgentName
+			if err := parent.recorderHandle().Record(ctx, frame); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if before, err := h.db.GetSubagent(ctx, h.workspaceID, row.ID); err != nil || before.Usage != nil {
+			t.Fatalf("unexpected live projection before restart: %+v, error = %v", before, err)
+		}
+		restarted, _, _ := newSubagentTestService(t)
+		restarted.store, restarted.runtime, restarted.now = h.db, managerSubagentRuntime{h.manager}, h.manager.now
+		for range 2 {
+			if err := restarted.recoverNativeResults(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got, err := h.db.GetSubagent(ctx, h.workspaceID, row.ID)
+			if err != nil || got.Usage == nil || *got.Usage != (store.SubagentUsage{TotalTokens: 42, ToolUses: 3}) ||
+				got.Status != store.SubagentStatusInterrupted || got.Result != nil || got.SettledAt == nil ||
+				!got.SettledAt.Equal(
+					*stopped.SettledAt,
+				) || got.Delivery != stopped.Delivery || got.NativeResumeSeq != 0 {
+				t.Fatalf("recovered cancellation = %+v, usage = %+v, error = %v", got, got.Usage, err)
+			}
+		}
+	})
+
 	t.Run("Should reconcile durable admissions and stale reservations", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)
@@ -2596,7 +2964,7 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 			Depth:              1,
 			Status:             "queued",
 			WorkState:          "working",
-			WakePolicy:         "always",
+			WakePolicy:         store.SubagentWakePolicyAlways,
 			Delivery:           "none",
 			PendingTask:        new("task"),
 			CreatedAt:          s.now().Add(-5 * time.Minute),
@@ -2982,6 +3350,109 @@ func TestSubagentWakeFailureLimit(t *testing.T) {
 // Invariant: interrupted native work stops contributing live children, and terminal-first calls produce results.
 // Owner: session native lifecycle and recovery.
 func TestSubagentNativeRecoveryEdges(t *testing.T) {
+	for _, tc := range []struct {
+		name, resumeTurn, runID string
+		resultsOnly             bool
+	}{
+		{name: "Should let stop finish and preserve a newer turn during native recovery", resumeTurn: "next-turn"},
+		{name: "Should preserve a same-turn resume with a new run ID", resumeTurn: "turn", runID: "0002"},
+		{name: "Should preserve a same-turn resume without run IDs", resumeTurn: "turn"},
+		{name: "Should preserve a resumed run while replaying the previous result", resumeTurn: "turn", resultsOnly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, r := newSubagentTestService(t)
+			launch := NativeSubagentEvent{
+				WorkspaceID: "ws", ParentTurnID: "turn", ProviderToolCallID: "native", ToolName: "Agent",
+			}
+			if err := s.OnNativeToolEvent(ctx, "parent", launch); err != nil {
+				t.Fatal(err)
+			}
+			if tc.resultsOnly {
+				launch.Status = store.SubagentStatusCompleted
+				if err := s.OnNativeToolEvent(ctx, "parent", launch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			id := subagentID("parent", "native")
+			// A second recovery can finish between listing rows and reading the first event.
+			rows := []store.SessionSubagent{db.rows[id]}
+			snap := r.snapshots["parent"]
+			snap.TurnID = tc.resumeTurn
+			snap.Active = tc.resultsOnly || tc.resumeTurn != "turn"
+			r.snapshots["parent"] = snap
+			event := acp.AgentEvent{Type: acp.EventTypeNativeTask, TurnID: "turn", ToolCallID: "native"}.WithNativeTask(
+				&acp.NativeTaskObservation{Kind: acp.NativeTaskKindState, TaskID: "native", ToolCallID: "native",
+					Status: acp.NativeTaskStatusCompleted, Summary: new("previous run")})
+			content, err := transcript.MarshalAgentEvent(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.nativeTasks = []store.SessionEvent{{Sequence: 1, TurnID: "turn", Type: event.Type, Content: content}}
+			// Model a recorder that cannot return until the parent lifecycle callback finishes.
+			var callbackErr error
+			r.beforeNativeRead = func() error {
+				r.beforeNativeRead = nil
+				callbackErr = runSubagentLifecycleDuringRead(t, func() error {
+					if !tc.resultsOnly {
+						if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+							return err
+						}
+					}
+					resume := nativeTaskEvent("native", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+					resume.ParentTurnID, resume.At = tc.resumeTurn, s.now().Add(time.Second)
+					resume.Task.RunID, resume.sequence = tc.runID, 2
+					return s.OnNativeToolEvent(ctx, "parent", resume)
+				})
+				return callbackErr
+			}
+			// Recovery logs isolated read errors. Fail only after it has released the parent lock.
+			err = s.recoverNativeRows(ctx)
+			if err := errors.Join(err, callbackErr); err != nil {
+				t.Fatal(err)
+			}
+			if r.nativeTurnReads != 1 {
+				t.Fatalf("reads = %d, want one", r.nativeTurnReads)
+			}
+			if tc.resultsOnly {
+				err = s.replayNativeResults(ctx, rows)
+			} else {
+				err = s.recoverNative(ctx, rows)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := db.rows[id]; r.nativeTurnReads != 2 || got.Status != store.SubagentStatusRunning ||
+				got.ParentTurnID != tc.resumeTurn || got.Result != nil || got.SettledAt != nil {
+				t.Fatalf("stale recovery changed the live run: %+v, reads = %d", got, r.nativeTurnReads)
+			}
+			done := nativeTaskEvent(
+				"native",
+				acp.NativeTaskKindState,
+				acp.NativeTaskStatusCompleted,
+				new("latest answer"),
+			)
+			done.ParentTurnID, done.Task.RunID, done.At = tc.resumeTurn, tc.runID, s.now().Add(2*time.Second)
+			done.sequence = 3
+			if err := s.OnNativeToolEvent(ctx, "parent", done); err != nil {
+				t.Fatal(err)
+			}
+			if got := db.rows[id]; got.Status != store.SubagentStatusCompleted || got.Result == nil ||
+				*got.Result != "latest answer" {
+				t.Fatalf("resumed run did not own its result: %+v", got)
+			}
+		})
+	}
+	t.Run("Should report cancellation of the native listing", func(t *testing.T) {
+		t.Parallel()
+		s, _, _ := newSubagentTestService(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := s.recoverNativeRows(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatalf("recovery = %v, want cancellation", err)
+		}
+	})
 	// Invariant: one row's projection failure does not stop independent rows or hide its error.
 	t.Run("Should apply independent native rows after a replay failure", func(t *testing.T) {
 		t.Parallel()
@@ -3008,13 +3479,1012 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 		}
 		failure := errors.New("row read unavailable")
 		s.store = &countingNativeSubagentStore{SubagentStore: db, failID: rows[0].ID, lookupErr: failure}
-		if err := s.replayNativeTurn(t.Context(), rows, false); !errors.Is(err, failure) ||
+		if err := s.replayNativeResults(t.Context(), rows); !errors.Is(err, failure) ||
 			!strings.Contains(err.Error(), rows[0].ID) {
 			t.Fatalf("replay error = %v, want the failed row and original cause", err)
 		}
 		if row := db.rows[rows[1].ID]; row.Status != store.SubagentStatusCompleted ||
 			row.Result == nil || *row.Result != "saved answer" {
 			t.Fatalf("independent row = %+v, want committed terminal result", row)
+		}
+	})
+
+	newInactiveTurn := func(t *testing.T, calls ...string) (
+		*subagentService, *memorySubagents, *subagentTestRuntime, []store.SessionSubagent,
+	) {
+		t.Helper()
+		s, db, runtime := newSubagentTestService(t)
+		var rows []store.SessionSubagent
+		for _, call := range calls {
+			launch := NativeSubagentEvent{
+				WorkspaceID: "ws", ParentTurnID: "turn", ProviderToolCallID: call, ToolName: "Agent",
+			}
+			if err := s.OnNativeToolEvent(t.Context(), "parent", launch); err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, db.rows[subagentID("parent", call)])
+		}
+		snap := runtime.snapshots["parent"]
+		snap.Active = false
+		runtime.snapshots["parent"] = snap
+		return s, db, runtime, rows
+	}
+
+	taskFrame := func(t *testing.T, seq int64, call, status string, summary *string, at time.Time) store.SessionEvent {
+		t.Helper()
+		return storedNativeTaskFrame(t, seq, at, "turn", acp.NativeTaskObservation{
+			Kind: acp.NativeTaskKindState, ToolCallID: call, Status: status, Summary: summary,
+		})
+	}
+
+	t.Run("Should neither complete nor interrupt a run rebound during the transcript read", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, runtime, rows := newInactiveTurn(t, "answered", "unfinished")
+		bind := func(run string, seq int64) error {
+			for _, row := range rows {
+				ev := nativeTaskEvent(row.ProviderToolCallID, acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+				ev.sequence, ev.At, ev.Task.RunID = seq, s.now(), run
+				if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if err := bind("0002", 1); err != nil {
+			t.Fatal(err)
+		}
+		for i := range rows {
+			rows[i] = db.rows[rows[i].ID]
+		}
+		runtime.nativeTasks = []store.SessionEvent{
+			storedNativeTaskFrame(t, 2, s.now(), "turn", acp.NativeTaskObservation{
+				Kind: acp.NativeTaskKindState, ToolCallID: "answered", Status: acp.NativeTaskStatusCompleted,
+				RunID: "0002", Summary: new("previous run"), Usage: &acp.NativeTaskUsage{TotalTokens: 70},
+			}),
+		}
+		runtime.beforeNativeRead = func() error {
+			return runSubagentLifecycleDuringRead(t, func() error { return bind("0003", 3) })
+		}
+		if err := s.recoverNative(ctx, rows); err != nil {
+			t.Fatal(err)
+		}
+		for _, listed := range rows {
+			got := db.rows[listed.ID]
+			if listed.NativeRunID() != "0002" || got.NativeRunID() != "0003" ||
+				got.Status != store.SubagentStatusRunning || got.NativeResumeSeq != 0 ||
+				got.Result != nil || got.SettledAt != nil || got.Usage != nil {
+				t.Fatalf("stale projection on %s: run = %q, row = %+v", listed.ID, got.NativeRunID(), got)
+			}
+		}
+		if runtime.nativeTurnReads != 1 || db.finalizeCalls != 0 {
+			t.Fatalf("reads = %d, finalizations = %d", runtime.nativeTurnReads, db.finalizeCalls)
+		}
+	})
+
+	t.Run("Should publish the parent catalog only when replay resumes a native task", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, runtime, rows := newInactiveTurn(t, "native")
+		if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+			t.Fatal(err)
+		}
+		id := rows[0].ID
+		at := *db.rows[id].SettledAt
+		before := len(runtime.publishes)
+		for i, timestamp := range []time.Time{at, at.Add(time.Second), at.Add(time.Second)} {
+			runtime.nativeTasks = []store.SessionEvent{
+				taskFrame(t, 11, "native", acp.NativeTaskStatusRunning, nil, timestamp),
+			}
+			if err := s.replayNativeResults(ctx, []store.SessionSubagent{db.rows[id]}); err != nil {
+				t.Fatal(err)
+			}
+			if i == 0 && len(runtime.publishes) != before {
+				t.Fatal("rejected resume published a parent update")
+			}
+		}
+		if got := runtime.publishes[before:]; len(got) != 1 || got[0] != "parent" ||
+			db.rows[id].NativeResumeSeq != 11 {
+			t.Fatalf("catalog updates = %v, resume sequence = %d", got, db.rows[id].NativeResumeSeq)
+		}
+	})
+
+	t.Run("Should retry a live resume already visible to the unfinalized listing", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, runtime, rows := newInactiveTurn(t, "resumed")
+		id, at := rows[0].ID, s.now()
+		if _, _, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: id, Status: store.SubagentStatusCompleted, SettledAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		resume := nativeTaskEvent("resumed", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+		resume.At, resume.sequence = at.Add(time.Second), 1
+		runtime.nativeTasks = []store.SessionEvent{
+			taskFrame(t, 1, "resumed", acp.NativeTaskStatusRunning, nil, resume.At),
+		}
+		failure := errors.New("temporary interruption failure")
+		db.finalizeErrIDs = map[string]error{id: failure}
+		var callbackErr error
+		runtime.beforeNativeRead = func() error {
+			runtime.beforeNativeRead = nil
+			callbackErr = runSubagentLifecycleDuringRead(t, func() error {
+				if err := s.OnNativeToolEvent(ctx, "parent", resume); err != nil {
+					return err
+				}
+				if err := s.OnParentTurnSettled(ctx, "parent", "turn"); !errors.Is(err, failure) {
+					return fmt.Errorf("live settlement = %v, want transient interruption failure", err)
+				}
+				return nil
+			})
+			if callbackErr == nil {
+				db.finalizeErrIDs = nil
+			}
+			return callbackErr
+		}
+		err := s.recoverNativeRows(ctx)
+		if err := errors.Join(err, callbackErr); err != nil {
+			t.Fatal(err)
+		}
+		if runtime.nativeTurnReads != 2 || db.rows[id].Status != store.SubagentStatusInterrupted {
+			t.Fatalf("reads = %d, recovered row = %+v", runtime.nativeTurnReads, db.rows[id])
+		}
+	})
+
+	// The list must contain the resumed owner before this pass can recover it.
+	for _, tc := range []struct {
+		name                                    string
+		before, wasRunning, sameTime, completed bool
+	}{
+		{name: "Should retry the failed interruption of an already listed resume", before: true},
+		{name: "Should project only evidence following the listed resume", before: true, completed: true},
+		{name: "Should recover a replacement visible to the query", before: true, wasRunning: true},
+		{name: "Should leave a same-turn replacement after the snapshot untouched", wasRunning: true},
+		{name: "Should fence a later resume with identical progress time and no run ID", wasRunning: true, sameTime: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, runtime, rows := newInactiveTurn(t, "native")
+			id, at := rows[0].ID, s.now()
+			resume := nativeTaskEvent("native", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+			resume.At, resume.sequence = at.Add(time.Second), 2
+			if !tc.wasRunning {
+				if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.sameTime {
+				if err := db.UpdateProgress(ctx, id, "previous run", resume.At); err != nil {
+					t.Fatal(err)
+				}
+			}
+			old := acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: "turn", ToolCallID: "native"}.
+				WithProviderToolMetadata("", "Agent", "completed")
+			old.Raw = []byte(`{"status":"completed","rawOutput":"obsolete answer"}`)
+			content, err := transcript.MarshalAgentEvent(old)
+			if err != nil {
+				t.Fatal(err)
+			}
+			committed := []store.SessionEvent{
+				{Sequence: 1, TurnID: "turn", Type: old.Type, Content: content, Timestamp: at},
+				taskFrame(t, 2, "native", acp.NativeTaskStatusRunning, nil, resume.At),
+			}
+			if tc.completed {
+				// The launching tool can repeat its receipt after the resume.
+				receipt := committed[0]
+				receipt.Sequence, receipt.Timestamp = 3, resume.At.Add(time.Millisecond)
+				committed = append(
+					committed,
+					receipt,
+					taskFrame(
+						t,
+						4,
+						"native",
+						acp.NativeTaskStatusCompleted,
+						new("current answer"),
+						at.Add(2*time.Second),
+					),
+				)
+			}
+			failure := errors.New("live interruption unavailable")
+			s.store = &nativeListingStore{SubagentStore: db, before: tc.before, transition: func() error {
+				return runSubagentLifecycleDuringRead(t, func() error {
+					if tc.sameTime {
+						if err := db.UpdateProgress(
+							ctx,
+							id,
+							"updated after snapshot",
+							at.Add(3*time.Second),
+						); err != nil {
+							return err
+						}
+					}
+					if tc.wasRunning {
+						if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+							return err
+						}
+					}
+					// Commit during this listing. The earlier results scan must
+					// still see the interruption without the resume.
+					if got := db.rows[id]; got.Status != store.SubagentStatusInterrupted || got.NativeResumeSeq != 0 {
+						return fmt.Errorf(
+							"unexpected owner before live resume: %s at %d",
+							got.Status,
+							got.NativeResumeSeq,
+						)
+					}
+					runtime.nativeTasks = committed
+					if err := s.OnNativeToolEvent(ctx, "parent", resume); err != nil {
+						return err
+					}
+					if tc.before && tc.wasRunning {
+						if err := db.UpdateProgress(
+							ctx,
+							id,
+							"updated before snapshot",
+							at.Add(4*time.Second),
+						); err != nil {
+							return err
+						}
+						if _, _, err := db.UpdateSubagentUsage(
+							ctx,
+							id,
+							"",
+							store.SubagentUsage{TotalTokens: 33},
+							at.Add(5*time.Second),
+						); err != nil {
+							return err
+						}
+					}
+					db.finalizeErrIDs = map[string]error{id: failure}
+					err := s.OnParentTurnSettled(ctx, "parent", "turn")
+					db.finalizeErrIDs = nil
+					if !errors.Is(err, failure) {
+						return fmt.Errorf("live interruption = %v, want transient failure", err)
+					}
+					return nil
+				})
+			}}
+			if err := s.recoverNativeRows(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := db.rows[id]
+			if got.NativeResumeSeq != resume.sequence {
+				t.Fatalf("resume boundary = %d, want %d", got.NativeResumeSeq, resume.sequence)
+			}
+			// One old terminal transition plus at most one settlement for the listed run.
+			wantFinalizations := 1
+			if tc.before {
+				wantFinalizations++
+			}
+			if db.finalizeCalls != wantFinalizations {
+				t.Fatalf(
+					"finalizations = %d, want %d without replaying the old answer",
+					db.finalizeCalls,
+					wantFinalizations,
+				)
+			}
+			switch {
+			case !tc.before:
+				if got.Status != store.SubagentStatusRunning || got.Result != nil || got.SettledAt != nil {
+					t.Fatalf("newer owner was changed: %+v", got)
+				}
+			case tc.completed:
+				if got.Status != store.SubagentStatusCompleted || got.Result == nil || *got.Result != "current answer" {
+					t.Fatalf("expected the resumed result only: %+v", got)
+				}
+			case got.Status != store.SubagentStatusInterrupted || got.Result != nil:
+				t.Fatalf("expected the listed owner to be interrupted without an old answer: %+v", got)
+			}
+		})
+	}
+
+	// An interruption can only be superseded by newer active evidence. In
+	// particular, an abandoned task's usage cannot leak through a summary.
+	t.Run("Should leave interrupted rows untouched without an accepted resume", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s, db, runtime, rows := newInactiveTurn(t, "absent", "terminal", "stale", "older-run", "repeated")
+			at := s.now()
+			if _, _, err := db.UpdateSubagentUsage(
+				ctx,
+				rows[3].ID,
+				"0002",
+				store.SubagentUsage{TotalTokens: 7},
+				at,
+			); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			resume := nativeTaskEvent("repeated", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+			resume.sequence, resume.At = 1, at.Add(time.Second)
+			if err := s.OnNativeToolEvent(ctx, "parent", resume); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			hook := &subagentTestHook{}
+			s.settled = hook
+			later := at.Add(time.Second)
+			for i, frame := range []struct {
+				call, status, run string
+				when              time.Time
+			}{
+				{"repeated", acp.NativeTaskStatusRunning, "", later},
+				{"terminal", acp.NativeTaskStatusCompleted, "", later},
+				{"stale", acp.NativeTaskStatusRunning, "", at},
+				{"stale", acp.NativeTaskStatusCompleted, "", later},
+				{"older-run", acp.NativeTaskStatusRunning, "0001", later},
+				{"older-run", acp.NativeTaskStatusCompleted, "0003", later},
+			} {
+				task := acp.NativeTaskObservation{
+					Kind: acp.NativeTaskKindState, ToolCallID: frame.call, Status: frame.status,
+					RunID: frame.run, Usage: &acp.NativeTaskUsage{TotalTokens: 900},
+				}
+				runtime.nativeTasks = append(
+					runtime.nativeTasks,
+					storedNativeTaskFrame(t, int64(i+1), frame.when, "turn", task),
+				)
+			}
+			finalized, writes := db.finalizeCalls, db.writes
+			if err := s.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if runtime.nativeTurnReads != 1 || db.finalizeCalls != finalized || db.writes != writes || hook.calls != 0 {
+				t.Fatalf("reads = %d, finalizations = %d, writes = %d, hooks = %d", runtime.nativeTurnReads,
+					db.finalizeCalls-finalized, db.writes-writes, hook.calls)
+			}
+			for _, row := range rows {
+				got := db.rows[row.ID]
+				if got.Status != store.SubagentStatusInterrupted || got.Result != nil || got.SettledAt == nil ||
+					!got.SettledAt.Equal(at) {
+					t.Fatalf("changed interruption: %+v", got)
+				}
+				if row.ProviderToolCallID == "older-run" {
+					if got.Usage == nil || got.Usage.TotalTokens != 7 {
+						t.Fatalf("stale run changed existing usage: %+v", got.Usage)
+					}
+				} else if got.Usage != nil {
+					t.Fatalf("unexpected usage for %s: %+v", row.ProviderToolCallID, got.Usage)
+				}
+			}
+		})
+	})
+
+	t.Run("Should isolate final usage from rejected and superseding replay frames", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			ctx := t.Context()
+			s, db, runtime, rows := newInactiveTurn(t, "stopped", "resumed", "unknown")
+			at := s.now()
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range rows[:2] {
+				if _, changed, err := db.ResumeNativeSubagent(
+					ctx,
+					row.ID,
+					"turn",
+					"0002",
+					3,
+					at.Add(time.Second),
+				); err != nil ||
+					!changed {
+					t.Fatalf("resume %s = %t, error = %v", row.ID, changed, err)
+				}
+			}
+			stop := at.Add(2 * time.Second)
+			s.now = func() time.Time { return stop }
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			hook := &subagentTestHook{}
+			s.settled = hook
+			later := stop.Add(time.Second)
+			for i, f := range []struct {
+				call, turn, run, status string
+				when                    time.Time
+				tokens                  int64
+			}{
+				{"stopped", "turn", "0002", acp.NativeTaskStatusKilled, later, 900},
+				{"stopped", "turn", "0002", acp.NativeTaskStatusRunning, stop, 900},
+				{"stopped", "turn", "0002", acp.NativeTaskStatusStopped, stop, 52},
+				{"stopped", "other", "0002", acp.NativeTaskStatusCompleted, at, 900},
+				{"stopped", "turn", "0003", acp.NativeTaskStatusStopped, at, 900},
+				{"stopped", "other", "0002", acp.NativeTaskStatusStopped, later, 900},
+				{"stopped", "turn", "0001", acp.NativeTaskStatusRunning, later, 900},
+				{"stopped", "turn", "0003", acp.NativeTaskStatusKilled, later, 900},
+				{"stopped", "turn", "", acp.NativeTaskStatusStopped, later, 900},
+				{"stopped", "turn", "0002", acp.NativeTaskStatusCompleted, later, 63},
+				{"stopped", "turn", "0002", acp.NativeTaskStatusStopped, later, 42},
+				{"unknown", "turn", "0002", acp.NativeTaskStatusKilled, later, 900},
+				{"resumed", "turn", "0002", acp.NativeTaskStatusKilled, later, 900},
+				{"resumed", "turn", "0001", acp.NativeTaskStatusRunning, later, 900},
+				{"resumed", "turn", "0009", acp.NativeTaskStatusCompleted, later, 900},
+				{"resumed", "turn", "0003", acp.NativeTaskStatusRunning, later, 11},
+				{"resumed", "turn", "0009", acp.NativeTaskStatusStopped, later, 900},
+			} {
+				task := acp.NativeTaskObservation{
+					Kind: acp.NativeTaskKindState, ToolCallID: f.call, RunID: f.run, Status: f.status,
+					Usage: &acp.NativeTaskUsage{TotalTokens: f.tokens}, Summary: new("unrelated result"),
+				}
+				frame := storedNativeTaskFrame(t, int64(i+3), f.when, f.turn, task)
+				runtime.nativeTasks = append(runtime.nativeTasks, frame)
+			}
+			finalized, published, settlements := db.finalizeCalls, len(runtime.publishes), runtime.settles
+			if err := s.recoverNativeResults(ctx); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if got := db.rows[rows[0].ID]; got.Status != store.SubagentStatusInterrupted || got.NativeResumeSeq != 3 ||
+				got.Usage == nil || got.Usage.TotalTokens != 63 || got.Result != nil || got.SettledAt == nil ||
+				!got.SettledAt.Equal(stop) {
+				t.Fatalf("interrupted task = %+v, usage = %+v", got, got.Usage)
+			}
+			if got := db.rows[rows[1].ID]; got.Status != store.SubagentStatusRunning || got.NativeRunID() != "0003" ||
+				got.Usage == nil || got.Usage.TotalTokens != 11 || got.Result != nil {
+				t.Fatalf("valid resume = %+v, usage = %+v", got, got.Usage)
+			}
+			if got := db.rows[rows[2].ID]; got.Usage != nil || got.NativeRunID() != "" {
+				t.Fatalf("unproven summary claimed an unknown run: %+v", got)
+			}
+			if runtime.nativeTurnReads != 1 || db.finalizeCalls != finalized || runtime.settles != settlements ||
+				len(runtime.publishes) != published+1 || hook.calls != 0 || len(runtime.queues) != 0 {
+				t.Fatalf("reads = %d, finalizations = %d, settlements = %d, publishes = %d, hooks = %d, queues = %v",
+					runtime.nativeTurnReads, db.finalizeCalls-finalized, runtime.settles-settlements,
+					len(runtime.publishes)-published, hook.calls, runtime.queues)
+			}
+			// The following unfinalized pass may see only the foreign summary.
+			runtime.nativeTasks = runtime.nativeTasks[len(runtime.nativeTasks)-1:]
+			if err := s.recoverNative(ctx, []store.SessionSubagent{db.rows[rows[1].ID]}); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if got := db.rows[rows[1].ID]; got.Status != store.SubagentStatusInterrupted || got.Result != nil ||
+				got.NativeRunID() != "0003" || got.Usage == nil || got.Usage.TotalTokens != 11 {
+				t.Fatalf("foreign summary changed the resumed run: %+v, usage = %+v", got, got.Usage)
+			}
+		})
+	})
+
+	// Compaction must distinguish the first ID of a resumed run from an
+	// immediately named resume. Compare each recorded history with live ingest.
+	priorUsage := &store.SubagentUsage{TotalTokens: 100, ToolUses: 9}
+	anonymous := acp.NativeTaskObservation{Kind: acp.NativeTaskKindProgress, Usage: &acp.NativeTaskUsage{ToolUses: 4}}
+	named := acp.NativeTaskObservation{
+		Kind:   acp.NativeTaskKindState,
+		RunID:  "0002",
+		Status: acp.NativeTaskStatusRunning,
+	}
+	for _, tc := range []struct {
+		name                       string
+		frames                     []acp.NativeTaskObservation
+		stale, foreign, unreported bool
+		want                       *store.SubagentUsage
+	}{
+		{
+			name:   "Should preserve unbound peaks when anonymous progress precedes the first ID",
+			frames: []acp.NativeTaskObservation{anonymous, named}, want: priorUsage,
+		},
+		{
+			name: "Should merge each peak through repeated activity after first binding",
+			frames: []acp.NativeTaskObservation{
+				anonymous, named, {Kind: acp.NativeTaskKindProgress, RunID: "0002", Usage: &acp.NativeTaskUsage{ToolUses: 12}},
+			},
+			want: &store.SubagentUsage{TotalTokens: 100, ToolUses: 12},
+		},
+		{
+			name:   "Should preserve unbound peaks when neither activity reports counters",
+			frames: []acp.NativeTaskObservation{{Kind: acp.NativeTaskKindProgress}, named}, want: priorUsage,
+		},
+		{
+			name:   "Should keep usage unknown when neither activity reports counters",
+			frames: []acp.NativeTaskObservation{{Kind: acp.NativeTaskKindProgress}, named}, unreported: true,
+		},
+		{name: "Should clear unbound peaks for an immediately named resume", frames: []acp.NativeTaskObservation{named}},
+		{
+			name: "Should discard superseded peaks on active replacement",
+			frames: []acp.NativeTaskObservation{
+				anonymous, named, {Kind: acp.NativeTaskKindProgress, RunID: "0003", Usage: &acp.NativeTaskUsage{TotalTokens: 7}},
+			},
+			want: &store.SubagentUsage{TotalTokens: 7},
+		},
+		{
+			name: "Should discard anonymous peaks separated by settlement",
+			frames: []acp.NativeTaskObservation{
+				anonymous, {Kind: acp.NativeTaskKindState, Status: acp.NativeTaskStatusStopped}, named,
+			},
+		},
+		{
+			name:   "Should ignore activity at the interruption time before a named resume",
+			frames: []acp.NativeTaskObservation{anonymous, named}, stale: true,
+		},
+		{
+			name:   "Should not bind activity from another turn to a named resume",
+			frames: []acp.NativeTaskObservation{anonymous, named}, foreign: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, runtime, rows := newInactiveTurn(t, "live", "replayed")
+			if !tc.unreported {
+				for _, row := range rows {
+					if _, _, err := db.UpdateSubagentUsage(ctx, row.ID, "", *priorUsage, s.now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			for i, task := range tc.frames {
+				seq := int64(i + 1)
+				turn, at := "turn", s.now().Add(time.Duration(seq)*time.Second)
+				if i == 0 && tc.stale {
+					at = s.now()
+				}
+				if i == 0 && tc.foreign {
+					turn = "other"
+				}
+				task.ToolCallID = "replayed"
+				frame := storedNativeTaskFrame(t, seq, at, turn, task)
+				runtime.nativeTasks = append(runtime.nativeTasks, frame)
+				ev, ok, err := NativeSubagentEventFromStored("ws", frame)
+				if err != nil || !ok {
+					t.Fatalf("decode activity = %t, error = %v", ok, err)
+				}
+				ev.ProviderToolCallID = "live"
+				if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.recoverNativeResults(ctx); err != nil {
+				t.Fatal(err)
+			}
+			wantRun := tc.frames[len(tc.frames)-1].RunID
+			for _, row := range rows {
+				got := db.rows[row.ID]
+				if got.Status != store.SubagentStatusRunning || got.NativeRunID() != wantRun ||
+					got.ParentTurnID != "turn" ||
+					(got.Usage == nil) != (tc.want == nil) ||
+					(got.Usage != nil && *got.Usage != *tc.want) {
+					t.Fatalf("%s = %s, run = %q, turn = %q, usage = %+v, want %+v",
+						row.ProviderToolCallID, got.Status, got.NativeRunID(), got.ParentTurnID, got.Usage, tc.want)
+				}
+			}
+		})
+	}
+
+	t.Run("Should keep the resumed ID and first answer across repeated notifications", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, runtime, rows := newInactiveTurn(t, "native")
+		if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+			t.Fatal(err)
+		}
+		at := s.now().Add(time.Second)
+		for i, task := range []acp.NativeTaskObservation{
+			{Kind: acp.NativeTaskKindProgress, Usage: &acp.NativeTaskUsage{ToolUses: 4}},
+			{Kind: acp.NativeTaskKindState, RunID: "0002", Status: acp.NativeTaskStatusRunning},
+			{Kind: acp.NativeTaskKindProgress},
+			{Kind: acp.NativeTaskKindState, RunID: "0002", Status: acp.NativeTaskStatusCompleted},
+			{Kind: acp.NativeTaskKindState, RunID: "0002", Status: acp.NativeTaskStatusCompleted, Summary: new("answer")},
+			{Kind: acp.NativeTaskKindState, RunID: "0002", Status: acp.NativeTaskStatusCompleted, Summary: new("duplicate"),
+				Usage: &acp.NativeTaskUsage{TotalTokens: 55}},
+		} {
+			task.ToolCallID = "native"
+			frame := storedNativeTaskFrame(t, int64(i+1), at.Add(time.Duration(i)*time.Second), "turn", task)
+			runtime.nativeTasks = append(runtime.nativeTasks, frame)
+		}
+		if err := s.recoverNativeResults(ctx); err != nil {
+			t.Fatal(err)
+		}
+		got := db.rows[rows[0].ID]
+		if got.NativeRunID() != "0002" || got.NativeResumeSeq != 3 || got.Result == nil || *got.Result != "answer" ||
+			got.Usage == nil || *got.Usage != (store.SubagentUsage{TotalTokens: 55, ToolUses: 4}) || db.finalizeCalls != 2 ||
+			got.SettledAt == nil || !got.SettledAt.Equal(at.Add(3*time.Second)) {
+			t.Fatalf("recovery = %+v, usage = %+v, finalizations = %d", got, got.Usage, db.finalizeCalls)
+		}
+	})
+
+	// A provider can omit the ID on a resumed lifecycle while accounting
+	// still belongs to its previous named run. Exercise both recovery scans.
+	for _, tc := range []struct {
+		name             string
+		projectedThrough int64
+		replacement      bool
+		withUsage        bool
+		finalUsage       bool
+	}{
+		{name: "Should replay an anonymous resume and answer after an identified interruption"},
+		{name: "Should inherit stopped counters before an anonymous resume", finalUsage: true},
+		{name: "Should reset stopped counters when a replacement binds", finalUsage: true, replacement: true},
+		{name: "Should finish a projected anonymous resume without changing the prior usage", projectedThrough: 4},
+		{name: "Should reject late prior activity when enriching a settled anonymous resume", projectedThrough: 14},
+		{name: "Should recover a new named run after late prior activity", replacement: true},
+		{
+			name:             "Should recover the projected replacement without its earlier counters",
+			projectedThrough: 13, replacement: true,
+		},
+		{
+			name:             "Should keep the projected replacement's reported peak",
+			projectedThrough: 13, replacement: true, withUsage: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, runtime, rows := newInactiveTurn(t, "native")
+			id, at := rows[0].ID, s.now()
+			prior := store.SubagentUsage{TotalTokens: 21, ToolUses: 2}
+			if _, _, err := db.UpdateSubagentUsage(ctx, id, "0002", prior, at); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+
+			start := at.Add(2 * time.Second)
+			end := start.Add(time.Second)
+			frame := func(seq int64, when time.Time, turn, run, status string, summary *string, tokens int64) {
+				t.Helper()
+				task := acp.NativeTaskObservation{
+					Kind: acp.NativeTaskKindState, ToolCallID: "native", Status: status, RunID: run, Summary: summary,
+				}
+				if tokens > 0 {
+					task.Usage = &acp.NativeTaskUsage{TotalTokens: tokens, ToolUses: 9}
+				}
+				stored := storedNativeTaskFrame(t, seq, when, turn, task)
+				runtime.nativeTasks = append(runtime.nativeTasks, stored)
+				if seq < 4 || seq > tc.projectedThrough {
+					return
+				}
+				ev, ok, err := NativeSubagentEventFromStored("ws", stored)
+				if err != nil || !ok {
+					t.Fatalf("decode frame %d = %t, error = %v", seq, ok, err)
+				}
+				if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+					t.Fatal(err)
+				}
+			}
+			running, completed := acp.NativeTaskStatusRunning, acp.NativeTaskStatusCompleted
+			earlier := start.Add(-time.Second)
+			if tc.finalUsage {
+				frame(2, earlier, "turn", "0002", acp.NativeTaskStatusStopped, nil, 42)
+			}
+			frame(3, end, "turn", "", completed, new("earlier sequence"), 900)
+			frame(4, start, "turn", "", running, nil, 800)
+			frame(5, earlier, "turn", "", completed, new("earlier time"), 900)
+			frame(6, end, "other", "", completed, new("foreign turn"), 900)
+			frame(7, earlier, "turn", "0003", running, nil, 900)
+			frame(8, end, "other", "0003", running, nil, 900)
+			frame(9, end, "turn", "0001", completed, new("older run"), 900)
+			frame(10, end, "turn", "0002", running, nil, 900)
+			frame(11, end, "turn", "0002", completed, new("prior run"), 900)
+			frame(12, end, "turn", "0003", completed, new("unproven replacement"), 900)
+			wantRun, wantSeq, wantUsage := "0002", int64(4), prior
+			if tc.finalUsage {
+				wantUsage = store.SubagentUsage{TotalTokens: 42, ToolUses: 9}
+			}
+			answerRun := ""
+			if tc.replacement {
+				peak := int64(0)
+				if tc.withUsage {
+					peak = 42
+				}
+				frame(13, end, "turn", "0003", running, nil, peak)
+				frame(14, end, "turn", "0002", completed, new("late prior run"), 900)
+				answerRun, wantRun, wantSeq = "0003", "0003", 13
+				wantUsage = store.SubagentUsage{TotalTokens: max(peak, 35), ToolUses: 9}
+			} else if tc.projectedThrough == 14 {
+				frame(14, end, "turn", "", completed, nil, 35)
+			}
+			frame(15, end, "turn", answerRun, completed, new("current answer"), 35)
+			frame(16, end, "turn", "0002", completed, new("duplicate prior run"), 900)
+			for pass := 1; pass <= 2; pass++ {
+				if err := s.recoverNativeRows(ctx); err != nil {
+					t.Fatal(err)
+				}
+				got := db.rows[id]
+				if got.Status != store.SubagentStatusCompleted ||
+					got.Result == nil ||
+					*got.Result != "current answer" ||
+					got.NativeResumeSeq != wantSeq ||
+					got.SettledAt == nil ||
+					!got.SettledAt.Equal(end) ||
+					got.NativeRunID() != wantRun ||
+					got.Usage == nil ||
+					*got.Usage != wantUsage ||
+					db.finalizeCalls != 2 ||
+					runtime.nativeTurnReads != pass {
+					t.Fatalf("pass %d: row = %+v, usage = %+v, finalizations = %d, reads = %d",
+						pass, got, got.Usage, db.finalizeCalls, runtime.nativeTurnReads)
+				}
+			}
+		})
+	}
+
+	t.Run("Should require the bound run when the resume activity was trimmed", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, runtime, rows := newInactiveTurn(t, "native")
+		if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+			t.Fatal(err)
+		}
+		id, start := rows[0].ID, s.now().Add(time.Second)
+		if _, changed, err := db.ResumeNativeSubagent(ctx, id, "turn", "0003", 4, start); err != nil || !changed {
+			t.Fatalf("resume = %t, error = %v", changed, err)
+		}
+		end := start.Add(time.Second)
+		runtime.nativeTasks = []store.SessionEvent{
+			taskFrame(t, 5, "native", acp.NativeTaskStatusCompleted, new("anonymous"), end),
+			storedNativeTaskFrame(t, 6, end, "turn", acp.NativeTaskObservation{
+				Kind: acp.NativeTaskKindState, ToolCallID: "native", RunID: "0003",
+				Status: acp.NativeTaskStatusCompleted, Summary: new("identified"),
+			}),
+		}
+		if err := s.recoverNativeRows(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.rows[id]; got.Status != store.SubagentStatusCompleted || got.Result == nil ||
+			*got.Result != "identified" || got.NativeRunID() != "0003" || got.Usage != nil {
+			t.Fatalf("trimmed resume recovered the wrong result: %+v", got)
+		}
+	})
+
+	// A restart can happen on either side of projecting a committed resume.
+	for _, tc := range []struct {
+		name     string
+		ingested bool
+	}{
+		{name: "Should recover a committed resume after a crash before live ingest"},
+		{name: "Should recover the current summary after restart without the resume frame", ingested: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, _, rows := newInactiveTurn(t, "native")
+			at := s.now()
+			if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+				t.Fatal(err)
+			}
+			resume := taskFrame(t, 11, "native", acp.NativeTaskStatusRunning, nil, at.Add(time.Second))
+			if tc.ingested {
+				ev, ok, err := NativeSubagentEventFromStored("ws", resume)
+				if err != nil || !ok {
+					t.Fatalf("decode committed resume = %v, %v", ok, err)
+				}
+				if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+					t.Fatal(err)
+				}
+				if got := db.rows[rows[0].ID]; got.NativeResumeSeq != resume.Sequence ||
+					got.Status != store.SubagentStatusRunning {
+					t.Fatalf("resume did not retain its committed event: %+v", got)
+				}
+			}
+			restarted, _, runtime := newSubagentTestService(t)
+			restarted.store = db
+			snap := runtime.snapshots["parent"]
+			snap.Active = false
+			runtime.snapshots["parent"] = snap
+			receipt := acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: "turn", ToolCallID: "native"}.
+				WithProviderToolMetadata("", "Agent", "completed")
+			receipt.Raw = []byte(`{"status":"completed","rawOutput":"launch receipt"}`)
+			content, err := transcript.MarshalAgentEvent(receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The old answer shares the resume timestamp. Only sequence determines ownership.
+			runtime.nativeTasks = []store.SessionEvent{
+				taskFrame(t, 10, "native", acp.NativeTaskStatusCompleted, new("old answer"), resume.Timestamp),
+				{
+					Sequence:  12,
+					TurnID:    "turn",
+					Type:      receipt.Type,
+					Timestamp: at.Add(2 * time.Second),
+					Content:   content,
+				},
+				taskFrame(t, 13, "native", acp.NativeTaskStatusCompleted, new("current answer"), at.Add(3*time.Second)),
+			}
+			if !tc.ingested {
+				runtime.nativeTasks = slices.Insert(runtime.nativeTasks, 1, resume)
+			}
+			if err := restarted.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := db.rows[rows[0].ID]
+			if runtime.nativeTurnReads != 1 {
+				t.Fatalf("transcript reads = %d, want one", runtime.nativeTurnReads)
+			}
+			if got.Status != store.SubagentStatusCompleted || got.Result == nil || *got.Result != "current answer" ||
+				got.NativeResumeSeq != resume.Sequence || db.finalizeCalls != 2 {
+				t.Fatalf("restarted row = %+v, finalizations = %d", got, db.finalizeCalls)
+			}
+		})
+	}
+
+	t.Run("Should use one ownership read per row and carry each committed task outcome forward", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime, rows := newInactiveTurn(t, "unfinished", "finished")
+		at := s.now()
+		runtime.nativeTasks = []store.SessionEvent{
+			taskFrame(t, 1, "unfinished", acp.NativeTaskStatusRunning, nil, at),
+			taskFrame(t, 2, "finished", acp.NativeTaskStatusRunning, nil, at),
+			taskFrame(t, 3, "finished", acp.NativeTaskStatusCompleted, nil, at.Add(time.Second)),
+			taskFrame(t, 4, "finished", acp.NativeTaskStatusCompleted, new("later summary"), at.Add(2*time.Second)),
+		}
+		counted := &countingNativeSubagentStore{SubagentStore: db}
+		s.store = counted
+		if err := s.recoverNative(t.Context(), rows); err != nil {
+			t.Fatal(err)
+		}
+		unfinished, finished := db.rows[rows[0].ID], db.rows[rows[1].ID]
+		if unfinished.Status != store.SubagentStatusInterrupted || finished.Status != store.SubagentStatusCompleted ||
+			finished.Result == nil || *finished.Result != "later summary" {
+			t.Fatalf("unfinished = %+v, finished = %+v", unfinished, finished)
+		}
+		if counted.rowLookups != len(rows) || db.finalizeCalls != len(rows) {
+			t.Fatalf(
+				"row reads = %d, finalizations = %d, want one of each per row",
+				counted.rowLookups,
+				db.finalizeCalls,
+			)
+		}
+	})
+
+	// Recovery needs a confirmed owner even when the transcript has no evidence.
+	transient := errors.New("ownership temporarily unavailable")
+	persistent := errors.New("ownership still unavailable")
+	for _, tc := range []struct {
+		name            string
+		first, second   error
+		changed, cancel bool
+		reads           int
+	}{
+		{name: "Should retry an unavailable owner and interrupt only after success", first: transient, reads: 2},
+		{name: "Should preserve a changed owner on retry", first: transient, changed: true, reads: 2},
+		{name: "Should retain both ownership failures and stop after one retry", first: transient, second: persistent, reads: 2},
+		{name: "Should skip a missing owner without retry", first: store.ErrSubagentNotFound, reads: 1},
+		{name: "Should skip an owner removed before retry", first: transient, second: store.ErrSubagentNotFound, reads: 2},
+		{name: "Should honor cancellation before retry", first: transient, cancel: true, reads: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			s, db, _, rows := newInactiveTurn(t, "native")
+			id := rows[0].ID
+			counted := &countingNativeSubagentStore{SubagentStore: db}
+			counted.onLookup = func(attempt int) error {
+				if attempt == 1 {
+					if tc.cancel {
+						cancel()
+					}
+					return tc.first
+				}
+				if tc.changed {
+					row := db.rows[id]
+					row.ParentTurnID = "later"
+					db.rows[id] = row
+				}
+				return tc.second
+			}
+			s.store = counted
+			err := s.recoverNative(ctx, rows)
+			switch {
+			case tc.cancel:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("recovery error = %v, want cancellation", err)
+				}
+			case errors.Is(tc.second, persistent):
+				if !errors.Is(err, transient) || !errors.Is(err, persistent) || !strings.Contains(err.Error(), id) {
+					t.Fatalf("missing row or ownership failures: %v", err)
+				}
+			case err != nil:
+				t.Fatal(err)
+			}
+			want := store.SubagentStatusRunning
+			if tc.reads == 2 && tc.second == nil && !tc.changed {
+				want = store.SubagentStatusInterrupted
+			}
+			if got := db.rows[id]; counted.rowLookups != tc.reads || got.Status != want ||
+				tc.changed && got.ParentTurnID != "later" {
+				t.Fatalf("ownership reads = %d, want %d, row = %+v, want %s", counted.rowLookups, tc.reads, got, want)
+			}
+		})
+	}
+
+	// Invariant: an inactive turn releases every independently verified sibling.
+	for _, tc := range []struct {
+		name                    string
+		failRead, failInterrupt bool
+	}{
+		{name: "Should settle the parent after every unfinished sibling is interrupted"},
+		{name: "Should interrupt siblings after an ownership read fails", failRead: true},
+		{name: "Should interrupt later siblings when the first interruption fails", failInterrupt: true},
+		{name: "Should retain both row failures while interrupting a healthy sibling", failRead: true, failInterrupt: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, db, runtime, rows := newInactiveTurn(t, "answered", "first", "last")
+			answer := acp.AgentEvent{Type: acp.EventTypeToolResult, TurnID: "turn", ToolCallID: "answered"}.
+				WithProviderToolMetadata("", "Agent", "completed")
+			answer.Raw = []byte(`{"status":"completed","rawOutput":"saved answer"}`)
+			content, err := transcript.MarshalAgentEvent(answer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtime.nativeTasks = []store.SessionEvent{
+				{Sequence: 1, TurnID: "turn", Type: answer.Type, Content: content},
+			}
+			readErr, interruptErr := errors.New("ownership read unavailable"), errors.New("interruption unavailable")
+			if tc.failRead {
+				s.store = &countingNativeSubagentStore{
+					SubagentStore: db,
+					failID:        rows[0].ID,
+					lookupErr:     readErr,
+				}
+			}
+			if tc.failInterrupt {
+				db.finalizeErrIDs = map[string]error{rows[1].ID: interruptErr}
+			}
+			err = s.recoverNative(ctx, rows)
+			if tc.failRead && (!errors.Is(err, readErr) || !strings.Contains(err.Error(), rows[0].ID)) {
+				t.Fatalf("missing unreadable row and read failure: %v", err)
+			}
+			if tc.failInterrupt && (!errors.Is(err, interruptErr) || !strings.Contains(err.Error(), rows[1].ID)) {
+				t.Fatalf("missing interrupted row and write failure: %v", err)
+			}
+			if !tc.failRead && !tc.failInterrupt && err != nil {
+				t.Fatal(err)
+			}
+			answered := db.rows[rows[0].ID]
+			if tc.failRead {
+				if answered.Status != store.SubagentStatusRunning || answered.Result != nil {
+					t.Fatalf("unverified row changed: %+v", answered)
+				}
+			} else if answered.Status != store.SubagentStatusCompleted ||
+				answered.Result == nil || *answered.Result != "saved answer" {
+				t.Fatalf("committed result changed: %+v", answered)
+			}
+			wantFirst, wantSettles := store.SubagentStatusInterrupted, 1
+			if tc.failInterrupt {
+				wantFirst = store.SubagentStatusRunning
+			}
+			if tc.failInterrupt || tc.failRead {
+				wantSettles = 0
+			}
+			first, last := db.rows[rows[1].ID], db.rows[rows[2].ID]
+			if first.Status != wantFirst || last.Status != store.SubagentStatusInterrupted ||
+				runtime.settles != wantSettles {
+				t.Fatalf("first = %s, last = %s, parent settlements = %d", first.Status, last.Status, runtime.settles)
+			}
+		})
+	}
+
+	t.Run("Should stop interrupting native rows when recovery is canceled", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		s, db, runtime, rows := newInactiveTurn(t, "first", "last")
+		runtime.publishParent = func(context.Context, string) { cancel() }
+		if err := s.recoverNative(ctx, rows); !errors.Is(err, context.Canceled) {
+			t.Fatalf("recovery error = %v, want cancellation", err)
+		}
+		first, last := db.rows[rows[0].ID], db.rows[rows[1].ID]
+		if first.Status != store.SubagentStatusInterrupted || last.Status != store.SubagentStatusRunning ||
+			runtime.settles != 0 {
+			t.Fatalf("first = %s, last = %s, parent settlements = %d", first.Status, last.Status, runtime.settles)
 		}
 	})
 
@@ -3520,6 +4990,7 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 		}
 		for i, ev := range events {
 			ev.At = at.Add(time.Duration(i+1) * time.Second)
+			ev.sequence = int64(i + 1)
 			if i < len(events)-1 {
 				if err := s.OnNativeToolEvent(t.Context(), "parent", ev); err != nil {
 					t.Fatal(err)
@@ -3824,8 +5295,16 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 		snap := r.snapshots["parent"]
 		snap.Active = false
 		r.snapshots["parent"] = snap
+		// A progress tick during the transcript read does not transfer ownership.
+		r.beforeNativeRead = func() error {
+			id := subagentID("parent", "toolu_answered")
+			return db.UpdateProgress(t.Context(), id, "working", s.now().Add(time.Second))
+		}
 		if err := s.Recover(t.Context()); err != nil {
 			t.Fatal(err)
+		}
+		if db.finalizeCalls != 2 {
+			t.Fatalf("finalize calls = %d, want one per result with no redundant interruption", db.finalizeCalls)
 		}
 		for call, want := range map[string]string{
 			"toolu_answered":     "the full answer",
@@ -3885,14 +5364,186 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 }
 
 func TestSubagentRecoveryIsolation(t *testing.T) {
+	t.Run("Should dispose a sent wake when its parent disappears before the second snapshot", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		if err := s.OnWakeDispatched(t.Context(), "parent", wake.WakeMessageID); err != nil {
+			t.Fatal(err)
+		}
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "wake-turn"},
+		}
+		r.afterSnapshot = func(snap subagentSnapshot) error {
+			if snap.Info.ID == "parent" {
+				r.mu.Lock()
+				delete(r.snapshots, "parent")
+				r.mu.Unlock()
+			}
+			return nil
+		}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateCanceled ||
+			db.rows[row.ID].Delivery != store.SubagentDeliveryDisposed || len(r.queues) != 0 {
+			t.Fatalf("orphan delivery = %+v, wake = %+v, queues = %v", db.rows[row.ID], db.wakes, r.queues)
+		}
+	})
+	for _, state := range []State{StateActive, StateStopping} {
+		t.Run("Should keep a running wake dispatched while the parent is "+string(state), func(t *testing.T) {
+			t.Parallel()
+			s, db, r := newSubagentTestService(t)
+			row := requireSubagent(t, s, subagentTestRequest())
+			settleTestChild(t, s, r, &row)
+			wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+			if err := s.OnWakeDispatched(t.Context(), "parent", wake.WakeMessageID); err != nil {
+				t.Fatal(err)
+			}
+			// The first snapshot still sees the previous turn. Dispatch starts the
+			// consuming turn before the queue reports the sent input.
+			parent := r.snapshots["parent"]
+			info := *parent.Info
+			info.State = state
+			parent.Info, parent.TurnID = &info, "wake-turn"
+			r.parentAtWakeInput = &parent
+			r.wakeInputs = map[string]store.SessionInputQueueEntry{
+				wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: parent.TurnID},
+			}
+			if err := s.recoverWake(t.Context(), wake); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.OnParentResumed(t.Context(), "parent"); err != nil {
+				t.Fatal(err)
+			}
+			if db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateDispatched ||
+				db.rows[row.ID].Delivery != store.SubagentDeliveryClaimed || len(r.queues) != 1 {
+				t.Fatalf("running wake was retried: %+v, %+v", db.wakes, db.rows[row.ID])
+			}
+			if err := s.OnWakeTurnSettled(t.Context(), "parent", wake.WakeMessageID, false); err != nil {
+				t.Fatal(err)
+			}
+			if db.rows[row.ID].Delivery != store.SubagentDeliveryDelivered || len(r.queues) != 1 {
+				t.Fatalf("settled delivery = %+v, queues = %v", db.rows[row.ID], r.queues)
+			}
+		})
+	}
+	t.Run("Should honor settlement during the parent snapshot without reopening the wake", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		if err := s.OnWakeDispatched(t.Context(), "parent", wake.WakeMessageID); err != nil {
+			t.Fatal(err)
+		}
+		parent := r.snapshots["parent"]
+		parent.TurnID = "wake-turn"
+		r.parentAtWakeInput = &parent
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: parent.TurnID},
+		}
+		r.afterSnapshot = func(snap subagentSnapshot) error {
+			if snap.TurnID != parent.TurnID {
+				return nil
+			}
+			return runSubagentLifecycleDuringRead(t, func() error {
+				return s.OnWakeTurnSettled(t.Context(), "parent", wake.WakeMessageID, false)
+			})
+		}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateSettled ||
+			db.rows[row.ID].Delivery != store.SubagentDeliveryDelivered || len(r.queues) != 1 {
+			t.Fatalf("settlement was lost: %+v, %+v", db.wakes, db.rows[row.ID])
+		}
+	})
+	t.Run("Should settle an inactive turn even while its ID is still visible", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		parent := r.snapshots["parent"]
+		parent.Active = false
+		r.snapshots["parent"] = parent
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: parent.TurnID},
+		}
+		r.completedWakeTurns = map[string]bool{parent.TurnID: true}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateSettled ||
+			db.rows[row.ID].Delivery != store.SubagentDeliveryDelivered || len(r.queues) != 1 {
+			t.Fatalf("inactive wake was stranded: %+v, %+v", db.wakes, db.rows[row.ID])
+		}
+	})
+	t.Run("Should preserve the claimed wake and the cause when turn lookup fails", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "earlier-turn"},
+		}
+		r.wakeTurnErr = testSubagentError()
+		err := s.recoverWake(t.Context(), wake)
+		if !errors.Is(err, r.wakeTurnErr) || !strings.Contains(err.Error(), "earlier-turn") {
+			t.Fatalf("completion error = %v", err)
+		}
+		if db.rows[row.ID].Delivery != store.SubagentDeliveryClaimed || len(r.queues) != 1 {
+			t.Fatalf("delivery after lookup failed = %+v, queues = %v", db.rows[row.ID], r.queues)
+		}
+	})
+	t.Run("Should reconcile a completed wake while a later parent turn is active", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "earlier-turn"},
+		}
+		r.completedWakeTurns = map[string]bool{"earlier-turn": true}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.rows[row.ID]; got.Delivery != store.SubagentDeliveryDelivered || len(r.queues) != 1 {
+			t.Fatalf("recovered delivery = %+v, queues = %v", got, r.queues)
+		}
+	})
+	t.Run("Should ignore a stale recovery snapshot after the parent acknowledged the wake", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		req := subagentTestRequest()
+		row := requireSubagent(t, s, req)
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		if _, err := s.Status(t.Context(), req.Caller, row.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.rows[row.ID]; got.Delivery != store.SubagentDeliveryAcknowledged || len(r.queues) != 0 {
+			t.Fatalf("acknowledged delivery = %+v, queues = %v", got, r.queues)
+		}
+	})
 	t.Run("Should keep sent wake inputs and continue after orphan failures", func(t *testing.T) {
 		t.Parallel()
 		s, db, r := newSubagentTestService(t)
 		row := requireSubagent(t, s, subagentTestRequest())
 		settleTestChild(t, s, r, &row)
 		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
-		r.inputStatuses = map[string]string{wake.InputEntryID: store.SessionInputQueueStatusSent}
-		r.completedWakes = map[string]bool{wake.WakeMessageID: true}
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "wake-turn"},
+		}
+		r.completedWakeTurns = map[string]bool{"wake-turn": true}
 		db.orphans = []string{"bad-orphan", "another-orphan"}
 		r.errorStop = testSubagentError()
 		snap := r.snapshots["parent"]
@@ -3914,7 +5565,9 @@ func TestSubagentRecoveryIsolation(t *testing.T) {
 		if err := s.OnWakeDispatched(t.Context(), "parent", wakeID); err != nil {
 			t.Fatal(err)
 		}
-		r.inputStatuses = map[string]string{db.wakes[wakeID].InputEntryID: store.SessionInputQueueStatusSent}
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			db.wakes[wakeID].InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "interrupted"},
+		}
 		snap := r.snapshots["parent"]
 		info := *snap.Info
 		info.State, info.StopReason = StateStopped, store.StopAgentCrashed
@@ -3923,9 +5576,41 @@ func TestSubagentRecoveryIsolation(t *testing.T) {
 		if err := s.Recover(t.Context()); err != nil {
 			t.Fatal(err)
 		}
+		// A crashed parent accepts durable queue entries. Recovery claims the
+		// pending row for a single successor before the runtime resumes.
+		retry := db.rows[row.ID]
 		if db.wakes[wakeID].State != store.SubagentWakeStateCanceled ||
-			db.rows[row.ID].Delivery == store.SubagentDeliveryDelivered {
-			t.Fatal(db.wakes[wakeID], db.rows[row.ID])
+			retry.Delivery != store.SubagentDeliveryClaimed || retry.WakeMessageID == nil || *retry.WakeMessageID == wakeID {
+			t.Fatal(db.wakes[wakeID], retry)
+		}
+		successor := *retry.WakeMessageID
+		requireSuccessor := func() {
+			t.Helper()
+			got := db.rows[row.ID]
+			if got.Delivery != store.SubagentDeliveryClaimed || got.WakeMessageID == nil ||
+				*got.WakeMessageID != successor || len(db.wakes) != 2 ||
+				db.wakes[successor].State != store.SubagentWakeStateOpen ||
+				db.wakes[successor].InputEntryID == "" || r.queues[successor] == "" {
+				t.Fatalf("expected one claimed successor, got %+v, wakes = %+v", got, db.wakes)
+			}
+		}
+		requireSuccessor()
+		info.State, info.StopReason = StateActive, ""
+		r.snapshots["parent"] = snap
+		for range 2 {
+			if err := s.OnParentResumed(t.Context(), "parent"); err != nil {
+				t.Fatal(err)
+			}
+			requireSuccessor()
+		}
+		if err := s.OnWakeDispatched(t.Context(), "parent", successor); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.OnWakeTurnSettled(t.Context(), "parent", successor, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.rows[row.ID]; got.Delivery != store.SubagentDeliveryDelivered || len(db.wakes) != 2 {
+			t.Fatalf("successor failed to deliver once: %+v, wakes = %+v", got, db.wakes)
 		}
 	})
 	for _, status := range []string{store.SessionInputQueueStatusFailed, store.SessionInputQueueStatusCanceled} {
@@ -3938,7 +5623,7 @@ func TestSubagentRecoveryIsolation(t *testing.T) {
 			if err := s.OnWakeDispatched(t.Context(), "parent", wake.WakeMessageID); err != nil {
 				t.Fatal(err)
 			}
-			r.inputStatuses = map[string]string{wake.InputEntryID: status}
+			r.wakeInputs = map[string]store.SessionInputQueueEntry{wake.InputEntryID: {Status: status}}
 			if err := s.recoverWake(t.Context(), wake); err != nil {
 				t.Fatal(err)
 			}
@@ -3997,8 +5682,9 @@ func TestRecoverFinalizesOrphanedDelegation(t *testing.T) {
 }
 
 func TestRecoverWakesParentAfterCallerCancellation(t *testing.T) {
-	for _, policy := range []string{store.SubagentWakePolicyAlways, store.SubagentWakePolicySettledOnly} {
-		t.Run("Should wake the parent after recovery cancellation with "+policy, func(t *testing.T) {
+	policies := []store.SubagentWakePolicy{store.SubagentWakePolicyAlways, store.SubagentWakePolicySettledOnly}
+	for _, policy := range policies {
+		t.Run("Should wake the parent after recovery cancellation with "+policy.String(), func(t *testing.T) {
 			t.Parallel()
 			s, db, r := newSubagentTestService(t)
 			row := orphanedDelegationRow()
@@ -4393,13 +6079,21 @@ func TestSubagentUserSteerSlot(t *testing.T) {
 
 type countingNativeSubagentStore struct {
 	store.SubagentStore
-	lookups   int
-	failID    string
-	lookupErr error
+	lookups    int
+	failID     string
+	rowLookups int
+	lookupErr  error
+	onLookup   func(int) error
 }
 
 func (s *countingNativeSubagentStore) GetSubagent(ctx context.Context, ws, id string) (store.SessionSubagent, error) {
 	s.lookups++
+	s.rowLookups++
+	if s.onLookup != nil {
+		if err := s.onLookup(s.rowLookups); err != nil {
+			return store.SessionSubagent{}, err
+		}
+	}
 	if id == s.failID && s.lookupErr != nil {
 		return store.SessionSubagent{}, s.lookupErr
 	}
@@ -4458,6 +6152,70 @@ func TestSubagentNativeInnerEvents(t *testing.T) {
 			t.Fatal(counted.lookups, before, len(s.nativeMisses))
 		}
 	})
+	// The timer can span an interruption and a same-turn resume of the same row.
+	for _, tc := range []struct {
+		name            string
+		nested, current bool
+	}{
+		{name: "Should discard pending task progress after a resume"},
+		{name: "Should discard pending nested progress after a resume", nested: true},
+		{name: "Should keep new progress when a stale heartbeat arrives last", current: true},
+		{name: "Should publish new nested progress after a resume", nested: true, current: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				s, db, _ := newSubagentTestService(t)
+				apply := func(ev NativeSubagentEvent) {
+					t.Helper()
+					if err := s.OnNativeToolEvent(t.Context(), "parent", ev); err != nil {
+						t.Fatal(err)
+					}
+				}
+				apply(NativeSubagentEvent{
+					WorkspaceID: "ws", ParentTurnID: "turn", ToolName: "Agent", ProviderToolCallID: "native",
+					sequence: 1,
+				})
+				progress := func(seq int64, text string, nested bool) NativeSubagentEvent {
+					if nested {
+						return NativeSubagentEvent{
+							WorkspaceID: "ws", ProviderToolCallID: "native", Progress: text, sequence: seq,
+						}
+					}
+					ev := nativeTaskEvent("native", acp.NativeTaskKindProgress, "", &text)
+					ev.sequence = seq
+					return ev
+				}
+				apply(progress(2, "previous", tc.nested))
+				synctest.Wait()
+				if err := s.OnParentTurnInterrupted(t.Context(), "parent", "turn"); err != nil {
+					t.Fatal(err)
+				}
+				resume := nativeTaskEvent("native", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+				resume.sequence, resume.At = 4, s.now().Add(time.Millisecond)
+				apply(resume)
+				want, writes := "", db.writes
+				if tc.current {
+					want, writes = "current", writes+1
+					apply(progress(5, want, tc.nested))
+					apply(progress(3, "delayed", true))
+				}
+				time.Sleep(time.Second)
+				synctest.Wait()
+				got := db.rows[subagentID("parent", "native")]
+				if got.Status != store.SubagentStatusRunning || got.NativeResumeSeq != 4 ||
+					got.Progress != want || db.writes != writes {
+					t.Fatalf(
+						"flushed row = %+v, writes = %d, want progress %q and %d writes",
+						got,
+						db.writes,
+						want,
+						writes,
+					)
+				}
+			})
+		})
+	}
 	// Invariant: nested native events are the row's heartbeat: coalesced progress and updated_at, status unchanged.
 	t.Run("Should record coalesced heartbeat progress for nested events", func(t *testing.T) {
 		t.Parallel()

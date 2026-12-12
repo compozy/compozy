@@ -28,7 +28,13 @@ const CHILD_RUNS_MAX_DEPTH = 3;
 /** The child's run status, or a placeholder while its detail is still arriving. */
 function LoopRunChildRunStatus({ summary, isLoading }: LoopChildRunReadState) {
   if (summary) {
-    return <LoopStatusMark data-testid="loop-run-child-run-status" status={summary.status} />;
+    return (
+      <LoopStatusMark
+        className="max-w-full whitespace-normal wrap-anywhere"
+        data-testid="loop-run-child-run-status"
+        status={summary.status}
+      />
+    );
   }
   return isLoading ? <SkeletonText className="w-16 text-small-body" /> : null;
 }
@@ -52,22 +58,22 @@ function LoopRunChildRunStep({
     return (
       <>
         <StateGlyph className="shrink-0" size="sm" state={step.chip.glyph} />
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 wrap-anywhere">
           At <span className="text-fg-2">{step.name}</span>
           {step.detail}
+          {summary.onStepLabel ? (
+            <span
+              className="inline-block max-w-full ps-1.5 tabular-nums text-subtle"
+              data-testid="loop-run-child-run-on-step"
+            >
+              {`· ${summary.onStepLabel}`}
+            </span>
+          ) : null}
         </span>
-        {summary.onStepLabel ? (
-          <span
-            className="shrink-0 tabular-nums text-subtle"
-            data-testid="loop-run-child-run-on-step"
-          >
-            {`· ${summary.onStepLabel}`}
-          </span>
-        ) : null}
       </>
     );
   }
-  return isLoading ? <SkeletonText className="w-32 text-form-hint" /> : null;
+  return isLoading ? <SkeletonText className="w-32 max-w-full text-form-hint" /> : null;
 }
 
 interface LoopRunChildRunRowProps {
@@ -83,19 +89,22 @@ function LoopRunChildRunRow({ child, inputs, depth }: LoopRunChildRunRowProps) {
   const grandchildren = read.summary?.childRuns ?? [];
   return (
     <li
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-2"
+      className={cn(
+        "grid grid-cols-1 items-center gap-x-3 gap-y-1 py-2 @sm/child-runs:grid-cols-[minmax(0,1fr)_auto] @sm/child-runs:gap-y-0.5",
+        depth === 0 && "px-3"
+      )}
       data-child-run-id={child.runId}
       data-depth={depth}
       data-testid="loop-run-child-run"
     >
-      <span className="flex min-w-0 items-baseline gap-1.5">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
         {child.slotLabel ? (
-          <span className="shrink-0 text-small-body text-subtle">
+          <span className="min-w-0 wrap-anywhere text-small-body text-subtle">
             {humanizeLoopNodeId(child.slotLabel)}
           </span>
         ) : null}
         <Link
-          className="shrink-0 text-small-body font-medium text-fg-strong underline-offset-3 hover:underline focus-visible:underline"
+          className="min-w-0 wrap-anywhere text-small-body font-medium text-fg-strong underline-offset-3 hover:underline focus-visible:underline"
           data-testid="loop-run-child-run-link"
           params={{ runId: child.runId }}
           title={child.runId}
@@ -114,24 +123,24 @@ function LoopRunChildRunRow({ child, inputs, depth }: LoopRunChildRunRowProps) {
           </span>
         ) : null}
       </span>
-      <span className="justify-self-end">
+      <span className="min-w-0 @sm/child-runs:justify-self-end">
         <LoopRunChildRunStatus {...read} />
       </span>
       <span
-        className="flex min-w-0 items-center gap-1.5 text-form-hint text-muted-foreground"
+        className="flex min-w-0 items-start gap-1.5 wrap-anywhere text-form-hint text-muted-foreground"
         data-testid="loop-run-child-run-step"
       >
         <LoopRunChildRunStep {...read} />
       </span>
       <span
-        className="justify-self-end whitespace-nowrap font-mono text-mono-id tabular-nums text-subtle"
+        className="min-w-0 wrap-anywhere font-mono text-mono-id tabular-nums text-subtle @sm/child-runs:justify-self-end"
         data-testid="loop-run-child-run-meta"
       >
         {read.summary?.metaLabel}
       </span>
       {grandchildren.length > 0 && depth < CHILD_RUNS_MAX_DEPTH ? (
         <LoopRunChildRuns
-          className="col-span-2 border-l border-line-soft pl-3"
+          className="col-span-full min-w-0 border-s border-line-soft ps-2"
           childRuns={grandchildren}
           depth={depth + 1}
         />
@@ -162,7 +171,7 @@ function LoopRunChildRunList({ childRuns, depth, id }: LoopRunChildRunListProps)
     <div className="mt-1" id={id}>
       <ul
         className={cn(
-          "flex flex-col divide-y divide-line-soft",
+          "@container/child-runs flex flex-col divide-y divide-line-soft",
           // The first level is a recessed well under its step; a nested level
           // hangs from its parent row by the rule alone — never a card in a card.
           depth === 0 && "overflow-hidden rounded-md bg-sunken"
@@ -179,7 +188,7 @@ function LoopRunChildRunList({ childRuns, depth, id }: LoopRunChildRunListProps)
       </ul>
       {hidden > 0 ? (
         <Button
-          className="-ml-2.5 mt-1 text-muted-foreground hover:text-fg"
+          className="-ms-2.5 mt-1 text-muted-foreground hover:text-fg"
           data-testid="loop-run-child-runs-more"
           onClick={() => setShowAll(true)}
           size="sm"
@@ -226,7 +235,7 @@ export function LoopRunChildRuns({
       <Button
         aria-controls={open ? listId : undefined}
         aria-expanded={open}
-        className="-ml-2 text-muted-foreground hover:text-fg"
+        className="-ms-2 text-muted-foreground hover:text-fg"
         data-testid="loop-run-child-runs-toggle"
         onClick={() => setOpen(value => !value)}
         size="sm"
@@ -237,7 +246,7 @@ export function LoopRunChildRuns({
           aria-hidden="true"
           data-icon="inline-start"
           className={cn(
-            "transition-transform duration-150 ease-out motion-reduce:transition-none",
+            "app-motion-safe:transition-transform duration-150 ease-out",
             open && "rotate-90"
           )}
         />

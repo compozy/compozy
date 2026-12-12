@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/spec"
 	"github.com/compozy/compozy/internal/codegen/sdkgo"
@@ -38,6 +39,11 @@ func generateSDKClient() (sdkgo.Result, error) {
 	}
 	return sdkgo.GenerateClient(ops, sdkgo.ClientOptions{
 		PackageName: sdkClientPackage,
+		PromptOrigin: sdkgo.ClientPromptOrigin{
+			Type:          reflect.TypeFor[contract.PromptOriginMeta](),
+			ExtensionKind: acp.PromptOriginKindExtension,
+			ComponentKind: acp.PromptOriginKindComponent,
+		},
 		Types: []sdkgo.ClientType{
 			{Name: "SendPromptResultPayload", Value: contract.SendPromptResultPayload{}},
 			{Name: "ReviewDecision", Value: dsl.ReviewDecision("")},

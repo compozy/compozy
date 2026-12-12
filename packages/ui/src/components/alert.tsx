@@ -6,6 +6,10 @@ import { alertVariants } from "./alert-variants";
 
 type AlertProps = React.ComponentProps<"div"> & VariantProps<typeof alertVariants>;
 
+// Plaintext resolves "start" from the sentence. Align to the slot's direction instead.
+const ALERT_TEXT_FLOW =
+  "text-left [&:dir(rtl)]:text-right [unicode-bidi:plaintext] [&>p:not([dir])]:[unicode-bidi:plaintext]";
+
 function Alert({ className, variant, role = "alert", ...props }: AlertProps) {
   return (
     <div
@@ -24,6 +28,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="alert-title"
       className={cn(
         "text-item-title font-medium text-fg",
+        props.dir == null && ALERT_TEXT_FLOW,
         "group-has-[>svg]/alert:col-start-2",
         "[&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-fg",
         className
@@ -38,7 +43,8 @@ function AlertDescription({ className, ...props }: React.ComponentProps<"div">) 
     <div
       data-slot="alert-description"
       className={cn(
-        "text-form-input leading-normal text-muted-foreground text-balance md:text-pretty",
+        "text-form-input leading-normal text-muted-foreground text-pretty",
+        props.dir == null && ALERT_TEXT_FLOW,
         "group-has-[>svg]/alert:col-start-2",
         "[&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-fg",
         "[&_p:not(:last-child)]:mb-2",
@@ -51,7 +57,7 @@ function AlertDescription({ className, ...props }: React.ComponentProps<"div">) 
 
 function AlertAction({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div data-slot="alert-action" className={cn("absolute top-2 right-2", className)} {...props} />
+    <div data-slot="alert-action" className={cn("absolute top-2 end-2", className)} {...props} />
   );
 }
 
@@ -74,7 +80,7 @@ function AlertActions({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="alert-actions"
       className={cn(
-        "mt-1 flex flex-wrap items-center justify-end gap-1.5",
+        "mt-1 flex min-w-0 flex-wrap items-center justify-end gap-1.5",
         "group-has-[>svg]/alert:col-start-2",
         className
       )}

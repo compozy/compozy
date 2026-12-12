@@ -74,18 +74,18 @@ export function StepProgressList({
             {!isLast ? (
               <span
                 aria-hidden="true"
-                className="absolute top-5 bottom-0.5 left-[6.5px] w-px bg-line"
+                className="absolute top-5 bottom-0.5 start-[6.5px] w-px bg-line"
               />
             ) : null}
             <span className="relative mt-0.5 flex size-3.5 shrink-0 items-center justify-center">
               <StateGlyph size="md" state={STEP_GLYPH[step.status]} />
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex min-w-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
                 <span
                   aria-current={isCurrent ? "step" : undefined}
                   className={cn(
-                    "min-w-0 truncate text-small-body",
+                    "min-w-0 wrap-anywhere text-small-body",
                     isCurrent && "font-medium text-fg-strong",
                     step.status === "done" && "text-fg",
                     step.status === "pending" && "text-faint",
@@ -95,9 +95,11 @@ export function StepProgressList({
                 >
                   {step.title}
                 </span>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
                   {step.detail ? (
-                    <span className="text-eyebrow text-faint tabular-nums">{step.detail}</span>
+                    <span className="wrap-anywhere text-eyebrow text-subtle tabular-nums">
+                      {step.detail}
+                    </span>
                   ) : null}
                   {step.action}
                 </div>
@@ -105,7 +107,7 @@ export function StepProgressList({
               {step.caption ? (
                 <p
                   className={cn(
-                    "text-meta",
+                    "wrap-anywhere text-meta",
                     step.status === "failed" ? "text-destructive" : "text-muted-foreground"
                   )}
                 >

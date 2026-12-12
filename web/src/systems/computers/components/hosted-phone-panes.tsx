@@ -96,7 +96,7 @@ export function HostedPhoneSessionList({
   const titleOf = useSessionTitleOf();
   if (loading && sessions.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6 text-small-body text-muted-foreground">
+      <div className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6 text-small-body text-muted-foreground">
         <Spinner aria-hidden="true" className="mr-2 size-4" />
         Loading sessions…
       </div>
@@ -105,7 +105,7 @@ export function HostedPhoneSessionList({
 
   if (error && sessions.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6">
         <Empty
           action={
             <Button onClick={onRetry} size="sm" type="button" variant="secondary">
@@ -123,7 +123,7 @@ export function HostedPhoneSessionList({
 
   if (sessions.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6">
         <Empty
           description={`Start a session on ${computerName} and it will appear here.`}
           icon={MessageSquare}
@@ -150,7 +150,7 @@ export function HostedPhoneSessionList({
 
         return (
           <button
-            className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2 active:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
+            className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-start transition-colors hover:bg-surface-2 active:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
             data-session-id={session.id}
             key={session.id}
             onClick={() => onOpenSession(session)}
@@ -159,7 +159,9 @@ export function HostedPhoneSessionList({
             <StatusDot className="shrink-0" size="default" tone={tone} />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-body font-medium text-fg-strong">{title}</span>
+                <span className="min-w-0 line-clamp-2 wrap-anywhere text-body font-medium text-fg-strong">
+                  {title}
+                </span>
                 {age ? (
                   <span className="shrink-0 text-eyebrow text-faint tabular-nums">{age}</span>
                 ) : null}
@@ -180,7 +182,9 @@ export function HostedPhoneSessionList({
                 </span>
               </div>
               {reason ? (
-                <p className="mt-0.5 truncate text-small-body text-muted-foreground">{reason}</p>
+                <p className="mt-0.5 wrap-anywhere text-small-body text-muted-foreground">
+                  {reason}
+                </p>
               ) : null}
             </div>
             <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint" />
@@ -213,7 +217,7 @@ export function HostedPhoneApprovalsPane({
   if (approvals.length === 0) {
     return (
       <div
-        className="flex flex-1 items-center justify-center p-6"
+        className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6"
         data-testid="phone-approvals-empty"
       >
         <Empty
@@ -242,25 +246,25 @@ export function HostedPhoneApprovalsPane({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <ShieldAlert aria-hidden="true" className="size-3.5 shrink-0 text-attn" />
-                  <span className="truncate text-small-body font-medium text-fg-strong">
+                  <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg-strong">
                     {item.sessionTitle}
                   </span>
                 </div>
-                <span className="text-eyebrow text-subtle">{item.projectName}</span>
+                <span className="wrap-anywhere text-eyebrow text-subtle">{item.projectName}</span>
               </div>
               <Pill size="xs" tone="warning">
                 {item.kind === "permission" ? "Approval" : "Question"}
               </Pill>
             </div>
 
-            <div className="rounded-md border border-line-soft bg-code-bg px-3 py-2 font-mono text-mono-id text-fg">
+            <div className="rounded-md border border-line-soft bg-code-bg px-3 py-2 whitespace-pre-wrap wrap-anywhere select-text font-mono text-mono-id text-fg">
               {item.command || item.title}
             </div>
 
             {item.kind === "permission" ? (
               <div className="flex items-center gap-2">
                 <Button
-                  className="flex-1"
+                  className="min-h-11 flex-1"
                   disabled={busy}
                   onClick={() => onDeny(item)}
                   size="sm"
@@ -271,7 +275,7 @@ export function HostedPhoneApprovalsPane({
                   Deny
                 </Button>
                 <Button
-                  className="flex-1"
+                  className="min-h-11 flex-1"
                   disabled={busy}
                   onClick={() => onApprove(item)}
                   size="sm"
@@ -283,7 +287,7 @@ export function HostedPhoneApprovalsPane({
               </div>
             ) : (
               <Button
-                className="w-full"
+                className="min-h-11 w-full"
                 onClick={() => onOpenSession(item.sessionId)}
                 size="sm"
                 type="button"

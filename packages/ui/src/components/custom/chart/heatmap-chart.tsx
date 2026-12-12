@@ -4,10 +4,13 @@
  * or of the row's signal tone when the series declares one. Four-way keyboard inspection and
  * cross-highlighting. Nothing pops on first render.
  */
+import type { RefObject } from "react";
+
 import { cn } from "../../../lib/utils";
 import { isFiniteNumber, toneColorVar } from "./chart-format";
 import type { ChartSeries } from "./chart-types";
 import { useHeatmapCursor, type HeatmapCell } from "./hooks/use-heatmap-cursor";
+import { useTooltipNudge } from "./hooks/use-tooltip-nudge";
 
 export interface HeatmapChartProps {
   labels: readonly string[];
@@ -84,6 +87,8 @@ function HeatmapMatrix({
 }
 
 function HeatmapTooltip({
+  tipRef,
+  xPercent,
   labels,
   series,
   active,
@@ -92,22 +97,21 @@ function HeatmapTooltip({
   labels: readonly string[];
   series: readonly ChartSeries[];
   active: HeatmapCell;
+  tipRef: RefObject<HTMLDivElement | null>;
+  xPercent: number;
   format: (n: number) => string;
 }) {
-  const columns = labels.length;
   return (
     <div
+      ref={tipRef}
       aria-live="polite"
-      className="pointer-events-none absolute z-20 w-max min-w-[132px] rounded-lg bg-popover px-2.5 py-2 text-transcript-caption shadow-pop"
+      className="pointer-events-none absolute z-20 w-[min(12rem,calc(100cqw-8px))] wrap-anywhere rounded-lg bg-popover px-2.5 py-2 text-transcript-caption shadow-pop"
       data-slot="chart-tooltip"
       role="status"
       style={{
-        left: `${((active.column + 0.5) / columns) * 100}%`,
+        left: `${xPercent}%`,
         top: `${((active.row + 0.5) / Math.max(1, series.length)) * 100}%`,
-        transform:
-          active.column > columns / 2
-            ? "translate(calc(-100% - 12px), -50%)"
-            : "translate(12px, -50%)",
+        transform: `translate(calc(${xPercent > 50 ? "-100% - 14px" : "14px"} + var(--chart-tip-nudge, 0px)), -50%)`,
       }}
     >
       <div className="font-medium text-fg-strong">{series[active.row]?.label}</div>
@@ -134,6 +138,13 @@ export function HeatmapChart({
   const rows = series.length;
   const cursor = useHeatmapCursor(rows, columns);
   const { active } = cursor;
+  const xPercent = active && columns > 0 ? ((active.column + 0.5) / columns) * 100 : 0;
+  const { rootRef, plotRef, tipRef } = useTooltipNudge({
+    active: tooltip && active !== null,
+    xPercent,
+    flip: xPercent > 50,
+    tagged: false,
+  });
 
   if (columns === 0 || rows === 0) {
     return (
@@ -154,8 +165,9 @@ export function HeatmapChart({
 
   return (
     <div
+      ref={rootRef}
       className={cn(
-        "relative flex w-full min-w-0 flex-col gap-2 tabular-nums select-none",
+        "@container/heatmap relative flex w-full min-w-0 flex-col gap-2 tabular-nums select-none",
         className
       )}
       data-slot="chart"
@@ -172,7 +184,7 @@ export function HeatmapChart({
       >
         <div
           aria-hidden="true"
-          className="grid gap-y-2 py-0.5"
+          className="grid min-w-0 max-w-[min(10rem,32cqw)] gap-y-2 py-0.5"
           style={{ gridTemplateRows: `repeat(${rows}, 20px)` }}
         >
           {series.map((entry, row) => (
@@ -188,10 +200,21 @@ export function HeatmapChart({
           ))}
         </div>
 
-        <div className="relative min-w-0 cursor-crosshair" onPointerMove={cursor.onPointer}>
+        <div
+          ref={plotRef}
+          className="relative min-w-0 cursor-crosshair"
+          onPointerMove={cursor.onPointer}
+        >
           <HeatmapMatrix active={active} labels={labels} series={series} />
           {tooltip && active ? (
-            <HeatmapTooltip active={active} format={format} labels={labels} series={series} />
+            <HeatmapTooltip
+              xPercent={xPercent}
+              tipRef={tipRef}
+              active={active}
+              format={format}
+              labels={labels}
+              series={series}
+            />
           ) : null}
         </div>
 

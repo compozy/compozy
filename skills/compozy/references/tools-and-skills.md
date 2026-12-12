@@ -616,6 +616,8 @@ and local staging state before performing manual cleanup.
 Inside CompozyOS, read references/native-tools.md before choosing a tool or CLI fallback. It lists daemon-native toolsets and stable `compozy__*` IDs, but parameters and availability come from the live descriptor returned by canonical `compozy__tool_info`.
 Terminal discovery starts from its complete toolset entry there; operating rules stay in references/terminal.md.
 
+Session-scoped native tools (`compozy__monitor_create`, `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify`, and `compozy__agent_memory_*`) resolve the caller session from dispatch scope, never from input. Without one, `tool_info`/`tool_list` report `unavailable` with reason `session_required` and `callable: false`, and invocation retains `tool_invalid_input` / `schema_invalid` in v0.8.7 with `operator_cause: session_id is required`; in v0.8.8 the public error changes to `tool_denied` / `session_required`. Pass `--session <id>` or call from a session; do not add a `session_id` input field.
+
 ## Management-Surface Exceptions
 
 Keep these on operator CLI, HTTP, or UDS surfaces unless CompozyOS explicitly exposes a scoped tool:

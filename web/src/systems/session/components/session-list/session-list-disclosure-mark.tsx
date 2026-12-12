@@ -68,11 +68,11 @@ export function SessionListDisclosureMark({
 /** A mark that holds the leading cell at rest and yields it to the chevron on hover or focus. */
 function RestingMark({ chevron, children }: { chevron: ReactNode; children: ReactNode }) {
   return (
-    <span className="grid size-3 shrink-0 place-items-center *:col-start-1 *:row-start-1">
-      <span className="grid size-3 place-items-center opacity-0 transition-opacity duration-fast group-hover/disclosure:opacity-100 group-focus-visible/disclosure:opacity-100 motion-reduce:transition-none">
+    <span className="grid size-3 shrink-0 place-items-center *:col-start-1 *:row-start-1 [@media(hover:none)]:flex [@media(hover:none)]:w-auto [@media(hover:none)]:gap-1">
+      <span className="grid size-3 place-items-center opacity-0 transition-opacity duration-fast group-hover/disclosure:opacity-100 group-focus-visible/disclosure:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100!">
         {chevron}
       </span>
-      <span className="grid size-3 place-items-center transition-opacity duration-fast group-hover/disclosure:opacity-0 group-focus-visible/disclosure:opacity-0 motion-reduce:transition-none">
+      <span className="grid size-3 place-items-center transition-opacity duration-fast group-hover/disclosure:opacity-0 group-focus-visible/disclosure:opacity-0 motion-reduce:transition-none [@media(hover:none)]:opacity-100!">
         {children}
       </span>
     </span>

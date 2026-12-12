@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+type TranscriptNode struct {
+	Type     TranscriptNodeType `json:"type"`
+	ID       string             `json:"id,omitempty"`
+	Props    json.RawMessage    `json:"props"`
+	Children []TranscriptNode   `json:"children,omitempty"`
+}
+
 type TranscriptNodeType string
 
 const (
@@ -280,5 +287,3 @@ type ViewPayload struct {
 }
 
 type ViewSurface string
-
-type Visibility string

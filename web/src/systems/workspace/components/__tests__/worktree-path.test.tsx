@@ -29,6 +29,23 @@ describe("WorktreePath", () => {
     expect(screen.getByText(PATH)).toBeVisible();
   });
 
+  it("Should keep the leading slash and mixed-direction segments in filesystem order", async () => {
+    const user = userEvent.setup();
+    const path = "/work/العربية/release-2";
+    render(
+      <TooltipProvider delay={0}>
+        <div dir="rtl">
+          <WorktreePath path={path} wrap />
+        </div>
+      </TooltipProvider>
+    );
+    const target = screen.getByText(path);
+    expect(target).toHaveAttribute("dir", "ltr");
+    await user.hover(target);
+    const tooltip = await screen.findByText(path, { selector: "[data-slot=tooltip-content]" });
+    expect(tooltip).toHaveAttribute("dir", "ltr");
+  });
+
   it("Should expose the full path in a tooltip", async () => {
     const user = userEvent.setup();
     renderPath();

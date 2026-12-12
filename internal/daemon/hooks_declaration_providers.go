@@ -74,41 +74,7 @@ func extensionDeclarationProvider(
 	}
 }
 
-func configDeclarationProvider(
-	registry workspaceRegistryReader,
-	workspaceResolver workspacepkg.RuntimeResolver,
-	logger *slog.Logger,
-) hookspkg.DeclarationProvider {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return func(ctx context.Context) ([]hookspkg.HookDecl, error) {
-		decls, err := workspaceHookDeclarations(ctx, registry, workspaceResolver, logger)
-		if err != nil {
-			return nil, err
-		}
-		return filterHookDeclsBySource(decls, hookspkg.HookSourceConfig), nil
-	}
-}
-
-func agentDeclarationProvider(
-	registry workspaceRegistryReader,
-	workspaceResolver workspacepkg.RuntimeResolver,
-	logger *slog.Logger,
-) hookspkg.DeclarationProvider {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return func(ctx context.Context) ([]hookspkg.HookDecl, error) {
-		decls, err := workspaceHookDeclarations(ctx, registry, workspaceResolver, logger)
-		if err != nil {
-			return nil, err
-		}
-		return filterHookDeclsBySource(decls, hookspkg.HookSourceAgentDefinition), nil
-	}
-}
-
-func skillDeclarationProvider(
+func workspaceDeclarationProvider(
 	skillsRegistry *skills.Registry,
 	registry workspaceRegistryReader,
 	workspaceResolver workspacepkg.RuntimeResolver,
@@ -121,54 +87,71 @@ func skillDeclarationProvider(
 	allowed := marketplaceHookAllowlist(allowedMarketplaceHooks)
 
 	return func(ctx context.Context) ([]hookspkg.HookDecl, error) {
-		if skillsRegistry == nil || registry == nil || workspaceResolver == nil {
-			return nil, nil
-		}
-
+		// One registry snapshot per rebuild keeps config, agent and skill hooks
+		// scoped to the same roots. The next rebuild rechecks missing roots.
 		workspaces, err := registeredWorkspaces(ctx, registry, workspaceResolver, logger)
 		if err != nil {
 			return nil, err
 		}
 
-		decls := make([]hookspkg.HookDecl, 0, len(workspaces))
-		for idx := range workspaces {
-			resolved := &workspaces[idx]
-			if len(resolved.Agents) == 0 {
-				activeSkills, err := skillsRegistry.ForWorkspace(ctx, resolved)
-				if err != nil {
-					return nil, fmt.Errorf(
-						"daemon: resolve active skills for workspace %q: %w",
-						resolved.WorkspaceID,
-						err,
-					)
-				}
-				decls = appendWorkspaceSkillHookDecls(decls, activeSkills, allowed, resolved, logger)
-				continue
-			}
+		configured, err := workspaceHookDeclarations(workspaces)
+		if err != nil {
+			return nil, err
+		}
+		decls := filterHookDeclsBySource(configured, hookspkg.HookSourceConfig)
+		decls = append(decls, filterHookDeclsBySource(configured, hookspkg.HookSourceAgentDefinition)...)
+		if skillsRegistry == nil {
+			return decls, nil
+		}
+		return appendSkillHookDeclarations(ctx, decls, skillsRegistry, workspaces, allowed, logger)
+	}
+}
 
-			for _, agent := range resolved.Agents {
-				activeSkills, err := activeSkillsForHookDeclarations(
-					ctx,
-					skillsRegistry,
-					resolved,
-					agent.Name,
-					logger,
+func appendSkillHookDeclarations(
+	ctx context.Context,
+	decls []hookspkg.HookDecl,
+	skillsRegistry *skills.Registry,
+	workspaces []workspacepkg.ResolvedWorkspace,
+	allowed map[string]struct{},
+	logger *slog.Logger,
+) ([]hookspkg.HookDecl, error) {
+	for idx := range workspaces {
+		resolved := &workspaces[idx]
+		if len(resolved.Agents) == 0 {
+			activeSkills, err := skillsRegistry.ForWorkspace(ctx, resolved)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"daemon: resolve active skills for workspace %q: %w",
+					resolved.WorkspaceID,
+					err,
 				)
-				if err != nil {
-					return nil, fmt.Errorf(
-						"daemon: resolve active skills for workspace %q agent %q: %w",
-						resolved.WorkspaceID,
-						agent.Name,
-						err,
-					)
-				}
-
-				decls = appendAgentSkillHookDecls(decls, activeSkills, allowed, resolved, agent.Name, logger)
 			}
+			decls = appendWorkspaceSkillHookDecls(decls, activeSkills, allowed, resolved, logger)
+			continue
 		}
 
-		return decls, nil
+		for _, agent := range resolved.Agents {
+			activeSkills, err := activeSkillsForHookDeclarations(
+				ctx,
+				skillsRegistry,
+				resolved,
+				agent.Name,
+				logger,
+			)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"daemon: resolve active skills for workspace %q agent %q: %w",
+					resolved.WorkspaceID,
+					agent.Name,
+					err,
+				)
+			}
+
+			decls = appendAgentSkillHookDecls(decls, activeSkills, allowed, resolved, agent.Name, logger)
+		}
 	}
+
+	return decls, nil
 }
 
 func appendWorkspaceSkillHookDecls(

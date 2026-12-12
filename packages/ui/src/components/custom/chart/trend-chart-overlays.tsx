@@ -148,7 +148,7 @@ export function TrendTooltip(props: TrendTooltipProps) {
     <div
       aria-live="polite"
       className={cn(
-        "pointer-events-none absolute -top-2 z-20 w-max max-w-[min(300px,calc(100cqw-8px))] min-w-[148px] rounded-lg bg-popover px-2.5 py-2 shadow-pop transition-[left,opacity] duration-150",
+        "pointer-events-none absolute -top-2 z-20 w-max max-w-[min(300px,calc(100cqw-8px))] min-w-[min(148px,calc(100cqw-8px))] rounded-lg bg-popover px-2.5 py-2 shadow-pop transition-[left,opacity] duration-150",
         active ? "opacity-100" : "opacity-0"
       )}
       data-slot="chart-tooltip"
@@ -159,7 +159,7 @@ export function TrendTooltip(props: TrendTooltipProps) {
         transform: `translateX(calc(${flip ? "-100% - 14px" : "14px"} + var(--chart-tip-nudge, 0px)))`,
       }}
     >
-      <p className="m-0 truncate text-meta font-medium text-fg-strong">{head}</p>
+      <p className="m-0 wrap-anywhere text-meta font-medium text-fg-strong">{head}</p>
       <ul className="m-0 mt-1 grid list-none gap-0.5 border-t border-line-soft p-0 pt-1">
         {rows.map(row => (
           <li
@@ -173,8 +173,8 @@ export function TrendTooltip(props: TrendTooltipProps) {
               )}
               style={row.previous ? { borderColor: row.color } : { background: row.color }}
             />
-            <span className="truncate">{row.label}</span>
-            <span className="pl-2 font-medium text-fg tabular-nums">
+            <span className="min-w-0 wrap-anywhere">{row.label}</span>
+            <span className="ps-2 font-medium text-fg tabular-nums">
               {row.value === null ? "—" : fmt(row.value)}
             </span>
           </li>

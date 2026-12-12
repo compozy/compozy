@@ -37,6 +37,26 @@ function assistant(id: string, ...parts: unknown[]) {
 }
 
 describe("steer provenance", () => {
+  it("Should carry verified extension attribution through a superseded receipt with no new origin", () => {
+    const pending = marker(STEERED, {
+      message_id: "notice",
+      authored_text: "Review the new messages.",
+      steer_delivery: "pending_injection",
+      origin: { kind: "extension", provenance: "extension:swarm" },
+    });
+    const replaced = marker(SUPERSEDED, { message_id: "notice" });
+    const index = deriveSteerProvenance([assistant("turn", pending, replaced)]);
+    expect(index.renderFor(replaced.data)).toMatchObject({
+      kind: "receipt",
+      provenance: {
+        kind: "superseded",
+        sender: { source: "Swarm" },
+        authoredText: "Review the new messages.",
+      },
+    });
+    expect(index.renderFor(pending.data)).toEqual({ kind: "superseded-marker" });
+  });
+
   it("Should keep superseded guidance terminal when a boundary settlement marker arrives late", () => {
     const superseded = marker(SUPERSEDED, { message_id: "m-boundary", authored_text: "guide" });
     const late = marker(STEERED, {

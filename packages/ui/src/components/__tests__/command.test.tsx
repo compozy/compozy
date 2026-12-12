@@ -222,7 +222,7 @@ describe("Command", () => {
 
   it("Should render inside CommandDialog when open", async () => {
     render(
-      <CommandDialog open>
+      <CommandDialog open title="Quick actions" description="Choose an action">
         <Command>
           <CommandInput placeholder="Search..." aria-label="Search" />
           <CommandList>
@@ -231,7 +231,8 @@ describe("Command", () => {
         </Command>
       </CommandDialog>
     );
-    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    const dialog = await screen.findByRole("dialog", { name: "Quick actions" });
+    expect(dialog).toHaveAccessibleDescription("Choose an action");
     expect(within(document.body).getByText("Option A")).toBeInTheDocument();
   });
 });

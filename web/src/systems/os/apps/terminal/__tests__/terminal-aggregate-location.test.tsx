@@ -302,7 +302,11 @@ describe("TerminalAggregateLocation", () => {
     const user = userEvent.setup();
     const fold = screen.getByTestId("terminal-launcher-fold-ws-atlas");
     expect(fold.className).toContain("pointer-events-auto");
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(fold).toHaveAttribute("aria-controls", project.getAttribute("aria-controls"));
     await user.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(fold).not.toHaveAttribute("aria-controls");
     expect(project).toHaveAttribute("aria-expanded", "false");
     await user.click(fold);
     expect(project).toHaveAttribute("aria-expanded", "true");

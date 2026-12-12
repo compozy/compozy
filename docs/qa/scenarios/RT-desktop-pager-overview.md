@@ -57,3 +57,5 @@ press Escape mid-drag: neither moves the tab nor closes the overview. Reset for 
 qa-impact: 2026-11-13 window-tabs-split S10 (review fixes). Walk: drag a window by its head over the dots and confirm the targets read "Move window to {name}"; close a desktop that holds only a New tab tab from its dot menu and from the overview bin: a plain confirm, no destination picker, and nothing moves to another desktop.
 
 qa-impact: 2026-11-17 #1799. A desktop whose last tab leaves is empty (no tabs, the destination prompt on the desk), not a New Tab window; walk the drag-away step once.
+
+Open the overview with a long desktop name and multiple tabs. Identify the current tab, then use the keyboard to reach Rename and the menu. Confirm the pager changes the active indicator without width animation under reduced motion.

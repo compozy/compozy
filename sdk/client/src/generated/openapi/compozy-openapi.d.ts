@@ -4352,7 +4352,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the full retained operator-message trail with reply previews for a Global session */
+    /** Get the full retained sent-message trail with reply previews for a Global session */
     get: operations["getGlobalSessionTranscriptOutline"];
     put?: never;
     post?: never;
@@ -7970,7 +7970,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the full retained operator-message trail with reply previews */
+    /** Get the full retained sent-message trail with reply previews */
     get: operations["getSessionTranscriptOutline"];
     put?: never;
     post?: never;
@@ -15943,11 +15943,19 @@ export interface components {
     OutlineEntry: {
       /** Format: date-time */
       at: string;
+      origin?: components["schemas"]["OutlineOrigin"] | null;
       preview: string;
       reply_preview: string;
       /** Format: int64 */
       sequence: number;
       turn_id: string;
+    };
+    OutlineOrigin: {
+      agent_name?: string;
+      kind: string;
+      provenance?: string;
+      session_id?: string;
+      title_at_send?: string;
     };
     OutlineResult: {
       entries: components["schemas"]["OutlineEntry"][];
@@ -16772,6 +16780,20 @@ export interface components {
           kind: "component";
           provenance: string;
           title_at_send?: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "extension";
+          provenance: string;
+        }
+      | {
+          hop: number;
+          /** @enum {string} */
+          kind: "operator";
+          /** @enum {string} */
+          session_id: "";
+          /** @enum {string} */
+          workspace_id: "";
         };
     PromptRuntimeSelectionPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
@@ -17215,6 +17237,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -18660,6 +18683,7 @@ export interface components {
         | "hook_stopped"
         | "shutdown"
         | "session_move";
+      synthetic_kind?: string;
       task_id?: string;
       /** Format: date-time */
       timestamp: string;
@@ -18900,6 +18924,7 @@ export interface components {
         | "pending_boundary"
         | "after_turn"
         | "interrupt_fallback";
+      synthetic_kind?: string;
       target_turn_id?: string;
       text: string;
     };
@@ -22329,6 +22354,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22517,6 +22543,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22738,6 +22765,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22865,6 +22893,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -23007,6 +23036,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -65823,6 +65853,8 @@ export interface operations {
   clearSessionInputs: {
     parameters: {
       query?: {
+        /** @description JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear. */
+        expected_queued_ids?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -65846,6 +65878,15 @@ export interface operations {
           "application/json": components["schemas"]["SessionInputClearResponse"];
         };
       };
+      /** @description Invalid queued IDs */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Forbidden */
       403: {
         headers: {
@@ -65857,6 +65898,15 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Queued IDs changed since confirmation */
+      409: {
         headers: {
           [name: string]: unknown;
         };

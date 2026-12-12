@@ -68,13 +68,16 @@ export function MCPRuntimeServerRow({
           {server.target ? (
             <>
               <ListingRow.MetaDot />
-              <span className="truncate font-mono" data-testid={`${testId}-target`}>
+              <span
+                className="font-mono wrap-anywhere whitespace-normal"
+                data-testid={`${testId}-target`}
+              >
                 {server.target}
               </span>
             </>
           ) : null}
           <ListingRow.MetaDot />
-          <span className="truncate font-mono">{server.source_label}</span>
+          <span className="font-mono wrap-anywhere whitespace-normal">{server.source_label}</span>
           {keys.length > 0 ? (
             <>
               <ListingRow.MetaDot />
@@ -103,7 +106,10 @@ export function MCPRuntimeServerRow({
             Copy to CompozyOS
           </Button>
         ) : server.copy_blocked_reason ? (
-          <span className="text-eyebrow text-subtle" data-testid={`${testId}-copy-blocked`}>
+          <span
+            className="text-form-hint wrap-anywhere text-subtle"
+            data-testid={`${testId}-copy-blocked`}
+          >
             {server.copy_blocked_reason}
           </span>
         ) : null}

@@ -1,6 +1,8 @@
 package spec
 
-// Add the component branch to historical session origin schemas. Keep the historical properties
+import "testing"
+
+// Add the component, extension and operator branches to historical session origin schemas. Keep the historical properties
 // and required list in the session branch so the baseline still checks the established wire.
 func addComponentPromptOriginSchema(value any) int {
 	count := 0
@@ -27,15 +29,63 @@ func addComponentPromptOriginSchema(value any) int {
 		delete(node, "type")
 		delete(node, "required")
 		delete(node, "properties")
-		node["oneOf"] = []any{session, map[string]any{
-			"type": "object", "required": []any{"kind", "provenance"}, "additionalProperties": false,
-			"properties": map[string]any{
-				"kind":          map[string]any{"type": "string", "enum": []any{"component"}},
-				"provenance":    map[string]any{"type": "string", "pattern": `^component:ext[.].+$`},
-				"title_at_send": map[string]any{"type": "string"},
+		node["oneOf"] = []any{
+			session,
+			map[string]any{
+				"type": "object", "required": []any{"kind", "provenance"}, "additionalProperties": false,
+				"properties": map[string]any{
+					"kind":          map[string]any{"type": "string", "enum": []any{"component"}},
+					"provenance":    map[string]any{"type": "string", "pattern": `^component:ext[.].+$`},
+					"title_at_send": map[string]any{"type": "string"},
+				},
 			},
-		}}
+			map[string]any{
+				"type": "object", "required": []any{"kind", "provenance"}, "additionalProperties": false,
+				"properties": map[string]any{
+					"kind": map[string]any{"type": "string", "enum": []any{"extension"}},
+					"provenance": map[string]any{
+						"type":    "string",
+						"pattern": `^extension:([A-Za-z0-9][A-Za-z0-9._-]{0,127}|sha256:[a-f0-9]{64})$`,
+					},
+				},
+			},
+			map[string]any{
+				"type":                 "object",
+				"required":             []any{"hop", "kind", "session_id", "workspace_id"},
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"kind":         map[string]any{"type": "string", "enum": []any{"operator"}},
+					"session_id":   map[string]any{"type": "string", "enum": []any{""}},
+					"workspace_id": map[string]any{"type": "string", "enum": []any{""}},
+					"hop":          map[string]any{"type": "integer", "minimum": float64(0), "maximum": float64(0)},
+				},
+			},
+		}
 		count++
 	}
 	return count
+}
+
+// The outline keeps every historical field and required set. Only origin is new.
+func addOutlineOriginSchema(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{
+		"/api/sessions/{session_id}/transcript/outline",
+		"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline",
+	} {
+		response := baselineOperationSchema(t, paths, path, "get", "responses", "200")
+		entries := response["properties"].(map[string]any)["entries"].(map[string]any)
+		item := entries["items"].(map[string]any)
+		item["properties"].(map[string]any)["origin"] = map[string]any{
+			"type": "object", "nullable": true, "required": []any{"kind"},
+			"properties": map[string]any{
+				"kind":          map[string]any{"type": "string"},
+				"session_id":    map[string]any{"type": "string"},
+				"agent_name":    map[string]any{"type": "string"},
+				"title_at_send": map[string]any{"type": "string"},
+				"provenance":    map[string]any{"type": "string"},
+			},
+		}
+	}
 }

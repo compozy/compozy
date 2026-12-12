@@ -38,6 +38,7 @@ import {
   setProfileView,
 } from "../../stores/profile-view-store";
 import { ProfilePin } from "../../components/profile-pin";
+import { profileKeys } from "../../lib/query-keys";
 import { useProfileReadScope } from "../use-profile-read-scope";
 import {
   useActiveProfileView,
@@ -110,6 +111,38 @@ describe("global profile selection", () => {
     expect(result.current.aggregate).toBe(true);
     expect(result.current.scopeLabel).toBeNull();
     await waitFor(() => expect(result.current.destinationOwner?.name).toBe("marketing"));
+  });
+
+  it("Should reuse the concrete selection across pane mounts and reread the destination for All profiles", async () => {
+    const { queryClient, wrapper } = createWrapper();
+    const selection = vi.mocked(fetchProfileSelection).mockClear();
+    renderHook(() => useActiveProfileView(), { wrapper });
+    await waitFor(() =>
+      expect(localProfileView()).toEqual({ kind: "profile", profile: "marketing" })
+    );
+
+    const pane = renderHook(() => useProfileReadScope(), { wrapper });
+    await waitFor(() => expect(pane.result.current.destinationOwner?.name).toBe("marketing"));
+    pane.unmount();
+    const { result } = renderHook(() => useProfileReadScope(), { wrapper });
+    expect(result.current.destination).toBe("marketing");
+    expect(selection).toHaveBeenCalledTimes(1);
+
+    // An external choice updates the remembered destination without moving this window.
+    selection.mockResolvedValue({ scope: "global", profile: "open-design" });
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: profileKeys.selections() });
+    });
+    expect(selection).toHaveBeenCalledTimes(2);
+    expect(queryClient.getQueryData(profileKeys.selection())).toMatchObject({
+      profile: "open-design",
+    });
+    expect(result.current.destination).toBe("marketing");
+
+    selection.mockResolvedValue({ scope: "global", profile: "default" });
+    act(() => setProfileView({ kind: "aggregate" }));
+    await waitFor(() => expect(result.current.destinationOwner?.name).toBe("default"));
+    expect(selection).toHaveBeenCalledTimes(3);
   });
 
   it("Should enter a cached choice only once its reread lands, even when the answer is unchanged [#1736]", async () => {

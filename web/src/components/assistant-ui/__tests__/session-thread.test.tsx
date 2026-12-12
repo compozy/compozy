@@ -1,3 +1,7 @@
+import {
+  swarmAndOperatorTranscript,
+  interleavedExchangesTranscript,
+} from "@/systems/session/mocks/session-message-transcripts";
 import { SessionPromptRuntimeContext } from "@/systems/session/contexts/session-prompt-runtime-context-value";
 import {
   sessionPromptRuntimeInput,
@@ -6,6 +10,7 @@ import {
 } from "@/systems/session/stores/session-prompt-runtime-store";
 import { StrictMode, useEffect, useLayoutEffect, type ComponentProps } from "react";
 import { useAui, type ThreadMessage } from "@assistant-ui/react";
+import { createAtom } from "@xstate/store";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -46,6 +51,9 @@ import { threadScrollLogic, threadScrollMode } from "../hooks/thread-scroll-stor
 import { useThreadScrollResume } from "../hooks/use-thread-scroll-resume";
 
 import { SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { WindowScopeContext } from "@/hooks/use-window-scope";
+import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   isSessionRunning,
   SessionApiError,
@@ -75,6 +83,7 @@ import type { SessionTransportState } from "@/systems/session/lib/session-transc
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
+import { createDeferred } from "@/test/event-recorder";
 
 import {
   SessionOriginContext,
@@ -7194,7 +7203,7 @@ describe("SessionThread composer running semantics", () => {
 
     await user.click(screen.getByTestId("composer-queue-clear"));
     await user.click(screen.getByTestId("composer-queue-clear-confirm-button"));
-    await waitFor(() => expect(onClearQueue).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onClearQueue).toHaveBeenCalledExactlyOnceWith(["inq-1"]));
     await waitFor(() => expect(screen.getByTestId("composer-queue-header")).toBeInTheDocument());
   });
 
@@ -7339,8 +7348,608 @@ describe("SessionThread composer running semantics", () => {
       "Edit this queued prompt."
     );
     expect(onReplaceQueuedPrompt).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
     // Without a replace handler the edit verb is absent, never disabled.
     expect(screen.getByTestId("composer-queued-edit")).toBeInTheDocument();
+  });
+
+  async function startQueueEdit() {
+    const user = userEvent.setup();
+    const save = createDeferred<void>();
+    vi.mocked(toast.success).mockClear();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    onTestFinished(() => write.mockRestore());
+    const quote = buildTerminalQuote({
+      terminalId: "term-4f21c9a03b7e",
+      fromLine: 1,
+      lines: ["FAIL"],
+    });
+    const row = {
+      id: "inq-1",
+      owner: null,
+      position: 1,
+      text: composeQuotedPrompt("Review", quote),
+    };
+    const controls = {
+      onReplaceQueuedPrompt: vi.fn(() => save.promise),
+      onSteerQueuedPrompt: vi.fn(),
+      onRemoveQueuedPrompt: vi.fn(),
+    };
+    // The adjacent split has focus throughout. Only pane visibility should gate recovery.
+    const desktop = (shown: boolean, activeDesktopId = "desk-a") => ({
+      activeDesktopId,
+      focusedId: "w-other",
+      windows: {
+        "w-other": { desktopId: "desk-a", shown: true },
+        "w-session": { desktopId: "desk-a", shown },
+      },
+    });
+    const projection = createAtom(desktop(true));
+    const view = renderComposerRerenderable({ ...controls, queuedPrompts: [row] }, {
+      projection,
+    } as unknown as OsShellHandle);
+    const setPane = async (shown: boolean, activeDesktopId?: string) => {
+      await act(async () => projection.set(desktop(shown, activeDesktopId)));
+    };
+    await setComposerText("Keep this draft");
+    await user.click(await screen.findByRole("button", { name: "Edit queued message" }));
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Queued message" });
+    expect(editor).toHaveValue("Review");
+    await user.clear(editor);
+    await user.type(editor, "Review the failure");
+
+    const removeEditor = (status: string) => {
+      view.rerender({
+        ...controls,
+        queuedPrompts: status === "dispatching" ? [{ ...row, status }] : [],
+      });
+      expect(screen.queryByRole("textbox", { name: "Queued message" })).toBeNull();
+    };
+    const expectRecovery = async (reason: string) => {
+      await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
+      expect(screen.queryByTestId("composer-queued-prompts")).toBeNull();
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+        reason,
+        expect.objectContaining({ action: expect.objectContaining({ label: "Copy edit" }) })
+      );
+      expect(write).not.toHaveBeenCalled();
+      vi.mocked(toast.error).mock.calls[0]?.[1]?.action?.onClick();
+      await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure"));
+      expect(composerText()).toBe("Keep this draft");
+    };
+    return {
+      controls,
+      editor,
+      expectRecovery,
+      removeEditor,
+      row,
+      save,
+      setPane,
+      user,
+      view,
+      write,
+    };
+  }
+
+  it.each(["button", "keyboard"])(
+    "Should suspend queue Save during a composer send and resume it by %s",
+    async method => {
+      const { controls, editor, row, save, user, view } = await startQueueEdit();
+      const props = { ...controls, queuedPrompts: [row] };
+      const button = screen.getByRole("button", { name: "Save" });
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      editor.setSelectionRange(7, 10);
+      view.rerender({ ...props, isBusyInputPending: true });
+      expect(button).toBeDisabled();
+      expect(button).not.toHaveAttribute("aria-busy", "true");
+      expect(cancel).toBeEnabled();
+      expect(editor).toBeEnabled();
+      expect(editor).not.toHaveAttribute("readonly");
+      expect(editor).toHaveFocus();
+      await user.keyboard("{Control>}{Enter}{/Control}{Meta>}{Enter}{/Meta}");
+      expect(editor).toHaveValue("Review the failure");
+      expect([editor.selectionStart, editor.selectionEnd]).toEqual([7, 10]);
+      await user.click(button);
+      expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+
+      view.rerender({ ...props, isBusyInputPending: false });
+      expect(screen.getByRole("textbox", { name: "Queued message" })).toBe(editor);
+      expect([editor.selectionStart, editor.selectionEnd]).toEqual([7, 10]);
+      expect(button).toBeEnabled();
+      if (method === "button") await user.click(button);
+      else {
+        editor.focus();
+        await user.keyboard("{Control>}{Enter}{/Control}");
+      }
+      expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(editor).toBeDisabled();
+      expect(cancel).toBeDisabled();
+      await act(async () => save.resolve());
+      expect(screen.queryByRole("textbox", { name: "Queued message" })).toBeNull();
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it("Should allow Cancel while a composer send suspends queue Save", async () => {
+    const { controls, row, user, view } = await startQueueEdit();
+    view.rerender({ ...controls, queuedPrompts: [row], isBusyInputPending: true });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "Queued message" })).toBeNull();
+    expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(composerText()).toBe("Keep this draft");
+  });
+
+  async function startPendingQueueEdit() {
+    const edit = await startQueueEdit();
+    await edit.user.click(screen.getByRole("button", { name: "Save" }));
+    expect(edit.controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    expect(edit.editor).toBeDisabled();
+    return edit;
+  }
+
+  const interruptedQueueCases: Array<["cleared" | "dispatching", string]> = [
+    ["cleared", "This message is no longer in the queue."],
+    ["dispatching", "This message is already sending."],
+  ];
+
+  // The toast action closes as soon as it is clicked. A retry needs a new action.
+  function copyEditAction(index: number) {
+    const action = vi.mocked(toast.error).mock.calls[index]?.[1]?.action;
+    if (!action || action.label !== "Copy edit") throw new Error("Missing Copy edit action");
+    return action.onClick;
+  }
+
+  it.each(["unavailable", "denied"])(
+    "Should keep a single explicit retry when the clipboard is %s",
+    async failure => {
+      const { controls, removeEditor, write } = await startQueueEdit();
+      removeEditor("cleared");
+      const first = copyEditAction(0);
+      const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      if (failure === "unavailable") {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      } else {
+        write.mockRejectedValueOnce(new Error("Permission denied"));
+      }
+      try {
+        await act(async () => {
+          first();
+          first();
+        });
+      } finally {
+        if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
+        else Reflect.deleteProperty(navigator, "clipboard");
+      }
+      expect(write).toHaveBeenCalledTimes(failure === "unavailable" ? 0 : 1);
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(toast.error).toHaveBeenLastCalledWith("Couldn't copy the edit", expect.anything());
+      const retry = copyEditAction(1);
+      write.mockClear();
+      first();
+      expect(write).not.toHaveBeenCalled();
+      await act(async () => retry());
+      retry();
+      expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure");
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Edit copied");
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(composerText()).toBe("Keep this draft");
+      expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["hidden", "replaced"])(
+    "Should return a rejected clipboard write to its original queue after the pane is %s",
+    async state => {
+      const { controls, save, setPane, view, write } = await startPendingQueueEdit();
+      await act(async () =>
+        save.reject(
+          new SessionApiError("gone", 409, primarySessionFixture.id, { code: "entry_terminal" })
+        )
+      );
+      const copy = createDeferred<void>();
+      write.mockReturnValueOnce(copy.promise);
+      const first = copyEditAction(0);
+      first();
+      expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure");
+      if (state === "hidden") await setPane(false);
+      else view.rerender({ ...controls, sessionId: "sess-other", queuedPrompts: [] });
+      await act(async () => copy.reject(new Error("Permission denied")));
+      first();
+      expect(write).toHaveBeenCalledOnce();
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(toast.success).not.toHaveBeenCalled();
+      if (state === "hidden") await setPane(true);
+      else await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(write).toHaveBeenCalledOnce();
+      await act(async () => copyEditAction(1)());
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(write).toHaveBeenLastCalledWith("Review the failure");
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Edit copied");
+      expect(composerText()).toBe("Keep this draft");
+      expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("Should keep late clipboard success feedback out of a different tab", async () => {
+    const { removeEditor, setPane, write } = await startQueueEdit();
+    const copy = createDeferred<void>();
+    write.mockReturnValueOnce(copy.promise);
+    removeEditor("cleared");
+    copyEditAction(0)();
+    await setPane(false);
+    await act(async () => copy.resolve());
+    await setPane(true);
+    expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
+
+  it.each(interruptedQueueCases)(
+    "Should offer a changed annotation once when the last row is %s before Save",
+    async (status, reason) => {
+      const { controls, removeEditor, expectRecovery } = await startQueueEdit();
+      removeEditor(status);
+      expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+      await expectRecovery(reason);
+    }
+  );
+
+  it.each(interruptedQueueCases)(
+    "Should recover a failed Save once after the row is %s",
+    async (status, reason) => {
+      const { removeEditor, expectRecovery, save } = await startPendingQueueEdit();
+      removeEditor(status);
+      expect(toast.error).not.toHaveBeenCalled();
+      await act(async () => save.reject(new TypeError("Failed to fetch")));
+      await expectRecovery(reason);
+    }
+  );
+
+  it.each(interruptedQueueCases)(
+    "Should replace the retry error with one copy action if the row is later %s",
+    async (status, reason) => {
+      const { controls, editor, removeEditor, save, user, view, write } =
+        await startPendingQueueEdit();
+      const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+      onTestFinished(() => dismiss.mockRestore());
+      vi.mocked(toast.error).mockReturnValueOnce("retry-error");
+      await act(async () => save.reject(new TypeError("Failed to fetch")));
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+      expect(editor).toBeEnabled();
+      await user.clear(editor);
+      await user.type(editor, "Check the timeout");
+      removeEditor(status);
+      expect(dismiss).toHaveBeenCalledWith("retry-error");
+      expect(toast.error).toHaveBeenLastCalledWith(
+        reason,
+        expect.objectContaining({ action: expect.objectContaining({ label: "Copy edit" }) })
+      );
+
+      view.rerender({
+        ...controls,
+        queuedPrompts: [{ id: "inq-2", owner: null, position: 1, text: "Next request" }],
+      });
+      await user.click(await screen.findByTestId("composer-queued-edit"));
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(write).not.toHaveBeenCalled();
+      vi.mocked(toast.error).mock.calls[1]?.[1]?.action?.onClick();
+      await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Check the timeout"));
+      expect(screen.getByTestId("composer-queued-editor")).toHaveValue("Next request");
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it.each(interruptedQueueCases)(
+    "Should dismiss the retry error without offering a copy when a reverted row is %s",
+    async status => {
+      const { editor, removeEditor, save, user, write } = await startPendingQueueEdit();
+      const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+      onTestFinished(() => dismiss.mockRestore());
+      vi.mocked(toast.error).mockReturnValueOnce("retry-error");
+      await act(async () => save.reject(new TypeError("Failed to fetch")));
+      await user.clear(editor);
+      await user.type(editor, "Review");
+      expect(editor).toHaveValue("Review");
+      expect(dismiss).not.toHaveBeenCalledWith("retry-error");
+      removeEditor(status);
+      expect(dismiss).toHaveBeenCalledWith("retry-error");
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+      expect(write).not.toHaveBeenCalled();
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it("Should allow a normal Save retry while the edited row stays in the queue", async () => {
+    const { controls, editor, save, user } = await startPendingQueueEdit();
+    await act(async () => save.reject(new TypeError("Failed to fetch")));
+    expect(editor).toHaveValue("Review the failure");
+    controls.onReplaceQueuedPrompt.mockResolvedValueOnce(undefined);
+    await user.click(screen.getByTestId("composer-queued-edit-save"));
+    expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryByTestId("composer-queued-editor")).toBeNull());
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+    expect(composerText()).toBe("Keep this draft");
+  });
+
+  it("Should not recover a successful Save after the row leaves", async () => {
+    const { controls, save, view } = await startPendingQueueEdit();
+    view.rerender({ ...controls, queuedPrompts: [] });
+    await act(async () => save.resolve());
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  const detachedQueueFailures: Array<[Error, string]> = [
+    [new TypeError("Failed to fetch"), "Couldn't update queued prompt."],
+    [
+      new SessionApiError("gone", 409, primarySessionFixture.id, { code: "entry_terminal" }),
+      "This message is no longer in the queue.",
+    ],
+    [
+      new SessionApiError("sending", 409, primarySessionFixture.id, { code: "entry_dispatching" }),
+      "This message is already sending.",
+    ],
+  ];
+
+  it.each(detachedQueueFailures)(
+    "Should offer a detached Save once on return to its session after %s",
+    async (error, reason) => {
+      const { controls, expectRecovery, save, view, write } = await startPendingQueueEdit();
+      const destination = { ...controls, sessionId: "sess-other", queuedPrompts: [] };
+      view.rerender(destination);
+      await setComposerText("Other draft");
+      await act(async () => save.reject(error));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("composer-feedback-note")).toBeNull();
+      expect(composerText()).toBe("Other draft");
+      expect(write).not.toHaveBeenCalled();
+
+      // The same session id on a different computer must not claim the edit.
+      await act(async () => view.rerender({ ...controls, queuedPrompts: [] }, "remote-a"));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+      onTestFinished(() => dismiss.mockRestore());
+      vi.mocked(toast.error).mockReturnValueOnce("recovered-edit");
+      await expectRecovery(reason);
+      view.rerender(destination);
+      expect(dismiss).toHaveBeenCalledWith("recovered-edit");
+      expect(composerText()).toBe("Other draft");
+      await setComposerText("");
+      await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    }
+  );
+
+  it.each(detachedQueueFailures)(
+    "Should defer the failed Save in a retained hidden tab after %s",
+    async (error, reason) => {
+      const { controls, editor, expectRecovery, save, setPane, write } =
+        await startPendingQueueEdit();
+      await setPane(false);
+      expect(screen.getByTestId("composer-queued-editor")).toBe(editor);
+      await act(async () => save.reject(error));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("composer-feedback-note")).toBeNull();
+      expect(composerText()).toBe("Keep this draft");
+      expect(write).not.toHaveBeenCalled();
+      await setPane(true, "desk-b");
+      expect(toast.error).not.toHaveBeenCalled();
+      await setPane(true);
+      await expectRecovery(reason);
+      await setPane(false);
+      await setPane(true);
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("Should wait for a visible pane when an unsaved row leaves a hidden queue", async () => {
+    const { expectRecovery, removeEditor, setPane, write } = await startQueueEdit();
+    await setPane(false);
+    removeEditor("cleared");
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    await setPane(true);
+    await expectRecovery("This message is no longer in the queue.");
+  });
+
+  it("Should avoid handoff when the same pane reappears before a refusal", async () => {
+    const { expectRecovery, save, setPane } = await startPendingQueueEdit();
+    await setPane(false);
+    await setPane(true);
+    await act(async () =>
+      save.reject(
+        new SessionApiError("sending", 409, primarySessionFixture.id, { code: "entry_dispatching" })
+      )
+    );
+    expect(screen.queryByTestId("composer-feedback-note")).toBeNull();
+    await expectRecovery("This message is already sending.");
+  });
+
+  it.each(["refusal", "removal", "recovery"] as const)(
+    "Should keep an unclaimed %s edit through a hide and retire it on explicit dismissal",
+    async source => {
+      const { removeEditor, save, setPane, user, write } = await startQueueEdit();
+      const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+      onTestFinished(() => dismiss.mockRestore());
+      vi.mocked(toast.error).mockReturnValueOnce("origin-edit");
+      if (source === "removal") {
+        removeEditor("cleared");
+      } else {
+        await user.click(screen.getByTestId("composer-queued-edit-save"));
+        if (source === "recovery") await setPane(false);
+        await act(async () =>
+          save.reject(
+            new SessionApiError("gone", 409, primarySessionFixture.id, { code: "entry_terminal" })
+          )
+        );
+        if (source === "recovery") await setPane(true);
+      }
+      expect(toast.error).toHaveBeenCalledOnce();
+      const first = copyEditAction(0);
+      await setPane(false);
+      expect(dismiss).toHaveBeenCalledWith("origin-edit");
+      // A click racing the exit animation must not copy the hidden annotation.
+      first();
+      expect(toast.error).toHaveBeenCalledOnce();
+      await setPane(true);
+      // Sonner may deliver the old pane's programmatic dismissal after the return.
+      vi.mocked(toast.error).mock.calls[0]?.[1]?.onDismiss?.();
+      first();
+      expect(write).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      const next = copyEditAction(1);
+      const close = vi.mocked(toast.error).mock.calls[1]?.[1]?.onDismiss;
+      expect(close).toBeDefined();
+      close?.();
+      next();
+      await setPane(false);
+      await setPane(true);
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(write).not.toHaveBeenCalled();
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it("Should restore each outstanding edit once and remember which one was dismissed", async () => {
+    const { controls, removeEditor, setPane, user, view, write } = await startQueueEdit();
+    vi.mocked(toast.error)
+      .mockReturnValueOnce("first")
+      .mockReturnValueOnce("second")
+      .mockReturnValueOnce("first-return")
+      .mockReturnValueOnce("second-return");
+    removeEditor("cleared");
+    view.rerender({
+      ...controls,
+      queuedPrompts: [{ id: "inq-2", owner: null, position: 1, text: "Check" }],
+    });
+    await user.click(await screen.findByTestId("composer-queued-edit"));
+    await user.type(screen.getByTestId("composer-queued-editor"), " the timeout");
+    removeEditor("cleared");
+    await setPane(false);
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    await setPane(true);
+    expect(toast.error).toHaveBeenCalledTimes(4);
+    vi.mocked(toast.error).mock.calls[2]?.[1]?.onDismiss?.();
+    await setPane(false);
+    await setPane(true);
+    expect(toast.error).toHaveBeenCalledTimes(5);
+    expect(write).not.toHaveBeenCalled();
+    await act(async () => copyEditAction(4)());
+    expect(write).toHaveBeenCalledExactlyOnceWith("Check the timeout");
+    await setPane(false);
+    await setPane(true);
+    expect(toast.error).toHaveBeenCalledTimes(5);
+  });
+
+  it("Should retain one failed copy across session switches until the retry succeeds", async () => {
+    const { controls, removeEditor, view, write } = await startQueueEdit();
+    removeEditor("cleared");
+    write.mockRejectedValueOnce(new Error("Permission denied"));
+    await act(async () => copyEditAction(0)());
+    const oldRetry = copyEditAction(1);
+    const home = { ...controls, queuedPrompts: [] };
+    const away = { ...home, sessionId: "sess-other" };
+    await act(async () => view.rerender(away));
+    oldRetry();
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    await act(async () => view.rerender(home, "remote-a"));
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    await act(async () => view.rerender(home));
+    expect(toast.error).toHaveBeenCalledTimes(3);
+    expect(toast.error).toHaveBeenLastCalledWith("Couldn't copy the edit", expect.anything());
+    oldRetry();
+    expect(write).toHaveBeenCalledOnce();
+    await act(async () => copyEditAction(2)());
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write).toHaveBeenLastCalledWith("Review the failure");
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Edit copied");
+    await act(async () => view.rerender(away));
+    await act(async () => view.rerender(home));
+    expect(toast.error).toHaveBeenCalledTimes(3);
+    expect(composerText()).toBe("Keep this draft");
+  });
+
+  it("Should retire a retry error on hide and preserve the mounted editor", async () => {
+    const { editor, save, setPane } = await startPendingQueueEdit();
+    const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+    onTestFinished(() => dismiss.mockRestore());
+    vi.mocked(toast.error).mockReturnValueOnce("visible-retry");
+    await act(async () => save.reject(new TypeError("Failed to fetch")));
+    await setPane(false);
+    expect(dismiss).toHaveBeenCalledWith("visible-retry");
+    await setPane(true);
+    expect(screen.getByTestId("composer-queued-editor")).toBe(editor);
+    expect(editor).toBeEnabled();
+    expect(editor).toHaveValue("Review the failure");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+  });
+
+  it("Should recover a refusal if the original queue reopened before Save settled", async () => {
+    const { controls, expectRecovery, save, view } = await startPendingQueueEdit();
+    view.rerender({ queuedPrompts: [] });
+    view.rerender({ ...controls, queuedPrompts: [] });
+    await act(async () =>
+      save.reject(
+        new SessionApiError("sending", 409, primarySessionFixture.id, { code: "entry_dispatching" })
+      )
+    );
+    expect(screen.queryByTestId("composer-feedback-note")).toBeNull();
+    await expectRecovery("This message is already sending.");
+  });
+
+  it("Should leave no recovery action for a successful Save while away", async () => {
+    const { controls, save, view, write } = await startPendingQueueEdit();
+    view.rerender({ ...controls, sessionId: "sess-other", queuedPrompts: [] });
+    await act(async () => save.resolve());
+    await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(composerText()).toBe("Keep this draft");
+  });
+
+  it("Should skip recovery when the annotation matched the original at Save", async () => {
+    const { controls, editor, save, user, view, write } = await startQueueEdit();
+    await user.clear(editor);
+    await user.type(editor, "Review");
+    await user.click(screen.getByTestId("composer-queued-edit-save"));
+    expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    view.rerender({ ...controls, sessionId: "sess-other", queuedPrompts: [] });
+    await act(async () => save.reject(new TypeError("Failed to fetch")));
+    await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("Should discard an untouched edit silently and scope changed edits to their session", async () => {
+    const user = userEvent.setup();
+    const row = { id: "inq-1", owner: null, position: 1, text: "Review this" };
+    const controls = {
+      onReplaceQueuedPrompt: vi.fn(),
+      onSteerQueuedPrompt: vi.fn(),
+      onRemoveQueuedPrompt: vi.fn(),
+    };
+    const view = renderComposerRerenderable({ ...controls, queuedPrompts: [row] });
+    await user.click(await screen.findByTestId("composer-queued-edit"));
+    view.rerender({ ...controls, queuedPrompts: [] });
+    expect(toast.error).not.toHaveBeenCalled();
+
+    view.rerender({ ...controls, queuedPrompts: [row] });
+    await user.click(await screen.findByTestId("composer-queued-edit"));
+    await user.type(screen.getByTestId("composer-queued-editor"), " privately");
+    view.rerender({
+      ...controls,
+      sessionId: "sess-other",
+      queuedPrompts: [{ ...row, text: "Other session" }],
+    });
+    expect(screen.queryByTestId("composer-queued-editor")).toBeNull();
+    expect(screen.getByTestId("composer-queued-preview")).toHaveTextContent("Other session");
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("Should hand an edit refused as entry_dispatching to the composer as a fresh draft", async () => {
@@ -7392,6 +8001,60 @@ describe("SessionThread composer running semantics", () => {
     expect(screen.queryByTestId("composer-queued-editor")).not.toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["input_protected", "This automated message can’t be edited or steered."],
+    ["input_held", "This message is held until the agent resumes."],
+    ["input_agent_authored", "You can’t edit this message."],
+  ])(
+    "Should recover a refused edit by explicit copy without replacing the draft (%s)",
+    async (code, reason) => {
+      const user = userEvent.setup();
+      const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      onTestFinished(() => write.mockRestore());
+      const quote = buildTerminalQuote({
+        terminalId: "term-4f21c9a03b7e",
+        fromLine: 1,
+        lines: ["FAIL"],
+      });
+      const onReplaceQueuedPrompt = vi
+        .fn()
+        .mockRejectedValue(
+          new SessionApiError("internal detail", 409, primarySessionFixture.id, { code })
+        );
+      renderComposer({
+        isSessionRunning: true,
+        allowBusyInput: true,
+        onQueuePrompt: vi.fn(() => Promise.resolve()),
+        onReplaceQueuedPrompt,
+        onSteerQueuedPrompt: vi.fn(),
+        onRemoveQueuedPrompt: vi.fn(),
+        queuedPrompts: [
+          { id: "inq-1", owner: null, position: 1, text: composeQuotedPrompt("Review", quote) },
+        ],
+      });
+
+      await setComposerText("Keep this draft");
+      await user.click(await screen.findByTestId("composer-queued-edit"));
+      const editor = await screen.findByTestId("composer-queued-editor");
+      await user.clear(editor);
+      await user.type(editor, "Check the release");
+      await user.click(screen.getByTestId("composer-queued-edit-save"));
+      await waitFor(() => expect(screen.queryByTestId("composer-queued-editor")).toBeNull());
+      expect(onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+      expect(composerText()).toBe("Keep this draft");
+      expect(write).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(
+        reason,
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Copy edit" }),
+        })
+      );
+      const [, options] = vi.mocked(toast.error).mock.calls.at(-1)!;
+      options?.action?.onClick();
+      await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Check the release"));
+    }
+  );
 
   it("Should keep the editor open when the replacement never landed", async () => {
     const user = userEvent.setup();
@@ -8416,7 +9079,10 @@ function attachmentRequests(fetchMock: ReturnType<typeof createFetchMock>) {
   };
 }
 
-function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof SessionThread>>) {
+function renderComposerRerenderable(
+  overrides: Partial<ComponentProps<typeof SessionThread>>,
+  shell: OsShellHandle | null = null
+) {
   const queryClient = createQueryClient();
   const baseProps = {
     sessionId: primarySessionFixture.id,
@@ -8425,7 +9091,7 @@ function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof Ses
     onCancelPrompt: vi.fn(),
   } satisfies Partial<ComponentProps<typeof SessionThread>>;
 
-  const tree = (props: Partial<ComponentProps<typeof SessionThread>>) => (
+  const tree = (props: Partial<ComponentProps<typeof SessionThread>>, computerId = "local") => (
     <QueryClientProvider client={queryClient}>
       <SessionChatRuntimeProvider
         sessionId={primarySessionFixture.id}
@@ -8438,7 +9104,13 @@ function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof Ses
           error={null}
           retry={vi.fn()}
         >
-          <SessionThread {...baseProps} {...props} />
+          <ComputerScopeContext value={computerId}>
+            <OsShellContext value={shell}>
+              <WindowScopeContext value={shell ? "w-session" : null}>
+                <SessionThread {...baseProps} {...props} />
+              </WindowScopeContext>
+            </OsShellContext>
+          </ComputerScopeContext>
         </SessionTranscriptThreadProvider>
       </SessionChatRuntimeProvider>
     </QueryClientProvider>
@@ -8446,7 +9118,8 @@ function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof Ses
 
   const view = render(tree(overrides));
   return {
-    rerender: (props: Partial<ComponentProps<typeof SessionThread>>) => view.rerender(tree(props)),
+    rerender: (props: Partial<ComponentProps<typeof SessionThread>>, computerId?: string) =>
+      view.rerender(tree(props, computerId)),
   };
 }
 
@@ -8532,8 +9205,7 @@ it("Should preserve provider titles through the runtime on a plain live line", a
 
 // Suite extension: agent-to-agent messages in the thread (agent collaboration `_uiux.md` S1–S3;
 // UT-060, UT-066, UT-067). Invariant: a user turn whose metadata carries a session origin renders
-// as the session message card, never the operator bubble; a system wake renders only when its
-// synthetic kind is `session_reply`; a "Sent to" card resolves its reply state from the reply wake
+// as the session message card, never the operator bubble; only a `session_reply` wake renders a reply card; a "Sent to" card resolves its reply state from the reply wake
 // whose watch id it names. Owning layer: SessionThreadMessage routing over the readonly thread.
 describe("SessionThread session messages", () => {
   const senderId = "sess-7f3a2c11d09e4b58";
@@ -8589,6 +9261,53 @@ describe("SessionThread session messages", () => {
     } as SessionMessage;
   }
 
+  it("Should reserve the operator bubble, queue attribution and actions for the human copy of a Swarm update", async () => {
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(swarmAndOperatorTranscript),
+        durableMessageIds: ["notice", "literal"],
+        forkRequest: vi.fn(),
+      },
+      clientWithPeers()
+    );
+    const notice = await screen.findByRole("article", { name: "Automated message from Swarm" });
+    expect(notice).toHaveTextContent("Updates for the lead");
+    const row = notice.closest<HTMLElement>('[data-testid="thread-message-row"]')!;
+    expect(within(row).queryByTestId("user-message-actions")).not.toBeInTheDocument();
+    expect(within(row).queryByTestId("user-message-steer-meta")).not.toBeInTheDocument();
+    expect(within(row).queryByTestId("user-message-bubble")).not.toBeInTheDocument();
+    expect(screen.getByTestId("user-message-bubble")).toHaveTextContent("Updates for the lead");
+    expect(screen.getByTestId("user-message-steer-meta")).toHaveTextContent("From the queue");
+    expect(screen.getAllByRole("button", { name: "Fork from here" })).toHaveLength(1);
+    expect(screen.getAllByTestId("user-message-rewind")).toHaveLength(1);
+  });
+
+  it("Should retain the complete sent message through interleaved peer updates and a watched reply", async () => {
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(interleavedExchangesTranscript),
+      },
+      clientWithPeers()
+    );
+    const sent = await screen.findByRole("article", { name: "Sent to Billing reviewer, replied" });
+    expect(sent).toHaveTextContent("Please include the setting that controls it.");
+    expect(within(sent).getByTestId("session-message-body").textContent).toBe(
+      "Is the retry budget per request or per job?\nPlease include the setting that controls it."
+    );
+    expect(within(sent).getByTestId("session-message-time")).toHaveAttribute(
+      "datetime",
+      "2026-12-11T19:12:00.000Z"
+    );
+    expect(
+      screen.getByRole("article", { name: "Message from Billing reviewer" })
+    ).toHaveTextContent("In reply");
+    expect(
+      screen.getByRole("article", { name: "Reply from Billing reviewer, completed" })
+    ).toHaveTextContent("retry_budget");
+  });
+
   it("UT-060: Should render an agent-sent user turn as the session message card", async () => {
     const transcript: SessionMessage[] = [
       {
@@ -8630,7 +9349,7 @@ describe("SessionThread session messages", () => {
     expect(screen.getAllByTestId("user-message-bubble")).toHaveLength(1);
   });
 
-  it("UT-066: Should render only session_reply wakes and keep other synthetic kinds hidden", async () => {
+  it("UT-066: Should reserve reply cards for session_reply and keep unrecognized wakes hidden", async () => {
     renderThreadState(
       {
         status: "success",
@@ -8651,6 +9370,128 @@ describe("SessionThread session messages", () => {
       within(card).queryByText(/replied to your message|Wake body text/)
     ).not.toBeInTheDocument();
     expect(screen.getAllByTestId("session-reply-card")).toHaveLength(1);
+  });
+
+  it("Should never offer operator actions on synthetic input carried in a user role", async () => {
+    const messages: SessionMessage[] = [
+      {
+        id: "child-notice",
+        role: "user",
+        metadata: {
+          synthetic: {
+            kind: "session_child",
+            child_session_id: targetId,
+            child_workspace_id: fixtureWorkspaceId(),
+            reason: "completed",
+          },
+        },
+        parts: [{ type: "text", text: "Private instructions for the parent." }],
+      },
+      {
+        id: "other-notice",
+        role: "user",
+        metadata: { synthetic: { kind: "future_kind" } },
+        parts: [{ type: "text", text: "A new kind of update." }],
+      },
+    ];
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(messages),
+        durableMessageIds: messages.map(item => item.id),
+        forkRequest: vi.fn(),
+      },
+      clientWithPeers()
+    );
+    expect(await screen.findByTestId("session-child-wake")).toHaveTextContent("Completed");
+    expect(screen.queryByText("Private instructions for the parent.")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-automated-message")).toHaveTextContent(
+      "A new kind of update."
+    );
+    expect(screen.queryByTestId("user-message-actions")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("user-message-bubble")).not.toBeInTheDocument();
+  });
+
+  it("Should replace a peer steer receipt with its delivered card without a human echo", async () => {
+    const pending: SessionMessage = {
+      id: "pending-peer",
+      role: "assistant",
+      parts: [
+        {
+          type: "data-compozy-event",
+          data: {
+            type: "transcript_marker.created",
+            raw: {
+              kind: "transcript_marker.prompt_steered",
+              summary: "Waiting.",
+              occurred_at: "2026-12-10T14:00:00Z",
+              evidence: {
+                message_id: "peer-guide",
+                authored_text: "Use the shared counter.",
+                origin: {
+                  kind: "session",
+                  session_id: senderId,
+                  workspace_id: fixtureWorkspaceId(),
+                  hop: 1,
+                },
+                steer_delivery: "pending_injection",
+              },
+            },
+          },
+        },
+      ],
+    };
+    const view = renderThreadState(
+      { status: "success", messages: toReadonlyThreadMessages([pending]) },
+      clientWithPeers()
+    );
+    const name = "Message from Refactor billing";
+    const receipt = await screen.findByRole("article", { name });
+    expect(receipt).toHaveTextContent("Pending");
+    expect(screen.queryByTestId("user-message-receipt")).not.toBeInTheDocument();
+    view.rerenderWith({
+      messages: toReadonlyThreadMessages([
+        pending,
+        inboundMessage("peer-guide", "Use the shared counter."),
+      ]),
+    });
+    expect(await screen.findByRole("article", { name })).toHaveTextContent(
+      "Use the shared counter."
+    );
+    expect(screen.getAllByTestId("session-message-card")).toHaveLength(1);
+    expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+  });
+
+  it("Should show only structured child and subagent status and keep the surrounding peer exchanges separate", async () => {
+    const wake = (id: string, synthetic: Record<string, string>): SessionMessage => ({
+      id,
+      role: "system",
+      metadata: { synthetic },
+      parts: [{ type: "text", text: "Internal wake instructions", state: "done" }],
+    });
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          inboundMessage("first", "Checking the queue."),
+          wake("old-child", {
+            child_session_id: targetId,
+            child_workspace_id: fixtureWorkspaceId(),
+            reason: "needs_attention",
+          }),
+          inboundMessage("second", "Checked the queue."),
+          wake("subagent", { kind: "subagent_wake", reason: "subagent_settled" }),
+        ]),
+      },
+      clientWithPeers()
+    );
+    const child = await screen.findByTestId("session-child-wake");
+    expect(child).toHaveTextContent("Billing reviewer");
+    expect(child).toHaveTextContent("Needs attention");
+    expect(screen.getByTestId("session-subagent-wake")).toHaveTextContent("Subagent update");
+    expect(screen.getAllByTestId("session-message-card")).toHaveLength(2);
+    expect(screen.queryByText("Internal wake instructions")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("user-message-actions")).not.toBeInTheDocument();
   });
 
   it("Should render a fired monitor wake as a divider that names its cause", async () => {
@@ -8869,6 +9710,39 @@ describe("SessionThread session messages", () => {
     });
     expect(within(card).getByText("Is the retry budget per request or per job?")).toBeVisible();
     expect(screen.getAllByTestId("session-sent-message-row")).toHaveLength(1);
+  });
+
+  it("Should keep separate turns when a provider reuses a send call id and text", async () => {
+    const send = (id: string): SessionMessage =>
+      ({
+        id,
+        role: "assistant",
+        metadata: { turn_id: id },
+        parts: [
+          {
+            type: "tool-compozy__session_prompt",
+            toolCallId: "reused",
+            state: "output-available",
+            input: { session_id: targetId, message: "Are the tests green?" },
+            output: { status: "accepted" },
+          },
+          {
+            type: "data-compozy-session-message",
+            data: {
+              tool_call_id: "reused",
+              target_session_id: targetId,
+              target_workspace_id: fixtureWorkspaceId(),
+              message_id: `ask-${id}`,
+              state: "done",
+            },
+          },
+        ],
+      }) as unknown as SessionMessage;
+    renderThreadState(
+      { status: "success", messages: toReadonlyThreadMessages([send("turn-a"), send("turn-b")]) },
+      clientWithPeers()
+    );
+    expect(await screen.findAllByText("Are the tests green?")).toHaveLength(2);
   });
 
   function inboundMessage(

@@ -1,3 +1,3 @@
 -- +goose Up
--- add column "labels_json" to table: "session_subagents"
-ALTER TABLE `session_subagents` ADD COLUMN `labels_json` text NULL;
+-- add column "native_resume_seq" to table: "session_subagents"
+ALTER TABLE `session_subagents` ADD COLUMN `native_resume_seq` integer NOT NULL DEFAULT 0;

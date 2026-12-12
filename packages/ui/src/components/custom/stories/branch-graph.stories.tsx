@@ -78,7 +78,7 @@ const meta: Meta<typeof BranchGraph> = {
   },
   decorators: [
     Story => (
-      <div className="w-[480px] bg-background p-4">
+      <div className="w-[480px] max-w-full bg-background p-4">
         <Story />
       </div>
     ),
@@ -93,6 +93,33 @@ export const Integrating: Story = {};
 
 export const CommitExpanded: Story = {
   args: { defaultExpandedId: "web" },
+};
+
+export const LongTrailer: Story = {
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const trailer = within(canvasElement).getByText(/Co-authored-by: Export Reviewer/);
+    await expect(trailer).toBeVisible();
+    await expect(trailer.scrollWidth).toBeLessThanOrEqual(trailer.clientWidth);
+    await expect(trailer.scrollHeight).toBeLessThanOrEqual(trailer.clientHeight);
+  },
+  args: {
+    defaultExpandedId: "web",
+    commits: COMMITS.map(commit =>
+      commit.id === "web"
+        ? {
+            ...commit,
+            trailer:
+              "Co-authored-by: Export Reviewer <web-export-accessibility-reviewer@integration.example.com>\nChange-Id: I92591a1e9b36fdadfadb152a9895bbffbd826914",
+          }
+        : commit
+    ),
+  },
+  render: args => (
+    <div className="w-80 max-w-full">
+      <BranchGraph {...args} />
+    </div>
+  ),
 };
 
 export const OverlapResolving: Story = {

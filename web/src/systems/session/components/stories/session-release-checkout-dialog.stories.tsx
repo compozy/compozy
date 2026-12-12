@@ -52,7 +52,38 @@ export const Loading: Story = {
 export const NoDifferences: Story = { args: { state: "clean", differingFiles: [] } };
 
 /** Files here were not part of the move. */
-export const Differences: Story = {};
+export const Differences: Story = {
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const list = await body.findByTestId("session-release-files");
+    await expect(body.getByRole("list")).toBe(list);
+    await expect(within(list).getAllByRole("listitem")).toHaveLength(MOVE_RELEASE_FILES.length);
+    const viewport = list.closest('[data-slot="scroll-area-viewport"]');
+    await waitFor(() => expect(viewport).toHaveAttribute("tabindex", "-1"));
+  },
+};
+
+/** Both directories must be readable before removing the kept worktree. */
+export const SimilarLongPaths: Story = {
+  args: {
+    path: "/projects/storefront/worktrees/payment-provider-checkout-accessibility",
+    differingFiles: [
+      { path: "packages/storefront/src/checkout/payment/production/confirm-payment.tsx" },
+      { path: "packages/storefront/src/checkout/payment/preview/confirm-payment.tsx" },
+      ...MOVE_RELEASE_FILES,
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const list = await body.findByTestId("session-release-files");
+    const viewport = list.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    if (!viewport) throw new Error("Missing file list viewport");
+    await waitFor(() => expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight));
+    await waitFor(() => expect(viewport.tabIndex).toBe(0));
+    viewport.focus();
+    await expect(viewport).toHaveFocus();
+  },
+};
 
 /** Ignored items and regenerable folders go with the worktree too. */
 export const IgnoredItems: Story = {

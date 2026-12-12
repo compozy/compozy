@@ -46,3 +46,7 @@ Verify the result uses the same profile log stream as an operator request
 without a workspace. Request it from a workspace-scoped agent and verify
 `extension_logs_scope_unavailable` explains that bundled logs require operator
 scope. A workspace development instance still has its own log stream.
+
+In a narrow detail panel, inspect a reconnect with retained synthetic lines. The status must
+remain readable beside or above Follow. Check long identifiers wrap, the retry action stays
+reachable after a load failure, and only the connection status is announced.

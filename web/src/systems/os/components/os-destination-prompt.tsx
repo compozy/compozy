@@ -28,7 +28,7 @@ export function OsDestinationPrompt({
   );
   return (
     <div
-      className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center"
+      className="flex min-w-0 flex-1 flex-col items-center justify-center-safe gap-3 px-4 py-6 text-center wrap-anywhere"
       data-testid={testId}
     >
       <p className="text-small-body leading-relaxed text-subtle">{label}</p>
@@ -39,6 +39,7 @@ export function OsDestinationPrompt({
             intent: { kind: "destination", windowId },
           })
         }
+        className="h-auto min-h-8 max-w-full whitespace-normal"
         size="sm"
         variant="secondary"
       >

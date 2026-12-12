@@ -94,9 +94,10 @@ func (s *StubSessionManager) ClearPendingInputs(
 	ctx context.Context,
 	id string,
 	caller session.PromptCaller,
+	expectedQueuedIDs ...string,
 ) (session.ClearPendingInputsResult, error) {
 	if s.ClearPendingInputsFn != nil {
-		return s.ClearPendingInputsFn(ctx, id, caller)
+		return s.ClearPendingInputsFn(ctx, id, caller, expectedQueuedIDs...)
 	}
 	return session.ClearPendingInputsResult{}, nil
 }
@@ -141,6 +142,23 @@ func (s *StubSessionManager) ApprovePermission(
 		return s.ApproveFn(ctx, id, req)
 	}
 	return session.ApprovalResult{}, nil
+}
+
+func (s *StubSessionManager) ActivePromptRun(
+	ctx context.Context,
+	id string,
+) (session.PromptRunIdentity, error) {
+	if s.ActivePromptRunFn != nil {
+		return s.ActivePromptRunFn(ctx, id)
+	}
+	return session.PromptRunIdentity{}, session.ErrPromptNotActive
+}
+
+func (s *StubSessionManager) Deliveries(ctx context.Context, id string) ([]session.DeliveryEventEnvelope, error) {
+	if s.DeliveriesFn != nil {
+		return s.DeliveriesFn(ctx, id)
+	}
+	return nil, nil
 }
 
 func (s *StubSessionManager) InputQueueSummary(ctx context.Context, id string) (session.InputQueueSummary, error) {

@@ -285,6 +285,39 @@ func (g *SessionRepo) UpdateNativeSubagentRuntime(
 	return out, changed, err
 }
 
+func (g *SessionRepo) BindNativeSubagentRun(
+	ctx context.Context, id, turn, runID string, seq int64, usage *store.SubagentUsage, at time.Time,
+) (out store.SessionSubagent, changed bool, err error) {
+	err = g.withImmediateTransaction(ctx, "bind native subagent run", func(exec globalSQLExecutor) error {
+		q := sqlcgen.New(exec)
+		n, e := q.BindNativeSubagentRun(ctx, sqlcgen.BindNativeSubagentRunParams{
+			ID: id, Turn: turn, RunID: runID, NativeResumeSeq: seq, UpdatedAt: store.FormatTimestamp(at),
+		})
+		if e != nil {
+			return e
+		}
+		if n == 1 && usage != nil {
+			if _, err := q.UpdateSubagentUsage(ctx, subagentUsageParams(id, runID, *usage, at)); err != nil {
+				return err
+			}
+		}
+		out, e = readSubagent(ctx, q, id)
+		changed = n == 1
+		return e
+	})
+	return out, changed, err
+}
+
+func subagentUsageParams(id, runID string, usage store.SubagentUsage, at time.Time) sqlcgen.UpdateSubagentUsageParams {
+	return sqlcgen.UpdateSubagentUsageParams{
+		ID:          id,
+		RunID:       runID,
+		TotalTokens: sql.NullInt64{Int64: usage.TotalTokens, Valid: true},
+		ToolUses:    sql.NullInt64{Int64: usage.ToolUses, Valid: true},
+		UpdatedAt:   store.FormatTimestamp(at),
+	}
+}
+
 func (g *SessionRepo) UpdateSubagentUsage(
 	ctx context.Context,
 	id, runID string,
@@ -293,13 +326,7 @@ func (g *SessionRepo) UpdateSubagentUsage(
 ) (out store.SessionSubagent, changed bool, err error) {
 	err = g.withImmediateTransaction(ctx, "update subagent usage", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		n, e := q.UpdateSubagentUsage(ctx, sqlcgen.UpdateSubagentUsageParams{
-			ID:          id,
-			RunID:       runID,
-			TotalTokens: sql.NullInt64{Int64: usage.TotalTokens, Valid: true},
-			ToolUses:    sql.NullInt64{Int64: usage.ToolUses, Valid: true},
-			UpdatedAt:   store.FormatTimestamp(at),
-		})
+		n, e := q.UpdateSubagentUsage(ctx, subagentUsageParams(id, runID, usage, at))
 		if e != nil {
 			return e
 		}
@@ -382,7 +409,7 @@ func (g *SessionRepo) EnrichNativeSubagentResult(
 }
 
 func (g *SessionRepo) ResumeNativeSubagent(
-	ctx context.Context, id, turn, runID string, at time.Time,
+	ctx context.Context, id, turn, runID string, seq int64, at time.Time,
 ) (out store.SessionSubagent, changed bool, err error) {
 	err = g.withImmediateTransaction(ctx, "resume native subagent", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
@@ -394,7 +421,7 @@ func (g *SessionRepo) ResumeNativeSubagent(
 			return e
 		}
 		n, e := q.ResumeNativeSubagent(ctx, sqlcgen.ResumeNativeSubagentParams{
-			ID: id, Turn: turn, RunID: runID, Now: store.FormatTimestamp(at),
+			ID: id, Turn: turn, RunID: runID, NativeResumeSeq: seq, Now: store.FormatTimestamp(at),
 		})
 		if e != nil {
 			return e

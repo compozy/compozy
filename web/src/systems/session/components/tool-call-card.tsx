@@ -1,6 +1,12 @@
 import { CopyIconButton, ToolCallRow, type ToolCallStatus } from "@compozy/ui";
 import { Suspense, useState, lazy } from "react";
 
+import {
+  messagingPreview,
+  messagingToolSummary,
+  type MessagingToolSummary,
+} from "../lib/messaging-tool";
+import { MessagingContent } from "./tool-renderers/messaging-content";
 import { compactSessionSummary } from "../lib/session-summary";
 import { DetailPayload } from "./tool-renderers/detail-payload";
 
@@ -147,8 +153,9 @@ function toolCallPresentation({
   >
 > &
   Pick<SessionToolCallRowProps, "revealField">) {
+  const messaging = messagingToolSummary(message);
   const derived = deriveToolRowStatus({
-    toolError: message.toolError,
+    toolError: message.toolError || Boolean(messaging?.failure),
     toolResult: message.toolResult,
     resultReceived: message.role === "tool_result",
     hasInput: hasToolInput(message.toolInput),
@@ -158,11 +165,27 @@ function toolCallPresentation({
     ? "stopped"
     : derived.status === "failed" && !turnFailed
       ? "absorbed"
-      : derived.status;
+      : derived.status === "empty" && messaging?.state
+        ? "success"
+        : derived.status;
   const registryTool = resolveRegisteredToolName(message.toolName ?? "tool");
-  const display = rowDisplay(message, status);
+  const base = rowDisplay(message, status);
   const failed = status === "failed" || status === "absorbed";
-  const preview = failed ? failurePreview(message, registryTool) : display.target;
+  const display: ToolDisplay =
+    messaging && !failed
+      ? {
+          ...base,
+          verb: messaging.verb ?? base.verb,
+          target: messagingPreview(messaging),
+          fullTarget: messaging.subject || messaging.state,
+          targetKind: "text",
+        }
+      : base;
+  const preview = failed
+    ? messaging?.failure
+      ? compactSessionSummary(messaging.failure)
+      : failurePreview(message, registryTool)
+    : display.target;
   // A compacted object keeps its full text one hover away.
   const previewTitle = failed ? preview : (display.fullTarget ?? display.target);
   const previewVariant: "chip" | "text" = failed || display.targetKind === "text" ? "text" : "chip";
@@ -172,8 +195,7 @@ function toolCallPresentation({
   const showArtifactResult = message.toolResult?.truncated === true;
   const bodyVariant: "card" | "plain" =
     DIFF_BODY_TOOLS.has(registryTool) && !showArtifactResult ? "plain" : "card";
-  const errorMessage =
-    status === "failed" || status === "absorbed" ? failureText(message) : undefined;
+  const errorMessage = failed ? (messaging?.failure ?? failureText(message)) : undefined;
   // The word that carries a state the glyph does not: "failed" beside the
   // subtle × of an absorbed failure, "stopped" on the call the operator cut.
   const stateWord = status === "absorbed" ? "failed" : status === "stopped" ? "stopped" : null;
@@ -189,12 +211,13 @@ function toolCallPresentation({
     revealField === "tool_name" ? message.toolName : (message.toolTitle ?? message.toolName);
   const showTitleDetail = Boolean(
     titleDetail &&
-    (titleDetail !== toolHeadingName(registryTool) ||
+    ((!messaging && titleDetail !== toolHeadingName(registryTool)) ||
       (revealOpen && (revealField === "title" || revealField === "tool_name")))
   );
   const showExpandedBody =
     showTitleDetail ||
     showArtifactResult ||
+    (messaging !== null && message.toolResult?.rawOutput != null) ||
     isSpecialized ||
     hasOutput ||
     hasToolInput(message.toolInput) ||
@@ -202,6 +225,7 @@ function toolCallPresentation({
 
   return {
     display,
+    messaging,
     bodyVariant,
     preview,
     previewTitle,
@@ -260,11 +284,15 @@ function ToolCallStat({
 function ToolCallBody({
   message,
   titleDetail,
+  messaging,
+  payload,
   matchedField,
   showArtifactResult,
 }: {
   message: UIMessage;
   titleDetail?: string;
+  messaging: MessagingToolSummary | null;
+  payload: string;
   matchedField: SessionToolBodyField | null;
   showArtifactResult: boolean;
 }) {
@@ -281,6 +309,8 @@ function ToolCallBody({
       {matchedField ? <MatchedToolFieldContent message={message} field={matchedField} /> : null}
       {showArtifactResult && message.toolResult ? (
         <ToolResultArtifact result={message.toolResult} />
+      ) : messaging ? (
+        <MessagingContent summary={messaging} payload={payload} />
       ) : (
         <ExpandedToolContent message={message} />
       )}
@@ -328,6 +358,7 @@ export function SessionToolCallRow({
   }
   const {
     display,
+    messaging,
     bodyVariant,
     preview,
     previewTitle,
@@ -383,6 +414,8 @@ export function SessionToolCallRow({
         {showExpandedBody ? (
           <ToolCallBody
             message={message}
+            messaging={messaging}
+            payload={copyPayload}
             titleDetail={showTitleDetail ? titleDetail : undefined}
             matchedField={matchedField}
             showArtifactResult={showArtifactResult}

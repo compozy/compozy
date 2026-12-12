@@ -15,10 +15,11 @@ import {
 } from "@/systems/session/lib/session-observability";
 import { toTimelineParts } from "@/systems/session/lib/timeline-message-parts";
 import {
+  extensionMessageSource,
+  isOperatorPrompt,
   sessionMessageOrigin,
-  sessionMonitorWakeMeta,
-  sessionReplyMeta,
 } from "@/systems/session/lib/session-message-payload";
+import { sessionMessageWake } from "@/systems/session/lib/session-message-wakes";
 import { SubagentOriginContext } from "@/systems/session/contexts/session-subagents-context-value";
 import { SubagentOriginDivider } from "@/systems/session/components/subagents/subagent-origin-divider";
 import { AssistantMessage } from "./session-assistant-message";
@@ -28,6 +29,9 @@ import { UserMessage } from "./session-user-message";
 import { SessionInheritedConversation } from "./session-inherited-conversation";
 import {
   SessionAgentMessage,
+  SessionAutomatedMessage,
+  SessionChildWakeMessage,
+  SessionSubagentWakeMessage,
   SessionMonitorWakeMessage,
   SessionReplyMessage,
 } from "./session-agent-message";
@@ -43,19 +47,25 @@ function SessionThreadMessage() {
   const role = useAuiState(state => state.message.role);
   const metadata = useAuiState(state => state.message.metadata);
 
+  const wake = sessionMessageWake(metadata);
+  switch (wake?.kind) {
+    case "reply":
+      return <SessionReplyMessage reply={wake.reply} />;
+    case "monitor":
+      return <SessionMonitorWakeMessage wake={wake.monitor} />;
+    case "child":
+      return <SessionChildWakeMessage child={wake.child} />;
+    case "subagent":
+      return <SessionSubagentWakeMessage />;
+  }
   if (role === "user") {
-    // Another session sent this turn (S1): its card, not the operator bubble.
+    if (isOperatorPrompt(metadata)) return <UserMessage />;
     const origin = sessionMessageOrigin(metadata);
-    return origin ? <SessionAgentMessage origin={origin} /> : <UserMessage />;
-  }
-  // A reply that came back (S2) and a fired monitor are the synthetic wakes with a visible row.
-  const reply = sessionReplyMeta(metadata);
-  if (reply) {
-    return <SessionReplyMessage reply={reply} />;
-  }
-  const monitorWake = sessionMonitorWakeMeta(metadata);
-  if (monitorWake) {
-    return <SessionMonitorWakeMessage wake={monitorWake} />;
+    return origin ? (
+      <SessionAgentMessage origin={origin} />
+    ) : (
+      <SessionAutomatedMessage source={extensionMessageSource(metadata)} />
+    );
   }
   if (role === "assistant") {
     return <AssistantMessage />;
@@ -200,8 +210,7 @@ function hasNarrativeMessage(
   return messages.some(
     message =>
       message.role === "user" ||
-      sessionReplyMeta(message.metadata) !== null ||
-      sessionMonitorWakeMeta(message.metadata) !== null ||
+      sessionMessageWake(message.metadata) !== null ||
       deriveSessionRows(toTimelineParts(message)).length > 0
   );
 }

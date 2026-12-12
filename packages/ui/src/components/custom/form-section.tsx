@@ -12,7 +12,7 @@ export interface FormSectionProps extends Omit<React.ComponentProps<"section">, 
   title: React.ReactNode;
   /** Optional leading icon, painted `--subtle` at 14 px with stroke 1.75. */
   icon?: LucideIcon;
-  /** Optional right-aligned sentence-case eyebrow at 12 px (counts, status, hints). */
+  /** Optional end-aligned sentence-case eyebrow at 12 px (counts, status, hints). */
   rightLabel?: React.ReactNode;
   /**
    * Explanatory prose for the section, moved into a `HelpTip` beside the title.
@@ -49,35 +49,40 @@ function FormSection({
     <section
       data-slot="form-section"
       className={cn(
-        "mt-7 flex flex-col border-t border-line pt-5.5 first:mt-0 first:border-t-0 first:pt-0",
+        "mt-7 flex min-w-0 flex-col border-t border-line pt-5.5 first:mt-0 first:border-t-0 first:pt-0",
         className
       )}
       {...props}
     >
       <header
         data-slot="form-section-head"
-        className="mb-3.5 flex min-w-0 flex-wrap items-center gap-2"
+        className={cn(
+          "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1",
+          description ? "mb-1" : "mb-3.5"
+        )}
       >
-        {Icon ? (
-          <span
-            aria-hidden="true"
-            data-slot="form-section-icon"
-            className="inline-flex size-3.5 shrink-0 items-center justify-center text-subtle"
+        <div className="flex min-w-0 items-center gap-1.5">
+          {Icon ? (
+            <span
+              aria-hidden="true"
+              data-slot="form-section-icon"
+              className="inline-flex size-3.5 shrink-0 items-center justify-center text-subtle"
+            >
+              <Icon width={14} height={14} />
+            </span>
+          ) : null}
+          <h3
+            data-slot="form-section-title"
+            className="min-w-0 text-small-body wrap-anywhere font-semibold tracking-modal-title text-fg-strong"
           >
-            <Icon width={14} height={14} />
-          </span>
-        ) : null}
-        <h3
-          data-slot="form-section-title"
-          className="min-w-0 truncate text-small-body font-semibold tracking-modal-title text-fg-strong"
-        >
-          {title}
-        </h3>
-        {help ? <HelpTip label={`About ${sectionHelpLabel(title)}`}>{help}</HelpTip> : null}
+            {title}
+          </h3>
+          {help ? <HelpTip label={`About ${sectionHelpLabel(title)}`}>{help}</HelpTip> : null}
+        </div>
         {rightLabel ? (
           <Eyebrow
             data-slot="form-section-right-label"
-            className="ml-auto min-w-0 truncate text-muted-foreground"
+            className="ms-auto min-w-0 text-end wrap-anywhere text-muted-foreground"
           >
             {rightLabel}
           </Eyebrow>
@@ -86,7 +91,7 @@ function FormSection({
       {description ? (
         <p
           data-slot="form-section-description"
-          className="mb-3 text-form-hint leading-normal text-muted-foreground"
+          className="mb-3.5 max-w-152 text-form-hint leading-normal wrap-anywhere text-pretty text-muted-foreground"
         >
           {description}
         </p>

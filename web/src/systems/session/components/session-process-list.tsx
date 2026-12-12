@@ -131,7 +131,7 @@ function ProcessRow({
       <StateGlyph size="sm" state="running" className="mt-0.75" />
       <span className={PROCESS_ROW_TEXT_FRAME}>
         <span
-          className="line-clamp-2 font-mono text-transcript-meta break-all text-fg"
+          className="line-clamp-2 wrap-anywhere font-mono text-transcript-meta text-fg"
           title={lead.cwd ? `${chain}\n${lead.cwd}` : chain}
         >
           {command}
@@ -153,7 +153,7 @@ function ProcessRow({
         </span>
         {wrapper ? (
           <span
-            className="truncate text-transcript-caption text-faint"
+            className="wrap-anywhere text-transcript-caption text-subtle"
             data-testid="process-wrapper"
           >
             via <span className="font-mono text-mono-id">{processCommandLabel(wrapper)}</span>
@@ -237,7 +237,7 @@ export function SessionProcessList({
     const turn = stopAllExcludesTools ? trees.filter(tree => tree.kind === "tool") : [];
     return (
       <div className="flex flex-col gap-1">
-        <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+        <div className="flex max-h-80 flex-col gap-1 overflow-y-auto overscroll-contain">
           {left.length > 0 ? <ul className="flex flex-col gap-0.5">{left.map(row)}</ul> : null}
           {turn.length > 0 ? (
             <section aria-label="Running in this turn" className="flex flex-col gap-0.5">

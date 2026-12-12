@@ -14,11 +14,7 @@ import {
 } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { sessionListShelfFilters } from "../lib/session-list-shelf";
-import {
-  mergeTogetherFlatRows,
-  selectNextTogetherComputer,
-  type TogetherFlatPageEntry,
-} from "../lib/session-list-together";
+import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
 import { sessionRowKey } from "../lib/session-row-ref";
 import type { SessionCatalogPageResponse, SessionListFilters } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
@@ -317,11 +313,9 @@ export function useMultiComputerBoardShelf(
   );
   const sort =
     shared.sort === "created" || shared.sort === "attention" ? shared.sort : "last_activity";
-  const allSessions = mergeTogetherFlatRows(entries, sort).map(
-    row => row.session as SessionBoardPayload
-  );
+  const { rows, next } = mergeTogetherFlatRows(entries, sort);
+  const allSessions = rows.map(row => row.session as SessionBoardPayload);
   const failure = resolveMultiBoardFailure(summary, allSessions.length);
-  const next = selectNextTogetherComputer(entries, sort);
   return {
     sessions: allSessions,
     loading: summary.initialLoading && allSessions.length === 0,

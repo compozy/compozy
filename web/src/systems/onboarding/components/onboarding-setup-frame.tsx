@@ -56,18 +56,18 @@ export function OnboardingSetupFrame({ wizard }: OnboardingSetupFrameProps) {
         data-testid="onboarding-setup-panel"
         data-step={wizard.step}
         className={cn(
-          "flex max-h-[calc(100dvh-3rem)] flex-col",
+          "flex max-h-[calc(100dvh-3rem)] flex-col overflow-y-auto overscroll-contain",
           // Beats DIALOG_CONTENT_BASE's `sm:max-w-sm` without dropping the viewport
           // guard: the 960px step-2 panel must still fit a 768px window.
           "sm:max-w-[calc(100%-3rem)]",
-          "transition-[width] duration-shell-slow ease-spring motion-reduce:transition-none",
+          "transition-[width] duration-shell-slow ease-spring motion-reduce:transition-none in-[html[data-reduce-motion=true]]:transition-none",
           wizard.step === 2 ? "w-setup-panel-wide" : "w-setup-panel",
           // Below md the panel is the whole viewport: a sheet, not a dialog.
-          "max-md:top-0 max-md:left-0 max-md:h-dvh max-md:max-h-none max-md:w-full",
+          "max-md:top-0 max-md:left-0 max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-full",
           "max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none"
         )}
       >
-        <header className="flex h-setup-head flex-none items-center gap-2.5 border-b border-line pr-3.5 pl-4">
+        <header className="flex min-h-setup-head flex-none flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line py-2 pe-3.5 ps-4">
           <Logo variant="symbol" decorative className="size-5" />
           <DialogTitle className="text-modal-title font-medium tracking-modal-title text-fg">
             Set up CompozyOS
@@ -94,8 +94,8 @@ export function OnboardingSetupFrame({ wizard }: OnboardingSetupFrameProps) {
         <div
           data-slot="onboarding-setup-body"
           className={cn(
-            "relative min-h-0 flex-none overflow-y-auto",
-            "transition-[height] duration-shell-slow ease-spring motion-reduce:transition-none",
+            "relative min-h-24 shrink overflow-y-auto",
+            "transition-[height] duration-shell-slow ease-spring motion-reduce:transition-none in-[html[data-reduce-motion=true]]:transition-none",
             "max-md:h-auto max-md:flex-1"
           )}
           style={bodyHeight === null ? undefined : { height: `${bodyHeight}px` }}

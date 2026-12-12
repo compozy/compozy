@@ -4,6 +4,7 @@
   display: grid;
   gap: 0.75rem;
   width: min(100%, 27.5rem);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .purchase-panel {
@@ -13,7 +14,7 @@
   border: 1px solid var(--line);
   border-radius: 0.875rem;
   background: var(--card);
-  text-align: left;
+  text-align: start;
 }
 
 .purchase-panel > p,
@@ -36,11 +37,18 @@
 
 .purchase-account {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.625rem;
 }
 
+.purchase-account p {
+  flex: 1 1 12rem;
+}
+.purchase-account form {
+  margin-inline-start: auto;
+}
 button.purchase-switch {
   padding-inline: 0.375rem;
   border: 0;
@@ -67,6 +75,7 @@ button.purchase-switch {
 
 .purchase-plan {
   display: flex;
+  flex-wrap: wrap;
   align-items: start;
   gap: 0.625rem;
   padding: 0.75rem;
@@ -86,7 +95,7 @@ button.purchase-switch {
 
 .purchase-plan > span:first-of-type {
   display: grid;
-  flex: 1;
+  flex: 1 1 9rem;
 }
 
 .purchase-price {
@@ -96,6 +105,7 @@ button.purchase-switch {
 }
 
 .purchase-saving {
+  margin-inline-start: auto;
   padding-inline: 0.5rem;
   border-radius: 999px;
   background: var(--sunken);
@@ -125,8 +135,9 @@ button.purchase-switch {
 
 .purchase-summary div {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
   padding-block: 0.5rem;
   border-bottom: 1px solid var(--line);
 }
@@ -137,8 +148,9 @@ button.purchase-switch {
 
 .purchase-summary dd {
   margin: 0;
+  margin-inline-start: auto;
   font-weight: 600;
-  text-align: right;
+  text-align: end;
   overflow-wrap: anywhere;
 }
 

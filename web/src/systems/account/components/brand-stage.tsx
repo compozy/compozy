@@ -61,8 +61,8 @@ export interface BrandStageProps {
  * the page's own column on the left and, on the right, an ink art panel carrying a brand Atmosphere
  * visual, the wordmark and one statement (operator, 2026-11-23: content left, image right). The
  * panel stays ink in both themes, because Atmosphere only sits on dark grounds, and no text is
- * laid over the bright part of the visual. Below `lg` the panel becomes a short band above the
- * content.
+ * laid over the bright part of the visual. Below `lg` the panel becomes a short band unless a
+ * shallow landscape window has room for the full form and a compact side panel.
  */
 export function BrandStage({
   children,
@@ -78,7 +78,8 @@ export function BrandStage({
   return (
     <main
       className={cn(
-        "flex min-h-0 flex-1 flex-col bg-canvas text-fg lg:flex-row-reverse",
+        "flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-fg lg:flex-row-reverse",
+        "min-[50rem]:max-lg:[@media(height<32rem)]:flex-row-reverse",
         className
       )}
       data-slot={dataSlot}
@@ -87,7 +88,12 @@ export function BrandStage({
     >
       <aside
         aria-hidden="true"
-        className="dark relative m-2 flex h-36 shrink-0 flex-col justify-between overflow-hidden rounded-xl bg-black p-5 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] sm:m-3 sm:h-44 lg:h-auto lg:w-[42%] lg:max-w-[640px] lg:p-10"
+        className={cn(
+          "dark relative m-2 flex h-[min(9rem,22dvh)] shrink-0 flex-col justify-between overflow-hidden rounded-xl bg-black p-5 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] sm:m-3 sm:h-[min(11rem,22dvh)] lg:h-auto lg:w-[42%] lg:max-w-[640px] lg:p-10",
+          "max-lg:[@media(max-height:32rem)]:h-[var(--brand-panel-height,3.5rem)] max-lg:[@media(max-height:32rem)]:py-4",
+          // Leave the 27.5rem purchase card, its gutters and the art margins in the width budget.
+          "min-[50rem]:max-lg:[@media(height<32rem)]:[--brand-panel-height:auto] min-[50rem]:max-lg:[@media(height<32rem)]:w-[min(40%,calc(100%-32rem))]"
+        )}
         data-slot="brand-stage-panel"
       >
         <img
@@ -110,12 +116,25 @@ export function BrandStage({
           src={art.portrait}
           style={{ objectPosition: art.portraitPosition }}
         />
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.55)_0%,transparent_28%,transparent_52%,rgba(0,0,0,0.92)_86%)]" />
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.55)_0%,transparent_28%,transparent_52%,rgba(0,0,0,0.92)_86%)]",
+            "min-[50rem]:max-lg:[@media(height<32rem)]:bg-[linear-gradient(180deg,rgba(0,0,0,0.55),transparent_28%,transparent_40%,rgba(0,0,0,0.92)_72%)]"
+          )}
+        />
 
-        <Logo className="relative h-6 self-center text-white lg:h-7 lg:self-start" variant="logo" />
+        <Logo
+          className="relative h-6 self-center text-white lg:h-7 lg:self-start min-[50rem]:max-lg:[@media(height<32rem)]:self-start"
+          variant="logo"
+        />
 
         {statement ? (
-          <p className="relative hidden max-w-[16ch] text-[2.375rem] leading-[1.08] font-medium tracking-display text-balance text-white lg:block">
+          <p
+            className={cn(
+              "relative hidden max-w-[16ch] text-[2.375rem] leading-[1.08] font-medium tracking-display text-balance text-white lg:block",
+              "min-[50rem]:max-lg:[@media(20rem<=height<32rem)]:block min-[50rem]:max-lg:[@media(height<32rem)]:text-display-2xl"
+            )}
+          >
             {statement}
           </p>
         ) : null}
@@ -123,13 +142,16 @@ export function BrandStage({
 
       <div
         className={cn(
-          "relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 py-8 sm:px-8 sm:py-10",
+          "relative flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-10 [@media(max-height:32rem)]:py-3",
+          "min-[50rem]:max-lg:[@media(height<32rem)]:px-4",
           contentClassName
         )}
         data-slot="brand-stage-content"
       >
         {/* `my-auto` centers when there is room and never clips the top when the column scrolls. */}
-        <div className="my-auto flex w-full flex-col items-center">{children}</div>
+        <div className="my-auto flex w-full min-w-0 shrink-0 flex-col items-center wrap-anywhere">
+          {children}
+        </div>
       </div>
     </main>
   );

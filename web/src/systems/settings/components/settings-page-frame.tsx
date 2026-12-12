@@ -58,20 +58,23 @@ export function SettingsPageScaffold({
 }: SettingsPageScaffoldProps) {
   return (
     <div
-      className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", className)}
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", className)}
       data-testid={testId}
       {...props}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto" data-testid={`${testId}-body`}>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        data-testid={`${testId}-body`}
+      >
         <div
           className={cn(
-            "mx-auto flex w-full flex-col gap-6 px-6 pt-5 pb-settings-page-bottom",
+            "mx-auto flex w-full flex-col gap-5 px-3 pt-4 pb-settings-page-bottom @md:gap-6 @md:px-6 @md:pt-5",
             WIDTH_CLASS[width]
           )}
         >
           {subhead ? (
             <div
-              className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line pb-3.5 text-form-label text-subtle"
+              className="flex min-w-0 flex-wrap items-center gap-2 border-b border-line pb-3.5 text-form-label wrap-anywhere text-subtle"
               data-testid={`${testId}-subhead`}
             >
               {subhead}
@@ -106,14 +109,16 @@ export function SettingsPageFrame({
         hasSubhead ? (
           <>
             {description ? (
-              <span className="max-w-settings-page-description">{description}</span>
+              <span className="max-w-settings-page-description">
+                <bdi>{description}</bdi>
+              </span>
             ) : null}
             {meta?.map((entry, index) => (
-              <span className="inline-flex items-center gap-2" key={entry.key}>
+              <span className="inline-flex min-w-0 items-center gap-2" key={entry.key}>
                 {description || index > 0 ? (
-                  <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
+                  <span aria-hidden="true" className="size-0.5 shrink-0 rounded-full bg-faint" />
                 ) : null}
-                {entry.content}
+                <bdi className="min-w-0">{entry.content}</bdi>
               </span>
             ))}
           </>

@@ -102,10 +102,10 @@ function LoopNodeRerunDialogForm({
                     key={nodeId}
                   >
                     <CornerDownRight aria-hidden="true" className="size-3 shrink-0 text-faint" />
-                    <span className="min-w-0 truncate font-mono text-form-label text-fg-strong">
+                    <span className="min-w-0 wrap-anywhere font-mono text-form-label text-fg-strong">
                       {nodeId}
                     </span>
-                    <span className="ml-auto shrink-0 text-form-hint text-subtle">
+                    <span className="ms-auto shrink-0 text-form-hint text-subtle">
                       {index === 0 ? "start" : "dependent"}
                     </span>
                   </div>

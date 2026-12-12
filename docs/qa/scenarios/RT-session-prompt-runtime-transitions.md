@@ -18,6 +18,15 @@ overlaps: RT-018; RT-019; RT-061; RT-062
 
 The canonical prompt runtime-transition scenario. It covers the runtime snapshot at dispatch, live reconfiguration versus process replacement, and rollback; RT-018 owns ordinary streaming, RT-019 owns busy-input modes, RT-061 owns reasoning order, and RT-062 owns rejected selections.
 
+### Provider availability in the composer
+
+Open ComposerToolbar → LongAvailabilityError at 320 and 390 CSS pixels. With a draft in
+the editor, focus the runtime availability error. Use Home and End, then a touch swipe,
+to read the entire response including the request ID and recovery guidance. Confirm that
+the message scrolls vertically without moving Retry or Send. Tab from the message to
+Retry and activate it. Confirm the draft survives the retry and Send remains reachable.
+Repeat with a working provider response and confirm the error clears.
+
 QA impact 2026-08-13: Cursor prompt binding rejects a non-advertised model before the at-most-once
 dispatch commit and accepts the same identity when retried with the exact live ACP value. Reset for
 the direct and Goal command paths.

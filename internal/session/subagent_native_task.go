@@ -52,8 +52,11 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		return false, err
 	}
 	row := &stored
-	if row.Origin != store.SubagentOriginProviderNative {
+	if row.Origin != store.SubagentOriginProviderNative || ev.sequence < row.NativeResumeSeq {
 		return false, nil
+	}
+	if row.NativeResumeSeq > 0 && row.ParentTurnID == ev.ParentTurnID {
+		call.background, known = true, true
 	}
 	if !known && !nativeTaskActive(ev.Task) && !store.IsSubagentStatusTerminal(row.Status) {
 		return false, nil
@@ -65,14 +68,9 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 	}
 	row = resumedRow
 	if resumed {
-		call = s.rememberNativeCall(
-			parent,
-			row.ParentTurnID,
-			NativeSubagentEvent{
-				ProviderToolCallID: ev.ProviderToolCallID,
-				Background:         true,
-			},
-		)
+		call = s.rememberNativeCall(row, &ev)
+	} else if !call.acceptsResumedTask(row, &ev) {
+		return false, nil
 	}
 
 	// A frame of another turn is stale: it never touches a later turn's row.
@@ -80,19 +78,28 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		s.logger.DebugContext(ctx, "subagent.native_task_stale", "subagent_id", row.ID, "turn_id", ev.ParentTurnID)
 		return false, nil
 	}
-	if err := s.recordNativeUsage(ctx, row, &ev); err != nil {
+	return s.projectNativeTask(ctx, row, &ev, call.background)
+}
+
+func (s *subagentService) projectNativeTask(
+	ctx context.Context, row *store.SessionSubagent, ev *NativeSubagentEvent, background bool,
+) (bool, error) {
+	if row.Status == store.SubagentStatusInterrupted {
+		return false, s.recordInterruptedNativeUsage(ctx, row, ev)
+	}
+	if err := s.recordNativeUsage(ctx, row, ev); err != nil {
 		return false, err
 	}
 	status, terminal := nativeTaskOutcome(ev.Task)
 	switch {
 	case !terminal:
 		if !store.IsSubagentStatusTerminal(row.Status) {
-			s.queueProgress(row.WorkspaceID, parent, row.ID, ev.Task.Progress)
+			s.queueProgress(row.WorkspaceID, row.ParentSessionID, row.ID, ev.Task.Progress, ev.sequence)
 		}
 		return false, nil
 	case store.IsSubagentStatusTerminal(row.Status):
 		return false, s.enrichNativeResult(ctx, row, status, ev.Task, ev.At)
-	case !call.background:
+	case !background:
 		// A foreground call's own tool result carries its full outcome.
 		return false, nil
 	default:
@@ -155,11 +162,15 @@ func (s *subagentService) finalizeNativeTask(
 		ID: row.ID, Status: status, WorkState: store.SubagentWorkStateResultAvailable,
 		Result: result, Error: nativeTaskFailure(status, task), ResultTruncated: truncated, SettledAt: at,
 	})
-	if err != nil || !changed {
+	if err != nil {
 		return false, err
 	}
-	s.publishTerminal(ctx, &updated)
-	return true, s.settleParent(ctx, row.ParentSessionID)
+	if changed {
+		s.publishTerminal(ctx, &updated)
+		err = s.settleParent(ctx, updated.ParentSessionID)
+	}
+	*row = updated
+	return changed, err
 }
 
 // enrichNativeResult fills a settled native row's missing result from a later
@@ -196,10 +207,14 @@ func (s *subagentService) enrichNativeResult(
 		ParentTurnID: row.ParentTurnID, ProviderToolCallID: row.ProviderToolCallID, Status: status,
 		Result: text, Error: failure, ResultTruncated: truncated, At: at,
 	})
-	if err == nil && changed {
+	if err != nil {
+		return err
+	}
+	*row = updated
+	if changed {
 		s.publish(ctx, &updated)
 	}
-	return err
+	return nil
 }
 
 // nativeTaskFailure is a failed task's structured error, else its summary.
@@ -304,31 +319,11 @@ func (s *subagentService) dropNativeTasks(ctx context.Context, parent, turn stri
 	}
 }
 
-// nativeReplayCall is what one parent turn's committed events show about a
-// native call: whether it ran in the background, its launching call's terminal
-// tool result, and its compacted task observations in sequence order.
-type nativeReplayCall struct {
-	terminalAt time.Time
-	background bool
-	runID      string
-	result     *NativeSubagentEvent
-	tasks      []NativeSubagentEvent
-}
-
-// replayNativeTurn applies a parent turn's committed native evidence to that
-// turn's rows before recovery classifies them: the ledger commits before
-// projection, so a crash between them leaves the evidence only in the
-// transcript. It pages through the turn once for all rows and exhausts it
-// before applying anything. With toolResults, a foreground call's own tool
-// result settles its row first, as on the live path, so its full answer wins
-// over the shorter task summary; a task summary settles a foreground row only
-// when no tool result was committed, since none can arrive after the turn.
-func (s *subagentService) replayNativeTurn(
+// readNativeReplay exhausts the transcript once per group before any projection.
+// Recorder access can wait on stop finalization, which needs the parent lock.
+func (s *subagentService) readNativeReplay(
 	ctx context.Context, rows []store.SessionSubagent, toolResults bool,
-) error {
-	if len(rows) == 0 {
-		return nil
-	}
+) (map[string]*nativeReplayCall, error) {
 	parent, turn, workspace := rows[0].ParentSessionID, rows[0].ParentTurnID, rows[0].WorkspaceID
 	if !toolResults {
 		turn = ""
@@ -336,7 +331,7 @@ func (s *subagentService) replayNativeTurn(
 	calls := make(map[string]*nativeReplayCall, len(rows))
 	for i := range rows {
 		row := &rows[i]
-		calls[row.ProviderToolCallID] = &nativeReplayCall{}
+		calls[row.ProviderToolCallID] = newNativeReplayCall(row)
 	}
 	types := []string{acp.EventTypeNativeTask}
 	if toolResults {
@@ -346,7 +341,7 @@ func (s *subagentService) replayNativeTurn(
 	for {
 		events, err := s.runtime.NativeTurnEvents(ctx, parent, turn, types, after, nativeTaskReplayEventPage)
 		if err != nil {
-			return err
+			return nil, fmt.Errorf("session: read native replay for parent %q: %w", parent, err)
 		}
 		for _, stored := range events {
 			ev, ok, err := NativeSubagentEventFromStored(workspace, stored)
@@ -360,76 +355,85 @@ func (s *subagentService) replayNativeTurn(
 		}
 		next := events[len(events)-1].Sequence
 		if next <= after {
-			return fmt.Errorf("session: native task replay cursor did not advance past %d", after)
+			return nil, fmt.Errorf("session: native task replay cursor did not advance past %d", after)
 		}
 		after = next
 	}
-	var errs []error
-	for i := range rows {
-		row := &rows[i]
-		if err := s.replayNativeCall(ctx, row, calls[row.ProviderToolCallID]); err != nil {
-			errs = append(errs, fmt.Errorf("session: replay native row %s: %w", row.ID, err))
-		}
-	}
-	return errors.Join(errs...)
+	return calls, nil
 }
 
+func sameNativeReplayRow(current, listed *store.SessionSubagent) bool {
+	if current.Origin != store.SubagentOriginProviderNative || current.ParentSessionID != listed.ParentSessionID ||
+		current.ProviderToolCallID != listed.ProviderToolCallID || current.ParentTurnID != listed.ParentTurnID ||
+		current.Status != listed.Status || current.NativeResumeSeq != listed.NativeResumeSeq ||
+		current.NativeRunID() != listed.NativeRunID() {
+		return false
+	}
+	// A later run can finish with the same outcome. Unrelated progress edits do not change ownership.
+	if current.SettledAt == nil || listed.SettledAt == nil {
+		return current.SettledAt == listed.SettledAt
+	}
+	return current.SettledAt.Equal(*listed.SettledAt)
+}
+
+// A foreground tool result takes precedence over task summaries. Each write
+// returns the stored row, including a no-op, for the next observation and the
+// final interruption decision under the same parent lock.
 func (s *subagentService) replayNativeCall(
 	ctx context.Context, row *store.SessionSubagent, call *nativeReplayCall,
 ) error {
-	if call.result != nil {
-		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
-		if err != nil {
+	if call.result != nil && !store.IsSubagentStatusTerminal(row.Status) {
+		if _, err := s.finalizeNativeToolResult(ctx, row, *call.result, call.background); err != nil {
 			return err
-		}
-		if !store.IsSubagentStatusTerminal(current.Status) {
-			if _, err := s.finalizeNativeToolResult(ctx, &current, *call.result, call.background); err != nil {
-				return err
-			}
 		}
 	}
 	for _, ev := range call.tasks {
-		status, _ := nativeTaskOutcome(ev.Task)
-		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		active := nativeTaskActive(ev.Task)
-		if active {
-			var changed bool
-			current, changed, err = s.store.ResumeNativeSubagent(
-				ctx,
-				current.ID,
-				ev.ParentTurnID,
-				ev.Task.RunID,
-				ev.At,
-			)
-			if err != nil {
-				return err
-			}
-			if changed {
-				s.publish(ctx, &current)
-			}
-		}
-		if current.ParentTurnID != ev.ParentTurnID {
-			continue
-		}
-		if err := s.recordNativeUsage(ctx, &current, &ev); err != nil {
-			return err
-		}
-		if active {
-			continue
-		}
-		if store.IsSubagentStatusTerminal(current.Status) {
-			err = s.enrichNativeResult(ctx, &current, status, ev.Task, ev.At)
-		} else {
-			_, err = s.finalizeNativeTask(ctx, &current, status, ev.Task, ev.At)
-		}
-		if err != nil {
+		if err := s.replayNativeTask(ctx, row, &ev, call.resumeRunID); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *subagentService) replayNativeTask(
+	ctx context.Context, row *store.SessionSubagent, ev *NativeSubagentEvent, resumeRunID string,
+) error {
+	active := nativeTaskActive(ev.Task)
+	if active {
+		updated, changed, err := s.store.ResumeNativeSubagent(
+			ctx,
+			row.ID,
+			ev.ParentTurnID,
+			resumeRunID,
+			ev.sequence,
+			ev.At,
+		)
+		if err != nil {
+			return err
+		}
+		*row = updated
+		if changed {
+			s.publish(ctx, &updated)
+			s.runtime.PublishParent(ctx, updated.ParentSessionID)
+		}
+	}
+	// A stale provider run can fail the store's resume guard. Neither
+	// that frame nor its following summary may update an interrupted row.
+	if row.Status == store.SubagentStatusInterrupted || row.ParentTurnID != ev.ParentTurnID {
+		return nil
+	}
+	if err := s.recordNativeUsage(ctx, row, ev); err != nil || active {
+		return err
+	}
+	status, _ := nativeTaskOutcome(ev.Task)
+	if store.IsSubagentStatusTerminal(row.Status) {
+		return s.enrichNativeResult(ctx, row, status, ev.Task, ev.At)
+	}
+	_, err := s.finalizeNativeTask(ctx, row, status, ev.Task, ev.At)
+	return err
 }
 
 // groupNativeReplayRows preserves first-seen order, grouping result-only replay across turns.
@@ -461,15 +465,9 @@ func (s *subagentService) recoverNativeResults(ctx context.Context) error {
 	since := s.now().UTC().Add(-nativeTaskReplayResultSince)
 	var after store.NativeReplayCursor
 	for {
-		rows, err := s.store.ListNativeReplayCandidates(ctx, since, after, nativeTaskReplayRowPage)
+		rows, err := s.recoverNativeResultPage(ctx, since, after)
 		if err != nil {
 			return err
-		}
-		for _, turn := range groupNativeReplayRows(rows, false) {
-			unlock := s.lock(turn[0].ParentSessionID)
-			err := s.replayNativeTurn(ctx, turn, false)
-			unlock()
-			s.recoveryResult(ctx, turn[0].ParentSessionID, "native_result", err)
 		}
 		if len(rows) < nativeTaskReplayRowPage {
 			return nil

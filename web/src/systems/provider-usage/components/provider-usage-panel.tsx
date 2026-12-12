@@ -212,7 +212,7 @@ export function ProviderUsagePanel(props: ProviderUsagePanelProps) {
           {chrome === "popover" ? <PopoverTitle>{title}</PopoverTitle> : null}
           {freshness ? (
             <p data-slot="provider-usage-freshness" className="text-meta text-muted-foreground">
-              {freshness}
+              <bdi dir="ltr">{freshness}</bdi>
             </p>
           ) : pendingFirstRead ? (
             // Holds the freshness line's place so the header does not grow when it arrives.

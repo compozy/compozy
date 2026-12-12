@@ -69,3 +69,30 @@ qa-impact: 2026-11-13 window-tabs-split S10. The Window menu now follows `web/sr
 
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). The CompozyOS menu's settings group adds
 Settings → Shortcuts after Layouts. Earlier results above are history.
+
+### Go and Window menus
+
+Open Go by keyboard. Match each app glyph to the dock and confirm the item order, names and shortcuts still match the live commands. When all app commands are disabled for the same reason, verify the exact message appears once above the apps and each command has that accessible description. Confirm the palette and workspace picker stay separate. Reattach the shell or change availability while Go is open. For mixed availability, different reasons or a single app, check each unavailable command shows its own reason. Disabled commands must never run.
+
+Move across to Window and check unavailable commands on an empty desktop. Their reasons stay legible while activation remains disabled. Press Escape and repeat with reduced motion enabled.
+
+### Compact tray and recovery progress
+
+1. At 320, 390 and 640 CSS pixels, use a long project and worktree name with one desktop,
+   then seven. Enable provider usage and show a pending notification. While sessions resume,
+   check that the desktop indicator, All desktops, recovery progress, usage, bell and palette
+   each have a distinct target. Check the project menu still names the full destination.
+2. Move among desktops with the arrow keys. Shrink the window with a later desktop active.
+   Keep the focused or current indicator visible. Open each tray control with the keyboard,
+   dismiss it and check its focus return and active feedback.
+3. Tap the recovery progress. Read the current step and the explanation of when sending
+   resumes. Tap outside to dismiss it. Repeat with keyboard focus and Escape.
+4. Add a hosted computer, update offer and layout warning. When the row overflows, swipe it
+   and tab to the final control without moving the document or losing the warning. On macOS
+   keep the traffic lights clear and verify the empty bar still drags the window.
+5. Return to normal width and verify the full menu set, inline progress and desktop drop targets.
+6. At 640 and 1024 CSS pixels, select the fourth desktop with an update available. Pair
+   `compozy` with `feature/customer-support-workflows`. Check that the full project name
+   stays visible and the worktree truncates first. Repeat with two long names and verify
+   both remain identifiable. At 320 and 390 px, check that the names stack inside the focus
+   outline. The trigger's accessible name must include both full names at every width.

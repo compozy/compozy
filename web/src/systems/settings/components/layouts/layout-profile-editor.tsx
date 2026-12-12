@@ -59,10 +59,10 @@ export function LayoutProfileEditor({ editor, document, onClose }: LayoutProfile
 
   return (
     <div
-      className="flex flex-col overflow-hidden rounded-lg bg-card shadow-card"
+      className="@container/profile flex flex-col overflow-hidden rounded-lg bg-card shadow-card"
       data-testid="layout-profile-editor"
     >
-      <div className="grid gap-3.5 p-4 sm:grid-cols-2">
+      <div className="grid gap-3.5 p-4 @lg/profile:grid-cols-2">
         <ProfileField htmlFor="layout-profile-name" label="Name">
           <Input
             id="layout-profile-name"
@@ -109,7 +109,7 @@ export function LayoutProfileEditor({ editor, document, onClose }: LayoutProfile
             size="sm"
           />
         </ProfileField>
-        <ProfileField className="sm:col-span-2" label="When there is not enough room">
+        <ProfileField className="@lg/profile:col-span-2" label="When there is not enough room">
           <PillGroup
             aria-label="When there is not enough room"
             items={OVERFLOWS}

@@ -93,19 +93,22 @@ export function SessionEnvironmentField({
         <FieldDescription className="flex items-center gap-2" data-slot="session-environment-phase">
           <WorktreeStateChip state="pending" />
           <span className="font-mono text-mono-id text-subtle">{materialization?.phase ?? ""}</span>
-          <Button
-            data-testid="session-environment-cancel"
-            onClick={() => {
-              materialization?.cancel();
-              materialization?.recover();
-              onChange(value.kind === "new" ? (value.previous ?? { kind: "root" }) : value);
-            }}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            Cancel
-          </Button>
+          {/* The launch dialog owns Cancel once it holds the pending request. */}
+          {!disabled ? (
+            <Button
+              data-testid="session-environment-cancel"
+              onClick={() => {
+                materialization?.cancel();
+                materialization?.recover();
+                onChange(value.kind === "new" ? (value.previous ?? { kind: "root" }) : value);
+              }}
+              size="sm"
+              type="button"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+          ) : null}
         </FieldDescription>
       ) : null}
       {missing ? (

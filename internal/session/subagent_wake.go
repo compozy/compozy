@@ -140,12 +140,12 @@ func (s *subagentService) steerOutcome(ctx context.Context, id string, injected 
 		s.forgetSteer(id)
 		return nil
 	}
+	if wake.Route != store.SubagentWakeRouteSteer || wake.SteerRequeued {
+		return nil
+	}
 	s.forgetSteer(id)
 	if injected {
 		return s.settleWake(ctx, wake.ParentSessionID, id, false)
-	}
-	if wake.SteerRequeued {
-		return nil
 	}
 	if err := s.store.MarkWakeSteerRequeued(ctx, id); err != nil {
 		return err

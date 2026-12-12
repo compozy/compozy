@@ -23,6 +23,7 @@ import { expectFetchRequest, mockJsonResponse } from "@/test/fetch-test-utils";
 import { allModelsListOptions, type ProviderModelPayload } from "@/systems/model-catalog";
 import {
   clearActiveWorkspaceSelection,
+  focusUser,
   rehydrateActiveWorkspaceStore,
   setActiveWorkspaceId,
   workspacesListOptions,
@@ -30,6 +31,7 @@ import {
   type DataScope,
 } from "@/systems/workspace";
 import { rehydrateProfileViewStore, resetProfileViews, setProfileView } from "@/systems/profiles";
+import { sessionPanelKeys } from "@/systems/session-panels/lib/query-options";
 import { providerListOptions, type ProviderSummary } from "@/systems/providers";
 import { computerRegistryKeys } from "@/systems/computers";
 import { DEFAULT_COMPUTERS_LIST } from "@/systems/computers/mocks/handlers";
@@ -72,8 +74,10 @@ import { sessionScopedDetailOptions, sessionTranscriptOptions } from "../../lib/
 import { preloadSessionEntry } from "../../lib/session-entry-preload";
 import { sessionRowKey } from "../../lib/session-row-ref";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
+import { SessionListChildBranch } from "../session-list/session-list-child-branch";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
+import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { formatLaterReturn } from "../../lib/session-later";
@@ -182,16 +186,19 @@ function catalogModel(provider: string, id: string, displayName: string): Provid
   };
 }
 /** The rail lives in a session window whose composer has already read the runtime catalog. */
-function seedRuntimeCatalog(queryClient: QueryClient) {
-  queryClient.setQueryData(providerListOptions().queryKey, {
+function seedRuntimeCatalog(queryClient: QueryClient, computerId?: SessionPayload["computerId"]) {
+  queryClient.setQueryData(providerListOptions({ computerId }).queryKey, {
     providers: [catalogProvider("codex", "Codex"), catalogProvider("claude", "Claude Code")],
   });
-  queryClient.setQueryData(allModelsListOptions({ view: "all", includeStale: true }).queryKey, {
-    models: [
-      catalogModel("codex", "gpt-6.1-sol", "GPT-6.1 Sol"),
-      catalogModel("claude", "claude-opus-5-5", "Claude Opus 5.5"),
-    ],
-  });
+  queryClient.setQueryData(
+    allModelsListOptions({ view: "all", includeStale: true, computerId }).queryKey,
+    {
+      models: [
+        catalogModel("codex", "gpt-6.1-sol", "GPT-6.1 Sol"),
+        catalogModel("claude", "claude-opus-5-5", "Claude Opus 5.5"),
+      ],
+    }
+  );
 }
 function renderList(
   overrides: {
@@ -906,6 +913,39 @@ describe("SessionList selection", () => {
     expect(running).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("Should keep a keyboard menu on its own row and dismiss it when that row leaves", async () => {
+    const user = userEvent.setup();
+    const { update, actions } = renderList();
+    const first = screen.getByTestId("session-row-actions-running");
+    const second = screen.getByTestId("session-row-actions-stopped");
+    first.focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByTestId("session-row-archive-running")).toHaveTextContent(
+      "Stop and archive session"
+    );
+    expect(first).toHaveAttribute("aria-expanded", "true");
+    expect(second).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(first).toHaveFocus());
+    await user.click(second);
+    expect(await screen.findByTestId("session-row-archive-stopped")).toBeVisible();
+    expect(screen.queryByTestId("session-row-archive-running")).not.toBeInTheDocument();
+    update([
+      { ...sessions[0]!, name: "Updated neighbor" },
+      { ...sessions[1]!, state: "active" },
+      sessions[2]!,
+    ]);
+    expect(screen.getByTestId("session-row-archive-stopped")).toHaveTextContent(
+      "Stop and archive session"
+    );
+    update([sessions[0]!, sessions[2]!]);
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    expect(actions.onArchive).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("session-row-actions-running"));
+    await user.click(await screen.findByTestId("session-row-archive-running"));
+    expect(actions.onArchive).toHaveBeenCalledExactlyOnceWith(sessions[0]);
+  });
+
   it("offers stop and archive on a running session row in one action", async () => {
     const user = userEvent.setup();
     const { actions } = renderList();
@@ -1206,11 +1246,154 @@ describe("SessionList subagents", () => {
       expect(screen.getByRole("button", { name: "Show 3 more" })).toBeInTheDocument();
     });
 
+    it("Should retain both reveals when the same parent has different child lists", async () => {
+      const user = userEvent.setup();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      client.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
+      seedRuntimeCatalog(client);
+      const firstSix = parentWithChildren(6).slice(1);
+      const threads = ["viewed", "selected"].map(id => ({
+        id,
+        session: row("parent"),
+        childSessions: [...firstSix, row(id, { lineage: lineage("parent") })],
+      }));
+      const catalog = (reveal: boolean) => (
+        <QueryClientProvider client={client}>
+          <SessionListThreadCatalog
+            threads={threads}
+            collapsedThreads={new Set<string>()}
+            currentSessionId={reveal ? "viewed" : undefined}
+            selectedIds={reveal ? new Set(["selected"]) : undefined}
+          >
+            {threads.map(({ id, session, childSessions }) => (
+              <SessionListChildBranch
+                key={id}
+                session={session}
+                childSessions={childSessions}
+                childRow={child => <span key={child.id}>{child.id}</span>}
+                testIdPrefix={id}
+              />
+            ))}
+          </SessionListThreadCatalog>
+        </QueryClientProvider>
+      );
+
+      const { rerender } = render(catalog(true));
+      expect(screen.getByText("viewed")).toBeVisible();
+      expect(screen.getByText("selected")).toBeVisible();
+      rerender(catalog(false));
+      expect(screen.getByText("viewed")).toBeVisible();
+      expect(screen.getByText("selected")).toBeVisible();
+
+      await user.click(screen.getByTestId("viewed-children-more-parent"));
+      expect(screen.queryByText("viewed")).toBeNull();
+      expect(screen.queryByText("selected")).toBeNull();
+      expect(screen.getAllByRole("button", { name: "Show 1 more" })).toHaveLength(2);
+    });
+
     it("Should show no control while every child fits under the cap", () => {
       renderList({ sessions: parentWithChildren(6) });
 
       expect(childRowIds()).toHaveLength(6);
       expect(screen.queryByTestId("session-sidebar-children-more-parent")).toBeNull();
+    });
+
+    it("Should subscribe to a capped group's owner only while its children are shown", async () => {
+      const user = userEvent.setup();
+      const owner = { profile_id: "design", profile_name: "design" };
+      const items = parentWithChildren(8, { 7: owner, 8: owner });
+      const { queryClient, update } = renderList({ sessions: items });
+      const queryKey = agentsListOptions(items[7]!.workspace_id, "design").queryKey;
+      const catalog = () => queryClient.getQueryCache().find({ queryKey, exact: true });
+      expect(catalog()).toBeUndefined();
+
+      await user.click(screen.getByRole("button", { name: "Show 2 more" }));
+      expect(childRowIds()).toHaveLength(8);
+      expect(catalog()?.getObserversCount()).toBe(1);
+      act(() => {
+        queryClient.setQueryData(queryKey, [
+          { ...primaryAgentFixture, name: items[7]!.agent_name, label: "Design lead" },
+        ]);
+      });
+      const seventh = () => screen.getByTestId("session-sidebar-session-child-7");
+      await waitFor(() => expect(seventh()).toHaveAccessibleName(/Design lead/));
+      await user.click(screen.getByRole("button", { name: "Show less" }));
+      expect(catalog()?.getObserversCount()).toBe(0);
+
+      update(items, view, "child-7");
+      expect(seventh()).toHaveAccessibleName(/Design lead/);
+      update(items, view, "parent");
+      expect(seventh()).toHaveAccessibleName(/Design lead/);
+      expect(catalog()?.getObserversCount()).toBe(1);
+      expect(childRowIds()).toHaveLength(7);
+    });
+
+    it("Should defer an open nested branch until its parent passes the cap", async () => {
+      const user = userEvent.setup();
+      const helper = row("helper", {
+        lineage: { ...lineage("child-7"), root_session_id: "parent", spawn_depth: 2 },
+        annotation: { namespace: "swarm", key: "sw_1", kind: "helper", name: "helper", fold: true },
+        profile_name: "design",
+      });
+      const { queryClient } = renderList({
+        sessions: [...parentWithChildren(7), helper],
+        view: { ...view, openThreadIds: ["parent", "child-7"] },
+      });
+      const queryKey = agentsListOptions(helper.workspace_id, helper.profile_name).queryKey;
+      expect(queryClient.getQueryState(queryKey)).toBeUndefined();
+      expect(screen.queryByTestId("session-sidebar-session-helper")).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Show 1 more" }));
+      expect(screen.getByTestId("session-sidebar-session-helper")).toBeVisible();
+      expect(queryClient.getQueryCache().find({ queryKey })?.getObserversCount()).toBe(1);
+    });
+
+    it("Should keep the expanded branch and its keyboard menu when annotations change", async () => {
+      const user = userEvent.setup();
+      const items = parentWithChildren(8);
+      const { queryClient, update } = renderList({ sessions: items });
+      const parent = items[0]!;
+      const panelKey = sessionPanelKeys.list({
+        workspaceId: parent.workspace_id!,
+        sessionId: parent.id,
+        profile: parent.profile_name,
+      });
+      queryClient.setQueryData(panelKey, {
+        panels: [
+          {
+            extension: "swarm",
+            id: "members",
+            icon: "puzzle",
+            title: "Members",
+            healthy: true,
+            badge: { count: 2, tone: "attention" },
+          },
+        ],
+      });
+      await user.click(screen.getByRole("button", { name: "Show 2 more" }));
+      const trigger = screen.getByTestId("session-row-actions-child-8");
+      trigger.focus();
+      await user.keyboard("{Enter}");
+      expect(await screen.findByTestId("session-row-archive-child-8")).toBeVisible();
+
+      update([
+        {
+          ...parent,
+          annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
+          annotated: { total: 8, needs_you: 0, waiting: 0, working: 0 },
+        },
+        ...items.slice(1),
+      ]);
+      expect(screen.getByTestId("session-sidebar-thread-toggle-parent")).toHaveAttribute(
+        "aria-label",
+        "Toggle 8 members · 2 need you"
+      );
+      expect(screen.getByTestId("session-row-archive-child-8")).toBeVisible();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(trigger).toHaveFocus());
+      update(items);
+      expect(trigger).toHaveFocus();
+      expect(childRowIds()).toHaveLength(8);
+      expect(queryClient.getQueryCache().find({ queryKey: panelKey })?.getObserversCount()).toBe(0);
     });
 
     // Invariant (#1732): children that need you or are running lead the open list in their list
@@ -3667,6 +3850,22 @@ describe("SessionList provider marks", () => {
   });
   const rowButton = (id: string) => screen.getByTestId(`session-sidebar-session-${id}`);
 
+  it("Should share runtime observers and skip session panels for ordinary rows", () => {
+    const items = Array.from({ length: 24 }, (_, index) =>
+      row(`ordinary-${index}`, { runtime: runtime("codex", "gpt-6.1-sol") })
+    );
+    const { queryClient } = renderList({ sessions: items });
+    expect(rowButton("ordinary-23")).toBeInTheDocument();
+    const cache = queryClient.getQueryCache();
+    const subscriptions = (queryKey: readonly unknown[]) =>
+      cache.find({ queryKey, exact: true })?.getObserversCount();
+    expect(subscriptions(providerListOptions().queryKey)).toBe(1);
+    expect(subscriptions(allModelsListOptions({ view: "all", includeStale: true }).queryKey)).toBe(
+      1
+    );
+    expect(cache.findAll({ queryKey: sessionPanelKeys.all })).toHaveLength(0);
+  });
+
   it("names root and nested rows and identifies an unselected runtime", () => {
     renderList({
       sessions: [
@@ -3768,6 +3967,54 @@ describe("SessionList provider marks", () => {
     await waitFor(() => expect(rowButton("fresh")).toHaveAccessibleName(/Codex · GPT-6\.1 Sol/));
     expect(rowButton("selected")).toHaveAccessibleName(/Claude Code · Claude Opus 5.5/);
   });
+
+  it.each([undefined, "cmp_remote"] as const)(
+    "Should keep User defaults and labels separate from the last project on computer %s",
+    async computerId => {
+      await rehydrateActiveWorkspaceStore();
+      setActiveWorkspaceId("ws-project");
+      focusUser();
+      try {
+        const { queryClient, update } = renderList({ sessions: [] });
+        const fresh = row("fresh", {
+          scope: "user",
+          workspace_id: undefined,
+          workspace_path: undefined,
+          profile_name: "marketing",
+          computerId,
+          runtime: { status: "unbound", selection_revision: 0 },
+        });
+        if (computerId) seedRuntimeCatalog(queryClient, computerId);
+        const agent = (label: string, provider: string, model: string) => ({
+          ...primaryAgentFixture,
+          name: fresh.agent_name,
+          label,
+          effective_runtime: {
+            provider,
+            model,
+            sources: { provider: "project_default", model: "provider_default" },
+          },
+        });
+        queryClient.setQueryData(
+          agentsListOptions("ws-project", "marketing", computerId).queryKey,
+          [agent("Project agent", "claude", "claude-opus-5-5")]
+        );
+        queryClient.setQueryData(agentsListOptions(null, "marketing", computerId).queryKey, [
+          agent("User agent", "codex", "gpt-6.1-sol"),
+        ]);
+        update([
+          fresh,
+          { ...fresh, id: "project", scope: "workspace", workspace_id: "ws-project" },
+        ]);
+        expect(rowButton("fresh")).toHaveAccessibleName(/Codex · GPT-6\.1 Sol User agent/);
+        expect(rowButton("project")).toHaveAccessibleName(
+          /Claude Code · Claude Opus 5\.5 Project agent/
+        );
+      } finally {
+        act(() => clearActiveWorkspaceSelection());
+      }
+    }
+  );
 
   // Invariant: every child retains its runtime and agent, even when they match its root.
   it("shows a child's runtime even when it repeats its root", () => {
@@ -4253,10 +4500,16 @@ describe("SessionList folders and manual order", () => {
     act(() => alpha.focus());
     expect(alpha).toHaveFocus();
     expect(alpha).toHaveAccessibleName(/1 session working/);
-    await user.click(screen.getByTestId("session-sidebar-folder-fb-toggle"));
-    expect(
-      within(screen.getByTestId("session-sidebar-folder-fb-toggle")).queryByRole("img")
-    ).not.toBeInTheDocument();
+    const beta = screen.getByTestId("session-sidebar-folder-fb-toggle");
+    await user.click(beta);
+    expect(within(beta).queryByRole("img")).not.toBeInTheDocument();
+
+    // Folds persist across mounts. Expanding the folder returns the signal to its row.
+    await user.click(beta);
+    await user.click(alpha);
+    expect(alpha).toHaveAttribute("aria-expanded", "true");
+    expect(within(alpha).queryByRole("img", working)).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-f1")).toBeInTheDocument();
   });
 
   // Invariant (#1926): a collapsed paged folder loads its count only, so its leading
@@ -4350,11 +4603,17 @@ describe("SessionList folders and manual order", () => {
     renderList({ sessions: rows, view: { ...view, sort: "manual", layout: fakeLayout() } });
     const alpha = screen.getByTestId("session-sidebar-folder-fa-toggle");
 
+    expect(alpha).toHaveAttribute("aria-expanded", "true");
     await user.click(alpha);
     expect(alpha).toHaveAttribute("aria-expanded", "false");
     const leading = alpha.firstElementChild as HTMLElement;
     const both = within(leading).getByRole("img", { name: "1 needs you, 1 session working" });
     expect(leading.querySelector("[data-slot='session-folder-needs-you']")).toContainElement(both);
+
+    await user.click(alpha);
+    expect(alpha).toHaveAttribute("aria-expanded", "true");
+    expect(both).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-session-f2")).toBeInTheDocument();
   });
 
   // Invariant (#1926): a collapsed paged folder takes its needs-you glyph from the daemon's

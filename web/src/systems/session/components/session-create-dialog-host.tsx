@@ -80,7 +80,7 @@ export function SessionCreateDialogHost({
               autoLoading={sessionCreate.autoLoading}
               autoResolution={sessionCreate.autoResolution}
               computers={sessionCreate.computers}
-              disabled={sessionCreate.isSubmitting}
+              disabled={sessionCreate.isSubmitting || sessionCreate.isAwaitingEnvironment}
               hideWhenSingleComputer
               loadBalancingEnabled={sessionCreate.loadBalancingEnabled}
               localComputer={sessionCreate.localComputer}

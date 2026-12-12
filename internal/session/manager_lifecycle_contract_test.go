@@ -1202,6 +1202,13 @@ func TestStopRequiresVerifiedProcessExit(t *testing.T) {
 
 // TestSharedSessionStopOperation verifies durable stop intent and shared recovery settlement.
 func TestSharedSessionStopOperation(t *testing.T) {
+	if os.Getenv("COMPOZY_TEST_LATE_ACP_CHILD") == "1" {
+		// This child must stay alive until the manager terminates it.
+		timer := time.NewTimer(30 * time.Second)
+		defer timer.Stop()
+		<-timer.C
+		return
+	}
 	// Invariant: failed activation cannot roll back an admitted Stop. Owner: Manager startup/Stop lifecycle.
 	t.Run("Should converge Stop during failed activation persistence", func(t *testing.T) {
 		t.Parallel()
@@ -3286,15 +3293,28 @@ func TestSharedSessionStopOperation(t *testing.T) {
 		}
 		home := t.TempDir()
 		ready, childFile := filepath.Join(home, "ready"), filepath.Join(home, "child")
+		// Darwin can omit the environment of platform tools like /bin/sleep.
+		// Use an application process so ACP ownership must be proved from
+		// the same four inherited markers as in production.
+		childExecutable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
 		// Keep the launcher context active until cleanup calls Wait.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), testutil.Scaled(t, 5*time.Second))
 		t.Cleanup(cancel)
 		cmd := exec.CommandContext(ctx, "sh", "-c", `
-			trap 'sleep 30 & printf "%s\n" "$!" > "$2"; exit 0' TERM
+			trap '"$3" -test.run=^TestSharedSessionStopOperation$ & printf "%s\n" "$!" > "$2"; exit 0' TERM
 			: > "$1"
-			while :; do sleep 1; done`, "launcher", ready, childFile)
-		cmd.Env = append(os.Environ(), "COMPOZY_HOME="+home, "COMPOZY_SESSION_ID=sess-late-child",
-			"COMPOZY_PROFILE_ID=profile-late-child", "COMPOZY_WORKSPACE_ID=ws-late-child")
+			while :; do sleep 1; done`, "launcher", ready, childFile, childExecutable)
+		cmd.Env = append(
+			os.Environ(),
+			"COMPOZY_TEST_LATE_ACP_CHILD=1",
+			"COMPOZY_HOME="+home,
+			"COMPOZY_SESSION_ID=sess-late-child",
+			"COMPOZY_PROFILE_ID=profile-late-child",
+			"COMPOZY_WORKSPACE_ID=ws-late-child",
+		)
 		procutil.ConfigureCommandProcessGroup(cmd)
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)

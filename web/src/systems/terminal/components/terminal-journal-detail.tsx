@@ -79,7 +79,7 @@ export function TerminalJournalDetail({
     >
       <div
         aria-label="Command record details"
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto focus-visible:outline-none"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto wrap-anywhere focus-visible:shadow-focus-inset focus-visible:outline-none"
         data-testid="terminal-journal-detail"
         onKeyDown={event => {
           if (event.key !== "Escape") return;
@@ -91,7 +91,7 @@ export function TerminalJournalDetail({
         tabIndex={-1}
       >
         <div className="flex flex-col gap-2 px-4 py-3.5">
-          <div className="rounded-xs bg-chat-fill-code px-2.5 py-2 font-mono text-form-input break-all whitespace-pre-wrap text-fg">
+          <div className="rounded-xs bg-chat-fill-code px-2.5 py-2 font-mono text-form-input wrap-anywhere whitespace-pre-wrap text-fg">
             {entry.command}
           </div>
           {entry.terminal_id ? <MonoId size="sm" value={entry.terminal_id} /> : null}
@@ -117,7 +117,7 @@ export function TerminalJournalDetail({
 
         <TerminalJournalOutput outputBytes={entry.output_bytes} truncated={entry.truncated} />
 
-        <div className="flex gap-1.75 px-4 pb-4.5">
+        <div className="flex flex-wrap gap-1.75 px-4 pb-4.5">
           <Button
             data-testid="terminal-journal-copy-command"
             onClick={() => {

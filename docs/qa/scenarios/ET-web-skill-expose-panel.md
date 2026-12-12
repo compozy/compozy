@@ -32,3 +32,7 @@ card at all — absent, not disabled.
 Covers UT-072, UT-073, E2E-010, E2E-011.
 
 QA plan 2026-08-25 (skill sources cycle): re-pointed from the `J-layer-profile-resources` placeholder to `J-share-skills-with-other-tools`. Entry points now use the real routes — the installed detail is `/marketplace/skills/$entryId`, not a singular `skill` segment. Stable selectors exist for this walk (`skill-exposures-card`, `skill-expose-panel` plus its `-row-{target}`, `-row-{target}-expose-again`, `-row-{target}-unexpose`, `-result-{target}`, `-failure` children, and `skill-expose-target-picker-{trigger|option-{slug}|confirm|none}`), so the browser pass asserts on them rather than on copy. Charter: `CH-skill-expose-web-repair`.
+
+### Compact targets
+
+Open the target picker at 320px. Read the runtime name and hint, select two targets, and inspect a broken link, a foreign conflict and a partial failure. Verify the full path and result remain visible while repair and removal actions wrap below them.
