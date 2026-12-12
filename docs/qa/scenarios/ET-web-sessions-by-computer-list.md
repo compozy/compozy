@@ -36,6 +36,10 @@ Start with one empty remote computer and a new window.
 14. Search for a loaded offline row. Confirm the list identifies matches from before the computer went offline.
 15. Select a session in the scoped window. Switch to Kanban, then to List.
 16. Confirm the window keeps its computer scope and accepts changes to **Group by**.
+17. Narrow the window to 320 px and search the computer picker for an offline computer.
+    Read its full name and last-seen time. Focus **Reconnect** and press Enter.
+    Confirm the picker stays open and the selected scope stays unchanged.
+    Press Escape and reopen the picker. Check that the search is empty and all counts return.
 
 Walk remote folder ownership in `ET-web-session-folders-manual-order`.
 Walk disconnect and reconnect in `RT-sessions-by-computer-states`.

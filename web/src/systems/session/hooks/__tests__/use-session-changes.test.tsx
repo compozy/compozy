@@ -1,5 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createAtom } from "@xstate/store";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiffViewerHandle } from "@compozy/ui";
 
 import { SessionChangedFilesRowView } from "@/components/assistant-ui/session-changed-files-row";
+import type { SessionChangedFilesRow } from "@/components/assistant-ui/session-timeline.logic";
 import { filesAppRequestTarget } from "@/systems/files";
 import { OsShellContext, type OsShellHandle } from "@/systems/os";
 
@@ -315,6 +325,57 @@ describe("useSessionChanges", () => {
 });
 
 describe("changed-file routing", () => {
+  it("Should distinguish matching filenames and target the correct list in each window", async () => {
+    const user = userEvent.setup();
+    const onOpenFile = vi.fn();
+    const name = "session-environment-materialization.integration.test.tsx";
+    const row: SessionChangedFilesRow = {
+      kind: "changed-files",
+      id: "turn-1",
+      expanded: true,
+      additions: 12,
+      deletions: 2,
+      files: [
+        { path: `session/${name}`, additions: 1, deletions: 0 },
+        { path: `worktree/${name}`, additions: 4, deletions: 2 },
+        ...Array.from({ length: 7 }, (_, index) => ({
+          path: `file-${index}.ts`,
+          additions: 1,
+          deletions: 0,
+        })),
+      ],
+    };
+    render(
+      <>
+        <SessionChangedFilesRowView row={row} onToggle={vi.fn()} onOpenFile={onOpenFile} />
+        <SessionChangedFilesRowView row={row} onToggle={vi.fn()} />
+      </>
+    );
+
+    const windows = screen.getAllByTestId("changed-files-row");
+    for (const rollup of windows) {
+      const view = within(rollup);
+      const trigger = view.getByRole("button", { name: /Edited 9 files/ });
+      const list = view.getByTestId("changed-files-list");
+      expect(document.getElementById(trigger.getAttribute("aria-controls")!)).toBe(list);
+      const rows = view.getAllByTestId("changed-file-row");
+      expect(rows).toHaveLength(8);
+      expect(rows[0]).toHaveTextContent(`session/${name}`);
+      expect(rows[1]).toHaveTextContent(`worktree/${name}`);
+      expect(view.getByText("+1 more")).toBeVisible();
+    }
+    const first = within(windows[0]!);
+    const session = first.getByRole("button", { name: `Review changes in ${name} (session/)` });
+    const worktree = first.getByRole("button", { name: `Review changes in ${name} (worktree/)` });
+    expect(worktree).toHaveAccessibleDescription(/\+4\s*−2/);
+    session.focus();
+    await user.tab();
+    expect(worktree).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onOpenFile).toHaveBeenCalledWith(`worktree/${name}`);
+    expect(within(windows[1]!).getAllByRole("button")).toHaveLength(1);
+  });
+
   // UT-053. Invariant: a turn's changed-file row opens Changes focused on a listed file, and
   // falls back to the project's Files window at the path when the summary doesn't list it.
   it("Should focus a listed file in Changes and open the Files window for an unlisted one", async () => {

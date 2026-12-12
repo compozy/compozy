@@ -1,5 +1,5 @@
 import { ChevronDown, Plus } from "@compozy/ui/icons";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Button,
@@ -15,6 +15,7 @@ import {
 
 import type { ComputerFixture, LocalComputerFixture } from "../mocks/remote-computers-fixtures";
 import { RunOnComputerItem } from "./run-on-picker-item";
+import { handlePickerButtonKeyDown, isTypeAheadKey } from "./run-on-picker-keys";
 import {
   RunOnDefaultGroup,
   RunOnTriggerInner,
@@ -56,7 +57,7 @@ export interface RunOnPickerProps {
   /** Opens the menu initially (for prototype states). */
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Forces the inline Reconnect pill visible on a specific offline computer (for review states). */
+  /** Emphasizes the inline Reconnect button on a specific offline computer (for review states). */
   highlightedReconnectId?: string;
   /** IDs of offline computers currently attempting an inline reconnect. */
   reconnectingIds?: readonly string[];
@@ -71,14 +72,10 @@ export interface RunOnPickerProps {
 const TRIGGER_CLASS = {
   field: "",
   compact:
-    "h-7 w-auto min-w-0 gap-1.5 rounded-md border-line bg-surface-2/70 px-2.5 py-0 text-eyebrow hover:bg-surface-2 [&>svg:last-child]:hidden",
+    "group/computer-picker h-7 w-auto max-w-full min-w-0 gap-1.5 rounded-md border-line bg-surface-2/70 px-2.5 py-0 text-eyebrow hover:bg-surface-2 [&>svg:last-child]:hidden",
   inline:
-    "inline-flex h-auto w-auto min-w-0 gap-1 rounded-sm border-transparent bg-transparent px-1 py-0.5 text-form-hint shadow-none hover:bg-surface-2 [&>svg:last-child]:hidden",
+    "group/computer-picker inline-flex h-auto w-auto max-w-full min-w-0 gap-1 rounded-sm border-transparent bg-transparent px-1 py-0.5 text-form-hint shadow-none hover:bg-surface-2 [&>svg:last-child]:hidden",
 };
-
-function isTypeAheadKey(event: KeyboardEvent) {
-  return event.key.trim().length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
-}
 
 function RemoteComputerOptions({
   computers,
@@ -240,7 +237,7 @@ export function RunOnPicker({
     return (
       <span
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-md border border-line bg-surface-2/60 text-small-body text-fg",
+          "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border border-line bg-surface-2/60 text-small-body text-fg",
           variant === "compact" ? "h-7 px-2.5 text-eyebrow" : "h-input px-3",
           className
         )}
@@ -292,17 +289,21 @@ export function RunOnPicker({
           showRunOnLabel={showRunOnLabel}
         />
         {showRunOnLabel ? (
-          <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+          <ChevronDown
+            aria-hidden="true"
+            className="size-3 shrink-0 text-subtle transition-transform duration-base ease-out group-aria-expanded/computer-picker:rotate-180 motion-reduce:transition-none"
+          />
         ) : null}
       </CommandSelectTrigger>
 
       <CommandSelectShell
         align="start"
         className={cn(
-          "flex max-h-[min(28rem,calc(var(--available-height,24rem)-0.5rem))] w-80 max-w-[min(22rem,calc(100vw-2rem))] flex-col overflow-hidden border border-line-strong bg-popover p-0 shadow-overlay",
+          "flex max-h-[min(28rem,calc(var(--available-height,24rem)-0.5rem))] w-80 min-w-0 max-w-[calc(100vw-2rem)] flex-col overflow-hidden border border-line-strong bg-popover p-0 shadow-overlay",
           defaultOpen && "opacity-100! animate-none! transition-none!"
         )}
         commandProps={{
+          label: "Search computers",
           className: "flex max-h-full min-h-0 flex-1 flex-col overflow-hidden bg-popover",
         }}
         inputPlaceholder="Search computers…"
@@ -314,6 +315,7 @@ export function RunOnPicker({
         side="bottom"
       >
         <CommandList
+          onKeyDown={handlePickerButtonKeyDown}
           className="min-h-0 max-h-[min(22.5rem,calc(var(--available-height,24rem)-5.5rem))] flex-1 overflow-y-auto bg-popover"
           ref={listRef}
         >
@@ -347,6 +349,7 @@ export function RunOnPicker({
             <Button
               className="h-8 w-full justify-start gap-2 px-2.5 text-small-body font-normal text-muted-foreground hover:text-fg"
               data-testid={`${testId}-add-computer`}
+              onKeyDown={handlePickerButtonKeyDown}
               onClick={() => {
                 changeOpen(false);
                 onAddComputer();

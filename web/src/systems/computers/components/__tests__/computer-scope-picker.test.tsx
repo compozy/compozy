@@ -3,7 +3,7 @@
 //            marks an active one-computer scope with border-brand-dim (R21); supports searching
 //            at scale (C6) and selecting All computers, This computer, or any remote computer.
 // Owning layer: component (systems/computers/components)
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -30,6 +30,39 @@ describe("ComputerScopePicker (T-F8)", () => {
       />
     );
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("Should reconnect with Enter without selecting a scope and clear search on dismissal", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onReconnect = vi.fn();
+    render(
+      <ComputerScopePicker
+        computers={[DEVBOX, WORKSTATION]}
+        countsByComputer={new Map()}
+        defaultOpen
+        local={LOCAL_COMPUTER}
+        onChange={onChange}
+        onReconnect={onReconnect}
+        value="all"
+      />
+    );
+
+    const search = screen.getByRole("combobox", { name: "Search computers" });
+    await user.type(search, "workstation");
+    expect(screen.queryByTestId("computer-scope-item-cmp_devbox")).not.toBeInTheDocument();
+    const reconnect = screen.getByRole("button", { name: "Reconnect" });
+    reconnect.focus();
+    await user.keyboard("{Enter}");
+    expect(onReconnect).toHaveBeenCalledWith("cmp_ws");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(search).toHaveValue("workstation");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(search).not.toBeInTheDocument());
+    await user.click(screen.getByTestId("computer-scope-trigger"));
+    expect(await screen.findByRole("combobox", { name: "Search computers" })).toHaveValue("");
+    expect(screen.getByTestId("computer-scope-item-cmp_devbox")).toBeInTheDocument();
   });
 
   it("Should display facet counts, active-scope border, offline indicator, and emit selection", async () => {

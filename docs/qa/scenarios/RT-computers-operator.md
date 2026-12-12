@@ -47,6 +47,11 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 17. With remote access off, unlink this computer from another device.
     Before scheduled revalidation, turn on **Remote access**.
     Confirm the daemon clears the old link and Settings links the computer again.
+18. In a narrow **Settings → Computers** pane, expand routes and then **Permissions** with the keyboard.
+    Confirm full addresses, identity warnings, grant states and the device scope note remain readable.
+19. Open **Run on** with Auto resolved and a plan-limited computer in the list.
+    Verify the resolved name and selected checkmark. Focus **Upgrade** and press Enter.
+    Confirm the upgrade action starts and the execution target stays unchanged.
 
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
