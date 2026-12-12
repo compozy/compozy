@@ -1,5 +1,5 @@
 import { GitBranchIcon, GitPullRequestIcon } from "@compozy/ui/icons";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import {
   Button,
@@ -62,6 +62,7 @@ export function WorktreePrDialog({
   submittingKey,
   onSubmit,
 }: WorktreePrDialogProps) {
+  const fieldId = useId();
   const model = toWorktreePrDialogModel(ladder);
   const [title, setTitle] = useState(prefill?.title ?? "");
   const [body, setBody] = useState(prefill?.body ?? "");
@@ -79,7 +80,7 @@ export function WorktreePrDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
-        className={`${showBody ? "grid-rows-[auto_minmax(0,1fr)_auto]" : "grid-rows-[auto_auto]"} ${dialogShellClass("sm")}`}
+        className={`${showBody ? "grid-rows-[auto_minmax(6rem,1fr)_auto]" : "grid-rows-[auto_auto]"} ${dialogShellClass("sm")} overflow-y-auto overscroll-contain`}
         data-blocked={model.blockedReason ? "" : undefined}
         data-mode={model.mode}
         data-slot="worktree-pr-dialog"
@@ -98,10 +99,10 @@ export function WorktreePrDialog({
             {model.mode === "create" ? (
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="worktree-pr-title">Title</FieldLabel>
+                  <FieldLabel htmlFor={`${fieldId}-title`}>Title</FieldLabel>
                   <Input
                     disabled={Boolean(submittingKey)}
-                    id="worktree-pr-title"
+                    id={`${fieldId}-title`}
                     maxLength={300}
                     onChange={event => setTitle(event.target.value)}
                     placeholder="Title"
@@ -109,10 +110,10 @@ export function WorktreePrDialog({
                   />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="worktree-pr-body">Description</FieldLabel>
+                  <FieldLabel htmlFor={`${fieldId}-body`}>Description</FieldLabel>
                   <Textarea
                     disabled={Boolean(submittingKey)}
-                    id="worktree-pr-body"
+                    id={`${fieldId}-body`}
                     onChange={event => setBody(event.target.value)}
                     placeholder="Description"
                     rows={5}
@@ -132,11 +133,11 @@ export function WorktreePrDialog({
           </EntityDialogBody>
         ) : null}
         <DialogFooter
-          className="min-h-editor-footer items-center gap-3 max-[760px]:flex-col max-[760px]:items-stretch"
+          className="min-h-editor-footer flex-wrap items-center gap-3 max-[760px]:flex-col max-[760px]:items-stretch"
           variant="ruled"
         >
           <span
-            className="mr-auto flex min-w-0 items-center gap-1.5 overflow-hidden [&_svg]:size-3 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+            className="me-auto flex min-w-0 max-w-full flex-wrap items-center gap-1.5 wrap-anywhere [&_[data-slot=mono-id]]:max-w-full [&_[data-slot=mono-id-value]]:whitespace-normal [&_[data-slot=mono-id-value]]:wrap-anywhere [&_svg]:size-3 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
             data-slot="worktree-pr-base"
           >
             <GitBranchIcon aria-hidden="true" />
@@ -146,7 +147,7 @@ export function WorktreePrDialog({
                 <span aria-hidden="true" className="shrink-0 text-faint">
                   →
                 </span>
-                <span data-slot="worktree-pr-base-target">
+                <span className="min-w-0 max-w-full" data-slot="worktree-pr-base-target">
                   <MonoId copy={false} preserveCase size="sm" value={ladder.base} />
                 </span>
               </>

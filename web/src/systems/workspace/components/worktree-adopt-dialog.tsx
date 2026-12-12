@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { ShieldAlert } from "@compozy/ui/icons";
 
 import {
@@ -41,13 +42,14 @@ export function WorktreeAdoptDialog({
   isAdopting,
   onConfirm,
 }: WorktreeAdoptDialogProps) {
+  const refusalId = useId();
   if (refusal) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
-          aria-describedby="worktree-adopt-refusal-reason"
-          aria-labelledby="worktree-adopt-refusal-title"
-          className="sm:max-w-md"
+          aria-describedby={`${refusalId}-reason`}
+          aria-labelledby={`${refusalId}-title`}
+          className="max-h-[calc(100%-2rem)] auto-rows-max overflow-y-auto overscroll-contain wrap-anywhere sm:max-w-md"
           data-testid="worktree-adopt-refusal"
           role="alertdialog"
           showCloseButton={false}
@@ -55,7 +57,7 @@ export function WorktreeAdoptDialog({
         >
           <DialogHeader variant="ruled">
             <Eyebrow className="text-warning">Adoption blocked</Eyebrow>
-            <DialogTitle id="worktree-adopt-refusal-title">
+            <DialogTitle id={`${refusalId}-title`}>
               {discovered ? `${discovered.name} cannot be adopted` : "Adoption blocked"}
             </DialogTitle>
           </DialogHeader>
@@ -63,7 +65,7 @@ export function WorktreeAdoptDialog({
             <Alert variant="destructive">
               <AlertDescription
                 data-testid="worktree-adopt-refusal-reason"
-                id="worktree-adopt-refusal-reason"
+                id={`${refusalId}-reason`}
               >
                 {refusal.message}
               </AlertDescription>
@@ -93,12 +95,17 @@ export function WorktreeAdoptDialog({
             data-testid="worktree-adopt-target"
             className="flex min-w-0 flex-col gap-1 rounded-lg bg-card p-3 shadow-card"
           >
-            <span className="min-w-0 truncate text-body font-medium text-fg">
+            <span className="min-w-0 wrap-anywhere text-body font-medium text-fg">
               {discovered.name}
             </span>
-            <MonoId className="w-full" value={discovered.branch} preserveCase size="sm" />
+            <MonoId
+              className="w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
+              value={discovered.branch}
+              preserveCase
+              size="sm"
+            />
             {/* Discovered externals keep their foreign path after adoption. */}
-            <WorktreePath className="w-full" path={discovered.path} />
+            <WorktreePath wrap path={discovered.path} />
           </div>
         ) : null
       }
