@@ -163,7 +163,7 @@ export function WorktreePrDialog({
               ) : null}
             </span>
           </span>
-          <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 max-[760px]:[&_button]:min-h-(--height-button-cta-lg) max-[760px]:[&_[data-slot=split-button-trigger]]:min-w-(--height-button-cta-lg)">
+          <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 max-[760px]:[&_button]:min-h-button-cta-lg max-[760px]:[&_[data-slot=split-button-trigger]]:min-w-(--height-button-cta-lg)">
             <Button
               disabled={Boolean(submittingKey)}
               onClick={() => onOpenChange(false)}

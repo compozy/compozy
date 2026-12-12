@@ -142,14 +142,20 @@ function Empty({
         titleTag,
         {
           "data-slot": "empty-title",
-          className: cn("max-w-full font-medium leading-snug text-balance text-fg", scale.title),
+          className: cn(
+            "max-w-full font-medium leading-snug text-balance text-fg [unicode-bidi:plaintext]",
+            scale.title
+          ),
         },
         title
       )}
       {description ? (
         <p
           data-slot="empty-description"
-          className={cn("max-w-md text-pretty text-muted-foreground", scale.description)}
+          className={cn(
+            "max-w-md text-pretty text-muted-foreground [unicode-bidi:plaintext]",
+            scale.description
+          )}
         >
           {description}
         </p>

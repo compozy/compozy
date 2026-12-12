@@ -41,6 +41,18 @@ export const WithDescription: Story = {
   ),
 };
 
+export const EnglishInRtl: Story = {
+  render: () => (
+    <div className="w-full max-w-64" dir="rtl">
+      <Empty
+        framed
+        title="No branch changes to include in a PR."
+        description="Commit your changes before opening a pull request."
+      />
+    </div>
+  ),
+};
+
 export const WithAction: Story = {
   render: () => (
     <div className="w-[420px]">

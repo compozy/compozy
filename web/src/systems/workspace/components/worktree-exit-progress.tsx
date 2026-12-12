@@ -70,7 +70,7 @@ export function WorktreeExitProgress({
       {streaming?.chunks?.length ? <HookChunks chunks={streaming.chunks} /> : null}
       {progress.message ? (
         <p
-          className="text-form-hint leading-normal text-destructive"
+          className="text-form-hint leading-normal text-destructive rtl:text-right rtl:[unicode-bidi:plaintext]"
           data-slot="worktree-exit-message"
         >
           {progress.message}

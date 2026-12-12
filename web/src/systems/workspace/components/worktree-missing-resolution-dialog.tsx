@@ -127,7 +127,7 @@ export function WorktreeMissingResolutionDialog({
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Dismiss record</ItemTitle>
-                  <ItemDescription className="rtl:text-right rtl:[unicode-bidi:plaintext]">
+                  <ItemDescription className="line-clamp-none rtl:text-right rtl:[unicode-bidi:plaintext]">
                     {deleteBranch
                       ? "Removes this entry and its local branch. Run history is preserved."
                       : "Removes this entry from the list. Run history is preserved."}
@@ -171,7 +171,7 @@ export function WorktreeMissingResolutionDialog({
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>It’s back</ItemTitle>
-                  <ItemDescription className="rtl:text-right rtl:[unicode-bidi:plaintext]">
+                  <ItemDescription className="line-clamp-none rtl:text-right rtl:[unicode-bidi:plaintext]">
                     Re-checks the expected path and restores the entry only if the same repository
                     is found there.
                   </ItemDescription>
