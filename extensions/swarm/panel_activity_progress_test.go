@@ -38,7 +38,12 @@ func testPanelActivity(t *testing.T) {
 	if view.input.selection.replay != nil {
 		t.Fatal("a stale replay changed the current timeline")
 	}
-	sendPanelFixtureEvent(t, p, "replay", map[string]any{"swarm_id": id, "block": activityLanes, "at": at, "live": false})
+	sendPanelFixtureEvent(
+		t,
+		p,
+		"replay",
+		map[string]any{"swarm_id": id, "block": activityLanes, "at": at, "live": false},
+	)
 	timeline = findSwarmPanelBlock(view.tree.Tabs, activityLanes)
 	graph = findSwarmPanelBlock(view.tree.Tabs, activityGraph)
 	edge.Weight = 1
@@ -187,6 +192,65 @@ func testPanelProgress(t *testing.T) {
 	}
 }
 
+func testPanelCaptureRollover(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	addCapture := func(id string) {
+		t.Helper()
+		applySQL(t, c.db, `INSERT INTO captures
+			(id, swarm_id, seq, author_name, series, caption, content_type, bytes, width, height,
+				asset_id, thumb_asset_id, created_at)
+			VALUES (?, ?, 2, 'lead', 'Billing', 'Invoices', 'image/png', 10, 100, 100,
+				?, ?, '2026-12-09T20:00:00Z')`, id, id, id+".png", id+"-thumb.png")
+	}
+	previous := startTestSwarm(t, p, c).SwarmID
+	postLeadReports(t, c)
+	addCapture(previous)
+	view := openActivityView(t, p, c)
+	requirePanelEvent(t, p, sdk.PanelEvent{
+		ViewSession: "view", Seq: 1, Name: panelEventTabSelect, Args: []any{progressTab}, Updates: &panelTestUpdates{},
+	})
+	current := nextPanelSwarm(t, p, c)
+	addCapture(current)
+
+	// Leave the old tree displayed and force the next render to reduce at least one tab.
+	full, _, err := renderSwarmPanel(t.Context(), c, view.input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(full)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.db.options.panelLiveBytes = len(wire) - 128
+	jump := func(id string) {
+		t.Helper()
+		sendPanelFixtureEvent(t, p, panelEventFocus, map[string]any{
+			"swarm_id": id, "block": progressCaptures, "ref": "#2",
+		})
+	}
+	jump(previous)
+	if view.tree.Header.ID != current || view.tree.Focus != nil || view.input.Tab != progressTab {
+		t.Fatalf(
+			"stale jump published Swarm %q, focus %+v, tab %q",
+			view.tree.Header.ID,
+			view.tree.Focus,
+			view.input.Tab,
+		)
+	}
+	if !panelTabWasReduced(view.tree, activityTab) || !panelHasCaptureRef(view.tree.Tabs, 2) {
+		t.Fatal("the new Swarm lost Progress priority under the panel byte limit")
+	}
+	assertFocusedPanelMessages(t, view.tree, 1, 2, 3)
+
+	jump(current)
+	focus := view.tree.Focus
+	if focus == nil || focus.Tab != messagesTab || focus.Ref != 2 || view.input.Tab != messagesTab {
+		t.Fatalf("current jump published focus %+v, tab %q", focus, view.input.Tab)
+	}
+	assertFocusedPanelMessages(t, view.tree, 2, 3)
+}
+
 func testPanelHistoryWindows(t *testing.T) {
 	t.Parallel()
 	p, c, id, _ := reconciliationFixture(t)
@@ -211,7 +275,12 @@ func testPanelHistoryWindows(t *testing.T) {
 		if initial.First <= 1 || initial.Last != initial.Total || initial.Total < historyCount {
 			t.Fatalf("%s initial window = %+v", blockID, initial)
 		}
-		sendPanelFixtureEvent(t, p, "range", map[string]any{"swarm_id": "other", "block": blockID, "first": 1, "last": 15})
+		sendPanelFixtureEvent(
+			t,
+			p,
+			"range",
+			map[string]any{"swarm_id": "other", "block": blockID, "first": 1, "last": 15},
+		)
 		if got := requirePanelWindow(t, view.tree, blockID); got != initial {
 			t.Fatalf("a stale range changed the %s window to %+v", blockID, got)
 		}
