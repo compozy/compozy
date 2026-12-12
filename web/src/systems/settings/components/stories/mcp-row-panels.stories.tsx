@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ReactNode } from "react";
+import { expect, waitFor, within } from "storybook/test";
 
-import { Popover, PopoverPanelContent } from "@compozy/ui";
+import { Button, Popover, PopoverPanelContent, PopoverTrigger } from "@compozy/ui";
 
 import { claudeRuntimeMCPFixture } from "../../mocks/runtime-mcp-fixtures";
 import { MCPAllowPanel } from "../mcp-panels/mcp-allow-panel";
@@ -12,8 +13,19 @@ import { ProviderLogo } from "../provider-logo";
 
 const meta: Meta = {
   title: "systems/settings/components/MCPRowPanels",
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const dialog = await body.findByRole("dialog");
+    await expect(within(canvasElement).getByRole("button")).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+    await waitFor(() => expect(dialog).toBeVisible());
+    await expect(dialog).toHaveAccessibleName();
+  },
   parameters: {
-    layout: "centered",
+    layout: "padded",
     docs: {
       description: {
         component:
@@ -28,17 +40,22 @@ type Story = StoryObj;
 
 const noop = () => undefined;
 
-function Open({ children }: { children: ReactNode }) {
+function Open({ action, children }: { action: string; children: ReactNode }) {
   return (
-    <Popover open modal={false}>
-      <PopoverPanelContent>{children}</PopoverPanelContent>
-    </Popover>
+    <div className="flex justify-center">
+      <Popover defaultOpen modal={false}>
+        <PopoverTrigger render={<Button variant="secondary" size="sm" />}>{action}</PopoverTrigger>
+        <PopoverPanelContent side="bottom" align="center" sideOffset={6}>
+          {children}
+        </PopoverPanelContent>
+      </Popover>
+    </div>
   );
 }
 
 function signIn(phase: MCPSignInPhase, extra: Partial<Parameters<typeof MCPSignInPanel>[0]> = {}) {
   return (
-    <Open>
+    <Open action="Sign in">
       <MCPSignInPanel
         server="linear"
         host="mcp.linear.app"
@@ -69,7 +86,7 @@ export const SignInMoreAccess: Story = {
 
 export const Allow: Story = {
   render: () => (
-    <Open>
+    <Open action="Review">
       <MCPAllowPanel
         server="github-local"
         reason="added"
@@ -83,7 +100,7 @@ export const Allow: Story = {
 
 export const NotWorking: Story = {
   render: () => (
-    <Open>
+    <Open action="Not working">
       <MCPIssuePanel
         server="postgres"
         summary="It started but offered no tools"
@@ -103,7 +120,7 @@ const copyServer =
 
 export const AddToCompozy: Story = {
   render: () => (
-    <Open>
+    <Open action="Add to CompozyOS">
       <MCPCopyPanel
         server={copyServer}
         runtimeName={claudeRuntimeMCPFixture.display_name}
