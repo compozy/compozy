@@ -1,18 +1,27 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { HttpResponse } from "msw";
 import { useState } from "react";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { CodeHighlightPoolProvider } from "@compozy/ui";
 import { createCodeHighlightWorker } from "@compozy/ui/lib/code-highlight-worker";
 
 import { storybookMswParameters } from "@/storybook/msw";
+import { compozyApiMock } from "@/storybook/openapi-msw";
 
 import type { FilesRootRef } from "../../adapters/files-api";
+import {
+  DEFAULT_FILES_SEARCH_OPTIONS,
+  filesRootKey,
+  filesSearchPrefsStore,
+} from "../../hooks/use-files-search-prefs";
 import {
   fileViewerTarget,
   outsideViewerTarget,
   type FileViewerTarget,
 } from "../../lib/file-viewer-target";
 import {
+  filesRootFixture,
   sessionFilesHandlers,
   sessionFilesRootUnavailableHandlers,
 } from "../../mocks/files-handlers";
@@ -28,7 +37,7 @@ function Explorer({ initial }: { initial: FileViewerTarget | null }) {
         <FilesExplorer
           root={ROOT}
           target={target}
-          onOpenFile={path => setTarget(fileViewerTarget(path))}
+          onOpenFile={(path, line, find) => setTarget(fileViewerTarget(path, line, find))}
         />
       </div>
     </CodeHighlightPoolProvider>
@@ -81,4 +90,99 @@ export const TextAtLineLight: Story = {
 export const SensitiveGateLight: Story = {
   args: { initial: fileViewerTarget(".env") },
   globals: { theme: "light" },
+};
+
+/** The two Markdown files served by sessionFilesHandlers, with matches in source order. */
+const markdownSearch = compozyApiMock.get(
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/files/search",
+  () =>
+    HttpResponse.json({
+      root: filesRootFixture,
+      engine: "git",
+      query: {
+        pattern: "file",
+        case_sensitive: false,
+        whole_word: false,
+        regex: false,
+        include: ["**/*.md"],
+        exclude: [],
+      },
+      files: [
+        {
+          path: "docs/guide.md",
+          matches: [
+            {
+              line: 2,
+              column: 8,
+              text: "title: File explorer guide",
+              text_offset: 0,
+              ranges: [[7, 11]],
+            },
+            { line: 4, column: 3, text: "# File explorer", text_offset: 0, ranges: [[2, 6]] },
+          ],
+        },
+        {
+          path: "README.md",
+          matches: [
+            {
+              line: 3,
+              column: 32,
+              text: "The first megabyte of a larger file.",
+              text_offset: 0,
+              ranges: [[31, 35]],
+            },
+          ],
+        },
+      ],
+      sensitive_excluded: 1,
+      timed_out: false,
+      truncated: false,
+      totals: { matches: 3, files: 2 },
+    })
+);
+
+export const SearchResults: Story = {
+  tags: ["play-fn"],
+  parameters: storybookMswParameters({ files: [...sessionFilesHandlers, markdownSearch] }),
+  beforeEach: () => {
+    const key = filesRootKey(ROOT);
+    const previous = filesSearchPrefsStore.getSnapshot().context.byRoot[key]?.options;
+    filesSearchPrefsStore.trigger.optionsChanged({
+      key,
+      patch: { ...DEFAULT_FILES_SEARCH_OPTIONS, showGlobs: true, include: "**/*.md" },
+    });
+    return () => {
+      filesSearchPrefsStore.trigger.optionsChanged({
+        key,
+        patch: previous ?? DEFAULT_FILES_SEARCH_OPTIONS,
+      });
+    };
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByTestId("files-pane-search"));
+    await userEvent.type(await canvas.findByTestId("files-search-input"), "file{Enter}");
+    const results = await canvas.findByRole("listbox", { name: "Search results" });
+    await within(results).findAllByRole("option");
+    results.focus();
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+    await waitFor(() => {
+      expect(canvas.getByTestId("viewer-find-count")).toHaveTextContent("2 of 2");
+      const selected = within(results).getByRole("option", { selected: true });
+      expect(selected).toHaveAttribute("data-line", "4");
+      expect(results).toHaveAttribute("aria-activedescendant", selected.id);
+      expect(results).toHaveFocus();
+    });
+  },
+};
+
+export const NarrowSearchResults: Story = {
+  ...SearchResults,
+  decorators: [
+    Story => (
+      <div className="w-[460px] max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
 };
