@@ -87,7 +87,7 @@ import {
   stopSession,
   unarchiveSession,
 } from "../session-api";
-import { fetchSessionCommands } from "../session-command-api";
+import { fetchSessionCommands, invokeSessionCommand } from "../session-command-api";
 import { cancelSessionMonitor, fetchSessionMonitors } from "../session-monitor-api";
 import {
   fetchSessionProcesses,
@@ -248,6 +248,50 @@ describe("fetchSessionCommands", () => {
 
     await expectFetchRequest({
       path: "/api/workspaces/ws_alpha/sessions/sess-001/commands",
+    });
+  });
+});
+
+describe("invokeSessionCommand", () => {
+  it("posts the command arguments and returns the accepted receipt", async () => {
+    const receipt = {
+      session_id: "sess-001",
+      turn_id: "turn-9",
+      kind: "agent_command",
+      resolved_command: "compact",
+      advertised: false,
+      status: "accepted",
+    };
+    mockJsonResponse(receipt, { status: 202 });
+
+    await expect(
+      invokeSessionCommand(" ws_alpha ", " sess-001 ", "compress", {
+        args: "keep decisions",
+        allow_unadvertised: true,
+        expected_catalog_revision: "rev-7",
+      })
+    ).resolves.toEqual(receipt);
+
+    await expectFetchRequest({
+      body: {
+        args: "keep decisions",
+        allow_unadvertised: true,
+        expected_catalog_revision: "rev-7",
+      },
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/commands/compress/invoke",
+    });
+  });
+
+  it("throws the daemon refusal with its code", async () => {
+    mockJsonResponse(
+      { error: "command is not advertised", code: "command_not_advertised" },
+      { status: 409 }
+    );
+
+    await expect(invokeSessionCommand("ws_alpha", "sess-001", "deploy", {})).rejects.toMatchObject({
+      code: "command_not_advertised",
+      status: 409,
     });
   });
 });

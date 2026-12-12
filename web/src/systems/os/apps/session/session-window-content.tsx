@@ -79,6 +79,25 @@ function subagentOriginProps(
   };
 }
 
+function sessionPanelLinks(
+  openSession: ReturnType<typeof useSessionWindowController>["sidebar"]["openSession"],
+  workspaceId: string,
+  computerId: string
+) {
+  return {
+    onOpenSession: (id: string) =>
+      openSession(
+        {
+          sessionId: id,
+          agentName: "",
+          workspaceId,
+          ...(isRemoteComputerId(computerId) ? { computerId } : {}),
+        },
+        { newWindow: false }
+      ),
+  };
+}
+
 /** Compose the active session window and the sidebar-owned single or batch lifecycle dialogs. */
 export function SessionWindowContent({
   windowId,
@@ -97,7 +116,11 @@ export function SessionWindowContent({
   liveDataEnabled: boolean;
   focused?: boolean;
 }) {
-  const { derive, sideChat } = useSessionWindowDerivedSessions({ windowId, session, workspaceId });
+  const {
+    derive,
+    sideChat,
+    submitInterceptor: commandInterceptor,
+  } = useSessionWindowDerivedSessions({ windowId, session, workspaceId, agentName });
   const { computerId, panels, page } = useSessionWindowPage({
     windowId,
     sessionId,
@@ -119,6 +142,8 @@ export function SessionWindowContent({
     clearDialog,
     commandCatalog,
     commandCatalogStatus,
+    sessionCommandCatalog,
+    sessionCommandCatalogLoading,
     refreshCommandCatalog,
     promptRuntimeSnapshot,
     worktreeBinding,
@@ -158,21 +183,10 @@ export function SessionWindowContent({
     computerId,
     alwaysOnMain: alwaysOnMainKnown ? alwaysOnMain : null,
     alwaysOnMainReadFailed,
-    sideChatInterceptor: sideChat.submitInterceptor,
+    sideChatInterceptor: commandInterceptor,
     openInThisWindow: sidebar.onSelectSession,
   });
-  const panelLinks = {
-    onOpenSession: (id: string) =>
-      sidebar.openSession(
-        {
-          sessionId: id,
-          agentName: "",
-          workspaceId,
-          ...(isRemoteComputerId(computerId) ? { computerId } : {}),
-        },
-        { newWindow: false }
-      ),
-  };
+  const panelLinks = sessionPanelLinks(sidebar.openSession, workspaceId, computerId);
   const sessionTitle = session.name ?? sessionId;
   const workspaceName = session.workspace_path ?? workspaceId;
 
@@ -213,6 +227,8 @@ export function SessionWindowContent({
                       },
                       context: sessionContext.context,
                       session,
+                      commands: sessionCommandCatalog,
+                      commandsLoading: sessionCommandCatalogLoading,
                       onOpenSubagent: openSubagent,
                       turns: sessionUsageTurns.data,
                       turnsUnavailable: sessionUsageTurns.isError,

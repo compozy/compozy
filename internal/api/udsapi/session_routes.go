@@ -5,6 +5,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func registerSessionCommandRoutes(routes gin.IRouter, handlers *Handlers) {
+	routes.GET("/:session_id/commands", handlers.GetSessionCommands)
+	routes.POST("/:session_id/commands/:name/invoke", handlers.InvokeSessionCommand)
+}
+
 func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	core.RegisterExtensionAssetRoutes(api, handlers.BaseHandlers)
 	registerSessionProcessRoutes(api, handlers)
@@ -41,7 +46,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 		registerSessionParentRoutes(workspaceSessions, handlers)
 		workspaceSessions.GET("/:session_id/goal", handlers.GetSessionGoal)
 		workspaceSessions.POST("/:session_id/goal", handlers.MutateSessionGoal)
-		workspaceSessions.GET("/:session_id/commands", handlers.GetSessionCommands)
+		registerSessionCommandRoutes(workspaceSessions, handlers)
 		registerSessionFileRoutes(workspaceSessions, handlers)
 		workspaceSessions.POST("/:session_id/soul/refresh", handlers.RefreshSessionSoul)
 		workspaceSessions.GET("/:session_id/health", handlers.GetSessionHealth)

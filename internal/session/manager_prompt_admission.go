@@ -284,6 +284,9 @@ func (m *Manager) submitAdmittedDirectPrompt(
 	events, err := m.submitPromptRequest(ctx, req)
 	if err != nil {
 		if errors.Is(err, ErrPromptInProgress) && !committed {
+			if req.rejectIfBusy {
+				return SendPromptResult{}, err
+			}
 			if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == restartContinuationKind {
 				return SendPromptResult{}, err
 			}
@@ -310,6 +313,9 @@ func (m *Manager) submitAdmittedBusyPrompt(
 	mode BusyInputMode,
 	admissionReq store.SessionPromptAdmissionRequest,
 ) (SendPromptResult, error) {
+	if req.rejectIfBusy {
+		return SendPromptResult{}, ErrPromptInProgress
+	}
 	switch mode {
 	case BusyInputModeQueue:
 		return m.enqueueAdmittedBusyPrompt(ctx, session, req.supersede, admissionReq)

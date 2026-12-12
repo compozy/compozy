@@ -93,6 +93,10 @@ type SendPromptOpts struct {
 	DeliveryContext   context.Context
 	Caller            PromptCaller
 	AllowCommands     bool
+	// ForceAgentCommand delivers the exact authored command text as an agent
+	// command, skipping skill and mention parsing. It is set only by the command
+	// admission path and still requires AllowCommands plus human ingress.
+	ForceAgentCommand bool
 	Attachments       []AttachmentMeta
 }
 

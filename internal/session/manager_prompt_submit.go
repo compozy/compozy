@@ -132,6 +132,14 @@ func (m *Manager) submitProfiledPromptRequest(
 	} else {
 		session.setCurrentSkillInvocations(req.skillInvocations)
 	}
+	// Commands commit their durable dispatch only after the pre-submit hook
+	// accepted the message: a denial or rewrite must not turn into an
+	// indeterminate dispatch.
+	if defersPromptDispatchCommit(req) {
+		if err := commitPromptDispatch(promptExecutionCtx, req.commitDispatch); err != nil {
+			return nil, err
+		}
+	}
 	events, err := m.dispatchReservedPromptRequest(
 		promptExecutionCtx, session, proc, req, message, resolvedAttachments, turnTrace, cancelPromptExecution,
 	)
@@ -175,31 +183,6 @@ func (m *Manager) dispatchReservedPromptRequest(
 	)
 }
 
-func (m *Manager) preparePromptRequestAttachments(
-	ctx context.Context,
-	session *Session,
-	proc *AgentProcess,
-	req promptRequest,
-) ([]acp.PromptAttachment, error) {
-	if err := validatePromptAttachmentCaps(req.attachments, proc.CapsSnapshot()); err != nil {
-		return nil, err
-	}
-	attachments, err := m.resolvePromptAttachments(
-		ctx,
-		session.WorkspaceID,
-		session.ID,
-		req.attachments,
-		proc.CapsSnapshot(),
-	)
-	if err != nil {
-		return nil, err
-	}
-	if err := commitPromptDispatch(ctx, req.commitDispatch); err != nil {
-		return nil, err
-	}
-	return attachments, nil
-}
-
 func (m *Manager) preparePromptRequestMessage(
 	ctx context.Context,
 	session *Session,
@@ -209,7 +192,25 @@ func (m *Manager) preparePromptRequestMessage(
 		return "", err
 	}
 	if req.delivery == PromptDeliveryMaintenance {
-		return req.message, nil
+		// Maintenance commands run the pre-submit hook so it can deny the turn.
+		// A rewrite means the daemon-owned command is no longer the one that was
+		// requested, so it is refused instead of silently replaced.
+		message, err := m.dispatchInputPreSubmit(
+			ctx,
+			session,
+			req.turnID,
+			req.turnSource,
+			req.message,
+			req.attachments,
+			req.mentions,
+		)
+		if err != nil {
+			return "", err
+		}
+		if message != req.authoredMessage {
+			return "", fmt.Errorf("%w: %s", ErrCommandRewritten, firstCommandToken(message))
+		}
+		return message, nil
 	}
 	message, err := m.dispatchInputPreSubmit(
 		ctx,

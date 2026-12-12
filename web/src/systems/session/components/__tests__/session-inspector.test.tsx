@@ -759,10 +759,15 @@ describe("Fable context surface corrections", () => {
 // (a failed native clone says the carried context was used, with the redacted error on hover),
 // and a bind-time `route_not_found` in the daemon's own words; roots show no Origin section.
 // Owning layer: the inspector Origin section. Canonical suite: this file.
+function renderOrigin(ui: Parameters<typeof render>[0]) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}
+
 describe("SessionInspector — origin", () => {
   it("Should state a failed native clone and the carried context it fell back to", () => {
     const child = continuedSessionFixture();
-    render(
+    renderOrigin(
       <SessionInspector
         session={{
           ...child,
@@ -784,7 +789,7 @@ describe("SessionInspector — origin", () => {
 
   it("Should show the replay seed and a fork's anchor", () => {
     const child = continuedSessionFixture();
-    render(
+    renderOrigin(
       <SessionInspector
         session={{
           ...child,
@@ -801,7 +806,7 @@ describe("SessionInspector — origin", () => {
 
   it("Should state a clone refused at fork time as failed, with the carried context", () => {
     const child = forkedSessionFixture();
-    render(
+    renderOrigin(
       <SessionInspector
         session={{
           ...child,
@@ -823,7 +828,7 @@ describe("SessionInspector — origin", () => {
   it("Should render a bind-time route_not_found with the daemon message", () => {
     const child = continuedSessionFixture();
     const failure = 'route_not_found: agent "claude" route 2 changed since it was chosen';
-    render(
+    renderOrigin(
       <SessionInspector
         session={{ ...child, runtime: { ...child.runtime, status: "unbound", failure } }}
       />
@@ -833,7 +838,7 @@ describe("SessionInspector — origin", () => {
   });
 
   it("Should show no Origin section for a root session", () => {
-    render(<SessionInspector session={deriveSourceSessionFixture} />);
+    renderOrigin(<SessionInspector session={deriveSourceSessionFixture} />);
 
     expect(screen.queryByTestId("session-inspector-origin")).not.toBeInTheDocument();
   });

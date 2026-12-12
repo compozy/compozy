@@ -18,6 +18,17 @@ type CompactionRequestResult struct {
 	SessionID string
 	PromptID  string
 	Command   string
+	// Replayed reports that a retried admission identity resolved to an existing turn.
+	Replayed bool
+}
+
+// CompactionRequestOpts carries the durable admission identity of one compaction.
+type CompactionRequestOpts struct {
+	MessageID      string
+	IdempotencyKey string
+	// Args is the verbatim operator suffix sent after the resolved command. It is
+	// never shell-parsed; the daemon forwards it as text.
+	Args string
 }
 
 const sessionCompactionRequestedEvent = "session.compaction.requested"
@@ -41,6 +52,16 @@ func WithOperatorCompaction(ctx context.Context) context.Context {
 func (m *Manager) RequestCompaction(
 	ctx context.Context,
 	sessionID string,
+) (CompactionRequestResult, <-chan acp.AgentEvent, error) {
+	return m.RequestCompactionWithOpts(ctx, sessionID, CompactionRequestOpts{})
+}
+
+// RequestCompactionWithOpts admits the advertised native command with an optional
+// durable identity, so a retried command invoke replays the same turn.
+func (m *Manager) RequestCompactionWithOpts(
+	ctx context.Context,
+	sessionID string,
+	opts CompactionRequestOpts,
 ) (CompactionRequestResult, <-chan acp.AgentEvent, error) {
 	if ctx == nil {
 		return CompactionRequestResult{}, nil, errors.New("session: prompt context is required")
@@ -70,9 +91,9 @@ func (m *Manager) RequestCompaction(
 			session.Info().State,
 		)
 	}
-	if session.IsPrompting() {
-		return CompactionRequestResult{}, nil, ErrPromptInProgress
-	}
+	// Busy is refused by the admission/submission path below, after a durable
+	// replay check, so a retried compaction identity can recover its receipt
+	// while the original turn is still running.
 	command, ok := ResolveCompactionCommand(session.Info().AdvertisedCommands)
 	if !ok {
 		return CompactionRequestResult{}, nil, ErrCompactionUnsupported
@@ -80,22 +101,59 @@ func (m *Manager) RequestCompaction(
 	req, err := m.parsePromptRequest(
 		ctx,
 		target,
-		PromptOpts{Message: "/" + command, Delivery: PromptDeliveryMaintenance},
+		PromptOpts{
+			Message:  agentCommandMessage(command, strings.TrimSpace(opts.Args)),
+			Delivery: PromptDeliveryMaintenance,
+		},
 	)
 	if err != nil {
 		return CompactionRequestResult{}, nil, err
 	}
 	req.resumeStopped = false
+	req.rejectIfBusy = true
+	req.messageID = strings.TrimSpace(opts.MessageID)
+	req.idempotencyKey = strings.TrimSpace(opts.IdempotencyKey)
+	if err := req.validatePromptAdmissionIdentity(); err != nil {
+		return CompactionRequestResult{}, nil, err
+	}
 	if operator, ok := ctx.Value(operatorCompactionKey{}).(bool); ok && operator {
 		req.humanIngress = true
 	} else {
 		m.attachDaemonLocalBudgetAdmission(ctx, &req)
+	}
+	if req.hasPromptAdmissionIdentity() {
+		return m.submitAdmittedCompaction(ctx, target, command, req)
 	}
 	events, err := m.submitPromptRequest(ctx, req)
 	if err != nil {
 		return CompactionRequestResult{}, nil, err
 	}
 	return CompactionRequestResult{SessionID: target, PromptID: req.turnID, Command: command}, events, nil
+}
+
+func (m *Manager) submitAdmittedCompaction(
+	ctx context.Context,
+	target string,
+	command string,
+	req promptRequest,
+) (CompactionRequestResult, <-chan acp.AgentEvent, error) {
+	result, err := m.submitAdmittedPromptByTarget(ctx, sendPromptPreparation{
+		request: req,
+		mode:    BusyInputModeSteer,
+	})
+	if err != nil {
+		return CompactionRequestResult{}, nil, err
+	}
+	turnID := strings.TrimSpace(result.NewTurnID)
+	if turnID == "" {
+		turnID = req.turnID
+	}
+	return CompactionRequestResult{
+		SessionID: target,
+		PromptID:  turnID,
+		Command:   command,
+		Replayed:  result.Replayed,
+	}, result.Events, nil
 }
 
 func (m *Manager) recordCompactionRequest(ctx context.Context, session *Session, req promptRequest) error {
@@ -118,7 +176,11 @@ func (m *Manager) recordCompactionRequest(ctx context.Context, session *Session,
 		SessionID   string `json:"session_id"`
 		Command     string `json:"command"`
 		RequestedBy string `json:"requested_by"`
-	}{SessionID: session.ID, Command: strings.TrimPrefix(req.message, "/"), RequestedBy: source})
+	}{
+		SessionID:   session.ID,
+		Command:     strings.TrimPrefix(firstCommandToken(req.message), "/"),
+		RequestedBy: source,
+	})
 	if err != nil {
 		return err
 	}

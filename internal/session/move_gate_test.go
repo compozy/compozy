@@ -95,6 +95,14 @@ func TestManagerMoveWriteGate(t *testing.T) {
 				{"Should refuse Later", func() error { _, err := m.MoveToLater(ctx, workspace, id, LaterRequest{}); return err }},
 				{"Should refuse resume from Later", func() error { _, err := m.ResumeFromLater(ctx, workspace, id, false); return err }},
 				{"Should refuse compaction", func() error { _, _, err := m.RequestCompaction(ctx, id); return err }},
+				{"Should refuse agent command invocation", func() error {
+					_, err := m.RequestAgentCommand(ctx, id, AgentCommandRequest{
+						Name:              "deploy",
+						AllowUnadvertised: true,
+						Caller:            PromptCaller{Kind: "human", ID: "operator", Source: "http"},
+					})
+					return err
+				}},
 				{"Should refuse queue replace", func() error { _, err := m.ReplacePendingInput(ctx, id, "entry", ReplacePendingInputOpts{}); return err }},
 				{"Should refuse queue promote", func() error {
 					_, err := m.PromotePendingInputToSteer(ctx, id, "entry", PromotePendingInputOpts{})

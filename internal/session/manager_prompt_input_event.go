@@ -32,12 +32,17 @@ type promptRequest struct {
 	prepareDelivery        PromptDeliveryPreparer
 	inputRecorded          bool
 	releaseSlotBeforeHooks bool
-	resumeStopped          bool
-	refuseIfStoppedBy      []string
-	commitDispatch         func(context.Context) error
-	commitGrantDispatch    func(context.Context, []commandpkg.Invocation) error
-	toolGrantPlan          *store.PromptToolGrantPlan
-	skillInvocations       []commandpkg.Invocation
+	// rejectIfBusy refuses a busy target instead of steering or queueing.
+	rejectIfBusy bool
+	// forceAgentCommand marks the operator command admission path, whose exact
+	// text must pass the pre-submit hook before the durable dispatch commit.
+	forceAgentCommand   bool
+	resumeStopped       bool
+	refuseIfStoppedBy   []string
+	commitDispatch      func(context.Context) error
+	commitGrantDispatch func(context.Context, []commandpkg.Invocation) error
+	toolGrantPlan       *store.PromptToolGrantPlan
+	skillInvocations    []commandpkg.Invocation
 	// mentions are the verified @-mentions of authoredMessage, resolved against the target session.
 	mentions []mention.Mention
 	// humanIngress records that the human operator authored the prompt at admission; it persists on the

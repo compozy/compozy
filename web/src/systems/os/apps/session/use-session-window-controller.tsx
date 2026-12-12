@@ -13,6 +13,7 @@ import {
   type SessionPayload,
   SessionTransportChip,
   useSessionCommands,
+  useSessionCommandCatalog,
   useSessionGoalHeader,
   useSessionInspectorState,
   useSessionReviewPanelState,
@@ -172,6 +173,10 @@ export function useSessionWindowController(input: {
     enabled: usageEnabled,
   });
   const sessionCommands = useSessionCommands(workspaceId, sessionId, { enabled: liveDataEnabled });
+  // Same query key as the menu projection: one read feeds both the composer and the inspector.
+  const sessionCommandCatalog = useSessionCommandCatalog(workspaceId, sessionId, {
+    enabled: liveDataEnabled,
+  });
   const inspectorUsage = toInspectorUsage(sessionContext.usage);
   const clearDialog = useSessionClearDialog(controls.handleClear);
   const transport = useSessionTransportState();
@@ -272,6 +277,8 @@ export function useSessionWindowController(input: {
     clearDialog,
     commandCatalog: sessionCommands.catalog,
     commandCatalogStatus: sessionCommands.isPending ? ("loading" as const) : ("ready" as const),
+    sessionCommandCatalog: sessionCommandCatalog.data,
+    sessionCommandCatalogLoading: sessionCommandCatalog.isLoading,
     refreshCommandCatalog: () => {
       void sessionCommands.refetch();
     },

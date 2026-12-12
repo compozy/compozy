@@ -54,6 +54,14 @@ func standaloneAgentCommand(message string, catalog commandpkg.Catalog) string {
 }
 
 func (m *Manager) prepareAgentCommandDelivery(ctx context.Context, req *promptRequest, message string) error {
+	if req.delivery == PromptDeliveryAgentCommand {
+		// A forced command is admitted as exact text. A hook that rewrites it can
+		// no longer be delivered as the command the operator chose.
+		if strings.TrimSpace(message) != strings.TrimSpace(req.authoredMessage) {
+			return fmt.Errorf("%w: /%s", ErrCommandRewritten, firstCommandToken(message))
+		}
+		return nil
+	}
 	if !req.humanIngress || req.meta.Origin != nil || req.delivery != PromptDeliveryNormal {
 		return nil
 	}
@@ -70,4 +78,15 @@ func (m *Manager) prepareAgentCommandDelivery(ctx context.Context, req *promptRe
 		req.skillInvocations = nil
 	}
 	return nil
+}
+
+func firstCommandToken(message string) string {
+	text := strings.TrimSpace(message)
+	if text == "" {
+		return ""
+	}
+	if end := strings.IndexFunc(text, unicode.IsSpace); end >= 0 {
+		return text[:end]
+	}
+	return text
 }
