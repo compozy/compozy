@@ -21,8 +21,8 @@ import {
 import type { WindowCloseGuard } from "../../lib/window-close-targets";
 import { composeCloseGuards, UnsavedWindowClose } from "../../lib/unsaved-window-close";
 import type { OsWindowRoute } from "../../lib/os-types";
-import { RouterEntryBridge } from "../../lib/router-entry-bridge";
-import { RoutingCoordinator } from "../../lib/routing-coordinator";
+import { RouterEntryBridge } from "@/systems/os/lib/router-entry-bridge";
+import { RoutingCoordinator } from "@/systems/os/lib/routing-coordinator";
 import { reconcileWindowManagerSnapshot, windowManagerKeys } from "../../lib/window-manager-query";
 import type { WindowManagerSettingsSection } from "../../lib/window-manager-settings-section";
 import type {

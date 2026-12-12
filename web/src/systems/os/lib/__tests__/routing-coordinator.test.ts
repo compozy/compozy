@@ -21,7 +21,7 @@ import type {
   OsWindow,
   OsWindowRoute,
   WindowManagerCommandOutcome,
-} from "../os-types";
+} from "@/systems/os/lib/os-types";
 import { connectRouterEntries, RouterEntryBridge } from "../router-entry-bridge";
 import { RoutingCoordinator, type OsRouterPort } from "../routing-coordinator";
 import { RoutingEntryLedger } from "../routing-entry-ledger";

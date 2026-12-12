@@ -719,9 +719,12 @@ describe("useWindowManagerStream", () => {
         event.event.changes = { window_ids: ["window:main"] };
         read.mockResolvedValueOnce(result.snapshot);
         if (order === "snapshot first") {
-          send(rawHeartbeatFrame(2));
-          await act(() => vi.advanceTimersByTimeAsync(0));
+          // An independent HTTP refresh can reach Query before the socket announces this commit.
+          await act(async () => {
+            expect(await runtime.refreshSnapshot()).toBe(true);
+          });
           expect(current()?.revision).toBe(2);
+          expect(notify).not.toHaveBeenCalled();
           expect(observation?.visible(false)).toBe(false);
           send(event);
         } else {

@@ -28,7 +28,7 @@ import type {
   WindowManagerEvent,
   WindowManagerSnapshot,
 } from "../lib/window-manager-types";
-import type { WindowManagerBinding } from "../stores/window-manager-store";
+import type { WindowManagerBinding } from "@/systems/os/stores/window-manager-store";
 import {
   createStreamLiveness,
   windowManagerReconnectDelay,
