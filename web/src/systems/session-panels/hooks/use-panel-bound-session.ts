@@ -8,7 +8,6 @@ import { use, useMemo, useSyncExternalStore } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { LOCAL_COMPUTER_ID, normalizeComputerId } from "@/lib/computer-scope";
-import { useCurrentProfileName } from "@/systems/profiles";
 // The session barrel reaches this system through the window.
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
@@ -94,14 +93,13 @@ export function usePanelBoundSession(
   workspaceId: string | undefined
 ): PanelBoundSession {
   const read = useSession(sessionId);
-  const { swarmId } = usePanelBlockHost();
+  const { memberReadScope } = usePanelBlockHost();
   const computer = useCurrentComputerId();
-  const profile = useCurrentProfileName();
   const hash =
-    swarmId && read.isEnabled && computer === LOCAL_COMPUTER_ID
-      ? hashKey(sessionScopedDetailOptions(sessionId, { profile }).queryKey)
+    memberReadScope && read.isEnabled && computer === LOCAL_COMPUTER_ID
+      ? hashKey(sessionScopedDetailOptions(sessionId, memberReadScope.params).queryKey)
       : undefined;
-  const verified = useVerifiedPanelSession(hash, workspaceId, sessionId, profile);
+  const verified = useVerifiedPanelSession(hash, workspaceId, sessionId, memberReadScope?.owner);
   return panelBoundSession(
     read,
     workspaceId,
