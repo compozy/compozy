@@ -297,7 +297,13 @@ func (s *service) reloadWithEnabledProjection(
 			strings.Join(providerIDs, ", "), err)
 		return ApplyResult{}, []string{warning}, false, nil
 	}
-	if projection.viewHash == state.hash {
+	// The split is skipped only when no layer moved: the read view, the global base and the
+	// last applied snapshot. A profile overlay can hide a global enabled change in the read
+	// view, so comparing the view alone would discard that change and leave the global base
+	// stale until the next boot.
+	if projection.viewHash == state.hash &&
+		projection.globalHash == state.globalHash &&
+		projection.reconciledHash == state.reconciledHash {
 		// Every changed provider is still pending its definition, so nothing applies live and the
 		// whole reload stays pending for restart.
 		return ApplyResult{}, nil, false, nil
