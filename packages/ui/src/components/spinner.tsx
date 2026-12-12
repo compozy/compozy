@@ -1,3 +1,4 @@
+import { useReducedMotionConfig } from "motion/react";
 import type * as React from "react";
 
 import { Loader2Icon } from "../icons";
@@ -8,11 +9,17 @@ import { cn } from "../lib/utils";
 // items) still reaches the spinner and sizes it like any other icon. An
 // explicit `size-*` from the caller wins everywhere.
 function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
+  const reduced = useReducedMotionConfig();
   return (
     <Loader2Icon
       role="status"
       aria-label="Loading"
-      className={cn("h-4 w-4 animate-spin", className)}
+      className={cn(
+        "h-4 w-4",
+        !reduced &&
+          "animate-spin motion-reduce:animate-none in-data-[reduce-motion=true]:animate-none",
+        className
+      )}
       {...props}
     />
   );

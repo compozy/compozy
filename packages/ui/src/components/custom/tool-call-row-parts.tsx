@@ -1,5 +1,6 @@
 "use client";
 
+import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 
 import { ChevronRight, WrenchIcon } from "../../icons";
@@ -34,7 +35,7 @@ const LINE_CLASS = "min-h-6 gap-1.5 rounded-md px-1 text-small-body";
 
 /** Trailing affordances stay out of the resting read: they surface on hover, focus, or open. */
 const REVEAL_CLASS =
-  "opacity-0 transition-opacity duration-base ease-out group-hover/tool-row:opacity-100 group-focus-within/tool-row:opacity-100 motion-reduce:transition-none";
+  "opacity-0 transition-opacity duration-base ease-out group-hover/tool-row:opacity-100 group-focus-within/tool-row:opacity-100 group-data-[expanded=true]/tool-row:opacity-100 pointer-coarse:opacity-100 motion-reduce:transition-none";
 
 interface ToolCallRowLineProps {
   toolName: React.ReactNode;
@@ -50,18 +51,21 @@ interface ToolCallRowLineProps {
 }
 
 function ToolCallRowPreview({
+  id,
   preview,
   variant,
 }: {
+  id: string;
   preview: React.ReactNode;
   variant: ToolCallRowLineProps["previewVariant"];
 }) {
   return (
     <span
+      id={id}
       data-slot="tool-call-row-preview"
       data-variant={variant}
       className={cn(
-        "min-w-0 truncate",
+        "min-w-0 shrink-[4] truncate",
         variant === "chip"
           ? "rounded-xs bg-hover px-1.5 py-px font-mono text-transcript-body text-muted-foreground transition-colors duration-base group-hover/tool-row:text-fg"
           : variant === "code"
@@ -92,6 +96,7 @@ export function ToolCallRowLine({
   expandable,
   isExpanded,
 }: ToolCallRowLineProps) {
+  const reduced = useReducedMotionConfig();
   return (
     <>
       {icon === null ? null : (
@@ -106,12 +111,18 @@ export function ToolCallRowLine({
         <span
           id={toolNameId}
           data-slot="tool-call-row-tool"
-          className="shrink-0 whitespace-nowrap text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground"
+          className="min-w-0 truncate text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground"
           title={nativeTitle(toolName)}
         >
           {toolName}
         </span>
-        {preview ? <ToolCallRowPreview preview={preview} variant={previewVariant} /> : null}
+        {preview ? (
+          <ToolCallRowPreview
+            id={`${toolNameId}-preview`}
+            preview={preview}
+            variant={previewVariant}
+          />
+        ) : null}
       </span>
       {stat ? (
         <span
@@ -139,7 +150,8 @@ export function ToolCallRowLine({
             data-slot="tool-call-row-chevron"
             className={cn(
               "size-3 shrink-0 text-subtle transition-[transform,opacity] duration-base ease-out motion-reduce:transition-none",
-              isExpanded ? "rotate-90 text-muted-foreground opacity-100" : REVEAL_CLASS
+              isExpanded ? "rotate-90 text-muted-foreground opacity-100" : REVEAL_CLASS,
+              reduced && "transition-none"
             )}
           />
         ) : null}
@@ -154,6 +166,7 @@ export function ToolCallRowHeader({
   isExpanded,
   status,
   statLabel,
+  previewId,
   toolNameId,
   onToggle,
   children,
@@ -161,6 +174,7 @@ export function ToolCallRowHeader({
   isExpanded: boolean;
   status: ToolCallStatus;
   statLabel?: string;
+  previewId?: string;
   toolNameId: string;
   onToggle: () => void;
   children: React.ReactNode;
@@ -180,6 +194,8 @@ export function ToolCallRowHeader({
         type="button"
         data-slot="tool-call-row-trigger"
         aria-expanded={isExpanded}
+        aria-describedby={previewId}
+        aria-controls={isExpanded ? `${toolNameId}-details` : undefined}
         aria-labelledby={`${toolNameId}${statLabelledBy} ${triggerDescriptionId}`}
         className="absolute inset-0 rounded-md outline-none transition-colors duration-base ease-out hover:bg-chat-fill-user focus-visible:shadow-focus-inset"
         onClick={onToggle}
@@ -209,11 +225,13 @@ export function ToolCallRowStatic({ children }: { children: React.ReactNode }) {
 }
 
 export function ToolCallRowBody({
+  id,
   errorMessage,
   status,
   variant,
   children,
 }: {
+  id: string;
   errorMessage?: React.ReactNode;
   status: ToolCallStatus;
   variant: "card" | "plain";
@@ -221,6 +239,7 @@ export function ToolCallRowBody({
 }) {
   return (
     <div
+      id={id}
       data-slot="tool-call-row-body"
       data-variant={variant}
       className={cn(
@@ -236,7 +255,7 @@ export function ToolCallRowBody({
         <p
           data-slot="tool-call-row-error"
           className={cn(
-            "font-mono text-transcript-caption leading-prose break-words whitespace-pre-wrap",
+            "font-mono text-transcript-caption leading-prose wrap-anywhere whitespace-pre-wrap",
             // Danger only for the failure that ended the turn (ADR-009); an
             // absorbed failure's detail reads in the settled ink.
             status === "failed" ? "text-destructive" : "text-muted-foreground"

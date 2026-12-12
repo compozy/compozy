@@ -60,10 +60,10 @@ export function DiffCard({
       {path || hasStat ? (
         <div
           data-slot="diff-card-header"
-          className="flex min-w-0 items-center gap-2 border-b border-line-soft px-2.5 py-1.5"
+          className="flex min-w-0 items-start gap-2 border-b border-line-soft px-2.5 py-1.5"
         >
           {path ? (
-            <span className="min-w-0 flex-1 truncate font-mono text-transcript-caption font-medium text-muted-foreground">
+            <span className="min-w-0 flex-1 wrap-anywhere font-mono text-transcript-caption font-medium text-muted-foreground">
               {path}
             </span>
           ) : (
@@ -80,7 +80,13 @@ export function DiffCard({
           ) : null}
         </div>
       ) : null}
-      <div data-slot="diff-card-lines" className="max-h-60 overflow-auto py-1 select-text">
+      <div
+        data-slot="diff-card-lines"
+        role="region"
+        aria-label={typeof path === "string" ? `Changes in ${path}` : "Changes"}
+        tabIndex={0}
+        className="max-h-60 overflow-auto py-1 select-text focus-visible:shadow-focus-inset focus-visible:outline-none"
+      >
         <div className="w-max min-w-full">
           {lines.map(line => {
             const tone = LINE_TONE[line.kind];

@@ -16,7 +16,7 @@ const meta: Meta<typeof DiffCard> = {
   },
   decorators: [
     Story => (
-      <div className="w-[720px] bg-background p-6">
+      <div className="w-full max-w-[720px] bg-background p-3 sm:p-6">
         <Story />
       </div>
     ),
@@ -70,5 +70,12 @@ export const WithFooter: Story = {
       text: `.session-rail-step-${index} { position: relative; }`,
     })),
     footer: <span className="text-transcript-meta text-subtle">Show full diff (60 lines)</span>,
+  },
+};
+
+export const LongPath: Story = {
+  args: {
+    ...Edit.args,
+    path: "web/src/systems/session/components/assistant-ui/session-thread-composer-toolbar.stories.tsx",
   },
 };

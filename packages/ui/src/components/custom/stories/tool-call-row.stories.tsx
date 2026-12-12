@@ -17,7 +17,7 @@ const meta: Meta<typeof ToolCallRow> = {
   },
   decorators: [
     Story => (
-      <div className="w-[720px] bg-background p-6">
+      <div className="w-full max-w-[720px] bg-background p-3 sm:p-6">
         <Story />
       </div>
     ),
@@ -246,5 +246,18 @@ export const LiveStack: Story = {
         status="pending"
       />
     </div>
+  ),
+};
+
+export const LongToolName: Story = {
+  args: {
+    toolName: "compozy__session_transcript_search",
+    preview: "workspace event history",
+    status: "success",
+  },
+  render: args => (
+    <ToolCallRow {...args}>
+      <ToolCallRow.Output source={SHORT_OUTPUT} format="code" language="go" />
+    </ToolCallRow>
   ),
 };
