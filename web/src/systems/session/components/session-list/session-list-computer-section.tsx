@@ -128,7 +128,10 @@ function ComputerSectionAction({
         type="button"
         variant="secondary"
       >
-        <RefreshCw aria-hidden="true" className={cn("size-3", reconnecting && "animate-spin")} />
+        <RefreshCw
+          aria-hidden="true"
+          className={cn("size-3", reconnecting && "app-motion-safe:animate-spin")}
+        />
         Reconnect
       </Button>
     );

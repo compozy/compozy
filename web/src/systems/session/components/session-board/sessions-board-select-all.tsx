@@ -31,12 +31,12 @@ export function SessionsBoardSelectAll({
   if (!group) return children ?? null;
   const all = group.state === "all";
   return (
-    <span className="relative grid size-4 shrink-0 place-items-center">
+    <span className="relative grid size-4 shrink-0 place-items-center pointer-coarse:flex pointer-coarse:w-auto pointer-coarse:gap-1.5">
       {children ? (
         <span
           className={cn(
             "grid place-items-center transition-opacity duration-fast group-focus-within/board-select:opacity-0 group-hover/board-select:opacity-0 motion-reduce:transition-none",
-            group.mode && "opacity-0"
+            group.mode && "opacity-0 pointer-coarse:hidden"
           )}
         >
           {children}
@@ -46,7 +46,7 @@ export function SessionsBoardSelectAll({
         aria-label={all ? `Deselect all in ${label}` : `Select all in ${label}`}
         checked={all}
         className={cn(
-          "absolute inset-0 transition-opacity duration-fast motion-reduce:transition-none",
+          "absolute inset-0 transition-opacity duration-fast motion-reduce:transition-none pointer-coarse:static pointer-coarse:pointer-events-auto pointer-coarse:opacity-100",
           group.mode
             ? "opacity-100"
             : "pointer-events-none opacity-0 group-focus-within/board-select:pointer-events-auto group-focus-within/board-select:opacity-100 group-hover/board-select:pointer-events-auto group-hover/board-select:opacity-100"

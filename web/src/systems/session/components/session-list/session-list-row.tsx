@@ -52,7 +52,7 @@ export function SessionListRow(props: SessionListRowProps) {
       rowActions={
         <span className="flex items-center">
           {/* Out of the layout at rest, so the slot keeps the time's width and titles their room. */}
-          <span className="hidden group-focus-within/session-row:inline-flex group-hover/session-row:inline-flex group-has-data-popup-open/session-row:inline-flex">
+          <span className="hidden pointer-coarse:inline-flex group-focus-within/session-row:inline-flex group-hover/session-row:inline-flex group-has-data-popup-open/session-row:inline-flex">
             <SessionListPinButton session={session} actions={sessionActions} />
           </span>
           <SessionRowActions

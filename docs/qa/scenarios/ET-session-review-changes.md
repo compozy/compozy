@@ -170,3 +170,5 @@ browser tabs show no such menu, so this scenario's browser walk is unchanged.
 once when the new key is absent and never writes or removes it. Retest: a Review panel left open
 with a custom width, split diffs, a scope and a base keeps all of them after upgrade; two windows of
 one session show the same state; opening an extension panel closes Review. Reset to untested.
+
+At 360px with branch comparison, inspect partial totals with the keyboard, filter long base names and open the file tree. Check the tree below the diff, select a file, and widen the pane until the tree moves beside the diff. Verify selected path and scroll target, sensitive-file warning, refresh failure and Retry. Never reveal sensitive contents for a screenshot.
