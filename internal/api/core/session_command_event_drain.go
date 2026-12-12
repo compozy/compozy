@@ -38,11 +38,33 @@ func (d *CommandEventDrain) Start(events <-chan acp.AgentEvent) {
 	d.done[done] = struct{}{}
 	d.mu.Unlock()
 	go func() {
-		defer close(done)
+		defer d.release(done)
 		for range events {
 			continue
 		}
 	}()
+}
+
+// release drops a finished drain from the registry, so a long-running daemon
+// holds one entry per running drain instead of one entry per invocation.
+func (d *CommandEventDrain) release(done chan struct{}) {
+	d.mu.Lock()
+	delete(d.done, done)
+	close(done)
+	d.mu.Unlock()
+}
+
+// reset reopens the registry for a transport that starts again, so accepted
+// commands drain their events instead of blocking on an unread delivery buffer.
+// The registry only holds running drains, so reopening keeps every live drain
+// owned by the same registry.
+func (d *CommandEventDrain) reset() {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.closed = false
+	d.mu.Unlock()
 }
 
 // Shutdown stops accepting drains and waits for the running ones.

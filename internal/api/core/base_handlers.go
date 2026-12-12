@@ -479,6 +479,7 @@ func (h *BaseHandlers) SetStreamDone(done <-chan struct{}) {
 	if h.terminalStreams != nil {
 		h.terminalStreams.reset()
 	}
+	h.resetCommandEventDrains()
 }
 
 // ShutdownWindowManagerStreams stops upgrades and waits for every window-manager stream.
@@ -495,13 +496,4 @@ func (h *BaseHandlers) ShutdownTerminalStreams(ctx context.Context) error {
 		return nil
 	}
 	return h.terminalStreams.shutdown(ctx)
-}
-
-// ShutdownCommandEventDrains stops accepting command event drains and waits
-// for the running ones, so no drain outlives the transport.
-func (h *BaseHandlers) ShutdownCommandEventDrains(ctx context.Context) error {
-	if h == nil || h.commandEventDrains == nil {
-		return nil
-	}
-	return h.commandEventDrains.Shutdown(ctx)
 }
