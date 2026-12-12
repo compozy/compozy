@@ -1,0 +1,112 @@
+package providerenv
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
+)
+
+func TestApplyVertexEnv(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should inject Claude Vertex routing vars and unset ANTHROPIC_API_KEY", func(t *testing.T) {
+		t.Parallel()
+
+		provider := compozyconfig.ProviderConfig{
+			RuntimeProvider: "claude",
+			Vertex: &compozyconfig.ProviderVertexConfig{
+				Project:  "gcp-proj-1",
+				Location: "us-east5",
+			},
+		}
+		base := []string{"PATH=/usr/bin", "ANTHROPIC_API_KEY=should-be-cleared"}
+		got := ApplyVertexEnv("claude-vertex", provider, base)
+
+		assertEnvEqual(t, got, "CLAUDE_CODE_USE_VERTEX", "1")
+		assertEnvEqual(t, got, "ANTHROPIC_VERTEX_PROJECT_ID", "gcp-proj-1")
+		assertEnvEqual(t, got, "CLOUD_ML_REGION", "us-east5")
+		assertEnvAbsent(t, got, "ANTHROPIC_API_KEY")
+	})
+
+	t.Run("Should inject Gemini Vertex ADC vars and clear conflicting API keys", func(t *testing.T) {
+		t.Parallel()
+
+		provider := compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini",
+			Vertex: &compozyconfig.ProviderVertexConfig{
+				Project:  "gcp-proj-2",
+				Location: "global",
+				Auth:     compozyconfig.ProviderVertexAuthADC,
+			},
+		}
+		base := []string{"GOOGLE_API_KEY=stale", "GEMINI_API_KEY=stale"}
+		got := ApplyVertexEnv("gemini-vertex", provider, base)
+
+		assertEnvEqual(t, got, "GOOGLE_GENAI_USE_VERTEXAI", "true")
+		assertEnvEqual(t, got, "GOOGLE_CLOUD_PROJECT", "gcp-proj-2")
+		assertEnvEqual(t, got, "GOOGLE_CLOUD_LOCATION", "global")
+		assertEnvAbsent(t, got, "GOOGLE_API_KEY")
+		assertEnvAbsent(t, got, "GEMINI_API_KEY")
+	})
+
+	t.Run("Should inject Gemini Vertex Express Mode vars and clear ADC conflicts", func(t *testing.T) {
+		t.Parallel()
+
+		provider := compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini",
+			Vertex: &compozyconfig.ProviderVertexConfig{
+				Auth:      compozyconfig.ProviderVertexAuthAPIKey,
+				APIKeyRef: "env:GOOGLE_API_KEY",
+			},
+		}
+		base := []string{
+			"GOOGLE_APPLICATION_CREDENTIALS=/tmp/sa.json",
+			"GOOGLE_CLOUD_PROJECT=stale-project",
+			"GOOGLE_CLOUD_LOCATION=us-central1",
+			"GEMINI_API_KEY=stale",
+		}
+		got := ApplyVertexEnv("gemini-express", provider, base)
+
+		assertEnvEqual(t, got, "GOOGLE_GENAI_USE_VERTEXAI", "true")
+		assertEnvAbsent(t, got, "GOOGLE_APPLICATION_CREDENTIALS")
+		assertEnvAbsent(t, got, "GOOGLE_CLOUD_PROJECT")
+		assertEnvAbsent(t, got, "GOOGLE_CLOUD_LOCATION")
+		assertEnvAbsent(t, got, "GEMINI_API_KEY")
+	})
+
+	t.Run("Should detect local ADC file via CLOUDSDK_CONFIG", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		adcPath := filepath.Join(dir, "application_default_credentials.json")
+		if err := os.WriteFile(adcPath, []byte(`{"type":"authorized_user"}`), 0o600); err != nil {
+			t.Fatalf("write ADC fixture: %v", err)
+		}
+		if !VertexADCFilePresent([]string{"CLOUDSDK_CONFIG=" + dir}) {
+			t.Fatal("VertexADCFilePresent() = false, want true")
+		}
+		if VertexADCFilePresent([]string{"CLOUDSDK_CONFIG=" + t.TempDir()}) {
+			t.Fatal("VertexADCFilePresent() = true, want false when ADC file is absent")
+		}
+	})
+}
+
+func assertEnvEqual(t *testing.T, env []string, key, want string) {
+	t.Helper()
+	got, ok := lookupEnvSlice(env, key)
+	if !ok {
+		t.Fatalf("env %s missing, want %q", key, want)
+	}
+	if got != want {
+		t.Fatalf("env %s = %q, want %q", key, got, want)
+	}
+}
+
+func assertEnvAbsent(t *testing.T, env []string, key string) {
+	t.Helper()
+	if got, ok := lookupEnvSlice(env, key); ok {
+		t.Fatalf("env %s = %q, want absent", key, got)
+	}
+}

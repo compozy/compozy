@@ -54,6 +54,9 @@ func runPreStart(
 	if classification.Code != "" && classification.State != ProviderAuthStateUnknown {
 		return PreStartReport{Item: new(DiagnosticItem(normalized.ProviderName, classification))}
 	}
+	if provider.VertexEnabled() {
+		return PreStartReport{}
+	}
 	if strings.TrimSpace(provider.AuthStatusCmd) == "" {
 		return PreStartReport{}
 	}

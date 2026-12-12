@@ -24,6 +24,14 @@ func RunAuthStatusProbe(
 	env *ProbeEnv,
 	now func() time.Time,
 ) (AuthStatusProbe, error) {
+	if provider.VertexEnabled() {
+		startedAt := now()
+		classification, err := classifyVertexDeclared(ctx, provider, env)
+		if err != nil {
+			return AuthStatusProbe{}, err
+		}
+		return AuthStatusProbe{Classification: classification, StartedAt: startedAt, Ran: true}, nil
+	}
 	commandSpec, err := PrepareAuthStatusCommand(ctx, provider, env)
 	if err != nil {
 		return AuthStatusProbe{Classification: ClassifyError(err)}, nil

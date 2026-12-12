@@ -1,0 +1,294 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+// Invariant: [providers.<id>.vertex] configures Google Vertex AI cleanly for
+// claude and gemini providers (and overlays), validates auth/project/location
+// invariants, preserves disabled settings, and remains backward-compatible when omitted.
+func TestProviderVertexResolution(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should resolve claude built-in and overlay with ADC Vertex backend", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := Config{
+			Providers: map[string]ProviderConfig{
+				"claude": {
+					Vertex: &ProviderVertexConfig{
+						Project:  "demo-gcp-project",
+						Location: "us-east5",
+					},
+				},
+				"claude-vertex": {
+					Command:         "npx -y @agentclientprotocol/claude-agent-acp@latest",
+					RuntimeProvider: "claude",
+					Vertex: &ProviderVertexConfig{
+						Enabled:            new(true),
+						Project:            "team-gcp-project",
+						Location:           "global",
+						Auth:               ProviderVertexAuthADC,
+						CredentialsFileRef: "env:GOOGLE_APPLICATION_CREDENTIALS",
+					},
+				},
+			},
+		}
+
+		builtinClaude, err := cfg.ResolveProvider("claude")
+		if err != nil {
+			t.Fatalf("ResolveProvider(claude) error = %v", err)
+		}
+		if !builtinClaude.VertexEnabled() {
+			t.Fatal("builtinClaude.VertexEnabled() = false, want true")
+		}
+		if got, want := builtinClaude.VertexRuntimeFamily("claude"), "claude"; got != want {
+			t.Fatalf("VertexRuntimeFamily = %q, want %q", got, want)
+		}
+		if got := builtinClaude.Vertex.EffectiveAuth(); got != ProviderVertexAuthADC {
+			t.Fatalf("EffectiveAuth = %q, want %q", got, ProviderVertexAuthADC)
+		}
+		if _, hasSlot := builtinClaude.VertexCredentialSlot(); hasSlot {
+			t.Fatal("VertexCredentialSlot() = true, want false when credentials_file_ref is unset")
+		}
+
+		overlay, err := cfg.ResolveProvider("claude-vertex")
+		if err != nil {
+			t.Fatalf("ResolveProvider(claude-vertex) error = %v", err)
+		}
+		if got, want := overlay.VertexRuntimeFamily("claude-vertex"), "claude"; got != want {
+			t.Fatalf("overlay VertexRuntimeFamily = %q, want %q", got, want)
+		}
+		slot, ok := overlay.VertexCredentialSlot()
+		if !ok {
+			t.Fatal("overlay VertexCredentialSlot() = false, want true")
+		}
+		if slot.TargetEnv != "GOOGLE_APPLICATION_CREDENTIALS" || slot.SecretRef != "env:GOOGLE_APPLICATION_CREDENTIALS" {
+			t.Fatalf("overlay VertexCredentialSlot = %#v, want GOOGLE_APPLICATION_CREDENTIALS", slot)
+		}
+	})
+
+	t.Run("Should resolve gemini with Vertex Express Mode API key", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := Config{
+			Providers: map[string]ProviderConfig{
+				"gemini-express": {
+					Command:         "gemini --acp",
+					RuntimeProvider: "gemini",
+					Vertex: &ProviderVertexConfig{
+						APIKeyRef: "vault:providers/gemini-express/api-key",
+					},
+				},
+			},
+		}
+
+		resolved, err := cfg.ResolveProvider("gemini-express")
+		if err != nil {
+			t.Fatalf("ResolveProvider(gemini-express) error = %v", err)
+		}
+		if !resolved.VertexEnabled() {
+			t.Fatal("VertexEnabled() = false, want true")
+		}
+		if got := resolved.Vertex.EffectiveAuth(); got != ProviderVertexAuthAPIKey {
+			t.Fatalf("EffectiveAuth() = %q, want %q", got, ProviderVertexAuthAPIKey)
+		}
+		slot, ok := resolved.VertexCredentialSlot()
+		if !ok {
+			t.Fatal("VertexCredentialSlot() = false, want true")
+		}
+		if slot.TargetEnv != "GOOGLE_API_KEY" || slot.SecretRef != "vault:providers/gemini-express/api-key" {
+			t.Fatalf("VertexCredentialSlot = %#v, want GOOGLE_API_KEY vault ref", slot)
+		}
+	})
+
+	t.Run("Should keep saved vertex fields when enabled is explicitly false", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := Config{
+			Providers: map[string]ProviderConfig{
+				"claude": {
+					Vertex: &ProviderVertexConfig{
+						Enabled:  new(false),
+						Project:  "saved-project",
+						Location: "global",
+					},
+				},
+			},
+		}
+		resolved, err := cfg.ResolveProvider("claude")
+		if err != nil {
+			t.Fatalf("ResolveProvider(claude) error = %v", err)
+		}
+		if resolved.VertexEnabled() {
+			t.Fatal("VertexEnabled() = true, want false")
+		}
+		if resolved.Vertex == nil || resolved.Vertex.Project != "saved-project" {
+			t.Fatalf("Vertex = %#v, want preserved saved project", resolved.Vertex)
+		}
+	})
+}
+
+func TestProviderVertexValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		provider string
+		cfg      ProviderConfig
+		wantErr  string
+	}{
+		{
+			name:     "unsupported provider family",
+			provider: "codex",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{Project: "p", Location: "global"},
+			},
+			wantErr: "supported only for claude and gemini",
+		},
+		{
+			name:     "pi_acp harness rejected",
+			provider: "custom-claude",
+			cfg: ProviderConfig{
+				Command:         "npx -y pi-acp@latest",
+				Harness:         ProviderHarnessPiACP,
+				RuntimeProvider: "claude",
+				Vertex:          &ProviderVertexConfig{Project: "p", Location: "global"},
+			},
+			wantErr: `requires harness = "acp"`,
+		},
+		{
+			name:     "adc missing project",
+			provider: "claude",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{Location: "us-east5"},
+			},
+			wantErr: "vertex.project is required",
+		},
+		{
+			name:     "adc missing location",
+			provider: "gemini",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{Project: "my-proj"},
+			},
+			wantErr: "vertex.location is required",
+		},
+		{
+			name:     "claude api_key rejected",
+			provider: "claude",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{
+					Auth:      ProviderVertexAuthAPIKey,
+					APIKeyRef: "env:GOOGLE_API_KEY",
+				},
+			},
+			wantErr: "supported only for gemini providers",
+		},
+		{
+			name:     "api_key missing api_key_ref",
+			provider: "gemini",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{Auth: ProviderVertexAuthAPIKey},
+			},
+			wantErr: "vertex.api_key_ref is required",
+		},
+		{
+			name:     "adc with api_key_ref rejected",
+			provider: "gemini",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{
+					Auth:      ProviderVertexAuthADC,
+					Project:   "my-proj",
+					Location:  "global",
+					APIKeyRef: "env:GOOGLE_API_KEY",
+				},
+			},
+			wantErr: "api_key_ref cannot be set",
+		},
+		{
+			name:     "api_key with credentials_file_ref rejected",
+			provider: "gemini",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{
+					Auth:               ProviderVertexAuthAPIKey,
+					APIKeyRef:          "env:GOOGLE_API_KEY",
+					CredentialsFileRef: "env:GOOGLE_APPLICATION_CREDENTIALS",
+				},
+			},
+			wantErr: "credentials_file_ref cannot be set",
+		},
+		{
+			name:     "invalid auth value",
+			provider: "gemini",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{Auth: "oauth"},
+			},
+			wantErr: "must be one of adc or api_key",
+		},
+		{
+			name:     "invalid secret ref",
+			provider: "gemini",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{
+					Auth:      ProviderVertexAuthAPIKey,
+					APIKeyRef: "literal-key",
+				},
+			},
+			wantErr: "must be env:VAR or vault:providers/<provider>/<slot>",
+		},
+		{
+			name:     "whitespace in project",
+			provider: "claude",
+			cfg: ProviderConfig{
+				Vertex: &ProviderVertexConfig{Project: "bad project", Location: "global"},
+			},
+			wantErr: "must not contain whitespace or control characters",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := Config{
+				Providers: map[string]ProviderConfig{
+					tc.provider: tc.cfg,
+				},
+			}
+			_, err := cfg.ResolveProvider(tc.provider)
+			if err == nil {
+				t.Fatalf("ResolveProvider(%q) error = nil, want %q", tc.provider, tc.wantErr)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("ResolveProvider(%q) error = %q, want substring %q", tc.provider, err.Error(), tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestProviderVertexToolConfigPaths(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		path []string
+		kind ConfigValueKind
+	}{
+		{[]string{"providers", "claude", "vertex", "enabled"}, ConfigValueBool},
+		{[]string{"providers", "claude", "vertex", "project"}, ConfigValueString},
+		{[]string{"providers", "claude", "vertex", "location"}, ConfigValueString},
+		{[]string{"providers", "gemini", "vertex", "auth"}, ConfigValueString},
+		{[]string{"providers", "claude", "vertex", "credentials_file_ref"}, ConfigValueString},
+		{[]string{"providers", "gemini", "vertex", "api_key_ref"}, ConfigValueString},
+	} {
+		policy, err := ClassifyToolConfigPath(tc.path)
+		if err != nil {
+			t.Fatalf("ClassifyToolConfigPath(%v) error = %v", tc.path, err)
+		}
+		if policy.Denial != ConfigPathAllowed {
+			t.Fatalf("ClassifyToolConfigPath(%v) denial = %v, want allowed", tc.path, policy.Denial)
+		}
+		if policy.Kind != tc.kind {
+			t.Fatalf("ClassifyToolConfigPath(%v) kind = %v, want %v", tc.path, policy.Kind, tc.kind)
+		}
+	}
+}

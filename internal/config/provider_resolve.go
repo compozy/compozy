@@ -339,6 +339,7 @@ func resolvedAgentFromProvider(
 		CredentialSlots:       provider.EffectiveCredentialSlots(),
 		MCPServers:            mergeMCPServerLayers(mcpServers, provider.MCPServers, agent.MCPServers),
 		Reasoning:             provider.Models.Reasoning,
+		Vertex:                provider.Vertex.Clone(),
 		Prompt:                agent.Prompt,
 	}
 	resolved.setAutoCompactWindow(cmp.Or(agent.AutoCompactWindow, provider.AutoCompactWindow))

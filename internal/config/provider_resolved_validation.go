@@ -54,6 +54,10 @@ func validateResolvedProvider(name string, provider ProviderConfig) error {
 		}
 	}
 
+	if err := validateProviderVertex(name, provider); err != nil {
+		return err
+	}
+
 	if err := rejectConfiguredMCPReferences(provider.MCPServers); err != nil {
 		return err
 	}

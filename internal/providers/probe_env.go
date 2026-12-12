@@ -412,6 +412,9 @@ func CredentialStatuses(
 ) ([]CredentialStatus, error) {
 	normalized := env.Normalize()
 	slots := provider.EffectiveCredentialSlots()
+	if vertexSlot, ok := provider.VertexCredentialSlot(); ok {
+		slots = append(slots, vertexSlot)
+	}
 	if len(slots) == 0 {
 		return nil, nil
 	}

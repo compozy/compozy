@@ -29,12 +29,12 @@ func promptCacheControlForStartOpts(opts StartOpts) *promptCacheControl {
 		runtimeProvider = strings.ToLower(strings.TrimSpace(opts.ProviderConfig.RuntimeProviderName(providerName)))
 		baseURL = strings.TrimSpace(opts.ProviderConfig.BaseURL)
 	}
-	if providerName != "claude" && runtimeProvider != promptCacheAnthropicRuntime {
+	if providerName != "claude" && runtimeProvider != "claude" && runtimeProvider != promptCacheAnthropicRuntime {
 		return nil
 	}
 
 	control := promptCacheControl{Type: promptCacheTypeEphemeral}
-	if promptCacheLongTTLEndpoint(baseURL) {
+	if promptCacheLongTTLEndpoint(baseURL) || (opts.ProviderConfig != nil && opts.ProviderConfig.VertexEnabled()) {
 		control.TTL = promptCacheLongTTL
 	}
 	return &control

@@ -70,6 +70,9 @@ func mergeProvider(base ProviderConfig, override ProviderConfig) ProviderConfig 
 		merged.CredentialSlots = cloneProviderCredentialSlots(override.CredentialSlots)
 	}
 	merged.MCPServers = MergeMCPServers(merged.MCPServers, override.MCPServers)
+	if override.Vertex != nil {
+		merged.Vertex = mergeProviderVertex(merged.Vertex, override.Vertex)
+	}
 
 	return merged
 }

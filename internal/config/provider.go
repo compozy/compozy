@@ -161,6 +161,7 @@ type ProviderConfig struct {
 	SessionMCPTransport MCPServerTransport       `toml:"session_mcp_transport,omitempty"`
 	CredentialSlots     []ProviderCredentialSlot `toml:"credential_slots,omitempty"`
 	MCPServers          []MCPServer              `toml:"mcp_servers,omitempty"`
+	Vertex              *ProviderVertexConfig    `toml:"vertex,omitempty"`
 }
 
 // MCPServerTransport identifies how Compozy reaches an MCP server.
@@ -232,6 +233,7 @@ type ResolvedAgent struct {
 	MCPServers            []MCPServer
 	Reasoning             ProviderReasoningConfig
 	RuntimeSources        ResolvedRuntimeSources
+	Vertex                *ProviderVertexConfig
 	Prompt                string
 }
 

@@ -28,6 +28,7 @@ func providerConfigFromResolvedAgent(resolved compozyconfig.ResolvedAgent) compo
 		CredentialSlots: append(
 			[]compozyconfig.ProviderCredentialSlot(nil),
 			resolved.CredentialSlots...),
+		Vertex: resolved.Vertex.Clone(),
 	}
 }
 

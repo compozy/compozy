@@ -46,6 +46,9 @@ func NativeCLIStatusForProvider(
 
 // NativeCLICommand returns the command string and source used for native CLI auth diagnostics.
 func NativeCLICommand(provider compozyconfig.ProviderConfig) (string, string) {
+	if provider.VertexEnabled() {
+		return strings.TrimSpace(provider.Command), NativeCLISourceCommand
+	}
 	if command := strings.TrimSpace(provider.AuthStatusCmd); command != "" {
 		return command, NativeCLISourceAuthStatus
 	}
@@ -148,6 +151,7 @@ func providerCommandEnv(
 	env = providerenv.SetEnvValue(env, "COMPOZY_PROVIDER_AUTH_MODE", string(provider.EffectiveAuthMode()))
 	env = providerenv.SetEnvValue(env, "COMPOZY_PROVIDER_ENV_POLICY", string(provider.EffectiveEnvPolicy()))
 	env = providerenv.SetEnvValue(env, "COMPOZY_PROVIDER_HOME_POLICY", string(provider.EffectiveHomePolicy()))
+	env = providerenv.ApplyVertexEnv(providerName, provider, env)
 	var err error
 	if createProviderState {
 		env, err = providerenv.ApplyHomePolicy(homePaths, providerName, provider.EffectiveHomePolicy(), env)

@@ -145,6 +145,7 @@ func setProviderStartEnv(env []string, resolved compozyconfig.ResolvedAgent, pre
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_ENV_POLICY", string(resolved.EnvPolicy))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_HOME_POLICY", string(resolved.HomePolicy))
 	env = setSessionStartEnvValue(env, "COMPOZY_MODEL", strings.TrimSpace(resolved.Model))
+	env = providerenv.ApplyVertexEnv(resolved.Provider, providerConfigFromResolvedAgent(resolved), env)
 	return setProviderModelEnv(env, resolved, preferredModel)
 }
 
