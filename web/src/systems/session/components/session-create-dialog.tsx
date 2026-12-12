@@ -137,7 +137,13 @@ function SessionCreateDialog({
           title="Start session"
         />
 
-        <EntityModeToolbar mode={mode} onModeChange={onModeChange} testIdPrefix="session-create" />
+        <fieldset className="min-w-0 border-0 p-0" disabled={launchPending}>
+          <EntityModeToolbar
+            mode={mode}
+            onModeChange={onModeChange}
+            testIdPrefix="session-create"
+          />
+        </fieldset>
 
         <form
           aria-label="Start session"

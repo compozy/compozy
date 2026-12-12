@@ -257,12 +257,24 @@ describe("SessionCreateDialog", () => {
       mode: "advanced",
     });
 
+    expect(screen.getByTestId("session-create-mode-simple")).toBeDisabled();
+    expect(screen.getByTestId("session-create-mode-advanced")).toBeDisabled();
     expect(screen.getByTestId("session-create-environment")).toBeDisabled();
     expect(screen.getByTestId("session-create-name-input")).toBeDisabled();
     expect(screen.getByTestId("session-create-agent-select")).toBeDisabled();
     expect(screen.queryByTestId("session-create-workspace-select")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onCancelEnvironment).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should still allow dismissal from the header while creating an environment", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    renderDialog({ isAwaitingEnvironment: true, onOpenChange });
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("Should route Cancel to dismissal when no environment is being created", async () => {
@@ -364,7 +376,8 @@ describe("SessionCreateDialog", () => {
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
   });
 
-  it("Should keep creation feedback inline and prevent dismissal while submitting", () => {
+  it("Should keep creation feedback inline and prevent dismissal while submitting", async () => {
+    const user = userEvent.setup();
     const onOpenChange = vi.fn();
     renderDialog({ isSubmitting: true, onOpenChange });
 
@@ -372,7 +385,11 @@ describe("SessionCreateDialog", () => {
       "Starting your session…"
     );
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
+    expect(screen.getByTestId("session-create-mode-simple")).toBeDisabled();
+    expect(screen.getByTestId("session-create-mode-advanced")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
     fireEvent.click(getDialogBackdrop());
     expect(onOpenChange).not.toHaveBeenCalled();
   });
