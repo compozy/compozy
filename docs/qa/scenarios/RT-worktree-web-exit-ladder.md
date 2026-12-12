@@ -28,3 +28,7 @@ surface itself is unchanged.
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+### Compact worktree details
+
+In a narrow worktree dialog on desktop, inspect the name, session state, dirty counts and a read failure. Scroll to the exit action and check the age and blocker of stale merge evidence. Repeat with right-to-left reading order.

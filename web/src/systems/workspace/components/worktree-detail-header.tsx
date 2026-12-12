@@ -32,7 +32,7 @@ export function WorktreeDetailHeader({
 
   return (
     <header
-      className="flex items-center gap-3"
+      className="flex flex-wrap items-center gap-3"
       data-agent={worktree.agent_activity}
       data-slot="worktree-detail-header"
       data-state={state}
@@ -43,9 +43,9 @@ export function WorktreeDetailHeader({
         icon={FolderGit2Icon}
         tone="well"
       />
-      <div className="min-w-0 flex-1" data-slot="worktree-detail-header-main">
-        <div className="flex min-w-0 items-center gap-2">
-          <h1 className="truncate text-card-title font-medium tracking-tight text-fg">
+      <div className="min-w-0 grow basis-40" data-slot="worktree-detail-header-main">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 className="min-w-0 wrap-anywhere text-card-title font-medium tracking-tight text-fg">
             {worktree.name}
           </h1>
           {state === "ready" ? (
@@ -61,7 +61,7 @@ export function WorktreeDetailHeader({
       </div>
       {onRemove && state === "ready" ? (
         <div
-          className="flex shrink-0 items-center gap-1.5"
+          className="ms-auto flex shrink-0 items-center gap-1.5"
           data-slot="worktree-detail-header-actions"
         >
           <Button onClick={onRemove} size="sm" type="button" variant="secondary">

@@ -88,3 +88,7 @@ cause-bearing row was verified through CLI/HTTP in the isolated lab walk recorde
 2. Trigger a branch refusal, then close Advanced. The refusal stays visible. Expand Advanced again. Verify the failing branch control is marked invalid and announces its error. Repeat with a missing base ref.
 3. While a creation is pending, verify that Close dismisses the dialog and leaves creation running. In a separate attempt, use Cancel creation and verify that the accepted operation is canceled.
 4. In a right-to-left window, expand Advanced and select an existing branch. Its name starts at the leading edge of the picker and stays clear of the toggle icon.
+
+### Adoption in a narrow dialog
+
+Inspect a discovered worktree with a long name, branch and path at 320px. Identify the full target without hovering. For a refused adoption, read the reason and tab to Close in a short window.
