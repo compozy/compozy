@@ -1,3 +1,4 @@
+import { useReducedMotionConfig } from "motion/react";
 import { useSyncExternalStore } from "react";
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -24,12 +25,14 @@ function getMatches(): boolean {
 }
 
 /**
- * Tracks the user's `prefers-reduced-motion` setting reactively, mirroring the
+ * Tracks the host and system motion settings reactively, mirroring the
  * `useThreadViewMode` matchMedia store. Motion-driven affordances read this to
  * render a static tree instead of an animated one: the tokens.css reduced-motion
  * guard already stills the keyframes, but rendering a different tree keeps the
  * animation classes out of the DOM entirely (task 30 streaming indicator).
  */
 export function usePrefersReducedMotion(): boolean {
-  return useSyncExternalStore(subscribe, getMatches, () => false);
+  const configured = useReducedMotionConfig();
+  const system = useSyncExternalStore(subscribe, getMatches, () => false);
+  return Boolean(configured || system);
 }

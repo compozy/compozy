@@ -11,7 +11,7 @@ import { deriveMessageActions } from "./message-actions.logic";
 import { useSessionThreadReadOnly } from "./hooks/use-session-thread-read-only";
 
 const ACTIONS_CLASS_NAME =
-  "flex items-center gap-1.5 text-transcript-meta text-muted-foreground tabular-nums";
+  "flex min-w-0 flex-wrap items-center gap-1.5 text-transcript-meta text-muted-foreground tabular-nums";
 
 export interface MessageActionsProps {
   /** `start` aligns the row under a flat assistant message; `end` under the right-aligned user bubble. */

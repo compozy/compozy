@@ -12,9 +12,10 @@ export function DetailPre({ children, className, ...props }: React.ComponentProp
   return (
     <pre
       data-slot="tool-detail-pre"
+      tabIndex={0}
       className={cn(
         "max-h-60 overflow-auto font-mono text-transcript-caption leading-prose text-muted-foreground",
-        "break-words whitespace-pre-wrap",
+        "wrap-anywhere whitespace-pre-wrap rounded-xs focus-visible:shadow-focus-inset focus-visible:outline-none",
         className
       )}
       {...props}

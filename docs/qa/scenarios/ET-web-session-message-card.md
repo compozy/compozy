@@ -98,3 +98,5 @@ QA impact 2026-11-08 (#1388): a message from an automation run or another non-op
 whose name equals its agent reads "From {agent}" (for example "From issue-triage") instead of "From
 New session". An operator's untitled sender still reads "From New session". Owner:
 `session-messages.test.tsx` (useSessionLabel). Not walked.
+
+Open a message from a session with a long title and workspace name in a narrow pane. Verify that the time and reply state stay readable, then focus the sender link and open the source session.
