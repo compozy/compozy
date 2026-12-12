@@ -5,13 +5,16 @@ on:
     paths:
       - ".github/workflows/runtime-benchmarks.yml"
       - "scripts/check-runtime-benchmarks.py"
-      - "internal/session/perf_bench_test.go"
-      - "internal/projectfiles/reader_test.go"
-      - "internal/workspacefiles/index_test.go"
-      - "internal/terminal/ring_test.go"
-      - "internal/sse/perf_bench_test.go"
-      - "internal/tools/perf_bench_test.go"
-      - "internal/**/runtime_perf_bench_test.go"
+      # Shared benchmark bodies are validated on every run. Unrelated tests in
+      # their files should not trigger a comparison against a different API.
+      - "internal/daemon/runtime_perf_bench_test.go"
+      - "internal/mcp/runtime_perf_bench_test.go"
+      - "internal/procutil/runtime_perf_bench_test.go"
+      - "internal/session/runtime_perf_bench_test.go"
+      - "internal/skills/runtime_perf_bench_test.go"
+      - "internal/sse/runtime_perf_bench_test.go"
+      - "internal/store/globaldb/runtime_perf_bench_test.go"
+      - "internal/terminal/runtime_perf_bench_test.go"
       - "internal/daemon/provider_usage_perf_bench_test.go"
       - "internal/logger/runtime_log_perf_bench_test.go"
       - "internal/projectfiles/filequery_perf_bench_test.go"
@@ -19,7 +22,8 @@ on:
       - "internal/store/sessiondb/stream_perf_bench_test.go"
       - "internal/transcript/events_perf_bench_test.go"
       - "web/scripts/runtime-measure.ts"
-      - "web/scripts/session-*.perf.ts"
+      - "web/scripts/session-catalog.perf.ts"
+      - "web/scripts/session-transcript.perf.ts"
 
 permissions:
   contents: read
@@ -54,6 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Install identical workloads on the base revision
+        id: workloads
         shell: bash
         run: |
           set -euo pipefail
@@ -65,7 +70,7 @@ jobs:
           cp --parents internal/{daemon,mcp,procutil,session,skills,sse,store/globaldb,terminal}/runtime_perf_bench_test.go .benchmark-base/
           cp --parents internal/{daemon/provider_usage,logger/runtime_log,projectfiles/filequery}_perf_bench_test.go .benchmark-base/
           cp --parents internal/{store/globaldb/relations,store/sessiondb/stream,transcript/events}_perf_bench_test.go .benchmark-base/
-          cp web/scripts/{runtime-measure,session-*.perf}.ts .benchmark-base/web/scripts/
+          cp web/scripts/{runtime-measure,session-catalog.perf,session-transcript.perf}.ts .benchmark-base/web/scripts/
           (cd .benchmark-base && bun install --frozen-lockfile)
 
       - name: Measure Web transformations
@@ -84,6 +89,7 @@ jobs:
           measure_web base .benchmark-base
 
       - name: Compare Web checksums across both repetitions
+        id: web_checksums
         shell: bash
         run: |
           set -euo pipefail
@@ -96,8 +102,11 @@ jobs:
           done
           diff -u "$REPORT/base.checksums" "$REPORT/head.checksums"
 
-      - name: Measure Go time, allocations and workspace reads
-        if: ${{ !cancelled() && env.REPORT != '' }}
+      - name: Measure Go and summarize runtime medians
+        # Keep independent Go results after a Web failure, but never compare mismatched workloads.
+        if: ${{ !cancelled() && steps.workloads.outcome == 'success' }}
+        env:
+          WEB_CHECKSUMS: ${{ steps.web_checksums.outcome }}
         shell: bash
         run: |
           set -euo pipefail
