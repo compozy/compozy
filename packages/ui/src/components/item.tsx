@@ -333,7 +333,7 @@ function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
     <p
       data-slot="item-description"
       className={cn(
-        "line-clamp-2 text-left wrap-anywhere text-small-body leading-normal font-normal text-muted-foreground group-data-[size=xs]/item:text-form-label [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-fg",
+        "line-clamp-2 text-start wrap-anywhere text-small-body leading-normal font-normal text-muted-foreground group-data-[size=xs]/item:text-form-label [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-fg",
         className
       )}
       {...props}

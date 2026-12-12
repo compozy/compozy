@@ -91,7 +91,7 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
       <search
         aria-label="Find in file"
         data-testid="viewer-find-bar"
-        className="@container/find flex w-full flex-col gap-1 border-b border-line bg-popover p-1 @md/viewer:absolute @md/viewer:top-2 @md/viewer:right-3 @md/viewer:w-96 @md/viewer:rounded-md @md/viewer:border @md/viewer:shadow-pop"
+        className="@container/find flex w-full flex-col gap-1 border-b border-line bg-popover p-1 @md/viewer:absolute @md/viewer:top-2 @md/viewer:end-3 @md/viewer:w-96 @md/viewer:rounded-md @md/viewer:border @md/viewer:shadow-pop"
       >
         <div className="flex flex-wrap items-center gap-0.5">
           <InputGroup className="h-control-compact min-w-0 flex-1 @max-xs/find:basis-full">
@@ -108,7 +108,7 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
           </InputGroup>
           <span
             className={cn(
-              "mr-auto px-1 text-xs tabular-nums",
+              "me-auto px-1 text-xs tabular-nums",
               missing ? "text-destructive" : "text-muted-foreground"
             )}
             aria-live="polite"

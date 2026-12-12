@@ -107,7 +107,7 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
               data-testid="files-search-input"
             />
           </InputGroup>
-          <div className="ml-auto flex items-center gap-0.5">
+          <div className="ms-auto flex items-center gap-0.5">
             <OptionToggle
               label="Match case"
               pressed={options.caseSensitive}
@@ -150,7 +150,7 @@ export function FilesSearchPane({ root, focusToken, onOpenMatch }: FilesSearchPa
               {filtered ? (
                 <span
                   aria-hidden
-                  className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-brand"
+                  className="absolute top-0.5 end-0.5 size-1.5 rounded-full bg-brand"
                 />
               ) : null}
             </TooltipTrigger>

@@ -163,7 +163,7 @@ function Empty({
         </p>
       ) : null}
       {cause ? (
-        <details data-slot="empty-cause" className="group/cause w-full max-w-md text-left">
+        <details data-slot="empty-cause" className="group/cause w-full max-w-md text-start">
           <summary
             data-slot="empty-cause-summary"
             className="mx-auto flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-sm px-1.5 text-small-body text-muted-foreground outline-none hover:bg-hover hover:text-fg focus-visible:shadow-focus-ring [&::-webkit-details-marker]:hidden"

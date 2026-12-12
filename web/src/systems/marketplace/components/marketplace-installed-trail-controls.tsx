@@ -78,7 +78,7 @@ function MarketplaceInstalledTrailControls({
       ) : null}
       <MarketplaceInstalledUpdate item={item} pending={pending} onUpdate={onUpdate} />
       <div className="flex shrink-0 items-center gap-3">
-        <span aria-hidden="true" className="w-6 text-right text-eyebrow text-subtle">
+        <span aria-hidden="true" className="w-6 text-end text-eyebrow text-subtle">
           {extension.enabled ? "On" : "Off"}
         </span>
         <Switch

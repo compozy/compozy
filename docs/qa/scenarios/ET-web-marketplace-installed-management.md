@@ -138,3 +138,6 @@ and source wrap without covering the extension name. The On or Off word, switch 
 stay together. Reach Authorize, Update, the switch and More by keyboard and by touch where available.
 None of those actions opens the detail link. Compare the narrow loading state and widen to 960px
 to check that the controls return alongside the identity.
+
+Repeat the narrow case in right-to-left mode. The controls sit at the inline end of the row and
+the On or Off label stays next to its switch.

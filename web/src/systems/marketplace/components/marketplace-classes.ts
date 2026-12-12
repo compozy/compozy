@@ -14,7 +14,7 @@ export const MARKETPLACE_ENTRY_IDENTITY_CLASS =
   "grid min-w-0 grow basis-0 grid-cols-[var(--size-provider-logo-well)_minmax(0,1fr)] items-center gap-3 @max-lg/installed:basis-full @min-lg/installed:basis-72";
 
 export const MARKETPLACE_ENTRY_TRAIL_CLASS =
-  "ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 @max-lg/entry:has-[>:nth-child(2)]:basis-full";
+  "ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 @max-lg/entry:has-[>:nth-child(2)]:basis-full";
 
 /** The column both Browse and Installed fill inside their listing page; also a container for the grid. */
 export const MARKETPLACE_PAGE_BODY_CLASS = "@container flex min-w-0 flex-col gap-3.5";

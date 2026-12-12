@@ -41,10 +41,11 @@ export function AgentTeamRow({
   return (
     <ListingRow className="flex flex-wrap" data-testid={`agent-row-${member.name}`}>
       <ListingRow.Link
-        className="grow basis-64 text-left @max-sm/listing-row:basis-full"
+        className="grow basis-64 text-start @max-sm/listing-row:basis-full"
         render={
           <button
             {...preload}
+            aria-description={member.origin}
             aria-label={`Open ${member.label}`}
             data-testid={`agent-fleet-row-link-${member.name}`}
             onClick={() => actions.onOpen(member)}
@@ -79,7 +80,7 @@ export function AgentTeamRow({
           </ListingRow.Meta>
         </ListingRow.Main>
       </ListingRow.Link>
-      <ListingRow.Trail className="ml-auto max-w-full justify-end gap-2 @max-md/listing-row:flex-nowrap @min-2xl/listing-row:gap-3">
+      <ListingRow.Trail className="ms-auto max-w-full justify-end gap-2 @max-md/listing-row:flex-nowrap @min-2xl/listing-row:gap-3">
         {alwaysOn ? (
           <>
             <div className="flex min-w-20 flex-col items-end gap-0.5 @min-2xl/listing-row:flex-row @min-2xl/listing-row:items-center @min-2xl/listing-row:gap-3">
@@ -90,7 +91,7 @@ export function AgentTeamRow({
           </>
         ) : (
           <>
-            <span className="min-w-0 text-right text-eyebrow wrap-anywhere text-muted-foreground tabular-nums">
+            <span className="min-w-0 text-end text-eyebrow wrap-anywhere text-muted-foreground tabular-nums">
               {agentUsageLine(member)}
             </span>
             <AgentFleetNewSessionButton
