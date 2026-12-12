@@ -103,13 +103,7 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 		chars := util.ToChars(scratch)
 		match, _ := algo.FuzzyMatchV2(false, true, true, &chars, pattern, false, slab)
 		if match.Start >= 0 && match.Score >= 0 {
-			// Double large heaps only up to the number of entries still available to match.
-			if n := len(ranked); n == cap(ranked) && n >= 256 {
-				grown := make(findCandidates, n, n+min(n, len(entries)-i))
-				copy(grown, ranked)
-				ranked = grown
-			}
-			ranked = append(ranked, findCandidate{entry: entry, score: match.Score})
+			ranked = append(ranked, findCandidate{entryIndex: i, score: match.Score})
 		}
 	}
 	if limit <= 0 || limit > 50 {
@@ -118,7 +112,7 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 	// A stale or unsafe path can drop out at resolution time. Heapify all scores
 	// so we can pull replacements in rank order without sorting every match.
 	for i := len(ranked)/2 - 1; i >= 0; i-- {
-		ranked.siftDown(i)
+		ranked.siftDown(i, entries)
 	}
 	result.Results = make([]FindMatch, 0, min(limit, len(ranked)))
 	for len(ranked) > 0 && len(result.Results) < limit {
@@ -128,8 +122,8 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 		candidate := ranked[0]
 		ranked[0] = ranked[len(ranked)-1]
 		ranked = ranked[:len(ranked)-1]
-		ranked.siftDown(0)
-		path := candidate.path()
+		ranked.siftDown(0, entries)
+		path := candidate.path(entries)
 		_, sensitive, err := resolvePath(root, path)
 		if err != nil {
 			continue
@@ -140,7 +134,7 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 			continue
 		}
 		kind := EntryKindFile
-		if candidate.entry.Kind == workspacefiles.KindFolder {
+		if entries[candidate.entryIndex].Kind == workspacefiles.KindFolder {
 			kind = EntryKindDirectory
 		}
 		result.Results = append(result.Results, FindMatch{
@@ -151,36 +145,37 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 	return result, nil
 }
 
+// Storing an index keeps the candidate heap free of pointers.
 type findCandidate struct {
-	entry *workspacefiles.Entry
-	score int
+	entryIndex int
+	score      int
 }
 
-func (c findCandidate) path() string {
-	return strings.TrimSuffix(c.entry.Path, "/")
+func (c findCandidate) path(entries []workspacefiles.Entry) string {
+	return strings.TrimSuffix(entries[c.entryIndex].Path, "/")
 }
 
-func (c findCandidate) aheadOf(other findCandidate) bool {
+func (c findCandidate) aheadOf(other findCandidate, entries []workspacefiles.Entry) bool {
 	if c.score != other.score {
 		return c.score > other.score
 	}
-	return c.path() < other.path()
+	return c.path(entries) < other.path(entries)
 }
 
 type findCandidates []findCandidate
 
 // Both bottom-up heap construction and removing the best remaining path
 // need only this operation. Keep the index entries in their original order.
-func (h findCandidates) siftDown(parent int) {
+func (h findCandidates) siftDown(parent int, entries []workspacefiles.Entry) {
 	for {
 		child := 2*parent + 1
 		if child >= len(h) {
 			return
 		}
-		if child+1 < len(h) && h[child+1].aheadOf(h[child]) {
+		if child+1 < len(h) && h[child+1].aheadOf(h[child], entries) {
 			child++
 		}
-		if !h[child].aheadOf(h[parent]) {
+		if !h[child].aheadOf(h[parent], entries) {
 			return
 		}
 		h[parent], h[child] = h[child], h[parent]
