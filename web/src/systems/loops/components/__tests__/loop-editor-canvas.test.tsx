@@ -186,7 +186,7 @@ describe("LoopEditorCanvas reveal", () => {
     const { result } = renderViewport(nodes, "review");
     const viewport = result.current;
     act(() => viewport.setState({ transform: [0, 0, 0.4] }));
-    // Backlog's center remains visible, so losing review alone preserves the pan.
+    // Backlog remains fully visible, so losing review alone preserves the pan.
     act(() => viewport.setState({ width: 640 }));
     expect(setCenter).not.toHaveBeenCalled();
     // Shrinking again with review already offscreen must not recall it.
@@ -200,6 +200,46 @@ describe("LoopEditorCanvas reveal", () => {
     // Only the top 16px of backlog now intersect the viewport.
     act(() => viewport.setState({ width: 640 }));
     expect(setCenter).toHaveBeenCalledExactlyOnceWith(1894, 328, { zoom: 0.4 });
+  });
+
+  it("Should recover the selection when the only visible node is clipped below its center", () => {
+    const nodes = [
+      {
+        ...editorNode("backlog"),
+        position: { x: 808, y: 28 },
+        measured: { width: 188, height: 74 },
+      },
+      {
+        ...editorNode("apply-migration"),
+        position: { x: 1328, y: 152 },
+        measured: { width: 188, height: 40 },
+      },
+    ];
+    const { result } = renderViewport(nodes, "apply-migration");
+    // At 1100px the inspector sits beside the canvas. At 640px it moves below.
+    act(() => result.current.setState({ width: 780, height: 744, transform: [-22.8, 296.4, 0.4] }));
+    expect(setCenter).not.toHaveBeenCalled();
+    // Backlog's center is at y=322.4, but its bottom is at y=337.2.
+    act(() => result.current.setState({ width: 640, height: 328 }));
+    expect(setCenter).toHaveBeenCalledExactlyOnceWith(1422, 172, { zoom: 0.4 });
+  });
+
+  it("Should preserve the pan when a wide node fills the pane and fits vertically", () => {
+    const nodes = [
+      {
+        ...editorNode("backlog"),
+        position: { x: -50, y: 80 },
+        measured: { width: 400, height: 96 },
+      },
+      {
+        ...editorNode("review"),
+        position: { x: 780, y: 280 },
+        measured: { width: 188, height: 96 },
+      },
+    ];
+    const { result } = renderViewport(nodes, "review");
+    act(() => result.current.setState({ width: 300, height: 200 }));
+    expect(setCenter).not.toHaveBeenCalled();
   });
 
   it("Should open quick-add from a captured double-click on the empty pane", () => {

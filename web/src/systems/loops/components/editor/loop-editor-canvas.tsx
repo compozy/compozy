@@ -96,10 +96,21 @@ function visibleGraphRect({ width, height, transform: [x, y, zoom] }: ViewportSt
   return { x: -x / zoom, y: -y / zoom, width: width / zoom, height: height / zoom };
 }
 
-function containsNodeCenter(view: Rect, bounds: Rect): boolean {
-  const x = bounds.x + bounds.width / 2;
-  const y = bounds.y + bounds.height / 2;
-  return x >= view.x && x < view.x + view.width && y >= view.y && y < view.y + view.height;
+/** On each axis show the whole node, or the whole pane's worth of an oversized node. */
+function showsUsableNode(view: Rect, node: Rect): boolean {
+  const viewRight = view.x + view.width;
+  const viewBottom = view.y + view.height;
+  const nodeRight = node.x + node.width;
+  const nodeBottom = node.y + node.height;
+  const fitsWidth =
+    node.width <= view.width
+      ? node.x >= view.x && nodeRight <= viewRight
+      : node.x <= view.x && nodeRight >= viewRight;
+  const fitsHeight =
+    node.height <= view.height
+      ? node.y >= view.y && nodeBottom <= viewBottom
+      : node.y <= view.y && nodeBottom >= viewBottom;
+  return fitsWidth && fitsHeight;
 }
 
 export function LoopEditorCanvas({
@@ -164,10 +175,10 @@ export function LoopEditorCanvas({
     const view = visibleGraphRect(next);
     const remaining = getIntersectingNodes(view).filter(node => !node.hidden);
     // Preserve partial pans unless the resize completely displaced the selection
-    // and left only the edges of other nodes in view.
+    // and left no other node fully in view.
     if (remaining.length > 0) {
       if (!selectedNodeId || remaining.some(node => node.id === selectedNodeId)) return;
-      if (remaining.some(node => containsNodeCenter(view, getNodesBounds([node.id])))) return;
+      if (remaining.some(node => showsUsableNode(view, getNodesBounds([node.id])))) return;
     }
 
     // Never pull an offscreen selection back from a deliberate pan.
