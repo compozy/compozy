@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { StorySurface } from "@/storybook/story-layout";
 
@@ -61,6 +61,36 @@ export const LongBranch: Story = {
   args: {
     ...baseArgs,
     branch: "feature/reconcile-international-payment-retry-policies-before-release",
+  },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
+    const fields = within(dialog);
+    const cancel = fields.getByRole("button", { name: "Cancel" });
+    const commit = fields.getByRole("button", { name: "Commit" });
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    if (dialog.clientWidth >= 320) {
+      await expect(cancel.getBoundingClientRect().top).toBeCloseTo(
+        commit.getBoundingClientRect().top,
+        0
+      );
+    }
+    cancel.focus();
+    await userEvent.tab();
+    await expect(commit).toHaveFocus();
+    await userEvent.tab();
+    await expect(fields.getByRole("button", { name: "Commit actions" })).toHaveFocus();
+  },
+};
+
+export const Committing: Story = {
+  args: { ...baseArgs, isSubmitting: true },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const dialog = within(within(canvasElement.ownerDocument.body).getByRole("dialog"));
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Committing…" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Commit actions" })).toBeDisabled();
   },
 };
 

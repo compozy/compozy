@@ -39,3 +39,5 @@ report's session matrix in a future QA cycle.
 ### Long references
 
 At 320×480 and desktop width, inspect the commit and pull request footers with long source and target branches. Read both references, tab from Title to Description and inspect the disabled action explanation. Cancel without submitting.
+
+On a 320px-wide screen in both reading directions, verify Cancel sits beside the split action at the trailing edge. Check that the branch icon stays beside the first line, the description scrolls into view and the full base and source names wrap within the footer. Tab from Cancel to the primary action and then its menu. Use the Committing, NothingToCommit and NoChangesBlocked fixtures to inspect pending and blocked controls without submitting.

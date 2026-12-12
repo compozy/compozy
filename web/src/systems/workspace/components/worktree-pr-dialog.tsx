@@ -135,45 +135,49 @@ export function WorktreePrDialog({
           </EntityDialogBody>
         ) : null}
         <DialogFooter
-          className="min-h-editor-footer flex-wrap items-center gap-3 max-[760px]:flex-col max-[760px]:items-stretch"
+          className="min-h-editor-footer flex-row flex-wrap items-center justify-end gap-x-3 gap-y-2"
           variant="ruled"
         >
           <span
-            className="flex min-w-0 max-w-full flex-wrap [:dir(ltr)>&]:mr-auto [:dir(rtl)>&]:ml-auto items-center gap-1.5 wrap-anywhere [&_[data-slot=mono-id]]:max-w-full [&_[data-slot=mono-id-value]]:whitespace-normal [&_[data-slot=mono-id-value]]:wrap-anywhere [&_svg]:size-3 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+            className="me-auto flex min-w-0 max-w-full items-start gap-1.5"
             data-slot="worktree-pr-base"
-            dir="ltr"
           >
-            <GitBranchIcon aria-hidden="true" />
-            {branch ? <MonoId copy={false} preserveCase size="sm" value={branch} /> : null}
-            {ladder.base ? (
-              <>
-                <span aria-hidden="true" className="shrink-0 text-faint">
-                  →
-                </span>
-                <span className="min-w-0 max-w-full" data-slot="worktree-pr-base-target">
+            <GitBranchIcon aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-subtle" />
+            <span
+              dir="ltr"
+              className="min-w-0 text-badge wrap-anywhere [&_[data-slot=mono-id]]:inline [&_[data-slot=mono-id]]:text-muted-foreground [&_[data-slot=mono-id-value]]:whitespace-normal"
+            >
+              {branch ? <MonoId copy={false} preserveCase size="sm" value={branch} /> : null}
+              {ladder.base ? (
+                <span data-slot="worktree-pr-base-target">
+                  <span aria-hidden="true" className="text-subtle">
+                    {" →\u00a0"}
+                  </span>
                   <MonoId copy={false} preserveCase size="sm" value={ladder.base} />
                 </span>
-              </>
-            ) : null}
-            {prNumber != null ? (
-              <Pill className="shrink-0" mono size="xs" tone="info">
-                {`${requestNoun} #${prNumber}`}
-              </Pill>
-            ) : null}
+              ) : null}
+              {prNumber != null ? (
+                <Pill className="ms-1.5" mono size="xs" tone="info">
+                  {`${requestNoun} #${prNumber}`}
+                </Pill>
+              ) : null}
+            </span>
           </span>
-          <Button
-            disabled={Boolean(submittingKey)}
-            onClick={() => onOpenChange(false)}
-            type="button"
-            variant="ghost"
-          >
-            Cancel
-          </Button>
-          <WorktreePrActionRows
-            onSelect={row => onSubmit(row, { title, body })}
-            rows={model.rows}
-            submittingKey={submittingKey}
-          />
+          <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 max-[760px]:[&_button]:min-h-(--height-button-cta-lg) max-[760px]:[&_[data-slot=split-button-trigger]]:min-w-(--height-button-cta-lg)">
+            <Button
+              disabled={Boolean(submittingKey)}
+              onClick={() => onOpenChange(false)}
+              type="button"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+            <WorktreePrActionRows
+              onSelect={row => onSubmit(row, { title, body })}
+              rows={model.rows}
+              submittingKey={submittingKey}
+            />
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

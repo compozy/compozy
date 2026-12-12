@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { StorySurface } from "@/storybook/story-layout";
 
@@ -66,6 +66,21 @@ export const LongBranchNames: Story = {
     await expect(fields.getByRole("textbox", { name: "Title" })).toBeEnabled();
     await expect(fields.getByRole("textbox", { name: "Description" })).toBeEnabled();
     await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    const cancel = fields.getByRole("button", { name: "Cancel" });
+    const submit = fields.getByRole("button", { name: "Open PR" });
+    if (dialog.clientWidth >= 320) {
+      await expect(cancel.getBoundingClientRect().top).toBeCloseTo(
+        submit.getBoundingClientRect().top,
+        0
+      );
+    }
+    fields.getByRole("textbox", { name: "Description" }).focus();
+    await userEvent.tab();
+    await expect(cancel).toHaveFocus();
+    await userEvent.tab();
+    await expect(submit).toHaveFocus();
+    await userEvent.tab();
+    await expect(fields.getByRole("button", { name: "PR actions" })).toHaveFocus();
   },
 };
 
