@@ -267,6 +267,13 @@ export const RemoveRemoteDowngrade: Story = {
 /** VC-34 — missing resolution, choice view: dismiss the record, or say it's back. */
 export const MissingResolution: Story = {
   args: {},
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const restore = await body.findByTestId("worktree-missing-restore");
+    const condition = within(restore).getByText(/only if the same repository/);
+    await expect(condition.scrollHeight).toBeLessThanOrEqual(condition.clientHeight);
+  },
   render: () => (
     <StorySurface>
       <WorktreeMissingResolutionDialog
