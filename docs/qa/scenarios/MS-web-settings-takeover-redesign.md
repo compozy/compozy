@@ -6,7 +6,7 @@ persona: Dora
 journey: J-administer-runtime-settings
 expected: The settings window renders the 264px takeover sidebar (the host's Close Settings action closes the window; search with `/` shortcut filters sections; Basics/Personal/Agents/Advanced groups; runtime foot naming CompozyOS, never "daemon") collapsing to a chip strip under 56rem. Section labels read Remote access, Notifications, and Diagnostics, while their slugs stay `gateway`, `attention`, and `observability`, and searching the retired word still finds the renamed section. Pages use one-decision srows with consequence sentences, at most one Advanced fold per page, and choice cards with neutral selection. Draft pages show the floating save bar only when dirty/saving/error and flash "Saved" after a clean save; restart-needed changes surface the typed restart notice.
 entry_points: web settings window (General, Automation, Skills, Hooks, Extensions, Diagnostics, Notifications, Remote access)
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20261004-settings-search-shortcut-inactive; BUG-20261004-settings-choices-ignore-window; BUG-20261004-settings-idle-timeout-display; BUG-20261004-settings-startup-false-offline; BUG-20261004-settings-offline-save-stuck
 fix_status: fixed
 retest_status: pass
@@ -131,3 +131,8 @@ The [performance report](../reports/2026-11-01-performance/events-settings.md)
 records the Profiler comparison and focused hook/notice verification. The real
 Settings restart journey and current-head CI remain pending for this audit;
 historical verdicts above are unchanged.
+
+## Setting rows at narrow widths
+
+1. Open General and Terminal in a narrow Settings window. Confirm long controls wrap below their labels before they crowd the text. Switches stay beside the first line when space permits. Check that errors and consequences remain visible at increased text scale.
+2. Tab to Automations under Manage in Automation, then to Settings file changes in General. Verify the focus outline is visible within the panel, including at its edges. Activate each row and confirm that its destination or action is unchanged.

@@ -69,7 +69,7 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
     >
       <div
         aria-label="Authentication ownership"
-        className="grid gap-2 sm:grid-cols-3"
+        className="grid gap-2 @xl/provider:grid-cols-3"
         data-testid="settings-providers-editor-auth-mode"
         role="radiogroup"
       >
@@ -89,7 +89,7 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
             onSelect={() => onChange(current => withProviderAuthMode(current, card.value))}
             selected={draft.auth_mode === card.value}
             title={card.title}
-            titleClassName="min-w-0 flex-1 truncate"
+            titleClassName="text-pretty wrap-anywhere"
           />
         ))}
       </div>
@@ -145,52 +145,55 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
         </Alert>
       ) : null}
 
-      <ModalSettingsFieldRow
-        control={
-          <Input
-            className="w-72 font-mono"
-            data-testid="settings-providers-editor-auth-status-command-input"
-            onChange={event =>
-              onChange(current => ({ ...current, auth_status_command: event.target.value }))
-            }
-            placeholder="codex auth status"
-            value={draft.auth_status_command}
-          />
-        }
-        data-testid="settings-providers-editor-auth-status-command"
-        description="Command CompozyOS runs to check whether you're signed in."
-        label={
-          <>
-            Status command
-            <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
-          </>
-        }
-      />
-
-      {supportsProtocolMethod ? (
+      <div className={supportsProtocolMethod ? "grid gap-4 @lg/provider:grid-cols-2" : undefined}>
         <ModalSettingsFieldRow
           control={
             <Input
-              className="w-72 font-mono"
-              data-testid="settings-providers-editor-auth-acp-method-input"
+              className="w-full font-mono"
+              data-testid="settings-providers-editor-auth-status-command-input"
               onChange={event =>
-                onChange(current => ({ ...current, auth_acp_method: event.target.value }))
+                onChange(current => ({ ...current, auth_status_command: event.target.value }))
               }
-              placeholder="oauth-personal"
-              value={draft.auth_acp_method}
+              placeholder="codex auth status"
+              value={draft.auth_status_command}
             />
           }
-          data-testid="settings-providers-editor-auth-acp-method"
-          description="Protocol-owned sign-in method the provider advertises. Leave empty to use the built-in default."
+          data-testid="settings-providers-editor-auth-status-command"
+          description="Command CompozyOS runs to check whether you're signed in."
           label={
             <>
-              Sign-in method
+              Status command
               <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />
-      ) : null}
 
+        {supportsProtocolMethod ? (
+          <ModalSettingsFieldRow
+            control={
+              <Input
+                className="w-full font-mono"
+                data-testid="settings-providers-editor-auth-acp-method-input"
+                onChange={event =>
+                  onChange(current => ({ ...current, auth_acp_method: event.target.value }))
+                }
+                placeholder="oauth-personal"
+                value={draft.auth_acp_method}
+              />
+            }
+            data-testid="settings-providers-editor-auth-acp-method"
+            description="Leave empty to use the built-in default."
+            help="Use a sign-in method advertised by the provider through ACP."
+            helpLabel="About sign-in method"
+            label={
+              <>
+                Sign-in method
+                <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+              </>
+            }
+          />
+        ) : null}
+      </div>
       <ModalSettingsFieldRow
         control={
           <ProviderLoginDescriptorView
@@ -199,7 +202,7 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
           />
         }
         data-testid="settings-providers-editor-auth-login"
-        description="Only the app name and whether it's installed are shown here."
+        help="Only the app name and whether it's installed are shown here."
         label="Sign-in app"
       />
     </>

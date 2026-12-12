@@ -74,35 +74,50 @@ export function SettingRow({
   return (
     <div
       className={cn(
-        "flex min-h-setting-row items-center justify-between gap-5 border-t border-line-soft px-4 py-3 first:border-t-0",
+        "flex min-h-setting-row min-w-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-line-soft px-4 py-3 first:border-t-0",
         className
       )}
       data-slot="setting-row"
       data-testid={testId}
     >
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <LabelTag className="text-body font-medium text-fg" htmlFor={labelHtmlFor} id={labelId}>
+      <div className="min-w-[min(100%,--spacing(40))] flex-1">
+        <FieldHeader>
+          <LabelTag
+            className="min-w-0 text-body font-medium wrap-anywhere text-fg"
+            htmlFor={labelHtmlFor}
+            id={labelId}
+          >
             {label}
           </LabelTag>
           {help ? <HelpTip label={helpLabel ?? helpTriggerLabel(label)}>{help}</HelpTip> : null}
-        </div>
+        </FieldHeader>
         {description ? (
           <div
-            className="mt-0.5 max-w-setting-description text-small-body text-muted-foreground"
+            className="mt-0.5 max-w-setting-description text-form-label leading-normal wrap-anywhere text-pretty text-muted-foreground"
             id={descriptionId}
           >
             {description}
           </div>
         ) : null}
         {error ? (
-          <p className="mt-1 text-form-hint text-destructive" id={errorId} role="alert">
+          <p
+            className="mt-1 text-form-hint leading-normal wrap-anywhere text-destructive"
+            id={errorId}
+            role="alert"
+          >
             {error}
           </p>
         ) : null}
       </div>
       {renderedControl ? (
-        <div className="flex shrink-0 items-center gap-2">{renderedControl}</div>
+        <div
+          className={cn(
+            "flex min-w-0 max-w-full flex-wrap items-center gap-2 [&>*]:max-w-full",
+            Boolean(description || error) && "has-data-[slot=switch]:self-start"
+          )}
+        >
+          {renderedControl}
+        </div>
       ) : null}
     </div>
   );
@@ -194,8 +209,8 @@ export function SettingLinkRow({
       {
         className: cn(
           "flex min-h-setting-row w-full items-center justify-between gap-5 border-t border-line-soft px-4 py-3 text-left first:border-t-0",
-          "cursor-pointer transition-colors duration-base hover:bg-surface-2",
-          "focus-visible:outline-none focus-visible:shadow-focus-ring",
+          "cursor-pointer transition-colors duration-fast hover:bg-surface-2 focus-visible:bg-surface-2 motion-reduce:transition-none",
+          "focus-visible:outline-none focus-visible:shadow-focus-inset",
           className
         ),
         children: (
@@ -205,14 +220,14 @@ export function SettingLinkRow({
                 {label}
               </span>
               {description ? (
-                <span className="mt-0.5 block max-w-setting-description text-small-body text-muted-foreground">
+                <span className="mt-0.5 block max-w-setting-description text-form-label leading-normal wrap-anywhere text-pretty text-muted-foreground">
                   {description}
                 </span>
               ) : null}
             </span>
-            <span className="flex shrink-0 items-center gap-2">
+            <span className="flex min-w-0 max-w-1/2 items-center gap-2 wrap-anywhere">
               {value}
-              <ChevronRight aria-hidden="true" className="size-3.5 text-faint" />
+              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
             </span>
           </>
         ),
@@ -241,8 +256,8 @@ export function SettingActionRow({
     <button
       className={cn(
         "flex min-h-setting-row w-full items-center justify-between gap-5 border-t border-line-soft px-4 py-3 text-left first:border-t-0",
-        "cursor-pointer transition-colors duration-base hover:bg-surface-2",
-        "focus-visible:outline-none focus-visible:shadow-focus-ring",
+        "cursor-pointer transition-colors duration-fast hover:bg-surface-2 focus-visible:bg-surface-2 motion-reduce:transition-none",
+        "focus-visible:outline-none focus-visible:shadow-focus-inset",
         className
       )}
       data-slot="setting-action-row"
@@ -252,14 +267,14 @@ export function SettingActionRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 text-body font-medium text-fg">{label}</span>
         {description ? (
-          <span className="mt-0.5 block max-w-setting-description text-small-body text-muted-foreground">
+          <span className="mt-0.5 block max-w-setting-description text-form-label leading-normal wrap-anywhere text-pretty text-muted-foreground">
             {description}
           </span>
         ) : null}
       </span>
-      <span className="flex shrink-0 items-center gap-2">
+      <span className="flex min-w-0 max-w-1/2 items-center gap-2 wrap-anywhere">
         {value}
-        <ChevronRight aria-hidden="true" className="size-3.5 text-faint" />
+        <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
       </span>
     </button>
   );
@@ -270,7 +285,7 @@ export function SettingValue({ mono = false, children }: { mono?: boolean; child
   return (
     <span
       className={cn(
-        "text-small-body font-medium text-fg",
+        "min-w-0 text-small-body font-medium wrap-anywhere text-fg",
         mono && "font-mono text-eyebrow font-normal text-muted-foreground"
       )}
     >
