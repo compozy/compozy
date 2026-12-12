@@ -13,17 +13,19 @@ import (
 )
 
 // WithAttrs transfers ownership of its slice to the sink. Keep independent
-// group slices and values for later changes to the redaction policy.
-func snapshotLogAttrs(attrs []slog.Attr, sink slog.Handler) ([]slog.Attr, bool) {
+// group slices and values, and the ends of prefixes needing a sink capture.
+func snapshotLogAttrs(attrs []slog.Attr, sink slog.Handler) ([]slog.Attr, []int) {
 	snapshot := slices.Clone(attrs)
-	var encoded bool
+	var ends []int
 	for i := range snapshot {
 		v := &snapshot[i].Value
 		switch v.Kind() {
 		case slog.KindGroup:
-			group, frozen := snapshotLogAttrs(v.Group(), sink)
+			group, nested := snapshotLogAttrs(v.Group(), sink)
 			*v = slog.GroupValue(group...)
-			encoded = encoded || frozen
+			if len(nested) != 0 {
+				ends = appendLogPrefix(ends, i+1)
+			}
 		case slog.KindAny:
 			x := v.Any()
 			if x == nil {
@@ -35,14 +37,29 @@ func snapshotLogAttrs(attrs []slog.Attr, sink slog.Handler) ([]slog.Attr, bool) 
 			if copier.opaque {
 				if frozen, ok := freezeLogValue(sink, x); ok {
 					*v = frozen
-					encoded = true
+					ends = appendLogPrefix(ends, i+1)
 					continue
 				}
 			}
 			*v = slog.AnyValue(value.Interface())
 		}
 	}
-	return snapshot, encoded
+	if len(ends) > 0 && ends[len(ends)-1] < len(snapshot) {
+		ends = appendLogPrefix(ends, len(snapshot))
+	}
+	return snapshot, ends
+}
+
+// Each standard handler copies its entire rendered prefix on append. Keep
+// the first two and last two boundaries (including the complete binding)
+// so a wide WithAttrs call retains only a linear amount of formatted text.
+func appendLogPrefix(ends []int, end int) []int {
+	const maxPrefixes = 4
+	if len(ends) < maxPrefixes {
+		return append(ends, end)
+	}
+	ends[maxPrefixes-2], ends[maxPrefixes-1] = ends[maxPrefixes-1], end
+	return ends
 }
 
 // Preserve both the structured value for redaction and the sink's presentation.
@@ -77,15 +94,11 @@ func freezeLogValue(sink slog.Handler, x any) (value slog.Value, encoded bool) {
 			}
 		}
 	case *slog.TextHandler:
-		if m, ok := x.(encoding.TextMarshaler); ok {
-			text, err := m.MarshalText()
-			if err != nil {
-				return slog.StringValue("!ERROR:" + err.Error()), true
-			}
-			frozen.text = bytes.Clone(text)
-		} else {
-			frozen.text = fmt.Appendf([]byte{}, "%+v", x)
+		text, err := snapshotLogText(x)
+		if err != nil {
+			return slog.StringValue(fmt.Sprintf("!ERROR:%v", err)), true
 		}
+		frozen.text = text
 	default:
 		// An injected handler may attach its own semantics to concrete types.
 		return slog.Value{}, false
@@ -101,6 +114,21 @@ func freezeLogValue(sink slog.Handler, x any) (value slog.Value, encoded bool) {
 	}
 	frozen.raw = bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})
 	return slog.AnyValue(frozen), true
+}
+
+func snapshotLogText(x any) ([]byte, error) {
+	var text []byte
+	var err error
+	switch m := x.(type) {
+	case encoding.TextAppender:
+		text, err = m.AppendText(nil)
+	case encoding.TextMarshaler:
+		text, err = m.MarshalText()
+	default:
+		return fmt.Appendf([]byte{}, "%+v", x), nil
+	}
+	// Keep an empty successful capture distinct from a missing panic fallback.
+	return append([]byte{}, text...), err
 }
 
 // Keep concrete types for ReplaceAttr wherever the backing storage can be
@@ -189,8 +217,8 @@ func mutableLogField(t reflect.Type) bool {
 	return false
 }
 
-// TextHandler's %+v can call methods on map keys and their exported fields.
-// Copying a pointer key would change its identity and possibly the map's print order.
+// Preserve both the key text used for structured redaction and the %+v output.
+// Copying a pointer key can change its printed address and the map's order.
 func mutableTextKey(key reflect.Value) bool {
 	if key.Kind() == reflect.Interface {
 		key = key.Elem()
@@ -202,7 +230,7 @@ func mutableTextKey(key reflect.Value) bool {
 		return false
 	}
 	switch key.Interface().(type) {
-	case fmt.Formatter, fmt.Stringer, error:
+	case fmt.Formatter, fmt.Stringer, error, encoding.TextAppender, encoding.TextMarshaler:
 		return true
 	}
 	switch key.Kind() {
@@ -222,19 +250,23 @@ func mutableTextKey(key reflect.Value) bool {
 	return false
 }
 
+func encodesLogKey(t reflect.Type) bool {
+	return t.Implements(reflect.TypeFor[encoding.TextAppender]()) ||
+		t.Implements(reflect.TypeFor[encoding.TextMarshaler]())
+}
+
 func (c *logValueCopier) copyReference(v reflect.Value, ref logReference) reflect.Value {
 	switch v.Kind() {
 	case reflect.Map:
 		out := reflect.MakeMapWithSize(v.Type(), v.Len())
 		c.seen[ref] = out
-		// Freeze mutable JSON key text without changing ordinary pointer-key identity.
-		copyKeys := v.Type().Key().Implements(reflect.TypeFor[encoding.TextMarshaler]())
+		// JSON can also pick a text encoder from the dynamic type of an interface key.
+		copyKeys := encodesLogKey(v.Type().Key())
 		for it := v.MapRange(); it.Next(); {
 			key := it.Key()
-			if c.text && !c.opaque && mutableTextKey(key) {
-				c.opaque = true
-			}
-			if copyKeys {
+			if c.text {
+				c.opaque = c.opaque || mutableTextKey(key)
+			} else if copyKeys || (key.Kind() == reflect.Interface && !key.IsNil() && encodesLogKey(key.Elem().Type())) {
 				key = c.copyValue(key)
 			}
 			out.SetMapIndex(key, c.copyValue(it.Value()))

@@ -243,6 +243,18 @@ type privateLogValue struct {
 func (v *privateLogValue) MarshalJSON() ([]byte, error) { return json.Marshal(string(v.data)) }
 func (v *privateLogValue) MarshalText() ([]byte, error) { return v.data, nil }
 
+type appendingLogValue struct {
+	data []byte
+}
+
+func (v *appendingLogValue) AppendText(dst []byte) ([]byte, error) {
+	return append(dst, v.data...), nil
+}
+
+type dualTextLogValue struct{ *appendingLogValue }
+
+func (*dualTextLogValue) MarshalText() ([]byte, error) { return []byte("secondary"), nil }
+
 type panickingLogValue struct {
 	data []byte
 }
@@ -291,10 +303,12 @@ func TestRedactingHandler(t *testing.T) {
 		var output bytes.Buffer
 		extra := big.NewInt(123)
 		ratio := big.NewRat(4, 7)
+		key := big.NewInt(7)
 		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).
-			With("extra", extra, "values", map[*big.Int]*big.Rat{extra: ratio})
+			With("extra", extra, "values", map[*big.Int]*big.Rat{extra: ratio}, "dynamic", map[any]int{key: 1})
 		extra.SetInt64(456)
 		ratio.SetInt64(1)
+		key.SetInt64(9)
 		log.Info("before")
 		unregister := redact.RegisterDynamicSecret("runtime-number-rebind-material")
 		t.Cleanup(unregister)
@@ -305,26 +319,28 @@ func TestRedactingHandler(t *testing.T) {
 		decoder := json.NewDecoder(&output)
 		for i := range 3 {
 			var got struct {
-				Extra  int
-				Values map[string]string
+				Extra   int
+				Values  map[string]string
+				Dynamic map[string]int
 			}
 			if err := decoder.Decode(&got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Extra != 123 || got.Values["123"] != "4/7" {
+			if got.Extra != 123 || got.Values["123"] != "4/7" || len(got.Dynamic) != 1 || got.Dynamic["7"] != 1 {
 				t.Fatalf("record %d observed a later mutation: %+v", i, got)
 			}
 		}
 	})
 
-	t.Run("Should freeze private marshaler storage and map keys through JSON rebinds", func(t *testing.T) {
+	t.Run("Should freeze private marshaler storage and map keys even when wrapped twice", func(t *testing.T) {
 		t.Parallel()
 		const original = "runtime-opaque-payload-material"
 		var output bytes.Buffer
 		extra := &privateLogValue{data: []byte("opaque-value")}
 		key := &privateLogValue{data: []byte("opaque-key")}
 		payload := &privateLogValue{data: []byte(original)}
-		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).
+		root := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil)))
+		log := WithRedaction(root).
 			With(slog.Group("scope", slog.Any("extra", extra), slog.Any("keys", map[*privateLogValue]int{key: 7}),
 				slog.Any("payload", payload)))
 		extra.data[0], key.data[0], payload.data[0] = 'x', 'x', 'x'
@@ -360,7 +376,7 @@ func TestRedactingHandler(t *testing.T) {
 		var output bytes.Buffer
 		const original = "runtime-opaque-panic-rebind"
 		value := &panickingLogValue{data: []byte("broken marshaler")}
-		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).With("extra", value, "path", original)
+		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).With("path", original, "extra", value)
 		value.data[0] = 'x'
 		log.Info("before")
 		t.Cleanup(redact.RegisterDynamicSecret(original))
@@ -378,8 +394,9 @@ func TestRedactingHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("Should retain an opaque ReplaceAttr result when a registration changes no fields", func(t *testing.T) {
+	t.Run("Should reuse opaque ReplaceAttr output up to the changed sibling in either order", func(t *testing.T) {
 		t.Parallel()
+		const path = "runtime-opaque-sibling-material"
 		var output bytes.Buffer
 		handler := slog.NewJSONHandler(&output, &slog.HandlerOptions{
 			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
@@ -390,12 +407,105 @@ func TestRedactingHandler(t *testing.T) {
 			},
 		})
 		value := &privateLogValue{data: []byte("bound")}
-		log := WithRedaction(slog.New(handler)).WithGroup("scope").With("extra", value)
+		root := WithRedaction(slog.New(handler)).WithGroup("scope")
+		first := root.With("extra", value, "path", path)
+		last := root.With("path", path, "extra", value)
 		value.data[0] = 'x'
 		t.Cleanup(redact.RegisterDynamicSecret("runtime-opaque-replace-material"))
-		log.Info("after")
-		if !strings.Contains(output.String(), `"scope":{"extra":"formatted-bound"}`) {
-			t.Fatalf("lost the original ReplaceAttr result: %s", output.String())
+		first.Info("unrelated")
+		last.Info("unrelated")
+		unregister := redact.RegisterDynamicSecret(path)
+		t.Cleanup(unregister)
+		first.Info("registered")
+		last.Info("registered")
+		unregister()
+		first.Info("restored")
+		last.Info("restored")
+
+		const before = `{"extra":"formatted-bound","path":"` + path + `"}`
+		const after = `{"path":"` + path + `","extra":"formatted-bound"}`
+		decoder := json.NewDecoder(&output)
+		for i, want := range []string{
+			before, after,
+			`{"extra":"formatted-bound","path":"` + redact.Marker + `"}`,
+			`{"path":"` + redact.Marker + `","extra":"bound"}`,
+			before, after,
+		} {
+			var got struct{ Scope json.RawMessage }
+			if err := decoder.Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if string(got.Scope) != want {
+				t.Fatalf("record %d scope = %s, want %s", i, got.Scope, want)
+			}
+		}
+	})
+
+	t.Run("Should replay a wide opaque binding safely when ReplaceAttr drops a masked field", func(t *testing.T) {
+		t.Parallel()
+		const width = 12
+		const middle = "runtime-wide-middle-material"
+		const late = "runtime-wide-late-material"
+		var output bytes.Buffer
+		handler := slog.NewJSONHandler(&output, &slog.HandlerOptions{
+			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+				if attr.Key == "optional" && attr.Value.String() == redact.Marker {
+					return slog.Attr{}
+				}
+				if value, ok := attr.Value.Any().(*privateLogValue); ok {
+					return slog.String(attr.Key, "formatted-"+string(value.data))
+				}
+				return attr
+			},
+		})
+		value := &privateLogValue{data: []byte("bound")}
+		args := make([]any, 0, width+3)
+		for i := range width {
+			switch i {
+			case width / 2:
+				args = append(args, slog.String("optional", middle), slog.String("path", middle))
+			case width - 1:
+				args = append(args, slog.String("location", late))
+			}
+			args = append(args, slog.Any(fmt.Sprintf("field%d", i), value))
+		}
+		log := WithRedaction(slog.New(handler)).WithGroup("scope").With(args...)
+		value.data[0] = 'x'
+		for _, secret := range []string{middle, late} {
+			unregister := redact.RegisterDynamicSecret(secret)
+			t.Cleanup(unregister)
+			log.Info("registered")
+			unregister()
+		}
+		log.Info("restored")
+
+		decoder := json.NewDecoder(&output)
+		for _, tc := range []struct {
+			path, location string
+			formatted      int
+		}{
+			{redact.Marker, late, 2},
+			{middle, redact.Marker, width - 1},
+			{middle, late, width},
+		} {
+			want := map[string]string{"path": tc.path, "location": tc.location}
+			if tc.path != redact.Marker {
+				want["optional"] = middle
+			}
+			for i := range width {
+				text := "bound"
+				if i < tc.formatted {
+					text = "formatted-bound"
+				}
+				want[fmt.Sprintf("field%d", i)] = text
+			}
+			var got struct{ Scope map[string]string }
+			if err := decoder.Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Scope, want) {
+				t.Fatalf("rebound scope = %v, want %v", got.Scope, want)
+			}
 		}
 	})
 
@@ -406,15 +516,28 @@ func TestRedactingHandler(t *testing.T) {
 			Label string
 			data  []byte
 		}{Label: "bound", data: []byte{1, 2}}
+		appender := &appendingLogValue{data: []byte("appended")}
+		dual := &dualTextLogValue{appender}
+		marshaler := &privateLogValue{data: []byte("marshaled")}
+		var builder strings.Builder
+		builder.WriteString("original")
+		wrapped := fmt.Errorf("read: %w", os.ErrNotExist)
+		bind := func(log *slog.Logger, path string) *slog.Logger {
+			return log.With("path", path, "extra", value, "appender", appender, "dual", dual,
+				"marshaler", marshaler, "stringer", &builder, "failure", wrapped)
+		}
 		var got, want bytes.Buffer
 		record := slog.Record{Message: "rebound"}
-		standard := slog.New(slog.NewTextHandler(&want, nil)).With("extra", value, "path", redact.Marker)
+		standard := bind(slog.New(slog.NewTextHandler(&want, nil)), redact.Marker)
 		if err := standard.Handler().Handle(t.Context(), record); err != nil {
 			t.Fatal(err)
 		}
 
-		log := WithRedaction(slog.New(slog.NewTextHandler(&got, nil))).With("extra", value, "path", path)
+		log := bind(WithRedaction(slog.New(slog.NewTextHandler(&got, nil))), path)
 		value.data[0] = 9
+		appender.data[0] = 'x'
+		marshaler.data[0] = 'x'
+		builder.WriteString("-later")
 		t.Cleanup(redact.RegisterDynamicSecret(path))
 		if err := log.Handler().Handle(t.Context(), record); err != nil {
 			t.Fatal(err)
@@ -433,11 +556,11 @@ func TestRedactingHandler(t *testing.T) {
 		plain := new(int)
 		bind := func(log *slog.Logger, path string) *slog.Logger {
 			return log.With(
+				"path", path,
 				"labels", map[*bytes.Buffer]int{label: 7},
 				"formatted", map[any]int{nil: 0, &formatted: 8},
 				"failures", map[struct{ Errors [1]error }]int{{Errors: [1]error{failure}}: 9},
 				"plain", map[any]int{plain: 10, (*bytes.Buffer)(nil): 11},
-				"path", path,
 			)
 		}
 		var got, want bytes.Buffer
@@ -499,6 +622,7 @@ func TestRedactingHandler(t *testing.T) {
 		t.Parallel()
 		type detail struct{ Values []int }
 		var output bytes.Buffer
+		plain := new(int)
 		handler := slog.NewJSONHandler(&output, &slog.HandlerOptions{
 			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
 				switch value := attr.Value.Any().(type) {
@@ -508,6 +632,8 @@ func TestRedactingHandler(t *testing.T) {
 					return slog.String(attr.Key, "buffer="+value.String())
 				case *big.Float:
 					return slog.String(attr.Key, "float="+value.Text('f', 2))
+				case map[any]int:
+					return slog.Int(attr.Key, value[plain])
 				case *detail:
 					if value != nil && len(value.Values) == 1 && value.Values[0] == 7 {
 						return slog.String(attr.Key, "bound detail")
@@ -520,7 +646,7 @@ func TestRedactingHandler(t *testing.T) {
 		buffer := bytes.NewBufferString("original")
 		number := big.NewFloat(3.25)
 		log := WithRedaction(slog.New(handler)).With("bound", json.Number("42"), "extra", data,
-			"buffer", buffer, "floating", number)
+			"buffer", buffer, "floating", number, "identity", map[any]int{plain: 7})
 		data.Values[0] = 9
 		buffer.Bytes()[0] = 'x'
 		number.SetFloat64(7.5)
@@ -530,12 +656,15 @@ func TestRedactingHandler(t *testing.T) {
 
 		decoder := json.NewDecoder(&output)
 		for i := range 2 {
-			var got struct{ Bound, Record, Extra, Buffer, Floating string }
+			var got struct {
+				Bound, Record, Extra, Buffer, Floating string
+				Identity                               int
+			}
 			if err := decoder.Decode(&got); err != nil {
 				t.Fatal(err)
 			}
 			if got.Bound != "number=42" || got.Record != got.Bound || got.Extra != "bound detail" ||
-				got.Buffer != "buffer=original" || got.Floating != "float=3.25" {
+				got.Buffer != "buffer=original" || got.Floating != "float=3.25" || got.Identity != 7 {
 				t.Fatalf("record %d changed ReplaceAttr values: %+v", i, got)
 			}
 		}

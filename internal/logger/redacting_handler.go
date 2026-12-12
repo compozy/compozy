@@ -16,7 +16,7 @@ type redactingHandler struct {
 	engine   *redact.Engine
 	parent   *redactingHandler
 	attrs    []slog.Attr
-	original slog.Handler
+	original *boundLogPrefix
 	group    string
 	bound    atomic.Pointer[boundLogHandler]
 }
@@ -26,6 +26,14 @@ type redactingHandler struct {
 type boundLogHandler struct {
 	fingerprint [sha256.Size]byte
 	handler     slog.Handler
+}
+
+// A standard sink retains ReplaceAttr's output in its preformatted prefix.
+// Only opaque values need these boundaries. Ordinary attributes stay together.
+type boundLogPrefix struct {
+	handler  slog.Handler
+	end      int
+	previous *boundLogPrefix
 }
 
 func newRedactingHandler(next slog.Handler) slog.Handler {
@@ -56,20 +64,27 @@ func (h *redactingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	fingerprint := redact.SecretFingerprint()
 	bound := attrs
 	var snapshot []slog.Attr
-	var encoded bool
+	var ends []int
 	if h.parent == nil && redact.OnlyProtectedLogStrings(attrs) {
 		// Transfer the owned slice to the sink, retaining one copy to replay ReplaceAttr on policy changes.
 		snapshot = slices.Clone(attrs)
 	} else {
 		bound = h.engine.RedactLogAttrs(attrs)
-		snapshot, encoded = snapshotLogAttrs(bound, h.next)
+		snapshot, ends = snapshotLogAttrs(bound, h.next)
 	}
 	child := &redactingHandler{next: h.next, parent: h, engine: h.engine, attrs: snapshot}
-	handler := h.handler().WithAttrs(bound)
+	handler := h.handler()
 	// A parent may already be masking a value at this point. Reusing that
 	// rendering after deregistration would keep the parent's value hidden.
-	if encoded && h.bindingUnchanged() {
-		child.original = handler
+	if len(ends) > 0 && h.bindingUnchanged() {
+		start := 0
+		for _, end := range ends {
+			handler = handler.WithAttrs(bound[start:end:end])
+			child.original = &boundLogPrefix{handler: handler, end: end, previous: child.original}
+			start = end
+		}
+	} else {
+		handler = handler.WithAttrs(bound)
 	}
 	child.bound.Store(&boundLogHandler{fingerprint: fingerprint, handler: handler})
 	return child
@@ -90,27 +105,42 @@ func (h *redactingHandler) handler() slog.Handler {
 	if cached := h.bound.Load(); cached != nil && cached.fingerprint == fingerprint {
 		return cached.handler
 	}
-	next := h.original
-	if next == nil || !h.bindingUnchanged() {
-		next = h.parent.handler()
-		if h.group != "" {
-			next = next.WithGroup(h.group)
-		} else {
-			next = next.WithAttrs(h.engine.RedactLogAttrs(h.attrs))
-		}
+	var next slog.Handler
+	if h.group != "" {
+		next = h.parent.handler().WithGroup(h.group)
+	} else {
+		next = h.rebindAttrs()
 	}
 	h.bound.Store(&boundLogHandler{fingerprint: fingerprint, handler: next})
 	return next
 }
 
-// Reuse an opaque value's original ReplaceAttr output whenever the new policy
-// leaves this binding and every enclosing group and attribute unchanged.
+// slog cannot splice a preformatted suffix into another handler. Replay
+// detached values from the last retained boundary before the first change,
+// even when that means losing a type-specific ReplaceAttr presentation.
+func (h *redactingHandler) rebindAttrs() slog.Handler {
+	attrs := h.engine.RedactLogAttrs(h.attrs)
+	if h.original == nil || len(attrs) != len(h.attrs) || !h.parent.bindingUnchanged() {
+		return h.parent.handler().WithAttrs(attrs)
+	}
+	for i, attr := range attrs {
+		if sameLogAttr(h.attrs[i], attr) {
+			continue
+		}
+		for prefix := h.original.previous; prefix != nil; prefix = prefix.previous {
+			if prefix.end <= i {
+				return prefix.handler.WithAttrs(attrs[prefix.end:])
+			}
+		}
+		return h.parent.handler().WithAttrs(attrs)
+	}
+	return h.original.handler
+}
+
 func (h *redactingHandler) bindingUnchanged() bool {
 	for level := h; level.parent != nil; level = level.parent {
-		for _, attr := range level.attrs {
-			if !sameLogAttr(attr, h.engine.RedactLogAttr(attr)) {
-				return false
-			}
+		if !slices.EqualFunc(level.attrs, h.engine.RedactLogAttrs(level.attrs), sameLogAttr) {
+			return false
 		}
 	}
 	return true
