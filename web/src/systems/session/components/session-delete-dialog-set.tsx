@@ -190,7 +190,7 @@ function SessionDeleteSetResults({
       role="region"
       aria-label="Deletion results"
       tabIndex={0}
-      className="min-h-0 space-y-4 overflow-y-auto"
+      className="min-h-0 space-y-4 overflow-y-auto rounded-lg focus-visible:shadow-focus-inset focus-visible:outline-none"
     >
       <ul className="overflow-hidden rounded-lg bg-sunken py-1">
         {sessions.slice(0, 5).map(session => {
@@ -323,7 +323,7 @@ function SessionDeleteResultRow({
       {...props}
     >
       <SessionBadgeMark badge={session.badge} waitingOn={sessionWaitingOn(session)} />
-      <span className="truncate">{title}</span>
+      <span className="min-w-0 wrap-anywhere">{title}</span>
       <span
         className={`text-micro ${sessionBadgeWordClass(session.badge, sessionWaitingOn(session))}`}
       >
@@ -363,7 +363,7 @@ function SubagentDeleteResultRow({
       className="grid grid-cols-[12px_minmax(0,1fr)_auto_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
     >
       <span aria-hidden="true" />
-      <span className="truncate">{title}</span>
+      <span className="min-w-0 wrap-anywhere">{title}</span>
       <span className="text-micro text-subtle">Subagent</span>
       <span className="grid size-3.5 place-items-center">
         {result?.status === "done" ? (

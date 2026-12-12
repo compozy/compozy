@@ -113,3 +113,5 @@ Walk:
     attachment still opens from **Earlier conversation** on the new computer while devbox is offline.
 17. On a signed-out fixture, delay the initial link response and select **Not now**.
     Release the response. Confirm the move dialog stays closed and Cloud rejects the returned code.
+
+In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel.

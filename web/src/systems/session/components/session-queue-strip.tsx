@@ -131,10 +131,10 @@ function SessionQueueClearConfirm({
       aria-label="Clear the queue"
       data-testid="composer-queue-clear-confirm"
       onKeyDown={handleKeyDown}
-      className="flex h-8 items-center gap-2 pr-1.5 pl-3.5 text-eyebrow text-fg"
+      className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-1 pr-1.5 pl-3.5 text-eyebrow text-fg"
     >
       <Trash2 aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-      <span className="min-w-0 flex-1 truncate">
+      <span className="min-w-0 flex-1 wrap-anywhere">
         Remove all {count} queued {count === 1 ? "follow-up" : "follow-ups"}?
       </span>
       <Button
@@ -306,7 +306,12 @@ export function SessionQueueStrip({
         />
       )}
       {/* Four rows tall at most; the header count tells the truth, the body scrolls. */}
-      <div className={cn("flex flex-col overflow-y-auto", editing ? "max-h-48" : "max-h-33")}>
+      <div
+        className={cn(
+          "flex flex-col overflow-y-auto overscroll-contain",
+          editing ? "max-h-48" : "max-h-33"
+        )}
+      >
         <AnimatePresence initial={false}>
           {prompts.map(prompt =>
             editing?.id === prompt.id ? (

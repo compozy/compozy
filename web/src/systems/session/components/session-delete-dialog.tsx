@@ -128,7 +128,11 @@ function SingleSessionDeleteDialog({
         onOpenChange(nextOpen);
       }}
     >
-      <DialogContent showCloseButton={!isDeleting} className="max-w-md" data-testid="delete-dialog">
+      <DialogContent
+        showCloseButton={!isDeleting}
+        className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto wrap-anywhere"
+        data-testid="delete-dialog"
+      >
         <DialogHeader>
           <DialogTitle>Delete session</DialogTitle>
           <DialogDescription>
@@ -206,7 +210,7 @@ function SessionDeleteDetails({
         />
       ) : null}
       {retrying ? (
-        <p role="alert" className="text-small-body text-destructive">
+        <p role="alert" className="text-small-body wrap-anywhere text-destructive">
           Couldn't delete: {failureError}
         </p>
       ) : null}
