@@ -1,9 +1,10 @@
-import type { Filter } from "@compozy/ui";
+import { ListingPage, useTopbarSlot, type Filter } from "@compozy/ui";
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
 import { expect, fn, within } from "storybook/test";
 
+import { OsWindowSurface } from "@/systems/os";
 import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
 import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
@@ -121,25 +122,27 @@ function NarrowTeam({
       badge: props.members.filter(member => matchesAgentFocus(member, item.value)).length,
     }))
     .filter(item => item.badge > 0);
+  useTopbarSlot({
+    toolbar: (
+      <AgentTeamToolbar
+        chips={chips}
+        definitionsFor={definitionsFor}
+        draftQuery={query}
+        fields={buildAgentTeamFilterFields(TEAM_WORKSPACES, [{ id: "claude", name: "Claude" }])}
+        focus={focus}
+        focusItems={[{ value: "all", label: "Everyone" }, ...available]}
+        onChipsChange={setChips}
+        onDraftQueryChange={setQuery}
+        onFocusChange={setFocus}
+        onViewChange={setView}
+        searchInputRef={searchInputRef}
+        showFacets
+        view={view}
+      />
+    ),
+  });
   return (
-    <div className="flex w-full max-w-lg min-w-0 flex-col gap-4">
-      <div className="flex min-h-(--height-window-toolbar) items-center border-b border-line px-3 py-2">
-        <AgentTeamToolbar
-          chips={chips}
-          definitionsFor={definitionsFor}
-          draftQuery={query}
-          fields={buildAgentTeamFilterFields(TEAM_WORKSPACES, [{ id: "claude", name: "Claude" }])}
-          focus={focus}
-          focusItems={[{ value: "all", label: "Everyone" }, ...available]}
-          onChipsChange={setChips}
-          onDraftQueryChange={setQuery}
-          onFocusChange={setFocus}
-          onViewChange={setView}
-          searchInputRef={searchInputRef}
-          showFacets
-          view={view}
-        />
-      </div>
+    <ListingPage>
       <AgentTeamPage
         {...props}
         members={visible}
@@ -152,14 +155,18 @@ function NarrowTeam({
         unfiltered={!query && !chips.length && focus === "all"}
         view={view}
       />
-    </div>
+    </ListingPage>
   );
 }
 
 export const NarrowWindow: Story = {
   parameters: { layout: "padded" },
   args: { view: "rows" },
-  render: args => <NarrowTeam {...args} />,
+  render: args => (
+    <OsWindowSurface title="Agents" className="h-[min(42rem,calc(100dvh-2rem))] w-full max-w-lg">
+      <NarrowTeam {...args} />
+    </OsWindowSurface>
+  ),
 };
 
 /** All profiles, four statuses and applied filters within a split pane. */
@@ -168,7 +175,7 @@ export const NarrowFiltered: Story = {
   parameters: { ...ManyAlwaysOn.parameters, layout: "padded" },
   args: { view: "rows", members: crew },
   render: args => (
-    <div className="w-80 max-w-full">
+    <OsWindowSurface title="Agents" className="h-[min(34rem,calc(100dvh-2rem))] w-80 max-w-full">
       <NarrowTeam
         {...args}
         definitionsFor="production-infrastructure-maintainers"
@@ -177,12 +184,17 @@ export const NarrowFiltered: Story = {
           { id: "model", field: "model", operator: "is", values: ["claude"] },
         ]}
       />
-    </div>
+    </OsWindowSurface>
   ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const toolbar = await canvas.findByTestId("agent-fleet-toolbar");
     expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth);
+    const strip = canvasElement.querySelector<HTMLElement>('[data-slot="os-window-toolbar"]');
+    const body = canvasElement.querySelector<HTMLElement>('[data-slot="os-window-body"]');
+    if (!strip || !body) throw new Error("Expected the Agents window toolbar and body");
+    expect(strip.scrollWidth).toBe(strip.clientWidth);
+    expect(body.clientHeight).toBeGreaterThan(0);
     expect(canvas.getByRole("group", { name: "Agent status" })).toBeVisible();
     expect(canvas.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
     expect(canvas.getByRole("button", { name: "Remove Model filter" })).toBeVisible();
