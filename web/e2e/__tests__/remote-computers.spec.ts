@@ -1,6 +1,6 @@
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
-import { appWindow, openCommandPalette, windowID } from "../fixtures/os-navigation";
+import { appWindow, openCommandPalette, setGlobalScope, windowID } from "../fixtures/os-navigation";
 import {
   cliComputerStatus,
   cliOnboardingComplete,
@@ -374,6 +374,142 @@ test.describe("Account-linked computer", () => {
     await expect(
       reloadedSidebar.getByRole("group", { name: "Pinned" }).getByText(title, { exact: true })
     ).toBeVisible({ timeout: 15_000 });
+  });
+});
+
+test.describe("Together session list", () => {
+  // This lab already links two daemons with the same project. Its local checklist stays in place.
+  test.use({ scenario: "session-move", locale: "en-US" });
+
+  test("Load more follows each computer's cursor and keeps tied rows when a later page sorts first", async ({
+    page,
+    lab,
+  }) => {
+    const host = lab.computers[0];
+    const {
+      session_id: checklist,
+      session_title: title,
+      workspace_id: workspace,
+      target_project: project,
+    } = lab;
+    if (!host?.id || !checklist || !title || !workspace || !project) {
+      throw new Error("Together paging requires the linked project and its local checklist.");
+    }
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await setGlobalScope(page, true);
+    const remote = `/c/${host.id}/api`;
+    const projects = await page.request.get(`${remote}/workspaces`);
+    expect(projects.ok()).toBe(true);
+    const { workspaces } = (await projects.json()) as {
+      workspaces: { id: string; root_dir: string }[];
+    };
+    const target = workspaces.find(item => item.root_dir === project);
+    if (!target) throw new Error("The linked computer did not return the shared project.");
+
+    const localPath = "/api/sessions";
+    const remotePath = `${remote}/sessions`;
+    const create = async (path: string, workspaceId: string, name: string) => {
+      const response = await page.request.post(path, {
+        data: { workspace: workspaceId, agent_name: "ssh-fixture-agent", name },
+      });
+      expect(response.ok()).toBe(true);
+      const { session } = (await response.json()) as { session: { id: string } };
+      return session.id;
+    };
+    const localNova = await create(localPath, workspace, "Nova");
+    const remoteNova = await create(remotePath, target.id, "Nova");
+    const zulu = await create(remotePath, target.id, "Zulu");
+    const alvaro = await create(remotePath, target.id, "Álvaro");
+    const eclair = await create(remotePath, target.id, "Éclair");
+
+    await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("os-global-scope-toggle")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    const sidebar = await sessionSidebar(appWindow(page, "session"));
+    await expect(sidebar.locator(`[data-computer-section="${host.id}"]`)).toBeVisible();
+    const choose = async (option: string) => {
+      await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+      await page.getByTestId(`session-sidebar-${option}`).click();
+      await page.keyboard.press("Escape");
+    };
+    await choose("computers-together");
+    await expect(sidebar.locator('[data-computer-layout="together"]')).toBeVisible();
+    await choose("group-by-none");
+    const flat = sidebar.getByTestId("session-sidebar-together-flat");
+    await expect(flat).toBeVisible();
+
+    // Shrink only the active Name pages. Both daemons still own the sort, cursor and response.
+    const namePage = (url: URL) =>
+      (url.pathname === localPath || url.pathname === remotePath) &&
+      url.searchParams.get("sort") === "name" &&
+      url.searchParams.get("pinned") === "exclude" &&
+      url.searchParams.get("all_workspaces") === "true";
+    await page.route(namePage, route => {
+      if (route.request().method() !== "GET") return route.continue();
+      const url = new URL(route.request().url());
+      url.searchParams.set("limit", "1");
+      return route.continue({ url: url.href });
+    });
+    const readPage = async (path: string, cursor: string | null, id: string) => {
+      const response = await page.waitForResponse(candidate => {
+        const url = new URL(candidate.url());
+        return (
+          candidate.request().method() === "GET" &&
+          namePage(url) &&
+          url.pathname === path &&
+          url.searchParams.get("cursor") === cursor
+        );
+      });
+      expect(response.ok()).toBe(true);
+      const result = (await response.json()) as {
+        sessions: { id: string }[];
+        page: { limit: number; has_more: boolean; next_cursor?: string };
+      };
+      expect(result.page.limit).toBe(1);
+      expect(result.sessions.map(session => session.id)).toEqual([id]);
+      expect(Boolean(result.page.next_cursor)).toBe(result.page.has_more);
+      return result.page.next_cursor ?? null;
+    };
+    const more = flat.getByTestId("session-sidebar-remote-load-more");
+    const advance = async (path: string, computer: string, cursor: string | null, id: string) => {
+      if (!cursor) throw new Error(`Missing cursor for ${computer}`);
+      await expect(more).toHaveAccessibleName(`Load more from ${computer}`);
+      const [next] = await Promise.all([readPage(path, cursor, id), more.click()]);
+      return next;
+    };
+    const [localCursor, remoteCursor] = await Promise.all([
+      readPage(localPath, null, checklist),
+      readPage(remotePath, null, remoteNova),
+      choose("sort-name"),
+    ]);
+    const rows = flat.locator('[data-slot="session-row-target"]');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAttribute("data-session-id", checklist);
+    expect(await advance(localPath, "This computer", localCursor, localNova)).toBeNull();
+    const afterZulu = await advance(remotePath, host.name, remoteCursor, zulu);
+
+    // Equal titles use update times from separate daemons. Assert both identities without
+    // assuming a clock order. The daemon pages Zulu before Álvaro and Éclair by code point.
+    const expectRows = async (ids: string[], titles: string[]) => {
+      await expect(rows).toHaveCount(ids.length);
+      await expect(rows).toContainText(titles);
+      for (const id of ids) {
+        await expect(flat.locator(`[data-session-id="${id}"]`)).toHaveCount(1);
+      }
+    };
+    const loaded = [checklist, localNova, remoteNova, zulu];
+    const titles = [title, "Nova", "Nova", "Zulu"];
+    await expectRows(loaded, titles);
+    await expect(
+      flat.locator(`[data-computer-id="${host.id}"] [data-session-id="${remoteNova}"]`)
+    ).toBeVisible();
+    const afterAlvaro = await advance(remotePath, host.name, afterZulu, alvaro);
+    await expectRows([alvaro, ...loaded], ["Álvaro", ...titles]);
+    expect(await advance(remotePath, host.name, afterAlvaro, eclair)).toBeNull();
+    await expectRows([alvaro, eclair, ...loaded], ["Álvaro", "Éclair", ...titles]);
+    await expect(more).toHaveCount(0);
   });
 });
 
