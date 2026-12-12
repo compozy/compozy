@@ -125,7 +125,7 @@ export function ProviderUsageRow({
         className={cn(
           "group/usage-row",
           PROVIDER_USAGE_ROW_TRIGGER_FRAME,
-          "text-left transition-colors duration-fast hover:bg-surface-2 data-panel-open:bg-surface-2",
+          "text-start transition-colors duration-fast hover:bg-surface-2 data-panel-open:bg-surface-2",
           "focus-visible:shadow-focus-inset focus-visible:outline-none"
         )}
       >
@@ -154,7 +154,7 @@ export function ProviderUsageRow({
         <span className="flex-1" />
         <RowCue row={row} status={status} />
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex min-w-0 flex-col gap-2 px-2 py-3 wrap-anywhere @sm/usage-row:pl-12">
+      <CollapsibleContent className="flex min-w-0 flex-col gap-2 px-2 py-3 wrap-anywhere @sm/usage-row:ps-12">
         <ProviderUsageStatusLine
           target={target}
           now={now}

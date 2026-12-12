@@ -73,7 +73,7 @@ function UsageWindowLine({
         )}
       >
         <ProgressLabel>{window.label}</ProgressLabel>
-        <span className="min-w-0 text-meta text-muted-foreground tabular-nums @sm/usage-row:ml-auto">
+        <span className="min-w-0 text-meta text-muted-foreground tabular-nums @sm/usage-row:ms-auto">
           {joinParts([
             severity === "exhausted" ? `${usage} · limit reached` : usage,
             windowAmounts(window),
@@ -106,7 +106,7 @@ function FactRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-3 wrap-anywhere">
       <dt className="max-w-2/5 shrink-0 text-meta text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-right text-meta text-fg tabular-nums">{value}</dd>
+      <dd className="min-w-0 text-end text-meta text-fg tabular-nums">{value}</dd>
     </div>
   );
 }

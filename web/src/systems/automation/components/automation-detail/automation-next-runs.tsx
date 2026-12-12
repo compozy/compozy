@@ -13,7 +13,7 @@ function NextRunRow({ run }: { run: AutomationNextRun }) {
         {run.relative}
         {run.oneTime ? " · one-time" : ""}
       </span>
-      <span className="ml-auto text-meta text-muted-foreground tabular-nums">{run.absolute}</span>
+      <span className="ms-auto text-meta text-muted-foreground tabular-nums">{run.absolute}</span>
     </li>
   );
 }

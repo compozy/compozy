@@ -114,7 +114,7 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
         aria-expanded={open}
         className={cn(
           RUN_ROW_GRID,
-          "text-left transition-colors duration-base ease-out",
+          "text-start transition-colors duration-base ease-out",
           "hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none",
           open && "bg-selected"
         )}
@@ -152,8 +152,8 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
             </span>
           ) : null}
         </span>
-        <span className="text-right text-meta tabular-nums text-subtle">{view.duration}</span>
-        <span className="text-right text-meta tabular-nums text-muted-foreground">
+        <span className="text-end text-meta tabular-nums text-subtle">{view.duration}</span>
+        <span className="text-end text-meta tabular-nums text-muted-foreground">
           {view.at ? <Time iso={view.at} /> : "—"}
         </span>
         <ChevronRight

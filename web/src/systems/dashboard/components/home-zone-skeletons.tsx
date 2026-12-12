@@ -223,9 +223,9 @@ function HomeAgentRowSkeleton() {
         <Skeleton className="size-avatar-sm shrink-0 rounded-full" />
         <SkeletonText className="w-24" />
       </span>
-      <SkeletonText className="ml-auto w-4 text-small-body" />
-      <SkeletonText className={`ml-auto w-5 text-small-body ${HOME_AGENTS_DETAIL}`} />
-      <SkeletonText className={`ml-auto w-4 text-small-body ${HOME_AGENTS_DETAIL}`} />
+      <SkeletonText className="ms-auto w-4 text-small-body" />
+      <SkeletonText className={`ms-auto w-5 text-small-body ${HOME_AGENTS_DETAIL}`} />
+      <SkeletonText className={`ms-auto w-4 text-small-body ${HOME_AGENTS_DETAIL}`} />
       <span className="flex min-w-0 items-center gap-2.5">
         <Skeleton className="h-1 min-w-0 flex-1 rounded-pill" />
         <SkeletonText className="w-8 shrink-0 text-eyebrow" />

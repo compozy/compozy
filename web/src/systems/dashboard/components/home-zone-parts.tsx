@@ -13,10 +13,10 @@ export function HomeAgentsHeader() {
       className={`grid ${HOME_AGENTS_ROW_GRID} items-center gap-3 border-b border-line-soft px-4 py-2`}
     >
       <Eyebrow className="text-subtle">Agent</Eyebrow>
-      <Eyebrow className="text-right text-subtle">Active</Eyebrow>
-      <Eyebrow className={`text-right text-subtle ${HOME_AGENTS_DETAIL}`}>Sessions</Eyebrow>
-      <Eyebrow className={`text-right text-subtle ${HOME_AGENTS_DETAIL}`}>Failed</Eyebrow>
-      <Eyebrow className="text-right text-subtle">Runtime</Eyebrow>
+      <Eyebrow className="text-end text-subtle">Active</Eyebrow>
+      <Eyebrow className={`text-end text-subtle ${HOME_AGENTS_DETAIL}`}>Sessions</Eyebrow>
+      <Eyebrow className={`text-end text-subtle ${HOME_AGENTS_DETAIL}`}>Failed</Eyebrow>
+      <Eyebrow className="text-end text-subtle">Runtime</Eyebrow>
     </div>
   );
 }

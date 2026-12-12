@@ -64,13 +64,13 @@ export function LoopCatalogRow({
           </ListingRow.Meta>
         </ListingRow.Main>
       </ListingRow.Link>
-      <ListingRow.Trail className="justify-end @max-lg/catalog:col-span-full">
+      <ListingRow.Trail className="flex-wrap justify-end @max-2xl/catalog:col-span-full">
         {entry.last_run ? (
-          <LoopStatusMark className="@max-lg/catalog:mr-auto" status={entry.last_run.status} />
+          <LoopStatusMark className="@max-2xl/catalog:me-auto" status={entry.last_run.status} />
         ) : null}
-        {/* max-content keeps "N runs this month" on one line beside its rate. */}
+        {/* Keep status and Run together when the activity needs its own line. */}
         <ListingRow.Stat
-          className="hidden min-w-max xl:@4xl/catalog:flex"
+          className="min-w-0 @max-sm/catalog:order-last @max-sm/catalog:basis-full @max-sm/catalog:flex-row @max-sm/catalog:items-baseline @max-sm/catalog:gap-2"
           data-testid="loop-catalog-row-activity"
         >
           <ListingRow.Stat.Value>{activity.rate}</ListingRow.Stat.Value>
