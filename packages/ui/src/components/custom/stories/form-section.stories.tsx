@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import {
   Field,
   FieldDescription,
+  FieldError,
   FieldHeader,
   FieldLabel,
   FormSection,
@@ -27,7 +28,7 @@ const meta: Meta<typeof FormSection> = {
   },
   decorators: [
     Story => (
-      <div className="w-[720px] bg-background p-6">
+      <div className="w-full max-w-[720px] bg-background p-6">
         <Story />
       </div>
     ),
@@ -101,5 +102,33 @@ export const HeadOnly: Story = {
     <FormSection title="Schedule">
       <Input placeholder="cron expression" />
     </FormSection>
+  ),
+};
+
+/** At narrow widths, the heading and its help stay together above the consequence and error. */
+export const NarrowWithError: Story = {
+  render: () => (
+    <div className="w-full max-w-72">
+      <FormSection
+        title="Default project directory"
+        icon={Bot}
+        rightLabel="Required"
+        help="A project directory contains the files you work on together."
+        description="New sessions start in this directory."
+      >
+        <Field data-invalid="true">
+          <FieldLabel htmlFor="directory">Directory</FieldLabel>
+          <Input
+            id="directory"
+            aria-invalid="true"
+            aria-describedby="directory-error"
+            defaultValue="projects/reports"
+          />
+          <FieldError id="directory-error">
+            Enter an absolute path, such as /work/projects/reports.
+          </FieldError>
+        </Field>
+      </FormSection>
+    </div>
   ),
 };

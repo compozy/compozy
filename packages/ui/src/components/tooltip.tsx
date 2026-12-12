@@ -2,9 +2,9 @@
 
 import * as React from "react";
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import { AnimatePresence, m } from "motion/react";
+import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
 
-import { MOTION_DURATION_BASE, MOTION_EASE_OUT } from "../lib/motion";
+import { MOTION_DURATION_BASE, MOTION_DURATION_FAST, MOTION_EASE_OUT } from "../lib/motion";
 import { cn } from "../lib/utils";
 import { DialogContext } from "./hooks/use-dialog-context";
 import {
@@ -79,6 +79,7 @@ function TooltipContent({
   children,
   ...props
 }: TooltipContentProps) {
+  const reduced = useReducedMotionConfig();
   const { actionsRef, open } = useTooltipMotion();
 
   const handleExitComplete = () => {
@@ -101,14 +102,24 @@ function TooltipContent({
               data-slot="tooltip-content"
               render={
                 <m.div
-                  initial={{ opacity: 0, scale: 0.95 }}
+                  initial={{ opacity: 0, scale: reduced ? 1 : 0.97 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.95 }}
-                  transition={{ duration: MOTION_DURATION_BASE, ease: MOTION_EASE_OUT }}
+                  exit={{
+                    opacity: 0,
+                    scale: reduced ? 1 : 0.98,
+                    transition: {
+                      duration: reduced ? 0 : MOTION_DURATION_FAST,
+                      ease: MOTION_EASE_OUT,
+                    },
+                  }}
+                  transition={{
+                    duration: reduced ? 0 : MOTION_DURATION_BASE,
+                    ease: MOTION_EASE_OUT,
+                  }}
                 />
               }
               className={cn(
-                "pointer-events-none z-50 inline-flex w-fit max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-md bg-popover px-2 py-1 text-eyebrow font-medium text-fg shadow-pop",
+                "pointer-events-none z-50 inline-flex w-fit max-w-[min(var(--container-xs),var(--available-width))] origin-(--transform-origin) items-center gap-1.5 rounded-md bg-popover px-2.5 py-1.5 text-eyebrow font-medium wrap-anywhere text-fg shadow-pop",
                 className
               )}
               {...props}
