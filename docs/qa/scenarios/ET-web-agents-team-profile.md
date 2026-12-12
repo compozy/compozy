@@ -136,5 +136,8 @@ At a 512px Agents window width, press `/`, search for a teammate and switch betw
 Cards. Keep the query and status filter in place. Tab through the search, filters, view buttons and
 row actions. Rows and Cards must keep their accessible names when only the icons fit. With several
 projects and a paused agent, confirm that the pause reason stays readable and that Add to a project
-or New session can be reached without opening the agent. Widen the window and check that activity
-charts line up and that on-demand rows leave no empty chart column.
+or New session can be reached without opening the agent. At 512px, short usage cues and actions
+should sit beside the agent. Check a long usage cue and several projects at 320px. The controls
+can move below the agent, with all the usage text still readable. Check a populated activity chart
+at both widths and widen the window to confirm the charts line up without leaving an empty chart
+column for on-demand agents.
