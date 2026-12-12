@@ -92,6 +92,72 @@ func TestPreflightAddDirTokenCapabilityGate(t *testing.T) {
 	})
 }
 
+func TestInspectCarriesTokenCapabilityIntoAdmission(t *testing.T) {
+	t.Parallel()
+
+	request := contract.StartComputerMoveRequest{
+		Source: contract.ComputerMoveSourceInput{Computer: "cmp_A", SessionID: "sess_source"},
+		Target: contract.ComputerMoveTargetInput{Computer: "cmp_B"},
+	}
+
+	t.Run("Should set the admission assertion for a session_move slash two target", func(t *testing.T) {
+		t.Parallel()
+		bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
+			switch {
+			case strings.HasSuffix(req.URL.Path, "/identity"):
+				return contract.RuntimeIdentityPayload{Capabilities: []string{
+					remoteproto.SessionMoveProtocol,
+					remoteproto.SessionMoveAddDirTokensCapability,
+				}}, http.StatusOK
+			case strings.HasSuffix(req.URL.Path, "/inspect"):
+				return tokenInspection(), http.StatusOK
+			default:
+				return ErrorResponse{Code: "move_agent_missing"}, errorStatus("move_agent_missing")
+			}
+		}}
+		c, _ := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
+		flight := c.inspect(t.Context(), "move_1", request)
+		if !flight.addDirTokensSupported {
+			t.Fatal("expected the explicit target verdict to record token support")
+		}
+		admission, err := makeAdmission(&flight, request)
+		if err != nil {
+			t.Fatalf("makeAdmission: %v", err)
+		}
+		if !admission.TargetAddDirTokensSupported {
+			t.Fatal("admission must carry the session_move/2 capability assertion to the source")
+		}
+	})
+
+	t.Run("Should leave the assertion false for a session_move slash one target", func(t *testing.T) {
+		t.Parallel()
+		bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
+			switch {
+			case strings.HasSuffix(req.URL.Path, "/identity"):
+				return contract.RuntimeIdentityPayload{
+					Capabilities: []string{remoteproto.SessionMoveProtocol},
+				}, http.StatusOK
+			case strings.HasSuffix(req.URL.Path, "/inspect"):
+				return tokenInspection(), http.StatusOK
+			default:
+				return ErrorResponse{Code: "move_target_unavailable"}, http.StatusServiceUnavailable
+			}
+		}}
+		c, _ := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
+		flight := c.inspect(t.Context(), "move_1", request)
+		if flight.addDirTokensSupported {
+			t.Fatal("expected an old target to record no token support")
+		}
+		admission, err := makeAdmission(&flight, request)
+		if err != nil {
+			t.Fatalf("makeAdmission: %v", err)
+		}
+		if admission.TargetAddDirTokensSupported {
+			t.Fatal("an old target must not assert token support in the admission")
+		}
+	})
+}
+
 func TestMoveTargetSupportsAddDirTokens(t *testing.T) {
 	t.Parallel()
 

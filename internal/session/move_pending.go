@@ -283,6 +283,14 @@ func checkMoveAdmissionInspection(inspection *MoveSourceInspection, admission *M
 	if policyDigest != admission.PolicyDigest {
 		return moveError(movePolicyUnsupportedCode)
 	}
+	// The coordinator is not guaranteed to be the upgraded build: an older coordinator
+	// relays the token-bearing policy without the session_move/2 assertion. The source is
+	// the component that minted the tokens, so it fail-closes here unless the admission
+	// carries an explicit target capability confirmation. Root-only moves stay on /1.
+	if MovePolicyHasAdditionalDirTokens(inspection.Session.PermissionPolicy) &&
+		!admission.TargetAddDirTokensSupported {
+		return moveError(moveUnsupportedVersionCode)
+	}
 	if !moveWritersCovered(inspection.Writers, admission.ConfirmedWriters) {
 		return &ErrMoveWritersChanged{Current: inspection.Writers}
 	}

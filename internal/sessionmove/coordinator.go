@@ -336,19 +336,20 @@ func makeAdmission(flight *preflight, request contract.StartComputerMoveRequest)
 		}
 	}
 	return session.MoveAdmission{
-		Protocol:           remoteproto.SessionMoveProtocol,
-		ContinuationPrompt: prompt,
-		PromptOrigin:       origin,
-		RequestID:          request.RequestID,
-		Target:             target.Target,
-		AddProject:         request.AddProject,
-		ConfirmedWriters:   writers,
-		KnownCommits:       target.Prerequisites.KnownCommits,
-		TargetBranch:       target.TargetBranch,
-		Runtime:            target.Runtime,
-		PolicyDigest:       target.PolicyDigest,
-		SetupAllowanceMS:   target.SetupAllowanceMS,
-		ReleaseRetained:    release,
+		Protocol:                    remoteproto.SessionMoveProtocol,
+		ContinuationPrompt:          prompt,
+		PromptOrigin:                origin,
+		RequestID:                   request.RequestID,
+		Target:                      target.Target,
+		AddProject:                  request.AddProject,
+		ConfirmedWriters:            writers,
+		KnownCommits:                target.Prerequisites.KnownCommits,
+		TargetBranch:                target.TargetBranch,
+		Runtime:                     target.Runtime,
+		PolicyDigest:                target.PolicyDigest,
+		SetupAllowanceMS:            target.SetupAllowanceMS,
+		ReleaseRetained:             release,
+		TargetAddDirTokensSupported: flight.addDirTokensSupported,
 	}, nil
 }
 

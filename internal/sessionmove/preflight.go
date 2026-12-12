@@ -21,6 +21,10 @@ type preflight struct {
 	source     session.MoveIdentity
 	inspection Inspection
 	target     session.MoveTargetInspection
+	// addDirTokensSupported is the single explicit-target verdict that the target
+	// advertises session_move/2. It is carried into the admission so the upgraded
+	// source can fail closed when an older coordinator omitted the assertion.
+	addDirTokensSupported bool
 }
 
 func (c *Coordinator) Preflight(
@@ -99,8 +103,16 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 		result.response.Capture.IgnoredRegenerablePresent = append([]string{}, ignored.RegenerablePresent...)
 	}
 	if request.Target.Computer != "" {
-		view, checked := c.inspectTarget(ctx, id, &result, target, request.Target.Profile, request.ReleaseRetained)
+		view, checked, tokensSupported := c.inspectTarget(
+			ctx,
+			id,
+			&result,
+			target,
+			request.Target.Profile,
+			request.ReleaseRetained,
+		)
 		result.target = checked
+		result.addDirTokensSupported = tokensSupported
 		result.response.Targets = append(result.response.Targets, view)
 		result.response.Eligible = view.Eligible
 		return result
@@ -122,7 +134,7 @@ func (c *Coordinator) inspectAllTargets(
 	var requests sync.WaitGroup
 	for i, target := range targets {
 		requests.Go(func() {
-			views[i], _ = c.inspectTarget(ctx, id, flight, target, profile, nil)
+			views[i], _, _ = c.inspectTarget(ctx, id, flight, target, profile, nil)
 		})
 	}
 	requests.Wait()
@@ -153,7 +165,7 @@ func (c *Coordinator) inspectTarget(
 	profile string,
 	release *contract.ComputerMoveReleaseInput,
 ) (
-	contract.ComputerMovePreflightTarget, session.MoveTargetInspection,
+	contract.ComputerMovePreflightTarget, session.MoveTargetInspection, bool,
 ) {
 	view := contract.ComputerMovePreflightTarget{
 		ComputerID:   target.ComputerID,
@@ -169,6 +181,7 @@ func (c *Coordinator) inspectTarget(
 	default:
 		capabilities, err = c.checkComputer(ctx, target, targetScopes)
 	}
+	tokensSupported := err == nil && moveTargetSupportsAddDirTokens(capabilities)
 	if err == nil {
 		err = addDirTokenCapabilityError(
 			target, capabilities,
@@ -184,13 +197,13 @@ func (c *Coordinator) inspectTarget(
 			view.Status = "offline"
 		}
 		view.Refusal = &failure.ComputerMoveRefusal
-		return view, check
+		return view, check, tokensSupported
 	}
 	view.Profile = &contract.ComputerMoveProfile{ID: check.Target.ProfileID, Name: check.ProfileName}
 	appendMovePermissionWarnings(&view, check.PermissionWarnings)
 	if check.MissingProject {
 		c.missingProject(ctx, &view, target, flight.inspection.OriginURL)
-		return view, check
+		return view, check, tokensSupported
 	}
 	switch {
 	case check.ReleasePreview != nil:
@@ -223,7 +236,7 @@ func (c *Coordinator) inspectTarget(
 	view.Runtime = moveRuntime(check.Runtime)
 	view.Fetch = check.Prerequisites.Fetch
 	view.SetupTimeout = (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
-	return view, check
+	return view, check, tokensSupported
 }
 
 func appendMovePermissionWarnings(

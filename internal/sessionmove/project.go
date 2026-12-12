@@ -77,7 +77,9 @@ func (c *Coordinator) addProject(
 	if err != nil {
 		return err
 	}
-	*view, flight.target = c.inspectTarget(ctx, id, flight, target, profile, request.ReleaseRetained)
+	var tokensSupported bool
+	*view, flight.target, tokensSupported = c.inspectTarget(ctx, id, flight, target, profile, request.ReleaseRetained)
+	flight.addDirTokensSupported = tokensSupported
 	flight.response.Eligible = view.Eligible
 	return nil
 }

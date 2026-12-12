@@ -26,6 +26,7 @@ const (
 	moveBundlePartName         = "bundle"
 	moveCheckoutRetained       = "retained"
 	movePolicyUnsupportedCode  = "move_policy_unsupported"
+	moveUnsupportedVersionCode = "move_unsupported_version"
 	moveProfileUnavailableCode = "move_profile_unavailable"
 	moveTimeoutCode            = "move_timeout"
 	moveDecisionCommit         = "commit"
@@ -191,6 +192,11 @@ type MoveAdmission struct {
 	Runtime            MoveRuntime          `json:"runtime"`
 	PolicyDigest       string               `json:"policy_digest"`
 	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
+	// TargetAddDirTokensSupported records that the coordinating build confirmed the
+	// target advertises session_move/2 and can resolve add-dir tokens. An older
+	// coordinator omits it; the source then fails closed for token-bearing policies so
+	// the move cannot reach a target that would misread the tokens.
+	TargetAddDirTokensSupported bool `json:"target_add_dir_tokens_supported,omitempty"`
 }
 
 type MoveAdmitInput struct {

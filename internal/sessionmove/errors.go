@@ -145,6 +145,8 @@ func moveMessage(code string, err error) string {
 			message += " Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
 		}
 		return message
+	case "move_unsupported_version":
+		return "Update the target computer to a version that can resolve this session's extra directories."
 	case "move_task_claim":
 		return "Wait for the session's Loop execution to finish before moving it."
 	case "move_source_key_unavailable":
