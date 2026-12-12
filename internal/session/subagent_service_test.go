@@ -2892,14 +2892,18 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 		if err != nil || !changed || stopped.SettledAt == nil {
 			t.Fatalf("interrupted = %+v, changed = %t, error = %v", stopped, changed, err)
 		}
-		// Stop at the recorder boundary, before the live projection runs.
+		// Both reports commit after interruption but were stamped before or at settlement.
 		for _, task := range []acp.NativeTaskObservation{
 			{Status: acp.NativeTaskStatusKilled, Usage: &acp.NativeTaskUsage{TotalTokens: 42, ToolUses: 1}},
 			{Status: acp.NativeTaskStatusStopped, Usage: &acp.NativeTaskUsage{TotalTokens: 27, ToolUses: 3}},
 		} {
 			task.Kind, task.RunID, task.ToolCallID = acp.NativeTaskKindState, "0002", "call"
 			task.Summary = new("cancellation summary")
-			frame := storedNativeTaskFrame(t, 0, h.manager.now(), "turn", task)
+			stamp := *stopped.SettledAt
+			if task.Status == acp.NativeTaskStatusKilled {
+				stamp = stamp.Add(-time.Millisecond)
+			}
+			frame := storedNativeTaskFrame(t, 0, stamp, "turn", task)
 			frame.AgentName = parent.Info().AgentName
 			if err := parent.recorderHandle().Record(ctx, frame); err != nil {
 				t.Fatal(err)
@@ -3887,7 +3891,10 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 				tokens                  int64
 			}{
 				{"stopped", "turn", "0002", acp.NativeTaskStatusKilled, later, 900},
-				{"stopped", "turn", "0002", acp.NativeTaskStatusStopped, stop, 900},
+				{"stopped", "turn", "0002", acp.NativeTaskStatusRunning, stop, 900},
+				{"stopped", "turn", "0002", acp.NativeTaskStatusStopped, stop, 52},
+				{"stopped", "other", "0002", acp.NativeTaskStatusCompleted, at, 900},
+				{"stopped", "turn", "0003", acp.NativeTaskStatusStopped, at, 900},
 				{"stopped", "other", "0002", acp.NativeTaskStatusStopped, later, 900},
 				{"stopped", "turn", "0001", acp.NativeTaskStatusRunning, later, 900},
 				{"stopped", "turn", "0003", acp.NativeTaskStatusKilled, later, 900},

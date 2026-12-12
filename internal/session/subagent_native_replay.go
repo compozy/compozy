@@ -51,11 +51,15 @@ func (c *nativeReplayCall) accepts(ev *NativeSubagentEvent) bool {
 		return false
 	}
 	if stop := c.interruption; stop != nil {
-		if c.settledAt == nil || ev.sequence == c.resumeSeq || !ev.At.After(*c.settledAt) || ev.Task == nil {
+		if c.settledAt == nil || ev.sequence == c.resumeSeq || ev.Task == nil {
 			return false
 		}
+		// A final report can be stamped before interruption and committed after it.
 		if len(c.tasks) == 0 && !nativeTaskActive(ev.Task) {
 			stop.observeUsage(ev)
+			return false
+		}
+		if !ev.At.After(*c.settledAt) {
 			return false
 		}
 	}
