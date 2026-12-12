@@ -110,6 +110,9 @@ function SessionContextCompactFallback({
       label="Send /compact anyway"
       onCompact={() => {
         setError(null);
+        // A new attempt owns the row: the previous receipt described a send
+        // that is no longer the last one, so it leaves before the request.
+        setReceipt(undefined);
         invoke.mutate(
           {
             name: "compact",

@@ -1011,6 +1011,43 @@ describe("SessionInspector — Compact now", () => {
     expect(error).toHaveTextContent("Couldn't request compaction. Try again.");
     expect(error).not.toHaveTextContent("internal detail");
   });
+
+  it("Should clear the fallback receipt before another attempt is refused", async () => {
+    const session = advertising();
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        respond(202, {
+          session_id: session.id,
+          turn_id: "turn-1",
+          kind: "agent_command",
+          resolved_command: "compact",
+          advertised: false,
+          status: "accepted",
+        })
+      )
+      .mockResolvedValueOnce(
+        respond(409, {
+          code: "command_not_advertised",
+          error: "session: command is not advertised",
+        })
+      );
+    renderRail(session);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Send /compact anyway" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("session-context-compact-receipt")).toHaveTextContent(
+        "Sent (not advertised)"
+      )
+    );
+
+    await user.click(screen.getByRole("button", { name: "Send /compact anyway" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("session-context-compact-error")).toBeInTheDocument()
+    );
+    expect(screen.queryByTestId("session-context-compact-receipt")).not.toBeInTheDocument();
+  });
 });
 
 // Invariant (UT-W19 wiring): the inspector mounts the Subagents roster only for a session whose
