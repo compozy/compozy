@@ -1651,7 +1651,7 @@ func TestRuntimeMCPStartup(t *testing.T) {
 			Command:  "accepted-driver",
 			Harness:  compozyconfig.ProviderHarnessACP,
 		}
-		opts, err := h.manager.sessionStartOpts(spec, active, resolved, nil)
+		opts, err := h.manager.sessionStartOpts(t.Context(), spec, active, resolved, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

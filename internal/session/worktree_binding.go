@@ -72,37 +72,37 @@ func (s *sessionStartSpec) executionRoot() string {
 	return strings.TrimSpace(s.workspace.RootDir)
 }
 
-func (s *sessionStartSpec) executionAdditionalDirs() []string {
+func (s *sessionStartSpec) executionAdditionalDirs(ctx context.Context) []string {
 	if s == nil {
 		return nil
 	}
 	dirs := slices.Clone(s.workspace.AdditionalDirs)
-	// A computer-moved session carries the destination-resolved grant set in its
-	// lineage policy. The move drops tokens that were missing or ambiguous on the
-	// target, so launch roots must be intersected with that resolution: otherwise
-	// a dropped directory the destination workspace still registers would remain
-	// reachable through the provider roots even though the move warned it was
-	// skipped. Sessions without an explicit resolved policy keep the workspace set.
-	if s.lineage == nil || s.lineage.Kind != store.LineageKindMove ||
-		len(s.lineage.PermissionPolicy.WorkspacePaths) == 0 {
+	// Only computer-moved sessions carry a destination-resolved grant set in
+	// their lineage. For those the resolved set is authoritative, including an
+	// explicitly empty one (every token was missing or ambiguous and the root
+	// atom is absent): intersect with the current registration and never fall
+	// back to the full workspace set, which would widen access to directories
+	// the move never granted. Sessions without a move lineage keep the workspace
+	// set as before.
+	if s.lineage == nil || s.lineage.Kind != store.LineageKindMove {
 		return dirs
 	}
 	allowed := make(map[string]struct{}, len(s.lineage.PermissionPolicy.WorkspacePaths))
 	for _, path := range s.lineage.PermissionPolicy.WorkspacePaths {
-		if key := moveExecutionPathKey(path); key != "" {
+		if key := moveExecutionPathKey(ctx, path); key != "" {
 			allowed[key] = struct{}{}
 		}
 	}
 	filtered := make([]string, 0, len(dirs))
 	for _, dir := range dirs {
-		if _, ok := allowed[moveExecutionPathKey(dir)]; ok {
+		if _, ok := allowed[moveExecutionPathKey(ctx, dir)]; ok {
 			filtered = append(filtered, dir)
 		}
 	}
 	return filtered
 }
 
-func moveExecutionPathKey(path string) string {
+func moveExecutionPathKey(ctx context.Context, path string) string {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return ""
@@ -113,8 +113,10 @@ func moveExecutionPathKey(path string) string {
 	// Existing directories are compared on their real path so a symlinked
 	// registration still matches the resolved grant; a removed path falls back
 	// to the cleaned absolute form and simply cannot match a current root.
-	if resolvedReal, err := filepath.EvalSymlinks(path); err == nil {
-		path = resolvedReal
+	if ctx.Err() == nil {
+		if resolvedReal, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolvedReal
+		}
 	}
 	return filepath.Clean(path)
 }

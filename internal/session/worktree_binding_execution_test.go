@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -28,10 +29,31 @@ func TestExecutionAdditionalDirsForMoveHonorsResolvedPolicy(t *testing.T) {
 		},
 	}
 
-	got := spec.executionAdditionalDirs()
+	got := spec.executionAdditionalDirs(context.Background())
 	want := []string{"/target/repo"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("move execution additional dirs = %v, want %v (dropped grants must not reach launch roots)", got, want)
+	}
+}
+
+func TestExecutionAdditionalDirsForMoveWithEmptyResolvedPolicyGrantsNone(t *testing.T) {
+	t.Parallel()
+
+	// Every token was missing/ambiguous and the policy carries no root atom, so
+	// the resolved set is explicitly empty. This must fail closed: the
+	// destination workspace may still register unrelated directories, but the
+	// move never granted them.
+	registered := []string{"/dst/docs", "/dst/other"}
+	spec := &sessionStartSpec{
+		workspace: workspacepkg.ResolvedWorkspace{AdditionalDirs: registered},
+		lineage: &store.SessionLineage{
+			Kind:             store.LineageKindMove,
+			PermissionPolicy: store.SessionPermissionPolicy{},
+		},
+	}
+
+	if got := spec.executionAdditionalDirs(context.Background()); len(got) != 0 {
+		t.Fatalf("explicitly empty move grant set must yield no additional dirs, got %v", got)
 	}
 }
 
@@ -51,7 +73,7 @@ func TestExecutionAdditionalDirsForMoveDropsStaleResolvedDir(t *testing.T) {
 		},
 	}
 
-	if got := spec.executionAdditionalDirs(); len(got) != 0 {
+	if got := spec.executionAdditionalDirs(context.Background()); len(got) != 0 {
 		t.Fatalf("stale resolved dirs must be excluded, got %v", got)
 	}
 }
@@ -62,7 +84,6 @@ func TestExecutionAdditionalDirsWithoutMoveLineageIsUnfiltered(t *testing.T) {
 	registered := []string{"/one", "/two"}
 	for _, lineage := range []*store.SessionLineage{
 		nil,
-		{Kind: store.LineageKindMove}, // no policy atoms: nothing to filter by is not a move grant set
 		{Kind: store.LineageKindProvenance, PermissionPolicy: store.SessionPermissionPolicy{
 			WorkspacePaths: []string{"/one"},
 		}},
@@ -71,7 +92,7 @@ func TestExecutionAdditionalDirsWithoutMoveLineageIsUnfiltered(t *testing.T) {
 			workspace: workspacepkg.ResolvedWorkspace{AdditionalDirs: registered},
 			lineage:   lineage,
 		}
-		got := spec.executionAdditionalDirs()
+		got := spec.executionAdditionalDirs(context.Background())
 		if !slices.Equal(got, registered) {
 			t.Fatalf(
 				"lineage %+v: execution additional dirs = %v, want full workspace set %v",

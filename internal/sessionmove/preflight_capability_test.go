@@ -27,7 +27,7 @@ func tokenInspection() Inspection {
 func TestPreflightAddDirTokenCapabilityGate(t *testing.T) {
 	t.Parallel()
 
-	t.Run("old target without token capability is refused before check-target", func(t *testing.T) {
+	t.Run("Should refuse an old target without token capability before check-target", func(t *testing.T) {
 		t.Parallel()
 		checkTargetCalled := false
 		bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
@@ -60,7 +60,7 @@ func TestPreflightAddDirTokenCapabilityGate(t *testing.T) {
 		}
 	})
 
-	t.Run("target with token capability proceeds to check-target", func(t *testing.T) {
+	t.Run("Should proceed to check-target for a target with token capability", func(t *testing.T) {
 		t.Parallel()
 		bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
 			switch {
@@ -94,16 +94,36 @@ func TestPreflightAddDirTokenCapabilityGate(t *testing.T) {
 
 func TestMoveTargetSupportsAddDirTokens(t *testing.T) {
 	t.Parallel()
-	if !moveTargetSupportsAddDirTokens(nil) {
-		t.Fatal("nil capabilities denote the in-process current build and must support tokens")
-	}
-	if moveTargetSupportsAddDirTokens([]string{remoteproto.SessionMoveProtocol}) {
-		t.Fatal("session_move/1 alone must not imply token support")
-	}
-	if !moveTargetSupportsAddDirTokens([]string{
-		remoteproto.SessionMoveProtocol,
-		remoteproto.SessionMoveAddDirTokensCapability,
-	}) {
-		t.Fatal("session_move/2 capability must imply token support")
+
+	for _, tc := range []struct {
+		name         string
+		capabilities []string
+		want         bool
+	}{
+		{
+			name:         "Should treat a nil in-process capability list as supported",
+			capabilities: nil,
+			want:         true,
+		},
+		{
+			name:         "Should not treat session_move slash one alone as token support",
+			capabilities: []string{remoteproto.SessionMoveProtocol},
+			want:         false,
+		},
+		{
+			name: "Should treat the session_move slash two capability as supported",
+			capabilities: []string{
+				remoteproto.SessionMoveProtocol,
+				remoteproto.SessionMoveAddDirTokensCapability,
+			},
+			want: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := moveTargetSupportsAddDirTokens(tc.capabilities); got != tc.want {
+				t.Fatalf("moveTargetSupportsAddDirTokens(%v) = %v, want %v", tc.capabilities, got, tc.want)
+			}
+		})
 	}
 }

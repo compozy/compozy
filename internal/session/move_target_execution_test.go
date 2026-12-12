@@ -74,11 +74,6 @@ func TestMoveActivationLaunchRootsOnlyIncludeResolvedDirs(t *testing.T) {
 
 	receipt, err := f.s.Prepare(testutil.Context(t), &f.manifest, "controller", f.open)
 	requireMoveOK(t, err)
-	if len(receipt.PermissionWarnings) != 1 ||
-		receipt.PermissionWarnings[0].Code != moveAdditionalDirUnavailableCode ||
-		receipt.PermissionWarnings[0].Path != "ambig" {
-		t.Fatalf("prepare receipt warnings = %#v, want one ambiguity warning for ambig", receipt.PermissionWarnings)
-	}
 	token := f.commit(t, receipt)
 	if _, err := f.s.Activate(testutil.Context(t), moveTestID, token, "controller"); err != nil {
 		t.Fatalf("Activate() error = %v", err)

@@ -85,23 +85,25 @@ func (s *MoveService) materializeMoveTarget(
 		return MovePreparedReceipt{}, err
 	}
 	if len(permissionWarnings) > 0 {
+		// The prepare-time resolution is authoritative for the stored policy and
+		// launch roots. Record the drift in logs; the signed receipt shape is kept
+		// unchanged so an older coordinator relaying it cannot break its digest.
 		s.manager.logger.Warn("session move prepared with unavailable additional directories",
 			"move_id", row.MoveID, "warnings", permissionWarnings)
 	}
 	if err := os.RemoveAll(stage); err != nil {
 		return MovePreparedReceipt{}, err
 	}
-	return s.recordPreparedTarget(ctx, row, manifest.PolicyDigest, permissionWarnings)
+	return s.recordPreparedTarget(ctx, row, manifest.PolicyDigest)
 }
 
 func (s *MoveService) recordPreparedTarget(
 	ctx context.Context, row *store.SessionMove, policyDigest string,
-	permissionWarnings []MovePermissionWarning,
 ) (MovePreparedReceipt, error) {
 	receipt := MovePreparedReceipt{
 		MoveID: row.MoveID, ComputerID: row.TargetComputerID, SessionID: row.SessionID, Attempt: row.Attempt,
 		ManifestDigest: row.PayloadDigest, SourceSigningKID: row.SourceSigningKID, ProfileID: row.ProfileID,
-		PolicyDigest: policyDigest, PermissionWarnings: permissionWarnings,
+		PolicyDigest: policyDigest,
 	}
 	data, err := moveJSONText(receipt)
 	if err != nil {

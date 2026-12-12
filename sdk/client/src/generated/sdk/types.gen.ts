@@ -6600,7 +6600,6 @@ export type MovePreparedReceipt = {
   computer_id: string;
   manifest_digest: string;
   move_id: string;
-  permission_warnings?: Array<MovePermissionWarning>;
   policy_digest: string;
   profile_id: string;
   session_id: string;

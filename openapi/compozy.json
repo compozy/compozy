@@ -23922,12 +23922,6 @@
           "move_id": {
             "type": "string"
           },
-          "permission_warnings": {
-            "items": {
-              "$ref": "#/components/schemas/MovePermissionWarning"
-            },
-            "type": "array"
-          },
           "policy_digest": {
             "type": "string"
           },
