@@ -21,6 +21,7 @@ interface WorktreeExitProgressProps {
 function HookChunks({ chunks }: { chunks: readonly WorktreeExitHookChunk[] }) {
   return (
     <pre
+      dir="ltr"
       aria-live="polite"
       className="max-h-24 overflow-y-auto rounded-md bg-sunken px-2.5 py-2 font-mono text-mono-id leading-relaxed wrap-anywhere whitespace-pre-wrap text-subtle"
       data-slot="worktree-exit-hook-stream"
@@ -77,6 +78,7 @@ export function WorktreeExitProgress({
       ) : null}
       {output ? (
         <pre
+          dir="ltr"
           className="max-h-24 overflow-y-auto rounded-md bg-sunken px-2.5 py-2 font-mono text-mono-id leading-relaxed wrap-anywhere whitespace-pre-wrap text-subtle"
           data-slot="worktree-exit-output"
         >

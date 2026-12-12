@@ -52,8 +52,8 @@ export interface SplitButtonProps extends Omit<React.ComponentProps<"div">, "onS
 // Both segments paint their fill under the transparent border box
 // (`bg-clip-border`), so the pair keeps one height and the seam reads as a
 // hairline in the primary's own ink instead of the canvas showing through. The
-// width is `!` because ButtonGroup zeroes every later segment's left border.
-const SEAM_CLASS = "border-l! border-l-primary-foreground/20";
+// width is `!` because ButtonGroup zeroes every later segment's inline-start border.
+const SEAM_CLASS = "border-s! border-s-primary-foreground/20";
 
 /**
  * A primary action paired with a menu of its alternatives.

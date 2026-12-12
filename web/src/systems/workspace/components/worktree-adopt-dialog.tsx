@@ -99,6 +99,7 @@ export function WorktreeAdoptDialog({
               {discovered.name}
             </span>
             <MonoId
+              dir="ltr"
               className="w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
               value={discovered.branch}
               preserveCase

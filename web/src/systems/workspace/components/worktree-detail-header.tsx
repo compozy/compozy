@@ -65,7 +65,7 @@ export function WorktreeDetailHeader({
           data-slot="worktree-detail-header-actions"
         >
           <Button onClick={onRemove} size="sm" type="button" variant="secondary">
-            Remove…
+            <bdi>Remove…</bdi>
           </Button>
         </div>
       ) : null}

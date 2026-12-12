@@ -90,7 +90,10 @@ function BranchOptIn({ model }: { model: BatchModel }) {
       />
       <div className="grid gap-0.5">
         <FieldLabel htmlFor={branchId}>Also delete local branches</FieldLabel>
-        <FieldDescription id={`${branchId}-hint`}>
+        <FieldDescription
+          className="rtl:text-right rtl:[unicode-bidi:plaintext]"
+          id={`${branchId}-hint`}
+        >
           Only merged branches are deleted; the default branch is always kept.
           {hasDiscovered ? " Discovered worktrees keep theirs." : null}
         </FieldDescription>

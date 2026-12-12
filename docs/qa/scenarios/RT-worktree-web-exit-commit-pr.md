@@ -16,6 +16,8 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-worktree-exit-commit-scope; RT-worktree-exit-pr-idempotency; RT-worktree-exit-browser-fallback
 ---
 
+In a right-to-left pane, inspect a long source branch and target branch. Read the source, arrow and target in order and check the outer corners of the split action. Leave the dialog without submitting.
+
 QA impact: Task 07 adds the commit and pull-request dialogs, including the zero-credential absence contract.
 
 2026-08-14 layout: the PR dialog uses the unframed Entity shell, FieldGroup spacing, and the

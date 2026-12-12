@@ -31,8 +31,9 @@ export function WorktreePath({
         render={
           <span
             data-slot="worktree-path"
+            dir="ltr"
             className={cn(
-              "block min-w-0 w-full max-w-full font-mono",
+              "block min-w-0 w-full max-w-full font-mono [:dir(rtl)>&]:text-right",
               wrap
                 ? "text-mono-id wrap-anywhere whitespace-normal text-muted-foreground"
                 : "truncate text-micro text-faint",
@@ -46,7 +47,9 @@ export function WorktreePath({
           </span>
         }
       />
-      <TooltipContent className="max-w-xs break-all font-mono">{path}</TooltipContent>
+      <TooltipContent dir="ltr" className="max-w-xs break-all font-mono">
+        {path}
+      </TooltipContent>
     </Tooltip>
   );
 }
