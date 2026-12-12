@@ -65,6 +65,7 @@ type SessionConfig struct {
 	Attachments      SessionAttachmentsConfig  `toml:"attachments"`
 	Move             SessionMoveConfig         `toml:"move"`
 	Derive           SessionDeriveConfig       `toml:"derive"`
+	Surface          SessionSurfaceConfig      `toml:"surface"`
 	ComponentCatalog bool                      `toml:"component_catalog"`
 }
 

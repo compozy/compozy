@@ -432,6 +432,13 @@ func WithSessionDeriveConfig(cfg compozyconfig.SessionDeriveConfig) Option {
 	}
 }
 
+// WithSessionSurfaceConfig sets the durable surface replay bounds.
+func WithSessionSurfaceConfig(cfg compozyconfig.SessionSurfaceConfig) Option {
+	return func(manager *Manager) {
+		manager.surfaceConfig = cfg.Normalize()
+	}
+}
+
 func WithCheckInTools(enabled bool) Option {
 	return func(m *Manager) { m.checkInToolsDisabled = !enabled }
 }

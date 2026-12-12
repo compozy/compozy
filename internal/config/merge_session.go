@@ -24,6 +24,7 @@ func (o sessionOverlay) Apply(dst *SessionConfig) {
 	o.Messaging.Apply(&dst.Messaging)
 	o.Attachments.Apply(&dst.Attachments)
 	o.Derive.Apply(&dst.Derive)
+	o.Surface.Apply(&dst.Surface)
 	o.Move.apply(&dst.Move)
 }
 

@@ -12,8 +12,18 @@ import (
 
 // surfaceReplayPageSize bounds one durable surface event page read. The
 // replay loop stops on a short page, so the limit and the termination check
-// read the same value.
+// read the same value. A non-positive configured value keeps this default.
 const surfaceReplayPageSize = 500
+
+// surfaceReplayPageLimit returns the configured durable surface event page size.
+// The read limit and the termination check read the same value, so the two can
+// never diverge.
+func (m *Manager) surfaceReplayPageLimit() int {
+	if m == nil || m.surfaceConfig.ReplayPageSize <= 0 {
+		return surfaceReplayPageSize
+	}
+	return m.surfaceConfig.ReplayPageSize
+}
 
 func (m *Manager) surfaceCache(sessionID string) *surfaceSessionState {
 	m.surfacesMu.Lock()
@@ -57,12 +67,13 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 	after := state.through
 	highWater := after
 	touched := make(map[string]struct{})
+	pageLimit := m.surfaceReplayPageLimit()
 	for {
 		events, err := m.Events(ctx, sessionID, store.EventQuery{
 			Type:          a2ui.SurfaceEventType,
 			AfterSequence: after,
 			Forward:       true,
-			Limit:         surfaceReplayPageSize,
+			Limit:         pageLimit,
 			Archive:       store.EventArchiveUnarchived,
 		})
 		if err != nil {
@@ -94,7 +105,7 @@ func (m *Manager) loadSurfaceState(ctx context.Context, sessionID string) (*surf
 			state.surfaces = next
 			touched[envelope.SurfaceID] = struct{}{}
 		}
-		if len(events) < surfaceReplayPageSize {
+		if len(events) < pageLimit {
 			break
 		}
 	}

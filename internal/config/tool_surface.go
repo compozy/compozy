@@ -135,6 +135,7 @@ var (
 		"session.move.clone_root":                                  ConfigValueString,
 		"session.move.ignored_regenerable":                         ConfigValueStringSlice,
 		"session.busy_input.max_text_bytes":                        ConfigValueInt,
+		"session.surface.replay_page_size":                         ConfigValueInt,
 		"session.messaging.rate_limit_messages":                    ConfigValueInt,
 		"session.messaging.rate_limit_window":                      ConfigValueDuration,
 		"session.messaging.reply_watch_ttl":                        ConfigValueDuration,
