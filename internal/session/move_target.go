@@ -36,16 +36,17 @@ type MoveTargetCheck struct {
 }
 
 type MoveTargetInspection struct {
-	ReleasePreview   *worktree.ReleasePreview `json:"release_preview,omitempty"`
-	Target           MoveTarget
-	TargetBranch     string
-	BranchState      string
-	ProfileName      string
-	Prerequisites    worktree.MovePrerequisites
-	SetupAllowanceMS int64
-	Runtime          MoveRuntime
-	PolicyDigest     string
-	MissingProject   bool `json:"missing_project,omitzero"`
+	ReleasePreview     *worktree.ReleasePreview `json:"release_preview,omitempty"`
+	Target             MoveTarget
+	TargetBranch       string
+	BranchState        string
+	ProfileName        string
+	Prerequisites      worktree.MovePrerequisites
+	SetupAllowanceMS   int64
+	Runtime            MoveRuntime
+	PolicyDigest       string
+	MissingProject     bool                    `json:"missing_project,omitzero"`
+	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
 }
 
 func moveBranchKey(source MoveIdentity) string {
@@ -117,16 +118,20 @@ func (s *MoveService) CheckTarget(ctx context.Context, in *MoveTargetCheck) (Mov
 		profileName = s.env.ProfileName(ctx, profile)
 	}
 	policyDigest, err := MovePolicyDigest(in.Session)
+	_, permissionWarnings := resolveTargetMovePermissionPolicy(
+		in.Session.PermissionPolicy, target.WorkspacePath, ws.AdditionalDirs,
+	)
 	return MoveTargetInspection{
-		Target:           target,
-		TargetBranch:     branch,
-		ReleasePreview:   preview,
-		Prerequisites:    prerequisites,
-		SetupAllowanceMS: ws.Worktrees.SetupTimeout.Milliseconds(),
-		Runtime:          runtime,
-		PolicyDigest:     policyDigest,
-		BranchState:      state,
-		ProfileName:      profileName,
+		Target:             target,
+		TargetBranch:       branch,
+		ReleasePreview:     preview,
+		Prerequisites:      prerequisites,
+		SetupAllowanceMS:   ws.Worktrees.SetupTimeout.Milliseconds(),
+		Runtime:            runtime,
+		PolicyDigest:       policyDigest,
+		BranchState:        state,
+		ProfileName:        profileName,
+		PermissionWarnings: permissionWarnings,
 	}, err
 }
 

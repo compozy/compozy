@@ -137,6 +137,8 @@ func moveMessage(code string, err error) string {
 		return "This move id was used with different data."
 	case "move_queued_input":
 		return "Clear or send its queued messages first."
+	case "move_policy_unsupported":
+		return "The target computer can't apply this session's permission settings. Register the matching workspace directory there or remove the unavailable extra directory, then try again."
 	case "move_task_claim":
 		return "Wait for the session's Loop execution to finish before moving it."
 	case "move_source_key_unavailable":

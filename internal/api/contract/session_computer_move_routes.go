@@ -76,6 +76,13 @@ type ComputerMoveProfile struct {
 	Name string `json:"name"`
 }
 
+// ComputerMoveWarning is a non-blocking notice about a permission grant that
+// could not be carried to the destination. The move still proceeds without it.
+type ComputerMoveWarning struct {
+	Code string `json:"code"`
+	Path string `json:"path,omitempty"`
+}
+
 type ComputerMoveBranch struct {
 	Name       string `json:"name"`
 	TargetName string `json:"target_name"`
@@ -100,6 +107,7 @@ type ComputerMovePreflightTarget struct {
 	Runtime        *ComputerMoveRuntime    `json:"runtime,omitempty"`
 	Fetch          string                  `json:"fetch,omitempty"`
 	SetupTimeout   string                  `json:"setup_timeout,omitempty"`
+	Warnings       []ComputerMoveWarning   `json:"warnings,omitempty"`
 	Refusal        *ComputerMoveRefusal    `json:"refusal,omitempty"`
 }
 

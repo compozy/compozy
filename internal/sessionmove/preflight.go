@@ -213,6 +213,12 @@ func (c *Coordinator) inspectTarget(
 	view.Runtime = moveRuntime(check.Runtime)
 	view.Fetch = check.Prerequisites.Fetch
 	view.SetupTimeout = (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
+	for _, warning := range check.PermissionWarnings {
+		view.Warnings = append(view.Warnings, contract.ComputerMoveWarning{
+			Code: warning.Code,
+			Path: warning.Path,
+		})
+	}
 	return view, check
 }
 

@@ -80,7 +80,7 @@ func (s *MoveService) materializeMoveTarget(
 	if err := fileutil.AtomicWriteFile(filepath.Join(dir, movedTranscriptFile), data, 0o600); err != nil {
 		return MovePreparedReceipt{}, err
 	}
-	if err := s.registerPreparedSession(ctx, row, manifest, copied, item); err != nil {
+	if err := s.registerPreparedSession(ctx, row, manifest, copied, item, ws.AdditionalDirs); err != nil {
 		return MovePreparedReceipt{}, err
 	}
 	if err := os.RemoveAll(stage); err != nil {
@@ -143,9 +143,12 @@ func (s *MoveService) registerPreparedSession(
 	manifest *MoveManifest,
 	copied movedTranscript,
 	checkout worktree.Worktree,
+	additionalDirs []string,
 ) error {
 	runtime := manifest.Session.Runtime
-	policy := targetMovePermissionPolicy(manifest.Session.PermissionPolicy, manifest.Target.WorkspacePath)
+	policy, _ := resolveTargetMovePermissionPolicy(
+		manifest.Session.PermissionPolicy, manifest.Target.WorkspacePath, additionalDirs,
+	)
 	meta := store.SessionMeta{
 		ID:              row.SessionID,
 		ProfileID:       row.ProfileID,

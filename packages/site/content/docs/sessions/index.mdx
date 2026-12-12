@@ -661,6 +661,7 @@ Common refusals:
 | `move_queued_input`             | Clear or send the session's queued messages first.                  |
 | `move_live_descendants`         | Finish or stop the session's subagents first.                       |
 | `move_project_not_found`        | The target does not have the project. Use **Add project and move**. |
+| `move_policy_unsupported`       | The target cannot apply a workspace permission setting. Register the matching additional directory there or remove it, then try again. An extra directory the target does not have is normally skipped with a warning and the move continues without that grant. |
 | `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.        |
 | `move_bundle_too_large`         | The changes are over `session.move.max_bundle_bytes`.               |
 | `move_source_key_unavailable`   | The target could not confirm the source's identity. Try again.      |
