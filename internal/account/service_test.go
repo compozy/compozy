@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -431,8 +432,9 @@ func TestAccountRefresh(t *testing.T) {
 		}
 
 		cloud.stream = "event: approval.pending\ndata:\n\n"
-		if connected, err := s.receiveFeed(t.Context(), g); !connected || err == nil {
-			t.Fatalf("receiveFeed = %v, %v, want a read failure for a named event without JSON", connected, err)
+		connected, err := s.receiveFeed(t.Context(), g)
+		if _, ok := errors.AsType[*json.SyntaxError](err); !connected || !ok {
+			t.Fatalf("receiveFeed = %v, %v, want true and *json.SyntaxError for the named event", connected, err)
 		}
 	})
 
