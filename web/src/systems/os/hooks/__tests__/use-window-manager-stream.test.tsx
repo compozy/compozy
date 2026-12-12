@@ -1314,47 +1314,70 @@ describe("useWindowManagerStream", () => {
     });
   });
 
+  function startHeartbeatResync(announced: number) {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const key = windowManagerKeys.snapshot("workspace:test", "marketing");
+    const { factory, sockets } = createSocketFactory();
+    const resync = deferred<WindowManagerSnapshot>();
+    const read = vi.mocked(fetchWindowManagerSnapshot).mockReturnValueOnce(resync.promise);
+    const onSnapshot = vi.fn<(value: WindowManagerSnapshot) => void>();
+    const onError = vi.fn();
+    const stream = renderHook(
+      () =>
+        useWindowManagerStream({
+          workspaceId: "workspace:test",
+          profileId: "marketing",
+          clientId: "client:web",
+          registrationEpoch: 0,
+          currentClient: client(1),
+          enabled: true,
+          afterRevision: 0,
+          socketFactory: factory,
+          onStatusChange: vi.fn(),
+          onSnapshot,
+          onClient: vi.fn(),
+          onClientInvalidated: vi.fn(),
+          onError,
+        }),
+      { wrapper: wrapper(queryClient) }
+    );
+    act(() => sockets[0]?.open());
+    act(() => sockets[0]?.message(rawSnapshotFrame(5)));
+    onSnapshot.mockClear();
+    act(() =>
+      sockets[0]?.message({
+        type: "heartbeat",
+        workspace_id: "workspace:test",
+        revision: announced,
+      })
+    );
+    return {
+      queryClient,
+      key,
+      sockets,
+      factory,
+      resync,
+      read,
+      onSnapshot,
+      onError,
+      dispose() {
+        stream.unmount();
+        read.mockReset();
+        queryClient.clear();
+      },
+    };
+  }
+
   it.each(["restart", "resync first", "refresh first", "event after restart"])(
     "Should honor a lower heartbeat fence without losing a later layout event (%s)",
     async scenario => {
-      vi.useFakeTimers();
-      const queryClient = new QueryClient();
-      const key = windowManagerKeys.snapshot("workspace:test", "marketing");
-      const { factory, sockets } = createSocketFactory();
-      const resync = deferred<WindowManagerSnapshot>();
-      const refresh = deferred<WindowManagerSnapshot>();
-      const read = vi.mocked(fetchWindowManagerSnapshot).mockReturnValueOnce(resync.promise);
-      const onSnapshot = vi.fn();
-      const stream = renderHook(
-        () =>
-          useWindowManagerStream({
-            workspaceId: "workspace:test",
-            profileId: "marketing",
-            clientId: "client:web",
-            registrationEpoch: 0,
-            currentClient: client(1),
-            enabled: true,
-            afterRevision: 0,
-            socketFactory: factory,
-            onStatusChange: vi.fn(),
-            onSnapshot,
-            onClient: vi.fn(),
-            onClientInvalidated: vi.fn(),
-            onError: vi.fn(),
-          }),
-        { wrapper: wrapper(queryClient) }
+      const restarted = scenario === "restart" || scenario === "event after restart";
+      const { queryClient, key, sockets, resync, read, onSnapshot, dispose } = startHeartbeatResync(
+        restarted ? 2 : 4
       );
+      const refresh = deferred<WindowManagerSnapshot>();
       try {
-        act(() => sockets[0]?.open());
-        act(() => sockets[0]?.message(rawSnapshotFrame(5)));
-        const restarted = scenario === "restart" || scenario === "event after restart";
-        act(() =>
-          sockets[0]?.message({
-            type: "heartbeat",
-            workspace_id: "workspace:test",
-            revision: restarted ? 2 : 4,
-          })
-        );
         expect(read).toHaveBeenCalledOnce();
         if (scenario === "restart") {
           await act(async () => resync.resolve(snapshot(2)));
@@ -1380,9 +1403,78 @@ describe("useWindowManagerStream", () => {
         expect(queryClient.getQueryData(key)).toMatchObject({ revision });
         expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ revision }));
       } finally {
-        stream.unmount();
-        read.mockReset();
-        queryClient.clear();
+        dispose();
+      }
+    }
+  );
+
+  it.each([
+    { result: "older", revision: 5 },
+    { result: "equal", revision: 6 },
+    { result: "newer", revision: 7 },
+    { result: "failed", revision: null },
+  ])(
+    "Should reconcile a command reply before its socket event with a $result heartbeat read",
+    async ({ revision }) => {
+      const { queryClient, key, sockets, resync, read, onSnapshot, onError, dispose } =
+        startHeartbeatResync(4);
+      try {
+        expect(read).toHaveBeenCalledOnce();
+        // The command HTTP response writes directly to Query. Its event is still in flight.
+        const reply = queryClient.setQueryData(key, { ...snapshot(6), closedEntryCount: 1 });
+        if (revision === null) {
+          await act(async () => resync.reject(new Error("obsolete heartbeat read")));
+        } else {
+          await act(async () => resync.resolve(snapshot(revision)));
+        }
+
+        const current = queryClient.getQueryData(key);
+        expect(onSnapshot).toHaveBeenCalledOnce();
+        if (revision === 7) {
+          expect(current).toEqual(snapshot(7));
+          expect(onSnapshot).toHaveBeenCalledWith(snapshot(7));
+        } else {
+          expect(current).toBe(reply);
+          expect(onSnapshot.mock.calls[0]?.[0]).toBe(reply);
+        }
+        expect(onError).not.toHaveBeenCalled();
+        expect(sockets[0]?.close).not.toHaveBeenCalled();
+        act(() => sockets[0]?.message(rawEventFrame(6)));
+        expect(read).toHaveBeenCalledOnce();
+        expect(onSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        dispose();
+      }
+    }
+  );
+
+  it.each(["read", "reply subscriber", "newer snapshot subscriber"])(
+    "Should reconnect when a heartbeat resync fails at the %s",
+    async failure => {
+      const { queryClient, key, sockets, factory, resync, onSnapshot, onError, dispose } =
+        startHeartbeatResync(4);
+      try {
+        const readError = new Error("heartbeat read failed");
+        const subscriberError = new Error("could not apply snapshot");
+        if (failure !== "read") {
+          queryClient.setQueryData(key, snapshot(6));
+          onSnapshot.mockImplementationOnce(() => {
+            throw subscriberError;
+          });
+        }
+        if (failure === "newer snapshot subscriber") {
+          await act(async () => resync.resolve(snapshot(7)));
+        } else {
+          await act(async () => resync.reject(readError));
+        }
+        expect(onError).toHaveBeenCalledExactlyOnceWith(
+          failure === "read" ? readError : subscriberError
+        );
+        expect(sockets[0]?.close).toHaveBeenCalledOnce();
+        await act(() => vi.advanceTimersByTimeAsync(windowManagerReconnectDelay(0)));
+        expect(factory).toHaveBeenCalledTimes(2);
+      } finally {
+        dispose();
       }
     }
   );

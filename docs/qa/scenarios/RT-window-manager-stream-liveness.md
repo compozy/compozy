@@ -42,3 +42,8 @@ Delay the snapshot read from an older heartbeat and move a window from another c
 the two reads in either order. The newest arrangement must appear without another heartbeat.
 Repeat after a daemon restart with a lower revision. Confirm the shell accepts the reset and
 shows the move made while the reset snapshot was in flight.
+
+Delay the heartbeat read again. Move a window locally and let the command response arrive
+before its socket event. Release the older read or let it fail. The window must stay where
+you moved it, the connection must stay live, and the next gesture must work immediately.
+If the delayed read contains a still newer layout, confirm that layout appears instead.

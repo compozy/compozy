@@ -247,13 +247,34 @@ export function useWindowManagerStream({
       if (resync !== null) return;
       const request = { controller: new AbortController(), cachedRevision, announced: -1 };
       resync = request;
+      // A command reply can advance Query before its event reaches this socket.
+      // Preserve that exact snapshot on a stale read or failure, but still accept
+      // a newer read and a reset when the cache has not advanced.
+      const acceptNewerReply = (readRevision = -1) => {
+        const current = queryClient.getQueryData<WindowManagerSnapshot>(key);
+        if (
+          current?.workspaceId !== workspaceId ||
+          current.revision <= cachedRevision ||
+          current.revision < readRevision
+        ) {
+          return false;
+        }
+        applySnapshot(current);
+        return true;
+      };
       void fetchWindowManagerSnapshot(workspaceId, profileId, request.controller.signal)
-        .then(snapshot => {
-          if (request.controller.signal.aborted) return;
-          applySnapshot(snapshot, true);
-          // After a restart, even an event below the old cache can be newer than this read.
-          if (request.announced > snapshot.revision) eventRefresh.refresh(request.announced);
-        })
+        .then(
+          snapshot => {
+            if (request.controller.signal.aborted || acceptNewerReply(snapshot.revision)) return;
+            applySnapshot(snapshot, true);
+            // After a restart, even an event below the old cache can be newer than this read.
+            if (request.announced > snapshot.revision) eventRefresh.refresh(request.announced);
+          },
+          (cause: unknown) => {
+            // Only a read failure can be superseded. A subscriber throw still requires recovery.
+            if (!request.controller.signal.aborted && !acceptNewerReply()) throw cause;
+          }
+        )
         .catch(cause => {
           if (request.controller.signal.aborted) return;
           recoverStream(
