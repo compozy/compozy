@@ -1,16 +1,40 @@
 import type { SteerProvenance } from "@/systems/session";
 
+import { SessionAutomatedCard } from "@/systems/session/components/session-messages/session-automated-card";
+import { SessionMessageCard } from "@/systems/session/components/session-messages/session-message-card";
+import { SessionMessageReplyTo } from "@/systems/session/components/session-messages/session-message-reply-to";
+import type { SessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
+import { useSessionSender } from "./hooks/use-session-agent-message";
 import { UserMessageBubble } from "./session-user-message";
 import { SessionUserSteerMeta } from "./session-user-steer-meta";
 
 /**
  * Guidance the daemon recorded but never dispatched as a normal message — a
  * steer still waiting on the current tool, or one superseded before delivery —
- * rendered as the operator's bubble from the marker's own `authored_text`,
- * with the same meta line as a real message (VC-07). Exactly one per identity;
+ * uses the marker's own `authored_text` and sender. Exactly one per identity;
  * it disappears the moment the real user message is loaded.
  */
 export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenance }) {
+  const { sender } = provenance;
+  if (sender && "source" in sender) {
+    return (
+      <SessionAutomatedCard
+        source={sender.source}
+        receipt={
+          provenance.kind === "superseded"
+            ? "Superseded"
+            : provenance.kind === "interrupt_fallback"
+              ? "Interrupted"
+              : "Pending"
+        }
+      >
+        <span className="whitespace-pre-wrap">{provenance.authoredText}</span>
+      </SessionAutomatedCard>
+    );
+  }
+  if (sender) {
+    return <SessionPeerReceipt provenance={provenance} origin={sender} />;
+  }
   const superseded = provenance.kind === "superseded";
   return (
     <div
@@ -26,5 +50,41 @@ export function SessionSteerReceipt({ provenance }: { provenance: SteerProvenanc
         <SessionUserSteerMeta kind={provenance.kind} />
       </div>
     </div>
+  );
+}
+
+function SessionPeerReceipt({
+  provenance,
+  origin,
+}: {
+  provenance: SteerProvenance;
+  origin: SessionMessageOrigin;
+}) {
+  const { sender, onOpen } = useSessionSender(origin);
+  return (
+    <SessionMessageCard
+      sender={sender}
+      onOpenSender={onOpen}
+      timestampMs={null}
+      delivery={
+        provenance.kind === "superseded"
+          ? "superseded"
+          : provenance.kind === "interrupt_fallback"
+            ? "interrupted"
+            : "pending"
+      }
+      replyRequested={origin.notifyOnComplete}
+      replyTo={
+        origin.inReplyTo ? (
+          <SessionMessageReplyTo
+            replyDirection="incoming"
+            inReplyTo={origin.inReplyTo}
+            peerSessionId={origin.sessionId}
+          />
+        ) : undefined
+      }
+    >
+      <span className="whitespace-pre-wrap">{provenance.authoredText}</span>
+    </SessionMessageCard>
   );
 }

@@ -151,7 +151,7 @@ function ConfirmDialogStack({
           variant={noteTone === "neutral" ? "default" : noteTone}
           role="note"
           {...restNoteProps}
-          className={cn("text-eyebrow", noteClassName)}
+          className={cn("text-form-hint leading-normal", noteClassName)}
         >
           <AlertDescription>{note}</AlertDescription>
         </Alert>
@@ -219,7 +219,7 @@ function ConfirmDialogError({
       <Alert
         variant="destructive"
         {...restErrorProps}
-        className={cn("text-eyebrow", errorClassName)}
+        className={cn("text-form-hint leading-normal", errorClassName)}
       >
         <AlertDescription>{error}</AlertDescription>
       </Alert>
@@ -260,19 +260,20 @@ function ConfirmDialogFooter({
     <DialogFooter
       variant="ruled"
       className={cn(
+        "sm:flex-wrap",
         footNote && "sm:justify-between max-[760px]:flex-col max-[760px]:items-stretch"
       )}
     >
       {footNote ? (
         <div
           data-slot="confirm-dialog-footnote"
-          className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-mono-id text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-faint"
+          className="flex min-w-0 grow basis-auto items-center gap-1.5 font-mono text-mono-id text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-faint"
         >
           {footNote}
         </div>
       ) : null}
       <div
-        className="flex shrink-0 flex-wrap items-center justify-end gap-2"
+        className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 [&>button]:h-auto [&>button]:min-h-button-default [&>button]:max-w-full [&>button]:whitespace-normal max-[760px]:[&>button]:min-h-button-cta-lg"
         data-slot="confirm-dialog-actions"
       >
         <DialogClose
@@ -419,7 +420,11 @@ function ConfirmDialog({
         unframed
         initialFocus={requiresTyping ? typingRef : cancelRef}
         {...restContentProps}
-        className={cn("sm:max-w-md", className, contentClassName)}
+        className={cn(
+          "max-h-[calc(100%-2rem)] w-[calc(100%-2rem)] auto-rows-max overflow-y-auto overscroll-contain wrap-anywhere sm:max-w-md",
+          className,
+          contentClassName
+        )}
       >
         <DialogHeader variant="ruled">
           {Icon ? (

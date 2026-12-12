@@ -8796,6 +8796,7 @@ func (f *fakeSessionManager) ClearPendingInputs(
 	context.Context,
 	string,
 	session.PromptCaller,
+	...string,
 ) (session.ClearPendingInputsResult, error) {
 	return session.ClearPendingInputsResult{}, nil
 }

@@ -90,7 +90,7 @@ export function LoopRunBriefing({
       {...props}
     >
       <StateGlyph className="mt-1" data-testid="loop-run-briefing-glyph" state={briefing.glyph} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 wrap-anywhere">
         {outcome?.outcome ? (
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             <Pill

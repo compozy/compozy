@@ -55,7 +55,7 @@ function DockItemBody({ item }: { item: OsDockItemData }) {
         data-slot="os-dock-indicator"
         aria-hidden="true"
         className={cn(
-          "absolute top-1/2 -left-1.5 -translate-y-1/2 rounded-full transition-opacity duration-base",
+          "absolute top-1/2 -start-1.5 -translate-y-1/2 rounded-full transition-opacity duration-base",
           state === "closed" ? "opacity-0" : "opacity-100",
           "size-1",
           item.active ? "bg-fg" : "bg-muted-foreground"
@@ -65,7 +65,7 @@ function DockItemBody({ item }: { item: OsDockItemData }) {
         <PillCount
           data-slot="os-dock-badge"
           count={item.badge}
-          className="absolute top-0.75 right-0.75 ring-2 ring-rail"
+          className="absolute top-0.75 end-0.75 ring-2 ring-rail"
         />
       ) : null}
     </>
@@ -75,7 +75,7 @@ function DockItemBody({ item }: { item: OsDockItemData }) {
 const ITEM_BASE =
   "relative grid size-rail-item shrink-0 place-items-center rounded-lg text-muted-foreground transition-[background-color,color,box-shadow] duration-base ease-spring";
 const ITEM_INTERACTIVE =
-  "hover:bg-rail-hover hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none";
+  "enabled:hover:bg-rail-hover enabled:hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none disabled:cursor-not-allowed disabled:text-disabled";
 const ITEM_ACTIVE = "bg-rail-selected text-fg hover:bg-rail-selected";
 
 // Compare each item's values so a focus change cannot rebuild every closed context menu.
@@ -228,7 +228,7 @@ export function OsDock({
       <nav
         data-slot="os-dock"
         aria-label={ariaLabel}
-        className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto py-3.5"
+        className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto overscroll-y-contain py-3.5"
         onKeyDown={onSelect ? event => moveDockRovingFocus(event, "vertical") : undefined}
       >
         {items.map(item => (

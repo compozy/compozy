@@ -362,7 +362,7 @@ func (h *Host) applyConfigLocked(ctx context.Context, cfg config.RemoteConfig) e
 	case !cfg.Enabled:
 		return h.disableListeners(ctx, cfg)
 	case h.run == nil:
-		return h.start(ctx, cfg, true)
+		return h.startLinkedHostLocked(ctx, cfg)
 	default:
 		return h.reconfigure(ctx, cfg)
 	}

@@ -143,7 +143,7 @@ export function ComputerDetailsStatusTab({
 
       {!computer.diagnosis ? (
         <section className="flex flex-col gap-3 border-t border-line-soft pt-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-small-body font-semibold text-fg-strong">Connection check</h3>
             <span className="text-meta text-success">All 4 checks passed</span>
           </div>
@@ -270,7 +270,7 @@ function ComputerCapacity({ computer }: { computer: ComputerFixture }) {
 
   return (
     <section className="flex flex-col gap-3 border-t border-line-soft pt-4 first:border-t-0 first:pt-0">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-small-body font-semibold text-fg-strong">Capacity</h3>
         {load ? (
           <ComputerLoadMeter computerName={computer.name} load={load} />

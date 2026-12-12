@@ -1,7 +1,7 @@
 // Suite: Provider usage data hooks
 // Invariant: One profile-scoped envelope read feeds the view model; popover open sends only a
 // background refresh for rows older than 60 s; operator actions are the only explicit
-// refreshes; an unreachable daemon keeps the cached view model; every stream frame re-reads.
+// refreshes; an unreachable daemon keeps the cached view model; reads cover every stream frame.
 // Explicit refresh feedback follows unfinished collections through those reads, within its original profile/lifetime.
 // Boundary IN: hooks + adapter over a stubbed `fetch` and a fake event source.
 // Boundary OUT: rendering (components suite), daemon refresh semantics (Go service suite).
@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@compozy/ui";
 
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
+import { createDeferred } from "@/test/event-recorder";
 import { fetchRequest } from "@/test/fetch-test-utils";
 
 import {
@@ -605,7 +606,174 @@ describe("provider usage hooks", () => {
       return source;
     }
 
-    it("Should re-read the envelope on ready and on every change frame", async () => {
+    function openUsage(profile: string, { wrapper }: ReturnType<typeof setup>) {
+      const source = fakeSource();
+      const eventSourceFactory = () => source;
+      const usage = renderHook(() => useProviderUsage(profile), { wrapper });
+      const stream = renderHook(() => useProviderUsageStream(profile, { eventSourceFactory }), {
+        wrapper,
+      });
+      return { source, usage, stream };
+    }
+
+    it("Should cover a burst of changes with one immediate and one trailing read", async () => {
+      const stale = createDeferred<Response>();
+      const fetch = vi.mocked(globalThis.fetch);
+      fetch.mockResolvedValueOnce(jsonResponse(defaultUsageEnvelope()));
+      const {
+        source,
+        usage: { result },
+      } = openUsage("default", setup());
+      await waitFor(() => expect(result.current.viewModel?.revision).toBe(14));
+      fetch.mockClear();
+      fetch
+        .mockReturnValueOnce(stale.promise)
+        .mockImplementation(async () => jsonResponse(usageEnvelope([], { revision: 34 })));
+
+      source.emit("provider_usage_changed");
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      for (let i = 0; i < 19; i++) source.emit("provider_usage_changed");
+      stale.resolve(jsonResponse(usageEnvelope([], { revision: 15 })));
+      await waitFor(() => expect(result.current.viewModel?.revision).toBe(34));
+      const requests = fetch.mock.calls.map((_, index) => fetchRequest(index));
+      expect({
+        attempts: requests.length,
+        aborts: requests.filter(request => request.signal.aborted).length,
+      }).toEqual({ attempts: 2, aborts: 0 });
+    });
+
+    it.each([
+      { action: "replace a stalled warm read after five seconds", closed: false },
+      { action: "leave the warm read alone after the stream closes", closed: true },
+    ])("Should $action even during a burst", async ({ closed }) => {
+      const stale = createDeferred<Response>();
+      const fetch = vi.mocked(globalThis.fetch);
+      fetch.mockResolvedValueOnce(jsonResponse(defaultUsageEnvelope()));
+      const { source, usage, stream } = openUsage("default", setup());
+      await waitFor(() => expect(usage.result.current.viewModel?.revision).toBe(14));
+      fetch.mockClear();
+      fetch
+        .mockReturnValueOnce(stale.promise)
+        .mockResolvedValueOnce(jsonResponse(usageEnvelope([], { revision: 34 })));
+
+      vi.useFakeTimers();
+      try {
+        source.emit("provider_usage_changed");
+        source.emit("provider_usage_changed");
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(4_999);
+        });
+        for (let i = 0; i < 18; i++) source.emit("provider_usage_changed");
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetchRequest(0).signal.aborted).toBe(false);
+
+        if (closed) stream.unmount();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(10);
+        });
+        expect(fetch).toHaveBeenCalledTimes(closed ? 1 : 2);
+        expect(fetchRequest(0).signal.aborted).toBe(!closed);
+        expect(usage.result.current.viewModel?.revision).toBe(closed ? 14 : 34);
+
+        stale.resolve(jsonResponse(usageEnvelope([], { revision: 15 })));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5_000);
+        });
+        expect(usage.result.current.viewModel?.revision).toBe(closed ? 15 : 34);
+        expect(fetch).toHaveBeenCalledTimes(closed ? 1 : 2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("Should replace a stuck warm read and its queued follow-up on reconnect", async () => {
+      const stale = createDeferred<Response>();
+      const fetch = vi.mocked(globalThis.fetch);
+      fetch.mockResolvedValueOnce(jsonResponse(defaultUsageEnvelope()));
+      const { source, usage } = openUsage("default", setup());
+      await waitFor(() => expect(usage.result.current.viewModel?.revision).toBe(14));
+      fetch.mockClear();
+      fetch
+        .mockReturnValueOnce(stale.promise)
+        .mockResolvedValueOnce(jsonResponse(usageEnvelope([], { revision: 1 })));
+
+      source.emit("provider_usage_changed");
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      source.emit("provider_usage_changed");
+      source.emit("ready");
+      await waitFor(() => expect(usage.result.current.viewModel?.revision).toBe(1));
+      expect(fetchRequest(0).signal.aborted).toBe(true);
+
+      await act(async () => {
+        stale.resolve(jsonResponse(usageEnvelope([], { revision: 15 })));
+        await stale.promise;
+      });
+      expect(usage.result.current.viewModel?.revision).toBe(1);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("Should cover a reconnect during the first read and changes during a failed follow-up", async () => {
+      const initial = createDeferred<Response>();
+      const reconnect = createDeferred<Response>();
+      const latest = createDeferred<Response>();
+      const fetch = vi
+        .mocked(globalThis.fetch)
+        .mockReturnValueOnce(initial.promise)
+        .mockReturnValueOnce(reconnect.promise)
+        .mockReturnValueOnce(latest.promise);
+      const { source, usage } = openUsage("default", setup());
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      source.emit("ready");
+      expect(usage.result.current.loading).toBe(true);
+      initial.resolve(jsonResponse(defaultUsageEnvelope()));
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+      expect(fetchRequest(0).signal.aborted).toBe(false);
+
+      source.emit("provider_usage_changed");
+      reconnect.reject(new TypeError("Failed to fetch"));
+      await waitFor(() => expect(usage.result.current.daemonUnavailable).toBe(true));
+      expect(usage.result.current.viewModel?.revision).toBe(14);
+      expect(fetchRequest(1).signal.aborted).toBe(false);
+      latest.resolve(jsonResponse(usageEnvelope([], { revision: 1 })));
+      await waitFor(() => expect(usage.result.current.viewModel?.revision).toBe(1));
+      expect(usage.result.current.daemonUnavailable).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it("Should drop queued work on close without disturbing another profile or an active reader", async () => {
+      const context = setup();
+      const first = createDeferred<Response>();
+      const second = createDeferred<Response>();
+      const last = createDeferred<Response>();
+      const fetch = vi
+        .mocked(globalThis.fetch)
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise)
+        .mockReturnValueOnce(last.promise);
+      const personal = openUsage("default", context);
+      const work = openUsage("work", context);
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+      personal.source.emit("provider_usage_changed");
+      work.source.emit("ready");
+      personal.stream.unmount();
+      first.resolve(jsonResponse(defaultUsageEnvelope()));
+      await waitFor(() => expect(personal.usage.result.current.viewModel?.revision).toBe(14));
+      expect(fetchRequest(0).signal.aborted).toBe(false);
+      expect(fetch).toHaveBeenCalledTimes(2);
+
+      second.resolve(jsonResponse(usageEnvelope([], { profile_id: "work" })));
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+      expect(new URL(fetchRequest(2).url).search).toBe("?profile=work");
+      work.source.emit("provider_usage_changed");
+      work.stream.unmount();
+      work.usage.unmount();
+      expect(fetchRequest(2).signal.aborted).toBe(true);
+      last.resolve(jsonResponse(usageEnvelope([], { profile_id: "work", revision: 15 })));
+      await waitFor(() => expect(context.queryClient.isFetching()).toBe(0));
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it("Should invalidate the idle envelope on ready and on every change frame", async () => {
       const { queryClient, wrapper } = setup();
       const invalidate = vi.spyOn(queryClient, "invalidateQueries").mockResolvedValue(undefined);
       const source = fakeSource();

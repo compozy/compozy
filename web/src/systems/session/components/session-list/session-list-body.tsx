@@ -40,6 +40,7 @@ import { SessionListGroups } from "./session-list-groups";
 import { SessionListSections } from "./session-list-sections";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
+import { computerFilterParams } from "../../lib/session-list-filter";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
 
@@ -316,7 +317,8 @@ export function SessionListMultiComputerBody({
               sectionRank={index}
               sessionActions={sessionActions}
               shelf={view.shelf}
-              showAutomation={view.showAutomation}
+              showAutomation={view.listFilters.automation}
+              filterParams={computerFilterParams(view, source.isLocal)}
               source={source}
               subagentThreads={subagentThreads}
               testIdPrefix={testIdPrefix}

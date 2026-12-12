@@ -13,6 +13,7 @@ export {
 } from "./lib/session-busy-input";
 export {
   classifySessionBusyInputFailure,
+  describeQueuedPromptRefusal,
   describeSessionBusyInputRefusal,
   describeSessionBusyInputUnconfirmed,
   SessionBusyInputRefusalError,
@@ -26,3 +27,4 @@ export {
   type SessionSendDisposition,
   type SessionSendOutcome,
 } from "./lib/session-send-outcome";
+export { copySessionText } from "./lib/session-copy";

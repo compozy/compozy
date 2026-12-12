@@ -5,6 +5,8 @@ import {
 } from "@assistant-ui/react";
 
 import type { SessionMessage } from "../types";
+import { flattenTranscriptMessages, type SessionTranscriptData } from "./session-transcript-query";
+import { SESSION_MESSAGE_PART_NAME } from "./session-message-payload";
 import { toolPartResult } from "./tool-part-error";
 
 type SessionMessagePart = NonNullable<SessionMessage["parts"]>[number];
@@ -17,14 +19,15 @@ type JSONObject = { readonly [key: string]: JSONValue };
 const threadMessageBySource = new WeakMap<SessionMessage, ThreadMessage>();
 
 interface ThreadMessageSequenceCacheNode {
-  children: WeakMap<SessionMessage, ThreadMessageSequenceCacheNode>;
+  children: WeakMap<ThreadMessage, ThreadMessageSequenceCacheNode>;
   result?: WeakRef<ThreadMessage[]>;
 }
 
 const emptyThreadMessages: ThreadMessage[] = [];
-const threadMessageSequenceRoot: ThreadMessageSequenceCacheNode = {
-  children: new WeakMap(),
-};
+const sequencesByTail = new WeakMap<
+  ThreadMessage,
+  WeakRef<ThreadMessage[]> | ThreadMessageSequenceCacheNode
+>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -247,6 +250,16 @@ function toThreadPart(
 
   if (type.startsWith("data-")) {
     const data = (part as { data?: unknown }).data;
+    // assistant-ui rebuilds data-* shorthand with only name, data and id. A send needs
+    // the same turnId as its tool call even when a queued prompt split the turn.
+    if (type === SESSION_MESSAGE_PART_NAME) {
+      return {
+        type: "data",
+        name: type.slice("data-".length),
+        data,
+        ...threadPartMetadata(part, partIndex),
+      };
+    }
     return {
       type: type as `data-${string}`,
       data: type === "data-compozy-event" ? normalizeCompozyEvent(data) : data,
@@ -336,11 +349,13 @@ function toReadonlyThreadMessage(message: SessionMessage): ThreadMessage {
   return converted;
 }
 
-export function toReadonlyThreadMessages(messages: SessionMessage[]): ThreadMessage[] {
-  if (messages.length === 0) return emptyThreadMessages;
-
-  let node = threadMessageSequenceRoot;
-  for (const message of messages) {
+function shareSequence(
+  root: ThreadMessageSequenceCacheNode,
+  messages: ThreadMessage[]
+): ThreadMessage[] {
+  let node = root;
+  for (let index = 0; index < messages.length - 1; index++) {
+    const message = messages[index]!;
     let child = node.children.get(message);
     if (!child) {
       child = { children: new WeakMap() };
@@ -352,9 +367,45 @@ export function toReadonlyThreadMessages(messages: SessionMessage[]): ThreadMess
   const cached = node.result?.deref();
   if (cached) return cached;
 
+  node.result = new WeakRef(messages);
+  return messages;
+}
+
+export function toReadonlyThreadMessages(messages: SessionMessage[]): ThreadMessage[] {
+  if (messages.length === 0) return emptyThreadMessages;
+
+  // A streaming replacement has a new tail, so it cannot match any held view.
+  // Only index prefixes when different histories actually share that tail.
   const result = messages.map(toReadonlyThreadMessage);
-  // Loaded messages keep every prefix key alive. A strong result would retain
-  // all prior transcript arrays as the stream grows, even after views drop them.
-  node.result = new WeakRef(result);
+  const tail = result[result.length - 1]!;
+  const known = sequencesByTail.get(tail);
+  if (known && "children" in known) return shareSequence(known, result);
+  const held = known?.deref();
+  if (held) {
+    if (held.length === result.length && held.every((row, index) => row === result[index])) {
+      return held;
+    }
+    const root = { children: new WeakMap<ThreadMessage, ThreadMessageSequenceCacheNode>() };
+    sequencesByTail.set(tail, root);
+    shareSequence(root, held);
+    return shareSequence(root, result);
+  }
+  // Loaded rows must not retain every previous array as the stream grows.
+  sequencesByTail.set(tail, new WeakRef(result));
   return result;
+}
+
+// TanStack Query replaces the data object on a transcript change. Scope the
+// complete projection to that exact value so unrelated renders skip both walks.
+const threadByTranscript = new WeakMap<SessionTranscriptData, ThreadMessage[]>();
+
+export function threadMessagesForTranscript(
+  data: SessionTranscriptData | undefined
+): ThreadMessage[] {
+  if (!data) return emptyThreadMessages;
+  const cached = threadByTranscript.get(data);
+  if (cached) return cached;
+  const messages = toReadonlyThreadMessages(flattenTranscriptMessages(data));
+  threadByTranscript.set(data, messages);
+  return messages;
 }

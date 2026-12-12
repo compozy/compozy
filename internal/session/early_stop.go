@@ -113,7 +113,7 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 	if m.spawnWakeCovered(parentID, &Info{ID: info.ID}, BadgeDone) {
 		return false
 	}
-	if m.creatorAwaitsChildReply(ctx, parentID, info.ID, turnState.turnID) {
+	if m.creatorReplyCoversTurn(ctx, parentID, info.ID, turnState.turnID) {
 		return false
 	}
 	answered, err := m.turnAnsweredCreator(ctx, target, parentID, turnState.turnID)

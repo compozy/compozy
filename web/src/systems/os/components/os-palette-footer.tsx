@@ -16,7 +16,7 @@ interface HintProps {
 
 function Hint({ keys, chords, className, children }: HintProps) {
   return (
-    <span className={cn("flex items-center gap-1.5", className)}>
+    <span className={cn("flex min-w-0 items-center gap-1.5 wrap-anywhere", className)}>
       {chords === true ? <OsShortcutChords label={keys} /> : <Kbd>{keys}</Kbd>}
       {children}
     </span>
@@ -58,7 +58,7 @@ export function OsPaletteFooter({
     <div
       data-testid="os-palette-footer"
       className={cn(
-        "flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line-soft px-4 py-2 text-eyebrow text-subtle",
+        "flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-x-5 border-t border-line-soft px-4 py-2 text-eyebrow text-subtle",
         className
       )}
     >
@@ -71,7 +71,7 @@ export function OsPaletteFooter({
       )}
       {hasFilters === true ? <Hint keys="⇥">filters</Hint> : null}
       {backHint === undefined ? null : <Hint keys="⌫">{backHint}</Hint>}
-      <Hint keys="esc" className="ml-auto">
+      <Hint keys="esc" className="ms-auto">
         close
       </Hint>
     </div>

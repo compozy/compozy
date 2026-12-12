@@ -20,8 +20,6 @@ import { SettingsGroup } from "@/systems/settings/components/settings-group";
 
 import type { AccountLoginResponse } from "../adapters/account-api";
 
-const COMPOZY_STATUS_URL = "https://status.compozy.com";
-
 function providerLabel(provider: AccountProvider | null): string {
   return provider === "github" ? "Signed in with GitHub" : "Signed in with Google";
 }
@@ -34,29 +32,9 @@ export interface AccountBannersProps {
   onManageBilling?: () => void;
 }
 
-function CloudUnreachableActions({ onRetryCloud }: { onRetryCloud: () => void }) {
-  return (
-    <div className="flex shrink-0 items-center gap-1.5">
-      <Button onClick={onRetryCloud} size="xs" type="button" variant="secondary">
-        <RefreshCw aria-hidden="true" />
-        Try again
-      </Button>
-      <a
-        className="inline-flex h-6 items-center gap-1 rounded-sm px-2 text-eyebrow font-medium text-fg hover:bg-surface-2"
-        href={COMPOZY_STATUS_URL}
-        rel="noreferrer"
-        target="_blank"
-      >
-        Status
-        <ExternalLink aria-hidden="true" className="size-3" />
-      </a>
-    </div>
-  );
-}
-
 /**
  * Top-of-page notices for Settings → Account (`_uiux.md` U3):
- * - Cloud unreachable: warning + Try again + Status link
+ * - Cloud unreachable: warning and retry
  * - Payment failed (`past_due`): destructive alert + Manage billing
  * - Downgraded grace window: info alert
  */
@@ -79,7 +57,10 @@ export function AccountBanners({
           <CloudOff aria-hidden="true" />
           <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
             <span>Can&apos;t reach Compozy Cloud.</span>
-            <CloudUnreachableActions onRetryCloud={onRetryCloud} />
+            <Button onClick={onRetryCloud} size="xs" type="button" variant="secondary">
+              <RefreshCw aria-hidden="true" />
+              Try again
+            </Button>
           </AlertTitle>
           <AlertDescription>
             Local work is unaffected. Cached account details stay visible until Compozy Cloud
@@ -170,6 +151,7 @@ function SignedOutIdentityCard({
           <div className="flex flex-wrap items-center gap-3">
             <code
               className="rounded-md border border-line bg-code-bg px-3 py-1.5 font-mono text-base font-semibold tracking-widest text-fg-strong select-all"
+              dir="ltr"
               data-testid="account-sign-in-code"
             >
               {loginAttempt.user_code}
@@ -218,7 +200,7 @@ function SignedOutIdentityCard({
       )}
       {loginError ? (
         <div
-          className="border-t border-line-soft px-4 py-2.5 text-meta text-destructive"
+          className="border-t border-line-soft px-4 py-2.5 text-form-hint wrap-anywhere text-destructive"
           role="alert"
         >
           {loginError}
@@ -263,7 +245,7 @@ function LinkOnlyIdentityCard({
           data-testid="account-link-mismatch-notice"
           role="alert"
         >
-          <div className="flex min-w-0 flex-1 items-start gap-2.5 text-small-body text-fg">
+          <div className="flex min-w-0 grow basis-48 items-start gap-2.5 wrap-anywhere text-small-body text-fg">
             <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
             <span>
               This computer is linked to {email} for remote access. Unlink it before signing in with

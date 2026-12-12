@@ -36,7 +36,7 @@ interface SessionNavigationScope {
 }
 
 /**
- * The operator-message outline over full retained history (S9). Refetches on
+ * The sent-message outline over full retained history (S9). Refetches on
  * the host's refresh key; keeps the previous rows on screen while it does.
  */
 export function useSessionTranscriptOutline({

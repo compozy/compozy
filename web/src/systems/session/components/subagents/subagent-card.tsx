@@ -10,6 +10,7 @@ import {
   isSubagentLive,
   subagentCardLines,
   subagentDisplay,
+  subagentWakePending,
   type SubagentLineTwoTone,
 } from "./subagent-format";
 import { SubagentHoverContent } from "./subagent-hover-content";
@@ -109,7 +110,15 @@ export function SubagentBranch({ branch, className }: { branch: string; classNam
 }
 
 /** Avatar · title / line 2 (branch first when isolated); the status lives in the trail. */
-function SubagentCardMain({ subagent, settled }: { subagent: SubagentView; settled: boolean }) {
+function SubagentCardMain({
+  subagent,
+  settled,
+  notice,
+}: {
+  subagent: SubagentView;
+  settled: boolean;
+  notice?: string;
+}) {
   const lines = subagentCardLines(subagent);
   const branch = subagentWorktree(subagent)?.branch;
   return (
@@ -125,6 +134,11 @@ function SubagentCardMain({ subagent, settled }: { subagent: SubagentView; settl
           {subagent.title}
         </span>
         <SubagentRuntimeMeta subagent={subagent} providerMark={false} />
+        {notice ? (
+          <span className="truncate text-transcript-caption text-subtle" title={notice}>
+            {notice}
+          </span>
+        ) : null}
         {branch || lines.lineTwo ? (
           <span
             className="flex min-w-0 items-baseline text-transcript-caption"
@@ -194,6 +208,52 @@ function cardTrigger({
   );
 }
 
+function subagentCardStatus(subagent: SubagentView, stale: boolean) {
+  const display = subagentDisplay(subagent, { stale });
+  const delegationSettled = !isSubagentLive(subagent.status);
+  const activitySettled = delegationSettled && subagent.child_activity !== "working";
+  let notice: string | undefined;
+  if (delegationSettled && subagent.origin === "delegated") {
+    if (subagentWakePending([subagent])) notice = "Waiting to notify the parent";
+    else if (subagent.delivery === "disposed") notice = "Parent notification skipped";
+  }
+  const word = notice ? `${display.word} · ${notice}` : display.word;
+  return { display, activitySettled, notice, word };
+}
+
+function SubagentCardTrail({
+  subagent,
+  stale,
+  mode,
+  open,
+}: {
+  subagent: SubagentView;
+  stale: boolean;
+  mode: SubagentCardMode;
+  open: boolean;
+}) {
+  const pullRequest = subagentPullRequest(subagent);
+  return (
+    <>
+      <span className="inline-flex shrink-0 items-center gap-2">
+        {pullRequest ? <SubagentPullRequestLink pr={pullRequest} /> : null}
+        <SubagentRowTrail subagent={subagent} stale={stale} glyph />
+      </span>
+      {mode !== "static" ? (
+        <Icon
+          as={ChevronRight}
+          aria-hidden="true"
+          data-slot="subagent-card-chevron"
+          className={cn(
+            "text-faint transition-[color,rotate] duration-base ease-out group-hover/subagent-card:text-muted-foreground motion-reduce:transition-none",
+            open && "rotate-90"
+          )}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /**
  * One delegation in the parent transcript (transcript VC-01/02): avatar, title,
  * line 2, the status trail (glyph, word, elapsed), and a chevron when there is
@@ -217,10 +277,7 @@ export function SubagentCard({
   const panelId = useId();
   const mode = subagentCardMode(subagent, onOpen !== undefined, nested != null);
   const open = mode === "disclosure" && (expanded || revealOpen);
-  const display = subagentDisplay(subagent, { stale });
-  const word = display.word;
-  const pullRequest = subagentPullRequest(subagent);
-  const chevron = mode === "static" ? null : open ? "open" : "closed";
+  const { display, activitySettled, notice, word } = subagentCardStatus(subagent, stale);
 
   const handleOpen = (event: MouseEvent<HTMLButtonElement>) => {
     onOpen?.(subagent, { newWindow: event.metaKey || event.ctrlKey });
@@ -252,7 +309,7 @@ export function SubagentCard({
           data-status={subagent.status}
           data-state={display.glyph}
           data-origin={subagent.origin}
-          data-settled={isSubagentLive(subagent.status) ? undefined : "true"}
+          data-settled={activitySettled ? "true" : undefined}
           data-stale={stale ? "true" : undefined}
           className={cn(
             cardClassName(mode, variant, open),
@@ -261,23 +318,9 @@ export function SubagentCard({
           )}
         >
           <HoverCardTrigger render={trigger}>
-            <SubagentCardMain subagent={subagent} settled={display.settled} />
+            <SubagentCardMain subagent={subagent} settled={display.settled} notice={notice} />
           </HoverCardTrigger>
-          <span className="inline-flex shrink-0 items-center gap-2">
-            {pullRequest ? <SubagentPullRequestLink pr={pullRequest} /> : null}
-            <SubagentRowTrail subagent={subagent} stale={stale} glyph />
-          </span>
-          {chevron ? (
-            <Icon
-              as={ChevronRight}
-              aria-hidden="true"
-              data-slot="subagent-card-chevron"
-              className={cn(
-                "text-faint transition-[color,rotate] duration-base ease-out group-hover/subagent-card:text-muted-foreground motion-reduce:transition-none",
-                chevron === "open" && "rotate-90"
-              )}
-            />
-          ) : null}
+          <SubagentCardTrail subagent={subagent} stale={stale} mode={mode} open={open} />
         </div>
         <HoverCardContent>
           <SubagentHoverContent

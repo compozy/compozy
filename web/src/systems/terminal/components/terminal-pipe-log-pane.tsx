@@ -53,20 +53,21 @@ export function TerminalPipeLogPane({
     >
       <div
         aria-label={`${terminalDisplayTitle(terminal)} — command output, read-only`}
-        className="min-h-0 flex-1 overflow-auto px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono text-terminal-ansi-7"
+        className="min-h-0 flex-1 overflow-auto px-3.5 pt-2.5 pb-3 font-mono text-terminal tracking-mono text-terminal-ansi-7 focus-visible:shadow-focus-inset focus-visible:outline-none"
         ref={logRef}
         role="log"
+        tabIndex={0}
       >
         {lines.map((line, index) => (
           <div
-            className="grid grid-cols-[2.125rem_minmax(0,1fr)] gap-2.5"
+            className="grid grid-cols-[minmax(2.125rem,max-content)_minmax(0,1fr)] gap-2.5"
             data-line={firstLineNumber + index}
             key={`${firstLineNumber + index}`}
           >
             <span className="text-right text-terminal-ansi-8 select-none">
               {firstLineNumber + index}
             </span>
-            <span className="break-all whitespace-pre-wrap">{line}</span>
+            <span className="wrap-anywhere whitespace-pre-wrap">{line}</span>
           </div>
         ))}
       </div>

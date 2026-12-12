@@ -24851,6 +24851,19 @@
             "format": "date-time",
             "type": "string"
           },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutlineOrigin"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "preview": {
             "type": "string"
           },
@@ -24871,6 +24884,29 @@
           "reply_preview",
           "sequence",
           "turn_id"
+        ],
+        "type": "object"
+      },
+      "OutlineOrigin": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title_at_send": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },
@@ -25450,6 +25486,42 @@
         ],
         "type": "object"
       },
+      "PanelActor": {
+        "properties": {
+          "done": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "step": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "id",
+          "name",
+          "status",
+          "total"
+        ],
+        "type": "object"
+      },
       "PanelAttention": {
         "properties": {
           "pending": {
@@ -25511,6 +25583,7 @@
         "type": "object"
       },
       "PanelBlock": {
+        "description": "Fields are selected by type. The stage_track, critical_path, budget_meter, dag, activity_log, lanes, branch_graph, conflict_matrix, findings, checks and run_transit types require a fallback to an existing v1 block. Timing on lanes uses epoch milliseconds. A budget_meter total omitted on the wire is zero.",
         "properties": {
           "action": {
             "oneOf": [
@@ -25531,6 +25604,12 @@
             },
             "type": "array"
           },
+          "actors": {
+            "items": {
+              "$ref": "#/components/schemas/PanelActor"
+            },
+            "type": "array"
+          },
           "after": {
             "oneOf": [
               {
@@ -25544,6 +25623,12 @@
               }
             ]
           },
+          "arcs": {
+            "items": {
+              "$ref": "#/components/schemas/PanelLaneArc"
+            },
+            "type": "array"
+          },
           "attention": {
             "oneOf": [
               {
@@ -25556,6 +25641,9 @@
                 "nullable": true
               }
             ]
+          },
+          "badge": {
+            "type": "string"
           },
           "before": {
             "oneOf": [
@@ -25576,7 +25664,26 @@
             },
             "type": "array"
           },
+          "branch": {
+            "type": "string"
+          },
           "collapsed": {
+            "type": "boolean"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/PanelNode"
+            },
+            "type": "array"
+          },
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/PanelCommit"
+            },
+            "type": "array"
+          },
+          "complete": {
+            "nullable": true,
             "type": "boolean"
           },
           "confirm": {
@@ -25592,9 +25699,18 @@
               }
             ]
           },
+          "critical_only": {
+            "type": "boolean"
+          },
           "edges": {
             "items": {
               "$ref": "#/components/schemas/PanelEdge"
+            },
+            "type": "array"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/PanelLogEntry"
             },
             "type": "array"
           },
@@ -25607,17 +25723,51 @@
             },
             "type": "array"
           },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PanelFileEdits"
+            },
+            "type": "array"
+          },
           "filters": {
             "items": {
               "$ref": "#/components/schemas/PanelFilter"
             },
             "type": "array"
           },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/PanelFinding"
+            },
+            "type": "array"
+          },
+          "formatted_limit": {
+            "type": "string"
+          },
+          "formatted_total": {
+            "type": "string"
+          },
+          "from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelStop"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "groups": {
             "items": {
               "$ref": "#/components/schemas/PanelRowGroup"
             },
             "type": "array"
+          },
+          "head": {
+            "type": "string"
           },
           "hint": {
             "type": "string"
@@ -25644,6 +25794,33 @@
             },
             "type": "array"
           },
+          "limit": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelLink"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "loops": {
+            "items": {
+              "$ref": "#/components/schemas/PanelLoop"
+            },
+            "type": "array"
+          },
           "marks": {
             "items": {
               "$ref": "#/components/schemas/PanelMark"
@@ -25662,9 +25839,24 @@
             },
             "type": "array"
           },
+          "meta": {
+            "type": "string"
+          },
           "metrics": {
             "items": {
               "$ref": "#/components/schemas/PanelMetric"
+            },
+            "type": "array"
+          },
+          "milestones": {
+            "items": {
+              "$ref": "#/components/schemas/PanelMilestone"
+            },
+            "type": "array"
+          },
+          "missing_sources": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -25687,6 +25879,11 @@
               "$ref": "#/components/schemas/PanelBlock"
             },
             "type": "array"
+          },
+          "progress": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
           },
           "rail": {
             "type": "boolean"
@@ -25743,6 +25940,12 @@
             },
             "type": "array"
           },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/PanelStage"
+            },
+            "type": "array"
+          },
           "state": {
             "oneOf": [
               {
@@ -25755,6 +25958,9 @@
                 "nullable": true
               }
             ]
+          },
+          "status": {
+            "type": "string"
           },
           "submit": {
             "oneOf": [
@@ -25772,6 +25978,12 @@
           "subtitle": {
             "type": "string"
           },
+          "summary": {
+            "type": "string"
+          },
+          "table_fallback": {
+            "type": "boolean"
+          },
           "table_label": {
             "type": "string"
           },
@@ -25787,6 +25999,19 @@
           "title": {
             "type": "string"
           },
+          "to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelStop"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "tone": {
             "type": "string"
           },
@@ -25797,7 +26022,15 @@
             "format": "double",
             "type": "number"
           },
+          "total_duration_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
           "type": {
+            "type": "string"
+          },
+          "unit": {
             "type": "string"
           },
           "unread_from": {
@@ -25819,6 +26052,80 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PanelCommit": {
+        "properties": {
+          "added": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "at": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "author": {
+            "type": "string"
+          },
+          "base_commit_id": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "conflict_count": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "conflict_summary": {
+            "type": "string"
+          },
+          "conflicts_with_id": {
+            "type": "string"
+          },
+          "files": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "removed": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "sha": {
+            "type": "string"
+          },
+          "source_branch": {
+            "type": "string"
+          },
+          "source_sha": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          },
+          "time_label": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "trailer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "id",
+          "status",
+          "title"
+        ],
         "type": "object"
       },
       "PanelConfirmation": {
@@ -25885,6 +26192,9 @@
       },
       "PanelEdge": {
         "properties": {
+          "critical": {
+            "type": "boolean"
+          },
           "from": {
             "type": "string"
           },
@@ -25951,6 +26261,48 @@
         ],
         "type": "object"
       },
+      "PanelFileEdit": {
+        "properties": {
+          "column_id": {
+            "type": "string"
+          },
+          "lines": {
+            "$ref": "#/components/schemas/PanelRange"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "column_id",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "PanelFileEdits": {
+        "properties": {
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/PanelFileEdit"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "recorded": {
+            "type": "boolean"
+          },
+          "resolved_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "path"
+        ],
+        "type": "object"
+      },
       "PanelFilter": {
         "properties": {
           "id": {
@@ -25963,6 +26315,54 @@
         "required": [
           "id",
           "label"
+        ],
+        "type": "object"
+      },
+      "PanelFinding": {
+        "properties": {
+          "actor_id": {
+            "type": "string"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "overlap_key": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "repair_status": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "time_label": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_id",
+          "disposition",
+          "id",
+          "severity",
+          "title"
         ],
         "type": "object"
       },
@@ -26018,6 +26418,20 @@
           "author": {
             "type": "string"
           },
+          "detail": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "excerpt": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -26025,6 +26439,9 @@
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "label": {
             "type": "string"
           },
           "media": {
@@ -26038,6 +26455,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "repair_note": {
+            "type": "string"
+          },
           "since": {
             "type": "string"
           },
@@ -26047,6 +26467,14 @@
             },
             "type": "array"
           },
+          "start_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
           "text": {
             "type": "string"
           },
@@ -26054,6 +26482,55 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "PanelLaneArc": {
+        "properties": {
+          "at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "from_lane": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "to_lane": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "from_lane",
+          "id",
+          "kind",
+          "to_lane"
+        ],
+        "type": "object"
+      },
+      "PanelLink": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "url"
+        ],
         "type": "object"
       },
       "PanelListResponse": {
@@ -26070,16 +26547,113 @@
         ],
         "type": "object"
       },
+      "PanelLogEntry": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "at": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "merges": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "thread": {
+            "type": "string"
+          },
+          "time_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "id"
+        ],
+        "type": "object"
+      },
+      "PanelLoop": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "from",
+          "id",
+          "to"
+        ],
+        "type": "object"
+      },
       "PanelMark": {
         "properties": {
           "at": {
             "format": "int64",
             "type": "integer"
           },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
           "lane": {
             "type": "string"
           },
           "ref": {
+            "type": "string"
+          },
+          "tone": {
             "type": "string"
           }
         },
@@ -26157,12 +26731,80 @@
         ],
         "type": "object"
       },
-      "PanelNode": {
+      "PanelMilestone": {
         "properties": {
+          "at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
+          "label": {
+            "type": "string"
+          },
+          "lane": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "id",
+          "label",
+          "lane"
+        ],
+        "type": "object"
+      },
+      "PanelNode": {
+        "properties": {
+          "badge": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "critical": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PanelLink"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "meta": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
           "session_id": {
+            "type": "string"
+          },
+          "short_label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subtitle": {
             "type": "string"
           },
           "title": {
@@ -26192,6 +26834,9 @@
             },
             "type": "array"
           },
+          "host_id": {
+            "type": "string"
+          },
           "protocol_version": {
             "type": "integer"
           }
@@ -26208,6 +26853,10 @@
           },
           "first_frame": {
             "$ref": "#/components/schemas/ViewFrame"
+          },
+          "last_event_seq": {
+            "format": "int64",
+            "type": "integer"
           },
           "missing": {
             "items": {
@@ -26392,7 +27041,16 @@
       },
       "PanelSegment": {
         "properties": {
+          "formatted": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
           "label": {
+            "type": "string"
+          },
+          "secondary": {
             "type": "string"
           },
           "tone": {
@@ -26412,11 +27070,28 @@
       },
       "PanelSpan": {
         "properties": {
+          "deps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "nullable": true,
+            "type": "integer"
+          },
           "from": {
             "format": "int64",
             "type": "integer"
           },
           "id": {
+            "type": "string"
+          },
+          "label": {
             "type": "string"
           },
           "lane": {
@@ -26425,7 +27100,20 @@
           "name": {
             "type": "string"
           },
+          "owner": {
+            "type": "string"
+          },
           "ref": {
+            "type": "string"
+          },
+          "rounds": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "short_label": {
+            "type": "string"
+          },
+          "status": {
             "type": "string"
           },
           "text": {
@@ -26447,6 +27135,39 @@
         },
         "type": "object"
       },
+      "PanelStage": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "meta": {
+            "type": "string"
+          },
+          "progress": {
+            "format": "double",
+            "nullable": true,
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "status"
+        ],
+        "type": "object"
+      },
       "PanelState": {
         "properties": {
           "tone": {
@@ -26459,6 +27180,20 @@
         "required": [
           "tone",
           "word"
+        ],
+        "type": "object"
+      },
+      "PanelStop": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },
@@ -27315,6 +28050,61 @@
             "required": [
               "kind",
               "provenance"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "extension"
+                ],
+                "type": "string"
+              },
+              "provenance": {
+                "pattern": "^extension:([A-Za-z0-9][A-Za-z0-9._-]{0,127}|sha256:[a-f0-9]{64})$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "provenance"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "hop": {
+                "maximum": 0,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "operator"
+                ],
+                "type": "string"
+              },
+              "session_id": {
+                "enum": [
+                  ""
+                ],
+                "type": "string"
+              },
+              "workspace_id": {
+                "enum": [
+                  ""
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "hop",
+              "kind",
+              "session_id",
+              "workspace_id"
             ],
             "type": "object"
           }
@@ -28838,6 +29628,7 @@
               "schema_invalid",
               "secret_metadata",
               "session_denied",
+              "session_required",
               "skill_definition_invalid",
               "skill_resource_not_found",
               "slow_consumer",
@@ -34154,6 +34945,9 @@
             ],
             "type": "string"
           },
+          "synthetic_kind": {
+            "type": "string"
+          },
           "task_id": {
             "type": "string"
           },
@@ -35059,6 +35853,9 @@
               "after_turn",
               "interrupt_fallback"
             ],
+            "type": "string"
+          },
+          "synthetic_kind": {
             "type": "string"
           },
           "target_turn_id": {
@@ -46888,6 +47685,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -47001,6 +47799,7 @@
               "attention_requires_action",
               "compaction_unsupported",
               "daemon_starting",
+              "extension_logs_scope_unavailable",
               "generation_fenced",
               "input_request_already_answered",
               "input_request_limit_reached",
@@ -47147,6 +47946,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -47403,6 +48203,7 @@
               "attention_requires_action",
               "compaction_unsupported",
               "daemon_starting",
+              "extension_logs_scope_unavailable",
               "generation_fenced",
               "input_request_already_answered",
               "input_request_limit_reached",
@@ -47556,6 +48357,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -47803,6 +48605,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -48091,6 +48894,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -85215,6 +86019,19 @@
             "style": "form"
           },
           {
+            "description": "Project match mode; requires workspace_ids",
+            "in": "query",
+            "name": "workspace_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Include metadata-only health for returned sessions",
             "in": "query",
             "name": "include_health",
@@ -85223,11 +86040,24 @@
             }
           },
           {
-            "description": "Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.",
+            "description": "Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.",
             "in": "query",
             "name": "include_ancestors",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "With include_ancestors, matching applies the list filters; thread includes all authorized ancestors",
+            "in": "query",
+            "name": "ancestor_scope",
+            "schema": {
+              "default": "matching",
+              "enum": [
+                "matching",
+                "thread"
+              ],
+              "type": "string"
             }
           },
           {
@@ -85291,7 +86121,7 @@
             }
           },
           {
-            "description": "Filter by exact agent definition name",
+            "description": "Filter by exact agent definition name; cannot be combined with agents",
             "in": "query",
             "name": "agent",
             "schema": {
@@ -85311,6 +86141,90 @@
             "in": "query",
             "name": "annotation_key",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable session kinds; any selected value matches",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "enum": [
+                  "root",
+                  "child",
+                  "subagent",
+                  "always_on"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Session kind match mode",
+            "in": "query",
+            "name": "kind_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable exact agent definition names; cannot be combined with agent",
+            "explode": true,
+            "in": "query",
+            "name": "agents",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Agent match mode",
+            "in": "query",
+            "name": "agents_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable effective provider/model selectors; provider/* matches any model of that provider",
+            "explode": true,
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Model match mode",
+            "in": "query",
+            "name": "model_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
               "type": "string"
             }
           },
@@ -86020,6 +86934,19 @@
             "style": "form"
           },
           {
+            "description": "Project match mode; requires workspace_ids",
+            "in": "query",
+            "name": "workspace_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Filter by bound worktree id",
             "in": "query",
             "name": "worktree",
@@ -86028,7 +86955,7 @@
             }
           },
           {
-            "description": "Filter by exact agent name",
+            "description": "Filter by exact agent definition name; cannot be combined with agents",
             "in": "query",
             "name": "agent",
             "schema": {
@@ -86171,6 +87098,90 @@
                 "exclude",
                 "only",
                 "include"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable session kinds; any selected value matches",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "enum": [
+                  "root",
+                  "child",
+                  "subagent",
+                  "always_on"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Session kind match mode",
+            "in": "query",
+            "name": "kind_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable exact agent definition names; cannot be combined with agent",
+            "explode": true,
+            "in": "query",
+            "name": "agents",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Agent match mode",
+            "in": "query",
+            "name": "agents_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable effective provider/model selectors; provider/* matches any model of that provider",
+            "explode": true,
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Model match mode",
+            "in": "query",
+            "name": "model_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
               ],
               "type": "string"
             }
@@ -88826,7 +89837,7 @@
             "description": "Transcript projection is incompatible"
           }
         },
-        "summary": "Get the full retained operator-message trail with reply previews for a Global session",
+        "summary": "Get the full retained sent-message trail with reply previews for a Global session",
         "tags": [
           "sessions"
         ],
@@ -106383,11 +107394,24 @@
             }
           },
           {
-            "description": "Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option.",
+            "description": "Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope.",
             "in": "query",
             "name": "include_ancestors",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "With include_ancestors, matching applies the list filters; thread includes all authorized ancestors",
+            "in": "query",
+            "name": "ancestor_scope",
+            "schema": {
+              "default": "matching",
+              "enum": [
+                "matching",
+                "thread"
+              ],
+              "type": "string"
             }
           },
           {
@@ -106451,7 +107475,7 @@
             }
           },
           {
-            "description": "Filter by exact agent definition name",
+            "description": "Filter by exact agent definition name; cannot be combined with agents",
             "in": "query",
             "name": "agent",
             "schema": {
@@ -106471,6 +107495,90 @@
             "in": "query",
             "name": "annotation_key",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable session kinds; any selected value matches",
+            "explode": true,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "items": {
+                "enum": [
+                  "root",
+                  "child",
+                  "subagent",
+                  "always_on"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Session kind match mode",
+            "in": "query",
+            "name": "kind_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable exact agent definition names; cannot be combined with agent",
+            "explode": true,
+            "in": "query",
+            "name": "agents",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Agent match mode",
+            "in": "query",
+            "name": "agents_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeatable effective provider/model selectors; provider/* matches any model of that provider",
+            "explode": true,
+            "in": "query",
+            "name": "model",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Model match mode",
+            "in": "query",
+            "name": "model_match",
+            "schema": {
+              "default": "is",
+              "enum": [
+                "is",
+                "is_not"
+              ],
               "type": "string"
             }
           },
@@ -112950,6 +114058,14 @@
             }
           },
           {
+            "description": "Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.",
+            "in": "header",
+            "name": "X-Compozy-Client-Workspace",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -114266,6 +115382,14 @@
             }
           },
           {
+            "description": "JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear.",
+            "in": "query",
+            "name": "expected_queued_ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -114284,6 +115408,16 @@
               }
             },
             "description": "Per-entry clear outcomes"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid queued IDs"
           },
           "403": {
             "content": {
@@ -114304,6 +115438,16 @@
               }
             },
             "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Queued IDs changed since confirmation"
           },
           "500": {
             "content": {
@@ -117098,7 +118242,7 @@
             "description": "Transcript projection is incompatible"
           }
         },
-        "summary": "Get the full retained operator-message trail with reply previews",
+        "summary": "Get the full retained sent-message trail with reply previews",
         "tags": [
           "sessions"
         ],
@@ -118802,7 +119946,7 @@
             }
           },
           {
-            "description": "Browser client registration partition (project id, global, or user); defaults to the terminal workspace",
+            "description": "Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.",
             "in": "header",
             "name": "X-Compozy-Client-Workspace",
             "schema": {
@@ -120098,7 +121242,7 @@
             }
           },
           {
-            "description": "Browser client registration partition (project id, global, or user); defaults to the terminal workspace",
+            "description": "Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.",
             "in": "header",
             "name": "X-Compozy-Client-Workspace",
             "schema": {

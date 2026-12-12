@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient } from "@tanstack/react-query";
 import { delay, HttpResponse } from "msw";
-import { fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { createSessionCreateStore, SessionCreateProvider } from "@/systems/session";
 import { sessionFixtures } from "@/systems/session/mocks";
@@ -46,7 +46,28 @@ const PALETTE_SESSIONS = sessionFixtures.filter(
 
 const EXECUTION_REGISTRY: PaletteRegistry = buildPaletteRegistry({
   catalog: {
-    commands: cmdPaletteExecutionCatalog().commands,
+    commands: cmdPaletteExecutionCatalog().commands.map(command =>
+      command.id === cmdPaletteArgumentsCommand.id
+        ? {
+            ...command,
+            arguments: (command.arguments ?? []).map(field =>
+              field.name === "tag"
+                ? {
+                    ...field,
+                    options: [
+                      ...(field.options ?? []),
+                      "research",
+                      "release",
+                      "weekly",
+                      "operations",
+                      "customer-experience-internationalization",
+                    ],
+                  }
+                : field
+            ),
+          }
+        : command
+    ),
     sources: cmdPaletteExecutionCatalog().sources,
     catalogRevision: cmdPaletteExecutionCatalog().catalog_revision,
   },
@@ -356,4 +377,23 @@ export const ApprovalPending: Story = {
   parameters: approvalStatus(async () => undefined),
   loaders: [openApproval],
   render: renderPalette,
+};
+
+export const ArgumentsLongOptions: Story = {
+  ...ArgumentsDropdownOpen,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement.ownerDocument.body);
+    const input = await canvas.findByTestId("os-palette-arg-tag");
+    await userEvent.click(input);
+    await userEvent.keyboard("{ArrowUp}");
+    const last = await canvas.findByRole("option", {
+      name: "customer-experience-internationalization",
+      selected: true,
+    });
+    const list = canvas.getByTestId("os-palette-arg-options-tag");
+    await expect(input).toHaveFocus();
+    await expect(input).toHaveAttribute("aria-activedescendant", last.id);
+    await expect(list.scrollTop).toBeGreaterThan(0);
+    await expect(last.scrollWidth).toBeLessThanOrEqual(last.clientWidth);
+  },
 };

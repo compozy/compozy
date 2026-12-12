@@ -4,6 +4,7 @@ import "encoding/json"
 
 // Live behaviors: what a session does once its prompt arrives through the mock provider.
 const (
+	liveSwarm    = "swarm"
 	liveHold     = "hold"
 	liveAsk      = "permission"
 	liveClarify  = "clarify"
@@ -20,15 +21,25 @@ const (
 	agentPlatform = "platform-engineer"
 	keySPEI       = "spei"
 
-	projectPayments = "payments-platform"
-	fieldToolID     = "tool_id"
-	fieldName       = "name"
-	fieldSteps      = "steps"
-	fieldKind       = "kind"
-	fieldToolCallID = "tool_call_id"
-	fieldRawInput   = "raw_input"
-	fieldMatch      = "match"
-	stepNativeTool  = "native_tool_call"
+	projectCheckout     = "checkout-web"
+	fieldText           = "text"
+	fieldCommand        = "command"
+	fieldArgs           = "args"
+	fieldEmitOutput     = "emit_output"
+	fieldExpectExitCode = "expect_exit_code"
+	fieldTurnSource     = "turn_source"
+	fieldAgent          = "agent"
+	fieldTitle          = "title"
+	fieldSummary        = "summary"
+	projectPayments     = "payments-platform"
+	fieldToolID         = "tool_id"
+	fieldName           = "name"
+	fieldSteps          = "steps"
+	fieldKind           = "kind"
+	fieldToolCallID     = "tool_call_id"
+	fieldRawInput       = "raw_input"
+	fieldMatch          = "match"
+	stepNativeTool      = "native_tool_call"
 )
 
 // liveScenario is one session the driver keeps in a live state.
@@ -42,6 +53,8 @@ type liveScenario struct {
 type liveTask struct{ title, agent, task string }
 
 var liveScenarios = []liveScenario{
+	{key: "pix-swarm", project: projectCheckout, agent: agentCheckout, name: pixSession,
+		prompt: "/swarm " + pixObjective, behavior: liveSwarm},
 	{
 		key: "cutover", project: projectPayments, agent: agentCheckout,
 		name:     "Cut settlement reads over to ledger v2",
@@ -104,14 +117,14 @@ var liveScenarios = []liveScenario{
 		behavior: liveAsk,
 	},
 	{
-		key: "qr", project: "checkout-web", agent: agentCheckout,
+		key: "qr", project: projectCheckout, agent: agentCheckout,
 		name:     "Pick the Pix QR layout for small screens",
 		prompt:   "The Pix QR code starts below the fold at 360 pixels. Fix the layout.",
 		opening:  "There are two reasonable layouts, and the choice changes what buyers see first.",
 		behavior: liveClarify,
 	},
 	{
-		key: "tokens", project: "checkout-web", agent: agentCheckout,
+		key: "tokens", project: projectCheckout, agent: agentCheckout,
 		name:     "Migrate the installment selector to the new tokens",
 		prompt:   "Migrate the installment selector to the new design tokens.",
 		opening:  "Replacing the hard-coded colors and checking the visual diffs.",
@@ -140,7 +153,7 @@ var liveScenarios = []liveScenario{
 }
 
 func textStep(text string) map[string]any {
-	return map[string]any{fieldKind: "assistant", "text": text}
+	return map[string]any{fieldKind: "assistant", fieldText: text}
 }
 
 func holdStep() map[string]any {
@@ -158,9 +171,14 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 		return append(steps, holdStep())
 	case liveAsk:
 		return append(steps, map[string]any{
-			fieldKind: "permission", fieldToolCallID: "live-permission-" + scenario.key,
-			"title": "Edit config/checkout/rollout.yaml", "tool_kind": "edit", "path": "config/checkout/rollout.yaml",
-			"status": "pending", "expect_decision": "allow-once", "emit_decision": true,
+			fieldKind:         "permission",
+			fieldToolCallID:   "live-permission-" + scenario.key,
+			fieldTitle:        "Edit config/checkout/rollout.yaml",
+			"tool_kind":       "edit",
+			"path":            "config/checkout/rollout.yaml",
+			"status":          "pending",
+			"expect_decision": "allow-once",
+			"emit_decision":   true,
 		}, textStep("Done. Mexico is at 0% and Brazil stays at 25%."))
 	case liveClarify:
 		return append(steps, map[string]any{
@@ -185,7 +203,7 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 				fieldKind: stepNativeTool, fieldToolID: "compozy__subagent_delegate",
 				fieldToolCallID: "live-delegate-" + scenario.key + "-" + string(rune('a'+index)),
 				fieldRawInput: map[string]any{
-					"title": task.title, "task": task.task, "target": map[string]any{"agent": task.agent},
+					fieldTitle: task.title, "task": task.task, "target": map[string]any{fieldAgent: task.agent},
 				},
 			})
 		}
@@ -194,9 +212,12 @@ func scenarioTurnSteps(scenario liveScenario) []map[string]any {
 	return steps
 }
 
-func mockTurns() []map[string]any {
-	turns := []map[string]any{}
+func mockTurns(compozyPath string) []map[string]any {
+	turns := pixSwarmTurns(compozyPath)
 	for _, scenario := range liveScenarios {
+		if scenario.behavior == liveSwarm {
+			continue
+		}
 		turns = append(turns, map[string]any{
 			fieldName: scenario.key, fieldMatch: matchText(scenario.prompt), fieldSteps: scenarioTurnSteps(scenario),
 		})
@@ -212,8 +233,8 @@ func mockTurns() []map[string]any {
 	}
 	return append(turns,
 		reply("check-in", matchText("NOTHING_TO_REPORT"), "NOTHING_TO_REPORT"),
-		reply("any-user", map[string]any{"turn_source": "user"}, "On it."),
-		reply("any-wake", map[string]any{"turn_source": "synthetic"}, "Noted."),
+		reply("any-user", map[string]any{fieldTurnSource: "user"}, "On it."),
+		reply("any-wake", map[string]any{fieldTurnSource: "synthetic"}, "Noted."),
 	)
 }
 
@@ -225,24 +246,29 @@ func configOption(id, name, current string, values ...string) map[string]any {
 	return map[string]any{"id": id, fieldName: name, "current": current, "values": choices}
 }
 
-func mockAgent(name, provider, model string) map[string]any {
+func mockAgent(name, provider, model string, turns []map[string]any) map[string]any {
+	modes := []string{"default", "plan", "bypassPermissions"}
+	if provider == "codex" {
+		modes = []string{"default", "plan", "agent", "agent-full-access"}
+	}
 	return map[string]any{
 		fieldName: name, "provider": provider, "permissions": "approve-reads",
 		"config_options": []map[string]any{
 			configOption("model", "Model", model, mockClaudeModel, mockOpusModel, mockCodexModel),
-			configOption("mode", "Mode", "default", "default", "plan"),
+			configOption("mode", "Mode", "default", modes...),
 			configOption("reasoning_effort", "Effort", "medium", "low", "medium", "high", "xhigh"),
 		},
-		"turns": mockTurns(),
+		"turns": turns,
 	}
 }
 
-func mockFixture() ([]byte, error) {
+func mockFixture(compozyPath string) ([]byte, error) {
+	turns := mockTurns(compozyPath)
 	return json.MarshalIndent(map[string]any{
 		"version": 2,
 		"agents": []map[string]any{
-			mockAgent(mockClaudeAgent, "claude", mockClaudeModel),
-			mockAgent(mockCodexAgent, "codex", mockCodexModel),
+			mockAgent(mockClaudeAgent, "claude", mockClaudeModel, turns),
+			mockAgent(mockCodexAgent, "codex", mockCodexModel, turns),
 		},
 	}, "", "  ")
 }

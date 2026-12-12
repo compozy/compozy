@@ -1226,6 +1226,20 @@ that checkout. Refusals return HTTP 409 with a `session_move_to_profile_*` code:
 
 The session catalog is counted and workspace-scoped. Internal auto-title sessions never appear in catalog results. HTTP and UDS clients can filter exact public session type with `type=user|system|spawned` (historical `coordinator` sessions remain readable by direct ID); the CLI exposes the same filter as `--type`. Browser integrations should subscribe once to `/api/sessions/catalog-stream`, route each wake signal by its authoritative `workspace_id`, and refetch that workspace's catalog page instead of incrementing local counters.
 
+Both list routes and `/api/sessions/facets` accept repeatable `kind`, `agents`, and `model` selectors.
+Use `kind` for `root`, `child`, `subagent`, or `always_on`. Use `agents` for exact definition names, or keep using
+the single `agent` selector. Use `model` for the effective `provider/model` pair or `provider/*`.
+Values within a filter combine with OR. Filters and `q` combine with AND before counting and
+paging. The corresponding `kind_match`, `agents_match`, and `model_match` modes accept `is_not`.
+In All projects, `workspace_match=is_not` excludes the IDs named by `workspace_ids`. The CLI uses
+hyphens in these flag names. Keep the same filter values when following a cursor.
+
+Set `include_ancestors=true&ancestor_scope=thread` for thread context, including the unarchived
+parent of an archived session. The daemon returns authorized parents in `ancestors` even when
+their archive, Later, pinned, or filter state differs from the page. The default `matching` scope
+applies the list filters to ancestors. Ancestors are outside the ranked rows, total, and cursor.
+Both scopes honor project selections and `exclude_instance_main`.
+
 For document-wide subscriptions, the session catalog, worktree catalog, and `/api/logs/stream`
 also accept WebSocket upgrades. Each text message is one complete SSE frame, preserving named
 events and redaction while leaving HTTP/1.1 connections free for commands across browser tabs.
@@ -1876,8 +1890,11 @@ literally. An empty array is a valid no-match result. Results use stable message
 sequences in chronological order and never include another workspace's session.
 
 Use `compozy__session_outline` (`session_id`, optional `workspace`) for the full retained
-operator trail: `entries: [{sequence, turn_id, preview, reply_preview, at}]`, with 160-character
-previews. HTTP/UDS routes are `/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search`
+sent-message trail, including peer messages and extension notices. Each entry has
+`sequence`, `turn_id`, `preview`, `reply_preview`, and `at`. Previews are limited to 160 characters.
+Use optional `origin.kind` to distinguish `session` (with `session_id`), `extension` or
+`component` (with `provenance`), and `operator`. Leave unmarked entries unattributed.
+HTTP/UDS routes are `/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search`
 and `/transcript/outline`; CLI twins are `compozy session search <id> <query> --limit 50 -o json`
 and `compozy session outline <id> -o json`.
 For retained User history migrated from the former home registration, CLI selects `/api/sessions/{session_id}/transcript/search` or

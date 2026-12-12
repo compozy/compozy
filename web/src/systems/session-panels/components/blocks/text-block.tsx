@@ -1,6 +1,9 @@
-import { cn } from "@compozy/ui";
-import { Link2, MessagesSquare } from "@compozy/ui/icons";
+import { Button, cn } from "@compozy/ui";
+import { ArrowRight, Link2, MessagesSquare } from "@compozy/ui/icons";
 import { useRouter } from "@tanstack/react-router";
+import { use } from "react";
+
+import { PanelSectionContext } from "../../contexts/panel-block-context";
 
 import { panelCiteNumber } from "../../lib/panel-feed";
 import { isSameOriginPath } from "../../lib/panel-format";
@@ -52,7 +55,7 @@ export function PanelSpanRun({
   onMention,
   highlight,
 }: PanelSpanRunProps) {
-  const { onOpenSession } = usePanelBlockHost();
+  const { onOpenSession, inspectMember, memberSessionId } = usePanelBlockHost();
   return (
     <span
       className={cn("text-small-body leading-relaxed text-fg [overflow-wrap:anywhere]", className)}
@@ -63,11 +66,15 @@ export function PanelSpanRun({
         switch (span.type) {
           case "mention": {
             const name = (span.name ?? text).replace(/^@/, "");
-            return onMention ? (
+            const member = span.name && memberSessionId?.(name);
+            return onMention || (member && inspectMember) ? (
               <button
                 className="rounded-xxs font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
                 key={key}
-                onClick={() => onMention(name)}
+                onClick={event => {
+                  if (onMention) onMention(name);
+                  else if (member) inspectMember?.(member, event.currentTarget);
+                }}
                 type="button"
               >
                 @{name}
@@ -108,7 +115,10 @@ export function PanelSpanRun({
                 className="mx-0.5 inline-flex items-center gap-1 rounded-xs border border-line px-1.5 py-0.5 text-meta text-fg outline-none transition-colors duration-fast ease-out hover:bg-surface-2 focus-visible:shadow-focus-ring disabled:cursor-default"
                 disabled={!onOpenSession || sessionId === ""}
                 key={key}
-                onClick={() => onOpenSession?.(sessionId)}
+                onClick={event => {
+                  if (inspectMember) inspectMember(sessionId, event.currentTarget);
+                  else onOpenSession?.(sessionId);
+                }}
                 type="button"
               >
                 <MessagesSquare aria-hidden="true" className="size-3 shrink-0 text-subtle" />
@@ -163,14 +173,70 @@ function PanelTabLink({
   );
 }
 
-/** `text`: plain `text` or a run of spans. */
+/** Spans that only navigate: a tab of this panel or a session. */
+function isNavigationSpan(span: PanelSpan): boolean {
+  return span.type === "tab" || span.type === "session";
+}
+
+/** One navigation button of a card: open a tab of this panel or a session. */
+function PanelNavButton({ span }: { span: PanelSpan }) {
+  const { onTabLink, onOpenSession, inspectMember } = usePanelBlockHost();
+  const label = span.text ?? span.name ?? span.id ?? "";
+  const id = span.id ?? span.ref ?? "";
+  const open =
+    span.type === "tab"
+      ? span.id
+        ? onTabLink?.(span.id, span.ref)
+        : undefined
+      : onOpenSession && id
+        ? () => onOpenSession(id)
+        : undefined;
+  return (
+    <Button
+      disabled={!open}
+      onClick={event => {
+        if (span.type === "session" && inspectMember) inspectMember(id, event.currentTarget);
+        else open?.();
+      }}
+      size="xs"
+      type="button"
+      variant="secondary"
+    >
+      <span>{label}</span>
+      <ArrowRight aria-hidden="true" className="size-3" />
+    </Button>
+  );
+}
+
+/**
+ * `text`: plain `text` or a run of spans. Inside a notice card the text is quiet body copy, and
+ * a text of navigation spans only is a row of navigation buttons.
+ */
 export function TextBlock({ block }: { block: PanelBlock }) {
+  const { card } = use(PanelSectionContext);
+  const spans = block.spans ?? [];
+  if (card && spans.length > 0 && spans.every(isNavigationSpan)) {
+    return (
+      <div className="flex flex-wrap items-center gap-2" data-slot="panel-text-block">
+        {spans.map((span, index) => (
+          <PanelNavButton key={spanKey(span, index)} span={span} />
+        ))}
+      </div>
+    );
+  }
   return (
     <p className="m-0" data-slot="panel-text-block" title={block.hint}>
-      {block.spans && block.spans.length > 0 ? (
-        <PanelSpanRun spans={block.spans} />
+      {spans.length > 0 ? (
+        <PanelSpanRun className={card ? "text-muted-foreground" : undefined} spans={spans} />
       ) : (
-        <span className="text-small-body leading-relaxed text-fg">{block.text}</span>
+        <span
+          className={cn(
+            "text-small-body leading-relaxed",
+            card ? "text-muted-foreground" : "text-fg"
+          )}
+        >
+          {block.text}
+        </span>
       )}
     </p>
   );

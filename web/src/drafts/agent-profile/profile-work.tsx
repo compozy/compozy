@@ -12,7 +12,7 @@ function openReport() {
   window.location.assign(protoHref("always-on-reports", "proposal"));
 }
 
-export function FindingsPanel({ data }: { data: ProfileData }) {
+export function AgentFindingsSection({ data }: { data: ProfileData }) {
   if (data.findings.length === 0) return null;
   return (
     <Section count={data.findings.length} label="What it found">

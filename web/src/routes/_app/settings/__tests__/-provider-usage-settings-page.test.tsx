@@ -176,6 +176,23 @@ afterEach(() => {
 });
 
 describe("ProviderUsageSettingsPage", () => {
+  it("Should explain refresh on open without requiring help or changing the interval", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const interval = await screen.findByRole("combobox", { name: "Refresh in the background" });
+    expect(interval).toHaveAccessibleDescription(/checks for stale data/i);
+    expect(screen.getByText(/checks for stale data/i)).toBeVisible();
+    expect(screen.queryByText(/select refresh in the popover/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "About background refresh" }));
+    const hint = await screen.findByText(/select refresh in the popover/i);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(hint).not.toBeInTheDocument());
+    expect(interval).toHaveValue("5m");
+    expect(interval).toHaveAccessibleDescription(/checks for stale data/i);
+  });
+
   it("Should save a provider turned off with the whole config (UT-066)", async () => {
     const user = userEvent.setup();
     renderPage();

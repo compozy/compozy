@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { cn } from "@/lib/utils";
+
 import type { FilesSearchState } from "../hooks/use-files-search";
 import type { FilesSearchOptions } from "../hooks/use-files-search-prefs";
 import { activeFilters, searchNotes, searchSummary } from "../lib/search-summary";
@@ -11,12 +13,17 @@ function Line({
 }: {
   children: ReactNode;
   testId: string;
-  tone?: "muted" | "fg";
+  tone?: "muted" | "fg" | "error";
 }) {
   return (
     <p
+      dir="auto"
       data-testid={testId}
-      className={tone === "fg" ? "text-xs text-fg-2" : "text-xs text-muted-foreground"}
+      className={cn(
+        "text-xs wrap-anywhere text-muted-foreground",
+        tone === "fg" && "font-medium text-fg tabular-nums",
+        tone === "error" && "text-destructive"
+      )}
     >
       {children}
     </p>
@@ -26,7 +33,7 @@ function Line({
 function ProgressLine({ active }: { active: boolean }) {
   return (
     <div className="h-0.5 w-full overflow-hidden" aria-hidden>
-      {active ? <div className="h-full w-1/3 animate-pulse rounded-pill bg-brand" /> : null}
+      {active ? <div className="progress-glint relative h-full w-full bg-brand-tint" /> : null}
     </div>
   );
 }
@@ -54,10 +61,18 @@ export function FilesSearchStatus({
     case "invalid":
       break;
     case "unavailable":
-      body = <Line testId="files-search-unavailable">This worktree is no longer on disk</Line>;
+      body = (
+        <Line testId="files-search-unavailable" tone="error">
+          This worktree is no longer on disk
+        </Line>
+      );
       break;
     case "error":
-      body = <Line testId="files-search-failed">{state.message}</Line>;
+      body = (
+        <Line testId="files-search-failed" tone="error">
+          {state.message}
+        </Line>
+      );
       break;
     case "results": {
       const { response } = state;
@@ -66,7 +81,10 @@ export function FilesSearchStatus({
         body = (
           <>
             <Line testId="files-search-empty" tone="fg">
-              No results for <code className="font-mono">{draft}</code>
+              No results for{" "}
+              <code dir={options.regex ? "ltr" : "auto"} className="font-mono">
+                {draft}
+              </code>
             </Line>
             {filters ? <Line testId="files-search-filters">{filters}</Line> : null}
           </>

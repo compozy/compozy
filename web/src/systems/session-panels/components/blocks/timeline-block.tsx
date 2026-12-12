@@ -7,30 +7,40 @@ import {
   type LaneChartSpan,
   type LaneChartSpanTone,
   PillGroup,
+  Slider,
+  formatDuration,
 } from "@compozy/ui";
 import { ChartBar, Pause, Play, RotateCcw } from "@compozy/ui/icons";
+import { use } from "react";
 
+import { PanelGraphViewContext } from "../../contexts/panel-block-context";
 import type { PanelReplayPreset, usePanelReplay } from "../../hooks/use-panel-replay";
 import { panelTimelineAt, usePanelTimeline } from "../../hooks/use-panel-timeline";
-import { laneSpanTone, panelRefLabel } from "../../lib/panel-format";
+import { laneSpanTone, panelRefLabel, panelShortName } from "../../lib/panel-format";
+import {
+  replayClock,
+  replayConcurrency,
+  replayEntries,
+  timelineEntriesWithIds,
+} from "../../lib/panel-timeline-replay";
+import { laneArcsModel, laneMilestonesModel, panelIsoAt } from "../../lib/panel-viz-adapters";
 import type { PanelBlock, PanelMark, PanelSpan } from "../../types";
 import { PanelMemberAvatar } from "./panel-member-avatar";
+import { PanelVizHelp } from "./panel-viz-parts";
+import { TimelineInspector } from "./timeline-inspector";
 
 const LEGEND_LABELS: Record<LaneChartSpanTone, string> = {
-  running: "Working",
-  waiting: "Waiting",
-  attention: "Needs you",
-  failed: "Failed",
+  running: "Active",
   done: "Done",
+  attention: "Needs you",
+  waiting: "Waiting",
+  failed: "Failed",
 };
 
-const LEGEND_ORDER: readonly LaneChartSpanTone[] = [
-  "running",
-  "waiting",
-  "attention",
-  "failed",
-  "done",
-];
+/** The prototype key: these three always show, so the swatches read the same in every state. */
+const LEGEND_CORE: readonly LaneChartSpanTone[] = ["running", "done", "attention"];
+/** Extra tones show only when a span uses them. */
+const LEGEND_EXTRA: readonly LaneChartSpanTone[] = ["waiting", "failed"];
 
 // "" is no preset: the cursor sits between them and no segment reads as active.
 const POSITION_ITEMS: { value: PanelReplayPreset | ""; label: string }[] = [
@@ -39,41 +49,54 @@ const POSITION_ITEMS: { value: PanelReplayPreset | ""; label: string }[] = [
   { value: "live", label: "Live" },
 ];
 
-/** Block times are Unix milliseconds; the chart reads ISO 8601. */
-function isoAt(ms: number | undefined): string | null {
-  if (typeof ms !== "number" || !Number.isFinite(ms)) return null;
-  const date = new Date(ms);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
 function chartSpans(spans: readonly PanelSpan[]): LaneChartSpan[] {
   const out: LaneChartSpan[] = [];
-  spans.forEach((span, index) => {
-    const from = isoAt(span.from);
-    const to = isoAt(span.to ?? span.from);
+  const keyed = timelineEntriesWithIds(spans, span => [
+    "turn",
+    span.lane,
+    span.from,
+    span.ref,
+    span.label ?? span.text,
+  ]);
+  keyed.forEach(({ entry: span, id }) => {
+    const from = panelIsoAt(span.from);
+    const to = panelIsoAt(span.to ?? span.from);
     if (!span.lane || !from || !to) return;
+    const tone = laneSpanTone(span.tone);
     out.push({
-      id: span.id ?? `${span.lane}-${index}`,
+      id,
       lane: span.lane,
       from,
       to,
-      tone: laneSpanTone(span.tone),
-      label: span.text,
+      tone,
+      // Running work is still going, so its bar runs to the live edge whatever its `to` says.
+      open: tone === "running",
+      label: span.label ?? span.text,
+      note: span.detail,
     });
   });
   return out;
 }
 
+function markTone(tone: string | undefined): LaneChartMark["tone"] {
+  const span = laneSpanTone(tone);
+  if (span === "attention") return "attention";
+  if (span === "failed") return "failed";
+  return undefined;
+}
+
 function chartMarks(marks: readonly PanelMark[]): LaneChartMark[] {
   const out: LaneChartMark[] = [];
-  marks.forEach((mark, index) => {
-    const at = isoAt(mark.at);
+  const keyed = timelineEntriesWithIds(marks, mark => ["mark", mark.lane, mark.ref, mark.at]);
+  keyed.forEach(({ entry: mark, id }) => {
+    const at = panelIsoAt(mark.at);
     if (!at) return;
     out.push({
-      id: `${mark.lane}-${mark.ref}-${index}`,
+      id,
       lane: mark.lane,
       at,
-      label: panelRefLabel(mark.ref),
+      label: mark.label || panelRefLabel(mark.ref),
+      tone: markTone(mark.tone),
     });
   });
   return out;
@@ -81,18 +104,8 @@ function chartMarks(marks: readonly PanelMark[]): LaneChartMark[] {
 
 function legendFor(spans: readonly LaneChartSpan[]): LaneChartLegendItem[] {
   const present = new Set(spans.map(span => span.tone));
-  return LEGEND_ORDER.filter(tone => present.has(tone)).map(tone => ({
-    tone,
-    label: LEGEND_LABELS[tone],
-  }));
-}
-
-function formatCursor(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+  const tones = [...LEGEND_CORE, ...LEGEND_EXTRA.filter(tone => present.has(tone))];
+  return tones.map(tone => ({ tone, label: LEGEND_LABELS[tone] }));
 }
 
 function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> }) {
@@ -133,81 +146,228 @@ function ReplayControls({ replay }: { replay: ReturnType<typeof usePanelReplay> 
   );
 }
 
-function ReplayPosition({
-  replay,
+function TimelinePlayback({
+  timeline,
+  spans,
   cursorMs,
+  historical,
 }: {
-  replay: ReturnType<typeof usePanelReplay>;
+  timeline: ReturnType<typeof usePanelTimeline>;
+  spans: readonly LaneChartSpan[];
   cursorMs: number;
+  historical: boolean;
 }) {
+  const { range, replay } = timeline;
+  if (!range) return null;
+  const { from, to } = range;
+  const { active, peak, points } = replayConcurrency(spans, from, cursorMs);
+  const x = (at: number) => ((at - from) / (to - from)) * 1000;
+  const y = (value: number) => 36 - (value / Math.max(1, peak)) * 32;
+  const trace = [
+    "M0 36",
+    ...points.map(point => `H${x(point.at)}V${y(point.active)}`),
+    `H${x(cursorMs)}`,
+  ].join(" ");
+  const presets = historical
+    ? POSITION_ITEMS.map(item => (item.value === "live" ? { ...item, label: "End" } : item))
+    : POSITION_ITEMS;
   return (
-    <>
-      <PillGroup
-        aria-label="Replay position preset"
-        items={POSITION_ITEMS}
-        onChange={next => {
-          if (next !== "") replay.selectPreset(next);
-        }}
-        size="sm"
-        value={replay.activePreset ?? ""}
-      />
-      {replay.activePreset !== "live" ? (
-        <span className="shrink-0 text-micro text-subtle tabular-nums">
-          {formatCursor(cursorMs)}
+    <section aria-label="Activity replay" className="flex min-w-0 flex-col gap-2.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-meta tabular-nums">
+        <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+          <strong className="text-base font-medium text-brand-strong">{active}</strong>
+          <span className="text-fg">active</span>
+          <span className="text-muted-foreground">· Peak {peak}</span>
+          <span className="text-micro text-subtle">· Visible lanes in this window</span>
+        </div>
+        <span className="font-mono text-micro text-muted-foreground">
+          {replayClock(cursorMs)} · {formatDuration(cursorMs - from)} / {formatDuration(to - from)}
         </span>
+      </div>
+      <div className="px-1.5">
+        <svg
+          className="block h-9 w-full overflow-visible text-brand-strong"
+          role="img"
+          aria-label={`Concurrent spans on visible lanes in this window: ${active} active, peak ${peak}`}
+          viewBox="0 0 1000 36"
+          preserveAspectRatio="none"
+        >
+          {[250, 500, 750].map(at => (
+            <path
+              key={at}
+              d={`M${at} 0V36`}
+              className="stroke-line"
+              vectorEffect="non-scaling-stroke"
+              strokeDasharray="2 3"
+            />
+          ))}
+          <path d={`${trace}V36Z`} fill="currentColor" fillOpacity={0.12} />
+          <path
+            d={trace}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
+          />
+          <path
+            d={`M${x(cursorMs)} 0V36`}
+            stroke="currentColor"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <Slider<number>
+          aria-label="Replay position"
+          className="-mx-1.5 data-horizontal:w-[calc(100%+0.75rem)] [&_[data-slot=slider-range]]:bg-brand-strong/85 [&_[data-slot=slider-thumb]]:border-brand-strong"
+          getAriaValueText={() => replayClock(cursorMs)}
+          min={0}
+          max={100}
+          value={Math.round(replay.ratio * 100)}
+          onValueChange={next => replay.scrubTo(next / 100)}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <div className="flex items-center gap-1">
+          <ReplayControls replay={replay} />
+        </div>
+        <PillGroup
+          aria-label="Replay position preset"
+          items={presets}
+          onChange={next => {
+            if (next !== "") replay.selectPreset(next);
+          }}
+          size="sm"
+          value={replay.activePreset ?? ""}
+        />
+      </div>
+    </section>
+  );
+}
+
+function timelinePresentation(block: PanelBlock, paired: boolean): "empty" | "turns" | "chart" {
+  if (block.playhead == null && !block.lanes?.length) return "empty";
+  if (!paired || !block.replay || block.type !== "timeline") return "chart";
+  if (block.arcs?.length || block.milestones?.length) return "chart";
+  if (block.playhead == null && !block.spans?.length && !block.marks?.length && !block.window) {
+    return "empty";
+  }
+  return "turns";
+}
+
+function timelineAxisCaption(block: PanelBlock, marks: readonly LaneChartMark[], cursorMs: number) {
+  if (block.type === "lanes") {
+    const count = block.lanes?.length ?? 0;
+    return `${count} ${count === 1 ? "lane" : "lanes"}`;
+  }
+  const visible = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
+  return `${visible} ${visible === 1 ? "mark" : "marks"}`;
+}
+
+/**
+ * One lane chart over a `timeline` or `lanes` block, with an operator-driven replay cursor when
+ * the block asks for `replay` (US-023 AC-1, AC-2). Each new cursor position goes to the program as
+ * a `replay` event, so other blocks can show the state at that time. `lanes` adds cross-lane arcs
+ * and milestones.
+ */
+function PanelLaneChart({ block }: { block: PanelBlock }) {
+  const paired = use(PanelGraphViewContext) !== null;
+  const timeline = usePanelTimeline(block);
+  const { range, initialRatio, replay } = timeline;
+  const presentation = timelinePresentation(block, paired);
+  if (!range || presentation === "empty") {
+    return <Empty icon={ChartBar} size="compact" title="No activity yet." />;
+  }
+
+  const lanes = block.lanes ?? [];
+  const known = new Set(lanes.map(lane => lane.id));
+  const spans = chartSpans(block.spans ?? []).filter(span => known.has(span.lane));
+  const marks = chartMarks(block.marks ?? []).filter(mark => known.has(mark.lane));
+  const replayable = block.replay === true;
+  const cursor = replayable ? replay.ratio : initialRatio;
+  const cursorMs = panelTimelineAt(range, cursor);
+  const historical = !!block.window && block.window.last < block.window.total;
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      {replayable ? (
+        <TimelinePlayback
+          timeline={timeline}
+          spans={spans}
+          cursorMs={cursorMs}
+          historical={historical}
+        />
       ) : null}
-    </>
+      {presentation === "turns" ? (
+        <TimelineInspector
+          lanes={lanes}
+          entries={replayEntries(spans, marks, range.from, cursorMs)}
+          range={range}
+          cursorMs={cursorMs}
+          onSeek={historical ? replay.jumpToHistory : replay.scrubTo}
+        />
+      ) : (
+        <LaneChart
+          arcs={laneArcsModel(block)}
+          axisCaption={timelineAxisCaption(block, marks, cursorMs)}
+          cursor={cursor}
+          lanes={lanes.map(lane => ({
+            id: lane.id,
+            title: lane.title,
+            shortTitle: panelShortName(lane),
+            subtitle: lane.subtitle,
+            leading: <PanelMemberAvatar name={lane.title} size={22} />,
+          }))}
+          legend={legendFor(spans)}
+          marks={marks}
+          milestones={laneMilestonesModel(block)}
+          range={{ from: new Date(range.from).toISOString(), to: new Date(range.to).toISOString() }}
+          spans={spans}
+        />
+      )}
+    </div>
+  );
+}
+
+/** `timeline`: one lane per entry over a time axis, with spans and marks. */
+export function TimelineBlock({ block }: { block: PanelBlock }) {
+  return (
+    <div
+      className="min-w-0"
+      data-replay={block.replay === true ? "true" : undefined}
+      data-slot="panel-timeline-block"
+    >
+      <PanelLaneChart
+        key={block.window && block.window.last < block.window.total ? block.window.first : "latest"}
+        block={block}
+      />
+    </div>
   );
 }
 
 /**
- * `timeline`: one lane per entry over a time axis, with spans, marks and, when the block asks for
- * `replay`, an operator-driven replay cursor (US-023 AC-1, AC-2). Each new cursor position goes to
- * the program as a `replay` event, so other blocks can show the state at that time.
+ * `lanes`: the parallel timeline of `_uiux.md` S3.3, framed under its title, with handoff and
+ * send-back arcs between lanes and milestone marks.
  */
-export function TimelineBlock({ block }: { block: PanelBlock }) {
-  const { range, initialRatio, replay } = usePanelTimeline(block);
-  const lanes = block.lanes ?? [];
-  if (!range || lanes.length === 0) {
-    return (
-      <div data-slot="panel-timeline-block">
-        <Empty icon={ChartBar} size="compact" title="No activity yet." />
-      </div>
-    );
-  }
-
-  const spans = chartSpans(block.spans ?? []);
-  const marks = chartMarks(block.marks ?? []);
-  const replayable = block.replay === true;
-  const cursor = replayable ? replay.ratio : initialRatio;
-  const cursorMs = panelTimelineAt(range, cursor);
-  const visibleMarks = marks.filter(mark => Date.parse(mark.at) <= cursorMs).length;
-
+export function LanesBlock({ block }: { block: PanelBlock }) {
   return (
-    <div
-      className="min-w-0"
-      data-replay={replayable ? "true" : undefined}
-      data-slot="panel-timeline-block"
+    <section
+      aria-label={block.title || "Parallel timeline"}
+      className="flex min-w-0 flex-col gap-3"
+      data-replay={block.replay === true ? "true" : undefined}
+      data-slot="panel-lanes-block"
     >
-      <LaneChart
-        axisCaption={`${visibleMarks} ${visibleMarks === 1 ? "mark" : "marks"}`}
-        cursor={cursor}
-        lanes={lanes.map(lane => ({
-          id: lane.id,
-          title: lane.title,
-          leading: <PanelMemberAvatar name={lane.title} size={22} />,
-        }))}
-        legend={legendFor(spans)}
-        marks={marks}
-        onCursorChange={replayable ? replay.scrubTo : undefined}
-        range={{ from: new Date(range.from).toISOString(), to: new Date(range.to).toISOString() }}
-        scrubberLabel="Replay position"
-        scrubberLeading={replayable ? <ReplayControls replay={replay} /> : undefined}
-        scrubberTrailing={
-          replayable ? <ReplayPosition cursorMs={cursorMs} replay={replay} /> : undefined
-        }
-        spans={spans}
-      />
-    </div>
+      {block.title || block.subtitle ? (
+        <div className="flex items-center gap-1">
+          {block.title ? (
+            <h3 className="m-0 text-meta font-medium text-muted-foreground">{block.title}</h3>
+          ) : null}
+          <PanelVizHelp block={block} />
+        </div>
+      ) : null}
+      {block.summary ? (
+        <p className="m-0 text-small-body leading-relaxed text-muted-foreground">{block.summary}</p>
+      ) : null}
+      <div className="rounded-lg border border-line-soft bg-canvas-soft p-3.5">
+        <PanelLaneChart block={block} />
+      </div>
+    </section>
   );
 }

@@ -1,9 +1,8 @@
-import { useEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import {
   Background,
   BackgroundVariant,
   ReactFlow,
-  useReactFlow,
   type Connection,
   type EdgeChange,
   type EdgeTypes,
@@ -17,12 +16,11 @@ import "@xyflow/react/style.css";
 
 import { useThemePreference } from "@/systems/theme";
 
+import { useLoopEditorViewport } from "../../hooks/use-loop-editor-viewport";
 import type { EditorEdge, EditorNode } from "../../lib/codec";
 import {
-  EDITOR_NODE_HEIGHT,
-  EDITOR_NODE_WIDTH,
+  EDITOR_MIN_READABLE_ZOOM,
   LOOP_EDITOR_FIT_VIEW_OPTIONS,
-  editorNodeHeight,
 } from "../../lib/loop-editor-layout";
 import { buildDisplayEdges, LOOP_EDITOR_EDGE_TYPE } from "../../lib/loop-editor-route-edges";
 import type { LoopEditorConnectionDrop } from "../../lib/loop-editor-types";
@@ -96,9 +94,8 @@ export function LoopEditorCanvas({
   readOnly,
   loopDefaultEnvironment,
 }: LoopEditorCanvasProps) {
-  const { getZoom, screenToFlowPosition, setCenter } = useReactFlow();
+  const { centeredPosition } = useLoopEditorViewport(nodes, selectedNodeId, revealSeq);
   const { resolvedTheme } = useThemePreference();
-  const lastHandledSeq = useRef(0);
   const displayNodes = nodes.map(node => ({
     ...node,
     data: { ...node.data, loopDefaultEnvironment, readOnly, focused: node.id === selectedNodeId },
@@ -108,11 +105,6 @@ export function LoopEditorCanvas({
     readOnly,
     onDelete: edgeId => onEdgesChange([{ id: edgeId, type: "remove" }]),
   });
-
-  const centeredPosition = (point: { x: number; y: number }) => {
-    const flowPoint = screenToFlowPosition(point);
-    return { x: flowPoint.x - EDITOR_NODE_WIDTH / 2, y: flowPoint.y - EDITOR_NODE_HEIGHT / 2 };
-  };
 
   const handleConnectEnd: OnConnectEnd = (event, connectionState) => {
     if (readOnly || !onConnectDropped) return;
@@ -132,20 +124,6 @@ export function LoopEditorCanvas({
     if (!(event.target instanceof Element) || !event.target.classList.contains(PANE_CLASS)) return;
     onQuickAdd(centeredPosition({ x: event.clientX, y: event.clientY }));
   };
-
-  useEffect(() => {
-    if (revealSeq === 0 || !selectedNodeId) return;
-    if (revealSeq <= lastHandledSeq.current) return;
-    const node = nodes.find(entry => entry.id === selectedNodeId);
-    if (!node) return;
-    lastHandledSeq.current = revealSeq;
-    void setCenter(
-      node.position.x + EDITOR_NODE_WIDTH / 2,
-
-      node.position.y + editorNodeHeight(node) / 2,
-      { duration: 200, zoom: getZoom() }
-    );
-  }, [getZoom, nodes, revealSeq, selectedNodeId, setCenter]);
 
   return (
     <ReactFlow
@@ -170,7 +148,7 @@ export function LoopEditorCanvas({
       fitView
       fitViewOptions={LOOP_EDITOR_FIT_VIEW_OPTIONS}
       elevateEdgesOnSelect={false}
-      minZoom={0.4}
+      minZoom={EDITOR_MIN_READABLE_ZOOM}
       maxZoom={1.6}
       proOptions={{ hideAttribution: true }}
       data-testid="loop-editor-canvas"

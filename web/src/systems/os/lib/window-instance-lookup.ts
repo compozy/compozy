@@ -31,7 +31,7 @@ function matchesQuery(win: OsWindow, query: WindowInstanceQuery): boolean {
  * from the daemon's map serialization, so this order survives focus changes —
  * which is what a repeatable "cycle through instances" gesture needs.
  */
-export function windowInstancesFor(
+function windowInstancesFor(
   windows: Readonly<Record<string, OsWindow>>,
   query: WindowInstanceQuery
 ): OsWindow[] {
@@ -49,19 +49,16 @@ export function mruWindowInstance(
   focusOrder: readonly string[],
   query: WindowInstanceQuery
 ): OsWindow | null {
-  const instances = windowInstancesFor(windows, query);
-  if (instances.length === 0) return null;
-  let best = instances[0] as OsWindow;
-  let bestRank = Number.POSITIVE_INFINITY;
-  for (const instance of instances) {
-    const index = focusOrder.indexOf(instance.id);
-    const rank = index < 0 ? Number.POSITIVE_INFINITY : index;
-    if (rank < bestRank) {
-      best = instance;
-      bestRank = rank;
-    }
+  for (const id of focusOrder) {
+    const win = windows[id];
+    if (win && matchesQuery(win, query)) return win;
   }
-  return best;
+  // Unvisited instances follow the same ID order as cycling, even with stale focus entries.
+  let first: OsWindow | null = null;
+  for (const win of Object.values(windows)) {
+    if (matchesQuery(win, query) && (!first || win.id.localeCompare(first.id) < 0)) first = win;
+  }
+  return first;
 }
 
 /**
@@ -75,23 +72,38 @@ export function activationTarget(
   focusedId: string | null,
   query: WindowInstanceQuery
 ): OsWindow | null {
+  const focused = focusedId === null ? undefined : windows[focusedId];
+  if (!focused || !matchesQuery(focused, query))
+    return mruWindowInstance(windows, focusOrder, query);
   const instances = windowInstancesFor(windows, query);
-  if (instances.length === 0) return null;
-  const focusedIndex = instances.findIndex(instance => instance.id === focusedId);
-  if (focusedIndex < 0) return mruWindowInstance(windows, focusOrder, query);
+  const focusedIndex = instances.indexOf(focused);
   return instances[(focusedIndex + 1) % instances.length] ?? null;
 }
 
 /** Dock aggregation (ADR-010 §3): an app lights while any instance is live. */
 export type OsAppRunState = "closed" | "open" | "focused";
 
+// The dock and its menus read the same immutable window projection. Focus
+// can change independently, so only membership belongs to the projection.
+const openApps = new WeakMap<Readonly<Record<string, OsWindow>>, ReadonlySet<OsAppId>>();
+
+export function hasWindowForApp(
+  windows: Readonly<Record<string, OsWindow>>,
+  app: OsAppId
+): boolean {
+  let apps = openApps.get(windows);
+  if (!apps) {
+    apps = new Set(Object.values(windows).map(win => win.app));
+    openApps.set(windows, apps);
+  }
+  return apps.has(app);
+}
+
 export function appRunState(
   windows: Readonly<Record<string, OsWindow>>,
   focusedId: string | null,
   app: OsAppId
 ): OsAppRunState {
-  const instances = windowInstancesFor(windows, { app });
-  if (instances.length === 0) return "closed";
-  if (instances.some(instance => instance.id === focusedId)) return "focused";
-  return "open";
+  if (focusedId !== null && windows[focusedId]?.app === app) return "focused";
+  return hasWindowForApp(windows, app) ? "open" : "closed";
 }

@@ -113,12 +113,12 @@ function MarkdownPreview({ root, path, text, onOpenFile }: Omit<FileTextPreviewP
   const scope = useMarkdownLinkScope(root, path, onOpenFile);
   return (
     <div
-      className="min-h-0 flex-1 overflow-auto bg-canvas"
+      className="@container/document min-h-0 min-w-0 flex-1 overflow-auto bg-canvas"
       data-testid="file-viewer-markdown-preview"
     >
       <MarkdownLinkScopeContext value={scope}>
         <StreamMarkdown
-          className="mx-auto max-w-3xl px-8 py-6"
+          className="mx-auto max-w-3xl px-3 py-4 @md/document:px-8 @md/document:py-6"
           components={PREVIEW_COMPONENTS}
           localLinkComponent={PreviewLocalLink}
           linkBase={dirname(path)}
@@ -156,10 +156,10 @@ export function FileTextPreview({ kind, root, path, text, onOpenFile }: FileText
     case "mermaid":
       return (
         <div
-          className="min-h-0 flex-1 overflow-auto bg-canvas"
+          className="@container/document min-h-0 min-w-0 flex-1 overflow-auto bg-canvas"
           data-testid="file-viewer-mermaid-preview"
         >
-          <StreamMarkdown className="px-8 py-6">{`\`\`\`mermaid\n${text}\n\`\`\``}</StreamMarkdown>
+          <StreamMarkdown className="px-3 py-4 @md/document:px-8 @md/document:py-6">{`\`\`\`mermaid\n${text}\n\`\`\``}</StreamMarkdown>
         </div>
       );
     case "html":

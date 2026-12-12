@@ -119,7 +119,10 @@ function LoopConfigureForm({
         onClose={model.busy ? undefined : () => onOpenChange(false)}
       />
 
-      <EntityDialogBody className="flex flex-col" data-testid="loop-configure-body">
+      <EntityDialogBody
+        className="@container/configure flex flex-col"
+        data-testid="loop-configure-body"
+      >
         <Alert data-testid="loop-configure-structural-note" variant="neutral">
           <AlertDescription>Steps, inputs, and the goal stay fixed here.</AlertDescription>
           <AlertActions>

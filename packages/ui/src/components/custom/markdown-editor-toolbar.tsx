@@ -115,7 +115,7 @@ function LinkControl({ editor, active }: { editor: Editor | null; active: boolea
       >
         <Link2 aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72">
+      <PopoverContent align="start" className="w-72 max-w-[calc(100dvw-2rem)]">
         <form className="flex items-center gap-1.5" onSubmit={apply}>
           <Input
             aria-invalid={invalid}
@@ -165,7 +165,7 @@ export function MarkdownEditorToolbar({
   return (
     <div
       aria-label={label}
-      className="flex items-center gap-0.5 border-b border-line-soft px-1.5 py-1"
+      className="flex min-w-0 flex-wrap items-center gap-0.5 border-b border-line-soft px-1.5 py-1"
       data-slot="markdown-editor-toolbar"
       role="toolbar"
     >

@@ -44,7 +44,7 @@ export function OsPaletteSessionChips({
       <div
         role="group"
         aria-label="Session state"
-        className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5"
+        className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5"
       >
         {PALETTE_SESSION_FILTER_LIST.map(filter => {
           const count = counts?.[filter.id];
@@ -64,7 +64,7 @@ export function OsPaletteSessionChips({
               }}
             >
               {filter.label}
-              <span className="tabular-nums text-faint">{count}</span>
+              <span className="tabular-nums text-subtle">{count}</span>
             </Pill>
           );
         })}

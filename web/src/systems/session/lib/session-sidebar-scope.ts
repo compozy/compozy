@@ -8,6 +8,11 @@ import {
   type SessionListSort,
 } from "./session-list-preferences";
 import { normalizeSessionBoardDrawerWidth } from "./session-board-drawer-width";
+import {
+  DEFAULT_SESSION_LIST_FILTERS,
+  normalizedSessionListFilters,
+  type SessionListFilterState,
+} from "./session-list-filter";
 import { normalizeSessionSidebarWidth } from "./session-sidebar-width";
 
 /** The session window body: the list + transcript, or the sessions board. */
@@ -42,6 +47,19 @@ export interface SessionThreadFoldSet extends SessionFoldSet {
   hasFoldedByDefault?: (id: string) => boolean;
   /** A search narrows the list: a server-searched thread's child rows are matches to show. */
   filtering?: boolean;
+  /**
+   * Present while a Filter facet narrows the list: a thread led by a context row (a parent shown
+   * only for its matches) opens on them, so only a fold by hand closes it.
+   */
+  hasContext?: (id: string) => boolean;
+  /**
+   * A filtered list: subagent rows are the list's matches, so they fold with their thread, except
+   * the one on screen. The archive keeps them out of the fold: it lists only a subagent whose parent
+   * is not archived, and that parent's subagent list hides archived rows.
+   */
+  foldsSubagents?: boolean;
+  /** The row key of the session on screen: a folded subagent thread keeps this one row. */
+  current?: string;
 }
 
 /**
@@ -59,7 +77,10 @@ export interface SessionSubagentFolds extends SessionFoldSet {
 export interface SessionSidebarScopeState {
   /** The rail is open until the operator closes it in this window. */
   open: boolean;
-  /** Child sessions start unfolded; a fold is remembered per root session id. */
+  /**
+   * Child sessions start unfolded on the active list and folded in the archive; a fold is
+   * remembered per root session id (`false` keeps a thread open).
+   */
   collapsedThreads: Record<string, boolean>;
   /**
    * Subagent lists start closed; an open one is remembered per parent session
@@ -116,10 +137,11 @@ export interface SessionSidebarScopeState {
    */
   showEmptyProjects: boolean;
   /**
-   * "Show automation runs" (#1355): sessions an automation job or trigger started stay out of
-   * this window's sessions until turned on. Window-only, like the board's filter.
+   * The list's Filter: Type, Agent, Model, Project and Automation runs. Automation runs is the
+   * former "Show automation runs" (#1355), which the board's View options still sets. Window-only,
+   * like the board's filter.
    */
-  showAutomation: boolean;
+  filters: SessionListFilterState;
   /** Collapse all / Expand groups / Expand all, shared by this window's List and Kanban. */
   foldAll: SessionFoldAll;
 }
@@ -140,7 +162,7 @@ export const DEFAULT_SCOPE_STATE: SessionSidebarScopeState = {
   computers: null,
   computerScope: "all",
   showEmptyProjects: false,
-  showAutomation: false,
+  filters: DEFAULT_SESSION_LIST_FILTERS,
   foldAll: null,
 };
 
@@ -185,8 +207,9 @@ export function normalizedScopeState(value: unknown): SessionSidebarScopeState {
     computerScope: normalizedComputerScope(value.computerScope),
     // Absent in blobs written before #1085: the default (off) holds.
     showEmptyProjects: value.showEmptyProjects === true,
-    // Absent in blobs written before #1355: the default (off) holds.
-    showAutomation: value.showAutomation === true,
+    // Blobs written before the Filter stored only `showAutomation` (#1355): it becomes the
+    // Automation runs facet. Absent in blobs written before #1355: the default (off) holds.
+    filters: normalizedSessionListFilters(value.filters, value.showAutomation),
     // Absent in blobs written before #1132: every fold keeps its own flag.
     foldAll: oneOf(SESSION_FOLD_ALLS, value.foldAll),
   };
@@ -308,18 +331,31 @@ export function sessionThreadFolds(input: {
   foldAll: SessionFoldAll;
   /** A search shows what it matches: `foldAll` never hides a matching child. */
   filtering: boolean;
+  /** The Archived shelf: threads start folded until the operator opens one. */
+  archive?: boolean;
+  /** A Filter facet narrows the list: context threads open on their matches. */
+  contextOpen?: boolean;
+  /** The row key of the session on screen, which a subagent fold never hides. */
+  currentRowKey?: string;
 }): { collapsedThreads: SessionThreadFoldSet; subagentThreads: SessionSubagentFolds } {
   const collapsed = new Set(input.collapsedThreadIds);
   const open = new Set(input.openThreadIds);
   const subagents = new Set(input.subagentThreadIds);
   const foldAll = input.filtering ? null : input.foldAll;
   // Expand groups folds child session lists like Collapse all; only Expand all opens subagents.
-  const foldsThreads = foldAll === "collapsed" || foldAll === "groups";
+  // The archive folds them until a fold choice says otherwise.
+  const foldsThreads =
+    foldAll === "collapsed" ||
+    foldAll === "groups" ||
+    (foldAll === null && input.archive === true && !input.filtering);
   return {
     collapsedThreads: {
       has: id => collapsed.has(id) || (foldsThreads && !open.has(id)),
       hasFoldedByDefault: id => collapsed.has(id) || (!open.has(id) && foldAll !== "expanded"),
       filtering: input.filtering,
+      ...(input.contextOpen ? { hasContext: (id: string) => collapsed.has(id) } : {}),
+      ...(input.contextOpen ? { foldsSubagents: true } : {}),
+      ...(input.currentRowKey ? { current: input.currentRowKey } : {}),
     },
     subagentThreads: {
       has: id => subagents.has(id),

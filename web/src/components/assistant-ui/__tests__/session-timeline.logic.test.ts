@@ -1972,6 +1972,15 @@ describe("session timeline sent messages", () => {
     expect(sent.toolPart?.id).toBe("tool-2");
   });
 
+  it("Should project replicated send updates once and retain the settled result", () => {
+    const rows = deriveSessionRows([
+      sessionPrompt(2),
+      sessionMessagePart("sm-1", "tool-call-2", { state: "running" }),
+      sessionMessagePart("sm-1", "tool-call-2", { state: "done" }),
+    ]);
+    expect(rows).toMatchObject([{ kind: "session-message", part: { data: { state: "done" } } }]);
+  });
+
   it("UT-065: Should keep a failed call inside its card instead of a failed tool row", () => {
     const rows = deriveSessionRows([
       sessionPrompt(1, { isError: true, result: { error: "Message chain limit reached." } }),

@@ -39,6 +39,55 @@ import (
 )
 
 func TestManagerInputClearObservability(t *testing.T) {
+	t.Run("Should release only queued subagent results when clearing during dispatch", func(t *testing.T) {
+		t.Parallel()
+		database := openManagerInputQueueStore(t)
+		h := newHarness(t, WithSessionInputQueueStore(database))
+		registerManagerInputQueueWorkspace(t, database, h)
+		parent := createSession(t, h)
+		registerManagerInputQueueSession(t, database, h, parent)
+		t.Cleanup(func() { reportSessionStop(t, h, parent.ID) })
+		service, db, _ := newSubagentTestService(t)
+		h.manager.SetSubagentService(service)
+		for _, id := range []string{"dispatching-wake", "queued-wake"} {
+			db.rows[id] = store.SessionSubagent{
+				ID: id, ParentSessionID: parent.ID, Status: store.SubagentStatusCompleted,
+				Delivery: store.SubagentDeliveryClaimed, WakeMessageID: new(id),
+			}
+			db.wakes[id] = store.SessionSubagentWake{
+				WakeMessageID: id, ParentSessionID: parent.ID, State: store.SubagentWakeStateOpen,
+			}
+			metadata := fmt.Sprintf(`{"kind":"subagent_wake","reason":"subagent_settled","subagent_ids":[%q]}`, id)
+			if _, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+				ID: "input-" + id, OwnerKind: store.SessionInputOwnerSynthetic, SessionID: parent.ID,
+				MessageID: id, TurnID: "turn-" + id, Text: "wake", QueueCap: 3, Now: h.manager.now(),
+				SyntheticPrompt: &store.SessionInputSyntheticPrompt{
+					RunID: id, Delivery: store.SessionInputDeliveryAfterTurn, Metadata: json.RawMessage(metadata),
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if id == "dispatching-wake" {
+				if _, ok, err := h.manager.inputQueue.ClaimNext(t.Context(), parent.ID); err != nil || !ok {
+					t.Fatal(ok, err)
+				}
+				if err := service.OnWakeDispatched(t.Context(), parent.ID, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		result, err := h.manager.ClearPendingInputs(t.Context(), parent.ID,
+			PromptCaller{Kind: "human", ID: "operator", Source: "test"})
+		if err != nil || result.ClearedCount != 1 || len(result.Inputs) != 2 {
+			t.Fatal(result, err)
+		}
+		if db.rows["dispatching-wake"].Delivery != store.SubagentDeliveryClaimed ||
+			db.wakes["dispatching-wake"].State != store.SubagentWakeStateDispatched ||
+			db.rows["queued-wake"].Delivery != store.SubagentDeliveryPending ||
+			db.wakes["queued-wake"].State != store.SubagentWakeStateCanceled {
+			t.Fatal(db.rows, db.wakes)
+		}
+	})
 	for _, tc := range []struct {
 		name      string
 		fail      bool
@@ -160,8 +209,8 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		})
 	})
 
-	// Invariant: persisted stopped queues remain readable without acquiring a runtime;
-	// prompt mutations still require a promptable session. Owner: session manager queue suite.
+	// Invariant: stopped queues can be read and canceled without acquiring a runtime;
+	// replacement still requires a promptable session. Owner: session manager queue suite.
 	t.Run("Should read a stopped session queue without making it promptable", func(t *testing.T) {
 		t.Parallel()
 		database := openManagerInputQueueStore(t)
@@ -178,6 +227,19 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		}
 		if _, active := h.manager.Get(sess.ID); active {
 			t.Fatal("queue read rebound the stopped runtime")
+		}
+		entry, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "queued-while-stopped", SessionID: sess.ID, Text: "leave queued", QueueCap: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		canceled, err := h.manager.CancelQueuedPrompt(t.Context(), sess.ID, entry.ID)
+		if err != nil || canceled.Status != store.SessionPromptResultStatusCanceled {
+			t.Fatalf("stopped queue cancellation = %+v, %v", canceled, err)
+		}
+		if _, active := h.manager.Get(sess.ID); active {
+			t.Fatal("queue cancellation rebound the stopped runtime")
 		}
 		if _, err := h.manager.ReplacePendingInput(
 			t.Context(), sess.ID, "missing", ReplacePendingInputOpts{Text: "replacement"},
@@ -266,9 +328,17 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := h.manager.ClearPendingInputs(t.Context(), sess.ID, PromptCaller{
-			Kind: "human", ID: "operator", Source: "test",
-		})
+		caller := PromptCaller{Kind: "human", ID: "operator", Source: "test"}
+		eventCount := len(readStoredEvents(t, sess))
+		if _, err := h.manager.ClearPendingInputs(t.Context(), sess.ID, caller, "old-id"); !errors.Is(
+			err, store.ErrSessionInputQueueChanged,
+		) {
+			t.Fatalf("stale clear = %v", err)
+		}
+		if after := len(readStoredEvents(t, sess)); after != eventCount {
+			t.Fatalf("stale clear emitted events: before %d, after %d", eventCount, after)
+		}
+		result, err := h.manager.ClearPendingInputs(t.Context(), sess.ID, caller, "clear-me")
 		if err != nil || result.ClearedCount != 1 {
 			t.Fatalf("ClearPendingInputs() = %#v, %v", result, err)
 		}
@@ -373,6 +443,98 @@ func TestManagerBusyInputQueue(t *testing.T) {
 		}
 		if calls := managerPromptCalls(h); len(calls) != 1 {
 			t.Fatalf("prompt dispatch count = %d, want one", len(calls))
+		}
+	})
+	t.Run("Should keep concurrent dispatches behind the claimed head until prompt setup finishes", func(t *testing.T) {
+		t.Parallel()
+		database := openManagerInputQueueStore(t)
+		claimed := make(chan struct{}, 2)
+		resume := make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		defer release()
+		queueStore := &drainQueueClaimStore{GlobalDB: database, claimed: claimed, resume: resume}
+		h := newHarness(t, WithSessionInputQueueStore(queueStore))
+		registerManagerInputQueueWorkspace(t, database, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, database, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		for i, id := range []string{"first", "second"} {
+			if _, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+				ID: id, SessionID: sess.ID, Text: id, QueueCap: 2, Now: time.Unix(1700000000+int64(i), 0),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		submitCtx, cancelSubmit := context.WithCancel(t.Context())
+		defer cancelSubmit()
+		h.manager.startTrackedPromptTask(func() {
+			h.manager.startNextQueuedInputPromptWithContext(submitCtx, sess.ID)
+		})
+		select {
+		case <-claimed:
+		case <-ctx.Done():
+			t.Fatal("head never claimed")
+		}
+		cancelSubmit()
+		joined := make(chan struct{})
+		h.manager.startTrackedPromptTask(func() {
+			defer close(joined)
+			h.manager.startNextQueuedInputPrompt(sess.ID)
+		})
+		select {
+		case <-joined:
+		case <-claimed:
+			t.Fatal("claimed the second prompt before the first began")
+		case <-ctx.Done():
+			t.Fatal("concurrent selection blocked on prompt setup")
+		}
+		release()
+		waitForCondition(t, "both queued turns", func() bool { return len(managerPromptCalls(h)) == 2 })
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if calls := managerPromptCalls(h); len(calls) != 2 || !promptRequestEndsWith(calls[0].Message, "first") ||
+			!promptRequestEndsWith(calls[1].Message, "second") {
+			t.Fatalf("provider prompts out of order: %+v", calls)
+		}
+	})
+	t.Run("Should dispatch a joined kick after a request recovers a selector panic", func(t *testing.T) {
+		t.Parallel()
+		database := openManagerInputQueueStore(t)
+		queueStore := &queuePeekDisagreementStore{GlobalDB: database}
+		h := newHarness(t, WithSessionInputQueueStore(queueStore))
+		registerManagerInputQueueWorkspace(t, database, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, database, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+		injected := errors.New("interrupted queue peek")
+		queueStore.onFirstPeek = func() {
+			h.manager.startNextQueuedInputPrompt(sess.ID)
+			panic(injected)
+		}
+		if _, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "pending", SessionID: sess.ID, Text: "send once", QueueCap: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		func() {
+			defer func() {
+				if got := recover(); got != injected {
+					t.Fatalf("recovered %v, want the original peek panic", got)
+				}
+			}()
+			h.manager.startNextQueuedInputPrompt(sess.ID)
+		}()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if calls := managerPromptCalls(h); len(calls) != 1 || !promptRequestEndsWith(calls[0].Message, "send once") {
+			t.Fatalf("joined kick dispatched %d times", len(calls))
 		}
 	})
 	t.Run("Should bound retries and keep re-kicking until a disagreeing queue settles", func(t *testing.T) {
@@ -3874,6 +4036,59 @@ func TestManagerPendingInputPromotionReplay(t *testing.T) {
 	t.Parallel()
 
 	t.Run(
+		"Should promote component output unchanged exactly once and preserve whitespace on replay",
+		func(t *testing.T) {
+			t.Parallel()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(t, WithSessionInputQueueStore(db))
+			registerManagerInputQueueWorkspace(t, db, h)
+			sess := createSession(t, h)
+			registerManagerInputQueueSession(t, db, h, sess)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+			source, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+				ID: "component", SessionID: sess.ID, Text: "  component output  ", QueueCap: 2,
+				Origin: json.RawMessage(`{"kind":"component","provenance":"component:ext.example"}`),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			queue := h.manager.inputQueue
+			if _, _, err := queue.Replace(t.Context(), sess.ID, source.ID, "edited", "message", "edit", nil,
+				inputqueue.MentionAdmission{}); !errors.Is(err, store.ErrSessionInputAgentAuthored) {
+				t.Fatalf("component edit = %v", err)
+			}
+			promote := func(id, key, text string) (store.SessionInputQueueEntry, bool, error) {
+				return queue.PromoteToSteer(t.Context(), sess.ID, id, text, "turn", "message", key, nil,
+					inputqueue.MentionAdmission{HumanIngress: true})
+			}
+			first, created, err := promote(source.ID, "promote", source.Text)
+			if err != nil || !created || first.Text != "  component output  " ||
+				string(first.Origin) != string(source.Origin) {
+				t.Fatal(first, created, err)
+			}
+			replay, created, err := promote(source.ID, "promote", source.Text)
+			if err != nil || created || replay.ID != first.ID {
+				t.Fatal(replay, created, err)
+			}
+			if _, _, err := promote(source.ID, "promote", strings.TrimSpace(source.Text)); !errors.Is(
+				err, store.ErrSessionInputMutationConflict,
+			) {
+				t.Fatalf("changed replay = %v", err)
+			}
+			if _, _, err := promote(
+				first.ID,
+				"again",
+				source.Text,
+			); !errors.Is(
+				err,
+				store.ErrSessionInputQueueEntryNotQueued,
+			) {
+				t.Fatalf("re-promoting a steer = %v", err)
+			}
+		},
+	)
+
+	t.Run(
 		"Should replay promotion after the replacement turn starts without interrupting it again",
 		func(t *testing.T) {
 			t.Parallel()
@@ -4292,6 +4507,7 @@ func (s *drainQueueClaimStore) ClaimSelectedSessionInput(
 type queuePeekDisagreementStore struct {
 	*globaldb.GlobalDB
 	disagreements int32
+	onFirstPeek   func()
 	peeks         atomic.Int32
 }
 
@@ -4300,8 +4516,15 @@ func (s *queuePeekDisagreementStore) PeekNextSessionInput(
 	sessionID string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID)
-	if err != nil || !found || s.peeks.Add(1) > s.disagreements {
+	if err != nil || !found {
 		return entry, found, err
+	}
+	peek := s.peeks.Add(1)
+	if peek == 1 && s.onFirstPeek != nil {
+		s.onFirstPeek()
+	}
+	if peek > s.disagreements {
+		return entry, found, nil
 	}
 	return store.SessionInputQueueEntry{ID: "ghost", SessionID: sessionID}, true, nil
 }
@@ -4626,6 +4849,46 @@ func (d *steeringTestDriver) Steer(
 }
 
 func TestManagerLiveSteerDelivery(t *testing.T) {
+	t.Run("Should retain the delivery marker without publishing an invalid sender", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		entry := store.SessionInputQueueEntry{
+			ID: "steer", SessionID: sess.ID, TargetTurnID: "turn", MessageID: "message", Text: "guidance",
+			Mode: store.SessionInputQueueModeSteer, SteerDelivery: store.SteerDeliveryPendingInjection,
+			Origin: json.RawMessage(`{"kind":"session","session_id":"unverified"}`),
+		}
+		h.manager.emitSteerMarker(t.Context(), sess, &entry)
+		marker := requireTranscriptMarker(t, h.manager, sess.ID, transcript.MarkerPromptSteered)
+		if _, ok := marker.Evidence["origin"]; ok || marker.Evidence["message_id"] != entry.MessageID ||
+			marker.Evidence["authored_text"] != entry.Text {
+			t.Fatalf("steer evidence = %+v", marker.Evidence)
+		}
+	})
+	t.Run("Should preserve the sender on pending and superseded peer guidance", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		entry := store.SessionInputQueueEntry{
+			ID: "steer", SessionID: sess.ID, TargetTurnID: "turn", MessageID: "message", Text: "guidance",
+			Mode: store.SessionInputQueueModeSteer, SteerDelivery: store.SteerDeliveryPendingInjection,
+			Origin: json.RawMessage(`{"kind":"session","session_id":"sender","workspace_id":"ws","hop":1}`),
+		}
+		h.manager.emitSteerMarker(t.Context(), sess, &entry)
+		entry.SupersededBy = "newer"
+		if err := h.manager.recordSteerSupersession(t.Context(), sess, &entry); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{transcript.MarkerPromptSteered, transcript.MarkerPromptSuperseded} {
+			marker := requireTranscriptMarker(t, h.manager, sess.ID, kind)
+			origin, ok := marker.Evidence["origin"].(map[string]any)
+			if !ok || origin["kind"] != "session" || origin["session_id"] != "sender" {
+				t.Fatalf("%s sender = %#v", kind, marker.Evidence["origin"])
+			}
+		}
+	})
 	t.Parallel()
 	t.Run("Should kill and rebind before dispatching fallback steer ahead of queued input", func(t *testing.T) {
 		t.Parallel()
@@ -5132,6 +5395,24 @@ func TestSubagentCanceledErrorPrecedence(t *testing.T) {
 // UT-003 UT-005: identical bound origins survive direct and queued delivery.
 func TestManagerPromptOriginDelivery(t *testing.T) {
 	t.Parallel()
+	t.Run("Should project coalesced monitor and child wake kinds from their durable metadata", func(t *testing.T) {
+		t.Parallel()
+		prompt := &store.SessionInputSyntheticPrompt{
+			Metadata: json.RawMessage(`{"kind":"monitor","reason":"monitor_completed"}`), CoalesceKey: "monitors",
+			CoalescedMessageIDs: []string{"second"},
+		}
+		entry := store.SessionInputQueueEntry{OwnerKind: store.SessionInputOwnerSynthetic, SyntheticPrompt: prompt}
+		pending := pendingInputFromStore(&entry)
+		if pending.SyntheticKind != "monitor" || pending.CoalescedWakes != 2 || len(pending.Origin) != 0 {
+			t.Fatalf("pending monitors: %+v", pending)
+		}
+		entry.SyntheticPrompt = &store.SessionInputSyntheticPrompt{
+			Metadata: json.RawMessage(`{"child_session_id":"child","reason":"completed"}`),
+		}
+		if got := pendingInputFromStore(&entry); got.SyntheticKind != "session_child" || got.CoalescedWakes != 0 {
+			t.Fatalf("pending child: %+v", got)
+		}
+	})
 	for _, mode := range []BusyInputMode{"", BusyInputModeQueue, BusyInputModeInterrupt, BusyInputModeSteer} {
 		t.Run("Should preserve origin through "+string(mode)+" delivery", func(t *testing.T) {
 			t.Parallel()

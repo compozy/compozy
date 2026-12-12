@@ -162,6 +162,7 @@ func cloneRunHistoryWaits(waits []NodeWaitIntent) []NodeWaitIntent {
 		copied.ClaimedAt = cloneRunHistoryTime(wait.ClaimedAt)
 		copied.Expect = cloneRawMessage(wait.Expect)
 		copied.AheadPayload = cloneRawMessage(wait.AheadPayload)
+		copied.MonitorSpec = cloneRawMessage(wait.MonitorSpec)
 		cloned = append(cloned, copied)
 	}
 	return cloned

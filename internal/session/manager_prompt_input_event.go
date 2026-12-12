@@ -173,7 +173,7 @@ func (m *Manager) recordInactivePromptInputEvent(
 	if err != nil {
 		return false, err
 	}
-	persistedEventID, err := promptInputEventID(eventID)
+	persistedEventID, err := promptEventID(eventID)
 	if err != nil {
 		return false, err
 	}
@@ -197,13 +197,13 @@ func (m *Manager) recordInactivePromptInputEvent(
 	return true, nil
 }
 
-func promptInputEventID(eventID string) (string, error) {
+func promptEventID(eventID string) (string, error) {
 	if normalized := strings.TrimSpace(eventID); normalized != "" {
 		return normalized, nil
 	}
 	generatedID, err := store.NewID("ev")
 	if err != nil {
-		return "", fmt.Errorf("session: generate prompt input event id: %w", err)
+		return "", fmt.Errorf("session: generate prompt event id: %w", err)
 	}
 	return generatedID, nil
 }

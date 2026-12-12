@@ -46,7 +46,7 @@ func inputUIMessageMetadata(event acp.AgentEvent) json.RawMessage {
 	turnID := strings.TrimSpace(event.TurnID)
 	messageID := event.MessageIDValue()
 	goal := event.GoalPromptMeta()
-	origin := event.PromptOrigin()
+	origin := event.PromptOrigin().DisplayOrigin()
 	invocations := inputUISkillInvocations(event.SkillInvocations())
 	mentions := inputUIMentions(event.Mentions())
 	attachments := event.Attachments()
@@ -164,7 +164,7 @@ func inputUISynthetic(meta *acp.PromptSyntheticMeta) *inputUISyntheticMeta {
 		return nil
 	}
 	result := &inputUISyntheticMeta{
-		Kind: normalized.Kind, WakeEventID: normalized.WakeEventID,
+		Kind: normalized.InputKind(), WakeEventID: normalized.WakeEventID,
 		ChildSessionID: normalized.ChildSessionID, ChildWorkspaceID: normalized.ChildWorkspaceID,
 		ChildAgentName: normalized.ChildAgentName, Reason: normalized.Reason,
 		ReplyTruncated: normalized.ReplyTruncated, Hop: normalized.Hop,

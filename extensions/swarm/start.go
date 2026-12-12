@@ -44,10 +44,13 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	if err := validateStart(in); err != nil {
 		return startResult{}, err
 	}
-	unlock := p.lockIntent("start\x00" + c.workspace + "\x00" + c.caller.SessionID)
+	unlock, err := p.intents.lock(ctx, "start\x00"+c.workspace+"\x00"+c.caller.SessionID)
+	if err != nil {
+		return startResult{}, err
+	}
 	defer unlock()
 	var intent startIntent
-	err := c.db.write(ctx, func(tx *sql.Tx) error {
+	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
 		intent, err = reserveStart(ctx, tx, c, in)
 		return err
@@ -58,14 +61,20 @@ func (p *provider) start(ctx context.Context, c call, in startInput) (startResul
 	if err := annotateLead(ctx, c, intent); err != nil {
 		return startResult{}, err
 	}
+	baseline, err := readUsageBaseline(ctx, c, c.caller.SessionID)
+	if err != nil {
+		return startResult{}, err
+	}
 	if err := c.db.write(ctx, func(tx *sql.Tx) error {
-		return openSwarm(ctx, tx, intent.SwarmID, c.caller.SessionID)
+		return openSwarm(ctx, tx, intent.SwarmID, c.caller.SessionID, baseline)
 	}); err != nil {
 		return startResult{}, err
 	}
 	intent.State = stateOpen
 	return intent.startResult, nil
 }
+
+const maxObjectiveBytes = 8 * 1024
 
 func validateStart(in startInput) error {
 	if err := requireRequestID(in.RequestID); err != nil {
@@ -74,8 +83,8 @@ func validateStart(in startInput) error {
 	if strings.TrimSpace(in.Objective) == "" {
 		return invalid("objective", "provide the operator objective")
 	}
-	if len(in.Objective) > 8*1024 {
-		return tooLarge("objective", "bytes", 8*1024, len(in.Objective))
+	if len(in.Objective) > maxObjectiveBytes {
+		return tooLarge("objective", "bytes", maxObjectiveBytes, len(in.Objective))
 	}
 	if utf8.RuneCountInString(in.Title) > 80 {
 		return invalid("title", "use up to 80 characters")
@@ -204,7 +213,7 @@ func annotateLead(ctx context.Context, c call, intent startIntent) error {
 	return errors.Join(err, cleanupErr)
 }
 
-func openSwarm(ctx context.Context, tx *sql.Tx, id, leadSession string) error {
+func openSwarm(ctx context.Context, tx *sql.Tx, id, leadSession string, baseline usageBaseline) error {
 	opened, err := tx.ExecContext(ctx, "UPDATE swarms SET state = 'open' WHERE id = ? AND state = 'starting'", id)
 	if err != nil {
 		return err
@@ -213,8 +222,9 @@ func openSwarm(ctx context.Context, tx *sql.Tx, id, leadSession string) error {
 	if err != nil || count == 0 {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO members (swarm_id, name, kind, session_id, state)
-		VALUES (?, 'lead', 'lead', ?, 'live')`, id, leadSession)
+	_, err = tx.ExecContext(ctx, `INSERT INTO members (swarm_id, name, kind, session_id, state,
+		usage_baseline_tokens, usage_baseline_cost, usage_baseline_currency)
+		VALUES (?, 'lead', 'lead', ?, 'live', ?, ?, ?)`, id, leadSession, baseline.tokens, baseline.cost, baseline.currency)
 	if err != nil {
 		return err
 	}

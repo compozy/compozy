@@ -126,25 +126,26 @@ export function MCPSettingsPage({ mcpAuthTarget }: { mcpAuthTarget?: MCPAuthNoti
     >
       <div className="flex flex-col gap-3">
         <ListingToolbar data-testid="settings-page-mcp-toolbar">
-          <ListingToolbar.Leading>
+          <ListingToolbar.Leading className="min-w-0 flex-wrap">
             <MCPScopeSelector page={page} />
-            <ListingToolbar.Search
-              aria-label="Search MCP servers"
-              data-testid="settings-page-mcp-search"
-              kbd={null}
-              onChange={page.setQuery}
-              placeholder="Search servers"
-              value={page.query}
-            />
+            <div className="flex min-w-0 grow basis-search-input items-center gap-2">
+              <ListingToolbar.Search
+                aria-label="Search MCP servers"
+                containerClassName="grow"
+                data-testid="settings-page-mcp-search"
+                kbd={null}
+                onChange={page.setQuery}
+                placeholder="Search servers"
+                value={page.query}
+              />
+              <HelpTip className="shrink-0" label="About MCP servers">
+                CompozyOS servers work in every session. Servers you add are edited in place; for
+                servers an extension adds, your edits are saved on top of the extension. Your coding
+                agents also load their own servers; those are listed under each agent and stay as
+                they are.
+              </HelpTip>
+            </div>
           </ListingToolbar.Leading>
-          <ListingToolbar.Trailing>
-            <HelpTip label="About MCP servers">
-              CompozyOS servers work in every session. Servers you add are edited in place; for
-              servers an extension adds, your edits are saved on top of the extension. Your coding
-              agents also load their own servers; those are listed under each agent and stay as they
-              are.
-            </HelpTip>
-          </ListingToolbar.Trailing>
         </ListingToolbar>
         <MCPServersManagementBody management={page} />
       </div>
@@ -161,11 +162,20 @@ function MCPScopeSelector({ page }: { page: MCPPageModel }) {
   const personalLabel = page.profile === "default" ? "Personal" : `Profile · ${page.profile}`;
   const firstWorkspace = page.workspaces[0];
   return (
-    <div className="flex flex-wrap items-center gap-2.5" data-testid="settings-page-mcp-scope">
+    <div
+      className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5"
+      data-testid="settings-page-mcp-scope"
+    >
       <PillGroup<MCPScopeLane>
         aria-label="Show servers for"
         items={[
-          { value: "user", label: personalLabel, testId: "settings-page-mcp-scope-user" },
+          {
+            value: "user",
+            label: (
+              <bdi className="leading-normal wrap-anywhere whitespace-normal">{personalLabel}</bdi>
+            ),
+            testId: "settings-page-mcp-scope-user",
+          },
           {
             value: "workspace",
             label: "Project",
@@ -182,7 +192,7 @@ function MCPScopeSelector({ page }: { page: MCPPageModel }) {
       {lane === "workspace" ? (
         <NativeSelect
           aria-label="Project"
-          className="w-56"
+          className="w-56 max-w-full"
           data-testid="settings-page-mcp-workspace"
           onChange={event => page.selectWorkspace(event.target.value || null)}
           value={page.workspaceId ?? ""}

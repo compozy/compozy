@@ -33,7 +33,10 @@ export function LoopConfigurePending({ name, onClose }: LoopConfigurePendingProp
   return (
     <>
       <LoopConfigureHeader name={name} onClose={onClose} />
-      <EntityDialogBody className="flex flex-col" data-testid="loop-configure-loading">
+      <EntityDialogBody
+        className="@container/configure flex flex-col"
+        data-testid="loop-configure-loading"
+      >
         <SkeletonRegion className="flex flex-col" label="Loading settings">
           <Alert role="none" variant="neutral">
             <AlertDescription>Steps, inputs, and the goal stay fixed here.</AlertDescription>
@@ -58,7 +61,7 @@ export function LoopConfigurePending({ name, onClose }: LoopConfigurePendingProp
           </FormSection>
           <LoopWorktreeSectionSkeleton />
           <FormSection title="Limits">
-            <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-3 @md/configure:grid-cols-2">
               {placeholderSlots("limit", 6).map(slot => (
                 <div className="flex flex-col gap-1.5" key={slot.id}>
                   <SkeletonText className="w-28 text-form-label" />

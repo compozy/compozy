@@ -202,9 +202,11 @@ func (m *Manager) dispatchSpawnWakeForTurn(ctx context.Context, info *Info, badg
 		m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "self_wake", nil)
 		return
 	}
+	if event.Automatic {
+		completedTurnID = event.completedTurnID
+	}
 	if event.Reason == SpawnWakeReasonCompleted &&
-		(!event.Automatic || event.completedTurnID == completedTurnID) &&
-		m.creatorAwaitsChildReply(ctx, creatorSessionID, event.ChildSessionID, completedTurnID) {
+		m.creatorReplyCoversTurn(ctx, creatorSessionID, event.ChildSessionID, completedTurnID) {
 		if err := m.recordChildWakeCoverage(ctx, creatorSessionID, event); err != nil {
 			m.releaseSpawnWakeEvent(event.WakeEventID)
 			m.logSpawnWakeSuppressed(ctx, creatorSessionID, event, "delivery_failed", err)

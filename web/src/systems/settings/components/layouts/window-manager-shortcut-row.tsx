@@ -69,7 +69,7 @@ function ShortcutBindingCell({
         aria-label={`${row.title} shortcut`}
         className={cn(
           "inline-flex min-h-control-compact shrink-0 items-center rounded-pill px-2.5",
-          "bg-surface-2 transition-colors duration-base ease-out hover:bg-selected",
+          "bg-surface-2 transition-colors duration-base ease-out hover:bg-selected motion-reduce:transition-none",
           "focus-visible:outline-none focus-visible:shadow-focus-ring",
           "disabled:cursor-not-allowed disabled:opacity-60",
           // Listening for keys: the focus ring says the recorder has the keyboard.
@@ -85,7 +85,7 @@ function ShortcutBindingCell({
       {row.retired ? (
         <>
           <RowFlag kind="retired">retired</RowFlag>
-          <p className="text-form-hint text-muted-foreground">
+          <p className="max-w-64 text-form-hint wrap-anywhere whitespace-normal text-muted-foreground">
             This action was retired with tabs and splits, so the shortcut does nothing. Remove it.
           </p>
         </>
@@ -93,11 +93,15 @@ function ShortcutBindingCell({
       {row.dormantReason !== null ? (
         <>
           <RowFlag kind="dormant">dormant</RowFlag>
-          <p className="text-form-hint text-muted-foreground">{row.dormantReason}</p>
+          <p className="max-w-64 text-form-hint wrap-anywhere whitespace-normal text-muted-foreground">
+            {row.dormantReason}
+          </p>
         </>
       ) : null}
       {row.shadowedReason !== null ? (
-        <p className="text-form-hint text-warning">{row.shadowedReason}</p>
+        <p className="max-w-64 text-form-hint wrap-anywhere whitespace-normal text-warning">
+          {row.shadowedReason}
+        </p>
       ) : null}
     </div>
   );
@@ -124,7 +128,7 @@ function ShortcutActions({
     <div className="inline-flex items-center gap-0.5">
       <Button
         aria-label={`Add an alternate shortcut for ${row.title}`}
-        className={cn(row.retired && "invisible")}
+        className={cn("pointer-coarse:size-10", row.retired && "invisible")}
         disabled={busy || row.retired}
         size="icon-xs"
         type="button"
@@ -139,7 +143,7 @@ function ShortcutActions({
             ? `Remove the retired shortcut for ${row.title}`
             : `Reset ${row.title} to its default shortcut`
         }
-        className={cn(!row.overridden && "invisible")}
+        className={cn("pointer-coarse:size-10", !row.overridden && "invisible")}
         data-testid={`shortcut-reset-${row.commandId}`}
         disabled={!row.overridden || busy}
         size="icon-xs"
@@ -177,7 +181,9 @@ export function WindowManagerShortcutRow({
         data-testid={`window-manager-shortcut-${row.commandId}`}
       >
         <TableCell className="py-2 align-top">
-          <span className="block truncate text-small-body text-fg">{row.title}</span>
+          <span className="block min-w-32 max-w-64 wrap-anywhere whitespace-normal text-small-body text-fg">
+            {row.title}
+          </span>
           <MonoId className="mt-0.5 block text-faint" value={row.commandId} preserveCase />
         </TableCell>
 
@@ -191,13 +197,13 @@ export function WindowManagerShortcutRow({
           <ShortcutSource row={row} />
         </TableCell>
 
-        <TableCell className="py-2 text-right align-top">
+        <TableCell className="py-2 text-end align-top">
           <ShortcutActions busy={busy} onRecord={onRecord} onReset={onReset} row={row} />
         </TableCell>
       </TableRow>
       {notice ? (
         <TableRow className="hover:bg-transparent">
-          <TableCell className="pt-0 pb-3" colSpan={5}>
+          <TableCell className="pt-0 pb-3 wrap-anywhere whitespace-normal" colSpan={5}>
             {notice}
           </TableCell>
         </TableRow>

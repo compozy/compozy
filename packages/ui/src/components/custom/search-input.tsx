@@ -64,12 +64,15 @@ function SearchInput({
       data-slot="search-input"
       data-disabled={disabled ? "true" : undefined}
       className={cn(
-        "flex h-search min-h-0 min-w-search-input shrink-0 items-center gap-1.5 rounded-md border border-line bg-canvas px-2 text-eyebrow leading-none text-fg transition-colors hover:border-line-strong focus-within:border-line-strong focus-within:shadow-focus-ring",
-        "data-[disabled=true]:cursor-not-allowed data-[disabled=true]:border-line-soft data-[disabled=true]:bg-canvas data-[disabled=true]:text-disabled data-[disabled=true]:opacity-100",
+        "group/search flex h-search min-h-0 min-w-search-input shrink-0 items-center gap-1.5 rounded-md border border-line bg-canvas px-2 text-eyebrow leading-none text-fg transition-colors duration-fast ease-out hover:border-line-strong has-[input:focus-visible]:border-line-strong has-[input:focus-visible]:shadow-focus-ring has-[input[aria-invalid=true]]:border-destructive",
+        "data-[disabled=true]:cursor-not-allowed data-[disabled=true]:border-line-soft data-[disabled=true]:bg-sunken data-[disabled=true]:text-disabled data-[disabled=true]:opacity-100",
         containerClassName
       )}
     >
-      <SearchIcon aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+      <SearchIcon
+        aria-hidden="true"
+        className="size-3 shrink-0 text-subtle group-focus-within/search:text-fg group-data-disabled/search:text-disabled"
+      />
       <input
         type="search"
         data-slot="search-input-control"
@@ -83,7 +86,7 @@ function SearchInput({
         disabled={disabled}
         readOnly={readOnly}
         className={cn(
-          "h-full min-h-0 w-0 min-w-0 flex-1 bg-transparent py-0 text-eyebrow leading-none text-fg outline-none placeholder:text-subtle disabled:cursor-not-allowed [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none",
+          "h-full min-h-0 w-0 min-w-0 flex-1 bg-transparent py-0 text-eyebrow leading-none text-fg outline-none placeholder:text-subtle disabled:cursor-not-allowed disabled:text-disabled disabled:placeholder:text-disabled [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none",
           className
         )}
         {...props}

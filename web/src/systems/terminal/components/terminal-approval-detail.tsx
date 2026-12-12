@@ -31,9 +31,11 @@ function TerminalOpenApprovalDetail({
     <div className="flex items-start gap-2" data-testid="terminal-open-approval-detail">
       <SquareTerminal aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-warning" />
       <div className="flex min-w-0 flex-col gap-1.5">
-        {detail.title ? <span className="text-form-input text-fg">Open {detail.title}</span> : null}
+        {detail.title ? (
+          <span className="text-form-input wrap-anywhere text-fg">Open {detail.title}</span>
+        ) : null}
         {detail.cwd || detail.shell ? (
-          <span className="flex items-center gap-1.25 font-mono text-eyebrow text-subtle">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.25 wrap-anywhere font-mono text-eyebrow text-subtle">
             {detail.cwd ? (
               <>
                 <Folder aria-hidden="true" className="size-3" />
@@ -77,7 +79,7 @@ function TerminalExecApprovalDetail({
         wrapLines
       />
       {detail.cwd || detail.terminalId ? (
-        <span className="flex items-center gap-1.25 font-mono text-eyebrow text-subtle">
+        <span className="flex min-w-0 flex-wrap items-center gap-1.25 wrap-anywhere font-mono text-eyebrow text-subtle">
           {detail.cwd ? (
             <>
               <Folder aria-hidden="true" className="size-3" />

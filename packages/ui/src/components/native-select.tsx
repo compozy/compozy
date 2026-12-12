@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { ChevronDownIcon } from "../icons";
 import { cn } from "../lib/utils";
+import { inputStyles } from "./input-styles";
 
 type NativeSelectProps = Omit<React.ComponentProps<"select">, "size"> & {
   size?: "sm" | "default";
@@ -11,7 +12,7 @@ function NativeSelect({ className, size = "default", ...props }: NativeSelectPro
   return (
     <div
       className={cn(
-        "group/native-select relative w-fit has-[select:disabled]:opacity-50",
+        "group/native-select relative w-fit has-[select:disabled]:cursor-not-allowed",
         className
       )}
       data-slot="native-select-wrapper"
@@ -20,11 +21,14 @@ function NativeSelect({ className, size = "default", ...props }: NativeSelectPro
       <select
         data-slot="native-select"
         data-size={size}
-        className="h-input w-full min-w-0 appearance-none rounded-md border border-line bg-canvas py-0 hover:border-line-strong pr-9 pl-3 text-small-body text-fg transition-colors outline-none select-none selection:bg-brand-tint-strong selection:text-fg placeholder:text-subtle focus-visible:outline-none focus-visible:border-line-strong focus-visible:shadow-focus-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-line-soft disabled:bg-sunken disabled:text-disabled disabled:opacity-100 aria-invalid:border-destructive aria-invalid:shadow-none data-[size=sm]:h-control-compact data-[size=sm]:rounded-md data-[size=sm]:pr-8 data-[size=sm]:pl-2.5"
+        className={cn(
+          inputStyles,
+          "h-input appearance-none py-0 pr-9 pl-3 text-small-body select-none disabled:pointer-events-none data-[size=sm]:h-control-compact data-[size=sm]:pr-8 data-[size=sm]:pl-2.5"
+        )}
         {...props}
       />
       <ChevronDownIcon
-        className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-subtle select-none"
+        className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-subtle select-none group-has-[select:focus-visible]/native-select:text-fg group-has-[select:disabled]/native-select:text-disabled"
         aria-hidden="true"
         data-slot="native-select-icon"
       />

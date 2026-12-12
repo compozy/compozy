@@ -38,6 +38,21 @@ func windowManagerWorkspace(c *gin.Context) windowmanager.WorkspaceID {
 	return windowmanager.WorkspaceID(strings.TrimSpace(c.Param("workspace_id")))
 }
 
+const clientWorkspaceHeader = "X-Compozy-Client-Workspace"
+
+// A browser's attachment belongs to its desktop partition, independently of the data it shows.
+func clientAttachmentWorkspace(c *gin.Context, fallback string) (windowmanager.WorkspaceID, bool) {
+	workspace := strings.TrimSpace(c.GetHeader(clientWorkspaceHeader))
+	supplied := workspace != ""
+	if !supplied {
+		workspace = fallback
+	}
+	if workspace == "" || workspace == userScopeWorkspaceRef {
+		return windowmanager.UserDesktopWorkspaceID, supplied
+	}
+	return windowmanager.WorkspaceID(workspace), supplied
+}
+
 func windowManagerClientID(c *gin.Context) (windowmanager.ClientID, error) {
 	clientID := windowmanager.ClientID(strings.TrimSpace(c.Param("client_id")))
 	if clientID == "" {

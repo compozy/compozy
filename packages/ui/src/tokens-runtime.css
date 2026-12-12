@@ -401,6 +401,15 @@ html:active-view-transition-type(drill-out)::view-transition-new(os-window-body)
   }
 }
 
+/* Opt in for transforms that would still move at zero duration. */
+@custom-variant app-motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:where(html:not([data-reduce-motion="true"]) *) {
+      @slot;
+    }
+  }
+}
+
 /* The host may request reduced motion even when the system preference is off.
    View-transition snapshots belong to the document, outside app containers. */
 html[data-reduce-motion="true"],

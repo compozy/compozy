@@ -307,8 +307,12 @@ func promptSection(
 	filter SkillInjectionFilter,
 ) (string, error) {
 	if filteredProvider, ok := provider.(filteredAgentSessionPromptSectionProvider); ok {
+		var keep func(*skillspkg.Skill) bool
+		if filter != nil {
+			keep = func(skill *skillspkg.Skill) bool { return filter(ctx, skill) }
+		}
 		return filteredProvider.PromptAgentSessionFilteredSection(
-			ctx, startup.SessionID, agent, workspace, filter,
+			ctx, startup.SessionID, agent, workspace, keep,
 		)
 	}
 	if sessionProvider, ok := provider.(agentSessionPromptSectionProvider); ok {

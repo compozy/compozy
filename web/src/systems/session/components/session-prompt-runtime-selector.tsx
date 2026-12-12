@@ -30,7 +30,7 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
       : null);
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
       <span id={labelId} className="sr-only">
         Agent and model for this session
       </span>
@@ -57,7 +57,7 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
           role="status"
           data-testid="session-prompt-runtime-apply-notice"
           className={cn(
-            "truncate text-form-hint",
+            "min-w-0 text-form-hint leading-snug wrap-anywhere",
             runtime.applyNotice.tone === "destructive" ? "text-destructive" : "text-subtle"
           )}
         >
@@ -65,13 +65,20 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
         </p>
       ) : null}
       {runtime.availabilityError ? (
-        <div className="flex min-w-0 items-center gap-1.5" role="status">
-          <p className="truncate text-form-hint text-destructive">{runtime.availabilityError}</p>
+        <div className="flex min-w-0 max-w-full items-center gap-1.5">
+          <div
+            role="region"
+            aria-label="Runtime availability error"
+            tabIndex={0}
+            className="max-h-[4lh] min-w-0 overflow-y-auto overscroll-contain rounded-xs px-1 text-form-hint leading-snug whitespace-pre-wrap wrap-anywhere text-destructive select-text focus-visible:shadow-focus-ring focus-visible:outline-none"
+          >
+            <p role="status">{runtime.availabilityError}</p>
+          </div>
           <Button
             type="button"
             variant="ghost"
             size="xs"
-            className="shrink-0"
+            className="shrink-0 pointer-coarse:min-h-11"
             onClick={runtime.onRetryProviders}
           >
             Retry

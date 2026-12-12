@@ -42,11 +42,11 @@ export function ProviderUsageStatusLine({
       data-status={target.status}
       className={cn("flex min-w-0 flex-col gap-1", className)}
     >
-      <div className="flex min-h-6 min-w-0 items-center gap-2">
+      <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
         {dot && status.tone ? (
           <StatusDot tone={status.tone} variant={status.dotVariant} size="sm" />
         ) : null}
-        <span className="min-w-0 flex-1 text-meta text-pretty text-muted-foreground">
+        <span className="min-w-0 flex-1 basis-36 text-meta text-pretty wrap-anywhere text-fg-2">
           {status.text}
         </span>
         {action ? (
@@ -62,7 +62,9 @@ export function ProviderUsageStatusLine({
           </Button>
         ) : null}
       </div>
-      {status.note ? <p className="text-meta text-subtle">{status.note}</p> : null}
+      {status.note ? (
+        <p className="text-meta wrap-anywhere text-muted-foreground">{status.note}</p>
+      ) : null}
     </div>
   );
 }

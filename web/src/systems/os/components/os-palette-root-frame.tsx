@@ -116,7 +116,7 @@ export function OsPaletteRootFrame({
         {model.ghostTail === null ? null : (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-10.5 flex h-10 items-center text-body"
+            className="pointer-events-none absolute top-0 start-10.5 end-3 flex h-10 items-center overflow-hidden text-body"
             data-testid="os-palette-ghost"
           >
             <span className="invisible whitespace-pre">{model.query}</span>
@@ -126,7 +126,9 @@ export function OsPaletteRootFrame({
       </div>
       <CommandList className={paletteListClass}>
         {view.empty ? (
-          <CommandEmpty data-testid="os-palette-empty">{view.emptyCopy}</CommandEmpty>
+          <CommandEmpty className="px-4 py-8 text-pretty" data-testid="os-palette-empty">
+            {view.emptyCopy}
+          </CommandEmpty>
         ) : null}
         <OsPaletteResults
           fallback={model.fallback}

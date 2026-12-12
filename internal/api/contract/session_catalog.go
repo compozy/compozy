@@ -10,7 +10,7 @@ import (
 type SessionCatalogResponse struct {
 	Sessions []SessionPayload          `json:"sessions"`
 	Page     SessionCatalogPagePayload `json:"page"`
-	// Ancestors provides matching parents outside the ranked page when requested.
+	// Ancestors provides hierarchy context outside the ranked page when requested.
 	Ancestors []SessionPayload `json:"ancestors,omitempty"`
 }
 

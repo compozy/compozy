@@ -78,10 +78,13 @@ export function ProfileIdentityFields(props: ProfileIdentityFieldsProps) {
               onChange={event => props.onNameChange(event.target.value)}
               placeholder="Profile name"
               aria-invalid={nameError !== null}
+              aria-describedby={nameError !== null ? `${testIdPrefix}-name-error` : undefined}
               data-testid={`${testIdPrefix}-name-input`}
             />
           </div>
-          {nameError !== null ? <FieldError>{nameError}</FieldError> : null}
+          {nameError !== null ? (
+            <FieldError id={`${testIdPrefix}-name-error`}>{nameError}</FieldError>
+          ) : null}
         </Field>
       ) : null}
       <SymbolPicker

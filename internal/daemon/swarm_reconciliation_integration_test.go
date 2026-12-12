@@ -5,8 +5,10 @@ package daemon
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,6 +27,7 @@ import (
 const (
 	recoveryWake     = "@api Check the recovered invoice."
 	retryStartPrompt = "Retry the interrupted start"
+	replayedWake     = "New messages from #1"
 )
 
 type swarmRecoveryStatus struct {
@@ -40,8 +43,64 @@ type swarmRecoveryStatus struct {
 func TestDaemonSwarmReconciliation(t *testing.T) {
 	t.Parallel()
 	t.Run("Should recover wake reservations and admission receipts after restart [IT-012]", testSwarmRestartRecovery)
-	t.Run("Should fence lead stops, finish on archive and repair a start [IT-013]", testSwarmLeadRecovery)
+	t.Run("Should fence lead stops, pause on archive and repair a start [IT-013]", testSwarmLeadRecovery)
 	t.Run("Should recover an open swarm after disable and enable [IT-021]", testSwarmDisableRecovery)
+	t.Run("Should reconcile a stored non-default profile before making any profile request", testSwarmProfileRecovery)
+}
+
+func testSwarmProfileRecovery(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h, _ := startSwarmWakeHarness(t, ctx)
+	startIntegrationSwarm(t, ctx, h)
+	var profile contract.Profile
+	if err := h.UDSJSON(ctx, http.MethodPost, "/api/profiles",
+		contract.CreateProfileRequest{Name: "swarm-recovery"}, &profile); err != nil {
+		t.Fatal(err)
+	}
+	runSwarmCLI(t, ctx, h, "extension", "disable", swarm.Name)
+	if err := h.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stageProfileSwarmRecovery(
+		t.Context(),
+		t,
+		h,
+		store.DefaultProfileID,
+		"VACUUM INTO ?",
+		filepath.Join(dir, "swarm.db"),
+	)
+	stageProfileSwarmRecovery(t.Context(), t, h, profile.ID, `INSERT INTO swarms
+		(id, workspace_id, lead_session_id, objective, title, state, request_id,
+		 limit_live_members, helpers_enabled, stall_minutes, created_at)
+		VALUES ('sw_alt_abandoned', ?, 'sess_nonexistent', 'Repair', 'Repair', 'starting',
+		 'alt-abandoned', 8, 1, 5, '2000-01-01T00:00:00.000Z')`, h.WorkspaceID)
+	h.Restart(t)
+	target := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(dir, "swarm.db")), RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", target.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	testutil.Eventually(
+		t,
+		"non-default profile discards an expired start without a profile request",
+		45*time.Second,
+		func() bool {
+			return swarmDBCount(t, db, "SELECT COUNT(*) FROM swarms WHERE id = 'sw_alt_abandoned'") == 0
+		},
+	)
 }
 
 func testSwarmLeadRecovery(t *testing.T) {
@@ -99,6 +158,25 @@ func assertLeadStopRecovery(t *testing.T, ctx context.Context, h *e2etest.Runtim
 	if err := h.HTTPJSON(ctx, http.MethodPost, swarmSessionPath(h, lead)+"/archive?stop=true", nil, nil); err != nil {
 		t.Fatal(err)
 	}
+	db := openSwarmIntegrationDB(t, h)
+	testutil.Eventually(t, "archived lead pauses the swarm", 40*time.Second, func() bool {
+		return swarmDBCount(
+			t,
+			db,
+			"SELECT COUNT(*) FROM swarms WHERE lead_session_id = ? AND state = 'paused' AND pause_cause = 'lead_archived'",
+			lead,
+		) == 1
+	})
+	item, err := h.GetSession(ctx, member)
+	if err != nil || item.ArchivedAt != nil {
+		t.Fatalf("archiving the lead retired its member: %+v, %v", item, err)
+	}
+	if err := h.HTTPJSON(ctx, http.MethodPost, swarmSessionPath(h, lead)+"/unarchive", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	invokeSwarmControl(t, ctx, h, lead, "resume", "{}", &stopped)
+	awaitSwarmState(t, h, lead, "open")
+	invokeSwarmControl(t, ctx, h, lead, "finish", `{"summary":"Reviewed after restoring the lead"}`, &struct{}{})
 	awaitSwarmState(t, h, lead, "finished")
 	assertArchivedSwarmMember(t, ctx, h, member)
 }
@@ -120,16 +198,16 @@ func testSwarmRestartRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	stageAdmittedSwarmWake(t, h, id, post.Seq)
-	stageLostSwarmWake(t, h, id)
+	stagePendingSwarmWake(t, h, id)
 	stageSwarmRecovery(t, h, `INSERT INTO members
 		(swarm_id,name,kind,state,added_by,request_id,request_json)
 		VALUES (?,'missing','member','adding','lead','interrupted','{"brief":"The original interrupted brief"}')`, id)
 	h.Restart(t)
-	waitSwarmUserPrompt(t, ctx, h, lead, "Updates for the lead:")
+	waitSwarmUserPrompt(t, ctx, h, lead, replayedWake)
 	testutil.Eventually(t, "restart settles both wakes and the incomplete add", 40*time.Second, func() bool {
 		return swarmDBCount(t, db, `SELECT COUNT(*) FROM outbox WHERE swarm_id = ? AND
 			((target_name = 'api' AND reason = 'mention' AND state = 'consumed') OR
-			(target_name = 'lead' AND state = 'lost'))`, id) == 2 &&
+			(idempotency_key = 'crash-pending' AND state = 'consumed' AND origin = 'extension'))`, id) == 2 &&
 			swarmDBCount(t, db, "SELECT COUNT(*) FROM members WHERE swarm_id = ? AND state = 'add_failed'", id) == 1
 	})
 	assertSwarmRecoveryFeed(t, ctx, h, lead, member, db, id, feedSize)
@@ -153,10 +231,29 @@ func assertSwarmRecoveryFeed(
 		t.Fatalf("member transcript after recovery = %+v, %v", page, err)
 	}
 	page, err = h.SessionTranscript(ctx, lead)
-	if err != nil || countSwarmPrompts(page, "Updates for the lead:") != 1 ||
+	if err != nil || countSwarmPrompts(page, replayedWake) != 1 ||
 		swarmDBCount(t, db, "SELECT COUNT(*) FROM messages WHERE swarm_id = ? AND seq <= ?", id, feedSize) != feedSize {
 		t.Fatalf("recovery duplicated a notice or damaged the feed: %+v, %v", page, err)
 	}
+	for _, entry := range page.Entries {
+		if entry.Message.Role != transcript.UIRoleUser {
+			continue
+		}
+		var meta struct {
+			MessageID string                     `json:"message_id"`
+			Origin    *contract.PromptOriginMeta `json:"origin"`
+		}
+		if err := json.Unmarshal(entry.Message.Metadata, &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.MessageID == "crash-pending" {
+			if meta.Origin == nil || meta.Origin.Kind != "extension" || meta.Origin.Provenance != "extension:swarm" {
+				t.Fatalf("recovered wake lost the host identity: %+v", meta.Origin)
+			}
+			return
+		}
+	}
+	t.Fatal("missing recovered wake identity")
 }
 
 func testSwarmDisableRecovery(t *testing.T) {
@@ -166,7 +263,7 @@ func testSwarmDisableRecovery(t *testing.T) {
 	lead, member := startIntegrationSwarm(t, ctx, h)
 	id, _ := assertSwarmFeed(t, ctx, h, lead)
 	runSwarmCLI(t, ctx, h, "extension", "disable", swarm.Name)
-	stageLostSwarmWake(t, h, id)
+	stagePendingSwarmWake(t, h, id)
 	var commands contract.SessionCommandsResponse
 	if err := h.HTTPJSON(ctx, http.MethodGet, swarmSessionPath(h, lead)+"/commands", nil, &commands); err != nil {
 		t.Fatal(err)
@@ -179,10 +276,10 @@ func testSwarmDisableRecovery(t *testing.T) {
 	assertDisabledSwarm(t, ctx, h, id, member)
 	runSwarmCLI(t, ctx, h, "extension", "enable", swarm.Name)
 	assertSwarmCommand(t, ctx, h, lead)
-	waitSwarmUserPrompt(t, ctx, h, lead, "Wake to lead: lost")
+	waitSwarmUserPrompt(t, ctx, h, lead, replayedWake)
 	var status swarmRecoveryStatus
 	invokeSwarmControl(t, ctx, h, lead, "status", "{}", &status)
-	if status.State != "open" || status.Wakes.Lost != 1 {
+	if status.State != "open" || status.Wakes.Lost != 0 {
 		t.Fatalf("enabled swarm = %+v", status)
 	}
 	invokeSwarmControl(t, ctx, h, lead, "post", `{"text":"`+recoveryWake+`","request_id":"after-enable"}`, &struct{}{})
@@ -230,17 +327,31 @@ func stageAdmittedSwarmWake(t *testing.T, h *e2etest.RuntimeHarness, id string, 
 		WHERE swarm_id = ? AND name = 'api'`, seq, id)
 }
 
-func stageLostSwarmWake(t *testing.T, h *e2etest.RuntimeHarness, id string) {
+func stagePendingSwarmWake(t *testing.T, h *e2etest.RuntimeHarness, id string) {
 	t.Helper()
 	stageSwarmRecovery(t, h, `INSERT INTO outbox (swarm_id, target_name, first_unread_seq, reason, origin, state,
 		idempotency_key) VALUES (?, 'lead', 1, 'mention', 'invocation', 'pending', 'crash-pending')`, id)
+	stageSwarmRecovery(t, h, `UPDATE members SET outstanding_wake_id =
+		(SELECT id FROM outbox WHERE swarm_id = ? AND idempotency_key = 'crash-pending')
+		WHERE swarm_id = ? AND kind = 'lead'`, id, id)
 }
 
 // Stage the durable cut while the owning provider is offline. The harness uses
 // a disposable profile and the restart path recovers via the real Host API.
 func stageSwarmRecovery(t *testing.T, h *e2etest.RuntimeHarness, query string, args ...any) {
 	t.Helper()
-	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, store.DefaultProfileID)
+	stageProfileSwarmRecovery(t.Context(), t, h, store.DefaultProfileID, query, args...)
+}
+
+func stageProfileSwarmRecovery(
+	ctx context.Context,
+	t *testing.T,
+	h *e2etest.RuntimeHarness,
+	profile, query string,
+	args ...any,
+) {
+	t.Helper()
+	dir, err := h.HomePaths.ExtensionDataPath(swarm.Name, h.WorkspaceID, profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +360,7 @@ func stageSwarmRecovery(t *testing.T, h *e2etest.RuntimeHarness, query string, a
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, writeErr := db.ExecContext(t.Context(), query, args...)
+	_, writeErr := db.ExecContext(ctx, query, args...)
 	closeErr := db.Close()
 	if writeErr != nil || closeErr != nil {
 		t.Fatalf("stage offline fixture: write=%v, close=%v", writeErr, closeErr)

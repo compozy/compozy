@@ -59,11 +59,11 @@ function MonitorRow({
     >
       <StateGlyph size="sm" state={waking ? "running" : "monitoring"} className="mt-0.75" />
       <span className={MONITOR_ROW_TEXT_FRAME}>
-        <span className="line-clamp-2 text-transcript-meta text-pretty text-fg">
+        <span className="line-clamp-2 wrap-anywhere text-transcript-meta text-pretty text-fg">
           {monitor.description}
         </span>
-        <span className="flex min-w-0 items-center gap-1 text-transcript-caption text-muted-foreground">
-          <span className="truncate">{monitorWatchLabel(monitor)}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-transcript-caption text-muted-foreground">
+          <span className="min-w-0 wrap-anywhere">{monitorWatchLabel(monitor)}</span>
           <span aria-hidden="true">·</span>
           {waking ? (
             <span className="shrink-0">Waking the session…</span>
@@ -187,7 +187,11 @@ export function MonitorComposerControl({ onOpenChange, ...body }: MonitorCompose
         <Radar aria-hidden="true" className="size-4" />
         <span className="font-mono text-mono-id tabular-nums">{active}</span>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-80 max-w-[calc(100vw-2rem)] gap-2">
+      <PopoverContent
+        side="top"
+        align="start"
+        className="max-h-[min(28rem,var(--available-height))] w-80 max-w-[calc(100vw-2rem)] gap-2 overflow-y-auto overscroll-contain"
+      >
         <div className="flex items-baseline gap-2 px-0.5">
           <PopoverTitle className="text-transcript-meta font-semibold text-fg-strong">
             Monitoring

@@ -26,6 +26,9 @@ func RenderOutputSegment(segment OutputSegment) string {
 }
 
 func RenderOutputSegments(segments []OutputSegment) string {
+	if len(segments) == 1 {
+		return RenderOutputSegment(segments[0])
+	}
 	var rendered strings.Builder
 	for _, segment := range segments {
 		rendered.WriteString(RenderOutputSegment(segment))
@@ -69,9 +72,17 @@ func validOutputTailSuffix(value string, maximum int) string {
 	if len(value) <= maximum {
 		return value
 	}
-	bytes := []byte(value[len(value)-maximum:])
-	for len(bytes) > 0 && !utf8.Valid(bytes) {
-		bytes = bytes[1:]
+	tail := trimPartialLeadingRune(value[len(value)-maximum:])
+	if !utf8.ValidString(tail) {
+		// Only a one-byte RuneError is malformed. A literal replacement rune belongs in the suffix.
+		for end := len(tail); end > 0; {
+			r, width := utf8.DecodeLastRuneInString(tail[:end])
+			if r == utf8.RuneError && width == 1 {
+				tail = tail[end:]
+				break
+			}
+			end -= width
+		}
 	}
-	return string(bytes)
+	return strings.Clone(tail)
 }

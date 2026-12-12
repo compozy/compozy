@@ -28,9 +28,9 @@ interface SettingsApplyRecordsPanelProps {
   onReload: () => void;
 }
 
-const RECORD_LIST_CLASS = "divide-y divide-line border-y border-line";
+const RECORD_LIST_CLASS = "@container/history divide-y divide-line border-y border-line";
 const RECORD_ROW_CLASS =
-  "grid min-w-0 gap-4 py-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.4fr)]";
+  "grid min-w-0 gap-3 py-3 wrap-anywhere @xl/history:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.4fr)]";
 const SKELETON_RECORDS = ["first", "second", "third"] as const;
 
 const STATUS_TONE: Record<ConfigApplyRecord["status"], PillTone> = {
@@ -150,7 +150,9 @@ function SettingsApplyRecordsPanel({
         {reloadError ? (
           <Alert variant="destructive" data-testid="settings-apply-records-reload-error">
             <AlertCircle className="mt-0.5 size-3 shrink-0" />
-            <AlertDescription className="text-eyebrow">{reloadError}</AlertDescription>
+            <AlertDescription className="text-form-hint wrap-anywhere">
+              {reloadError}
+            </AlertDescription>
           </Alert>
         ) : reloadResult ? (
           <Alert
@@ -158,7 +160,7 @@ function SettingsApplyRecordsPanel({
             data-testid="settings-apply-records-reload-result"
           >
             <CheckCircle2 className="mt-0.5 size-3 shrink-0" />
-            <AlertDescription className="text-eyebrow">
+            <AlertDescription className="text-form-hint wrap-anywhere">
               {reloadResultMessage(reloadResult)}
             </AlertDescription>
           </Alert>
@@ -167,7 +169,9 @@ function SettingsApplyRecordsPanel({
         {error ? (
           <Alert variant="destructive" data-testid="settings-apply-records-error">
             <AlertCircle className="mt-0.5 size-3 shrink-0" />
-            <AlertDescription className="text-eyebrow">{error.message}</AlertDescription>
+            <AlertDescription className="text-form-hint wrap-anywhere">
+              {error.message}
+            </AlertDescription>
           </Alert>
         ) : null}
 
@@ -215,10 +219,10 @@ function SettingsApplyRecordsPanel({
                 <div className="flex min-w-0 flex-col gap-2">
                   <span className="eyebrow text-muted-foreground">Hashes</span>
                   <div className="grid min-w-0 gap-1 font-mono text-mono-id text-muted-foreground">
-                    <span className="min-w-0 truncate">
+                    <span className="min-w-0 wrap-anywhere">
                       desired {shortHash(record.desired_config_hash)}
                     </span>
-                    <span className="min-w-0 truncate">
+                    <span className="min-w-0 wrap-anywhere">
                       active {shortHash(record.active_config_hash)}
                     </span>
                   </div>

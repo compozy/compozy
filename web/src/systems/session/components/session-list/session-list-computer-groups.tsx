@@ -13,12 +13,12 @@ import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../../lib/session-list-computer-filter";
 import type { SessionListGroupSpec } from "../../lib/session-list-groups";
 import { SessionListBadgeContext } from "../../lib/session-list-row-badge";
-import { buildSessionListThreads, threadVisibleOrder } from "../../lib/session-list-threads";
+import { threadVisibleOrder } from "../../lib/session-list-threads";
+import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
 import {
   buildTogetherComputerMap,
   buildTogetherProfileGroups,
   buildTogetherProjectGroups,
-  mergeTogetherFlatRows,
 } from "../../lib/session-list-together";
 import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
@@ -156,6 +156,7 @@ export function SessionListTogetherFlatBody({
   const {
     answeredSources,
     entries,
+    rows: merged,
     initialLoading,
     loadingMore,
     nextToLoad,
@@ -163,12 +164,12 @@ export function SessionListTogetherFlatBody({
     failed,
   } = useSessionListTogetherFlatPages({ sources, scope, view });
 
-  const merged = mergeTogetherFlatRows(entries, view.sort);
   const mergedSessions = merged.map(row => row.session);
   const writable = new Set(sources.flatMap(source => (source.canOperate ? [source.key] : [])));
   const selectable = merged.flatMap(row => (writable.has(row.computerId) ? [row.session] : []));
-  const selectionThreads = buildSessionListThreads(selectable, "");
-  const threads = buildSessionListThreads(mergedSessions, "");
+  const contextInput = { search: view.search ?? "", shelf: view.shelf, filtering: view.filtering };
+  const { threads: selectionThreads } = useSessionListContextThreads(selectable, contextInput);
+  const { threads } = useSessionListContextThreads(mergedSessions, contextInput);
   const groupSelection = use(SessionListGroupSelectionContext);
   usePublishSessionListGroupRows(groupSelection?.rows, "together-flat", {
     rank: "0000",

@@ -6,8 +6,6 @@ import { useState, type ReactNode } from "react";
 import {
   Button,
   DETAIL_INSPECTOR_INLINE_BREAKPOINT,
-  Table,
-  TableBody,
   useInlineLayout,
   type Filter,
 } from "@compozy/ui";
@@ -21,7 +19,7 @@ import {
   type TerminalJournalActions,
   type TerminalJournalState,
 } from "../hooks/use-terminal-journal-context";
-import { TerminalJournalColumns } from "./terminal-journal-columns";
+import { TerminalJournalTableFrame } from "./terminal-journal-columns";
 import { TerminalJournalDetail } from "./terminal-journal-detail";
 import { TerminalJournalEmpty } from "./terminal-journal-empty";
 import { TerminalJournalFooter } from "./terminal-journal-footer";
@@ -236,30 +234,23 @@ function TerminalJournalTable() {
     selectedTerminalId && onOpenTerminal ? () => onOpenTerminal(selectedTerminalId) : undefined;
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <Table aria-label="Command journal" className="table-fixed" overflowX="hidden">
-          <TerminalJournalColumns compact={compact} />
-          <TableBody>
-            {entries.map((entry, index) => {
-              const recordingId = entry.recording;
-              return (
-                <TerminalJournalRow
-                  compact={compact}
-                  entry={entry}
-                  focusStop={selected ? entry.command_id === selected.command_id : index === 0}
-                  key={entry.command_id}
-                  onReplay={
-                    recordingId && onReplay ? () => onReplay(recordingId, entry) : undefined
-                  }
-                  onSelect={() => select(entry.command_id)}
-                  selected={entry.command_id === selectedId}
-                  showOwner={showOwner}
-                />
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+      <TerminalJournalTableFrame compact={compact}>
+        {entries.map((entry, index) => {
+          const recordingId = entry.recording;
+          return (
+            <TerminalJournalRow
+              compact={compact}
+              entry={entry}
+              focusStop={selected ? entry.command_id === selected.command_id : index === 0}
+              key={entry.command_id}
+              onReplay={recordingId && onReplay ? () => onReplay(recordingId, entry) : undefined}
+              onSelect={() => select(entry.command_id)}
+              selected={entry.command_id === selectedId}
+              showOwner={showOwner}
+            />
+          );
+        })}
+      </TerminalJournalTableFrame>
       {selected && !replay ? (
         <TerminalJournalDetail
           entry={selected}

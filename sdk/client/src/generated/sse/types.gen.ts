@@ -607,6 +607,17 @@ export type PanelAction = {
   tool: string;
 };
 
+export type PanelActor = {
+  done: number;
+  id: string;
+  name: string;
+  role?: string;
+  session_id?: string;
+  status: string;
+  step?: string;
+  total: number;
+};
+
 export type PanelAttention = {
   pending?: Array<PanelAttentionItem>;
   unavailable_sessions?: number;
@@ -620,20 +631,38 @@ export type PanelAttentionItem = {
   text?: string;
 };
 
+/**
+ * Fields are selected by type. The stage_track, critical_path, budget_meter, dag, activity_log, lanes, branch_graph, conflict_matrix, findings, checks and run_transit types require a fallback to an existing v1 block. Timing on lanes uses epoch milliseconds. A budget_meter total omitted on the wire is zero.
+ */
 export type PanelBlock = {
   action?: PanelAction | null;
   actions?: Array<PanelAction>;
+  actors?: Array<PanelActor>;
   after?: PanelMedia | null;
+  arcs?: Array<PanelLaneArc>;
   attention?: PanelAttention | null;
+  badge?: string;
   before?: PanelMedia | null;
   blocks?: Array<PanelBlock>;
+  branch?: string;
   collapsed?: boolean;
+  columns?: Array<PanelNode>;
+  commits?: Array<PanelCommit>;
+  complete?: boolean | null;
   confirm?: PanelConfirmation | null;
+  critical_only?: boolean;
   edges?: Array<PanelEdge>;
+  entries?: Array<PanelLogEntry>;
   fallback?: PanelBlock;
   fields?: Array<PanelField>;
+  files?: Array<PanelFileEdits>;
   filters?: Array<PanelFilter>;
+  findings?: Array<PanelFinding>;
+  formatted_limit?: string;
+  formatted_total?: string;
+  from?: PanelStop | null;
   groups?: Array<PanelRowGroup>;
+  head?: string;
   hint?: string;
   id?: string;
   input?: {
@@ -642,14 +671,22 @@ export type PanelBlock = {
   items?: Array<PanelItem>;
   label?: string;
   lanes?: Array<PanelNode>;
+  limit?: number | null;
+  link?: PanelLink | null;
+  live?: boolean;
+  loops?: Array<PanelLoop>;
   marks?: Array<PanelMark>;
   mentions?: Array<string>;
   menu?: Array<PanelAction>;
+  meta?: string;
   metrics?: Array<PanelMetric>;
+  milestones?: Array<PanelMilestone>;
+  missing_sources?: Array<string>;
   nodes?: Array<PanelNode>;
   placeholder?: string;
   playhead?: number | null;
   primary?: Array<PanelBlock>;
+  progress?: number | null;
   rail?: boolean;
   range?: PanelRange | null;
   replay?: boolean;
@@ -660,19 +697,48 @@ export type PanelBlock = {
   series?: Array<PanelMediaSeries>;
   sessions?: Array<string>;
   spans?: Array<PanelSpan>;
+  stages?: Array<PanelStage>;
   state?: PanelState | null;
+  status?: string;
   submit?: PanelSubmit | null;
   subtitle?: string;
+  summary?: string;
+  table_fallback?: boolean;
   table_label?: string;
   tabs?: Array<PanelTab>;
   text?: string;
   title?: string;
+  to?: PanelStop | null;
   tone?: string;
   tool?: string;
   total?: number;
+  total_duration_ms?: number | null;
   type?: string;
+  unit?: string;
   unread_from?: number | null;
   window?: PanelWindow | null;
+};
+
+export type PanelCommit = {
+  added?: number | null;
+  at?: number | null;
+  author: string;
+  base_commit_id?: string;
+  body?: string;
+  conflict_count?: number | null;
+  conflict_summary?: string;
+  conflicts_with_id?: string;
+  files?: number | null;
+  id: string;
+  removed?: number | null;
+  sha?: string;
+  source_branch?: string;
+  source_sha?: string;
+  status: string;
+  tag?: string;
+  time_label?: string;
+  title: string;
+  trailer?: string;
 };
 
 export type PanelConfirmation = {
@@ -682,6 +748,7 @@ export type PanelConfirmation = {
 };
 
 export type PanelEdge = {
+  critical?: boolean;
   from: string;
   to: string;
   weight: number;
@@ -696,9 +763,37 @@ export type PanelField = {
   type: string;
 };
 
+export type PanelFileEdit = {
+  column_id: string;
+  lines: PanelRange;
+  summary?: string;
+};
+
+export type PanelFileEdits = {
+  edits: Array<PanelFileEdit>;
+  path: string;
+  recorded?: boolean;
+  resolved_by?: string;
+};
+
 export type PanelFilter = {
   id: string;
   label: string;
+};
+
+export type PanelFinding = {
+  actor_id: string;
+  disposition: string;
+  evidence?: string;
+  id: string;
+  location?: string;
+  overlap_key?: string;
+  ref?: string;
+  repair_status?: string;
+  severity: string;
+  summary?: string;
+  time_label?: string;
+  title: string;
 };
 
 export type PanelFocus = {
@@ -709,21 +804,73 @@ export type PanelFocus = {
 export type PanelItem = {
   actions?: Array<PanelAction>;
   author?: string;
+  detail?: string;
+  duration?: string;
+  duration_ms?: number | null;
+  excerpt?: string;
   id?: string;
   key?: string;
   kind?: string;
+  label?: string;
   media?: Array<PanelMedia>;
   number?: number | null;
+  repair_note?: string;
   since?: string;
   spans?: Array<PanelSpan>;
+  start_ms?: number | null;
+  status?: string;
   text?: string;
   time?: string;
 };
 
+export type PanelLaneArc = {
+  at: number;
+  detail?: string;
+  from_lane: string;
+  id: string;
+  kind: string;
+  label?: string;
+  to_lane: string;
+};
+
+export type PanelLink = {
+  label: string;
+  url: string;
+};
+
+export type PanelLogEntry = {
+  action: string;
+  actor?: string;
+  after?: string;
+  at?: number | null;
+  detail?: string;
+  group?: string;
+  id: string;
+  merges?: Array<string>;
+  quote?: string;
+  status?: string;
+  subject?: string;
+  thread?: string;
+  time_label?: string;
+};
+
+export type PanelLoop = {
+  count: number;
+  failed?: boolean;
+  from: string;
+  id: string;
+  label?: string;
+  reasons?: Array<string>;
+  to: string;
+};
+
 export type PanelMark = {
   at: number;
+  id?: string;
+  label?: string;
   lane: string;
   ref: string;
+  tone?: string;
 };
 
 export type PanelMedia = {
@@ -747,9 +894,27 @@ export type PanelMetric = {
   value: unknown;
 };
 
-export type PanelNode = {
+export type PanelMilestone = {
+  at: number;
+  code?: string;
   id: string;
+  label: string;
+  lane: string;
+};
+
+export type PanelNode = {
+  badge?: number | null;
+  critical?: boolean;
+  detail?: string;
+  group?: string;
+  id: string;
+  link?: PanelLink | null;
+  meta?: string;
+  owner?: string;
   session_id?: string;
+  short_label?: string;
+  status?: string;
+  subtitle?: string;
   title: string;
 };
 
@@ -788,17 +953,28 @@ export type PanelRowSession = {
 };
 
 export type PanelSegment = {
+  formatted?: string;
+  id?: string;
   label: string;
+  secondary?: string;
   tone: string;
   value: number;
 };
 
 export type PanelSpan = {
+  deps?: Array<string>;
+  detail?: string;
+  duration_ms?: number | null;
   from?: number;
   id?: string;
+  label?: string;
   lane?: string;
   name?: string;
+  owner?: string;
   ref?: string;
+  rounds?: number | null;
+  short_label?: string;
+  status?: string;
   text?: string;
   to?: number;
   tone?: string;
@@ -806,9 +982,24 @@ export type PanelSpan = {
   url?: string;
 };
 
+export type PanelStage = {
+  detail?: string;
+  duration?: string;
+  id: string;
+  label: string;
+  meta?: string;
+  progress?: number | null;
+  status: string;
+};
+
 export type PanelState = {
   tone: string;
   word: string;
+};
+
+export type PanelStop = {
+  code: string;
+  label?: string;
 };
 
 export type PanelSubmit = {
@@ -871,6 +1062,16 @@ export type PromptOriginMeta =
       kind: "component";
       provenance: string;
       title_at_send?: string;
+    }
+  | {
+      kind: "extension";
+      provenance: string;
+    }
+  | {
+      hop: number;
+      kind: "operator";
+      session_id: "";
+      workspace_id: "";
     };
 
 export type ProtocolRange = {
@@ -1044,6 +1245,7 @@ export type SessionEventPayload = {
     | "hook_stopped"
     | "shutdown"
     | "session_move";
+  synthetic_kind?: string;
   task_id?: string;
   timestamp: string;
   turn_id: string;

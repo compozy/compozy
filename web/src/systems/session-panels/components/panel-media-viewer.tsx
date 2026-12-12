@@ -112,12 +112,12 @@ export function PanelMediaViewer<T extends PanelMediaViewerItem>({
       >
         <DialogHeader className="gap-1.5 pr-12" variant="ruled">
           <div className="flex items-baseline gap-2">
-            <DialogTitle className="min-w-0 leading-snug">{item.caption}</DialogTitle>
+            <DialogTitle className="min-w-0 wrap-anywhere leading-snug">{item.caption}</DialogTitle>
             <span className="shrink-0 text-micro text-subtle tabular-nums">
               {safeIndex + 1} of {total}
             </span>
           </div>
-          <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 text-micro text-muted-foreground">
+          <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 text-micro wrap-anywhere text-muted-foreground">
             {title ? <span className="font-medium text-fg-2">{title}</span> : null}
             {renderDescription?.(item)}
           </DialogDescription>

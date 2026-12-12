@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import {
   CommandEmpty,
   CommandItem,
@@ -33,54 +35,75 @@ export function WorktreeCreateAdvancedFields({
   branchPickerOpen,
   onBranchPickerOpenChange,
 }: WorktreeCreateAdvancedFieldsProps) {
+  const branchId = useId();
+  const baseRefId = useId();
+  const existingBranchId = useId();
   const { draft, setDraft, fieldError, refusal, isSubmitting, branchCandidates } = model;
+  const branchError = fieldError === "branch" && !draft.existingBranch;
+  const selectionError = fieldError === "branch" && Boolean(draft.existingBranch);
   const free = branchCandidates.filter(candidate => candidate.heldBy === null);
   const held = branchCandidates.filter(candidate => candidate.heldBy !== null);
 
   return (
-    <div className="flex flex-col gap-4">
-      <Field>
-        <FieldLabel htmlFor="worktree-branch">Branch</FieldLabel>
-        <Input
-          id="worktree-branch"
-          data-testid="worktree-create-branch"
-          value={draft.branch}
-          disabled={isSubmitting}
-          placeholder={model.preview?.branch ?? ""}
-          aria-invalid={fieldError === "branch" || undefined}
-          onChange={event => setDraft({ branch: event.target.value })}
-        />
-        {fieldError === "branch" ? (
-          <FieldError data-testid="worktree-create-branch-error">{refusal?.message}</FieldError>
-        ) : null}
-      </Field>
+    <div className="@container/branches flex min-w-0 flex-col gap-4">
+      <div className="grid gap-4 @md/branches:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor={branchId}>Branch</FieldLabel>
+          <Input
+            id={branchId}
+            data-testid="worktree-create-branch"
+            value={draft.branch}
+            disabled={isSubmitting}
+            placeholder={model.preview?.branch ?? ""}
+            className="font-mono"
+            aria-invalid={branchError || undefined}
+            aria-describedby={branchError ? `${branchId}-error` : undefined}
+            onChange={event => setDraft({ branch: event.target.value })}
+          />
+          {branchError ? (
+            <FieldError id={`${branchId}-error`} data-testid="worktree-create-branch-error">
+              {refusal?.message}
+            </FieldError>
+          ) : null}
+        </Field>
 
+        <Field>
+          <FieldLabel htmlFor={baseRefId}>Base ref</FieldLabel>
+          <Input
+            id={baseRefId}
+            data-testid="worktree-create-base-ref"
+            value={draft.baseRef}
+            disabled={isSubmitting}
+            className="font-mono"
+            aria-describedby={fieldError === "baseRef" ? `${baseRefId}-error` : undefined}
+            placeholder="main"
+            aria-invalid={fieldError === "baseRef" || undefined}
+            onChange={event => setDraft({ baseRef: event.target.value })}
+          />
+          {fieldError === "baseRef" ? (
+            <FieldError id={`${baseRefId}-error`} data-testid="worktree-create-base-ref-error">
+              {refusal?.message}
+            </FieldError>
+          ) : null}
+        </Field>
+      </div>
       <Field>
-        <FieldLabel htmlFor="worktree-base-ref">Base ref</FieldLabel>
-        <Input
-          id="worktree-base-ref"
-          data-testid="worktree-create-base-ref"
-          value={draft.baseRef}
-          disabled={isSubmitting}
-          placeholder="main"
-          aria-invalid={fieldError === "baseRef" || undefined}
-          onChange={event => setDraft({ baseRef: event.target.value })}
-        />
-        {fieldError === "baseRef" ? (
-          <FieldError data-testid="worktree-create-base-ref-error">{refusal?.message}</FieldError>
-        ) : null}
-      </Field>
-
-      <Field>
-        <FieldLabel htmlFor="worktree-existing-branch">Use existing branch</FieldLabel>
+        <FieldLabel htmlFor={existingBranchId}>Use existing branch</FieldLabel>
         <CommandSelect open={branchPickerOpen} onOpenChange={onBranchPickerOpenChange}>
           <CommandSelectTrigger
-            id="worktree-existing-branch"
+            id={existingBranchId}
             data-testid="worktree-create-existing-branch"
             disabled={isSubmitting}
             selected={draft.existingBranch !== ""}
+            aria-invalid={selectionError || undefined}
+            aria-describedby={selectionError ? `${existingBranchId}-error` : undefined}
+            className="h-auto min-h-input text-start"
           >
-            {draft.existingBranch === "" ? "None" : draft.existingBranch}
+            {draft.existingBranch ? (
+              <span className="min-w-0 font-mono wrap-anywhere">{draft.existingBranch}</span>
+            ) : (
+              "None"
+            )}
           </CommandSelectTrigger>
           <CommandSelectShell
             inputPlaceholder="Search branches…"
@@ -109,6 +132,11 @@ export function WorktreeCreateAdvancedFields({
             </CommandList>
           </CommandSelectShell>
         </CommandSelect>
+        {selectionError ? (
+          <FieldError id={`${existingBranchId}-error`} data-testid="worktree-create-branch-error">
+            {refusal?.message}
+          </FieldError>
+        ) : null}
       </Field>
     </div>
   );
@@ -134,9 +162,13 @@ function BranchGroup({
           onSelect={() => onSelect(candidate.branch)}
           data-testid={`worktree-create-branch-option-${candidate.branch}`}
         >
-          <span className="min-w-0 flex-1 truncate font-mono text-mono-id">{candidate.branch}</span>
+          <span className="min-w-0 flex-1 font-mono text-mono-id wrap-anywhere">
+            {candidate.branch}
+          </span>
           {candidate.heldBy ? (
-            <span className="shrink-0 text-badge text-muted-foreground">{candidate.heldBy}</span>
+            <span className="max-w-1/2 text-form-hint wrap-anywhere text-muted-foreground">
+              {candidate.heldBy}
+            </span>
           ) : null}
         </CommandItem>
       ))}

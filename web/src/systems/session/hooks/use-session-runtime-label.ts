@@ -5,21 +5,7 @@ import type { ProviderModelPayload } from "@/systems/model-catalog";
 import type { ProviderSummary } from "@/systems/providers";
 
 import { SessionRuntimeCatalogContext } from "./use-session-catalog-metadata";
-import type { SessionRuntimeEffective } from "../types";
-
-export interface SessionRuntimeLabel {
-  /** Registry key for the provider mark. */
-  provider: string;
-  /** `Provider · Model` in the names the runtime selector shows. */
-  label: string;
-  /** The model's name and reasoning effort, `Opus 4.1 high`; empty when the runtime names none. */
-  model?: string;
-  /**
-   * The saved runtime the next message switches to, while it differs from this one
-   * (a provider switch waits for the next message). Absent when nothing is pending.
-   */
-  next?: Omit<SessionRuntimeLabel, "next">;
-}
+import type { SessionRuntimeEffective, SessionRuntimeLabel } from "../types";
 
 type Runtime = Pick<SessionRuntimeEffective, "provider" | "model" | "reasoning_effort">;
 

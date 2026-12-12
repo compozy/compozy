@@ -298,7 +298,10 @@ export function SessionReportPart({ data: published }: { data: SessionReportData
   const { data, instance, instances, agent, digest, resumable, leads, unsure } =
     useSessionReportPart(published);
   return (
-    <div className="flex flex-col gap-5 py-2" data-testid={`session-report-${data.kind}`}>
+    <div
+      className="flex min-w-0 flex-col gap-5 py-2 wrap-anywhere"
+      data-testid={`session-report-${data.kind}`}
+    >
       {leads && digest ? (
         <AwayDigest
           action={digest.paused && resumable ? <ResumeAction instances={[resumable]} /> : undefined}

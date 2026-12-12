@@ -22,3 +22,7 @@ Run on staging after the Remote Computers slices are integrated. Use synthetic a
 10. Opt in a synthetic contact, send staging product news using the cloud operator command, and inspect the delivered message. Verify the configured address in the footer and the cloud URL in `List-Unsubscribe`. Use the message's one-click action and check that Settings shows opt-out and that the contact leaves the staging Resend segment.
 
 The Postgres and HTTP harness exercises the admin routes (IT-108) and fake Resend sync and delivery (UT-142). Staging evidence is collected after integration.
+
+## Narrow console layout
+
+Use synthetic values in the overview, search results and account views. Compare 320px, 390px and desktop widths. Tab from the console link to the search field and confirm the entire focus outline is visible. Keep the search button beside the field when it fits and check that both remain reachable with enlarged text. A long email, account name or identifier wraps inside the heading. Only wide tables scroll horizontally. Check the last column and return to the first without shifting the page. No account action is needed for this layout pass.

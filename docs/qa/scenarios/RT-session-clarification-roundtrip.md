@@ -6,7 +6,7 @@ persona: Théo
 journey: J-answer-agent-requests
 expected: A live session derives `waiting-for-input`, exposes one sanitized clarification through status and interaction discovery, accepts an offered choice or free text through Web, CLI, HTTP, or UDS, resumes the live tool with `answered`, resolves a restart-orphaned request with `resolved-after-restart`, returns the original winner on duplicate resolution, and keeps all evidence workspace-isolated; an unbounded pending request shows `deadline: null` with no countdown, stays answerable past the 60s mark while keepalive pings flow, and a late answer returns the answer while a finite policy still falls back with `timed_out`.
 entry_points: Web session timeline; compozy__clarify; compozy session clarify pending/answer; GET/POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications; compozy config get/set tools.clarify.timeout
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260917-clarify-timeout-config-set
 fix_status: fixed
 retest_status: pass
@@ -174,3 +174,5 @@ QA impact 2026-12-01 — clarify-text: verify the pending GET always includes a 
 `choices_only`, and answer a question with choices using custom text when false. Verify a
 choices-only provider rejects text, and durable clarification events do not expose the field.
 Integration QA owns this walk.
+
+In a narrow pane, focus an expanded multi-line question, scroll its full text with the keyboard, and confirm the queue position, timeout and answers are reachable. Collapse and reopen before answering.

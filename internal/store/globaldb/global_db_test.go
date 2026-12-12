@@ -680,6 +680,64 @@ func isRepositoryField(field reflect.StructField) bool {
 }
 
 func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
+	t.Run("Should preserve the extension profile fence and disabled exceptions on upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00248_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		const otherProfile = "01K00000000000000000000091"
+		for _, statement := range []string{
+			`INSERT INTO profiles (id, name, color, icon, state, created_at)
+				VALUES ('` + otherProfile + `', 'Swarm', '#8E8EB5', 'circle', 'active', '2026-12-10T00:00:00Z')`,
+			`INSERT INTO extensions (name, version, source, manifest_path, installed_at, checksum)
+				VALUES ('swarm', '0.8.5', 'bundled', '/ext/swarm/extension.json', '2026-12-10T00:00:00Z', 'test')`,
+			`INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled, lifecycle_token)
+				VALUES ('swarm', '` + otherProfile + `', 1, 'profile-token'), ('swarm', '` + store.DefaultProfileID + `', 0, '')`,
+		} {
+			if _, err := prior.ExecContext(ctx, statement); err != nil {
+				t.Fatal(errors.Join(err, prior.Close()))
+			}
+		}
+		target, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+		if err != nil {
+			t.Fatal(errors.Join(err, prior.Close()))
+		}
+		bindErr := bindTelemetryDestination(ctx, prior, target.DB())
+		if err := errors.Join(bindErr, target.Close(ctx), prior.Close()); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		var token string
+		err = upgraded.db.QueryRowContext(ctx, `SELECT lifecycle_token FROM extension_profile_lifecycle
+			WHERE extension_name = 'swarm' AND profile_id = ?`, otherProfile).Scan(&token)
+		if err != nil || token != "profile-token" {
+			t.Fatalf("migrated lifecycle token = %q, %v", token, err)
+		}
+		var count, disabled int
+		err = upgraded.db.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE profile_id = ? AND enabled = 0)
+			FROM extension_profile_enablement WHERE extension_name = 'swarm'`, store.DefaultProfileID).
+			Scan(&count, &disabled)
+		if err != nil || count != 1 || disabled != 1 {
+			t.Fatalf("enablement after upgrade = %d exceptions, %d default disables, %v", count, disabled, err)
+		}
+		status, err := store.Status(ctx, upgraded.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+
 	t.Run(
 		"Should preserve each device's latest connection when upgrading the remote host database",
 		func(t *testing.T) {
@@ -849,11 +907,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 	})
 
-	t.Run("Should preserve native subagent usage through the run identity migration", func(t *testing.T) {
-		t.Parallel()
+	preserveNativeSubagent := func(t *testing.T, migration string) {
+		t.Helper()
 		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00218_schema.sql"))
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, migration))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -869,9 +927,9 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			 VALUES ('usage-parent','00000000000000000000000000','coder','usage-ws','active',:at,:at)`,
 			`INSERT INTO session_subagents(id,workspace_id,parent_session_id,parent_turn_id,origin,provider_tool_call_id,
 			 idempotency_key,request_fingerprint,title,task_chars,depth,status,work_state,wake_policy,usage_total_tokens,
-			 usage_tool_uses,settled_at,created_at,updated_at)
+			 usage_tool_uses,result,settled_at,created_at,updated_at)
 			 VALUES ('usage-row','usage-ws','usage-parent','turn','provider_native','call','call','native:call',
-			 'Task',0,1,'completed','result_available','settled_only',1200,5,:at,:at,:at)`,
+			 'Task',0,1,'completed','result_available','settled_only',1200,5,'prior answer',:at,:at,:at)`,
 		} {
 			if _, err := prior.ExecContext(ctx, statement, sql.Named("at", at)); err != nil {
 				t.Fatal(err)
@@ -906,7 +964,8 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		})
 		row, err := upgraded.GetSubagent(ctx, "usage-ws", "usage-row")
 		want := store.SubagentUsage{TotalTokens: 1200, ToolUses: 5}
-		if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted {
+		if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted ||
+			row.NativeResumeSeq != 0 || row.Result == nil || *row.Result != "prior answer" {
 			t.Fatalf("upgraded subagent = %#v, error = %v, want usage %#v", row, err, want)
 		}
 		observedAt := row.UpdatedAt.Add(time.Second)
@@ -918,9 +977,10 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				bound, changed, err, want)
 		}
 		resumed, changed, err := upgraded.ResumeNativeSubagent(
-			ctx, row.ID, row.ParentTurnID, "0003", observedAt.Add(time.Second),
+			ctx, row.ID, row.ParentTurnID, "0003", 23, observedAt.Add(time.Second),
 		)
-		if err != nil || !changed || resumed.Usage != nil || resumed.Status != store.SubagentStatusRunning {
+		if err != nil || !changed || resumed.Usage != nil || resumed.Status != store.SubagentStatusRunning ||
+			resumed.NativeResumeSeq != 23 {
 			t.Fatalf(
 				"resumed subagent = %#v, changed = %t, error = %v, want running without usage",
 				resumed,
@@ -933,6 +993,31 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertCompleteMigrationStream(t, status, MigrationStream())
+		if err := upgraded.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reopened.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		listed, err := reopened.ListUnfinalizedNative(ctx)
+		if err != nil || len(listed) != 1 || listed[0].ID != row.ID || listed[0].NativeResumeSeq != 23 ||
+			listed[0].NativeRunID() != "0003" || listed[0].Usage != nil {
+			t.Fatalf("reopened native rows = %#v, error = %v", listed, err)
+		}
+	}
+	t.Run("Should preserve native subagent usage through the run identity migration", func(t *testing.T) {
+		t.Parallel()
+		preserveNativeSubagent(t, "00218_schema.sql")
+	})
+	t.Run("Should preserve native answers and persist the next resume across upgrade and reopen", func(t *testing.T) {
+		t.Parallel()
+		preserveNativeSubagent(t, "00251_schema.sql")
 	})
 
 	t.Run("Should preserve queued guidance through the boundary delivery migration", func(t *testing.T) {
@@ -4060,6 +4145,7 @@ func assertExtensionTableColumns(t *testing.T, globalDB *GlobalDB) {
 		"permissions_json",
 		"checksum",
 		"lifecycle_token",
+		"installation_token",
 		"registry_slug",
 		"registry_name",
 		"remote_version",
@@ -4069,6 +4155,12 @@ func assertExtensionTableColumns(t *testing.T, globalDB *GlobalDB) {
 		"extension_name",
 		"profile_id",
 		"enabled",
+		"lifecycle_token",
+	})
+	assertTableColumns(t, globalDB.db, "extension_profile_lifecycle", []string{
+		"extension_name",
+		"profile_id",
+		"lifecycle_token",
 	})
 	assertTableColumns(t, globalDB.db, "extension_dev_links", []string{
 		"extension_name",

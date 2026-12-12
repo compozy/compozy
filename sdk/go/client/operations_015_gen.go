@@ -140,7 +140,7 @@ type GetSessionTranscriptOutlineParams struct {
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// GetSessionTranscriptOutline Get the full retained operator-message trail with reply previews
+// GetSessionTranscriptOutline Get the full retained sent-message trail with reply previews
 func (c *Client) GetSessionTranscriptOutline(ctx context.Context, params GetSessionTranscriptOutlineParams) (*OutlineResult, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

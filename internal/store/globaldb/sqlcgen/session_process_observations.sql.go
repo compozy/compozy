@@ -23,6 +23,17 @@ func (q *Queries) DeleteSessionProcessObservation(ctx context.Context, arg Delet
 	return err
 }
 
+const extensionArchiveCaptureFailed = `-- name: ExtensionArchiveCaptureFailed :one
+SELECT CAST(EXISTS(SELECT 1 FROM extension_archive_capture_failures WHERE session_id = ?1) AS BOOLEAN)
+`
+
+func (q *Queries) ExtensionArchiveCaptureFailed(ctx context.Context, sessionID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, extensionArchiveCaptureFailed, sessionID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listSessionProcessObservations = `-- name: ListSessionProcessObservations :many
 SELECT pid, started_at, kernel_token, session_id, workspace_id, profile_id, session_name, pgid, first_seen, group_observed_at, attribution FROM session_process_observations ORDER BY pid, started_at
 `
@@ -60,6 +71,15 @@ func (q *Queries) ListSessionProcessObservations(ctx context.Context) ([]Session
 		return nil, err
 	}
 	return items, nil
+}
+
+const markExtensionArchiveCaptureFailed = `-- name: MarkExtensionArchiveCaptureFailed :exec
+INSERT OR IGNORE INTO extension_archive_capture_failures (session_id) VALUES (?)
+`
+
+func (q *Queries) MarkExtensionArchiveCaptureFailed(ctx context.Context, sessionID string) error {
+	_, err := q.db.ExecContext(ctx, markExtensionArchiveCaptureFailed, sessionID)
+	return err
 }
 
 const upsertSessionProcessObservation = `-- name: UpsertSessionProcessObservation :exec

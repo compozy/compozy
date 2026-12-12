@@ -23,6 +23,10 @@ func StatusForToolError(err error) int {
 		return http.StatusBadRequest
 	}
 	if toolErr, ok := errors.AsType[*toolspkg.ToolError](err); ok {
+		// Remove this boundary translation in v0.8.8, after the v0.8.7 transition release.
+		if slices.Contains(toolErr.ReasonCodes, toolspkg.ReasonSessionRequired) {
+			return http.StatusBadRequest
+		}
 		if strings.HasPrefix(string(toolErr.ToolID), "compozy__") && toolErr.PublicMessage == "" {
 			if normalized, matched := errors.AsType[*toolspkg.ToolError](
 				NativeToolError(toolErr.ToolID, err),
@@ -165,6 +169,18 @@ func ToolErrorResponseForError(err error, status int, maskInternal bool) contrac
 		}
 		payload.Layer = toolErrorLayer(toolErr.ReasonCodes)
 		payload.Details = toolFailureDetails(err, toolErr)
+		if slices.Contains(toolErr.ReasonCodes, toolspkg.ReasonSessionRequired) {
+			payload.Code = toolspkg.ErrorCodeInvalidInput
+			payload.ReasonCodes = []toolspkg.ReasonCode{toolspkg.ReasonSchemaInvalid}
+			payload.Message = "invalid tool request"
+			payload.Layer = ""
+			if payload.Details == nil {
+				payload.Details = make(map[string]json.RawMessage)
+			}
+			payload.Details[contract.ToolOperatorRecoveryDetailKey] = json.RawMessage(
+				`"Pass a session with --session, or call this tool from a session. In v0.8.8 this error changes to tool_denied / session_required."`,
+			)
+		}
 		if toolErr.PartialResult != nil {
 			partial := *toolErr.PartialResult
 			payload.PartialResult = &partial
@@ -208,6 +224,9 @@ func toolFailureDetails(err error, toolErr *toolspkg.ToolError) map[string]json.
 }
 
 func safeToolErrorMessage(status int, code toolspkg.ErrorCode, reasons []toolspkg.ReasonCode) string {
+	if slices.Contains(reasons, toolspkg.ReasonSessionRequired) {
+		return "tool requires a session"
+	}
 	if message := safeSessionToolErrorMessage(code); message != "" {
 		return message
 	}
@@ -287,6 +306,8 @@ func toolErrorLayer(reasons []toolspkg.ReasonCode) string {
 			toolspkg.ReasonMCPAuthInvalid,
 			toolspkg.ReasonMCPAuthRefreshFailed:
 			return "source_policy"
+		case toolspkg.ReasonSessionRequired:
+			return "session_scope"
 		case toolspkg.ReasonSessionDenied:
 			return "session_lineage"
 		case toolspkg.ReasonPolicyDenied, toolspkg.ReasonVisibilityDenied:

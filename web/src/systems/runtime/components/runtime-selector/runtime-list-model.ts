@@ -240,3 +240,16 @@ export function buildRuntimeListModel({
     flatRows,
   };
 }
+
+/**
+ * The keyboard row's position, from its occurrence: a pinned row and its group row stay apart. A
+ * row that left the list (an unpinned occurrence) falls back to the same model elsewhere.
+ */
+export function activeRowIndex(
+  flatRows: readonly RuntimeGroupModel[],
+  active: Pick<RuntimeGroupModel, "cursor" | "key"> | null | undefined
+): number {
+  if (!active) return -1;
+  const exact = flatRows.findIndex(row => row.cursor === active.cursor);
+  return exact >= 0 ? exact : flatRows.findIndex(row => row.key === active.key);
+}

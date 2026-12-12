@@ -30,10 +30,12 @@ import (
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/loop/execution"
 	observepkg "github.com/compozy/compozy/internal/observe"
+	"github.com/compozy/compozy/internal/procutil"
 	profilepkg "github.com/compozy/compozy/internal/profile"
 	"github.com/compozy/compozy/internal/resources"
 	"github.com/compozy/compozy/internal/runtimemcp"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/sessionprocess"
 	skillspkg "github.com/compozy/compozy/internal/skills"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
@@ -43,6 +45,7 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	transcriptpkg "github.com/compozy/compozy/internal/transcript"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func TestHostAPIHandlerLoopExecutions(t *testing.T) {
@@ -942,6 +945,14 @@ func TestHostAPIHandlerSessionsStopStopsSession(t *testing.T) {
 	env.grant("ext-stop", []string{"sessions/stop"}, []string{"session.write"})
 
 	sess := env.createSession(t)
+	captured := false
+	env.handler.archiveProcesses = hostAPIArchiveProcessFixture{refresh: func() {
+		current, err := env.sessions.Status(t.Context(), sess.ID)
+		if err != nil || current.State == session.StateStopped {
+			t.Fatalf("process ownership capture after stop: %+v, %v", current, err)
+		}
+		captured = true
+	}}
 	if _, err := env.call(t, "ext-stop", "sessions/stop", map[string]string{
 		"workspace_id": env.workspaceID,
 		"session_id":   sess.ID,
@@ -949,6 +960,9 @@ func TestHostAPIHandlerSessionsStopStopsSession(t *testing.T) {
 		t.Fatalf("Handle(sessions/stop) error = %v", err)
 	}
 
+	if !captured {
+		t.Fatal("stop did not capture the session process ownership")
+	}
 	info, err := env.sessions.Status(testutil.Context(t), sess.ID)
 	if err != nil {
 		t.Fatalf("sessions.Status(%q) error = %v", sess.ID, err)
@@ -1029,6 +1043,166 @@ func TestHostAPIHandlerSessionsArchiveRoundTrip(t *testing.T) {
 			t.Fatalf("sessions/unarchive result = %#v, want archive marker cleared", restored)
 		}
 	})
+
+	t.Run("Should terminate archived session processes within the owning profile and workspace", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		env.grant("ext-archive", []string{"sessions/archive"}, []string{"session.write"})
+		parent := env.createSession(t)
+		plain := map[string]string{"workspace_id": env.workspaceID, "session_id": parent.ID, "processes": "terminate"}
+		_, refused := env.call(t, "ext-archive", "sessions/archive", plain)
+		assertRPCErrorCode(t, refused, CapabilityDeniedCode)
+		if rpc, ok := errors.AsType[*subprocess.RPCError](
+			refused,
+		); !ok ||
+			!bytes.Contains(rpc.Data, []byte("processes_not_owned")) {
+			t.Fatalf("unowned archive request = %v", refused)
+		}
+		WithHostAPISessionChildren(env.registry, env.sessions, nil)(env.handler)
+		receipt, err := json.Marshal(childCreationReceipt{
+			Owner: "ext-archive", Intent: childCreationIntent{ParentID: parent.ID, Agent: "coder"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sess, err := env.sessions.CreateAccepted(t.Context(), &session.CreateAcceptedOpts{
+			Session: session.CreateOpts{
+				AgentName: "coder", Workspace: env.workspace.ID, Type: session.SessionTypeUser,
+				Origin:  workspaceaccess.Origin{Kind: workspaceaccess.ActorExtension, ID: "ext-archive"},
+				Lineage: &store.SessionLineage{ParentSessionID: parent.ID, Kind: store.LineageKindProvenance},
+			},
+			Annotation: &store.SessionAnnotation{
+				Namespace: "ext-archive",
+				Key:       "owned",
+				Kind:      "member",
+				Name:      "test",
+			},
+			AnnotationIntent: string(receipt),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := env.sessions.Stop(t.Context(), sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		terminations := 0
+		owner := sessionprocess.Owner{
+			SessionID:   sess.ID,
+			WorkspaceID: env.workspaceID,
+			ProfileID:   store.DefaultProfileID,
+		}
+		captured := sessionprocess.Identity{PID: 3001, StartedAt: time.Now().UTC()}
+		targetProcess := procutil.ScannedProcess{PID: captured.PID, StartedAt: captured.StartedAt}
+		otherProcess := procutil.ScannedProcess{PID: 3002}
+		processFixture := hostAPIArchiveProcessFixture{
+			processes: []sessionprocess.Process{
+				{
+					Owner:          owner,
+					ScannedProcess: targetProcess,
+				},
+				{Owner: sessionprocess.Owner{SessionID: "another-session", WorkspaceID: env.workspaceID,
+					ProfileID: store.DefaultProfileID}, ScannedProcess: otherProcess},
+			},
+			terminate: func(id string, targets []sessionprocess.Identity, scope sessionprocess.Scope, allowed func(sessionprocess.Owner) bool) {
+				terminations++
+				foreignProfile, foreignWorkspace := owner, owner
+				foreignProfile.ProfileID = "other"
+				foreignWorkspace.WorkspaceID = "other"
+				if id != sess.ID || scope != sessionprocess.Captured || len(targets) != 1 || targets[0] != captured ||
+					!allowed(owner) || allowed(foreignProfile) || allowed(foreignWorkspace) {
+					t.Fatalf("unexpected process cleanup scope: id=%q, scope=%v targets=%v", id, scope, targets)
+				}
+			},
+		}
+		input := map[string]string{"workspace_id": env.workspaceID, "session_id": sess.ID}
+		env.handler.archiveProcesses = hostAPIArchiveProcessFixture{unsupported: true}
+		input["processes"] = "terminate"
+		_, unsupported := env.call(t, "ext-archive", "sessions/archive", input)
+		if rpc, ok := errors.AsType[*subprocess.RPCError](
+			unsupported,
+		); !ok ||
+			!bytes.Contains(rpc.Data, []byte("processes_unsupported")) {
+			t.Fatalf("unsupported archive request = %v", unsupported)
+		}
+		env.handler.archiveProcesses = processFixture
+		delete(input, "processes")
+		if _, err := env.call(t, "ext-archive", "sessions/archive", input); err != nil || terminations != 0 {
+			t.Fatalf("legacy archive ran cleanup: calls=%d, error=%v", terminations, err)
+		}
+		input["processes"] = "terminate"
+		for range 2 {
+			result, err := env.call(t, "ext-archive", "sessions/archive", input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var archived hostAPISessionStatus
+			decodeResult(t, result, &archived)
+			if archived.ArchivedAt == nil {
+				t.Fatal("cleanup lost the archived state")
+			}
+		}
+		if terminations != 2 {
+			t.Fatalf(
+				"retry must finish process cleanup even if the session is already archived: %d calls",
+				terminations,
+			)
+		}
+		env.handler.archiveCaptureStore = env.registry
+		env.handler.archiveProcesses = hostAPIArchiveProcessFixture{refreshErr: errors.New("capture failed")}
+		if err := env.handler.captureProcessesBeforeStop(t.Context(), sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		env.handler.archiveProcesses = processFixture
+		_, failed := env.call(t, "ext-archive", "sessions/archive", input)
+		if rpc, ok := errors.AsType[*subprocess.RPCError](failed); !ok ||
+			!bytes.Contains(rpc.Data, []byte("processes_capture_incomplete")) || terminations != 2 {
+			t.Fatalf("cleanup uncertainty was lost: calls=%d, err=%v", terminations, failed)
+		}
+	})
+
+	t.Run("Should publish stable session conflict codes", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			err  error
+			code string
+		}{
+			{session.ErrSessionArchived, "session_archived"},
+			{session.ErrSessionInLater, "session_in_later"},
+			{session.ErrSessionNotActive, "session_not_active"},
+			{session.ErrSessionArchiveRequiresStopped, "session_archive_requires_stopped"},
+			{store.ErrSessionPromptIdempotencyConflict, "session_prompt_idempotency_conflict"},
+		} {
+			err := normalizeHostAPIRPCError("sessions/archive", tc.err)
+			rpc, ok := errors.AsType[*subprocess.RPCError](err)
+			var data map[string]any
+			if !ok || json.Unmarshal(rpc.Data, &data) != nil || data["code"] != tc.code {
+				t.Errorf("%v normalized to %v with data %v, want %q", tc.err, err, data, tc.code)
+			}
+		}
+	})
+}
+
+type hostAPIArchiveProcessFixture struct {
+	unsupported bool
+	refresh     func()
+	refreshErr  error
+	processes   []sessionprocess.Process
+	terminate   func(string, []sessionprocess.Identity, sessionprocess.Scope, func(sessionprocess.Owner) bool)
+}
+
+func (f hostAPIArchiveProcessFixture) Refresh(context.Context) (sessionprocess.Snapshot, error) {
+	if f.refresh != nil {
+		f.refresh()
+	}
+	return sessionprocess.Snapshot{Supported: !f.unsupported, Processes: f.processes}, f.refreshErr
+}
+
+func (f hostAPIArchiveProcessFixture) Terminate(
+	_ context.Context, id string, targets []sessionprocess.Identity, scope sessionprocess.Scope,
+	allowed func(sessionprocess.Owner) bool,
+) ([]sessionprocess.Result, error) {
+	f.terminate(id, targets, scope, allowed)
+	return []sessionprocess.Result{{Outcome: "terminated"}}, nil
 }
 
 func TestHostAPIHandlerSessionsStatusReturnsAuthorizedState(t *testing.T) {
@@ -1357,6 +1531,49 @@ func TestHostAPIHandlerSessionsPromptReturnsInterruptRuntimeAdmission(t *testing
 
 func TestHostAPIHandlerSessionInputsUseDurableManagerOperations(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should preserve the stamped sender across queue and conversation reads", func(t *testing.T) {
+		t.Parallel()
+		const notice = "[swarm test] Updates for the lead"
+		raw := json.RawMessage(`{"kind":"extension","provenance":"extension:swarm"}`)
+		queued := hostAPISessionInputFromPending(session.PendingInput{Text: notice, Origin: raw})
+		message := transcriptpkg.UIMessage{
+			Role:     transcriptpkg.UIRoleUser,
+			Parts:    []transcriptpkg.UIMessagePart{{Type: "text", Text: notice}},
+			Metadata: mustMarshalRawMessage(t, map[string]json.RawMessage{"origin": raw}),
+		}
+		manual := message
+		manual.Metadata = nil
+		got := sessionReadProjection(&session.Info{}, transcriptpkg.Page{
+			Entries: []transcriptpkg.Entry{{Message: message}, {Message: manual}},
+		})
+		want := extensioncontract.SessionInputOrigin{Kind: "extension", Provenance: "extension:swarm"}
+		if queued.Origin == nil || *queued.Origin != want || len(got.Messages) != 2 ||
+			got.Messages[0].Origin == nil || *got.Messages[0].Origin != want || got.Messages[1].Origin != nil {
+			t.Fatalf("queue origin = %+v, messages = %+v", queued.Origin, got.Messages)
+		}
+		wake := hostAPISessionInputFromPending(session.PendingInput{
+			OwnerKind: "synthetic", SyntheticKind: "monitor", CoalescedWakes: 3,
+		})
+		if wake.Origin != nil || wake.OwnerKind != "synthetic" || wake.SyntheticKind != "monitor" ||
+			wake.CoalescedWakes != 3 {
+			t.Fatalf("coalesced wake = %+v", wake)
+		}
+	})
+
+	t.Run("Should deny pending inputs and events from a foreign profile", func(t *testing.T) {
+		t.Parallel()
+		handler := &HostAPIHandler{sessions: promptSessionManagerStub{
+			statusFn: func(context.Context, string) (*session.Info, error) {
+				return &session.Info{ID: "s", WorkspaceID: "w", ProfileID: "foreign"}, nil
+			},
+		}}
+		raw := mustMarshalRawMessage(t, map[string]string{"workspace_id": "w", "session_id": "s"})
+		_, err := handler.handleSessionsInputsList(testutil.Context(t), raw)
+		assertRPCErrorCode(t, err, HostAPINotFoundCode)
+		_, err = handler.handleSessionsEvents(testutil.Context(t), raw)
+		assertRPCErrorCode(t, err, HostAPINotFoundCode)
+	})
 
 	t.Run("Should list replace cancel and promote pending input without local state", func(t *testing.T) {
 		t.Parallel()
@@ -2330,6 +2547,45 @@ func TestHostAPIHandlerRateLimitUsesConfiguredClockRegardlessOfOptionOrder(t *te
 	env.advanceTime(2 * time.Second)
 	if _, err := handler.Handle(testutil.Context(t), "ext-rate", "observe/health", nil); err != nil {
 		t.Fatalf("second Handle(observe/health) error = %v, want nil after refill from injected clock", err)
+	}
+}
+
+func TestHostAPIHandlerWorkspaceRateScopesKeepIndependentBudgets(t *testing.T) {
+	t.Parallel()
+	env := newHostAPITestEnv(t)
+	const name = "ext-scoped-rate"
+	methods := []string{hostAPIListLogsPath}
+	env.grant(name, methods, []string{"observe.read"})
+	other := &workspacepkg.ResolvedWorkspace{ID: "other", RootDir: t.TempDir()}
+	env.workspaces.upsert(other)
+	handler := NewHostAPIHandler(env.sessions, env.observer, env.skills,
+		WithHostAPICapabilityChecker(env.checker), WithHostAPIWorkspaceResolver(env.workspaces),
+		WithHostAPIRateLimit(1, 1), WithHostAPIWorkspaceRateScopes(name),
+		WithHostAPINow(func() time.Time { return env.currentTime() }),
+	)
+	ctx := withHostAPIInstanceKey(t.Context(), ProfileInstanceKey(name, store.DefaultProfileID, ""))
+	request := func(workspace string) error {
+		raw, err := json.Marshal(map[string]string{"workspace_id": workspace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = handler.Handle(ctx, name, methods[0], raw)
+		return err
+	}
+	if err := request(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	assertRPCErrorCode(t, request(other.RootDir), HostAPIRateLimitedCode)
+	if err := request(env.workspaceID); err != nil {
+		t.Fatalf("second workspace used the first workspace's budget: %v", err)
+	}
+
+	env.advanceTime(11 * time.Minute)
+	if err := request(env.workspaceID); err != nil {
+		t.Fatal(err)
+	}
+	if entries := len(handler.limiter.entries); entries != 1 {
+		t.Fatalf("idle full rate-limit buckets were retained: %d", entries)
 	}
 }
 
@@ -4451,6 +4707,7 @@ func (s promptSessionManagerStub) ClearPendingInputs(
 	context.Context,
 	string,
 	session.PromptCaller,
+	...string,
 ) (session.ClearPendingInputsResult, error) {
 	return session.ClearPendingInputsResult{}, errors.New("unexpected clear pending inputs call")
 }

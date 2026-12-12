@@ -32,6 +32,7 @@ type generation struct {
 	pending        map[string]time.Time
 	results        map[string]seenResult
 	eviction       *Event
+	signIn         *SignInEvent
 }
 
 type seenResult struct {
@@ -141,6 +142,10 @@ func (s *Service) SubscribeSignIn() (<-chan SignInEvent, func()) {
 	if s.closed {
 		close(stream)
 	} else {
+		// Replay the current generation's completed attempt before any live events.
+		if event := s.generation.signIn; event != nil {
+			stream <- *event
+		}
 		s.progress[stream] = struct{}{}
 	}
 	return stream, func() {

@@ -163,7 +163,9 @@ function moveDialogModel(
 ) {
   const { source } = input;
   const response = preflight;
-  const accessReason = sessionMoveAccessReason(response?.refusal?.code);
+  // The controller refuses before it resolves the source. A resolved peer needs its own link.
+  const reason = sessionMoveAccessReason(response?.refusal?.code);
+  const accessReason = reason === "link" && response?.source_name ? null : reason;
   const read = response ? sessionMoveTargetRows(response, computers.mark) : [];
   const rows = targetLoading ? read.map(row => loadingRow(row, selectedId)) : read;
   const model = sessionMoveDialogModel({
@@ -329,11 +331,12 @@ function moveDialogFeedback(
   profileError: string | null,
   run: ReturnType<typeof useSessionMoveRun>
 ) {
-  const { accessReason, progress } = view;
+  const { progress } = view;
+  const accessReason = preflightError ? null : view.accessReason;
   const startError = startErrorView(run.start.error);
   return {
     accessReason,
-    sessionRefusal: accessReason ? null : (response?.refusal ?? null),
+    sessionRefusal: preflightError || accessReason ? null : (response?.refusal ?? null),
     preflightError: preflightError instanceof Error ? preflightError.message : profileError,
     releaseStale: startError.releaseStale,
     progress,
@@ -382,7 +385,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   );
   useSessionMoveArrival(input, moveId);
   // W11: after a stale release preview, confirm waits until the fresh files and digest render.
-  const canStart = profile.ready && !preflight.isFetching;
+  const canStart = profile.ready && !profile.error && !preflight.isFetching && !preflight.isError;
   const actions = moveDialogActions({
     input,
     draft,
@@ -400,6 +403,13 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   return {
     phase: view.phase,
     loading: preflight.isPending,
+    refreshPreflight: preflight.refetch,
+    isPreflightFetching: preflight.isFetching,
+    retryPreflight: preflight.isError
+      ? () => void preflight.refetch({ cancelRefetch: false })
+      : profile.error
+        ? () => void profile.refetch({ cancelRefetch: false })
+        : undefined,
     ...moveDialogFeedback(view, response, status, preflight.error, profile.error, run),
     source: computers.computer(sourceComputer, response?.source_name),
     targets: view.rows,

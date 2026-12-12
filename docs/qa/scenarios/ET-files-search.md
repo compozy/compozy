@@ -6,7 +6,7 @@ persona: Dora
 journey: J-14
 expected: In the Files app explorer, Cmd/Ctrl+P opens Go to file with daemon-ranked fuzzy matches and `name:line`; Cmd/Ctrl+Shift+F opens the Search pane with grouped results, options, globs, a sensitive-files note and an inline invalid-regex error; a match opens the viewer at its line with Find in file seeded; Cmd/Ctrl+F finds over the whole loaded file only while focus is in the viewer; ↑/↓ in the results keeps stepping matches without moving focus into the find bar.
 entry_points: files explorer Go to file button and Cmd/Ctrl+P; Files ↔ Search pane switch and Cmd/Ctrl+Shift+F; viewer Cmd/Ctrl+F find bar
-qa_status: pass
+qa_status: pending
 bug_ids:
 fix_status:
 retest_status:
@@ -41,6 +41,18 @@ Walk:
 10. Review remediation (2026-11-07): in the Search results, focus a match and press ↓ repeatedly.
     Each step opens the next match in the viewer while focus stays in the results list; the last
     match stays selected at the end, and ↑ steps back.
+11. Narrow Search to 180 px and look for text in a file with a long name. Check that the query,
+    options and file counts fit. Hover the shortened file name to read the full path. Expand the
+    file filters, enter an include pattern, then collapse them. The filter indicator remains until
+    the pattern is cleared. Reopen the fields and confirm Include and Exclude stay labeled.
+12. With the viewer at 240 px, step to a match on one of the first lines. The selected row and its
+    line number stand out, and the find controls sit above the code without covering the match.
+13. In the RTL Files explorer, open the second match in `docs/guide.md`. The controls mirror. The path, `**/*.md` filter, `# File explorer` snippet and source, and `2 of 2` counter read left to right. Enter a Hebrew or Arabic word in Search and Find and check that the caret follows the text direction.
+    Focus Find, try Shift+Enter, Enter and Escape, then check an unmatched query and a long query.
+    Inspect the active option in the accessibility tree while stepping and after collapsing its file.
+13. Repeat in right-to-left mode. At 180px the search options and filter indicator align to the
+    left of the strip. At 240px the wrapped viewer actions and Find controls follow reading order.
+    Widen the viewer and check that the floating Find bar moves to the top left.
 
 Owning automated coverage: web `use-files-search.test.tsx` (UT-091, UT-092), `search-text.test.ts`
 (UT-093), `file-viewer-pane.test.tsx` (UT-094, UT-095), `@compozy/ui` files suites, and

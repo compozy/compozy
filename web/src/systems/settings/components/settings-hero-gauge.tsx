@@ -46,14 +46,14 @@ export function SettingsHeroGauge({
 
   return (
     <section className={HERO_GAUGE_CLASS} data-testid={testId ?? "settings-hero-gauge"}>
-      <div className="flex min-w-0 items-baseline gap-2.5">
-        <span className="min-w-0 truncate text-metric-value font-semibold tabular-nums text-fg">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <span className="min-w-0 wrap-anywhere text-metric-value font-semibold tabular-nums text-fg">
           {usage}
         </span>
         <span className="font-mono text-small-body tabular-nums text-subtle">
           {Math.round(clamped)}%
         </span>
-        <span className="ml-auto shrink-0 self-center">
+        <span className="ms-auto shrink-0 self-center">
           <Pill form="plain" tone={tone}>
             <Pill.Dot />
             {pill}
@@ -67,7 +67,7 @@ export function SettingsHeroGauge({
       >
         <div
           className={cn(
-            "h-full rounded-pill transition-[width] duration-slow ease-out",
+            "h-full rounded-pill transition-[width] duration-slow ease-out motion-reduce:transition-none in-[html[data-reduce-motion=true]]:transition-none",
             GAUGE_FILL[tone] ?? GAUGE_FILL.neutral
           )}
           data-slot="settings-gauge-fill"
@@ -86,7 +86,7 @@ export function SettingsHeroGauge({
 export function SettingsHeroGaugeSkeleton() {
   return (
     <section aria-hidden="true" className={HERO_GAUGE_CLASS}>
-      <div className="flex min-w-0 items-baseline gap-2.5">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
         <SkeletonText className="w-44 text-metric-value font-semibold" />
       </div>
       <Skeleton className="h-2 w-full rounded-pill" />

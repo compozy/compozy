@@ -3,6 +3,7 @@ package sessionpanel
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -20,11 +21,13 @@ const (
 	listBlockType      = "list"
 )
 
-var blockTypes = []string{
+var legacyBlockTypes = []string{
 	"header", "tabs", "section", "banner", "split", "metric_grid", "progress", listBlockType,
 	feedBlockType, "timeline", "graph", "media_strip", "compare", "text", "form", "action",
 	"menu", "composer", attentionBlockType, "empty",
 }
+
+var blockTypes = slices.Concat(legacyBlockTypes, slices.Sorted(maps.Keys(panelVisualizations)))
 
 func HostCapabilities(blocks, capabilities []string) extensionprotocol.PanelHostCapabilities {
 	if blocks == nil {
@@ -115,6 +118,9 @@ func (v *treeValidator) block(block *extensionprotocol.PanelBlock, path string) 
 	if v.blocks > 1500 {
 		return fmt.Errorf("%s: panel exceeds 1500 blocks", path)
 	}
+	if err := validateVisualizationBlock(block, path); err != nil {
+		return err
+	}
 	if block.Fallback != nil {
 		if err := v.block(block.Fallback, path+".fallback"); err != nil {
 			return err
@@ -152,12 +158,29 @@ func (v *treeValidator) block(block *extensionprotocol.PanelBlock, path string) 
 	return nil
 }
 
+func validateNodeLinks(block *extensionprotocol.PanelBlock, path string) error {
+	for _, group := range []struct {
+		field string
+		nodes []extensionprotocol.PanelNode
+	}{{"nodes", block.Nodes}, {"lanes", block.Lanes}, {"columns", block.Columns}} {
+		for i, node := range group.nodes {
+			if !validPanelLink(node.Link) {
+				return fmt.Errorf("%s.%s[%d].link: %s", path, group.field, i, panelLinkRequirement)
+			}
+		}
+	}
+	return nil
+}
+
 func validateBlockContent(block *extensionprotocol.PanelBlock, path string) error {
+	if err := validateNodeLinks(block, path); err != nil {
+		return err
+	}
 	if block.Attention != nil {
 		return fmt.Errorf("%s.attention: supplied by the host", path)
 	}
-	if len(block.Items) > 200 || len(block.Sessions) > 200 {
-		return fmt.Errorf("%s: window exceeds 200 items or session bindings", path)
+	if len(block.Items) > panelItemLimit || len(block.Sessions) > panelItemLimit {
+		return fmt.Errorf("%s: window exceeds %d items or session bindings", path, panelItemLimit)
 	}
 	if block.Type == feedBlockType && (block.ID == "" || block.Window == nil) {
 		return fmt.Errorf("%s: feed requires id and window", path)

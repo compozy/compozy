@@ -21,7 +21,7 @@ interface ProviderEditFormProps {
  */
 export function ProviderEditForm({ mode, tier, draft, entry, onChange }: ProviderEditFormProps) {
   return (
-    <div className="flex flex-col">
+    <div className="@container/provider flex min-w-0 flex-col">
       <ProviderGeneralFields draft={draft} mode={mode} onChange={onChange} />
       <ProviderAuthFields draft={draft} entry={entry} mode={mode} onChange={onChange} />
       {tier === "advanced" ? <ProviderRuntimeFields draft={draft} onChange={onChange} /> : null}

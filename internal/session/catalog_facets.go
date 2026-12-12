@@ -24,7 +24,14 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	if !ok {
 		return store.SessionCatalogFacetResult{}, errors.New("session: metadata catalog facets are required")
 	}
-	activeByID, activeIDs, activeMatches, err := m.activeBoardSessionCatalogRows(ctx, normalized)
+	activeQuery := normalized
+	if normalized.Facets != nil && len(normalized.Facets.Kinds) > 0 {
+		// The durable count read resolves which live rows are current instance mains.
+		facets := *normalized.Facets
+		facets.Kinds = nil
+		activeQuery.Facets = &facets
+	}
+	activeByID, activeIDs, activeMatches, err := m.activeBoardSessionCatalogRows(ctx, activeQuery)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, err
 	}
@@ -34,12 +41,22 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	}
 	durableQuery := sessionCatalogPageQuery(normalized, nil, excludedIDs)
 	durableQuery.FacetOverlayIDs = activeIDs
-	durableQuery.RepositoryKeys = m.catalogRepositoryKeys(ctx, normalized)
-	durableQuery.DefaultBranches = m.catalogDefaultBranches(ctx, normalized)
+	durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
 	durable, err := reader.SessionCatalogFacets(ctx, durableQuery)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, fmt.Errorf("session: durable catalog facets: %w", err)
 	}
+	mergeActiveCatalogFacets(&durable, &normalized, activeByID, activeMatches)
+	return durable, nil
+}
+
+func mergeActiveCatalogFacets(
+	durable *store.SessionCatalogFacetResult,
+	query *ListQuery,
+	activeByID map[string]*Info,
+	activeMatches []store.SessionInfo,
+) {
+	query.catalogMains = durable.OverlayMains
 	workspaces := make(map[string]store.SessionCatalogFacets, len(durable.ByWorkspace))
 	for _, workspace := range durable.ByWorkspace {
 		workspaces[workspace.WorkspaceID] = workspace.Facets
@@ -49,13 +66,12 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 		profiles[profile.ProfileID] = profile.Facets
 	}
 	for index := range activeMatches {
-		if slices.Contains(excludedIDs, activeMatches[index].ID) {
+		if query.ExcludeInstanceMain && slices.Contains(query.InstanceMainIDs, activeMatches[index].ID) {
 			continue
 		}
-		info := sessionInfoFromCatalog(&activeMatches[index])
-		// Use the live Info, including supervision, rather than the durable projection.
-		if active := activeByID[info.ID]; active != nil {
-			info = active
+		info := activeCatalogMatch(&activeMatches[index], activeByID)
+		if !query.matchesSessionKindFacet(info) {
+			continue
 		}
 		facets := workspaces[info.WorkspaceID]
 		badge, column := BadgeForInfo(info), string(info.BoardColumn)
@@ -88,7 +104,6 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 		durable.ByProfile,
 		func(a, b store.ProfileSessionCatalogFacets) int { return cmp.Compare(a.ProfileID, b.ProfileID) },
 	)
-	return durable, nil
 }
 
 func addSessionFacet(facets *store.SessionCatalogFacets, badge Badge) {

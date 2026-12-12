@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { computeTooltipNudge } from "../chart-geometry";
 
@@ -17,7 +17,7 @@ export function useTooltipNudge(options: {
   const plotRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
 
-  useLayoutEffect(() => {
+  const measure = useEffectEvent(() => {
     const root = rootRef.current;
     const plot = plotRef.current;
     const tip = tipRef.current;
@@ -32,7 +32,24 @@ export function useTooltipNudge(options: {
       margin: tagged ? 0 : 4,
     });
     tip.style.setProperty("--chart-tip-nudge", `${nudge}px`);
+  });
+
+  useLayoutEffect(() => {
+    measure();
   }, [active, xPercent, flip, tagged]);
+
+  // Cursor movement changes the anchor, but only opening or closing changes the targets.
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const plot = plotRef.current;
+    const tip = tipRef.current;
+    if (!active || !root || !plot || !tip || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => measure());
+    observer.observe(root);
+    observer.observe(plot);
+    observer.observe(tip);
+    return () => observer.disconnect();
+  }, [active]);
 
   return { rootRef, plotRef, tipRef };
 }

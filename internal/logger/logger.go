@@ -121,6 +121,9 @@ func WithRedaction(log *slog.Logger) *slog.Logger {
 	if log == nil {
 		return nil
 	}
+	if _, ok := log.Handler().(*redactingHandler); ok {
+		return log
+	}
 	return slog.New(newRedactingHandler(log.Handler()))
 }
 

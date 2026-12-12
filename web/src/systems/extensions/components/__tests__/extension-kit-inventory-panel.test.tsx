@@ -19,7 +19,7 @@ describe("ExtensionKitInventoryPanel", () => {
         isLoading={false}
         items={[
           {
-            id: "automation:weekly-audit",
+            id: "automation:Weekly-Audit",
             kind: "automation",
             live: true,
             name: "weekly-audit",
@@ -38,6 +38,7 @@ describe("ExtensionKitInventoryPanel", () => {
     expect(within(rows[0]!).getByText("dep-reviewer")).toBeInTheDocument();
     expect(within(rows[0]!).getByText("shipped")).toBeInTheDocument();
     expect(within(rows[1]!).getByText("weekly-audit")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("automation:Weekly-Audit")).toBeVisible();
     expect(within(rows[1]!).getByText("live")).toBeInTheDocument();
   });
 

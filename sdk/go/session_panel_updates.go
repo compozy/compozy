@@ -34,8 +34,20 @@ type panelSessionState struct {
 type panelUpdates struct {
 	state      *panelSessionState
 	ctx        context.Context
+	requestCtx context.Context
 	generation uint64
 	seq        int64
+}
+
+// WithPanelUpdateContext bounds requests from SDK-managed panel sessions by ctx.
+// Closing the view still cancels its requests. Other implementations receive
+// the unchanged PanelSession so existing adapters stay compatible.
+func WithPanelUpdateContext(ctx context.Context, updates PanelSession) PanelSession {
+	if session, ok := updates.(panelUpdates); ok {
+		session.requestCtx = ctx
+		return session
+	}
+	return updates
 }
 
 func (s panelUpdates) Patch(ops ...contracts.PatchOp) error {
@@ -89,6 +101,14 @@ func (s panelUpdates) publish(body contracts.ViewFrame) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
+	ctx := s.ctx
+	if s.requestCtx != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(s.requestCtx)
+		defer cancel()
+		stop := context.AfterFunc(s.ctx, cancel)
+		defer stop()
+	}
 	if state.revision == 0 {
 		return NewInvalidParamsError("panel updates require an initial frame", nil)
 	}
@@ -106,7 +126,7 @@ func (s panelUpdates) publish(body contracts.ViewFrame) error {
 		frame.Collection.From = from
 	}
 	var result contracts.EmptyResult
-	if err := state.host.Request(s.ctx, HostAPIMethod(contracts.HostAPIMethodViewPatch), frame, &result); err != nil {
+	if err := state.host.Request(ctx, HostAPIMethod(contracts.HostAPIMethodViewPatch), frame, &result); err != nil {
 		return err
 	}
 	state.revision++

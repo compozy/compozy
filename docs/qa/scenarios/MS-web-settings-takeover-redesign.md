@@ -6,7 +6,7 @@ persona: Dora
 journey: J-administer-runtime-settings
 expected: The settings window renders the 264px takeover sidebar (the host's Close Settings action closes the window; search with `/` shortcut filters sections; Basics/Personal/Agents/Advanced groups; runtime foot naming CompozyOS, never "daemon") collapsing to a chip strip under 56rem. Section labels read Remote access, Notifications, and Diagnostics, while their slugs stay `gateway`, `attention`, and `observability`, and searching the retired word still finds the renamed section. Pages use one-decision srows with consequence sentences, at most one Advanced fold per page, and choice cards with neutral selection. Draft pages show the floating save bar only when dirty/saving/error and flash "Saved" after a clean save; restart-needed changes surface the typed restart notice.
 entry_points: web settings window (General, Automation, Skills, Hooks, Extensions, Diagnostics, Notifications, Remote access)
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20261004-settings-search-shortcut-inactive; BUG-20261004-settings-choices-ignore-window; BUG-20261004-settings-idle-timeout-display; BUG-20261004-settings-startup-false-offline; BUG-20261004-settings-offline-save-stuck
 fix_status: fixed
 retest_status: pass
@@ -131,3 +131,30 @@ The [performance report](../reports/2026-11-01-performance/events-settings.md)
 records the Profiler comparison and focused hook/notice verification. The real
 Settings restart journey and current-head CI remain pending for this audit;
 historical verdicts above are unchanged.
+
+## Setting rows at narrow widths
+
+1. Open General and Terminal in a narrow Settings window. Confirm long controls wrap below their labels before they crowd the text. Switches stay beside the first line when space permits. Check that errors and consequences remain visible at increased text scale.
+2. Tab to Automations under Manage in Automation, then to Settings file changes in General. Verify the focus outline is visible within the panel, including at its edges. Activate each row and confirm that its destination or action is unchanged.
+3. Search Settings for **shell** and open Terminal. With help closed, confirm **Mark command boundaries** announces that agents can tell commands apart in terminal history. Focus **About command boundaries** and read how shell markers identify the start and end of each command. Press Escape, then open it by touch and tap outside. The switch and any pending edits stay unchanged. Confirm a validation error remains attached to its field when help is closed.
+4. In General, confirm **Pause idle agents after** announces that the next message resumes the agent. Open help for the memory benefit and the exception for agents that cannot resume. Dismiss and confirm the duration is unchanged.
+5. In Diagnostics, **Record activity** explains that every session step is saved for replay. Confirm the switch announces this effect with help closed. Open help to see `observability.enabled` and check that the switch stays unchanged. Retention and transcript consequences remain visible.
+
+### Right-to-left summaries
+
+At 890px in a right-to-left window, open Hooks with two enabled hooks and three retired ones. Read “2 of 2 hooks enabled · 3 retired” in order. Keep the layout aligned to the right. Check the registered count, retirement notices, matcher and command arguments, including trailing punctuation. Compare the session and agent counts in General and the source counts in MCP servers. Confirm each phrase keeps its own reading order as the header wraps.
+
+### Compact windows and save recovery
+
+- Resize the Settings window to 320px wide on a wide desktop. Compare General, Notifications, Appearance, Palette, Automation, Diagnostics and Skills with the wide view. Keep the search and chip strip reachable and the loaded content aligned with its skeleton. Expand error details in a short window and reach Try again by keyboard.
+- In General, check the update recommendation and apply history in a narrow sheet. Read each hash and diagnostic. Check privacy, time zone and memory reporting for visible restart requirements. Open help with touch and keyboard, dismiss with Escape and continue editing.
+- Cause a settings revision conflict. Read the complete message and tab from Reload latest to Reapply changes. Verify both actions are reachable without horizontal scrolling. Confirm a save warning remains visible beside its status or below it. In Skills, add and remove a long allowed hook name.
+- Check Automation's full running state and synchronization times and Diagnostics' storage total, percentage and status together. Turn on reduced motion and change storage usage. The gauge updates without animating.
+
+### Diagnostics and support consent
+
+In Diagnostics, read what saving a transcript retains without opening help. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
+
+### Appearance loading
+
+Compare the Appearance loading state to its final pane. Four text controls follow the theme and motion group before the wallpaper grid. Confirm that the custom folder placeholder stays within Skills on narrow screens and that an invalid folder points to the error in its own window.
