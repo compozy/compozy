@@ -188,7 +188,7 @@ export function SessionSentCard({
       }
     >
       {body ? (
-        <p className="whitespace-pre-wrap" data-testid="session-sent-line-two">
+        <p dir="auto" className="wrap-anywhere whitespace-pre-wrap" data-testid="session-sent-line-two">
           {body}
         </p>
       ) : null}

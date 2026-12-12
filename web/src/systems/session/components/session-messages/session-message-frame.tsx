@@ -46,7 +46,7 @@ export function SessionMessagePartyLabel({
       className={cn(
         "inline-grid min-w-0 max-w-max items-baseline gap-1 text-transcript-meta whitespace-nowrap text-subtle",
         party.workspaceName
-          ? "flex-[1_1_11rem] grid-cols-[auto_minmax(1.5rem,1fr)_fit-content(33%)]"
+          ? "flex-[1_1_15rem] grid-cols-[auto_minmax(1.5rem,1fr)_fit-content(33%)]"
           : "flex-[1_1_10rem] grid-cols-[auto_minmax(1.5rem,1fr)]"
       )}
       data-slot="session-message-party"

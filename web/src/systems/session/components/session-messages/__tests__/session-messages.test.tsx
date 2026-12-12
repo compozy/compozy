@@ -537,6 +537,12 @@ describe("long party titles (#1097)", () => {
   const long = (party: SessionMessageParty) => ({ ...party, title: LONG });
 
   it("Should keep the full title as the link's name and tooltip on every card", () => {
+    const crossWorkspace = {
+      ...long(sender),
+      workspaceId: "ws_site",
+      workspaceName: "compozy-site",
+    };
+    const onOpenSender = vi.fn();
     render(
       <>
         <SessionSentCard
@@ -550,11 +556,11 @@ describe("long party titles (#1097)", () => {
           onOpenTarget={vi.fn()}
         />
         <SessionMessageCard
-          sender={{ ...long(sender), workspaceName: "compozy-site" }}
-          delivery={null}
-          replyRequested={false}
+          sender={crossWorkspace}
+          delivery="steered"
+          replyRequested
           timestampMs={AT}
-          onOpenSender={vi.fn()}
+          onOpenSender={onOpenSender}
         >
           Hi
         </SessionMessageCard>
@@ -576,6 +582,11 @@ describe("long party titles (#1097)", () => {
       "title",
       "compozy-site"
     );
+    const incoming = within(screen.getByRole("article", { name: `Message from ${LONG}` }));
+    expect(incoming.getByText("Steered")).toBeVisible();
+    expect(incoming.getByText("Reply requested")).toBeVisible();
+    fireEvent.click(incoming.getByRole("button", { name: LONG }), { ctrlKey: true });
+    expect(onOpenSender).toHaveBeenCalledWith(crossWorkspace, { newWindow: true });
   });
 
   it("Should keep the full title as the tooltip when the title is not a link", () => {
