@@ -28,8 +28,7 @@ type boundLogHandler struct {
 	handler     slog.Handler
 }
 
-// A standard sink retains ReplaceAttr's output in its preformatted prefix.
-// Only opaque values need these boundaries. Ordinary attributes stay together.
+// Keep ReplaceAttr output when copying opaque values or map keys can change it.
 type boundLogPrefix struct {
 	handler  slog.Handler
 	end      int

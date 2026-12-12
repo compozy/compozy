@@ -42,6 +42,9 @@ func snapshotLogAttrs(attrs []slog.Attr, sink slog.Handler) ([]slog.Attr, []int)
 				}
 			}
 			*v = slog.AnyValue(value.Interface())
+			if _, jsonSink := sink.(*slog.JSONHandler); jsonSink && copier.rekeyed {
+				ends = appendLogPrefix(ends, i+1)
+			}
 		}
 	}
 	if len(ends) > 0 && ends[len(ends)-1] < len(snapshot) {
@@ -134,9 +137,10 @@ func snapshotLogText(x any) ([]byte, error) {
 // Keep concrete types for ReplaceAttr wherever the backing storage can be
 // copied. Remember shared or cyclic containers throughout the entire value.
 type logValueCopier struct {
-	seen   map[logReference]reflect.Value
-	text   bool
-	opaque bool
+	seen    map[logReference]reflect.Value
+	text    bool
+	opaque  bool
+	rekeyed bool
 }
 
 type logReference struct {
@@ -267,7 +271,10 @@ func (c *logValueCopier) copyReference(v reflect.Value, ref logReference) reflec
 			if c.text {
 				c.opaque = c.opaque || mutableTextKey(key)
 			} else if copyKeys || (key.Kind() == reflect.Interface && !key.IsNil() && encodesLogKey(key.Elem().Type())) {
-				key = c.copyValue(key)
+				// Equal encodings can still miss a ReplaceAttr lookup by the original key.
+				copied := c.copyValue(key)
+				c.rekeyed = c.rekeyed || !key.Equal(copied)
+				key = copied
 			}
 			out.SetMapIndex(key, c.copyValue(it.Value()))
 		}

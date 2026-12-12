@@ -264,7 +264,14 @@ func (v *panickingLogValue) MarshalJSON() ([]byte, error) { panic(string(v.data)
 type formattedLogKey string
 
 func (k *formattedLogKey) Format(state fmt.State, _ rune) {
+	// fmt supplies an in-memory buffer whose writes cannot fail in this fixture.
 	_, _ = io.WriteString(state, string(*k))
+}
+
+type appendingLogKey struct{ Label string }
+
+func (k *appendingLogKey) AppendText(dst []byte) ([]byte, error) {
+	return append(dst, k.Label...), nil
 }
 
 func TestRedactingHandler(t *testing.T) {
@@ -328,6 +335,68 @@ func TestRedactingHandler(t *testing.T) {
 			}
 			if got.Extra != 123 || got.Values["123"] != "4/7" || len(got.Dynamic) != 1 || got.Dynamic["7"] != 1 {
 				t.Fatalf("record %d observed a later mutation: %+v", i, got)
+			}
+		}
+	})
+
+	t.Run("Should retain JSON callback lookups by encoded pointer keys across rebinds", func(t *testing.T) {
+		t.Parallel()
+		const path = "runtime-encoded-key-path"
+		key := &appendingLogKey{Label: "bound"}
+		var output bytes.Buffer
+		handler := slog.NewJSONHandler(&output, &slog.HandlerOptions{
+			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+				if attr.Key == "extra" {
+					switch values := attr.Value.Any().(type) {
+					case map[*appendingLogKey]int:
+						return slog.Int(attr.Key, values[key])
+					case map[any]int:
+						return slog.Int(attr.Key, values[key])
+					}
+				}
+				return attr
+			},
+		})
+		root := WithRedaction(slog.New(handler))
+		static := map[*appendingLogKey]int{key: 7}
+		dynamic := map[any]int{key: 8}
+		logs := []*slog.Logger{
+			root.With("extra", static, "path", path, "keys", static),
+			root.With("extra", dynamic, "path", path, "keys", dynamic),
+		}
+		key.Label = "changed"
+		static[key], dynamic[key] = 17, 18
+		emit := func() {
+			for _, log := range logs {
+				log.Info("lookup")
+			}
+		}
+		emit()
+		unrelated := redact.RegisterDynamicSecret("runtime-unrelated-encoded-key")
+		t.Cleanup(unrelated)
+		emit()
+		unrelated()
+		emit()
+		unregister := redact.RegisterDynamicSecret(path)
+		t.Cleanup(unregister)
+		emit()
+		unregister()
+		emit()
+
+		decoder := json.NewDecoder(&output)
+		for i, wantPath := range []string{path, path, path, redact.Marker, path} {
+			for _, want := range []int{7, 8} {
+				var got struct {
+					Extra int
+					Path  string
+					Keys  map[string]int
+				}
+				if err := decoder.Decode(&got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Extra != want || got.Path != wantPath || len(got.Keys) != 1 || got.Keys["bound"] != want {
+					t.Fatalf("stage %d lost lookup %d, bound key or redaction: %+v", i, want, got)
+				}
 			}
 		}
 	})
