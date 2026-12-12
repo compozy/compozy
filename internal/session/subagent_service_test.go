@@ -2155,9 +2155,9 @@ func TestSubagentNativeLifecycle(t *testing.T) {
 		frame(5, "0003", acp.NativeTaskStatusRunning, 10)
 		frame(6, "0002", acp.NativeTaskStatusCompleted, 900)
 		frame(7, "0003", acp.NativeTaskStatusCompleted, 35)
-		if got := db.rows[id]; got.Status != store.SubagentStatusCompleted || got.Result == nil || *got.Result != "answer-0003" ||
-			got.NativeRunID() != "0003" || got.Usage == nil || got.Usage.TotalTokens != 35 ||
-			db.finalizeCalls != 2 {
+		got := db.rows[id]
+		if got.Status != store.SubagentStatusCompleted || got.Result == nil || *got.Result != "answer-0003" ||
+			got.NativeRunID() != "0003" || got.Usage == nil || got.Usage.TotalTokens != 35 || db.finalizeCalls != 2 {
 			t.Fatalf("replacement task = %+v, usage = %+v", got, got.Usage)
 		}
 	})
