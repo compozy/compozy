@@ -43,9 +43,13 @@ export function PanelActionButton({
   const running = status?.status === "running";
   const denied = status?.status === "denied";
   return (
-    <span className={cn("inline-flex min-w-0 flex-col items-start gap-1", className)}>
+    <span className={cn("inline-flex min-w-0 max-w-full flex-col items-start gap-1", className)}>
       <Button
         aria-busy={running || undefined}
+        className={cn(
+          "h-auto max-w-full py-1 wrap-anywhere whitespace-normal",
+          size === "sm" ? "min-h-button-sm" : "min-h-button-xs"
+        )}
         data-action-id={action.id}
         data-testid={`panel-action-${action.id}`}
         disabled={running || denied}
@@ -71,7 +75,7 @@ export function PanelActionNote({ actionId }: { actionId: string }) {
   return (
     <span
       className={cn(
-        "flex items-start gap-1 text-micro leading-snug",
+        "flex min-w-0 items-start gap-1 text-micro leading-snug wrap-anywhere",
         denied ? "text-muted-foreground" : "text-destructive"
       )}
       data-testid={`panel-action-${actionId}-${denied ? "denied" : "error"}`}

@@ -120,11 +120,17 @@ export function PanelSessionRowText({
       ) : null}
       {facts ? (
         <span className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-hidden text-micro text-subtle">
-          {facts.runtime ? <span className="shrink-0 truncate">{facts.runtime}</span> : null}
+          {facts.runtime ? (
+            <span className="min-w-0 max-w-[50%] truncate" title={facts.runtime}>
+              {facts.runtime}
+            </span>
+          ) : null}
           {facts.branch ? (
             <span className="inline-flex min-w-0 items-center gap-1 font-mono text-mono-id">
               <GitBranch aria-hidden="true" className="size-3 shrink-0" />
-              <span className="truncate">{facts.branch}</span>
+              <span className="truncate" title={facts.branch}>
+                {facts.branch}
+              </span>
             </span>
           ) : null}
           {facts.needsYou ? (

@@ -199,7 +199,7 @@ function FeedItemHead({ row, onName }: { row: FeedRow; onName: (name: string) =>
     <div className="flex min-w-0 items-center gap-1.5">
       {author !== "" ? (
         <button
-          className="max-w-[22ch] shrink-0 truncate rounded-xxs text-small-body font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
+          className="min-w-0 max-w-[22ch] truncate rounded-xxs text-small-body font-medium text-fg-strong outline-none hover:underline focus-visible:shadow-focus-ring"
           onClick={() => onName(author)}
           title={author}
           type="button"

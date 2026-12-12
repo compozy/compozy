@@ -16,7 +16,7 @@ import { Check, Filter, Search, X } from "@compozy/ui/icons";
 import type { PanelFeed } from "../../hooks/use-panel-feed";
 
 const CHIP =
-  "inline-flex h-6 shrink-0 items-center rounded-pill border text-micro font-medium outline-none transition-colors focus-visible:shadow-focus-ring";
+  "inline-flex h-6 shrink-0 items-center rounded-pill border text-micro font-medium outline-none transition-colors focus-visible:shadow-focus-inset";
 const CHIP_ON = "border-line-strong bg-selected text-fg-strong";
 
 function matchLabel(count: number): string {
@@ -66,7 +66,7 @@ function MemberChips({ feed }: { feed: PanelFeed }) {
   const { filters } = feed;
   const everyone = filters.member === null && filters.kind === null;
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [mask-image:linear-gradient(to_right,black_0,black_calc(100%-20px),transparent)] pr-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(to_right,black_0,black_calc(100%-20px),transparent)] pr-5 focus-within:[mask-image:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <button
         aria-pressed={everyone}
         className={cn(

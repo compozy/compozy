@@ -93,3 +93,5 @@ no-forge step, run the daemon with `gh` absent from `PATH` or signed out.
 16. **Live updates.** With the panel open, let a part land. Verify the panel updates without a
     reload. Hide the panel, change `_run.md` and show it again. Verify it shows the change.
     Restart the daemon and verify the panel opens again with the same attachment.
+
+At narrow and wide widths, compare the overview, parts and activity tabs. Inspect long runtime and branch names, the last activity time and any blocked action reason. Check that keyboard focus stays visible at the edge of a horizontal filter strip.
