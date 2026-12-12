@@ -11,6 +11,12 @@ import (
 	"strings"
 )
 
+// GetWindowManagerSnapshotParams carries the path, query, and header parameters.
+type GetWindowManagerSnapshotParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // GetWindowManagerSnapshot Read one workspace window-manager snapshot
 func (c *Client) GetWindowManagerSnapshot(ctx context.Context, params GetWindowManagerSnapshotParams) (*WindowManagerSnapshot, error) {
 	path := "/api/workspaces/{workspace_id}/window-manager"
@@ -434,17 +440,4 @@ func (c *Client) ListAccountTokens(ctx context.Context) (*AccountTokenList, erro
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListAgentCatalogParams carries the path, query, and header parameters.
-type ListAgentCatalogParams struct {
-	Workspace *string `url:"workspace"`
-	Group     *string `url:"group"`
-	Name      *string `url:"name"`
-	Q         *string `url:"q"`
-	Category  *string `url:"category"`
-	Status    *string `url:"status"`
-	Cursor    *string `url:"cursor"`
-	Limit     *int    `url:"limit"`
-	Profile   *string `url:"profile"`
 }

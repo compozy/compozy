@@ -53,6 +53,8 @@ export interface WindowRouteIntent {
   readonly route: OsWindowRoute;
   /** Present when navigation also changes the window's semantic instance. */
   readonly instanceKey?: string | null;
+  /** Instance displaced by this switch, even if the stream publishes its destination first. */
+  readonly sourceInstanceKey?: string;
 }
 
 /**

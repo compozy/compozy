@@ -330,7 +330,7 @@ function MarketplaceUpdatesLine({
 
   return (
     <div
-      className="-mx-1 flex min-h-8 items-center gap-2 px-1 text-eyebrow text-muted-foreground"
+      className="-mx-1 @container/updates flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-eyebrow text-muted-foreground"
       data-testid="marketplace-updates-line"
     >
       <StatusDot aria-hidden="true" size="sm" tone="faint" />
@@ -342,10 +342,12 @@ function MarketplaceUpdatesLine({
           {progress.done} of {progress.total} done
         </span>
       ) : count <= 2 ? (
-        <span className="min-w-0 truncate">{updates.map(updateSummary).join(" · ")}</span>
+        <span className="min-w-0 flex-1 wrap-anywhere @max-md/updates:order-last @max-md/updates:basis-full">
+          {updates.map(updateSummary).join(" · ")}
+        </span>
       ) : null}
       <Button
-        className="ml-auto"
+        className="ms-auto"
         data-testid="marketplace-update-all"
         disabled={busy || pendingSomewhere}
         onClick={() => void updateAll()}

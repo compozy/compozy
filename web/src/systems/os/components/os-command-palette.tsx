@@ -178,7 +178,7 @@ export function OsCommandPalette({
 
   return (
     <CommandDialog
-      className="top-[9vh] shell-wide:top-[16vh] sm:max-w-(--width-modal-sm)"
+      className="top-[9dvh] shell-wide:top-[16dvh] sm:max-w-(--width-modal-sm)"
       description={
         activeView?.description ??
         (!root.destination
@@ -191,7 +191,7 @@ export function OsCommandPalette({
       title={activeView?.title ?? (root.destination ? "Choose a destination" : "Command palette")}
       onOpenChange={handleOpenChange}
     >
-      {body()}
+      <div className="min-w-0 max-h-[80dvh] overflow-y-auto overscroll-contain">{body()}</div>
     </CommandDialog>
   );
 }

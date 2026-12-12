@@ -11,12 +11,13 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// PendingInput is one daemon-owned operator input waiting for dispatch.
+// PendingInput is one durable input waiting for dispatch.
 type PendingInput struct {
 	HeldReason       string
 	HeldInstanceID   string
 	Held             bool
 	Origin           json.RawMessage
+	SyntheticKind    string
 	ID               string
 	SessionID        string
 	OwnerKind        string

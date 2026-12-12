@@ -65,7 +65,7 @@ export function SessionAttachmentFrame({
             className={cn(
               "pointer-events-none absolute bottom-2 left-2 max-w-[calc(100%-16px)] truncate",
               "rounded-xs bg-canvas/90 px-2 py-1 font-mono text-micro text-muted-foreground",
-              "opacity-0 transition-opacity duration-base ease-out",
+              "opacity-0 transition-opacity duration-base ease-out pointer-coarse:opacity-100 motion-reduce:transition-none",
               "group-hover/att-frame:opacity-100",
               "group-focus-visible/att-frame:opacity-100"
             )}

@@ -20,6 +20,8 @@ const (
 	NodeWaitKindApprovalEscalation = "approval_escalation"
 	// NodeWaitKindRequest parks a human request until answer, expiry, or cancellation.
 	NodeWaitKindRequest = "request"
+	// NodeWaitKindMonitor parks a cell while the daemon observes external work for it.
+	NodeWaitKindMonitor = "monitor"
 )
 
 // NodeWaitIntent persists one wait in the same transaction as its waiting cell.
@@ -35,6 +37,7 @@ type NodeWaitIntent struct {
 	ClaimedByID      string          `json:"claimed_by_id,omitempty"`
 	ClaimedAt        *time.Time      `json:"claimed_at,omitempty"`
 	AheadPayload     json.RawMessage `json:"ahead_payload,omitempty"`
+	MonitorSpec      json.RawMessage `json:"monitor_spec,omitempty"`
 	IssuedEpoch      int64           `json:"issued_epoch"`
 	CreatedAt        time.Time       `json:"created_at"`
 }
@@ -121,6 +124,9 @@ func (i NodeWaitIntent) normalized() NodeWaitIntent {
 	if len(i.AheadPayload) > 0 {
 		i.AheadPayload = slices.Clone(i.AheadPayload)
 	}
+	if len(i.MonitorSpec) > 0 {
+		i.MonitorSpec = slices.Clone(i.MonitorSpec)
+	}
 	if !i.CreatedAt.IsZero() {
 		i.CreatedAt = i.CreatedAt.UTC()
 	}
@@ -137,6 +143,9 @@ func (i NodeWaitIntent) validate() error {
 	if i.Kind == NodeWaitKindTimer && i.ResumeAt == nil {
 		return fmt.Errorf("%w: timer wait requires resume_at", ErrValidation)
 	}
+	if i.Kind == NodeWaitKindMonitor && (len(i.MonitorSpec) == 0 || !json.Valid(i.MonitorSpec)) {
+		return fmt.Errorf("%w: monitor wait requires a valid monitor spec", ErrValidation)
+	}
 	if len(i.Expect) > 0 && !json.Valid(i.Expect) {
 		return fmt.Errorf("%w: node wait expect must be valid JSON", ErrValidation)
 	}
@@ -151,7 +160,8 @@ func (i NodeWaitIntent) validate() error {
 
 func validNodeWaitKind(kind string) bool {
 	return kind == NodeWaitKindTimer || kind == NodeWaitKindEvent ||
-		kind == NodeWaitKindApprovalEscalation || kind == NodeWaitKindRequest
+		kind == NodeWaitKindApprovalEscalation || kind == NodeWaitKindRequest ||
+		kind == NodeWaitKindMonitor
 }
 
 func (i NodeWaitIntent) hasResumeProvenance() bool {

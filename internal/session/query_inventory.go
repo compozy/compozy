@@ -20,17 +20,6 @@ type cachedSessionMetadata struct {
 // sessionInventory owns row snapshots while hydration borrows them without copying.
 type sessionInventory map[string]*store.SessionInfo
 
-var _ store.SessionCatalogOwnerReader = sessionInventory(nil)
-
-func (rows sessionInventory) ListSessions(
-	_ context.Context, query store.SessionListQuery,
-) ([]store.SessionInfo, error) {
-	if row, ok := rows[query.ID]; ok {
-		return []store.SessionInfo{*row}, nil
-	}
-	return nil, nil
-}
-
 func (m *Manager) readSessionInventory(ctx context.Context) (sessionInventory, error) {
 	if m.sessionCatalog == nil {
 		return nil, nil
@@ -43,8 +32,8 @@ func (m *Manager) readSessionInventory(ctx context.Context) (sessionInventory, e
 	}
 	result := make(sessionInventory, len(rows))
 	for index := range rows {
-		row := rows[index]
-		result[row.ID] = &row
+		row := &rows[index]
+		result[row.ID] = row
 	}
 	return result, nil
 }
@@ -114,11 +103,7 @@ func (m *Manager) inventorySessionInfo(
 		return nil, err
 	}
 	if rows != nil && !m.isPending(id) {
-		owner, err := store.LookupSessionOwner(ctx, rows, m.creationStore, id)
-		if err != nil {
-			return nil, err
-		}
-		if err := owner.BindMetadata(&meta); err != nil {
+		if err := rows[id].BindCatalogMetadata(ctx, m.creationStore, &meta); err != nil {
 			return nil, err
 		}
 	}
@@ -181,11 +166,11 @@ func (m *Manager) ListLive(ctx context.Context) ([]*Info, error) {
 			return nil, fmt.Errorf("session: read live catalog: %w", err)
 		}
 		for index := range stored {
-			row := stored[index]
+			row := &stored[index]
 			if _, exists := rows[row.ID]; !exists {
 				ids = append(ids, row.ID)
 			}
-			rows[row.ID] = &row
+			rows[row.ID] = row
 		}
 	}
 	return m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
@@ -213,9 +198,9 @@ func (m *Manager) listTriageInventory(ctx context.Context) ([]*Info, error) {
 	ids := make([]string, 0, len(stored))
 	rows := make(sessionInventory, len(stored))
 	for index := range stored {
-		row := stored[index]
+		row := &stored[index]
 		ids = append(ids, row.ID)
-		rows[row.ID] = &row
+		rows[row.ID] = row
 	}
 	return m.mergePersistedSessionInfos(ctx, ids, activeByID, rows)
 }

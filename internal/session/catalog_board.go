@@ -12,14 +12,16 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-func (m *Manager) catalogRepositoryKeys(ctx context.Context, query ListQuery) map[string]string {
+func (m *Manager) catalogRepositories(
+	ctx context.Context, query ListQuery,
+) (map[string]string, map[string][]string) {
 	m.mu.RLock()
-	reader, ok := m.pullRequestReader.(PullRequestRepositoryReader)
+	reader, ok := m.pullRequestReader.(pullRequestCatalogReader)
 	m.mu.RUnlock()
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	return reader.RepositoryKeys(ctx, query.ReadScope, catalogWorkspaceIDs(query))
+	return reader.CatalogRepositories(ctx, query.ReadScope, catalogWorkspaceIDs(query))
 }
 
 func (m *Manager) activeBoardSessionCatalogRows(
@@ -252,15 +254,8 @@ func (m *Manager) PopulateSessionRelations(ctx context.Context, info *Info) erro
 		view := linked[child.ID]
 		child.BoardColumn = BoardColumnWithLinkedWork(BadgeForInfo(child), view.Own, view.DirectOpen, view.Pending)
 	}
-	return m.populateCatalogRelations(
-		ctx,
-		query,
-		[]*Info{info},
-		active,
-		m.catalogRepositoryKeys(ctx, query),
-		m.catalogDefaultBranches(ctx, query),
-		false,
-	)
+	repositories, defaults := m.catalogRepositories(ctx, query)
+	return m.populateCatalogRelations(ctx, query, []*Info{info}, active, repositories, defaults, false)
 }
 
 func (m *Manager) activeSessionFamily(info *Info) []*Info {
@@ -292,14 +287,4 @@ func catalogWorkspaceIDs(query ListQuery) []string {
 		return []string{query.WorkspaceID}
 	}
 	return query.CatalogWorkspaceIDs()
-}
-
-func (m *Manager) catalogDefaultBranches(ctx context.Context, query ListQuery) map[string][]string {
-	m.mu.RLock()
-	reader, ok := m.pullRequestReader.(PullRequestDefaultBranchReader)
-	m.mu.RUnlock()
-	if !ok {
-		return nil
-	}
-	return reader.DefaultBranchNames(ctx, query.ReadScope, catalogWorkspaceIDs(query))
 }

@@ -170,7 +170,7 @@ function ComputerChipDetails({
   const isOffline = computer.status === "offline";
   const isNeedsPro = computer.status === "needs_pro";
   return (
-    <PopoverContent align="start" className="w-80 p-3.5" sideOffset={6}>
+    <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-3.5" sideOffset={6}>
       <div className="flex flex-col gap-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -181,8 +181,8 @@ function ComputerChipDetails({
               tone="muted"
             />
             <div className="min-w-0">
-              <p className="truncate text-small-body font-medium text-fg">{computer.name}</p>
-              <p className="truncate text-eyebrow text-subtle">
+              <p className="wrap-anywhere text-small-body font-medium text-fg">{computer.name}</p>
+              <p className="wrap-anywhere text-eyebrow text-subtle">
                 {computer.routeInUse?.label ??
                   (isOffline
                     ? `Last connected ${computer.lastConnectedLabel}`
@@ -218,7 +218,7 @@ function ComputerChipDetails({
                   key={item.scope}
                 >
                   <StateGlyph size="sm" state={granted ? "done" : "stopped"} />
-                  <span className="truncate">{item.label}</span>
+                  <span className="wrap-anywhere">{item.label}</span>
                 </li>
               );
             })}
@@ -230,7 +230,7 @@ function ComputerChipDetails({
           ) : null}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-line-soft pt-2.5">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-soft pt-2.5">
           {isOffline && onReconnect ? (
             <Button onClick={onReconnect} size="xs" type="button" variant="secondary">
               <RefreshCw aria-hidden="true" data-icon="inline-start" />

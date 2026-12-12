@@ -60,14 +60,16 @@ export function OsPaletteSessionRow({ session, owner, workspaceLabel }: OsPalett
             />
           )}
           {workspaceLabel === undefined ? null : (
-            <span className="shrink-0 font-mono text-eyebrow text-faint">{workspaceLabel}</span>
+            <span className="min-w-0 truncate font-mono text-eyebrow text-subtle">
+              {workspaceLabel}
+            </span>
           )}
         </span>
       </span>
-      {owner ? <ProfileOwnerTag compact className="ml-auto shrink-0" owner={owner} /> : null}
+      {owner ? <ProfileOwnerTag compact className="ms-auto shrink-0" owner={owner} /> : null}
       <Time
         iso={attentionOrderKey(session)}
-        className={cn("shrink-0 font-mono text-eyebrow text-subtle", owner ? "" : "ml-auto")}
+        className={cn("shrink-0 font-mono text-eyebrow text-subtle", owner ? "" : "ms-auto")}
       />
     </>
   );

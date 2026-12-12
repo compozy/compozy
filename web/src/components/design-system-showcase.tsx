@@ -1,6 +1,9 @@
 import { useState } from "react";
-import { Kbd, KbdGroup, PillGroup, SearchInput, Toaster, TooltipProvider } from "@compozy/ui";
+import { Button, Empty, PillGroup, SearchInput, Toaster, TooltipProvider } from "@compozy/ui";
 import { SparklesIcon } from "@compozy/ui/icons";
+import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
+import { TOKEN_GROUPS } from "./design-system-showcase-tokens";
+import { sectionById } from "./design-system-showcase-sections";
 import { DesignSystemShowcaseLink } from "./design-system-showcase-link";
 
 import {
@@ -21,15 +24,96 @@ const FILTERS = [
 
 type FilterValue = (typeof FILTERS)[number]["value"];
 
+const EXAMPLES = [
+  {
+    id: "typography",
+    categories: ["primitives"],
+    keywords: "font heading body figtree geist mono logo wordmark eyebrow",
+    Component: TypographySection,
+  },
+  {
+    id: "buttons",
+    categories: ["primitives"],
+    keywords: "action button group pill group shortcut keyboard kbd",
+    Component: ButtonsAndPillsSection,
+  },
+  {
+    id: "inputs",
+    categories: ["primitives"],
+    keywords:
+      "form field textarea select native select toggle group switch search input input group",
+    Component: InputsAndSearchSection,
+  },
+  {
+    id: "status",
+    categories: ["primitives", "motion"],
+    keywords: "connection indicator state glyph spinner skeleton separator progress",
+    Component: StatusAndMetricSection,
+  },
+  {
+    id: "feedback",
+    categories: ["surfaces"],
+    keywords: "alert empty toaster",
+    Component: FeedbackSection,
+  },
+  {
+    id: "overlays",
+    categories: ["surfaces", "motion"],
+    keywords: "overlay dropdown menu tabs collapsible",
+    Component: OverlaysSection,
+  },
+  {
+    id: "code-chat",
+    categories: ["surfaces"],
+    keywords: "code block tool call row shell",
+    Component: CodeAndChatSection,
+  },
+  {
+    id: "listing-row",
+    categories: ["surfaces"],
+    keywords: "inventory listing row avatar",
+    Component: ListingRowSection,
+  },
+] as const;
+
+function matchingTokenGroups(filter: FilterValue, query: string) {
+  if (filter === "surfaces") return [];
+  const section = sectionById("foundations");
+  return TOKEN_GROUPS.flatMap(group => {
+    if (filter === "motion" && group.id !== "motion") return [];
+    const heading = `${section.label} ${group.label}`.toLowerCase();
+    if (heading.includes(query)) return [group];
+    const swatches = group.swatches.filter(({ token, kind, role }) =>
+      `${token} ${kind} ${role ?? ""}`.toLowerCase().includes(query)
+    );
+    return swatches.length ? [{ ...group, swatches }] : [];
+  });
+}
+
 export function DesignSystemShowcase() {
   const [filter, setFilter] = useState<FilterValue>("all");
   const [searchValue, setSearchValue] = useState("");
+  const searchRef = useListingSearchShortcut();
+  const query = searchValue.trim().toLowerCase();
+  const groups = matchingTokenGroups(filter, query);
+  const examples = EXAMPLES.filter(({ id, categories, keywords }) => {
+    if (filter !== "all" && !categories.some(category => category === filter)) return false;
+    const terms = `${sectionById(id).label} ${keywords}`.toLowerCase();
+    return terms.replaceAll(" ", "").includes(query.replaceAll(" ", ""));
+  });
+  const count = examples.length + (groups.length ? 1 : 0);
+
+  function clearFilters() {
+    setFilter("all");
+    setSearchValue("");
+    searchRef.current?.focus();
+  }
 
   return (
     <TooltipProvider>
       <main
         data-testid="design-system-showcase"
-        className="flex min-h-dvh flex-col bg-canvas text-fg"
+        className="@container/showcase flex min-h-dvh min-w-0 flex-col bg-canvas text-fg"
       >
         <header
           data-slot="page-header"
@@ -37,7 +121,7 @@ export function DesignSystemShowcase() {
         >
           <div
             data-slot="page-header-main"
-            className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3"
+            className="flex min-w-0 flex-wrap items-center gap-2 @2xl/showcase:gap-3"
           >
             <div data-slot="page-header-title" className="flex min-w-0 items-center gap-2">
               <span
@@ -47,7 +131,7 @@ export function DesignSystemShowcase() {
               >
                 <SparklesIcon className="size-3" />
               </span>
-              <h1 className="truncate text-detail-h1 font-medium tracking-detail-h1 text-fg">
+              <h1 className="text-balance wrap-anywhere text-detail-h1 font-medium tracking-detail-h1 text-fg">
                 CompozyOS design system
               </h1>
               <span
@@ -59,7 +143,7 @@ export function DesignSystemShowcase() {
             </div>
             <div
               data-slot="page-header-meta"
-              className="ml-auto flex shrink-0 items-center gap-2 text-small-body text-muted-foreground"
+              className="ms-auto flex shrink-0 items-center gap-2 text-small-body text-muted-foreground"
             >
               <DesignSystemShowcaseLink />
             </div>
@@ -71,36 +155,45 @@ export function DesignSystemShowcase() {
           aria-label="Showcase filters"
           className="flex min-h-11 flex-wrap items-center gap-3 border-b border-line bg-sunken px-4 py-2"
         >
-          <PillGroup
+          <PillGroup<FilterValue>
             value={filter}
-            onChange={(next: FilterValue) => setFilter(next)}
-            items={FILTERS.map(item => ({ label: item.label, value: item.value }))}
+            onChange={setFilter}
+            items={FILTERS}
+            aria-label="Filter by category"
+            className="max-w-full flex-wrap"
           />
           <SearchInput
             value={searchValue}
             onChange={setSearchValue}
             placeholder="Search primitives…"
-            containerClassName="ml-auto w-72"
+            containerClassName="ms-auto w-full min-w-0 @2xl/showcase:w-72"
             aria-label="Search primitives"
-            kbd={
-              <KbdGroup>
-                <Kbd>⌘</Kbd>
-                <Kbd>K</Kbd>
-              </KbdGroup>
-            }
+            ref={searchRef}
+            aria-keyshortcuts="/"
+            kbd="/"
           />
         </div>
 
-        <div className="flex flex-col gap-10 px-6 py-8">
-          <FoundationsTokenSection />
-          <TypographySection />
-          <ButtonsAndPillsSection />
-          <InputsAndSearchSection />
-          <StatusAndMetricSection />
-          <FeedbackSection />
-          <OverlaysSection />
-          <CodeAndChatSection />
-          <ListingRowSection />
+        <span role="status" className="sr-only">
+          {count} {count === 1 ? "section" : "sections"}
+        </span>
+        <div className="flex min-w-0 flex-col gap-6 px-4 py-5 @2xl/showcase:gap-10 @2xl/showcase:px-6 @2xl/showcase:py-8">
+          {groups.length > 0 && <FoundationsTokenSection groups={groups} />}
+          {examples.map(({ id, Component }) => (
+            <Component key={id} />
+          ))}
+          {count === 0 && (
+            <Empty
+              title="No matching sections"
+              titleAs="h2"
+              fill={false}
+              action={
+                <Button size="sm" variant="outline" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              }
+            />
+          )}
         </div>
 
         <Toaster />

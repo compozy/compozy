@@ -1,6 +1,10 @@
 package acp
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -8,9 +12,11 @@ import (
 )
 
 const (
-	PromptOriginKindSession   = "session"
-	PromptOriginKindOperator  = "operator"
-	PromptOriginKindComponent = store.SessionInputOriginKindComponent
+	PromptOriginKindSession          = "session"
+	PromptOriginKindOperator         = "operator"
+	PromptOriginKindComponent        = store.SessionInputOriginKindComponent
+	PromptOriginKindExtension        = store.SessionInputOriginKindExtension
+	ExtensionPromptProvenancePattern = `^extension:([A-Za-z0-9][A-Za-z0-9._-]{0,127}|sha256:[a-f0-9]{64})$`
 )
 const MaxSessionMessageHops = 8
 
@@ -18,22 +24,76 @@ const MaxSessionMessageHops = 8
 const MaxPromptOriginInReplyToLength = 200
 
 type PromptOriginMeta struct {
-	Provenance       string `json:"provenance,omitempty"`
-	Kind             string `json:"kind"`
-	SessionID        string `json:"session_id"`
-	WorkspaceID      string `json:"workspace_id"`
-	AgentName        string `json:"agent_name,omitempty"`
-	TitleAtSend      string `json:"title_at_send,omitempty"`
-	Hop              int    `json:"hop"`
-	AfterTurnOnly    bool   `json:"after_turn_only,omitempty"`
-	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
-	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
+	// InvocationSessionID charges an extension notice to its triggering session without making it a reply target.
+	InvocationSessionID string `json:"invocation_session_id,omitempty"`
+	Provenance          string `json:"provenance,omitempty"`
+	Kind                string `json:"kind"`
+	SessionID           string `json:"session_id"`
+	WorkspaceID         string `json:"workspace_id"`
+	AgentName           string `json:"agent_name,omitempty"`
+	TitleAtSend         string `json:"title_at_send,omitempty"`
+	Hop                 int    `json:"hop"`
+	AfterTurnOnly       bool   `json:"after_turn_only,omitempty"`
+	NotifyOnComplete    bool   `json:"notify_on_complete,omitempty"`
+	ReplyWatchID        string `json:"reply_watch_id,omitempty"`
 	// InReplyTo is the message id this send answers; it threads the reply for the receiver.
 	InReplyTo string `json:"in_reply_to,omitempty"`
 }
 
+var extensionPromptProvenance = regexp.MustCompile(ExtensionPromptProvenancePattern)
+
+// ExtensionPromptOrigin keeps non-identifier manifest names out of public events and provider headers.
+func ExtensionPromptOrigin(name string) *PromptOriginMeta {
+	name = strings.TrimSpace(name)
+	provenance := "extension:" + name
+	if strings.Contains(name, ":") || !extensionPromptProvenance.MatchString(provenance) {
+		provenance = fmt.Sprintf("extension:sha256:%x", sha256.Sum256([]byte(name)))
+	}
+	return &PromptOriginMeta{Kind: PromptOriginKindExtension, Provenance: provenance}
+}
+
+func (m *PromptOriginMeta) IsExtension() bool {
+	return m != nil && m.Kind == PromptOriginKindExtension
+}
+
+// DeliverySessionID identifies the session whose sending limits apply. Only a session message is replyable.
+func (m *PromptOriginMeta) DeliverySessionID() string {
+	switch {
+	case m.IsSessionMessage():
+		return m.SessionID
+	case m.IsExtension():
+		return m.InvocationSessionID
+	default:
+		return ""
+	}
+}
+
+// DisplayOrigin omits the internal delivery policy of an extension notice.
+func (m *PromptOriginMeta) DisplayOrigin() *PromptOriginMeta {
+	if m.IsExtension() {
+		return &PromptOriginMeta{Kind: m.Kind, Provenance: m.Provenance}
+	}
+	return m
+}
+
+// MarshalJSON keeps extension delivery policy separate from the session sender fields.
+func (m PromptOriginMeta) MarshalJSON() ([]byte, error) {
+	if m.IsExtension() {
+		return json.Marshal(struct {
+			Kind                string `json:"kind"`
+			Provenance          string `json:"provenance"`
+			InvocationSessionID string `json:"invocation_session_id,omitempty"`
+			Hop                 int    `json:"hop,omitempty"`
+			AfterTurnOnly       bool   `json:"after_turn_only,omitempty"`
+		}{m.Kind, m.Provenance, m.InvocationSessionID, m.Hop, m.AfterTurnOnly})
+	}
+	type origin PromptOriginMeta
+	return json.Marshal(origin(m))
+}
+
 func (m PromptOriginMeta) Normalize() PromptOriginMeta {
 	m.Kind = strings.TrimSpace(m.Kind)
+	m.InvocationSessionID = strings.TrimSpace(m.InvocationSessionID)
 	m.Provenance = strings.TrimSpace(m.Provenance)
 	m.SessionID = strings.TrimSpace(m.SessionID)
 	m.WorkspaceID = strings.TrimSpace(m.WorkspaceID)
@@ -66,6 +126,12 @@ func (m PromptOriginMeta) Validate() error {
 		}
 		return nil
 	}
+	if m.IsExtension() {
+		return m.validateExtension()
+	}
+	if m.InvocationSessionID != "" {
+		return invalidPromptMetadata("acp: only extension notices have an invocation session")
+	}
 	if m.IsComponent() {
 		id, prefixed := strings.CutPrefix(m.Provenance, "component:ext.")
 		if !prefixed || id == "" || m.SessionID != "" || m.Hop != 0 ||
@@ -82,6 +148,19 @@ func (m PromptOriginMeta) Validate() error {
 		return invalidPromptMetadata("acp: session prompt origin hop must be between 1 and 8")
 	}
 	return ValidatePromptOriginInReplyTo(m.InReplyTo)
+}
+
+func (m PromptOriginMeta) validateExtension() error {
+	allowed := PromptOriginMeta{
+		Kind: PromptOriginKindExtension, Provenance: m.Provenance,
+		InvocationSessionID: m.InvocationSessionID, Hop: m.Hop, AfterTurnOnly: m.AfterTurnOnly,
+	}
+	if !extensionPromptProvenance.MatchString(m.Provenance) || m.Hop < 0 || m.Hop > MaxSessionMessageHops ||
+		(m.InvocationSessionID != "" && m.Hop == 0) || (m.AfterTurnOnly && m.InvocationSessionID == "") ||
+		m != allowed {
+		return invalidPromptMetadata("acp: extension prompt provenance is invalid")
+	}
+	return nil
 }
 
 // ValidatePromptOriginInReplyTo accepts an empty value or one bounded message id without whitespace.

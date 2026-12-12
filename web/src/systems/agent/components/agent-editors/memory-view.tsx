@@ -194,7 +194,7 @@ function MemoryMain({ agent, model, scopeLabel }: Omit<AgentMemoryViewProps, "st
 export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemoryViewProps) {
   const { document, notes, adding, percent, fullness, full, learned, revisions } = model;
   return (
-    <div className="flex flex-col gap-6 py-2">
+    <div className="@container/editor flex min-w-0 flex-col gap-6 py-2">
       <EditorHead
         agent={agent}
         state={state}
@@ -207,9 +207,9 @@ export function AgentMemoryView({ agent, state, model, scopeLabel }: AgentMemory
         </Button>
       </EditorHead>
       <MemoryConflict label={agent.label || agent.name} model={model} />
-      <div className="grid grid-cols-[minmax(0,1fr)_20rem] items-start gap-5">
+      <div className="grid grid-cols-1 items-start gap-4 @4xl/editor:grid-cols-[minmax(0,1fr)_20rem] @4xl/editor:gap-5">
         <MemoryMain agent={agent} model={model} scopeLabel={scopeLabel} />
-        <div className="sticky top-4 flex min-w-0 flex-col gap-4">
+        <div className="@4xl/editor:sticky @4xl/editor:top-4 flex min-w-0 flex-col gap-4">
           <FullnessCard
             fullness={fullness}
             learned={learned}

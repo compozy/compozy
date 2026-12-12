@@ -138,7 +138,7 @@ function LoopEditorReady({
   return (
     <LoopEditorNodeActionsProvider actions={nodeActions}>
       <div
-        className="flex min-h-0 flex-1 flex-col gap-0"
+        className="@container/editor flex min-h-0 flex-1 flex-col gap-0"
         data-testid="loop-editor"
         ref={editorRoot}
       >

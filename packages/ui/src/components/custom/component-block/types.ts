@@ -108,7 +108,7 @@ export type TableColumnKind =
 export interface TableColumn {
   key: string;
   label: string;
-  align?: "start" | "end";
+  align?: "start" | "end" | "left" | "right" | "center";
   kind?: TableColumnKind;
   format?: BlockNumberFormat;
 }

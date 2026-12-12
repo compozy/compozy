@@ -365,6 +365,17 @@ func denialErrorForView(view *ToolView) error {
 			firstNonEmpty(view.Descriptor.Source.RawServerName, view.Descriptor.Source.Owner),
 		)
 	}
+	if slices.Contains(reasons, ReasonSessionRequired) {
+		return NewOperatorToolError(
+			ErrorCodeDenied,
+			id,
+			fmt.Sprintf("tool %q requires a session", id),
+			ErrToolDenied,
+			SessionRequiredCause,
+			SessionRequiredRecovery,
+			reasons...,
+		)
+	}
 	if !view.Availability.Executable {
 		return NewToolError(
 			ErrorCodeUnavailable,

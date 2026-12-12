@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// TerminalCapabilitiesPayload is a daemon API value.
+type TerminalCapabilitiesPayload struct {
+	Interactive bool `json:"interactive"`
+}
+
 // TerminalCatalogSnapshot is a daemon API value.
 type TerminalCatalogSnapshot struct {
 	Terminals []TerminalInfoPayload `json:"terminals"`
@@ -434,15 +439,4 @@ type ToolApprovalStatusResponse struct {
 	Result          json.RawMessage         `json:"result,omitempty"`
 	Error           json.RawMessage         `json:"error,omitempty"`
 	ExpiresAt       *time.Time              `json:"expires_at,omitempty"`
-}
-
-// ToolArtifactPageResponse is a daemon API value.
-type ToolArtifactPageResponse struct {
-	Artifact   ArtifactRef `json:"artifact"`
-	Offset     int64       `json:"offset"`
-	Bytes      int64       `json:"bytes"`
-	TotalBytes int64       `json:"total_bytes"`
-	DataBase64 string      `json:"data_base64"`
-	NextOffset int64       `json:"next_offset"`
-	EOF        bool        `json:"eof"`
 }

@@ -30,7 +30,7 @@ func (m *Manager) TranscriptSearch(
 	return result, nil
 }
 
-// TranscriptOutline returns every retained operator message and its reply preview.
+// TranscriptOutline returns every retained sent message and its reply preview.
 func (m *Manager) TranscriptOutline(ctx context.Context, id string) (transcript.OutlineResult, error) {
 	var result transcript.OutlineResult
 	err := m.withTranscriptReader(ctx, strings.TrimSpace(id), func(reader transcript.Reader) error {

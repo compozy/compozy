@@ -907,11 +907,11 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		}
 	})
 
-	t.Run("Should preserve native subagent usage through the run identity migration", func(t *testing.T) {
-		t.Parallel()
+	preserveNativeSubagent := func(t *testing.T, migration string) {
+		t.Helper()
 		ctx := globalMigrationTestContext(t)
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00218_schema.sql"))
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, migration))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -927,9 +927,9 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			 VALUES ('usage-parent','00000000000000000000000000','coder','usage-ws','active',:at,:at)`,
 			`INSERT INTO session_subagents(id,workspace_id,parent_session_id,parent_turn_id,origin,provider_tool_call_id,
 			 idempotency_key,request_fingerprint,title,task_chars,depth,status,work_state,wake_policy,usage_total_tokens,
-			 usage_tool_uses,settled_at,created_at,updated_at)
+			 usage_tool_uses,result,settled_at,created_at,updated_at)
 			 VALUES ('usage-row','usage-ws','usage-parent','turn','provider_native','call','call','native:call',
-			 'Task',0,1,'completed','result_available','settled_only',1200,5,:at,:at,:at)`,
+			 'Task',0,1,'completed','result_available','settled_only',1200,5,'prior answer',:at,:at,:at)`,
 		} {
 			if _, err := prior.ExecContext(ctx, statement, sql.Named("at", at)); err != nil {
 				t.Fatal(err)
@@ -964,7 +964,8 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 		})
 		row, err := upgraded.GetSubagent(ctx, "usage-ws", "usage-row")
 		want := store.SubagentUsage{TotalTokens: 1200, ToolUses: 5}
-		if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted {
+		if err != nil || row.Usage == nil || *row.Usage != want || row.Status != store.SubagentStatusCompleted ||
+			row.NativeResumeSeq != 0 || row.Result == nil || *row.Result != "prior answer" {
 			t.Fatalf("upgraded subagent = %#v, error = %v, want usage %#v", row, err, want)
 		}
 		observedAt := row.UpdatedAt.Add(time.Second)
@@ -976,9 +977,10 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 				bound, changed, err, want)
 		}
 		resumed, changed, err := upgraded.ResumeNativeSubagent(
-			ctx, row.ID, row.ParentTurnID, "0003", observedAt.Add(time.Second),
+			ctx, row.ID, row.ParentTurnID, "0003", 23, observedAt.Add(time.Second),
 		)
-		if err != nil || !changed || resumed.Usage != nil || resumed.Status != store.SubagentStatusRunning {
+		if err != nil || !changed || resumed.Usage != nil || resumed.Status != store.SubagentStatusRunning ||
+			resumed.NativeResumeSeq != 23 {
 			t.Fatalf(
 				"resumed subagent = %#v, changed = %t, error = %v, want running without usage",
 				resumed,
@@ -991,6 +993,31 @@ func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertCompleteMigrationStream(t, status, MigrationStream())
+		if err := upgraded.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reopened.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		listed, err := reopened.ListUnfinalizedNative(ctx)
+		if err != nil || len(listed) != 1 || listed[0].ID != row.ID || listed[0].NativeResumeSeq != 23 ||
+			listed[0].NativeRunID() != "0003" || listed[0].Usage != nil {
+			t.Fatalf("reopened native rows = %#v, error = %v", listed, err)
+		}
+	}
+	t.Run("Should preserve native subagent usage through the run identity migration", func(t *testing.T) {
+		t.Parallel()
+		preserveNativeSubagent(t, "00218_schema.sql")
+	})
+	t.Run("Should preserve native answers and persist the next resume across upgrade and reopen", func(t *testing.T) {
+		t.Parallel()
+		preserveNativeSubagent(t, "00251_schema.sql")
 	})
 
 	t.Run("Should preserve queued guidance through the boundary delivery migration", func(t *testing.T) {

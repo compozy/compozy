@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, HttpResponse } from "msw";
+import { expect, userEvent, within } from "storybook/test";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
 import { storybookMswParameters } from "@/storybook/msw";
@@ -35,6 +36,20 @@ export const Default: Story = {
   args: {},
   parameters: appRouteParameters("/settings/observability"),
   render: () => <StorybookWorkspaceSetup />,
+};
+
+/** Capture scope remains visible alongside the configuration key. */
+export const CaptureGuidance: Story = {
+  ...Default,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const toggle = await body.findByRole("switch", { name: "Record activity" });
+    await expect(toggle).toHaveAccessibleDescription(/every session step/i);
+    await userEvent.click(body.getByRole("button", { name: "About record activity" }));
+    await expect(await body.findByText("observability.enabled")).toBeInTheDocument();
+    await expect(body.getByText(/every session step/i)).toBeVisible();
+  },
 };
 
 /**

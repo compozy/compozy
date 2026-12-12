@@ -43,12 +43,12 @@ export function SettingsHeroBoard({
 }: SettingsHeroBoardProps) {
   return (
     <section className={HERO_BOARD_CLASS} data-testid={testId ?? "settings-hero-board"}>
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
         <Pill.Dot pulse={pulse} tone={tone} />
-        <span className="min-w-0 truncate text-item-title font-medium text-fg">{state}</span>
+        <span className="min-w-0 wrap-anywhere text-item-title font-medium text-fg">{state}</span>
         {sub ? <span className="text-form-label tabular-nums text-subtle">{sub}</span> : null}
         {pill ? (
-          <span className="ml-auto shrink-0">
+          <span className="ms-auto shrink-0">
             <Pill form="plain" tone={tone}>
               {pill}
             </Pill>
@@ -58,18 +58,20 @@ export function SettingsHeroBoard({
       {stats.length > 0 ? (
         <div
           className={cn(
-            "grid gap-4 border-t border-line-soft pt-3.5",
-            stats.length >= 3 ? "grid-cols-3" : "grid-cols-2"
+            "grid grid-cols-1 gap-4 border-t border-line-soft pt-3.5",
+            stats.length >= 3 ? "@lg:grid-cols-3" : "@sm:grid-cols-2"
           )}
         >
           {stats.map(stat => (
             <div className="flex min-w-0 flex-col gap-0.5" key={stat.key}>
-              <span className="truncate text-metric-value font-semibold tabular-nums text-fg">
+              <span className="wrap-anywhere text-metric-value font-semibold tabular-nums text-fg">
                 {stat.value}
               </span>
-              <span className="truncate text-form-label text-muted-foreground">{stat.label}</span>
+              <span className="wrap-anywhere text-form-label text-muted-foreground">
+                {stat.label}
+              </span>
               {stat.sub ? (
-                <span className="truncate text-form-hint text-subtle">{stat.sub}</span>
+                <span className="wrap-anywhere text-form-hint text-subtle">{stat.sub}</span>
               ) : null}
             </div>
           ))}
@@ -83,7 +85,7 @@ export function SettingsHeroBoard({
 export function SettingsHeroBoardSkeleton() {
   return (
     <section aria-hidden="true" className={HERO_BOARD_CLASS}>
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
         <Skeleton className="size-2 shrink-0 rounded-full" />
         <SkeletonText className="w-56 text-item-title font-medium" />
         <SkeletonText className="w-40 text-form-label" />

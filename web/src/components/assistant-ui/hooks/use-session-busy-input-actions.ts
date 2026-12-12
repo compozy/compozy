@@ -1,11 +1,11 @@
 import { useSelector, useStore } from "@xstate/store-react";
 import { useAui } from "@assistant-ui/react";
-import { toast } from "@compozy/ui";
 
 import { sessionBusyInputLogic } from "./session-busy-input-store";
 import type { SessionComposerSubmission } from "./use-session-composer-state";
 import {
   composeQuotedPrompt,
+  describeQueuedPromptRefusal,
   findUnconfirmedSend,
   oppositeSessionBusyInputMode,
   sessionBusyInputRefusalFromError,
@@ -40,19 +40,6 @@ interface UseSessionBusyInputActionsOptions {
   draft: SessionBusyInputDraft;
   /** Fires after a queued or steered draft is accepted. */
   onDraftConsumed?: () => void;
-}
-
-function describeComposerActionError(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
-  }
-  return fallback;
-}
-
-function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
-  );
 }
 
 export function useSessionBusyInputActions({
@@ -137,8 +124,7 @@ export function useSessionBusyInputActions({
     annotation: string
   ): Promise<QueuedPromptEditOutcome> => {
     if (!onReplaceQueuedPrompt) {
-      toast.error("Couldn't update queued prompt.");
-      return "failed";
+      return { kind: "failed", message: "Couldn't update queued prompt." };
     }
     const { quote } = splitQuotedPrompt(prompt.text);
     const text = annotation.trim();
@@ -146,18 +132,27 @@ export function useSessionBusyInputActions({
       await onReplaceQueuedPrompt(prompt, composeQuotedPrompt(text, quote));
       return "replaced";
     } catch (error) {
+      const reason = describeQueuedPromptRefusal(error, "edit");
       const refusal = sessionBusyInputRefusalFromError(error);
       if (refusal?.code === "entry_dispatching") {
-        const current = aui.composer.getState().text;
-        const handedOff = current.trim().length > 0 ? `${current}\n\n${text}` : text;
-        setComposerText(handedOff);
-        store.trigger.submissionRefused({ action: "queue", composerText: handedOff, refusal });
-        return "handed_off";
+        // The strip decides whether this is still the visible editor that started Save.
+        return {
+          kind: "refused",
+          message: reason ?? "This message is already sending.",
+          handOff: () => {
+            const current = aui.composer.getState().text;
+            const handedOff = current.trim().length > 0 ? `${current}\n\n${text}` : text;
+            setComposerText(handedOff);
+            store.trigger.submissionRefused({ action: "queue", composerText: handedOff, refusal });
+          },
+        };
       }
-      if (!isAbortError(error)) {
-        toast.error(describeComposerActionError(error, "Couldn't update queued prompt."));
-      }
-      return "failed";
+      if (reason) return { kind: "refused", message: reason };
+      // Only the strip knows whether the row is still available for retry.
+      return {
+        kind: "failed",
+        message: refusal ? (refusal.message ?? "Couldn't update queued prompt.") : null,
+      };
     }
   };
 

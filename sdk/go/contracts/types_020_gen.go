@@ -84,6 +84,10 @@ type SessionHealthUpdateAfterPayload struct {
 }
 
 type SessionInput struct {
+	Origin          *SessionInputOrigin            `json:"origin,omitempty"`
+	OwnerKind       string                         `json:"owner_kind,omitempty"`
+	SyntheticKind   string                         `json:"synthetic_kind,omitempty"`
+	CoalescedWakes  int                            `json:"coalesced_wakes,omitempty"`
 	SteerDelivery   SteerDeliveryMode              `json:"steer_delivery,omitempty"`
 	ID              string                         `json:"id"`
 	SessionID       string                         `json:"session_id"`
@@ -101,6 +105,12 @@ type SessionInput struct {
 
 type SessionInputListResult struct {
 	Inputs []SessionInput `json:"inputs"`
+}
+
+type SessionInputOrigin struct {
+	Kind       string `json:"kind"`
+	Provenance string `json:"provenance,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
 }
 
 type SessionInputPromoteParams struct {
@@ -264,25 +274,4 @@ type SessionPostResumePatch struct {
 	AgentName   *string `json:"agent_name,omitempty"`
 	WorkspaceID *string `json:"workspace_id,omitempty"`
 	Workspace   *string `json:"workspace,omitempty"`
-}
-
-type SessionPostResumePayload struct {
-	Event           HookEvent `json:"event"`
-	Timestamp       time.Time `json:"timestamp"`
-	LineageKind     string    `json:"lineage_kind,omitempty"`
-	ParentSessionID string    `json:"parent_session_id,omitempty"`
-	ProfileID       string    `json:"profile_id,omitempty"`
-	SessionID       string    `json:"session_id,omitempty"`
-	SessionName     string    `json:"session_name,omitempty"`
-	SessionType     string    `json:"session_type,omitempty"`
-	AgentName       string    `json:"agent_name,omitempty"`
-	WorkspaceID     string    `json:"workspace_id,omitempty"`
-	Workspace       string    `json:"workspace,omitempty"`
-	WorktreeID      string    `json:"worktree_id,omitempty"`
-	ACPSessionID    string    `json:"acp_session_id,omitempty"`
-	State           string    `json:"state,omitempty"`
-	SoulSnapshotID  string    `json:"soul_snapshot_id,omitempty"`
-	SoulDigest      string    `json:"soul_digest,omitempty"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
 }

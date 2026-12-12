@@ -21,10 +21,10 @@ export function RemoteEntitlementPausedBanner({
       data-testid="remote-entitlement-paused-banner"
       role="status"
     >
-      <div className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-small-body">
-        <span className="flex min-w-0 items-center gap-2 text-fg-2">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-small-body">
+        <span className="flex min-w-0 flex-[1_1_13rem] items-start gap-2 text-fg-2">
           <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
-          <span className="truncate">
+          <span className="min-w-0 wrap-anywhere">
             <span className="font-medium text-fg">Remote access paused:</span> your Pro plan ended.
             Running agents on {computerName} keep running.
           </span>

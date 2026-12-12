@@ -36,7 +36,7 @@ func (s *subagentService) provisionIsolation(
 		associateSubagentWorktree(row, wt)
 		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
-		if associateErr := s.store.AssociateSubagentWorktree(persist, *row); associateErr != nil {
+		if associateErr := s.store.AssociateSubagentWorktree(persist, row); associateErr != nil {
 			return errors.Join(err, associateErr)
 		}
 	}
@@ -80,7 +80,7 @@ func (s *subagentService) compensateIsolation(
 	if admitted {
 		return true, s.store.SetSubagentWorktreeCleanup(ctx, row.ID, "done")
 	}
-	return s.rollbackIsolatedWorktree(ctx, *row)
+	return s.rollbackIsolatedWorktree(ctx, row)
 }
 func (s *subagentService) findIsolationWorktree(ctx context.Context, row *store.SessionSubagent) error {
 	if row.WorktreeState().ID != "" {
@@ -94,7 +94,7 @@ func (s *subagentService) findIsolationWorktree(ctx context.Context, row *store.
 		return nil
 	}
 	associateSubagentWorktree(row, *wt)
-	return s.store.AssociateSubagentWorktree(ctx, *row)
+	return s.store.AssociateSubagentWorktree(ctx, row)
 }
 func (s *subagentService) stopUnadmittedIsolationChild(
 	ctx context.Context,
@@ -123,7 +123,7 @@ func (s *subagentService) stopUnadmittedIsolationChild(
 			*row = linked
 		}
 		row.ChildSessionID = new(child)
-		admitted, err := s.hasIsolatedAdmission(ctx, *row)
+		admitted, err := s.hasIsolatedAdmission(ctx, row)
 		if err != nil {
 			return false, err
 		}
@@ -138,7 +138,7 @@ func (s *subagentService) stopUnadmittedIsolationChild(
 			return false, err
 		}
 		// Stop joins dispatch; evidence may have committed between the first read and stop.
-		admitted, err = s.hasIsolatedAdmission(ctx, *row)
+		admitted, err = s.hasIsolatedAdmission(ctx, row)
 		if err != nil {
 			return false, err
 		}
@@ -152,7 +152,7 @@ func (s *subagentService) stopUnadmittedIsolationChild(
 
 func (s *subagentService) rollbackIsolatedWorktree(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 ) (retained bool, err error) {
 	if row.WorktreeState().ID == "" {
 		return false, s.store.SetSubagentWorktreeCleanup(ctx, row.ID, "done")
@@ -194,7 +194,8 @@ func (s *subagentService) rollbackIsolatedWorktree(
 	}
 	return retained, nil
 }
-func (s *subagentService) hasIsolatedAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
+
+func (s *subagentService) hasIsolatedAdmission(ctx context.Context, row *store.SessionSubagent) (bool, error) {
 	if row.ChildSessionID == nil {
 		return false, nil
 	}
@@ -207,26 +208,29 @@ func (s *subagentService) hasIsolatedAdmission(ctx context.Context, row store.Se
 
 func (s *subagentService) failIsolatedDelegation(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	child string,
 	cause error,
 ) (Subagent, error) {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
-	retained, cleanupErr := s.compensateIsolation(cleanup, &row, child)
+	// The compensation observes the checkout on its own copy, so the caller's
+	// row keeps the identity and status it was called with.
+	cleanupRow := *row
+	retained, cleanupErr := s.compensateIsolation(cleanup, &cleanupRow, child)
 
-	if row.WorktreeState().ID == "" && row.ChildSessionID == nil && cleanupErr == nil {
-		cleanupErr = s.store.DeleteReserved(cleanup, row.ID)
+	if cleanupRow.WorktreeState().ID == "" && cleanupRow.ChildSessionID == nil && cleanupErr == nil {
+		cleanupErr = s.store.DeleteReserved(cleanup, cleanupRow.ID)
 	} else {
 		summary := cause.Error()
 		if retained {
 			summary = "worktree_retained: " + summary
 		}
-		unlock := s.lock(row.ParentSessionID)
+		unlock := s.lock(cleanupRow.ParentSessionID)
 		settled, changed, err := s.finalizeSubagentWithRetry(
 			cleanup,
 			store.SubagentFinalize{
-				ID:        row.ID,
+				ID:        cleanupRow.ID,
 				Status:    store.SubagentStatusFailed,
 				WorkState: store.SubagentWorkStateResultAvailable,
 				Error:     new(summary),
@@ -237,18 +241,18 @@ func (s *subagentService) failIsolatedDelegation(
 			// The retries may have spent the whole cleanup budget; publishing on a
 			// dead context skips the parent catalog upsert.
 			publishCtx, publishCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
-			s.publishTerminal(publishCtx, settled)
+			s.publishTerminal(publishCtx, &settled)
 			publishCancel()
 		}
 		unlock()
 		cleanupErr = errors.Join(cleanupErr, err)
 	}
 	// Failed calls stop their child even when admitted work requires retaining its checkout.
-	if retained && row.ChildSessionID != nil {
+	if retained && cleanupRow.ChildSessionID != nil {
 		// The terminal write above may have consumed the cleanup budget on retries.
 		stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer stopCancel()
-		stopErr := s.runtime.Stop(stopCtx, *row.ChildSessionID)
+		stopErr := s.runtime.Stop(stopCtx, *cleanupRow.ChildSessionID)
 		if !errors.Is(stopErr, ErrSessionNotActive) && !errors.Is(stopErr, ErrSessionNotFound) {
 			cleanupErr = errors.Join(cleanupErr, stopErr)
 		}
@@ -274,8 +278,9 @@ func (s *subagentService) failIsolatedDelegation(
 	)
 	return Subagent{}, errors.Join(public, cleanupErr)
 }
-func (s *subagentService) recoverIsolation(ctx context.Context, row store.SessionSubagent) error {
-	retained, err := s.compensateIsolation(ctx, &row, "")
+
+func (s *subagentService) recoverIsolation(ctx context.Context, row *store.SessionSubagent) error {
+	retained, err := s.compensateIsolation(ctx, row, "")
 	if err != nil {
 		return err
 	}
@@ -314,7 +319,7 @@ func (s *subagentService) markWorktreeCleanupPending(ctx context.Context, id str
 // a bounded context because the finalize retries may have spent the caller's.
 func (s *subagentService) settleRecoveredIsolation(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	summary string,
 ) error {
 	unlock := s.lock(row.ParentSessionID)
@@ -336,7 +341,7 @@ func (s *subagentService) settleRecoveredIsolation(
 	tailCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 	defer cancel()
 	if changed {
-		s.publishTerminal(tailCtx, failed)
+		s.publishTerminal(tailCtx, &failed)
 	}
 	if failed.WakePolicy != store.SubagentWakePolicyAlways {
 		failed, err = s.store.UpgradeWakePolicy(tailCtx, row.ID)
@@ -344,18 +349,19 @@ func (s *subagentService) settleRecoveredIsolation(
 			return err
 		}
 	}
-	return s.planDelivery(tailCtx, failed)
+	return s.planDelivery(tailCtx, &failed)
 }
 func (s *subagentService) recoverIsolationCleanup(ctx context.Context) error {
 	rows, err := s.store.ListSubagentWorktreeCleanupPending(ctx)
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if !store.IsSubagentStatusTerminal(row.Status) || s.inFlight(row.ID) {
 			continue
 		}
-		if _, err := s.compensateIsolation(ctx, &row, ""); err != nil {
+		if _, err := s.compensateIsolation(ctx, row, ""); err != nil {
 			s.recoveryResult(ctx, row.ID, "worktree_cleanup", fmt.Errorf("retry rollback: %w", err))
 		}
 	}

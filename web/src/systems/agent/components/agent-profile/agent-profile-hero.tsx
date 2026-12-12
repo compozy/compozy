@@ -34,7 +34,10 @@ export function AgentProfileHero({
   const { readOnly } = identity;
   const live = state === "working" || state === "needs-you";
   return (
-    <header className="flex flex-wrap items-center gap-5" data-testid="agent-profile-hero">
+    <header
+      className="flex flex-wrap items-center gap-x-5 gap-y-3"
+      data-testid="agent-profile-hero"
+    >
       <AgentAvatarEditor
         appearance={identity.appearance}
         label={identity.label}
@@ -45,7 +48,7 @@ export function AgentProfileHero({
         size={80}
         state={state}
       />
-      <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1">
+      <div className="flex min-w-0 flex-1 basis-52 flex-col gap-1">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="flex min-w-0 flex-col">
             <AgentInlineText
@@ -62,7 +65,11 @@ export function AgentProfileHero({
             {identity.alwaysOn ? "Always-on" : "On-demand"}
           </Pill>
           {identity.owner ? (
-            <Pill form="plain" size="sm">
+            <Pill
+              className="h-auto max-w-full whitespace-normal wrap-anywhere leading-snug"
+              form="plain"
+              size="sm"
+            >
               From {identity.owner}
             </Pill>
           ) : null}
@@ -78,14 +85,14 @@ export function AgentProfileHero({
           value={identity.description}
         />
         <p
-          className={`flex items-center gap-2 text-body ${live ? "text-fg" : "text-muted-foreground"}`}
+          className={`flex items-center gap-2 wrap-anywhere text-body ${live ? "text-fg" : "text-muted-foreground"}`}
           data-testid="agent-profile-now"
         >
           <StatusDot size="sm" tone={AGENT_STATE_DOT[state] ?? "faint"} />
           {line}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">{action}</div>
+      <div className="flex max-w-full flex-wrap items-center gap-2">{action}</div>
     </header>
   );
 }

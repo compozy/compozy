@@ -24,6 +24,15 @@ import (
 func TestSnapshotRank(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should match separated Unicode runes in names and paths", func(t *testing.T) {
+		t.Parallel()
+		snap := newSnapshot([]string{"Árvore/雪.go", "árvore-雪.go", "雪-Á.go"}, false)
+		got := entryPaths(snap.rank("Á雪", 2))
+		if !slices.Equal(got, []string{"árvore-雪.go", "Árvore/雪.go"}) {
+			t.Fatalf("rank = %v", got)
+		}
+	})
+
 	t.Run("Should rank a basename match above a path-only match", func(t *testing.T) {
 		t.Parallel()
 		snap := newSnapshot([]string{"docs/client_prompt_notes/x.md", "internal/acp/client_prompt.go"}, false)
@@ -114,7 +123,7 @@ func TestSnapshotRankMatchesFullSort(t *testing.T) {
 	t.Run("Should return the same entries as sorting every match", func(t *testing.T) {
 		t.Parallel()
 		snap := newSnapshot(rankFixtureFiles(3_000), false)
-		for _, query := range []string{"", "a", "main", "go", "pkg/", "\\Seg", "zz", "x9", "notfound"} {
+		for _, query := range []string{"", "a", "main", "go", "pkg/", "\\Seg", "zz", "x9", "notfound", "mg", "sg", "/"} {
 			for _, limit := range []int{1, 7, 50, 10_000} {
 				got := snap.rank(query, limit)
 				want := fullSortRank(snap, query, limit)
@@ -135,7 +144,7 @@ func fullSortRank(snap *snapshot, query string, limit int) []Entry {
 	for i := range snap.entries {
 		tier := tierExactName
 		if normalized != "" {
-			tier = matchTier(&snap.entries[i], normalized, nameQuery)
+			tier = matchTier(&snap.entries[i], normalized, nameQuery, tierPathSubsequence)
 		}
 		if tier != tierNoMatch {
 			ranked = append(ranked, rankedEntry{item: &snap.entries[i], tier: tier})

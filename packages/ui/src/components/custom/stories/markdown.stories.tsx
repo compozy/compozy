@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { Markdown } from "../markdown";
 
@@ -16,7 +17,7 @@ const meta: Meta<typeof Markdown> = {
   },
   decorators: [
     Story => (
-      <div className="w-[720px] bg-background p-6">
+      <div className="w-full max-w-[720px] bg-background p-3 sm:p-6">
         <Story />
       </div>
     ),
@@ -70,4 +71,37 @@ export const Compact: Story = {
 
 export const CompactRelaxed: Story = {
   render: () => <Markdown compact="relaxed">{PROSE}</Markdown>,
+};
+
+/** Only the table that needs horizontal scrolling should take a Tab stop. */
+export const TableOverflow: Story = {
+  render: () => (
+    <div className="w-72 max-w-full">
+      <Markdown>
+        {[
+          "| Area | State |",
+          "| --- | --- |",
+          "| Web | Ready |",
+          "",
+          "| Package | Revision |",
+          "| --- | --- |",
+          "| UI | 213a4df9625572d3cbeb51a75c2ec5336a2b91b2 |",
+        ].join("\n")}
+      </Markdown>
+    </div>
+  ),
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const [fitted, wide] = canvas.getAllByRole("table");
+    const first = fitted!.parentElement!;
+    const second = wide!.parentElement!;
+    await expect(canvas.queryByRole("region", { name: "Table" })).toBeNull();
+    await expect(first.scrollWidth).toBeLessThanOrEqual(first.clientWidth);
+    await expect(first).not.toHaveAttribute("tabindex");
+    await expect(second.scrollWidth).toBeGreaterThan(second.clientWidth);
+    await waitFor(() => expect(second).toHaveAttribute("tabindex", "0"));
+    await userEvent.tab();
+    await expect(second).toHaveFocus();
+  },
 };

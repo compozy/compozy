@@ -29,3 +29,10 @@ Re-walk 2026-11-03 on 4056dbcc2 (S10): the agent picker lists labels (Inbox, Ops
 QA impact 2026-11-03 (#1199 vocabulary, v0.5.1): Does offers Tell an always-on agent, and its lock and inset copy read always-on. Not walked; S4 walks it on the integration head.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Create a task target and retired `task.*`/`coordinator.*` events were removed from the automation editor; creating a task-targeted job returns `automation_target_retired` while saved pre-v0.9.0 `job.task` definitions load disabled with their history preserved.
+
+### Narrow editor
+
+At 360 px and desktop width, try a schedule, event and webhook. Confirm choices and paired fields
+stack in the narrow pane. Add two conditions, leave a value empty and tab through field, value and
+remove. Check the error remains under its row. Expand Options with reduced motion and preview a
+long webhook URL. Compare the full wrapped URL with the copied value.

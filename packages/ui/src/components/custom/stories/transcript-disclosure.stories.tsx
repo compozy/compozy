@@ -94,3 +94,12 @@ export const Turn: Story = {
   args: Row.args,
   render: () => <Controlled icon={null} label="Worked for 2m 14s · 6 tool calls" variant="turn" />,
 };
+
+export const WrappedTurnRtl: Story = {
+  args: Row.args,
+  render: () => (
+    <div dir="rtl" className="w-40">
+      <Controlled icon={null} label="Worked for 2m 14s · 6 tool calls" variant="turn" />
+    </div>
+  ),
+};

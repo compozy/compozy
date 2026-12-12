@@ -27,9 +27,9 @@ export function AutomationValueBadge({
   return (
     <span
       className={cn(
-        "rounded-xs px-1.5 py-px font-mono text-badge",
+        "min-w-0 wrap-anywhere rounded-xs px-1.5 py-px font-mono text-badge",
         tone === "variable" ? "bg-info-tint text-info" : "bg-surface-2 text-subtle",
-        fill && "block w-full truncate",
+        fill && "block w-full",
         className
       )}
       data-tone={tone}

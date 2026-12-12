@@ -1,5 +1,6 @@
 import {
   ComponentBlock,
+  ComponentBlockBoundary,
   ComponentBlockLoading,
   ComponentBlockNotice,
   type ComponentProvenance,
@@ -34,16 +35,18 @@ interface ComponentCardProps {
 function ComponentCard({ blockId, snapshot, title, live, provenance }: ComponentCardProps) {
   const block = live.block ?? snapshot;
   return (
-    <ComponentBlockActionScope
-      block={snapshot}
-      blockId={blockId}
-      live={live.actions}
-      {...(title ? { title } : {})}
-    >
-      {actions => (
-        <ComponentBlock {...actions} block={block} live={live.live} provenance={provenance} />
-      )}
-    </ComponentBlockActionScope>
+    <ComponentBlockBoundary resetKey={block}>
+      <ComponentBlockActionScope
+        block={snapshot}
+        blockId={blockId}
+        live={live.actions}
+        {...(title ? { title } : {})}
+      >
+        {actions => (
+          <ComponentBlock {...actions} block={block} live={live.live} provenance={provenance} />
+        )}
+      </ComponentBlockActionScope>
+    </ComponentBlockBoundary>
   );
 }
 

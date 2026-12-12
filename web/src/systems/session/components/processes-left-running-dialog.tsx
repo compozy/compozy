@@ -60,7 +60,7 @@ function LeftRunningGroup({
     >
       <div className="flex items-center gap-2 px-0.5">
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="truncate text-transcript-meta font-semibold text-fg-strong">
+          <span className="min-w-0 wrap-anywhere text-transcript-meta font-semibold text-fg-strong">
             {name || "Deleted session"}
           </span>
           {name ? null : <MonoId value={group.session_id} />}
@@ -135,7 +135,7 @@ export function ProcessesLeftRunningDialog({
           />
         </div>
         {treeCount > 1 && groups.length > 1 ? (
-          <div className="flex shrink-0 items-center justify-between gap-2 border-t border-line pt-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             <Eyebrow>{processCountLabel(treeCount)} in total</Eyebrow>
             <Button
               type="button"

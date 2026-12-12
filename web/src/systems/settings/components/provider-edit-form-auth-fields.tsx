@@ -1,6 +1,7 @@
+import { useId } from "react";
 import { KeyRound, ShieldOff, TerminalSquare } from "@compozy/ui/icons";
 
-import { Alert, AlertDescription, Eyebrow, FormSection, Input, Pill, RadioCard } from "@compozy/ui";
+import { Alert, AlertDescription, Eyebrow, FormSection, Input, RadioCard } from "@compozy/ui";
 
 import { providerAuthStateLabel } from "../lib/provider-copy";
 import { withProviderAuthMode } from "../lib/provider-draft";
@@ -21,7 +22,6 @@ const AUTH_CARDS: ReadonlyArray<{
   value: ProviderAuthMode;
   title: string;
   description: string;
-  badge: string;
   icon: typeof KeyRound;
   testId: string;
 }> = [
@@ -29,7 +29,6 @@ const AUTH_CARDS: ReadonlyArray<{
     value: "native_cli",
     title: "Provider's own sign-in",
     description: "You sign in with the provider's app. CompozyOS never asks for keys.",
-    badge: "Provider-owned",
     icon: TerminalSquare,
     testId: "settings-providers-editor-auth-mode-native_cli",
   },
@@ -37,7 +36,6 @@ const AUTH_CARDS: ReadonlyArray<{
     value: "bound_secret",
     title: "Key saved in CompozyOS",
     description: "CompozyOS passes your saved key to the provider when it starts.",
-    badge: "CompozyOS-managed",
     icon: KeyRound,
     testId: "settings-providers-editor-auth-mode-bound_secret",
   },
@@ -45,7 +43,6 @@ const AUTH_CARDS: ReadonlyArray<{
     value: "none",
     title: "No sign-in",
     description: "The provider starts without any keys from CompozyOS.",
-    badge: "Unauthenticated",
     icon: ShieldOff,
     testId: "settings-providers-editor-auth-mode-none",
   },
@@ -61,6 +58,9 @@ const AUTH_CARDS: ReadonlyArray<{
  * disabled fields — a disabled credential input still says CompozyOS wants the key.
  */
 export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAuthFieldsProps) {
+  const warningId = useId();
+  const warning = authChangeWarning(draft);
+
   return (
     <FormSection
       data-testid="settings-providers-editor-auth"
@@ -69,30 +69,30 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
     >
       <div
         aria-label="Authentication ownership"
-        className="grid gap-2 sm:grid-cols-3"
+        className="grid gap-2 @xl/provider:grid-cols-3"
         data-testid="settings-providers-editor-auth-mode"
         role="radiogroup"
       >
         {AUTH_CARDS.map(card => (
           <RadioCard
             data-testid={card.testId}
-            description={
-              <span className="flex flex-col items-start gap-1.5">
-                {card.description}
-                <Pill size="xs" tone={card.value === "bound_secret" ? "info" : "neutral"}>
-                  {card.badge}
-                </Pill>
-              </span>
-            }
+            aria-describedby={warning && draft.auth_mode !== card.value ? warningId : undefined}
+            description={card.description}
             icon={card.icon}
             key={card.value}
             onSelect={() => onChange(current => withProviderAuthMode(current, card.value))}
             selected={draft.auth_mode === card.value}
             title={card.title}
-            titleClassName="min-w-0 flex-1 truncate"
+            titleClassName="text-pretty wrap-anywhere"
           />
         ))}
       </div>
+
+      {warning ? (
+        <Alert variant="warning" role="note" id={warningId}>
+          <AlertDescription className="text-form-hint">{warning}</AlertDescription>
+        </Alert>
+      ) : null}
 
       {draft.auth_mode === "native_cli" ? (
         <ProviderNativeAuthFields
@@ -105,16 +105,18 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
       {draft.auth_mode === "bound_secret" ? (
         <ProviderCredentialFields draft={draft} entry={entry} mode={mode} onChange={onChange} />
       ) : null}
-
-      {draft.auth_mode === "none" ? (
-        <Alert data-testid="settings-providers-editor-auth-none-note" variant="info">
-          <AlertDescription className="text-form-hint">
-            CompozyOS doesn&apos;t pass any keys to this provider.
-          </AlertDescription>
-        </Alert>
-      ) : null}
     </FormSection>
   );
+}
+
+function authChangeWarning(draft: ProviderDraft) {
+  if (draft.auth_mode === "bound_secret" && draft.credential_slots.length > 0) {
+    return "Switching sign-in modes clears credential slots and unsaved keys from this draft.";
+  }
+  if (draft.auth_mode === "native_cli" && draft.auth_acp_method.trim()) {
+    return "Switching sign-in modes clears the sign-in method from this draft.";
+  }
+  return null;
 }
 
 interface ProviderNativeAuthFieldsProps {
@@ -131,66 +133,71 @@ interface ProviderNativeAuthFieldsProps {
 function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuthFieldsProps) {
   const authStatus = entry?.auth_status ?? null;
   const supportsProtocolMethod = draft.harness === "acp";
+  const statusLabel = authStatus?.state ? providerAuthStateLabel(authStatus.state) : null;
+  const message = authStatus?.message?.trim();
 
   return (
     <>
-      {authStatus?.state ? (
-        <Alert data-testid="settings-providers-editor-auth-status" variant="info">
+      {statusLabel ? (
+        <Alert data-testid="settings-providers-editor-auth-status" variant="info" role="status">
           <AlertDescription className="flex flex-col gap-1 text-form-hint">
-            <span>Sign-in status: {providerAuthStateLabel(authStatus.state)}</span>
-            {authStatus.message ? (
-              <span className="text-muted-foreground">{authStatus.message}</span>
+            <span>Sign-in status: {statusLabel}</span>
+            {message && message !== statusLabel ? (
+              <span className="wrap-anywhere text-muted-foreground">{message}</span>
             ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
 
-      <ModalSettingsFieldRow
-        control={
-          <Input
-            className="w-72 font-mono"
-            data-testid="settings-providers-editor-auth-status-command-input"
-            onChange={event =>
-              onChange(current => ({ ...current, auth_status_command: event.target.value }))
-            }
-            placeholder="codex auth status"
-            value={draft.auth_status_command}
-          />
-        }
-        data-testid="settings-providers-editor-auth-status-command"
-        description="Command CompozyOS runs to check whether you're signed in."
-        label={
-          <>
-            Status command
-            <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
-          </>
-        }
-      />
-
-      {supportsProtocolMethod ? (
+      <div className={supportsProtocolMethod ? "grid gap-4 @lg/provider:grid-cols-2" : undefined}>
         <ModalSettingsFieldRow
           control={
             <Input
-              className="w-72 font-mono"
-              data-testid="settings-providers-editor-auth-acp-method-input"
+              className="w-full font-mono"
+              data-testid="settings-providers-editor-auth-status-command-input"
               onChange={event =>
-                onChange(current => ({ ...current, auth_acp_method: event.target.value }))
+                onChange(current => ({ ...current, auth_status_command: event.target.value }))
               }
-              placeholder="oauth-personal"
-              value={draft.auth_acp_method}
+              placeholder="codex auth status"
+              value={draft.auth_status_command}
             />
           }
-          data-testid="settings-providers-editor-auth-acp-method"
-          description="Protocol-owned sign-in method the provider advertises. Leave empty to use the built-in default."
+          data-testid="settings-providers-editor-auth-status-command"
+          description="Command CompozyOS runs to check whether you're signed in."
           label={
             <>
-              Sign-in method
-              <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+              Status command
+              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />
-      ) : null}
 
+        {supportsProtocolMethod ? (
+          <ModalSettingsFieldRow
+            control={
+              <Input
+                className="w-full font-mono"
+                data-testid="settings-providers-editor-auth-acp-method-input"
+                onChange={event =>
+                  onChange(current => ({ ...current, auth_acp_method: event.target.value }))
+                }
+                placeholder="oauth-personal"
+                value={draft.auth_acp_method}
+              />
+            }
+            data-testid="settings-providers-editor-auth-acp-method"
+            description="Leave empty to use the built-in default."
+            help="Use a sign-in method advertised by the provider through ACP."
+            helpLabel="About sign-in method"
+            label={
+              <>
+                Sign-in method
+                <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
+              </>
+            }
+          />
+        ) : null}
+      </div>
       <ModalSettingsFieldRow
         control={
           <ProviderLoginDescriptorView
@@ -199,7 +206,7 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
           />
         }
         data-testid="settings-providers-editor-auth-login"
-        description="Only the app name and whether it's installed are shown here."
+        help="Only the app name and whether it's installed are shown here."
         label="Sign-in app"
       />
     </>

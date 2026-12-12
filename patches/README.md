@@ -48,3 +48,16 @@ current option and resolves named callbacks such as Storybook's policy, which
 fails unhandled local API requests and lets Storybook assets load. Remove the
 patch and its `patchedDependencies` entry when the pinned plugin supports MSW 3
 and named callbacks.
+
+`@huggingface/transformers@4.3.2` serializes browser model loads and inference runs
+through two module-level promise chains (`webInitChain`, `webInferenceChain`) built with
+`chain = chain.then(run)`. One rejected run leaves the chain rejected, so every later
+call on the page fails with that old error without running: on-device dictation stops
+working until the page reloads, and its retry of a part fails the same way. The patch
+passes the same callback as the rejection handler (`then(run, run)`), so the next call
+still runs after a failure while each caller keeps receiving its own result. It covers
+the browser build (`transformers.web.js`), the bundled `transformers.js` and the
+source; the minified and Node builds are not used by the web app. Remove this patch
+and its `patchedDependencies` entry when the pinned release stops chaining on the
+previous run's outcome; `voice-local-engine.test.ts` fails when the browser build
+still chains that way. No upstream issue was created as part of this change.

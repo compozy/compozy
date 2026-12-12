@@ -124,7 +124,7 @@ function AgentCreateMain({
     screen;
   const { issue, errors } = view;
   return (
-    <div className="flex min-h-0 flex-col gap-7 overflow-y-auto px-8 py-7">
+    <div className="flex min-h-0 flex-col gap-5 overflow-y-auto px-4 py-5 @lg/agent-create:gap-7 @lg/agent-create:px-8 @lg/agent-create:py-7">
       {startFailure ? (
         <Alert data-testid="agent-create-start-failure" variant="destructive">
           <CircleAlert aria-hidden="true" className="size-4" />
@@ -180,7 +180,7 @@ function AgentCreateSide({
 }) {
   const { draft, startFailure, workspaces } = screen;
   return (
-    <aside className="flex min-h-0 flex-col gap-6 overflow-y-auto bg-sunken p-6">
+    <aside className="flex min-h-0 flex-col gap-5 overflow-y-auto bg-sunken p-4 @lg/agent-create:gap-6 @lg/agent-create:p-6">
       {startFailure ? (
         <AgentCreateRunFacts draft={draft} workspaces={workspaces} />
       ) : (
@@ -274,7 +274,7 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
     <>
       <Dialog onOpenChange={next => (next ? onOpenChange(true) : close())} open={open}>
         <DialogContent
-          className={`grid-rows-[auto_minmax(0,1fr)_auto] text-fg ${dialogShellClass("xl", { fill: true })}`}
+          className={`@container/agent-create grid-rows-[auto_minmax(0,1fr)_auto] text-fg ${dialogShellClass("xl", { fill: true })}`}
           data-testid="agent-create-dialog"
           showCloseButton={false}
           unframed
@@ -290,7 +290,7 @@ export function AgentCreateScreen(screen: AgentCreateScreenProps) {
             title={screenTitle(screen)}
           />
           <form className="contents" onSubmit={view.handleSubmit}>
-            <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_23rem] max-[760px]:block max-[760px]:overflow-y-auto">
+            <div className="min-h-0 overflow-y-auto @4xl/agent-create:grid @4xl/agent-create:grid-cols-[minmax(0,1fr)_23rem] @4xl/agent-create:overflow-hidden">
               <AgentCreateMain screen={screen} view={view} />
               <AgentCreateSide blocked={blocked} screen={screen} view={view} />
             </div>

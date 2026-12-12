@@ -70,6 +70,10 @@ func (r daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspace(
 	}, nil
 }
 
+func (daemonWorktreeWorkspaceResolver) IsWorkspaceRootMissing(err error) bool {
+	return errors.Is(err, workspacepkg.ErrWorkspaceRootMissing)
+}
+
 func (r daemonWorktreeWorkspaceResolver) ListWorktreeWorkspaces(ctx context.Context) ([]worktree.Workspace, error) {
 	if r.resolver == nil {
 		return nil, worktree.ErrNotFound

@@ -31,3 +31,13 @@ non-overlapping protocol range for the incompatible case.
 9. Confirm both ineligible computers omit rows and creation controls. Confirm the footer names uncounted computers.
 10. Remove or disable the scoped computer. Confirm the window returns to **All computers** and shows the notice once.
 11. Sign out with a remote computer in scope. Confirm the remote data and persisted scope clear.
+
+## Sidebar recovery at different widths
+
+With one computer offline and another failing to list sessions, compare a 288 px sidebar with a
+512 px sidebar in both reading directions. At 288 px, confirm the full computer name and offline age
+are readable beside **Reconnect**. The failure must identify the affected computer beside **Retry**.
+At 512 px, short names and states fit on one line. Repeat with a long, unbroken computer name and
+confirm the text wraps without horizontal scrolling or covering an action. Tab through the disclosure,
+**Retry** and **Reconnect** controls. Check that focus stays visible, the disclosure only folds its
+own section, and counts and state icons remain visible when present.

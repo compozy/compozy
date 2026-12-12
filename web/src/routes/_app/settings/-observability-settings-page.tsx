@@ -157,7 +157,8 @@ function CaptureSection({
       <SettingsFieldRow
         data-testid="settings-page-observability-enabled"
         label="Record activity"
-        help="Save every session step so you can replay it"
+        description="Saves every session step for replay."
+        help={<code className="font-mono text-mono-id wrap-anywhere">observability.enabled</code>}
         control={
           <Switch
             data-testid="settings-page-observability-enabled-switch"
@@ -204,7 +205,7 @@ function TranscriptsSection({ draft, setDraft }: DraftSectionProps) {
       <SettingsFieldRow
         data-testid="settings-page-observability-transcripts-enabled"
         label="Save full transcripts"
-        help="Keep every prompt and reply so you can replay a session"
+        description="Keep every prompt and reply so you can replay a session"
         control={
           <Switch
             data-testid="settings-page-observability-transcripts-enabled-switch"

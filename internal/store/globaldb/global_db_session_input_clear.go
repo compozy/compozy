@@ -39,6 +39,9 @@ func (g *SessionRepo) ClearSessionInputs(
 		if err != nil {
 			return fmt.Errorf("store: list inputs for clear: %w", err)
 		}
+		if req.ExpectedQueuedIDs != nil && !matchesQueuedIDs(rows, req.ExpectedQueuedIDs) {
+			return store.ErrSessionInputQueueChanged
+		}
 		now := store.FormatTimestamp(req.Now)
 		affected, err := queries.AdvanceSessionInputGeneration(ctx, sqlcgen.AdvanceSessionInputGenerationParams{
 			ID: req.SessionID, UpdatedAt: now,
@@ -76,6 +79,26 @@ func (g *SessionRepo) ClearSessionInputs(
 		return store.SessionInputClearResult{}, fmt.Errorf("store: clear session input queue: %w", err)
 	}
 	return result, nil
+}
+
+func matchesQueuedIDs(rows []sqlcgen.SessionInputQueue, expected []string) bool {
+	remaining := make(map[string]struct{}, len(expected))
+	for _, id := range expected {
+		remaining[id] = struct{}{}
+	}
+	if len(remaining) != len(expected) {
+		return false
+	}
+	for i := range rows {
+		if rows[i].Status != store.SessionInputQueueStatusQueued {
+			continue
+		}
+		if _, ok := remaining[rows[i].ID]; !ok {
+			return false
+		}
+		delete(remaining, rows[i].ID)
+	}
+	return len(remaining) == 0
 }
 
 func clearSessionInputWithTrace(

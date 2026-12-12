@@ -144,7 +144,7 @@ export function UpgradeSheet(props: UpgradeSheetProps) {
       >
         <UpgradeSheetHeader done={done} onClose={onClose} />
 
-        <EntityDialogBody className="flex flex-col gap-5">
+        <EntityDialogBody className="@container/upgrade flex flex-col gap-5">
           {phase === "select" ? (
             <UpgradePlanSelection
               checkoutCancelled={checkoutCancelled}
@@ -284,7 +284,7 @@ function UpgradePlanSelection({
       <div className="flex flex-col gap-2">
         <RadioCardGroup
           aria-label="Choose a billing period"
-          className="grid-cols-1 gap-2.5 sm:grid-cols-2"
+          className="grid-cols-1 gap-2.5 @sm/upgrade:grid-cols-2"
           onValueChange={handleIntervalChange}
           options={PLAN_OPTIONS}
           value={interval}
@@ -403,15 +403,15 @@ function UpgradeComplete({ planTitle }: { planTitle: string }) {
         tone="success"
       />
       <div className="flex flex-col divide-y divide-line-soft border-t border-line-soft">
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-small-body">
           <span className="text-muted-foreground">Remote computers</span>
           <span className="font-medium text-fg">Unlimited</span>
         </div>
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-small-body">
           <span className="text-muted-foreground">Hosted routes</span>
           <span className="font-medium text-fg tabular-nums">Up to 10 computers</span>
         </div>
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-small-body">
           <span className="text-muted-foreground">Plan</span>
           <span className="font-medium text-fg">{planTitle}</span>
         </div>

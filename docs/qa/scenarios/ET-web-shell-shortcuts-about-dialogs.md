@@ -55,3 +55,5 @@ above remain historical; this change awaits the audit's integrated browser/runti
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). The cheatsheet footer now reads "Edit
 shortcuts" and opens Settings › Shortcuts, the page that took the shortcut table from Settings ›
 Layouts. Earlier results above are history.
+
+Open the shortcut reference in a narrow window with two bindings for one command. Check full labels, alternate keys, overrides and the Edit shortcuts action. Open About and expand technical details. Keep the close button separate from the header text.

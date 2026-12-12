@@ -17,7 +17,7 @@ import {
 
 const DISABLED_LIST_CLASS = "overflow-hidden rounded-lg bg-card shadow-card";
 const SKILL_COLUMN_CLASS = "eyebrow text-muted-foreground";
-const DISABLED_COLUMN_CLASS = "eyebrow w-[1%] text-right text-muted-foreground";
+const DISABLED_COLUMN_CLASS = "eyebrow w-[1%] text-end text-muted-foreground";
 const SKELETON_COLUMNS = [{ className: "w-32" }, { align: "end", className: "w-10" }] as const;
 
 interface SettingsDisabledSkillsSectionProps {
@@ -68,10 +68,12 @@ export function SettingsDisabledSkillsSection({
                   <TableCell>
                     <div className="flex min-w-0 items-center gap-2">
                       <Wrench className="size-3.5 text-subtle" />
-                      <span className="truncate text-body text-fg">{name}</span>
+                      <span className="min-w-0 text-body wrap-anywhere whitespace-normal text-fg">
+                        {name}
+                      </span>
                     </div>
                   </TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="text-end">
                     <Switch
                       data-testid={`settings-page-skills-disabled-toggle-${name}`}
                       checked={disabledSkills.has(name)}

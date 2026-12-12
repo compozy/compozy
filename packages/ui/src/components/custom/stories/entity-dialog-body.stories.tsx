@@ -17,7 +17,7 @@ const meta: Meta<typeof EntityDialogBody> = {
     docs: {
       description: {
         component:
-          'Modal body region and sole scroll owner. `variant="split"` hosts a body carrying a large expanding component: a 1fr main pane and a 420px side pane on canvas, each scrolling independently, collapsing to one column below 980px.',
+          'Modal body region and sole scroll owner. `variant="split"` hosts a body carrying a large expanding component: a 1fr main pane and a 420px side pane on canvas, each scrolling independently, stacking in a narrow dialog or viewport.',
       },
     },
   },
@@ -51,6 +51,25 @@ export const Default: Story = {
           <FormSection title="Location">
             <Placeholder label="Directory browser" />
           </FormSection>
+        </EntityDialogBody>
+        <EntityDialogFooter onCancel={() => {}} primaryLabel="Add workspace" />
+      </DialogContent>
+    </Dialog>
+  ),
+};
+
+export const NarrowSplit: Story = {
+  args: {},
+  render: () => (
+    <Dialog defaultOpen>
+      <DialogContent
+        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("sm")}`}
+        showCloseButton={false}
+        unframed
+      >
+        <EntityDialogHeader icon={Layers} title="Add workspace" />
+        <EntityDialogBody variant="split" side={<Placeholder label="Session defaults" />}>
+          <Placeholder label="Directory browser" />
         </EntityDialogBody>
         <EntityDialogFooter onCancel={() => {}} primaryLabel="Add workspace" />
       </DialogContent>

@@ -20,7 +20,7 @@ import type {
   WindowManagerSnapshot,
 } from "../lib/window-manager-types";
 import { DEFAULT_WINDOW_MANAGER_WORK_AREA } from "../lib/window-manager-view";
-import { windowManagerStore } from "../stores/window-manager-store";
+import { windowManagerStore, type WindowRouteIntent } from "../stores/window-manager-store";
 import { beginWindowManagerCommand } from "../stores/window-manager-store-commands";
 import {
   clearSwitchTransition,
@@ -30,6 +30,7 @@ import {
 } from "./window-manager-command-outcome";
 import { WindowManagerConflictRecovery } from "./window-manager-conflict-recovery";
 import { FocusTurns, type FocusTicket } from "./window-manager-focus-turns";
+import { WindowNavigationEvents } from "./window-manager-navigation-events";
 import {
   clientViewInBinding,
   commandClockNow,
@@ -46,6 +47,13 @@ export interface WindowManagerRuntimeBinding {
   /** The profile whose desks this runtime presents; a switch rebinds (US-026). */
   profileId: string;
   clientId: string;
+}
+
+type RouteDependency = Required<Pick<WindowRouteIntent, "windowId" | "instanceKey">>;
+
+/** A displaced instance is resolved in its original queue slot, before constructing the wire command. */
+export interface QueuedWindowCommand extends WindowManagerCommandInput {
+  resolveOpen?: (snapshot: WindowManagerSnapshot) => WindowManagerCommandInput;
 }
 
 /** Query/client lifecycle and semantic command transport shared by the OS runtime. */
@@ -69,6 +77,7 @@ export abstract class WindowManagerRuntimeCore {
     publish: () => this.publish(),
   });
   protected readonly focusTurns = new FocusTurns<WindowManagerClientView>(v => this.adoptClient(v));
+  readonly navigationEvents = new WindowNavigationEvents();
 
   constructor(queryClient: QueryClient) {
     this.queryClient = queryClient;
@@ -119,6 +128,7 @@ export abstract class WindowManagerRuntimeCore {
     this.unsubscribePresentation = null;
     this.conflicts.cancelDiagnosticExpiry();
     this.focusTurns.reset();
+    this.navigationEvents.reset();
   }
 
   destroy(): void {
@@ -169,31 +179,24 @@ export abstract class WindowManagerRuntimeCore {
   };
 
   bind(binding: WindowManagerRuntimeBinding): void {
-    if (
-      this.binding?.workspaceId === binding.workspaceId &&
-      this.binding.profileId === binding.profileId &&
-      this.binding.clientId === binding.clientId
-    ) {
-      return;
-    }
-    this.snapshotRefresher.reset();
-    this.focusTurns.reset();
-    this.binding = { ...binding };
-    this.client = null;
-    this.clientAttachmentToken = null;
-    this.loadError = null;
-    windowManagerStore.trigger.bindingBound({ binding });
-    this.publish();
+    if (this.binding && sameRuntimeBinding(this.binding, binding)) return;
+    this.resetBinding({ ...binding });
   }
 
   unbind(): void {
+    this.resetBinding(null);
+  }
+
+  private resetBinding(binding: WindowManagerRuntimeBinding | null): void {
     this.snapshotRefresher.reset();
     this.focusTurns.reset();
-    this.binding = null;
+    this.navigationEvents.unbind();
+    this.binding = binding;
     this.client = null;
     this.clientAttachmentToken = null;
     this.loadError = null;
-    windowManagerStore.trigger.bindingUnbound();
+    if (binding) windowManagerStore.trigger.bindingBound({ binding });
+    else windowManagerStore.trigger.bindingUnbound();
     this.publish();
   }
 
@@ -256,8 +259,18 @@ export abstract class WindowManagerRuntimeCore {
   }
 
   /** Resolves once the surface has re-read the layout after a revision conflict. */
-  protected awaitConflictRecovery(): Promise<boolean> {
-    return this.conflicts.awaitRecovery();
+  protected awaitConflictRecovery(deadline?: AbortSignal): Promise<boolean> {
+    const recovery = this.conflicts.awaitRecovery();
+    if (!deadline) return recovery;
+    if (deadline.aborted) return Promise.resolve(false);
+    // Layout recovery continues independently when the originating gesture expires.
+    return new Promise((resolve, reject) => {
+      const expire = () => resolve(false);
+      deadline.addEventListener("abort", expire, { once: true });
+      void recovery
+        .then(resolve, reject)
+        .finally(() => deadline.removeEventListener("abort", expire));
+    });
   }
 
   async refreshSnapshot(options: { authoritative?: boolean } = {}): Promise<boolean> {
@@ -339,6 +352,21 @@ export abstract class WindowManagerRuntimeCore {
 
   private commandChain: Promise<unknown> = Promise.resolve();
 
+  protected routeIntent(id: string): WindowRouteIntent | undefined {
+    const { binding, routeIntents } = windowManagerStore.getSnapshot().context;
+    if (!binding || !this.binding || !sameRuntimeBinding(binding, this.binding)) return;
+    return routeIntents[id];
+  }
+
+  // Capture the projected owner before a later navigation can replace the intent.
+  private routeDependency(command: WindowManagerCommandInput): RouteDependency | undefined {
+    if (command.commandId !== "window.navigate") return;
+    const { window_id: id, route, instance_key: key } = command.payload;
+    if (route === undefined || key !== undefined || typeof id !== "string") return;
+    const instanceKey = this.routeIntent(id)?.instanceKey;
+    return instanceKey === undefined ? undefined : { windowId: id, instanceKey };
+  }
+
   private startDispatch(command: WindowManagerCommandInput): Promise<boolean> | null {
     const binding = this.binding;
     if (binding === null || this.snapshot() === null || this.client === null) {
@@ -355,7 +383,8 @@ export abstract class WindowManagerRuntimeCore {
     const deadline = AbortSignal.timeout(timeLeft);
     // A queued focus that a newer one replaces is not sent (window-manager-focus-turns).
     const ticket = this.focusTurns.admit(command);
-    const run = () => this.runCommand(command, { ...binding }, deadline, ticket);
+    const dependency = this.routeDependency(command);
+    const run = () => this.runCommand(command, binding, deadline, ticket, dependency);
     const chained = this.commandChain.then(run, run);
     // Settled on a side branch, ahead of the next command and the completion, off their timing.
     const settle = () => this.focusTurns.settle(ticket);
@@ -365,24 +394,35 @@ export abstract class WindowManagerRuntimeCore {
   }
 
   private runCommand(
-    command: WindowManagerCommandInput,
+    queued: QueuedWindowCommand,
     enqueuedBinding: WindowManagerRuntimeBinding,
     deadline: AbortSignal,
-    ticket: FocusTicket | null
+    ticket: FocusTicket | null,
+    dependency: RouteDependency | undefined,
+    retry = true
   ): Promise<boolean> {
     const binding = this.binding;
-    if (binding === null) {
+    const navigationId = this.navigationEvents.requestId(queued);
+    if ((queued.resolveOpen || navigationId || dependency) && binding !== enqueuedBinding)
+      return Promise.resolve(false);
+    if (binding && !sameRuntimeBinding(binding, enqueuedBinding)) return Promise.resolve(false);
+    const snapshot = this.snapshot();
+    if (!binding || !snapshot || !this.client) {
       this.reportClientUnavailable();
       return Promise.resolve(false);
     }
-    if (!sameRuntimeBinding(binding, enqueuedBinding)) return Promise.resolve(false);
-    const snapshot = this.snapshot();
-    if (snapshot === null || this.client === null) {
-      this.reportClientUnavailable();
+    if (queued.resolveOpen && deadline.aborted) return Promise.resolve(false);
+    // A failed re-key must not attach a new route to the old owner.
+    if (
+      dependency &&
+      snapshot.windows[dependency.windowId]?.instanceKey !== dependency.instanceKey
+    ) {
       return Promise.resolve(false);
     }
 
-    const requestId = randomWindowManagerId("wm-command");
+    const command = queued.resolveOpen?.(snapshot) ?? queued;
+    const requestId = navigationId ?? randomWindowManagerId("wm-command");
+    const revision = command.expectedRevision ?? snapshot.revision;
     if (
       !this.focusTurns.takeoff(ticket) ||
       deadline.aborted ||
@@ -402,11 +442,12 @@ export abstract class WindowManagerRuntimeCore {
       binding.workspaceId,
       binding.profileId,
       binding.clientId,
-      command.expectedRevision ?? snapshot.revision,
+      revision,
       command,
       deadline
     )
       .then(result => {
+        this.navigationEvents.completed(binding, command.commandId, result);
         this.projectionDeferred = true;
         try {
           this.queryClient.setQueryData<WindowManagerSnapshot>(
@@ -426,13 +467,20 @@ export abstract class WindowManagerRuntimeCore {
       })
       .catch(error => {
         clearSwitchTransition(command, binding);
-        reportCommandRefused(
-          requestId,
-          error,
-          command.expectedRevision ?? snapshot.revision,
-          binding
-        );
+        if (command.commandId === "window.navigate") {
+          this.navigationEvents.failed(binding, command, snapshot, error);
+        }
+        reportCommandRefused(requestId, error, revision, binding);
         if (windowManagerStore.getSnapshot().context.commandState.status === "conflict") {
+          if (queued.resolveOpen && retry) {
+            const recovered = this.awaitConflictRecovery(deadline);
+            this.publish();
+            return recovered.then(
+              fresh =>
+                fresh &&
+                this.runCommand(queued, enqueuedBinding, deadline, ticket, dependency, false)
+            );
+          }
           void this.conflicts.recover();
         } else {
           this.conflicts.scheduleDiagnosticExpiry();

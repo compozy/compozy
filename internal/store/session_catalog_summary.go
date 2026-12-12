@@ -10,9 +10,16 @@ type SessionStatusSummary struct {
 	ByBadge  map[string]int
 }
 
+// SessionStatusRow is the narrow ownership and attention projection keyed by session ID.
+type SessionStatusRow struct {
+	ProfileID   string
+	WorkspaceID string
+	Attention   SessionAttention
+}
+
 // SessionStatusRowsReader reads the ownership/attention fields needed for metadata counts.
 type SessionStatusRowsReader interface {
-	SessionStatusRows(context.Context, ReadScope) ([]SessionInfo, error)
+	SessionStatusRows(context.Context, ReadScope) (map[string]*SessionStatusRow, error)
 }
 
 // SessionFailureSummary contains exact visible failure counts and at most ten recent failures.

@@ -107,6 +107,15 @@ type SettingsUpdateWaitingState string
 // SettingsUserScopeKind is a daemon API value.
 type SettingsUserScopeKind string
 
+// SettingsVoicePayload is a daemon API value.
+type SettingsVoicePayload struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Language string `json:"language"`
+	Timeout  string `json:"timeout"`
+	MaxBytes int64  `json:"max_bytes"`
+}
+
 // SettingsWindowBindingAction is a daemon API value.
 type SettingsWindowBindingAction string
 
@@ -437,6 +446,3 @@ type SourceErrorCode string
 
 // SourceHealth is a daemon API value.
 type SourceHealth string
-
-// SourceKind is a daemon API value.
-type SourceKind string

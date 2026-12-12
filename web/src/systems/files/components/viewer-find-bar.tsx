@@ -5,6 +5,7 @@ import {
   Button,
   InputGroup,
   InputGroupInput,
+  Kbd,
   Toggle,
   Tooltip,
   TooltipContent,
@@ -12,16 +13,20 @@ import {
 } from "@compozy/ui";
 import { CaseSensitive, ChevronDown, ChevronUp, X } from "@compozy/ui/icons";
 
+import { cn } from "@/lib/utils";
+
 import type { UseViewerFindResult } from "../hooks/use-viewer-find";
 import { findCountLabel } from "../lib/find-in-text";
 
 function BarAction({
   label,
+  shortcut,
   onClick,
   disabled,
   children,
 }: {
   label: string;
+  shortcut: string;
   onClick: () => void;
   disabled?: boolean;
   children: React.ReactNode;
@@ -33,7 +38,7 @@ function BarAction({
           <Button
             type="button"
             variant="quiet"
-            size="icon-xs"
+            size="icon-sm"
             aria-label={label}
             disabled={disabled}
             onClick={onClick}
@@ -42,7 +47,9 @@ function BarAction({
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>
+        {label} <Kbd>{shortcut}</Kbd>
+      </TooltipContent>
     </Tooltip>
   );
 }
@@ -54,7 +61,7 @@ export interface ViewerFindBarProps {
   onClose: () => void;
 }
 
-/** Find in file (`_uiux.md` S13), pinned to the viewer's top-right over the code. */
+/** Find in file (`_uiux.md` S13), inline in narrow panes so the bar cannot cover the active line. */
 export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Only an explicit open (Cmd/Ctrl+F) takes focus. A bar seeded by a Search open leaves focus
@@ -80,16 +87,17 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
   const missing = label === "No results";
 
   return (
-    <div className="relative h-0">
+    <div className="@container/viewer relative z-10 shrink-0">
       <search
         aria-label="Find in file"
         data-testid="viewer-find-bar"
-        className="absolute top-2 right-3 z-10 flex w-[min(24rem,calc(100%-1.5rem))] flex-col gap-1 rounded-md border border-line bg-popover p-1 shadow-pop"
+        className="@container/find flex w-full flex-col gap-1 border-b border-line bg-popover p-1 @md/viewer:absolute @md/viewer:top-2 @md/viewer:end-3 @md/viewer:w-96 @md/viewer:rounded-md @md/viewer:border @md/viewer:shadow-pop"
       >
-        <div className="flex items-center gap-0.5">
-          <InputGroup className="h-control-compact min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-0.5">
+          <InputGroup className="h-control-compact min-w-0 flex-1 @max-xs/find:basis-full">
             <InputGroupInput
               ref={inputRef}
+              dir="auto"
               aria-label="Find"
               placeholder="Find"
               value={find.query}
@@ -100,11 +108,14 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
             />
           </InputGroup>
           <span
-            className="shrink-0 px-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+            className={cn(
+              "me-auto px-1 text-xs tabular-nums",
+              missing ? "text-destructive" : "text-muted-foreground"
+            )}
             aria-live="polite"
             data-testid="viewer-find-count"
           >
-            {label}
+            <bdi dir="ltr">{label}</bdi>
           </span>
           <Tooltip>
             <TooltipTrigger
@@ -124,15 +135,21 @@ export function ViewerFindBar({ find, truncated, onClose }: ViewerFindBarProps) 
           </Tooltip>
           <BarAction
             label="Previous match"
+            shortcut="Shift+Enter"
             onClick={find.previous}
             disabled={find.matches.length === 0}
           >
             <ChevronUp aria-hidden className="size-3.5" />
           </BarAction>
-          <BarAction label="Next match" onClick={find.next} disabled={find.matches.length === 0}>
+          <BarAction
+            label="Next match"
+            shortcut="Enter"
+            onClick={find.next}
+            disabled={find.matches.length === 0}
+          >
             <ChevronDown aria-hidden className="size-3.5" />
           </BarAction>
-          <BarAction label="Close find" onClick={onClose}>
+          <BarAction label="Close find" shortcut="Esc" onClick={onClose}>
             <X aria-hidden className="size-3.5" />
           </BarAction>
         </div>

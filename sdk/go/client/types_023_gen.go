@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// SessionCommandsResponse is a daemon API value.
+type SessionCommandsResponse struct {
+	Commands []SessionCommandPayload `json:"commands"`
+	Revision string                  `json:"revision"`
+}
+
+// SessionCompactRequest is a daemon API value.
+type SessionCompactRequest struct{}
+
 // SessionCompactResponse is a daemon API value.
 type SessionCompactResponse struct {
 	SessionID string `json:"session_id"`
@@ -324,6 +333,7 @@ type SessionEnvBindingPayload struct {
 // SessionEventPayload is a daemon API value.
 type SessionEventPayload struct {
 	Origin               *PromptOriginMeta        `json:"origin,omitzero"`
+	SyntheticKind        string                   `json:"synthetic_kind,omitempty"`
 	ID                   string                   `json:"id"`
 	SessionID            string                   `json:"session_id"`
 	Sequence             int64                    `json:"sequence"`
@@ -437,6 +447,3 @@ type SessionGoalOperation string
 type SessionGoalResponse struct {
 	Goal *GoalSnapshot `json:"goal"`
 }
-
-// SessionHealthIneligibilityReason is a daemon API value.
-type SessionHealthIneligibilityReason string

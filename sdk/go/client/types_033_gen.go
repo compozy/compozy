@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// UpdateSettingsAttentionPayload is a daemon API value.
+type UpdateSettingsAttentionPayload struct {
+	Toasts          bool      `json:"toasts"`
+	Sound           bool      `json:"sound"`
+	System          bool      `json:"system"`
+	MutedWorkspaces *[]string `json:"muted_workspaces,omitzero"`
+}
+
+// UpdateSettingsAttentionRequest is a daemon API value.
+type UpdateSettingsAttentionRequest struct {
+	Config           UpdateSettingsAttentionPayload `json:"config"`
+	ExpectedRevision string                         `json:"expected_revision,omitempty"`
+}
+
 // UpdateSettingsAutomationRequest is a daemon API value.
 type UpdateSettingsAutomationRequest struct {
 	Config           SettingsAutomationConfigPayload `json:"config"`
@@ -221,6 +235,26 @@ type ViewPayload struct {
 // Visibility is a daemon API value.
 type Visibility string
 
+// VoiceLocalModelResponse is a daemon API value.
+type VoiceLocalModelResponse struct {
+	State           string `json:"state"`
+	DownloadedBytes int64  `json:"downloaded_bytes"`
+	TotalBytes      int64  `json:"total_bytes"`
+	Error           string `json:"error,omitempty"`
+}
+
+// VoiceStatusResponse is a daemon API value.
+type VoiceStatusResponse struct {
+	Enabled  bool   `json:"enabled"`
+	MaxBytes int64  `json:"max_bytes"`
+	Language string `json:"language,omitempty"`
+}
+
+// VoiceTranscriptionResponse is a daemon API value.
+type VoiceTranscriptionResponse struct {
+	Text string `json:"text"`
+}
+
 // WaitExpiry is a daemon API value.
 type WaitExpiry struct {
 	After    string       `json:"after"`
@@ -411,38 +445,3 @@ type WindowManagerPaletteContext struct {
 	WorkspaceTrusted    bool         `json:"workspace_trusted"`
 	DestinationIntent   *RouteIntent `json:"destination_intent,omitzero"`
 }
-
-// WindowManagerPreview is a daemon API value.
-type WindowManagerPreview struct {
-	Deprecations []Deprecation            `json:"deprecations"`
-	Snapshot     WindowManagerSnapshot    `json:"snapshot"`
-	Changed      bool                     `json:"changed"`
-	Changes      ChangeSet                `json:"changes"`
-	Diagnostics  []Diagnostic             `json:"diagnostics,omitempty"`
-	Client       *WindowManagerClientView `json:"client,omitzero"`
-}
-
-// WindowManagerRebaseGuard is a daemon API value.
-type WindowManagerRebaseGuard struct {
-	TabID         *TabID               `json:"tab_id,omitzero"`
-	WindowID      *WindowID            `json:"window_id,omitzero"`
-	SourceNodeID  *WindowmanagerNodeID `json:"source_node_id,omitzero"`
-	TargetNodeID  *WindowmanagerNodeID `json:"target_node_id,omitzero"`
-	SplitID       *WindowmanagerNodeID `json:"split_id,omitzero"`
-	BoundaryIndex *int                 `json:"boundary_index,omitzero"`
-}
-
-// WindowManagerResult is a daemon API value.
-type WindowManagerResult struct {
-	Deprecations []Deprecation            `json:"deprecations"`
-	Snapshot     WindowManagerSnapshot    `json:"snapshot"`
-	Applied      bool                     `json:"applied"`
-	Changes      ChangeSet                `json:"changes"`
-	Diagnostics  []Diagnostic             `json:"diagnostics,omitempty"`
-	Client       *WindowManagerClientView `json:"client,omitzero"`
-	RebasedFrom  *WindowManagerRevision   `json:"rebased_from,omitzero"`
-}
-
-// WindowManagerRevision is a daemon API value.
-// WindowManagerRevision preserves its custom JSON wire representation.
-type WindowManagerRevision = json.RawMessage

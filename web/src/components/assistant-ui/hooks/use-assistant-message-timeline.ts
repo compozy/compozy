@@ -226,12 +226,13 @@ function goalPromptMeta(content: unknown): GoalPromptMeta | null {
 
 /** Choose an order-independent entry anchor for later streaming projections. */
 function canonicalWorkEntryId(row: Extract<SessionRow, { kind: "work" }>): string {
-  let anchor = row.entries[0] ? workEntryIdentity(row.entries[0]) : row.id;
-  for (const tool of row.entries.slice(1)) {
-    const identity = workEntryIdentity(tool);
-    if (identity < anchor) anchor = identity;
+  let anchor: string | undefined;
+  for (const entry of row.entries) {
+    if (entry.kind === "data") continue;
+    const identity = workEntryIdentity(entry);
+    if (anchor === undefined || identity < anchor) anchor = identity;
   }
-  return anchor;
+  return anchor ?? row.id;
 }
 
 /** Retain anchors for work disclosures, including those nested inside turn folds. */

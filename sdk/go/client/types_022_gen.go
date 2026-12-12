@@ -4,6 +4,20 @@ package client
 
 import "time"
 
+// SchedulerPauseHealthPayload is a daemon API value.
+type SchedulerPauseHealthPayload struct {
+	Paused    bool       `json:"paused"`
+	PausedBy  string     `json:"paused_by,omitempty"`
+	PausedAt  *time.Time `json:"paused_at,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// SchedulerPauseRequest is a daemon API value.
+type SchedulerPauseRequest struct {
+	Reason string `json:"reason,omitempty"`
+}
+
 // SchedulerResumeRequest is a daemon API value.
 type SchedulerResumeRequest struct {
 	Reason string `json:"reason,omitempty"`
@@ -434,12 +448,3 @@ type SessionCommandsChangedPayload struct {
 	SessionID string `json:"session_id"`
 	Revision  string `json:"revision"`
 }
-
-// SessionCommandsResponse is a daemon API value.
-type SessionCommandsResponse struct {
-	Commands []SessionCommandPayload `json:"commands"`
-	Revision string                  `json:"revision"`
-}
-
-// SessionCompactRequest is a daemon API value.
-type SessionCompactRequest struct{}

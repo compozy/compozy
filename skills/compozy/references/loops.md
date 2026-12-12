@@ -302,6 +302,11 @@ plus closure; reseed grants `reseed/rotate-binding`; pause grants `plain-resume/
 `compozy__goal_get` follows an active moved-binding alias and remains readable for terminal state until
 clear. `compozy__goal_report` accepts `complete` or `blocked`; blocked requires evidence. It is
 available to the current bound prompt for session-, catalog-, HTTP-, and native-tool-origin Runs.
+The session's callable projection follows the prompt: claiming a Goal prompt adds
+`compozy__goal_report`, and settling or cancelling it removes that tool. `compozy__goal_get` remains
+available while the Goal is visible, including terminal state until clear. A provider that lists tools only at session start must
+re-list at the next turn boundary; the daemon advances the projection epoch at each of those
+transitions and wakes a live `tools/list_changed` subscription.
 Evidence is limited to 16 KiB, and the daemon revalidates workspace, Run, prompt, control, and
 binding identity. It records a durable boundary intent, not immediate completion or proof of
 provider-side effect uniqueness. Retry of the same intent deduplicates; conflict or revoke fails
@@ -613,8 +618,45 @@ otherwise takes its mandatory `default`; every target is a unique direct forward
 belong only to a non-selected path settle as durable `route_not_taken` evidence and are neither
 evaluated nor scheduled, including gates; shared downstream joins remain live. Inspect the decision
 through Loop status, the node roster, and `route_causes`. A `wait` declares exactly one of `for`,
-`until`, or `event`, with optional `expect`, `ahead_arrival`, and `expires`. Source kinds: `input`,
+`until`, `event`, or `monitor`, with optional `expect`, `ahead_arrival`, and `expires`. Source kinds: `input`,
 `file-import`, `watch-source`, `watch-events`.
+
+`monitor` observes native external work in the daemon instead of spending an agent or Goal turn. Its
+`kind` is one of `terminal`, `timer`, `pull_request`, or `session`, and `expires.after` is required:
+
+- `terminal` needs `terminal_id`; `until` is `exit` (default) or `match`, and `match` needs `pattern`.
+  Output is `terminal.{terminal_id,exit_code,screen,untrusted}`.
+- `timer` needs `delay`; it settles with `reason: timer_elapsed` and `timer.delay_ms`. `for` remains
+  the canonical timer.
+- `pull_request` takes an optional `branch` (defaults to the workspace branch) and `until` one of
+  `checks_settled`, `review_settled`, `ready_to_merge`, `merged`, or `closed`. Output
+  `pull_request` is the same shape as `session pr --refresh`, so gates read
+  `nodes.<id>.output.pull_request.checks.state`.
+- `session` takes `targets` (1..32), `until` `any` or `all`, and optional `states`. Output is
+  `session.{until,states,targets[]}` with each target's `session_id`, `state`, and `matched`.
+
+The daemon resumes the cell once with a uniform envelope: `kind`, `status` (`settled` or `failed`),
+`reason`, `observed_at`, and `elapsed_ms`, plus the kind's object. A timeout is not an output: the
+declared `expires` effects and `route` run first. Stale or failed reads never settle a wait; a
+terminal that no longer exists fails with `terminal_unavailable`, a persistent forge outage with
+`forge_unavailable`, and exceeding the per-run, per-workspace, or per-daemon monitor cap with
+`monitor_wait_limit`. Waits re-arm after a daemon restart from the rendered spec persisted with the
+parked cell.
+
+```yaml
+- id: ci_wait
+  class: control
+  kind: wait
+  params:
+    monitor:
+      kind: pull_request
+      branch: "{{ .nodes.publish.output.branch }}"
+      until: checks_settled
+    expires:
+      after: 1h
+      route: ci_timeout
+```
+
 A fan-out requires positive `max_fan_out`; logical lanes may exceed 64, while only its
 `max_parallel` window materializes at once.
 A `run-agent` result is validated against its pinned `output_schema` before the owning daemon

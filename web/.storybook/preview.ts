@@ -10,7 +10,7 @@ import {
   createRoute,
   createRouter,
 } from "@tanstack/react-router";
-import { Fragment, createElement, useState, type ReactNode } from "react";
+import { createElement, useState, type ReactNode } from "react";
 import { mswLoader } from "msw-storybook-addon/csf3";
 import type { UnhandledFrameHandle } from "msw";
 import { HttpNetworkFrame } from "msw/experimental";
@@ -260,18 +260,15 @@ function StorybookProvidersBoundary({
   const [queryClient] = useState(createStorybookQueryClient);
   const [router] = useState(() => createStorybookRouter(Story, routerOptions, queryClient));
 
-  return createElement(
+  // App stories render their setup beside the route. Both need the same
+  // LazyMotion and tooltip context that surrounds the router in main.tsx.
+  const content = createElement(
     QueryClientProvider,
     { client: queryClient },
-    routerOptions?.kind === "app"
-      ? createElement(
-          Fragment,
-          null,
-          createElement(Story),
-          createElement(RouterProvider, { router })
-        )
-      : createElement(RouterProvider, { router })
+    routerOptions?.kind === "app" ? createElement(Story) : null,
+    createElement(RouterProvider, { router })
   );
+  return createElement(UIProvider, null, createElement(TooltipProvider, null, content));
 }
 
 // The app theme contract: `data-theme` and `.dark` move together on <html>.
@@ -298,9 +295,6 @@ export const themeClassDecorator = withThemeByClassName({
 export const queryClientDecorator = (Story: StoryRenderer) =>
   createElement(StorybookQueryClientBoundary, null, createElement(Story));
 
-export const uiProviderDecorator = (Story: StoryRenderer) =>
-  createElement(UIProvider, null, createElement(TooltipProvider, null, createElement(Story)));
-
 export const routerDecorator = (
   Story: StoryRenderer,
   context?: { parameters?: { router?: StorybookRouterOptions } }
@@ -310,12 +304,7 @@ export const routerDecorator = (
     routerOptions: context?.parameters?.router,
   });
 
-export const storybookDecorators = [
-  themeAttributeDecorator,
-  themeClassDecorator,
-  uiProviderDecorator,
-  routerDecorator,
-];
+export const storybookDecorators = [themeAttributeDecorator, themeClassDecorator, routerDecorator];
 export const storybookAppStateLoader = (context: {
   parameters?: { router?: StorybookRouterOptions };
 }) => {

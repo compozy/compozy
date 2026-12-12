@@ -54,7 +54,10 @@ function SubagentTranscript({
     );
   if (query.isError)
     return (
-      <div role="alert" className="p-4">
+      <div
+        role="alert"
+        className="flex min-h-0 flex-col items-start gap-2 overflow-y-auto p-4 wrap-anywhere"
+      >
         <p>Couldn't load the subagent session.</p>
         <Button variant="ghost" onClick={() => void query.refetch()}>
           Try again
@@ -194,7 +197,9 @@ function SubagentDrawerSelection({
       title={
         subagent ? (
           <span className="flex min-w-0 flex-col gap-1">
-            <span className="truncate">{subagent.title}</span>
+            <span className="truncate" title={subagent.title}>
+              {subagent.title}
+            </span>
             <SubagentRuntimeMeta subagent={subagent} />
             <SubagentRowTrail subagent={subagent} glyph />
           </span>

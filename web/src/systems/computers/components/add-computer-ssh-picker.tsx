@@ -151,9 +151,9 @@ export function AddComputerSshPicker({
                       value={`${item.alias} ${item.user}@${item.hostname}`}
                     >
                       <ServerIcon aria-hidden="true" className="size-3.5 text-subtle" />
-                      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="truncate font-medium text-fg">{item.alias}</span>
-                        <span className="truncate font-mono text-mono-id text-muted-foreground">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 whitespace-normal wrap-anywhere">
+                        <span className="min-w-0 font-medium text-fg">{item.alias}</span>
+                        <span className="min-w-0 font-mono text-mono-id text-muted-foreground">
                           {item.user}@{item.hostname}
                           {item.port !== 22 ? `:${item.port}` : ""}
                         </span>
@@ -178,9 +178,9 @@ export function AddComputerSshPicker({
                       value={`${item.alias} ${item.user}@${item.hostname}`}
                     >
                       <ServerIcon aria-hidden="true" className="size-3.5 text-subtle" />
-                      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-                        <span className="truncate font-medium text-fg">{item.alias}</span>
-                        <span className="truncate font-mono text-mono-id text-muted-foreground">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 whitespace-normal wrap-anywhere">
+                        <span className="min-w-0 font-medium text-fg">{item.alias}</span>
+                        <span className="min-w-0 font-mono text-mono-id text-muted-foreground">
                           {item.user}@{item.hostname}
                         </span>
                       </div>
@@ -196,7 +196,7 @@ export function AddComputerSshPicker({
                     value={trimmedSearch}
                   >
                     <Terminal aria-hidden="true" className="size-3.5 text-subtle" />
-                    <span className="truncate">
+                    <span className="min-w-0 whitespace-normal wrap-anywhere">
                       Connect to{" "}
                       <span className="font-mono text-mono-id font-medium text-fg">
                         {trimmedSearch}
@@ -246,7 +246,7 @@ export function AddComputerSshPicker({
       ) : null}
 
       <Disclosure label="User, port, and display name" variant="inline">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 @md/add-computer:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)]">
           <Field>
             <FieldLabel htmlFor="add-computer-ssh-user">User</FieldLabel>
             <Input

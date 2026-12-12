@@ -82,11 +82,52 @@ const (
 	SubagentDeliveryDisposed     = "disposed"
 )
 
-// Subagent wake policies.
+// SubagentWakePolicy controls when a delegation wakes its parent. Rows
+// carry the compact value while storage and serialized views use its name.
+type SubagentWakePolicy uint8
+
 const (
-	SubagentWakePolicyAlways      = "always"
-	SubagentWakePolicySettledOnly = "settled_only"
+	SubagentWakePolicyUnset SubagentWakePolicy = iota
+	SubagentWakePolicyAlways
+	SubagentWakePolicySettledOnly
 )
+
+var subagentWakePolicyNames = [...]string{"", "always", "settled_only"}
+
+func (p SubagentWakePolicy) String() string {
+	if int(p) >= len(subagentWakePolicyNames) {
+		return fmt.Sprintf("SubagentWakePolicy(%d)", uint8(p))
+	}
+	return subagentWakePolicyNames[p]
+}
+
+// ParseSubagentWakePolicy decodes a persisted name without defaulting unknown policies.
+func ParseSubagentWakePolicy(value string) (SubagentWakePolicy, error) {
+	for i, name := range subagentWakePolicyNames {
+		if name == value {
+			return SubagentWakePolicy(i), nil
+		}
+	}
+	return SubagentWakePolicyUnset, fmt.Errorf("store: invalid subagent wake policy %q", value)
+}
+
+// MarshalText preserves the string representation of WakePolicy in serialized rows.
+func (p SubagentWakePolicy) MarshalText() ([]byte, error) {
+	if int(p) >= len(subagentWakePolicyNames) {
+		return nil, fmt.Errorf("store: invalid subagent wake policy %d", p)
+	}
+	return []byte(p.String()), nil
+}
+
+// UnmarshalText accepts the same names as the store.
+func (p *SubagentWakePolicy) UnmarshalText(text []byte) error {
+	policy, err := ParseSubagentWakePolicy(string(text))
+	if err != nil {
+		return err
+	}
+	*p = policy
+	return nil
+}
 
 // Subagent wake batch states and routes.
 const (
@@ -119,10 +160,15 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
-	Isolation string
-	Worktree  *SubagentWorktreeState
+	// NativeResumeSeq starts replay at the latest resume or its subsequent run binding.
+	// Zero means the row has no recorded resume boundary.
+	NativeResumeSeq int64 `json:"-"`
+	nativeRunID     *string
+	Isolation       string
+	Worktree        *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
-	Usage *SubagentUsage
+	Usage  *SubagentUsage
+	Labels map[string]string `json:"labels,omitempty"`
 
 	ID                 string
 	WorkspaceID        string
@@ -139,6 +185,7 @@ type SessionSubagent struct {
 	TaskChars          int32
 	ResultTruncated    bool
 	ChildActivity      SubagentChildActivity
+	WakePolicy         SubagentWakePolicy
 	// PendingTask holds the child's first-prompt text from reserve until the
 	// first prompt is admitted (MarkFirstPromptAdmitted clears it), so boot
 	// recovery can re-admit it. NULL afterwards; the task then lives in the
@@ -155,7 +202,6 @@ type SessionSubagent struct {
 	Progress           string
 	Result             *string
 	Error              *string
-	WakePolicy         string
 	Delivery           string
 	WakeMessageID      *string
 	AcknowledgedTurnID string
@@ -165,6 +211,24 @@ type SessionSubagent struct {
 	UpdatedAt          time.Time
 }
 
+// NativeRunID identifies the current provider run even before it reports usage.
+func (s *SessionSubagent) NativeRunID() string {
+	if s.nativeRunID == nil {
+		return ""
+	}
+	return *s.nativeRunID
+}
+
+// WithNativeRunID returns a new snapshot without changing earlier readers' run identity.
+func (s *SessionSubagent) WithNativeRunID(runID string) SessionSubagent {
+	next := *s
+	next.nativeRunID = nil
+	if runID != "" {
+		next.nativeRunID = new(runID)
+	}
+	return next
+}
+
 // SubagentWorktreeState is present only after an isolated checkout is associated.
 type SubagentWorktreeState struct {
 	ID, Name, Branch, BaseRef, Path, BaseSHA, Cleanup string
@@ -172,7 +236,7 @@ type SubagentWorktreeState struct {
 }
 
 // WorktreeState returns the optional checkout state as a value, safe for shared rows.
-func (s SessionSubagent) WorktreeState() SubagentWorktreeState {
+func (s *SessionSubagent) WorktreeState() SubagentWorktreeState {
 	if s.Worktree == nil {
 		return SubagentWorktreeState{}
 	}
@@ -237,7 +301,7 @@ const (
 // SubagentUrgencyRank orders rows active work first, as clients display them:
 // waiting, working (a resumed child included), then failed, queued, settled.
 // It mirrors the ranking in ListSubagentsByParentUrgency.
-func SubagentUrgencyRank(row SessionSubagent) int {
+func SubagentUrgencyRank(row *SessionSubagent) int {
 	if IsSubagentStatusTerminal(row.Status) && row.ChildActivity == SubagentChildActivityWorking {
 		return 1
 	}
@@ -315,12 +379,12 @@ type SubagentDisposeFilter struct {
 // transition runs in one transaction; callers hold the parent's mutex.
 type SubagentStore interface {
 	HasSubagentCommittedAdmission(ctx context.Context, workspaceID, childID, subagentID string) (bool, error)
-	AssociateSubagentWorktree(ctx context.Context, row SessionSubagent) error
+	AssociateSubagentWorktree(ctx context.Context, row *SessionSubagent) error
 	// RecordSubagentWorktreeFacts verifies creation and checkout identity without changing terminal state.
-	RecordSubagentWorktreeFacts(ctx context.Context, observed SessionSubagent) (SessionSubagent, error)
+	RecordSubagentWorktreeFacts(ctx context.Context, observed *SessionSubagent) (SessionSubagent, error)
 	SetSubagentWorktreeCleanup(ctx context.Context, id, state string) error
 	ListSubagentWorktreeCleanupPending(ctx context.Context) ([]SessionSubagent, error)
-	ReserveSubagent(ctx context.Context, row SessionSubagent) (SessionSubagent, bool, error)
+	ReserveSubagent(ctx context.Context, row *SessionSubagent) (SessionSubagent, bool, error)
 	LinkChild(ctx context.Context, id, childSessionID string, startedAt time.Time) (SessionSubagent, error)
 	// MarkFirstPromptAdmitted clears PendingTask once the child's first prompt is admitted.
 	MarkFirstPromptAdmitted(ctx context.Context, id string) error
@@ -343,12 +407,21 @@ type SubagentStore interface {
 	UpdateNativeSubagentRuntime(
 		ctx context.Context, id, model, role string, at time.Time,
 	) (SessionSubagent, bool, error)
+	// BindNativeSubagentRun records the new active run and any counters on the same frame.
+	BindNativeSubagentRun(
+		ctx context.Context, id, turn, runID string, seq int64, usage *SubagentUsage, at time.Time,
+	) (SessionSubagent, bool, error)
 	// UpdateSubagentUsage raises usage within one run and fences older SDK runs.
 	UpdateSubagentUsage(
 		ctx context.Context, id, runID string, usage SubagentUsage, at time.Time,
 	) (SessionSubagent, bool, error)
 	UpdateSubagentState(ctx context.Context, id, status, workState string, at time.Time) (SessionSubagent, bool, error)
-	ResumeNativeSubagent(ctx context.Context, id, turn, runID string, at time.Time) (SessionSubagent, bool, error)
+	ResumeNativeSubagent(
+		ctx context.Context,
+		id, turn, runID string,
+		seq int64,
+		at time.Time,
+	) (SessionSubagent, bool, error)
 	FinalizeSubagent(ctx context.Context, in SubagentFinalize) (SessionSubagent, bool, error)
 	// UpdateSubagentChildActivity records liveness for a linked delegated child without changing status.
 	UpdateSubagentChildActivity(

@@ -1,10 +1,10 @@
 package terminal
 
 import (
-	"bytes"
 	"regexp"
 	"regexp/syntax"
 	"slices"
+	"strings"
 )
 
 // matchScanner evaluates a match wait against the retained output without
@@ -46,6 +46,9 @@ func (m *matchScanner) matches(ring *Ring) bool {
 	replay := ring.ReplayFrom(from)
 	m.scanned, m.next = true, replay.Seq
 	m.lineStart = replayLastLineStart(replay, from)
+	if len(replay.Preamble) == 0 && len(replay.Segments) == 1 {
+		return m.matcher.MatchString(RenderOutputSegment(replay.Segments[0].Segment))
+	}
 	return m.matcher.Match(replay.Bytes())
 }
 
@@ -56,7 +59,7 @@ func replayLastLineStart(replay Replay, from uint64) uint64 {
 		if segment.Segment.Kind != OutputSegmentBytes {
 			continue
 		}
-		if newline := bytes.LastIndexByte([]byte(segment.Segment.Text), '\n'); newline >= 0 {
+		if newline := strings.LastIndexByte(segment.Segment.Text, '\n'); newline >= 0 {
 			// #nosec G115 -- newline is a non-negative index into the segment text.
 			return segment.Seq + uint64(newline) + 1
 		}

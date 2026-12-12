@@ -95,7 +95,7 @@ export function AwayDigest({
   return (
     <section aria-label="While you were away" className="flex flex-col gap-4">
       <Separator label="While you were away" />
-      <div className="flex flex-col gap-4 rounded-lg bg-card p-5 shadow-card">
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg bg-card p-4 wrap-anywhere shadow-card">
         <div className="flex items-center gap-3.5">
           <AgentAvatar
             appearance={agent.appearance}

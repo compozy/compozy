@@ -111,7 +111,7 @@ const (
 	ToolIDSessionEvents ToolID = "compozy__session_events"
 	// ToolIDSessionSearch searches retained projected messages.
 	ToolIDSessionSearch ToolID = "compozy__session_search"
-	// ToolIDSessionOutline reads the retained operator-message trail.
+	// ToolIDSessionOutline reads the retained sent-message trail.
 	ToolIDSessionOutline ToolID = "compozy__session_outline"
 	// ToolIDSessionDescribe reads a composite read-only session description.
 	ToolIDSessionDescribe ToolID = "compozy__session_describe"

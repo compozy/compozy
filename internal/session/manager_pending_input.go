@@ -223,6 +223,7 @@ func pendingInputFromStore(entry *store.SessionInputQueueEntry) PendingInput {
 		HeldReason: entry.HeldReason, HeldInstanceID: entry.HeldInstanceID,
 		Held:             entry.Held,
 		Origin:           append([]byte(nil), entry.Origin...),
+		SyntheticKind:    queuedSyntheticKind(entry.SyntheticPrompt),
 		ID:               entry.ID,
 		SessionID:        entry.SessionID,
 		OwnerKind:        entry.OwnerKind,

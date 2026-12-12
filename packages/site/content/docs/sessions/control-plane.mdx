@@ -126,9 +126,32 @@ and `inputs` with each entry's outcome. A dispatching entry finishes according t
 outcome; clear does not stop the active turn. Each removed entry leaves a `queue_cleared` transcript
 marker with its ID and the actor who cleared it. Queue removal and durable evidence commit together.
 
+To clear only the queue you reviewed, pass `expected_queued_ids` on the DELETE request as a URL-encoded
+JSON array of all `queued` entry IDs, for example `?expected_queued_ids=%5B%22inq_a%22%2C%22inq_b%22%5D`
+for `["inq_a","inq_b"]`. Exclude `dispatching` entries. Order does not matter. If any ID was added or
+removed, the daemon returns `409 queue_changed` and leaves the queue and its generation unchanged.
+Fetch the queue again and confirm the new list before clearing. An empty array requires an empty
+waiting list. Omitting the parameter clears all entries waiting when the daemon processes the request.
+
 The queue list includes owner attribution and uses only `queued`, `dispatching`, `sent`, `failed`,
 and `canceled` statuses. A client that loses an acknowledgment retains the original identity locally
 as an unconfirmed send. Retrying that identity resolves the recorded outcome without another dispatch.
+
+When an edit or a promotion to steering fails, HTTP and UDS distinguish these cases.
+
+| Response                   | What to do                                                                                                       |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `409 input_protected`      | Leave an extension notice or daemon wake in the queue or remove it. You cannot edit or promote it.               |
+| `409 input_held`           | Wait for the hold to end before editing or promoting the entry. While held, you can only remove it.              |
+| `409 input_agent_authored` | Keep the original text of a peer message or component input. You can promote it unchanged.                       |
+| `409 entry_dispatching`    | The entry is being sent or was already sent. Check the conversation before sending a follow-up.                  |
+| `409 entry_terminal`       | The entry was canceled or failed. Refresh the queue and keep your unsaved edit.                                  |
+| `404`                      | Refresh the queue. The entry is missing or belongs to an internal Goal. Manage Goal work with the Goal controls. |
+
+For example, another client can clear the queue while you save an edit. The canceled
+entry leaves the list, but the daemon retains its record and returns `409 entry_terminal`.
+Preserve the edited text separately from the current draft. Let the operator decide
+whether to send it as a new message. Do not retry the edit automatically.
 
 The queue list and session status include `queue: {entries, cap}`, so clients can show the limit
 before a send is refused. `entries` counts every pending row; `cap` bounds operator input, which
@@ -196,10 +219,18 @@ messages, capped at 1000; `truncated: true` means additional matches were omitte
 must contain 1–4096 bytes after trimming. A literal `%` or `_` is ordinary text. Empty
 results are an empty array, not a transport error.
 
-Outline returns `{entries}` with one row per retained sent message, its turn, timestamp,
-message preview and latest reply preview. Previews are limited to 160 characters. Both
-reads share the session's workspace authorization and exclude rewound entries.
-Use the sequence to load the matching transcript context; re-read after a history reset.
+Outline returns `{entries}` with one row per retained sent message, including messages
+from other sessions and extensions. Each row includes the turn, timestamp, message
+preview and latest reply preview. Previews are limited to 160 characters.
+
+When available, `origin.kind` identifies the sender. A `session` includes `session_id`
+and can include `agent_name` and `title_at_send`. An `extension` or `component` includes
+`provenance`. A component can also include `title_at_send`. An explicit `operator` origin
+identifies a human caller. Direct prompts and older entries can omit `origin`. Message
+text alone cannot establish who sent them.
+
+Both reads share the session's workspace authorization and exclude rewound entries.
+Use the sequence to load the matching transcript context. Read again after a history reset.
 
 Search matches retain their stable entry `sequence` and include `part_index` and
 `field` hints for the first matching field in that projected message. These let

@@ -57,14 +57,14 @@ function TimelineEvent({
     <li
       data-slot="timeline-event"
       data-tone={tone}
-      className={cn("relative flex gap-3 pl-6", className)}
+      className={cn("relative flex min-w-0 gap-3 ps-6", className)}
       {...props}
     >
       {hasMarker ? (
         <span
           aria-hidden="true"
           data-slot="timeline-event-marker"
-          className="absolute left-2 top-2 inline-flex size-2 -translate-x-1/2 items-center justify-center"
+          className="absolute start-2 top-2 inline-flex size-2 -translate-x-1/2 rtl:translate-x-1/2 items-center justify-center"
         >
           {Icon ? (
             <span
@@ -81,17 +81,17 @@ function TimelineEvent({
         </span>
       ) : null}
       <div data-slot="timeline-event-body" className="flex min-w-0 flex-1 flex-col gap-1 pb-3">
-        <div className="flex min-w-0 items-baseline gap-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <div
             data-slot="timeline-event-title"
-            className="min-w-0 truncate text-small-body font-medium tracking-eyebrow text-fg-strong"
+            className="min-w-0 wrap-anywhere text-small-body font-medium tracking-eyebrow text-fg-strong"
           >
             {title}
           </div>
           {time ? (
             <span
               data-slot="timeline-event-time"
-              className="ml-auto shrink-0 font-mono text-mono-id tabular-nums text-subtle"
+              className="ms-auto min-w-0 wrap-anywhere font-mono text-mono-id tabular-nums text-subtle"
             >
               {time}
             </span>
@@ -100,7 +100,7 @@ function TimelineEvent({
         {description ? (
           <p
             data-slot="timeline-event-description"
-            className="text-form-label text-muted-foreground"
+            className="text-form-label wrap-anywhere text-muted-foreground"
           >
             {description}
           </p>
@@ -108,7 +108,7 @@ function TimelineEvent({
         {meta ? (
           <div
             data-slot="timeline-event-meta"
-            className="flex flex-wrap items-center gap-2 text-form-hint text-subtle"
+            className="flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere text-form-hint text-subtle"
           >
             {meta}
           </div>

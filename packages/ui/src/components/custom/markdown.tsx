@@ -58,7 +58,7 @@ export interface MarkdownProps extends Omit<React.ComponentProps<"div">, "childr
 
 const PROSE_BASE = [
   PROSE_TYPE.body,
-  "group/md leading-prose text-fg",
+  "group/md min-w-0 leading-prose wrap-anywhere text-fg",
   "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
   "[&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-code-bg [&_pre]:p-3 [&_pre]:text-form-input [&_pre]:font-mono",
   "[&_pre_code]:bg-transparent [&_pre_code]:px-0",

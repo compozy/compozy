@@ -76,10 +76,12 @@ type StubSessionManager struct {
 		string,
 		session.SyntheticPromptOpts,
 	) (<-chan acp.AgentEvent, error)
-	SendPromptFn          func(context.Context, string, session.SendPromptOpts) (session.SendPromptResult, error)
-	SteerFn               func(context.Context, string, session.SteerPromptOpts) (session.SendPromptResult, error)
-	ListPendingInputsFn   func(context.Context, string) ([]session.PendingInput, error)
-	ClearPendingInputsFn  func(context.Context, string, session.PromptCaller) (session.ClearPendingInputsResult, error)
+	SendPromptFn         func(context.Context, string, session.SendPromptOpts) (session.SendPromptResult, error)
+	SteerFn              func(context.Context, string, session.SteerPromptOpts) (session.SendPromptResult, error)
+	ListPendingInputsFn  func(context.Context, string) ([]session.PendingInput, error)
+	ClearPendingInputsFn func(
+		context.Context, string, session.PromptCaller, ...string,
+	) (session.ClearPendingInputsResult, error)
 	ReplacePendingInputFn func(
 		context.Context, string, string, session.ReplacePendingInputOpts,
 	) (session.PendingInput, error)
@@ -271,16 +273,6 @@ func (s *StubSessionManager) SessionOwner(ctx context.Context, id string) (store
 	return store.SessionOwner{SessionID: info.ID, ProfileID: info.ProfileID, WorkspaceID: info.WorkspaceID}, nil
 }
 
-func (s *StubSessionManager) ActivePromptRun(
-	ctx context.Context,
-	id string,
-) (session.PromptRunIdentity, error) {
-	if s.ActivePromptRunFn != nil {
-		return s.ActivePromptRunFn(ctx, id)
-	}
-	return session.PromptRunIdentity{}, session.ErrPromptNotActive
-}
-
 func (s *StubSessionManager) Events(
 	ctx context.Context,
 	id string,
@@ -470,13 +462,6 @@ var _ core.AgentSessionMetricsReader = (*StubSessionManager)(nil)
 func (s *StubSessionManager) UsageEvents(ctx context.Context, id string) ([]session.UsageEventEnvelope, error) {
 	if s.UsageEventsFn != nil {
 		return s.UsageEventsFn(ctx, id)
-	}
-	return nil, nil
-}
-
-func (s *StubSessionManager) Deliveries(ctx context.Context, id string) ([]session.DeliveryEventEnvelope, error) {
-	if s.DeliveriesFn != nil {
-		return s.DeliveriesFn(ctx, id)
 	}
 	return nil, nil
 }

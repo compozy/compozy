@@ -12,6 +12,22 @@ import type {
 import { throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
+// A missing entry has the same HTTP status as a missing session. The queue
+// list owns session availability, so keep the entry mutation's 404 generic.
+function throwQueueEntryError(
+  response: Response,
+  error: unknown,
+  fallback: string,
+  sessionId: string
+): never {
+  throwSessionRequestError(
+    response,
+    error,
+    fallback,
+    response.status === 404 ? undefined : sessionId
+  );
+}
+
 export async function cancelQueuedSessionPrompt(
   workspaceId: string,
   id: string,
@@ -33,7 +49,7 @@ export async function cancelQueuedSessionPrompt(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(
+    throwQueueEntryError(
       response,
       error,
       `Failed to cancel queued prompt "${queueEntryId}" for session "${id}"`,
@@ -56,13 +72,17 @@ export async function cancelQueuedSessionPrompt(
 export async function clearSessionInputs(
   workspaceId: string,
   id: string,
+  expectedQueuedIds: string[],
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionInputClearResponse> {
   const { data, error, response } = await apiClientFor(computerId).DELETE(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue",
     {
-      params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id } },
+      params: {
+        path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id },
+        query: { expected_queued_ids: JSON.stringify(expectedQueuedIds) },
+      },
       signal,
     }
   );
@@ -119,7 +139,7 @@ export async function replaceSessionInput(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(
+    throwQueueEntryError(
       response,
       error,
       `Failed to replace pending input "${queueEntryId}" for session "${id}"`,
@@ -156,7 +176,7 @@ export async function promoteSessionInputToSteer(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(
+    throwQueueEntryError(
       response,
       error,
       `Failed to steer pending input "${queueEntryId}" for session "${id}"`,

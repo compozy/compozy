@@ -172,10 +172,7 @@ func deliveredRedactedCharacters(input []byte, delivered, fullCharacters int) in
 		return max(fullCharacters, 0)
 	}
 	prefix := input[:max(min(delivered, len(input)), 0)]
-	for len(prefix) > 0 && !utf8.Valid(prefix) {
-		prefix = prefix[:len(prefix)-1]
-	}
-	return min(utf8.RuneCount(prefix), max(fullCharacters, 0))
+	return min(utf8.RuneCount(trimPartialTrailingRune(prefix)), max(fullCharacters, 0))
 }
 
 func writeAllInput(input []byte, write func([]byte) (int, error)) error {

@@ -37,13 +37,13 @@ function ExtensionDependencyRow({ dependency }: { dependency: ExtensionDependenc
   const blocked = extensionDependencyBlockedReason(dependency);
   return (
     <li
-      className="flex flex-col gap-1 py-2.5 text-small-body"
+      className="flex min-w-0 flex-col gap-1 py-2.5 text-small-body wrap-anywhere"
       data-testid={`extension-install-dependency-${dependency.name}`}
     >
-      <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-medium text-fg">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 flex-1 basis-36 font-medium text-fg">
           {dependency.name}
-          {version ? <span className="ml-1.5 text-muted-foreground">{version}</span> : null}
+          {version ? <span className="ms-1.5 text-muted-foreground">{version}</span> : null}
         </span>
         {dependency.state === "disabled" ? (
           <Pill size="xs" tone="neutral">

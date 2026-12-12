@@ -107,7 +107,7 @@ export function FontPicker({
           selected
         >
           <span
-            className="min-w-0 flex-1 truncate text-left text-small-body text-fg"
+            className="min-w-0 flex-1 truncate text-start text-small-body text-fg"
             style={{ fontFamily: previewFontFamily(value, role) }}
           >
             {fontLabel(value, role)}

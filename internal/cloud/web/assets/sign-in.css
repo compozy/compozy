@@ -32,7 +32,7 @@ body {
 .art {
   position: relative;
   display: flex;
-  height: 9rem;
+  height: min(9rem, 22svh);
   justify-content: center;
   align-items: start;
   margin: 0.5rem;
@@ -68,17 +68,27 @@ body {
 }
 .art p {
   display: none;
+  max-width: 16ch;
+  color: var(--strong);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
 }
 .content {
   display: grid;
   flex: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
-  padding: 2rem 1rem;
+  padding: clamp(1.25rem, 5svh, 2rem) 1rem;
 }
 .panel {
   display: grid;
   gap: 1rem;
   width: min(100%, 26.25rem);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   text-align: center;
 }
 h1,
@@ -115,7 +125,8 @@ strong,
   font:
     600 clamp(1.125rem, 5vw, 1.5rem)/1.25 ui-monospace,
     monospace;
-  letter-spacing: 0.22em;
+  direction: ltr;
+  letter-spacing: 0.1em;
   user-select: all;
 }
 .verification-code.used {
@@ -131,6 +142,8 @@ button {
   font: inherit;
 }
 input[type="text"] {
+  min-width: 0;
+  width: 100%;
   padding: 0.75rem;
   border: 1px solid var(--line);
   border-radius: 0.5rem;
@@ -161,11 +174,18 @@ button.primary {
   color: var(--sunken);
   border-color: transparent;
 }
-button:hover {
+button:enabled:hover {
   background: var(--hover);
 }
-button.primary:hover {
+button.primary:enabled:hover {
   background: var(--strong);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      background-color 120ms ease-out,
+      border-color 120ms ease-out;
+  }
 }
 button:not(.primary) img[src$="/github.svg"] {
   filter: invert(1);
@@ -190,8 +210,61 @@ a {
 }
 a.subtle,
 footer a {
+  display: inline-flex;
+  min-height: 1.75rem;
+  align-items: center;
+  justify-content: center;
   color: var(--muted);
   font-size: 0.8125rem;
+}
+
+@media (width < 64rem) and (max-height: 32rem) {
+  .art {
+    height: 3.5rem;
+    padding-block: 1rem;
+  }
+  .content {
+    padding-block: 0.75rem;
+  }
+  .panel {
+    gap: 0.625rem;
+  }
+}
+
+/* Use the spare width for art before it pushes the form actions below the fold. */
+@media (50rem <= width < 64rem) and (height < 32rem) {
+  .stage:has(> .art) {
+    flex-direction: row-reverse;
+  }
+  .art {
+    position: sticky;
+    top: 0.75rem;
+    align-self: flex-start;
+    flex-direction: column;
+    justify-content: space-between;
+    width: min(40%, 100% - 32rem);
+    height: calc(100svh - 1.5rem);
+    margin: 0.75rem;
+  }
+  .art::after {
+    background: linear-gradient(
+      180deg,
+      rgb(0 0 0 / 55%),
+      transparent 28% 40%,
+      rgb(0 0 0 / 92%) 72%
+    );
+  }
+  .wordmark {
+    flex-shrink: 0;
+  }
+}
+
+@media (50rem <= width < 64rem) and (20rem <= height < 32rem) {
+  .art p {
+    display: block;
+    font-size: 1.5rem;
+    line-height: 1.25;
+  }
 }
 
 @media (min-width: 64rem) {
@@ -214,12 +287,7 @@ footer a {
   }
   .art p {
     display: block;
-    max-width: 16ch;
-    color: var(--strong);
     font-size: 2.375rem;
     line-height: 1.08;
-    font-weight: 500;
-    letter-spacing: -0.04em;
-    text-wrap: balance;
   }
 }

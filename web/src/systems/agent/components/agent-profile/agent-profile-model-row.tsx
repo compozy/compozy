@@ -34,7 +34,7 @@ export function AgentSetupModelRow({
           </span>
           {model.overridden ? null : (
             <span className={HOME_RUN_SUBTITLE_CLASS}>
-              <span className="truncate pl-6">Uses your default</span>
+              <span className="wrap-anywhere ps-6">Uses your default</span>
             </span>
           )}
         </span>
@@ -51,7 +51,7 @@ export function AgentSetupModelRow({
           </Button>
         ) : null}
       </div>
-      <div className="mt-2 pl-6">
+      <div className="mt-2 ps-6">
         <RuntimeSelector
           ariaLabelledby={labelId}
           disabled={model.isPending || model.providersLoading || model.providerOptions.length === 0}
@@ -98,8 +98,8 @@ function ModelRowProblem({
 }) {
   if (!message) return null;
   return (
-    <div className="mt-2 flex min-w-0 items-center gap-1.5 pl-6" role="alert">
-      <p className="text-small-body text-destructive" data-testid={testId}>
+    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 ps-6" role="alert">
+      <p className="text-small-body wrap-anywhere text-destructive" data-testid={testId}>
         {message}
       </p>
       {onRetry ? (

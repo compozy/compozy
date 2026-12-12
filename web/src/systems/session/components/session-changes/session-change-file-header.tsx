@@ -316,7 +316,7 @@ function FileNote({
   }[reason];
   return (
     <div
-      className="flex items-center gap-2 px-3 pb-2 pl-10 text-xs text-muted-foreground"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-2 pl-10 text-xs text-muted-foreground"
       data-testid="changes-file-note"
       data-reason={reason}
     >

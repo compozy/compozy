@@ -171,3 +171,5 @@ bundle and passed twice on the corrected production bundle (2026-10-29).
 
 Focused evidence and limits: [2026-10-29 overlay focus report](../reports/2026-10-29-overlay-focus-handoff.md).
 This focused regression does not supersede unrelated scenario verdicts above.
+
+At 360 px, focus a project with a long unbroken folder name. Read its complete path in the caption, then reach worktree actions using the keyboard and a coarse pointer.

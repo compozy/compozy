@@ -18,18 +18,25 @@ import {
 } from "@/systems/workspace/stores/active-workspace-store";
 import type { WorkspacePayload } from "@/systems/workspace/types";
 
-import { fetchWindowManagerSnapshot } from "../../adapters/window-manager-api";
+import {
+  executeWindowManagerCommand,
+  fetchWindowManagerSnapshot,
+} from "../../adapters/window-manager-api";
 import { windowManagerCommandsAvailable } from "../../lib/window-manager-command-availability";
 import { windowManagerKeys } from "../../lib/window-manager-query";
+import { parseWindowManagerCommandResult } from "../../lib/window-manager-schemas";
 import type { WindowManagerSettingsSection } from "../../lib/window-manager-settings-section";
 import { WindowManagerRuntime } from "../../runtime/window-manager-runtime";
+import { windowManagerStore } from "../../stores/window-manager-store";
 import type { WindowManagerClientCommandExecutor } from "../../lib/window-manager-client-command-frames";
 import type {
   WindowManagerClientView,
+  WindowManagerCommandResult,
   WindowManagerConfig,
   WindowManagerSnapshot,
 } from "../../lib/window-manager-types";
 import {
+  type UseWindowManagerStreamOptions,
   useWindowManagerStream,
   WINDOW_MANAGER_HEARTBEAT_INTERVAL_MS,
   WINDOW_MANAGER_STREAM_STALL_MS,
@@ -45,6 +52,7 @@ vi.mock("../../adapters/window-manager-api", async importOriginal => {
   const actual = await importOriginal<typeof import("../../adapters/window-manager-api")>();
   return {
     ...actual,
+    executeWindowManagerCommand: vi.fn(),
     fetchWindowManagerSnapshot: vi.fn(),
   };
 });
@@ -174,6 +182,10 @@ function rawClientFrame(presentationRevision: number, clientId = "client:web") {
   };
 }
 
+function rawHeartbeatFrame(revision: number) {
+  return { type: "heartbeat", workspace_id: "workspace:test", revision };
+}
+
 function rawEventFrame(revision: number) {
   return {
     type: "event",
@@ -235,10 +247,12 @@ function rawSnapshotFrame(revision: number, migration?: Record<string, unknown>)
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => {
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function wrapper(queryClient: QueryClient) {
@@ -430,6 +444,472 @@ describe("useWindowManagerStream", () => {
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(factory).toHaveBeenCalledTimes(3);
   });
+
+  it.each([
+    "command reply",
+    "next command during fallback",
+    "reply during fallback",
+    "new fence during fallback",
+    "lost reply",
+    "different client",
+    "different profile",
+    "different command",
+    "revision gap",
+    "later foreign event",
+    "next local command",
+    "fresh fence",
+    "unmount",
+  ])(
+    "Should coalesce only the pending client's layout event with its reply (%s)",
+    async scenario => {
+      vi.useFakeTimers();
+      const queryClient = new QueryClient();
+      const binding = {
+        workspaceId: "workspace:test",
+        profileId: "marketing",
+        clientId: "client:web",
+      };
+      const key = windowManagerKeys.snapshot(binding.workspaceId, binding.profileId);
+      queryClient.setQueryData(key, snapshot(1));
+      const { factory, sockets } = createSocketFactory();
+      const read = vi.mocked(fetchWindowManagerSnapshot).mockResolvedValue(snapshot(3));
+      const onError = vi.fn();
+      const onSnapshot = vi.fn();
+      const fallback = deferred<WindowManagerSnapshot>();
+      if (scenario.endsWith("during fallback")) read.mockReturnValueOnce(fallback.promise);
+      const { trigger } = windowManagerStore;
+      trigger.bindingBound({
+        binding: scenario === "different profile" ? { ...binding, profileId: "other" } : binding,
+      });
+      trigger.commandBegan({
+        command: { id: "first", kind: "window.navigate", expectedRevision: 1 },
+      });
+      const stream = renderHook(
+        () =>
+          useWindowManagerStream({
+            ...binding,
+            registrationEpoch: 0,
+            currentClient: client(1),
+            enabled: true,
+            afterRevision: 1,
+            socketFactory: factory,
+            onStatusChange: vi.fn(),
+            onSnapshot,
+            onClient: vi.fn(),
+            onClientInvalidated: vi.fn(),
+            onError,
+          }),
+        { wrapper: wrapper(queryClient) }
+      );
+      try {
+        act(() => sockets[0]?.open());
+        act(() => sockets[0]?.message(rawSnapshotFrame(1)));
+        onSnapshot.mockClear();
+        const event = rawEventFrame(scenario === "revision gap" ? 3 : 2);
+        if (scenario === "different client") event.event.actor.id = "client:other";
+        if (scenario === "different command") event.event.command_id = "window.open";
+        act(() => sockets[0]?.message(event));
+        if (scenario.startsWith("different") || scenario === "revision gap") {
+          expect(read).toHaveBeenCalledOnce();
+          return;
+        }
+        expect(read).not.toHaveBeenCalled();
+        if (scenario.endsWith("during fallback")) {
+          await act(() => vi.advanceTimersByTimeAsync(55));
+          expect(read).toHaveBeenCalledOnce();
+          if (scenario === "new fence during fallback") {
+            const obsolete = read.mock.calls[0]?.[2];
+            expect(obsolete?.aborted).toBe(false);
+            act(() => sockets[0]?.message(rawSnapshotFrame(0)));
+            expect(obsolete?.aborted).toBe(true);
+            const replacement = deferred<WindowManagerSnapshot>();
+            read.mockReturnValueOnce(replacement.promise);
+            act(() => sockets[0]?.message(rawEventFrame(1)));
+            const active = read.mock.calls[1]?.[2];
+            expect(active?.aborted).toBe(false);
+            await act(async () => fallback.resolve(snapshot(3)));
+            expect(queryClient.getQueryData(key)).toMatchObject({ revision: 0 });
+            expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({ revision: 0 })
+            );
+            act(() => sockets[0]?.message(rawEventFrame(1)));
+            expect(read).toHaveBeenCalledTimes(2);
+            expect(active?.aborted).toBe(false);
+            await act(async () => replacement.resolve(snapshot(1)));
+            expect(onSnapshot).toHaveBeenLastCalledWith(snapshot(1));
+            expect(onError).not.toHaveBeenCalled();
+            return;
+          }
+          queryClient.setQueryData(key, snapshot(2));
+          trigger.commandCompleted({ commandId: "first" });
+          if (scenario === "next command during fallback") {
+            trigger.commandBegan({
+              command: { id: "next", kind: "window.navigate", expectedRevision: 2 },
+            });
+            act(() => sockets[0]?.message(rawEventFrame(3)));
+          }
+          await act(async () => fallback.reject(new Error("late failure")));
+          expect(onError).not.toHaveBeenCalled();
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot(2));
+          await act(() => vi.advanceTimersByTimeAsync(55));
+          if (scenario === "next command during fallback") {
+            expect(read).toHaveBeenCalledTimes(2);
+            expect(onSnapshot).toHaveBeenLastCalledWith(snapshot(3));
+          } else {
+            expect(read).toHaveBeenCalledOnce();
+          }
+          return;
+        }
+        if (scenario === "command reply" || scenario === "next local command") {
+          queryClient.setQueryData(key, snapshot(2));
+          trigger.commandCompleted({ commandId: "first" });
+          if (scenario === "next local command") {
+            trigger.commandBegan({
+              command: { id: "next", kind: "window.navigate", expectedRevision: 2 },
+            });
+            act(() => sockets[0]?.message(rawEventFrame(3)));
+            expect(read).not.toHaveBeenCalled();
+          }
+        } else if (scenario === "later foreign event") {
+          const next = rawEventFrame(3);
+          next.event.actor.id = "client:other";
+          act(() => sockets[0]?.message(next));
+          expect(read).toHaveBeenCalledOnce();
+        } else if (scenario === "fresh fence") {
+          act(() => sockets[0]?.message(rawSnapshotFrame(1)));
+        } else if (scenario === "unmount") {
+          stream.unmount();
+        } else {
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(35);
+          });
+          act(() => sockets[0]?.message(event));
+          expect(read).not.toHaveBeenCalled();
+          await act(() => vi.advanceTimersByTimeAsync(14));
+          expect(read).not.toHaveBeenCalled();
+          await act(() => vi.advanceTimersByTimeAsync(1));
+          expect(read).toHaveBeenCalledOnce();
+        }
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(60);
+        });
+        const fetches = ["later foreign event", "next local command", "lost reply"].includes(
+          scenario
+        );
+        expect(read).toHaveBeenCalledTimes(fetches ? 1 : 0);
+        if (scenario === "command reply")
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot(2));
+        if (fetches) expect(queryClient.getQueryData(key)).toMatchObject({ revision: 3 });
+      } finally {
+        if (scenario !== "unmount") stream.unmount();
+        trigger.bindingUnbound();
+        read.mockReset();
+      }
+    }
+  );
+
+  function navigationReply(revision: number) {
+    const { snapshot } = rawSnapshotFrame(revision);
+    const route = { pathname: "/loops", search: { page: revision } };
+    snapshot.windows["window:main"].route = route;
+    const result = parseWindowManagerCommandResult({
+      snapshot,
+      applied: true,
+      changes: { window_ids: ["window:main"] },
+    });
+    return { route, result };
+  }
+
+  function startCommandStream() {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const binding = {
+      workspaceId: "workspace:test",
+      profileId: "marketing",
+      clientId: "client:web",
+    };
+    const key = windowManagerKeys.snapshot(binding.workspaceId, binding.profileId);
+    queryClient.setQueryData(
+      windowManagerKeys.config(binding.workspaceId, binding.clientId, binding.profileId),
+      SETTINGS_SECTION
+    );
+    const runtime = new WindowManagerRuntime(queryClient);
+    runtime.start();
+    runtime.bind(binding);
+    runtime.setClient(client(1));
+    const { factory, sockets } = createSocketFactory();
+    const read = vi.mocked(fetchWindowManagerSnapshot);
+    const onSnapshot = vi.fn<(value: WindowManagerSnapshot) => void>(() =>
+      runtime.setLoadError(null)
+    );
+    const onError = vi.fn<UseWindowManagerStreamOptions["onError"]>(error =>
+      runtime.setLoadError(error instanceof Error ? error : new Error(error.error))
+    );
+    const stream = renderHook(
+      () =>
+        useWindowManagerStream({
+          ...binding,
+          registrationEpoch: 0,
+          currentClient: client(1),
+          enabled: true,
+          afterRevision: 0,
+          socketFactory: factory,
+          onStatusChange: status => runtime.setConnectionStatus(status),
+          onNavigationEvent: runtime.navigationEvents.receive,
+          onSnapshot,
+          onClient: vi.fn(),
+          onClientInvalidated: vi.fn(),
+          onError,
+        }),
+      { wrapper: wrapper(queryClient) }
+    );
+    act(() => sockets[0]?.open());
+    const send = (frame: unknown) => act(() => sockets[0]?.message(frame));
+    send(rawSnapshotFrame(1));
+    expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+    onSnapshot.mockClear();
+
+    // Run the real command queue and Query writer. Only the network responses are held.
+    function queueNavigation(revision: number) {
+      const reply = deferred<WindowManagerCommandResult>();
+      vi.mocked(executeWindowManagerCommand).mockReturnValueOnce(reply.promise);
+      const { route, result } = navigationReply(revision);
+      const command = runtime.navigateWindow("window:main", route, "replace", "confirmed");
+      expect(command.accepted).toBe(true);
+      return async () => {
+        await act(async () => {
+          reply.resolve(result);
+          expect(await command.completion).toBe(true);
+        });
+      };
+    }
+
+    return {
+      runtime,
+      read,
+      onSnapshot,
+      onError,
+      send,
+      queueNavigation,
+      current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
+      dispose() {
+        stream.unmount();
+        runtime.unbind();
+        runtime.stop();
+        read.mockReset();
+        vi.mocked(executeWindowManagerCommand).mockReset();
+        queryClient.clear();
+      },
+    };
+  }
+
+  it.each(["event first", "snapshot first", "fresh fence"])(
+    "Should pair a local navigate event with its visible snapshot before the reply (%s)",
+    async order => {
+      const { runtime, send, read, current, dispose, onError } = startCommandStream();
+      const reply = deferred<WindowManagerCommandResult>();
+      vi.mocked(executeWindowManagerCommand).mockReturnValueOnce(reply.promise);
+      const { route, result } = navigationReply(2);
+      const command = runtime.navigateWindow("window:main", route, "replace", "confirmed");
+      const notify = vi.fn();
+      const observation = command.observeNavigation?.(notify);
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        const event = rawEventFrame(2);
+        event.event.changes = { window_ids: ["window:main"] };
+        read.mockResolvedValueOnce(result.snapshot);
+        if (order === "snapshot first") {
+          // An independent HTTP refresh can reach Query before the socket announces this commit.
+          await act(async () => {
+            expect(await runtime.refreshSnapshot()).toBe(true);
+          });
+          expect(current()?.revision).toBe(2);
+          expect(notify).not.toHaveBeenCalled();
+          expect(observation?.visible(false)).toBe(false);
+          send(event);
+        } else {
+          send(event);
+          expect(observation?.visible(false)).toBe(false);
+          if (order === "fresh fence") {
+            const fence = rawSnapshotFrame(2);
+            fence.snapshot.windows["window:main"].route = route;
+            send(fence);
+          } else await act(() => vi.advanceTimersByTimeAsync(50));
+        }
+        expect(notify).toHaveBeenCalledOnce();
+        expect(current()?.revision).toBe(2);
+        expect(observation?.visible(false)).toBe(order !== "fresh fence");
+        await act(async () => {
+          reply.resolve(result);
+          expect(await command.completion).toBe(true);
+          await vi.advanceTimersByTimeAsync(50);
+        });
+        expect(read).toHaveBeenCalledTimes(order === "fresh fence" ? 0 : 1);
+        expect(onError).not.toHaveBeenCalled();
+      } finally {
+        observation?.unsubscribe();
+        dispose();
+      }
+    }
+  );
+
+  it.each(["reply before deadline", "reply past deadline", "higher heartbeat"])(
+    "Should keep the original deadline when a heartbeat repeats a pending event (%s)",
+    async scenario => {
+      const { queueNavigation, send, onSnapshot, onError, read, current, dispose } =
+        startCommandStream();
+      const higher = scenario === "higher heartbeat";
+      const revision = higher ? 3 : 2;
+      const expectedReads = scenario === "reply before deadline" ? 0 : 1;
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(WINDOW_MANAGER_HEARTBEAT_INTERVAL_MS - 35));
+        const reply = queueNavigation(2);
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        send(rawEventFrame(2));
+        await act(() => vi.advanceTimersByTimeAsync(35));
+        expect(read).not.toHaveBeenCalled();
+        // A higher heartbeat is the recovery signal when the client missed event 3.
+        read.mockResolvedValueOnce(navigationReply(revision).result.snapshot);
+        send(rawHeartbeatFrame(revision));
+        expect(read).toHaveBeenCalledTimes(higher ? 1 : 0);
+        await act(() => vi.advanceTimersByTimeAsync(14));
+        if (!higher) expect(read).not.toHaveBeenCalled();
+        if (scenario === "reply before deadline") await reply();
+        await act(() => vi.advanceTimersByTimeAsync(1));
+        expect(read).toHaveBeenCalledTimes(expectedReads);
+        expect(current()?.revision).toBe(revision);
+        expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(current());
+        if (scenario !== "reply before deadline") await reply();
+        await act(() => vi.advanceTimersByTimeAsync(50));
+        expect(current()?.revision).toBe(revision);
+        expect(onSnapshot).toHaveBeenCalledOnce();
+        expect(read).toHaveBeenCalledTimes(expectedReads);
+        expect(onError).not.toHaveBeenCalled();
+      } finally {
+        dispose();
+      }
+    }
+  );
+
+  it.each(["covered", "higher revision pending"])(
+    "Should recover layout commands at the failed fallback's retry deadline (%s)",
+    async scenario => {
+      const { queueNavigation, send, onSnapshot, runtime, read, current, dispose } =
+        startCommandStream();
+      const higher = scenario === "higher revision pending";
+      try {
+        const failure = new Error("Layout temporarily unavailable");
+        read
+          .mockRejectedValueOnce(failure)
+          .mockResolvedValueOnce(navigationReply(3).result.snapshot);
+        await act(() => vi.advanceTimersByTimeAsync(WINDOW_MANAGER_HEARTBEAT_INTERVAL_MS - 50));
+        const reply = queueNavigation(2);
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        send(rawEventFrame(2));
+        await act(() => vi.advanceTimersByTimeAsync(50));
+        expect(runtime.getState().loadError).toBe(failure);
+        expect(windowManagerCommandsAvailable(runtime.getState())).toBe(false);
+        if (higher) send(rawEventFrame(3));
+        await reply();
+        send(rawHeartbeatFrame(higher ? 3 : 2));
+        await act(() => vi.advanceTimersByTimeAsync(499));
+        expect(read).toHaveBeenCalledOnce();
+        expect(onSnapshot).not.toHaveBeenCalled();
+        expect(current()?.revision).toBe(2);
+        expect(windowManagerCommandsAvailable(runtime.getState())).toBe(false);
+        await act(() => vi.advanceTimersByTimeAsync(1));
+        expect(read).toHaveBeenCalledTimes(higher ? 2 : 1);
+        expect(current()?.revision).toBe(higher ? 3 : 2);
+        expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(current());
+        expect(runtime.getState().loadError).toBeNull();
+        expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+      } finally {
+        dispose();
+      }
+    }
+  );
+
+  it.each([
+    "event during resync",
+    "missed event during resync",
+    "stale resync before retry",
+    "failed resync before retry",
+    "retry before stale resync",
+  ])(
+    "Should publish one covering command reply across heartbeat recovery and retry (%s)",
+    async recovery => {
+      const { queueNavigation, send, onSnapshot, runtime, read, current, dispose } =
+        startCommandStream();
+      const failure = new Error("Layout temporarily unavailable");
+      const resync = deferred<WindowManagerSnapshot>();
+      read.mockRejectedValueOnce(failure).mockReturnValueOnce(resync.promise);
+      try {
+        await act(() => vi.advanceTimersByTimeAsync(WINDOW_MANAGER_HEARTBEAT_INTERVAL_MS - 55));
+        // Rapid input queues while the layout is live. HTTP can outrun the ordered socket.
+        const reply2 = queueNavigation(2);
+        const reply3 = queueNavigation(3);
+        const reply4 = queueNavigation(4);
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        send(rawEventFrame(2));
+        await act(() => vi.advanceTimersByTimeAsync(55));
+        expect(runtime.getState().loadError).toBe(failure);
+        expect(windowManagerCommandsAvailable(runtime.getState())).toBe(false);
+        await reply2();
+        await reply3();
+        expect(current()?.revision).toBe(3);
+        send(rawHeartbeatFrame(2));
+        const signal = read.mock.calls[1]?.[2];
+        expect(signal?.aborted).toBe(false);
+        await reply4();
+        expect(current()?.revision).toBe(4);
+        expect(onSnapshot).not.toHaveBeenCalled();
+        const catchUp =
+          recovery === "event during resync" || recovery === "missed event during resync";
+        if (catchUp) {
+          send(rawEventFrame(3));
+          expect(signal?.aborted).toBe(false);
+          if (recovery === "missed event during resync") {
+            // The next ping advertises event 4 even if that event did not reach the client.
+            await act(() => vi.advanceTimersByTimeAsync(WINDOW_MANAGER_HEARTBEAT_INTERVAL_MS));
+            send(rawHeartbeatFrame(4));
+          } else {
+            send(rawEventFrame(4));
+          }
+          expect(signal?.aborted).toBe(true);
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(current());
+        } else if (recovery === "retry before stale resync") {
+          await act(() => vi.advanceTimersByTimeAsync(500));
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(current());
+        }
+        if (recovery === "failed resync before retry") {
+          await act(async () => resync.reject(new Error("obsolete heartbeat read")));
+        } else {
+          await act(async () => resync.resolve(navigationReply(3).result.snapshot));
+        }
+        expect(current()?.revision).toBe(4);
+        expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(current());
+        expect(runtime.getState().loadError).toBeNull();
+        expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+        if (!catchUp) {
+          send(rawEventFrame(3));
+          send(rawEventFrame(4));
+        }
+        await act(() => vi.advanceTimersByTimeAsync(500));
+        expect(onSnapshot).toHaveBeenCalledOnce();
+        const next = queueNavigation(5);
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        send(rawEventFrame(5));
+        await next();
+        await act(() => vi.advanceTimersByTimeAsync(50));
+        expect(runtime.getState().hydration).toBe("live");
+        expect(onSnapshot).toHaveBeenCalledTimes(2);
+        expect(onSnapshot).toHaveBeenLastCalledWith(current());
+        expect(read).toHaveBeenCalledTimes(2);
+      } finally {
+        dispose();
+      }
+    }
+  );
 
   it("Should serialize burst refreshes until Query reaches the highest announced revision", async () => {
     const queryClient = new QueryClient();
@@ -1071,12 +1551,16 @@ describe("useWindowManagerStream", () => {
     });
   });
 
-  it("Should re-read and accept the daemon's truth when a heartbeat falls behind the cache", async () => {
+  function startHeartbeatResync(announced: number) {
     vi.useFakeTimers();
     const queryClient = new QueryClient();
+    const key = windowManagerKeys.snapshot("workspace:test", "marketing");
     const { factory, sockets } = createSocketFactory();
-    vi.mocked(fetchWindowManagerSnapshot).mockResolvedValue(snapshot(2));
-    renderHook(
+    const resync = deferred<WindowManagerSnapshot>();
+    const read = vi.mocked(fetchWindowManagerSnapshot).mockReturnValueOnce(resync.promise);
+    const onSnapshot = vi.fn<(value: WindowManagerSnapshot) => void>();
+    const onError = vi.fn();
+    const stream = renderHook(
       () =>
         useWindowManagerStream({
           workspaceId: "workspace:test",
@@ -1088,28 +1572,159 @@ describe("useWindowManagerStream", () => {
           afterRevision: 0,
           socketFactory: factory,
           onStatusChange: vi.fn(),
-          onSnapshot: vi.fn(),
+          onSnapshot,
           onClient: vi.fn(),
           onClientInvalidated: vi.fn(),
-          onError: vi.fn(),
+          onError,
         }),
       { wrapper: wrapper(queryClient) }
     );
     act(() => sockets[0]?.open());
-    act(() => sockets[0]?.message(rawSnapshotFrame(5)));
+    act(() => sockets[0]?.message(rawSnapshotFrame(announced)));
+    onSnapshot.mockClear();
+    // HTTP has advanced Query since the fence. The socket still repeats that fence.
+    queryClient.setQueryData(key, snapshot(5));
+    act(() => sockets[0]?.message(rawHeartbeatFrame(announced)));
+    return {
+      queryClient,
+      key,
+      sockets,
+      factory,
+      resync,
+      read,
+      onSnapshot,
+      onError,
+      dispose() {
+        stream.unmount();
+        read.mockReset();
+        queryClient.clear();
+      },
+    };
+  }
 
-    act(() =>
-      sockets[0]?.message({ type: "heartbeat", workspace_id: "workspace:test", revision: 2 })
-    );
-    await act(() => vi.advanceTimersByTimeAsync(0));
+  it.each(["restart", "new fence", "resync first", "refresh first", "event after restart"])(
+    "Should honor a lower heartbeat fence without losing a later layout event (%s)",
+    async scenario => {
+      const restarted = scenario === "restart" || scenario === "event after restart";
+      const { queryClient, key, sockets, resync, read, onSnapshot, dispose } = startHeartbeatResync(
+        restarted ? 2 : 4
+      );
+      const refresh = deferred<WindowManagerSnapshot>();
+      try {
+        expect(read).toHaveBeenCalledOnce();
+        if (scenario === "new fence") {
+          const signal = read.mock.calls[0]?.[2];
+          expect(signal?.aborted).toBe(false);
+          act(() => sockets[0]?.message(rawSnapshotFrame(6)));
+          expect(signal?.aborted).toBe(true);
+          await act(async () => resync.resolve(snapshot(5)));
+          expect(queryClient.getQueryData(key)).toMatchObject({ revision: 6 });
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ revision: 6 })
+          );
+          return;
+        }
+        if (scenario === "restart") {
+          await act(async () => resync.resolve(snapshot(2)));
+          expect(queryClient.getQueryData(key)).toMatchObject({ revision: 2 });
+          expect(read).toHaveBeenCalledOnce();
+          return;
+        }
 
-    expect(fetchWindowManagerSnapshot).toHaveBeenCalledOnce();
-    expect(
-      queryClient.getQueryData<WindowManagerSnapshot>(
-        windowManagerKeys.snapshot("workspace:test", "marketing")
-      )?.revision
-    ).toBe(2);
-  });
+        const revision = restarted ? 3 : 6;
+        if (!restarted) act(() => sockets[0]?.message(rawEventFrame(5)));
+        read.mockReturnValueOnce(refresh.promise);
+        const event = rawEventFrame(revision);
+        event.event.actor.id = "client:peer";
+        act(() => sockets[0]?.message(event));
+        if (scenario === "refresh first") {
+          await act(async () => refresh.resolve(snapshot(revision)));
+          expect(queryClient.getQueryData(key)).toMatchObject({ revision });
+        }
+        await act(async () => resync.resolve(snapshot(restarted ? 2 : 5)));
+        expect(read).toHaveBeenCalledTimes(2);
+        if (scenario !== "refresh first") {
+          await act(async () => refresh.resolve(snapshot(revision)));
+        }
+        expect(queryClient.getQueryData(key)).toMatchObject({ revision });
+        expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ revision }));
+      } finally {
+        dispose();
+      }
+    }
+  );
+
+  it.each([
+    { result: "older", revision: 5 },
+    { result: "equal", revision: 6 },
+    { result: "newer", revision: 7 },
+    { result: "failed", revision: null },
+  ])(
+    "Should reconcile a command reply before its socket event with a $result heartbeat read",
+    async ({ revision }) => {
+      const { queryClient, key, sockets, resync, read, onSnapshot, onError, dispose } =
+        startHeartbeatResync(4);
+      try {
+        expect(read).toHaveBeenCalledOnce();
+        // The command HTTP response writes directly to Query. Its event is still in flight.
+        const reply = queryClient.setQueryData(key, { ...snapshot(6), closedEntryCount: 1 });
+        if (revision === null) {
+          await act(async () => resync.reject(new Error("obsolete heartbeat read")));
+        } else {
+          await act(async () => resync.resolve(snapshot(revision)));
+        }
+
+        const current = queryClient.getQueryData(key);
+        expect(onSnapshot).toHaveBeenCalledOnce();
+        if (revision === 7) {
+          expect(current).toEqual(snapshot(7));
+          expect(onSnapshot).toHaveBeenCalledWith(snapshot(7));
+        } else {
+          expect(current).toBe(reply);
+          expect(onSnapshot.mock.calls[0]?.[0]).toBe(reply);
+        }
+        expect(onError).not.toHaveBeenCalled();
+        expect(sockets[0]?.close).not.toHaveBeenCalled();
+        act(() => sockets[0]?.message(rawEventFrame(5)));
+        act(() => sockets[0]?.message(rawEventFrame(6)));
+        expect(read).toHaveBeenCalledOnce();
+        expect(onSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        dispose();
+      }
+    }
+  );
+
+  it.each(["read", "reply subscriber", "newer snapshot subscriber"])(
+    "Should reconnect when a heartbeat resync fails at the %s",
+    async failure => {
+      const { queryClient, key, sockets, factory, resync, onSnapshot, onError, dispose } =
+        startHeartbeatResync(4);
+      try {
+        const readError = new Error("heartbeat read failed");
+        const subscriberError = new Error("could not apply snapshot");
+        if (failure !== "read") {
+          queryClient.setQueryData(key, snapshot(6));
+          onSnapshot.mockImplementationOnce(() => {
+            throw subscriberError;
+          });
+        }
+        if (failure === "newer snapshot subscriber") {
+          await act(async () => resync.resolve(snapshot(7)));
+        } else {
+          await act(async () => resync.reject(readError));
+        }
+        expect(onError).toHaveBeenCalledExactlyOnceWith(
+          failure === "read" ? readError : subscriberError
+        );
+        expect(sockets[0]?.close).toHaveBeenCalledOnce();
+        await act(() => vi.advanceTimersByTimeAsync(windowManagerReconnectDelay(0)));
+        expect(factory).toHaveBeenCalledTimes(2);
+      } finally {
+        dispose();
+      }
+    }
+  );
 
   it("Should reconnect after a frame handler throws while heartbeats repeat the cached revision [#1543]", async () => {
     vi.useFakeTimers();

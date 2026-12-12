@@ -3,7 +3,12 @@ import { History } from "@compozy/ui/icons";
 import { Skeleton, SkeletonText } from "@compozy/ui";
 
 import { AutomationDetailSectionSkeleton } from "./automation-detail-section";
-import { PANEL_SHELL, RUN_ROW_GRID } from "./automation-run-list-classes";
+import {
+  PANEL_SHELL,
+  RUN_ROW_CHEVRON,
+  RUN_ROW_GRID,
+  RUN_ROW_RESULT,
+} from "./automation-run-list-classes";
 
 const RUN_SKELETON_IDS = ["run-skeleton-1", "run-skeleton-2", "run-skeleton-3"] as const;
 
@@ -21,16 +26,16 @@ export function AutomationRunRowsSkeleton() {
             <span className="text-small-body">
               <SkeletonText className="w-16" />
             </span>
-            <span className="text-small-body">
-              <SkeletonText className="w-40" />
+            <span className={`${RUN_ROW_RESULT} text-small-body`}>
+              <SkeletonText className="w-40 max-w-full" />
             </span>
-            <span className="hidden text-form-hint md:block">
-              <SkeletonText className="ml-auto w-10" />
+            <span className="text-meta">
+              <SkeletonText className="ms-auto w-10" />
             </span>
-            <span className="hidden text-form-hint md:block">
-              <SkeletonText className="ml-auto w-14" />
+            <span className="text-meta">
+              <SkeletonText className="ms-auto w-14" />
             </span>
-            <Skeleton className="size-3.5" />
+            <Skeleton className={RUN_ROW_CHEVRON} />
           </div>
         </li>
       ))}

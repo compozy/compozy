@@ -90,6 +90,7 @@ export function TerminalLauncher({
       value={tree.selected}
     >
       <CommandInput
+        aria-label="Open a terminal in a project, worktree or running terminal"
         autoFocus
         onValueChange={tree.search}
         placeholder="Open a terminal in…"
@@ -124,11 +125,15 @@ export function TerminalLauncher({
                   value={terminalLauncherAttachValue(terminal.id)}
                 >
                   <TerminalSquare aria-hidden="true" className="text-subtle" />
-                  <span className="min-w-0 truncate">{terminalDisplayTitle(terminal)}</span>
-                  <span className="ms-auto flex min-w-0 items-center gap-2 ps-3">
+                  <span className="min-w-0 whitespace-normal wrap-anywhere">
+                    {terminalDisplayTitle(terminal)}
+                  </span>
+                  <span className="ms-auto flex min-w-0 max-w-1/2 flex-wrap items-center justify-end gap-x-2 gap-y-1 ps-1.5">
                     {/* All profiles: the owner tells same-titled terminals apart. */}
                     {readOnly ? (
-                      <span className="text-micro text-subtle">{terminal.profile_name}</span>
+                      <span className="text-micro wrap-anywhere text-subtle">
+                        {terminal.profile_name}
+                      </span>
                     ) : null}
                     <WorkspaceBadge identity={project} />
                   </span>
@@ -138,12 +143,12 @@ export function TerminalLauncher({
           </CommandGroup>
         ) : null}
         {runningError ? (
-          <p className="px-3 py-2 text-small-body text-muted-foreground" role="alert">
+          <p className="px-3 py-2 text-small-body wrap-anywhere text-muted-foreground" role="alert">
             {runningError}
           </p>
         ) : null}
       </CommandList>
-      <div className="flex items-center gap-5 border-t border-line px-2.5 py-2 text-micro text-subtle">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-2.5 py-2 text-micro text-subtle">
         <span className="flex items-center gap-1.5">
           <Kbd>↑↓</Kbd>move
         </span>
@@ -187,7 +192,7 @@ function TerminalLauncherProjectRows({
         value={terminalLauncherNewValue(destination.value)}
       >
         <Plus aria-hidden="true" className="text-subtle" />
-        <span className="min-w-0 truncate">{destination.label}</span>
+        <span className="min-w-0 whitespace-normal wrap-anywhere">{destination.label}</span>
         {destination.unavailableReason ? (
           <span className="ms-auto ps-3 text-micro text-subtle">
             {destination.unavailableReason}
@@ -198,8 +203,10 @@ function TerminalLauncherProjectRows({
           // the caret). Its Enter folds here and never reaches the list, which would open a terminal.
           // It takes pointer events even when a search leaves its project row as disabled context.
           <button
+            aria-expanded={expanded}
+            aria-controls={expanded ? branchId : undefined}
             aria-label={`${expanded ? "Hide" : "Show"} ${count} ${count === 1 ? "worktree" : "worktrees"} of ${destination.label}`}
-            className="pointer-events-auto ms-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-micro text-subtle tabular-nums transition-colors duration-fast ease-out outline-none hover:bg-line-strong hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none"
+            className="pointer-events-auto ms-auto inline-flex min-h-6 pointer-coarse:min-h-9 shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-micro text-subtle tabular-nums transition-colors duration-fast ease-out outline-none hover:bg-line-strong hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none"
             data-testid={`terminal-launcher-fold-${destination.value}`}
             onClick={event => {
               event.stopPropagation();
@@ -239,7 +246,7 @@ function TerminalLauncherProjectRows({
               }
             >
               <GitBranch aria-hidden="true" className="text-subtle" />
-              <span className="min-w-0 truncate">{worktree.label}</span>
+              <span className="min-w-0 whitespace-normal wrap-anywhere">{worktree.label}</span>
             </TreeBranchNode>
           ))}
         </TreeBranch>

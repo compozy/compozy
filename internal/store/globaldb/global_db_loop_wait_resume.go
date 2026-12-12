@@ -43,6 +43,20 @@ func (g *LoopRepo) ResumeWait(
 		if wait.ClaimState == looppkg.WaitClaimInterventionRequired {
 			return fmt.Errorf("%w: wait requires intervention", looppkg.ErrInvalidTransition)
 		}
+		handled, err := g.applyDueMonitorWaitResume(ctx, exec, mutation, wait)
+		if err != nil {
+			return err
+		}
+		if handled {
+			// The expiry route committed its own provenance and cleared the deadline; report that
+			// committed wait, not the waiting row read before the route ran.
+			committed, loadErr := loadWaitForResume(ctx, exec, mutation)
+			if loadErr != nil {
+				return loadErr
+			}
+			result.Wait = committed
+			return nil
+		}
 		if err := looppkg.ValidateWaitPayload(wait.Expect, mutation.Payload); err != nil {
 			updated, updateErr := recordWaitAdmissionFailure(ctx, exec, run, mutation, wait)
 			if updateErr != nil {
@@ -64,34 +78,84 @@ func (g *LoopRepo) ResumeWait(
 		if err := claimAndResolveWait(ctx, exec, mutation, wait, outputRef); err != nil {
 			return err
 		}
-		parkedFor := max(mutation.RequestedAt.UTC().Sub(wait.CreatedAt.UTC()), 0)
-		if err := shiftLoopWallClockIfUnparked(ctx, exec, mutation.RunID, parkedFor); err != nil {
-			return err
-		}
-		if err := appendLoopRunEventWithExecutor(ctx, exec, run.ID, run.WorkspaceID,
-			loopRunEventNodeWaitResumed, waitResumeEventPayload(mutation, wait), mutation.RequestedAt); err != nil {
-			return err
-		}
-		coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
-			ctx, exec, run, waitResumeOrigin(mutation), mutation.RequestedAt,
-			waitResumeIdempotencyKey(mutation, wait.IssuedEpoch),
-		)
+		resumed, err := g.completeWaitResume(ctx, exec, mutation, run, wait)
 		if err != nil {
 			return err
 		}
-		claimedAt := mutation.RequestedAt.UTC()
-		wait.ClaimState = looppkg.WaitClaimResumed
-		wait.ClaimedByKind = strings.TrimSpace(mutation.ClaimedByKind)
-		wait.ClaimedByID = strings.TrimSpace(mutation.ClaimedByID)
-		wait.ClaimedAt = &claimedAt
-		wait.AheadPayload = append([]byte(nil), mutation.Payload...)
-		result = looppkg.WaitResumeResult{Wait: wait, Coordinator: &coordinator, Won: true}
+		result = resumed
 		return nil
 	})
 	if err != nil {
 		return looppkg.WaitResumeResult{}, err
 	}
 	return result, admissionErr
+}
+
+// completeWaitResume records the un-parked wall clock, the resume event, and the
+// reserved coordinator for a wait claimed inside the caller's immediate transaction.
+func (g *LoopRepo) completeWaitResume(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	mutation looppkg.WaitResumeMutation,
+	run looppkg.Run,
+	wait looppkg.NodeWait,
+) (looppkg.WaitResumeResult, error) {
+	parkedFor := max(mutation.RequestedAt.UTC().Sub(wait.CreatedAt.UTC()), 0)
+	if err := shiftLoopWallClockIfUnparked(ctx, exec, mutation.RunID, parkedFor); err != nil {
+		return looppkg.WaitResumeResult{}, err
+	}
+	if err := appendLoopRunEventWithExecutor(ctx, exec, run.ID, run.WorkspaceID,
+		loopRunEventNodeWaitResumed, waitResumeEventPayload(mutation, wait), mutation.RequestedAt); err != nil {
+		return looppkg.WaitResumeResult{}, err
+	}
+	coordinator, err := g.reserveOrReuseOpenLoopCoordinatorExecutionWithExecutor(
+		ctx, exec, run, waitResumeOrigin(mutation), mutation.RequestedAt,
+		waitResumeIdempotencyKey(mutation, wait.IssuedEpoch),
+	)
+	if err != nil {
+		return looppkg.WaitResumeResult{}, err
+	}
+	claimedAt := mutation.RequestedAt.UTC()
+	wait.ClaimState = looppkg.WaitClaimResumed
+	wait.ClaimedByKind = strings.TrimSpace(mutation.ClaimedByKind)
+	wait.ClaimedByID = strings.TrimSpace(mutation.ClaimedByID)
+	wait.ClaimedAt = &claimedAt
+	wait.AheadPayload = append([]byte(nil), mutation.Payload...)
+	return looppkg.WaitResumeResult{Wait: wait, Coordinator: &coordinator, Won: true}, nil
+}
+
+// applyDueMonitorWaitResume enforces the persisted monitor deadline inside the
+// caller's immediate transaction. A late observation that reaches the deadline
+// takes the authored escalation or expiry route instead of being admitted, so a
+// watcher cannot beat expiry before the asynchronous scanner claims the wait.
+func (g *LoopRepo) applyDueMonitorWaitResume(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	mutation looppkg.WaitResumeMutation,
+	wait looppkg.NodeWait,
+) (bool, error) {
+	if wait.Kind != looppkg.NodeWaitKindMonitor || wait.NextEscalationAt == nil {
+		return false, nil
+	}
+	if !mutation.RequestedAt.Before(*wait.NextEscalationAt) {
+		cell := waitEscalationCell{runID: mutation.RunID, generation: mutation.Generation,
+			nodeID: mutation.NodeID, itemIndex: mutation.ItemIndex, nextEscalationAt: *wait.NextEscalationAt}
+		due, err := loadDueWaitEscalation(ctx, exec, cell, mutation.RequestedAt)
+		if err != nil {
+			return false, err
+		}
+		if due.wait.EscalationCursor < len(due.expiry.Escalate) {
+			return true, advanceWaitEscalationEffect(ctx, exec, &due, due.wait.EscalationCursor,
+				mutation.RequestedAt)
+		}
+		if due.expiry.Route != "" {
+			return true, g.resolveExpiredWaitRoute(ctx, exec, &due, mutation.RequestedAt)
+		}
+		return true, expireWaitWithAttention(ctx, exec, &due, mutation.RequestedAt)
+	}
+	// An escalated monitor wait stays parked for its remaining escalation steps
+	// even if a watcher reports after the first deadline.
+	return wait.EscalationCursor > 0, nil
 }
 
 func loadWaitForResume(
@@ -101,18 +165,19 @@ func loadWaitForResume(
 ) (looppkg.NodeWait, error) {
 	var wait looppkg.NodeWait
 	var resumeAt, nextEscalationAt, claimedAt sql.NullTime
-	var claimedByKind, claimedByID, expect, ahead sql.NullString
+	var claimedByKind, claimedByID, expect, ahead, monitorSpec sql.NullString
 	var generation int64
 	var itemIndex, cursor, failures int64
 	var state string
 	err := exec.QueryRowContext(ctx, `SELECT loop_run_id, generation, node_id, item_index, kind,
 		resume_at, next_escalation_at, escalation_cursor, claim_state, claimed_by_kind,
 		claimed_by_id, claimed_at, admission_failures, expect_json, ahead_payload_json,
-		issued_epoch, created_at FROM loop_node_waits WHERE loop_run_id = ? AND generation = ?
+		monitor_spec_json, issued_epoch, created_at FROM loop_node_waits
+		WHERE loop_run_id = ? AND generation = ?
 		AND node_id = ? AND item_index = ?`, mutation.RunID, mutation.Generation, mutation.NodeID,
 		mutation.ItemIndex).Scan(&wait.LoopRunID, &generation, &wait.NodeID, &itemIndex, &wait.Kind,
 		&resumeAt, &nextEscalationAt, &cursor, &state, &claimedByKind, &claimedByID, &claimedAt,
-		&failures, &expect, &ahead, &wait.IssuedEpoch, &wait.CreatedAt)
+		&failures, &expect, &ahead, &monitorSpec, &wait.IssuedEpoch, &wait.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return looppkg.NodeWait{}, fmt.Errorf("%w: wait is not active", looppkg.ErrInvalidTransition)
 	}
@@ -137,6 +202,9 @@ func loadWaitForResume(
 	}
 	if ahead.Valid {
 		wait.AheadPayload = []byte(ahead.String)
+	}
+	if monitorSpec.Valid {
+		wait.MonitorSpec = []byte(monitorSpec.String)
 	}
 	wait.CreatedAt = wait.CreatedAt.UTC()
 	return wait, nil

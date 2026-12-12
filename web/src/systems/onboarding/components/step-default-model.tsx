@@ -151,7 +151,7 @@ export function StepDefaultModel({ model }: StepDefaultModelProps) {
                 API key <span className="font-normal text-faint">(optional)</span>
               </FieldLabel>
               <div className="relative">
-                <KeyRound className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
+                <KeyRound className="pointer-events-none absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-subtle" />
                 <Input
                   type="password"
                   value={model.apiKey}
@@ -159,7 +159,7 @@ export function StepDefaultModel({ model }: StepDefaultModelProps) {
                   autoComplete="off"
                   onChange={event => model.onApiKeyChange(event.currentTarget.value)}
                   placeholder="sk-…"
-                  className="pl-8"
+                  className="ps-8"
                   data-testid="onboarding-api-key"
                 />
               </div>

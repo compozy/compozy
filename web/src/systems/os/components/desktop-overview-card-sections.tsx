@@ -94,17 +94,17 @@ export function DesktopCardNameRow({
   onDelete: (destinationId: string | null) => void;
 }) {
   return (
-    <div className="flex min-h-7 items-center gap-2">
+    <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <GripVertical
         aria-hidden="true"
-        className="-ml-1 size-3.5 shrink-0 cursor-grab text-subtle opacity-0 group-hover/card:opacity-100"
+        className="-ms-1 size-3.5 shrink-0 cursor-grab text-subtle opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 pointer-coarse:opacity-100"
       />
-      <span className="truncate font-medium text-fg">{desktop.name}</span>
+      <span className="min-w-0 wrap-anywhere font-medium text-fg">{desktop.name}</span>
       <span className="shrink-0 text-meta text-muted-foreground">
         {tabCount(desktop.tabs.length)}
       </span>
       {needsYou ? <StatusDot label="Needs you" size="sm" tone="attn" /> : null}
-      <span className="ml-auto flex shrink-0 items-center gap-0.5">
+      <span className="ms-auto flex shrink-0 items-center gap-0.5">
         {closing === null && desktop.switchShortcut ? <Kbd>{desktop.switchShortcut}</Kbd> : null}
         <DesktopCardAction disabled={busy} label="Rename" onClick={onStartRename}>
           <Pencil aria-hidden="true" className="size-3.75" />
@@ -151,10 +151,10 @@ export function DesktopCardCloseDestination({
 }) {
   const destinations = desktops.filter(candidate => candidate.id !== desktop.id);
   return (
-    <label className="flex items-center gap-2 text-small-body text-muted-foreground">
+    <label className="flex min-w-0 flex-wrap items-center gap-2 text-small-body text-muted-foreground">
       <span className="shrink-0">Move {tabCount(desktop.movableTabCount)} to</span>
       <NativeSelect
-        className="flex-1"
+        className="min-w-0 flex-[1_1_8rem]"
         disabled={busy}
         value={closing.destinationId}
         onChange={event => setClosing({ phase: "open", destinationId: event.currentTarget.value })}

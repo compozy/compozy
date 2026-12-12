@@ -137,7 +137,7 @@ function SessionLinkRowMenu({
         aria-label={`Actions for ${linkTitle(item)}`}
         render={
           <Button
-            className="opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100 data-popup-open:opacity-100"
+            className="opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast motion-reduce:transition-none group-focus-within/item:opacity-100 group-hover/item:opacity-100 data-popup-open:opacity-100"
             size="icon-xs"
             type="button"
             variant="quiet"
@@ -251,9 +251,9 @@ export function SessionLinkRow({
         </ItemTitle>
         <SessionLinkFacts agentLabel={agentLabel} item={item} />
       </ItemContent>
-      <ItemActions className="relative z-10 grid items-center justify-items-end">
+      <ItemActions className="relative z-10 grid items-center justify-items-end pointer-coarse:flex pointer-coarse:gap-1">
         {number === null ? null : (
-          <span className="pointer-events-none col-start-1 row-start-1 font-mono text-mono-id tracking-mono-id text-faint tabular-nums group-focus-within/item:opacity-0 group-hover/item:opacity-0 group-has-data-popup-open/item:opacity-0">
+          <span className="pointer-events-none col-start-1 row-start-1 font-mono text-mono-id tracking-mono-id text-subtle tabular-nums pointer-coarse:opacity-100! group-focus-within/item:opacity-0 group-hover/item:opacity-0 group-has-data-popup-open/item:opacity-0">
             #{number}
           </span>
         )}

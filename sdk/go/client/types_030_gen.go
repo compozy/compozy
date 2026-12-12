@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// SourceKind is a daemon API value.
+type SourceKind string
+
 // SourceOutcome is a daemon API value.
 type SourceOutcome struct {
 	ID         string `json:"id"`
@@ -240,6 +243,7 @@ type SubagentPayload struct {
 	ChildActivity        SubagentChildActivity    `json:"child_activity,omitempty"`
 	Runtime              SubagentRuntimePayload   `json:"runtime"`
 	Usage                *SubagentUsagePayload    `json:"usage,omitempty"`
+	Labels               map[string]string        `json:"labels,omitempty"`
 	Depth                int                      `json:"depth"`
 	Progress             string                   `json:"progress"`
 	Result               *string                  `json:"result"`
@@ -439,9 +443,4 @@ type TerminalAttachTicketRequest struct {
 type TerminalAttachTicketResponse struct {
 	Ticket    string    `json:"ticket"`
 	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// TerminalCapabilitiesPayload is a daemon API value.
-type TerminalCapabilitiesPayload struct {
-	Interactive bool `json:"interactive"`
 }

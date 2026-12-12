@@ -21,3 +21,22 @@ ORDER BY e.queued_at DESC, e.id DESC;
 UPDATE loop_executions
 SET metadata_json = sqlc.arg(metadata)
 WHERE id = sqlc.arg(id) AND metadata_json IS sqlc.narg(previous_metadata);
+
+-- name: ListParkedMonitorWaits :many
+SELECT run.workspace_id, run.profile_id, run.id, run.loop_name, wait.generation,
+  wait.node_id, wait.item_index, wait.issued_epoch, wait.monitor_spec_json,
+  wait.next_escalation_at, wait.created_at
+FROM loop_node_waits AS wait
+JOIN loop_runs AS run ON run.id = wait.loop_run_id
+JOIN loop_generation_outputs AS output ON output.loop_run_id = wait.loop_run_id
+  AND output.generation = wait.generation AND output.node_id = wait.node_id
+  AND output.item_index = wait.item_index
+LEFT JOIN loop_node_controls AS control ON control.loop_run_id = wait.loop_run_id
+  AND control.node_id = wait.node_id
+WHERE wait.kind = 'monitor' AND wait.claim_state = 'waiting'
+  AND output.status = 'waiting' AND output.epoch = wait.issued_epoch
+  AND wait.monitor_spec_json IS NOT NULL
+  AND run.status NOT IN ('paused','done','no-op','blocked','failed','exhausted','stalled','canceled')
+  AND COALESCE(control.paused, 0) = 0 AND COALESCE(control.quarantined, 0) = 0
+  AND COALESCE(control.cancel_state, '') = ''
+ORDER BY run.workspace_id, run.id, wait.generation, wait.node_id, wait.item_index;

@@ -116,6 +116,7 @@ func (s *Service) mutate(
 	replacement, err := s.newInsert(insertSpec{
 		sessionID:        targetSessionID,
 		text:             spec.text,
+		origin:           existing.Origin,
 		mode:             spec.mode,
 		delivery:         spec.delivery,
 		targetTurnID:     spec.targetTurnID,
@@ -227,8 +228,9 @@ func sameMutation(
 	// A promoted agent row keeps the sender's message id instead of the operator's. Mentions are not
 	// compared: they derive from the compared text plus filesystem state, and the replayed row keeps the
 	// mentions verified when the mutation was first applied.
-	return entry.Text == strings.TrimSpace(text) &&
-		(entry.MessageID == strings.TrimSpace(messageID) || len(entry.Origin) > 0) &&
+	editable, promotable := entry.OriginMutationPermissions()
+	return entry.Text == store.NormalizeSessionInputText(text, entry.Origin) &&
+		(entry.MessageID == strings.TrimSpace(messageID) || !editable && promotable) &&
 		entry.IdempotencyKey == strings.TrimSpace(idempotencyKey) &&
 		entry.Mode == mode &&
 		entry.MatchesRequestedDelivery(delivery) &&

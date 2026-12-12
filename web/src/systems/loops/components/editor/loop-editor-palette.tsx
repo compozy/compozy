@@ -79,7 +79,7 @@ export function LoopEditorPalette({ onAddNode, disabled = false }: LoopEditorPal
 
   return (
     <aside
-      className="flex min-h-0 flex-col gap-3 overflow-y-auto border-r border-line bg-canvas px-3 py-3.5"
+      className="flex min-h-0 flex-col gap-3 overflow-y-auto border-e border-line bg-canvas px-3 py-3.5"
       data-testid="loop-editor-palette"
     >
       <Eyebrow className="text-subtle">Add node</Eyebrow>
@@ -129,7 +129,7 @@ export function LoopEditorPalette({ onAddNode, disabled = false }: LoopEditorPal
                     title={item.hint}
                     type="button"
                   >
-                    <span className="grid size-4 shrink-0 place-items-center rounded-xs bg-surface-2 transition-transform group-hover:scale-110">
+                    <span className="grid size-4 shrink-0 place-items-center rounded-xs bg-surface-2 app-motion-safe:transition-transform app-motion-safe:group-hover:scale-110">
                       <KindIcon
                         className="size-2.5"
                         fallback={loopNodeClassIcon({

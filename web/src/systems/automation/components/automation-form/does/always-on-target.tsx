@@ -74,7 +74,7 @@ export function AlwaysOnTarget({ agent, prompt, workspaceId, locked, form }: Alw
           own. For work that should run unattended, choose Ask an agent.
         </AlertDescription>
       </Alert>
-      <div className="grid grid-cols-2 gap-3 max-[560px]:grid-cols-1">
+      <div className="grid grid-cols-1 gap-3 @lg/automation:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="automation-always-on-agent">Always-on agent</FieldLabel>
           <NativeSelect

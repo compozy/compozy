@@ -54,11 +54,17 @@ func (r *FileReader) List(ctx context.Context, root Root, dir string, opts ListO
 		if err := ctx.Err(); err != nil {
 			return Listing{}, err
 		}
-		entry, ok := listingEntry(root, confined, dir, child, states, ignored, changedDirs)
-		if !ok || (!opts.ShowIgnored && entry.Ignored) {
+		name := path.Join(dir, child.Name())
+		isIgnored := ignoredPath(name, ignored)
+		if isIgnored && !opts.ShowIgnored {
+			continue
+		}
+		entry, ok := listingEntry(root, confined, name, child, states, changedDirs)
+		if !ok {
 			continue
 		}
 
+		entry.Ignored = isIgnored
 		result.Entries = append(result.Entries, entry)
 		if len(result.Entries) > EntryLimit {
 			break
@@ -140,23 +146,30 @@ func (r *FileReader) status(ctx context.Context, root Root) (map[string]GitStatu
 	return states, ignored, parsed.Branch, nil
 }
 
+func ignoredPath(name string, ignored map[string]bool) bool {
+	if len(ignored) == 0 {
+		return false
+	}
+	for parent := name; parent != "." && parent != "/"; parent = path.Dir(parent) {
+		if ignored[parent] {
+			return true
+		}
+	}
+	return false
+}
+
 func listingEntry(
 	root Root,
 	confined *os.Root,
-	dir string,
+	name string,
 	child os.DirEntry,
 	states map[string]GitStatus,
-	ignored map[string]bool,
 	changedDirs map[string]bool,
 ) (Entry, bool) {
-	name := path.Join(dir, child.Name())
 	if child.Type()&os.ModeSymlink != 0 {
 		if _, keep := workspacefiles.ClassifySymlink(root.AbsPath, name); !keep {
 			return Entry{}, false
 		}
-	}
-	if err := ValidatePath(name); err != nil {
-		return Entry{}, false
 	}
 	target, sensitive, err := resolvePath(root, name)
 	if err != nil {
@@ -174,12 +187,6 @@ func listingEntry(
 		Symlink:   child.Type()&os.ModeSymlink != 0,
 		Sensitive: sensitive,
 		GitStatus: states[name],
-	}
-	for parent := name; parent != "." && parent != "/"; parent = path.Dir(parent) {
-		if ignored[parent] {
-			entry.Ignored = true
-			break
-		}
 	}
 	if stat.IsDir() {
 		entry.Kind = EntryKindDirectory

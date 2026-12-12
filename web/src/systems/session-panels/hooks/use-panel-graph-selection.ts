@@ -1,7 +1,8 @@
 import { useState, type KeyboardEvent } from "react";
 
 import { PANEL_FOCUS_HANDLER, panelFocusArgs, type PanelFocusTarget } from "../lib/panel-events";
-import type { PanelGraphLink, PanelGraphSelection } from "../lib/panel-graph-layout";
+import type { PanelGraphSelection } from "../lib/panel-graph-layout";
+import type { PanelGraphLink } from "../lib/panel-graph-links";
 
 const NO_SELECTION: PanelGraphSelection = { nodeId: null, edgeKey: null, hoveredNodeId: null };
 

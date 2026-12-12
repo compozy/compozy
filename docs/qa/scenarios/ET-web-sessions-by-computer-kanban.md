@@ -29,3 +29,15 @@ different columns. Include more sessions in one column than the first page holds
 8. Choose **Together** and **Group by → Project**. Confirm each lane displays its project and computer name.
 9. Scope the window to a remote computer. Confirm the board shows only that computer and hides its band header.
 10. Open **New session**. Confirm **Run on** uses the scoped computer.
+
+## Compact computer bands
+
+At a 390 px window width, repeat the **Separate** steps in both reading directions. Give the failing
+computer a long name without spaces. Keep another computer's columns open. Tab to **Retry** from
+the band header. The full name, status, error and focus ring must stay in view without shifting the
+page. On desktop, a short error should only use the space it needs.
+
+Check loading, offline and empty bands for readable names and aligned insets. Fold a populated band
+and confirm the five labeled counts wrap together with their icons. The folded arrow points toward
+the reading direction and opens downward without animation under reduced motion. Reopen the band
+and scroll to the last column. The board should remain the only horizontal scroller.

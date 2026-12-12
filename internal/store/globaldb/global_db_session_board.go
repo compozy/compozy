@@ -7,18 +7,26 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// sessionCatalogBoardColumnSQL mirrors session.BoardColumnFor; keeping the badge
-// argument explicit lets the owning equivalence suite exercise every badge.
-func sessionCatalogBoardColumnSQL(badge, prState string) string {
-	return `(CASE WHEN ` + badge + ` IN ('needs-attention','waiting-for-auth','waiting-for-input','failed')
- THEN 'needs_you' WHEN ` + badge + ` IN ('running','hung','unhealthy')
- THEN 'working' WHEN ` + badge + ` = 'waiting' THEN 'waiting' WHEN ` + prState + ` = 'open' THEN 'in_review' ELSE 'done' END)`
-}
+// SQLite evaluates a simple CASE operand once, even when it inlines the badge subquery.
+const sessionCatalogBoardColumnExpression = `(CASE board_badge
+ WHEN 'needs-attention' THEN 'needs_you'
+ WHEN 'waiting-for-auth' THEN 'needs_you'
+ WHEN 'waiting-for-input' THEN 'needs_you'
+ WHEN 'failed' THEN 'needs_you'
+ WHEN 'running' THEN 'working'
+ WHEN 'hung' THEN 'working'
+ WHEN 'unhealthy' THEN 'working'
+ WHEN 'waiting' THEN 'waiting'
+ WHEN 'idle' THEN ` + sessionCatalogSettledColumn + `
+ WHEN 'done' THEN ` + sessionCatalogSettledColumn + `
+ WHEN 'stopped' THEN CASE WHEN board_pr_state = 'open' OR board_link_open = 1 THEN 'in_review' ELSE 'done' END
+ ELSE CASE WHEN board_pr_state = 'open' THEN 'in_review' ELSE 'done' END
+ END)`
 
-var sessionCatalogBoardColumnExpression = `(CASE WHEN board_badge IN ('needs-attention','waiting-for-auth','waiting-for-input','failed') THEN 'needs_you' WHEN board_pending_input = 1 AND (board_link_open = 1 OR board_pr_state = 'open') AND board_badge IN ('idle','done') THEN 'working' WHEN board_link_open = 1 AND board_badge IN ('idle','done','stopped') THEN 'in_review' ELSE ` + sessionCatalogBoardColumnSQL(
-	"board_badge",
-	"board_pr_state",
-) + ` END)`
+// Only an idle or done session with an open review can move to working because of its queue.
+const sessionCatalogSettledColumn = `CASE WHEN board_pr_state = 'open' OR board_link_open = 1
+ THEN CASE WHEN board_pending_input = 1 THEN 'working' ELSE 'in_review' END
+ ELSE 'done' END`
 
 // The derived relation preserves the existing unqualified session filter/sort
 // expressions while joining display facts with an explicit current repository key.
@@ -36,8 +44,7 @@ func sessionCatalogBoardSourceFrom(
 ) (string, []any, error) {
 	if len(repositoryKeys) == 0 {
 		return `(SELECT sessions.*, ` + sessionCatalogQualifiedBadgeExpression + ` AS board_badge, NULL AS board_pr_state, 0 AS board_link_open,
- EXISTS (SELECT 1 FROM session_input_queue q WHERE q.session_id = sessions.id
- AND (q.status = 'dispatching' OR (q.status = 'queued' AND q.dispatchable = 1))) AS board_pending_input
+ 0 AS board_pending_input
  FROM ` + fromClause + `) AS sessions`, nil, nil
 	}
 	encoded, err := json.Marshal(repositoryKeys)

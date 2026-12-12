@@ -137,9 +137,12 @@ function summaryDialogModel(props: SummaryDialogProps) {
     dependencies: unmetExtensionDependencies(props.preview),
     blockedDependencies: blockedExtensionDependencies(props.preview).length,
     destination: (
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-small-body">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-small-body">
         <dt className="text-muted-foreground">Installs in</dt>
-        <dd data-testid="extension-install-destination">
+        <dd
+          className="wrap-anywhere font-medium text-fg"
+          data-testid="extension-install-destination"
+        >
           {props.destination.scope === "workspace" ? "This project" : "All projects"}
           {" · "}
           {props.destination.profile}
@@ -147,7 +150,7 @@ function summaryDialogModel(props: SummaryDialogProps) {
       </dl>
     ),
     trust: (
-      <span className="mr-auto text-form-hint text-muted-foreground">
+      <span className="me-auto text-form-hint text-muted-foreground">
         {marketplaceTrustSentence(props.entry)}
       </span>
     ),

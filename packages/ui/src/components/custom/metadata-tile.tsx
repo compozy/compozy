@@ -32,18 +32,21 @@ function MetadataTile({
         {Icon ? (
           <Icon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
         ) : null}
-        <Eyebrow data-slot="metadata-tile-label" className="min-w-0 truncate text-muted-foreground">
+        <Eyebrow
+          data-slot="metadata-tile-label"
+          className="min-w-0 wrap-anywhere text-muted-foreground"
+        >
           {label}
         </Eyebrow>
       </div>
       <div
         data-slot="metadata-tile-value"
-        className="truncate text-small-body font-medium text-fg tabular-nums"
+        className="wrap-anywhere text-small-body font-medium text-fg tabular-nums"
       >
         {value}
       </div>
       {detail ? (
-        <p data-slot="metadata-tile-detail" className="truncate text-form-hint text-subtle">
+        <p data-slot="metadata-tile-detail" className="wrap-anywhere text-form-hint text-subtle">
           {detail}
         </p>
       ) : null}

@@ -4,6 +4,9 @@ package client
 
 import "time"
 
+// SessionHealthIneligibilityReason is a daemon API value.
+type SessionHealthIneligibilityReason string
+
 // SessionHealthPayload is a daemon API value.
 type SessionHealthPayload struct {
 	LifecycleState      SessionState                     `json:"lifecycle_state,omitempty"`
@@ -166,6 +169,7 @@ type SessionInputPayload struct {
 	HeldInstanceID   string                          `json:"held_instance_id,omitempty"`
 	Held             bool                            `json:"held"`
 	Origin           *PromptOriginMeta               `json:"origin,omitzero"`
+	SyntheticKind    string                          `json:"synthetic_kind,omitempty"`
 	ID               string                          `json:"id"`
 	SessionID        string                          `json:"session_id"`
 	OwnerKind        string                          `json:"owner_kind,omitempty"`

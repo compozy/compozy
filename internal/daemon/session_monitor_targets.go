@@ -74,8 +74,17 @@ func readMonitorTarget(
 			status.State = monitorpkg.TargetStateUnknown
 			return status
 		}
+		if len(spec.TargetScopes) == 0 &&
+			(info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID) {
+			// A Loop wait has no stored target ownership, so it stays inside its run's workspace and
+			// profile: a foreign state could settle the wait and reveal work this scope cannot read.
+			// Report it unknown so it never satisfies a condition and the authored expiry decides.
+			status.State = monitorpkg.TargetStateUnknown
+			return status
+		}
 		status.Name = info.Name
 		if info.WorkspaceID != spec.WorkspaceID || info.ProfileID != spec.ProfileID {
+			// A native monitor authorized this target explicitly; only its name is cross-scope.
 			status.Name = redact.CrossScopeString(status.Name)
 		}
 		status.State = monitorTargetState(info)

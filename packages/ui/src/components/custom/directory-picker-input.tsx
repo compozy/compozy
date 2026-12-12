@@ -120,12 +120,12 @@ function DirectoryPickerInput({
         <AutocompletePrimitive.Portal>
           <AutocompletePrimitive.Positioner align="start" className="isolate z-50" sideOffset={6}>
             <AutocompletePrimitive.Popup
-              className="max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-fg shadow-pop duration-fast data-closed:animate-out data-closed:fade-out-0 data-open:animate-in data-open:fade-in-0"
+              className="max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-fg shadow-pop duration-fast app-motion-safe:data-closed:animate-out data-closed:fade-out-0 app-motion-safe:data-open:animate-in data-open:fade-in-0"
               data-slot="directory-picker-suggestions"
             >
               <AutocompletePrimitive.List
                 aria-label={suggestionsLabel}
-                className="no-scrollbar max-h-60 scroll-py-1 overflow-y-auto overscroll-contain p-1"
+                className="max-h-[min(15rem,var(--available-height))] scroll-py-1 overflow-y-auto overscroll-contain p-1"
               >
                 {(item: DirectoryPickerSuggestion) => (
                   <AutocompletePrimitive.Item
@@ -138,7 +138,9 @@ function DirectoryPickerInput({
                       aria-hidden="true"
                       className="size-3.5 flex-none text-muted-foreground"
                     />
-                    <span className="truncate font-mono text-mono-id text-fg">{item.label}</span>
+                    <span className="min-w-0 wrap-anywhere font-mono text-mono-id text-fg">
+                      {item.label}
+                    </span>
                   </AutocompletePrimitive.Item>
                 )}
               </AutocompletePrimitive.List>

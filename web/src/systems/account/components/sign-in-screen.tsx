@@ -99,10 +99,14 @@ interface WaitingPanelProps {
 
 function SignInWaitingPanel({ attempt, onReopenBrowser, onCancelWaiting }: WaitingPanelProps) {
   return (
-    <Surface className="flex flex-col gap-3.5 p-4" data-slot="sign-in-waiting-panel" variant="card">
+    <Surface
+      className="@container/waiting flex flex-col gap-3.5 p-4"
+      data-slot="sign-in-waiting-panel"
+      variant="card"
+    >
       <div className="flex min-w-0 items-center gap-2.5">
         <Spinner aria-hidden="true" className="size-4 shrink-0 text-fg-2" />
-        <span className="truncate text-item-title font-medium text-fg-strong">
+        <span className="wrap-anywhere text-item-title font-medium text-fg-strong">
           Continue in your browser with {providerDisplayName(attempt.provider)}
         </span>
       </div>
@@ -113,7 +117,7 @@ function SignInWaitingPanel({ attempt, onReopenBrowser, onCancelWaiting }: Waiti
         Check that your browser shows the same code.
       </p>
 
-      <div className="grid grid-cols-2 gap-2 pt-0.5">
+      <div className="grid grid-cols-1 gap-2 pt-0.5 @2xs/waiting:grid-cols-2">
         <Button
           className="w-full"
           onClick={() => onReopenBrowser?.(attempt)}
@@ -311,7 +315,7 @@ export function SignInScreen({
 
             <div className="mt-3 flex justify-center">
               <a
-                className="inline-flex items-center gap-1 text-meta text-subtle transition-colors hover:text-fg"
+                className="inline-flex min-h-8 items-center gap-1 rounded-xs text-meta text-muted-foreground transition-colors hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
                 href={COMPOZY_WHY_SIGN_IN_URL}
                 rel="noreferrer"
                 target="_blank"

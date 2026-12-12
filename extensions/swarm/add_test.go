@@ -60,6 +60,7 @@ func TestAddSaga(t *testing.T) {
 				t.Fatalf("add = %#v, %v", result, err)
 			}
 			if len(h.children) != 1 || len(h.prompts) != 1 ||
+				h.prompts[0].InvocationID != c.invocation || h.prompts[0].ExtensionNotice ||
 				number(t, c.db, "SELECT COUNT(*) FROM members WHERE name='api' AND state='live'") != 1 ||
 				number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE reason='first_prompt' AND state='admitted'") != 1 ||
 				number(

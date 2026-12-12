@@ -43,6 +43,7 @@ func toolReasonCodeValues() []string {
 		string(tools.ReasonApprovalTokenExpired),
 		string(tools.ReasonApprovalTokenMismatch),
 		string(tools.ReasonApprovalTokenReplayed),
+		string(tools.ReasonSessionRequired),
 		string(tools.ReasonSessionDenied),
 		string(tools.ReasonLoopVersionConflict),
 		string(tools.ReasonLoopSourceImmutable),

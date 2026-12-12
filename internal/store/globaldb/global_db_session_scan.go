@@ -78,11 +78,26 @@ type sessionInfoRow struct {
 }
 
 func scanSessionInfo(scanner rowScanner) (store.SessionInfo, error) {
-	row, err := scanSessionInfoRow(scanner)
-	if err != nil {
-		return store.SessionInfo{}, err
-	}
+	var reader sessionInfoScanner
+	return reader.scan(scanner)
+}
 
+// Each result set owns its scan destinations. The decoded snapshot can
+// outlive the next Scan, including pointers into optional fields.
+type sessionInfoScanner struct {
+	row  sessionInfoRow
+	dest []any
+}
+
+func (s *sessionInfoScanner) scan(scanner rowScanner) (store.SessionInfo, error) {
+	if s.dest == nil {
+		s.dest = s.row.destinations()
+	}
+	s.row = sessionInfoRow{}
+	if err := scanner.Scan(s.dest...); err != nil {
+		return store.SessionInfo{}, fmt.Errorf("store: scan session info: %w", err)
+	}
+	row := s.row
 	session := row.session
 	session.StopActor = row.stopActor.String
 	session.Annotation = row.annotation.value()
@@ -251,9 +266,8 @@ func populateSessionScanParts(session *store.SessionInfo, row *sessionInfoRow) e
 	return nil
 }
 
-func scanSessionInfoRow(scanner rowScanner) (sessionInfoRow, error) {
-	var row sessionInfoRow
-	if err := scanner.Scan(
+func (row *sessionInfoRow) destinations() []any {
+	return []any{
 		&row.session.InstanceID,
 		&row.session.InitiatorKind, &row.session.InitiatorID,
 		&row.session.EffectiveWorkspaceAccess,
@@ -328,10 +342,7 @@ func scanSessionInfoRow(scanner rowScanner) (sessionInfoRow, error) {
 		&row.annotation.namespace, &row.annotation.key, &row.annotation.kind,
 		&row.annotation.name, &row.annotation.fold, &row.annotationIntent,
 		&row.createdAtRaw, &row.updatedAtRaw, &row.session.VerdictOnly,
-	); err != nil {
-		return sessionInfoRow{}, fmt.Errorf("store: scan session info: %w", err)
 	}
-	return row, nil
 }
 
 func scanSessionLineage(sessionID string, row *sessionInfoRow) (*store.SessionLineage, error) {

@@ -34,8 +34,6 @@ import { SessionListCreateMenu } from "./session-list-create-menu";
 import { SessionListGroupToggle } from "./session-list-group-toggle";
 import type { SessionListFilters } from "../../types";
 
-const SMALL_ACTION_CLASS = "h-6 shrink-0 px-2 text-badge";
-
 export interface SessionListComputerSectionProps {
   source: ComputerSessionsSource;
   groupBy: SessionListGroupBy;
@@ -69,7 +67,7 @@ function ComputerSectionIdentity({ source }: { source: ComputerSessionsSource })
   const quiet =
     source.read === "offline" || source.read === "offline_empty" || source.read === "needs_pro";
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="flex min-w-0 flex-1 items-center gap-2">
       <ComputerPlatformIcon
         className="size-3.5 shrink-0"
         iconKind={source.computer.iconKind}
@@ -77,14 +75,18 @@ function ComputerSectionIdentity({ source }: { source: ComputerSessionsSource })
         size="sm"
         tone="muted"
       />
-      <span className="truncate text-small-body font-medium text-fg">{source.name}</span>
-      <span
-        className={cn(
-          "truncate text-eyebrow",
-          source.read === "incompatible" ? "text-warning" : quiet ? "text-faint" : "text-subtle"
-        )}
-      >
-        {source.detail}
+      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-start">
+        <bdi className="min-w-0 text-small-body font-medium wrap-anywhere text-fg">
+          {source.name}
+        </bdi>
+        <bdi
+          className={cn(
+            "min-w-0 text-eyebrow wrap-anywhere",
+            source.read === "incompatible" ? "text-warning" : quiet ? "text-faint" : "text-subtle"
+          )}
+        >
+          {source.detail}
+        </bdi>
       </span>
     </span>
   );
@@ -107,12 +109,12 @@ function ComputerSectionAction({
   const [reconnecting, setReconnecting] = useState(false);
 
   if (source.read === "connecting") {
-    return <Spinner className="mr-1.5 size-3 text-faint" />;
+    return <Spinner className="ms-auto me-1.5 size-3 text-faint" />;
   }
   if (source.read === "offline" || source.read === "offline_empty") {
     return (
       <Button
-        className={SMALL_ACTION_CLASS}
+        className="ms-auto h-6 shrink-0 px-2 text-badge"
         disabled={reconnecting}
         onClick={() => {
           if (!isRemoteComputerId(source.key)) return;
@@ -128,7 +130,10 @@ function ComputerSectionAction({
         type="button"
         variant="secondary"
       >
-        <RefreshCw aria-hidden="true" className={cn("size-3", reconnecting && "animate-spin")} />
+        <RefreshCw
+          aria-hidden="true"
+          className={cn("size-3", reconnecting && "app-motion-safe:animate-spin")}
+        />
         Reconnect
       </Button>
     );
@@ -137,7 +142,7 @@ function ComputerSectionAction({
   const canCreateProjectFolder = groupBy === "project" && onNewProjectFolder !== undefined;
   return (
     <SessionListCreateMenu
-      className="text-subtle"
+      className="ms-auto text-subtle"
       folderLabel="New project folder"
       label={{
         session: `New session on ${source.name}`,
@@ -240,15 +245,17 @@ export function SessionListComputerSection({
       }}
       onDrop={() => setHoverRefused(false)}
     >
-      <div className="sticky top-0 z-10 flex min-h-8 min-w-0 items-center gap-1 rounded-sm bg-sunken">
-        <SessionListGroupToggle
-          collapsed={collapsed}
-          count={searchState.headerCount}
-          identity={<ComputerSectionIdentity source={source} />}
-          leading={{ needsYou: source.needsYou, working: source.working, slot: "session-group" }}
-          onToggle={toggle}
-          testId={`${testId}-toggle`}
-        />
+      <div className="sticky top-0 z-10 flex min-h-8 min-w-0 flex-wrap items-center gap-1 rounded-sm bg-sunken">
+        <div className="flex min-w-0 grow basis-40">
+          <SessionListGroupToggle
+            collapsed={collapsed}
+            count={searchState.headerCount}
+            identity={<ComputerSectionIdentity source={source} />}
+            leading={{ needsYou: source.needsYou, working: source.working, slot: "session-group" }}
+            onToggle={toggle}
+            testId={`${testId}-toggle`}
+          />
+        </div>
         <ComputerSectionAction
           groupBy={groupBy}
           onNewProjectFolder={
@@ -275,7 +282,7 @@ export function SessionListComputerSection({
         </SessionListComputerNote>
       ) : null}
       {collapsed ? null : (
-        <div className="pl-2.5">
+        <div className="ps-2.5">
           <SessionListComputerBody
             collapsedThreads={collapsedThreads}
             currentSessionId={currentSessionId}

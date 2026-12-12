@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { Input, cn } from "@compozy/ui";
 
@@ -50,6 +50,14 @@ export function PaletteArgDropdown({
   const active = options[clampedIndex];
   const listId = `os-palette-arg-options-${field.name}`;
   const activeOptionId = active === undefined ? undefined : `${listId}-option-${clampedIndex}`;
+
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open || !activeOptionId) return;
+    listRef.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeOptionId]);
 
   const pick = (option: string) => {
     onChange(option);
@@ -104,8 +112,9 @@ export function PaletteArgDropdown({
       />
       {open && options.length > 0 ? (
         <div
+          ref={listRef}
           aria-label={field.name}
-          className="mt-1 flex flex-col gap-0.5 rounded-lg bg-popover p-1.5 shadow-pop"
+          className="mt-1 flex max-h-44 flex-col overflow-y-auto gap-0.5 rounded-lg bg-popover p-1.5 shadow-pop"
           data-testid={listId}
           id={listId}
           role="listbox"
@@ -114,7 +123,7 @@ export function PaletteArgDropdown({
             <button
               aria-selected={index === clampedIndex}
               className={cn(
-                "flex h-8 items-center rounded-md px-2.5 text-left text-small-body text-fg",
+                "flex min-h-8 shrink-0 items-center rounded-md px-2.5 py-1 text-start wrap-anywhere text-small-body text-fg",
                 index === clampedIndex && "bg-surface-2"
               )}
               id={`${listId}-option-${index}`}

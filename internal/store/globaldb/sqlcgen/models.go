@@ -1558,6 +1558,7 @@ type LoopNodeWait struct {
 	AdmissionFailures int64          `json:"admission_failures"`
 	ExpectJson        sql.NullString `json:"expect_json"`
 	AheadPayloadJson  sql.NullString `json:"ahead_payload_json"`
+	MonitorSpecJson   sql.NullString `json:"monitor_spec_json"`
 	IssuedEpoch       int64          `json:"issued_epoch"`
 	CreatedAt         time.Time      `json:"created_at"`
 }
@@ -2673,6 +2674,8 @@ type SessionSubagent struct {
 	UsageTotalTokens       sql.NullInt64  `json:"usage_total_tokens"`
 	UsageToolUses          sql.NullInt64  `json:"usage_tool_uses"`
 	UsageRunID             string         `json:"usage_run_id"`
+	NativeResumeSeq        int64          `json:"native_resume_seq"`
+	LabelsJson             sql.NullString `json:"labels_json"`
 }
 
 type SessionSubagentWake struct {

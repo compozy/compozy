@@ -69,6 +69,10 @@ export function usePanelFeedFilters(block: PanelBlock, send: PanelFeedSend): Pan
   const sendQuery = (next: string) => {
     window.clearTimeout(searchTimer.current);
     setQueryState(next);
+    if (next === "") {
+      send(FEED_EVENT.search, { query: "" });
+      return;
+    }
     searchTimer.current = window.setTimeout(
       () => send(FEED_EVENT.search, { query: next.trim() }),
       FEED_SEARCH_DEBOUNCE_MS

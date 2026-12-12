@@ -22,3 +22,9 @@ The log is the newest 1,000 decisions; past that the section says Latest 1,000 a
 exact.
 
 QA impact 2026-11-01 (always-on F3): Focused suites own the states. Not walked.
+
+### Activity in a tiled window
+
+Find an entry with a long file path and automation ID. Copy the complete command from What and
+check the source under Started by. At 360 px, scroll the log to Result without shifting the page
+or charts. Check the search field and both filters, including a search with no matches.

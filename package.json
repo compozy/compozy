@@ -88,6 +88,7 @@
         "@assistant-ui/core@0.3.38": "patches/@assistant-ui%2Fcore@0.3.38.patch",
         "@hey-api/openapi-ts@0.99.0": "patches/@hey-api%2Fopenapi-ts@0.99.0.patch",
         "@interfere/landmines@0.0.0": "patches/@interfere%2Flandmines@0.0.0.patch",
-        "swr@2.5.1": "patches/swr@2.5.1.patch"
+        "swr@2.5.1": "patches/swr@2.5.1.patch",
+        "@huggingface/transformers@4.3.2": "patches/@huggingface%2Ftransformers@4.3.2.patch"
     }
 }

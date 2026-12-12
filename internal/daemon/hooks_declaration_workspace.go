@@ -21,17 +21,7 @@ type workspaceRegistryReader interface {
 	ListWorkspaces(context.Context) ([]workspacepkg.Workspace, error)
 }
 
-func workspaceHookDeclarations(
-	ctx context.Context,
-	registry workspaceRegistryReader,
-	workspaceResolver workspacepkg.RuntimeResolver,
-	logger *slog.Logger,
-) ([]hookspkg.HookDecl, error) {
-	workspaces, err := registeredWorkspaces(ctx, registry, workspaceResolver, logger)
-	if err != nil {
-		return nil, err
-	}
-
+func workspaceHookDeclarations(workspaces []workspacepkg.ResolvedWorkspace) ([]hookspkg.HookDecl, error) {
 	decls := make([]hookspkg.HookDecl, 0, len(workspaces))
 	for idx := range workspaces {
 		resolved := &workspaces[idx]

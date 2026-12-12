@@ -185,7 +185,7 @@ function TerminalNewPlaceMenu({
             onClick={() => onNewTerminalIn(worktree.id)}
           >
             <GitBranch aria-hidden="true" />
-            <span className="truncate">{worktree.label}</span>
+            <span className="min-w-0 whitespace-normal wrap-anywhere">{worktree.label}</span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

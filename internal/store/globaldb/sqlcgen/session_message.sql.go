@@ -18,7 +18,8 @@ WHERE workspace_id = ?1
   AND session_id = ?2
   AND created_at >= ?3
   AND origin_json IS NOT NULL
-  AND json_extract(origin_json, '$.session_id') = CAST(?4 AS TEXT)
+  AND COALESCE(json_extract(origin_json, '$.session_id'),
+               json_extract(origin_json, '$.invocation_session_id')) = CAST(?4 AS TEXT)
 `
 
 type SessionMessageRateWindowParams struct {

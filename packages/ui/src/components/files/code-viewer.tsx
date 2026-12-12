@@ -92,7 +92,11 @@ function CodeViewer({
         </p>
       ) : null}
       {notice}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        dir="ltr"
+        data-slot="code-viewer-source"
+        className="relative flex min-h-0 flex-1 flex-col"
+      >
         <CodeView
           ref={handleRef}
           items={items}

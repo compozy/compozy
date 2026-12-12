@@ -6,10 +6,10 @@ persona: Bruno
 journey: J-marketplace-acquisition
 expected: The sidebar and /marketplace open one catalog grouped by category: installed shelf, Featured when a curated source features entries, then each non-empty category in daemon order with up to six rows and View all · N (the daemon's full count). No source sections. View all opens /marketplace/categories/<id> with the full paged list, a category-scoped search and Load more; an unknown id shows "This category doesn't exist" with Back to Marketplace. Loading, stale, empty and narrow-window states remain truthful and keyboard operable.
 entry_points: /marketplace; /marketplace/categories/<id>; Marketplace sidebar item; View all link
-qa_status: pass
+qa_status: untested
 bug_ids: [BUG-20260714-keyboard-focus-invisible, BUG-20260913-marketplace-search-loading-visuals, BUG-20260913-marketplace-background-refresh, BUG-20261107-marketplace-empty-version-500, BUG-20261107-catalog-entries-uncategorized-duplicated]
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: 8eeb8a38
 evidence: /tmp/mpc-shots/final (browse-home-light.png, browse-home-dark.png, category-page.png, category-not-found.png)
 last_report: docs/qa/reports/2026-09-13-marketplace-catalog.md
@@ -136,3 +136,15 @@ Cold refresh ~96 s (compozy-catalog 18 from the committed feed, claude-plugins-o
 - PASS — the committed `compozy-catalog` feed validates (BUG-20261107-catalog-compatibility-digest-stale verified).
 - PASS — Browse home light and dark: Featured 8 plus twelve categories (360 rows). The GitHub and Linear
   marks are visible in light mode.
+
+## Responsive inventory checks
+
+At 320px and 720px of available catalog width, search for a long extension name. Inspect a result
+with an author or an unverified label. The label must stay visible without covering the name or
+action. Tab to the detail link, then the row action. The logo, name and description share one
+detail link. While Add is pending, tapping the logo must leave the catalog open. After it settles,
+open the details from the description and go back. Confirm the search and highlights survive.
+
+In a split window, check the full installed shelf with updates, category counts and View all links.
+At 320px, the update text can move below the count and each card still shows its title and action.
+Open a category and widen the pane to check card columns and action alignment.

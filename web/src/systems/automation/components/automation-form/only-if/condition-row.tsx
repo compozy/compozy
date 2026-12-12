@@ -44,8 +44,8 @@ export function ConditionRow({
     ? `Value for ${conditionFieldName(field.trim())}`
     : "Condition value";
   return (
-    <div className="flex flex-col gap-1">
-      <div className="grid grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1fr)_auto] items-center gap-2">
+    <div className="@container/condition flex flex-col gap-1">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 @max-sm/condition:[&>*:first-child]:col-span-full @sm/condition:grid-cols-[minmax(0,1.3fr)_auto_minmax(0,1fr)_auto]">
         {openPayload ? (
           <Input
             aria-label="Condition field"

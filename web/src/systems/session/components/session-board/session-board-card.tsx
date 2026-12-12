@@ -106,7 +106,13 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
     <SessionRowContextMenu
       {...menu}
       render={
-        <div className={SESSION_BOARD_CARD_FRAME_GROUP} onContextMenu={selection?.retarget} />
+        <div
+          className={cn(
+            SESSION_BOARD_CARD_FRAME_GROUP,
+            !selection?.mode && "pointer-coarse:[&>button:first-child>span:first-child]:pr-7"
+          )}
+          onContextMenu={selection?.retarget}
+        />
       }
       selectionMenu={
         selection?.inMultiSelection ? (
@@ -118,7 +124,7 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
       {checkbox}
       {selection?.mode ? null : (
         <span
-          className="absolute top-2 right-2 rounded-md bg-surface-2 opacity-0 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none"
+          className="absolute top-2 right-2 rounded-md bg-surface-2 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-card:opacity-100 group-hover/session-card:opacity-100 group-has-data-popup-open/session-card:opacity-100 motion-reduce:transition-none"
           data-testid={`session-board-card-actions-${session.id}`}
         >
           <SessionRowActions {...menu} />

@@ -19,14 +19,20 @@ func sessionEventProjection(query store.EventQuery) string {
 	return sessionEventColumns
 }
 
+type eventQueryPlan struct {
+	statement string
+	args      []any
+	reverse   bool
+}
+
 // dynamic-sql: selected projection, optional event predicates, cursor bounds, and reverse-limit paging change shape.
-func buildEventQuerySQL(columns string, query store.EventQuery) (string, []any, error) {
+func buildEventQuerySQL(columns string, query store.EventQuery) (eventQueryPlan, error) {
 	projection := strings.TrimSpace(columns)
 	if projection == "" {
-		return "", nil, fmt.Errorf("store: session event query projection is required")
+		return eventQueryPlan{}, fmt.Errorf("store: session event query projection is required")
 	}
 	if err := query.Validate(); err != nil {
-		return "", nil, err
+		return eventQueryPlan{}, err
 	}
 
 	baseQuery := "SELECT " + projection + " FROM events"
@@ -34,6 +40,22 @@ func buildEventQuerySQL(columns string, query store.EventQuery) (string, []any, 
 		// A bounded sequence cursor must advance without sorting the whole time window again.
 		baseQuery += " INDEXED BY idx_events_sequence"
 	}
+	where, args := eventQueryFilters(query)
+	baseQuery = store.AppendWhere(baseQuery, where)
+	if query.Limit == 0 {
+		return eventQueryPlan{statement: baseQuery + " ORDER BY sequence ASC", args: args}, nil
+	}
+
+	// Let SQLite stop at the newest matching rows without sorting their payloads again.
+	reverse := query.AfterSequence == 0 && !query.Forward
+	order := " ORDER BY sequence ASC LIMIT ?"
+	if reverse {
+		order = " ORDER BY sequence DESC LIMIT ?"
+	}
+	return eventQueryPlan{statement: baseQuery + order, args: append(args, query.Limit), reverse: reverse}, nil
+}
+
+func eventQueryFilters(query store.EventQuery) ([]string, []any) {
 	where, args := store.BuildClauses(
 		store.StringClause("id", query.ID),
 		store.StringClause("type", query.Type),
@@ -68,18 +90,5 @@ func buildEventQuerySQL(columns string, query store.EventQuery) (string, []any, 
 		where = append(where, "archived = ?")
 		args = append(args, 1)
 	}
-	baseQuery = store.AppendWhere(baseQuery, where)
-	if query.Limit <= 0 {
-		return baseQuery + sessionEventsOrderASCClause, args, nil
-	}
-
-	if query.AfterSequence > 0 || query.Forward {
-		return baseQuery + " ORDER BY sequence ASC LIMIT ?", append(args, query.Limit), nil
-	}
-
-	return "SELECT " + projection +
-			" FROM (" + baseQuery + " ORDER BY sequence DESC LIMIT ?) AS recent_events" +
-			" ORDER BY sequence ASC",
-		append(args, query.Limit),
-		nil
+	return where, args
 }

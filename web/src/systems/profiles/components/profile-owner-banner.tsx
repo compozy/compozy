@@ -40,7 +40,7 @@ export function ProfileOwnerBanner({
       tone="info"
       className={cn("items-center", className)}
       title={
-        <span className="flex items-center gap-2">
+        <span className="flex min-w-0 items-center gap-2 wrap-anywhere">
           <ProfileGlyph
             decorative
             name={owner.name}
@@ -49,11 +49,12 @@ export function ProfileOwnerBanner({
             emoji={owner.emoji}
             size="sm"
           />
-          {ownedByProfileLine(noun, owner.name)}
+          <span className="min-w-0">{ownedByProfileLine(noun, owner.name)}</span>
         </span>
       }
       actions={
         <Button
+          className="h-auto min-h-button-sm max-w-full py-1 wrap-anywhere whitespace-normal"
           data-testid="profile-owner-banner-switch"
           size="sm"
           variant="secondary"

@@ -83,13 +83,13 @@ export function CloudUpgradeAccountStrip({
 }: CloudUpgradeAccountStripProps) {
   return (
     <div
-      className="flex items-center justify-between gap-3 rounded-md bg-sunken px-3.5 py-2.5"
+      className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-md bg-sunken px-3.5 py-2.5"
       data-slot="cloud-upgrade-account-strip"
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success" />
         <div className="min-w-0">
-          <p className="truncate text-small-body font-medium text-fg">{email}</p>
+          <p className="wrap-anywhere text-small-body font-medium text-fg">{email}</p>
           <p className="text-eyebrow text-muted-foreground">
             Signed in with {providerDisplayName(provider)}
             {ownerVerified ? " · Owner verified" : ""}
@@ -144,15 +144,15 @@ export function CloudUpgradeRedirectingView({
       </div>
 
       <div className="flex flex-col gap-2 rounded-md bg-sunken px-3.5 py-3 text-small-body">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <span className="text-muted-foreground">Plan</span>
           <span className="font-medium text-fg tabular-nums">
             {plan.title} · {plan.price}
           </span>
         </div>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <span className="text-muted-foreground">Account</span>
-          <span className="truncate font-medium text-fg">{email}</span>
+          <span className="min-w-0 font-medium wrap-anywhere text-fg">{email}</span>
         </div>
       </div>
 
@@ -202,17 +202,17 @@ export function CloudUpgradeSuccessView({
       </div>
 
       <div className="flex flex-col divide-y divide-line-soft border-t border-line-soft">
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
           <span className="text-muted-foreground">Account</span>
-          <span className="truncate font-medium text-fg">{email}</span>
+          <span className="min-w-0 font-medium wrap-anywhere text-fg">{email}</span>
         </div>
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
           <span className="text-muted-foreground">Plan</span>
           <span className="font-medium text-fg tabular-nums">
             {plan.title} · {plan.price}
           </span>
         </div>
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
           <span className="text-muted-foreground">Status</span>
           <Pill form="plain" tone="success">
             <Pill.Dot />
@@ -323,21 +323,21 @@ export function CloudUpgradeAlreadyProView({
       />
 
       <div className="flex flex-col divide-y divide-line-soft border-t border-line-soft">
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
           <span className="text-muted-foreground">Current plan</span>
           <span className="font-medium text-fg tabular-nums">
             {plan.title} · {plan.price}
           </span>
         </div>
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
           <span className="text-muted-foreground">Renews</span>
           <span className="font-medium text-fg">{renewsLabel}</span>
         </div>
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
           <span className="text-muted-foreground">Remote computers</span>
           <span className="font-medium text-fg">Unlimited</span>
         </div>
-        <div className="flex items-center justify-between gap-3 py-2.5 text-small-body">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2.5 text-small-body">
           <span className="text-muted-foreground">Hosted routes</span>
           <span className="font-medium text-fg tabular-nums">{hostedRoutesSummary}</span>
         </div>

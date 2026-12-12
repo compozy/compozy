@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -146,6 +146,63 @@ describe("MessageMarkdown", () => {
       },
       { timeout: 5_000 }
     );
+  });
+
+  it("Should make only overflowing Markdown tables keyboard scrollable as the pane and content resize", async () => {
+    const user = userEvent.setup();
+    const resize = new Map<Element, () => void>();
+    class TableObserver {
+      private targets = new Set<Element>();
+      constructor(private readonly notify: () => void) {}
+      observe(target: Element) {
+        resize.set(target, this.notify);
+        this.targets.add(target);
+      }
+      unobserve(target: Element) {
+        resize.delete(target);
+        this.targets.delete(target);
+      }
+      disconnect() {
+        for (const target of this.targets) resize.delete(target);
+        this.targets.clear();
+      }
+    }
+    vi.stubGlobal("ResizeObserver", TableObserver);
+    try {
+      const { unmount } = render(
+        <MessageMarkdown
+          content={"| Name |\n| --- |\n| First |\n\n| Name |\n| --- |\n| Second |"}
+        />
+      );
+      const tables = screen.getAllByRole("table");
+      expect(tables).toHaveLength(2);
+      expect(screen.queryByRole("region", { name: "Table" })).toBeNull();
+      const first = tables[0]!.parentElement!;
+      const table = tables[1]!;
+      const viewport = table.parentElement!;
+      let paneWidth = 320;
+      let contentWidth = 320;
+      Object.defineProperties(viewport, {
+        clientWidth: { get: () => paneWidth },
+        scrollWidth: { get: () => contentWidth },
+      });
+      act(() => resize.get(viewport)!());
+      expect(viewport).not.toHaveAttribute("tabindex");
+      contentWidth = 500;
+      act(() => resize.get(table)!());
+      expect(viewport).toHaveAttribute("tabindex", "0");
+      expect(first).not.toHaveAttribute("tabindex");
+      await user.tab();
+      expect(viewport).toHaveFocus();
+      paneWidth = 550;
+      act(() => resize.get(viewport)!());
+      expect(viewport).not.toHaveAttribute("tabindex");
+      unmount();
+      expect(resize.has(viewport)).toBe(false);
+      expect(resize.has(table)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("renders GFM tables without raw HTML elements", () => {

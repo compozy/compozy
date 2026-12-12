@@ -46,14 +46,14 @@ function RuntimeGroupIdentity({
   return (
     <>
       <ProviderLogo provider={snapshot.runtime} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center gap-2">
+      <div className="flex min-w-0 grow basis-40 flex-col wrap-anywhere">
+        <span className="flex flex-wrap items-center gap-2">
           <span className="text-small-body font-medium text-fg" id={headingId}>
             {snapshot.display_name}
           </span>
           {isRuntimeUnreadable(snapshot) ? null : <Pill mono>{snapshot.servers.length}</Pill>}
         </span>
-        <span className="truncate text-eyebrow text-subtle" data-testid={`${testId}-phrase`}>
+        <span className="text-form-hint wrap-anywhere text-subtle" data-testid={`${testId}-phrase`}>
           {runtimeHeaderPhrase(snapshot)}
           {snapshot.config_files.length > 0 ? ` · ${snapshot.config_files.join(", ")}` : ""}
         </span>
@@ -68,7 +68,7 @@ function RuntimeGroupUnreadable({ snapshot }: { snapshot: RuntimeMCPSnapshot }) 
       <AlertCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
       <div className="flex min-w-0 flex-col">
         <span className="text-fg">Couldn't read {unreadableFileLabel(snapshot)}</span>
-        <span className="text-eyebrow text-subtle">
+        <span className="text-form-hint wrap-anywhere text-subtle">
           {snapshot.read_error ? `${snapshot.read_error}. ` : ""}
           {snapshot.display_name} may not load these servers either. Fix the file and this list
           updates.
@@ -91,8 +91,8 @@ function RuntimeGroupFooter({
 }) {
   if (hidden <= 0 && notes.length === 0) return null;
   return (
-    <footer className="flex items-center justify-between gap-3 border-t border-line-soft px-4 py-2">
-      <span className="text-eyebrow text-subtle">{notes.join(" ")}</span>
+    <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line-soft px-4 py-2">
+      <span className="text-form-hint wrap-anywhere text-subtle">{notes.join(" ")}</span>
       {hidden > 0 ? (
         <Button onClick={onShowAll} size="sm" type="button" variant="quiet">
           Show all {total}
@@ -166,7 +166,7 @@ export function MCPRuntimeGroup({
   if (!collapsible) {
     return (
       <section {...sectionProps}>
-        <header className="flex min-h-12 items-center gap-3 border-b border-line px-4 py-2.5">
+        <header className="flex min-h-12 flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
           {identity}
           {modeSwitch}
         </header>
@@ -177,17 +177,20 @@ export function MCPRuntimeGroup({
   return (
     <Collapsible open={open} onOpenChange={setOpen} render={<section {...sectionProps} />}>
       <header
-        className={cn("flex min-h-12 items-center gap-3 pr-4", open && "border-b border-line")}
+        className={cn(
+          "flex min-h-12 flex-wrap items-center gap-x-3 pe-4 [&>span]:py-2.5",
+          open && "border-b border-line"
+        )}
       >
         <CollapsibleTrigger
           aria-labelledby={headingId}
-          className="flex min-w-0 flex-1 items-center gap-3 self-stretch py-2.5 pl-3 text-left outline-none hover:bg-surface-2/40 focus-visible:bg-surface-2"
+          className="flex min-w-[min(100%,--spacing(52))] flex-1 items-center gap-3 self-stretch py-2.5 ps-3 text-start outline-none hover:bg-surface-2/40 focus-visible:bg-surface-2"
           data-testid={`${testId}-fold`}
         >
           <ChevronRight
             aria-hidden="true"
             className={cn(
-              "size-3.5 shrink-0 text-faint transition-transform motion-reduce:transition-none",
+              "size-3.5 shrink-0 text-faint transition-transform motion-reduce:transition-none in-[html[data-reduce-motion=true]]:transition-none",
               open && "rotate-90"
             )}
           />

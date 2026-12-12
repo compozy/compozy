@@ -176,9 +176,10 @@ func (c *Client) ClearSessionConversation(ctx context.Context, params ClearSessi
 
 // ClearSessionInputsParams carries the path, query, and header parameters.
 type ClearSessionInputsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
+	WorkspaceID       string  `url:"workspace_id"`
+	SessionID         string  `url:"session_id"`
+	ExpectedQueuedIds *string `url:"expected_queued_ids"`
+	Profile           *string `url:"profile"`
 }
 
 // ClearSessionInputs Clear queued input with attributed per-entry traces
@@ -187,6 +188,9 @@ func (c *Client) ClearSessionInputs(ctx context.Context, params ClearSessionInpu
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
 	query := url.Values{}
+	if params.ExpectedQueuedIds != nil {
+		query.Set("expected_queued_ids", *params.ExpectedQueuedIds)
+	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
 	}

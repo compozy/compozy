@@ -51,3 +51,7 @@ explicit replay skip above.
 
 2026-10-22 qa-impact (#900 shell UI polish): the menubar chip shows the destination name only;
 the `~` mark is gone. Expected text only; status fields untouched.
+
+### Setup with limited height
+
+Compare the full-screen setup sheet and a short desktop window at enlarged text size. Read the entire configuration error and reach Continue and Back. Check the selected project paths, retry action and project removal by touch. Repeat with reduced motion and verify the step remains immediately usable.

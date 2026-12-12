@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
-import { Spinner } from "@compozy/ui";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { Button, Empty, Spinner } from "@compozy/ui";
+import { AlertTriangle, RefreshCw } from "@compozy/ui/icons";
 
 import { isHostedOriginCandidate } from "@/lib/hosted-browser-auth";
 
@@ -10,37 +11,69 @@ import {
 } from "../hooks/use-hosted-browser-access";
 import { useIsWideBrowser } from "../hooks/use-is-wide-browser";
 import { BrowserSignInGate } from "./browser-sign-in-gate";
-import { HostedPhoneApp } from "./hosted-phone-app";
+
+const loadHostedPhoneApp = () =>
+  import("./hosted-phone-app").then(module => ({ default: module.HostedPhoneApp }));
+// The root route error screen also mounts this boundary. Keep import recovery
+// outside the phone chunk and reload the document to clear React.lazy's cache.
+const HostedPhoneApp = lazy(() => loadHostedPhoneApp().catch(() => ({ default: PhoneLoadError })));
+
+function PhoneLoadError() {
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-background px-6 py-8 text-foreground">
+      <Empty
+        className="max-w-xl"
+        description="This screen didn't load. Reload to try again."
+        icon={AlertTriangle}
+        title="Something went wrong"
+        titleAs="h1"
+        action={
+          <Button
+            onClick={() => window.location.reload()}
+            size="sm"
+            type="button"
+            variant="secondary"
+          >
+            <RefreshCw className="size-3" />
+            Retry
+          </Button>
+        }
+      />
+    </main>
+  );
+}
 
 export interface HostedBrowserAccessBoundaryProps {
   children: ReactNode;
   /** Test seam for navigation / approval polling options. */
   accessOptions?: Omit<UseHostedBrowserAccessOptions, "enabled">;
-  /** Optional phone app override (tests only). */
-  phoneApp?: ReactNode;
 }
 
-function HostedBrowserAccessActive({
-  children,
-  accessOptions,
-  phoneApp,
-}: Pick<HostedBrowserAccessBoundaryProps, "children" | "accessOptions" | "phoneApp">) {
+function HostedBrowserAccessActive({ children, accessOptions }: HostedBrowserAccessBoundaryProps) {
   const access = useHostedBrowserAccess({ enabled: true, ...accessOptions });
   const isWide = useIsWideBrowser();
 
-  if (access.state.kind === "checking") {
-    return (
-      <div
-        className="flex min-h-dvh items-center justify-center bg-background text-muted-foreground"
-        data-testid="hosted-browser-checking"
-      >
-        <div className="flex items-center gap-2 text-small-body">
-          <Spinner aria-hidden="true" className="size-4" />
-          <span>Connecting to {access.computerName}…</span>
-        </div>
+  // Start the phone shell alongside the hosted access check. Local and wide
+  // browsers can boot without importing the phone chat and terminal.
+  useEffect(() => {
+    if (!isWide && access.state.kind === "checking") {
+      void Promise.allSettled([loadHostedPhoneApp()]);
+    }
+  }, [access.state.kind, isWide]);
+
+  const connecting = (
+    <div
+      className="flex min-h-dvh items-center justify-center bg-background text-muted-foreground"
+      data-testid="hosted-browser-checking"
+    >
+      <div className="flex items-center gap-2 text-small-body">
+        <Spinner aria-hidden="true" className="size-4" />
+        <span>Connecting to {access.computerName}…</span>
       </div>
-    );
-  }
+    </div>
+  );
+
+  if (access.state.kind === "checking") return connecting;
 
   if (access.state.kind !== "ready") {
     return (
@@ -64,23 +97,17 @@ function HostedBrowserAccessActive({
     );
   }
 
-  if (!access.contextValue) {
-    return (
-      <div
-        className="flex min-h-dvh items-center justify-center bg-background text-muted-foreground"
-        data-testid="hosted-browser-checking"
-      >
-        <div className="flex items-center gap-2 text-small-body">
-          <Spinner aria-hidden="true" className="size-4" />
-          <span>Connecting to {access.computerName}…</span>
-        </div>
-      </div>
-    );
-  }
+  if (!access.contextValue) return connecting;
 
   return (
     <HostedBrowserContext value={access.contextValue}>
-      {isWide ? children : (phoneApp ?? <HostedPhoneApp />)}
+      {isWide ? (
+        children
+      ) : (
+        <Suspense fallback={connecting}>
+          <HostedPhoneApp />
+        </Suspense>
+      )}
     </HostedBrowserContext>
   );
 }
@@ -95,14 +122,11 @@ function HostedBrowserAccessActive({
 export function HostedBrowserAccessBoundary({
   children,
   accessOptions,
-  phoneApp,
 }: HostedBrowserAccessBoundaryProps) {
   if (!isHostedOriginCandidate()) {
     return <>{children}</>;
   }
   return (
-    <HostedBrowserAccessActive accessOptions={accessOptions} phoneApp={phoneApp}>
-      {children}
-    </HostedBrowserAccessActive>
+    <HostedBrowserAccessActive accessOptions={accessOptions}>{children}</HostedBrowserAccessActive>
   );
 }

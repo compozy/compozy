@@ -151,7 +151,7 @@ test("E2E-001: a session message renders as a left-aligned card from its sender,
   await expect(sessionWindow(appPage, senderId)).toBeVisible();
 });
 
-test("E2E-002: a queued session message shows its sender with Steer and Remove, no Edit, and Remove drops it", async ({
+test("E2E-002: a queued message opens its sender, offers only Steer and Remove, and leaves the queue on removal", async ({
   appPage,
   runtime,
 }) => {
@@ -166,16 +166,23 @@ test("E2E-002: a queued session message shows its sender with Steer and Remove, 
 
   const sender = receiver.window.getByTestId("composer-queued-sender");
   await expect(sender).toContainText(`From${senderTitle}`);
+  await sender
+    .getByRole("button", { name: `Open ${senderTitle}`, exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect(sessionWindow(appPage, senderId)).toBeVisible();
+  await expect(receiver.window).toBeVisible();
+
   const row = receiver.window
     .getByTestId("composer-queued-prompt-row")
     .filter({ has: appPage.getByTestId("composer-queued-sender") });
+  const actions = row.getByRole("group", { name: `Actions for message from ${senderTitle}` });
   // Agent-authored (#760): the operator may Steer or Remove it, never edit its text.
+  await expect(actions.getByRole("button")).toHaveCount(2);
   await expect(row.getByRole("button", { name: "Edit queued message" })).toHaveCount(0);
-  await expect(
-    row.getByRole("button", { name: `Steer message from ${senderTitle}` })
-  ).toBeVisible();
-  await expect(row.getByRole("button")).toHaveCount(2);
-  await row.getByRole("button", { name: `Remove message from ${senderTitle}` }).click();
+  const steer = actions.getByRole("button", { name: `Steer message from ${senderTitle}` });
+  await expect(steer).toBeVisible();
+  await expect(steer).toBeEnabled();
+  await actions.getByRole("button", { name: `Remove message from ${senderTitle}` }).click();
   await expect(sender).toHaveCount(0);
   await expect
     .poll(async () => {

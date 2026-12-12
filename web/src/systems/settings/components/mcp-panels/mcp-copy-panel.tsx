@@ -75,7 +75,7 @@ function CopyPanelFooter({
         type="button"
         size="sm"
         variant="ghost"
-        className="ml-auto"
+        className="ms-auto"
         disabled={submitting}
         onClick={onCancel}
       >

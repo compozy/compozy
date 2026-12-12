@@ -47,6 +47,7 @@ func runSessionTests(m *testing.M) (code int) {
 func isSessionTestHelperProcess() bool {
 	return os.Getenv("COMPOZY_TEST_SESSION_STOP_HELPER") == "1" ||
 		os.Getenv("COMPOZY_TEST_SESSION_STOP_WRAPPER") == "1" ||
+		os.Getenv("COMPOZY_TEST_LATE_ACP_CHILD") == "1" ||
 		os.Getenv(footprintReceiverEnv) == "1" ||
 		os.Getenv("COMPOZY_PROVIDER") == autoProviderProbeHelperProvider ||
 		os.Getenv(autoProviderProbeMarkerEnv) != ""

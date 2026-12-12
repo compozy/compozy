@@ -551,6 +551,27 @@ func TestReadManagedGoalPromptOutputShouldIgnoreOnlyCorrelatedAuxiliaryEvents(t 
 	})
 }
 
+func TestLoopGoalManagedLifecycleShouldInvalidateAfterClaim(t *testing.T) {
+	t.Run("Should invalidate after claim and before returning submission", func(t *testing.T) {
+		t.Parallel()
+		s, owner := newManagedLifecycleClaimStore()
+		s.claimed = goalpkg.ClaimedPrompt{Checkpoint: goalpkg.Checkpoint{Phase: "prompting"}, DispatchToken: "token"}
+		invalidations := 0
+		lifecycle := &loopGoalManagedInputLifecycle{store: s, now: time.Now, binder: &loopActionSessionBinder{
+			goalToolsChanged: func() {
+				if s.claimCalls != 1 || s.checkpoint.Phase != "prompting" {
+					t.Fatalf("claim calls = %d, phase = %q at invalidation", s.claimCalls, s.checkpoint.Phase)
+				}
+				invalidations++
+			},
+		}}
+		_, err := lifecycle.BeginSubmission(t.Context(), session.ManagedInputClaim{Owner: owner})
+		if err != nil || invalidations != 1 {
+			t.Fatalf("submission error=%v invalidations=%d", err, invalidations)
+		}
+	})
+}
+
 func TestLoopGoalManagedLifecycleShouldClassifyClaimCommitEvidence(t *testing.T) {
 	t.Run("Should defer a queued ticket before claim when preceding input registered a wait", func(t *testing.T) {
 		t.Parallel()
@@ -932,6 +953,9 @@ func (s *managedLifecycleClaimStore) ClaimPreparedWorkPrompt(
 	goalpkg.ClaimPreparedWorkPromptRequest,
 ) (goalpkg.ClaimedPrompt, error) {
 	s.claimCalls++
+	if s.claimErr == nil {
+		s.checkpoint.Phase = "prompting"
+	}
 	return s.claimed, s.claimErr
 }
 
@@ -1018,13 +1042,14 @@ func (inertActionToolRegistry) Call(context.Context, tools.Scope, tools.CallRequ
 	return tools.ToolResult{}, nil
 }
 
-// Invariant: goal_report availability follows Goal prompt state, so every binding and prompt
-// transition advances the tool projection epoch, including failed transitions that may have
-// persisted partial state. Owner: daemon Goal runtime composition.
-func TestGoalToolProjectionRuntimeShouldInvalidateOnGoalPromptTransitions(t *testing.T) {
+// Invariant: goal_report availability follows Goal binding and prompt state. The runtime decorator
+// owns binding transitions, and the managed binder owns prompt bind, settle, and cancellation so
+// each transition advances the epoch once (internal/daemon/loop_managed_prompt_test.go).
+// Owner: daemon Goal runtime composition.
+func TestGoalToolProjectionRuntimeShouldInvalidateOnGoalBindingTransitions(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should invalidate after binding, prompt preparation, and prompt completion", func(t *testing.T) {
+	t.Run("Should invalidate once after a binding transition", func(t *testing.T) {
 		t.Parallel()
 
 		ctx := testutil.Context(t)
@@ -1035,16 +1060,8 @@ func TestGoalToolProjectionRuntimeShouldInvalidateOnGoalPromptTransitions(t *tes
 		if _, err := decorated.BindActionSession(ctx, looppkg.ActionSessionBindRequest{}); err == nil {
 			t.Fatal("BindActionSession() error = nil, want missing session runtime")
 		}
-		if _, err := decorated.PrepareActionPrompt(
-			ctx, looppkg.ActionSessionBinding{}, looppkg.ActionPromptRequest{},
-		); err == nil {
-			t.Fatal("PrepareActionPrompt() error = nil, want missing prompt runtime")
-		}
-		if _, err := decorated.AwaitActionPrompt(ctx, looppkg.ActionPromptTicket{}); err == nil {
-			t.Fatal("AwaitActionPrompt() error = nil, want missing prompt store")
-		}
-		if invalidations != 3 {
-			t.Fatalf("projection invalidations = %d, want 3", invalidations)
+		if invalidations != 1 {
+			t.Fatalf("projection invalidations = %d, want 1", invalidations)
 		}
 		if undecorated := withGoalToolProjection(runtime, nil); undecorated != loopGoalBinderRuntime(runtime) {
 			t.Fatal("withGoalToolProjection(nil) wrapped the runtime, want it unchanged")

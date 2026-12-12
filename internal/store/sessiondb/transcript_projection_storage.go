@@ -138,10 +138,31 @@ func loadProjectionState(ctx context.Context, db projectionDB) (transcript.Proje
 	if err != nil {
 		return transcript.ProjectionState{}, fmt.Errorf("%w: load state: %v", transcript.ErrProjectionCorrupt, err)
 	}
+	return checkedProjectionState(row.ProjectionVersion, row.Generation, row.ActiveEntryKey)
+}
+
+// Preparation and commit each read both fences in one snapshot, including archived sequences.
+func loadTranscriptWriteHead(ctx context.Context, db projectionDB) (transcript.ProjectionState, int64, error) {
+	row, err := sqlcgen.New(db).GetTranscriptWriteHead(ctx)
+	if err != nil {
+		return transcript.ProjectionState{}, 0, fmt.Errorf(
+			"%w: load transcript write head: %w",
+			transcript.ErrProjectionCorrupt,
+			err,
+		)
+	}
+	state, err := checkedProjectionState(row.ProjectionVersion, row.Generation, row.ActiveEntryKey)
+	if err != nil {
+		return transcript.ProjectionState{}, 0, err
+	}
+	return state, row.LastSequence + 1, nil
+}
+
+func checkedProjectionState(version, generation int64, active string) (transcript.ProjectionState, error) {
 	state := transcript.ProjectionState{
-		Version:        int(row.ProjectionVersion),
-		Generation:     row.Generation,
-		ActiveEntryKey: row.ActiveEntryKey,
+		Version:        int(version),
+		Generation:     generation,
+		ActiveEntryKey: active,
 	}
 	if state.Version != transcript.ProjectionVersion {
 		return transcript.ProjectionState{}, fmt.Errorf(

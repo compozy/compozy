@@ -47,6 +47,12 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
 17. With remote access off, unlink this computer from another device.
     Before scheduled revalidation, turn on **Remote access**.
     Confirm the daemon clears the old link and Settings links the computer again.
+18. In a narrow **Settings → Computers** pane, expand routes and then **Permissions** with the keyboard.
+    Confirm full addresses, identity warnings, grant states and the device scope note remain readable.
+    Repeat in RTL. In one column, states align at the end. In two or three columns, they sit beside their own labels.
+19. Open **Run on** with Auto resolved and a plan-limited computer in the list.
+    Verify the resolved name and selected checkmark. Focus **Upgrade** and press Enter.
+    Confirm the upgrade action starts and the execution target stays unchanged.
 
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
@@ -55,3 +61,15 @@ Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
 For a reproducible laptop and VM walkthrough, use the [Remote Computers seed](../../../scripts/demo-seed/README.md#record-remote-computers).
 Start the indexer on Cloud VM. Publish a guide while viewing Laptop, then inspect the updated report on the VM.
 Move the Sidecar session with its uncommitted prefix-search change. Confirm the command returns the same guide on the destination.
+
+### Small panes and hosted phone
+
+- Narrow Settings to 360 px. Expand device permissions and inspect a remote computer with a long
+  route. Reach Status, Routes, Permissions, Providers and any Update tab by keyboard. Check the
+  warning indicators, scope labels and host load reading without changing permissions.
+- On a phone, check the wrong account and approval screens with a long hostname. Match the browser
+  fingerprint against the desktop. Open the switcher, then check long session titles, pending
+  reasons and a multiline command in Approvals. Verify the entire command before deciding.
+- In the synthetic approval fixture, compare pending, submitting and empty states. Verify the
+  session and terminal navigation targets and the selected terminal announcement. Resize to a
+  short landscape viewport and check that retry actions remain reachable.

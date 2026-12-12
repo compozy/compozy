@@ -27,18 +27,20 @@ const COPY_NOUN: Record<SessionCopyKind, string> = {
   IDs: "IDs",
 };
 
-/** Copies what a session menu hands out with the menus' clipboard and toast policy. */
-export async function copySessionText(value: string, kind: SessionCopyKind): Promise<void> {
-  const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
-  const failure = `Couldn't copy the ${COPY_NOUN[kind]}`;
-  if (!clipboard || typeof clipboard.writeText !== "function") {
-    toast.error(failure);
-    return;
-  }
+/** Clipboard access itself can throw, and some hosts expose no clipboard. */
+export async function tryCopySessionText(value: string): Promise<boolean> {
   try {
+    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+    if (!clipboard || typeof clipboard.writeText !== "function") return false;
     await clipboard.writeText(value);
-    toast.success(`${kind} copied`);
+    return true;
   } catch {
-    toast.error(failure);
+    return false;
   }
+}
+
+/** Use the same clipboard and toast policy for session actions. */
+export async function copySessionText(value: string, kind: SessionCopyKind): Promise<void> {
+  if (await tryCopySessionText(value)) toast.success(`${kind} copied`);
+  else toast.error(`Couldn't copy the ${COPY_NOUN[kind]}`);
 }

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { closeAppWindow, sessionWindow } from "../fixtures/os-navigation";
+import { appWindow, closeAppWindow, sessionWindow } from "../fixtures/os-navigation";
 import { type BrowserRuntime, waitForSeedSessionActive } from "../fixtures/runtime";
 import { expect, test } from "../fixtures/test";
 import { ensureProjectWorkspace } from "../fixtures/workspace";
@@ -117,17 +117,29 @@ function sessionAPIPath(workspaceID: string, sessionID: string, suffix = ""): st
   )}${suffix}`;
 }
 
+async function navigationWorkspace(runtime: BrowserRuntime) {
+  const workspace =
+    runtime.seeded.workspace ??
+    (runtime.paths?.workspaceDir
+      ? await runtime.resolveWorkspace(runtime.paths.workspaceDir)
+      : null);
+  if (!workspace) throw new Error("Subagent navigation walk requires a seeded workspace");
+  return workspace;
+}
+
 async function createSession(
   runtime: BrowserRuntime,
   workspaceID: string,
   agentName: string,
-  parentSessionID?: string
+  parentSessionID?: string,
+  name?: string
 ): Promise<SessionPayload> {
   const { session } = await runtime.requestJSON<{ session: SessionPayload }>("/api/sessions", {
     method: "POST",
     body: JSON.stringify({
       agent_name: agentName,
       workspace: workspaceID,
+      name,
       ...(parentSessionID ? { parent_session_id: parentSessionID } : {}),
     }),
   });
@@ -161,6 +173,97 @@ async function listSubagents(runtime: BrowserRuntime, parent: SessionPayload) {
   return subagents;
 }
 
+// E2E-009 owns the sidebar's child disclosure across real catalog refreshes and selection changes.
+test("E2E-009: selected children survive a live rename until Show less or a thread fold", async ({
+  appPage,
+  runtime,
+}) => {
+  await appPage.setViewportSize({ width: 1600, height: 1000 });
+  await ensureProjectWorkspace(appPage, runtime);
+  const workspace = await navigationWorkspace(runtime);
+  const parent = await createSession(runtime, workspace.id, parentAgent);
+  const children: SessionPayload[] = [];
+  for (let index = 1; index <= 8; index++) {
+    children.push(
+      await createSession(runtime, workspace.id, parentAgent, parent.id, `Child 0${index}`)
+    );
+  }
+  await appPage.goto(runtime.url(`/agents/${parentAgent}/sessions/${children[7]!.id}`), {
+    waitUntil: "domcontentloaded",
+  });
+  const sidebar = appWindow(appPage, "session").getByTestId("session-sidebar");
+  const thread = sidebar.getByTestId(`session-sidebar-thread-${parent.id}`);
+  const row = (session: SessionPayload) =>
+    thread.getByTestId(`session-sidebar-session-${session.id}`);
+  const first = row(children[0]!);
+  const seventh = row(children[6]!);
+  const eighth = row(children[7]!);
+  const more = thread.getByTestId(`session-sidebar-children-more-${parent.id}`);
+  const done = sidebar.getByTestId("session-sidebar-selection-done");
+  const renameParent = async (name: string) => {
+    await runtime.requestJSON(sessionAPIPath(workspace.id, parent.id), {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    });
+    await expect(row(parent)).toContainText(name);
+  };
+  const selectAll = async () => {
+    await first.click({ modifiers: ["ControlOrMeta"] });
+    await sidebar.getByRole("checkbox", { name: "Select all" }).click();
+    await expect(seventh).toHaveAttribute("aria-pressed", "true");
+    await expect(eighth).toHaveAttribute("aria-pressed", "true");
+  };
+  const expectRevealed = async () => {
+    await expect(done).toHaveCount(0);
+    await expect(seventh).toBeVisible();
+    await expect(eighth).toBeVisible();
+    await expect(more).toHaveText("Show less");
+  };
+  const expectSixChildren = async () => {
+    await expect(more).toHaveText("Show 2 more");
+    await expect(
+      thread.getByTestId(/^session-sidebar-session-/).filter({ hasText: "Child 0" })
+    ).toHaveCount(6);
+    await expect(seventh).toHaveCount(0);
+    await expect(eighth).toHaveCount(0);
+  };
+
+  await sidebar.getByRole("button", { name: "View options" }).click();
+  await appPage.getByRole("menuitemradio", { name: "Name", exact: true }).click();
+  await appPage.keyboard.press("Escape");
+  await expect(eighth).toHaveAttribute("aria-current", "true");
+  await expect(more).toHaveText("Show 1 more");
+  await expect(seventh).toHaveCount(0);
+  await selectAll();
+  await renameParent("Renamed thread");
+  await expect(seventh).toHaveAttribute("aria-pressed", "true");
+  await done.click();
+  await expectRevealed();
+  await more.click();
+  await expect(more).toHaveText("Show 1 more");
+  await expect(seventh).toHaveCount(0);
+  await expect(eighth).toHaveAttribute("aria-current", "true");
+
+  // Picking the parent mounts its own rail. Neither child is current there.
+  await row(parent).click();
+  await expect(row(parent)).toHaveAttribute("aria-current", "true");
+  await selectAll();
+  await done.click();
+  await expectRevealed();
+  await renameParent("Refreshed thread");
+  await expectRevealed();
+  await more.click();
+  await expectSixChildren();
+  await selectAll();
+  await done.click();
+  await expectRevealed();
+  const toggle = thread.getByTestId(`session-sidebar-thread-toggle-${parent.id}`);
+  await toggle.click();
+  await expect(first).toHaveCount(0);
+  await toggle.click();
+  await expectSixChildren();
+});
+
 test("E2E-009: ten subagents stay one sidebar row with a bounded branch and an inspector roster", async ({
   appPage,
   browserArtifacts,
@@ -170,12 +273,7 @@ test("E2E-009: ten subagents stay one sidebar row with a bounded branch and an i
   await appPage.setViewportSize({ width: 1600, height: 1000 });
   await ensureProjectWorkspace(appPage, runtime);
   await configureWorkerProvider(runtime);
-  const workspace =
-    runtime.seeded.workspace ??
-    (runtime.paths?.workspaceDir
-      ? await runtime.resolveWorkspace(runtime.paths.workspaceDir)
-      : null);
-  if (!workspace) throw new Error("Subagent navigation walk requires a seeded workspace");
+  const workspace = await navigationWorkspace(runtime);
 
   const other = await createSession(runtime, workspace.id, childAgent);
   const plainChild = await createSession(runtime, workspace.id, childAgent, other.id);

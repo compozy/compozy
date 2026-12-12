@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { StorySurface } from "@/storybook/story-layout";
 
@@ -52,6 +52,36 @@ const baseArgs = {
 /** VC-52 — the resolved base, editable title and description, daemon-supplied prefill. */
 export const BaseResolvedWithPrefill: Story = {
   args: baseArgs,
+};
+
+export const LongBranchNames: Story = {
+  args: {
+    ...baseArgs,
+    branch: "feature/reconcile-international-payment-retry-policies-before-release",
+    ladder: { ...baseArgs.ladder, base: "release/international-payment-reconciliation" },
+  },
+  play: async ({ canvasElement }) => {
+    const dialog = within(canvasElement.ownerDocument.body).getByRole("dialog");
+    const fields = within(dialog);
+    await expect(fields.getByRole("textbox", { name: "Title" })).toBeEnabled();
+    await expect(fields.getByRole("textbox", { name: "Description" })).toBeEnabled();
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+    const cancel = fields.getByRole("button", { name: "Cancel" });
+    const submit = fields.getByRole("button", { name: "Open PR" });
+    if (dialog.clientWidth >= 320) {
+      await expect(cancel.getBoundingClientRect().top).toBeCloseTo(
+        submit.getBoundingClientRect().top,
+        0
+      );
+    }
+    fields.getByRole("textbox", { name: "Description" }).focus();
+    await userEvent.tab();
+    await expect(cancel).toHaveFocus();
+    await userEvent.tab();
+    await expect(submit).toHaveFocus();
+    await userEvent.tab();
+    await expect(fields.getByRole("button", { name: "PR actions" })).toHaveFocus();
+  },
 };
 
 /**

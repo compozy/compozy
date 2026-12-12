@@ -112,7 +112,7 @@ export function LoopCatalog({
   }
 
   const catalog = (
-    <div className="flex flex-col gap-5" data-testid="loop-catalog">
+    <div className="@container/catalog flex min-w-0 flex-col gap-5" data-testid="loop-catalog">
       {groups.map(group => {
         const count = loopKindFacetCount(group.kind, group.entries.length, facets?.kinds);
         return (
@@ -125,7 +125,7 @@ export function LoopCatalog({
                   label={group.label}
                 />
                 <div
-                  className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"
+                  className="grid grid-cols-1 gap-3 @2xl/catalog:grid-cols-2 @5xl/catalog:grid-cols-3"
                   data-testid="loop-catalog-card-grid"
                 >
                   {group.entries.map(entry => (

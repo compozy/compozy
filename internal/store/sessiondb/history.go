@@ -12,10 +12,27 @@ const historyEventChunkSize = 256
 
 type eventQueryFunc func(context.Context, store.EventQuery) ([]store.SessionEvent, error)
 
+type olderTurnsFunc func(context.Context, store.EventQuery, []string) ([]string, error)
+
+// Keep newest chunks first. A turn can span many chunks or be interleaved
+// with others, so count eligible turns incrementally and group only once.
+type turnHistoryChunks struct {
+	chunks   [][]store.SessionEvent
+	byID     map[string]historyTurn
+	eligible int
+}
+
+type historyTurn struct {
+	count    int
+	excluded bool
+	position int // one-based position assigned during chronological replay
+}
+
 func queryTurnHistory(
 	ctx context.Context,
 	query store.EventQuery,
 	queryEvents eventQueryFunc,
+	olderTurns olderTurnsFunc,
 ) ([]store.TurnHistory, error) {
 	if queryEvents == nil {
 		return nil, errors.New("store: history event query function is required")
@@ -23,7 +40,7 @@ func queryTurnHistory(
 	if query.Limit <= 0 {
 		return queryAllTurnHistory(ctx, query, queryEvents)
 	}
-	return queryBoundedTurnHistory(ctx, query, queryEvents)
+	return queryBoundedTurnHistory(ctx, query, queryEvents, olderTurns)
 }
 
 func queryAllTurnHistory(
@@ -38,58 +55,128 @@ func queryAllTurnHistory(
 	if err != nil {
 		return nil, err
 	}
-	return groupedTurnHistory(events, query), nil
+	var history turnHistoryChunks
+	history.add(events, query.AfterSequence)
+	return history.turns(), nil
 }
 
 func queryBoundedTurnHistory(
 	ctx context.Context,
 	query store.EventQuery,
 	queryEvents eventQueryFunc,
+	olderTurns olderTurnsFunc,
 ) ([]store.TurnHistory, error) {
 	queryForEvents := query
 	queryForEvents.Limit = historyChunkLimit(query.Limit)
 	// Chunks walk backward from the newest event; the caller's after cursor filters whole turns.
 	queryForEvents.AfterSequence = 0
 	queryForEvents.Forward = false
-	upperBound := query.BeforeSequence
-	events := make([]store.SessionEvent, 0, queryForEvents.Limit)
-	historyQuery := query
-	historyQuery.Limit = 0
+	var history turnHistoryChunks
 	for {
-		queryForEvents.BeforeSequence = upperBound
 		chunk, err := queryEvents(ctx, queryForEvents)
 		if err != nil {
 			return nil, err
 		}
-		if len(chunk) == 0 {
+		history.add(chunk, query.AfterSequence)
+		if len(chunk) < queryForEvents.Limit {
 			break
 		}
-		events = append(chunk, events...)
-		turns := groupedTurnHistory(events, historyQuery)
-		if len(turns) > query.Limit || len(chunk) < queryForEvents.Limit {
-			return limitTurnHistory(turns, query.Limit), nil
-		}
-		upperBound = chunk[0].Sequence
-	}
-	return limitTurnHistory(groupedTurnHistory(events, historyQuery), query.Limit), nil
-}
-
-func groupedTurnHistory(events []store.SessionEvent, query store.EventQuery) []store.TurnHistory {
-	turns := make([]store.TurnHistory, 0)
-	indexByTurnID := make(map[string]int, len(events))
-	for _, event := range events {
-		if idx, ok := indexByTurnID[event.TurnID]; ok {
-			turns[idx].Events = append(turns[idx].Events, event)
+		queryForEvents.BeforeSequence = chunk[0].Sequence
+		required := query.Limit
+		if queryForEvents.BeforeSequence <= query.AfterSequence {
+			// No older turn can qualify. Check for interleaved prefixes, even
+			// when the remaining complete turns only fill part of the page.
+			required = 0
+		} else if history.eligible <= required {
 			continue
 		}
-
-		indexByTurnID[event.TurnID] = len(turns)
-		turns = append(turns, store.TurnHistory{
-			TurnID: event.TurnID,
-			Events: []store.SessionEvent{event},
-		})
+		complete, err := history.finishPage(ctx, queryForEvents, required, olderTurns)
+		if err != nil {
+			return nil, err
+		}
+		if complete {
+			break
+		}
 	}
-	return limitTurnHistory(filterTurnHistoryAfterSequence(turns, query.AfterSequence), query.Limit)
+	return limitTurnHistory(history.turns(), query.Limit), nil
+}
+
+// An interleaved turn may have an earlier first event even if another turn
+// owns the oldest event in this chunk. Only complete turns outrank every
+// unseen turn. Stop once there are enough of those to fill the page.
+func (h *turnHistoryChunks) finishPage(
+	ctx context.Context, before store.EventQuery, required int, olderTurns olderTurnsFunc,
+) (bool, error) {
+	if h.eligible == 0 {
+		return true, nil
+	}
+	ids := make([]string, 0, h.eligible)
+	for id, turn := range h.byID {
+		if !turn.excluded {
+			ids = append(ids, id)
+		}
+	}
+	incomplete, err := olderTurns(ctx, before, ids)
+	if err != nil {
+		return false, err
+	}
+	if h.eligible-len(incomplete) < required {
+		return false, nil
+	}
+	for _, id := range incomplete {
+		turn := h.byID[id]
+		turn.excluded = true
+		h.byID[id] = turn
+		h.eligible--
+	}
+	return true, nil
+}
+
+func (h *turnHistoryChunks) add(events []store.SessionEvent, after int64) {
+	if h.byID == nil {
+		h.byID = make(map[string]historyTurn)
+	}
+	h.chunks = append(h.chunks, events)
+	for i := range events {
+		event := &events[i]
+		turn := h.byID[event.TurnID]
+		if turn.excluded {
+			continue
+		}
+		if turn.count == 0 {
+			h.eligible++
+		}
+		if after > 0 && event.Sequence <= after {
+			turn.excluded = true
+			h.eligible--
+		}
+		turn.count++
+		h.byID[event.TurnID] = turn
+	}
+}
+
+func (h *turnHistoryChunks) turns() []store.TurnHistory {
+	turns := make([]store.TurnHistory, 0, h.eligible)
+	for _, chunk := range slices.Backward(h.chunks) {
+		for i := range chunk {
+			event := &chunk[i]
+			turn := h.byID[event.TurnID]
+			if turn.excluded {
+				continue
+			}
+			if turn.position == 0 {
+				turns = append(turns, store.TurnHistory{
+					TurnID: event.TurnID,
+					Events: make([]store.SessionEvent, 0, turn.count),
+				})
+				turn.position = len(turns)
+				h.byID[event.TurnID] = turn
+			}
+			group := &turns[turn.position-1]
+			group.Events = append(group.Events, *event)
+		}
+	}
+	return turns
 }
 
 func limitTurnHistory(turns []store.TurnHistory, limit int) []store.TurnHistory {
@@ -97,37 +184,6 @@ func limitTurnHistory(turns []store.TurnHistory, limit int) []store.TurnHistory 
 		return turns
 	}
 	return slices.Clone(turns[len(turns)-limit:])
-}
-
-func filterTurnHistoryAfterSequence(turns []store.TurnHistory, afterSequence int64) []store.TurnHistory {
-	if afterSequence <= 0 {
-		return turns
-	}
-	filtered := make([]store.TurnHistory, 0, len(turns))
-	for _, turn := range turns {
-		minSequence, maxSequence := turnSequenceBounds(turn.Events)
-		if maxSequence <= afterSequence {
-			continue
-		}
-		if minSequence <= afterSequence {
-			continue
-		}
-		filtered = append(filtered, turn)
-	}
-	return filtered
-}
-
-func turnSequenceBounds(events []store.SessionEvent) (int64, int64) {
-	if len(events) == 0 {
-		return 0, 0
-	}
-	minSequence := events[0].Sequence
-	maxSequence := events[0].Sequence
-	for _, event := range events[1:] {
-		minSequence = min(minSequence, event.Sequence)
-		maxSequence = max(maxSequence, event.Sequence)
-	}
-	return minSequence, maxSequence
 }
 
 func historyChunkLimit(turnLimit int) int {

@@ -195,33 +195,7 @@ export {
   type SessionListSort,
   type SessionListViewModel,
 } from "./attention";
-export {
-  isQueuedPromptMutable,
-  queueCapFromInputs,
-  queuedPromptAttachmentSummary,
-  queuedPromptOwner,
-  operatorQueuedCount,
-  queuedPromptsFromInputs,
-  withCachedInputs,
-  type QueuedPrompt,
-  type QueuedPromptAttachmentPreview,
-  type QueuedPromptAttachmentSummary,
-  type QueuedPromptEditOutcome,
-  type QueuedPromptOwner,
-  type QueuedPromptStatus,
-} from "./lib/queued-prompt";
-export { queuedPromptPreview, type QueuedPromptPreview } from "./lib/queued-prompt-preview";
-export {
-  beginUnconfirmedRetry,
-  findUnconfirmedSend,
-  isSendAcknowledgmentLost,
-  markSendUnconfirmed,
-  resolveUnconfirmedSend,
-  type SessionSendEnvelope,
-  type SessionSendIdentity,
-  type UnconfirmedSend,
-} from "./lib/session-unconfirmed-send";
-export { SessionQueueStrip, type SessionQueueStripProps } from "./components/session-queue-strip";
+export * from "./queue";
 export {
   isSessionTransportDisconnected,
   SESSION_TRANSPORT_GRACE_MS,

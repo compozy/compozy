@@ -51,9 +51,14 @@ export const Default: Story = {
 export const LongValue: Story = {
   args: {},
   render: () => (
-    <PropertyRow label="Workspace" mono>
-      workspace_01J7GJ67XQ6S0C8R1DVKPX9F5N
-    </PropertyRow>
+    <>
+      <PropertyRow label="Workspace" mono>
+        workspace_01J7GJ67XQ6S0C8R1DVKPX9F5N
+      </PropertyRow>
+      <PropertyRow label="Default session working directory" mono>
+        /projects/reports
+      </PropertyRow>
+    </>
   ),
 };
 

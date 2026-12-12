@@ -102,6 +102,7 @@ export function sessionRowEqual(a: SessionRow, b: SessionRow): boolean {
       const other = b as SessionSentMessageRow;
       return (
         dataPartsEqual([a.part], [other.part]) &&
+        a.toolPart?.args === other.toolPart?.args &&
         a.toolPart?.status === other.toolPart?.status &&
         a.toolPart?.state === other.toolPart?.state &&
         a.toolPart?.isError === other.toolPart?.isError &&
@@ -219,6 +220,14 @@ function workEntriesEqual(a: readonly SessionWorkEntry[], b: readonly SessionWor
       tool.turnId !== other.turnId
     )
       return false;
+    if (tool.kind === "data") {
+      return (
+        other.kind === "data" &&
+        tool.data === other.data &&
+        tool.timestamp === other.timestamp &&
+        tool.state === other.state
+      );
+    }
     if (tool.kind === "reasoning") {
       return (
         other.kind === "reasoning" &&

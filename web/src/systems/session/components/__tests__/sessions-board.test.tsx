@@ -518,6 +518,9 @@ describe("SessionsBoard", () => {
     await user.click(toggle);
     const body = screen.getByTestId("sessions-board-later-body");
     const parkedCard = within(body).getByTestId("session-board-card-l1");
+    expect(toggle).toHaveAttribute("aria-controls", body.id);
+    await user.tab();
+    expect(parkedCard).toHaveFocus();
     expect(parkedCard).not.toHaveAttribute("data-archived");
     expect(parkedCard).toHaveAccessibleName(
       /In Later, Waiting on the vendor, Back .*, Parked .*, 1 message waiting/

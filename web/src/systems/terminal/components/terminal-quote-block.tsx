@@ -91,8 +91,11 @@ export function TerminalQuoteBlock({ quote, onRemove }: TerminalQuoteBlockProps)
       <CollapsibleContent>
         {/* A quoted excerpt sits below the live grid's 12.5px — never at it. */}
         <div
-          className="max-h-[25dvh] overflow-auto px-3 pb-1.5 font-mono text-badge leading-normal text-fg-3 sm:max-h-[40dvh]"
+          className="max-h-[25dvh] overflow-auto focus-visible:shadow-focus-inset focus-visible:outline-none px-3 pb-1.5 font-mono text-badge leading-normal text-fg-3 sm:max-h-[40dvh]"
           data-testid="terminal-quote-lines"
+          role="region"
+          aria-label="Quoted terminal lines"
+          tabIndex={0}
         >
           {quote.lines.map((line, index) => (
             <span

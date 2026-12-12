@@ -90,7 +90,13 @@ describe("BashContent", () => {
     expect(screen.getByText(/error-1/)).toBeInTheDocument();
     expect(screen.queryByText(/error-3/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show full output (23 lines)" }));
+    const toggle = screen.getByRole("button", { name: "Show full output (23 lines)" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Collapse" })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
     expect(screen.getByText(/error-5/)).toBeInTheDocument();
   });
 });

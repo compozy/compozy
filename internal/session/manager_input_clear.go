@@ -14,6 +14,7 @@ func (m *Manager) ClearPendingInputs(
 	ctx context.Context,
 	id string,
 	caller PromptCaller,
+	expectedQueuedIDs ...string,
 ) (ClearPendingInputsResult, error) {
 	if m == nil || m.inputQueue == nil {
 		return ClearPendingInputsResult{}, errors.New("session: input queue is not configured")
@@ -39,7 +40,11 @@ func (m *Manager) ClearPendingInputs(
 	}
 	cleared, err := m.inputQueue.Clear(ctx, store.SessionInputClearRequest{
 		SessionID: session.ID, TurnID: turnID, ActorKind: caller.Kind, ActorID: caller.ID,
+		ExpectedQueuedIDs: expectedQueuedIDs,
 	})
+	if errors.Is(err, store.ErrSessionInputQueueChanged) {
+		return ClearPendingInputsResult{}, err
+	}
 	if err != nil {
 		return ClearPendingInputsResult{}, m.recordInputClearFailure(ctx, session, turnID, caller, err)
 	}
@@ -48,11 +53,15 @@ func (m *Manager) ClearPendingInputs(
 		ClearedCount: cleared.Cleared, QueueGeneration: cleared.Generation,
 	}
 	for index := range cleared.Inputs {
-		if service := m.ReplyWatches(); service != nil {
-			service.OnQueueEntryTerminal(ctx, &cleared.Inputs[index])
+		entry := &cleared.Inputs[index]
+		result.Inputs = append(result.Inputs, pendingInputFromStore(entry))
+		if entry.Status != store.SessionInputQueueStatusCanceled {
+			continue
 		}
-		m.publishSubagentWakeCanceled(ctx, &cleared.Inputs[index])
-		result.Inputs = append(result.Inputs, pendingInputFromStore(&cleared.Inputs[index]))
+		if service := m.ReplyWatches(); service != nil {
+			service.OnQueueEntryTerminal(ctx, entry)
+		}
+		m.publishSubagentWakeCanceled(ctx, entry)
 	}
 	if err := m.projectInputClearTraces(ctx, session); err != nil {
 		return result, fmt.Errorf("session: queue cleared; transcript projection pending: %w",

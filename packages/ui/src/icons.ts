@@ -239,6 +239,7 @@ export {
   MessageSquarePlus,
   MessageSquareTextIcon,
   MessagesSquare,
+  Mic,
   Minimize2,
   Minus,
   MinusIcon,

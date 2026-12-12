@@ -317,3 +317,17 @@ the list reads threads the same way: a parent that does not match stays as a qui
 its thread opens on the matches unless the operator folded it. Owning suites: `session-list.test.tsx`
 ("Should show a context parent in …"), `session-hierarchy.test.ts` (orphan rule) and
 `session-catalog-auto-fill.test.ts` (context rows). Not walked; verify in the next QA cycle.
+
+QA impact for #2255. Open child 08 of eight idle children and sort the sidebar by **Name**.
+Child 08 stays visible alongside the first six. Ctrl-click or Cmd-click child 01, then choose
+**Select all**. Child 07 appears without pressing **Show 1 more**. Rename the parent from a
+second client. Once the new name appears, press **Done**. Both children remain visible.
+**Show less** hides child 07 and keeps the open child 08.
+
+Open the parent, select all again and press **Done**. Rename the parent again while no child
+is open or selected. Children 07 and 08 remain visible after the new name appears.
+**Show less** restores the first six. Repeat the selection and clear it, then fold and reopen
+the thread. Only the first six children should appear. E2E-009 in
+`web/e2e/__tests__/session-subagents-navigation.spec.ts` covers this sequence. The child
+session cap suite in `session-list.test.tsx` covers two appearances of the same parent with
+different child lists, each showing its own rows. Live walk pending.

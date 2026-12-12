@@ -95,7 +95,8 @@ function resolveKpiStripModel(
 }
 
 // A linked tile lifts its own card on hover — the wrapping link has no fill of its own.
-const KPI_LINK_METRIC = "transition-colors duration-base group-hover/kpi:bg-surface-2";
+const KPI_LINK_METRIC =
+  "h-full [&_[data-slot=metric-subtext]]:whitespace-normal transition-colors duration-fast group-hover/kpi:bg-surface-2 group-focus-visible/kpi:bg-surface-2";
 const KPI_LINK_CLASS =
   "group/kpi min-w-0 rounded-lg focus-visible:shadow-focus-ring focus-visible:outline-none";
 
@@ -113,7 +114,6 @@ function HomeFinishedTodayTile({
       <Metric
         className={KPI_LINK_METRIC}
         label={HOME_KPI_LABELS.finishedToday}
-        labelCase="eyebrow"
         subtext={finished.loading ? <SkeletonText className="w-28" /> : finishedDetail(finished)}
         value={finished.loading ? <SkeletonText className="w-12" /> : total}
       />
@@ -144,7 +144,6 @@ export function HomeKpiStrip({
         <Metric
           className={KPI_LINK_METRIC}
           label={HOME_KPI_LABELS.workingNow}
-          labelCase="eyebrow"
           subtext={workingNowLoading ? <SkeletonText className="w-28" /> : workingNowDetail}
           value={workingNowLoading ? <SkeletonText className="w-12" /> : workingNowTotal}
         />
@@ -152,8 +151,8 @@ export function HomeKpiStrip({
       {showEmptyNeedsYou ? (
         <div className="min-w-0 rounded-lg" data-slot="home-kpi-needs-you">
           <Metric
+            className="h-full"
             label={HOME_KPI_LABELS.needsYou}
-            labelCase="eyebrow"
             subtext="nothing waiting"
             value={0}
           />
@@ -168,10 +167,10 @@ export function HomeKpiStrip({
       ) : null}
       <div className="min-w-0 rounded-lg" data-slot="home-kpi-usage">
         <Metric
+          className="h-full [&_[data-slot=metric-value-row]]:flex-wrap [&_[data-slot=metric-subtext]]:whitespace-normal"
           label={homeUsageLabel(overview.usage.window_days)}
-          labelCase="eyebrow"
           subtext={usageCostDetail(overview)}
-          trailing={
+          detail={
             model.hasUsageSparkline ? (
               <Sparkline
                 ariaLabel={`Tokens per day over the last ${overview.usage.window_days} days`}

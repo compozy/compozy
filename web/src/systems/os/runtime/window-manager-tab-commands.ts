@@ -36,6 +36,8 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
   private closeGuard: WindowCloseGuard | null = null;
   private closeSettled: WindowCloseSettled | null = null;
   private closePending = false;
+  // Only unpainted frames need a token. A drill in another pane stays independent.
+  private readonly scheduledDrills = new Map<string, string>();
 
   /**
    * Installs operator lifecycle admission; replacing it invalidates pending close requests.
@@ -48,9 +50,20 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
   navigateWindow = (
     id: string,
     route: OsWindowRoute,
-    mode: OsNavigateMode = "replace"
+    mode: OsNavigateMode = "replace",
+    projection: "optimistic" | "confirmed" = "optimistic"
   ): WindowManagerCommandOutcome => {
-    const outcome = this.dispatch(navigateWindowCommand(id, route, mode));
+    const command = navigateWindowCommand(id, route, mode);
+    if (projection === "confirmed") {
+      const binding = this.binding;
+      const instanceKey = this.view.windows[id]?.instanceKey;
+      const observeNavigation = this.navigationEvents.observe(command, id, instanceKey, route, () =>
+        this.binding === binding ? this.view.snapshot : null
+      );
+      const outcome = this.dispatch(command);
+      return outcome.accepted ? { ...outcome, observeNavigation } : outcome;
+    }
+    const outcome = this.dispatch(command);
     if (!outcome.accepted) return outcome;
     return this.withRouteIntent(id, route, outcome, mode === "push" ? "drill-in" : null);
   };
@@ -64,25 +77,53 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
     id: string,
     route: OsWindowRoute,
     outcome: WindowManagerCommandOutcome,
-    transition: "drill-in" | "drill-out" | null
+    transition: "drill-in" | "drill-out" | null,
+    instanceKey?: string | null
   ): WindowManagerCommandOutcome {
     const intentId = randomWindowManagerId("wm-route");
-    let settled = false;
+    const previous = this.routeIntent(id);
+    // Replacing only the route must keep a pending instance switch (including a clear).
+    const key = instanceKey === undefined ? previous?.instanceKey : instanceKey;
+    const sourceInstanceKey =
+      instanceKey === undefined
+        ? previous?.sourceInstanceKey
+        : this.snapshot()?.windows[id]?.instanceKey;
     const applyIntent = () => {
-      // A transition's update runs a frame later; never resurrect a settled intent.
-      if (settled) return;
-      windowManagerStore.trigger.routeIntentSet({ intent: { id: intentId, windowId: id, route } });
+      windowManagerStore.trigger.routeIntentSet({
+        intent: {
+          id: intentId,
+          windowId: id,
+          route,
+          ...(key === undefined ? {} : { instanceKey: key }),
+          ...(sourceInstanceKey && sourceInstanceKey !== key ? { sourceInstanceKey } : {}),
+        },
+      });
       this.publish();
     };
     if (transition && this.animatesInWindow(id)) {
-      void runViewTransition(applyIntent, { types: [transition] });
+      const binding = this.binding;
+      const owner = this.view.windows[id]?.instanceKey;
+      this.scheduledDrills.set(id, intentId);
+      // A skipped document transition can still run its update on the next frame.
+      void runViewTransition(
+        () => {
+          if (this.scheduledDrills.get(id) !== intentId) return;
+          this.scheduledDrills.delete(id);
+          if (this.binding !== binding) return;
+          const current = this.routeIntent(id);
+          if (current && current.id !== previous?.id) return;
+          if (this.view.windows[id]?.instanceKey !== owner) return;
+          applyIntent();
+        },
+        { types: [transition] }
+      );
     } else {
       applyIntent();
     }
     return {
       accepted: true,
       completion: outcome.completion.then(applied => {
-        settled = true;
+        if (this.scheduledDrills.get(id) === intentId) this.scheduledDrills.delete(id);
         windowManagerStore.trigger.routeIntentCleared({ windowId: id, intentId });
         this.publish();
         return applied;
@@ -113,19 +154,7 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
   ): WindowManagerCommandOutcome => {
     const outcome = this.dispatch(retargetWindowCommand(id, instanceKey, route));
     if (!outcome.accepted) return outcome;
-    const intentId = randomWindowManagerId("wm-route");
-    windowManagerStore.trigger.routeIntentSet({
-      intent: { id: intentId, windowId: id, route, instanceKey: instanceKey || null },
-    });
-    this.publish();
-    return {
-      accepted: true,
-      completion: outcome.completion.then(applied => {
-        windowManagerStore.trigger.routeIntentCleared({ windowId: id, intentId });
-        this.publish();
-        return applied;
-      }),
-    };
+    return this.withRouteIntent(id, route, outcome, null, instanceKey || null);
   };
 
   /**

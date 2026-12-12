@@ -38,14 +38,19 @@ func reserveWake(
 	if swarmState == statePaused {
 		state = wakeHeld
 	}
+	// The operator writes the feed post. Swarm writes the pointer delivered to the session.
+	origin := "invocation"
+	if source.role == roleOperator {
+		origin = extensionWakeOrigin
+	}
 	var id int64
 	err := tx.QueryRowContext(ctx, `INSERT INTO outbox
 		(swarm_id, target_name, first_unread_seq, reason, origin, state, idempotency_key, refuse_human_stop, covered_seq)
-		SELECT ?, m.name, MIN(f.seq), ?, 'invocation', ?, 'reserving:' || ? || ':' || m.name, ?, MAX(MIN(f.seq), ?)
+		SELECT ?, m.name, MIN(f.seq), ?, ?, ?, 'reserving:' || ? || ':' || m.name, ?, MAX(MIN(f.seq), ?)
 		FROM members m JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq
 		WHERE m.swarm_id = ? AND m.name = ? GROUP BY m.name RETURNING id`,
-		source.swarmID, reason, state, source.swarmID, source.role == roleMember || source.role == roleHelper,
-		covered, source.swarmID, target).Scan(&id)
+		source.swarmID, reason, origin, state, source.swarmID,
+		source.role == roleMember || source.role == roleHelper, covered, source.swarmID, target).Scan(&id)
 	if err != nil {
 		return 0, err
 	}

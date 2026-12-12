@@ -26,17 +26,28 @@ var logContentFields = map[string]struct{}{
 	"text":                   {},
 }
 
+// OnlyProtectedLogStrings reports whether every field is an immutable, policy-independent envelope string.
+func OnlyProtectedLogStrings(attrs []slog.Attr) bool {
+	for _, attr := range attrs {
+		if attr.Value.Kind() != slog.KindString || !isProtectedEnvelopeKey(normalizeFieldName(attr.Key)) {
+			return false
+		}
+	}
+	return len(attrs) != 0
+}
+
 // RedactLogAttrs applies field-aware redaction while preserving correlation,
 // numeric, boolean, duration, time, and other structured envelope values.
 func (e *Engine) RedactLogAttrs(attrs []slog.Attr) []slog.Attr {
 	redacted := make([]slog.Attr, len(attrs))
 	for i, attr := range attrs {
-		redacted[i] = e.redactLogAttr(attr)
+		redacted[i] = e.RedactLogAttr(attr)
 	}
 	return redacted
 }
 
-func (e *Engine) redactLogAttr(attr slog.Attr) slog.Attr {
+// RedactLogAttr resolves and redacts one attribute, including nested groups.
+func (e *Engine) RedactLogAttr(attr slog.Attr) slog.Attr {
 	attr.Value = attr.Value.Resolve()
 	key := normalizeFieldName(attr.Key)
 	if attr.Value.Kind() == slog.KindGroup {

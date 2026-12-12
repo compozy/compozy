@@ -105,8 +105,16 @@ func TestGlobalDBTriggerEventHardCutMigration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("OpenSQLiteDatabase(v59 prefix) error = %v", err)
 			}
-			ctx := globalMigrationTestContext(t)
-			seedTriggerEventHardCutFixture(ctx, t, prefixDB)
+			prefixClosed := false
+			t.Cleanup(func() {
+				if prefixClosed {
+					return
+				}
+				if err := prefixDB.Close(); err != nil {
+					t.Errorf("prefixDB.Close(cleanup) error = %v", err)
+				}
+			})
+			seedTriggerEventHardCutFixture(globalMigrationTestContext(t), t, prefixDB)
 			if err := applyGlobalMigrationPrefix(
 				t,
 				prefixDB,
@@ -114,8 +122,10 @@ func TestGlobalDBTriggerEventHardCutMigration(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			assertTriggerEventHardCutState(ctx, t, prefixDB, false)
-			if err := prefixDB.Close(); err != nil {
+			assertTriggerEventHardCutState(globalMigrationTestContext(t), t, prefixDB, false)
+			err = prefixDB.Close()
+			prefixClosed = true
+			if err != nil {
 				t.Fatalf("prefixDB.Close() error = %v", err)
 			}
 
@@ -123,13 +133,25 @@ func TestGlobalDBTriggerEventHardCutMigration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("OpenGlobalDB(v60 upgrade) error = %v", err)
 			}
+			upgradedClosed := false
+			t.Cleanup(func() {
+				if upgradedClosed {
+					return
+				}
+				if err := upgraded.Close(testutil.Context(t)); err != nil {
+					t.Errorf("Close(upgraded cleanup) error = %v", err)
+				}
+			})
+			ctx := globalMigrationTestContext(t)
 			assertTriggerEventHardCutState(ctx, t, upgraded.db, true)
 			status, err := store.Status(ctx, upgraded.db, MigrationStream())
 			if err != nil {
 				t.Fatalf("Status(upgraded) error = %v", err)
 			}
 			assertCompleteMigrationStream(t, status, MigrationStream())
-			if err := upgraded.Close(ctx); err != nil {
+			err = upgraded.Close(ctx)
+			upgradedClosed = true
+			if err != nil {
 				t.Fatalf("Close(upgraded) error = %v", err)
 			}
 

@@ -37,3 +37,5 @@ QA 2026-09-12: session-context final feature pass; runtime, focused integration/
 QA impact 2026-10-07 (memory removal): the meter has no threshold tick or warning chip, compaction markers describe observed agent compactions only, and new turns never attribute Memory or Workspace knowledge bytes. Stale verdict reset to untested; historical evidence preserved; no QA session ran. Update 2026-10-08: the Web markers and the Compact now action row shipped (steps 5 and 8).
 
 QA 2026-10-23: the new total-work probes in step 6 passed against a live isolated Codex session, including idle exclusion, cancellation, daemon reopen, and the 1440px rail/1280px drawer. See [targeted report](../reports/2026-10-23-issue-920-total-work.md). Other scenario legs retain their prior status.
+
+Check long turn usage details and costs in a narrow inspector. Verify unavailable usage and a compaction marker remain distinct from reported values.

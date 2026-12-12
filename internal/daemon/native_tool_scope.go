@@ -144,6 +144,24 @@ func nativeScopeMismatchError(id toolspkg.ToolID, field string) error {
 	)
 }
 
+// requiredCallerSession resolves the calling session for tools that are inherently
+// session-scoped. A missing session is a scope failure, not malformed input: it carries
+// its own reason so admission and the handler return the same contract.
+func requiredCallerSession(id toolspkg.ToolID, scope toolspkg.Scope) (string, error) {
+	if sessionID := strings.TrimSpace(scope.SessionID); sessionID != "" {
+		return sessionID, nil
+	}
+	return "", toolspkg.NewOperatorToolError(
+		toolspkg.ErrorCodeDenied,
+		id,
+		fmt.Sprintf("tool %q requires a caller session", id),
+		toolspkg.ErrToolDenied,
+		toolspkg.SessionRequiredCause,
+		toolspkg.SessionRequiredRecovery,
+		toolspkg.ReasonSessionRequired,
+	)
+}
+
 func (n *daemonNativeTools) nativeWorkspaceID(
 	ctx context.Context,
 	id toolspkg.ToolID,

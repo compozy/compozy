@@ -21,14 +21,19 @@ export function ExtensionDeclaredProfiles({ extension }: { extension: ExtensionE
   return (
     <div className="divide-y divide-line-soft" data-testid="extension-declared-profiles">
       {profiles.map(profile => (
-        <div className="flex min-h-11 items-center gap-2.5 px-4 py-2.5" key={profile.name}>
+        <div
+          className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1.5 px-4 py-2.5"
+          key={profile.name}
+        >
           <ProfileGlyph
             decorative
             name={profile.name}
             needsSetup={profile.needs_setup === true}
             size="sm"
           />
-          <span className="min-w-0 flex-1 truncate text-body text-fg">{profile.name}</span>
+          <span className="min-w-0 flex-1 basis-24 wrap-anywhere text-body text-fg">
+            {profile.name}
+          </span>
           {!profile.exists ? (
             <Pill form="plain" tone="info">
               <Pill.Dot />
@@ -46,12 +51,12 @@ export function ExtensionDeclaredProfiles({ extension }: { extension: ExtensionE
 
       {dormant.map(placement => (
         <div
-          className="flex min-h-11 items-center gap-2.5 px-4 py-2.5"
+          className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1.5 px-4 py-2.5"
           data-testid={`extension-dormant-${placement.profile}`}
           key={`${placement.kind}:${placement.resource}:${placement.profile}`}
         >
           <CircleDot aria-hidden="true" className="size-3.5 shrink-0 text-info" />
-          <span className="min-w-0 flex-1 text-small-body text-muted-foreground">
+          <span className="min-w-0 flex-1 basis-28 wrap-anywhere text-small-body text-muted-foreground">
             {placement.resource} · {placement.profile}
           </span>
           <Button
@@ -77,10 +82,10 @@ export function ExtensionDeclaredProfiles({ extension }: { extension: ExtensionE
               <dl className="divide-y divide-line-soft pb-2">
                 {placements.map(placement => (
                   <div
-                    className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 py-2 text-eyebrow"
+                    className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-x-3 gap-y-1 wrap-anywhere py-2 text-eyebrow"
                     key={`${placement.kind}:${placement.resource}:${placement.profile ?? "global"}`}
                   >
-                    <dt className="min-w-0 truncate text-fg">
+                    <dt className="min-w-0 text-fg">
                       {placement.kind} · {placement.resource}
                     </dt>
                     <dd className="text-muted-foreground">{placement.profile || "Machine-wide"}</dd>

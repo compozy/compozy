@@ -195,7 +195,7 @@ function DowngradedUsageMeter({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-small-body font-medium text-fg">{label}</span>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-meta text-muted-foreground tabular-nums">{summary}</span>
           {action}
         </div>
@@ -262,7 +262,7 @@ function ContinuousUsageMeter({
       data-slot="plan-usage-meter"
       data-state={state}
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Progress className="flex-1" tone="brand" value={pct}>
           <ProgressLabel>{label}</ProgressLabel>
           <ProgressValue>{() => readout}</ProgressValue>
@@ -332,7 +332,7 @@ function DiscreteUsageMeter({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-small-body font-medium text-fg">{label}</span>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="text-meta text-muted-foreground tabular-nums">{readout}</span>
           {action}
         </div>

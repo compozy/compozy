@@ -3,7 +3,12 @@ import { AlarmClock } from "@compozy/ui/icons";
 
 import { Separator } from "@compozy/ui";
 
+import { SessionAutomatedCard } from "@/systems/session/components/session-messages/session-automated-card";
 import { SessionAttachmentGallery } from "@/systems/session/components/session-attachment-gallery";
+import {
+  SessionMessagePartyLabel,
+  SessionMessageTime,
+} from "@/systems/session/components/session-messages/session-message-frame";
 import { SessionMessageCard } from "@/systems/session/components/session-messages/session-message-card";
 import type { SessionMessageDelivery } from "@/systems/session/components/session-messages/session-message-card";
 import { SessionMessageReplyTo } from "@/systems/session/components/session-messages/session-message-reply-to";
@@ -18,9 +23,10 @@ import type {
   SessionMonitorWakeReason,
   SessionReplyMeta,
 } from "@/systems/session/lib/session-message-payload";
+import type { SessionChildWake } from "@/systems/session/lib/session-message-wakes";
 import type { SteerMarkerKind } from "@/systems/session/lib/steer-marker";
 
-import { useSessionAgentMessage } from "./hooks/use-session-agent-message";
+import { useSessionAgentMessage, useSessionInputContent } from "./hooks/use-session-agent-message";
 import { deriveMessageActions } from "./message-actions.logic";
 import { UserMessageParts } from "./session-user-message";
 
@@ -71,7 +77,11 @@ export function SessionAgentMessage({ origin }: { origin: SessionMessageOrigin }
         replyRequested={origin.notifyOnComplete}
         replyTo={
           origin.inReplyTo ? (
-            <SessionMessageReplyTo inReplyTo={origin.inReplyTo} peerSessionId={origin.sessionId} />
+            <SessionMessageReplyTo
+              replyDirection="incoming"
+              inReplyTo={origin.inReplyTo}
+              peerSessionId={origin.sessionId}
+            />
           ) : undefined
         }
         timestampMs={messageTimestampMs(message)}
@@ -88,7 +98,57 @@ export function SessionAgentMessage({ origin }: { origin: SessionMessageOrigin }
   );
 }
 
-/** The reply wake on the sender's side (S2); every other synthetic kind renders nothing. */
+/** Automated inputs keep their authored body and attachments without operator controls. */
+export function SessionAutomatedMessage({ source }: { source: string | null }) {
+  const { message, attachments } = useSessionInputContent();
+  return (
+    <MessagePrimitive.Root className="flex w-full min-w-0 justify-start pt-1 pb-transcript-turn-gap">
+      <SessionAutomatedCard
+        source={source}
+        timestampMs={messageTimestampMs(message)}
+        footer={
+          attachments.length > 0 ? (
+            <SessionAttachmentGallery items={attachments} className="mb-0 self-start" />
+          ) : undefined
+        }
+      >
+        {userMessageHasText(message.content) ? <UserMessageParts /> : null}
+      </SessionAutomatedCard>
+    </MessagePrimitive.Root>
+  );
+}
+
+/** A child status names its source without replaying the provider-facing wake instructions. */
+export function SessionChildWakeMessage({ child }: { child: SessionChildWake }) {
+  const context = useSessionRuntimeRenderContext();
+  const message = useAuiState(state => state.message);
+  const party = useSessionLabel({
+    ...child,
+    currentWorkspaceId: context?.workspaceId ?? "",
+  });
+  const onOpen = useSessionMessageOpen();
+  return (
+    <MessagePrimitive.Root
+      className="flex w-full max-w-140 min-w-0 flex-wrap items-center gap-2 py-2"
+      data-testid="session-child-wake"
+    >
+      <SessionMessagePartyLabel verb="Child session" party={party} onOpen={onOpen} />
+      <span className="text-transcript-caption text-muted-foreground">{child.outcome}</span>
+      <SessionMessageTime timestampMs={messageTimestampMs(message)} />
+    </MessagePrimitive.Root>
+  );
+}
+
+/** Several delegated subagents can settle together. Their individual cards own the outcomes. */
+export function SessionSubagentWakeMessage() {
+  return (
+    <MessagePrimitive.Root className="w-full min-w-0 py-2">
+      <Separator label="Subagent update" data-testid="session-subagent-wake" />
+    </MessagePrimitive.Root>
+  );
+}
+
+/** The reply wake on the sender's side (S2). */
 export function SessionReplyMessage({ reply }: { reply: SessionReplyMeta }) {
   const message = useAuiState(state => state.message);
   const context = useSessionRuntimeRenderContext();

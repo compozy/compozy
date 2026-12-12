@@ -2560,3 +2560,14 @@ func TestRuntimeRegistryNonNativeResultView(t *testing.T) {
 		})
 	}
 }
+
+// Invariant: a closed object schema without required fields accepts {}; the input
+// validator is never the source of a session-required failure.
+func TestValidateCallInputAcceptsEmptyClosedObject(t *testing.T) {
+	t.Parallel()
+	d := validDispatchDescriptor()
+	d.InputSchema = json.RawMessage(`{"type":"object","additionalProperties":false}`)
+	if err := validateCallInput(d, json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("validateCallInput({}) = %v", err)
+	}
+}

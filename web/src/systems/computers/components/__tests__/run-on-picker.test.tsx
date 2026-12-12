@@ -256,8 +256,13 @@ describe("RunOnPicker (UT-081, UT-083, UT-084)", () => {
     await user.click(limitedItem);
     expect(onChange).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: /Upgrade/i }));
+    const upgrade = screen.getByRole("button", { name: /Upgrade/i });
+    await user.click(upgrade);
     expect(onUpgrade).toHaveBeenCalledWith("cmp_limited");
+    upgrade.focus();
+    await user.keyboard("{Enter}");
+    expect(onUpgrade).toHaveBeenCalledTimes(2);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("UT-106: Should show Auto → <computer> only when load balancing is on, omit This computer when local execution is off, and disable Send when no computer is eligible", async () => {

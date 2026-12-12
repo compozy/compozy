@@ -109,6 +109,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.modelCatalog != nil {
 		appendWrappedError(errs, "daemon: shutdown model catalog", targets.modelCatalog.Shutdown(ctx))
 	}
+	if targets.voiceModels != nil {
+		appendWrappedError(errs, "daemon: stop on-device dictation model download", targets.voiceModels.Close(ctx))
+	}
 	appendWrappedError(
 		errs,
 		"daemon: stop loop effect relay",
@@ -167,6 +170,15 @@ func (d *Daemon) shutdownRuntimeSessions(ctx context.Context, targets *shutdownT
 	// evaluating first; they stay active and the next boot re-evaluates them.
 	if targets.sessionMonitors != nil {
 		targets.sessionMonitors.QuiesceSessionWatches()
+	}
+	// A session stopped by this shutdown reads as interrupted, which would let a loop wait settle on
+	// shutdown rather than on its work; stop the monitor wait watchers before sessions stop.
+	if targets.runtimeWorkers.monitorWaits != nil {
+		appendWrappedError(
+			errs,
+			"daemon: shutdown monitor waits",
+			targets.runtimeWorkers.monitorWaits.Shutdown(ctx),
+		)
 	}
 	if err := d.stopSessions(ctx, targets.sessions); err != nil {
 		*errs = append(*errs, err)

@@ -107,11 +107,11 @@ export function WindowManagerGlobalHotkeys({
             return (
               <div className="px-4 py-3" key={registration.commandId}>
                 <div className="flex flex-wrap items-center gap-3">
-                  <div className="min-w-48 flex-1">
+                  <div className="min-w-[min(100%,--spacing(48))] flex-1 wrap-anywhere">
                     <p className="text-body font-medium text-fg">
                       {titleFor(registration.commandId)}
                     </p>
-                    <p className="font-mono text-micro text-faint">{registration.commandId}</p>
+                    <p className="font-mono text-mono-id text-subtle">{registration.commandId}</p>
                   </div>
                   <Button
                     aria-label={`Record global hotkey for ${titleFor(registration.commandId)}`}
@@ -128,11 +128,13 @@ export function WindowManagerGlobalHotkeys({
                       <ShortcutBindingKeys bindings={[shownChord]} compact />
                     )}
                   </Button>
-                  <div className="w-44 text-right">
+                  <div className="w-44 max-w-full text-end wrap-anywhere">
                     <p className="text-form-hint text-subtle">
                       {statusText(shell, registration.status)}
                     </p>
-                    {reason ? <p className="text-eyebrow text-subtle">{reason}</p> : null}
+                    {reason ? (
+                      <p className="text-form-hint text-muted-foreground">{reason}</p>
+                    ) : null}
                   </div>
                 </div>
                 {conflict ? (
@@ -151,7 +153,7 @@ export function WindowManagerGlobalHotkeys({
           })}
         </div>
       )}
-      <p className="border-t border-line-soft px-4 py-2 text-eyebrow text-subtle">
+      <p className="border-t border-line-soft px-4 py-2 text-form-hint text-muted-foreground">
         physical keys — non-QWERTY layouts may differ from the printed legend
       </p>
     </section>

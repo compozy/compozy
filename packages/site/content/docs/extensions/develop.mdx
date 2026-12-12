@@ -544,6 +544,13 @@ and workspace. The TypeScript SDK exposes this call as `host.sessions.read(param
 with visible conversation text. The host returns excerpts from the latest 12 such entries in
 transcript order. `has_older` indicates that older messages fall outside the window.
 
+User excerpts and `sessions/inputs/list` entries can include an `origin`. Its `kind` is
+`operator`, `session`, `extension`, or `component`. A session origin includes `session_id`.
+Extension and component origins include `provenance`, such as `extension:swarm`. Use these
+fields to identify the sender. Ordinary prompts and older messages can lack origin, even
+when their text resembles an automated notice. Queue entries can also include `owner_kind`,
+`synthetic_kind`, and `coalesced_wakes` for daemon-generated input.
+
 The host redacts secrets before limiting the title to 256 UTF-8 bytes and each excerpt to
 1,024 UTF-8 bytes. Shortened text ends with `...[truncated]`. The result contains only
 top-level conversation text. Select the session IDs and assemble any digest in the extension.
@@ -559,6 +566,21 @@ Declare `sessions/prompt` to submit a prompt. Send `workspace_id`, `session_id`,
 | `wait`          | Use `admission` to return after acceptance or queueing with the existing prompt result. The default `turn` waits for a turn started by the request.                                                                                                                   |
 | `when_busy`     | Use `queue` to deliver after the active turn. An idle, stopped, or released session can start a turn. Send either `when_busy` or `mode`.                                                                                                                              |
 
+When an active tool call triggers a generated notice, pass its `invocation_id` and set
+`extension_notice: true`. The host checks the invocation and attributes the notice to the
+bound extension. For example, resuming a swarm releases notices prepared before the call.
+A session-triggered notice counts toward that session’s sending limits and retains its
+hop count and `when_busy` policy. The triggering session does not become a reply target.
+Leave the flag unset when forwarding a message from the caller.
+
+**Upgrading an extension.** Starting in v0.9.0, a prompt without `invocation_id` carries
+the extension's identity, including a sender header in the prompt the provider receives.
+This also applies to timers and background jobs. Queued notices follow operator and peer
+messages in normal dispatch order and wait while the instance is paused. They remain
+visible in the queue, but you cannot edit them or promote them to steering. Forward the
+active invocation ID when submitting a caller's own message. The host checks the target's
+profile and workspace for prompts, event reads and queue operations.
+
 Pass `refuse_if_stopped_by: ["human"]` to keep a stopped session stopped when the operator
 last stopped it. The host checks the recorded actor during admission and returns
 `session_stopped` without starting a turn. The list accepts `human`, `agent_session`,
@@ -569,6 +591,18 @@ Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `ses
 (`queued`, `running`, `completed`, `failed`, `canceled`, or `unknown`) and includes `turn_id`
 and `queue_entry_id` when available. `unknown` means the key has no accepted prompt. After a
 transport failure, read the receipt before attempting delivery again.
+
+During v0.9.x, a background retry can reuse a retained `session-prompt/v5` receipt
+that predates sender attribution. Only completed admissions without an origin, human
+input or app input qualify. The workspace, session, message ID, idempotency key,
+operation and original request fingerprint must match. Replay leaves history unchanged.
+The v4 and unattributed v5 compatibility paths retire in v0.10.0.
+
+An older Swarm wake can have an explicit `operator` receipt. Swarm recovers an
+interrupted send by reading its status with the original key. Resubmitting the same
+key as an extension notice returns `session_prompt_idempotency_conflict` because the
+operator receipt cannot identify the extension. Keep the original receipt. Sending
+again under a new key could deliver a duplicate.
 
 Prompt refusals carry a stable `error.data.code`: `invocation_not_found` for an expired or
 foreign invocation, `message_hop_limit` for excessive forwarding, or `message_rate_limited` for

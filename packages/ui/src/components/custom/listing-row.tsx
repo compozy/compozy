@@ -36,8 +36,8 @@ function ListingRow({
       data-selected={selected ? "true" : undefined}
       data-interactive={interactive ? "true" : undefined}
       className={cn(
-        "grid grid-cols-[var(--size-icon-well-row)_minmax(0,1fr)_auto] items-center gap-3.5 border-b border-line-soft px-4 py-3 text-fg transition-colors duration-base ease-out last:border-b-0",
-        interactive && "hover:bg-surface-2",
+        "@container/listing-row grid min-w-0 grid-cols-[var(--size-icon-well-row)_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-line-soft px-4 py-2.5 text-fg last:border-b-0",
+        interactive && !selected && "hover:bg-surface-2 has-focus-visible:bg-surface-2",
         selected && "bg-selected",
         className
       )}

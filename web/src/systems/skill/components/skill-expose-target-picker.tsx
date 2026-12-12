@@ -121,14 +121,18 @@ export function SkillExposeTargetPicker({
               onCheckedChange={() => toggle(target.slug)}
               onSelect={event => event.preventDefault()}
             >
-              <span className="min-w-0 flex-1 truncate text-fg">{target.label}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere whitespace-normal text-fg">
+                {target.label}
+              </span>
               {target.hint !== null ? (
-                <span className="shrink-0 font-mono text-badge text-faint">{target.hint}</span>
+                <span className="max-w-1/2 font-mono text-mono-id wrap-anywhere whitespace-normal text-subtle">
+                  {target.hint}
+                </span>
               ) : null}
             </DropdownMenuCheckboxItem>
           ))}
         </DropdownMenuGroup>
-        <div className="mt-1 flex items-center justify-end gap-1.5 border-t border-line pt-1.5">
+        <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5 border-t border-line pt-1.5">
           <Button onClick={() => setOpen(false)} size="sm" type="button" variant="ghost">
             Cancel
           </Button>

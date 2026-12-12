@@ -91,3 +91,25 @@ export const WorkspacesCatalogError: Story = {
     await expect(body.getByRole("button", { name: "Remove compozy" })).toBeDisabled();
   },
 };
+
+export const CommitFailure: Story = {
+  render: () => (
+    <OnboardingSetupFrame
+      wizard={onboardingWizardFixture({
+        wizard: {
+          step: 2,
+          maxStep: 2,
+          commitError:
+            "CompozyOS could not save your default model. Check the provider connection and try again.",
+        },
+      })}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const message = body.getByTestId("onboarding-summary-value");
+    await expect(message).toHaveTextContent("Check the provider connection and try again.");
+    await expect(message.scrollWidth).toBeLessThanOrEqual(message.clientWidth);
+    await expect(body.getByTestId("onboarding-continue")).toBeVisible();
+  },
+};

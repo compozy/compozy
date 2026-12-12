@@ -85,3 +85,14 @@ func syntheticPromptMeta(prompt *store.SessionInputSyntheticPrompt) (*acp.Prompt
 	}
 	return meta, nil
 }
+
+func queuedSyntheticKind(prompt *store.SessionInputSyntheticPrompt) string {
+	if prompt == nil {
+		return ""
+	}
+	meta, err := syntheticPromptMeta(prompt)
+	if err != nil {
+		return ""
+	}
+	return meta.InputKind()
+}

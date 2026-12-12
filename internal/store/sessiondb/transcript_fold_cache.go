@@ -118,7 +118,13 @@ func (c *transcriptFoldCache) take(
 }
 
 func (c *transcriptFoldCache) stage(fold *transcript.EntryFold) {
-	c.staged = append([]*transcript.EntryFold{fold}, c.staged...)
+	// Preparation visits each entry once (an ID retry immediately follows
+	// its candidate). Only the newest folds can survive commitAt.
+	if len(c.staged) < maxCachedTranscriptFolds {
+		c.staged = append(c.staged, nil)
+	}
+	copy(c.staged[1:], c.staged)
+	c.staged[0] = fold
 }
 
 func takeMatchingStagedFold(folds *[]*transcript.EntryFold, identity transcript.EntryIdentity) *transcript.EntryFold {

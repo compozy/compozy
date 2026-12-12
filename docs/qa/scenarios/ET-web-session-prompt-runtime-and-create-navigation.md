@@ -6,10 +6,10 @@ persona: Bruno
 journey: J-17
 expected: From New session, the operator creates a session without a first prompt, the web activates the returned owner workspace before navigation, and the destination composer persists a selected runtime that the first and later prompts inherit until it is changed or cleared.
 entry_points: web Agents Start session; web agent detail New session; web destination session composer
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260730-session-create-window-intent; BUG-20260827-session-create-first-message-regression; BUG-20260827-unbound-session-fast-inheritance
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits:
 evidence: docs/qa/reports/2026-08-04-durable-acp-sessions.md;/Users/pedronauck/dev/qa-labs/compozy-acp-runtime-catalog-20260828-004625-083662-lab/qa-artifacts/qa/evidence/web-session-first-prompt-grok45-fast-pass.png
 last_report: docs/qa/reports/2026-11-07-provider-enable-toggle.md
@@ -36,3 +36,10 @@ QA impact 2026-11-07 (issue #1326, provider enable toggle): Runtime selectors an
 `untested`; `RT-provider-enable-toggle` and the spec task_07 own the walk.
 
 QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/2026-11-07-provider-enable-toggle.md`.
+
+### Responsive feedback verification
+
+At 320 and 390 CSS pixels, focus the new session editor with the keyboard. Check that the
+focus ring surrounds the composer and the whole placeholder fits above the tools. Type a
+long message and select a model. Verify that a runtime notice or availability error wraps
+without covering Retry or Send. Repeat with reduced motion enabled in the app.

@@ -993,6 +993,23 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 			},
 		},
 		{
+			name: "Should keep queue confirmation and synthetic input classification optional",
+			check: func(t *testing.T, doc *openapi3.T) {
+				t.Helper()
+				const path = "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
+				clearQueue := operationFor(t, doc, path, http.MethodDelete)
+				assertParameter(t, clearQueue, "expected_queued_ids", openapi3.ParameterInQuery, false)
+				for _, status := range []int{http.StatusBadRequest, http.StatusConflict} {
+					assertRequired(t, jsonResponseSchema(t, clearQueue, status), "error")
+				}
+				for _, name := range []string{"SessionInputPayload", "SessionEventPayload"} {
+					schema := componentSchema(t, doc, name)
+					assertNotRequired(t, schema, "synthetic_kind")
+					assertSchemaIncludesType(t, propertySchema(t, schema, "synthetic_kind"), "string")
+				}
+			},
+		},
+		{
 			name: "ShouldDescribeSessionTranscriptStreamAndDirectReadContracts",
 			check: func(t *testing.T, doc *openapi3.T) {
 				t.Helper()
@@ -2862,7 +2879,6 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		// #1926: the session list page counts its running sessions beside its total.
 		addSessionCatalogPageWorkingSchema(t, baseline)
 		addDaemonReadinessSchema(t, baseline, current)
-		addSubagentRemovedStreamEvent(t, baseline, current)
 		// #2127: MCP auth status gains the optional last_refresh_failure record.
 		addMCPAuthLastRefreshFailureSchema(t, baseline, newComponents)
 		// #1644: session payloads name the parent a continued child is listed under.
@@ -3456,6 +3472,13 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	// Queue confirmation precedes the profile selector added by addSessionRouteProfileSelectors.
+	const queuePath = "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue"
+	clearQueue := baseline["paths"].(map[string]any)[queuePath].(map[string]any)["delete"].(map[string]any)
+	clearQueue["parameters"] = append(clearQueue["parameters"].([]any), map[string]any{
+		"in": "query", "name": "expected_queued_ids", "schema": map[string]any{"type": "string"},
+	})
+	addOutlineOriginSchema(t, baseline)
 	if addComponentPromptOriginSchema(baseline) == 0 {
 		t.Fatal("approved component origin variant: no historical prompt origin schemas found")
 	}
@@ -3611,6 +3634,10 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	if addToolErrorCode(baseline, string(tools.ErrorCodeSessionArchiveStopFailed)) == 0 {
 		t.Fatal("approved tool error code addition: no historical tool error code enums found")
 	}
+	// Session-scoped tools report a missing caller session as session_required; existing reasons stay unchanged.
+	if added := addToolReasonCode(baseline, string(tools.ReasonSessionRequired)); added == 0 {
+		t.Fatal("approved tool reason addition: no historical tool reason enums found")
+	}
 	// #832: last_known has the existing optional RuntimeSelectionPayload contract.
 	// #914: requested has the existing optional PromptRuntimeSelectionPayload contract.
 	if addSessionRuntimeReadSchemas(baseline) == 0 {
@@ -3727,6 +3754,10 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	// Optional additive provider usage on subagent rows; no required/type/removal change.
 	if addSubagentUsage(baseline) == 0 {
 		t.Fatal("approved subagent usage addition: no historical subagent row schemas found")
+	}
+	// Optional additive task labels on subagent rows; no required/type/removal change.
+	if addSubagentLabelsSchema(baseline) == 0 {
+		t.Fatal("approved subagent labels addition: no historical subagent row schemas found")
 	}
 	addSubagentLifecycleSchemaFields(t, baseline)
 
@@ -4140,6 +4171,29 @@ func addToolErrorCode(value any, code string) int {
 				continue
 			}
 			count += addToolErrorCode(child, code)
+		}
+	}
+	return count
+}
+
+// addToolReasonCode inserts code into every tools.ReasonCode enum, identified by
+// the session_denied member only tool reason enums carry.
+func addToolReasonCode(value any, code string) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addToolReasonCode(child, code)
+		}
+	case map[string]any:
+		for key, child := range node {
+			if values, ok := child.([]any); ok &&
+				slices.Contains(values, any(string(tools.ReasonSessionDenied))) {
+				node[key] = insertReasonCode(values, code)
+				count++
+				continue
+			}
+			count += addToolReasonCode(child, code)
 		}
 	}
 	return count
@@ -4916,6 +4970,33 @@ func addSubagentUsage(node any) int {
 		count := 0
 		for _, child := range value {
 			count += addSubagentUsage(child)
+		}
+		return count
+	default:
+		return 0
+	}
+}
+
+func addSubagentLabelsSchema(node any) int {
+	switch value := node.(type) {
+	case map[string]any:
+		count := 0
+		if properties, ok := value["properties"].(map[string]any); ok &&
+			properties["subagent_id"] != nil && properties["work_state"] != nil {
+			properties["labels"] = map[string]any{
+				"type":                 "object",
+				"additionalProperties": map[string]any{"type": "string"},
+			}
+			count++
+		}
+		for _, child := range value {
+			count += addSubagentLabelsSchema(child)
+		}
+		return count
+	case []any:
+		count := 0
+		for _, child := range value {
+			count += addSubagentLabelsSchema(child)
 		}
 		return count
 	default:

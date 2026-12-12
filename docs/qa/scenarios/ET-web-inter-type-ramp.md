@@ -23,3 +23,11 @@ Coverage remains outstanding; this skip is not a passing result. Resume from the
 report's session matrix in a future QA cycle.
 
 qa-impact: 2026-11-08 brand identity v1.2 (spec `.compozy/tasks/brand-site/`). The UI face moved from Inter to Figtree Variable at a 450 regular, `cv11` was dropped, and the site moved to Figtree / Instrument Sans / Geist Mono. The scenario id is kept so reports and overlaps still resolve; expectation updated, status unchanged.
+
+## Design system showcase in narrow panes
+
+Open `/design-system` at 320px and desktop widths in both themes. Compare the typography examples to the default type ramp above, then increase the text size. Check that the wordmark, labels, token names and computed values stay readable without page-level horizontal scrolling.
+
+- Select **Motion**. Duration and easing samples, status indicators and overlays remain available. Background swatches disappear.
+- Select **All**, press `/` outside an editable field, and search for `--COLOR-CANVAS`. Only matching swatches remain. Switch themes and compare the displayed values with the active CSS tokens.
+- Search for `switch`, then select **Surfaces**. Use **Clear filters** from the empty result. Focus returns to search, **All** is selected and all nine sections return.

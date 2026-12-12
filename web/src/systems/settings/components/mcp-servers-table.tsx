@@ -20,22 +20,22 @@ import {
 
 const HEADER_COLUMNS = ["Server", "Status", "Actions"];
 
-// Desktop grid: server (flex) | status | actions. On mobile the row collapses to a
-// 2-up card (server + actions span both columns).
-const ROW_GRID = "md:grid-cols-[minmax(0,1fr)_auto_auto]";
+// Share the column tracks between the header and rows. Stack actions in the smallest panes.
+const ROW_GRID = "@2xl/mcp:grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_13rem]";
 const TABLE_CLASS =
-  "overflow-hidden rounded-lg bg-card shadow-card max-md:bg-transparent max-md:shadow-none";
+  "overflow-hidden rounded-lg bg-card shadow-card @max-2xl/mcp:bg-transparent @max-2xl/mcp:shadow-none";
 const HEADER_CLASS = cn(
-  "hidden min-h-9 items-center gap-x-3.5 border-b border-line px-3.5 md:grid",
+  "hidden min-h-9 items-center gap-x-3.5 border-b border-line px-3.5 @2xl/mcp:grid",
   ROW_GRID
 );
 const ROW_CLASS = cn(
-  "grid grid-cols-2 gap-x-3.5 gap-y-3 border-t border-line-soft p-3.5 transition-colors",
+  "grid grid-cols-1 gap-x-3.5 @sm/mcp:grid-cols-2 gap-y-3 border-t border-line-soft p-3.5 transition-colors motion-reduce:transition-none",
   ROW_GRID,
-  "md:min-h-setting-row md:items-center md:gap-y-0",
-  "max-md:rounded-lg max-md:bg-card max-md:shadow-card"
+  "@2xl/mcp:min-h-setting-row @2xl/mcp:items-center @2xl/mcp:gap-y-0",
+  "@max-2xl/mcp:rounded-lg @max-2xl/mcp:bg-card @max-2xl/mcp:shadow-card"
 );
-const SERVER_CELL_CLASS = "col-span-2 flex min-w-0 items-center gap-2.5 md:col-span-1";
+const SERVER_CELL_CLASS =
+  "@sm/mcp:col-span-2 flex min-w-0 items-center gap-2.5 @2xl/mcp:col-span-1";
 const SKELETON_ROWS = ["first", "second", "third", "fourth"] as const;
 
 export interface MCPServersTableProps {
@@ -81,28 +81,30 @@ export function MCPServersTable({
     <section
       aria-label="MCP servers"
       data-testid="settings-page-mcp-servers-list"
-      className={TABLE_CLASS}
+      className="@container/mcp"
     >
-      {heading}
-      <MCPServersTableHeader />
-      <div className="max-md:flex max-md:flex-col max-md:gap-2">
-        {servers.map(server => (
-          <MCPServerRow
-            key={mcpDefinitionKey(server)}
-            server={server}
-            selected={mcpDefinitionKey(server) === selectedServer}
-            highlighted={mcpDefinitionKey(server) === highlightedServer}
-            onSelect={onSelect}
-            onEdit={onEdit}
-            onAuthorize={onAuthorize}
-            onAllow={onAllow}
-            onCheck={onCheck}
-            onSetEnabled={onSetEnabled}
-            changingEnablement={changingEnablement}
-            allowing={mcpDefinitionKey(server) === allowingServer}
-            approvalNote={approvalNotes?.[mcpDefinitionKey(server)]}
-          />
-        ))}
+      <div className={TABLE_CLASS}>
+        {heading}
+        <MCPServersTableHeader />
+        <div className="@max-2xl/mcp:flex @max-2xl/mcp:flex-col @max-2xl/mcp:gap-2">
+          {servers.map(server => (
+            <MCPServerRow
+              key={mcpDefinitionKey(server)}
+              server={server}
+              selected={mcpDefinitionKey(server) === selectedServer}
+              highlighted={mcpDefinitionKey(server) === highlightedServer}
+              onSelect={onSelect}
+              onEdit={onEdit}
+              onAuthorize={onAuthorize}
+              onAllow={onAllow}
+              onCheck={onCheck}
+              onSetEnabled={onSetEnabled}
+              changingEnablement={changingEnablement}
+              allowing={mcpDefinitionKey(server) === allowingServer}
+              approvalNote={approvalNotes?.[mcpDefinitionKey(server)]}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -116,7 +118,7 @@ function MCPServersTableHeader() {
           key={column}
           className={cn(
             "eyebrow text-muted-foreground",
-            index === HEADER_COLUMNS.length - 1 && "text-right"
+            index === HEADER_COLUMNS.length - 1 && "text-end"
           )}
         >
           {column}
@@ -132,26 +134,28 @@ function MCPServersTableHeader() {
  */
 export function MCPServersTableSkeleton() {
   return (
-    <section aria-hidden="true" className={TABLE_CLASS}>
-      <MCPServersTableHeader />
-      <div className="max-md:flex max-md:flex-col max-md:gap-2">
-        {SKELETON_ROWS.map(row => (
-          <div className={ROW_CLASS} key={row}>
-            <div className={SERVER_CELL_CLASS}>
-              <Skeleton className="size-8 shrink-0 rounded-md" />
+    <section aria-hidden="true" className="@container/mcp">
+      <div className={TABLE_CLASS}>
+        <MCPServersTableHeader />
+        <div className="@max-2xl/mcp:flex @max-2xl/mcp:flex-col @max-2xl/mcp:gap-2">
+          {SKELETON_ROWS.map(row => (
+            <div className={ROW_CLASS} key={row}>
+              <div className={SERVER_CELL_CLASS}>
+                <Skeleton className="size-8 shrink-0 rounded-md" />
+                <div className="min-w-0">
+                  <SkeletonText className="w-40 text-small-body font-medium" />
+                  <SkeletonText className="mt-0.5 w-56 text-eyebrow" />
+                </div>
+              </div>
               <div className="min-w-0">
-                <SkeletonText className="w-40 text-small-body font-medium" />
-                <SkeletonText className="mt-0.5 w-56 text-eyebrow" />
+                <Skeleton className="h-4 w-20 rounded-pill" />
+              </div>
+              <div className="flex min-w-0 flex-wrap items-center justify-start gap-1.5 @sm/mcp:justify-end">
+                <Skeleton className="size-button-icon-sm rounded-pill" />
               </div>
             </div>
-            <div className="min-w-0">
-              <Skeleton className="h-4 w-20 rounded-pill" />
-            </div>
-            <div className="flex items-center justify-end gap-1.5">
-              <Skeleton className="size-button-icon-sm rounded-pill" />
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -222,13 +226,13 @@ function MCPServerRow({
               aria-label={`Select ${accessibleName}`}
               onClick={() => onSelect(server)}
               data-testid={`${rowTestId}-name`}
-              className="min-w-0 truncate rounded-xs text-left font-mono text-small-body font-medium text-fg hover:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
+              className="min-w-0 rounded-xs text-start wrap-anywhere font-mono text-small-body font-medium text-fg hover:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
             >
               {server.name}
             </button>
             {extension ? (
               <span
-                className="text-eyebrow whitespace-nowrap text-subtle"
+                className="text-form-hint wrap-anywhere text-muted-foreground"
                 data-testid={`${rowTestId}-owner`}
               >
                 from {extension}
@@ -236,7 +240,7 @@ function MCPServerRow({
             ) : null}
           </div>
           <div
-            className="mt-0.5 truncate text-eyebrow text-subtle"
+            className="mt-0.5 text-form-hint wrap-anywhere text-subtle"
             data-testid={`${rowTestId}-source`}
           >
             {sourceLine}
@@ -310,7 +314,7 @@ function MCPServerRowStatus({
     <div className="min-w-0">
       {pill}
       <div
-        className="mt-0.5 truncate text-eyebrow text-subtle"
+        className="mt-0.5 text-form-hint wrap-anywhere text-subtle"
         data-testid={`${mcpServerRowTestId(server)}-status-reason`}
         title={status.summary.code}
       >
@@ -346,7 +350,7 @@ function MCPServerRowActions({
   enablement: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-end gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center justify-start gap-1.5 @sm/mcp:justify-end">
       {waiting ? (
         <Button
           type="button"

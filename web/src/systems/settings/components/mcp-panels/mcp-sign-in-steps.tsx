@@ -126,14 +126,14 @@ export function MCPSignInSteps({
           {index < steps.length - 1 ? (
             <span
               aria-hidden="true"
-              className="absolute top-5.5 bottom-1 left-[8.5px] w-px bg-line"
+              className="absolute top-5.5 bottom-1 start-[8.5px] w-px bg-line"
             />
           ) : null}
           <span className="relative mt-px shrink-0">
             <StepIndicator status={step.status} />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex items-center justify-between gap-2">
+            <span className="flex flex-wrap items-center justify-between gap-2">
               <span
                 aria-current={step.status === "current" ? "step" : undefined}
                 className={cn(
@@ -147,7 +147,11 @@ export function MCPSignInSteps({
               </span>
               {step.action}
             </span>
-            {step.caption ? <span className="text-meta text-faint">{step.caption}</span> : null}
+            {step.caption ? (
+              <span className="text-form-hint wrap-anywhere text-muted-foreground">
+                {step.caption}
+              </span>
+            ) : null}
           </div>
         </li>
       ))}

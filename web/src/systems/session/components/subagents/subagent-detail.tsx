@@ -21,7 +21,7 @@ function DetailFact({ label, children }: { label: string; children: ReactNode })
   return (
     <div className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2">
       <dt className="text-transcript-caption text-muted-foreground">{label}</dt>
-      <dd className="truncate text-small-body text-fg tabular-nums">{children}</dd>
+      <dd className="min-w-0 wrap-anywhere text-small-body text-fg tabular-nums">{children}</dd>
     </div>
   );
 }
@@ -57,7 +57,7 @@ function DetailFacts({ subagent, stale }: { subagent: SubagentView; stale: boole
   }
   return (
     <dl
-      className="grid auto-cols-fr grid-flow-col divide-x divide-line rounded-lg border border-line"
+      className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,4.75rem),1fr))] gap-px overflow-hidden rounded-lg border border-line bg-line [&>div]:bg-popover"
       data-slot="subagent-detail-facts"
     >
       {facts}
@@ -109,7 +109,7 @@ export function SubagentDetail({
       data-slot="subagent-detail"
       data-status={subagent.status}
     >
-      <div className="flex items-center gap-1 px-2 pt-2 pb-1">
+      <div className="flex flex-wrap items-center gap-1 px-2 pt-2 pb-1">
         <Button
           aria-label="Back to subagents"
           data-subagent-back
@@ -140,7 +140,7 @@ export function SubagentDetail({
           </Button>
         ) : null}
       </div>
-      <div className="flex max-h-[min(30rem,calc(var(--available-height,30rem)-3rem))] min-h-0 flex-col gap-4 overflow-y-auto pt-2 pb-2">
+      <div className="flex max-h-[min(30rem,calc(var(--available-height,30rem)-3rem))] min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain pt-2 pb-2 wrap-anywhere">
         <div className="flex flex-col gap-4 px-4">
           <header className="flex min-w-0 items-start gap-3">
             <SubagentTile stale={stale} subagent={subagent} />
