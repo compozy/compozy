@@ -148,3 +148,7 @@ historical verdicts above are unchanged.
 ### Diagnostics and support consent
 
 In Diagnostics, read what saving a transcript retains without opening help. Open Create bundle in a narrow window and confirm that consent, the disabled download action and Cancel remain visible. Cancel without creating a bundle.
+
+### Appearance loading
+
+Compare the Appearance loading state to its final pane. Four text controls follow the theme and motion group before the wallpaper grid. Confirm that the custom folder placeholder stays within Skills on narrow screens and that an invalid folder points to the error in its own window.
