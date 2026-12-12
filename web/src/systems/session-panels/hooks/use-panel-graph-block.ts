@@ -29,7 +29,7 @@ export function usePanelGraphBlock(block: PanelBlock) {
   const edges = block.edges ?? [];
   const density = panelGraphDensity(nodes, edges, bounds.width);
   // Places depend on the data and the width only; hover and selection only restyle them.
-  const placement = placePanelGraph(nodes, edges, density);
+  const placement = placePanelGraph(nodes, edges, density, ownerView !== null);
   return {
     ...selection,
     /** True when a `graph-tabs` parent draws the view switch and owns the view. */
@@ -41,6 +41,7 @@ export function usePanelGraphBlock(block: PanelBlock) {
     layout: layoutPanelGraph(nodes, placement, selection.selection),
     label: block.table_label?.trim() || "Links between nodes",
     measureRef,
+    canvasWidth: bounds.width,
     onOpenSession,
   };
 }

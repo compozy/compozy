@@ -1,5 +1,5 @@
 import {
-  AgentAvatar,
+  Pill,
   Button,
   cn,
   DropdownMenu,
@@ -11,33 +11,119 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@compozy/ui";
-import { Check, Filter, Search, X } from "@compozy/ui/icons";
+import {
+  AtSign,
+  Check,
+  CircleCheck,
+  Filter,
+  OctagonX,
+  Search,
+  TriangleAlert,
+  X,
+} from "@compozy/ui/icons";
+
+import { useRef, type ReactNode } from "react";
 
 import type { PanelFeed } from "../../hooks/use-panel-feed";
+import { PanelMemberAvatar } from "./panel-member-avatar";
 
-const CHIP =
-  "inline-flex h-6 shrink-0 items-center rounded-pill border text-micro font-medium outline-none transition-colors focus-visible:shadow-focus-ring";
-const CHIP_ON = "border-line-strong bg-selected text-fg-strong";
+const shortcuts = [
+  { id: "kind:blocked", icon: TriangleAlert, color: "text-attn" },
+  { id: "kind:error", icon: OctagonX, color: "text-destructive" },
+  { id: "kind:done", icon: CircleCheck, color: "text-success" },
+  { id: "mentions_me", icon: AtSign, color: "text-muted-foreground" },
+];
+
+/** Both the visible width and the width of the streamed filter set can change. */
+function observeFilterRail(rail: HTMLDivElement | null) {
+  if (!rail) return;
+  const update = () => {
+    const left = rail.scrollLeft > 1;
+    const right = rail.scrollWidth - rail.clientWidth - rail.scrollLeft > 1;
+    const start = left ? "transparent, black 20px" : "black";
+    const end = right ? "black calc(100% - 20px), transparent" : "black";
+    rail.style.maskImage = left || right ? `linear-gradient(to right, ${start}, ${end})` : "";
+  };
+  update();
+  const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+  observer?.observe(rail);
+  if (rail.firstElementChild) observer?.observe(rail.firstElementChild);
+  rail.addEventListener("scroll", update, { passive: true });
+  return () => {
+    observer?.disconnect();
+    rail.removeEventListener("scroll", update);
+  };
+}
+
+function FilterRail({
+  children,
+  label,
+  className,
+}: {
+  children: ReactNode;
+  label: string;
+  className: string;
+}) {
+  return (
+    <div
+      aria-label={label}
+      className="min-w-0 scroll-px-5 overflow-x-auto overscroll-x-contain [scrollbar-width:thin]"
+      ref={observeFilterRail}
+      role="group"
+    >
+      <div className={cn("flex w-max items-center", className)}>{children}</div>
+    </div>
+  );
+}
+
+function KindShortcuts({ feed }: { feed: PanelFeed }) {
+  const { filters } = feed;
+  return (
+    <FilterRail label="Filter by kind" className="gap-1 py-1">
+      {shortcuts.map(({ id, icon: Icon, color }) => {
+        const kind = filters.kinds.find(option => option.id === id);
+        if (!kind) return null;
+        const active = filters.kind === id;
+        return (
+          <Button
+            key={id}
+            aria-pressed={active}
+            className="shrink-0 focus-visible:shadow-focus-inset"
+            onClick={() => filters.selectKind(active ? null : id)}
+            size="xs"
+            type="button"
+            variant={active ? "secondary" : "quiet"}
+          >
+            <Icon aria-hidden="true" className={cn("size-3", color)} />
+            {kind.label}
+          </Button>
+        );
+      })}
+    </FilterRail>
+  );
+}
 
 function matchLabel(count: number): string {
   return count === 1 ? "1 match" : `${count.toLocaleString()} matches`;
 }
 
-/** Search replaces the filter row in place: the field, the match count and Close. */
-function SearchRow({ feed }: { feed: PanelFeed }) {
+/** Search narrows the active filters and keeps them within reach. */
+function SearchRow({ feed, onClose }: { feed: PanelFeed; onClose: () => void }) {
   const { filters } = feed;
   return (
-    <div
-      className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-canvas px-3"
-      data-mode="search"
-      data-slot="panel-feed-toolbar"
-    >
+    <div className="flex min-h-11 shrink-0 items-center gap-2 bg-canvas px-4" data-mode="search">
       <SearchInput
         aria-label="Search"
         autoFocus
         containerClassName="min-w-0 flex-1"
         data-testid="panel-feed-search"
         onChange={filters.setQuery}
+        onKeyDown={event => {
+          if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
         placeholder="Search…"
         value={filters.query}
       />
@@ -51,7 +137,7 @@ function SearchRow({ feed }: { feed: PanelFeed }) {
       ) : null}
       <Button
         aria-label="Close search"
-        onClick={filters.closeSearch}
+        onClick={onClose}
         size="icon-xs"
         type="button"
         variant="quiet"
@@ -64,54 +150,39 @@ function SearchRow({ feed }: { feed: PanelFeed }) {
 
 function MemberChips({ feed }: { feed: PanelFeed }) {
   const { filters } = feed;
-  const everyone = filters.member === null && filters.kind === null;
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [mask-image:linear-gradient(to_right,black_0,black_calc(100%-20px),transparent)] pr-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <button
-        aria-pressed={everyone}
-        className={cn(
-          CHIP,
-          "px-2",
-          everyone ? CHIP_ON : "border-transparent bg-surface-2 text-muted-foreground hover:text-fg"
-        )}
+    <FilterRail label="Filter by author" className="gap-1.5 px-4 pt-2 pb-1">
+      <Pill
+        active={filters.member === null && filters.kind === null}
+        className="text-fg focus-visible:shadow-focus-inset"
         onClick={filters.selectEveryone}
-        type="button"
+        render={<button type="button" />}
       >
         Everyone
-      </button>
+      </Pill>
       {filters.members.map(member => {
         const active = filters.member === member.id;
         return (
-          <button
-            aria-pressed={active}
+          <Pill
+            active={active}
             className={cn(
-              CHIP,
-              "max-w-40 gap-1.5 px-1.5 pr-2",
-              active
-                ? CHIP_ON
-                : "border-transparent bg-surface-2/80 text-muted-foreground hover:bg-surface-2 hover:text-fg"
+              "max-w-40 gap-1.5 ps-1.5 hover:text-fg focus-visible:shadow-focus-inset",
+              active ? "text-fg-strong" : "bg-transparent text-muted-foreground"
             )}
             data-testid={`panel-feed-filter-${member.id}`}
             key={member.id}
             onClick={() => filters.selectMember(active ? null : member.id)}
+            render={<button type="button" />}
             title={member.label}
-            type="button"
           >
-            <AgentAvatar
-              appearance={{ avatar: "generated", seed: member.label.replace(/^@/, "") }}
-              label={member.label}
-              quietIdle
-              size={16}
-              state="idle"
-            />
+            <span aria-hidden="true">
+              <PanelMemberAvatar name={member.label.replace(/^@/, "")} size={16} />
+            </span>
             <span className="truncate">{member.label}</span>
-            {active ? (
-              <span className="shrink-0 text-subtle tabular-nums">{feed.matchCount}</span>
-            ) : null}
-          </button>
+          </Pill>
         );
       })}
-    </div>
+    </FilterRail>
   );
 }
 
@@ -126,19 +197,13 @@ function KindMenu({ feed }: { feed: PanelFeed }) {
             aria-label={active ? `Filter: ${active.label}` : "Filter by kind"}
             className={cn(active && "bg-selected text-fg-strong")}
             data-testid="panel-feed-kind-trigger"
-            size={active ? "xs" : "icon-xs"}
+            size="icon-sm"
             type="button"
             variant="quiet"
           />
         }
       >
         <Filter aria-hidden="true" className="size-3.5" />
-        {active ? (
-          <span className="inline-flex items-center gap-1">
-            <span>{active.label}</span>
-            <span className="text-subtle tabular-nums">{feed.matchCount}</span>
-          </span>
-        ) : null}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
         {[{ id: null, label: "All entries" }, ...filters.kinds].map(option => (
@@ -158,52 +223,74 @@ function KindMenu({ feed }: { feed: PanelFeed }) {
   );
 }
 
-/**
- * The single 40 px filter row of a feed (`swarm-07-messages`): "Everyone" and one avatar chip per
- * member filter, the kind menu and the search button. Search replaces the row in place.
- */
+/** Keep authors separate from the event types, which can be combined with any author. */
 export function PanelFeedToolbar({ feed }: { feed: PanelFeed }) {
   const { filters } = feed;
+  const searchButton = useRef<HTMLButtonElement>(null);
   const hasFilters = filters.members.length > 0 || filters.kinds.length > 0;
   if (!hasFilters && !filters.searchable) return null;
-  if (filters.searchable && filters.searchOpen) return <SearchRow feed={feed} />;
+  const hasShortcuts = shortcuts.some(shortcut =>
+    filters.kinds.some(kind => kind.id === shortcut.id)
+  );
   return (
     <div
-      className="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-canvas px-3"
+      className="flex min-w-0 shrink-0 flex-col border-b border-line-soft bg-canvas"
       data-mode="filters"
       data-slot="panel-feed-toolbar"
     >
-      {hasFilters ? <MemberChips feed={feed} /> : <div className="min-w-0 flex-1" />}
-      <div className="flex shrink-0 items-center gap-1">
-        {filters.kinds.length > 0 ? <KindMenu feed={feed} /> : null}
-        {filters.searchable ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  aria-label="Search"
-                  data-testid="panel-feed-search-open"
-                  onClick={filters.openSearch}
-                  size="icon-xs"
-                  type="button"
-                  variant="quiet"
-                />
-              }
-            >
-              <Search aria-hidden="true" className="size-3.5" />
-            </TooltipTrigger>
-            <TooltipContent>Search</TooltipContent>
-          </Tooltip>
-        ) : null}
+      {hasShortcuts && filters.members.length ? <MemberChips feed={feed} /> : null}
+      <div className="flex min-h-10 items-center gap-1 pe-3">
+        {hasShortcuts ? (
+          <div className="min-w-0 flex-1 ps-3">
+            <KindShortcuts feed={feed} />
+          </div>
+        ) : filters.members.length ? (
+          <MemberChips feed={feed} />
+        ) : (
+          <div className="min-w-0 flex-1" />
+        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {filters.kinds.length > 0 ? <KindMenu feed={feed} /> : null}
+          {filters.searchable ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    ref={searchButton}
+                    aria-label="Search"
+                    data-testid="panel-feed-search-open"
+                    aria-expanded={filters.searchOpen}
+                    onClick={filters.searchOpen ? filters.closeSearch : filters.openSearch}
+                    size="icon-sm"
+                    type="button"
+                    variant="quiet"
+                  />
+                }
+              >
+                <Search aria-hidden="true" className="size-3.5" />
+              </TooltipTrigger>
+              <TooltipContent>Search</TooltipContent>
+            </Tooltip>
+          ) : null}
+        </div>
       </div>
+      {filters.searchable && filters.searchOpen ? (
+        <SearchRow
+          feed={feed}
+          onClose={() => {
+            filters.closeSearch();
+            searchButton.current?.focus();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
 
-/** "Showing @api · Done · 12 entries" with Clear, while a filter is on and search is closed. */
+/** "Showing @api · Done · 12 entries" with Clear, while a filter is on. */
 export function PanelFeedFilterBar({ feed }: { feed: PanelFeed }) {
   const { filters } = feed;
-  if (filters.searchOpen) return null;
+
   const parts = [
     filters.members.find(member => member.id === filters.member)?.label,
     filters.kinds.find(kind => kind.id === filters.kind)?.label,

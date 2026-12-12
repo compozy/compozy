@@ -81,8 +81,7 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		m.assignment_title, m.assignment_state, COALESCE(m.worktree_path, ''), COALESCE(m.worktree_kept_reason, ''),
 		json_extract(report.post_receipt, '$.worktree.uncommitted'), COALESCE(m.added_by, ''),
 		COALESCE(m.runtime_json, 'null'), COALESCE(m.worktree_id, ''), m.activity, m.operator_stopped,
-		COALESCE((SELECT f.text FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
-			AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1), ''),
+		COALESCE(blocked.text, ''), COALESCE(blocked.seq, 0), COALESCE(blocked.time, ''),
 		m.pending_questions + m.pending_approvals, COALESCE(m.last_provider_error, ''), m.add_started_ms,
 		COALESCE((SELECT MAX(MAX(COALESCE(t.started_at, ''), COALESCE(t.ended_at, '')))
 			FROM turn_spans t WHERE t.swarm_id = m.swarm_id AND t.member_name = m.name), ''),
@@ -91,6 +90,9 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		COALESCE(m.workspace_mode, '') = 'own'
 		FROM members m LEFT JOIN messages report ON report.swarm_id = m.swarm_id
 			AND report.seq = m.done_summary_seq AND m.assignment_state = 'finished'
+		LEFT JOIN messages blocked ON blocked.swarm_id = m.swarm_id AND blocked.seq = (
+			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
+				AND f.kind = 'blocked' AND f.seq > COALESCE(m.done_summary_seq, 0) ORDER BY f.seq DESC LIMIT 1)
 		LEFT JOIN messages latest ON latest.swarm_id = m.swarm_id AND latest.seq = (
 			SELECT f.seq FROM messages f WHERE f.swarm_id = m.swarm_id AND f.author_name = m.name
 			ORDER BY f.seq DESC LIMIT 1)
@@ -109,7 +111,8 @@ func loadMemberSummaries(ctx context.Context, tx *sql.Tx, r *statusResult) (err 
 		if err := rows.Scan(&member.Name, &member.Kind, &member.State, &member.Group, &member.SessionID,
 			&work.Title, &work.State, &worktree.Path, &worktree.Reason, &member.Uncommitted, &member.AddedBy,
 			&runtime, &worktree.worktreeID, &member.Activity, &member.OperatorStopped, &member.blockedText,
-			&member.pending, &member.providerError, &member.addStartedMS, &member.lastTurnAt,
+			&member.blockedSeq, &member.blockedAt, &member.pending, &member.providerError,
+			&member.addStartedMS, &member.lastTurnAt,
 			&member.briefSeq, &member.branch, &member.reportedAhead, &member.lastMessageSeq, &member.lastMessage,
 			&member.retiredAt, &ownsWorktree); err != nil {
 			return err

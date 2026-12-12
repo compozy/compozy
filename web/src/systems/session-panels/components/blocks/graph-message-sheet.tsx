@@ -3,29 +3,34 @@ import { ArrowRight, ArrowUpRight, X } from "@compozy/ui/icons";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { feedItemNumber } from "../../lib/panel-feed";
 import { panelKeyedEntries } from "../../lib/panel-keys";
-import type { PanelBlock } from "../../types";
+import type { PanelBlock, PanelNode } from "../../types";
+import { ActivityMember } from "./graph-member";
 import { PanelFeedItemRow } from "./feed-item-row";
 import { PanelMemberAvatar } from "./panel-member-avatar";
 
-function Participant({ name }: { name: string }) {
+function Participant({ name, nodes }: { name: string; nodes: readonly PanelNode[] }) {
   return (
-    <>
+    <ActivityMember member={nodes.find(node => node.id === name)}>
       <PanelMemberAvatar name={name} size={18} />
       <span className="max-w-28 truncate font-medium text-fg-strong" title={name}>
         {name}
       </span>
-    </>
+    </ActivityMember>
   );
 }
 
 export function GraphMessageSheet({
+  nodes,
   feed,
   mentionCount,
+  partial,
   onClose,
   onName,
 }: {
+  nodes: readonly PanelNode[];
   feed: PanelBlock;
   mentionCount: number;
+  partial: boolean;
   onClose: () => void;
   onName: (name: string) => void;
 }) {
@@ -53,13 +58,13 @@ export function GraphMessageSheet({
       className="flex min-h-0 flex-col border-t border-line bg-canvas"
       data-slot="panel-graph-message-sheet"
     >
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line-soft bg-canvas-soft px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-micro">
-          {from ? <Participant name={from} /> : null}
+      <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-1 border-b border-line-soft bg-canvas-soft px-2 py-1.5">
+        <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-1.5 text-meta">
+          {from ? <Participant name={from} nodes={nodes} /> : null}
           {to ? (
             <>
-              <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-subtle" />
-              <Participant name={to} />
+              <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-brand-strong" />
+              <Participant name={to} nodes={nodes} />
             </>
           ) : null}
           <span aria-hidden="true" className="text-subtle">
@@ -67,6 +72,7 @@ export function GraphMessageSheet({
           </span>
           <span className="shrink-0 text-muted-foreground tabular-nums">
             {mentionCount.toLocaleString()} {mentionCount === 1 ? "mention" : "mentions"}
+            {partial && !to ? " in this window" : null}
           </span>
         </div>
         {openMessages ? (

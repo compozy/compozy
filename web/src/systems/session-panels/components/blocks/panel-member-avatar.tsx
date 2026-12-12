@@ -8,7 +8,7 @@ export function PanelMemberAvatar({ name, size = 20 }: { name: string; size?: nu
     <AgentMark
       appearance={{ avatar: "generated", seed: name }}
       label={name}
-      quietIdle
+      state="unknown"
       size={size}
     />
   );

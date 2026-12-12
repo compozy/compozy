@@ -1,7 +1,8 @@
 import dagre from "@dagrejs/dagre";
-import type { Edge, Node } from "@xyflow/react";
+import { MarkerType, type Edge, type Node } from "@xyflow/react";
 
 import type { PanelBlock, PanelEdge, PanelNode } from "../types";
+import { panelGraphLinkKey, panelGraphLinks, type PanelGraphLink } from "./panel-graph-links";
 
 /** Above this many nodes the graph uses the compact layout (US-023 EC-2, UT-049). */
 export const PANEL_GRAPH_COMPACT_THRESHOLD = 16;
@@ -17,14 +18,6 @@ const GEOMETRY = {
 
 export type PanelGraphDensity = keyof typeof GEOMETRY;
 
-/** One edge of the block with its stable key (`from→to`); repeated pairs add their weights. */
-export interface PanelGraphLink {
-  key: string;
-  from: string;
-  to: string;
-  weight: number;
-}
-
 export interface PanelGraphNodeData extends Record<string, unknown> {
   node: PanelNode;
   density: PanelGraphDensity;
@@ -32,10 +25,15 @@ export interface PanelGraphNodeData extends Record<string, unknown> {
   selected: boolean;
   /** An avatar-only node shows its name while hovered or selected. */
   showName: boolean;
+  radial: boolean;
+  labelAbove: boolean;
 }
 
 export interface PanelGraphEdgeData extends Record<string, unknown> {
   link: PanelGraphLink;
+  radial: boolean;
+  showWeight: boolean;
+  stroke: string;
   dimmed: boolean;
   selected: boolean;
 }
@@ -53,31 +51,6 @@ export interface PanelGraphLayout {
   compact: boolean;
   density: PanelGraphDensity;
   height: number;
-}
-
-export function panelGraphLinkKey(from: string, to: string): string {
-  return `${from}→${to}`;
-}
-
-/**
- * The block's edges between known nodes, one per ordered pair, sorted by key. The canvas and the
- * table alternative both read this list, so they always show the same counts (UT-049).
- */
-export function panelGraphLinks(
-  nodes: readonly PanelNode[],
-  edges: readonly PanelEdge[]
-): PanelGraphLink[] {
-  const known = new Set(nodes.map(node => node.id));
-  const byKey = new Map<string, PanelGraphLink>();
-  for (const edge of edges) {
-    if (!known.has(edge.from) || !known.has(edge.to)) continue;
-    const key = panelGraphLinkKey(edge.from, edge.to);
-    const weight = Number.isFinite(edge.weight) ? edge.weight : 0;
-    const current = byKey.get(key);
-    if (current) current.weight += weight;
-    else byKey.set(key, { key, from: edge.from, to: edge.to, weight });
-  }
-  return [...byKey.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
 
 function byId(a: PanelNode, b: PanelNode): number {
@@ -142,6 +115,7 @@ function neighborhood(focusId: string | null, links: readonly PanelGraphLink[]) 
 export interface PanelGraphPlacement {
   links: PanelGraphLink[];
   density: PanelGraphDensity;
+  radial: boolean;
   places: ReadonlyMap<string, { x: number; y: number }>;
   height: number;
 }
@@ -150,12 +124,23 @@ export interface PanelGraphPlacement {
 export function placePanelGraph(
   nodes: readonly PanelNode[],
   edges: readonly PanelEdge[],
-  density: PanelGraphDensity = nodes.length > PANEL_GRAPH_COMPACT_THRESHOLD ? "compact" : "regular"
+  density: PanelGraphDensity = nodes.length > PANEL_GRAPH_COMPACT_THRESHOLD ? "compact" : "regular",
+  activity = false
 ): PanelGraphPlacement {
   const links = panelGraphLinks(nodes, edges);
+  const places = new Map<string, { x: number; y: number }>();
+  // A small conversation is cyclic. Stable roster positions leave the middle free for replies.
+  if (activity && nodes.length >= 2 && nodes.length <= PANEL_GRAPH_COMPACT_THRESHOLD) {
+    const pair = nodes.length === 2;
+    const radius = nodes.length > 6 ? 116 : 93;
+    nodes.forEach((node, index) => {
+      const angle = Math.PI * ((2 * index) / nodes.length - (pair ? 1 : 0.5));
+      places.set(node.id, { x: Math.cos(angle) * 118, y: pair ? 0 : Math.sin(angle) * radius });
+    });
+    return { links, density, places, height: pair ? 170 : 2 * radius + 96, radial: true };
+  }
   const geometry = GEOMETRY[density];
   const laid = positions(nodes, links, density);
-  const places = new Map<string, { x: number; y: number }>();
   nodes.forEach((node, index) => {
     const point = laid.at(node.id);
     places.set(node.id, {
@@ -163,7 +148,7 @@ export function placePanelGraph(
       y: point ? point.y - geometry.height / 2 : index * (geometry.height + geometry.ranksep),
     });
   });
-  return { links, density, places, height: Math.round(laid.height) };
+  return { links, density, places, height: Math.round(laid.height), radial: false };
 }
 
 /**
@@ -175,7 +160,8 @@ export function layoutPanelGraph(
   placement: PanelGraphPlacement,
   selection: PanelGraphSelection
 ): PanelGraphLayout {
-  const { links, density } = placement;
+  const { links, density, radial } = placement;
+  const titles = new Map(nodes.map(node => [node.id, node.title]));
   const focus = neighborhood(selection.hoveredNodeId ?? selection.nodeId, links);
   const selectedLink = links.find(link => link.key === selection.edgeKey) ?? null;
 
@@ -187,32 +173,65 @@ export function layoutPanelGraph(
     return {
       id: node.id,
       type: "panelNode",
+      ariaRole: "button",
+      ariaLabel: node.title,
+      className: "focus-visible:shadow-focus-ring!",
+      domAttributes: { "aria-pressed": selected },
+      zIndex: selection.hoveredNodeId === node.id || selected ? 2 : 1,
       position: placement.places.get(node.id) ?? { x: 0, y: 0 },
       data: {
         node,
         density,
         dimmed,
         selected,
-        showName: density !== "avatar" || selected || selection.hoveredNodeId === node.id,
+        radial,
+        labelAbove: (placement.places.get(node.id)?.y ?? 0) < -1,
+        showName:
+          (radial ? nodes.length <= 7 : density !== "avatar") ||
+          selected ||
+          selection.hoveredNodeId === node.id,
       },
       draggable: false,
       connectable: false,
     };
   });
 
-  const flowEdges = links.map((link): Edge<PanelGraphEdgeData> => ({
-    id: link.key,
-    source: link.from,
-    target: link.to,
-    type: "panelEdge",
-    data: {
-      link,
-      dimmed: focus
-        ? !focus.linkKeys.has(link.key)
-        : selectedLink !== null && selectedLink.key !== link.key,
-      selected: selectedLink?.key === link.key,
-    },
-  }));
+  const flowEdges = links.map((link): Edge<PanelGraphEdgeData> => {
+    const selected = selectedLink?.key === link.key;
+    const dimmed = focus ? !focus.linkKeys.has(link.key) : selectedLink !== null && !selected;
+    const stroke =
+      selected || (focus && !dimmed)
+        ? "var(--color-brand-strong)"
+        : dimmed
+          ? "var(--color-line)"
+          : "var(--color-subtle)";
+    return {
+      id: link.key,
+      source: link.from,
+      target: link.to,
+      type: "panelEdge",
+      ariaRole: "button",
+      ariaLabel: `${titles.get(link.from)} to ${titles.get(link.to)}, ${link.weight}`,
+      className: "focus-visible:[&>path:first-child]:stroke-ring!",
+      domAttributes: { "aria-pressed": selected },
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        markerUnits: "userSpaceOnUse",
+        width: 10,
+        height: 10,
+        color: stroke,
+      },
+      data: {
+        link,
+        radial,
+        dimmed,
+        selected,
+        stroke,
+        showWeight:
+          selected || (!dimmed && (focus !== null || (links.length <= 6 && link.weight > 1))),
+      },
+    };
+  });
 
   return {
     nodes: flowNodes,
