@@ -4,18 +4,21 @@ import (
 	"context"
 	"crypto/sha256"
 	"log/slog"
+	"reflect"
+	"slices"
 	"sync/atomic"
 
 	"github.com/compozy/compozy/internal/redact"
 )
 
 type redactingHandler struct {
-	next   slog.Handler
-	engine *redact.Engine
-	parent *redactingHandler
-	attrs  []slog.Attr
-	group  string
-	bound  atomic.Pointer[boundLogHandler]
+	next     slog.Handler
+	engine   *redact.Engine
+	parent   *redactingHandler
+	attrs    []slog.Attr
+	original slog.Handler
+	group    string
+	bound    atomic.Pointer[boundLogHandler]
 }
 
 // A bound handler may preformat attributes permanently. Keep the registration
@@ -54,8 +57,15 @@ func (h *redactingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	// callbacks) as a record would. Keep private copies for future rebinds.
 	fingerprint := redact.SecretFingerprint()
 	bound := h.engine.RedactLogAttrs(attrs)
-	child := &redactingHandler{next: h.next, parent: h, engine: h.engine, attrs: snapshotLogAttrs(bound)}
-	child.bound.Store(&boundLogHandler{fingerprint: fingerprint, handler: h.handler().WithAttrs(bound)})
+	snapshot, encoded := snapshotLogAttrs(bound, h.next)
+	child := &redactingHandler{next: h.next, parent: h, engine: h.engine, attrs: snapshot}
+	handler := h.handler().WithAttrs(bound)
+	// A parent may already be masking a value at this point. Reusing that
+	// rendering after deregistration would keep the parent's value hidden.
+	if encoded && h.bindingUnchanged() {
+		child.original = handler
+	}
+	child.bound.Store(&boundLogHandler{fingerprint: fingerprint, handler: handler})
 	return child
 }
 
@@ -74,14 +84,40 @@ func (h *redactingHandler) handler() slog.Handler {
 	if cached := h.bound.Load(); cached != nil && cached.fingerprint == fingerprint {
 		return cached.handler
 	}
-	next := h.parent.handler()
-	if h.group != "" {
-		next = next.WithGroup(h.group)
-	} else {
-		next = next.WithAttrs(h.engine.RedactLogAttrs(h.attrs))
+	next := h.original
+	if next == nil || !h.bindingUnchanged() {
+		next = h.parent.handler()
+		if h.group != "" {
+			next = next.WithGroup(h.group)
+		} else {
+			next = next.WithAttrs(h.engine.RedactLogAttrs(h.attrs))
+		}
 	}
 	h.bound.Store(&boundLogHandler{fingerprint: fingerprint, handler: next})
 	return next
+}
+
+// Reuse an opaque value's original ReplaceAttr output whenever the new policy
+// leaves this binding and every enclosing group and attribute unchanged.
+func (h *redactingHandler) bindingUnchanged() bool {
+	for level := h; level.parent != nil; level = level.parent {
+		for _, attr := range level.attrs {
+			if !sameLogAttr(attr, h.engine.RedactLogAttr(attr)) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func sameLogAttr(a, b slog.Attr) bool {
+	if a.Key != b.Key || a.Value.Kind() != b.Value.Kind() {
+		return false
+	}
+	if a.Value.Kind() == slog.KindGroup {
+		return slices.EqualFunc(a.Value.Group(), b.Value.Group(), sameLogAttr)
+	}
+	return reflect.DeepEqual(a.Value.Any(), b.Value.Any())
 }
 
 var _ slog.Handler = (*redactingHandler)(nil)

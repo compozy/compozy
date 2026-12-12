@@ -235,6 +235,19 @@ func TestMirrorToStderrHelpers(t *testing.T) {
 	})
 }
 
+type privateLogValue struct {
+	data []byte
+}
+
+func (v *privateLogValue) MarshalJSON() ([]byte, error) { return json.Marshal(string(v.data)) }
+func (v *privateLogValue) MarshalText() ([]byte, error) { return v.data, nil }
+
+type panickingLogValue struct {
+	data []byte
+}
+
+func (v *panickingLogValue) MarshalJSON() ([]byte, error) { panic(string(v.data)) }
+
 func TestRedactingHandler(t *testing.T) {
 	t.Run("Should freeze text-handler fields and recheck their original values after registration", func(t *testing.T) {
 		t.Parallel()
@@ -293,6 +306,114 @@ func TestRedactingHandler(t *testing.T) {
 			}
 			if got.Extra != 123 || got.Values["123"] != "4/7" {
 				t.Fatalf("record %d observed a later mutation: %+v", i, got)
+			}
+		}
+	})
+
+	t.Run("Should freeze private marshaler storage and map keys through JSON rebinds", func(t *testing.T) {
+		t.Parallel()
+		const original = "runtime-opaque-payload-material"
+		var output bytes.Buffer
+		extra := &privateLogValue{data: []byte("opaque-value")}
+		key := &privateLogValue{data: []byte("opaque-key")}
+		payload := &privateLogValue{data: []byte(original)}
+		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).
+			With(slog.Group("scope", slog.Any("extra", extra), slog.Any("keys", map[*privateLogValue]int{key: 7}),
+				slog.Any("payload", payload)))
+		extra.data[0], key.data[0], payload.data[0] = 'x', 'x', 'x'
+		log.Info("before")
+		t.Cleanup(redact.RegisterDynamicSecret("runtime-unrelated-opaque-material"))
+		log.Info("unrelated")
+		unregister := redact.RegisterDynamicSecret(original)
+		t.Cleanup(unregister)
+		log.Info("registered")
+		unregister()
+		log.Info("after")
+
+		decoder := json.NewDecoder(&output)
+		for i, want := range []string{original, original, redact.Marker, original} {
+			var got struct {
+				Scope struct {
+					Extra   string
+					Keys    map[string]int
+					Payload string
+				}
+			}
+			if err := decoder.Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Scope.Extra != "opaque-value" || got.Scope.Keys["opaque-key"] != 7 || got.Scope.Payload != want {
+				t.Fatalf("record %d lost its bound value, key or redaction: %+v", i, got)
+			}
+		}
+	})
+
+	t.Run("Should contain a marshaler panic when freezing a binding", func(t *testing.T) {
+		t.Parallel()
+		var output bytes.Buffer
+		const original = "runtime-opaque-panic-rebind"
+		value := &panickingLogValue{data: []byte("broken marshaler")}
+		log := WithRedaction(slog.New(slog.NewJSONHandler(&output, nil))).With("extra", value, "path", original)
+		value.data[0] = 'x'
+		log.Info("before")
+		t.Cleanup(redact.RegisterDynamicSecret(original))
+		log.Info("after")
+
+		decoder := json.NewDecoder(&output)
+		for _, want := range []string{original, redact.Marker} {
+			var got struct{ Extra, Path string }
+			if err := decoder.Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got.Extra, "broken marshaler") || got.Path != want {
+				t.Fatalf("lost bound failure or redaction: %+v", got)
+			}
+		}
+	})
+
+	t.Run("Should retain an opaque ReplaceAttr result when a registration changes no fields", func(t *testing.T) {
+		t.Parallel()
+		var output bytes.Buffer
+		handler := slog.NewJSONHandler(&output, &slog.HandlerOptions{
+			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+				if value, ok := attr.Value.Any().(*privateLogValue); ok {
+					return slog.String(attr.Key, "formatted-"+string(value.data))
+				}
+				return attr
+			},
+		})
+		value := &privateLogValue{data: []byte("bound")}
+		log := WithRedaction(slog.New(handler)).WithGroup("scope").With("extra", value)
+		value.data[0] = 'x'
+		t.Cleanup(redact.RegisterDynamicSecret("runtime-opaque-replace-material"))
+		log.Info("after")
+		if !strings.Contains(output.String(), `"scope":{"extra":"formatted-bound"}`) {
+			t.Fatalf("lost the original ReplaceAttr result: %s", output.String())
+		}
+	})
+
+	t.Run("Should refresh a masked parent without reading a later mutation from a text child", func(t *testing.T) {
+		t.Parallel()
+		const original = "runtime-opaque-parent-material"
+		var output bytes.Buffer
+		parent := WithRedaction(slog.New(slog.NewTextHandler(&output, nil))).With("path", original)
+		unregister := redact.RegisterDynamicSecret(original)
+		t.Cleanup(unregister)
+		value := &privateLogValue{data: []byte("original")}
+		child := parent.WithGroup("scope").With("extra", value)
+		value.data[0] = 'x'
+		child.Info("registered")
+		unregister()
+		child.Info("after")
+
+		lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+		if len(lines) != 2 || !strings.Contains(lines[0], "path="+redact.Marker) ||
+			!strings.Contains(lines[1], "path="+original) {
+			t.Fatalf("parent did not track registration changes: %s", output.String())
+		}
+		for _, line := range lines {
+			if !strings.Contains(line, "scope.extra=original") {
+				t.Fatalf("lost the bound text representation: %s", line)
 			}
 		}
 	})

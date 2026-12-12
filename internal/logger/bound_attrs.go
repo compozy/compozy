@@ -3,40 +3,119 @@ package logger
 import (
 	"bytes"
 	"encoding"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"reflect"
 	"slices"
+	"time"
 )
 
 // WithAttrs transfers ownership of its slice to the sink. Keep independent
 // group slices and values for later changes to the redaction policy.
-func snapshotLogAttrs(attrs []slog.Attr) []slog.Attr {
+func snapshotLogAttrs(attrs []slog.Attr, sink slog.Handler) ([]slog.Attr, bool) {
 	snapshot := slices.Clone(attrs)
+	var encoded bool
 	for i := range snapshot {
 		v := &snapshot[i].Value
 		switch v.Kind() {
 		case slog.KindGroup:
-			*v = slog.GroupValue(snapshotLogAttrs(v.Group())...)
+			group, frozen := snapshotLogAttrs(v.Group(), sink)
+			*v = slog.GroupValue(group...)
+			encoded = encoded || frozen
 		case slog.KindAny:
-			if x := v.Any(); x != nil {
-				*v = slog.AnyValue(copyLogValue(reflect.ValueOf(x), make(map[logReference]reflect.Value)).Interface())
+			x := v.Any()
+			if x == nil {
+				continue
 			}
+			copier := logValueCopier{seen: make(map[logReference]reflect.Value)}
+			value := copier.copyValue(reflect.ValueOf(x))
+			if copier.opaque {
+				if frozen, ok := freezeLogValue(sink, x); ok {
+					*v = frozen
+					encoded = true
+					continue
+				}
+			}
+			*v = slog.AnyValue(value.Interface())
 		}
 	}
-	return snapshot
+	return snapshot, encoded
 }
 
-// Reflection is confined to binding arbitrary slog.Any values. Serializing
-// them here would change what a downstream ReplaceAttr or text sink sees.
-// Remember visited containers so shared or cyclic data is copied just once.
+// Preserve both the structured value for redaction and the sink's presentation.
+// A private slice or pointer cannot be detached through reflection. Retaining
+// the shallow copy would let a later secret registration observe caller writes.
+type frozenLogValue struct {
+	raw  []byte
+	text []byte
+}
+
+func (v frozenLogValue) MarshalJSON() ([]byte, error) { return v.raw, nil }
+func (v frozenLogValue) MarshalText() ([]byte, error) { return v.text, nil }
+
+func freezeLogValue(sink slog.Handler, x any) (value slog.Value, encoded bool) {
+	var frozen frozenLogValue
+	// Match slog's panic boundary for caller-supplied marshalers. A JSON
+	// failure must not discard an already captured text representation.
+	defer func() {
+		if failure := recover(); failure != nil {
+			value = slog.StringValue(fmt.Sprintf("!PANIC: %v", failure))
+			if frozen.text != nil {
+				value = slog.StringValue(string(frozen.text))
+			}
+			encoded = true
+		}
+	}()
+	switch sink.(type) {
+	case *slog.JSONHandler:
+		if err, ok := x.(error); ok {
+			if _, marshals := x.(json.Marshaler); !marshals {
+				return slog.StringValue(fmt.Sprint(err)), true
+			}
+		}
+	case *slog.TextHandler:
+		if m, ok := x.(encoding.TextMarshaler); ok {
+			text, err := m.MarshalText()
+			if err != nil {
+				return slog.StringValue("!ERROR:" + err.Error()), true
+			}
+			frozen.text = bytes.Clone(text)
+		} else {
+			frozen.text = []byte(fmt.Sprint(x))
+		}
+	default:
+		// An injected handler may attach its own semantics to concrete types.
+		return slog.Value{}, false
+	}
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(x); err != nil {
+		if _, ok := sink.(*slog.TextHandler); ok {
+			return slog.StringValue(string(frozen.text)), true
+		}
+		return slog.StringValue("!ERROR:" + err.Error()), true
+	}
+	frozen.raw = bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})
+	return slog.AnyValue(frozen), true
+}
+
+// Keep concrete types for ReplaceAttr wherever the backing storage can be
+// copied. Remember shared or cyclic containers throughout the entire value.
+type logValueCopier struct {
+	seen   map[logReference]reflect.Value
+	opaque bool
+}
+
 type logReference struct {
 	typ    reflect.Type
 	ptr    uintptr
 	length int
 }
 
-func copyLogValue(v reflect.Value, seen map[logReference]reflect.Value) reflect.Value {
+func (c *logValueCopier) copyValue(v reflect.Value) reflect.Value {
 	switch v.Kind() {
 	case reflect.Map, reflect.Pointer, reflect.Slice:
 		if v.IsNil() {
@@ -46,23 +125,25 @@ func copyLogValue(v reflect.Value, seen map[logReference]reflect.Value) reflect.
 		if v.Kind() == reflect.Slice {
 			ref.length = v.Len()
 		}
-		if existing, ok := seen[ref]; ok {
+		if existing, ok := c.seen[ref]; ok {
 			return existing
 		}
-		return copyLogReference(v, ref, seen)
+		return c.copyReference(v, ref)
 	case reflect.Interface:
 		if !v.IsNil() {
-			return copyLogValue(v.Elem(), seen)
+			return c.copyValue(v.Elem())
 		}
 	case reflect.Struct, reflect.Array:
 		out := reflect.New(v.Type()).Elem()
 		out.Set(v)
 		if v.Kind() == reflect.Array {
-			copyLogElements(out, v, seen)
+			c.copyElements(out, v)
 			return out
 		}
 		// Copy private backing storage through its owner without changing the type seen by ReplaceAttr.
 		switch value := out.Addr().Interface().(type) {
+		case *time.Time:
+			return out
 		case *big.Int:
 			return reflect.ValueOf(new(big.Int).Set(value)).Elem()
 		case *big.Rat:
@@ -74,7 +155,9 @@ func copyLogValue(v reflect.Value, seen map[logReference]reflect.Value) reflect.
 		}
 		for i := range v.NumField() {
 			if out.Field(i).CanSet() {
-				out.Field(i).Set(copyLogValue(v.Field(i), seen))
+				out.Field(i).Set(c.copyValue(v.Field(i)))
+			} else if mutableLogField(v.Field(i).Type()) {
+				c.opaque = true
 			}
 		}
 		return out
@@ -82,40 +165,62 @@ func copyLogValue(v reflect.Value, seen map[logReference]reflect.Value) reflect.
 	return v
 }
 
-func copyLogReference(v reflect.Value, ref logReference, seen map[logReference]reflect.Value) reflect.Value {
+func mutableLogField(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Array:
+		return mutableLogField(t.Elem())
+	case reflect.Struct:
+		for i := range t.NumField() {
+			if mutableLogField(t.Field(i).Type) {
+				return true
+			}
+		}
+	case reflect.Map,
+		reflect.Pointer,
+		reflect.Slice,
+		reflect.Interface,
+		reflect.Func,
+		reflect.Chan,
+		reflect.UnsafePointer:
+		return true
+	}
+	return false
+}
+
+func (c *logValueCopier) copyReference(v reflect.Value, ref logReference) reflect.Value {
 	switch v.Kind() {
 	case reflect.Map:
 		out := reflect.MakeMapWithSize(v.Type(), v.Len())
-		seen[ref] = out
+		c.seen[ref] = out
 		// Freeze mutable JSON key text without changing ordinary pointer-key identity.
 		copyKeys := v.Type().Key().Implements(reflect.TypeFor[encoding.TextMarshaler]())
 		for it := v.MapRange(); it.Next(); {
 			key := it.Key()
 			if copyKeys {
-				key = copyLogValue(key, seen)
+				key = c.copyValue(key)
 			}
-			out.SetMapIndex(key, copyLogValue(it.Value(), seen))
+			out.SetMapIndex(key, c.copyValue(it.Value()))
 		}
 		return out
 	case reflect.Slice:
 		out := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		seen[ref] = out
-		copyLogElements(out, v, seen)
+		c.seen[ref] = out
+		c.copyElements(out, v)
 		return out
 	default:
 		out := reflect.New(v.Type().Elem()).Convert(v.Type())
-		seen[ref] = out
-		out.Elem().Set(copyLogValue(v.Elem(), seen))
+		c.seen[ref] = out
+		out.Elem().Set(c.copyValue(v.Elem()))
 		return out
 	}
 }
 
-func copyLogElements(out, v reflect.Value, seen map[logReference]reflect.Value) {
+func (c *logValueCopier) copyElements(out, v reflect.Value) {
 	if v.Type().Elem().Kind() == reflect.Uint8 {
 		reflect.Copy(out, v)
 		return
 	}
 	for i := range v.Len() {
-		out.Index(i).Set(copyLogValue(v.Index(i), seen))
+		out.Index(i).Set(c.copyValue(v.Index(i)))
 	}
 }
