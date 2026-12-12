@@ -107,3 +107,9 @@ the sender and press Enter to open the source session. Check a long title from
 another workspace on received, sent and reply cards. The title may truncate,
 but its link, workspace, outcome and time must remain distinct. Widen the pane
 and check that the header returns to one line when the items fit.
+
+In the same narrow pane, compare a normal sent message with a failed send.
+Keep the normal preview on one line. Read the complete failure and recovery
+instruction without hovering or scrolling horizontally. A long session ID
+wraps within the card. In a right-to-left transcript, the English error still
+reads left to right. Check that the target link and time remain usable.
