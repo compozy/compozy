@@ -1,7 +1,6 @@
 import { toast } from "@compozy/ui";
 
 export type SessionCopyKind =
-  | "Edit"
   | "Session ID"
   | "Session IDs"
   | "Title"
@@ -15,7 +14,6 @@ export type SessionCopyKind =
   | "IDs";
 
 const COPY_NOUN: Record<SessionCopyKind, string> = {
-  Edit: "edit",
   "Session ID": "session ID",
   "Session IDs": "session IDs",
   Title: "title",
@@ -29,32 +27,20 @@ const COPY_NOUN: Record<SessionCopyKind, string> = {
   IDs: "IDs",
 };
 
-/** Keep an interrupted annotation available without touching the composer or clipboard. */
-export function offerQueuedEditCopy(reason: string, annotation: string, canCopy?: () => boolean) {
-  return toast.error(reason, {
-    action: {
-      label: "Copy edit",
-      onClick: () => {
-        if (!canCopy || canCopy()) void copySessionText(annotation, "Edit");
-      },
-    },
-    closeButton: true,
-    duration: Number.POSITIVE_INFINITY,
-  });
+/** Clipboard access itself can throw, and some hosts expose no clipboard. */
+export async function tryCopySessionText(value: string): Promise<boolean> {
+  try {
+    const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+    if (!clipboard || typeof clipboard.writeText !== "function") return false;
+    await clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Use the same clipboard and toast policy for session actions. */
 export async function copySessionText(value: string, kind: SessionCopyKind): Promise<void> {
-  const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
-  const failure = `Couldn't copy the ${COPY_NOUN[kind]}`;
-  if (!clipboard || typeof clipboard.writeText !== "function") {
-    toast.error(failure);
-    return;
-  }
-  try {
-    await clipboard.writeText(value);
-    toast.success(`${kind} copied`);
-  } catch {
-    toast.error(failure);
-  }
+  if (await tryCopySessionText(value)) toast.success(`${kind} copied`);
+  else toast.error(`Couldn't copy the ${COPY_NOUN[kind]}`);
 }

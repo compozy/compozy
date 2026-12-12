@@ -7356,6 +7356,7 @@ describe("SessionThread composer running semantics", () => {
   async function startQueueEdit() {
     const user = userEvent.setup();
     const save = createDeferred<void>();
+    vi.mocked(toast.success).mockClear();
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     onTestFinished(() => write.mockRestore());
     const quote = buildTerminalQuote({
@@ -7431,6 +7432,100 @@ describe("SessionThread composer running semantics", () => {
     ["cleared", "This message is no longer in the queue."],
     ["dispatching", "This message is already sending."],
   ];
+
+  // The toast action closes as soon as it is clicked. A retry needs a new action.
+  function copyEditAction(index: number) {
+    const action = vi.mocked(toast.error).mock.calls[index]?.[1]?.action;
+    if (!action || action.label !== "Copy edit") throw new Error("Missing Copy edit action");
+    return action.onClick;
+  }
+
+  it.each(["unavailable", "denied"])(
+    "Should keep a single explicit retry when the clipboard is %s",
+    async failure => {
+      const { controls, removeEditor, write } = await startQueueEdit();
+      removeEditor("cleared");
+      const first = copyEditAction(0);
+      const descriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      if (failure === "unavailable") {
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      } else {
+        write.mockRejectedValueOnce(new Error("Permission denied"));
+      }
+      try {
+        await act(async () => {
+          first();
+          first();
+        });
+      } finally {
+        if (descriptor) Object.defineProperty(navigator, "clipboard", descriptor);
+        else Reflect.deleteProperty(navigator, "clipboard");
+      }
+      expect(write).toHaveBeenCalledTimes(failure === "unavailable" ? 0 : 1);
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(toast.error).toHaveBeenLastCalledWith("Couldn't copy the edit", expect.anything());
+      const retry = copyEditAction(1);
+      write.mockClear();
+      first();
+      expect(write).not.toHaveBeenCalled();
+      await act(async () => retry());
+      retry();
+      expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure");
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Edit copied");
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(composerText()).toBe("Keep this draft");
+      expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["hidden", "replaced"])(
+    "Should return a rejected clipboard write to its original queue after the pane is %s",
+    async state => {
+      const { controls, save, setPane, view, write } = await startPendingQueueEdit();
+      await act(async () =>
+        save.reject(
+          new SessionApiError("gone", 409, primarySessionFixture.id, { code: "entry_terminal" })
+        )
+      );
+      const copy = createDeferred<void>();
+      write.mockReturnValueOnce(copy.promise);
+      const first = copyEditAction(0);
+      first();
+      expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure");
+      if (state === "hidden") await setPane(false);
+      else view.rerender({ ...controls, sessionId: "sess-other", queuedPrompts: [] });
+      await act(async () => copy.reject(new Error("Permission denied")));
+      first();
+      expect(write).toHaveBeenCalledOnce();
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(toast.success).not.toHaveBeenCalled();
+      if (state === "hidden") await setPane(true);
+      else await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(write).toHaveBeenCalledOnce();
+      await act(async () => copyEditAction(1)());
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(write).toHaveBeenLastCalledWith("Review the failure");
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Edit copied");
+      expect(composerText()).toBe("Keep this draft");
+      expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("Should keep late clipboard success feedback out of a different tab", async () => {
+    const { removeEditor, setPane, write } = await startQueueEdit();
+    const copy = createDeferred<void>();
+    write.mockReturnValueOnce(copy.promise);
+    removeEditor("cleared");
+    copyEditAction(0)();
+    await setPane(false);
+    await act(async () => copy.resolve());
+    await setPane(true);
+    expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
 
   it.each(interruptedQueueCases)(
     "Should offer a changed annotation once when the last row is %s before Save",
@@ -7616,7 +7711,7 @@ describe("SessionThread composer running semantics", () => {
   });
 
   it.each(["refusal", "removal", "recovery"] as const)(
-    "Should retire the copy action from a %s when its pane is hidden",
+    "Should keep an unclaimed %s edit through a hide and retire it on explicit dismissal",
     async source => {
       const { removeEditor, save, setPane, user, write } = await startQueueEdit();
       const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
@@ -7635,19 +7730,89 @@ describe("SessionThread composer running semantics", () => {
         if (source === "recovery") await setPane(true);
       }
       expect(toast.error).toHaveBeenCalledOnce();
-      const action = vi.mocked(toast.error).mock.calls[0]?.[1]?.action;
-      expect(action?.label).toBe("Copy edit");
+      const first = copyEditAction(0);
       await setPane(false);
       expect(dismiss).toHaveBeenCalledWith("origin-edit");
       // A click racing the exit animation must not copy the hidden annotation.
-      action?.onClick();
-      await setPane(true);
-      action?.onClick();
-      expect(write).not.toHaveBeenCalled();
+      first();
       expect(toast.error).toHaveBeenCalledOnce();
+      await setPane(true);
+      // Sonner may deliver the old pane's programmatic dismissal after the return.
+      vi.mocked(toast.error).mock.calls[0]?.[1]?.onDismiss?.();
+      first();
+      expect(write).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      const next = copyEditAction(1);
+      const close = vi.mocked(toast.error).mock.calls[1]?.[1]?.onDismiss;
+      expect(close).toBeDefined();
+      close?.();
+      next();
+      await setPane(false);
+      await setPane(true);
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(write).not.toHaveBeenCalled();
       expect(composerText()).toBe("Keep this draft");
     }
   );
+
+  it("Should restore each outstanding edit once and remember which one was dismissed", async () => {
+    const { controls, removeEditor, setPane, user, view, write } = await startQueueEdit();
+    vi.mocked(toast.error)
+      .mockReturnValueOnce("first")
+      .mockReturnValueOnce("second")
+      .mockReturnValueOnce("first-return")
+      .mockReturnValueOnce("second-return");
+    removeEditor("cleared");
+    view.rerender({
+      ...controls,
+      queuedPrompts: [{ id: "inq-2", owner: null, position: 1, text: "Check" }],
+    });
+    await user.click(await screen.findByTestId("composer-queued-edit"));
+    await user.type(screen.getByTestId("composer-queued-editor"), " the timeout");
+    removeEditor("cleared");
+    await setPane(false);
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    await setPane(true);
+    expect(toast.error).toHaveBeenCalledTimes(4);
+    vi.mocked(toast.error).mock.calls[2]?.[1]?.onDismiss?.();
+    await setPane(false);
+    await setPane(true);
+    expect(toast.error).toHaveBeenCalledTimes(5);
+    expect(write).not.toHaveBeenCalled();
+    await act(async () => copyEditAction(4)());
+    expect(write).toHaveBeenCalledExactlyOnceWith("Check the timeout");
+    await setPane(false);
+    await setPane(true);
+    expect(toast.error).toHaveBeenCalledTimes(5);
+  });
+
+  it("Should retain one failed copy across session switches until the retry succeeds", async () => {
+    const { controls, removeEditor, view, write } = await startQueueEdit();
+    removeEditor("cleared");
+    write.mockRejectedValueOnce(new Error("Permission denied"));
+    await act(async () => copyEditAction(0)());
+    const oldRetry = copyEditAction(1);
+    const home = { ...controls, queuedPrompts: [] };
+    const away = { ...home, sessionId: "sess-other" };
+    await act(async () => view.rerender(away));
+    oldRetry();
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    await act(async () => view.rerender(home, "remote-a"));
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    await act(async () => view.rerender(home));
+    expect(toast.error).toHaveBeenCalledTimes(3);
+    expect(toast.error).toHaveBeenLastCalledWith("Couldn't copy the edit", expect.anything());
+    oldRetry();
+    expect(write).toHaveBeenCalledOnce();
+    await act(async () => copyEditAction(2)());
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write).toHaveBeenLastCalledWith("Review the failure");
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Edit copied");
+    await act(async () => view.rerender(away));
+    await act(async () => view.rerender(home));
+    expect(toast.error).toHaveBeenCalledTimes(3);
+    expect(composerText()).toBe("Keep this draft");
+  });
 
   it("Should retire a retry error on hide and preserve the mounted editor", async () => {
     const { editor, save, setPane } = await startPendingQueueEdit();

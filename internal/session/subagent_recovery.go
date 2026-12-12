@@ -38,13 +38,8 @@ func (s *subagentService) Recover(ctx context.Context) error {
 		return err
 	}
 	s.recoveryResult(ctx, "", "child_activity", s.recoverChildActivity(ctx))
-	s.recoveryResult(ctx, "", "native_results", s.recoverNativeResults(ctx))
-	native, err := s.store.ListUnfinalizedNative(ctx)
-	if err != nil {
+	if err := s.recoverNativeRows(ctx); err != nil {
 		return err
-	}
-	for _, turn := range groupNativeReplayRows(native, true) {
-		s.recoveryResult(ctx, turn[0].ParentTurnID, "native_interrupted", s.recoverNative(ctx, turn))
 	}
 	if err := s.recoverWakes(ctx); err != nil {
 		return err
@@ -201,7 +196,8 @@ func (s *subagentService) inFlight(id string) bool {
 }
 
 // recoverNative settles the unfinalized native rows of one parent turn.
-func (s *subagentService) recoverNative(ctx context.Context, rows []store.SessionSubagent) error {
+func (r *nativeReplay) recoverNative(ctx context.Context, rows []store.SessionSubagent) error {
+	s := r.service
 	parent, turn := rows[0].ParentSessionID, rows[0].ParentTurnID
 	if active, err := s.nativeTurnActive(ctx, parent, turn); err != nil || active {
 		return err
@@ -215,9 +211,8 @@ func (s *subagentService) recoverNative(ctx context.Context, rows []store.Sessio
 		unlock()
 		return err
 	}
-	// Only rows still owned by this turn may be interrupted. The store skips
-	// those settled by the committed tool results and task evidence.
-	current, err := s.applyNativeReplay(ctx, rows, calls)
+	// Interrupt only rows still owned by this turn and unfinished after projection.
+	current, err := r.applyNativeReplay(ctx, rows, calls)
 	for _, row := range current {
 		if err == nil {
 			err = s.finalizeInterruptedNative(ctx, row)
@@ -244,48 +239,16 @@ func (s *subagentService) nativeTurnActive(ctx context.Context, parent, turn str
 	return snap.Active && snap.TurnID == turn, nil
 }
 
-func (s *subagentService) replayNativeResults(ctx context.Context, rows []store.SessionSubagent) error {
+func (r *nativeReplay) replayNativeResults(ctx context.Context, rows []store.SessionSubagent) error {
+	s := r.service
 	calls, err := s.readNativeReplay(ctx, rows, false)
 	if err != nil {
 		return err
 	}
 	unlock := s.lock(rows[0].ParentSessionID)
 	defer unlock()
-	_, err = s.applyNativeReplay(ctx, rows, calls)
+	_, err = r.applyNativeReplay(ctx, rows, calls)
 	return err
-}
-
-// The caller holds the parent lock. A stop or a later run may have changed
-// ownership or settled the row while the transcript was being read.
-func (s *subagentService) applyNativeReplay(
-	ctx context.Context, rows []store.SessionSubagent, calls map[string]*nativeReplayCall,
-) ([]store.SessionSubagent, error) {
-	var replayed []store.SessionSubagent
-	var errs []error
-	for _, row := range rows {
-		call := calls[row.ProviderToolCallID]
-		if store.IsSubagentStatusTerminal(row.Status) && len(call.tasks) == 0 {
-			continue
-		}
-		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
-		if errors.Is(err, store.ErrSubagentNotFound) {
-			continue
-		}
-		if err == nil && !sameNativeReplayRow(&current, &row) {
-			continue
-		}
-		if err == nil {
-			err = s.replayNativeCall(ctx, current, call)
-		}
-		if err != nil {
-			errs = append(errs, fmt.Errorf("session: replay native row %s: %w", row.ID, err))
-			continue
-		}
-		if !store.IsSubagentStatusTerminal(current.Status) {
-			replayed = append(replayed, current)
-		}
-	}
-	return replayed, errors.Join(errs...)
 }
 
 func (s *subagentService) recoverWakes(ctx context.Context) error {
@@ -361,8 +324,9 @@ func (s *subagentService) recoverSentWake(
 		return fmt.Errorf("session: read parent turn for wake %q: %w", wake.WakeMessageID, err)
 	}
 	// Finishing a prompt clears activity before it releases the current turn ID.
-	running := snap.Active && snap.Info != nil && snap.Info.State == StateActive &&
-		turnID != "" && snap.TurnID == turnID
+	// A stopping parent can still commit a successful result before cancellation.
+	running := snap.Active && turnID != "" && snap.TurnID == turnID && snap.Info != nil &&
+		(snap.Info.State == StateActive || snap.Info.State == StateStopping)
 	var completed bool
 	if !running {
 		completed, err = s.runtime.WakeTurnCompleted(ctx, wake.ParentSessionID, turnID)

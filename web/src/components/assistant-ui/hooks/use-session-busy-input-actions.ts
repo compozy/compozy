@@ -1,21 +1,14 @@
-import { createAtom } from "@xstate/store";
-import { useAtom, useSelector, useStore } from "@xstate/store-react";
+import { useSelector, useStore } from "@xstate/store-react";
 import { useAui } from "@assistant-ui/react";
-import { toast, type ToastId } from "@compozy/ui";
-import { use, useLayoutEffect, useRef } from "react";
 
-import { WindowScopeContext } from "@/hooks/use-window-scope";
-import { OsShellContext, type OsDesktopRuntimeStore } from "@/systems/os";
 import { sessionBusyInputLogic } from "./session-busy-input-store";
 import type { SessionComposerSubmission } from "./use-session-composer-state";
 import {
   composeQuotedPrompt,
   describeQueuedPromptRefusal,
   findUnconfirmedSend,
-  offerQueuedEditCopy,
   oppositeSessionBusyInputMode,
   sessionBusyInputRefusalFromError,
-  sessionPromptRecovery,
   splitQuotedPrompt,
   type QueuedPrompt,
   type QueuedPromptEditOutcome,
@@ -47,79 +40,6 @@ interface UseSessionBusyInputActionsOptions {
   draft: SessionBusyInputDraft;
   /** Fires after a queued or steered draft is accepted. */
   onDraftConsumed?: () => void;
-}
-
-type PresentEditNotice = (reason: string, annotation?: string) => (() => void) | undefined;
-const emptyDesktop = createAtom<OsDesktopRuntimeStore | null>(null);
-
-// Another split can have focus, and a hidden tab can still hold a live-data lease.
-function queuePaneShown(state: OsDesktopRuntimeStore | null | undefined, windowId: string | null) {
-  if (!state || windowId === null) return true;
-  const pane = state.windows[windowId];
-  return pane !== undefined && pane.shown && pane.desktopId === state.activeDesktopId;
-}
-
-/** A retained tab can outlive its visibility. Only the visible queue owns global notices. */
-export function useQueuedEditOrigin(sessionKey: string) {
-  const shell = use(OsShellContext);
-  const windowId = use(WindowScopeContext);
-  const projection = shell?.projection ?? emptyDesktop;
-  const visible = useAtom(projection, (state: OsDesktopRuntimeStore | null | undefined) =>
-    queuePaneShown(state, windowId)
-  );
-  const presenter = useRef<PresentEditNotice | null>(null);
-  useLayoutEffect(() => {
-    if (!visible) return;
-    const notices = new Set<ToastId>();
-    const show: PresentEditNotice = (reason, annotation) => {
-      const id =
-        annotation === undefined
-          ? toast.error(reason)
-          : offerQueuedEditCopy(reason, annotation, isCurrent);
-      notices.add(id);
-      // A copy action survives opening another editor in this pane. Retry
-      // errors also retire when the editor closes or the operator retries.
-      if (annotation !== undefined) return;
-      return () => {
-        if (notices.delete(id)) toast.dismiss(id);
-      };
-    };
-    // A delivery or click can race the commit that hides this pane.
-    function isCurrent() {
-      return presenter.current === show && queuePaneShown(projection.get(), windowId);
-    }
-    presenter.current = show;
-    let unsubscribe: (() => void) | undefined;
-    // Let a transient Strict Mode mount retire before claiming a one-shot notice.
-    queueMicrotask(() => {
-      if (presenter.current !== show) return;
-      unsubscribe = sessionPromptRecovery.subscribeQueuedEdits(
-        sessionKey,
-        ({ reason, annotation }) => {
-          if (!isCurrent()) return false;
-          show(reason, annotation);
-          return true;
-        }
-      );
-    });
-    return () => {
-      presenter.current = null;
-      unsubscribe?.();
-      for (const id of notices) toast.dismiss(id);
-      notices.clear();
-    };
-  }, [projection, sessionKey, visible, windowId]);
-  const currentPresenter = () =>
-    queuePaneShown(projection.get(), windowId) ? presenter.current : null;
-  const notify: PresentEditNotice = (reason, annotation) => {
-    const show = currentPresenter();
-    if (show) return show(reason, annotation);
-    if (annotation !== undefined) {
-      sessionPromptRecovery.recoverQueuedEdit({ sessionKey, reason, annotation });
-    }
-    return undefined;
-  };
-  return { currentPresenter, notify };
 }
 
 export function useSessionBusyInputActions({
@@ -201,38 +121,33 @@ export function useSessionBusyInputActions({
    */
   const handleSaveQueuedPromptEdit = async (
     prompt: QueuedPrompt,
-    annotation: string,
-    origin: ReturnType<typeof useQueuedEditOrigin>
+    annotation: string
   ): Promise<QueuedPromptEditOutcome> => {
     if (!onReplaceQueuedPrompt) {
       return { kind: "failed", message: "Couldn't update queued prompt." };
     }
-    const { quote, annotation: original } = splitQuotedPrompt(prompt.text);
+    const { quote } = splitQuotedPrompt(prompt.text);
     const text = annotation.trim();
-    const startedIn = origin.currentPresenter();
     try {
       await onReplaceQueuedPrompt(prompt, composeQuotedPrompt(text, quote));
       return "replaced";
     } catch (error) {
       const reason = describeQueuedPromptRefusal(error, "edit");
-      if (!startedIn || startedIn !== origin.currentPresenter()) {
-        if (text !== original.trim()) {
-          origin.notify(reason ?? "Couldn't update queued prompt.", annotation);
-        }
-        return "refused";
-      }
       const refusal = sessionBusyInputRefusalFromError(error);
       if (refusal?.code === "entry_dispatching") {
-        const current = aui.composer.getState().text;
-        const handedOff = current.trim().length > 0 ? `${current}\n\n${text}` : text;
-        setComposerText(handedOff);
-        store.trigger.submissionRefused({ action: "queue", composerText: handedOff, refusal });
-        return "handed_off";
+        // The strip decides whether this is still the visible editor that started Save.
+        return {
+          kind: "refused",
+          message: reason ?? "This message is already sending.",
+          handOff: () => {
+            const current = aui.composer.getState().text;
+            const handedOff = current.trim().length > 0 ? `${current}\n\n${text}` : text;
+            setComposerText(handedOff);
+            store.trigger.submissionRefused({ action: "queue", composerText: handedOff, refusal });
+          },
+        };
       }
-      if (reason) {
-        origin.notify(reason, text === original.trim() ? undefined : annotation);
-        return "refused";
-      }
+      if (reason) return { kind: "refused", message: reason };
       // Only the strip knows whether the row is still available for retry.
       return {
         kind: "failed",

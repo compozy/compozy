@@ -33,16 +33,10 @@ export interface QueuedPromptOwner {
   id: string | null;
 }
 
-/**
- * How an in-row edit ended: the daemon replaced the entry, the daemon refused
- * because the entry had started dispatching and the text went to the composer
- * as a fresh draft, the entry is no longer editable, or the strip must
- * recover from a transient failure using the latest queue snapshot.
- */
+/** A dispatch refusal can hand the edit to the composer while its origin remains visible. */
 export type QueuedPromptEditOutcome =
   | "replaced"
-  | "handed_off"
-  | "refused"
+  | { kind: "refused"; message: string; handOff?: () => void }
   | { kind: "failed"; message: string | null };
 
 export interface QueuedPrompt {

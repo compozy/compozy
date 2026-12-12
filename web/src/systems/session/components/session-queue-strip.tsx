@@ -1,12 +1,6 @@
 import { Trash2 } from "@compozy/ui/icons";
 import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
-import {
-  useEffectEvent,
-  useLayoutEffect,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 import { Button, Spinner, toast } from "@compozy/ui";
@@ -20,7 +14,7 @@ import {
   type QueuedPrompt,
   type QueuedPromptEditOutcome,
 } from "../lib/queued-prompt";
-import { offerQueuedEditCopy } from "../lib/session-copy";
+import { useQueuedEditNotices, type EditNotice } from "../hooks/use-queued-edit-notices";
 import { splitQuotedPrompt } from "../lib/session-terminal-quote-prompt";
 import type { UnconfirmedSend } from "../lib/session-unconfirmed-send";
 import { SessionQueueEditingRow } from "./session-queue-strip-editor";
@@ -45,8 +39,8 @@ export interface SessionQueueStripProps {
    * cannot offer editing. Resolves with how the edit ended, never rejects.
    */
   onSaveEdit?: (prompt: QueuedPrompt, text: string) => Promise<QueuedPromptEditOutcome>;
-  /** The composer owns notice lifetime across retained tabs and session changes. */
-  onEditNotice?: (reason: string, annotation?: string) => (() => void) | undefined;
+  /** Session and computer identity for interrupted edits across navigation. */
+  sessionKey?: string;
   /** Explicit clear-all; absent when the surface cannot offer it. Resolves once the daemon answered. */
   onClear?: (expectedQueuedIds: string[]) => Promise<unknown>;
   onRetryUnconfirmed?: (id: string) => void;
@@ -55,8 +49,6 @@ export interface SessionQueueStripProps {
   disabled?: boolean;
   className?: string;
 }
-
-type EditNotice = { message: string | null; annotation?: string };
 
 /**
  * The strip is in exactly one of these: idle, editing one row, asking to clear
@@ -293,7 +285,7 @@ export function SessionQueueStrip({
   onSteer,
   onRemove,
   onSaveEdit,
-  onEditNotice,
+  sessionKey,
   onClear,
   onRetryUnconfirmed,
   onDiscardUnconfirmed,
@@ -321,19 +313,7 @@ export function SessionQueueStrip({
   // outcome tells us whether the operator still needs a copy.
   if (mode.kind === "editing" && !mode.saving && !editing) setMode(interruptedEdit(mode, prompts));
   const notice = mode.kind === "idle" ? mode.notice : editing?.notice;
-  const presentNotice = useEffectEvent((reason: string, annotation?: string) => {
-    if (onEditNotice) return onEditNotice(reason, annotation);
-    if (annotation !== undefined) {
-      offerQueuedEditCopy(reason, annotation);
-      return;
-    }
-    const errorId = toast.error(reason);
-    return () => toast.dismiss(errorId);
-  });
-  useLayoutEffect(() => {
-    if (!notice?.message) return;
-    return presentNotice(notice.message, notice.annotation);
-  }, [notice]);
+  const beginSave = useQueuedEditNotices(sessionKey, notice);
   if (prompts.length === 0 && unconfirmedSends.length === 0) return null;
 
   const handleEditRequested = (prompt: QueuedPrompt) => {
@@ -355,11 +335,13 @@ export function SessionQueueStrip({
     const prompt = prompts.find(candidate => candidate.id === editing.id);
     if (!prompt || !canEditQueuedPrompt(prompt)) return;
     setMode({ ...editing, saving: true, notice: undefined });
+    const settle = beginSave(editing.text, editing.original);
     onSaveEdit(prompt, editing.text).then(outcome => {
+      const failure = settle(outcome);
       setMode(current => {
         if (current.kind !== "editing" || current.id !== editing.id) return current;
-        if (typeof outcome === "string") return IDLE;
-        return { ...current, saving: false, notice: outcome };
+        if (!failure) return IDLE;
+        return { ...current, saving: false, notice: failure };
       });
     });
   };

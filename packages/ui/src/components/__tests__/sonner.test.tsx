@@ -1,5 +1,5 @@
-import { act, render, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "../sonner";
 import { toast } from "../sonner-toast";
@@ -40,5 +40,19 @@ describe("Toaster", () => {
       const toastNode = document.querySelector("[data-sonner-toast]");
       expect(toastNode?.querySelector("button")).not.toBeNull();
     });
+  });
+
+  it("Should report explicit dismissal through the shared toast options", async () => {
+    const onDismiss = vi.fn();
+    render(<Toaster position="top-right" />);
+    act(() => {
+      toast.error("Draft recovery available", { duration: Infinity, onDismiss });
+    });
+    const body = await screen.findByText("Draft recovery available");
+    const notice = body.closest<HTMLElement>("[data-sonner-toast]");
+    if (!notice) throw new Error("Expected a toast containing the recovery message");
+    expect(onDismiss).not.toHaveBeenCalled();
+    fireEvent.click(within(notice).getByRole("button", { name: "Close toast" }));
+    expect(onDismiss).toHaveBeenCalledOnce();
   });
 });

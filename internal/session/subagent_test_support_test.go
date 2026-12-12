@@ -716,6 +716,25 @@ func (r *subagentTestRuntime) SettleParent(context.Context, string) error {
 	r.settles++
 	return nil
 }
+
+// A timeout must unwind recovery and release its locks before waiting for the
+// callback. Register this join after the fixture so it runs before teardown.
+func runSubagentLifecycleDuringRead(t *testing.T, callback func() error) {
+	t.Helper()
+	var worker sync.WaitGroup
+	t.Cleanup(worker.Wait)
+	done := make(chan error, 1)
+	worker.Go(func() { done <- callback() })
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("parent lifecycle blocked during recovery read")
+	}
+}
+
 func newSubagentTestService(t *testing.T) (*subagentService, *memorySubagents, *subagentTestRuntime) {
 	t.Helper()
 	db := &memorySubagents{
@@ -945,7 +964,10 @@ func (d *memorySubagents) ListNativeReplayCandidates(
 	return rows[:min(len(rows), limit)], nil
 }
 
-func (d *memorySubagents) ListUnfinalizedNative(context.Context) ([]store.SessionSubagent, error) {
+func (d *memorySubagents) ListUnfinalizedNative(ctx context.Context) ([]store.SessionSubagent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var rows []store.SessionSubagent

@@ -86,17 +86,15 @@ export const QUEUE_STORY_OTHER_ACTOR_ENTRIES: QueueStoryEntry[] = [
   },
 ];
 
-/** The sender sessions the S4 rows name; any other peer id answers 404 (deleted). */
-const QUEUE_STORY_PEERS: Record<string, SessionPayload> = {
-  "sess-7f3a2c11d09e4b58": {
-    ...primarySessionFixture,
-    id: "sess-7f3a2c11d09e4b58",
-    name: "Refactor billing",
-    agent_name: "claude",
-  },
+/** Each scene has one live sender. Other peer IDs answer 404 (deleted). */
+const queueStoryPeer: SessionPayload = {
+  ...primarySessionFixture,
+  id: "sess-7f3a2c11d09e4b58",
+  name: "Refactor billing",
+  agent_name: "claude",
 };
 
-function sessionOrigin(sessionId: string, titleAtSend: string): PromptOriginPayload {
+export function sessionOrigin(sessionId: string, titleAtSend: string): PromptOriginPayload {
   return {
     kind: "session",
     session_id: sessionId,
@@ -265,6 +263,7 @@ export type QueueStoryPromptBehavior =
 
 export interface QueueStorySceneOptions {
   entries: QueueStoryEntry[];
+  peer?: SessionPayload;
   cap?: number;
   transcript?: TranscriptMessage[];
   /** How the prompt route answers a queue/steer/interrupt send from the composer. */
@@ -321,6 +320,7 @@ function queueStoryStreamResponse(transcript: TranscriptMessage[]): Response {
  */
 export function queueStoryHandlers({
   entries: initial,
+  peer = queueStoryPeer,
   cap = QUEUE_STORY_CAP,
   transcript = liveToolTranscript,
   prompt = "queued",
@@ -341,8 +341,7 @@ export function queueStoryHandlers({
       if (params.session_id === queueStorySession.id) {
         return HttpResponse.json({ session: queueStorySession });
       }
-      const peer = QUEUE_STORY_PEERS[String(params.session_id)];
-      return peer
+      return params.session_id === peer.id
         ? HttpResponse.json({ session: peer })
         : HttpResponse.json(
             { error: `Session not found: ${String(params.session_id)}` },

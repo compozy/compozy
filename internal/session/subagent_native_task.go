@@ -63,6 +63,7 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		return false, err
 	}
 	if resumed {
+		s.noteNativeResume(row.ID, nil)
 		call = s.rememberNativeCall(
 			parent,
 			row.ParentTurnID,
@@ -369,9 +370,10 @@ func sameNativeReplayRow(current, listed *store.SessionSubagent) bool {
 }
 
 // A foreground tool result carries the full answer and takes precedence over task summaries.
-func (s *subagentService) replayNativeCall(
+func (r *nativeReplay) replayNativeCall(
 	ctx context.Context, row store.SessionSubagent, call *nativeReplayCall,
 ) error {
+	s := r.service
 	if call.result != nil && !store.IsSubagentStatusTerminal(row.Status) {
 		if _, err := s.finalizeNativeToolResult(ctx, row, *call.result, call.background); err != nil {
 			return err
@@ -397,6 +399,7 @@ func (s *subagentService) replayNativeCall(
 				return err
 			}
 			if changed {
+				s.noteNativeResume(current.ID, r)
 				s.publish(ctx, current)
 			}
 		}
@@ -445,7 +448,8 @@ func groupNativeReplayRows(rows []store.SessionSubagent, perTurn bool) [][]store
 // native rows, including saved resumes with an older result. Candidates are
 // paged with a stable cursor so older recoverable rows are never starved, and
 // each page reads a parent's transcript once for all of its rows.
-func (s *subagentService) recoverNativeResults(ctx context.Context) error {
+func (r *nativeReplay) recoverNativeResults(ctx context.Context) error {
+	s := r.service
 	since := s.now().UTC().Add(-nativeTaskReplayResultSince)
 	var after store.NativeReplayCursor
 	for {
@@ -454,7 +458,7 @@ func (s *subagentService) recoverNativeResults(ctx context.Context) error {
 			return err
 		}
 		for _, turn := range groupNativeReplayRows(rows, false) {
-			err := s.replayNativeResults(ctx, turn)
+			err := r.replayNativeResults(ctx, turn)
 			s.recoveryResult(ctx, turn[0].ParentSessionID, "native_result", err)
 		}
 		if len(rows) < nativeTaskReplayRowPage {

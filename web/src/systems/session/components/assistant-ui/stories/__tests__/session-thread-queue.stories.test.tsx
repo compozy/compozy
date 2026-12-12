@@ -29,10 +29,6 @@ import {
 } from "../session-thread-story-queue";
 import * as stories from "../session-thread-queue.stories";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
-}));
-
 vi.mock("@tanstack/react-router", async importOriginal => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
   return {
@@ -319,7 +315,8 @@ describe("SessionThread queue stories", () => {
       expect(draft).toHaveTextContent("Keep this draft");
     });
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    const notice = vi.spyOn(toast, "error").mockReturnValue("toast");
+    const notice = vi.spyOn(toast, "error");
+    const dismiss = vi.spyOn(toast, "dismiss");
     const release = createDeferred<void>();
     let attempts = 0;
     server.use(
@@ -371,6 +368,11 @@ describe("SessionThread queue stories", () => {
     notice.mock.calls[0]?.[1]?.action?.onClick();
     await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith(edit));
     expect(screen.getByLabelText("Session prompt").textContent).toBe("Keep this draft");
+    const noticeId = notice.mock.results[0]?.value;
+    expect(toast.activeIds()).toContain(noticeId);
+    cleanup();
+    expect(dismiss).toHaveBeenCalledWith(noticeId);
+    expect(toast.activeIds()).not.toContain(noticeId);
   });
 
   it("Should refuse the edit of a dispatching head entry and hand the text to the composer (VC-03)", async () => {

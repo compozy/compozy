@@ -124,6 +124,7 @@ type subagentService struct {
 	progress           map[string]*subagentProgress
 	nativeMisses       map[string]bool
 	nativeKnown        map[string]map[string]nativeCall
+	nativeReplays      map[*nativeReplay]struct{}
 	nativeQueued       map[string]map[string][]NativeSubagentEvent
 	steerTurns         map[string]string
 	wakeRetries        map[string]bool

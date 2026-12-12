@@ -39,7 +39,7 @@ export function SessionQueuedSender({ party, title }: { party: SessionLabel; tit
           size="xs"
           variant="link"
           type="button"
-          className="h-auto min-w-0 justify-start px-0 text-micro text-fg-2"
+          className="h-auto min-w-0 shrink justify-start px-0 text-micro text-fg-2"
           aria-label={`Open ${title}`}
           onClick={event => open(party, { newWindow: event.metaKey || event.ctrlKey })}
         >
