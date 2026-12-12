@@ -100,7 +100,7 @@ export function AccountPendingApprovalsSection({
 
         return (
           <ListingRow
-            className="min-h-14 py-3"
+            className="min-h-14 py-3 wrap-anywhere"
             data-approval-id={approval.id}
             data-approval-state={approval.state}
             interactive={false}
@@ -154,7 +154,7 @@ export function AccountPendingApprovalsSection({
 
             <ListingRow.Trail>
               {isPending ? (
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <Button
                     disabled={!approval.canDecide}
                     onClick={() => onDeny(approval.id)}
@@ -216,7 +216,7 @@ export function AccountPendingApprovalsSection({
                     <ComputerPlatformIcon deviceKind={item.deviceKind} size="xs" tone="muted" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-small-body font-medium text-fg">
+                        <span className="wrap-anywhere text-small-body font-medium text-fg">
                           {item.deviceName}
                         </span>
                         <ArrowRight aria-hidden="true" className="size-3 text-faint" />
@@ -225,7 +225,7 @@ export function AccountPendingApprovalsSection({
                         </span>
                         <DecidedStatusPill state={item.state} />
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-eyebrow text-faint">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-form-hint wrap-anywhere text-subtle">
                         <KeyFingerprint
                           copyable={false}
                           layout="inline"

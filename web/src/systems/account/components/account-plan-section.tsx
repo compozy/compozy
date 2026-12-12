@@ -79,7 +79,7 @@ export function AccountPlanSection({
         return undefined;
       }
       return (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {account.cancelAtPeriodEnd && onUpgrade ? (
             <Button onClick={onUpgrade} size="sm" type="button" variant="default">
               <Sparkles aria-hidden="true" />
@@ -107,7 +107,7 @@ export function AccountPlanSection({
     }
 
     return (
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {account.formerSubscriber && onManageBilling ? (
           <Button
             disabled={isOpeningBillingPortal}
@@ -137,7 +137,7 @@ export function AccountPlanSection({
       description={description}
       title={
         account.plan === "pro" && account.cancelAtPeriodEnd ? (
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <span>Plan</span>
             <Pill size="xs" tone="warning">
               Ending

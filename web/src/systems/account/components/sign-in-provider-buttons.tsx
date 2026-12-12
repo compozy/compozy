@@ -53,7 +53,7 @@ export function SignInProviderButton({
     <Button
       autoFocus={autoFocus}
       className={cn(
-        "w-full justify-center gap-2.5",
+        "h-auto min-h-button-cta-lg w-full justify-center gap-2.5 py-2.5 whitespace-normal",
         !primary &&
           "border-line-strong bg-card text-fg-strong shadow-card hover:bg-surface-2 disabled:border-line-soft disabled:bg-surface-2 disabled:text-subtle disabled:shadow-none",
         className
@@ -94,23 +94,23 @@ export function SignInVerificationCode({
   return (
     <div
       className={cn(
-        "relative flex items-center justify-center rounded-md bg-sunken px-4 py-3.5",
+        "@container/code flex flex-wrap items-center justify-center gap-2 rounded-md bg-sunken px-2.5 py-3.5",
         className
       )}
       data-slot="sign-in-verification-code"
     >
       <span
         className={cn(
-          "font-mono text-display-2xl font-semibold whitespace-nowrap tabular-nums select-all",
+          "font-mono text-metric-value font-semibold tracking-widest tabular-nums select-all @2xs/code:text-display-2xl",
           struck ? "text-subtle line-through" : "text-fg-strong"
         )}
-        style={{ letterSpacing: "0.22em" }}
+        dir="ltr"
       >
         {code}
       </span>
       {copyable ? (
         <CopyIconButton
-          className="absolute right-2 text-subtle hover:text-fg"
+          className="shrink-0 text-subtle hover:text-fg pointer-coarse:size-10"
           copiedLabel="Code copied"
           copiedToastLabel="Code copied"
           copyLabel="Copy verification code"
@@ -156,7 +156,7 @@ export function CloudPageFooter({ onOpenLegalLink, className }: CloudPageFooterP
         <span className="inline-flex items-center gap-2.5" key={link.kind}>
           <span aria-hidden="true">·</span>
           <a
-            className="transition-colors hover:text-fg"
+            className="rounded-xs transition-colors hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
             href={link.href}
             onClick={event => {
               if (onOpenLegalLink) {
