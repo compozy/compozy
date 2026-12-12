@@ -1,7 +1,8 @@
 // Suite: @agent command composer interceptor
 // Invariant: a claimed `@agent:"command"` submission invokes the daemon that owns the session, so
 // an online remote session's command never reaches the local daemon, while local sessions keep the
-// unprefixed path.
+// unprefixed path. An uncertain attempt keeps its admission identity, and a text-only command
+// refuses an attached file instead of leaving it staged.
 // Owning layer: session composer interceptor hook over the real command adapter.
 // Boundary IN: the interceptor hook, ComputerScopeContext and a stubbed fetch.
 // Boundary OUT: composer trigger/render, toast presentation and daemon semantics.
@@ -37,6 +38,19 @@ const receipt = {
 function wrapperFor(ambientComputerId: ComputerId) {
   return ({ children }: { children: ReactNode }) => (
     <ComputerScopeContext value={ambientComputerId}>{children}</ComputerScopeContext>
+  );
+}
+
+function renderInterceptor(computerId?: ComputerId) {
+  return renderHook(
+    () =>
+      useAgentCommandInterceptor({
+        workspaceId: WORKSPACE_ID,
+        sessionId: SESSION_ID,
+        agentName: AGENT_NAME,
+        computerId,
+      }),
+    { wrapper: wrapperFor(LOCAL_COMPUTER_ID) }
   );
 }
 
@@ -113,5 +127,92 @@ describe("useAgentCommandInterceptor", () => {
       method: "POST",
       path: "/c/cmp_ambient/api/workspaces/ws_alpha/sessions/sess-001/commands/deploy/invoke",
     });
+  });
+
+  it("Should refuse a command submission that carries attachments", async () => {
+    const { result } = renderInterceptor();
+
+    let claimed: boolean | undefined;
+    await act(async () => {
+      claimed = await result.current.submit({
+        text: '@opencode:"deploy keep decisions"',
+        attachmentCount: 1,
+      });
+    });
+
+    expect(claimed).toBe(false);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      "Agent commands can't include files. Send the command alone."
+    );
+  });
+
+  it("Should keep the admission identity of an uncertain attempt across a retry", async () => {
+    vi.mocked(globalThis.fetch)
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(receipt), {
+          status: 202,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    const { result } = renderInterceptor();
+
+    await act(async () => {
+      await result.current.submit({
+        text: '@opencode:"deploy keep decisions"',
+        attachmentCount: 0,
+      });
+    });
+    await act(async () => {
+      await result.current.submit({
+        text: '@opencode:"deploy keep decisions"',
+        attachmentCount: 0,
+      });
+    });
+
+    const first = await expectFetchRequest({ method: "POST", callIndex: 0 });
+    const second = await expectFetchRequest({ method: "POST", callIndex: 1 });
+    const firstBody = (await first.clone().json()) as {
+      message_id: string;
+      idempotency_key: string;
+    };
+    const secondBody = (await second.clone().json()) as {
+      message_id: string;
+      idempotency_key: string;
+    };
+    expect(secondBody.message_id).toBe(firstBody.message_id);
+    expect(secondBody.idempotency_key).toBe(firstBody.idempotency_key);
+  });
+
+  it("Should take a new admission identity for a different command", async () => {
+    vi.mocked(globalThis.fetch)
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(receipt), {
+          status: 202,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    const { result } = renderInterceptor();
+
+    await act(async () => {
+      await result.current.submit({
+        text: '@opencode:"deploy keep decisions"',
+        attachmentCount: 0,
+      });
+    });
+    await act(async () => {
+      await result.current.submit({
+        text: '@opencode:"deploy other decisions"',
+        attachmentCount: 0,
+      });
+    });
+
+    const first = await expectFetchRequest({ method: "POST", callIndex: 0 });
+    const second = await expectFetchRequest({ method: "POST", callIndex: 1 });
+    const firstBody = (await first.clone().json()) as { idempotency_key: string };
+    const secondBody = (await second.clone().json()) as { idempotency_key: string };
+    expect(secondBody.idempotency_key).not.toBe(firstBody.idempotency_key);
   });
 });

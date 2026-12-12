@@ -26,7 +26,10 @@ export function parseAgentCommandMessage(text: string): AgentCommandMessage | nu
   const separator = body.search(WHITESPACE_RE);
   const name = separator < 0 ? body : body.slice(0, separator);
   if (!AGENT_COMMAND_NAME_RE.test(name)) return null;
-  const args = separator < 0 ? "" : body.slice(separator + 1).trim();
+  // Only the separator that ends the command name is consumed; the argument
+  // suffix keeps its bytes verbatim, as the `AgentCommandMessage.args` contract
+  // promises.
+  const args = separator < 0 ? "" : body.slice(separator + 1);
   return { agent: match[1]!, name, args };
 }
 

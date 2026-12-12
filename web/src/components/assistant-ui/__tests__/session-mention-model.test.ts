@@ -84,6 +84,14 @@ describe("agent command syntax", () => {
     expect(parseAgentCommandMessage(text)).toBeNull();
   });
 
+  it("Should keep the argument suffix inside the quotes verbatim", () => {
+    expect(parseAgentCommandMessage('@opencode:"deploy   keep decisions  "')).toEqual({
+      agent: "opencode",
+      name: "deploy",
+      args: "  keep decisions  ",
+    });
+  });
+
   it("Should suppress the picker once the command prefix is complete", () => {
     const text = '@opencode:"compact';
     expect(isAgentCommandPrefix(text, 0)).toBe(true);
