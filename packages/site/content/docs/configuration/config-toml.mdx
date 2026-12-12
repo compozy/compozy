@@ -364,7 +364,7 @@ max_replay_bytes = 131072
 max_message_bytes = 16384
 
 [session.surface]
-# Durable A2UI surface events one replay page reads. The read limit and the termination
+# Global-only. Durable A2UI surface events one replay page reads. The read limit and the termination
 # check read the same value, so a replay never stops early nor loops on a full page.
 replay_page_size = 500
 
@@ -1535,6 +1535,9 @@ Invalid values fail config validation with
 
 The read limit and the termination check read the same configured value, so a replay can never stop
 early or loop on a full page.
+
+The bound is daemon-wide: the replay reads the daemon's global value, so a workspace-scope write is
+rejected and a workspace overlay that sets it fails to load.
 
 ## `[session.move]`
 

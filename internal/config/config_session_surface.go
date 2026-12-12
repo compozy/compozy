@@ -5,6 +5,9 @@ import (
 )
 
 // SessionSurfaceConfig bounds the durable surface replay.
+// The bound is global-only: the daemon reads it once from its global
+// configuration into the session manager, so a workspace overlay cannot supply
+// it and a workspace-scope write is rejected.
 type SessionSurfaceConfig struct {
 	// ReplayPageSize is the number of durable surface events one replay page reads.
 	// The replay loop stops on a short page, so the read limit and the termination
@@ -16,6 +19,12 @@ const (
 	minSessionSurfaceReplayPageSize = 10
 	maxSessionSurfaceReplayPageSize = 10000
 )
+
+// sessionSurfaceConfigKey names the section that holds the durable surface replay bounds.
+const sessionSurfaceConfigKey = "surface"
+
+// sessionSurfaceConfigSegments prefixes the daemon-wide surface replay bound paths.
+var sessionSurfaceConfigSegments = []string{sessionConfigKey, sessionSurfaceConfigKey}
 
 // DefaultSessionSurfaceConfig returns the default surface replay bounds.
 func DefaultSessionSurfaceConfig() SessionSurfaceConfig {

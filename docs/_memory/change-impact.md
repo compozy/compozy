@@ -183,7 +183,14 @@ native card with two-way-bound inputs and queue-backed actions.
   key, `[session.surface] replay_page_size` (default `500`, between `10` and `10000`, restart-required),
   bounds the durable surface replay page; the read limit and the termination check read the same
   configured value, so a replay can neither stop early nor loop on a full page. The surface catalog
-  and component budgets stay the SPEC-fixed product limits.
+  and component budgets stay the SPEC-fixed product limits. The bound is global-only: the daemon
+  reads it once from its global configuration into the session manager, so a workspace overlay
+  cannot supply it. A workspace overlay that sets it fails to load with
+  `session.surface settings are global-only`, and a workspace-scope write is rejected with the
+  global-only denial, matching the `session.auth_recovery` convention. The A2UI SPEC does not name
+  this key or any config scope for it, and fixes only the catalog and component budgets as product
+  limits, so the replay reads the daemon's global value rather than resolving the owning
+  workspace's effective configuration on the replay path.
 - **User state / isolation.** A new durable event type `session.surface` and a new transcript entry
   kind `EntryKindSurface` fold every surface message into one `data-compozy-surface` part. Surface
   state is reconstructed by replaying these events; no schema migration is required because events

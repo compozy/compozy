@@ -13,7 +13,9 @@ import (
 // Suite: the durable surface replay page size.
 // Invariant: the replay page size is configuration-backed, and the read limit
 // and the termination check read the same value, so a replay neither stops
-// early nor loops on a full page.
+// early nor loops on a full page. The manager receives the bound once from the
+// daemon's global configuration, so the replay reads the same value for every
+// session and never resolves a workspace overlay.
 // Owning layer: internal/session. Canonical suite: this file.
 
 // surfacePageRecorder records the page limit every durable surface event read asked for.

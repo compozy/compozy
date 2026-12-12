@@ -71,6 +71,9 @@ func validateWorkspaceConfigOverlay(path string, overlay *configOverlay) error {
 	if overlay.Session.AuthRecovery != (sessionAuthRecoveryOverlay{}) {
 		return fmt.Errorf("workspace config %q: session.auth_recovery settings are global-only", path)
 	}
+	if overlay.Session.Surface != (sessionSurfaceOverlay{}) {
+		return fmt.Errorf("workspace config %q: session.surface settings are global-only", path)
+	}
 	if overlay.ProviderUsage != nil {
 		return fmt.Errorf("workspace config %q: provider_usage settings are global-only", path)
 	}

@@ -404,8 +404,9 @@ durable A2UI surface replay: the daemon reads the `session.surface` events in pa
 validates the committed result. The read limit and the termination check read the same value, so a
 replay never stops early nor loops on a full page. The path is agent-mutable and restart-required;
 set it with `compozy config set session.surface.replay_page_size 500`, `compozy__config_set`, or
-edit `config.toml`. A workspace config overlay supplies the effective value, and an invalid one
-fails validation with `session.surface.replay_page_size must be between 10 and 10000`.
+edit the global `config.toml`. The key is global-only: the replay reads the daemon's global value,
+so a workspace-scope write is rejected and a workspace overlay that sets it fails to load. An invalid
+value fails validation with `session.surface.replay_page_size must be between 10 and 10000`.
 
 Claude sessions accept `providers.claude.auto_compact_window` (100000–1000000 tokens),
 capped at the model window and always forwarded as a full token count,
