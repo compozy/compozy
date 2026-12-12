@@ -71,4 +71,4 @@ profiles).
 5. In a window without a layout choice, change `shell.sessions.computers`. Confirm the window follows the new default.
 6. Select a layout in that window. Confirm later config changes preserve its choice.
 
-On a coarse pointer, inspect a card with a branch, PR number and status. Open its visible actions menu without opening the session. Toggle a column selection, verify selection controls replace the menu, clear it and inspect the restored card. Focus and scroll an expanded shelf with the keyboard.
+On a coarse pointer, inspect a card with a branch, PR number and status. Open its visible actions menu without opening the session. Toggle a column selection, verify selection controls replace the menu, clear it and inspect the restored card. Expand Later and Archive. At 1380px, Tab from each toggle directly to the first card when all cards fit. At 320px, Tab to the scrolling shelf, scroll with the arrow keys and Tab to the first card. Resize the board or load another page while the shelf stays open. Only a shelf with horizontal overflow should take focus before its cards.
