@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/store"
@@ -65,6 +66,26 @@ func TestForcedAgentCommandHookRewrite(t *testing.T) {
 		)
 		if !errors.Is(err, ErrCommandRewritten) {
 			t.Fatalf("prepareAgentCommandDelivery() error = %v, want command_rewritten", err)
+		}
+	})
+
+	t.Run("Should name the rewritten token with a single slash", func(t *testing.T) {
+		t.Parallel()
+		request := &promptRequest{
+			delivery:        PromptDeliveryAgentCommand,
+			authoredMessage: "/compact keep decisions",
+		}
+		err := manager.prepareAgentCommandDelivery(
+			context.Background(),
+			request,
+			"/compact changed",
+		)
+		if !errors.Is(err, ErrCommandRewritten) {
+			t.Fatalf("prepareAgentCommandDelivery() error = %v, want command_rewritten", err)
+		}
+		if !strings.Contains(err.Error(), "/compact") ||
+			strings.Contains(err.Error(), "//compact") {
+			t.Fatalf("prepareAgentCommandDelivery() error = %v, want a single-slash token", err)
 		}
 	})
 }

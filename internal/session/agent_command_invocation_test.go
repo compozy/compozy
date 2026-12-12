@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/acp"
+	commandpkg "github.com/compozy/compozy/internal/command"
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -134,6 +135,82 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 		if len(calls) != 1 || calls[0].Message != "/deploy /run --dry-run" ||
 			!calls[0].AgentCommand {
 			t.Fatalf("prompt calls = %#v, want the literal command with slash args", calls)
+		}
+	})
+
+	t.Run("Should keep the authored argument bytes of a forced command", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		advertise(t, h, sess, "deploy")
+
+		result, err := h.manager.RequestAgentCommand(
+			t.Context(),
+			sess.ID,
+			command("deploy", "keep decisions  "),
+		)
+		if err != nil {
+			t.Fatalf("RequestAgentCommand() error = %v, want the verbatim argument suffix", err)
+		}
+		collectEvents(t, result.Events)
+		calls := promptCalls(t, h)
+		if len(calls) != 1 || calls[0].Message != "/deploy keep decisions  " {
+			t.Fatalf("prompt calls = %#v, want the verbatim argument suffix", calls)
+		}
+	})
+
+	t.Run("Should keep the verbatim argument suffix of an advertised compaction", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		advertise(t, h, sess, "compact")
+
+		result, err := h.manager.RequestAgentCommand(
+			t.Context(),
+			sess.ID,
+			command("compact", "  keep decisions  "),
+		)
+		if err != nil {
+			t.Fatalf("RequestAgentCommand() error = %v, want the verbatim argument suffix", err)
+		}
+		collectEvents(t, result.Events)
+		calls := promptCalls(t, h)
+		if len(calls) != 1 || calls[0].Message != "/compact   keep decisions  " {
+			t.Fatalf("prompt calls = %#v, want the verbatim compaction arguments", calls)
+		}
+	})
+
+	t.Run("Should keep the invalid-name cause in the refusal chain", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+		_, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, command("Deploy", ""))
+		if !errors.Is(err, ErrInvalidCommand) {
+			t.Fatalf("RequestAgentCommand() error = %v, want ErrInvalidCommand", err)
+		}
+		if !errors.Is(err, commandpkg.ErrInvalidName) {
+			t.Fatalf("RequestAgentCommand() error = %v, want the underlying invalid-name cause", err)
+		}
+	})
+
+	t.Run("Should keep the caller cause in the ingress refusal chain", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+		request := command("deploy", "")
+		request.Caller = PromptCaller{Kind: "human", ID: "operator"}
+		_, err := h.manager.RequestAgentCommand(t.Context(), sess.ID, request)
+		if !errors.Is(err, ErrCommandIngressForbidden) {
+			t.Fatalf("RequestAgentCommand() error = %v, want ErrCommandIngressForbidden", err)
+		}
+		if err.Error() == ErrCommandIngressForbidden.Error() {
+			t.Fatal("RequestAgentCommand() error lost the caller cause")
 		}
 	})
 
@@ -309,9 +386,13 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 		var releaseOnce sync.Once
 		releasePrompt := func() { releaseOnce.Do(func() { close(release) }) }
 		defer releasePrompt()
+		producerDone := make(chan struct{})
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			events := make(chan acp.AgentEvent)
+			// A buffered channel keeps the producer from blocking on a send that
+			// no reader will ever take, and the done channel lets cleanup join it.
+			events := make(chan acp.AgentEvent, 4)
 			go func() {
+				defer close(producerDone)
 				defer close(events)
 				close(entered)
 				<-release
@@ -319,6 +400,10 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 			}()
 			return events, nil
 		}
+		t.Cleanup(func() {
+			releasePrompt()
+			<-producerDone
+		})
 
 		request := command("deploy", "")
 		request.MessageID = "msg-running"
@@ -358,9 +443,13 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 		var releaseOnce sync.Once
 		releasePrompt := func() { releaseOnce.Do(func() { close(release) }) }
 		defer releasePrompt()
+		producerDone := make(chan struct{})
 		h.driver.promptHook = func(_ *fakeProcess, req acp.PromptRequest) (<-chan acp.AgentEvent, error) {
-			events := make(chan acp.AgentEvent)
+			// A buffered channel keeps the producer from blocking on a send that
+			// no reader will ever take, and the done channel lets cleanup join it.
+			events := make(chan acp.AgentEvent, 4)
 			go func() {
+				defer close(producerDone)
 				defer close(events)
 				close(entered)
 				<-release
@@ -368,6 +457,10 @@ func TestRequestAgentCommandInvocation(t *testing.T) {
 			}()
 			return events, nil
 		}
+		t.Cleanup(func() {
+			releasePrompt()
+			<-producerDone
+		})
 
 		request := command("compact", "")
 		request.MessageID = "msg-compact-running"

@@ -128,11 +128,11 @@ func (m *Manager) normalizeAgentCommandRequest(request AgentCommandRequest) (str
 		return "", ErrCommandIngressForbidden
 	}
 	if err := request.Caller.Validate(); err != nil {
-		return "", fmt.Errorf("%w: %v", ErrCommandIngressForbidden, err)
+		return "", fmt.Errorf("%w: %w", ErrCommandIngressForbidden, err)
 	}
 	name := request.Name
 	if err := commandpkg.ValidateName(name); err != nil {
-		return "", fmt.Errorf("%w: %v", ErrInvalidCommand, err)
+		return "", fmt.Errorf("%w: %w", ErrInvalidCommand, err)
 	}
 	if len(request.Args) > MaxAgentCommandArgsBytes {
 		return "", fmt.Errorf(

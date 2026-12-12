@@ -102,7 +102,7 @@ func (m *Manager) RequestCompactionWithOpts(
 		ctx,
 		target,
 		PromptOpts{
-			Message:  agentCommandMessage(command, strings.TrimSpace(opts.Args)),
+			Message:  agentCommandMessage(command, opts.Args),
 			Delivery: PromptDeliveryMaintenance,
 		},
 	)

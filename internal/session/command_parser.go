@@ -58,7 +58,7 @@ func (m *Manager) prepareAgentCommandDelivery(ctx context.Context, req *promptRe
 		// A forced command is admitted as exact text. A hook that rewrites it can
 		// no longer be delivered as the command the operator chose.
 		if strings.TrimSpace(message) != strings.TrimSpace(req.authoredMessage) {
-			return fmt.Errorf("%w: /%s", ErrCommandRewritten, firstCommandToken(message))
+			return fmt.Errorf("%w: %s", ErrCommandRewritten, firstCommandToken(message))
 		}
 		return nil
 	}

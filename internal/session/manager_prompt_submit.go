@@ -227,7 +227,10 @@ func (m *Manager) preparePromptRequestMessage(
 	if err := m.prepareAgentCommandDelivery(ctx, req, message); err != nil {
 		return "", err
 	}
-	if req.delivery == PromptDeliveryAgentCommand {
+	if req.delivery == PromptDeliveryAgentCommand && !req.forceAgentCommand {
+		// A command detected from ordinary prompt text keeps the ordinary
+		// normalization. A forced command owns its exact authored bytes, so its
+		// argument suffix reaches the agent unchanged.
 		message = strings.TrimSpace(message)
 	}
 	req.skillInvocations = commandpkg.ReconcileInvocations(message, req.skillInvocations)

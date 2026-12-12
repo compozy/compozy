@@ -30,7 +30,9 @@ func (m *Manager) parseSendPromptRequest(
 		if err != nil {
 			return promptRequest{}, err
 		}
-		if opts.Origin.IsComponent() {
+		// A forced agent command owns its exact text: the operator's argument
+		// suffix keeps its bytes, so ordinary prompt trimming never applies.
+		if opts.Origin.IsComponent() || opts.ForceAgentCommand {
 			req.message = opts.Message
 			req.authoredMessage = opts.Message
 		}
