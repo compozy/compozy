@@ -1629,6 +1629,72 @@ describe("RoutingCoordinator", () => {
     }
   );
 
+  it.each(["before", "during"] as const)(
+    "Should isolate a workspace switch when an abandoned binding replies %s the next activation",
+    async when => {
+      const terminal = windowFixture("terminal", "/terminal/term-a", "term-a");
+      const settings = windowFixture("settings", "/settings");
+      const vault = windowFixture("vault", "/vault");
+      const { coordinator, router, store, currentKey, lastPushKey, traverse, disconnect } =
+        createBridgedCoordinator([terminal], () => false);
+      const stopReports = store.subscribe(() => coordinator.reportAuthoritativeState());
+      try {
+        await router.load();
+        coordinator.completeHydration();
+        const terminalKey = currentKey();
+        const bound = route(terminal.route.pathname, { workspace: "ws-atlas" });
+        const reply = createDeferred<boolean>();
+        store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: reply.promise });
+        const binding = coordinator.userRetarget(terminal.id, {
+          app: "terminal",
+          instanceKey: "term-a",
+          route: bound,
+        });
+        store.setAuthoritativeFocus(terminal.id, bound);
+        expect(currentKey()).toBe(terminalKey);
+
+        coordinator.beginWorkspaceSwitch();
+        store.resetWorkspace();
+        store.getState().windows[settings.id] = settings;
+        store.getState().windows[vault.id] = vault;
+        store.setAuthoritativeFocus(settings.id);
+        coordinator.completeHydration();
+        await router.load();
+        const switchKey = currentKey();
+        coordinator.reportRouteMatch(settings.route, switchKey);
+        expect(router.history.location.pathname).toBe(settings.route.pathname);
+
+        // Remote focus replaces the switch entry while the old workspace's POST is still pending.
+        store.setAuthoritativeFocus(vault.id);
+        const vaultKey = currentKey();
+        expect(router.history.location.pathname).toBe(vault.route.pathname);
+        expect(vaultKey).not.toBe(switchKey);
+        expect(lastPushKey()).toBe(switchKey);
+
+        const settles = deferFocusCompletions(store);
+        const pending = when === "during" ? coordinator.userFocus(settings.id) : null;
+        reply.resolve(true);
+        await expect(binding).resolves.toBe(true);
+        expect(currentKey()).toBe(vaultKey);
+
+        // A frame for the new activation must leave Vault available to Back until its own reply.
+        const activation = pending ?? coordinator.userFocus(settings.id);
+        store.setAuthoritativeFocus(settings.id);
+        expect(currentKey()).toBe(vaultKey);
+        settles[0]!(true);
+        await expect(activation).resolves.toBe(true);
+        const settingsKey = currentKey();
+        expect(settingsKey).toBe(lastPushKey());
+        expect(router.history.location.pathname).toBe(settings.route.pathname);
+        await traverse("back", vaultKey, vault);
+        await traverse("forward", settingsKey, settings);
+      } finally {
+        stopReports();
+        disconnect();
+      }
+    }
+  );
+
   it("Should let the latest overlapping retarget own browser history", async () => {
     const current = windowFixture("terminal", "/terminals/term-a", "term-a");
     const { coordinator, router, store } = createCoordinator([current]);

@@ -41,3 +41,11 @@ in this browser, use Forward to reach the already focused Settings window, then 
 Vault in the same browser. Release the terminal reply. The URL must now show Vault without another
 focus event. Back must reach the original Terminal entry and Forward must return to Vault.
 The router suite covers this order. The live walk is pending.
+
+Repeat the delayed Terminal binding in workspace A. Switch to workspace B with Settings focused.
+Remotely focus Vault in this browser. The URL must change to Vault while A's reply is still pending.
+Start activating Settings in B, then release A's reply. Let B's Settings focus frame arrive
+while delaying B's reply.
+The URL must stay on Vault until B's reply arrives. Release it and verify that Settings appears
+without another focus event. Back must reach Vault and Forward must return to Settings. Repeat
+with A's reply arriving just before the Settings activation. Both live walks are pending.
