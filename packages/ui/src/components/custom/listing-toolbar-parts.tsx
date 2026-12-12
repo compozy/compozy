@@ -32,7 +32,7 @@ export interface ListingToolbarViewToggleProps extends Omit<
 }
 
 const VIEW_ICON_CLASS =
-  "motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-out motion-safe:[button:active_&]:scale-90";
+  "motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-out motion-safe:[html:not([data-reduce-motion=true])_button:active_&]:scale-90";
 
 const VIEW_ITEMS = [
   {
