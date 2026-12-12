@@ -60,7 +60,7 @@ export interface QueuedPrompt {
   position: number;
   status?: string;
   text: string;
-  /** The daemon holds this non-human row while an always-on agent is paused (S12). */
+  /** A hold restricts delivery and mutations without changing the source or cap tier. */
   held?: boolean;
   heldReason?: string;
   componentTitle?: string;
@@ -121,17 +121,16 @@ export function isQueuedPromptMutable(prompt: Pick<QueuedPrompt, "status">): boo
 
 /** Keep queue actions and the composer cap on the same trusted identity. */
 export function isOperatorQueuedPrompt(prompt: QueuedPrompt): boolean {
-  return (
-    prompt.owner === null &&
-    !prompt.sender &&
-    !prompt.coalescedWakes &&
-    !prompt.syntheticKind &&
-    !prompt.held
-  );
+  return prompt.owner === null && !prompt.sender && !prompt.coalescedWakes && !prompt.syntheticKind;
 }
 
 export function canEditQueuedPrompt(prompt: QueuedPrompt): boolean {
-  return isQueuedPromptMutable(prompt) && isOperatorQueuedPrompt(prompt) && !prompt.componentTitle;
+  return (
+    isQueuedPromptMutable(prompt) &&
+    isOperatorQueuedPrompt(prompt) &&
+    !prompt.held &&
+    !prompt.componentTitle
+  );
 }
 
 export function canSteerQueuedPrompt(prompt: QueuedPrompt): boolean {
@@ -168,12 +167,7 @@ function inputOwner(
   if (extension) return { kind: "extension", id: extension };
   const owner = queuedPromptOwner(input.owner_kind, input.owner_id);
   if (owner) return owner;
-  if (
-    input.synthetic_kind ||
-    input.coalesced_wakes ||
-    (!sender && input.held) ||
-    (!sender && !isOperatorPrompt(input))
-  ) {
+  if (input.synthetic_kind || input.coalesced_wakes || (!sender && !isOperatorPrompt(input))) {
     return { kind: "synthetic", id: null };
   }
   return null;

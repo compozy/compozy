@@ -223,6 +223,46 @@ describe("queued prompt read model", () => {
     expect(withCachedInputs(undefined, [])).toEqual({ inputs: [] });
   });
 
+  it("Should keep a held app entry in the operator cap without allowing edit or steer", () => {
+    // The public queue does not carry AppIngress. A budget hold has no bearing on ownership.
+    const entry: SessionInputPayload = {
+      id: "app",
+      session_id: "sess-main",
+      mode: "queue",
+      status: "queued",
+      delivery: "after_turn",
+      queue_generation: 1,
+      enqueued_at: "2026-11-03T04:00:00Z",
+      text: "Prepare the billing report.",
+      held: true,
+      held_reason: "daily_budget",
+    };
+    const rows = queuedPromptsFromInputs(
+      [
+        entry,
+        { ...entry, id: "monitor", synthetic_kind: "monitor" },
+        { ...entry, id: "notice", origin: { kind: "extension", provenance: "extension:swarm" } },
+        { ...entry, id: "coalesced", coalesced_wakes: 2 },
+      ],
+      "ws",
+      entry.session_id
+    );
+    expect(rows[0]).toMatchObject({ owner: null, held: true, heldReason: "daily_budget" });
+    expect(rows.map(row => row.owner?.kind)).toEqual([
+      undefined,
+      "synthetic",
+      "extension",
+      "synthetic",
+    ]);
+    expect(operatorQueuedCount(rows)).toBe(1);
+    expect(rows.some(canEditQueuedPrompt)).toBe(false);
+    expect(rows.some(canSteerQueuedPrompt)).toBe(false);
+    const released = { ...rows[0]!, held: false };
+    expect(canEditQueuedPrompt(released)).toBe(true);
+    expect(canSteerQueuedPrompt(released)).toBe(true);
+    expect(operatorQueuedCount([released])).toBe(1);
+  });
+
   it("Should mark a row held only when the daemon says so (UT-080)", () => {
     const base: SessionInputPayload = {
       delivery: "after_turn",

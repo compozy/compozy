@@ -58,6 +58,7 @@ export interface QueueStoryEntry {
   owner_kind?: string;
   owner_id?: string;
   held?: boolean;
+  held_reason?: string;
   synthetic_kind?: string;
   coalesced_wakes?: number;
   origin?: PromptOriginPayload;
@@ -223,6 +224,7 @@ function inputFromEntry(entry: QueueStoryEntry): SessionInputPayload {
   return {
     delivery: "after_turn",
     held: entry.held ?? false,
+    held_reason: entry.held_reason,
     enqueued_at: new Date(loadedAt - 30_000).toISOString(),
     id: entry.id,
     idempotency_key: `idk_${entry.id}`,
@@ -267,8 +269,8 @@ export interface QueueStorySceneOptions {
   transcript?: TranscriptMessage[];
   /** How the prompt route answers a queue/steer/interrupt send from the composer. */
   prompt?: QueueStoryPromptBehavior;
-  /** Whether an in-row Save is accepted or refused because the entry started dispatching. */
-  replace?: "replaced" | "entry_dispatching";
+  /** A concurrent dispatch or clear may win the race with an in-row Save. */
+  replace?: "replaced" | "entry_dispatching" | "entry_terminal";
 }
 
 const STREAM_ENCODER = new TextEncoder();
@@ -364,6 +366,13 @@ export function queueStoryHandlers({
         const entry = entries.find(candidate => candidate.id === id);
         if (!entry) {
           return HttpResponse.json({ error: `Queued input not found: ${id}` }, { status: 404 });
+        }
+        if (replace === "entry_terminal") {
+          entries = entries.filter(candidate => candidate.id !== id);
+          return HttpResponse.json(
+            { code: replace, error: "Queue entry canceled" },
+            { status: 409 }
+          );
         }
         if (replace === "entry_dispatching") {
           entry.status = "dispatching";

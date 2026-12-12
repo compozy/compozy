@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/api/contract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -149,6 +150,24 @@ func TestGenerateClient(t *testing.T) {
 		if !bytes.Equal(first.Files["operations_001_gen.go"], golden) {
 			t.Fatalf("client operation contract changed:\n%s", first.Files["operations_001_gen.go"])
 		}
+	})
+
+	t.Run("Should keep typed queue origins with a value JSON marshaler", func(t *testing.T) {
+		t.Parallel()
+		result, err := GenerateClient(nil, ClientOptions{
+			Types: []ClientType{{Name: "SessionInputPayload", Value: contract.SessionInputPayload{}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result.Files["queue_consumer.go"] = []byte(`package client
+import "encoding/json"
+var _ json.Marshaler = PromptOriginMeta{Kind: "extension", Provenance: "extension:swarm"}
+var _ = SessionInputPayload{Origin: &PromptOriginMeta{
+ Kind: "session", SessionID: "peer", WorkspaceID: "workspace", Hop: 1, NotifyOnComplete: true,
+}}
+`)
+		assertClientCompiles(t, result)
 	})
 
 	t.Run("Should preserve source-compatible typed workspace config fields", func(t *testing.T) {

@@ -348,6 +348,32 @@ describe("SessionThread queue stories", () => {
     );
   });
 
+  it("Should free the operator cap when removing a held app entry and keep the held notice protected", async () => {
+    await mountStory(composed.HeldApp);
+    const rows = await screen.findAllByTestId("composer-queued-prompt-row");
+    expect(rows).toHaveLength(2);
+    const app = within(rows[0]!);
+    expect(app.getByTestId("composer-queued-held")).toBeVisible();
+    expect(app.queryByTestId("composer-queued-source")).toBeNull();
+    expect(app.queryByTestId("composer-queued-owner")).toBeNull();
+    expect(app.queryByTestId("composer-queued-edit")).toBeNull();
+    expect(app.queryByTestId("composer-queued-steer")).toBeNull();
+    expect(screen.getByTestId("composer-queue-full")).toBeVisible();
+    expect(screen.getByTestId("composer-enter-hint")).not.toHaveAttribute("data-modifier");
+    const notice = within(rows[1]!);
+    expect(notice.getByTestId("composer-queued-owner")).toHaveTextContent("Swarm");
+    expect(notice.getByTestId("composer-queued-held")).toBeVisible();
+    expect(notice.queryByRole("button")).toBeNull();
+
+    fireEvent.click(app.getByRole("button", { name: "Remove from queue" }));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("composer-queued-prompt-row")).toHaveLength(1)
+    );
+    expect(screen.getByTestId("composer-queued-owner")).toHaveTextContent("Swarm");
+    expect(screen.queryByTestId("composer-queue-full")).toBeNull();
+    expect(screen.getByTestId("composer-enter-hint")).toHaveAttribute("data-modifier", "queue");
+  });
+
   it("Should read full at cap and drop the queue affordance (VC-05)", async () => {
     await mountStory(composed.Full);
     expect(await screen.findByTestId("composer-queue-full")).toBeInTheDocument();

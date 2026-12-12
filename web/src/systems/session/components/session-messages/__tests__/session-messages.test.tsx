@@ -1074,6 +1074,7 @@ describe("SessionQueueEntryRow session message", () => {
     const row = screen.getByTestId("composer-queued-prompt-row");
     expect(within(row).queryByTestId("composer-queued-owner")).not.toBeInTheDocument();
     expect(row).not.toHaveTextContent("synthetic");
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
     expect(within(row).getByTestId("composer-queued-held")).toHaveTextContent(
       "Held until it resumes"
     );

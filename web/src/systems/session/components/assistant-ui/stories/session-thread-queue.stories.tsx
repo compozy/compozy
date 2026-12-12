@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 
+import { Toaster } from "@compozy/ui";
+
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { useSessionPageControls } from "@/hooks/routes/use-session-page-controls";
 import { storybookMswParameters } from "@/storybook/msw";
@@ -158,6 +160,17 @@ export const EditingOwnRow: Story = {
   },
 };
 
+/** Change the queued text and save. A competing clear leaves the edit available through Copy edit. */
+export const ClearedWhileEditing: Story = {
+  parameters: scene({ entries: QUEUE_STORY_ENTRIES.slice(0, 1), replace: "entry_terminal" }),
+  render: () => (
+    <>
+      <QueueStoryHost />
+      <Toaster position="top-right" offset={{ top: "3rem", right: "0.75rem" }} />
+    </>
+  ),
+};
+
 /** VC-02 — agent-owned entries carry actor names and omit mutation controls. */
 export const OtherActor: Story = {
   parameters: scene({ entries: QUEUE_STORY_OTHER_ACTOR_ENTRIES }),
@@ -174,6 +187,28 @@ export const SessionMessages: Story = {
 
 export const MixedBusy: Story = {
   parameters: scene({ entries: QUEUE_STORY_MIXED_ENTRIES }),
+};
+
+/** A daily budget pause holds both rows. The app entry alone fills the operator cap. */
+export const HeldApp: Story = {
+  parameters: scene({
+    cap: 1,
+    entries: [
+      {
+        id: "inp_app",
+        text: "Prepare the weekly billing report.",
+        held: true,
+        held_reason: "daily_budget",
+      },
+      {
+        id: "inp_notice",
+        text: "[swarm sw_billing] Updates for the lead",
+        origin: { kind: "extension", provenance: "extension:swarm" },
+        held: true,
+        held_reason: "daily_budget",
+      },
+    ],
+  }),
 };
 
 /**
