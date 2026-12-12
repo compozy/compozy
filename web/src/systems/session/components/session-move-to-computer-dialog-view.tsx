@@ -24,6 +24,7 @@ import {
   type SessionMoveCapture,
   type SessionMoveComputer,
   type SessionMoveNote,
+  type SessionMovePermissionWarning,
   type SessionMoveProfileChoice,
   type SessionMoveTargetRow,
   type SessionMoveWriter,
@@ -120,6 +121,29 @@ function RefusalBody({ refusal }: { refusal: SessionMoveRefusal }) {
   );
 }
 
+function PermissionWarningsAlert({
+  warnings,
+  targetName,
+}: {
+  warnings: readonly SessionMovePermissionWarning[];
+  targetName: string;
+}) {
+  const names = warnings
+    .map(warning => warning.path)
+    .filter((path): path is string => Boolean(path));
+  const label = names.length > 0 ? names.join(", ") : "an extra workspace directory";
+  return (
+    <Alert data-testid="session-move-permission-warning" role="status" variant="warning">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription>
+        {names.length > 1 ? "The extra directories " : "The extra directory "}
+        <span className="font-medium">{label}</span> can't be matched on {targetName}. They won't be
+        available in the moved session, and the move continues without them.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function ChooseBody(
   props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }
 ) {
@@ -155,6 +179,13 @@ function ChooseBody(
 
       {target ? (
         <SessionMoveHeadsUp notes={notes} sourceName={props.source.name} targetName={targetName} />
+      ) : null}
+
+      {target && (target.permissionWarnings?.length ?? 0) > 0 ? (
+        <PermissionWarningsAlert
+          warnings={target.permissionWarnings ?? []}
+          targetName={targetName}
+        />
       ) : null}
 
       <MoveTransferDetails {...props} target={target} />

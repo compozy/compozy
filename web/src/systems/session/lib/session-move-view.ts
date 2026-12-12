@@ -16,6 +16,13 @@ export interface SessionMoveComputer {
   iconKind: ComputerIconKind;
 }
 
+/** A non-blocking permission grant that could not be carried to the target. */
+export interface SessionMovePermissionWarning {
+  code: string;
+  /** Base name of the extra directory that was skipped. */
+  path?: string;
+}
+
 /** One linked computer the session can move to, or a visible row that says why it cannot. */
 export interface SessionMoveTargetRow extends SessionMoveComputer {
   computerId: string;
@@ -24,6 +31,8 @@ export interface SessionMoveTargetRow extends SessionMoveComputer {
   projectPath: string | null;
   /** Why the row cannot be chosen. The row stays visible with this sentence. */
   refusal: string | null;
+  /** Extra workspace grants the target could not represent; the move continues without them. */
+  permissionWarnings?: readonly SessionMovePermissionWarning[];
   /** The computer this client runs on (a move back from a remote computer). */
   isThisComputer?: boolean;
   /** The computer has no copy of the project: it clones the origin first (US-008). */
