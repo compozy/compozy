@@ -85,17 +85,19 @@ export function SessionMessageCard({
       header={
         <>
           <SessionMessagePartyLabel verb="From" party={sender} onOpen={onOpenSender} />
-          {chip ? (
-            <SessionMessageChip icon={chip.icon} subtle={superseded}>
-              {chip.label}
-            </SessionMessageChip>
-          ) : null}
-          {replyTo}
-          {replyRequested ? (
-            <SessionMessageChip icon={<Reply aria-hidden="true" />}>
-              Reply requested
-            </SessionMessageChip>
-          ) : null}
+          <span className="order-last flex w-full flex-wrap items-center gap-x-1.5 gap-y-1 empty:hidden @min-[18rem]/message-header:contents">
+            {chip ? (
+              <SessionMessageChip icon={chip.icon} subtle={superseded}>
+                {chip.label}
+              </SessionMessageChip>
+            ) : null}
+            {replyTo}
+            {replyRequested ? (
+              <SessionMessageChip icon={<Reply aria-hidden="true" />}>
+                Reply requested
+              </SessionMessageChip>
+            ) : null}
+          </span>
         </>
       }
       timestampMs={timestampMs}

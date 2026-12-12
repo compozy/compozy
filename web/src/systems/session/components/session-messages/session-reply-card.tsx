@@ -97,7 +97,7 @@ export function SessionReplyCard({
           <SessionMessagePartyLabel verb="Reply from" party={target} onOpen={onOpenTarget} />
           <span
             className={cn(
-              "shrink-0 text-transcript-caption",
+              "shrink-0 text-transcript-caption whitespace-nowrap",
               outcome === "failed" ? "text-destructive" : "text-subtle"
             )}
             data-testid="session-reply-outcome"
