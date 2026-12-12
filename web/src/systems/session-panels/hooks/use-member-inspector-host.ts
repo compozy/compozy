@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useSelector } from "@xstate/store-react";
+import { useLayoutEffect, useRef } from "react";
 
 import type { PanelScope } from "../adapters/session-panels-api";
 import type { PanelBlockHost } from "../contexts/panel-block-context";
@@ -14,11 +15,6 @@ export interface MemberInspectorSource {
   viewSession: string | undefined;
 }
 
-interface Selection {
-  sessionId: string;
-  member?: string;
-}
-
 /** Keep the original identity through reconnects and resolve its details from the current roster. */
 export function useMemberInspectorHost({
   scope,
@@ -27,7 +23,9 @@ export function useMemberInspectorHost({
   viewSession,
 }: MemberInspectorSource) {
   const host = usePanelBlockHost();
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const store = host.memberInspector;
+  if (!store) throw new Error("The member inspector requires a scoped panel store.");
+  const selection = useSelector(store, snapshot => snapshot.context.selection);
   const frame = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const roster = viewSession && swarmId ? tabs.find(tab => tab.id === "members") : undefined;
@@ -54,14 +52,16 @@ export function useMemberInspectorHost({
   }, [selection]);
 
   const inspectMember = (sessionId: string, trigger?: HTMLElement) => {
-    if (!viewSession || !sessionId || selection) return;
+    if (!viewSession) return;
+    const event = { selection: { sessionId, member: cellForSession(sessionId)?.row.id } };
+    if (!store.can.select(event)) return;
     opener.current =
       trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    setSelection({ sessionId, member: cellForSession(sessionId)?.row.id });
+    store.trigger.select(event);
   };
   const close = () => {
     clearFocus();
-    setSelection(null);
+    store.trigger.close();
   };
   const local: PanelBlockHost = {
     ...host,

@@ -1,3 +1,4 @@
+import { useStore } from "@xstate/store-react";
 import type { ReactNode } from "react";
 
 import { PanelBlockHostContext } from "../../contexts/panel-block-context";
@@ -6,19 +7,27 @@ import {
   useMemberInspectorHost,
   type MemberInspectorSource,
 } from "../../hooks/use-member-inspector-host";
+import { memberInspectorLogic } from "../../stores/member-inspector-store";
 import { MemberInspector } from "./member-inspector";
 
 type HostProps = MemberInspectorSource & { children: ReactNode };
 
 /** The same lead and backend view can follow a new Swarm. Retire the old selection and timers. */
 export function MemberInspectorHost(props: HostProps) {
-  const host = usePanelBlockHost();
   const { scope, swarmId } = props;
   return (
-    <PanelBlockHostContext
+    <MemberInspectorScope
       key={JSON.stringify([scope.workspaceId, scope.profile, scope.sessionId, swarmId])}
-      value={{ ...host, swarmId }}
-    >
+      {...props}
+    />
+  );
+}
+
+function MemberInspectorScope(props: HostProps) {
+  const host = usePanelBlockHost();
+  const memberInspector = useStore(memberInspectorLogic);
+  return (
+    <PanelBlockHostContext value={{ ...host, swarmId: props.swarmId, memberInspector }}>
       <MemberInspectorFrame {...props} />
     </PanelBlockHostContext>
   );

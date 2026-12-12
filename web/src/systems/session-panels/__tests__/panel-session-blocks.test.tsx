@@ -725,6 +725,7 @@ describe("Swarm member inspection", () => {
     );
     const result = render(view([initial], "view-1"));
     return {
+      panel: within(result.container),
       sendEvent,
       trySendEvent,
       jump,
@@ -833,6 +834,31 @@ describe("Swarm member inspection", () => {
     await user.click(screen.getByRole("button", { name: "Open api" }));
     expect(await screen.findByText("Review the trace")).toBeVisible();
     expect(openSession).not.toHaveBeenCalled();
+  });
+
+  it("Should isolate selection and focus between two panels showing the same Swarm", async () => {
+    const user = userEvent.setup();
+    const first = mountInspector(sessionLink());
+    const second = mountInspector(sessionLink());
+    const firstLink = first.panel.getByRole("button", { name: "Open api" });
+    const secondLink = second.panel.getByRole("button", { name: "Open api" });
+
+    await user.click(firstLink);
+    expect(await first.panel.findByText("Review the trace")).toBeVisible();
+    expect(second.panel.queryByRole("region", { name: "Member inspector" })).toBeNull();
+    expect(second.trySendEvent).not.toHaveBeenCalled();
+
+    await user.click(secondLink);
+    expect(await second.panel.findByText("Review the trace")).toBeVisible();
+    await user.click(first.panel.getByRole("button", { name: "Back" }));
+    expect(firstLink).toHaveFocus();
+    expect(first.panel.queryByRole("region", { name: "Member inspector" })).toBeNull();
+    expect(second.panel.getByText("Review the trace")).toBeVisible();
+    expect(second.trySendEvent).toHaveBeenCalledExactlyOnceWith("focus", [
+      { block: "swarm-members-2", member: "api", swarm_id: "run-1" },
+    ]);
+    await user.click(second.panel.getByRole("button", { name: "Back" }));
+    expect(secondLink).toHaveFocus();
   });
 
   it("Should focus the same binding once per backend view using its current roster block", async () => {
