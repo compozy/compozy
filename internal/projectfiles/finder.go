@@ -103,6 +103,12 @@ func (s *FileSearch) Find(ctx context.Context, root Root, query string, limit in
 		chars := util.ToChars(scratch)
 		match, _ := algo.FuzzyMatchV2(false, true, true, &chars, pattern, false, slab)
 		if match.Start >= 0 && match.Score >= 0 {
+			// Double large heaps only up to the number of entries still available to match.
+			if n := len(ranked); n == cap(ranked) && n >= 256 {
+				grown := make(findCandidates, n, n+min(n, len(entries)-i))
+				copy(grown, ranked)
+				ranked = grown
+			}
 			ranked = append(ranked, findCandidate{entry: entry, score: match.Score})
 		}
 	}
