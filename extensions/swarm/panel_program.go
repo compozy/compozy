@@ -2,6 +2,7 @@ package swarm
 
 import (
 	"context"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -92,20 +93,12 @@ func (p *provider) panelEvent(ctx context.Context, event sdk.PanelEvent) error {
 }
 
 func (v *swarmPanelView) handleEvent(ctx context.Context, event sdk.PanelEvent) error {
-	if event.Name == panelEventTabSelect && !v.acceptTabEvent(event) {
-		return nil
-	}
-	if handled, err := v.activityProgressEvent(ctx, event); handled {
-		return err
-	}
 	switch event.Name {
-	case panelEventFilter:
-		if len(event.Args) == 2 && event.Args[0] == panelHistoryFilter {
+	case panelEventFilter, panelEventRange, "search", panelEventFocus, "replay":
+		if event.Name == panelEventFilter && len(event.Args) == 2 && event.Args[0] == panelHistoryFilter {
 			return v.selectHistory(ctx, event)
 		}
-		return v.feedEvent(ctx, event)
-	case panelEventRange, "search", panelEventFocus:
-		return v.feedEvent(ctx, event)
+		return v.blockEvent(ctx, event)
 	case "resync":
 		v.needsReset = true
 		return v.updateInput(ctx, v.input, event.Updates)
@@ -120,28 +113,80 @@ func (v *swarmPanelView) handleEvent(ctx context.Context, event sdk.PanelEvent) 
 	return nil
 }
 
-// acceptTabEvent reports whether a tab selection is the newest valid intent.
-// Requests can execute out of admission order. The latest tab intent wins even
-// when the current selection already matches it.
-func (v *swarmPanelView) acceptTabEvent(event sdk.PanelEvent) bool {
-	if len(event.Args) != 1 || event.Seq <= v.tabSeq {
-		return false
-	}
-	if _, ok := event.Args[0].(string); !ok {
-		return false
-	}
-	v.tabSeq = event.Seq
-	return true
+type panelBlockEvent struct {
+	Block   string  `json:"block"`
+	SwarmID *string `json:"swarm_id"`
+
+	First       int64    `json:"first"`
+	Last        int64    `json:"last"`
+	Filters     []string `json:"filters"`
+	Query       *string  `json:"query"`
+	ReadThrough int64    `json:"read_through"`
+	Newest      bool     `json:"newest"`
+	Citation    bool     `json:"citation"`
+	Member      *string  `json:"member"`
+
+	Node string        `json:"node"`
+	Edge *panelMention `json:"edge"`
+	Ref  string        `json:"ref"`
+	At   *int64        `json:"at"`
+	Live bool          `json:"live"`
 }
 
-// selectTab applies a tab selection after acceptTabEvent admits it.
+func (v *swarmPanelView) blockEvent(ctx context.Context, event sdk.PanelEvent) error {
+	if len(event.Args) != 1 || v.tree.Header == nil {
+		return nil
+	}
+	wire, err := jsonv2.Marshal(event.Args[0])
+	if err != nil {
+		return err
+	}
+	var args panelBlockEvent
+	if err := jsonv2.Unmarshal(wire, &args); err != nil {
+		return nil
+	}
+	// Block IDs are reused when the same session follows a different Swarm.
+	if args.SwarmID != nil && *args.SwarmID != v.tree.Header.ID {
+		return nil
+	}
+	switch event.Name {
+	case "replay":
+		return v.replayActivity(ctx, event, args)
+	case panelEventRange:
+		switch args.Block {
+		case activityLanes, activityGraph, progressCaptures:
+			return v.historyRange(ctx, event.Updates, args)
+		}
+	case panelEventFocus:
+		switch {
+		case isRosterBlock(args.Block):
+			return v.focusMember(ctx, event, args.Member)
+		case args.Block == activityGraph || args.Block == progressCaptures:
+			return v.focusSwarmPanel(ctx, event, args)
+		}
+	}
+	if args.Block == messagesFeed {
+		return v.feedEvent(ctx, event, args)
+	}
+	return nil
+}
+
 func (v *swarmPanelView) selectTab(ctx context.Context, event sdk.PanelEvent) error {
+	if len(event.Args) != 1 || event.Seq <= v.tabSeq {
+		return nil
+	}
 	tab, ok := event.Args[0].(string)
 	if !ok {
 		return nil
 	}
+	// Record even a no-op selection before an earlier callback can acquire the view lock.
+	v.tabSeq = event.Seq
 	input := v.input
 	input.Tab = tab
+	if input.selection.ref != 0 && tab != messagesTab {
+		input.selection.ref = 0
+		return v.updateInput(ctx, input, event.Updates)
+	}
 	if tab != v.input.Tab {
 		if tab == messagesTab {
 			input.messages = panelMessageQuery{}
