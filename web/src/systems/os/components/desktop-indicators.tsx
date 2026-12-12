@@ -1,4 +1,5 @@
 import { Ellipsis } from "@compozy/ui/icons";
+import { useReducedMotionConfig } from "motion/react";
 import type * as React from "react";
 
 import { Button, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger, cn } from "@compozy/ui";
@@ -42,11 +43,14 @@ export interface DesktopIndicatorsProps extends Omit<React.ComponentProps<"nav">
 }
 
 function IndicatorDot({ active, needsYou }: { active: boolean; needsYou: boolean }) {
+  const reduced = useReducedMotionConfig();
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "block h-1.5 shrink-0 rounded-pill transition-[width,background-color] duration-shell-base ease-spring motion-reduce:transition-none",
+        "block h-1.5 shrink-0 rounded-pill",
+        !reduced &&
+          "app-motion-safe:transition-[width,background-color] duration-shell-base ease-spring",
         active && "w-4.5 bg-fg",
         !active && "w-1.5",
         !active && (needsYou ? "bg-attn" : "bg-indicator group-hover/button:bg-muted-foreground")

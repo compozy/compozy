@@ -68,13 +68,13 @@ function RequestPin({
       data-redacted={request.redacted ? "true" : undefined}
       data-testid={`terminal-input-request-${request.id}`}
     >
-      <div className="flex w-full min-w-0 items-center gap-2">
+      <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <RequestGlyph redacted={request.redacted} />
-        <span className="min-w-0 truncate text-small-body font-medium text-fg" id={titleId}>
+        <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg" id={titleId}>
           {terminalInputRequestTitle(request)}
         </span>
         {showOrigin && terminalTitle ? (
-          <span className="flex flex-none items-center gap-1.5 font-mono font-normal text-eyebrow text-subtle">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere font-mono font-normal text-eyebrow text-subtle">
             {terminalTitle}
             <MonoId size="sm" value={request.terminal_id} />
           </span>
@@ -89,8 +89,8 @@ function RequestPin({
           {expiryLabel}
         </span>
       </div>
-      <p className="text-small-body text-muted-foreground">{request.reason}</p>
-      <div className="rounded-lg bg-sunken px-3 py-2 font-mono text-eyebrow leading-normal break-all whitespace-pre-wrap text-fg-3">
+      <p className="text-small-body wrap-anywhere text-muted-foreground">{request.reason}</p>
+      <div className="rounded-lg bg-sunken px-3 py-2 font-mono text-eyebrow leading-normal wrap-anywhere whitespace-pre-wrap text-fg-3">
         {request.prompt_excerpt}
       </div>
       {children}
@@ -142,7 +142,7 @@ export function TerminalInputRequestCard({
     >
       {canWrite ? (
         <form
-          className="flex items-center gap-2"
+          className="flex flex-wrap items-center justify-end gap-2"
           onSubmit={event => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -151,7 +151,7 @@ export function TerminalInputRequestCard({
             form.reset();
           }}
         >
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-[1_1_12rem]">
             <Input
               aria-describedby={titleId}
               aria-label={

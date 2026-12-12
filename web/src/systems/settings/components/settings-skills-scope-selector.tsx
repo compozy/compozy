@@ -74,7 +74,7 @@ export function SettingsSkillsScopeSelector({
       </div>
 
       {showContextPickers ? (
-        <div className="grid gap-4 border-t border-line-soft px-4 py-3 md:grid-cols-2">
+        <div className="grid gap-4 border-t border-line-soft px-4 py-3 @xl:grid-cols-2">
           {selection.scope === "agent" ? (
             <SettingsFieldRow
               data-testid="settings-page-skills-agent-select"
@@ -85,7 +85,7 @@ export function SettingsSkillsScopeSelector({
                   value={selection.agentName || null}
                   onChange={next => onSelectAgent(next ?? "")}
                   triggerTestId="settings-agent-select"
-                  className="w-56"
+                  className="w-56 max-w-full"
                   placeholder="Select an agent"
                 />
               }
@@ -100,7 +100,7 @@ export function SettingsSkillsScopeSelector({
             control={
               <NativeSelect
                 aria-label="Project"
-                className="w-56"
+                className="w-56 max-w-full"
                 data-testid="settings-page-skills-workspace-context-input"
                 value={selection.workspaceId ?? ""}
                 onChange={event => onSelectWorkspace(event.target.value)}

@@ -104,6 +104,20 @@ body {
   max-inline-size: 460px;
   padding-block-end: 56px;
 }
+/* Long recovery reasons can leave several rows of actions below the window edge. */
+.boot__lead:has(.boot__actions:not([hidden])) {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 4px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+.boot[data-layout="center"] .boot__lead:has(.boot__actions:not([hidden])) {
+  justify-content: safe center;
+}
+.boot__lead:has(.boot__actions:not([hidden])) > * {
+  flex-shrink: 0;
+}
 .boot__symbol {
   flex: none;
   inline-size: 56px;
@@ -168,6 +182,7 @@ body {
   text-underline-offset: 3px;
 }
 .boot__detail {
+  -webkit-app-region: no-drag;
   max-inline-size: 34ch;
   margin: 16px 0 0;
   color: var(--muted);

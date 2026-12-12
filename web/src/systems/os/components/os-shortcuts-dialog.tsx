@@ -77,7 +77,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
         data-testid="os-shortcuts-dialog"
       >
         <DialogHeader variant="ruled">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 pe-10">
             <DialogTitle>Keyboard shortcuts</DialogTitle>
             <Pill size="xs" tone="neutral">
               Live keymap
@@ -87,13 +87,13 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
             Defaults, overrides, and surface-local keyboard controls in effect now.
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <div className="grid items-start gap-x-8 gap-y-5 sm:grid-cols-2">
+        <div className="@container/shortcuts min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
+          <div className="grid items-start gap-x-8 gap-y-5 @2xl/shortcuts:grid-cols-2">
             {sourceGroups.map(sourceGroup => (
               <Fragment key={sourceGroup.source}>
                 {showSourceBands ? (
                   <Eyebrow
-                    className="text-faint sm:col-span-2"
+                    className="text-faint @2xl/shortcuts:col-span-2"
                     data-testid={`os-shortcut-source-${sourceGroup.source}`}
                   >
                     {sourceGroup.label}
@@ -105,23 +105,23 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
                     <dl className="overflow-hidden rounded-lg bg-sunken">
                       {group.rows.map(row => (
                         <div
-                          className="flex min-h-8 items-center justify-between gap-5 border-t border-line-soft px-3 py-1.5 first:border-t-0"
+                          className="flex min-h-8 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line-soft px-3 py-1.5 first:border-t-0"
                           data-overridden={row.overridden ? "true" : undefined}
                           data-testid={`os-shortcut-row-${row.id}`}
                           key={row.id}
                         >
-                          <dt className="min-w-0 truncate text-small-body text-fg">
+                          <dt className="min-w-0 flex-[1_1_8rem] wrap-anywhere text-small-body text-fg">
                             {row.label}
                             {row.alias ? (
                               <span className="text-muted-foreground"> ({row.alias})</span>
                             ) : null}
                             {row.overridden ? (
-                              <span className="ml-1.5 text-eyebrow text-muted-foreground">
+                              <span className="ms-1.5 text-eyebrow text-muted-foreground">
                                 override
                               </span>
                             ) : null}
                           </dt>
-                          <dd className="shrink-0">
+                          <dd className="ms-auto min-w-0 max-w-full">
                             <ShortcutBindingKeys
                               bindings={row.bindings}
                               overridden={row.overridden}
@@ -134,20 +134,20 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
                 ))}
               </Fragment>
             ))}
-            <section className="min-w-0 sm:col-span-2">
+            <section className="min-w-0 @2xl/shortcuts:col-span-2">
               <Eyebrow className="mb-1.5 inline-flex items-center gap-1.5 text-subtle">
                 <LockKeyhole aria-hidden="true" className="size-3" />
                 In this surface — session window
               </Eyebrow>
-              <dl className="grid overflow-hidden rounded-lg bg-sunken sm:grid-cols-3">
+              <dl className="grid overflow-hidden rounded-lg bg-sunken @2xl/shortcuts:grid-cols-3">
                 {SURFACE_LOCAL_ROWS.map(row => (
                   <div
-                    className="flex min-h-9 items-center justify-between gap-3 border-t border-line-soft px-3 py-1.5 first:border-t-0 sm:border-t-0 sm:border-l sm:first:border-l-0"
+                    className="flex min-h-9 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line-soft px-3 py-1.5 first:border-t-0 @2xl/shortcuts:border-t-0 @2xl/shortcuts:border-s @2xl/shortcuts:first:border-s-0"
                     data-testid={`os-shortcut-local-${row.id}`}
                     key={row.id}
                   >
                     <dt className="text-small-body text-fg">{row.label}</dt>
-                    <dd className="inline-flex gap-1">
+                    <dd className="inline-flex flex-wrap gap-1">
                       {row.keys.map(key => (
                         <Kbd key={key}>
                           {key.includes("+") ? shortcutLabel(key, primaryModifier) : key}
@@ -160,7 +160,7 @@ export function OsShortcutsDialog({ open, onOpenChange }: OsShortcutsDialogProps
             </section>
           </div>
         </div>
-        <DialogFooter className="justify-between" variant="ruled">
+        <DialogFooter className="justify-between sm:flex-wrap sm:items-center" variant="ruled">
           <span className="text-form-hint text-muted-foreground">
             Surface-local rows are read-only.
           </span>

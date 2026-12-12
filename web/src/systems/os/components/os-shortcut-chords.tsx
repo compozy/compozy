@@ -10,7 +10,7 @@ import { Kbd, KbdGroup } from "@compozy/ui";
 export function OsShortcutChords({ label }: { label: string }) {
   const chords = label.split(" / ");
   return (
-    <KbdGroup>
+    <KbdGroup className="max-w-full flex-wrap justify-center">
       {chords.map((chord, index) => (
         <Fragment key={chord}>
           {index > 0 ? (
