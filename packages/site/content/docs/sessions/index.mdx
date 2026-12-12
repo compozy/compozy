@@ -661,13 +661,18 @@ Common refusals:
 | `move_queued_input`             | Clear or send the session's queued messages first.                  |
 | `move_live_descendants`         | Finish or stop the session's subagents first.                       |
 | `move_project_not_found`        | The target does not have the project. Use **Add project and move**. |
-| `move_policy_unsupported`       | The target cannot apply a workspace permission setting. Register the matching additional directory there or remove it, then try again. An extra directory the target does not have is normally skipped with a warning and the move continues without that grant. |
+| `move_policy_unsupported`       | The target cannot apply a workspace permission setting.             |
 | `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.        |
 | `move_bundle_too_large`         | The changes are over `session.move.max_bundle_bytes`.               |
 | `move_source_key_unavailable`   | The target could not confirm the source's identity. Try again.      |
 | `move_committed`                | The move is committed and cannot be cancelled.                      |
 | `session_moved`                 | The session moved. Write to it on its new computer.                 |
 | `session_move_in_progress`      | The session is moving. Wait for the move to finish.                 |
+
+Extra directories registered with a project (`--add-dir`) are matched to the
+same directory on the target by name. When the target has no matching extra
+directory, the move still proceeds and a warning names the skipped directory;
+that grant is not applied on the target.
 
 ### Let the agent propose a move
 
