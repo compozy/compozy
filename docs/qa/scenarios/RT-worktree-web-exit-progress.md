@@ -19,3 +19,7 @@ overlaps: RT-worktree-exit-push-publish
 In a right-to-left pane, read a failed hook with paths and punctuation. The command output keeps its original order. Confirm that a stale remote summary keeps its timestamp with the evidence.
 
 QA impact: Task 07 adds streamed exit progress driven by per-worktree events.
+
+### Detached progress on a short screen
+
+Use the synthetic failed-hook fixture at 320×300. Inspect each phase, wrap long diagnostic lines, scroll the report to the available action and reach Dismiss by keyboard. Repeat with right-to-left reading order.
