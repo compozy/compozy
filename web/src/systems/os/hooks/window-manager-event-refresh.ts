@@ -163,6 +163,10 @@ export function createWindowManagerEventRefresh(
     },
     refresh,
     acceptReply,
+    heartbeat(revision: LayoutRevision) {
+      // The socket repeats its last event. Only a new revision can preempt the reply deadline.
+      if (revision !== pendingCommandRevision) refresh(revision);
+    },
     receive(event: WindowManagerEvent) {
       const current = snapshots.current()?.revision ?? -1;
       if (stopped || event.revision <= current) return;

@@ -417,7 +417,7 @@ export function useWindowManagerStream({
         // A cancelled heartbeat read can no longer publish the command reply that recovered Query.
         if (frame.type === "heartbeat") {
           const cachedRevision = currentTopologyRevision();
-          if (frame.revision > cachedRevision) eventRefresh.refresh(frame.revision);
+          if (frame.revision > cachedRevision) eventRefresh.heartbeat(frame.revision);
           else if (frame.revision < cachedRevision) resyncSnapshot(cachedRevision);
           else if (supersedesResync) eventRefresh.acceptReply();
           return;
