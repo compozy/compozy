@@ -48,11 +48,11 @@ export interface OsMenuBarProps extends React.ComponentProps<"header"> {
   /** Composed `<MenubarMenu>` children rendered after the workspace chip. */
   menus?: React.ReactNode;
   notifications?: number;
-  /** Non-interactive system status rendered in the trailing cluster, before the bell. */
+  /** System status with optional details, before the bell. */
   status?: React.ReactNode;
   /**
    * Interactive update offer, rendered before the approvals bell.
-   * Separate from `status` because that slot is non-interactive by contract.
+   * Kept separate from read-only status details because it can install an update.
    */
   updateIndicator?: React.ReactNode;
   onCommandClick?: () => void;
@@ -106,7 +106,8 @@ const INTERACTIVE = [
   "focus-visible:shadow-focus-ring focus-visible:outline-none",
 ].join(" ");
 /** Tray icon button (shell-rail v2 `.ib`): 34px pill, muted 16px glyph. */
-const ICON_BUTTON = "relative grid size-8.5 place-items-center rounded-pill text-muted-foreground";
+const ICON_BUTTON =
+  "relative grid size-8.5 shrink-0 place-items-center rounded-pill text-muted-foreground @max-[23rem]/bar:size-7.5";
 
 interface ControlProps extends Omit<React.ComponentProps<"button">, "onClick" | "children"> {
   onClick?: () => void;
@@ -188,15 +189,19 @@ function ControlTooltip({
 function WorkspaceChip({ workspace }: { workspace: OsMenuBarProps["workspace"] }) {
   return (
     <>
-      <span className="text-item-title font-medium text-fg">{workspace.name}</span>
-      {workspace.worktree ? (
-        <span
-          data-slot="os-menubar-worktree"
-          className="max-w-42.5 truncate text-body text-muted-foreground"
-        >
-          / {workspace.worktree}
+      <span className="flex min-w-0 items-center gap-2.25 @max-[40rem]/bar:flex-col @max-[40rem]/bar:items-start @max-[40rem]/bar:gap-0">
+        <span className="max-w-full truncate text-item-title font-medium text-fg @max-[40rem]/bar:leading-tight">
+          {workspace.name}
         </span>
-      ) : null}
+        {workspace.worktree ? (
+          <span
+            data-slot="os-menubar-worktree"
+            className="max-w-42.5 truncate text-body text-muted-foreground @max-[40rem]/bar:max-w-full @max-[40rem]/bar:text-meta @max-[40rem]/bar:leading-tight"
+          >
+            / {workspace.worktree}
+          </span>
+        ) : null}
+      </span>
       {workspace.warning ? (
         <StatusDot
           tone="warning"
@@ -205,7 +210,10 @@ function WorkspaceChip({ workspace }: { workspace: OsMenuBarProps["workspace"] }
           data-slot="os-menubar-warning"
         />
       ) : null}
-      <Icon as={ChevronDown} className="size-3.75 text-muted-foreground" />
+      <Icon
+        as={ChevronDown}
+        className="size-3.75 shrink-0 text-muted-foreground @max-[26rem]/bar:hidden"
+      />
     </>
   );
 }
@@ -227,7 +235,7 @@ function MenuBarIdentity({
     <MenuControl
       data-slot="os-menubar-logo"
       aria-label="CompozyOS"
-      className="grid size-8.5 place-items-center rounded-md p-0 text-fg"
+      className="grid size-8.5 shrink-0 place-items-center rounded-md p-0 text-fg @max-[23rem]/bar:size-7.5"
       menu={logoMenu}
     >
       <Logo variant="symbol" decorative className="size-5" />
@@ -236,7 +244,7 @@ function MenuBarIdentity({
   const workspaceControl = (
     <MenuControl
       data-slot="os-menubar-workspace"
-      className="flex h-8.5 min-w-0 items-center gap-2.25 rounded-pill pr-3 pl-3 text-fg"
+      className="flex h-8.5 min-w-0 items-center gap-2.25 rounded-pill px-3 text-fg @max-[40rem]/bar:gap-1 @max-[40rem]/bar:px-1 @max-[23rem]/bar:px-0.5"
       menu={workspaceMenu}
     >
       <WorkspaceChip workspace={workspace} />
@@ -244,9 +252,9 @@ function MenuBarIdentity({
   );
 
   return (
-    <div data-slot="os-menubar-identity" className="flex min-w-0 items-center gap-0.5">
+    <div data-slot="os-menubar-identity" className="contents [&>*]:[app-region:no-drag]">
       {wrapMenus ? (
-        <Menubar aria-label="System menu" className={cn("gap-0.5", WINDOW_NO_DRAG)}>
+        <Menubar aria-label="System menu" className={cn("shrink-0 gap-0.5", WINDOW_NO_DRAG)}>
           {logoControl}
         </Menubar>
       ) : (
@@ -254,13 +262,21 @@ function MenuBarIdentity({
       )}
       {scopeControl}
       {wrapMenus ? (
-        <Menubar aria-label="Project" className={cn("min-w-0 gap-0.5", WINDOW_NO_DRAG)}>
+        <Menubar
+          aria-label="Project"
+          className={cn(
+            "min-w-20 gap-0.5 @max-[26rem]/bar:min-w-15 @max-[23rem]/bar:min-w-14",
+            WINDOW_NO_DRAG
+          )}
+        >
           {workspaceControl}
         </Menubar>
       ) : (
         workspaceControl
       )}
-      {hostedControl ? <div className="ml-1 flex items-center">{hostedControl}</div> : null}
+      {hostedControl ? (
+        <div className="ms-1 flex shrink-0 items-center empty:hidden">{hostedControl}</div>
+      ) : null}
     </div>
   );
 }
@@ -302,16 +318,25 @@ export function OsMenuBar({
       <div
         data-slot="os-menubar-safe-area"
         className={cn(
-          "flex h-full min-w-0 items-center gap-4 pr-3.5",
+          "@container/bar h-full min-w-0",
           WINDOW_DRAG,
           // Beside the macOS traffic lights the mark follows them after the bar
           // gap; in the browser it centres over the rail column.
           trafficLights
-            ? "ml-[env(titlebar-area-x,var(--width-traffic-lights))] w-[env(titlebar-area-width,calc(100%-var(--width-traffic-lights)))] pl-4"
-            : "ml-[env(titlebar-area-x,0px)] w-[env(titlebar-area-width,100%)] pl-3.25"
+            ? "ml-[env(titlebar-area-x,var(--width-traffic-lights))] w-[env(titlebar-area-width,calc(100%-var(--width-traffic-lights)))]"
+            : "ml-[env(titlebar-area-x,0px)] w-[env(titlebar-area-width,100%)]"
         )}
       >
-        <div className={cn("flex min-w-0 items-center gap-0.5", WINDOW_NO_DRAG)}>
+        {/* Keep the native titlebar reservation outside the scrollport. Extra status,
+            update and hosted controls can then scroll without covering the traffic lights. */}
+        <div
+          className={cn(
+            "flex h-full items-center gap-0.5 overflow-x-auto overscroll-x-contain pr-3.5 [scrollbar-width:thin]",
+            trafficLights ? "pl-4" : "pl-3.25",
+            "@max-[60rem]/bar:px-2 @max-[30rem]/bar:gap-0 @max-[30rem]/bar:px-1 @max-[23rem]/bar:px-0.5",
+            WINDOW_DRAG
+          )}
+        >
           <MenuBarIdentity
             hostedControl={hostedControl}
             logoMenu={logoMenu}
@@ -325,76 +350,82 @@ export function OsMenuBar({
               <Menubar
                 data-slot="os-menubar-menus"
                 aria-label="App menus"
-                className={cn("gap-0.5", WINDOW_NO_DRAG)}
+                className={cn("shrink-0 gap-0.5", WINDOW_NO_DRAG)}
               >
                 {menus}
               </Menubar>
             </>
           ) : null}
-        </div>
 
-        <span aria-hidden="true" className="min-w-3 flex-1 self-stretch" />
+          <span
+            aria-hidden="true"
+            className="min-w-3 flex-1 self-stretch @min-[60rem]/bar:mx-3.5 @max-[30rem]/bar:min-w-0"
+          />
 
-        <div
-          data-slot="os-menubar-tray"
-          className={cn("flex min-w-0 items-center gap-0.5", WINDOW_NO_DRAG)}
-        >
-          {pager}
-          <ControlTooltip label="All desktops">
-            <Control
-              data-slot="os-menubar-desktops"
-              aria-label="All desktops"
-              aria-haspopup={onDesktopsClick ? "dialog" : undefined}
-              aria-expanded={onDesktopsClick ? desktopsOpen : undefined}
-              className={cn(ICON_BUTTON, desktopsOpen && "bg-rail-selected text-fg")}
-              onClick={onDesktopsClick}
-            >
-              <Icon as={LayoutGrid} className="size-4" />
-            </Control>
-          </ControlTooltip>
-          {/* Outside the menubar's `role="menu"` subtree on purpose: a notice is
+          <div
+            data-slot="os-menubar-tray"
+            className={cn(
+              "flex shrink-0 items-center gap-0.5 @max-[60rem]/bar:contents [&>*]:[app-region:no-drag]",
+              WINDOW_NO_DRAG
+            )}
+          >
+            {pager}
+            <ControlTooltip label="All desktops">
+              <Control
+                data-slot="os-menubar-desktops"
+                aria-label="All desktops"
+                aria-haspopup={onDesktopsClick ? "dialog" : undefined}
+                aria-expanded={onDesktopsClick ? desktopsOpen : undefined}
+                className={cn(ICON_BUTTON, desktopsOpen && "bg-rail-selected text-fg")}
+                onClick={onDesktopsClick}
+              >
+                <Icon as={LayoutGrid} className="size-4" />
+              </Control>
+            </ControlTooltip>
+            {/* Outside the menubar's `role="menu"` subtree on purpose: a notice is
               not a menu item, and nesting it there breaks the menu's semantics. */}
-          {scopeNotice}
-          {status}
-          {updateIndicator}
-          {usageControl ? (
-            <div data-slot="os-menubar-usage" className="contents">
-              {usageControl(cn(INTERACTIVE, ICON_BUTTON))}
-            </div>
-          ) : null}
-          <Control
-            data-slot="os-menubar-bell"
-            aria-label={notifications ? `Attention, ${notifications} waiting` : "Attention"}
-            aria-haspopup={wrapBellTrigger ? "true" : undefined}
-            className={ICON_BUTTON}
-            wrap={wrapBellTrigger}
-          >
-            <Icon as={Bell} className="size-4" />
-            {notifications ? (
-              <PillCount
-                count={notifications}
-                className="absolute top-0.75 right-0.5 ring-2 ring-rail"
-              />
+            {scopeNotice}
+            {status}
+            {updateIndicator}
+            {usageControl ? (
+              <div data-slot="os-menubar-usage" className="contents">
+                {usageControl(cn(INTERACTIVE, ICON_BUTTON))}
+              </div>
             ) : null}
-          </Control>
-          <ControlTooltip
-            label={
-              <>
-                Command palette
-                {commandShortcutLabel ? <Kbd>{commandShortcutLabel}</Kbd> : null}
-              </>
-            }
-          >
             <Control
-              data-slot="os-menubar-command"
-              aria-label="Command palette"
-              aria-keyshortcuts={commandKeyShortcuts || undefined}
+              data-slot="os-menubar-bell"
+              aria-label={notifications ? `Attention, ${notifications} waiting` : "Attention"}
+              aria-haspopup={wrapBellTrigger ? "true" : undefined}
               className={ICON_BUTTON}
-              onClick={onCommandClick}
+              wrap={wrapBellTrigger}
             >
-              <Icon as={Command} className="size-4" />
+              <Icon as={Bell} className="size-4" />
+              {notifications ? (
+                <PillCount
+                  count={notifications}
+                  className="absolute top-0.75 right-0.5 ring-2 ring-rail"
+                />
+              ) : null}
             </Control>
-          </ControlTooltip>
+            <ControlTooltip
+              label={
+                <>
+                  Command palette
+                  {commandShortcutLabel ? <Kbd>{commandShortcutLabel}</Kbd> : null}
+                </>
+              }
+            >
+              <Control
+                data-slot="os-menubar-command"
+                aria-label="Command palette"
+                aria-keyshortcuts={commandKeyShortcuts || undefined}
+                className={ICON_BUTTON}
+                onClick={onCommandClick}
+              >
+                <Icon as={Command} className="size-4" />
+              </Control>
+            </ControlTooltip>
+          </div>
         </div>
       </div>
     </header>

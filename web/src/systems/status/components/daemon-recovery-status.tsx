@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import {
   Pill,
   Spinner,
@@ -26,6 +27,8 @@ export interface DaemonRecoveryStatusProps {
  * says that reading works and sending opens when recovery ends.
  */
 export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoveryStatusProps) {
+  const [open, setOpen] = useState(defaultOpen ?? false);
+  const openedByTouch = useRef(false);
   const { label, stepIndex } = recovery;
   const total = DAEMON_RECOVERY_STEPS.length;
   const position = stepIndex === null ? null : stepIndex + 1;
@@ -34,7 +37,13 @@ export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoverySt
       aria-atomic="true"
       aria-label={position === null ? label : `${label}, step ${position} of ${total}`}
       aria-live="polite"
-      className="shrink-0 gap-1.5"
+      className={cn(
+        "min-h-8 shrink-0 cursor-help gap-1.5 hover:bg-rail-hover data-popup-open:bg-rail-selected",
+        "@max-[32rem]/bar:gap-y-0.5 @max-[32rem]/bar:text-micro",
+        position === null
+          ? "@max-[32rem]/bar:flex-col"
+          : "@max-[32rem]/bar:grid @max-[32rem]/bar:grid-cols-2 @max-[32rem]/bar:justify-items-center @max-[32rem]/bar:gap-x-1"
+      )}
       data-testid="daemon-recovery-status"
       form="plain"
       role="status"
@@ -43,21 +52,43 @@ export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoverySt
       tabIndex={0}
       tone="neutral"
     >
-      <Spinner aria-hidden="true" className="size-3.5 text-muted-foreground" role={undefined} />
-      <span>{PILL_LABEL}</span>
+      <Spinner
+        aria-hidden="true"
+        className="size-3.5 justify-self-end text-muted-foreground"
+        role={undefined}
+      />
+      <span className="@max-[32rem]/bar:col-span-2 @max-[32rem]/bar:row-start-1">{PILL_LABEL}</span>
       {position === null ? null : (
-        <span className="text-subtle tabular-nums">
+        <span className="justify-self-start text-subtle tabular-nums">
           {position}/{total}
         </span>
       )}
     </Pill>
   );
   return (
-    <Tooltip defaultOpen={defaultOpen}>
-      <TooltipTrigger render={pill} />
+    <Tooltip
+      open={open}
+      onOpenChange={(next, details) => {
+        // Ignore the compatibility mouseleave after a tap, as HelpTip does.
+        if (!next && openedByTouch.current && details.reason === "trigger-hover") {
+          details.cancel();
+          return;
+        }
+        if (!next) openedByTouch.current = false;
+        setOpen(next);
+      }}
+    >
+      <TooltipTrigger
+        closeOnClick={false}
+        onPointerDown={event => {
+          openedByTouch.current = event.pointerType === "touch";
+        }}
+        onClick={() => setOpen(true)}
+        render={pill}
+      />
       <TooltipContent
         align="end"
-        className="w-72 max-w-none flex-col items-stretch gap-2.5 px-3.5 py-3 text-meta font-normal"
+        className="pointer-events-auto w-72 max-w-[var(--available-width)] flex-col items-stretch gap-2.5 px-3.5 py-3 text-meta font-normal"
         data-testid="daemon-recovery-status-details"
         side="bottom"
       >
