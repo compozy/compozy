@@ -159,7 +159,7 @@ export const PausedWhileSessionRunning: Story = {
 export const StatusUnreadable: Story = {
   args: { ladder: toWorktreeExitLadder(exitPlanStatusUnreadableFixture), onAction: () => {} },
   render: () => (
-    <StorySurface className="flex flex-col gap-3 p-6">
+    <StorySurface className="flex w-[min(36rem,calc(100dvw-2rem))] flex-col gap-3 p-6">
       <WorktreeStatusStrip status={worktreeStatusUnknownFixture.status} />
       <WorktreeExitControl
         ladder={toWorktreeExitLadder(exitPlanStatusUnreadableFixture)}

@@ -92,6 +92,7 @@ export function WorktreeMissingResolutionDialog({
           <MetadataList data-testid="worktree-missing-facts">
             <MetadataList.Row label="Branch">
               <MonoId
+                dir="ltr"
                 className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
                 value={worktree.branch}
                 preserveCase
@@ -126,7 +127,7 @@ export function WorktreeMissingResolutionDialog({
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>Dismiss record</ItemTitle>
-                  <ItemDescription>
+                  <ItemDescription className="rtl:text-right rtl:[unicode-bidi:plaintext]">
                     {deleteBranch
                       ? "Removes this entry and its local branch. Run history is preserved."
                       : "Removes this entry from the list. Run history is preserved."}
@@ -148,7 +149,10 @@ export function WorktreeMissingResolutionDialog({
                     <FieldLabel htmlFor={branchId}>
                       Also delete local branch when dismissing
                     </FieldLabel>
-                    <FieldDescription id={`${branchId}-hint`}>
+                    <FieldDescription
+                      className="rtl:text-right rtl:[unicode-bidi:plaintext]"
+                      id={`${branchId}-hint`}
+                    >
                       Kept if it is the main checkout’s branch, the default branch, or has unmerged
                       commits.
                     </FieldDescription>
@@ -167,7 +171,7 @@ export function WorktreeMissingResolutionDialog({
                 </ItemMedia>
                 <ItemContent>
                   <ItemTitle>It’s back</ItemTitle>
-                  <ItemDescription>
+                  <ItemDescription className="rtl:text-right rtl:[unicode-bidi:plaintext]">
                     Re-checks the expected path and restores the entry only if the same repository
                     is found there.
                   </ItemDescription>
@@ -178,7 +182,7 @@ export function WorktreeMissingResolutionDialog({
 
           <p className="inline-flex items-center gap-1.5 text-form-hint text-subtle">
             <History className="size-3.5 shrink-0" />
-            Sessions and task runs bound to {worktree.name} stay readable either way.
+            <bdi>Sessions and task runs bound to {worktree.name} stay readable either way.</bdi>
           </p>
         </div>
 

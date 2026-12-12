@@ -16,6 +16,8 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-worktree-web-nested-navigation
 ---
 
+In a right-to-left pane, review adoption with a mixed-language checkout path. Confirm that the leading slash stays first in both the path and its tooltip. Read the question mark after the title and the period after the explanation. Check the same dialog in a left-to-right pane.
+
 QA impact: Task 06 adds `WorktreeCreateDialog` (wired to create + create-cancel) and
 `WorktreeAdoptDialog`. The Phase C walk must confirm the preview omits the path when the placement
 root cannot be derived rather than guessing it, that a refusal clears when its field is edited, and

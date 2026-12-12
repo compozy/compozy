@@ -65,7 +65,7 @@ function EvidenceText({
   staleLabel?: string;
 }) {
   return (
-    <span className="min-w-0 grow basis-40 wrap-anywhere">
+    <span className="min-w-0 grow basis-40 wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
       {cleanup.summary ?? cleanup.forge_state}
       {cleanup.stale && staleLabel ? (
         <span className="ms-1 text-form-hint text-subtle">{`as of ${staleLabel}`}</span>

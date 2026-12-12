@@ -16,6 +16,8 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-worktree-cli-lifecycle
 ---
 
+In a right-to-left pane, inspect the single and batch confirmations without submitting. Check the path from its leading slash, the order of signed counts and punctuation in the risk and branch explanations. Repeat with a missing checkout.
+
 QA impact: Task 06 adds the `WorktreeRemoveDialog` set. The Phase C walk must confirm the refusal
 never becomes a confirm on its own, that the force step names the same numbers the refusal did, and
 that removal leaves the branch and the run history intact.

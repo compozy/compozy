@@ -138,6 +138,7 @@ function CommitHookFeedback({
       {hookError ? <FieldError>{hookError}</FieldError> : null}
       {hookOutput ? (
         <pre
+          dir="ltr"
           className="max-h-32 overflow-y-auto rounded-md bg-sunken px-3 py-2 font-mono text-eyebrow leading-relaxed whitespace-pre-wrap wrap-anywhere text-fg"
           data-slot="worktree-commit-hook-output"
         >
@@ -157,6 +158,7 @@ function CommitBranch({ branch }: { branch?: string }) {
     >
       <GitBranchIcon aria-hidden="true" />
       <MonoId
+        dir="ltr"
         className="max-w-full wrap-anywhere text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal"
         copy={false}
         preserveCase

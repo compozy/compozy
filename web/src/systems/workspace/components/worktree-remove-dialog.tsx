@@ -86,7 +86,10 @@ export function WorktreeRemoveDialog({
         />
         <div className="grid gap-1">
           <FieldLabel htmlFor={branchId}>Also delete local branch</FieldLabel>
-          <FieldDescription id={`${branchId}-hint`}>
+          <FieldDescription
+            className="rtl:text-right rtl:[unicode-bidi:plaintext]"
+            id={`${branchId}-hint`}
+          >
             {stage === "force" ? FORCE_DELETE_BRANCH_HINT : DELETE_BRANCH_HINT}
           </FieldDescription>
         </div>
@@ -97,6 +100,7 @@ export function WorktreeRemoveDialog({
     <MetadataList data-testid="worktree-remove-facts">
       <MetadataList.Row label="Branch">
         <MonoId
+          dir="ltr"
           className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
           value={worktree.branch}
           preserveCase

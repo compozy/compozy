@@ -275,12 +275,16 @@ function DialogFooter({
   );
 }
 
+// Resolve the sentence independently of RTL chrome without flipping the header or its actions.
+const RTL_DIALOG_TEXT = "[&:dir(rtl)]:text-right [&:dir(rtl)]:[unicode-bidi:plaintext]";
+
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
         "text-item-title leading-tight wrap-anywhere font-medium tracking-tight text-fg-strong",
+        props.dir == null && RTL_DIALOG_TEXT,
         className
       )}
       {...props}
@@ -294,6 +298,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
       data-slot="dialog-description"
       className={cn(
         "text-small-body wrap-anywhere text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-fg-strong",
+        props.dir == null && RTL_DIALOG_TEXT,
         className
       )}
       {...props}

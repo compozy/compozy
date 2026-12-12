@@ -137,8 +137,9 @@ export function WorktreePrDialog({
           variant="ruled"
         >
           <span
-            className="me-auto flex min-w-0 max-w-full flex-wrap items-center gap-1.5 wrap-anywhere [&_[data-slot=mono-id]]:max-w-full [&_[data-slot=mono-id-value]]:whitespace-normal [&_[data-slot=mono-id-value]]:wrap-anywhere [&_svg]:size-3 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
+            className="flex min-w-0 max-w-full flex-wrap [:dir(ltr)>&]:mr-auto [:dir(rtl)>&]:ml-auto items-center gap-1.5 wrap-anywhere [&_[data-slot=mono-id]]:max-w-full [&_[data-slot=mono-id-value]]:whitespace-normal [&_[data-slot=mono-id-value]]:wrap-anywhere [&_svg]:size-3 [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
             data-slot="worktree-pr-base"
+            dir="ltr"
           >
             <GitBranchIcon aria-hidden="true" />
             {branch ? <MonoId copy={false} preserveCase size="sm" value={branch} /> : null}

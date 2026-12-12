@@ -63,7 +63,7 @@ function BranchCell({ status }: { status: WorktreeStatusPayload["status"] }) {
     return (
       <Cell detached field="branch" label="Branch">
         <span className="text-muted-foreground">pinned at </span>
-        <MonoId preserveCase size="sm" value={status.head_sha.slice(0, 7)} />
+        <MonoId dir="ltr" preserveCase size="sm" value={status.head_sha.slice(0, 7)} />
       </Cell>
     );
   }
@@ -76,7 +76,7 @@ function BranchCell({ status }: { status: WorktreeStatusPayload["status"] }) {
   }
   return (
     <Cell field="branch" label="Branch">
-      <MonoId copy copyLabel="Copy branch" preserveCase size="sm" value={status.branch} />
+      <MonoId dir="ltr" copy copyLabel="Copy branch" preserveCase size="sm" value={status.branch} />
     </Cell>
   );
 }
@@ -104,7 +104,7 @@ function DirtyCell({ status }: { status: WorktreeStatusPayload["status"] }) {
       ) : (
         <span>uncommitted</span>
       )}
-      <span className="text-eyebrow text-subtle">{`${status.dirty_files} files`}</span>
+      <span dir="ltr" className="text-eyebrow text-subtle">{`${status.dirty_files} files`}</span>
     </Cell>
   );
 }
@@ -132,7 +132,11 @@ function PrCell({
       <Cell field="pr" label={label} tone="success">
         <GitMergeIcon aria-hidden="true" className="size-3.5" />
         <span>{`Merged on ${forge.provider}`}</span>
-        {number ? <span className="text-eyebrow text-subtle">{number}</span> : null}
+        {number ? (
+          <span dir="ltr" className="text-eyebrow text-subtle">
+            {number}
+          </span>
+        ) : null}
         {staleLabel ? (
           <span className="text-form-hint text-subtle">{`as of ${staleLabel}`}</span>
         ) : null}

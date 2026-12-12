@@ -16,6 +16,8 @@ last_report: docs/qa/reports/2026-08-13-worktree-support.md
 overlaps: RT-worktree-exit-push-publish
 ---
 
+In a right-to-left pane, read a failed hook with paths and punctuation. The command output keeps its original order. Confirm that a stale remote summary keeps its timestamp with the evidence.
+
 QA impact: Task 07 adds streamed exit progress driven by per-worktree events.
 
 ### Detached progress on a short screen

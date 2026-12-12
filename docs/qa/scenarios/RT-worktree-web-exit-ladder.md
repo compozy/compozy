@@ -16,6 +16,8 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-worktree-exit-commit-scope; RT-worktree-api-surface-parity
 ---
 
+Review the status strip in a right-to-left pane. The addition and deletion signs precede their numbers, the file count precedes its label, and each upstream arrow stays with its count. The split action has rounded outer ends and a single inner seam. Compare a failed status read in a narrow pane and a wide pane.
+
 QA impact: Task 07 adds the worktree detail context, status strip, and daemon-rendered exit control.
 
 2026-08-14 layout: the detail host is compact (`sm` 560), unframed, and uses the token stack
