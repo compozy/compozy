@@ -73,3 +73,7 @@ the server, where it applies, granted scopes and renewal, and offers Open Compoz
 (`compozyos://open/settings/mcp`); declining on the provider shows "<server> didn’t grant access"
 with the provider's error code; a reused or stale link shows "This sign-in link has expired". The
 page follows the system light/dark theme and loads with no CSP console errors.
+
+### Narrow browser callback
+
+In an isolated connected callback at 320px, read the entire synthetic server hostname and every long scope. The connection graphic fits, and labels sit above their values. On a failed callback, expand the diagnostic and tab to the recovery action. Repeat at desktop width with reduced motion. Keep codes, tokens and provider data out of captures.
