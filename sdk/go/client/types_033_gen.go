@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+// UpdateSettingsAttentionPayload is a daemon API value.
+type UpdateSettingsAttentionPayload struct {
+	Toasts          bool      `json:"toasts"`
+	Sound           bool      `json:"sound"`
+	System          bool      `json:"system"`
+	MutedWorkspaces *[]string `json:"muted_workspaces,omitzero"`
+}
+
+// UpdateSettingsAttentionRequest is a daemon API value.
+type UpdateSettingsAttentionRequest struct {
+	Config           UpdateSettingsAttentionPayload `json:"config"`
+	ExpectedRevision string                         `json:"expected_revision,omitempty"`
+}
+
 // UpdateSettingsAutomationRequest is a daemon API value.
 type UpdateSettingsAutomationRequest struct {
 	Config           SettingsAutomationConfigPayload `json:"config"`
@@ -430,14 +444,4 @@ type WindowManagerPaletteContext struct {
 	FocusedSessionState string       `json:"focused_session_state,omitempty"`
 	WorkspaceTrusted    bool         `json:"workspace_trusted"`
 	DestinationIntent   *RouteIntent `json:"destination_intent,omitzero"`
-}
-
-// WindowManagerPreview is a daemon API value.
-type WindowManagerPreview struct {
-	Deprecations []Deprecation            `json:"deprecations"`
-	Snapshot     WindowManagerSnapshot    `json:"snapshot"`
-	Changed      bool                     `json:"changed"`
-	Changes      ChangeSet                `json:"changes"`
-	Diagnostics  []Diagnostic             `json:"diagnostics,omitempty"`
-	Client       *WindowManagerClientView `json:"client,omitzero"`
 }
