@@ -6,6 +6,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  ScrollArea,
   StateGlyph,
   Tooltip,
   TooltipContent,
@@ -110,13 +111,17 @@ function HeaderMeta({ block }: { block: PanelBlock }) {
         </div>
       ) : null}
       {summary && block.subtitle ? (
-        <p
-          tabIndex={0}
-          className="m-0 max-h-24 overflow-y-auto rounded-xs text-meta wrap-anywhere whitespace-pre-wrap text-muted-foreground focus-visible:shadow-focus-inset focus-visible:outline-none"
-          title={block.subtitle}
+        <ScrollArea
+          className="min-w-0 rounded-xs"
+          viewportClassName="h-auto max-h-24 focus-visible:shadow-focus-inset"
         >
-          {block.subtitle}
-        </p>
+          <p
+            className="m-0 text-meta wrap-anywhere whitespace-pre-wrap text-muted-foreground"
+            title={block.subtitle}
+          >
+            {block.subtitle}
+          </p>
+        </ScrollArea>
       ) : null}
     </>
   );

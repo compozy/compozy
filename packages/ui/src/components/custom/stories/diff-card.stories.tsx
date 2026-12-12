@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { DiffCard, type DiffCardLine } from "../diff-card";
 
@@ -103,6 +103,7 @@ export const Overflowing: Story = {
     const region = within(canvasElement).getByRole("region", { name: "Changes in src/app.ts" });
     await expect(region.scrollWidth).toBeGreaterThan(region.clientWidth);
     await expect(region.scrollHeight).toBeGreaterThan(region.clientHeight);
+    await waitFor(() => expect(region).toHaveAttribute("tabindex", "0"));
     await userEvent.tab();
     await expect(region).toHaveFocus();
   },

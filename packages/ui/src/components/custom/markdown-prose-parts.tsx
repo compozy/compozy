@@ -1,8 +1,9 @@
 "use client";
 
-import * as React from "react";
+import type * as React from "react";
 
 import { cn } from "../../lib/utils";
+import { useOverflowFocus } from "./hooks/use-overflow-focus";
 import {
   INLINE_CODE_CLASS,
   PROSE_LINK,
@@ -154,26 +155,11 @@ export function MarkdownLi({ className, node: _node, ...props }: MdProps<"li">) 
 }
 
 export function MarkdownTable({ className, node: _node, ...props }: MdProps<"table">) {
-  const [overflowing, setOverflowing] = React.useState(false);
-  // The pane can resize independently of the table, and streamed cells can
-  // widen or shrink the table without changing the pane.
-  const [measure] = React.useState<React.RefCallback<HTMLDivElement>>(
-    () => (viewport: HTMLDivElement | null) => {
-      if (!viewport) return;
-      const sync = () => setOverflowing(viewport.scrollWidth > viewport.clientWidth);
-      sync();
-      if (typeof ResizeObserver === "undefined") return;
-      const observer = new ResizeObserver(sync);
-      observer.observe(viewport);
-      if (viewport.firstElementChild) observer.observe(viewport.firstElementChild);
-      return () => observer.disconnect();
-    }
-  );
+  const scrollFocus = useOverflowFocus();
   return (
     <div
-      ref={measure}
+      {...scrollFocus}
       data-slot="markdown-table"
-      tabIndex={overflowing ? 0 : undefined}
       className="w-full min-w-0 overflow-x-auto rounded-sm border border-line-strong focus-visible:shadow-focus-ring focus-visible:outline-none"
     >
       <table

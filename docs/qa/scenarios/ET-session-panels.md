@@ -166,3 +166,5 @@ session of another profile and verify that the panel identifies the profile
 to switch to without sending a panel open with the active profile's token.
 
 In a narrow extension panel, inspect long metric values, empty and error messages, and a long media caption. Submit a required field empty and verify its error is announced with the field, then correct it. Focus the composer, send once, and check the pending feedback. Keyboard through the member filters and read a long completed summary. Check that author names give way to entry numbers and timestamps.
+
+In a panel without work views, tab past a two-line completion summary. Narrow the pane until the paragraph scrolls. Focus it, read to the last line with the keyboard and widen the pane until Tab skips it again.

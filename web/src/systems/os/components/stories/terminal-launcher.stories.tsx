@@ -153,6 +153,19 @@ export const CloseRunningTerminals: Story = {
     ).toBeVisible();
     await expect(dialog.getAllByRole("listitem")).toHaveLength(10);
     await expect(dialog.getByRole("button", { name: "Terminate and close" })).toBeVisible();
-    await waitFor(() => expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus());
+    const cancel = dialog.getByRole("button", { name: "Cancel" });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    const list = dialog.getByRole("list", { name: "Running terminals" });
+    const viewport = list.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    if (!viewport) throw new Error("Missing running terminals viewport");
+    await waitFor(() =>
+      expect(viewport.tabIndex).toBe(viewport.scrollHeight > viewport.clientHeight ? 0 : -1)
+    );
+    if (viewport.scrollHeight > viewport.clientHeight) {
+      await userEvent.tab({ shift: true });
+      await expect(viewport).toHaveFocus();
+      await userEvent.tab();
+      await expect(cancel).toHaveFocus();
+    }
   },
 };

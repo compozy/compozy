@@ -1,6 +1,9 @@
+"use client";
+
 import type * as React from "react";
 
 import { cn } from "../../lib/utils";
+import { useOverflowFocus } from "./hooks/use-overflow-focus";
 
 export type DiffCardLineKind = "add" | "del" | "context";
 
@@ -47,6 +50,7 @@ export function DiffCard({
   className,
   ...props
 }: DiffCardProps) {
+  const scrollFocus = useOverflowFocus();
   const hasStat = additions !== undefined || deletions !== undefined;
   return (
     <div
@@ -84,7 +88,7 @@ export function DiffCard({
         data-slot="diff-card-lines"
         role="region"
         aria-label={typeof path === "string" ? `Changes in ${path}` : "Changes"}
-        tabIndex={0}
+        {...scrollFocus}
         className="max-h-60 overflow-auto py-1 select-text focus-visible:shadow-focus-inset focus-visible:outline-none"
       >
         <div className="w-max min-w-full">
