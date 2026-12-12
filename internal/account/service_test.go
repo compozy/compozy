@@ -414,11 +414,9 @@ func TestAccountRefresh(t *testing.T) {
 	t.Run("Should deliver the next account change after bare empty SSE frames", func(t *testing.T) {
 		t.Parallel()
 		cloud := &accountFeedCloudStub{
-			accountCloudStub: accountCloudStub{
-				profile: testProfile,
-				refresh: func() (remoteproto.DeviceSessionTokens, error) { return testTokens(), nil },
-			},
-			stream: "data:\n\ndata:\ndata:\n\nevent: approval.pending\ndata: {\"approval_id\":\"apr_next\"}\n\n",
+			profile: testProfile,
+			refresh: func() (remoteproto.DeviceSessionTokens, error) { return testTokens(), nil },
+			stream:  "data:\n\ndata:\ndata:\n\nevent: approval.pending\ndata: {\"approval_id\":\"apr_next\"}\n\n",
 		}
 		s, _, _ := newAccountTest(t, cloud, signedInInstallation())
 		g := s.generation

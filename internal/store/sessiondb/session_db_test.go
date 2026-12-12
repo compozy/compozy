@@ -5361,8 +5361,7 @@ func TestSessionDBQueryOrderedBySequence(t *testing.T) {
 		})
 		assertTimestamp := func(err error, want string) {
 			t.Helper()
-			var parseErr *time.ParseError
-			if !errors.As(err, &parseErr) || parseErr.Value != want {
+			if parseErr, ok := errors.AsType[*time.ParseError](err); !ok || parseErr.Value != want {
 				t.Fatalf("timestamp error = %v, want parse error for %q", err, want)
 			}
 		}
