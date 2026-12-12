@@ -1,5 +1,5 @@
 import { ArrowRight, FolderGit2 } from "@compozy/ui/icons";
-import { useState, type ComponentProps } from "react";
+import { useId, useState, type ComponentProps } from "react";
 
 import {
   Button,
@@ -45,7 +45,7 @@ export function WorktreeCreateDialog({
   onSelectHoldingWorktree,
 }: WorktreeCreateDialogProps) {
   const [branchPickerOpen, setBranchPickerOpen] = useState(false);
-  const { draft, setDraft, fieldError, refusal, isSubmitting, heldByWorktree } = model;
+  const { fieldError, refusal, isSubmitting, heldByWorktree } = model;
 
   const showSummary = !fieldError || (fieldError !== "name" && !model.advancedOpen);
 
@@ -76,32 +76,7 @@ export function WorktreeCreateDialog({
           }}
         >
           <EntityDialogBody data-testid="worktree-create-dialog-body">
-            <Field>
-              <FieldLabel htmlFor="worktree-name">Name</FieldLabel>
-              <Input
-                id="worktree-name"
-                data-testid="worktree-create-name"
-                value={draft.name}
-                disabled={isSubmitting}
-                // The generated suggestion lives in the placeholder only —
-                // prefilling it would claim the user chose this name.
-                placeholder={model.generatedName}
-                aria-invalid={fieldError === "name" || undefined}
-                aria-describedby={
-                  fieldError === "name" ? "worktree-name-error" : "worktree-name-hint"
-                }
-                onChange={event => setDraft({ name: event.target.value })}
-              />
-              {fieldError === "name" ? (
-                <FieldError data-testid="worktree-create-name-error" id="worktree-name-error">
-                  {refusal?.message}
-                </FieldError>
-              ) : (
-                <FieldDescription id="worktree-name-hint">
-                  Leave blank to use the suggested name.
-                </FieldDescription>
-              )}
-            </Field>
+            <WorktreeNameField model={model} />
 
             <Disclosure
               className="mt-3"
@@ -125,56 +100,7 @@ export function WorktreeCreateDialog({
               <FieldError className="mt-2">{refusal.message}</FieldError>
             ) : null}
 
-            {isSubmitting ? (
-              <p className="mt-3 text-form-hint text-muted-foreground">
-                Closing this dialog leaves creation running in the background.
-              </p>
-            ) : null}
-            {model.pendingWorktree ? (
-              <Surface
-                variant="sunken"
-                size="compact"
-                data-testid="worktree-create-pending"
-                className="mt-4 flex flex-wrap items-center gap-3"
-              >
-                <StateGlyph state="running" />
-                <span role="status" className="flex min-w-0 grow basis-36 flex-col gap-0.5">
-                  <span className="text-small-body font-medium wrap-anywhere text-fg">
-                    {model.pendingWorktree.name}
-                  </span>
-                  <span className="text-form-hint wrap-anywhere text-muted-foreground">
-                    {model.pendingWorktree.pending_phase
-                      ? `${model.pendingWorktree.pending_phase}…`
-                      : "materializing…"}
-                  </span>
-                </span>
-                {/* Cancels the accepted creation daemon-side and unwinds its
-                    artifacts — closing the dialog would leave it running. */}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-busy={model.isCancelling}
-                  disabled={model.isCancelling}
-                  data-testid="worktree-create-cancel-creation"
-                  onClick={model.cancelCreate}
-                >
-                  {model.isCancelling ? "Cancelling…" : "Cancel creation"}
-                </Button>
-              </Surface>
-            ) : null}
-
-            {model.cancelError ? (
-              <FieldError className="mt-2" data-testid="worktree-create-cancel-error">
-                {model.cancelError}
-              </FieldError>
-            ) : null}
-
-            {model.materializationError ? (
-              <FieldError className="mt-2" data-testid="worktree-create-error">
-                {model.materializationError}
-              </FieldError>
-            ) : null}
+            <WorktreeCreationStatus model={model} />
 
             {heldByWorktree && onSelectHoldingWorktree ? (
               <Button
@@ -210,6 +136,104 @@ export function WorktreeCreateDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function WorktreeNameField({ model }: { model: WorktreeCreateDialogModel }) {
+  const nameId = useId();
+  const descriptionId = useId();
+  const { draft, setDraft, fieldError, refusal, isSubmitting } = model;
+
+  return (
+    <Field>
+      <FieldLabel htmlFor={nameId}>Name</FieldLabel>
+      <Input
+        id={nameId}
+        data-testid="worktree-create-name"
+        value={draft.name}
+        disabled={isSubmitting}
+        // The generated suggestion lives in the placeholder only —
+        // prefilling it would claim the user chose this name.
+        placeholder={model.generatedName}
+        aria-invalid={fieldError === "name" || undefined}
+        aria-describedby={descriptionId}
+        onChange={event => setDraft({ name: event.target.value })}
+      />
+      {fieldError === "name" ? (
+        <FieldError data-testid="worktree-create-name-error" id={descriptionId}>
+          {refusal?.message}
+        </FieldError>
+      ) : (
+        <FieldDescription id={descriptionId}>
+          Leave blank to use the suggested name.
+        </FieldDescription>
+      )}
+    </Field>
+  );
+}
+
+function WorktreeCreationStatus({ model }: { model: WorktreeCreateDialogModel }) {
+  const {
+    isSubmitting,
+    pendingWorktree,
+    isCancelling,
+    cancelCreate,
+    cancelError,
+    materializationError,
+  } = model;
+
+  return (
+    <>
+      {isSubmitting ? (
+        <p className="mt-3 text-form-hint text-muted-foreground">
+          Closing this dialog leaves creation running in the background.
+        </p>
+      ) : null}
+      {pendingWorktree ? (
+        <Surface
+          variant="sunken"
+          size="compact"
+          data-testid="worktree-create-pending"
+          className="mt-4 flex flex-wrap items-center gap-3"
+        >
+          <StateGlyph state="running" />
+          <span role="status" className="flex min-w-0 grow basis-36 flex-col gap-0.5">
+            <span className="text-small-body font-medium wrap-anywhere text-fg">
+              {pendingWorktree.name}
+            </span>
+            <span className="text-form-hint wrap-anywhere text-muted-foreground">
+              {pendingWorktree.pending_phase
+                ? `${pendingWorktree.pending_phase}…`
+                : "materializing…"}
+            </span>
+          </span>
+          {/* Only this action cancels creation and unwinds daemon artifacts. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-busy={isCancelling}
+            disabled={isCancelling}
+            data-testid="worktree-create-cancel-creation"
+            onClick={cancelCreate}
+          >
+            {isCancelling ? "Cancelling…" : "Cancel creation"}
+          </Button>
+        </Surface>
+      ) : null}
+
+      {cancelError ? (
+        <FieldError className="mt-2" data-testid="worktree-create-cancel-error">
+          {cancelError}
+        </FieldError>
+      ) : null}
+
+      {materializationError ? (
+        <FieldError className="mt-2" data-testid="worktree-create-error">
+          {materializationError}
+        </FieldError>
+      ) : null}
+    </>
   );
 }
 

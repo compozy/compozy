@@ -155,6 +155,12 @@ export const AdvancedExpanded: Story = {
 /** VC-24 — name collision refused on the name field. */
 export const NameCollision: Story = {
   args: {},
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const name = await body.findByRole("textbox", { name: "Name" });
+    await expect(name).toHaveAccessibleDescription("A worktree named docs-refresh already exists.");
+  },
   render: () => (
     <Harness
       draft={{ name: "docs-refresh", branch: "", baseRef: "", existingBranch: "" }}
@@ -168,6 +174,18 @@ export const NameCollision: Story = {
 /** VC-25 — the branch is held elsewhere; the escape is selecting that worktree. */
 export const BranchHeldElsewhere: Story = {
   args: {},
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const picker = await body.findByTestId("worktree-create-existing-branch");
+    await expect(picker).toHaveAccessibleDescription(
+      "Branch pedro/auth-refresh is checked out in auth-refresh."
+    );
+    await expect(body.getByRole("textbox", { name: "Branch" })).not.toHaveAttribute(
+      "aria-invalid",
+      "true"
+    );
+  },
   render: () => (
     <Harness
       advancedOpen
