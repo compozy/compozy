@@ -2168,6 +2168,47 @@ describe("allowed permission receipts", () => {
     expect(live.entries.map(entry => entry.toolCallId)).toEqual(["tool-call-4"]);
   });
 
+  it("Should keep a native approval after the running call as it settles", () => {
+    const approval = nativeApproval("35");
+    const running = tool(1, { status: "running", result: undefined });
+    const options = { activeTurnId: "turn-1" };
+
+    expect(deriveSessionRows([running, approval], options)).toMatchObject([
+      { kind: "live-tool", entries: [running] },
+      { kind: "data", part: approval },
+    ]);
+    expect(deriveSessionRows([tool(1), approval], options)).toMatchObject([
+      { kind: "work", entries: [tool(1), approval] },
+    ]);
+  });
+
+  it("Should preserve a native approval between parallel calls whichever finishes first", () => {
+    const approval = nativeApproval("35");
+    const first = tool(1, { status: "running", result: undefined });
+    const second = tool(2, { status: "running", result: undefined });
+    const options = { activeTurnId: "turn-1" };
+
+    expect(deriveSessionRows([first, approval, second], options)).toMatchObject([
+      {
+        kind: "work",
+        entries: [first, approval, second],
+        summary: { entryCount: 2, label: "2 tools · 2 running" },
+        active: true,
+      },
+    ]);
+    expect(deriveSessionRows([first, approval, tool(2)], options)).toMatchObject([
+      { kind: "live-tool", entries: [first] },
+      { kind: "work", entries: [approval, tool(2)] },
+    ]);
+    expect(deriveSessionRows([tool(1), approval, second], options)).toMatchObject([
+      { kind: "work", entries: [tool(1), approval] },
+      { kind: "live-tool", entries: [second] },
+    ]);
+    expect(deriveSessionRows([tool(1), approval, tool(2)], options)).toMatchObject([
+      { kind: "work", entries: [tool(1), approval, tool(2)], summary: { entryCount: 2 } },
+    ]);
+  });
+
   it("Should preserve the receipt through folding and update the row when the grant changes", () => {
     const foldWith = (decision: string) => {
       const [fold] = deriveSessionRows(

@@ -26,6 +26,10 @@ overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-se
 4. Repeat across a reply and a supervised terminal block. Each must still separate the runs.
    Finish a call with empty output after the terminal. Its status stays neutral while the
    turn streams and changes to success when the turn ends.
+5. Start a read and let an unmatched native approval arrive while the read runs. Confirm
+   that the approval follows the read before and after it finishes. Repeat with a second
+   read starting after the approval. Expand the group and confirm the approval stays
+   between the two reads whichever finishes first. The group counts two calls.
 
 The `NativeApprovals` and `NativeApprovalsExpanded` Storybook captures cover steps 1 and 2
 and the expanded list in step 3. The live provider and Find walk remains unverified.

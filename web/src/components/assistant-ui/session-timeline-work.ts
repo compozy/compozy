@@ -24,6 +24,26 @@ export function liveToolRowId(turnId: string | undefined, anchorToolCallId: stri
   return `live:${turnId ?? "none"}:${anchorToolCallId}`;
 }
 
+/** A single live row can move past completed calls, but never past a receipt. */
+function splitAroundLiveRow(entries: SessionWorkEntry[]) {
+  const before: SessionWorkEntry[] = [];
+  const running: SessionTimelineToolPart[] = [];
+  const after: SessionWorkEntry[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "reasoning") return null;
+    if (entry.kind === "tool" && entry.status === "running") {
+      // A receipt between parallel calls needs the ordered work disclosure.
+      if (after.length) return null;
+      running.push(entry);
+    } else if (after.length || (running.length && entry.kind === "data")) {
+      after.push(entry);
+    } else {
+      before.push(entry);
+    }
+  }
+  return { before, running, after };
+}
+
 /** Keep mixed activity ordered while leaving deliberate terminal interactions visible. */
 export function workRowsFromCluster(
   entries: SessionWorkEntry[],
@@ -46,6 +66,7 @@ export function workRowsFromCluster(
     if (segment.length === 0) return;
     const tools = segment.filter(entry => entry.kind === "tool");
     const reasoning = segment.filter(entry => entry.kind === "reasoning");
+    const split = splitAroundLiveRow(segment);
     if (tools.length === 0) {
       // No tool list can carry the receipt. Preserve its position between thoughts.
       let thoughts: typeof reasoning = [];
@@ -58,13 +79,11 @@ export function workRowsFromCluster(
         }
       }
       if (thoughts.length) rows.push(reasoningRowFromCluster(thoughts));
-    } else if (reasoning.length === 0) {
-      const completed = segment.filter(
-        entry => entry.kind !== "tool" || entry.status !== "running"
-      );
-      rows.push(...settledWorkRows(completed, options, usedGroupIds, live));
-      const running = tools.filter(tool => tool.status === "running");
-      if (running.length) rows.push(liveToolRow(tools[0]!, running, options));
+    } else if (split) {
+      rows.push(...settledWorkRows(split.before, options, usedGroupIds, live));
+      if (split.running.length) rows.push(liveToolRow(tools[0]!, split.running, options));
+      if (split.after.length)
+        rows.push(...settledWorkRows(split.after, options, usedGroupIds, live));
     } else {
       const groupId = workGroupId(segment, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
@@ -73,7 +92,9 @@ export function workRowsFromCluster(
       const thinking = reasoning.some(part => isStreamingState(part.state));
       const label = [
         `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
-        `${reasoning.length} ${reasoning.length === 1 ? "thought" : "thoughts"}`,
+        ...(reasoning.length
+          ? [`${reasoning.length} ${reasoning.length === 1 ? "thought" : "thoughts"}`]
+          : []),
         ...(running ? [`${running} running`] : []),
         ...(thinking ? ["thinking"] : []),
         ...(stopped ? [`${stopped} stopped`] : []),
