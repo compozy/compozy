@@ -161,14 +161,17 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     with a mention in the opposite direction. In **Activity**, check **Lanes**
     at 360 and 720 px. Verify that the lead is first and both turns appear.
     Use Tab and Shift+Tab to traverse the lanes in both directions. Count
-    exactly one stop among all turn bars and message diamonds. On an event,
-    press Home and End to reach the first and last visible events. Use the
+    exactly one stop among all turn bars and message diamonds. Member
+    shortcuts remain separate. Start on the earliest visible event.
+    Press End and Home to reach the last and first visible events. Use the
     left and right arrow keys to move in time order across lanes, including
     events with identical timestamps. Press Enter on a bar to pin it, then
     hover another event. Verify the pinned member, status and duration stay
-    visible. Use **Previous event** and **Next event** to reach a diamond.
-    Check its number against the feed. Pin a turn, inspect its member and
-    return. Verify the replay cursor, pin and original keyboard focus survive.
+    visible. Move the pin with an arrow key and check that the replay
+    cursor stays put. Use **Previous event** and **Next event** to reach a
+    diamond. Check its number against the feed. Pin a turn, inspect its
+    member and return. Verify the replay cursor, pin and original keyboard
+    focus survive.
     Choose **Jump here** and verify the replay cursor
     moves to that event. Press Escape in the chart to clear the pin.
     Use the keyboard to move the cursor across two overlapping turns. Count
@@ -198,9 +201,13 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     step to the earlier image, and follow its message number into **Messages**.
     With history spanning several windows, open **Overview** and switch to
     **Activity** and **Progress**. Use **Earlier** and **Later** in both tabs
-    and verify that adjacent windows remain accessible. In an older Activity
-    window, move to **End**. Confirm that the cursor stays at the end of
-    that window and **History** remains visible. Pause replay
+    and verify that adjacent windows remain accessible. In **Lanes**, pin
+    a turn and press Tab to leave the events. After a refresh that keeps
+    the turn visible, use Shift+Tab to return to it. Switch to a window
+    without that turn and verify Tab now reaches the first visible event.
+    In an older Activity window, choose **End** on the replay controls.
+    Confirm the cursor stays at the end of that window and **History**
+    remains visible. Pause replay
     before the second mention and compare the graph and table with the
     messages through that point. Return to the latest window and **Live**.
     On a partial graph page, check the link range and verify **Top links**
@@ -211,8 +218,13 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     Finish with a summary. Verify the feed stays readable and the composer
     disappears. Start a new swarm in the same lead session. Give the lead
     a distinctive second-swarm update and confirm it appears in its current
-    activity. Select the finished swarm by title. Confirm its summary,
-    assignments and captures remain readable. Inspect the original lead.
+    activity. Use the keyboard to open the title menu and select the
+    finished swarm. Verify focus returns to the new title button. If the
+    updated panel has no title menu, expect focus on the selected tab.
+    Switch back, then select the finished swarm again with a delayed
+    response. Move focus to the session composer before the panel updates
+    and check that it keeps focus. Confirm the summary, assignments and
+    captures remain readable. Inspect the original lead.
     Check that the saved posts belong to the first swarm and the new update,
     **Recent activity**, **Open full session** and composer are absent.
     Verify that this inspection requests no live transcript, even with a
@@ -225,10 +237,20 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     both update and that each keeps its own selection. With enough data to
     exceed the panel budget, verify the panel and CLI read return a smaller
     tree with a size notice. Open a reduced tab and verify it receives
-    priority for the available space. Drop a patch response and verify the
-    next successful update sends a full tree. Disconnect one panel with
-    a member inspector open. Reconnect and check that the new view sends
-    one `focus` event for the same member and session. Verify the member's
+    priority for the available space. With **Overview** selected and a
+    size notice in place of the **Members** list, activate a failed
+    member's session link. Verify the panel switches to **Members** and
+    gives the roster priority. Check that no session opens and no
+    transcript loads. Once the roster appears,
+    select the member again to inspect it. Repeat with the inspector
+    already open when the roster exceeds the limit. Verify the member's
+    details disappear and **View members** returns to the roster in the
+    same panel. If a complete roster drops the selected member, verify
+    the inspector hides the details and offers no **View members** action.
+    Drop a patch response and verify the next successful update sends
+    a full tree. Disconnect one panel with a member inspector open.
+    Reconnect and check that the new view sends one `focus` event for
+    the same member and session. Verify the member's
     recent posts return without reopening the inspector. Ordinary updates
     must not resend the event. Repeat with a missing or replaced member and
     check that no focus event or cached details appear for that selection.
