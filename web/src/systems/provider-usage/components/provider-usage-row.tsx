@@ -66,7 +66,9 @@ function RowCue({
   return (
     <span data-slot="provider-usage-row-cue" className="flex shrink-0 items-center gap-1.5">
       {status?.tone ? <StatusDot tone={status.tone} variant={status.dotVariant} size="sm" /> : null}
-      <span className={cn("text-meta tabular-nums", cueInk(row, known))}>{text}</span>
+      <bdi dir="ltr" className={cn("text-meta tabular-nums", cueInk(row, known))}>
+        {text}
+      </bdi>
     </span>
   );
 }

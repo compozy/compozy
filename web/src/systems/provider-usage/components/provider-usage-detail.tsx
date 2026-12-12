@@ -54,7 +54,7 @@ function UsageWindowLine({
       <li data-slot="provider-usage-window" data-known="false" className="flex flex-col gap-0.5">
         <span className="text-small-body font-medium text-fg">{window.label}</span>
         <span className="text-meta text-muted-foreground">
-          {joinParts(["Usage unknown", windowAmounts(window), reset])}
+          <bdi dir="ltr">{joinParts(["Usage unknown", windowAmounts(window), reset])}</bdi>
         </span>
       </li>
     );
@@ -74,11 +74,13 @@ function UsageWindowLine({
       >
         <ProgressLabel>{window.label}</ProgressLabel>
         <span className="min-w-0 text-meta text-muted-foreground tabular-nums @sm/usage-row:ms-auto">
-          {joinParts([
-            severity === "exhausted" ? `${usage} · limit reached` : usage,
-            windowAmounts(window),
-            reset,
-          ])}
+          <bdi dir="ltr">
+            {joinParts([
+              severity === "exhausted" ? `${usage} · limit reached` : usage,
+              windowAmounts(window),
+              reset,
+            ])}
+          </bdi>
         </span>
       </Progress>
     </li>
@@ -106,7 +108,9 @@ function FactRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 items-baseline justify-between gap-3 wrap-anywhere">
       <dt className="max-w-2/5 shrink-0 text-meta text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-end text-meta text-fg tabular-nums">{value}</dd>
+      <dd className="min-w-0 text-end text-meta text-fg tabular-nums">
+        <bdi dir="auto">{value}</bdi>
+      </dd>
     </div>
   );
 }
