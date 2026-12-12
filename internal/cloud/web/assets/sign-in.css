@@ -68,6 +68,11 @@ body {
 }
 .art p {
   display: none;
+  max-width: 16ch;
+  color: var(--strong);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
 }
 .content {
   display: grid;
@@ -226,6 +231,42 @@ footer a {
   }
 }
 
+/* Use the spare width for art before it pushes the form actions below the fold. */
+@media (50rem <= width < 64rem) and (height < 32rem) {
+  .stage:has(> .art) {
+    flex-direction: row-reverse;
+  }
+  .art {
+    position: sticky;
+    top: 0.75rem;
+    align-self: flex-start;
+    flex-direction: column;
+    justify-content: space-between;
+    width: min(40%, 100% - 32rem);
+    height: calc(100svh - 1.5rem);
+    margin: 0.75rem;
+  }
+  .art::after {
+    background: linear-gradient(
+      180deg,
+      rgb(0 0 0 / 55%),
+      transparent 28% 40%,
+      rgb(0 0 0 / 92%) 72%
+    );
+  }
+  .wordmark {
+    flex-shrink: 0;
+  }
+}
+
+@media (50rem <= width < 64rem) and (20rem <= height < 32rem) {
+  .art p {
+    display: block;
+    font-size: 1.5rem;
+    line-height: 1.25;
+  }
+}
+
 @media (min-width: 64rem) {
   .stage {
     flex-direction: row-reverse;
@@ -246,12 +287,7 @@ footer a {
   }
   .art p {
     display: block;
-    max-width: 16ch;
-    color: var(--strong);
     font-size: 2.375rem;
     line-height: 1.08;
-    font-weight: 500;
-    letter-spacing: -0.04em;
-    text-wrap: balance;
   }
 }
