@@ -20,8 +20,10 @@ export function workGroupId(
 ): string {
   const first = entries[0]!;
   const turnPrefix = `work:${first.turnId ?? "none"}:`;
-  const identities = entries.filter(entry => entry.kind !== "data").map(workEntryIdentity);
-  const identitySet = new Set(identities);
+  const identitySet = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== "data") identitySet.add(workEntryIdentity(entry));
+  }
 
   const retainedAnchors = [...(options.workGroupAnchors?.values() ?? [])].filter(
     anchor =>
@@ -35,7 +37,7 @@ export function workGroupId(
     retainedAnchors[0];
   if (retainedAnchor) return retainedAnchor.groupId;
 
-  const orderedIdentities = [...new Set(identities)].sort(compareIdentities);
+  const orderedIdentities = [...identitySet].sort(compareIdentities);
   const identity = orderedIdentities[0] ?? first.id;
 
   // A deterministic anchor keeps a reorder from changing the row key. If a
