@@ -48,6 +48,11 @@ export interface WindowManagerRuntimeBinding {
   clientId: string;
 }
 
+interface RouteDependency {
+  windowId: string;
+  instanceKey: string | null;
+}
+
 /** Query/client lifecycle and semantic command transport shared by the OS runtime. */
 export abstract class WindowManagerRuntimeCore {
   private unsubscribeQuery: (() => void) | null = null;
@@ -178,6 +183,7 @@ export abstract class WindowManagerRuntimeCore {
     }
     this.snapshotRefresher.reset();
     this.focusTurns.reset();
+    this.routeDependencies.clear();
     this.binding = { ...binding };
     this.client = null;
     this.clientAttachmentToken = null;
@@ -189,6 +195,7 @@ export abstract class WindowManagerRuntimeCore {
   unbind(): void {
     this.snapshotRefresher.reset();
     this.focusTurns.reset();
+    this.routeDependencies.clear();
     this.binding = null;
     this.client = null;
     this.clientAttachmentToken = null;
@@ -338,6 +345,31 @@ export abstract class WindowManagerRuntimeCore {
   }
 
   private commandChain: Promise<unknown> = Promise.resolve();
+  private readonly routeDependencies = new Map<string, RouteDependency>();
+
+  // A route-only command uses the instance the operator saw. A later optimistic
+  // route can cover the re-key's projection while its command is still queued.
+  private routeDependency(command: WindowManagerCommandInput): RouteDependency | undefined {
+    if (command.commandId !== "window.navigate") return;
+    const { window_id: id, route, instance_key: key } = command.payload;
+    if (route === undefined || key !== undefined) return;
+    if (typeof id !== "string") return;
+    const { binding, routeIntents } = windowManagerStore.getSnapshot().context;
+    if (!binding || !this.binding || !sameRuntimeBinding(binding, this.binding)) return;
+    const intent = routeIntents[id];
+    if (!intent) {
+      this.routeDependencies.delete(id);
+      return;
+    }
+    const instanceKey =
+      intent.instanceKey === undefined
+        ? this.routeDependencies.get(id)?.instanceKey
+        : intent.instanceKey;
+    if (instanceKey === undefined) return;
+    const dependency = { windowId: id, instanceKey };
+    this.routeDependencies.set(id, dependency);
+    return dependency;
+  }
 
   private startDispatch(command: WindowManagerCommandInput): Promise<boolean> | null {
     const binding = this.binding;
@@ -355,10 +387,16 @@ export abstract class WindowManagerRuntimeCore {
     const deadline = AbortSignal.timeout(timeLeft);
     // A queued focus that a newer one replaces is not sent (window-manager-focus-turns).
     const ticket = this.focusTurns.admit(command);
-    const run = () => this.runCommand(command, { ...binding }, deadline, ticket);
+    const dependency = this.routeDependency(command);
+    const run = () => this.runCommand(command, binding, deadline, ticket, dependency);
     const chained = this.commandChain.then(run, run);
     // Settled on a side branch, ahead of the next command and the completion, off their timing.
-    const settle = () => this.focusTurns.settle(ticket);
+    const settle = () => {
+      if (dependency && this.routeDependencies.get(dependency.windowId) === dependency) {
+        this.routeDependencies.delete(dependency.windowId);
+      }
+      this.focusTurns.settle(ticket);
+    };
     void chained.then(settle, settle);
     this.commandChain = chained;
     return chained;
@@ -368,7 +406,8 @@ export abstract class WindowManagerRuntimeCore {
     command: WindowManagerCommandInput,
     enqueuedBinding: WindowManagerRuntimeBinding,
     deadline: AbortSignal,
-    ticket: FocusTicket | null
+    ticket: FocusTicket | null,
+    dependency: RouteDependency | undefined
   ): Promise<boolean> {
     const binding = this.binding;
     if (binding === null) {
@@ -379,6 +418,15 @@ export abstract class WindowManagerRuntimeCore {
     const snapshot = this.snapshot();
     if (snapshot === null || this.client === null) {
       this.reportClientUnavailable();
+      return Promise.resolve(false);
+    }
+    // A failed re-key leaves the old owner in place. Sending the new route
+    // without its instance key would attach it to that unrelated owner.
+    if (
+      dependency &&
+      (binding !== enqueuedBinding ||
+        snapshot.windows[dependency.windowId]?.instanceKey !== dependency.instanceKey)
+    ) {
       return Promise.resolve(false);
     }
 

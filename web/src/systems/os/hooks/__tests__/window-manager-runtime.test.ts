@@ -1573,6 +1573,197 @@ describe("WindowManagerRuntime", () => {
     }
   );
 
+  describe("Route-only commands queued behind a session switch", () => {
+    const id = "board";
+    const binding = {
+      workspaceId: "workspace:test",
+      profileId: "marketing",
+      clientId: "client:web",
+    };
+    const client = {
+      ...CLIENT_VIEW_DEFAULTS,
+      ...binding,
+      presentationRevision: 1,
+      activeDesktopId: "desktop:one",
+      focusedWindowId: id,
+      focusOrder: [id],
+      connectedAt: "2026-07-22T00:00:00Z",
+    };
+    const card = (key: string, open = true): OsWindowRoute => ({
+      pathname: `/agents/general/sessions/${key}`,
+      search: open ? { drawer: "open" } : {},
+    });
+    const answer = (revision: number, key: string, open = true): CommandAnswer => ({
+      snapshot: {
+        ...withWindows([testWindow(id, "session", card(key, open), { instanceKey: key })]),
+        revision,
+      },
+      applied: true,
+      changes: { ...EMPTY_CHANGES, windowIds: [id] },
+      diagnostics: [],
+      client: null,
+      deprecations: [],
+      rebasedFrom: null,
+    });
+
+    function boardRuntime() {
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(
+        windowManagerKeys.snapshot(binding.workspaceId, binding.profileId),
+        answer(7, "a").snapshot
+      );
+      queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
+      const runtime = new WindowManagerRuntime(queryClient);
+      runtime.start();
+      runtime.bind(binding);
+      runtime.setClient(client);
+      const send = vi.mocked(executeWindowManagerCommand);
+      onTestFinished(() => {
+        runtime.stop();
+        send.mockReset();
+      });
+      const close = (key: string) =>
+        runtime.navigateWindow(id, card(key, false), "replace", "confirmed");
+      return { runtime, send, close };
+    }
+
+    it.each(["confirmed", "optimistic"] as const)(
+      "Should discard a failed switch's %s close and the following reopen",
+      async projection => {
+        const { runtime, send, close } = boardRuntime();
+        send.mockRejectedValue(new WindowManagerApiError("Switch refused", 503, null));
+        const switching = runtime.retargetWindow(id, "b", card("b"));
+        expect(runtime.getState().windows[id]).toMatchObject({
+          instanceKey: "b",
+          route: card("b"),
+        });
+        const closing = runtime.navigateWindow(id, card("b", false), "replace", projection);
+        // An optimistic close replaces the projection that carried B's instance key.
+        const reopening = runtime.navigateWindow(id, card("b"), "replace", "confirmed");
+        expect(closing.accepted && reopening.accepted).toBe(true);
+        await expect(
+          Promise.all([switching.completion, closing.completion, reopening.completion])
+        ).resolves.toEqual([false, false, false]);
+        expect(send).toHaveBeenCalledOnce();
+        expect(runtime.getState().windows[id]).toMatchObject({
+          instanceKey: "a",
+          route: card("a"),
+        });
+        expect(windowManagerStore.getSnapshot().context.routeIntents[id]).toBeUndefined();
+        send.mockResolvedValueOnce(answer(8, "a", false));
+        await expect(close("a").completion).resolves.toBe(true);
+        expect(send.mock.calls[1]?.[4].payload).toEqual({ window_id: id, route: card("a", false) });
+      }
+    );
+
+    it("Should send a successful switch, close and reopen at successive authoritative revisions", async () => {
+      const { runtime, send, close } = boardRuntime();
+      send
+        .mockResolvedValueOnce(answer(8, "b"))
+        .mockResolvedValueOnce(answer(9, "b", false))
+        .mockResolvedValueOnce(answer(10, "b"));
+      const switching = runtime.retargetWindow(id, "b", card("b"));
+      const closing = close("b");
+      const reopening = runtime.navigateWindow(id, card("b"), "replace", "confirmed");
+      await expect(
+        Promise.all([switching.completion, closing.completion, reopening.completion])
+      ).resolves.toEqual([true, true, true]);
+      expect(send.mock.calls.map(call => [call[3], call[4].payload])).toEqual([
+        [7, { window_id: id, instance_key: "b", route: card("b") }],
+        [8, { window_id: id, route: card("b", false) }],
+        [9, { window_id: id, route: card("b") }],
+      ]);
+      expect(runtime.getState().windows[id]).toMatchObject({ instanceKey: "b", route: card("b") });
+    });
+
+    it("Should keep a later explicit switch and its close independent of a failed switch", async () => {
+      const { runtime, send, close } = boardRuntime();
+      send
+        .mockRejectedValueOnce(new WindowManagerApiError("Switch refused", 503, null))
+        .mockResolvedValueOnce(answer(8, "c"))
+        .mockResolvedValueOnce(answer(9, "c", false));
+      const first = runtime.retargetWindow(id, "b", card("b"));
+      const stale = close("b");
+      const latest = runtime.retargetWindow(id, "c", card("c"));
+      const closing = close("c");
+      await expect(
+        Promise.all([first.completion, stale.completion, latest.completion, closing.completion])
+      ).resolves.toEqual([false, false, true, true]);
+      expect(send.mock.calls.map(call => call[4].payload)).toEqual([
+        { window_id: id, instance_key: "b", route: card("b") },
+        { window_id: id, instance_key: "c", route: card("c") },
+        { window_id: id, route: card("c", false) },
+      ]);
+      expect(runtime.getState().windows[id]).toMatchObject({
+        instanceKey: "c",
+        route: card("c", false),
+      });
+    });
+
+    it("Should distinguish an explicit instance clear from a route without a key", async () => {
+      const { runtime, send } = boardRuntime();
+      const empty = { pathname: "/sessions", search: {} };
+      send.mockRejectedValue(new WindowManagerApiError("Switch refused", 503, null));
+      const switching = runtime.retargetWindow(id, "b", card("b"));
+      const clearing = runtime.retargetWindow(id, "", empty);
+      const filter = runtime.navigateWindow(id, { ...empty, search: { q: "ops" } });
+      await expect(
+        Promise.all([switching.completion, clearing.completion, filter.completion])
+      ).resolves.toEqual([false, false, false]);
+      expect(send.mock.calls.map(call => call[4].payload)).toEqual([
+        { window_id: id, instance_key: "b", route: card("b") },
+        { window_id: id, instance_key: "", route: empty },
+      ]);
+      expect(runtime.getState().windows[id]).toMatchObject({ instanceKey: "a", route: card("a") });
+    });
+
+    it.each(["b", "c"])(
+      "Should decide the queued close from a newer snapshot showing session %s",
+      async owner => {
+        const { runtime, send, close } = boardRuntime();
+        const reply = createDeferred<CommandAnswer>();
+        send.mockReturnValueOnce(reply.promise).mockResolvedValueOnce(answer(10, "b", false));
+        const switching = runtime.retargetWindow(id, "b", card("b"));
+        const closing = close("b");
+        await flushCommandQueue();
+        expect(send.mock.calls[0]?.[3]).toBe(7);
+        vi.mocked(fetchWindowManagerSnapshot).mockResolvedValueOnce(answer(9, owner).snapshot);
+        const refreshed = await runtime.refreshSnapshot({ authoritative: true });
+        // A lost response can follow a successful switch. A late success can also
+        // arrive after a different client has already moved the window on to C.
+        if (owner === "b") reply.reject(new WindowManagerApiError("Lost reply", 502, null));
+        else reply.resolve(answer(8, "b"));
+        await expect(switching.completion).resolves.toBe(owner !== "b");
+        await expect(closing.completion).resolves.toBe(owner === "b");
+        expect(refreshed).toBe(true);
+        expect(send).toHaveBeenCalledTimes(owner === "b" ? 2 : 1);
+        if (owner === "b") expect(send.mock.calls[1]?.[3]).toBe(9);
+        expect(runtime.getState().windows[id]).toMatchObject({
+          instanceKey: owner,
+          route: card(owner, owner !== "b"),
+        });
+      }
+    );
+
+    it("Should drop a dependent close across a fresh binding with the same identifiers", async () => {
+      const { runtime, send, close } = boardRuntime();
+      const reply = createDeferred<CommandAnswer>();
+      send.mockReturnValueOnce(reply.promise).mockResolvedValueOnce(answer(9, "b", false));
+      const switching = runtime.retargetWindow(id, "b", card("b"));
+      const stale = close("b");
+      await flushCommandQueue();
+      runtime.unbind();
+      runtime.bind(binding);
+      runtime.setClient(client);
+      reply.resolve(answer(8, "b"));
+      await expect(switching.completion).resolves.toBe(true);
+      await expect(stale.completion).resolves.toBe(false);
+      expect(send).toHaveBeenCalledOnce();
+      await expect(close("b").completion).resolves.toBe(true);
+      expect(send).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("Should reject a queued command after the runtime binding changes", async () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(windowManagerKeys.snapshot("workspace:test", "marketing"), SNAPSHOT);

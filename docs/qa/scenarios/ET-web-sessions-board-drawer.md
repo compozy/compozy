@@ -47,6 +47,10 @@ parent with a running child, open a session window and switch it to Kanban (1600
    Repeat the setup with a fresh card, pressing Back before the response. Vault must keep focus
    and its URL after the response, and Forward must return to A. In another pass, close the
    drawer while the switch is pending. Once both commands settle, Back must still reach A.
+   Start again on A. Delay the switch to an unopened B and close the drawer as soon as B
+   appears. Return HTTP 503 before the daemon applies the switch. The browser must send no
+   close for B. A's URL and open drawer must survive a reload. Select another card and
+   confirm that its drawer still closes.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.
