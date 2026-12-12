@@ -2000,6 +2000,7 @@ export type ComputerMovePreflightTarget = {
   runtime?: ComputerMoveRuntime | null;
   setup_timeout?: string;
   status: string;
+  warnings?: Array<ComputerMoveWarning>;
 };
 
 export type ComputerMoveProfile = {
@@ -2102,6 +2103,11 @@ export type ComputerMoveStatusResponse = {
 export type ComputerMoveTargetInput = {
   computer: string;
   profile?: string;
+};
+
+export type ComputerMoveWarning = {
+  code: string;
+  path?: string;
 };
 
 export type ComputerMoveWorktreePayload = {
@@ -6584,6 +6590,11 @@ export type MovePart = {
   sha256: string;
 };
 
+export type MovePermissionWarning = {
+  code: string;
+  path: string;
+};
+
 export type MovePreparedReceipt = {
   attempt: number;
   computer_id: string;
@@ -6648,6 +6659,7 @@ export type MoveTarget = {
 
 export type MoveTargetInspection = {
   missing_project?: boolean;
+  permission_warnings?: Array<MovePermissionWarning>;
   release_preview?: ReleasePreview | null;
 };
 
