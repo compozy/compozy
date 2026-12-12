@@ -37,8 +37,10 @@ func (g *SessionRepo) SessionCatalogRelations(
 	if err != nil {
 		return result, err
 	}
+	var pageIDsJSON string
 	if len(query.ParentIDs) == 0 && len(query.AnnotatedRootIDs) == 0 {
-		possible, err := g.catalogChildrenPossible(ctx, query.SessionIDs)
+		var possible bool
+		possible, pageIDsJSON, err = g.catalogChildrenPossible(ctx, query.SessionIDs)
 		if err != nil || !possible {
 			return result, err
 		}
@@ -47,7 +49,7 @@ func (g *SessionRepo) SessionCatalogRelations(
 	if err != nil {
 		return result, err
 	}
-	statement, args, err := sessionCatalogRelationsSQL(query, store.FormatTimestamp(g.now()))
+	statement, args, err := sessionCatalogRelationsSQL(query, store.FormatTimestamp(g.now()), pageIDsJSON)
 	if err != nil {
 		return result, err
 	}
@@ -81,26 +83,27 @@ func (g *SessionRepo) SessionCatalogRelations(
 	return result, nil
 }
 
-// A page without outgoing edges or replacement predecessors cannot have display
-// children. Probe both covering indexes before building the board and visibility
-// queries. A hit proves nothing about visibility and always takes the full path.
-func (g *SessionRepo) catalogChildrenPossible(ctx context.Context, ids []string) (possible bool, err error) {
-	const edges = `EXISTS (SELECT 1 FROM sessions INDEXED BY idx_sessions_parent WHERE parent_session_id = requested)
- OR EXISTS (SELECT 1 FROM session_replacements WHERE child_session_id = requested)`
-	source := "(SELECT ? AS requested)"
-	arg := ids[0]
+// An edge or replacement hit still requires the full visibility query, which can reuse the page JSON.
+func (g *SessionRepo) catalogChildrenPossible(
+	ctx context.Context, ids []string,
+) (possible bool, pageIDsJSON string, err error) {
+	const edges = ` WHERE EXISTS (SELECT 1 FROM sessions INDEXED BY idx_sessions_parent WHERE parent_session_id = requested)
+ OR EXISTS (SELECT 1 FROM session_replacements WHERE child_session_id = requested) LIMIT 1`
+	const scalarProbe = "SELECT 1 FROM (SELECT ? AS requested)" + edges
+	const pageProbe = "SELECT 1 FROM (SELECT value AS requested FROM json_each(?))" + edges
+	statement, arg := scalarProbe, ids[0]
 	if len(ids) > 1 {
 		encoded, err := json.Marshal(ids)
 		if err != nil {
-			return false, fmt.Errorf("store: encode relation candidates: %w", err)
+			return false, "", fmt.Errorf("store: encode relation candidates: %w", err)
 		}
-		source = "(SELECT value AS requested FROM json_each(?))"
-		arg = string(encoded)
+		pageIDsJSON = string(encoded)
+		statement, arg = pageProbe, pageIDsJSON
 	}
 	// dynamic-sql: detail reads bind a scalar, pages use a single JSON table.
-	rows, err := g.queryRead(ctx, "SELECT 1 FROM "+source+" WHERE "+edges+" LIMIT 1", arg)
+	rows, err := g.queryRead(ctx, statement, arg)
 	if err != nil {
-		return false, fmt.Errorf("store: probe session children: %w", err)
+		return false, "", fmt.Errorf("store: probe session children: %w", err)
 	}
 	possible = rows.Next()
 	if closeErr := rows.Close(); closeErr != nil {
@@ -109,14 +112,16 @@ func (g *SessionRepo) catalogChildrenPossible(ctx context.Context, ids []string)
 	if readErr := rows.Err(); readErr != nil {
 		joinCleanupError(&err, fmt.Errorf("store: read session children probe: %w", readErr))
 	}
-	return possible, err
+	return possible, pageIDsJSON, err
 }
 
 // Drive board lookups from the hierarchy, even without planner statistics.
 // A profile or workspace index can otherwise pull in the entire catalog.
 const relationSessions = "sessions INDEXED BY sqlite_autoindex_sessions_1"
 
-func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now string) (string, []any, error) {
+func sessionCatalogRelationsSQL(
+	query store.SessionCatalogRelationsQuery, now, pageIDsJSON string,
+) (string, []any, error) {
 	source, sourceArgs, err := sessionCatalogBoardSourceFrom(
 		relationSessions,
 		query.RepositoryKeys,
@@ -125,9 +130,12 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 	if err != nil {
 		return "", nil, err
 	}
-	children, err := json.Marshal(query.SessionIDs)
-	if err != nil {
-		return "", nil, fmt.Errorf("store: encode child relation ids: %w", err)
+	if pageIDsJSON == "" {
+		children, err := json.Marshal(query.SessionIDs)
+		if err != nil {
+			return "", nil, fmt.Errorf("store: encode child relation ids: %w", err)
+		}
+		pageIDsJSON = string(children)
 	}
 	where, args, err := sessionCatalogPageFilters(store.SessionCatalogPageQuery{
 		ReadScope:         query.ReadScope,
@@ -143,7 +151,7 @@ func sessionCatalogRelationsSQL(query store.SessionCatalogRelationsQuery, now st
 	}
 	where = append(where, "("+sessionCatalogHierarchyChildExpression+" OR EXISTS ("+
 		"SELECT 1 FROM session_replacements WHERE child_session_id = sessions.id))")
-	combinedArgs := append([]any{string(children)}, sourceArgs...)
+	combinedArgs := append([]any{pageIDsJSON}, sourceArgs...)
 	combinedArgs = append(combinedArgs, args...)
 	statement := sessionCatalogDisplayChildrenCTE + store.AppendWhere(
 		"SELECT display_parent, 'children', "+sessionCatalogBoardColumnExpression+", COUNT(1)"+

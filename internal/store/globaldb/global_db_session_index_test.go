@@ -4669,7 +4669,7 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 			!maps.Equal(restored.Children, stopped.Children) {
 			t.Fatalf("restored relations = %+v, error = %v", restored, err)
 		}
-		children, args, err := sessionCatalogRelationsSQL(q, store.FormatTimestamp(time.Now()))
+		children, args, err := sessionCatalogRelationsSQL(q, store.FormatTimestamp(time.Now()), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -4709,8 +4709,9 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 		); err != nil {
 			t.Fatal(err)
 		}
+		const workingParent = `working-"one"\branch`
 		for _, id := range []string{
-			"parent", "needs", "working-1", "working-2", "working-3", "archived", "parked", "grandchild", "foreign",
+			"parent", "needs", workingParent, "working-2", "working-3", "archived", "parked", "grandchild", "foreign",
 		} {
 			state := globalDBSessionStateStopped
 			if strings.HasPrefix(id, "working") {
@@ -4726,7 +4727,7 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 			if id != "parent" {
 				parent := "parent"
 				if id == "grandchild" {
-					parent = "working-1"
+					parent = workingParent
 				}
 				if _, err := db.db.ExecContext(
 					ctx,
@@ -4771,6 +4772,25 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 		}
 		if relations.ParentTitles["parent"] == "" {
 			t.Fatal("archived parent lost title")
+		}
+		query.ParentIDs = nil
+		query.SessionIDs = []string{"needs", workingParent, workingParent}
+		query.WorkspaceIDs = []string{workspace}
+		scoped, err := db.SessionCatalogRelations(ctx, query)
+		if err != nil || len(scoped.Children) != 1 ||
+			scoped.Children[workingParent] != (store.SessionBoardCounts{Done: 1}) {
+			t.Fatalf("scoped children = %+v, error = %v", scoped.Children, err)
+		}
+		query.ActiveIDs = []string{"grandchild"}
+		active, err := db.SessionCatalogRelations(ctx, query)
+		if err != nil || len(active.Children) != 0 {
+			t.Fatalf("active child counted twice: %+v, error = %v", active.Children, err)
+		}
+		query.ActiveIDs = nil
+		query.WorkspaceIDs = []string{"other"}
+		hidden, err := db.SessionCatalogRelations(ctx, query)
+		if err != nil || len(hidden.Children) != 0 {
+			t.Fatalf("out-of-scope children = %+v, error = %v", hidden.Children, err)
 		}
 		pageQuery := store.SessionCatalogPageQuery{
 			ReadScope:    query.ReadScope,
