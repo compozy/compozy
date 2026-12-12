@@ -10,7 +10,7 @@
 // their I/O boundary. The registry and the transport have their own suites.
 
 import { UIProvider } from "@compozy/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
@@ -20,9 +20,12 @@ import {
   SessionApiError,
   SessionNotFoundError,
 } from "@/systems/session/adapters/session-api-errors";
+import { useSession } from "@/systems/session/hooks/use-sessions";
+import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type {
   ClarificationPending,
+  NormalizedSessionTranscriptResponse,
   SessionPayload,
   SessionPendingInteraction,
 } from "@/systems/session/types";
@@ -31,6 +34,7 @@ import { createDeferred } from "@/test/event-recorder";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { MemberInspectorHost } from "../components/overview/member-inspector-host";
 import { WorkProgressContext } from "../components/overview/work-views";
+import { MemberGrid } from "../components/blocks/member-grid";
 import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { panelReconnectDelay } from "../lib/panel-session";
@@ -46,7 +50,7 @@ interface SessionRead {
 const io = vi.hoisted(() => ({
   sessions: new Map<string, SessionRead>(),
   verify: vi.fn<(id: string) => Promise<SessionPayload>>(),
-  transcript: vi.fn(async () => ({ entries: [], has_more: false })),
+  transcript: vi.fn<() => Promise<NormalizedSessionTranscriptResponse>>(),
   clarifications: vi.fn(async (): Promise<ClarificationPending[]> => []),
   answer: vi.fn(async () => ({}) as never),
 }));
@@ -57,7 +61,7 @@ function readOf(id: string): SessionRead {
 
 vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
-  useSession: (id: string) => readOf(id),
+  useSession: vi.fn((id: string) => readOf(id)),
   useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
 }));
 
@@ -148,7 +152,14 @@ function renderBlocks(blocks: PanelBlock[]) {
 beforeEach(() => {
   io.sessions.clear();
   io.verify.mockReset().mockImplementation(async id => session(id));
-  io.transcript.mockClear();
+  io.transcript.mockReset().mockResolvedValue({
+    entries: [],
+    max_sequence: 0,
+    epoch: 1,
+    generation: 1,
+    has_older: false,
+    limit: 24,
+  });
   io.clarifications.mockReset();
   io.clarifications.mockResolvedValue([]);
   io.answer.mockReset();
@@ -690,6 +701,19 @@ describe("Swarm member inspection", () => {
     blocks: [{ type: "text", id: "swarm-size-limit-members", text: "Panel size limit" }],
   };
   const scope = { workspaceId: WORKSPACE, sessionId: "sess-lead", profile: "default" };
+
+  function useScopedSession(id: string) {
+    return useQuery(sessionScopedDetailOptions(id, { profile: scope.profile }));
+  }
+
+  async function refreshMember(client: QueryClient, error: Error) {
+    const { queryKey } = sessionScopedDetailOptions("sess-api", { profile: scope.profile });
+    io.verify.mockRejectedValue(error);
+    await act(async () => {
+      await client.refetchQueries({ queryKey, exact: true, type: "active" });
+    });
+    expect(client.getQueryState(queryKey)?.error).toBe(error);
+  }
 
   function mountInspector(children: ReactNode, initial: PanelTab = members, swarmId = "run-1") {
     const sendEvent = vi.fn();
@@ -1441,6 +1465,106 @@ describe("Swarm member inspection", () => {
     expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
     expect(screen.queryByRole("button", { name: "More actions for api" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open full session" })).toBeNull();
+  });
+
+  it("Should show a matching branch once and keep distinct runtime and reported branches", async () => {
+    const user = userEvent.setup();
+    const withBranch = (branch: string) =>
+      roster({
+        ...row,
+        detail: [{ type: "text", spans: [{ type: "code", text: branch }] }, ...(row.detail ?? [])],
+      });
+    io.verify.mockResolvedValue(session("sess-api", { branch: "swarm/active" }));
+    const { update } = mountInspector(sessionLink(), withBranch("swarm/active"));
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeVisible();
+    expect(screen.getByText("swarm/active")).toBeVisible();
+    update(withBranch("swarm/active-other"));
+    expect(screen.getByText("swarm/active")).toBeVisible();
+    expect(screen.getByText("swarm/active-other")).toBeVisible();
+  });
+
+  it("Should keep a verified grid preview through a transient error but lock it after refusal", async () => {
+    await vi.mocked(useSession).withImplementation(useScopedSession, async () => {
+      const user = userEvent.setup();
+      const { client, unmount } = mountInspector(
+        <MemberGrid
+          cells={[{ row, group: "Working", blockId: "swarm-members-2" }]}
+          filter={null}
+          onInspect={vi.fn()}
+        />
+      );
+      const cell = await screen.findByRole("button", { name: "api: Working" });
+      await refreshMember(client, new SessionApiError("Unavailable", 503, "sess-api"));
+      await user.hover(cell);
+      expect(cell).toHaveAccessibleName("api: Working");
+      expect(screen.getByRole("button", { name: "Inspect" })).toBeVisible();
+      await refreshMember(client, new SessionApiError("Forbidden", 403, "sess-api"));
+      const locked = await screen.findByRole("button", { name: "Session unavailable" });
+      await refreshMember(client, new TypeError("Network error"));
+      await user.click(locked);
+      expect(locked).toHaveAccessibleName("Session unavailable");
+      expect(screen.queryByRole("region", { name: "Member preview" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+      unmount();
+    });
+  });
+
+  it.each([new SessionApiError("Unavailable", 503, "sess-api"), new TypeError("Network error")])(
+    "Should retain the activity filter only while access remains verified after %s",
+    async failure => {
+      const user = userEvent.setup();
+      io.transcript.mockResolvedValue({
+        entries: [
+          {
+            sequence: 1,
+            start_sequence: 1,
+            message: { id: "reply", role: "assistant", parts: [{ type: "text", text: "Working" }] },
+          },
+        ],
+        max_sequence: 1,
+        epoch: 1,
+        generation: 1,
+        has_older: false,
+        limit: 24,
+      });
+      const { client, update } = mountInspector(sessionLink());
+      const refresh = async (error: Error, subtitle: string) => {
+        await refreshMember(client, error);
+        // Deliver the next frame after the failed read so the assertions see the current binding.
+        update(roster({ ...row, subtitle }));
+      };
+      await user.click(screen.getByRole("button", { name: "Open api" }));
+      await user.click(await screen.findByRole("button", { name: "Errors" }));
+      await refresh(failure, "Reviewing logs");
+      expect(screen.getByText("Reviewing logs")).toBeVisible();
+      expect(screen.getByRole("region", { name: "Recent activity" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Errors", pressed: true })).toBeVisible();
+
+      await refresh(new SessionApiError("Forbidden", 403, "sess-api"), "Reviewing changes");
+      expect(await screen.findByText("Member details unavailable.")).toBeVisible();
+      io.transcript.mockClear();
+      await refresh(failure, "Preparing report");
+      expect(screen.getByText("Member details unavailable.")).toBeVisible();
+      expect(screen.queryByText("Preparing report")).toBeNull();
+      expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
+      expect(io.transcript).not.toHaveBeenCalled();
+    }
+  );
+
+  it("Should revalidate on re-entry before using cached member data after a transient failure", async () => {
+    const user = userEvent.setup();
+    mountInspector(sessionLink());
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByRole("region", { name: "Recent activity" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    io.transcript.mockClear();
+    io.verify.mockClear().mockRejectedValue(new SessionApiError("Unavailable", 503, "sess-api"));
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Member details unavailable.")).toBeVisible();
+    expect(io.verify).toHaveBeenCalled();
+    expect(screen.queryByText("Review the trace")).toBeNull();
+    expect(io.transcript).not.toHaveBeenCalled();
   });
 
   it("Should discard stale access on a refused refresh and never refetch a trimmed member", async () => {

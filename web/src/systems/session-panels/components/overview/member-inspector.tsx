@@ -94,6 +94,7 @@ function InspectedMember({
     <MemberDetail
       title={row.title}
       subtitle={row.subtitle}
+      evidence={details}
       updates={details.length ? renderBlocks(details) : null}
       current={{
         facts: panelSessionFacts(session),
