@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"os"
@@ -234,6 +235,25 @@ func assertSwarmRecoveryFeed(
 		swarmDBCount(t, db, "SELECT COUNT(*) FROM messages WHERE swarm_id = ? AND seq <= ?", id, feedSize) != feedSize {
 		t.Fatalf("recovery duplicated a notice or damaged the feed: %+v, %v", page, err)
 	}
+	for _, entry := range page.Entries {
+		if entry.Message.Role != transcript.UIRoleUser {
+			continue
+		}
+		var meta struct {
+			MessageID string                     `json:"message_id"`
+			Origin    *contract.PromptOriginMeta `json:"origin"`
+		}
+		if err := json.Unmarshal(entry.Message.Metadata, &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.MessageID == "crash-pending" {
+			if meta.Origin == nil || meta.Origin.Kind != "extension" || meta.Origin.Provenance != "extension:swarm" {
+				t.Fatalf("recovered wake lost the host identity: %+v", meta.Origin)
+			}
+			return
+		}
+	}
+	t.Fatal("missing recovered wake identity")
 }
 
 func testSwarmDisableRecovery(t *testing.T) {

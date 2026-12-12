@@ -285,6 +285,21 @@ describe("UT-067: remove-worktree dialog", () => {
 });
 
 describe("UT-068: the card's computer list", () => {
+  it("Should explain an unavailable computer in the expanded list without a pointer", () => {
+    withUI(
+      <SessionMoveTargetList
+        onSelect={vi.fn()}
+        selectedId={null}
+        targets={[MOVE_TARGET_DEVBOX, MOVE_TARGET_OFFLINE]}
+      />
+    );
+    fireEvent.click(screen.getByTestId("session-move-unavailable-toggle"));
+    const row = screen.getByTestId(`session-move-target-${MOVE_TARGET_OFFLINE.computerId}`);
+    expect(row).toHaveTextContent("workstation is offline. Last seen 3 hours ago.");
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(within(row).queryByRole("radio")).toBeNull();
+  });
+
   it("Should select a computer through the radio group and filter a large fleet", async () => {
     const onSelect = vi.fn();
     withUI(

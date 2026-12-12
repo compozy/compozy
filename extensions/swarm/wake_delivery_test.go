@@ -76,7 +76,7 @@ func testReportWakes(t *testing.T) {
 				return
 			}
 			if len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-lead" ||
-				host.prompts[0].InvocationID != api.invocation ||
+				host.prompts[0].InvocationID != api.invocation || host.prompts[0].ExtensionNotice ||
 				number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE reason = 'report'") != 1 {
 				t.Fatalf("report prompts = %#v", host.prompts)
 			}
@@ -199,6 +199,7 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should resume while a durable wake is queued for an inactive session", testResumeWithInactiveQueuedWake)
 	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
 	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
+	t.Run("Should recover a pre-upgrade operator wake by receipt without resending", testOperatorWakeRecovery)
 	t.Run("Should lose a wake after three sends with no admission", testWakeLost)
 	t.Run("Should record each refusal once and report the reason to the lead", testWakeRefusal)
 	t.Run("Should batch more failures until the notice interval expires", testWakeNoticeThrottle)
@@ -431,22 +432,29 @@ func testOperatorStopWake(t *testing.T) {
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused' AND last_error = 'stopped'") != 1 {
 		t.Fatalf("member wake = %#v, prompts = %#v", blocked, host.prompts)
 	}
-	assertStarted := func(t *testing.T, sender call, request string) {
+	assertStarted := func(t *testing.T, sender call, request string, wantNotice bool) {
 		t.Helper()
 		got := requirePost(t, sender, postInput{Text: "@api Review", RequestID: request})
 		last := host.prompts[len(host.prompts)-1]
 		if !slices.Equal(got.Woken, []string{"api"}) || last.SessionID != "sess-api" ||
-			last.InvocationID != sender.invocation || len(last.RefuseIfStoppedBy) != 0 {
+			last.InvocationID != sender.invocation || last.ExtensionNotice != wantNotice || len(last.RefuseIfStoppedBy) != 0 {
 			t.Fatalf("%s wake = %#v, prompt = %#v", request, got, last)
+		}
+		if wantNotice {
+			post, err := read(t.Context(), memberCall(c, "api"), readInput{Seq: new(got.Seq)})
+			if err != nil || len(post.Messages) != 1 || post.Messages[0].Author.Kind != roleOperator ||
+				post.Messages[0].Text != "@api Review" {
+				t.Fatalf("operator feed post = %+v, %v", post, err)
+			}
 		}
 		if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	assertStarted(t, c, "lead")
+	assertStarted(t, c, "lead", false)
 	operator := c
 	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: "human"}, "sess-lead", "operator"
-	assertStarted(t, operator, "operator")
+	assertStarted(t, operator, "operator", true)
 	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +463,8 @@ func testOperatorStopWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := host.prompts[len(host.prompts)-1]
-	if last.InvocationID != operator.invocation || !slices.Equal(last.RefuseIfStoppedBy, []string{"human"}) {
+	if last.InvocationID != operator.invocation || !last.ExtensionNotice ||
+		!slices.Equal(last.RefuseIfStoppedBy, []string{"human"}) {
 		t.Fatalf("resume lost the member-authored wake guard: %#v", last)
 	}
 }
@@ -578,6 +587,43 @@ func testWakeAdmission(t *testing.T) {
 	}
 }
 
+func testOperatorWakeRecovery(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, id, host := messageFixture(t, "api")
+	operator := c
+	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: "human"}, "sess-lead", "operator"
+	requirePost(t, operator, postInput{Text: "@api Review", RequestID: "before-upgrade"})
+	if len(host.prompts) != 1 {
+		t.Fatalf("original prompts = %+v", host.prompts)
+	}
+	key := host.prompts[0].IdempotencyKey
+	// The old process sent via the operator invocation and stopped before recording the receipt.
+	applySQL(t, c.db, `UPDATE outbox SET state = 'sending', origin = 'invocation', disposition = NULL,
+		turn_id = NULL, queue_entry_id = NULL, settled_at = NULL WHERE idempotency_key = ?`, key)
+	if err := recoverWakeReservations(ctx, c.db); err != nil {
+		t.Fatal(err)
+	}
+	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		if p.WorkspaceID != c.workspace || p.SessionID != "sess-api" || p.IdempotencyKey != key {
+			t.Fatalf("receipt lookup = %+v", p)
+		}
+		return contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "original-entry"}, nil
+	}
+	c.invocation = ""
+	if err := recoverAbandonedWakes(ctx, c, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshWakeStatuses(ctx, c, id, "sess-api"); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 1 || number(t, c.db, `SELECT COUNT(*) FROM outbox
+		WHERE idempotency_key = ? AND state = 'admitted' AND origin = 'invocation'
+		AND queue_entry_id = 'original-entry'`, key) != 1 {
+		t.Fatalf("operator wake was resubmitted or its original receipt was lost: %+v", host.prompts)
+	}
+}
+
 func testWakeReceipt(t *testing.T) {
 	t.Parallel()
 	c, _, host := messageFixture(t, "api")
@@ -679,7 +725,8 @@ func testHeldWake(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(host.prompts) != 1 || host.prompts[0].InvocationID != "resume-invocation" {
+	if len(host.prompts) != 1 || host.prompts[0].InvocationID != "resume-invocation" ||
+		!host.prompts[0].ExtensionNotice {
 		t.Fatalf("resume prompts = %#v", host.prompts)
 	}
 }
@@ -711,6 +758,8 @@ func testWakeNoticeThrottle(t *testing.T) {
 		}
 	}
 	if len(host.prompts) != 3 || host.prompts[2].SessionID != "sess-lead" ||
+		host.prompts[2].InvocationID != "" || host.prompts[2].MessageID != "swarm:"+id+":wake-notice:1" ||
+		host.prompts[2].IdempotencyKey != host.prompts[2].MessageID ||
 		strings.Count(host.prompts[2].Message, "message_hop_limit") != 2 {
 		t.Fatalf("lead notice was lost or duplicated: %#v", host.prompts)
 	}

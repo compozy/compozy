@@ -6,7 +6,7 @@ persona: Dora
 journey: J-22
 expected: The Providers settings page renders ready/needs-setup/not-installed meta counts, a toolbar (provider search, Status filter button), and one provider card grid (no Rows/Cards toggle) with the pcard anatomy — glyph, display name + Default badge, status line where "Ready · N models" stays neutral (muted text, neutral dot) and only states needing attention ("Needs setup" / "Needs sign-in" / "Not installed") carry warning or danger color, and the auth summary foot ("Uses your local login" / "Key stored in Vault" / "No sign-in needed") with Edit or Set up action. New provider lives in the window head.
 entry_points: web settings window Providers section
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -32,3 +32,10 @@ QA impact 2026-11-07 (issue #1326, provider enable toggle): Settings → Provide
 `untested`; `RT-provider-enable-toggle` and the spec task_07 own the walk.
 
 QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/2026-11-07-provider-enable-toggle.md`.
+
+## Responsive provider cards and switch feedback
+
+1. Open Providers in a wide Settings window. Check that loading placeholders and loaded cards use the available columns and that rows stay compact in a tall window. Expand Disabled and compare its column widths with the active grid. Narrow the Settings window while keeping the browser wide. Both grids should reflow to one full-width column without horizontal scrolling. Each card shows Edit or Set up before hover.
+2. Focus the help button beside the default provider switch. Check its provider-specific name and read why the switch is locked. Press Escape, tap the button, then tap outside. The card stays closed and the provider stays enabled.
+3. In the rejected toggle case from RT-provider-enable-toggle, check that the error is announced and remains readable below the card content. The switch returns to its saved state. Open the provider and repeat in the modal.
+4. Repeat in a right-to-left window. Check that the switch and its loading placeholder move to the trailing edge. Open the default provider and verify that its help and switch stay clear of the title. In Configure, check the spacing between labels and optional markers in Simple and Advanced.

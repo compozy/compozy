@@ -102,6 +102,7 @@ export function sessionRowEqual(a: SessionRow, b: SessionRow): boolean {
       const other = b as SessionSentMessageRow;
       return (
         dataPartsEqual([a.part], [other.part]) &&
+        a.toolPart?.args === other.toolPart?.args &&
         a.toolPart?.status === other.toolPart?.status &&
         a.toolPart?.state === other.toolPart?.state &&
         a.toolPart?.isError === other.toolPart?.isError &&

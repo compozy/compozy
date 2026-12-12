@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
+
+import { Toaster } from "@compozy/ui";
 
 import { SessionThread } from "@/components/assistant-ui/session-thread";
 import { useSessionPageControls } from "@/hooks/routes/use-session-page-controls";
@@ -7,6 +9,7 @@ import { storybookMswParameters } from "@/storybook/msw";
 import { SessionChatRuntimeProvider } from "@/systems/session/components/session-chat-runtime-provider";
 import { SessionPromptRuntimeSelector } from "@/systems/session/components/session-prompt-runtime-selector";
 import { SessionPromptRuntimeProvider } from "@/systems/session/contexts/session-prompt-runtime-context";
+import type { SubagentNavigation } from "@/systems/session/contexts/session-subagents-context-value";
 import { canPromptSession } from "@/systems/session/lib/session-running";
 import { primarySessionFixture } from "@/systems/session/mocks";
 import { sessionStore } from "@/systems/session/stores/session-store";
@@ -15,12 +18,14 @@ import {
   QUEUE_STORY_CAP,
   QUEUE_STORY_ENTRIES,
   QUEUE_STORY_FULL_ENTRIES,
+  QUEUE_STORY_MIXED_ENTRIES,
   QUEUE_STORY_OTHER_ACTOR_ENTRIES,
   QUEUE_STORY_SESSION_MESSAGE_ENTRIES,
   queueStoryClearedTranscript,
   queueStoryHandlers,
   type QueueStorySceneOptions,
   queueStorySession,
+  sessionOrigin,
 } from "./session-thread-story-queue";
 
 const storyWorkspaceId = primarySessionFixture.workspace_id ?? "ws_alpha";
@@ -30,12 +35,13 @@ const storyWorkspaceId = primarySessionFixture.workspace_id ?? "ws_alpha";
  * hook owns the queue read model, the busy-send gate, the unconfirmed sends and
  * every mutation; the thread renders what it says. Nothing here is a stand-in.
  */
-function QueueStoryHost() {
+function QueueStoryHost({ navigation }: { navigation?: SubagentNavigation }) {
   const controls = useSessionPageControls(queueStorySession.id, queueStorySession, {
     workspaceId: storyWorkspaceId,
   });
   return (
     <SessionThread
+      subagentNavigation={navigation}
       sessionId={queueStorySession.id}
       workspaceId={storyWorkspaceId}
       agentName={queueStorySession.agent_name}
@@ -120,14 +126,15 @@ const meta: Meta<typeof QueueStoryHost> = {
   decorators: [
     // The session window's own provider stack (`session-window-view.tsx`): the
     // prompt-runtime provider for the composer footer, then the chat runtime.
-    Story => (
+    (Story, { parameters }) => (
       <SessionPromptRuntimeProvider
         canPrompt={canPromptSession(queueStorySession)}
         session={queueStorySession}
       >
         <SessionChatRuntimeProvider sessionId={queueStorySession.id} workspaceId={storyWorkspaceId}>
           <div
-            className="flex h-[560px] w-[860px] max-w-full flex-col overflow-hidden rounded-lg border border-line bg-canvas shadow-elevated"
+            className="flex h-[560px] w-[860px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-line bg-canvas shadow-elevated"
+            style={{ width: parameters.queueWidth }}
             data-testid="queue-story-window"
           >
             <Story />
@@ -157,6 +164,17 @@ export const EditingOwnRow: Story = {
   },
 };
 
+/** Change the queued text and save. A competing clear leaves the edit available through Copy edit. */
+export const ClearedWhileEditing: Story = {
+  parameters: scene({ entries: QUEUE_STORY_ENTRIES.slice(0, 1), replace: "entry_terminal" }),
+  render: () => (
+    <>
+      <QueueStoryHost />
+      <Toaster position="top-right" offset={{ top: "3rem", right: "0.75rem" }} />
+    </>
+  ),
+};
+
 /** VC-02 — agent-owned entries carry actor names and omit mutation controls. */
 export const OtherActor: Story = {
   parameters: scene({ entries: QUEUE_STORY_OTHER_ACTOR_ENTRIES }),
@@ -169,6 +187,78 @@ export const OtherActor: Story = {
  */
 export const SessionMessages: Story = {
   parameters: scene({ entries: QUEUE_STORY_SESSION_MESSAGE_ENTRIES }),
+};
+
+const longSender = {
+  ...primarySessionFixture,
+  id: "sess-9d037589c4e241de",
+  agent_name: "claude",
+  name: "Review billing retry limits for scheduled jobs and failed invoice deliveries",
+};
+const openSender = fn();
+
+/** A short recorded title resolves to a longer, navigable name in a narrow session. */
+export const LongSender: Story = {
+  tags: ["play-fn"],
+  parameters: {
+    queueWidth: 390,
+    ...scene({
+      peer: longSender,
+      entries: [
+        {
+          id: "inp_billing",
+          origin: sessionOrigin(longSender.id, "Review billing"),
+          text: "Does each retry count against the job budget?",
+        },
+      ],
+    }),
+  },
+  render: () => <QueueStoryHost navigation={{ openSession: openSender }} />,
+  play: async ({ canvasElement }) => {
+    openSender.mockClear();
+    const canvas = within(canvasElement);
+    const link = await canvas.findByRole("button", { name: `Open ${longSender.name}` });
+    const title = within(link).getByText(longSender.name);
+    const sender = canvas.getByTestId("composer-queued-sender");
+    await expect(title.clientWidth).toBeGreaterThan(0);
+    await expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+    await expect(link.getBoundingClientRect().right).toBeLessThanOrEqual(
+      sender.getBoundingClientRect().right
+    );
+    await userEvent.click(link);
+    await expect(openSender).toHaveBeenCalledWith(
+      { sessionId: longSender.id, agentName: longSender.agent_name, workspaceId: storyWorkspaceId },
+      { newWindow: false }
+    );
+    await userEvent.keyboard("{Enter}");
+    await expect(openSender).toHaveBeenCalledTimes(2);
+  },
+};
+
+export const MixedBusy: Story = {
+  parameters: scene({ entries: QUEUE_STORY_MIXED_ENTRIES }),
+};
+
+/** A daily budget pause holds both rows. The app entry alone fills the operator cap. */
+export const HeldApp: Story = {
+  parameters: scene({
+    cap: 1,
+    entries: [
+      {
+        id: "inp_app",
+        text: "Prepare the weekly billing report.",
+        held: true,
+        held_reason: "daily_budget",
+      },
+      {
+        id: "inp_notice",
+        text: "[swarm sw_billing] Updates for the lead",
+        origin: { kind: "extension", provenance: "extension:swarm" },
+        held: true,
+        held_reason: "daily_budget",
+      },
+    ],
+  }),
 };
 
 /**

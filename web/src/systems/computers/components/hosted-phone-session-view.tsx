@@ -48,6 +48,7 @@ export function HostedPhoneSessionView({
           <Button
             aria-label="Back to sessions"
             onClick={onBack}
+            className="size-10 shrink-0"
             size="icon-sm"
             type="button"
             variant="ghost"
@@ -65,6 +66,7 @@ export function HostedPhoneSessionView({
           <Button
             aria-label="Open terminal"
             onClick={onOpenTerminal}
+            className="size-10 shrink-0"
             size="icon-sm"
             type="button"
             variant="ghost"

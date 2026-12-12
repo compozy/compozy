@@ -107,6 +107,7 @@ function renderPanel(
   const view = renderWithTopbar(build(entity, overrides));
   return {
     ...handlers,
+    container: view.container,
     rerenderPanel: (next: AutomationEntity, extra: Partial<AutomationDetailPanelProps> = {}) =>
       view.rerender(build(next, extra)),
   };
@@ -383,12 +384,30 @@ describe("AutomationDetailPanel", () => {
       );
 
       fireEvent.click(completed);
-      expect(screen.getByTestId("automation-run-drawer-run_001")).toBeVisible();
+      const drawer = screen.getByTestId("automation-run-drawer-run_001");
+      expect(drawer).toBeVisible();
+      expect(completed).toHaveAttribute("aria-controls", drawer.id);
+      expect(drawer).toHaveTextContent("sess_9f2a1c");
       fireEvent.click(screen.getByTestId("automation-run-run_missed"));
       expect(screen.getByTestId("automation-run-drawer-run_001")).not.toBeVisible();
       expect(screen.getByTestId("automation-run-drawer-run_missed")).toHaveTextContent(
         "CompozyOS was off at the start time."
       );
+    });
+
+    it("Should control only the matching run drawer when two windows show the same run", () => {
+      const left = within(renderPanel(morningDigestJob, { runs: morningDigestRuns }).container);
+      const right = within(renderPanel(morningDigestJob, { runs: morningDigestRuns }).container);
+      const first = left.getByTestId("automation-run-run_001");
+      const second = right.getByTestId("automation-run-run_001");
+      const firstDrawer = left.getByTestId("automation-run-drawer-run_001");
+      const secondDrawer = right.getByTestId("automation-run-drawer-run_001");
+      expect(firstDrawer.id).not.toBe(secondDrawer.id);
+      expect(first).toHaveAttribute("aria-controls", firstDrawer.id);
+      expect(second).toHaveAttribute("aria-controls", secondDrawer.id);
+      fireEvent.click(second);
+      expect(firstDrawer).not.toBeVisible();
+      expect(secondDrawer).toBeVisible();
     });
 
     it("Should keep a failure's cause muted on the row and red only in its drawer (UT-071)", () => {

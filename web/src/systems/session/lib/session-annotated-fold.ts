@@ -55,29 +55,45 @@ export interface AnnotatedThreadBranches {
 export function annotatedThreadBranches(
   children: readonly SessionPayload[]
 ): AnnotatedThreadBranches {
-  const byKey = new Map(children.map(child => [sessionRowKeyFor(child), child]));
-  const parentOf = (session: SessionPayload) => {
-    const parentId = sessionListParentId(session);
-    if (parentId === "") return undefined;
-    return byKey.get(
-      sessionRowKey({ computerId: sessionComputerOf(session), sessionId: parentId })
-    );
-  };
-  const topKeyOf = (session: SessionPayload) => {
-    let current = session;
-    // Bounded by the thread size, so malformed lineage cannot loop.
-    for (let hops = 0; hops < children.length; hops += 1) {
-      const parent = parentOf(current);
-      if (parent === undefined) break;
+  // Resolve each occurrence separately. For duplicate keys, parent lookup still picks the last.
+  interface BranchRow {
+    child: SessionPayload;
+    key: string;
+    topKey?: string;
+  }
+  const byKey = new Map<string, BranchRow>();
+  const branches = children.map(child => {
+    const row: BranchRow = { child, key: sessionRowKeyFor(child) };
+    byKey.set(row.key, row);
+    return row;
+  });
+  const path: BranchRow[] = [];
+  const topKeyOf = (row: BranchRow) => {
+    path.length = 0;
+    let current = row;
+    while (current.topKey === undefined) {
+      // Keep the original hop limit for cycles. Their endpoint depends on the starting row.
+      if (path.length === children.length) return current.key;
+      path.push(current);
+      const parentId = sessionListParentId(current.child);
+      const parent = parentId
+        ? byKey.get(
+            sessionRowKey({ computerId: sessionComputerOf(current.child), sessionId: parentId })
+          )
+        : undefined;
+      if (!parent) break;
       current = parent;
     }
-    return sessionRowKeyFor(current);
+    const topKey = current.topKey ?? current.key;
+    for (const ancestor of path) ancestor.topKey = topKey;
+    return topKey;
   };
   const top: SessionPayload[] = [];
   const nested = new Map<string, SessionPayload[]>();
-  for (const child of children) {
-    const topKey = topKeyOf(child);
-    if (topKey === sessionRowKeyFor(child)) {
+  for (const row of branches) {
+    const { child, key } = row;
+    const topKey = topKeyOf(row);
+    if (topKey === key) {
       top.push(child);
       continue;
     }

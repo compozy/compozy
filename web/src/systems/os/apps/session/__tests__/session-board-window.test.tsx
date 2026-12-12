@@ -135,6 +135,7 @@ vi.mock("@/systems/session", async importOriginal => ({
   useSessionCreateActions: () => ({ openForAgent: vi.fn() }),
 }));
 
+import { useSessionWindowRuntime } from "../hooks/use-session-window-runtime";
 import { SessionBoardWindow } from "../session-board-window";
 
 function card(id: string, column: SessionPayload["board_column"]): SessionPayload {
@@ -168,8 +169,9 @@ function setRoute(sessionId: string | null, drawer: boolean) {
 }
 
 /** The session view the drawer shows: it publishes its head the way the real one does. */
-function FakeSessionView({ title }: { title: string }) {
-  useTopbarSlot({ crumb: title });
+function FakeSessionView() {
+  const { sessionId } = useSessionWindowRuntime(WINDOW_ID);
+  useTopbarSlot({ crumb: `Session ${sessionId}` });
   return <textarea aria-label="Composer" />;
 }
 
@@ -180,7 +182,7 @@ function renderBoard(seed?: (client: QueryClient) => void) {
   const ui = () => (
     <QueryClientProvider client={client}>
       <TopbarSlotProvider store={windowSlot}>
-        <SessionBoardWindow session={<FakeSessionView title="Session w2" />} windowId={WINDOW_ID} />
+        <SessionBoardWindow session={<FakeSessionView />} windowId={WINDOW_ID} />
       </TopbarSlotProvider>
     </QueryClientProvider>
   );
@@ -303,6 +305,43 @@ describe("SessionBoardWindow drawer", () => {
     // The session's head renders in the drawer; the window keeps the board's.
     expect(within(drawer).getByTestId("session-board-drawer-head")).toHaveTextContent("Session w2");
     expect(windowSlot.getSnapshot()?.crumb).toBe("Sessions");
+  });
+
+  it("Should keep Kanban and reopen the original card after the palette returns to its closed route", async () => {
+    const user = userEvent.setup();
+    setRoute("w2", true);
+    const { rerenderBoard } = renderBoard();
+    await screen.findByRole("dialog", { name: "Session w2" });
+
+    await user.click(screen.getByTestId("session-board-card-w1"));
+    expect(harness.userRetarget).toHaveBeenCalledExactlyOnceWith(WINDOW_ID, drawerRoute("w1"));
+    applyLastRetarget();
+    rerenderBoard();
+    const projected = await screen.findByRole("dialog", { name: "Session w1" });
+    expect(screen.getByTestId("session-board-card-w1")).toHaveAttribute("aria-current", "true");
+    await user.click(within(projected).getByRole("button", { name: "Close session drawer" }));
+    expect(harness.userRetarget).toHaveBeenNthCalledWith(2, WINDOW_ID, closedRoute("w1"));
+
+    // The runtime drops the refused switch's close and lands the palette request
+    // on the original window without drawer=open (window-manager-runtime.test.ts).
+    setRoute("w2", false);
+    rerenderBoard();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("textbox", { name: "Composer" })).toBeNull();
+    expect(screen.getByTestId("sessions-board")).toBeVisible();
+    expect(screen.getByTestId("session-board-card-w1")).not.toHaveAttribute("aria-current");
+    const original = screen.getByTestId("session-board-card-w2");
+    expect(original).toHaveAttribute("aria-current", "true");
+    expect(harness.setView).not.toHaveBeenCalled();
+
+    await user.click(original);
+    expect(harness.userRetarget).toHaveBeenCalledTimes(3);
+    expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("w2"));
+    applyLastRetarget();
+    rerenderBoard();
+    const reopened = await screen.findByRole("dialog", { name: "Session w2" });
+    expect(within(reopened).getByLabelText("Composer")).toBeVisible();
+    expect(harness.setView).not.toHaveBeenCalled();
   });
 
   // Invariant: a rolled-up linked-work item names only its child session; Open session from a
@@ -481,7 +520,7 @@ describe("SessionBoardWindow drawer", () => {
   it("Should skip the cards of a folded column when stepping", async () => {
     setRoute("w3", true);
     renderBoard();
-    const drawer = await screen.findByRole("dialog", { name: "Session w2" });
+    const drawer = await screen.findByRole("dialog", { name: "Session w3" });
     await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
     expect(harness.userRetarget).toHaveBeenLastCalledWith(WINDOW_ID, drawerRoute("d1"));
 
@@ -493,7 +532,7 @@ describe("SessionBoardWindow drawer", () => {
   it("Should step from the board's ends and return focus to the fold when the session is out of sight", async () => {
     setRoute("d1", true);
     const { rerenderBoard } = renderBoard();
-    const drawer = await screen.findByRole("dialog", { name: "Session w2" });
+    const drawer = await screen.findByRole("dialog", { name: "Session d1" });
     await userEvent.click(screen.getByRole("button", { name: "Collapse Done" }));
 
     await userEvent.click(within(drawer).getByRole("button", { name: "Next session" }));
@@ -560,7 +599,7 @@ describe("SessionBoardWindow drawer", () => {
   it("Should land focus on a visible card when the archived session sat in a folded column", async () => {
     setRoute("d1", true);
     const { rerenderBoard } = renderBoard();
-    await screen.findByRole("dialog", { name: "Session w2" });
+    await screen.findByRole("dialog", { name: "Session d1" });
     await userEvent.click(screen.getByRole("button", { name: "Collapse Done" }));
 
     harness.userRetarget.mockClear();

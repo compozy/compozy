@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -28,21 +29,40 @@ func (m *Manager) replyTurnResult(ctx context.Context, sessionID, turnID string,
 	if strings.TrimSpace(turnID) == "" {
 		return TurnResult{}, errors.New("session: reply turn id is required")
 	}
-	ledger, err := m.replyTurnEvents(ctx, sessionID, turnID, allEvents)
+	query := store.EventQuery{TurnID: turnID, Limit: 200, Forward: true, TopLevelOnly: true}
+	if !allEvents {
+		query.Forward, query.Limit = false, 4096
+	}
+	ledger, err := m.replyTurnEvents(ctx, sessionID, query)
 	if err != nil {
 		return TurnResult{terminalID: ledger.terminalID}, err
 	}
 	events := ledger.events
 	result := replyTurnOutcome(events)
 	result.terminalID = ledger.terminalID
-	if result.Outcome == "" && ledger.decodeErr != nil {
-		return result, ledger.decodeErr
-	}
-
-	if result.Outcome == "" {
+	if result.Outcome == "" && ledger.decodeErr == nil {
 		if err := m.applyStoppedReplyOutcome(ctx, sessionID, turnID, len(events) > 0, &result); err != nil {
 			return result, err
 		}
+	}
+	// A stopped session can settle an unterminated turn whose answer began before the tail.
+	if ledger.before > 0 && (ledger.terminalID != "" || result.Outcome != "") {
+		query.Forward, query.Limit, query.BeforeSequence = true, 200, ledger.before
+		prefix, err := m.replyTurnEvents(ctx, sessionID, query)
+		if err != nil {
+			return result, err
+		}
+		events = append(prefix.events, events...)
+		if full := replyTurnOutcome(events); full.Outcome != "" {
+			full.terminalID = ledger.terminalID
+			if full.terminalID == "" {
+				full.terminalID = prefix.terminalID
+			}
+			result = full
+		}
+	}
+	if result.Outcome == "" && ledger.decodeErr != nil {
+		return result, ledger.decodeErr
 	}
 	messages, err := transcript.Assemble(events)
 	if err != nil {
@@ -53,9 +73,6 @@ func (m *Manager) replyTurnResult(ctx context.Context, sessionID, turnID string,
 			result.Text = message.Content
 			break
 		}
-	}
-	if ledger.fullWindow && ledger.terminalID != "" && result.Outcome != "" && result.Text == "" {
-		return m.replyTurnResult(ctx, sessionID, turnID, true)
 	}
 	return result, nil
 }
@@ -122,20 +139,17 @@ func replyTurnOutcome(events []store.SessionEvent) TurnResult {
 }
 
 type replyTurnLedger struct {
+	before     int64
 	events     []store.SessionEvent
 	terminalID string
 	decodeErr  error
-	fullWindow bool
 }
 
 func (m *Manager) replyTurnEvents(
-	ctx context.Context, sessionID, turnID string, allEvents bool,
+	ctx context.Context, sessionID string, query store.EventQuery,
 ) (replyTurnLedger, error) {
-	query := store.EventQuery{TurnID: turnID, Limit: 200, Forward: true, TopLevelOnly: true}
-	if !allEvents {
-		query.Forward, query.Limit = false, 4096
-	}
 	var ledger replyTurnLedger
+	var answerErr error
 	for {
 		page, err := m.Events(ctx, sessionID, query)
 		if err != nil {
@@ -148,16 +162,20 @@ func (m *Manager) replyTurnEvents(
 			}
 			if _, err := transcript.UnmarshalAgentEvent(event.Content); err != nil {
 				ledger.decodeErr = err
+				// A readable terminal cannot make a partial answer complete. Keep scanning
+				// for its identity so the watch can apply the usual settlement grace.
+				if event.Type == acp.EventTypeAgentMessage {
+					answerErr = err
+				}
 				continue
 			}
 			ledger.events = append(ledger.events, event)
 		}
-		if !allEvents {
-			ledger.fullWindow = len(page) == query.Limit
-			return ledger, nil
+		if !query.Forward && len(page) == query.Limit {
+			ledger.before = page[0].Sequence
 		}
-		if len(page) < query.Limit {
-			return ledger, nil
+		if !query.Forward || len(page) < query.Limit {
+			return ledger, answerErr
 		}
 		query.AfterSequence = page[len(page)-1].Sequence
 	}
@@ -181,7 +199,7 @@ func (m *Manager) replyMessageTurn(
 		events, err := m.Events(
 			ctx,
 			w.TargetSessionID,
-			store.EventQuery{ID: id, Type: acp.EventTypeUserMessage, Limit: 1},
+			store.EventQuery{ID: id, Type: acp.EventTypeUserMessage, TopLevelOnly: true, Limit: 1},
 		)
 		if err != nil {
 			return "", err
@@ -203,21 +221,40 @@ func (m *Manager) replyMessageTurn(
 	if !recovering {
 		return "", nil
 	}
-	// Old incomplete bindings may be recovered from one bounded page of input events.
-	events, err := m.Events(ctx, w.TargetSessionID, store.EventQuery{Type: acp.EventTypeUserMessage, Limit: 200})
-	if err != nil {
-		return "", err
+	return m.persistedMessageTurn(ctx, w.TargetSessionID, w.MessageID)
+}
+
+// Recovery must find the original admission even after later prompts have filled a page.
+func (m *Manager) persistedMessageTurn(ctx context.Context, sessionID, messageID string) (string, error) {
+	if messageID == "" {
+		return "", nil
 	}
-	for _, event := range events {
-		decoded, err := transcript.UnmarshalAgentEvent(event.Content)
+	return m.findReplyInputTurn(ctx, sessionID, "", func(event *acp.AgentEvent) bool {
+		return event.MessageIDValue() == messageID
+	})
+}
+
+// Search newest first, bounding each read even when many steers share one turn.
+func (m *Manager) findReplyInputTurn(
+	ctx context.Context, sessionID, turnID string, matches func(*acp.AgentEvent) bool,
+) (string, error) {
+	query := store.EventQuery{TurnID: turnID, Type: acp.EventTypeUserMessage, TopLevelOnly: true, Limit: 200}
+	for {
+		events, err := m.Events(ctx, sessionID, query)
 		if err != nil {
-			continue
+			return "", fmt.Errorf("session: find reply input turn: %w", err)
 		}
-		if decoded.MessageIDValue() == w.MessageID && decoded.ParentToolCallID() == "" {
-			return event.TurnID, nil
+		for _, event := range slices.Backward(events) {
+			decoded, err := transcript.UnmarshalAgentEvent(event.Content)
+			if err == nil && event.TurnID != "" && matches(&decoded) {
+				return event.TurnID, nil
+			}
 		}
+		if len(events) < query.Limit {
+			return "", nil
+		}
+		query.BeforeSequence = events[0].Sequence
 	}
-	return "", nil
 }
 
 func replyDispatchTime(admission store.SessionPromptAdmission, inputs []store.SessionInputQueueEntry) time.Time {

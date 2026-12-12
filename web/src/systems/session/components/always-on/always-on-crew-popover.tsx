@@ -121,7 +121,10 @@ export function AlwaysOnCrewPopover({
       >
         +{hidden}
       </PopoverTrigger>
-      <PopoverContent align="start" className="flex w-96 flex-col gap-3 p-3">
+      <PopoverContent
+        align="start"
+        className="flex max-h-[var(--available-height)] w-96 max-w-[calc(100dvw-2rem)] flex-col gap-3 overflow-y-auto p-3 wrap-anywhere"
+      >
         <div className="flex items-start gap-3 px-1 pt-1">
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="text-heading font-medium text-fg-strong">
@@ -155,7 +158,7 @@ export function AlwaysOnCrewPopover({
             value={query}
           />
         ) : null}
-        <div className="flex max-h-96 flex-col gap-3 overflow-y-auto">
+        <div className="flex max-h-96 min-h-16 flex-col gap-3 overflow-y-auto overscroll-contain">
           {BANDS.map(band => {
             const members = shown.filter(instance =>
               band.states.includes(agentInstanceAvatarState(instance))

@@ -269,11 +269,15 @@ export function AddComputerDialog({
             title="Add computer"
           />
 
-          <EntityDialogBody className="flex flex-col gap-5">
+          <EntityDialogBody className="@container/add-computer flex flex-col gap-5">
             {!view.isSshProgressView ? (
               <RadioCardGroup
                 aria-label="How to add a computer"
-                className={methodOptions.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}
+                className={
+                  methodOptions.length === 3
+                    ? "@lg/add-computer:grid-cols-3"
+                    : "@sm/add-computer:grid-cols-2"
+                }
                 iconWellSize="lg"
                 onValueChange={view.selectMethod}
                 options={methodOptions}

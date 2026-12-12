@@ -105,7 +105,10 @@ function CredentialSlotBlock({
   const present = mode === "edit" && Boolean(presence?.present);
 
   return (
-    <section className="flex flex-col gap-3 rounded-md bg-sunken px-3 py-3" data-testid={testId}>
+    <section
+      className="flex min-w-0 flex-col gap-3 rounded-md bg-sunken px-3 py-3"
+      data-testid={testId}
+    >
       <header className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-mono text-mono-id tracking-normal text-muted-foreground">
           {slot.name.trim() || `slot ${index + 1}`}
@@ -124,58 +127,60 @@ function CredentialSlotBlock({
         ) : null}
       </header>
 
-      <ModalSettingsFieldRow
-        control={
-          <Input
-            className="w-56 font-mono"
-            data-testid={`${testId}-name-input`}
-            onChange={event =>
-              onChange(current =>
-                updateProviderCredentialSlot(current, index, { name: event.target.value })
-              )
-            }
-            placeholder="api_key"
-            value={slot.name}
-          />
-        }
-        data-testid={`${testId}-name`}
-        description="Stable credential slot declared by the provider."
-        label={
-          <>
-            Slot name
-            <RequiredMark />
-          </>
-        }
-      />
+      <div className="grid gap-4 @lg/provider:grid-cols-2">
+        <ModalSettingsFieldRow
+          control={
+            <Input
+              className="w-full font-mono"
+              data-testid={`${testId}-name-input`}
+              onChange={event =>
+                onChange(current =>
+                  updateProviderCredentialSlot(current, index, { name: event.target.value })
+                )
+              }
+              placeholder="api_key"
+              value={slot.name}
+            />
+          }
+          data-testid={`${testId}-name`}
+          help="Use the slot name declared by the provider."
+          helpLabel={`About credential slot ${index + 1} name`}
+          label={
+            <>
+              Slot name
+              <RequiredMark />
+            </>
+          }
+        />
 
+        <ModalSettingsFieldRow
+          control={
+            <Input
+              className="w-full font-mono"
+              data-testid={`${testId}-target-env-input`}
+              onChange={event =>
+                onChange(current =>
+                  updateProviderCredentialSlot(current, index, { target_env: event.target.value })
+                )
+              }
+              placeholder="OPENAI_API_KEY"
+              value={slot.target_env}
+            />
+          }
+          data-testid={`${testId}-target-env`}
+          description="Passed to the agent when it starts."
+          label={
+            <>
+              Variable name
+              <RequiredMark />
+            </>
+          }
+        />
+      </div>
       <ModalSettingsFieldRow
         control={
           <Input
-            className="w-56 font-mono"
-            data-testid={`${testId}-target-env-input`}
-            onChange={event =>
-              onChange(current =>
-                updateProviderCredentialSlot(current, index, { target_env: event.target.value })
-              )
-            }
-            placeholder="OPENAI_API_KEY"
-            value={slot.target_env}
-          />
-        }
-        data-testid={`${testId}-target-env`}
-        description="Passed to the agent when it starts."
-        label={
-          <>
-            Variable name
-            <RequiredMark />
-          </>
-        }
-      />
-
-      <ModalSettingsFieldRow
-        control={
-          <Input
-            className="w-72 font-mono"
+            className="w-full font-mono"
             data-testid={`${testId}-secret-ref-input`}
             onChange={event =>
               onChange(current =>
@@ -187,7 +192,7 @@ function CredentialSlotBlock({
           />
         }
         data-testid={`${testId}-secret-ref`}
-        description="Where the key comes from. Start with env: to read it from your computer's settings, or vault: to store it in the Vault."
+        description="Use env: to read an environment variable or vault: to store the key in the Vault."
         label={
           <>
             Key source
@@ -228,11 +233,12 @@ function CredentialSlotBlock({
       <div className="flex items-center gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-form-label font-medium text-fg">Required credential</p>
-          <p className="text-form-hint text-subtle">
-            Block provider activation until this slot reference resolves.
+          <p className="text-form-hint text-muted-foreground" id={`${testId}-required-description`}>
+            When required, a missing credential prevents the provider from starting.
           </p>
         </div>
         <Switch
+          aria-describedby={`${testId}-required-description`}
           aria-label={`Credential slot ${index + 1} required`}
           checked={slot.required}
           data-testid={`${testId}-required`}

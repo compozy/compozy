@@ -15,9 +15,6 @@ import {
   CommandSelectTrigger,
   CommandSeparator,
   StatusDot,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@compozy/ui";
 
 import { ComputerPlatformIcon } from "@/systems/computers/components/computer-platform-icon";
@@ -38,10 +35,10 @@ export interface SessionMoveTargetPickerProps {
 }
 
 function UnavailableRow({ target }: { target: SessionMoveTargetRow }) {
-  const row = (
+  return (
     <div
       aria-disabled="true"
-      className="flex min-h-10 min-w-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 opacity-65 transition-opacity hover:opacity-90"
+      className="flex min-h-10 min-w-0 items-center gap-2.5 rounded-md px-2.5 py-1.5"
       data-testid={`session-move-target-${target.computerId}`}
       data-unavailable="true"
     >
@@ -54,34 +51,28 @@ function UnavailableRow({ target }: { target: SessionMoveTargetRow }) {
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-small-body font-medium text-fg">{target.name}</span>
+          <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg">
+            {target.name}
+          </span>
           {target.isThisComputer ? (
             <span className="shrink-0 text-micro text-subtle">This computer</span>
           ) : null}
         </div>
         {target.refusal ? (
-          <span className="truncate text-micro text-muted-foreground">{target.refusal}</span>
+          <span className="wrap-anywhere text-micro whitespace-normal text-muted-foreground">
+            {target.refusal}
+          </span>
         ) : null}
       </div>
       <ComputerStatusChip className="shrink-0" status={target.status} />
     </div>
-  );
-
-  if (!target.refusal) return row;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={row} />
-      <TooltipContent className="max-w-72" side="left">
-        {target.refusal}
-      </TooltipContent>
-    </Tooltip>
   );
 }
 
 /**
  * Scalable computer picker for the move dialog: a compact `CommandSelect` trigger that opens a
  * searchable list with eligible computers first and unavailable ones grouped and collapsed with
- * their short reason on hover. Scales cleanly from 2 to 10+ linked computers.
+ * their refusal reason displayed inline. Scales cleanly from 2 to 10+ linked computers.
  */
 export function SessionMoveTargetPicker({
   targets,
@@ -255,12 +246,14 @@ function AvailableMoveTargets({
             />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate text-small-body text-fg">{target.name}</span>
+                <span className="min-w-0 wrap-anywhere text-small-body whitespace-normal text-fg">
+                  {target.name}
+                </span>
                 {target.isThisComputer ? (
                   <span className="shrink-0 text-micro font-normal text-subtle">This computer</span>
                 ) : null}
               </span>
-              <span className="truncate font-mono text-mono-id font-normal text-subtle">
+              <span className="wrap-anywhere font-mono text-mono-id font-normal whitespace-normal text-subtle">
                 {target.projectPath ?? "No project yet · clones from origin"}
               </span>
             </span>

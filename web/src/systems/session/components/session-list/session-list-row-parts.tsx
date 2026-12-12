@@ -182,18 +182,18 @@ export function SessionRowEndSlot({
   actions: ReactNode;
 }) {
   return (
-    <span className={SESSION_ROW_END_SLOT_FRAME}>
+    <span className={cn(SESSION_ROW_END_SLOT_FRAME, "pointer-coarse:flex pointer-coarse:gap-1")}>
       <Time
         iso={session.updated_at}
         mode="compact"
         className={cn(
           "font-mono text-micro text-subtle transition-opacity duration-fast motion-reduce:transition-none",
           actions !== null &&
-            "group-focus-within/session-row:opacity-0 group-hover/session-row:opacity-0 group-has-data-popup-open/session-row:opacity-0"
+            "group-focus-within/session-row:opacity-0 group-hover/session-row:opacity-0 group-has-data-popup-open/session-row:opacity-0 pointer-coarse:opacity-100!"
         )}
       />
       {actions !== null ? (
-        <span className="relative z-10 -my-1 opacity-0 transition-opacity duration-fast group-focus-within/session-row:opacity-100 group-hover/session-row:opacity-100 group-has-data-popup-open/session-row:opacity-100 motion-reduce:transition-none">
+        <span className="relative z-10 -my-1 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-row:opacity-100 group-hover/session-row:opacity-100 group-has-data-popup-open/session-row:opacity-100 motion-reduce:transition-none">
           {actions}
         </span>
       ) : null}

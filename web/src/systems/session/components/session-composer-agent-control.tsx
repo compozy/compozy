@@ -22,9 +22,9 @@ function SwitchNote({ switching, held = false }: { switching: boolean; held?: bo
       role="status"
       aria-live="polite"
       data-testid="session-composer-agent-switch-note"
-      className="flex min-w-0 items-center gap-1.5 truncate text-form-hint text-subtle"
+      className="flex min-w-0 items-center gap-1.5 text-form-hint leading-snug wrap-anywhere text-fg-2"
     >
-      {switching ? <Spinner aria-hidden="true" className="size-3" /> : null}
+      {switching ? <Spinner aria-hidden="true" className="size-3 shrink-0" /> : null}
       {note}
     </p>
   );
@@ -58,14 +58,17 @@ export function SessionComposerAgentControl({
 }: SessionComposerAgentControlProps) {
   const triggerId = useId();
   const remoteError = agentSwitch.remoteError ? (
-    <p className="text-form-hint text-destructive" role="status">
+    <p
+      className="min-w-0 basis-full text-form-hint leading-snug wrap-anywhere text-destructive"
+      role="status"
+    >
       {agentSwitch.remoteError}
     </p>
   ) : null;
   if (agentSwitch.held) {
     // A request already in flight can't be called back, so Cancel waits for it, as below.
     return (
-      <div className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         <SwitchNote switching={agentSwitch.isSwitching} held />
         {agentSwitch.isSwitching ? null : <CancelSwitch onCancel={agentSwitch.cancelSwitch} />}
         {remoteError}
@@ -75,7 +78,7 @@ export function SessionComposerAgentControl({
   if (!agentSwitch.offered && !remoteError)
     return <SessionPromptRuntimeSelector canPrompt={canPrompt} />;
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
       <AgentCommandSelect
         agents={agentSwitch.agents}
         disabled={!canPrompt || agentSwitch.isSwitching}
@@ -89,10 +92,10 @@ export function SessionComposerAgentControl({
       />
       {remoteError}
       {agentSwitch.target ? (
-        <>
+        <div className="flex min-w-0 items-center gap-1">
           <SwitchNote switching={agentSwitch.isSwitching} />
           {agentSwitch.isSwitching ? null : <CancelSwitch onCancel={agentSwitch.cancelSwitch} />}
-        </>
+        </div>
       ) : (
         <SessionPromptRuntimeSelector canPrompt={canPrompt} />
       )}

@@ -11,7 +11,6 @@ import {
 import { allModelsListOptions } from "@/systems/model-catalog";
 import { useCurrentProfileName } from "@/systems/profiles";
 import { providerListOptions } from "@/systems/providers";
-import { useSelectedWorkspaceId } from "@/systems/workspace";
 
 import {
   agentScopeKey,
@@ -88,7 +87,6 @@ export const PreloadedRuntimeCatalogMapContext = createContext<
 
 export const PreloadedAgentCatalogMapContext = createContext<PreloadedAgentCatalogState>({
   byKey: {},
-  selectedWorkspace: null,
   currentProfile: "default",
 });
 
@@ -104,10 +102,9 @@ export function usePreloadedAgentIdentityCatalog(scope: AgentIdentityScope) {
   const preloaded = use(PreloadedAgentCatalogMapContext);
   const enabled = scope.enabled ?? inherited.enabled ?? true;
   if (!enabled) return undefined;
-  const workspace = scope.workspace !== undefined ? scope.workspace : inherited.workspace;
   const profile = scope.profile || inherited.profile || preloaded.currentProfile;
   const computerId = scope.computerId ?? inherited.computerId ?? LOCAL_COMPUTER_ID;
-  const layer = resolveAgentLayer(workspace, preloaded.selectedWorkspace);
+  const layer = resolveAgentLayer(scope.workspace);
   return preloaded.byKey[agentScopeKey(computerId, layer, profile)];
 }
 
@@ -126,7 +123,7 @@ export function usePreloadedAgentDefaults({
 }): AgentPayload["effective_runtime"] | undefined {
   const preloaded = use(PreloadedAgentCatalogMapContext);
   if (!enabled) return undefined;
-  const layer = resolveAgentLayer(workspaceId, preloaded.selectedWorkspace);
+  const layer = resolveAgentLayer(workspaceId);
   const profile = profileName || preloaded.currentProfile;
   const agents = preloaded.byKey[agentScopeKey(computerId, layer, profile)];
   return agents?.find(agent => agent.name === agentName)?.effective_runtime;
@@ -143,12 +140,10 @@ export function useSessionCatalogMetadata(
   runtimeByComputer: Readonly<Record<string, SessionRuntimeCatalogEntry>>;
   agentState: PreloadedAgentCatalogState;
 } {
-  const selectedWorkspace = useSelectedWorkspaceId();
   const currentProfile = useCurrentProfileName();
 
   const { computerKey, agentScopeKeyList } = collectSessionCatalogRequirements(
     sessions,
-    selectedWorkspace,
     currentProfile,
     includeAgentIdentity
   );
@@ -195,6 +190,6 @@ export function useSessionCatalogMetadata(
 
   return {
     runtimeByComputer,
-    agentState: { byKey, selectedWorkspace, currentProfile },
+    agentState: { byKey, currentProfile },
   };
 }

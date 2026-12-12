@@ -16,6 +16,7 @@ import { TerminalGrantRow, terminalGrantFromToolGrant } from "@/systems/terminal
 import { useToolApprovalGrantsPanel } from "../hooks/use-tool-approval-grants-panel";
 import type { ToolApprovalGrant } from "../types";
 import { ToolApprovalGrantSetDialog } from "./tool-approval-grant-set-dialog";
+import { approvalGrantDecisionLabel, approvalGrantScopeLabel } from "./tool-approval-grant-labels";
 import { ToolApprovalGrantRow } from "./tool-approval-grant-row";
 import { humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
 
@@ -114,13 +115,9 @@ export function ToolApprovalGrantsSection() {
         error={revoke.error}
         errorProps={{ "data-testid": `${TEST_ID}-revoke-error` }}
         isPending={revoke.isPending}
-        note={
-          target
-            ? `${target.decision}${target.input_digest ? " · exact input" : ""}${
-                target.agent_name ? ` · agent ${humanizeAgentSlug(target.agent_name)}` : ""
-              }`
-            : undefined
-        }
+        note={target ? revokeSummary(target) : undefined}
+        noteProps={{ className: "text-form-hint wrap-anywhere" }}
+        descriptionProps={{ className: "wrap-anywhere" }}
         onConfirm={revoke.confirm}
         onOpenChange={next => {
           if (!next) revoke.close();
@@ -175,11 +172,22 @@ function renderGrantRows(
   );
 }
 
+function revokeSummary(target: ToolApprovalGrant) {
+  return [
+    approvalGrantDecisionLabel(target.decision),
+    approvalGrantScopeLabel(target),
+    target.agent_name ? humanizeAgentSlug(target.agent_name) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function revokeDescription(target: ToolApprovalGrant | null): string | null {
   if (!target) return null;
+  const owner = target.workspace_id ? "this project" : "User scope";
   const terminal = terminalGrantFromToolGrant(target);
   if (terminal) {
-    return "CompozyOS will forget this exact command in this project. The next matching run will ask again.";
+    return `CompozyOS will forget this exact command in ${owner}. The next matching run will ask again.`;
   }
-  return `CompozyOS will forget this remembered decision for "${humanizeToolId(target.tool_id)}" in this project. The next matching request will ask again.`;
+  return `CompozyOS will forget the decision for "${humanizeToolId(target.tool_id)}" in ${owner}. The next matching request will ask again.`;
 }

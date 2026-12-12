@@ -11,6 +11,17 @@ export interface SettingsMarketplaceCatalogSectionProps {
 
 const TEST_ID = "settings-page-marketplace-catalog";
 
+function catalogHelp(key: keyof SettingsMarketplaceCatalogConfig, explanation?: string) {
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      {explanation}
+      <code className="font-mono text-mono-id wrap-anywhere text-muted-foreground">
+        marketplace.catalog.{key}
+      </code>
+    </span>
+  );
+}
+
 /**
  * The CompozyOS catalog feed: where it is read from, how often, and how long a read may take. These
  * are the `marketplace.catalog.*` keys, surfaced on the page that owns the catalog.
@@ -23,9 +34,9 @@ export function SettingsMarketplaceCatalogSection({
     <SettingsGroup data-testid={TEST_ID} title="CompozyOS catalog">
       <SettingRow
         data-testid={`${TEST_ID}-base-url`}
-        description="CompozyOS loads the extension list from this address."
         error={draft.base_url.trim() === "" ? "Enter the feed URL." : undefined}
-        help="marketplace.catalog.base_url"
+        description="CompozyOS loads the extension list from this URL."
+        help={catalogHelp("base_url")}
         label="Feed URL"
         control={
           <Input
@@ -40,9 +51,9 @@ export function SettingsMarketplaceCatalogSection({
       />
       <SettingRow
         data-testid={`${TEST_ID}-ttl`}
-        description="How often the catalog and its marketplaces check for updates."
         error={draft.ttl.trim() === "" ? "Enter a duration." : undefined}
-        help="marketplace.catalog.ttl"
+        description="Refreshes the catalog and its marketplaces."
+        help={catalogHelp("ttl")}
         label="Refresh every"
         control={
           <Input
@@ -59,7 +70,7 @@ export function SettingsMarketplaceCatalogSection({
         data-testid={`${TEST_ID}-timeout`}
         description="If a source takes longer than this, CompozyOS keeps the last list it loaded."
         error={draft.timeout.trim() === "" ? "Enter a duration." : undefined}
-        help="marketplace.catalog.timeout"
+        help={catalogHelp("timeout", "Enter a duration, such as 30s for 30 seconds.")}
         label="Timeout"
         control={
           <Input

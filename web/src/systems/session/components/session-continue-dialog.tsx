@@ -122,7 +122,7 @@ export function SessionContinueDialog({
 
           <EntityDialogFooter
             hint={
-              <span className="truncate" data-testid="session-continue-source-note">
+              <span className="wrap-anywhere" data-testid="session-continue-source-note">
                 From <b className="font-medium text-fg">{titleOf(source)}</b> ·{" "}
                 <AgentIdentityLabel agentScope={agentScope} name={source.agent_name} />
               </span>

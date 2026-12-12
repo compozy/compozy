@@ -46,8 +46,8 @@ type subagentRuntime interface {
 	Result(context.Context, string) (subagentTurnResult, error)
 	QueueWake(context.Context, store.SessionSubagentWake, []store.SessionSubagent) (string, error)
 	CancelWake(context.Context, store.SessionSubagentWake) error
-	WakeInputStatus(context.Context, store.SessionSubagentWake) (string, error)
-	WakeTurnCompleted(context.Context, store.SessionSubagentWake) (bool, error)
+	WakeInput(context.Context, store.SessionSubagentWake) (store.SessionInputQueueEntry, error)
+	WakeTurnCompleted(ctx context.Context, parent, turn string) (bool, error)
 	Steer(context.Context, string, string, string, string) (acp.SteerResult, error)
 	PublishParent(context.Context, string)
 	SettleParent(context.Context, string) error

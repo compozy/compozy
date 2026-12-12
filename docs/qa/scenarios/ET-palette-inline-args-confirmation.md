@@ -43,3 +43,9 @@ note the chord used for the direct argument-mode entry.
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+### Short and narrow windows
+
+At 360 × 480, check that argument fields stack, a long option wraps, and the active option scrolls
+into view with the arrow keys while focus stays on the input. Check the full invalidation reason,
+confirmation body and all actions remain reachable when the window is short. Cancel without running.

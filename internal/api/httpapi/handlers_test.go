@@ -2705,10 +2705,75 @@ func TestSessionInputHandlersExposeAuthoritativeQueueMutations(t *testing.T) {
 			}
 		})
 	}
+	const clearTarget = "/api/workspaces/ws-workspace/sessions/sess-123/prompt/queue?expected_queued_ids="
+	const invalidArray = "expected_queued_ids must be a JSON array of queue entry IDs"
+	const invalidIDs = "expected_queued_ids must contain unique nonempty IDs"
+	for _, tc := range []struct {
+		name, query, message string
+	}{
+		{"Should reject an empty confirmation", "", invalidArray},
+		{"Should reject a null confirmation", "null", invalidArray},
+		{"Should reject invalid confirmation JSON", "invalid", invalidArray},
+		{"Should reject a non-string queue ID", "[42]", invalidArray},
+		{"Should reject an empty queue ID", "[%22%22]", invalidIDs},
+		{"Should reject duplicate queue IDs", "[%22a%22,%22a%22]", invalidIDs},
+		{"Should reject repeated confirmation parameters", "[]&expected_queued_ids=[]", invalidArray},
+		{"Should reject a malformed query without echoing its escape", "%ZZ", "invalid queue clear query"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls int
+			manager := &stubSessionManager{
+				ClearPendingInputsFn: func(
+					context.Context, string, session.PromptCaller, ...string,
+				) (session.ClearPendingInputsResult, error) {
+					calls++
+					return session.ClearPendingInputsResult{}, nil
+				},
+			}
+			engine := newTestRouter(t, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
+			recorder := performRequest(t, engine, http.MethodDelete, clearTarget+tc.query, nil)
+			if recorder.Code != http.StatusBadRequest || calls != 0 {
+				t.Fatalf("invalid confirmation: status %d, calls %d", recorder.Code, calls)
+			}
+			var payload contract.ErrorPayload
+			decodeJSONResponse(t, recorder, &payload)
+			if payload.Error != tc.message {
+				t.Fatalf("public error = %q, want %q", payload.Error, tc.message)
+			}
+		})
+	}
+	t.Run("Should return a conflict for a stale clear", func(t *testing.T) {
+		t.Parallel()
+		var calls int
+		manager := &stubSessionManager{
+			ClearPendingInputsFn: func(
+				_ context.Context, _ string, _ session.PromptCaller, expected ...string,
+			) (session.ClearPendingInputsResult, error) {
+				calls++
+				if !slices.Equal(expected, []string{"a", "b"}) {
+					t.Fatalf("clear expectation = %v", expected)
+				}
+				return session.ClearPendingInputsResult{}, store.ErrSessionInputQueueChanged
+			},
+		}
+		engine := newTestRouter(t, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
+		recorder := performRequest(t, engine, http.MethodDelete, clearTarget+"%5B%22a%22%2C%22b%22%5D", nil)
+		var payload contract.ErrorPayload
+		decodeJSONResponse(t, recorder, &payload)
+		if recorder.Code != http.StatusConflict || payload.Code != "queue_changed" || calls != 1 {
+			t.Fatalf("stale confirmation: status %d, calls %d, payload %#v", recorder.Code, calls, payload)
+		}
+	})
 	t.Run("Should clear with operator attribution and preserve per-entry outcomes", func(t *testing.T) {
 		t.Parallel()
 		manager := &stubSessionManager{
-			ClearPendingInputsFn: func(_ context.Context, id string, caller session.PromptCaller) (session.ClearPendingInputsResult, error) {
+			ClearPendingInputsFn: func(
+				_ context.Context, id string, caller session.PromptCaller, expected ...string,
+			) (session.ClearPendingInputsResult, error) {
+				if expected != nil {
+					t.Fatalf("unexpected clear precondition = %v", expected)
+				}
 				if id != "sess-123" || caller.Kind != "human" || caller.ID == "" || caller.Source == "" {
 					t.Fatalf("clear identity = %q, %#v", id, caller)
 				}

@@ -23,7 +23,7 @@ export function TerminalExitBar({ exit, terminal, retentionNote }: TerminalExitB
   const copy = terminalExitCopy(exit);
   return (
     <div
-      className="flex min-h-8 flex-none items-center gap-2.5 border-line border-t bg-terminal-bg px-3.5 text-eyebrow text-subtle"
+      className="flex min-h-8 flex-none flex-wrap items-center gap-x-2.5 gap-y-1 py-1 border-line border-t bg-terminal-bg px-3.5 text-eyebrow text-subtle"
       data-testid="terminal-exit-bar"
       role="status"
     >
@@ -57,10 +57,10 @@ export interface TerminalSizeVoteBarProps {
 export function TerminalSizeVoteBar({ cols, rows }: TerminalSizeVoteBarProps) {
   return (
     <div
-      className="flex min-h-8 flex-none items-center gap-1.25 border-line border-t bg-terminal-bg px-3.5 font-mono text-micro text-faint"
+      className="flex min-h-8 flex-none items-center gap-1.25 border-line border-t bg-terminal-bg px-3.5 font-mono text-micro text-subtle"
       data-testid="terminal-size-vote"
     >
-      <Scaling aria-hidden="true" className="size-3" />
+      <Scaling aria-hidden="true" className="size-3 shrink-0" />
       <span>
         sized to the smallest window that can type · {cols}×{rows}
       </span>

@@ -1,5 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { expect } from "storybook/test";
+import { UIProvider } from "../custom/ui-provider";
 import { Eyebrow } from "../custom/eyebrow";
 import { Skeleton, SkeletonRegion, SkeletonRows, SkeletonText } from "../skeleton";
 
@@ -92,4 +94,30 @@ export const Text: Story = {
       <p className="text-eyebrow text-faint">updated 2h ago</p>
     </div>
   ),
+};
+
+/** The provider removes the sweep and fade but retains the short loading threshold. */
+export const ReducedMotionReveal: Story = {
+  args: {},
+  tags: ["play-fn"],
+  render: () => (
+    <UIProvider reducedMotion="always">
+      <SkeletonRegion label="Loading session" className="flex items-center gap-3">
+        <Skeleton className="size-8 shrink-0 rounded-full" />
+        <SkeletonText className="flex-1" lines={2} />
+      </SkeletonRegion>
+    </UIProvider>
+  ),
+  play: async ({ canvasElement }) => {
+    const bars = canvasElement.querySelectorAll('[data-slot="skeleton"]');
+    await expect(bars).toHaveLength(3);
+    for (const bar of bars) {
+      const style = getComputedStyle(bar);
+      await expect(style.animationName).toBe("skeleton-reveal");
+      await expect(Number.parseFloat(style.animationDelay)).toBeGreaterThan(0);
+      await expect(Number.parseFloat(style.animationDuration)).toBe(0);
+      await expect(getComputedStyle(bar, "::after").animationName).toBe("none");
+      await expect(bar.getBoundingClientRect().height).toBeGreaterThan(0);
+    }
+  },
 };

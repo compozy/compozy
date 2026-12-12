@@ -16,6 +16,27 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-session-thread-full-bleed
 ---
 
+## Message trail across senders
+
+1. Open a wide session with the message trail enabled. Send a prompt, confirm a component
+   action, receive a peer message and trigger a Swarm notice. Paste the notice as a new
+   operator prompt. Compare the ticks in order with the retained transcript outline.
+2. Hover each tick, then use Tab and the arrow keys. Each preview and accessible name should
+   identify the recorded source when available. The notice and the identical operator prompt
+   must have separate ticks. Older rows without origin keep their original preview and label.
+3. Click the peer tick and press Enter on the notice tick. Each jump lands on the corresponding
+   message, including after a reload with the target outside the loaded window. Repeat with
+   only peer and extension messages. The trail remains available with two or more messages.
+
+## Messaging tool transitions
+
+Watch a send whose target becomes available during streaming. The fallback tool row gives way
+to one sent card as soon as the typed part identifies the target. Expand an unprojected send,
+delegation, status and cancellation. Verify their target or task, delivery state, result or
+error and the underlying details. A cancellation request alone must not claim cancellation.
+Check nested sends stay inside the native subagent and the settled transcript keeps separate
+turns with identical prose after reload.
+
 2026-08-20 retry: skipped by explicit user instruction. No real-provider transcript was created or inspected.
 
 story: As a person supervising agent work I read a calm, text-first transcript where settled work collapses to semantic summaries and only failures and the live tail demand attention.
@@ -220,3 +241,21 @@ The reported visual jump was not reproduced in either environment before the
 fix; see the PR for the measurements.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Per-pane deck tabs are retired; the bounded-summary note now names the desktop tab bar's tabs, whose titles still truncate inside their own tighter bound. Wording only; the summary bounds this scenario verifies are unchanged. Status unchanged.
+
+### Narrow and keyboard review
+
+At 320 and 720 CSS pixels, open a tool with a long name and preview. Confirm the
+preview is announced with its trigger, the trigger points to the expanded body,
+and touch users can see the available actions before tapping. Tab into a wide
+Markdown table, a code block with a long caption and a diff. Scroll each without
+moving the session sideways. Copy the code and confirm the caption is excluded.
+With reduced motion enabled, check that running, typing and loading indicators
+remain visible without spinning or bouncing.
+
+In a 320px session, expand a tool group with a long read path, a mixed command result and a large payload. Check the filename, count and payload size, then focus the output, scroll with the keyboard and toggle Show all and Show less. Download must remain reachable. Inspect a failed artifact and a long activity detail. With reduced motion on, confirm the live label remains readable without spinning or pulsing.
+
+Render one short and one wide Markdown table. Tab past the short table into the wide one and scroll with the arrow keys. Widen the pane until both fit and check that neither adds a tab stop or a generic Table landmark. Narrow the pane again and check that a long composed tool name is readable before expansion, including on touch. In a right-to-left view, inspect a wrapped turn label and the copy button on code with and without a caption. Check both loading blocks and text lines with reduced motion. They must reserve space immediately, stay transparent through the loading delay and then appear without a fade or shimmer.
+
+In a right-to-left pane, inspect the same source wrapped and horizontally scrollable. Confirm that the closing tag and semicolon remain in source order. Copy stays on the left, clear of the first character. Expand changed files and check a path containing an Arabic filename. Review opens the original path. Both totals and individual rows show the addition first, with each sign before its count.
+
+Tab past code that fits, then narrow the pane or stream a longer line. Check keyboard scrolling in both directions as content grows. When the code fits again, only the copy action should take focus.

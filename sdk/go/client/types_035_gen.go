@@ -2,6 +2,39 @@
 
 package client
 
+import "time"
+
+// WorktreeRepoPayload is a daemon API value.
+type WorktreeRepoPayload struct {
+	GitBacked    bool   `json:"git_backed"`
+	GitAvailable bool   `json:"git_available"`
+	Diagnostic   string `json:"diagnostic,omitempty"`
+}
+
+// WorktreeResponse is a daemon API value.
+type WorktreeResponse struct {
+	Worktree WorktreePayload `json:"worktree"`
+}
+
+// WorktreeState is a daemon API value.
+type WorktreeState string
+
+// WorktreeStatusPayload is a daemon API value.
+type WorktreeStatusPayload struct {
+	Branch      *string    `json:"branch"`
+	Detached    *bool      `json:"detached"`
+	HeadSHA     *string    `json:"head_sha"`
+	DirtyFiles  *int       `json:"dirty_files"`
+	Insertions  *int       `json:"insertions"`
+	Deletions   *int       `json:"deletions"`
+	HasUpstream *bool      `json:"has_upstream"`
+	Ahead       *int       `json:"ahead"`
+	AheadOfBase *int       `json:"ahead_of_base"`
+	Behind      *int       `json:"behind"`
+	ReadError   string     `json:"read_error,omitempty"`
+	RefreshedAt *time.Time `json:"refreshed_at"`
+}
+
 // WorktreeStatusResponse is a daemon API value.
 type WorktreeStatusResponse struct {
 	WorktreeID string                      `json:"worktree_id"`

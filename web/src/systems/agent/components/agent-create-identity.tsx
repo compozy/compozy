@@ -60,7 +60,7 @@ export function AgentCreateIdentity({
   onChange: (patch: Partial<AgentCreateDialogDraft>) => void;
 }) {
   return (
-    <div className="flex items-center gap-5">
+    <div className="flex items-center gap-5 @max-sm/agent-create:flex-col @max-sm/agent-create:items-stretch @max-sm/agent-create:gap-3">
       <AgentAvatarChooser
         appearance={agentCreateAppearance(draft)}
         name={draft.displayName}
@@ -98,7 +98,7 @@ export function AgentCreateIdentity({
 
 export function AgentCreateIdentityRead({ draft }: { draft: AgentCreateDialogDraft }) {
   return (
-    <div className="flex items-center gap-5">
+    <div className="flex items-center gap-5 @max-sm/agent-create:flex-col @max-sm/agent-create:items-stretch @max-sm/agent-create:gap-3">
       <div className="grid size-28 shrink-0 place-items-center">
         <AgentMark
           appearance={agentCreateAppearance(draft)}
@@ -108,7 +108,7 @@ export function AgentCreateIdentityRead({ draft }: { draft: AgentCreateDialogDra
         />
       </div>
       <div className="flex min-w-0 flex-col gap-1">
-        <h2 className="truncate text-ui-title-lg leading-normal font-medium text-fg">
+        <h2 className="wrap-anywhere text-ui-title-lg leading-normal font-medium text-fg">
           {draft.displayName}
         </h2>
         <p className="text-body text-fg-2">{draft.description}</p>
@@ -143,7 +143,7 @@ export function AgentCreateInstructions({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <FieldLabel htmlFor="agent-create-prompt">Instructions</FieldLabel>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-eyebrow text-subtle">Start from</span>
+          <span className="me-1 text-eyebrow text-subtle">Start from</span>
           {AGENT_INSTRUCTION_TEMPLATES.map(template => (
             <Button
               aria-pressed={value === template.body}

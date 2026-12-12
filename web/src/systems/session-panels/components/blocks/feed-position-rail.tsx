@@ -1,7 +1,7 @@
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 import { useState, type KeyboardEvent } from "react";
 
-import type { FeedRow } from "../../lib/panel-feed";
+import { feedKindTone, feedKindLabel, type FeedRow } from "../../lib/panel-feed";
 import { PanelClockTime } from "./panel-clock-time";
 
 const MAX_TICKS = 64;
@@ -105,7 +105,9 @@ export function FeedPositionRail({
           if (number === null) return null;
           const active = row.key === activeKey;
           const near = hoverIndex === -1 ? Infinity : Math.abs(hoverIndex - index);
-          const width = Math.max(active ? 12 : 6, 16 - near * 4);
+          const tone = feedKindTone(item.kind);
+          const kind = feedKindLabel(item.kind);
+          const width = Math.max(active ? 14 : tone === "neutral" ? 6 : 10, 16 - near * 4);
           const label = item.author
             ? `Message #${number} from ${item.author}`
             : `Message #${number}`;
@@ -116,7 +118,7 @@ export function FeedPositionRail({
                 render={
                   <button
                     aria-current={active ? "location" : undefined}
-                    aria-label={preview ? `${label}: ${preview}` : label}
+                    aria-label={[label, kind, preview].filter(Boolean).join(", ")}
                     className="group/tick flex min-h-0 flex-1 items-center justify-end rounded-xs pr-1 outline-none focus-visible:shadow-focus-ring"
                     data-feed-tick=""
                     onClick={() => onJump(number)}
@@ -132,7 +134,10 @@ export function FeedPositionRail({
                   aria-hidden="true"
                   className={cn(
                     "block h-0.5 rounded-pill bg-fg transition-[opacity,width] duration-fast group-hover/tick:opacity-100 group-focus-visible/tick:opacity-100 motion-reduce:transition-none",
-                    active
+                    tone === "destructive" && "bg-destructive",
+                    tone === "success" && "bg-success",
+                    tone === "attn" && "bg-attn",
+                    active || tone !== "neutral"
                       ? "opacity-90"
                       : row.unread
                         ? "opacity-70"
@@ -148,6 +153,7 @@ export function FeedPositionRail({
                   <span className="flex items-center gap-1.5">
                     <span className="font-mono text-subtle">#{number}</span>
                     <span className="truncate font-medium text-fg-strong">{item.author}</span>
+                    {kind ? <span className="truncate">{kind}</span> : null}
                     <PanelClockTime
                       className="ml-auto shrink-0 text-subtle"
                       iso={item.time ?? ""}

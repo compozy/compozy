@@ -35,7 +35,10 @@ export function SessionLinkedWorkPanel({
   const [query, setQuery] = useState("");
   const searchable = items.length >= LIST_SEARCH_MIN;
   return (
-    <div className="flex max-h-[min(78vh,52rem)] min-h-0 flex-col" data-slot="session-linked-work">
+    <div
+      className="flex max-h-[min(78dvh,52rem,var(--available-height,78dvh))] min-h-0 flex-col overflow-y-auto"
+      data-slot="session-linked-work"
+    >
       <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
         <PopoverTitle className="text-small-body font-semibold text-fg-strong">
           Linked work
@@ -63,7 +66,7 @@ export function SessionLinkedWorkPanel({
           />
         </div>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+      <div className="min-h-14 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-1.5">
         <SessionLinkList
           actions={actions}
           agentLabel={agentLabel}
@@ -74,14 +77,14 @@ export function SessionLinkedWorkPanel({
         />
       </div>
       <div
-        className="flex min-w-0 items-center gap-2 border-t border-line bg-sunken px-4 py-2.5 text-eyebrow text-muted-foreground"
+        className="flex min-w-0 shrink-0 items-start gap-2 border-t border-line bg-sunken px-4 py-2.5 text-eyebrow text-muted-foreground"
         data-slot="session-runs-in"
       >
         <Icon
           as={runsIn.kind === "worktree" ? FolderGit2 : FolderIcon}
           className="size-3.5 shrink-0 text-subtle"
         />
-        <span className="min-w-0 truncate">
+        <span className="min-w-0 wrap-anywhere">
           This session runs in <span className="font-medium text-fg">{runsIn.name}</span>. Linking
           never moves it.
         </span>

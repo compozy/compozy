@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { HttpResponse } from "msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { WorktreeBulkRemoveDialog } from "../worktree-bulk-remove-dialog";
@@ -17,6 +17,7 @@ import {
 import type { WorktreeRefusal } from "../../lib/worktree-refusal";
 import { WorktreeAdoptDialog } from "../worktree-adopt-dialog";
 import { WorktreeMissingResolutionDialog } from "../worktree-missing-resolution-dialog";
+import { DELETE_BRANCH_HINT } from "../worktree-remove-copy";
 import { WorktreeRemoveDialog } from "../worktree-remove-dialog";
 
 const DIRTY_RISK = {
@@ -125,6 +126,14 @@ export const RemoveClean: Story = {
 /** Issue #813 — the explicit opt-in to delete the local branch after removal. */
 export const RemoveWithBranchDeletion: Story = {
   args: {},
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const optIn = body.getByRole("checkbox", { name: "Also delete local branch" });
+    await expect(optIn).toBeChecked();
+    await expect(optIn).toHaveAccessibleDescription(DELETE_BRANCH_HINT);
+    const path = body.getByText(LONG_WORKTREE_PATH);
+    await expect(path.scrollWidth).toBeLessThanOrEqual(path.clientWidth);
+  },
   render: () => (
     <StorySurface>
       <WorktreeRemoveDialog
@@ -258,6 +267,13 @@ export const RemoveRemoteDowngrade: Story = {
 /** VC-34 — missing resolution, choice view: dismiss the record, or say it's back. */
 export const MissingResolution: Story = {
   args: {},
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const restore = await body.findByTestId("worktree-missing-restore");
+    const condition = within(restore).getByText(/only if the same repository/);
+    await expect(condition.scrollHeight).toBeLessThanOrEqual(condition.clientHeight);
+  },
   render: () => (
     <StorySurface>
       <WorktreeMissingResolutionDialog

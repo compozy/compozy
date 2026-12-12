@@ -31,7 +31,10 @@ Walk:
    from a scoped list.
 4. Open a session belonging to another profile by its direct URL. Confirm the item is not bounced,
    that the banner names the owning profile, and that the switch action lands on that profile.
-   Confirm the surrounding listings did not widen.
+   Confirm the surrounding listings did not widen. At 320 × 480, check the owner banner before
+   switching. Both the title and the button must show the destination profile in full. The button
+   moves below the title when space runs out. Reach it with Tab and check that a pending switch
+   disables the button.
 5. Enter a profile with no work and confirm each empty listing names that profile rather than saying
    only that the list is empty.
 6. Open Home usage scoped to one profile and confirm the figures cover that profile only and no
@@ -70,3 +73,7 @@ owns scope, destination, failure and cache-reuse assertions.
 
 
 Issue #832 extension verified on 2026-10-19: focused E2E-032 proves owner-grouped folders, cross-profile drop rejection, owner-bound rename and reload persistence. Real Codex QA proves runtime/agent metadata for root and child rows, including never-bound, idle-released and stopped/unbound after daemon restart. Ordering and collapsed-folder navigation are covered by the owning unit suites. Evidence and exact scope: [issue #832 report](../reports/2026-10-19-issue-832-session-list.md).
+
+### Narrow owner guidance
+
+In a compact view with synthetic long profile names, read the foreign-owner explanation and switch label. Open a project with multiple suggested profiles, reach each Create action and Not now, and confirm the hint can scroll in a short window.

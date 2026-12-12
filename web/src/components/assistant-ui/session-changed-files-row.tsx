@@ -1,20 +1,38 @@
+import { useId, type ReactNode } from "react";
+
+import { TranscriptDisclosure, cn } from "@compozy/ui";
 import { FileText } from "@compozy/ui/icons";
 
 import { CHANGED_FILES_VISIBLE_CAP } from "./session-timeline-changed-files";
 import type { ChangedFileEntry, SessionChangedFilesRow } from "./session-timeline.logic";
-import { TranscriptDisclosure, cn } from "@compozy/ui";
 
 // Signal palette as information, never decoration: additions read `--success`,
 // deletions `--color-destructive`. The +/− sign carries the meaning too, so the stat never
 // depends on color alone.
-function DiffStat({ additions, deletions }: { additions: number; deletions: number }) {
+function DiffStat({
+  additions,
+  deletions,
+  id,
+  className,
+}: {
+  additions: number;
+  deletions: number;
+  id?: string;
+  className?: string;
+}) {
   return (
     <span
+      id={id}
       data-slot="changed-files-diffstat"
-      className="flex shrink-0 items-center gap-1.5 font-mono text-transcript-caption tabular-nums"
+      className={cn(
+        "max-w-1/2 shrink-0 font-mono text-transcript-caption leading-normal tabular-nums",
+        className
+      )}
     >
-      <span className="font-medium text-success">+{additions}</span>
-      <span className="font-medium text-destructive">−{deletions}</span>
+      <bdi dir="ltr" className="flex flex-wrap items-center justify-end gap-x-1.5">
+        <span className="font-medium text-success">+{additions}</span>
+        <span className="font-medium text-destructive">−{deletions}</span>
+      </bdi>
     </span>
   );
 }
@@ -25,7 +43,21 @@ function splitPath(path: string): { dir: string; name: string } {
   return { dir: path.slice(0, index + 1), name: path.slice(index + 1) };
 }
 
-const ROW_CLASS = "flex min-h-transcript-row min-w-0 items-center gap-2 text-transcript-body";
+// Soft breaks preserve the original path when it is copied. Only an unbroken
+// segment wider than the line needs the CSS overflow fallback.
+function pathWithBreaks(text: string) {
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (const match of text.matchAll(/[/\\._-]/g)) {
+    const end = match.index + 1;
+    parts.push(text.slice(start, end), <wbr key={end} />);
+    start = end;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+const ROW_CLASS = "flex min-h-transcript-row min-w-0 items-start gap-1.5 px-1.5 py-1";
 
 function ChangedFileRow({
   file,
@@ -36,17 +68,23 @@ function ChangedFileRow({
   onOpen?: (path: string) => void;
 }) {
   const { dir, name } = splitPath(file.path);
+  const statId = useId();
   const body = (
     <>
-      <FileText aria-hidden="true" className="size-3 shrink-0 text-faint" />
-      <span
-        className="flex min-w-0 flex-1 items-baseline font-mono text-transcript-caption"
-        title={file.path}
-      >
-        {dir ? <span className="truncate text-subtle">{dir}</span> : null}
-        <span className="shrink-0 text-fg">{name}</span>
+      <FileText aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-faint" />
+      <span className="min-w-0 flex-1 font-mono text-transcript-caption leading-normal whitespace-pre-wrap wrap-anywhere">
+        {/* Let continuation lines reclaim the width below the counts. */}
+        <DiffStat
+          className="float-end ms-2"
+          id={statId}
+          additions={file.additions}
+          deletions={file.deletions}
+        />
+        <bdi dir="ltr">
+          {dir ? <span className="text-subtle">{pathWithBreaks(dir)}</span> : null}
+          <span className="text-fg">{pathWithBreaks(name)}</span>
+        </bdi>
       </span>
-      <DiffStat additions={file.additions} deletions={file.deletions} />
     </>
   );
   if (!onOpen) {
@@ -60,10 +98,11 @@ function ChangedFileRow({
     <button
       type="button"
       data-testid="changed-file-row"
-      aria-label={`Review changes in ${name}`}
+      aria-label={dir ? `Review changes in ${name} (${dir})` : `Review changes in ${name}`}
+      aria-describedby={statId}
       className={cn(
         ROW_CLASS,
-        "w-full cursor-pointer rounded-sm text-left outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring"
+        "w-full cursor-pointer rounded-sm text-start outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring pointer-coarse:min-h-11 pointer-coarse:py-3"
       )}
       onClick={() => onOpen(file.path)}
     >
@@ -76,7 +115,7 @@ function ChangedFileRow({
  * The settled-turn changed-files outcome, calm-transcript grammar: one
  * "Edited N files +A −D" line that expands to bare mono file lines behind the
  * detail rail — no card, no fill. A file opens the session's Changes at it
- * (no checkpoint/Undo semantics), capped at 8 lines with a bare "+N more" tail.
+ * (no checkpoint/Undo semantics), capped at 8 files with a bare "+N more" tail.
  */
 export function SessionChangedFilesRowView({
   row,
@@ -91,10 +130,11 @@ export function SessionChangedFilesRowView({
   const fileCount = row.files.length;
   const visibleFiles = row.files.slice(0, CHANGED_FILES_VISIBLE_CAP);
   const hiddenCount = fileCount - visibleFiles.length;
-  const detailsId = `${row.id}:entries`;
+  const detailsId = useId();
   return (
     <div data-testid="changed-files-row" data-expanded={String(row.expanded)} className="min-w-0">
       <TranscriptDisclosure
+        className="max-w-full flex-wrap gap-y-0.5 pointer-coarse:min-h-11"
         expanded={row.expanded}
         onToggle={onToggle}
         aria-controls={detailsId}
@@ -114,7 +154,7 @@ export function SessionChangedFilesRowView({
         inert={!row.expanded}
         className={
           row.expanded
-            ? "mt-0.5 mb-0.5 ml-transcript-detail-indent flex flex-col gap-px border-l border-line pl-transcript-detail-gutter"
+            ? "mt-0.5 mb-0.5 ms-transcript-detail-indent flex flex-col gap-px border-s border-line ps-transcript-detail-gutter"
             : undefined
         }
       >

@@ -7390,6 +7390,32 @@ Owner: [#1887](https://github.com/compozy/compozy/issues/1887).
   `computers.md` reference, the controller, remote-host, and account security docs, the glossary
   Device entry, `RT-computers-rename`, and a release-note fragment describe the behavior.
 
+## Session-scoped tools require a caller session — 2026-12-09
+
+Owner: session-scope-required spec, branch `spec/session-scope-required`.
+
+- **Native tools.** Adds `session_required` to the documented reason set. `compozy__monitor_create`,
+  `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify` and `compozy__agent_memory_*`
+  without a caller session classify the error internally as `session_required`, with the static
+  `operator_cause: session_id is required` and recovery guidance; previously they returned
+  `tool_invalid_input` / `schema_invalid` without a cause. Input schemas are unchanged: the session
+  remains dispatch scope (`--session`), never an input field. With a session, behavior is unchanged.
+- **Availability.** The monitor, notifications and agent-memory availability groups now also require
+  `scope.SessionID` and stay scoped (`Shared: false`), so `tool info`/`tool list` report
+  `unavailable`/`callable: false` without a session and never reuse one scope's answer for another.
+  Admission precedes input validation, so a sessionless call reports the scope before any schema
+  error; with a session the existing schema-first order is unchanged.
+- **CLI / HTTP / UDS.** During v0.8.7 error payloads preserve HTTP 400 / `tool_invalid_input` / `schema_invalid`,
+  while cause and recovery explain the missing session and warn that v0.8.8 changes the code to
+  `tool_denied` / `session_required`. The reason-code enum
+  in the OpenAPI document gains `session_required`; no route, DTO or config key changes.
+- **Extensibility, hooks and state.** No new tools, hooks, extension contracts, config keys,
+  migrations or persisted shapes. `session_denied`, `session_lineage`, and the `goal_get`/
+  `goal_report` contract are unchanged.
+- **Official skill, docs and QA.** `skills/compozy/references/tools-and-skills.md` notes that session
+  tools need `--session`; `ET-compozy-native-tool-invocation` gains the re-walk contract, and a
+  release-note fragment describes the classification change. Web is unaffected.
+
 ## Loop run usage Host API — 2026-12-02
 
 Owner: `run-usage`.

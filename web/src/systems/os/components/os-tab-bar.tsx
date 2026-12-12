@@ -5,7 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@compozy/ui";
-import { ChevronDown, Plus } from "@compozy/ui/icons";
+import { Check, ChevronDown, Plus } from "@compozy/ui/icons";
 import { shallowEqual } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { Fragment, memo, type PointerEvent } from "react";
@@ -47,8 +47,13 @@ function OverflowEntry({
   const lead = model.members[0]!;
   const title = useOsWindowTitle(lead, sessionOf(lead));
   return (
-    <DropdownMenuItem onClick={onSelect} data-active={model.active ? "" : undefined}>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
+    <DropdownMenuItem
+      onClick={onSelect}
+      aria-current={model.active ? "page" : undefined}
+      data-active={model.active ? "" : undefined}
+    >
+      <Check aria-hidden="true" className={cn("size-3.5", !model.active && "invisible")} />
+      <span className="min-w-0 flex-1 wrap-anywhere">{title}</span>
       {model.members.length > 1 ? (
         <span className="shrink-0 text-meta text-subtle tabular-nums">{model.members.length}</span>
       ) : null}
@@ -81,7 +86,10 @@ function OsTabOverflow({
         <span className="text-meta tabular-nums">{bar.tabs.length}</span>
         <ChevronDown aria-hidden="true" className="size-3.5" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-96 min-w-56 overflow-y-auto">
+      <DropdownMenuContent
+        align="end"
+        className="max-h-[min(24rem,var(--available-height))] max-w-[min(24rem,calc(100vw-2rem))] min-w-56 overflow-y-auto"
+      >
         {bar.tabs.map(model => (
           <OverflowEntry
             key={model.tab.id}

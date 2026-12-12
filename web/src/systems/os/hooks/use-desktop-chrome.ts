@@ -250,6 +250,7 @@ export function useDesktopChrome(
     enabled: client.status === "registered",
     afterRevision: query.data?.revision ?? 0,
     onStatusChange: status => manager.setConnectionStatus(status),
+    onNavigationEvent: manager.navigationEvents.receive,
     onSnapshot: () => {
       manager.setLoadError(null);
       shell.coordinator.reportAuthoritativeState();

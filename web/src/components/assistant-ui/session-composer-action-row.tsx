@@ -77,7 +77,7 @@ function SessionComposerStopControl({
         aria-live="polite"
         data-state="stopping"
         data-testid="composer-stop-button"
-        className="cursor-default text-subtle hover:bg-surface-2 hover:text-subtle hover:shadow-none"
+        className="cursor-default text-subtle hover:bg-surface-2 hover:text-subtle"
       >
         <Spinner aria-hidden="true" className="size-3" />
         Stopping…
@@ -99,7 +99,7 @@ function SessionComposerStopControl({
             aria-label="Stop generation"
             data-state="stop"
             data-testid="composer-stop-button"
-            className="text-muted-foreground hover:bg-destructive-tint hover:text-destructive hover:shadow-none"
+            className="text-muted-foreground hover:bg-destructive-tint hover:text-destructive"
           />
         }
       >
@@ -168,11 +168,12 @@ export function SessionComposerActionRow({
   const voiceControl = <SessionVoiceButton disabled={!canPrompt} />;
 
   // Every control is 28 px tall (`tool-icon` squares, `tool` pills, the send disc).
-  // Controls inside a group sit 4 px apart; the tool and action groups 8 px apart.
+  // Only the tools wrap. Reserve the trailing edge for Send, Stop or the wider
+  // Stopping pill, including when the host has no tools.
   return (
-    <div className="flex min-h-(--size-button-icon-default) flex-wrap items-center gap-2">
+    <div className="flex min-h-(--size-button-icon-default) min-w-0 items-end justify-end gap-2">
       {/* Always rendered: the dictation control below must keep its place in the tree. */}
-      <div className="flex min-w-0 flex-wrap items-center gap-1 empty:hidden">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 empty:hidden">
         {runtimeControl}
         {environmentControl}
         {contextControl}
@@ -184,7 +185,6 @@ export function SessionComposerActionRow({
         {mcpControl}
       </div>
       {canPrompt ? <SessionComposerEnterHintLabel enterHint={actionState.enterHint} /> : null}
-      <span className="flex-1" />
       {busyControls ? (
         // While a turn runs the row holds only Stop, where the send disc sits; Enter and the
         // modifier queue or steer a follow-up.

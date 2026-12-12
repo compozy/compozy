@@ -10,6 +10,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { Eyebrow } from "./eyebrow";
 import { useCodeBlock } from "./hooks/use-code-block";
+import { useOverflowFocus } from "./hooks/use-overflow-focus";
 
 export type { CodeBlockHighlightState } from "./hooks/use-code-block";
 
@@ -87,16 +88,21 @@ function codeBlockPreClassName({
     ? "max-h-[calc(var(--code-block-lines)*1.5em+1.5rem)] overflow-y-auto"
     : "max-h-[calc(var(--code-block-lines)*1.5em+2rem)] overflow-y-auto";
   return cn(
-    "overflow-x-auto font-mono text-fg",
+    "min-w-0 overflow-x-auto font-mono text-fg focus-visible:shadow-focus-inset focus-visible:outline-none",
     "[scrollbar-width:thin] [scrollbar-color:var(--color-line-strong)_transparent]",
     "[&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar]:w-1.5",
     "[&::-webkit-scrollbar-track]:bg-transparent",
     "[&::-webkit-scrollbar-thumb]:rounded-pill [&::-webkit-scrollbar-thumb]:bg-line-strong",
     "text-code-block",
     compact ? "px-3 py-2" : "px-5 py-4",
-    wrapLines ? "whitespace-pre-wrap break-words" : "whitespace-pre",
-    labeled ? (compact ? "pt-7" : "pt-9") : null,
-    copyable ? (compact ? "pr-10" : "pr-12") : null,
+    wrapLines ? "whitespace-pre-wrap wrap-anywhere" : "whitespace-pre",
+    labeled ? "pt-1.5" : null,
+    // The source always reads left to right. The copy button follows the frame.
+    copyable && !labeled
+      ? compact
+        ? "[:dir(ltr)>&]:pr-10 [:dir(rtl)>&]:pl-10"
+        : "[:dir(ltr)>&]:pr-12 [:dir(rtl)>&]:pl-12"
+      : null,
     clamped ? clampClass : null
   );
 }
@@ -196,6 +202,7 @@ function CodeBlock({
     themeMode,
     truncateLines,
   });
+  const scrollFocus = useOverflowFocus();
   const label = caption ?? language;
 
   return (
@@ -206,7 +213,7 @@ function CodeBlock({
       data-density={density}
       data-theme={resolvedThemeName}
       className={cn(
-        "relative overflow-hidden border border-line",
+        "relative min-w-0 max-w-full overflow-hidden border border-line",
         density === "compact" ? "rounded-sm bg-code-bg" : "rounded-lg bg-code-bg",
         className
       )}
@@ -216,8 +223,9 @@ function CodeBlock({
         <Eyebrow
           data-slot="code-block-language"
           className={cn(
-            "absolute text-subtle",
-            density === "compact" ? "top-2 left-3" : "top-3 left-5"
+            "block wrap-anywhere text-subtle",
+            density === "compact" ? "px-3 pt-2" : "px-5 pt-3",
+            copyable && "min-h-8 pe-12 pointer-coarse:min-h-10"
           )}
         >
           {label}
@@ -230,13 +238,15 @@ function CodeBlock({
           copiedLabel={copiedLabel}
           copyFailedLabel={copyFailedLabel}
           className={cn(
-            "absolute text-subtle hover:text-fg data-[copied=true]:text-success data-[copy-state=failed]:text-destructive data-[copy-state=failed]:hover:text-destructive",
-            density === "compact" ? "top-1.5 right-1.5" : "top-2 right-2"
+            "absolute pointer-coarse:size-8 text-subtle hover:text-fg data-[copied=true]:text-success data-[copy-state=failed]:text-destructive data-[copy-state=failed]:hover:text-destructive",
+            density === "compact" ? "top-1.5 end-1.5" : "top-2 end-2"
           )}
         />
       ) : null}
       <pre
         data-slot="code-block-pre"
+        dir="ltr"
+        {...scrollFocus}
         style={
           clampedLines ? ({ "--code-block-lines": clampedLines } as React.CSSProperties) : undefined
         }
@@ -248,21 +258,23 @@ function CodeBlock({
           wrapLines,
         })}
       >
-        {highlighted ?? (
-          <code data-slot="code-block-code">
-            {displayLines.map(({ id, line, lineNumber }, index) => (
-              <CodeBlockLine
-                key={id}
-                highlighted={highlightedLineNumbers.has(lineNumber)}
-                line={line}
-                lineNumber={lineNumber}
-                showLineNumbers={showLineNumbers}
-                tokens={highlightedCode?.[index]?.tokens}
-                withPrompt={showPrompt && shouldRenderPrompt(line)}
-              />
-            ))}
-          </code>
-        )}
+        <span className={wrapLines ? "block" : "block w-max min-w-full"}>
+          {highlighted ?? (
+            <code data-slot="code-block-code">
+              {displayLines.map(({ id, line, lineNumber }, index) => (
+                <CodeBlockLine
+                  key={id}
+                  highlighted={highlightedLineNumbers.has(lineNumber)}
+                  line={line}
+                  lineNumber={lineNumber}
+                  showLineNumbers={showLineNumbers}
+                  tokens={highlightedCode?.[index]?.tokens}
+                  withPrompt={showPrompt && shouldRenderPrompt(line)}
+                />
+              ))}
+            </code>
+          )}
+        </span>
       </pre>
     </div>
   );

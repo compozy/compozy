@@ -39,6 +39,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"side"}},
 	{"#/components/schemas/SessionDeriveErrorPayload", []string{"child_session_id"}},
 	{"#/components/schemas/SessionCatalogEventPayload", []string{"name", "side_session_id"}},
+	// Structured wake classification is optional on durable inputs and their events.
+	{"#/components/schemas/SessionInputPayload", []string{"synthetic_kind"}},
+	{"#/components/schemas/SessionEventPayload", []string{"synthetic_kind"}},
 	// Held diagnostics are optional additions to these three exact contracts.
 	{"#/components/schemas/SendPromptResultPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/SessionInputPayload", []string{"held_reason", "held_instance_id"}},
@@ -128,6 +131,8 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		components:    components,
 		seen:          map[string]bool{},
 	}
+	// Align both session streams and the catalog before pairing alternatives by index.
+	addSubagentRemovedStreamEvent(t, baseline, current)
 	addMCPAuthGrantRejectedStreamSchema(t, baseline, walker)
 	walker.copy(baseline["paths"], current["paths"], "#/paths")
 	walker.copy(baseline["components"].(map[string]any)["schemas"], components, "#/components/schemas")

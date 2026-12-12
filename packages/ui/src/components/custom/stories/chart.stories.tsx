@@ -91,6 +91,22 @@ export const Stacked: Story = {
   },
 };
 
+export const LongSeries: Story = {
+  args: {
+    kind: "stacked",
+    ariaLabel: "Requests by worker",
+    labels: ["Monday", "Tuesday", "Wednesday", "Thursday"],
+    series: [
+      { label: "integration-worker-europe-west-production-003", values: [25, 17, 33, 8] },
+      { label: "Preview", values: [4, 6, 7, 2] },
+    ],
+  },
+};
+
+export const LongHeatmap: Story = {
+  args: { ...LongSeries.args, kind: "heatmap" },
+};
+
 export const Sparkline: Story = {
   args: {
     kind: "sparkline",

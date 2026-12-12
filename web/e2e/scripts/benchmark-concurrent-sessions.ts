@@ -144,6 +144,8 @@ try {
       requests.set(url.pathname, (requests.get(url.pathname) ?? 0) + 1);
   });
   await page.addInitScript(() => {
+    // A large desktop can exceed the default Resource Timing buffer before the chat mounts.
+    performance.setResourceTimingBufferSize(4096);
     const durations: number[] = [];
     Reflect.set(window, "__performanceLongTasks", durations);
     new PerformanceObserver(list => {
@@ -151,11 +153,29 @@ try {
     }).observe({ type: "longtask", buffered: true });
   });
   const initial = sessions[0]!;
+  const started = performance.now();
   await page.goto(runtime.url(`/agents/${agentName}/sessions/${initial.id}`), {
     waitUntil: "domcontentloaded",
   });
   await completeOnboardingIfPrompted(page);
   await expect(page.getByTestId("chat-view")).toBeVisible({ timeout: 45_000 });
+  const initialChatMs = performance.now() - started;
+  const startup = await page.evaluate(() => {
+    const assets = (performance.getEntriesByType("resource") as PerformanceResourceTiming[]).filter(
+      entry => {
+        const url = new URL(entry.name);
+        return url.origin === location.origin && /\.(js|css)$/.test(url.pathname);
+      }
+    );
+    const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+    return {
+      domContentLoadedMs: navigation.domContentLoadedEventEnd,
+      firstContentfulPaintMs: performance.getEntriesByName("first-contentful-paint")[0]?.startTime,
+      assets: assets.length,
+      decodedBytes: assets.reduce((n, entry) => n + entry.decodedBodySize, 0),
+      encodedBytes: assets.reduce((n, entry) => n + entry.encodedBodySize, 0),
+    };
+  });
   const cdp = await context.newCDPSession(page);
   const snapshots: unknown[] = [];
   async function snapshot(checkpoint: string) {
@@ -205,6 +225,7 @@ try {
     streamCount,
     chunksPerStream: 600,
     retained: 640,
+    startup: { ...startup, initialChatMs },
     selections,
     warmMedianMs:
       (durations[Math.floor((durations.length - 1) / 2)]! +
@@ -220,6 +241,7 @@ try {
   console.log(
     JSON.stringify({
       activeCount,
+      startup: result.startup,
       warmMedianMs: result.warmMedianMs,
       warmP95Ms: result.warmP95Ms,
       errors,

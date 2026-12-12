@@ -94,7 +94,11 @@ function Cell({
 }) {
   if (cell.kind === "markdown") {
     return (
-      <div data-slot="file-notebook-cell" data-cell="markdown" className="px-[4.5rem]">
+      <div
+        data-slot="file-notebook-cell"
+        data-cell="markdown"
+        className="min-w-0 wrap-anywhere @md/notebook:ps-18"
+      >
         <StreamMarkdown {...markdown}>{cell.source}</StreamMarkdown>
       </div>
     );
@@ -104,7 +108,7 @@ function Cell({
       <pre
         data-slot="file-notebook-cell"
         data-cell="raw"
-        className={cn(OUTPUT_TEXT, "ml-[4.5rem] text-muted-foreground")}
+        className={cn(OUTPUT_TEXT, "@md/notebook:ms-18 text-muted-foreground")}
       >
         {cell.source}
       </pre>
@@ -112,10 +116,14 @@ function Cell({
   }
   const prompt = `[${cell.executionCount ?? " "}]:`;
   return (
-    <div data-slot="file-notebook-cell" data-cell="code" className="flex gap-2">
+    <div
+      data-slot="file-notebook-cell"
+      data-cell="code"
+      className="flex min-w-0 flex-col gap-1 @md/notebook:flex-row @md/notebook:gap-2"
+    >
       <span
         aria-hidden
-        className="w-16 shrink-0 pt-2.5 text-right font-mono text-xs text-muted-foreground tabular-nums"
+        className="shrink-0 @md/notebook:w-16 @md/notebook:pt-2.5 @md/notebook:text-end font-mono text-xs text-muted-foreground tabular-nums"
       >
         {prompt}
       </span>
@@ -150,10 +158,13 @@ function FileNotebookPreview({
     <div
       data-slot="file-notebook-preview"
       data-cell-count={notebook.cells.length}
-      className={cn("min-h-0 flex-1 overflow-auto bg-canvas", className)}
+      className={cn(
+        "@container/notebook min-h-0 min-w-0 flex-1 overflow-auto bg-canvas",
+        className
+      )}
       {...props}
     >
-      <div className="mx-auto flex max-w-5xl flex-col gap-4 py-6 pr-6 pl-2">
+      <div className="mx-auto flex max-w-5xl flex-col gap-4 px-3 py-4 @md/notebook:py-6 @md/notebook:pe-6 @md/notebook:ps-2">
         {notebook.cells.map(cell => (
           <Cell key={cell.id} cell={cell} language={notebook.language} markdown={markdown} />
         ))}

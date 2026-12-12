@@ -108,7 +108,7 @@ export function WorkspaceCommandSelect({
       >
         <span
           className={cn(
-            "flex min-w-0 flex-1 items-center text-left",
+            "flex min-w-0 flex-1 items-center text-start",
             size === "compact" ? "gap-1.5" : "gap-2.5"
           )}
         >
@@ -141,7 +141,11 @@ export function WorkspaceCommandSelect({
         </span>
       </CommandSelectTrigger>
       <CommandSelectShell
-        className={cn(size === "compact" ? "min-w-56" : "min-w-64")}
+        className={cn(
+          size === "compact"
+            ? "min-w-[min(14rem,var(--available-width))]"
+            : "min-w-[min(16rem,var(--available-width))]"
+        )}
         inputPlaceholder="Search projects…"
         commandProps={{
           value: state.activeCommandValue,
@@ -183,13 +187,15 @@ export function WorkspaceCommandSelect({
                     {workspaceInitial(workspace.name)}
                   </span>
                   <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className="truncate text-small-body text-fg">{workspace.name}</span>
+                    <span className="min-w-0 wrap-anywhere text-small-body text-fg">
+                      {workspace.name}
+                    </span>
                     <WorktreeAggregate runningAgents={node?.runningAgents ?? 0} />
                   </span>
                   {gitBacked ? (
                     <ChevronRight
                       aria-hidden="true"
-                      className="ml-auto size-3.5 shrink-0 text-faint"
+                      className="ms-auto size-3.5 shrink-0 text-faint rtl:rotate-180"
                     />
                   ) : null}
                 </CommandItem>

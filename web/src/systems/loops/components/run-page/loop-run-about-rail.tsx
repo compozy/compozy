@@ -82,18 +82,18 @@ export function LoopRunAboutRail({
         </PropertyRow>
       ) : null}
       <Collapsible className={hasStatusRows ? "mt-2" : undefined}>
-        <CollapsibleTrigger className="group/about flex w-full items-center gap-1.5 text-left">
+        <CollapsibleTrigger className="group/about flex w-full items-center gap-1.5 rounded-xs text-start focus-visible:shadow-focus-ring focus-visible:outline-none">
           <Info aria-hidden="true" className="size-3 text-muted-foreground" />
           <Eyebrow className="text-subtle">About this run</Eyebrow>
           <ChevronDown
             aria-hidden="true"
-            className="ml-auto size-3.5 text-faint group-data-panel-open/about:rotate-180"
+            className="ms-auto size-3.5 text-subtle app-motion-safe:transition-transform group-data-panel-open/about:rotate-180"
           />
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-2">
           <PropertyRow label="Loop">
             <Link
-              className="inline-flex min-h-6 items-center truncate rounded-xs text-small-body font-medium text-fg hover:text-fg-strong focus-visible:outline-none focus-visible:shadow-focus-ring"
+              className="inline-flex min-h-6 items-center wrap-anywhere rounded-xs text-small-body font-medium text-fg hover:text-fg-strong focus-visible:outline-none focus-visible:shadow-focus-ring"
               data-testid="loop-run-about-loop"
               params={{ name: run.loop_name }}
               search={bindingSearch}

@@ -541,6 +541,31 @@ describe("OsDock", () => {
     expect(dockShell.coordinator.userActivateWindow).toHaveBeenLastCalledWith(first.id);
   });
 
+  it("Should ignore stale focus history and keep a live tab distinct from a running terminal", () => {
+    const first = windowFixture("window:a", "loops");
+    const last = windowFixture("window:z", "loops");
+    const terminal = windowFixture("window:t", "terminal");
+    const windows = { [last.id]: last, [first.id]: first, [terminal.id]: terminal };
+    setDockState(desktopState(windows, terminal.id, ["closed", terminal.id]));
+    const { result, rerender } = renderHook(() =>
+      useDesktopDock({}, { onNewSession: vi.fn(), terminalLive: false })
+    );
+    const entry = (id: string) => result.current.entries.find(item => item.id === id);
+    expect(entry("terminal")).toMatchObject({ running: false, active: false });
+    expect(entry("loops")).toMatchObject({ running: true, active: false });
+    act(() => result.current.handleSelect("loops"));
+    expect(dockShell.coordinator.userActivateWindow).toHaveBeenLastCalledWith(first.id);
+
+    setDockState(desktopState(windows, last.id, [last.id]));
+    rerender();
+    expect(entry("loops")).toMatchObject({ running: true, active: true });
+    setDockState(desktopState({ [terminal.id]: terminal }, null, [last.id]));
+    rerender();
+    expect(entry("loops")).toMatchObject({ running: false, active: false });
+    act(() => result.current.handleSelect("loops"));
+    expect(dockShell.coordinator.userOpen).toHaveBeenLastCalledWith({ app: "loops" });
+  });
+
   it("Should activate the focused window again instead of hiding it", () => {
     const loops = windowFixture("window:loops", "loops");
     const { result } = renderHook(() => useDesktopDock({}, { onNewSession: vi.fn() }));

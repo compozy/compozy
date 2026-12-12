@@ -19,7 +19,7 @@ const meta: Meta<typeof TimelineEvent> = {
   },
   decorators: [
     Story => (
-      <div className="w-[480px] bg-background p-4">
+      <div className="w-[480px] max-w-full bg-background p-4">
         <Timeline>
           <Story />
         </Timeline>
@@ -47,8 +47,20 @@ export const ToneDot: Story = {
 };
 
 /**
- * Event with an icon marker, status pill in meta, and a long description.
+ * A long event title and machine identifier keep their timestamp in a narrow feed.
  */
+export const NarrowActivity: Story = {
+  args: {},
+  render: () => (
+    <TimelineEvent
+      title="Remote workspace synchronization needs attention"
+      description="integration-worker-west-000000000000000000000000001"
+      time="12:08:41 UTC"
+      tone="warning"
+    />
+  ),
+};
+
 export const WithIconAndMeta: Story = {
   args: {},
   render: () => (

@@ -1,7 +1,7 @@
 import { RefreshCw, Sparkles, TriangleAlert } from "@compozy/ui/icons";
 import type { MouseEvent, ReactNode } from "react";
 
-import { Button, cn, CommandItem, Pill, Spinner, StatusDot } from "@compozy/ui";
+import { Button, cn, CommandItem, Spinner, StatusDot } from "@compozy/ui";
 
 import type { ComputerFixture } from "../mocks/remote-computers-fixtures";
 import { ComputerLoadMeter } from "./computer-load-meter";
@@ -42,9 +42,14 @@ function ComputerItemDetails({
   reconnecting: boolean;
 }) {
   return (
-    <span className={cn("flex min-w-0 flex-1 flex-col gap-0.5", dimmed && "opacity-70")}>
-      <span className="flex items-center gap-1.5 text-small-body font-medium text-fg">
-        <span className="truncate">{computer.name}</span>
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span
+        className={cn(
+          "flex items-center gap-1.5 text-small-body font-medium",
+          dimmed ? "text-muted-foreground" : "text-fg"
+        )}
+      >
+        <span className="min-w-0 wrap-anywhere">{computer.name}</span>
         {computer.status === "needs_attention" && (
           <TriangleAlert
             aria-label={computer.attentionReason?.summary ?? "Needs attention"}
@@ -52,13 +57,13 @@ function ComputerItemDetails({
           />
         )}
       </span>
-      <span className="flex items-center gap-1.5 truncate text-eyebrow text-subtle">
+      <span className="flex items-center gap-1.5 text-eyebrow text-muted-foreground">
         {computer.status === "connecting" || reconnecting ? (
           <Spinner aria-hidden="true" className="size-3 shrink-0" />
         ) : (
           <StatusDot size="sm" tone={STATUS_TONES[computer.status]} />
         )}
-        <span className="truncate">
+        <span className="min-w-0 wrap-anywhere">
           {reconnecting ? "Reconnecting…" : routeShortLabel(computer)}
         </span>
       </span>
@@ -96,17 +101,13 @@ function ComputerItemAction({
   if (computer.status === "offline" && onReconnect) {
     return (
       <Button
-        className={cn(
-          "h-6 px-2 text-badge transition-opacity",
-          highlightReconnect || reconnecting
-            ? "opacity-100"
-            : "opacity-0 group-hover/run-on-item:opacity-100 group-data-[selected=true]/run-on-item:opacity-100 focus-visible:opacity-100"
-        )}
+        aria-description={computer.name}
+        className="h-6 px-2 text-badge"
         disabled={reconnecting}
         onClick={event => handleInlineAction(event, () => onReconnect(computer.id))}
         size="xs"
         type="button"
-        variant="secondary"
+        variant={highlightReconnect || reconnecting ? "secondary" : "outline"}
       >
         {reconnecting ? (
           <Spinner aria-hidden="true" className="size-3" />
@@ -117,25 +118,19 @@ function ComputerItemAction({
       </Button>
     );
   }
-  if (computer.status !== "needs_pro") return null;
+  if (computer.status !== "needs_pro" || !onUpgrade) return null;
   return (
-    <span className="pointer-events-auto flex items-center gap-1.5 opacity-100">
-      <Pill form="tint" size="sm" tone="brand">
-        Needs Pro
-      </Pill>
-      {onUpgrade && (
-        <Button
-          className="h-6 px-2 text-badge"
-          onClick={event => handleInlineAction(event, () => onUpgrade(computer.id))}
-          size="xs"
-          type="button"
-          variant="secondary"
-        >
-          <Sparkles aria-hidden="true" className="size-3" />
-          Upgrade
-        </Button>
-      )}
-    </span>
+    <Button
+      aria-description={computer.name}
+      className="pointer-events-auto h-6 px-2 text-badge"
+      onClick={event => handleInlineAction(event, () => onUpgrade(computer.id))}
+      size="xs"
+      type="button"
+      variant="secondary"
+    >
+      <Sparkles aria-hidden="true" className="size-3" />
+      Upgrade
+    </Button>
   );
 }
 
@@ -156,7 +151,7 @@ export function RunOnComputerItem({
 
   return (
     <CommandItem
-      className="group/run-on-item items-center gap-2.5 py-1.5"
+      className="items-center gap-2.5 py-1.5 data-[disabled=true]:opacity-100"
       data-checked={selected ? "true" : "false"}
       data-computer-status={computer.status}
       data-testid={`${testIdPrefix}-item-${computer.id}`}

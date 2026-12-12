@@ -2,12 +2,14 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { useAuiState } from "@assistant-ui/react";
 import { useIsMutating } from "@tanstack/react-query";
 
+import { isOperatorPrompt } from "../lib/session-message-payload";
 import { sessionKeys } from "../lib/query-keys";
 import { useSessionRuntimeRenderContext } from "./use-session-runtime-render-context";
 
 interface CurrentMessageState {
   id?: string;
   role?: string;
+  metadata?: unknown;
 }
 
 /**
@@ -31,6 +33,7 @@ export function useSessionMessageActionGate() {
   const durable =
     context !== null &&
     currentMessage.role === "user" &&
+    isOperatorPrompt(currentMessage.metadata) &&
     messageId.length > 0 &&
     context.durableMessageIds.has(messageId);
   const busy =

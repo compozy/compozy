@@ -28,7 +28,7 @@ const meta: Meta<typeof WorktreeMergedEvidence> = {
     },
   },
   render: args => (
-    <StorySurface className="flex w-[560px] items-center p-6">
+    <StorySurface className="flex w-[min(35rem,calc(100dvw-2rem))] items-center p-6">
       <WorktreeMergedEvidence {...args} />
     </StorySurface>
   ),

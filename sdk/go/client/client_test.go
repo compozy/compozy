@@ -559,10 +559,42 @@ func TestClientGeneratedOperations(t *testing.T) {
 	})
 	// Invariant: public DTOs preserve the daemon's scalar, union, list and null JSON forms.
 	// Owner: generated Go client codec; canonical generated-operations suite.
+	const queueFields = `{"held":false,"id":"entry","session_id":"target","status":"queued","mode":"queue",` +
+		`"delivery":"after_turn","text":"same","queue_generation":1,"enqueued_at":"2026-12-12T00:00:00Z"`
+	const withOrigin = queueFields + `,"origin":`
 	for _, test := range []struct {
 		name, wire string
 		target     any
 	}{
+		{"queue without origin", queueFields + "}", new(SessionInputPayload)},
+		{
+			"extension queue origin",
+			withOrigin + `{"kind":"extension","provenance":"extension:swarm"}}`,
+			new(SessionInputPayload),
+		},
+		{
+			"component queue origin",
+			withOrigin + `{"kind":"component","provenance":"component:ext.demo","title_at_send":"Review"}}`,
+			new(SessionInputPayload),
+		},
+		{
+			"untitled component queue origin",
+			withOrigin + `{"kind":"component","provenance":"component:ext.demo"}}`,
+			new(SessionInputPayload),
+		},
+		{
+			"peer queue origin",
+			withOrigin + `{"kind":"session","session_id":"peer","workspace_id":"","hop":1,"agent_name":"helper",` +
+				`"notify_on_complete":true,"reply_watch_id":"watch","in_reply_to":"prior"}}`,
+			new(SessionInputPayload),
+		},
+		{
+			"operator queue origin",
+			withOrigin + `{"kind":"operator","session_id":"","workspace_id":"","hop":0}}`,
+			new(SessionInputPayload),
+		},
+		{"zero origin", `{"kind":"","session_id":"","workspace_id":"","hop":0}`, new(PromptOriginMeta)},
+		{"nil origin", `null`, new(*PromptOriginMeta)},
 		{"execution status", `"running"`, new(ExecutionStatus)},
 		{"execution kind", `"worker"`, new(Kind)},
 		{"percent threshold", `"66%"`, new(StrategyThreshold)},

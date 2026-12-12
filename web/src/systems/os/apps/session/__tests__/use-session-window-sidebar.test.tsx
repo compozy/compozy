@@ -416,6 +416,27 @@ describe("useSessionBoardWindow", () => {
     );
   });
 
+  it("Should let a second card press supersede an unconfirmed close of the same session", () => {
+    const target = session("workspace-1");
+    const route = {
+      pathname: `/agents/claude/sessions/${target.id}`,
+      search: { drawer: "open", workspace: "workspace-1" },
+    };
+    getState.mockReturnValue({
+      windows: { source: { id: "source", app: "session", instanceKey: target.id, route } },
+      client: { focusOrder: ["source"] },
+    });
+    const { result } = renderBoardWindow(target.id, true);
+    act(() => result.current.drawer.close());
+    act(() => result.current.onOpen(target));
+    expect(userRetarget).toHaveBeenCalledTimes(2);
+    expect(userRetarget).toHaveBeenLastCalledWith("source", {
+      app: "session",
+      instanceKey: target.id,
+      route,
+    });
+  });
+
   it("Should open a card in this window's drawer and reopen the drawer on its own session", () => {
     const target = session("workspace-1");
     getState.mockReturnValue({

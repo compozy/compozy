@@ -67,7 +67,7 @@ function EntityDialogHeader({
           icon={Icon}
           tone="well"
         />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 wrap-anywhere">
           {eyebrow ? <Eyebrow className={DIALOG_TONE_EYEBROW[tone]}>{eyebrow}</Eyebrow> : null}
           <DialogTitle className={eyebrow ? "mt-1" : undefined}>{title}</DialogTitle>
           {description ? (

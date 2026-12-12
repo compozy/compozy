@@ -44,7 +44,8 @@ export function SessionNativeSubagentActivity({
       <SessionThreadReadOnlyProvider readOnly>
         <TimelineRowContext value={store}>
           <div
-            className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4"
+            tabIndex={0}
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-4 wrap-anywhere focus-visible:shadow-focus-inset focus-visible:outline-none"
             data-testid="native-subagent-activity"
           >
             {prompt ? (

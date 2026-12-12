@@ -6,6 +6,7 @@
 
 import {
   SESSION_MESSAGE_PART_NAME,
+  sessionSendKey,
   sessionSentMessagePart,
 } from "@/systems/session/lib/session-message-payload";
 import type {
@@ -48,13 +49,15 @@ export function attributeSessionMessageParts(
   const parents = new Map<string, string>();
   for (const part of parts) {
     if (part.kind === "tool" && part.parentToolCallId)
-      parents.set(part.toolCallId, part.parentToolCallId);
+      parents.set(sessionSendKey(part.turnId, part.toolCallId), part.parentToolCallId);
   }
   if (parents.size === 0) return parts;
   return parts.map(part => {
     if (part.kind !== "data" || part.parentToolCallId) return part;
     const toolCallId = sessionSentMessagePart(part.name, part.data)?.toolCallId;
-    const parentToolCallId = toolCallId ? parents.get(toolCallId) : undefined;
+    const parentToolCallId = toolCallId
+      ? parents.get(sessionSendKey(part.turnId, toolCallId))
+      : undefined;
     return parentToolCallId ? { ...part, parentToolCallId } : part;
   });
 }
@@ -62,11 +65,12 @@ export function attributeSessionMessageParts(
 export function partitionSessionMessageParts(
   parts: readonly SessionTimelinePart[]
 ): SessionMessagePartition {
-  const owned = new Set<string>();
+  const owned = new Map<string, SessionTimelineDataPart>();
   for (const part of parts) {
     if (part.kind !== "data") continue;
     const data = sessionSentMessagePart(part.name, part.data);
-    if (data && data.toolCallId !== "") owned.add(data.toolCallId);
+    if (data && data.toolCallId !== "")
+      owned.set(sessionSendKey(part.turnId, data.toolCallId), part);
   }
   if (owned.size === 0) return { flow: parts, tools: NO_TOOLS, boundaries: NO_BOUNDARIES };
 
@@ -75,8 +79,13 @@ export function partitionSessionMessageParts(
   const boundaries = new Set<SessionTimelinePart>();
   let removed = false;
   for (const part of parts) {
-    if (part.kind === "tool" && owned.has(part.toolCallId)) {
-      tools.set(part.toolCallId, part);
+    // Replicated running/result parts in one message share a single card.
+    if (part.kind === "data") {
+      const callId = sessionSentMessagePart(part.name, part.data)?.toolCallId;
+      if (callId && owned.get(sessionSendKey(part.turnId, callId)) !== part) continue;
+    }
+    if (part.kind === "tool" && owned.has(sessionSendKey(part.turnId, part.toolCallId))) {
+      tools.set(sessionSendKey(part.turnId, part.toolCallId), part);
       removed = true;
       continue;
     }
@@ -98,6 +107,6 @@ export function sentMessageRow(
     turnId: part.turnId,
     timestamp: part.timestamp,
     part,
-    toolPart: tools.get(toolCallId) ?? null,
+    toolPart: tools.get(sessionSendKey(part.turnId, toolCallId)) ?? null,
   };
 }

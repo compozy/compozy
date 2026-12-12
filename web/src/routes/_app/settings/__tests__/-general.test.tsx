@@ -463,6 +463,8 @@ describe("GeneralSettingsPage", () => {
     render(<GeneralSettingsPage />);
 
     const select = screen.getByTestId("settings-page-general-idle-release-input");
+    expect(select).toHaveAccessibleName("Pause idle agents after");
+    expect(select).toHaveAccessibleDescription(/next message resumes/i);
     fireEvent.change(select, { target: { value: String(60 * 60) } });
     expect(nextDraft.idle_release_after).toBe("3600s");
     fireEvent.change(select, { target: { value: "0" } });

@@ -59,6 +59,10 @@ Walk:
 12. Open a `.pdf` (pages render and scroll), an `.mp4`/`.webm` (plays and seeks), an `.mp3` and an
     image larger than 5 MB: each streams from the daemon. Repeat one from a paired device. A `.env`
     stays gated: its raw route answers 403.
+13. Open a Markdown file under a long directory path and narrow the viewer to 240 px. The filename
+    takes priority over the directory. Hover the path to read it in full. Tab through the mode
+    switch and file actions and check that none are clipped. Widen the viewer and check that the
+    controls return to a single row when there is room.
 
 Persistence: the root and the open path persist per project under `compozy:files:v1:<workspace_id>`;
 the view mode persists per preview kind under `compozy:files:viewer-mode:v1`.
@@ -84,3 +88,15 @@ projects `lab-project` (worktree `feature-lab`) and `bulk-project`.
 | 7 Removed worktree | pass | Root unavailable, then Switch to project root restored `feat/review` (`A07-root-unavailable.png`) |
 | 8 Open in Files window | pass after fix | See `ET-transcript-paths-files-app` step 8 and BUG-20261107-files-root-internal-workspace-id |
 | 9 Deep paths (2026-11-10, #1480) | pass | Lab `compozy-issue-1480-file-tree-20261111-001512-265025`, fix `d12f6acbb`: before `admuustomer-detail`, `:payment-methods` (`05-files-tree-before-default.png`, `07-files-tree-before-narrow.png`); after `admin-billing…ustomer-detail`, revealed `admin-billing-subscri…tsx` under `proto / review` (`06-files-tree-after-default.png`, `08-files-tree-after-narrow.png`) |
+
+### Narrow previews
+
+In a 320px pane, scroll a wide CSV horizontally and down. Row numbers and the header must stay
+visible and match each cell. Open a notebook in the same pane. The prompt sits above the code,
+markdown uses the pane width, and long code scrolls inside its cell. Widen the pane and check that
+prompts return to the gutter and saved output stays with the matching cell.
+
+Reduce the tree to its minimum width. Read the project and branch on separate lines and reach the
+tree actions. In the root picker check a long worktree branch. Use Go to file in a short pane with
+two identically named recent files from different folders. Read the parent paths and navigate to
+the last result with the keyboard. Check narrow Markdown and Mermaid previews use the available width.

@@ -6,7 +6,7 @@ persona: Théo
 journey: J-13
 expected: An unmarked send during a live turn resolves session.busy_input.default_mode (steer) and returns the full SendOutcome envelope; when the runtime announces steering or the provider capability allows it, the guidance is delivered into the live turn (steer_delivery injected, same turn id, prompt_steered marker, no cancel); when it cannot inject, active tools finish before pending_boundary cancels and reprompts, bounded by steer_boundary_timeout (45s); without tool events it reports after_turn and queues; 0s and explicit interrupt cancel immediately; the opposite modifier queues with a position; session status answers busy_input.steer_capability before any send; every disposition is answered inline in the Web composer and the draft survives a refusal.
 entry_points: compozy session prompt (second send during a turn); POST /api/workspaces/{workspace_id}/sessions/{session_id}/prompt over HTTP and UDS; compozy__session_prompt; web session window composer (Enter / Cmd+Enter)
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260906-injected-guidance-missing-history
 fix_status: pending
 retest_status:
@@ -15,6 +15,16 @@ evidence: docs/qa/reports/2026-09-06-sessions-stability.md
 last_report: docs/qa/reports/2026-10-18-issue788-steer-attachments.md
 overlaps: RT-018; RT-019
 ---
+
+## Peer guidance while a tool runs
+
+Send a peer steer that waits for injection. Inspect the pending receipt before the authored
+message arrives. It names the peer on the left and has no operator actions. Once delivered,
+the peer card replaces the receipt. Supersede a separate pending steer and reload. The old
+guidance remains attributed to its sender and marked superseded. Repeat from the composer
+and verify the human receipt remains on the right. Replay a pending extension receipt followed
+by a supersession marker that omits its origin. The final receipt must retain the extension
+label and stay on the left without operator actions.
 
 Start a long turn, send a second prompt without a mode, and compare the CLI envelope, the persisted
 transcript markers and the Web disposition. On a runtime that announces steering the guidance must
@@ -85,3 +95,10 @@ An unpublished same-session hook event may create a sequence gap: recover throug
 watermark once, then resume live delivery. A following contiguous event must not trigger polling.
 Warnings persisted for the current turn during runtime setup, including Pi native-tool fallback
 guidance, must appear before its response and terminal. Prior-turn warnings must not be replayed.
+
+### Responsive feedback verification
+
+At 320 and 390 CSS pixels, keep the tools visible during a live turn. Verify that Stop
+and Stopping… remain at the trailing edge when tools wrap. Trigger a refused follow-up
+and confirm the reason stays visible in full, the draft survives, and the keyboard
+focus ring remains visible on the active control. Repeat with reduced motion enabled.

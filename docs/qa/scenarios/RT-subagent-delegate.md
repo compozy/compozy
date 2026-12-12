@@ -16,6 +16,12 @@ last_report: docs/qa/reports/2026-10-09-subagents-r2.md
 overlaps: RT-session-spawn-wake; RT-subagent-restart; ET-web-subagent-card; ET-web-native-subagent
 ---
 
+## Queued notification and later work
+
+Keep the parent busy until two delegated children finish. Compare their notification states
+with the queued receipt. Let the parent consume the batch and run another turn. Confirm the
+first receipt settles exactly once and a resumed child reports its current work.
+
 Spec: `.compozy/tasks/subagents/` (`_spec.md` Business Rules 1–18 and Delivery and lifecycle rules;
 `_dx.md` for exact payloads, wake text, CLI transcripts, and error messages). Walk on an isolated lab
 with real Claude and Codex providers; automated owners are IT-001…IT-032 and E2E-001, E2E-007,

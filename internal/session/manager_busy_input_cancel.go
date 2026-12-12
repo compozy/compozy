@@ -48,7 +48,7 @@ func (m *Manager) CancelQueuedPrompt(ctx context.Context, id string, queueEntryI
 			session,
 			session.CurrentTurnID(),
 			transcript.MarkerPromptDropped,
-			"Queued input canceled by operator.",
+			"Queued input canceled.",
 			queueEntryEvidence(entry.ID, entry.SessionGeneration, entry.Status, entry.Mode, 0),
 		)
 	}

@@ -28,7 +28,7 @@ const faq = [
       "Events live in the per-session SQLite database until the workspace retention policy purges them. Default is 14 days.",
   },
   {
-    value: "retention",
+    value: "sweep",
     question: "When does the retention sweep run?",
     answer:
       "The retention sweep runs on a cron plus idle triggers, any quiet window over 30 minutes kicks off a pass.",
@@ -78,6 +78,7 @@ export const MultipleExpansion: Story = {
 };
 
 export const OpensAndCloses: Story = {
+  tags: ["play-fn"],
   render: () => (
     <div className="w-lg">
       <Accordion>
@@ -96,6 +97,10 @@ export const OpensAndCloses: Story = {
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(trigger);
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
+    await expect(canvas.getByRole("button", { name: faq[1].question })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    );
     await userEvent.click(trigger);
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
   },

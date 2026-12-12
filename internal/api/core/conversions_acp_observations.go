@@ -48,6 +48,7 @@ func AgentEventPayloadFromEvent(event acp.AgentEvent) contract.AgentEventPayload
 		Delivery:          transcript.RedactAgentEvent(event).DeliveryManifest(),
 		ProviderError:     providerErrorDiagnosticPayload(event.ProviderError),
 		Origin:            promptOriginPayload(event.PromptOrigin()),
+		SyntheticKind:     event.Synthetic.InputKind(),
 		Goal: goalPromptMetaPayload(
 			event.GoalPromptMeta(),
 		),

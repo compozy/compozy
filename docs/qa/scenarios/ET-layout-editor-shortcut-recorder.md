@@ -44,3 +44,7 @@ shadowing explained, reset all. Reset for the current build.
 qa-impact: 2026-11-18 keyboard-first navigation (#1826). Shortcuts moved from Settings › Layouts to
 their own Settings › Shortcuts page (shortcut table, aliases, conflicts and global hotkeys); walk the
 steps above there. An old `/settings/layouts?command=<id>` link opens Settings › Shortcuts on that row.
+
+### Compact Settings window
+
+In a 320px Settings window on a wide desktop, edit a layout profile, review an invalid layout and read the full validation path and review message. Check that Discard, Review changes and Apply layout remain reachable with their usual enabled states. In Shortcuts, inspect a retired binding and a long global command ID. Read the reason, tab to the recorder, cancel with Escape and reach the alternate and reset actions on a touch screen. Repeat in a wide window.

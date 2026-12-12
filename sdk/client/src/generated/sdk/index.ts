@@ -2800,6 +2800,7 @@ export type {
   OTelSignalStatusPayload,
   OTelStatusPayload,
   OutlineEntry,
+  OutlineOrigin,
   OutlineResult,
   OverviewAgentSharePayload,
   OverviewAttentionItemPayload,
