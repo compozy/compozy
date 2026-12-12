@@ -2,8 +2,9 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Locator, Page, Request } from "@playwright/test";
+import type { APIResponse, Locator, Page, Request, Route } from "@playwright/test";
 
+import { createDeferred } from "@/test/event-recorder";
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import { sessionWindow } from "../fixtures/os-navigation";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
@@ -137,7 +138,7 @@ async function openBoardPage(page: Page, runtime: BrowserRuntime, sessionId: str
   // The window surface holds both its head (topbar) and its body.
   const frame = sessionWindow(page, sessionId);
   await expect(frame).toBeVisible();
-  return { workspace, frame };
+  return { workspace, frame, windowId };
 }
 
 async function switchToKanban(frame: Locator) {
@@ -178,7 +179,7 @@ test("E2E-005: operator switches to Kanban, opens a card in the drawer over the 
   });
   const host = await createLiveSession(runtime, workspace.id, "Board host session");
   const target = await createLiveSession(runtime, workspace.id, "Board target session");
-  const { frame } = await openBoardPage(appPage, runtime, host);
+  const { frame, windowId } = await openBoardPage(appPage, runtime, host);
   const toggle = frame.getByRole("group", { name: "View" });
   const list = toggle.getByRole("button", { name: "List" });
   const kanban = toggle.getByRole("button", { name: "Kanban" });
@@ -227,14 +228,56 @@ test("E2E-005: operator switches to Kanban, opens a card in the drawer over the 
   await expect(appPage).toHaveURL(/[?&]drawer=open/);
   await browserArtifacts.captureScreenshot("sessions-board-drawer", appPage);
 
-  // Escape closes it back to the card; Back reopens it; a reload restores it.
-  await appPage.keyboard.press("Escape");
-  await expect(drawer).toHaveCount(0);
-  await expect(openedFrame.getByTestId(`session-board-card-${target}`)).toBeFocused();
-  await appPage.goBack();
+  // Let the daemon change the layout, but hold the close reply until Back has restored the URL.
+  const drawerUrl = new URL(appPage.url());
+  const commands = `**/api/workspaces/${encodeURIComponent(workspace.id)}/window-manager/commands*`;
+  const release = createDeferred<void>();
+  let close: { request: Request; reply: Promise<APIResponse> } | undefined;
+  const holdClose = async (route: Route) => {
+    const request = route.request();
+    if (close || request.method() !== "POST") return route.fallback();
+    const { command_id: commandId, payload } = request.postDataJSON() as {
+      command_id: string;
+      payload: { window_id?: string; route?: { pathname: string; search?: { drawer?: string } } };
+    };
+    if (
+      commandId !== "window.navigate" ||
+      payload.window_id !== windowId ||
+      payload.route?.pathname !== drawerUrl.pathname ||
+      payload.route.search?.drawer !== undefined
+    ) {
+      return route.fallback();
+    }
+    close = { request, reply: route.fetch() };
+    const response = await close.reply;
+    await release.promise;
+    await route.fulfill({ response });
+  };
+  try {
+    await appPage.route(commands, holdClose);
+    await appPage.keyboard.press("Escape");
+    await expect(drawer).toHaveCount(0);
+    await expect(openedFrame.getByTestId(`session-board-card-${target}`)).toBeFocused();
+    await expect(appPage).toHaveURL(
+      url => url.pathname === drawerUrl.pathname && !url.searchParams.has("drawer")
+    );
+    if (!close) throw new Error("Escape did not send the target drawer close command");
+    expect((await close.reply).ok()).toBe(true);
+    await appPage.goBack({ waitUntil: "commit" });
+    await expect(appPage).toHaveURL(drawerUrl.href);
+  } finally {
+    // The reopen command is queued behind the close. Release it before waiting for the drawer.
+    release.resolve();
+    await appPage.unroute(commands, holdClose);
+  }
+  // A close that expired in the browser would exercise a lost reply instead.
+  const delivered = await close.request.response();
+  expect(await delivered?.json()).toMatchObject({ applied: true });
   await expect(drawer).toBeVisible();
+  await expect(appPage).toHaveURL(drawerUrl.href);
   await appPage.reload({ waitUntil: "domcontentloaded" });
   await expect(drawer).toBeVisible();
+  await expect(appPage).toHaveURL(drawerUrl.href);
   await expect(openedFrame.getByTestId("sessions-board")).toBeVisible();
 
   // Open full session: the same window shows that session in List, and keeps it on reload.
