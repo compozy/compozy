@@ -29,6 +29,10 @@ export function useMemberInspectorHost({
   const frame = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const roster = viewSession && swarmId ? tabs.find(tab => tab.id === "members") : undefined;
+  // The program prioritizes a reduced tab when selected. A missing binding alone is not
+  // evidence of truncation and must never authorize a member read.
+  const reduced =
+    roster?.blocks.length === 1 && roster.blocks[0]?.id === "swarm-size-limit-members";
   const cells = memberCells(roster?.blocks.filter(isRosterList) ?? []);
   const cellForSession = (sessionId: string) =>
     cells.find(cell => cell.row.session_id === sessionId);
@@ -55,6 +59,11 @@ export function useMemberInspectorHost({
     if (!viewSession) return;
     const event = { selection: { sessionId, member: cellForSession(sessionId)?.row.id } };
     if (!store.can.select(event)) return;
+    const showMembers = reduced ? host.onTabLink?.("members") : undefined;
+    if (showMembers) {
+      showMembers();
+      return;
+    }
     opener.current =
       trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     store.trigger.select(event);
@@ -91,6 +100,7 @@ export function useMemberInspectorHost({
         scope,
         swarmId,
         onBack: close,
+        onViewMembers: reduced ? detail.onTabLink?.("members") : undefined,
         onOpenFull: selection.sessionId !== scope.sessionId ? host.onOpenSession : undefined,
       }
     : null;
