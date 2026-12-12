@@ -220,10 +220,16 @@ function queueStripState({
   onClear: SessionQueueStripProps["onClear"];
   disabled: boolean;
 }) {
-  // An edit whose row left the list (dispatched, removed elsewhere) is over.
+  // A hold suspends saving without ending an edit of the same operator row.
   const editing =
     mode.kind === "editing" &&
-    prompts.some(prompt => prompt.id === mode.id && canEditQueuedPrompt(prompt))
+    prompts.some(
+      prompt =>
+        prompt.id === mode.id &&
+        isQueuedPromptMutable(prompt) &&
+        isOperatorQueuedPrompt(prompt) &&
+        !prompt.componentTitle
+    )
       ? mode
       : null;
   const clearPhase =
@@ -296,7 +302,7 @@ export function SessionQueueStrip({
   const handleSaveEdit = () => {
     if (!editing || !onSaveEdit || editing.saving || disabled) return;
     const prompt = prompts.find(candidate => candidate.id === editing.id);
-    if (!prompt) return;
+    if (!prompt || !canEditQueuedPrompt(prompt)) return;
     setMode({ ...editing, saving: true });
     onSaveEdit(prompt, editing.text).then(outcome => {
       // The editor stays open only when the request never landed.

@@ -345,8 +345,9 @@ function SessionQueuedOperatorActions({
   if (actionsHidden || !isQueuedPromptMutable(prompt) || !isOperatorQueuedPrompt(prompt)) {
     return null;
   }
+  const label = `Actions for queued message ${prompt.position}`;
   return (
-    <div className="flex shrink-0 items-center gap-px">
+    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-px">
       {canSteerQueuedPrompt(prompt) ? (
         <SessionQueuedSteer prompt={prompt} disabled={disabled} onSteer={onSteer} />
       ) : null}

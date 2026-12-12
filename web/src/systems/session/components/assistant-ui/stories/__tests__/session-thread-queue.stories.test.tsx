@@ -17,6 +17,8 @@ import {
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { clearSessionInputs } from "@/systems/session/adapters/session-input-api";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { composeQuotedPrompt } from "@/systems/session/lib/session-terminal-quote-prompt";
+import { buildTerminalQuote } from "@/systems/terminal/parts";
 import { createDeferred } from "@/test/event-recorder";
 import { SessionQueueStrip } from "../../../session-queue-strip";
 import {
@@ -127,12 +129,61 @@ describe("SessionThread queue stories", () => {
     expect(screen.getByTestId("composer-queue-count")).toHaveTextContent("3");
     expect(screen.getByTestId("composer-queue-clear")).toBeInTheDocument();
     expect(screen.getAllByTestId("composer-queued-edit")).toHaveLength(3);
+    const actions = within(screen.getByRole("group", { name: "Actions for queued message 2" }));
+    expect(actions.getByRole("button", { name: "Steer" })).toBeEnabled();
+    expect(actions.getByRole("button", { name: "Edit queued message" })).toBeEnabled();
+    expect(actions.getByRole("button", { name: "Remove from queue" })).toBeEnabled();
     expect(screen.getByTestId("composer-stop-button")).toBeInTheDocument();
   });
 
   it("Should open the in-row editor on a parked own row (VC-01 §07)", async () => {
     await mountStory(composed.EditingOwnRow);
     expect(screen.getByTestId("composer-queued-editor")).toHaveValue("Ship it with tests");
+  });
+
+  it("Should preserve the unsaved annotation through a budget hold and allow saving after resume", async () => {
+    const user = userEvent.setup();
+    const onSaveEdit = vi.fn().mockResolvedValue("replaced");
+    const quote = buildTerminalQuote({
+      terminalId: "term-4f21c9a03b7e",
+      fromLine: 1,
+      lines: ["FAIL"],
+    });
+    const entry = {
+      id: "app-entry",
+      owner: null,
+      position: 1,
+      text: composeQuotedPrompt("Review this", quote),
+    };
+    const strip = (held: boolean) => (
+      <UIProvider>
+        <SessionQueueStrip
+          prompts={[held ? { ...entry, held, heldReason: "daily_budget" } : entry]}
+          onSaveEdit={onSaveEdit}
+          onRemove={vi.fn()}
+          onSteer={vi.fn()}
+        />
+      </UIProvider>
+    );
+    const view = render(strip(false));
+    await user.click(screen.getByTestId("composer-queued-edit"));
+    const editor = screen.getByRole("textbox", { name: "Queued message" });
+    expect(editor).toHaveValue("Review this");
+    await user.type(editor, " failure");
+
+    view.rerender(strip(true));
+    expect(screen.getByTestId("composer-queued-held")).toBeVisible();
+    expect(editor).toHaveValue("Review this failure");
+    expect(editor).toHaveAttribute("readonly");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onSaveEdit).not.toHaveBeenCalled();
+
+    view.rerender(strip(false));
+    expect(editor).not.toHaveAttribute("readonly");
+    expect(editor).toHaveValue("Review this failure");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSaveEdit).toHaveBeenCalledExactlyOnceWith(entry, "Review this failure");
   });
 
   it("Should attribute another actor's rows and drop their verbs (VC-02)", async () => {

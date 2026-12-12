@@ -210,9 +210,10 @@ function cardTrigger({
 
 function subagentCardStatus(subagent: SubagentView, stale: boolean) {
   const display = subagentDisplay(subagent, { stale });
-  const activitySettled = !isSubagentLive(subagent.status) && subagent.child_activity !== "working";
+  const delegationSettled = !isSubagentLive(subagent.status);
+  const activitySettled = delegationSettled && subagent.child_activity !== "working";
   let notice: string | undefined;
-  if (activitySettled && subagent.origin === "delegated") {
+  if (delegationSettled && subagent.origin === "delegated") {
     if (subagentWakePending([subagent])) notice = "Waiting to notify the parent";
     else if (subagent.delivery === "disposed") notice = "Parent notification skipped";
   }

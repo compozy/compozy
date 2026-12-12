@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/redact"
 )
 
 // SearchQuery selects literal, case-insensitive matches across retained history.
@@ -72,7 +73,7 @@ func (m UIMessage) OutlineOrigin() *OutlineOrigin {
 		return nil
 	}
 	origin := redactPromptOrigin(metadata.Origin)
-	if origin == nil || origin.Validate() != nil {
+	if origin == nil || !validOutlineOrigin(*origin) {
 		return nil
 	}
 	result := &OutlineOrigin{Kind: origin.Kind}
@@ -85,6 +86,14 @@ func (m UIMessage) OutlineOrigin() *OutlineOrigin {
 		result.Provenance, result.TitleAtSend = origin.Provenance, origin.TitleAtSend
 	}
 	return result
+}
+
+func validOutlineOrigin(origin acp.PromptOriginMeta) bool {
+	if origin.IsExtension() {
+		// Each stored marker stands for a nonempty identifier fragment, never raw input.
+		origin.Provenance = strings.ReplaceAll(origin.Provenance, redact.Marker, "x")
+	}
+	return origin.Validate() == nil
 }
 
 // OutlineEntry is one sent message and its latest reply in the same turn.

@@ -2718,6 +2718,32 @@ describe("session actions", () => {
     ).toEqual({ inputs: [], queue: { cap: 10, entries: 2 } });
   });
 
+  it("Should show a dispatch first observed by clear when the queue has not refreshed", async () => {
+    const queryClient = new QueryClient();
+    const key = sessionKeys.inputQueue(WORKSPACE_ID, createdSession.id);
+    const queue = { cap: 10, entries: 1 };
+    queryClient.setQueryData<SessionInputsResponse>(key, { inputs: [queuedInput], queue });
+    const dispatching: SessionInputPayload = {
+      ...queuedInput,
+      id: "in-flight",
+      mode: "steer",
+      status: "dispatching",
+      queue_generation: 2,
+    };
+    vi.mocked(clearSessionInputs).mockResolvedValueOnce({
+      cleared_count: 1,
+      inputs: [dispatching, { ...queuedInput, status: "canceled" }],
+      queue_generation: 2,
+    });
+    const { result } = renderHook(() => useClearSessionInputs(WORKSPACE_ID, createdSession.id), {
+      wrapper: createWrapper(queryClient),
+    });
+    await act(async () => {
+      await result.current.mutateAsync([queuedInput.id]);
+    });
+    expect(queryClient.getQueryData(key)).toEqual({ inputs: [dispatching], queue });
+  });
+
   it("Should not lose new arrivals or resurrect a finished dispatch on a late clear response", async () => {
     const queryClient = new QueryClient();
     const key = sessionKeys.inputQueue(WORKSPACE_ID, createdSession.id);

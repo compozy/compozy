@@ -504,6 +504,8 @@ type subagentTestRuntime struct {
 	terminationBudget               time.Duration
 	publishParent                   func(context.Context, string)
 	wakeInputs                      map[string]store.SessionInputQueueEntry
+	parentAtWakeInput               *subagentSnapshot
+	wakeTurnErr                     error
 	errorResume                     error
 	mu                              sync.Mutex
 	snapshots                       map[string]subagentSnapshot
@@ -980,12 +982,15 @@ func (r *subagentTestRuntime) WakeInput(
 ) (store.SessionInputQueueEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.parentAtWakeInput != nil {
+		r.snapshots[wake.ParentSessionID] = *r.parentAtWakeInput
+	}
 	return r.wakeInputs[wake.InputEntryID], nil
 }
 func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, _, turn string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.completedWakeTurns[turn], nil
+	return r.completedWakeTurns[turn], r.wakeTurnErr
 }
 func (r *subagentTestRuntime) ResumeChild(_ context.Context, row store.SessionSubagent) error {
 	r.mu.Lock()

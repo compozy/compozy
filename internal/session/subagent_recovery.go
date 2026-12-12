@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -272,7 +273,7 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 	case store.SessionInputQueueStatusQueued, store.SessionInputQueueStatusDispatching:
 		return nil
 	case store.SessionInputQueueStatusSent:
-		return s.recoverSentWake(ctx, &current, snap, input.TurnID)
+		return s.recoverSentWake(ctx, &current, input.TurnID)
 	}
 	if current.State == store.SubagentWakeStateDispatched && current.Route == store.SubagentWakeRouteQueue {
 		return s.failWake(ctx, wake.ParentSessionID, wake.WakeMessageID)
@@ -287,14 +288,20 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 
 // A sent wake stays in flight only while the parent is running the turn that consumed it.
 func (s *subagentService) recoverSentWake(
-	ctx context.Context, wake *store.SessionSubagentWake, snap subagentSnapshot, turnID string,
+	ctx context.Context, wake *store.SessionSubagentWake, turnID string,
 ) error {
-	if snap.Active && snap.TurnID == turnID {
+	// Dispatch releases the parent lock before submission. Only a snapshot taken
+	// after reading the sent receipt can identify the turn that consumed it.
+	snap, err := s.runtime.Snapshot(ctx, wake.ParentSessionID)
+	if err != nil {
+		return fmt.Errorf("session: read parent turn for wake %q: %w", wake.WakeMessageID, err)
+	}
+	if turnID != "" && snap.TurnID == turnID {
 		return s.store.MarkWakeDispatched(ctx, wake.WakeMessageID)
 	}
 	completed, err := s.runtime.WakeTurnCompleted(ctx, wake.ParentSessionID, turnID)
 	if err != nil {
-		return err
+		return fmt.Errorf("session: check completion of wake turn %q: %w", turnID, err)
 	}
 	// If the daemon died before the turn completed, return the rows to pending for the next resume.
 	return s.settleWake(ctx, wake.ParentSessionID, wake.WakeMessageID, !completed)

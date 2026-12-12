@@ -1154,16 +1154,58 @@ describe("SessionQueueEntryRow session message", () => {
     );
   });
 
+  it("Should open a User sender only after resolving the owner, keeping the empty workspace ID", async () => {
+    const openSession = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), "http://x");
+        if (url.pathname.endsWith("/owner")) {
+          return Response.json({ session_id: SENDER_ID, workspace_id: "" });
+        }
+        if (decodeURIComponent(url.pathname) === `/api/workspaces/@user/sessions/${SENDER_ID}`) {
+          const { session } = sessionDetail(SENDER_ID, "Personal review");
+          return Response.json({ session: { ...session, workspace_id: "" } });
+        }
+        return Response.json({ error: "Unexpected scope" }, { status: 404 });
+      })
+    );
+    render(
+      <SubagentNavigationContext value={{ openSession }}>
+        <SessionQueueEntryRow
+          prompt={{ ...prompt, sender: { ...prompt.sender!, workspaceId: "" } }}
+          disabled={false}
+          actionsHidden={false}
+          onSteer={vi.fn()}
+          onRemove={vi.fn()}
+        />
+      </SubagentNavigationContext>,
+      { wrapper }
+    );
+
+    const label = within(screen.getByTestId("composer-queued-sender"));
+    expect(label.getByText("Refactor billing")).toBeVisible();
+    expect(label.queryByRole("button")).toBeNull();
+    const link = await label.findByRole("button", { name: "Open Personal review" });
+    fireEvent.click(link, { ctrlKey: true });
+    expect(openSession).toHaveBeenCalledWith(
+      { sessionId: SENDER_ID, agentName: "claude", workspaceId: "" },
+      { newWindow: true }
+    );
+  });
+
   it("Should read a deleted sender in the row (UT-064)", async () => {
     stubDetailReads({});
     render(
-      <SessionQueueEntryRow
-        prompt={prompt}
-        disabled={false}
-        actionsHidden={false}
-        onSteer={vi.fn()}
-        onRemove={vi.fn()}
-      />,
+      <SubagentNavigationContext value={{ openSession: vi.fn() }}>
+        <SessionQueueEntryRow
+          prompt={prompt}
+          disabled={false}
+          actionsHidden={false}
+          onSteer={vi.fn()}
+          onRemove={vi.fn()}
+        />
+      </SubagentNavigationContext>,
       { wrapper }
     );
     await waitFor(() =>
@@ -1171,6 +1213,7 @@ describe("SessionQueueEntryRow session message", () => {
         /From\s*a deleted session$/
       )
     );
+    expect(within(screen.getByTestId("composer-queued-sender")).queryByRole("button")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Remove message from a deleted session" })
     ).toBeInTheDocument();

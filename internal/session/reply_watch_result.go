@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -241,7 +242,7 @@ func (m *Manager) findReplyInputTurn(
 	for {
 		events, err := m.Events(ctx, sessionID, query)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("session: find reply input turn: %w", err)
 		}
 		for _, event := range slices.Backward(events) {
 			decoded, err := transcript.UnmarshalAgentEvent(event.Content)

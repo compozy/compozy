@@ -4,21 +4,13 @@ import { cn } from "@/lib/utils";
 import { Button, Skeleton } from "@compozy/ui";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 
-import {
-  sessionPartyMark,
-  type SessionMessageParty,
-} from "./session-messages/session-message-party";
+import { sessionPartyMark } from "./session-messages/session-message-party";
+import type { SessionLabel } from "./session-messages/use-session-label";
 import { useSessionMessageOpen } from "./session-messages/use-session-message-open";
 import { SubagentAvatar } from "./subagents/subagent-avatar";
 
 /** "From {title}" with the sender's provider mark and, across workspaces, its workspace (Gap 5). */
-export function SessionQueuedSender({
-  party,
-  title,
-}: {
-  party: SessionMessageParty;
-  title: string;
-}) {
+export function SessionQueuedSender({ party, title }: { party: SessionLabel; title: string }) {
   const open = useSessionMessageOpen();
   return (
     <span
@@ -42,7 +34,7 @@ export function SessionQueuedSender({
       <span className="shrink-0">From</span>
       {party.pending ? (
         <Skeleton aria-hidden="true" className="inline-block h-3 w-16 rounded-xs" />
-      ) : party.title && party.workspaceId && open ? (
+      ) : party.title && party.ownerResolved && open ? (
         <Button
           size="xs"
           variant="link"

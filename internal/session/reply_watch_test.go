@@ -1576,6 +1576,14 @@ func (r replyScopedRecorder) AppendEventIfAbsent(
 
 // Invariant: one broken watch cannot prevent recovery of a healthy row (M-3).
 func TestReplyWatchRecoveryIsolation(t *testing.T) {
+	t.Run("Should identify a failed reply input lookup and preserve the missing session error", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		_, err := h.manager.persistedMessageTurn(t.Context(), "missing", "message")
+		if !errors.Is(err, ErrSessionNotFound) || !strings.Contains(err.Error(), "find reply input turn") {
+			t.Fatalf("reply input lookup error = %v", err)
+		}
+	})
 	t.Run("Should continue recovery after one watch fails", func(t *testing.T) {
 		t.Parallel()
 		h, db, _, sender, target, w := replyWatchFixture(t)

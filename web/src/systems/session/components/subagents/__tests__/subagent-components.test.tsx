@@ -116,7 +116,7 @@ describe("SubagentCard", () => {
     );
   });
 
-  // Invariant: pending admission is navigable without inventing a child session.
+  // Invariant: a follow-up changes the child's activity independently of parent notification.
   // Owner: subagent presentational components; canonical suite: this file.
   it("Should separate delivery to the parent from the child working again", () => {
     const settled = subagent({
@@ -132,7 +132,19 @@ describe("SubagentCard", () => {
       screen.getByRole("button", { name: `Open ${settled.title}` })
     ).toHaveAccessibleDescription("Done · Waiting to notify the parent");
     expect(screen.getByText("Fixed the original failure.")).toBeVisible();
-    const resumed = { ...settled, child_activity: "working" as const, delivery: "delivered" };
+    const claimed = { ...settled, child_activity: "working" as const, delivery: "claimed" };
+    view.rerender(
+      <TestUI>
+        <SubagentCard subagent={claimed} onOpen={onOpen} />
+      </TestUI>
+    );
+    expect(screen.getByText("Working")).toBeVisible();
+    expect(screen.getByText("Follow-up in progress")).toBeVisible();
+    expect(screen.getByText("Waiting to notify the parent")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: `Open ${settled.title}` })
+    ).toHaveAccessibleDescription("Working · Waiting to notify the parent");
+    const resumed = { ...claimed, delivery: "delivered" };
     view.rerender(
       <TestUI>
         <SubagentCard subagent={resumed} onOpen={onOpen} />

@@ -389,15 +389,24 @@ func steerFallbackWaitsForTurn(entry *store.SessionInputQueueEntry) bool {
 }
 
 func addSteerAuthoredEvidence(evidence map[string]any, entry *store.SessionInputQueueEntry) {
-	origin, err := decodePromptOrigin(entry.Origin)
-	if err == nil && origin != nil && origin.Kind != acp.PromptOriginKindOperator {
-		// Keep the public projection as JSON so marker redaction still visits nested fields.
-		if display, err := encodePromptOrigin(origin.DisplayOrigin()); err == nil {
-			evidence["origin"] = display
-		}
-	}
 	evidence["message_id"] = entry.MessageID
 	evidence["authored_text"] = entry.Text
 	evidence["input_event_id"] = entry.EventID
 	evidence["target_turn_id"] = entry.TargetTurnID
+
+	origin, err := decodePromptOrigin(entry.Origin)
+	if err != nil {
+		// Keep the delivery marker for a damaged row without publishing unvalidated sender metadata.
+		return
+	}
+	if origin == nil || origin.Kind == acp.PromptOriginKindOperator {
+		return
+	}
+	// Keep the public projection as JSON so marker redaction still visits nested fields.
+	display, err := encodePromptOrigin(origin.DisplayOrigin())
+	if err != nil {
+		// The projection contains only JSON-safe scalars. Never substitute the private origin if that changes.
+		return
+	}
+	evidence["origin"] = display
 }

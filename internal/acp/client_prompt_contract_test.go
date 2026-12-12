@@ -2125,8 +2125,15 @@ func TestPromptOriginContract(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if (tc.meta.Validate() == nil) != tc.valid {
-				t.Fatal(tc.meta)
+			err := tc.meta.Validate()
+			if tc.valid {
+				if err != nil {
+					t.Fatalf("Validate() = %v, want nil", err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrInvalidPromptMetadata) {
+				t.Fatalf("Validate() = %v, want ErrInvalidPromptMetadata", err)
 			}
 		})
 	}
@@ -2146,8 +2153,8 @@ func TestPromptOriginContract(t *testing.T) {
 				t.Fatalf("provider origin = %#v, internal origin = %+v, err = %v", payload["origin"], notice, err)
 			}
 			notice.Hop = 0
-			if notice.Validate() == nil {
-				t.Fatal("notice tied to an invocation session lost its required hop")
+			if err := notice.Validate(); !errors.Is(err, ErrInvalidPromptMetadata) {
+				t.Fatalf("invocation notice without a hop: Validate() = %v, want ErrInvalidPromptMetadata", err)
 			}
 		},
 	)
@@ -2173,8 +2180,8 @@ func TestPromptOriginContract(t *testing.T) {
 		}
 		meta.TurnSource = PromptTurnSourceSynthetic
 		meta.Synthetic = &PromptSyntheticMeta{Kind: "subagent", Reason: "done"}
-		if meta.Validate() == nil {
-			t.Fatal("synthetic origin accepted")
+		if err := meta.Validate(); !errors.Is(err, ErrInvalidPromptMetadata) {
+			t.Fatalf("synthetic prompt with origin: Validate() = %v, want ErrInvalidPromptMetadata", err)
 		}
 	})
 }

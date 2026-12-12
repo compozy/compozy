@@ -1785,6 +1785,43 @@ func assertSessionMessageCards(t *testing.T, rows []store.SessionEvent, want ...
 // UT-013: operator inputs remain unattributed while session origins reach the UI.
 func TestPromptOriginUIProjection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain extension attribution in the outline after structural redaction", func(t *testing.T) {
+		t.Parallel()
+		name := "cpz_gwd_" + strings.Repeat("A", 24)
+		origin := acp.ExtensionPromptOrigin(name)
+		if err := origin.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		input := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "turn", Text: "Update"}
+		stored, err := MarshalAgentEvent(input.WithPromptOrigin(origin))
+		if err != nil {
+			t.Fatal(err)
+		}
+		restored, err := UnmarshalAgentEvent(stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		message := UIMessage{Metadata: inputUIMessageMetadata(restored)}
+		want := OutlineOrigin{Kind: acp.PromptOriginKindExtension, Provenance: "extension:cpz_gwd_[REDACTED]"}
+		if got := message.OutlineOrigin(); got == nil || *got != want {
+			t.Fatalf("outline origin = %+v, want %+v", got, want)
+		}
+		if restored.PromptOrigin().Validate() == nil {
+			t.Fatal("redacted display provenance must remain invalid for prompt admission")
+		}
+	})
+	t.Run("Should reject malformed extension metadata even with a redaction marker", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range []string{
+			`{"origin":{"kind":"extension","provenance":"extension:bad/[REDACTED]"}}`,
+			`{"origin":{"kind":"extension","provenance":"extension:[REDACTED]","session_id":"peer"}}`,
+		} {
+			message := UIMessage{Metadata: json.RawMessage(raw)}
+			if got := message.OutlineOrigin(); got != nil {
+				t.Fatalf("unexpected attribution for malformed metadata: %+v", got)
+			}
+		}
+	})
 	t.Run(
 		"Should preserve only the host attribution on a notice with the same text as an operator input",
 		func(t *testing.T) {

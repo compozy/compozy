@@ -4849,6 +4849,23 @@ func (d *steeringTestDriver) Steer(
 }
 
 func TestManagerLiveSteerDelivery(t *testing.T) {
+	t.Run("Should retain the delivery marker without publishing an invalid sender", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+		entry := store.SessionInputQueueEntry{
+			ID: "steer", SessionID: sess.ID, TargetTurnID: "turn", MessageID: "message", Text: "guidance",
+			Mode: store.SessionInputQueueModeSteer, SteerDelivery: store.SteerDeliveryPendingInjection,
+			Origin: json.RawMessage(`{"kind":"session","session_id":"unverified"}`),
+		}
+		h.manager.emitSteerMarker(t.Context(), sess, &entry)
+		marker := requireTranscriptMarker(t, h.manager, sess.ID, transcript.MarkerPromptSteered)
+		if _, ok := marker.Evidence["origin"]; ok || marker.Evidence["message_id"] != entry.MessageID ||
+			marker.Evidence["authored_text"] != entry.Text {
+			t.Fatalf("steer evidence = %+v", marker.Evidence)
+		}
+	})
 	t.Run("Should preserve the sender on pending and superseded peer guidance", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)

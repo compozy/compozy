@@ -27,6 +27,11 @@ export interface SessionLabelInput {
   titleAtSend?: string | null;
 }
 
+export interface SessionLabel extends SessionMessageParty {
+  /** An empty workspace ID can mean either a resolved User owner or a pending lookup. */
+  ownerResolved: boolean;
+}
+
 /**
  * Any session a message names (S1–S4), read through the canonical detail
  * cache like `useSubagentOrigin`: the current title (a rename shows the new
@@ -41,7 +46,7 @@ export function useSessionLabel({
   currentWorkspaceId,
   agentName,
   titleAtSend = null,
-}: SessionLabelInput): SessionMessageParty {
+}: SessionLabelInput): SessionLabel {
   const computerId = useCurrentComputerId();
   const owner = useQuery({
     ...sessionOwnerOptions(sessionId, computerId),
@@ -76,6 +81,7 @@ export function useSessionLabel({
   );
   return {
     sessionId,
+    ownerResolved: workspaceId !== "" || owner.data !== undefined,
     workspaceId: userDestination ? "" : resolvedWorkspaceId,
     ...alwaysOnParty(title, pending, alwaysOn),
     agentName: detail.data?.agent_name || agentName,
