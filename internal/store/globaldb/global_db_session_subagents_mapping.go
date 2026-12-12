@@ -11,8 +11,9 @@ import (
 
 func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error) {
 	out := store.SessionSubagent{
-		ID:        row.ID,
-		Isolation: row.Isolation,
+		NativeResumeSeq: row.NativeResumeSeq,
+		ID:              row.ID,
+		Isolation:       row.Isolation,
 		Worktree: &store.SubagentWorktreeState{
 			ID:      row.WorktreeID.String,
 			Name:    row.WorktreeName.String,

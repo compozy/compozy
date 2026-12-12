@@ -119,8 +119,11 @@ type SubagentUsage struct {
 
 // SessionSubagent is the durable parent-side record of one subagent.
 type SessionSubagent struct {
-	Isolation string
-	Worktree  *SubagentWorktreeState
+	// NativeResumeSeq is the parent transcript sequence of the last committed resume.
+	// Zero means the row has no recorded resume boundary.
+	NativeResumeSeq int64 `json:"-"`
+	Isolation       string
+	Worktree        *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
 	Usage *SubagentUsage
 
@@ -348,7 +351,12 @@ type SubagentStore interface {
 		ctx context.Context, id, runID string, usage SubagentUsage, at time.Time,
 	) (SessionSubagent, bool, error)
 	UpdateSubagentState(ctx context.Context, id, status, workState string, at time.Time) (SessionSubagent, bool, error)
-	ResumeNativeSubagent(ctx context.Context, id, turn, runID string, at time.Time) (SessionSubagent, bool, error)
+	ResumeNativeSubagent(
+		ctx context.Context,
+		id, turn, runID string,
+		seq int64,
+		at time.Time,
+	) (SessionSubagent, bool, error)
 	FinalizeSubagent(ctx context.Context, in SubagentFinalize) (SessionSubagent, bool, error)
 	// UpdateSubagentChildActivity records liveness for a linked delegated child without changing status.
 	UpdateSubagentChildActivity(

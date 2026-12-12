@@ -196,8 +196,7 @@ func (s *subagentService) inFlight(id string) bool {
 }
 
 // recoverNative settles the unfinalized native rows of one parent turn.
-func (r *nativeReplay) recoverNative(ctx context.Context, rows []store.SessionSubagent) error {
-	s := r.service
+func (s *subagentService) recoverNative(ctx context.Context, rows []store.SessionSubagent) error {
 	parent, turn := rows[0].ParentSessionID, rows[0].ParentTurnID
 	if active, err := s.nativeTurnActive(ctx, parent, turn); err != nil || active {
 		return err
@@ -212,7 +211,7 @@ func (r *nativeReplay) recoverNative(ctx context.Context, rows []store.SessionSu
 		return err
 	}
 	// A row error leaves its siblings' ownership and evidence intact.
-	current, replayErr := r.applyNativeReplay(ctx, rows, calls)
+	current, replayErr := s.applyNativeReplay(ctx, rows, calls)
 	errs := []error{replayErr}
 	for _, row := range current {
 		if ctx.Err() != nil {
@@ -222,8 +221,8 @@ func (r *nativeReplay) recoverNative(ctx context.Context, rows []store.SessionSu
 			errs = append(errs, fmt.Errorf("session: interrupt native row %s: %w", row.ID, err))
 		}
 	}
-	// A failed reread may follow a committed result. Let the persisted live
-	// count decide whether the parent can settle, even after a row error.
+	// Let the persisted live count decide whether the parent can settle,
+	// even after an individual projection or interruption failed.
 	err = ctx.Err()
 	if err == nil {
 		err = s.settleParent(ctx, parent)
@@ -246,15 +245,14 @@ func (s *subagentService) nativeTurnActive(ctx context.Context, parent, turn str
 	return snap.Active && snap.TurnID == turn, nil
 }
 
-func (r *nativeReplay) replayNativeResults(ctx context.Context, rows []store.SessionSubagent) error {
-	s := r.service
+func (s *subagentService) replayNativeResults(ctx context.Context, rows []store.SessionSubagent) error {
 	calls, err := s.readNativeReplay(ctx, rows, false)
 	if err != nil {
 		return err
 	}
 	unlock := s.lock(rows[0].ParentSessionID)
 	defer unlock()
-	_, err = r.applyNativeReplay(ctx, rows, calls)
+	_, err = s.applyNativeReplay(ctx, rows, calls)
 	return errors.Join(err, ctx.Err())
 }
 

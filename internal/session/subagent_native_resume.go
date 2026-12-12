@@ -35,7 +35,7 @@ func (s *subagentService) resumeNativeTask(
 	if at.IsZero() {
 		at = s.now().UTC()
 	}
-	updated, changed, err := s.store.ResumeNativeSubagent(ctx, row.ID, ev.ParentTurnID, ev.Task.RunID, at)
+	updated, changed, err := s.store.ResumeNativeSubagent(ctx, row.ID, ev.ParentTurnID, ev.Task.RunID, ev.sequence, at)
 	if err != nil {
 		return row, false, err
 	}
@@ -47,33 +47,38 @@ func (s *subagentService) resumeNativeTask(
 }
 
 func (c *nativeReplayCall) observe(ev NativeSubagentEvent) {
-	if ev.Task != nil {
-		if ev.Task.RunID != "" && ev.Task.RunID < c.runID {
-			return
-		}
-		if ev.Task.Background != nil && *ev.Task.Background {
-			c.background = true
-		}
-		if nativeTaskActive(ev.Task) {
-			if !ev.At.IsZero() && !c.terminalAt.IsZero() && !ev.At.After(c.terminalAt) {
-				return
-			}
-			ev.Task = retainNativeRunUsage(ev, c.tasks)
-			c.tasks = c.tasks[:0]
-			c.terminalAt = time.Time{}
-		}
-		if _, terminal := nativeTaskOutcome(ev.Task); terminal && ev.At.After(c.terminalAt) {
-			c.terminalAt = ev.At
-		}
-		if _, terminal := nativeTaskOutcome(ev.Task); terminal || nativeTaskActive(ev.Task) {
-			c.runID = max(c.runID, ev.Task.RunID)
-			c.tasks = append(c.tasks, ev)
+	if !c.accepts(&ev) {
+		return
+	}
+	if ev.Task == nil {
+		c.background = c.background || ev.Background
+		if ev.Status == store.SubagentStatusCompleted || ev.Status == store.SubagentStatusFailed {
+			c.result = &ev
 		}
 		return
 	}
-	c.background = c.background || ev.Background
-	if ev.Status == store.SubagentStatusCompleted || ev.Status == store.SubagentStatusFailed {
-		c.result = &ev
+	if ev.Task.RunID != "" && ev.Task.RunID < c.runID {
+		return
+	}
+	if ev.Task.Background != nil && *ev.Task.Background {
+		c.background = true
+	}
+	active := nativeTaskActive(ev.Task)
+	if active {
+		if !ev.At.IsZero() && !c.terminalAt.IsZero() && !ev.At.After(c.terminalAt) {
+			return
+		}
+		ev.Task = retainNativeRunUsage(ev, c.tasks)
+		c.tasks = c.tasks[:0]
+		c.terminalAt = time.Time{}
+	}
+	_, terminal := nativeTaskOutcome(ev.Task)
+	if terminal && ev.At.After(c.terminalAt) {
+		c.terminalAt = ev.At
+	}
+	if terminal || active {
+		c.runID = max(c.runID, ev.Task.RunID)
+		c.tasks = append(c.tasks, ev)
 	}
 }
 
@@ -94,6 +99,17 @@ func retainNativeRunUsage(ev NativeSubagentEvent, earlier []NativeSubagentEvent)
 		task.Usage = &peak
 	}
 	return &task
+}
+
+// A live terminal frame can supply final totals after cancellation. A
+// rejected attempt to resume the task cannot contribute usage.
+func (s *subagentService) recordInterruptedNativeUsage(
+	ctx context.Context, row *store.SessionSubagent, ev *NativeSubagentEvent,
+) error {
+	if _, terminal := nativeTaskOutcome(ev.Task); !terminal || ev.sequence <= row.NativeResumeSeq {
+		return nil
+	}
+	return s.recordNativeUsage(ctx, row, ev)
 }
 
 func (s *subagentService) recordNativeUsage(

@@ -31,7 +31,7 @@ func (s *subagentService) OnNativeToolEvent(ctx context.Context, parent string, 
 		}
 		// A nested event is the native subagent's heartbeat: it records progress
 		// and bumps updated_at without changing the row's status.
-		s.queueProgress(ev.WorkspaceID, parent, subagentID(parent, ev.ProviderToolCallID), ev.Progress)
+		s.queueProgress(ev.WorkspaceID, parent, subagentID(parent, ev.ProviderToolCallID), ev.Progress, ev.sequence)
 		return nil
 	}
 	unlock := s.lock(parent)
@@ -71,13 +71,14 @@ func (s *subagentService) ingestNative(ctx context.Context, parent string, ev Na
 	if err := s.updateNativeRuntime(ctx, &row, &ev); err != nil {
 		return false, err
 	}
-	if store.IsSubagentStatusTerminal(row.Status) {
+	if store.IsSubagentStatusTerminal(row.Status) || ev.sequence < row.NativeResumeSeq {
 		return created, nil
 	}
 	// Metadata can arrive late, but an explicit foreign turn cannot change call state.
 	if ev.ParentTurnID != "" && ev.ParentTurnID != row.ParentTurnID {
 		return created, nil
 	}
+	ev.Background = ev.Background || row.NativeResumeSeq > 0
 	call := s.rememberNativeCall(parent, row.ParentTurnID, ev)
 	changed, err := s.finalizeNativeToolResult(ctx, &row, ev, call.background)
 	if err != nil || !changed {
@@ -122,10 +123,10 @@ func (s *subagentService) finalizeNativeToolResult(
 	if err != nil {
 		return false, err
 	}
-	*row = updated
 	if changed {
 		s.publishTerminal(ctx, updated)
 	}
+	*row = updated
 	return changed, nil
 }
 
@@ -406,7 +407,9 @@ func (m *Manager) publishNativeSubagentEvent(
 		err = service.OnNativeToolEvent(ctx, child.ID, native)
 	}
 	if err == nil && !ok && event.ParentToolCallID() != "" {
-		nested := NativeSubagentEvent{WorkspaceID: info.WorkspaceID, ProviderToolCallID: event.ParentToolCallID()}
+		nested := NativeSubagentEvent{
+			WorkspaceID: info.WorkspaceID, ProviderToolCallID: event.ParentToolCallID(), sequence: persisted.Sequence,
+		}
 		if event.Type == acp.EventTypeToolCall || event.Type == acp.EventTypeThought {
 			nested.Progress = cmp.Or(event.Title, event.Text)
 		}

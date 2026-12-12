@@ -866,7 +866,8 @@ func (d *memorySubagents) UpdateSubagentUsage(
 	defer d.mu.Unlock()
 	row := d.rows[id]
 	currentRun := d.usageRuns[id]
-	if row.Origin != store.SubagentOriginProviderNative || runID < currentRun {
+	if row.Origin != store.SubagentOriginProviderNative || runID < currentRun ||
+		(row.Status == store.SubagentStatusInterrupted && currentRun != "" && runID != currentRun) {
 		return row, false, nil
 	}
 	if row.Usage != nil && (currentRun == "" || currentRun == runID) {
@@ -956,7 +957,7 @@ func (d *memorySubagents) ListNativeReplayCandidates(
 	var rows []store.SessionSubagent
 	for _, row := range d.rows {
 		if row.Origin == store.SubagentOriginProviderNative && store.IsSubagentStatusTerminal(row.Status) &&
-			row.Status != store.SubagentStatusInterrupted && row.SettledAt != nil &&
+			row.SettledAt != nil &&
 			!row.SettledAt.Before(since) && (after.ID == "" ||
 			newestFirst(store.SessionSubagent{ID: after.ID, SettledAt: &after.SettledAt}, row) < 0) {
 			rows = append(rows, row)
@@ -964,6 +965,27 @@ func (d *memorySubagents) ListNativeReplayCandidates(
 	}
 	slices.SortFunc(rows, newestFirst)
 	return rows[:min(len(rows), limit)], nil
+}
+
+// Run a live transition on either side of the store snapshot, after the
+// earlier result scan and before the service receives the list.
+type nativeListingStore struct {
+	store.SubagentStore
+	before     bool
+	transition func() error
+}
+
+func (d *nativeListingStore) ListUnfinalizedNative(ctx context.Context) ([]store.SessionSubagent, error) {
+	if d.before {
+		if err := d.transition(); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := d.SubagentStore.ListUnfinalizedNative(ctx)
+	if err == nil && !d.before {
+		err = d.transition()
+	}
+	return rows, err
 }
 
 func (d *memorySubagents) ListUnfinalizedNative(ctx context.Context) ([]store.SessionSubagent, error) {
@@ -1126,6 +1148,7 @@ func (w *subagentWorktreeStub) Observe(context.Context, string, string, string) 
 func (d *memorySubagents) ResumeNativeSubagent(
 	_ context.Context,
 	id, turn, runID string,
+	seq int64,
 	at time.Time,
 ) (store.SessionSubagent, bool, error) {
 	d.mu.Lock()
@@ -1134,8 +1157,9 @@ func (d *memorySubagents) ResumeNativeSubagent(
 	currentRun := d.usageRuns[id]
 	changed := row.Origin == store.SubagentOriginProviderNative && store.IsSubagentStatusTerminal(row.Status) &&
 		(runID == "" || runID >= currentRun) && row.SettledAt != nil &&
-		at.After(*row.SettledAt)
+		at.After(*row.SettledAt) && seq > row.NativeResumeSeq
 	if changed {
+		row.NativeResumeSeq = seq
 		if runID > currentRun {
 			row.Usage = nil
 			d.usageRuns[id] = runID

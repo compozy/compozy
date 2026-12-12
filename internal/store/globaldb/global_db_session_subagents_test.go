@@ -1312,6 +1312,44 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 			t.Fatal(untouched, changed, err)
 		}
 	})
+	// Once bound, an interrupted task keeps its run even when another run reports higher totals.
+	t.Run("Should bind final usage once and preserve the interrupted run", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, workspace, parent, at := subagentFixture(t)
+		row, _, err := db.ReserveSubagent(ctx, store.SessionSubagent{
+			ID: "native", WorkspaceID: workspace, ParentSessionID: parent, ParentTurnID: "turn",
+			Origin: store.SubagentOriginProviderNative, ProviderToolCallID: "tool", IdempotencyKey: "tool",
+			RequestFingerprint: "native:tool", Title: "Task", Depth: 1, Status: store.SubagentStatusRunning,
+			WakePolicy: store.SubagentWakePolicySettledOnly, CreatedAt: at, UpdatedAt: at,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, changed, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: row.ID, Status: store.SubagentStatusInterrupted, SettledAt: at,
+		}); err != nil || !changed {
+			t.Fatal(changed, err)
+		}
+		usage := store.SubagentUsage{TotalTokens: 50, ToolUses: 2}
+		got, changed, err := db.UpdateSubagentUsage(ctx, row.ID, "0002", usage, at.Add(time.Second))
+		if err != nil || !changed || got.Usage == nil || *got.Usage != usage {
+			t.Fatalf("first totals = %+v, changed = %t, err = %v", got, changed, err)
+		}
+		final := store.SubagentUsage{TotalTokens: 77, ToolUses: 4}
+		for _, run := range []string{"", "0001", "0003"} {
+			stale, changed, err := db.UpdateSubagentUsage(ctx, row.ID, run, final, at.Add(2*time.Second))
+			if err != nil || changed || stale.Usage == nil || *stale.Usage != usage ||
+				!stale.UpdatedAt.Equal(got.UpdatedAt) {
+				t.Fatalf("run %q changed interrupted usage: %+v, changed = %t, err = %v", run, stale, changed, err)
+			}
+		}
+		got, changed, err = db.UpdateSubagentUsage(ctx, row.ID, "0002", final, at.Add(3*time.Second))
+		if err != nil || !changed || got.Usage == nil || *got.Usage != final ||
+			got.Status != store.SubagentStatusInterrupted || got.SettledAt == nil || !got.SettledAt.Equal(at) {
+			t.Fatalf("final totals = %+v, changed = %t, err = %v", got, changed, err)
+		}
+	})
 	// Invariant: child_activity changes only on delegated rows, never touches the terminal outcome,
 	// and boot reconciliation marks settled rows whose child session is stopped.
 	t.Run("Should record delegated child activity and reconcile stopped children", func(t *testing.T) {
@@ -1727,14 +1765,15 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			row.ID,
 			"second",
 			"0002",
+			3,
 			now,
 		); err != nil ||
 			changed {
 			t.Fatal(changed, err)
 		}
-		got, changed, err := s.ResumeNativeSubagent(t.Context(), row.ID, "second", "0002", end.Add(time.Second))
+		got, changed, err := s.ResumeNativeSubagent(t.Context(), row.ID, "second", "0002", 7, end.Add(time.Second))
 		if err != nil || !changed || got.Status != "running" || got.Result != nil || got.SettledAt != nil ||
-			got.ParentTurnID != "second" || got.Usage != nil {
+			got.ParentTurnID != "second" || got.Usage != nil || got.NativeResumeSeq != 7 {
 			t.Fatal(got, changed, err)
 		}
 		if _, changed, err := s.ResumeNativeSubagent(
@@ -1742,6 +1781,7 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			row.ID,
 			"second",
 			"0002",
+			8,
 			end.Add(2*time.Second),
 		); err != nil ||
 			changed {
@@ -1754,6 +1794,7 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			delegated.ID,
 			"second",
 			"0002",
+			9,
 			end.Add(time.Second),
 		); err != nil ||
 			changed {
@@ -1782,6 +1823,50 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			if err != nil || changed || got.Usage == nil || *got.Usage != reported {
 				t.Fatal(got, changed, err)
 			}
+		}
+		if err := s.UpdateProgress(t.Context(), row.ID, "progress", end.Add(4*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		listed, err := s.ListUnfinalizedNative(t.Context())
+		if err != nil || len(listed) != 1 || listed[0].NativeResumeSeq != 7 {
+			t.Fatalf("resume lost after no-op, usage or progress: %#v, error = %v", listed, err)
+		}
+		encoded, err := json.Marshal(listed[0])
+		if err != nil || strings.Contains(string(encoded), "NativeResumeSeq") ||
+			strings.Contains(string(encoded), "native_resume_seq") {
+			t.Fatalf("internal resume sequence escaped through JSON: %s, error = %v", encoded, err)
+		}
+		if _, _, err := s.FinalizeSubagent(t.Context(), store.SubagentFinalize{
+			ID:        row.ID,
+			Status:    store.SubagentStatusCompleted,
+			Result:    new("current"),
+			SettledAt: end.Add(5 * time.Second),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, seq := range []int64{0, 6, 7} {
+			unchanged, changed, err := s.ResumeNativeSubagent(
+				t.Context(),
+				row.ID,
+				"second",
+				"",
+				seq,
+				end.Add(6*time.Second),
+			)
+			if err != nil || changed || unchanged.NativeResumeSeq != 7 || unchanged.Result == nil ||
+				*unchanged.Result != "current" {
+				t.Fatalf(
+					"stale or absent sequence %d changed the run: %#v, changed = %v, error = %v",
+					seq,
+					unchanged,
+					changed,
+					err,
+				)
+			}
+		}
+		next, changed, err := s.ResumeNativeSubagent(t.Context(), row.ID, "second", "", 12, end.Add(6*time.Second))
+		if err != nil || !changed || next.NativeResumeSeq != 12 || next.Result != nil {
+			t.Fatalf("same-turn resume without run ID = %#v, changed = %v, error = %v", next, changed, err)
 		}
 	})
 
@@ -1921,8 +2006,12 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			}
 			// Rows 0 and 1 share a settlement time; the id breaks the tie.
 			at := now.Add(time.Duration(max(i, 1)) * time.Second)
+			status := store.SubagentStatusCompleted
+			if i == 1 {
+				status = store.SubagentStatusInterrupted
+			}
 			if _, changed, err := s.FinalizeSubagent(ctx, store.SubagentFinalize{
-				ID: id, Status: store.SubagentStatusCompleted, SettledAt: at,
+				ID: id, Status: status, SettledAt: at,
 			}); err != nil || !changed {
 				t.Fatal(id, changed, err)
 			}
