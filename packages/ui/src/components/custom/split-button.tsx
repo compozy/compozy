@@ -55,6 +55,10 @@ export interface SplitButtonProps extends Omit<React.ComponentProps<"div">, "onS
 // width is `!` because ButtonGroup zeroes every later segment's inline-start border.
 const SEAM_CLASS = "border-s! border-s-primary-foreground/20";
 
+function isolateActionLabel(label: React.ReactNode) {
+  return typeof label === "string" && label ? <bdi>{label}</bdi> : label;
+}
+
 /**
  * A primary action paired with a menu of its alternatives.
  *
@@ -90,10 +94,8 @@ export function SplitButton({
   const [internalOpen, setInternalOpen] = useState(false);
   const hasMenu = Boolean(children);
   const actionInert = disabled || actionDisabled;
-  const describedBy =
-    [actionDescribedBy, blocked && blockedReason ? reasonId : undefined]
-      .filter(Boolean)
-      .join(" ") || undefined;
+  const blockedReasonId = blocked && blockedReason ? reasonId : undefined;
+  const describedBy = [actionDescribedBy, blockedReasonId].filter(Boolean).join(" ") || undefined;
   const menuOpen = open ?? internalOpen;
 
   function setMenuOpen(nextOpen: boolean) {
@@ -142,10 +144,10 @@ export function SplitButton({
         variant={variant}
       >
         {icon}
-        {typeof label === "string" && label ? <bdi>{label}</bdi> : label}
+        {isolateActionLabel(label)}
       </Button>
-      {blocked && blockedReason ? (
-        <span className="sr-only" id={reasonId}>
+      {blockedReasonId ? (
+        <span className="sr-only" id={blockedReasonId}>
           {blockedReason}
         </span>
       ) : null}
