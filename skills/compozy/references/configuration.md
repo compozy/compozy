@@ -399,8 +399,8 @@ them.
 `[session.surface]` sets `replay_page_size` (default `500`, between `10` and `10000`). It bounds the
 durable A2UI surface replay: the daemon reads the `session.surface` events in pages, folds them and
 validates the committed result. The read limit and the termination check read the same value, so a
-replay never stops early nor loops on a full page. Edit this key in `config.toml`; `compozy config
-set` does not accept it.
+replay never stops early nor loops on a full page. Set it with `compozy config set
+session.surface.replay_page_size 500` or edit `config.toml`. Changes are restart-required.
 
 Claude sessions accept `providers.claude.auto_compact_window` (100000–1000000 tokens),
 capped at the model window and always forwarded as a full token count,
