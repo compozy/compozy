@@ -51,7 +51,12 @@ func TestVertexAuthClassificationAndPreStart(t *testing.T) {
 			t.Fatalf("ClassifyDeclared error = %v", err)
 		}
 		if classification.State != ProviderAuthStateAuthenticated {
-			t.Fatalf("State = %q, want %q (msg=%q)", classification.State, ProviderAuthStateAuthenticated, classification.Message)
+			t.Fatalf(
+				"State = %q, want %q (msg=%q)",
+				classification.State,
+				ProviderAuthStateAuthenticated,
+				classification.Message,
+			)
 		}
 
 		report := runPreStart(t.Context(), provider, probeEnv, nil)

@@ -358,7 +358,8 @@ func liveDiscoveryConfigChanged(
 		current.EffectiveAuthMode() != next.EffectiveAuthMode() ||
 		current.EffectiveEnvPolicy() != next.EffectiveEnvPolicy() ||
 		current.EffectiveHomePolicy() != next.EffectiveHomePolicy() ||
-		!reflect.DeepEqual(current.EffectiveCredentialSlots(), next.EffectiveCredentialSlots())
+		!reflect.DeepEqual(current.EffectiveCredentialSlots(), next.EffectiveCredentialSlots()) ||
+		!reflect.DeepEqual(current.Vertex, next.Vertex)
 }
 
 func (s *LiveProviderSource) providerSnapshot() compozyconfig.ProviderConfig {
@@ -395,7 +396,7 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 	now := defaultNow(opts.Now)
 	switch target.kind {
 	case liveDiscoveryHTTP:
-		rows, err := s.listHTTP(runCtx, target.endpoint, env, timeout, now)
+		rows, err := s.listHTTP(runCtx, provider, target.endpoint, env, timeout, now)
 		if err != nil {
 			return nil, err
 		}

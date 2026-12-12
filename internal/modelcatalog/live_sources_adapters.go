@@ -23,6 +23,8 @@ const (
 	cursorModelsCommand                    = "cursor-agent models"
 )
 
+const geminiVertexExpressDefaultEndpoint = "https://aiplatform.googleapis.com/v1beta1/publishers/google/models"
+
 type liveAuthScheme string
 
 const (
@@ -197,6 +199,9 @@ func (s *LiveProviderSource) discoveryTarget(
 	}
 	switch s.adapter.defaultKind {
 	case liveDiscoveryHTTP:
+		if s.isGeminiVertexADC(provider) {
+			return liveDiscoveryTarget{}, ErrSourceDisabled
+		}
 		return liveDiscoveryTarget{
 			kind:     liveDiscoveryHTTP,
 			endpoint: s.defaultEndpoint(provider),
@@ -245,11 +250,32 @@ func (s *LiveProviderSource) discoveryTimeout(raw string) (time.Duration, error)
 }
 
 func (s *LiveProviderSource) defaultEndpoint(provider compozyconfig.ProviderConfig) string {
+	defaultURL := s.adapter.defaultEndpoint
+	if s.isGeminiVertexAPIKey(provider) {
+		defaultURL = geminiVertexExpressDefaultEndpoint
+	}
 	baseURL := strings.TrimSpace(provider.BaseURL)
 	if baseURL == "" {
-		return s.adapter.defaultEndpoint
+		return defaultURL
 	}
-	return joinEndpoint(baseURL, defaultEndpointPath(s.adapter.defaultEndpoint))
+	return joinEndpoint(baseURL, defaultEndpointPath(defaultURL))
+}
+
+func (s *LiveProviderSource) isGeminiVertexADC(provider compozyconfig.ProviderConfig) bool {
+	return provider.VertexRuntimeFamily(s.providerID) == string(liveAuthGemini) &&
+		provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC
+}
+
+func (s *LiveProviderSource) isGeminiVertexAPIKey(provider compozyconfig.ProviderConfig) bool {
+	return provider.VertexRuntimeFamily(s.providerID) == string(liveAuthGemini) &&
+		provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthAPIKey
+}
+
+func (s *LiveProviderSource) credentialEnvKeys(provider compozyconfig.ProviderConfig) []string {
+	if s.isGeminiVertexAPIKey(provider) {
+		return []string{"GOOGLE_API_KEY"}
+	}
+	return s.adapter.credentialEnvKeys
 }
 
 // CatalogExecutionFingerprint identifies the effective live discovery invocation without storing secrets.
@@ -272,12 +298,19 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 	if target.kind == liveDiscoveryACP && s.usesNativeCodexDiscovery(provider) {
 		command += "\x1fnative-model/list-v1"
 	}
-	credentialShape := make([]string, 0, len(provider.EffectiveCredentialSlots()))
+	credentialShape := make([]string, 0, len(provider.EffectiveCredentialSlots())+1)
 	for _, slot := range provider.EffectiveCredentialSlots() {
 		credentialShape = append(credentialShape, strings.Join([]string{
 			strings.TrimSpace(slot.Name),
 			strings.TrimSpace(slot.TargetEnv),
 			fmt.Sprintf("%t", slot.Required),
+		}, "\x1f"))
+	}
+	if vertexSlot, ok := provider.VertexCredentialSlot(); ok {
+		credentialShape = append(credentialShape, strings.Join([]string{
+			strings.TrimSpace(vertexSlot.Name),
+			strings.TrimSpace(vertexSlot.TargetEnv),
+			fmt.Sprintf("%t", vertexSlot.Required),
 		}, "\x1f"))
 	}
 	modelMappings := ""
@@ -322,7 +355,23 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 		origin,
 		assignments,
 		invocationIdentity,
+		liveVertexFingerprint(provider),
 	), nil
+}
+
+func liveVertexFingerprint(provider compozyconfig.ProviderConfig) string {
+	if !provider.VertexEnabled() {
+		return ""
+	}
+	vertex := provider.Vertex
+	return strings.Join([]string{
+		"vertex:enabled",
+		strings.TrimSpace(vertex.Project),
+		strings.TrimSpace(vertex.Location),
+		string(vertex.EffectiveAuth()),
+		strings.TrimSpace(vertex.CredentialsFileRef),
+		strings.TrimSpace(vertex.APIKeyRef),
+	}, "\x1f")
 }
 
 func providerModelMappingFingerprint(models compozyconfig.ProviderModelsConfig) string {
@@ -357,7 +406,9 @@ func (s *LiveProviderSource) discoveryFingerprintTarget(
 	if target.endpoint == "" && target.command == "" {
 		switch target.kind {
 		case liveDiscoveryHTTP:
-			target.endpoint = s.defaultEndpoint(provider)
+			if !s.isGeminiVertexADC(provider) {
+				target.endpoint = s.defaultEndpoint(provider)
+			}
 		case liveDiscoveryCommand:
 			target.command = s.adapter.defaultCommand
 		case liveDiscoveryACP:
@@ -391,6 +442,8 @@ func joinEndpoint(baseURL string, path string) string {
 			trimmedPath = strings.TrimPrefix(trimmedPath, "/v1")
 		case strings.HasSuffix(basePath, "/v1beta") && strings.HasPrefix(trimmedPath, "/v1beta/"):
 			trimmedPath = strings.TrimPrefix(trimmedPath, "/v1beta")
+		case strings.HasSuffix(basePath, "/v1beta1") && strings.HasPrefix(trimmedPath, "/v1beta1/"):
+			trimmedPath = strings.TrimPrefix(trimmedPath, "/v1beta1")
 		case strings.HasSuffix(basePath, "/api/v1") && strings.HasPrefix(trimmedPath, "/api/v1/"):
 			trimmedPath = strings.TrimPrefix(trimmedPath, "/api/v1")
 		case strings.HasSuffix(basePath, "/api") && strings.HasPrefix(trimmedPath, "/api/"):

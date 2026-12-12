@@ -17,10 +17,12 @@ import (
 )
 
 const (
-	modelsdevClaudeKey     = "claude"
-	modelsdevCodexKey      = "codex"
-	modelsdevMoonshotKey   = "moonshot"
-	modelsdevOpenrouterKey = "openrouter"
+	modelsdevClaudeKey                = "claude"
+	modelsdevCodexKey                 = "codex"
+	modelsdevMoonshotKey              = "moonshot"
+	modelsdevOpenrouterKey            = "openrouter"
+	modelsdevGoogleVertexKey          = "google-vertex"
+	modelsdevGoogleVertexAnthropicKey = "google-vertex-anthropic"
 )
 
 const maxModelsDevPayloadBytes = 16 << 20
@@ -50,6 +52,7 @@ type ModelsDevSource struct {
 	ttl         time.Duration
 	timeout     time.Duration
 	client      *http.Client
+	providers   map[string]compozyconfig.ProviderConfig
 	providerIDs map[string]struct{}
 	providerMap map[string]string
 	mu          sync.Mutex
@@ -84,13 +87,15 @@ func NewModelsDevSource(
 	if err != nil {
 		return nil, fmt.Errorf("model catalog: parse models.dev timeout: %w", err)
 	}
+	normalizedProviders := normalizedModelsDevProviders(providers)
 	source := &ModelsDevSource{
 		endpoint:    strings.TrimSpace(cfg.EffectiveEndpoint()),
 		enabled:     cfg.EffectiveEnabled(),
 		ttl:         ttl,
 		timeout:     timeout,
 		client:      &http.Client{Timeout: timeout},
-		providerIDs: knownProviderIDs(providers),
+		providers:   normalizedProviders,
+		providerIDs: knownProviderIDs(normalizedProviders),
 		providerMap: cloneProviderMapping(defaultModelsDevProviderMapping),
 	}
 	for _, option := range options {
@@ -209,20 +214,32 @@ func (s *ModelsDevSource) fetchRows(ctx context.Context, now time.Time) (rows []
 
 func (s *ModelsDevSource) parsePayload(payload modelsDevPayload, now time.Time) []ModelRow {
 	rows := make([]ModelRow, 0)
-	for providerKey, provider := range payload {
+	providerKeys := slices.AppendSeq(make([]string, 0, len(payload)), maps.Keys(payload))
+	slices.Sort(providerKeys)
+	seen := make(map[string]struct{})
+	for _, providerKey := range providerKeys {
+		provider := payload[providerKey]
 		rawProviderID := provider.ID
 		if strings.TrimSpace(rawProviderID) == "" {
 			rawProviderID = providerKey
 		}
-		providerID := s.resolveProviderID(rawProviderID)
-		if providerID == "" || len(provider.Models) == 0 {
+		targetProviderIDs := s.resolveProviderIDs(rawProviderID)
+		if len(targetProviderIDs) == 0 || len(provider.Models) == 0 {
 			continue
 		}
 		modelKeys := slices.AppendSeq(make([]string, 0, len(provider.Models)), maps.Keys(provider.Models))
 		slices.Sort(modelKeys)
-		for _, modelKey := range modelKeys {
-			row, ok := modelsDevRow(providerID, modelKey, provider.Models[modelKey], now)
-			if ok {
+		for _, providerID := range targetProviderIDs {
+			for _, modelKey := range modelKeys {
+				row, ok := modelsDevRow(providerID, modelKey, provider.Models[modelKey], now)
+				if !ok {
+					continue
+				}
+				dedupeKey := row.ProviderID + "\x00" + row.ModelID
+				if _, exists := seen[dedupeKey]; exists {
+					continue
+				}
+				seen[dedupeKey] = struct{}{}
 				rows = append(rows, row)
 			}
 		}
@@ -233,21 +250,46 @@ func (s *ModelsDevSource) parsePayload(payload modelsDevPayload, now time.Time) 
 	return rows
 }
 
-func (s *ModelsDevSource) resolveProviderID(raw string) string {
+func (s *ModelsDevSource) resolveProviderIDs(raw string) []string {
 	normalized := strings.ToLower(strings.TrimSpace(raw))
 	if normalized == "" {
-		return ""
+		return nil
+	}
+	switch normalized {
+	case modelsdevGoogleVertexKey:
+		return s.vertexProviderIDs(string(liveAuthGemini))
+	case modelsdevGoogleVertexAnthropicKey:
+		return s.vertexProviderIDs(modelsdevClaudeKey)
 	}
 	if mapped := s.providerMap[normalized]; mapped != "" {
-		if _, ok := s.providerIDs[mapped]; ok {
-			return mapped
+		if _, ok := s.providerIDs[mapped]; !ok || s.isVertexProvider(mapped) {
+			return nil
 		}
-		return ""
+		return []string{mapped}
 	}
-	if _, ok := s.providerIDs[normalized]; ok {
-		return normalized
+	if _, ok := s.providerIDs[normalized]; ok && !s.isVertexProvider(normalized) {
+		return []string{normalized}
 	}
-	return ""
+	return nil
+}
+
+func (s *ModelsDevSource) vertexProviderIDs(family string) []string {
+	var matched []string
+	for providerID, provider := range s.providers {
+		if provider.VertexRuntimeFamily(providerID) == family {
+			matched = append(matched, providerID)
+		}
+	}
+	slices.Sort(matched)
+	return matched
+}
+
+func (s *ModelsDevSource) isVertexProvider(providerID string) bool {
+	provider, ok := s.providers[providerID]
+	if !ok {
+		return false
+	}
+	return provider.VertexRuntimeFamily(providerID) != ""
 }
 
 type modelsDevPayload map[string]modelsDevProvider
@@ -362,6 +404,23 @@ func firstFloat64(values ...*float64) *float64 {
 		}
 	}
 	return nil
+}
+
+func normalizedModelsDevProviders(
+	providers map[string]compozyconfig.ProviderConfig,
+) map[string]compozyconfig.ProviderConfig {
+	if len(providers) == 0 {
+		return nil
+	}
+	normalized := make(map[string]compozyconfig.ProviderConfig, len(providers))
+	for providerID, provider := range providers {
+		canonical := compozyconfig.CanonicalProviderName(providerID)
+		if canonical == "" {
+			continue
+		}
+		normalized[canonical] = compozyconfig.CloneProviderConfig(provider)
+	}
+	return normalized
 }
 
 func knownProviderIDs(providers map[string]compozyconfig.ProviderConfig) map[string]struct{} {

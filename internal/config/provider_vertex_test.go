@@ -64,7 +64,8 @@ func TestProviderVertexResolution(t *testing.T) {
 		if !ok {
 			t.Fatal("overlay VertexCredentialSlot() = false, want true")
 		}
-		if slot.TargetEnv != "GOOGLE_APPLICATION_CREDENTIALS" || slot.SecretRef != "env:GOOGLE_APPLICATION_CREDENTIALS" {
+		if slot.TargetEnv != "GOOGLE_APPLICATION_CREDENTIALS" ||
+			slot.SecretRef != "env:GOOGLE_APPLICATION_CREDENTIALS" {
 			t.Fatalf("overlay VertexCredentialSlot = %#v, want GOOGLE_APPLICATION_CREDENTIALS", slot)
 		}
 	})

@@ -107,7 +107,7 @@ func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
 	}
 	switch target.kind {
 	case liveDiscoveryHTTP:
-		return s.requireRequestCredential(env)
+		return s.requireRequestCredential(provider, env)
 	case liveDiscoveryCommand:
 		if isAutomaticOpenCodeDiscovery(s.providerID, provider) {
 			_, err := providerexec.ResolveOpenCodeCommand(provider, env, s.workingDir)

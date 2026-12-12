@@ -52,8 +52,8 @@ func parseClaudeModelRows(
 			Label:            strings.TrimSpace(value.Label),
 		}
 		providerDefault := strings.EqualFold(modelID, providerDefaultOption)
-		alias := !providerDefault && strings.HasPrefix(modelID, "claude-") &&
-			!strings.HasPrefix(transportModelID, "claude-")
+		alias := !providerDefault && isExactClaudeModelID(modelID) &&
+			!isExactClaudeModelID(transportModelID) && !strings.Contains(transportModelID, "@")
 		if index, exists := byID[modelID]; exists {
 			rows[index].TransportBindings = appendTransportBinding(rows[index].TransportBindings, binding)
 			if alias {
@@ -120,8 +120,11 @@ func claudeLogicalModelID(
 			return candidate.id
 		}
 	}
-	// Exact provider IDs must never be reinterpreted as a different curated version.
-	if strings.HasPrefix(transportModelID, "claude-") {
+	// Exact provider IDs (including Vertex AI "@<version>" IDs such as
+	// claude-sonnet-4-6@default and claude-3-7-sonnet@20250219) must never
+	// be reinterpreted as a different curated version or stripped of their
+	// "@" suffix.
+	if isExactClaudeModelID(transportModelID) || strings.Contains(transportModelID, "@") {
 		return strings.TrimSuffix(transportModelID, "[1m]")
 	}
 	if strings.EqualFold(transportModelID, providerDefaultOption) {
@@ -213,13 +216,15 @@ func claudeModelFamily(value string) string {
 func claudeModelVersion(value string) []int {
 	tokens := claudeModelTokens(value)
 	familySeen := false
+	prefixVersion := make([]int, 0, 2)
 	version := make([]int, 0, 2)
 	for _, token := range tokens {
 		if token == "claude" || token == "1m" {
 			continue
 		}
 		if !familySeen {
-			if isClaudeNumericToken(token) {
+			if number, err := strconv.Atoi(token); err == nil {
+				prefixVersion = append(prefixVersion, number)
 				continue
 			}
 			familySeen = true
@@ -229,7 +234,14 @@ func claudeModelVersion(value string) []int {
 			version = append(version, number)
 		}
 	}
+	if len(prefixVersion) > 0 && (len(version) == 0 || (len(version) == 1 && version[0] >= 20000101)) {
+		return append(prefixVersion, version...)
+	}
 	return version
+}
+
+func isExactClaudeModelID(modelID string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelID)), "claude-")
 }
 
 // claudeModelTokens splits identity tokens for complete-version comparisons.

@@ -39,7 +39,11 @@ func classifyVertexDeclared(
 			return Classification{}, err
 		}
 		if !status.Present && vault.IsEnvRef(status.SecretRef) {
-			if value, ok := lookupEnvValue(normalized.CommandEnv, slot.TargetEnv); ok && strings.TrimSpace(value) != "" {
+			if value, ok := lookupEnvValue(
+				normalized.CommandEnv,
+				slot.TargetEnv,
+			); ok &&
+				strings.TrimSpace(value) != "" {
 				status.Present = true
 			}
 		}

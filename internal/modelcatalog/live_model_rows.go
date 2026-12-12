@@ -13,8 +13,9 @@ import (
 )
 
 type livePayloadEnvelope struct {
-	Data   []liveRawModel `json:"data"`
-	Models []liveRawModel `json:"models"`
+	Data            []liveRawModel `json:"data"`
+	Models          []liveRawModel `json:"models"`
+	PublisherModels []liveRawModel `json:"publisherModels"`
 }
 
 type liveRawModel struct {
@@ -99,6 +100,9 @@ func decodeLiveRawModels(payload []byte) ([]liveRawModel, error) {
 		if len(envelope.Models) > 0 {
 			return envelope.Models, nil
 		}
+		if len(envelope.PublisherModels) > 0 {
+			return envelope.PublisherModels, nil
+		}
 	}
 	var objectMap map[string]liveRawModel
 	if err := json.Unmarshal(payload, &objectMap); err == nil && len(objectMap) > 0 {
@@ -121,16 +125,23 @@ func liveModelRow(providerID string, raw *liveRawModel, now time.Time) (ModelRow
 	if raw == nil {
 		return ModelRow{}, false
 	}
-	modelID := firstNonBlank(raw.ID, raw.Model, raw.Value, raw.Name)
-	modelID = strings.TrimPrefix(modelID, "models/")
+	modelID := normalizeLiveModelID(firstNonBlank(raw.ID, raw.Model, raw.Value, raw.Name))
 	if modelID == "" {
 		return ModelRow{}, false
+	}
+	displayName := firstNonBlank(raw.DisplayName, raw.DisplayNameCamel, raw.Label)
+	if displayName == "" {
+		if normalizedName := normalizeLiveModelID(raw.Name); normalizedName != "" {
+			displayName = normalizedName
+		} else {
+			displayName = strings.TrimSpace(raw.Name)
+		}
 	}
 	available := true
 	row := ModelRow{
 		ProviderID:     providerID,
 		ModelID:        modelID,
-		DisplayName:    firstNonBlank(raw.DisplayName, raw.DisplayNameCamel, raw.Label, raw.Name),
+		DisplayName:    displayName,
 		SourceID:       SourceKindProviderLiveID(providerID),
 		SourceKind:     SourceKindProviderLive,
 		Priority:       PriorityProviderLive,
@@ -289,6 +300,25 @@ func parseJSONFloat(raw json.RawMessage) (float64, bool) {
 		return 0, false
 	}
 	return parsed, true
+}
+
+func normalizeLiveModelID(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(trimmed, "models/"); ok {
+		return strings.TrimSpace(rest)
+	}
+	// Strip Vertex AI publisher resource prefixes while preserving provider/model IDs
+	// such as OpenRouter's "google/gemini-2.5-pro" or "anthropic/claude-sonnet-4-6".
+	if idx := strings.Index(trimmed, "publishers/"); idx >= 0 && (idx == 0 || trimmed[idx-1] == '/') {
+		afterPublishers := trimmed[idx+len("publishers/"):]
+		if _, afterModels, ok := strings.Cut(afterPublishers, "/models/"); ok {
+			return strings.TrimSpace(afterModels)
+		}
+	}
+	return trimmed
 }
 
 func firstNonBlank(values ...string) string {

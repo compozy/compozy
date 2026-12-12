@@ -58,15 +58,21 @@ func (s *LiveProviderSource) discoveryEnv(
 			return nil, fmt.Errorf("model catalog: apply pi discovery home policy for %q: %w", s.providerID, err)
 		}
 	}
-	if provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeBoundSecret {
-		return env, nil
+	env = providerenv.ApplyVertexEnv(s.providerID, provider, env)
+	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret {
+		for _, slot := range provider.EffectiveCredentialSlots() {
+			next, err := s.injectProviderSecret(ctx, env, slot)
+			if err != nil {
+				return nil, err
+			}
+			env = next
+		}
 	}
-	for _, slot := range provider.EffectiveCredentialSlots() {
-		next, err := s.injectProviderSecret(ctx, env, slot)
+	if vertexSlot, ok := provider.VertexCredentialSlot(); ok {
+		env, err = s.injectProviderSecret(ctx, env, vertexSlot)
 		if err != nil {
 			return nil, err
 		}
-		env = next
 	}
 	return env, nil
 }
@@ -93,6 +99,7 @@ func (s *LiveProviderSource) injectProviderSecret(
 
 func (s *LiveProviderSource) listHTTP(
 	ctx context.Context,
+	provider compozyconfig.ProviderConfig,
 	endpoint string,
 	env []string,
 	timeout time.Duration,
@@ -105,7 +112,7 @@ func (s *LiveProviderSource) listHTTP(
 	for key, value := range s.adapter.headers {
 		req.Header.Set(key, value)
 	}
-	if err := s.applyRequestAuth(req, env); err != nil {
+	if err := s.applyRequestAuth(req, provider, env); err != nil {
 		return nil, err
 	}
 	client := s.httpClient
@@ -147,8 +154,8 @@ func (s *LiveProviderSource) listHTTP(
 }
 
 // requireRequestCredential fails permanently when an auth-required endpoint has no credential.
-func (s *LiveProviderSource) requireRequestCredential(env []string) error {
-	if s.adapter.authRequired && firstEnvValue(env, s.adapter.credentialEnvKeys...) == "" {
+func (s *LiveProviderSource) requireRequestCredential(provider compozyconfig.ProviderConfig, env []string) error {
+	if s.adapter.authRequired && firstEnvValue(env, s.credentialEnvKeys(provider)...) == "" {
 		return permanentSourceFailure(fmt.Errorf(
 			"model catalog: provider %q live discovery requires a bound_secret credential",
 			s.providerID,
@@ -157,11 +164,15 @@ func (s *LiveProviderSource) requireRequestCredential(env []string) error {
 	return nil
 }
 
-func (s *LiveProviderSource) applyRequestAuth(req *http.Request, env []string) error {
-	if err := s.requireRequestCredential(env); err != nil {
+func (s *LiveProviderSource) applyRequestAuth(
+	req *http.Request,
+	provider compozyconfig.ProviderConfig,
+	env []string,
+) error {
+	if err := s.requireRequestCredential(provider, env); err != nil {
 		return err
 	}
-	credential := firstEnvValue(env, s.adapter.credentialEnvKeys...)
+	credential := firstEnvValue(env, s.credentialEnvKeys(provider)...)
 	if credential == "" {
 		return nil
 	}
