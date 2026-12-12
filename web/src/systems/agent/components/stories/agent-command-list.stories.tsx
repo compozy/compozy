@@ -7,7 +7,7 @@ import { CenteredSurface } from "@/storybook/story-layout";
 import { agentFixtures } from "@/systems/agent/mocks";
 
 import { AgentCommandList } from "../agent-command-list";
-import { withStoryAgentCategories } from "./agent-command-select.stories";
+import { withStoryAgentCategories } from "./agent-command-fixtures";
 
 const categorizedAgents = withStoryAgentCategories(agentFixtures);
 
