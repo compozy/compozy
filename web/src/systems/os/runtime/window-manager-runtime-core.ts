@@ -190,7 +190,7 @@ export abstract class WindowManagerRuntimeCore {
   private resetBinding(binding: WindowManagerRuntimeBinding | null): void {
     this.snapshotRefresher.reset();
     this.focusTurns.reset();
-    this.navigationEvents.reset();
+    this.navigationEvents.unbind();
     this.binding = binding;
     this.client = null;
     this.clientAttachmentToken = null;
@@ -447,6 +447,7 @@ export abstract class WindowManagerRuntimeCore {
       deadline
     )
       .then(result => {
+        this.navigationEvents.completed(binding, command.commandId, result);
         this.projectionDeferred = true;
         try {
           this.queryClient.setQueryData<WindowManagerSnapshot>(
@@ -466,8 +467,8 @@ export abstract class WindowManagerRuntimeCore {
       })
       .catch(error => {
         clearSwitchTransition(command, binding);
-        if (command.commandId === "window.navigate" && this.binding === binding) {
-          this.navigationEvents.failed(command, revision, error);
+        if (command.commandId === "window.navigate") {
+          this.navigationEvents.failed(binding, command, snapshot, error);
         }
         reportCommandRefused(requestId, error, revision, binding);
         if (windowManagerStore.getSnapshot().context.commandState.status === "conflict") {

@@ -8,6 +8,7 @@
 // Owning layer: the Query cache → runtime projection and runtime → command boundaries.
 import { createDeferred, createEventRecorder } from "@/test/event-recorder";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { createMemoryHistory, defaultStringifySearch } from "@tanstack/react-router";
 import { act, renderHook } from "@testing-library/react";
 import { useAtom } from "@xstate/store-react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -20,6 +21,7 @@ import {
 import type { WindowCloseGuard } from "../../lib/window-close-targets";
 import { composeCloseGuards, UnsavedWindowClose } from "../../lib/unsaved-window-close";
 import type { OsWindowRoute } from "../../lib/os-types";
+import { RouterEntryBridge } from "../../lib/router-entry-bridge";
 import { RoutingCoordinator } from "../../lib/routing-coordinator";
 import { reconcileWindowManagerSnapshot, windowManagerKeys } from "../../lib/window-manager-query";
 import type { WindowManagerSettingsSection } from "../../lib/window-manager-settings-section";
@@ -1621,8 +1623,8 @@ describe("WindowManagerRuntime", () => {
 
     function boardRuntime(initialKey = "a") {
       const queryClient = new QueryClient();
-      const snapshotKey = windowManagerKeys.snapshot(binding.workspaceId, binding.profileId);
-      const publishSnapshot = (snapshot: WindowManagerSnapshot) => {
+      const publishSnapshot = (snapshot: WindowManagerSnapshot, scope = binding) => {
+        const snapshotKey = windowManagerKeys.snapshot(scope.workspaceId, scope.profileId);
         queryClient.setQueryData<WindowManagerSnapshot>(snapshotKey, current =>
           reconcileWindowManagerSnapshot(current, snapshot)
         );
@@ -1640,7 +1642,20 @@ describe("WindowManagerRuntime", () => {
       });
       const close = (key: string) =>
         runtime.navigateWindow(id, card(key, false), "replace", "confirmed");
-      return { runtime, send, close, publishSnapshot };
+      const rebind = (scope: typeof binding) => {
+        runtime.unbind();
+        publishSnapshot(
+          { ...answer(7, initialKey).snapshot, workspaceId: scope.workspaceId },
+          scope
+        );
+        queryClient.setQueryData(
+          windowManagerKeys.config(scope.workspaceId, scope.clientId, scope.profileId),
+          SETTINGS_SECTION
+        );
+        runtime.bind(scope);
+        runtime.setClient({ ...client, ...scope });
+      };
+      return { runtime, send, close, publishSnapshot, rebind };
     }
 
     function navigationEvent(revision: number): WindowManagerEvent {
@@ -1668,6 +1683,26 @@ describe("WindowManagerRuntime", () => {
           route: card("a", false),
         });
       return { ...board, coordinator, router, closeDrawer };
+    }
+
+    function backToBoard(runtime: WindowManagerRuntime, key: string) {
+      const href = (route: OsWindowRoute) => route.pathname + defaultStringifySearch(route.search);
+      const open = href(card(key));
+      const closed = href(card(key, false));
+      const history = createMemoryHistory({ initialEntries: ["/vault", open, "/settings"] });
+      history.back({ ignoreBlocker: true });
+      expect(history.location.href).toBe(open);
+      const coordinator = new RoutingCoordinator(
+        runtime,
+        new RouterEntryBridge(history, href).port
+      );
+      coordinator.completeHydration();
+      const closing = coordinator.userRetarget(id, {
+        app: "session",
+        instanceKey: key,
+        route: card(key, false),
+      });
+      return { coordinator, closing, history, open, closed };
     }
 
     it.each(["event first", "snapshot first", "tab flush"] as const)(
@@ -1783,6 +1818,232 @@ describe("WindowManagerRuntime", () => {
         await expect(closing).resolves.toBe(false);
         expect(router.navigate).not.toHaveBeenCalled();
         expect(router.replace).toHaveBeenCalledExactlyOnceWith(card("a", false));
+      }
+    );
+
+    it.each(["before leaving", "while away", "after returning"] as const)(
+      "Should preserve Forward on returning to a board if the first close lost its reply %s",
+      async when => {
+        const { runtime, send, close, publishSnapshot, rebind } = boardRuntime();
+        const first = createDeferred<CommandAnswer>();
+        const second = createDeferred<CommandAnswer>();
+        send.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        const earlier = close("a");
+        await flushCommandQueue();
+        const loseReply = async () => {
+          first.reject(new Error("Response lost after admission"));
+          await expect(earlier.completion).resolves.toBe(false);
+        };
+        if (when === "before leaving") await loseReply();
+        rebind({ ...binding, workspaceId: "workspace:away" });
+        if (when === "while away") await loseReply();
+        rebind(binding);
+        const { coordinator, closing, history, open, closed } = backToBoard(runtime, "a");
+        if (when === "after returning") {
+          // A workspace round trip does not start a second command queue.
+          await flushCommandQueue();
+          expect(send).toHaveBeenCalledOnce();
+          await loseReply();
+        }
+        await flushCommandQueue();
+        expect(send.mock.calls.map(call => [call[0], call[3]])).toEqual([
+          [binding.workspaceId, 7],
+          [binding.workspaceId, 7],
+        ]);
+
+        const committed = answer(8, "a", false).snapshot;
+        runtime.navigationEvents.receive(binding, navigationEvent(8));
+        publishSnapshot(committed);
+        coordinator.reportAuthoritativeState();
+        expect(history.location.href).toBe(open);
+        vi.mocked(fetchWindowManagerSnapshot).mockResolvedValueOnce(committed);
+        second.reject(conflictAt(8));
+        await expect(closing).resolves.toBe(false);
+        expect(history.location.href).toBe(closed);
+        history.forward({ ignoreBlocker: true });
+        expect(history.location.href).toBe("/settings");
+        history.back({ ignoreBlocker: true });
+        expect(history.location.href).toBe(closed);
+        history.back({ ignoreBlocker: true });
+        expect(history.location.href).toBe("/vault");
+      }
+    );
+
+    it.each(["close A", "retarget to closed B"] as const)(
+      "Should allow early Back on B after its applied retarget rules out a lost %s",
+      async prior => {
+        const { runtime, send, close, publishSnapshot } = boardRuntime();
+        send
+          .mockRejectedValueOnce(new Error("Lost response"))
+          .mockResolvedValueOnce(answer(8, "b"));
+        const lost =
+          prior === "close A" ? close("a") : runtime.retargetWindow(id, "b", card("b", false));
+        await expect(lost.completion).resolves.toBe(false);
+        const switched = runtime.retargetWindow(id, "b", card("b"));
+        await expect(switched.completion).resolves.toBe(true);
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const { closing, history, open, closed } = backToBoard(runtime, "b");
+        await waitForCommand(1);
+        expect(send.mock.calls[2]?.[3]).toBe(8);
+        const reply = answer(9, "b", false);
+        runtime.navigationEvents.receive(binding, navigationEvent(9));
+        publishSnapshot(reply.snapshot);
+        expect(history.location.href).toBe(closed);
+        history.back({ ignoreBlocker: true });
+        expect(history.location.href).toBe(open);
+        answers[0]!(reply);
+        await expect(closing).resolves.toBe(true);
+        expect(history.location.href).toBe(open);
+        history.forward({ ignoreBlocker: true });
+        expect(history.location.href).toBe(closed);
+      }
+    );
+
+    it.each(["workspace", "profile", "client", "route", "instance"] as const)(
+      "Should allow early Back when a lost navigate targeted a different %s",
+      async difference => {
+        const { runtime, send, publishSnapshot, rebind } = boardRuntime();
+        send.mockRejectedValueOnce(new Error("Lost response"));
+        const target = card("a", false);
+        if (difference === "route") target.search = { workspace: "w" };
+        const lost =
+          difference === "instance"
+            ? runtime.retargetWindow(id, "other", target)
+            : runtime.navigateWindow(id, target);
+        await expect(lost.completion).resolves.toBe(false);
+        const scope = { ...binding };
+        if (difference === "workspace") scope.workspaceId = "workspace:other";
+        if (difference === "profile") scope.profileId = "different";
+        if (difference === "client") scope.clientId = "client:other";
+        if (difference !== "route" && difference !== "instance") rebind(scope);
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const { closing, history, closed } = backToBoard(runtime, "a");
+        await waitForCommand(1);
+        const reply = answer(8, "a", false);
+        reply.snapshot.workspaceId = scope.workspaceId;
+        const event = navigationEvent(8);
+        event.workspaceId = scope.workspaceId;
+        event.actor.id = scope.clientId;
+        runtime.navigationEvents.receive(scope, event);
+        publishSnapshot(reply.snapshot, scope);
+        expect(history.location.href).toBe(closed);
+        answers[0]!(reply);
+        await expect(closing).resolves.toBe(true);
+      }
+    );
+
+    it.each(["tab flush", "focus reply", "other profile commit", "lost pop"] as const)(
+      "Should retain a possible predecessor after a %s",
+      async evidence => {
+        const { runtime, send, close, publishSnapshot, rebind } = boardRuntime();
+        send.mockRejectedValueOnce(new Error("Lost response"));
+        if (evidence === "lost pop") {
+          const snapshot = answer(8, "a").snapshot;
+          publishSnapshot({
+            ...snapshot,
+            windows: { [id]: { ...snapshot.windows[id], navStack: [card("a", false)] } },
+          });
+          await expect(runtime.popWindowRoute(id).completion).resolves.toBe(false);
+        } else await expect(close("a").completion).resolves.toBe(false);
+        if (evidence === "other profile commit") {
+          rebind({ ...binding, profileId: "other" });
+          send.mockResolvedValueOnce(answer(8, "b"));
+          await expect(runtime.retargetWindow(id, "b", card("b")).completion).resolves.toBe(true);
+          rebind(binding);
+        } else if (evidence === "focus reply") {
+          // Presentation can return the coalescer's revision without writing it.
+          send.mockResolvedValueOnce({
+            ...answer(8, "a"),
+            changes: { ...EMPTY_CHANGES, clientIds: [binding.clientId] },
+            client,
+          });
+          await expect(runtime.focusWindow(id).completion).resolves.toBe(true);
+        }
+        const second = createDeferred<CommandAnswer>();
+        send.mockReturnValueOnce(second.promise);
+        const { history, open, closing } = backToBoard(runtime, "a");
+        await flushCommandQueue();
+        if (evidence === "tab flush") {
+          runtime.navigationEvents.receive(binding, {
+            ...navigationEvent(8),
+            commandId: "window.tab.activate",
+            actor: { kind: "system", id: "active_coalescer" },
+            origin: "active_coalescer",
+          });
+        }
+        const revision = evidence === "other profile commit" ? 8 : 9;
+        const committed = answer(revision, "a", false).snapshot;
+        runtime.navigationEvents.receive(binding, navigationEvent(revision));
+        publishSnapshot(committed);
+        expect(history.location.href).toBe(open);
+        vi.mocked(fetchWindowManagerSnapshot).mockResolvedValueOnce(committed);
+        second.reject(conflictAt(revision));
+        await expect(closing).resolves.toBe(false);
+        history.forward({ ignoreBlocker: true });
+        expect(history.location.href).toBe("/settings");
+      }
+    );
+
+    it.each(["before dispatch", "after dispatch"] as const)(
+      "Should evaluate the prior mutation timeout at dispatch when it expires %s",
+      async when => {
+        vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        const { runtime, send, close, publishSnapshot } = boardRuntime();
+        send.mockRejectedValueOnce(new Error("Connection lost"));
+        await expect(close("a").completion).resolves.toBe(false);
+        const expired = when === "before dispatch";
+        vi.advanceTimersByTime(expired ? 30_001 : 29_999);
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const { closing, history, open, closed } = backToBoard(runtime, "a");
+        await waitForCommand(1);
+        vi.advanceTimersByTime(2);
+        const reply = answer(8, "a", false);
+        runtime.navigationEvents.receive(binding, navigationEvent(8));
+        publishSnapshot(reply.snapshot);
+        expect(history.location.href).toBe(expired ? closed : open);
+        answers[0]!(reply);
+        await expect(closing).resolves.toBe(true);
+        expect(history.location.href).toBe(closed);
+      }
+    );
+
+    it.each(["repeated", "distinct", "other profile", "newer commit"] as const)(
+      "Should protect history after a burst of lost navigations (%s)",
+      async burst => {
+        const { runtime, send, publishSnapshot, rebind } = boardRuntime();
+        send.mockRejectedValue(new Error("Response lost"));
+        // Exceed the retained destination limit. Repeating one unrelated request
+        // must not suppress the close. Evicting a possible close must not prove it.
+        const failed = Array.from({ length: 65 }, (_, index) => {
+          const target = card("a", false);
+          if (burst === "repeated" || index > 0) {
+            target.search = { workspace: burst === "repeated" ? "w" : String(index) };
+          }
+          return runtime.navigateWindow(id, target, "replace", "confirmed").completion;
+        });
+        expect(await Promise.all(failed)).toEqual(Array(65).fill(false));
+        expect(send).toHaveBeenCalledTimes(65);
+        const scope = burst === "other profile" ? { ...binding, profileId: "other" } : binding;
+        if (burst === "other profile") rebind(scope);
+        const switched = burst === "newer commit";
+        if (switched) {
+          send.mockResolvedValueOnce(answer(8, "b"));
+          await expect(runtime.retargetWindow(id, "b", card("b")).completion).resolves.toBe(true);
+        }
+        const { answers, waitForCommand } = deferCommandAnswers();
+        const key = switched ? "b" : "a";
+        const { closing, history, open, closed } = backToBoard(runtime, key);
+        await waitForCommand(1);
+        const reply = answer(switched ? 9 : 8, key, false);
+        runtime.navigationEvents.receive(scope, navigationEvent(reply.snapshot.revision));
+        publishSnapshot(reply.snapshot, scope);
+        expect(history.location.href).toBe(burst === "distinct" ? open : closed);
+        answers[0]!(reply);
+        await expect(closing).resolves.toBe(true);
+        expect(history.location.href).toBe(closed);
       }
     );
 

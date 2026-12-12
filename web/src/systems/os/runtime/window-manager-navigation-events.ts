@@ -1,8 +1,10 @@
 import { WindowManagerApiError } from "../adapters/window-manager-api";
 import type { OsWindowRoute, WindowManagerCommandOutcome } from "../lib/os-types";
-import { sameOsWindowRoute } from "../lib/window-manager-route";
+import { sameJsonValue, sameOsWindowRoute } from "../lib/window-manager-route";
 import type {
+  WindowManagerCommandId,
   WindowManagerCommandInput,
+  WindowManagerCommandResult,
   WindowManagerEvent,
   WindowManagerSnapshot,
 } from "../lib/window-manager-types";
@@ -11,10 +13,45 @@ import {
   windowManagerStore,
 } from "../stores/window-manager-store";
 import type { WindowManagerRuntimeBinding } from "./window-manager-runtime-core";
-import { randomWindowManagerId, sameRuntimeBinding } from "./window-manager-runtime-helpers";
+import {
+  commandClockNow,
+  randomWindowManagerId,
+  sameRuntimeBinding,
+} from "./window-manager-runtime-helpers";
 
-interface Observation {
+// The daemon may finish an admitted mutation after the browser loses its response
+// (window_manager_handlers.go, windowManagerCommandTimeout).
+const MUTATION_TIMEOUT_MS = 30_000;
+const MAX_LOST_NAVIGATIONS = 64;
+
+interface Destination {
   windowId: string;
+  instanceKey: string | null | undefined;
+  route: unknown;
+}
+
+interface LostNavigation extends Destination {
+  binding: WindowManagerRuntimeBinding;
+  revision: number;
+  expires: number;
+}
+
+// Under exceptional pressure retain the constraints shared by all evicted
+// records. Dropping a destination must never be evidence for a local push.
+interface Overflow {
+  binding?: WindowManagerRuntimeBinding;
+  windowId?: string;
+  revision: number;
+  expires: number;
+}
+
+function sameDestination(a: Destination, b: Destination): boolean {
+  return (
+    a.windowId === b.windowId && a.instanceKey === b.instanceKey && sameJsonValue(a.route, b.route)
+  );
+}
+
+interface Observation extends Destination {
   notify: () => void;
   flushed: boolean;
   event?: WindowManagerEvent;
@@ -25,27 +62,126 @@ export class WindowNavigationEvents {
   // Keep queue identity off the transport input, even when two gestures have identical payloads.
   private readonly requests = new WeakMap<WindowManagerCommandInput, string>();
   private readonly watching = new Map<string, Observation>();
-  private readonly uncertainThrough = new Map<string, number>();
+  private lost: LostNavigation[] = [];
+  private overflow?: Overflow;
 
   requestId(command: WindowManagerCommandInput): string | undefined {
-    return this.requests.get(command);
+    const id = this.requests.get(command);
+    // The queue runs one command at a time, across rebinds too. Keep ambiguity
+    // fixed while a confirmed command is in flight, even if its event is late.
+    if (id && (this.lost.length || this.overflow)) this.expire(commandClockNow());
+    return id;
+  }
+
+  unbind(): void {
+    this.watching.clear();
   }
 
   reset(): void {
-    this.watching.clear();
-    this.uncertainThrough.clear();
+    this.unbind();
+    this.lost = [];
+    this.overflow = undefined;
   }
 
-  // A lost reply can leave a mutation running on the daemon. Its event has a client ID,
-  // but no request nonce. The command can advance once, plus one pending tab flush.
-  failed(command: WindowManagerCommandInput, revision: number, error: unknown): void {
+  private expire(now: number): void {
+    this.lost = this.lost.filter(item => now < item.expires);
+    if (this.overflow && now >= this.overflow.expires) this.overflow = undefined;
+  }
+
+  // A focus or desktop switch can return the current layout without committing
+  // it. Any applied durable command proves its revision was not a pending tab flush.
+  completed(
+    binding: WindowManagerRuntimeBinding,
+    kind: WindowManagerCommandId,
+    result: WindowManagerCommandResult
+  ): void {
+    if (
+      (!this.lost.length && !this.overflow) ||
+      !result.applied ||
+      result.snapshot.workspaceId !== binding.workspaceId ||
+      kind === "window.focus" ||
+      kind === "desktop.switch"
+    )
+      return;
+    const superseded = (item: LostNavigation | Overflow) =>
+      item.binding &&
+      sameRuntimeBinding(item.binding, binding) &&
+      item.revision < result.snapshot.revision;
+    this.lost = this.lost.filter(item => !superseded(item));
+    if (this.overflow && superseded(this.overflow)) this.overflow = undefined;
+  }
+
+  failed(
+    binding: WindowManagerRuntimeBinding,
+    command: WindowManagerCommandInput,
+    snapshot: WindowManagerSnapshot,
+    error: unknown
+  ): void {
     if (error instanceof WindowManagerApiError && error.status >= 400 && error.status < 500) return;
-    const id = command.payload.window_id;
-    if (typeof id !== "string") return;
-    for (const [key, limit] of this.uncertainThrough) {
-      if (limit <= revision) this.uncertainThrough.delete(key);
+    const { window_id: windowId, instance_key: key, mode, route } = command.payload;
+    if (typeof windowId !== "string") return;
+    const win = snapshot.windows[windowId];
+    const destination = mode === "pop" ? win?.navStack.at(-1) : route;
+    if (!win || !destination) return;
+    const now = commandClockNow();
+    this.expire(now);
+    const prior: LostNavigation = {
+      binding,
+      windowId,
+      revision: command.expectedRevision ?? snapshot.revision,
+      instanceKey: typeof key !== "string" ? win.instanceKey : key.trim() === "" ? null : key,
+      route: destination,
+      expires: now + MUTATION_TIMEOUT_MS,
+    };
+    this.lost = this.lost.filter(
+      item =>
+        !(
+          item.revision === prior.revision &&
+          sameRuntimeBinding(item.binding, binding) &&
+          sameDestination(item, prior)
+        )
+    );
+    if (this.lost.length === MAX_LOST_NAVIGATIONS) {
+      const evicted = this.lost.shift();
+      if (evicted) this.compact(evicted);
     }
-    this.uncertainThrough.set(id, revision + 2);
+    this.lost.push(prior);
+  }
+
+  private compact({ binding, windowId, revision, expires }: LostNavigation): void {
+    const group = this.overflow;
+    if (!group) {
+      this.overflow = { binding, windowId, revision, expires };
+      return;
+    }
+    if (group.binding && !sameRuntimeBinding(group.binding, binding)) delete group.binding;
+    if (group.windowId !== windowId) delete group.windowId;
+    group.revision = Math.max(group.revision, revision);
+    group.expires = expires;
+  }
+
+  private ambiguous(
+    binding: WindowManagerRuntimeBinding,
+    target: Observation,
+    revision: number
+  ): boolean {
+    // Web navigate has no rebase guard. R can produce R+1 or, with an
+    // active_coalescer flush under the same workspace lock, R+2.
+    const group = this.overflow;
+    if (
+      group &&
+      revision <= group.revision + 2 &&
+      (!group.binding || sameRuntimeBinding(group.binding, binding)) &&
+      (!group.windowId || group.windowId === target.windowId)
+    )
+      return true;
+    return this.lost.some(
+      item =>
+        revision > item.revision &&
+        revision <= item.revision + 2 &&
+        sameRuntimeBinding(item.binding, binding) &&
+        sameDestination(item, target)
+    );
   }
 
   observe(
@@ -58,7 +194,7 @@ export class WindowNavigationEvents {
     const requestId = randomWindowManagerId("wm-command");
     this.requests.set(command, requestId);
     return notify => {
-      const observation: Observation = { windowId, notify, flushed: false };
+      const observation: Observation = { windowId, instanceKey, route, notify, flushed: false };
       this.watching.set(requestId, observation);
       return {
         visible: applied => {
@@ -118,8 +254,8 @@ export class WindowNavigationEvents {
       event.actor.kind !== "web" ||
       event.actor.id !== binding.clientId ||
       event.revision !== next + Number(observation.flushed) ||
-      event.revision <= (this.uncertainThrough.get(observation.windowId) ?? -1) ||
-      !event.changes.windowIds.includes(observation.windowId)
+      !event.changes.windowIds.includes(observation.windowId) ||
+      this.ambiguous(binding, observation, event.revision)
     )
       return;
     observation.event = event;
