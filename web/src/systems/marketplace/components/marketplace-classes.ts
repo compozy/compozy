@@ -11,7 +11,7 @@ export const MARKETPLACE_ENTRY_CARD_CLASS =
 
 /** Reserve room for the Installed identity before fitting the actual controls alongside it. */
 export const MARKETPLACE_ENTRY_IDENTITY_CLASS =
-  "grid min-w-0 grow basis-0 grid-cols-[var(--size-provider-logo-well)_minmax(0,1fr)] items-center gap-3 @max-lg/installed:basis-full @min-lg/installed:basis-72";
+  "grid min-w-0 grow basis-0 @max-2xs/entry:basis-full grid-cols-[var(--size-provider-logo-well)_minmax(0,1fr)] items-center gap-3 @max-lg/installed:basis-full @min-lg/installed:basis-72";
 
 export const MARKETPLACE_ENTRY_TRAIL_CLASS =
   "ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 @max-lg/entry:has-[>:nth-child(2)]:basis-full";

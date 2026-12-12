@@ -51,18 +51,18 @@ export function ExtensionLogPanel({
       className={cn(!bare && "overflow-hidden rounded-lg bg-sunken")}
       data-testid="extension-logs-panel"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-line-soft px-4 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line-soft px-4 py-2.5">
         <span
           className="flex min-w-0 items-center gap-2"
           data-testid="extension-logs-status"
           role="status"
         >
           {logs.status === "connecting" ? <Spinner aria-hidden="true" className="size-3" /> : null}
-          <span className="truncate text-eyebrow text-muted-foreground">
+          <span className="text-pretty text-eyebrow text-muted-foreground">
             {STATUS_TEXT[logs.status]}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-2">
+        <span className="ms-auto flex shrink-0 items-center gap-2">
           <Eyebrow className="text-muted-foreground" id={followLabelId}>
             Follow
           </Eyebrow>
@@ -111,7 +111,7 @@ function ExtensionLogBody({ logs }: { logs: ExtensionLogsModel }) {
     return (
       <div className="space-y-2 px-4 py-3">
         <p className="text-small-body font-medium text-destructive">Logs could not be loaded</p>
-        <p className="text-eyebrow text-muted-foreground">{logs.error.message}</p>
+        <p className="text-eyebrow wrap-anywhere text-muted-foreground">{logs.error.message}</p>
         <Button onClick={logs.refetch} size="sm" type="button" variant="secondary">
           Retry logs
         </Button>
@@ -132,13 +132,16 @@ function ExtensionLogBody({ logs }: { logs: ExtensionLogsModel }) {
       data-testid="extension-logs-lines"
     >
       {logs.entries.map(entry => (
-        <li className="grid gap-1 px-4 py-2" key={`${entry.stream_epoch}:${entry.sequence}`}>
+        <li
+          className="grid grid-cols-1 gap-1 px-4 py-2"
+          key={`${entry.stream_epoch}:${entry.sequence}`}
+        >
           <span className="flex items-center gap-2 font-mono text-mono-id text-muted-foreground tabular-nums">
             <span>{formatLogClock(entry.timestamp)}</span>
             <span aria-hidden="true">·</span>
             <span>{entry.sequence}</span>
           </span>
-          <span className="break-words font-mono text-eyebrow text-fg">{entry.message}</span>
+          <span className="wrap-anywhere font-mono text-eyebrow text-fg">{entry.message}</span>
         </li>
       ))}
     </ol>

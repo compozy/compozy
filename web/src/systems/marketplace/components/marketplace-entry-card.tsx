@@ -76,7 +76,7 @@ function MarketplaceEntryLink({
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           <CatalogCard.Title
             className={cn(
-              "max-w-full underline-offset-2",
+              "max-w-full whitespace-normal wrap-anywhere underline-offset-2",
               !pending && "group-hover/entry-link:underline"
             )}
             title={name}

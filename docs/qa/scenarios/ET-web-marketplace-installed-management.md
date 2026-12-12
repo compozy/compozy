@@ -141,3 +141,6 @@ to check that the controls return alongside the identity.
 
 Repeat the narrow case in right-to-left mode. The controls sit at the inline end of the row and
 the On or Off label stays next to its switch.
+
+With updates available, narrow the window and check that every update summary is readable and
+Update all remains accessible. Inspect dormant profiles and the expanded placement matrix.

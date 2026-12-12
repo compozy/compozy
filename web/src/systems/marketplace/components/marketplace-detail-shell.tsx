@@ -26,7 +26,7 @@ interface MarketplaceDetailColumnsProps {
 
 function MarketplaceDetailColumns({ main, rail }: MarketplaceDetailColumnsProps) {
   return (
-    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
+    <div className="grid grid-cols-1 items-start gap-5 @4xl/market-detail:gap-8 @4xl/market-detail:grid-cols-[minmax(0,1fr)_var(--width-detail-inspector-inline)]">
       <main className="flex min-w-0 flex-col gap-5.5">{main}</main>
       <aside className="flex min-w-0 flex-col gap-3">{rail}</aside>
     </div>
@@ -60,7 +60,7 @@ function MarketplaceDetailSection({
     >
       <CollapsibleTrigger
         className={cn(
-          "group/detail-section flex w-full items-center gap-2 pb-2.5 text-left",
+          "group/detail-section flex w-full items-center gap-2 pb-2.5 text-start",
           "rounded-sm focus-visible:shadow-focus-ring focus-visible:outline-none"
         )}
         type="button"
@@ -68,14 +68,14 @@ function MarketplaceDetailSection({
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <Eyebrow className="text-subtle">{title}</Eyebrow>
         {summary !== undefined && summary !== null ? (
-          <span className="min-w-0 truncate text-eyebrow text-faint">{summary}</span>
+          <span className="min-w-0 wrap-anywhere text-eyebrow text-subtle">{summary}</span>
         ) : null}
         <span aria-hidden="true" className="flex-1" />
         <ChevronDown
           aria-hidden="true"
           className={cn(
             "size-3.5 shrink-0 -rotate-90 text-faint",
-            "transition-transform duration-base group-data-panel-open/detail-section:rotate-0"
+            "app-motion-safe:transition-transform duration-base group-data-panel-open/detail-section:rotate-0"
           )}
         />
       </CollapsibleTrigger>
@@ -114,7 +114,7 @@ function MarketplaceDetailRailCard({
     >
       <CollapsibleTrigger
         className={cn(
-          "group/detail-rail flex w-full items-center gap-2 px-3.5 py-2.5 text-left",
+          "group/detail-rail flex w-full items-center gap-2 px-3.5 py-2.5 text-start",
           "transition-colors duration-base hover:bg-surface-2",
           "focus-visible:shadow-focus-inset focus-visible:outline-none"
         )}
@@ -122,14 +122,14 @@ function MarketplaceDetailRailCard({
       >
         <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <span className="shrink-0 text-item-title font-medium text-fg">{title}</span>
-        <span className="min-w-0 flex-1 truncate text-right text-eyebrow text-faint">
+        <span className="min-w-0 flex-1 wrap-anywhere text-end text-eyebrow text-subtle">
           {summary}
         </span>
         <ChevronDown
           aria-hidden="true"
           className={cn(
             "size-3 shrink-0 -rotate-90 text-faint",
-            "transition-transform duration-base group-data-panel-open/detail-rail:rotate-0"
+            "app-motion-safe:transition-transform duration-base group-data-panel-open/detail-rail:rotate-0"
           )}
         />
       </CollapsibleTrigger>
@@ -204,7 +204,11 @@ function MarketplaceDetailRailCardSkeleton({
 
 /** Quiet explanatory note inside a rail card body. */
 function MarketplaceDetailRailNote({ children }: { children: ReactNode }) {
-  return <p className="px-3.5 pt-1.5 pb-1 text-eyebrow leading-relaxed text-faint">{children}</p>;
+  return (
+    <p className="px-3.5 pt-1.5 pb-1 text-eyebrow leading-relaxed wrap-anywhere text-muted-foreground">
+      {children}
+    </p>
+  );
 }
 
 /** Rail property row linking to the entry's repository as an owner/repo slug. */
@@ -214,7 +218,7 @@ function MarketplaceRepositoryRow({ repository }: { repository: string | undefin
   return (
     <PropertyRow label="Repository" valueTitle={url}>
       <a
-        className="min-w-0 truncate font-mono text-eyebrow text-muted-foreground transition-colors duration-base hover:text-fg"
+        className="min-w-0 whitespace-normal wrap-anywhere font-mono text-eyebrow text-muted-foreground transition-colors duration-base hover:text-fg focus-visible:underline"
         href={url}
         rel="noreferrer"
         target="_blank"

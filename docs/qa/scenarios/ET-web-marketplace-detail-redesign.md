@@ -61,3 +61,7 @@ and refs must not appear in error metadata. UI recovery remains pending until UT
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+Tile Marketplace beside another window on a wide desktop. Check the loading and loaded header
+and rail at 360px and 1024px of pane width. The properties move below the main content when
+narrow. Tab to external links and expand sections with reduced motion enabled.

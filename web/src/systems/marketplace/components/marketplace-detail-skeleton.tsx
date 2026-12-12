@@ -26,20 +26,23 @@ export function MarketplaceDetailSkeleton() {
       data-testid="marketplace-detail-loading"
     >
       <SkeletonRegion
-        className={cn(PAGE_CONTENT_GUTTER, "flex flex-col pt-6 pb-20")}
+        className={cn(
+          PAGE_CONTENT_GUTTER,
+          "@container/market-detail flex min-w-0 flex-col pt-6 pb-20"
+        )}
         label="Loading marketplace entry"
       >
         <header
           aria-hidden="true"
-          className="mb-6 flex items-start gap-3.5 border-b border-line pb-5"
+          className="mb-6 flex min-w-0 items-start gap-3.5 @max-sm/market-detail:flex-col border-b border-line pb-5"
         >
           <Skeleton className="size-14 shrink-0 rounded-lg" />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 @max-sm/market-detail:w-full">
             <div className="text-detail-h1">
-              <SkeletonText className="w-56" />
+              <SkeletonText className="w-56 max-w-full" />
             </div>
             <div className="mt-1.5 text-form-label">
-              <SkeletonText className="w-72" />
+              <SkeletonText className="w-72 max-w-full" />
             </div>
             <div className="mt-2.5 max-w-prose text-small-body leading-relaxed">
               <SkeletonText lines={2} />

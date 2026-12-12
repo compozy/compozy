@@ -144,3 +144,7 @@ with an author or an unverified label. The label must stay visible without cover
 action. Tab to the detail link, then the row action. The logo, name and description share one
 detail link. While Add is pending, tapping the logo must leave the catalog open. After it settles,
 open the details from the description and go back. Confirm the search and highlights survive.
+
+In a split window, check the full installed shelf with updates, category counts and View all links.
+At 320px, the update text can move below the count and each card still shows its title and action.
+Open a category and widen the pane to check card columns and action alignment.
