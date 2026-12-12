@@ -87,10 +87,10 @@ func (g *SessionRepo) SessionCatalogRelations(
 func (g *SessionRepo) catalogChildrenPossible(
 	ctx context.Context, ids []string,
 ) (possible bool, pageIDsJSON string, err error) {
-	const edges = ` WHERE EXISTS (SELECT 1 FROM sessions INDEXED BY idx_sessions_parent WHERE parent_session_id = requested)
+	const edges = `EXISTS (SELECT 1 FROM sessions INDEXED BY idx_sessions_parent WHERE parent_session_id = requested)
  OR EXISTS (SELECT 1 FROM session_replacements WHERE child_session_id = requested) LIMIT 1`
-	const scalarProbe = "SELECT 1 FROM (SELECT ? AS requested)" + edges
-	const pageProbe = "SELECT 1 FROM (SELECT value AS requested FROM json_each(?))" + edges
+	const scalarProbe = "SELECT 1 FROM (SELECT ? AS requested) WHERE " + edges
+	const pageProbe = "SELECT 1 FROM (SELECT value AS requested FROM json_each(?)) WHERE " + edges
 	statement, arg := scalarProbe, ids[0]
 	if len(ids) > 1 {
 		encoded, err := json.Marshal(ids)
