@@ -399,9 +399,10 @@ export class RoutingCoordinator {
     if (!pending && existing && sameOsWindowRoute(existing.route, target.route)) {
       return sameWindow || this.userActivateWindow(existing.id);
     }
-    if (localSearch && state.focusedId === windowId && this.drawers.changes(win, target.route)) {
-      const intent = this.nextUserIntentToken;
-      const entry = this.entries.currentKey;
+    const intent = this.nextUserIntentToken;
+    const entry = this.entries.currentKey;
+    const focusedSearch = localSearch && state.focusedId === windowId;
+    if (focusedSearch && this.drawers.changes(win, target.route)) {
       const applied = await this.drawers.navigate(this.manager, win, target.route, () => {
         if (retargetToken !== this.nextUserRetargetToken || intent !== this.nextUserIntentToken)
           return;
@@ -417,19 +418,19 @@ export class RoutingCoordinator {
         ? this.manager.navigateWindow(windowId, target.route)
         : this.manager.openOrFocus(target);
 
-    const view = this.manager.getState();
-    const projected =
-      localSearch &&
-      outcome.accepted &&
-      view.focusedId === windowId &&
-      sameOsWindowRoute(focusedRouteOrDesktop(view), target.route);
-    if (projected) this.pushRoute(target.route);
-    const applied = await outcome.completion;
+    // An optimistic search can fail. Keep the previous entry and Forward until it settles.
+    const start =
+      focusedSearch && outcome.accepted ? this.activations.begin(state, windowId, intent) : null;
+    const applied = start
+      ? await outcome.completion.finally(() => this.activations.finish(start))
+      : await outcome.completion;
     if (retargetToken !== this.nextUserRetargetToken) return applied;
-    if (applied && !projected) this.pushRoute(target.route);
-    if (!applied && projected && sameOsWindowRoute(this.currentRoute, target.route)) {
-      this.reportAuthoritativeState();
-    }
+    if (start && (!this.activations.isLive(start) || entry !== this.entries.currentKey))
+      return applied;
+    const current = intent === this.nextUserIntentToken && !this.heldRoute;
+    if (applied && (!start || (current && this.manager.getState().focusedId === windowId))) {
+      this.pushRoute(target.route);
+    } else if (start) this.reportAuthoritativeState();
     return applied;
   }
 

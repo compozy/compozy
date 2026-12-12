@@ -335,6 +335,7 @@ function createBridgedCoordinator(
         loader: () => tasksLoad.held ?? undefined,
       }),
       createRoute({ getParentRoute: () => rootRoute, path: "/settings" }),
+      createRoute({ getParentRoute: () => rootRoute, path: "/terminal/$id" }),
       sessionRoute,
     ]),
     history: createMemoryHistory({ initialEntries: ["/vault"] }),
@@ -355,11 +356,22 @@ function createBridgedCoordinator(
     const key = location.state.__TSR_key;
     if (action.type === "PUSH" && key !== undefined) pushed.push(key);
   });
+  const coordinator = new RoutingCoordinator(store, bridge.port, entries);
+  const currentKey = () => router.history.location.state.__TSR_key ?? null;
   return {
-    coordinator: new RoutingCoordinator(store, bridge.port, entries),
+    coordinator,
     router,
     store,
-    currentKey: () => router.history.location.state.__TSR_key ?? null,
+    currentKey,
+    async traverse(direction: "back" | "forward", key: string | null, win: OsWindow) {
+      router.history[direction]({ ignoreBlocker: true });
+      await router.load();
+      expect(currentKey()).toBe(key);
+      expect(router.history.location.pathname).toBe(win.route.pathname);
+      coordinator.reportRouteMatch(win.route, currentKey());
+      await Promise.resolve();
+      expect(store.getState().focusedId).toBe(win.id);
+    },
     lastPushKey: () => pushed.at(-1) ?? null,
     /** Holds every Vault load until the returned release. */
     holdVault: () => {
@@ -1468,10 +1480,8 @@ describe("RoutingCoordinator", () => {
       const session = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
       session.route = route(session.route.pathname, { workspace: "w" });
       const settings = windowFixture("settings", "/settings");
-      const { coordinator, router, store, currentKey, disconnect } = createBridgedCoordinator(
-        [settings, session, vault],
-        () => false
-      );
+      const { coordinator, router, store, currentKey, traverse, disconnect } =
+        createBridgedCoordinator([settings, session, vault], () => false);
       try {
         await router.load();
         coordinator.completeHydration();
@@ -1481,19 +1491,6 @@ describe("RoutingCoordinator", () => {
         const sessionKey = currentKey();
         await coordinator.userActivateWindow(settings.id);
         const settingsKey = currentKey();
-        const traverse = async (
-          direction: "back" | "forward",
-          key: string | null,
-          win: OsWindow
-        ) => {
-          history[direction]({ ignoreBlocker: true });
-          await router.load();
-          expect(currentKey()).toBe(key);
-          expect(history.location.pathname).toBe(win.route.pathname);
-          coordinator.reportRouteMatch(win.route, currentKey());
-          await Promise.resolve();
-          expect(store.getState().focusedId).toBe(win.id);
-        };
         await traverse("back", sessionKey, session);
         const pending = createDeferred<boolean>();
         store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: pending.promise });
@@ -1518,6 +1515,78 @@ describe("RoutingCoordinator", () => {
         await traverse("forward", sessionKey, session);
         expect(history.location.search).not.toContain("drawer");
         await traverse("forward", settingsKey, settings);
+      } finally {
+        disconnect();
+      }
+    }
+  );
+
+  it.each(["refused", "applied", "Forward before completion", "remote focus change"])(
+    "Should commit an optimistic terminal binding only after it succeeds (%s)",
+    async outcome => {
+      const vault = windowFixture("vault", "/vault");
+      const terminal = windowFixture("terminal", "/terminal/term-a", "term-a");
+      const settings = windowFixture("settings", "/settings");
+      const { coordinator, router, store, currentKey, lastPushKey, traverse, disconnect } =
+        createBridgedCoordinator([settings, terminal, vault], () => false);
+      try {
+        await router.load();
+        coordinator.completeHydration();
+        await coordinator.userActivateWindow(terminal.id);
+        const terminalKey = currentKey();
+        await coordinator.userActivateWindow(settings.id);
+        const settingsKey = currentKey();
+        await traverse("back", terminalKey, terminal);
+
+        const bound = route(terminal.route.pathname, { workspace: "ws-atlas" });
+        const reply = createDeferred<boolean>();
+        store.navigateWindow.mockImplementationOnce((id, nextRoute) => {
+          store.setAuthoritativeFocus(id, nextRoute);
+          return { accepted: true, completion: reply.promise };
+        });
+        const binding = coordinator.userRetarget(terminal.id, {
+          app: "terminal",
+          instanceKey: "term-a",
+          route: bound,
+        });
+        expect(store.navigateWindow).toHaveBeenCalledExactlyOnceWith(terminal.id, bound);
+        expect(store.getState().windows[terminal.id]?.route).toEqual(bound);
+        coordinator.reportAuthoritativeState();
+        expect(currentKey()).toBe(terminalKey);
+        expect(router.history.location.search).toBe("");
+        expect(lastPushKey()).toBe(settingsKey);
+
+        if (outcome === "Forward before completion")
+          await traverse("forward", settingsKey, settings);
+        if (outcome === "remote focus change") {
+          store.setAuthoritativeFocus(settings.id);
+          coordinator.reportAuthoritativeState();
+        }
+        if (outcome === "refused") store.setAuthoritativeFocus(terminal.id, terminal.route);
+        reply.resolve(outcome !== "refused");
+        await expect(binding).resolves.toBe(outcome !== "refused");
+        if (outcome === "remote focus change") {
+          expect(lastPushKey()).toBe(settingsKey);
+          expect(router.history.location.pathname).toBe(settings.route.pathname);
+          await traverse("forward", settingsKey, settings);
+          return;
+        }
+        coordinator.reportAuthoritativeState();
+        if (outcome === "applied") {
+          expect(currentKey()).toBe(lastPushKey());
+          expect(defaultParseSearch(router.history.location.search)).toEqual(bound.search);
+          await traverse("back", terminalKey, terminal);
+          expect(router.history.location.search).toBe("");
+          return;
+        }
+        expect(lastPushKey()).toBe(settingsKey);
+        if (outcome === "refused") {
+          expect(currentKey()).toBe(terminalKey);
+          expect(store.getState().windows[terminal.id]?.route).toEqual(terminal.route);
+          await traverse("forward", settingsKey, settings);
+        }
+        expect(currentKey()).toBe(settingsKey);
+        expect(store.getState().focusedId).toBe(settings.id);
       } finally {
         disconnect();
       }
