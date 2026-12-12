@@ -5,7 +5,7 @@ import * as React from "react";
 import { cn } from "../../lib/utils";
 
 /**
- * `rail` (default): quiet label left, value pushed right — the detail rail.
+ * `rail` (default): quiet leading label, trailing value — the detail rail.
  * `facts`: a fixed 62px label column with the value start-aligned beside it,
  * in caption type — dense fact lists inside hover cards and popovers.
  */
@@ -13,7 +13,7 @@ export type PropertyRowVariant = "rail" | "facts";
 
 export interface PropertyRowProps extends React.ComponentProps<"div"> {
   variant?: PropertyRowVariant;
-  /** Row label, left column (12px subtle). */
+  /** Row label, first column (12px subtle). */
   label: React.ReactNode;
   /** Renders the value in the mono id voice (ids, models, seeds). */
   mono?: boolean;
@@ -39,8 +39,8 @@ const LABEL_CLASS: Record<PropertyRowVariant, string> = {
 };
 
 const VALUE_CLASS: Record<PropertyRowVariant, string> = {
-  rail: "max-w-full justify-end text-right font-medium",
-  facts: "gap-1.25 text-left",
+  rail: "max-w-full justify-end text-end font-medium",
+  facts: "gap-1.25 text-start",
 };
 
 const VALUE_VOICE: Record<PropertyRowVariant, { mono: string; plain: string }> = {
