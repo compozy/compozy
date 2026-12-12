@@ -1,10 +1,50 @@
 package terminal
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 	"testing"
 )
+
+// Match the 8 KiB writes in BenchmarkRingAppendRetention with prefixes that
+// require scanning complete terminal controls or multibyte runes during eviction.
+func BenchmarkRuntimeTerminalAppendRetention(b *testing.B) {
+	const capacity = 1 << 20
+	const chunkBytes = 8192
+	const lineBytes = 64
+	for _, tc := range []struct{ name, line string }{
+		{"SGR", "\x1b[32mPASS\x1b[0m tests/runtime/terminal.test.ts (12 tests) 123 ms\r\n"},
+		// The bug emoji contains 0x90 and 0x9b, and the closing quote contains 0x9d.
+		{"UTF8", "🐛 DEBUG “terminal” output from worker build-7 in 123 ms\r\n"},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			if len(tc.line) != lineBytes {
+				b.Fatalf("line length = %d bytes, want %d", len(tc.line), lineBytes)
+			}
+			chunk := bytes.Repeat([]byte(tc.line), chunkBytes/lineBytes)
+			ring := NewRing(capacity)
+			for range capacity / chunkBytes {
+				ring.Append(chunk)
+			}
+			// The first eviction trims through the next newline, leaving one
+			// line of slack. Each subsequent append evicts exactly one chunk.
+			ring.Append(chunk)
+			b.ReportAllocs()
+			b.SetBytes(chunkBytes)
+			for b.Loop() {
+				ring.Append(chunk)
+			}
+			data, seq := ring.Snapshot()
+			if want := capacity + (uint64(b.N)+1)*chunkBytes; seq != want {
+				b.Fatalf("sequence = %d, want %d", seq, want)
+			}
+			if !bytes.Equal(data, bytes.Repeat([]byte(tc.line), capacity/lineBytes-1)) {
+				b.Fatalf("incorrect retained output (%d bytes)", len(data))
+			}
+		})
+	}
+}
 
 // Exercise readers of the retained buffer, including rendering and the
 // model-facing output policy. Reuse the same bytes across both revisions.
