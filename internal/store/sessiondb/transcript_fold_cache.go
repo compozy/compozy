@@ -22,8 +22,10 @@ const maxCachedTranscriptFolds = 2
 // Folds touched by a write attempt are staged and published only after that
 // transaction commits; a fold taken by a failed attempt is discarded. Reuse is
 // also fenced by generation, which changes atomically on archive, clear, and rewind.
+// cachedTranscriptFold holds one cached entry reduction with the sequence it
+// was verified through.
 type cachedTranscriptFold struct {
-	fold            *transcript.EntryFold
+	fold            transcript.EntryFolder
 	verifiedThrough int64
 }
 
@@ -31,7 +33,7 @@ type transcriptFoldCache struct {
 	generation            int64
 	lastCommittedSequence int64
 	folds                 []cachedTranscriptFold
-	staged                []*transcript.EntryFold
+	staged                []transcript.EntryFolder
 }
 
 func (c *transcriptFoldCache) reset() {
@@ -117,11 +119,24 @@ func (c *transcriptFoldCache) take(
 	return takeMatchingCachedFold(&c.folds, identity)
 }
 
-func (c *transcriptFoldCache) stage(fold *transcript.EntryFold) {
-	c.staged = append([]*transcript.EntryFold{fold}, c.staged...)
+func (c *transcriptFoldCache) stage(fold transcript.EntryFolder) {
+	c.staged = append([]transcript.EntryFolder{fold}, c.staged...)
 }
 
-func takeMatchingStagedFold(folds *[]*transcript.EntryFold, identity transcript.EntryIdentity) *transcript.EntryFold {
+// holdsSurfaceFold reports whether the cache keeps an incremental surface fold.
+func (c *transcriptFoldCache) holdsSurfaceFold() bool {
+	for _, fold := range c.folds {
+		if _, ok := fold.fold.(*transcript.SurfaceFold); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func takeMatchingStagedFold(
+	folds *[]transcript.EntryFolder,
+	identity transcript.EntryIdentity,
+) transcript.EntryFolder {
 	for index, fold := range *folds {
 		if fold.Matches(identity) {
 			*folds = slices.Delete(*folds, index, index+1)
@@ -153,10 +168,11 @@ func (s *SessionDB) prepareFoldedEntry(
 	added []store.SessionEvent,
 	addedDecoded []*transcript.DecodedEvent,
 ) (*transcript.Entry, int, []sqlcgen.UpsertTranscriptEntryPartParams, error) {
-	fold, err := s.extendCachedFold(ctx, tx, generation, nextSequence, identity)
+	cached, err := s.extendCachedFold(ctx, tx, generation, nextSequence, identity)
 	if err != nil {
 		return nil, 0, nil, err
 	}
+	fold, _ := cached.fold.(*transcript.EntryFold)
 	useDecoded := len(addedDecoded) == len(added)
 	if fold == nil {
 		var merged []store.SessionEvent
@@ -187,21 +203,55 @@ func (s *SessionDB) prepareFoldedEntry(
 	return &transcript.Entry{Message: message}, count, parts, err
 }
 
+// prepareSurfaceEntry folds a surface entry incrementally. A surface update
+// folds only the durable messages that arrived since the last one, instead of
+// re-folding the whole revision history.
+func (s *SessionDB) prepareSurfaceEntry(
+	ctx context.Context,
+	tx projectionDB,
+	generation int64,
+	nextSequence int64,
+	identity transcript.EntryIdentity,
+	added []store.SessionEvent,
+) (*transcript.Entry, error) {
+	cached, err := s.extendCachedFold(ctx, tx, generation, nextSequence, identity)
+	if err != nil {
+		return nil, err
+	}
+	fold, _ := cached.fold.(*transcript.SurfaceFold)
+	if fold == nil {
+		// A cache miss rebuilds the fold from the durable history of the entry
+		// and folds the appended messages with it.
+		fold, err = s.restoreSurfaceFold(ctx, tx, identity, added)
+		if err != nil {
+			return nil, err
+		}
+	} else if err := fold.Append(added); err != nil {
+		return nil, fmt.Errorf("store: extend surface transcript entry %q: %w", identity.Key, err)
+	}
+	s.transcriptFolds.stage(fold)
+	entry, err := fold.Render(identity)
+	if err != nil {
+		return nil, fmt.Errorf("store: prepare surface transcript entry %q: %w", identity.Key, err)
+	}
+	return entry, nil
+}
+
 func (s *SessionDB) extendCachedFold(
 	ctx context.Context,
 	tx projectionDB,
 	generation int64,
 	nextSequence int64,
 	identity transcript.EntryIdentity,
-) (*transcript.EntryFold, error) {
+) (cachedTranscriptFold, error) {
 	entry, ok := s.transcriptFolds.take(generation, identity)
 	if !ok || entry.fold == nil {
-		return nil, nil
+		return cachedTranscriptFold{}, nil
 	}
 	// When this specific fold is already verified through nextSequence-1 in this generation,
 	// no external handle could have appended missed events for its entry.
 	if entry.verifiedThrough > 0 && entry.verifiedThrough == nextSequence-1 {
-		return entry.fold, nil
+		return entry, nil
 	}
 	fold := entry.fold
 	queries := sqlcgen.New(tx)
@@ -210,7 +260,11 @@ func (s *SessionDB) extendCachedFold(
 		AfterSequence:      fold.LastSequence(),
 	})
 	if err != nil {
-		return nil, fmt.Errorf("store: query new events for transcript entry %q: %w", identity.Key, err)
+		return cachedTranscriptFold{}, fmt.Errorf(
+			"store: query new events for transcript entry %q: %w",
+			identity.Key,
+			err,
+		)
 	}
 	tail := make([]store.SessionEvent, 0, len(rows))
 	for _, row := range rows {
@@ -219,12 +273,34 @@ func (s *SessionDB) extendCachedFold(
 			row.Content, row.Archived, row.Timestamp, s.owner.SessionID,
 		)
 		if err != nil {
-			return nil, err
+			return cachedTranscriptFold{}, err
 		}
 		tail = append(tail, event)
 	}
 	if err := fold.Append(tail); err != nil {
-		return nil, nil
+		return cachedTranscriptFold{}, nil
+	}
+	return entry, nil
+}
+
+// restoreSurfaceFold rebuilds a surface fold from the durable history of its
+// entry, so a cache miss folds the same messages the live path folded.
+func (s *SessionDB) restoreSurfaceFold(
+	ctx context.Context,
+	tx projectionDB,
+	identity transcript.EntryIdentity,
+	added []store.SessionEvent,
+) (*transcript.SurfaceFold, error) {
+	fold, err := transcript.NewSurfaceFold(identity)
+	if err != nil {
+		return nil, fmt.Errorf("store: start surface transcript entry %q: %w", identity.Key, err)
+	}
+	events, err := loadAssignedEvents(ctx, tx, s.owner.SessionID, identity.Key)
+	if err != nil {
+		return nil, err
+	}
+	if err := fold.Append(append(events, added...)); err != nil {
+		return nil, fmt.Errorf("store: restore surface transcript entry %q: %w", identity.Key, err)
 	}
 	return fold, nil
 }

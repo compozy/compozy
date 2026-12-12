@@ -281,6 +281,14 @@ func (s *SessionDB) prepareAssignedEntry(
 		row.PartCount = int64(count)
 		return preparedTranscriptEntry{row: row, parts: parts}, err
 	}
+	if identity.Kind == transcript.EntryKindSurface {
+		entry, err := s.prepareSurfaceEntry(ctx, db, generation, nextSequence, identity, added)
+		if err != nil {
+			return preparedTranscriptEntry{}, err
+		}
+		row, err := prepareProjectionEntry(&s.projectionEncoder, identity, entry)
+		return preparedTranscriptEntry{row: row}, err
+	}
 	events, err := loadAssignedEvents(ctx, db, s.owner.SessionID, identity.Key)
 	if err != nil {
 		return preparedTranscriptEntry{}, err

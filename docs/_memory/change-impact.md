@@ -188,6 +188,8 @@ native card with two-way-bound inputs and queue-backed actions.
   transaction and replay folds the same per-message rules before validating the committed result, so
   a staged `createSurface` plus `updateComponents` reconstructs exactly as admitted. The folded cache
   is invalidated when a conversation clear or rewind commits, and replay reads only unarchived events.
+  The transcript projection folds a surface entry incrementally, so a surface update folds only the
+  messages that arrived since the last one instead of re-folding the whole revision history.
   Surface content is redacted across all strings and object keys before display, with the collision
   suffixes assigned in a stable key order so a rebuild does not reshuffle a data model. Action-parameter
   schemas cannot load external `$ref` resources, tombstones drop their payload, and the admission

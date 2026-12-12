@@ -140,6 +140,11 @@ func (f *EntryFold) Entry(identity EntryIdentity) *Entry {
 	}
 }
 
+// Render materializes the folded entry without mutating the fold.
+func (f *EntryFold) Render(identity EntryIdentity) (*Entry, error) {
+	return f.Entry(identity), nil
+}
+
 func foldMessageID(identity EntryIdentity) string {
 	return fallbackMessageID(identity.MessageID, identity.BaseMessageID, identity.LogicalID)
 }
