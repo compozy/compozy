@@ -1,7 +1,8 @@
 import { Button, cn, Empty, formatDuration } from "@compozy/ui";
 import { ChartBar, ChevronLeft, ChevronRight, Pin, PinOff } from "@compozy/ui/icons";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
+import { usePanelTimelineFocus } from "@/systems/session-panels/hooks/use-panel-timeline-focus";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import type { PanelTimelineRange } from "../../hooks/use-panel-timeline";
 import { panelShortName } from "../../lib/panel-format";
@@ -208,10 +209,9 @@ export function TimelineInspector({
   cursorMs: number;
   onSeek: (ratio: number) => void;
 }) {
-  const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const [pin, setPin] = useState<string | null>(null);
+  const { tabStop, selected, pinEvent, register, navigate, focusEvent, rememberFocus } =
+    usePanelTimelineFocus(entries);
   const [preview, setPreview] = useState<string | null>(null);
-  const selected = entries.find(entry => entry.key === pin);
   const current = selected ?? entries.find(entry => entry.key === preview) ?? entries.at(-1);
   const currentLane = lanes.find(lane => lane.id === current?.lane);
   const span = range.to - range.from;
@@ -225,9 +225,9 @@ export function TimelineInspector({
     <div
       className="@container/turns flex min-w-0 flex-col gap-2"
       onKeyDown={event => {
-        if (event.key === "Escape" && (pin || preview)) {
+        if (event.key === "Escape" && (selected || preview)) {
           event.stopPropagation();
-          setPin(null);
+          pinEvent(null);
           setPreview(null);
         }
       }}
@@ -276,30 +276,11 @@ export function TimelineInspector({
                     <button
                       type="button"
                       key={entry.key}
-                      ref={button => {
-                        if (button) buttons.current.set(entry.key, button);
-                        else buttons.current.delete(entry.key);
-                      }}
+                      ref={button => register(entry.key, button)}
+                      tabIndex={tabStop === entry ? 0 : -1}
                       aria-label={label}
                       aria-keyshortcuts="ArrowLeft ArrowRight Home End"
-                      onKeyDown={event => {
-                        const index = entries.indexOf(entry);
-                        const destination =
-                          event.key === "ArrowLeft"
-                            ? entries[index - 1]
-                            : event.key === "ArrowRight"
-                              ? entries[index + 1]
-                              : event.key === "Home"
-                                ? entries[0]
-                                : event.key === "End"
-                                  ? entries.at(-1)
-                                  : undefined;
-                        if (!destination) return;
-                        event.preventDefault();
-                        event.stopPropagation();
-                        if (selected) setPin(destination.key);
-                        buttons.current.get(destination.key)?.focus();
-                      }}
+                      onKeyDown={event => navigate(event, entry)}
                       aria-pressed={selected === entry}
                       className={cn(
                         "group absolute rounded-xs outline-none hover:z-20 focus-visible:z-30 focus-visible:shadow-focus-ring",
@@ -319,9 +300,12 @@ export function TimelineInspector({
                       }
                       onMouseEnter={() => setPreview(entry.key)}
                       onMouseLeave={() => setPreview(null)}
-                      onFocus={() => setPreview(entry.key)}
+                      onFocus={() => {
+                        rememberFocus(entry.key);
+                        setPreview(entry.key);
+                      }}
                       onBlur={() => setPreview(null)}
-                      onClick={() => setPin(selected === entry ? null : entry.key)}
+                      onClick={() => pinEvent(selected === entry ? null : entry.key)}
                       title={label}
                     >
                       {mark ? (
@@ -380,10 +364,10 @@ export function TimelineInspector({
           index={entries.indexOf(current)}
           lane={currentLane}
           pinned={!!selected}
-          onPin={setPin}
+          onPin={pinEvent}
           onInspectMark={key => {
-            setPin(key);
-            buttons.current.get(key)?.focus();
+            focusEvent(key);
+            pinEvent(key);
           }}
           onSeek={at => onSeek(ratio(at))}
         />

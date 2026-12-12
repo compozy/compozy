@@ -14,6 +14,7 @@
 
 import { UIProvider } from "@compozy/ui";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -421,6 +422,57 @@ describe("visualization block renderers", () => {
       key: "Escape",
     });
     expect(within(details).getByRole("button", { name: "Pin event" })).toBeVisible();
+  });
+
+  it("Should tab through the event set once and move a pin across lanes in time order", async () => {
+    const user = userEvent.setup();
+    const sendEvent = vi.fn();
+    renderBlocks([ACTIVITY_VIEWS], { sendEvent });
+    const build = screen.getByRole("button", { name: /^API: Build,/ });
+    const review = screen.getByRole("button", { name: /^Web: Review,/ });
+    const mark = screen.getByRole("button", { name: /^API: #13,/ });
+    const details = within(screen.getByRole("region", { name: "Event details" }));
+    const pin = details.getByRole("button", { name: "Pin event" });
+    pin.focus();
+    await user.tab({ shift: true });
+    expect(build).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(review).toHaveFocus();
+    await user.keyboard("{Enter}{ArrowLeft}");
+    expect(mark).toHaveFocus();
+    expect(mark).toHaveAttribute("aria-pressed", "true");
+    await user.tab();
+    expect(details.getByRole("button", { name: "Unpin event" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(mark).toHaveFocus();
+    await user.keyboard("{Escape}{Home}");
+    expect(build).toHaveFocus();
+    expect(mark).toHaveAttribute("aria-pressed", "false");
+    await user.tab();
+    expect(details.getByRole("button", { name: "Pin event" })).toHaveFocus();
+    expect(sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("Should keep the focused event across refreshes and recover only while the chart owns focus", async () => {
+    const user = userEvent.setup();
+    const { updateBlocks } = renderBlocks([ACTIVITY_VIEWS]);
+    await user.click(screen.getByRole("button", { name: /^API: #13,/ }));
+    const earlier = { lane: "web", at: 1500, ref: "11" };
+    updateBlocks([withTimeline({ marks: [earlier, ...(ACTIVITY_TIMELINE.marks ?? [])] })]);
+    const pinned = screen.getByRole("button", { name: /^API: #13,/ });
+    expect(pinned).toHaveFocus();
+    expect(pinned).toHaveAttribute("aria-pressed", "true");
+    updateBlocks([withTimeline({ marks: [earlier] })]);
+    const first = screen.getByRole("button", { name: /^Web: #11,/ });
+    expect(first).toHaveFocus();
+    expect(first).toHaveAttribute("aria-pressed", "false");
+    await user.tab();
+    const pin = screen.getByRole("button", { name: "Pin event" });
+    expect(pin).toHaveFocus();
+    updateBlocks([withTimeline({ marks: [] })]);
+    expect(pin).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: /^API: Build,/ })).toHaveFocus();
   });
 
   it("Should inspect roster members from lanes and a selected link without opening a session", async () => {
