@@ -72,17 +72,18 @@ export function SessionMessagePartyLabel({
           size="xs"
           onClick={handleOpen}
           title={party.title}
-          // The Button is a flex box, where `truncate` on the box itself never
-          // ellipsizes: the inner text clips and the button fills the track.
-          className="h-auto min-h-6 min-w-0 justify-start px-0 text-transcript-meta font-medium text-fg-strong"
+          className="h-auto min-h-6 min-w-0 max-w-full justify-self-start px-0 text-transcript-meta font-medium text-fg-strong"
           data-testid="session-message-party-link"
         >
-          <span className="truncate" dir="auto">
+          <span className="min-w-0 max-w-[36ch] truncate" dir="auto">
             {party.title}
           </span>
         </Button>
       ) : (
-        <span className="min-w-0 truncate font-medium text-fg-strong" title={party.title}>
+        <span
+          className="min-w-0 max-w-[36ch] truncate font-medium text-fg-strong"
+          title={party.title}
+        >
           {party.title}
         </span>
       )}

@@ -14,7 +14,8 @@ func clearSessionInputsOperationSpec() OperationSpec {
 			pathParam("session_id", "Session id"),
 			queryParam(
 				"expected_queued_ids",
-				"JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear.",
+				"JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. "+
+					"Omit for unconditional clear.",
 				false,
 			),
 		},

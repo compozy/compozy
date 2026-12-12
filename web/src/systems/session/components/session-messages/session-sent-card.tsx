@@ -65,7 +65,7 @@ function SessionSentReply({
   if (callState === "sending") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 text-transcript-caption whitespace-nowrap text-subtle"
+        className="inline-flex shrink-0 items-center gap-1.5 text-transcript-caption whitespace-nowrap text-subtle"
         data-testid="session-sent-reply-state"
         data-state="sending"
       >
@@ -79,7 +79,7 @@ function SessionSentReply({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-transcript-caption whitespace-nowrap",
+        "inline-flex shrink-0 items-center gap-1.5 text-transcript-caption whitespace-nowrap",
         tone === "success"
           ? "text-muted-foreground"
           : tone === "destructive"

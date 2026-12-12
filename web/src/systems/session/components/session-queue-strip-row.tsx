@@ -238,7 +238,11 @@ function SessionQueuedSessionMessageActions({
 }) {
   const suffix = party.pending ? "" : ` from ${title}`;
   return (
-    <div className="flex shrink-0 items-center gap-px">
+    <div
+      role="group"
+      aria-label={`Actions for message${suffix}`}
+      className="flex shrink-0 items-center gap-px"
+    >
       {canSteerQueuedPrompt(prompt) ? (
         <SessionQueuedSteer
           prompt={prompt}

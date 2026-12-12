@@ -25,7 +25,8 @@ const operatorSenderOriginSchema = `{
  "required":["kind","session_id","workspace_id","hop"],
  "properties":{
   "kind":{"type":"string","enum":["` + acp.PromptOriginKindOperator + `"]},
-  "session_id":{"type":"string","enum":[""]},"workspace_id":{"type":"string","enum":[""]},
+  "session_id":{"type":"string","maxLength":0},
+  "workspace_id":{"type":"string","maxLength":0},
   "hop":{"type":"integer","minimum":0,"maximum":0}
  },
  "additionalProperties":false
