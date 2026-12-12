@@ -33,7 +33,7 @@ func (c *Coordinator) missingProject(
 	target session.MoveComputer,
 	origin string,
 ) {
-	if err := c.checkComputer(ctx, target, addProjectScopes); err != nil {
+	if _, err := c.checkComputer(ctx, target, addProjectScopes); err != nil {
 		failure := Failure(err)
 		view.Refusal = &failure.ComputerMoveRefusal
 		return

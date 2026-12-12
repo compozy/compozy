@@ -138,8 +138,13 @@ func moveMessage(code string, err error) string {
 	case "move_queued_input":
 		return "Clear or send its queued messages first."
 	case "move_policy_unsupported":
-		return "The target computer can't apply this session's permission settings. " +
+		message := "The target computer can't apply this session's permission settings. " +
 			"Register the matching workspace directory there or remove the unavailable extra directory, then try again."
+		var pathErr *session.MovePolicyPathError
+		if errors.As(err, &pathErr) && strings.TrimSpace(pathErr.Path) != "" {
+			message += " Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
+		}
+		return message
 	case "move_task_claim":
 		return "Wait for the session's Loop execution to finish before moving it."
 	case "move_source_key_unavailable":

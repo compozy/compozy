@@ -15,6 +15,16 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// MovePolicyPathError carries the specific absolute workspace atom that a
+// target cannot apply, so the refusal can name the directory the user must fix.
+type MovePolicyPathError struct {
+	Path string
+}
+
+func (e *MovePolicyPathError) Error() string {
+	return e.Path
+}
+
 func (s *MoveService) checkTargetAvailable(ctx context.Context) error {
 	if s.env.TargetAvailable != nil {
 		return s.env.TargetAvailable(ctx)
@@ -45,8 +55,11 @@ func (s *MoveService) resolveMoveRuntime(
 	if err := store.ValidateSessionLineage("move-preflight", lineage); err != nil {
 		return MoveRuntime{}, &MoveError{Code: movePolicyUnsupportedCode, Cause: err}
 	}
-	if slices.ContainsFunc(policy.WorkspacePaths, filepath.IsAbs) {
-		return MoveRuntime{}, moveError(movePolicyUnsupportedCode)
+	if idx := slices.IndexFunc(policy.WorkspacePaths, filepath.IsAbs); idx >= 0 {
+		return MoveRuntime{}, &MoveError{
+			Code:  movePolicyUnsupportedCode,
+			Cause: &MovePolicyPathError{Path: filepath.Clean(policy.WorkspacePaths[idx])},
+		}
 	}
 	if s.env.ResolveRuntime != nil {
 		return s.env.ResolveRuntime(ctx, target, agent, policy, requested)

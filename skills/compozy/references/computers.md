@@ -33,7 +33,9 @@ computers, including back to this computer: `compozy session move-to-computer <s
 (`--computer` selects a remote source). It needs Compozy Pro, `session_move/1` in each computer's
 `GET /api/status/identity` `capabilities`, a connected target with `local_run_agents` on, and the
 source's `signing_jwk` and `signing_kid` in the account computer list
-(`move_source_key_unavailable` otherwise). The controller's device needs `sessions:operate`,
+(`move_source_key_unavailable` otherwise). Moving a session whose permission policy contains
+extra-directory grants additionally requires the target to advertise `session_move/2`; older
+targets refuse with `move_unsupported_version` instead of storing the portable `add-dir:` token. The controller's device needs `sessions:operate`,
 `terminal:operate` and `files:write` on the source and `sessions:operate` and `files:write` on the
 target (`move_scope_missing`). A browser on a hosted route can read move status only. Agents
 propose with `compozy__session_computer_move_propose` and never start a move. Flow, states and

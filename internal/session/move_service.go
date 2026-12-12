@@ -412,6 +412,16 @@ func parseMoveAdditionalDirToken(path string) (string, bool) {
 	return base, ok && base != ""
 }
 
+// MovePolicyHasAdditionalDirTokens reports whether a portable move policy carries
+// add-dir tokens. A coordinator uses this to gate the move on a target that
+// advertises the token-resolution capability.
+func MovePolicyHasAdditionalDirTokens(policy store.SessionPermissionPolicy) bool {
+	return slices.ContainsFunc(policy.WorkspacePaths, func(path string) bool {
+		_, ok := parseMoveAdditionalDirToken(path)
+		return ok
+	})
+}
+
 func sourceMovePermissionPolicy(info *Info, workspaceRoot string) store.SessionPermissionPolicy {
 	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
 	// The workspace root is generated when a normal session starts. Its equivalent on the

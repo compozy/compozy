@@ -1,10 +1,12 @@
 package sessionmove
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,7 +67,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 			return result.refuse(refusal("move_same_computer", "The session already runs on this computer."))
 		}
 	}
-	if err := c.checkComputer(ctx, source, sourceScopes); err != nil {
+	if _, err := c.checkComputer(ctx, source, sourceScopes); err != nil {
 		return result.refuse(err)
 	}
 	inspection, err := callPeer[Inspection](ctx, c.client, source.ComputerID, peerInspect, "",
@@ -160,11 +162,20 @@ func (c *Coordinator) inspectTarget(
 	}
 	var check session.MoveTargetInspection
 	var err error
+	var capabilities []string
 	switch target.ComputerID {
 	case flight.source.ComputerID:
 		err = refusal("move_same_computer", "The session already runs on this computer.")
 	default:
-		err = c.checkComputer(ctx, target, targetScopes)
+		capabilities, err = c.checkComputer(ctx, target, targetScopes)
+	}
+	// Portable add-dir tokens can only be resolved by a target that advertises
+	// the token capability. An older target would store the token literally, so
+	// refuse before sending the policy rather than silently losing the grant.
+	if err == nil && session.MovePolicyHasAdditionalDirTokens(flight.inspection.Session.PermissionPolicy) &&
+		!moveTargetSupportsAddDirTokens(capabilities) {
+		name := cmp.Or(strings.TrimSpace(target.Name), "The target computer")
+		err = refusal("move_unsupported_version", "Update "+name+" to move this session's extra directories there.")
 	}
 	if err == nil {
 		check, err = c.checkPeerMoveTarget(ctx, id, flight, target, profile)
@@ -178,6 +189,12 @@ func (c *Coordinator) inspectTarget(
 		return view, check
 	}
 	view.Profile = &contract.ComputerMoveProfile{ID: check.Target.ProfileID, Name: check.ProfileName}
+	for _, warning := range check.PermissionWarnings {
+		view.Warnings = append(view.Warnings, contract.ComputerMoveWarning{
+			Code: warning.Code,
+			Path: warning.Path,
+		})
+	}
 	if check.MissingProject {
 		c.missingProject(ctx, &view, target, flight.inspection.OriginURL)
 		return view, check
@@ -213,12 +230,6 @@ func (c *Coordinator) inspectTarget(
 	view.Runtime = moveRuntime(check.Runtime)
 	view.Fetch = check.Prerequisites.Fetch
 	view.SetupTimeout = (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
-	for _, warning := range check.PermissionWarnings {
-		view.Warnings = append(view.Warnings, contract.ComputerMoveWarning{
-			Code: warning.Code,
-			Path: warning.Path,
-		})
-	}
 	return view, check
 }
 
@@ -272,39 +283,50 @@ func (c *Coordinator) checkComputer(
 	ctx context.Context,
 	computer session.MoveComputer,
 	scopes []remoteproto.Scope,
-) error {
+) ([]string, error) {
 	if c.local(computer.ComputerID) {
-		return nil
+		// The in-process peer runs this same build, so it supports every capability.
+		return nil, nil
 	}
 	view, err := computers.ResolveReference(ctx, c.bridge.List, computer.ComputerID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if view.Status != computers.Connected {
 		if view.Status == computers.Incompatible {
-			return refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
+			return nil, refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
 		}
-		return refusal("move_target_unavailable", view.Name+" is "+string(view.Status)+".")
+		return nil, refusal("move_target_unavailable", view.Name+" is "+string(view.Status)+".")
 	}
 	for _, scope := range scopes {
 		if !slices.Contains(view.Scopes, scope) {
 			failure := refusal("move_scope_missing", "Link the computer again with full access.")
 			failure.Computer, failure.Scope = computer.ComputerID, string(scope)
-			return failure
+			return nil, failure
 		}
 	}
 	identity, err := callPeer[contract.RuntimeIdentityPayload](ctx, c.client, computer.ComputerID, "identity", "", nil)
 	if err != nil {
 		var failure = Failure(err)
 		if failure.Status == http.StatusNotFound {
-			return refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
+			return nil, refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
 		}
-		return err
+		return nil, err
 	}
 	if !slices.Contains(identity.Capabilities, remoteproto.SessionMoveProtocol) {
-		return refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
+		return nil, refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
 	}
-	return nil
+	return identity.Capabilities, nil
+}
+
+// moveTargetSupportsAddDirTokens reports whether a checked target can resolve
+// add-dir tokens. A nil capability list denotes the in-process peer, which runs
+// the current build and therefore supports them.
+func moveTargetSupportsAddDirTokens(capabilities []string) bool {
+	if capabilities == nil {
+		return true
+	}
+	return slices.Contains(capabilities, remoteproto.SessionMoveAddDirTokensCapability)
 }
 
 func (c *Coordinator) computerIDs(ctx context.Context, exclude string) []session.MoveComputer {

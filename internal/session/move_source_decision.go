@@ -27,6 +27,10 @@ type MovePreparedReceipt struct {
 	SourceSigningKID string `json:"source_signing_kid"`
 	ProfileID        string `json:"profile_id"`
 	PolicyDigest     string `json:"policy_digest"`
+	// PermissionWarnings are the authoritative resolution warnings computed at
+	// prepare time against the workspace directories as they exist then. They can
+	// differ from the preflight warnings if the registration changed in between.
+	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
 }
 
 type MoveActivationReceipt struct {

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/compozy/compozy/internal/store"
 )
 
 // WorktreeResolver resolves one ready worktree within its parent workspace.
@@ -73,5 +76,45 @@ func (s *sessionStartSpec) executionAdditionalDirs() []string {
 	if s == nil {
 		return nil
 	}
-	return slices.Clone(s.workspace.AdditionalDirs)
+	dirs := slices.Clone(s.workspace.AdditionalDirs)
+	// A computer-moved session carries the destination-resolved grant set in its
+	// lineage policy. The move drops tokens that were missing or ambiguous on the
+	// target, so launch roots must be intersected with that resolution: otherwise
+	// a dropped directory the destination workspace still registers would remain
+	// reachable through the provider roots even though the move warned it was
+	// skipped. Sessions without an explicit resolved policy keep the workspace set.
+	if s.lineage == nil || s.lineage.Kind != store.LineageKindMove ||
+		len(s.lineage.PermissionPolicy.WorkspacePaths) == 0 {
+		return dirs
+	}
+	allowed := make(map[string]struct{}, len(s.lineage.PermissionPolicy.WorkspacePaths))
+	for _, path := range s.lineage.PermissionPolicy.WorkspacePaths {
+		if key := moveExecutionPathKey(path); key != "" {
+			allowed[key] = struct{}{}
+		}
+	}
+	filtered := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		if _, ok := allowed[moveExecutionPathKey(dir)]; ok {
+			filtered = append(filtered, dir)
+		}
+	}
+	return filtered
+}
+
+func moveExecutionPathKey(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	// Existing directories are compared on their real path so a symlinked
+	// registration still matches the resolved grant; a removed path falls back
+	// to the cleaned absolute form and simply cannot match a current root.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	return filepath.Clean(path)
 }
