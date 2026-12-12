@@ -92,41 +92,62 @@ export function invalidateSessionMutationQueries(
   ]);
 }
 
+// A Query belongs to one cache and includes the full computer, scope and filter identity.
+// Sharing its window across tails avoids rereading the same sidebar on each session switch.
+const activeCatalogRefreshes = new WeakMap<Query, number>();
+
+export function createSessionLiveQueryInvalidator(
+  queryClient: QueryClient,
+  workspaceId: string,
+  sessionId: string,
+  computerId: ComputerId | undefined,
+  intervalMs: number
+) {
+  const keys = sessionKeys.forComputer(computerId);
+  const catalogs = sessionCatalogScopes(workspaceId, computerId);
+  const byId = keys.byIdRoot(sessionId);
+  const own = [
+    keys.detail(workspaceId, sessionId),
+    keys.history(workspaceId, sessionId),
+    keys.inputQueue(workspaceId, sessionId),
+  ];
+  // Inactive, failed and cancelled reads keep their original per-tail cadence. A new
+  // tail must still mark them stale or retry them, even inside the shared window.
+  const tailRefreshes = new WeakMap<Query, number>();
+  return (reason?: "delta") => {
+    const now = Date.now();
+    // TanStack matches twice, first to invalidate and then to refetch active queries.
+    const selected = new Set<Query>();
+    return queryClient.invalidateQueries({
+      predicate: query => {
+        if (own.some(key => sameSessionReadKey(query.queryKey, key))) return true;
+        if (queryKeyHasScope(query.queryKey, byId)) {
+          return !isSettledForeignByIdRead(queryClient, query);
+        }
+        if (!catalogs.some(key => queryKeyHasScope(query.queryKey, key))) return false;
+        if (selected.has(query)) return true;
+        const active = query.isActive();
+        if (reason === "delta") {
+          const stale = query.state.fetchStatus === "idle" && query.state.isInvalidated;
+          const last = (active && !stale ? activeCatalogRefreshes : tailRefreshes).get(query);
+          if (last !== undefined && now >= last && now - last < intervalMs) return false;
+        }
+        tailRefreshes.set(query, now);
+        if (active) activeCatalogRefreshes.set(query, now);
+        selected.add(query);
+        return true;
+      },
+    });
+  };
+}
+
 export function invalidateSessionLiveQueries(
   queryClient: QueryClient,
   workspaceId: string,
   sessionId: string,
   computerId?: ComputerId
 ): Promise<void> {
-  const keys = sessionKeys.forComputer(computerId);
-  return invalidateSessionReads(
-    queryClient,
-    [keys.byIdRoot(sessionId), ...sessionCatalogScopes(workspaceId, computerId)],
-    [
-      keys.detail(workspaceId, sessionId),
-      keys.history(workspaceId, sessionId),
-      keys.inputQueue(workspaceId, sessionId),
-    ]
-  );
-}
-
-/** The session's own live reads, without the catalogs that list it. */
-export function invalidateSessionOwnLiveQueries(
-  queryClient: QueryClient,
-  workspaceId: string,
-  sessionId: string,
-  computerId?: ComputerId
-): Promise<void> {
-  const keys = sessionKeys.forComputer(computerId);
-  return invalidateSessionReads(
-    queryClient,
-    [keys.byIdRoot(sessionId)],
-    [
-      keys.detail(workspaceId, sessionId),
-      keys.history(workspaceId, sessionId),
-      keys.inputQueue(workspaceId, sessionId),
-    ]
-  );
+  return createSessionLiveQueryInvalidator(queryClient, workspaceId, sessionId, computerId, 0)();
 }
 
 /** The context rail's reads: the usage reading and its per-turn compaction markers. */
