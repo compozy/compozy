@@ -20,6 +20,33 @@ import (
 	"github.com/compozy/compozy/internal/testutil"
 )
 
+func TestGoalReportTargetFollowsDurableClaim(t *testing.T) {
+	t.Run("Should expose a target only after the prepared work prompt is claimed", func(t *testing.T) {
+		t.Parallel()
+		db, key, executionID, now := seedGoalTurnRuntime(t, "run-goal-report-claim")
+		ctx := t.Context()
+		promptID := "goal-prompt-report-claim"
+		ticket := prepareGoalRuntimePrompt(t, db, key, executionID, promptID, now)
+		_, found, err := db.FindGoalReportTarget(ctx, key.WorkspaceID, "session-goal-runtime")
+		if err != nil || found {
+			t.Fatalf("queued target found=%t error=%v", found, err)
+		}
+		decision := flushGoalRuntimeBudget(t, db, key, executionID, goal.BudgetBeforeWork, promptID, 0)
+		_, err = db.ClaimPreparedWorkPrompt(ctx, goal.ClaimPreparedWorkPromptRequest{
+			Key: key, ExpectedControlEpoch: 1, ExecutionID: executionID, QueueEntryID: ticket.QueueEntryID,
+			PromptID: promptID, SessionID: "session-goal-runtime", BindingHandle: "goal:runtime",
+			BindingEpoch: 1, BudgetDecision: decision, ActorKind: "daemon", ActorID: "loop-action",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, found, err := db.FindGoalReportTarget(ctx, key.WorkspaceID, "session-goal-runtime")
+		if err != nil || !found || target.PromptID != promptID {
+			t.Fatalf("claimed target=%+v found=%t error=%v", target, found, err)
+		}
+	})
+}
+
 func TestGoalTurnRuntimeLifecycleIntegration(t *testing.T) {
 	// Invariant: instance pause ownership survives maintenance between turn settlement and coordinator pause.
 	// Owner: Goal turn persistence; canonical turn lifecycle integration suite.

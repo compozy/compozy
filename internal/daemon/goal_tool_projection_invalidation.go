@@ -72,8 +72,9 @@ func installGoalToolProjectionObserver(state *bootState) {
 	state.notifier.AddLoopTerminalObserver(observer)
 }
 
-// goalToolProjectionRuntime decorates the Goal runtime so prompt and binding transitions advance
-// the projection epoch: goal_report is available exactly while a Goal prompt is bound.
+// goalToolProjectionRuntime decorates the Goal runtime so binding transitions advance the
+// projection epoch: goal_report is available exactly while a Goal prompt is bound. Prompt bind,
+// settle, and cancellation advance it inside loopActionSessionBinder, at the transition itself.
 type goalToolProjectionRuntime struct {
 	*loopGoalRuntime
 	invalidate func()
@@ -105,21 +106,11 @@ func (r goalToolProjectionRuntime) BindActionSession(
 	return binding, err
 }
 
-func (r goalToolProjectionRuntime) PrepareActionPrompt(
-	ctx context.Context,
-	binding looppkg.ActionSessionBinding,
-	req looppkg.ActionPromptRequest,
-) (looppkg.ActionPromptTicket, error) {
-	ticket, err := r.loopGoalRuntime.PrepareActionPrompt(ctx, binding, req)
-	r.invalidate()
-	return ticket, err
-}
-
-func (r goalToolProjectionRuntime) AwaitActionPrompt(
-	ctx context.Context,
-	ticket looppkg.ActionPromptTicket,
-) (looppkg.ActionPromptResult, error) {
-	result, err := r.loopGoalRuntime.AwaitActionPrompt(ctx, ticket)
-	r.invalidate()
-	return result, err
+// setGoalToolInvalidator wires the Goal prompt transitions of the managed binder to the tool
+// projection epoch.
+func (r *loopGoalRuntime) setGoalToolInvalidator(invalidate func()) {
+	if r == nil || r.loopActionSessionBinder == nil {
+		return
+	}
+	r.goalToolsChanged = invalidate
 }
