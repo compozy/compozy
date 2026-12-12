@@ -54,6 +54,10 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
    from 720 to 360 px. Use the keyboard to reach all five tabs, including
    **Progress**. Check that the selected tab scrolls into view, focus stays
    visible and the panel body fits without horizontal scrolling.
+   In steps 9 to 12, switch between light and dark themes while a member
+   works. At both widths, check that you can read the member's state,
+   wait links, unread divider, cited numbers and active turn count. Check
+   that the selected tab and keyboard focus remain distinct in each theme.
 9. In this fresh swarm, use an objective that fits at 720 px but wraps beyond
    two lines at 360 px. Repeat the dependency in step 3 and let a third
    member's turn fail. In **Overview**, check that **Show full text** appears
@@ -156,12 +160,15 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     checks and mention another member in each turn. Have the recipient reply
     with a mention in the opposite direction. In **Activity**, check **Lanes**
     at 360 and 720 px. Verify that the lead is first and both turns appear.
-    Focus a bar, then pin it and hover another event. Verify the pinned
-    member, status and duration stay visible. Use the left and right arrow
-    keys and **Previous event** and **Next event** to reach a message
-    diamond, including events with identical timestamps. Check its number
-    against the feed. Inspect the member from a pinned turn and return.
-    Verify the replay cursor, pin and original keyboard focus survive.
+    Use Tab and Shift+Tab to traverse the lanes in both directions. Count
+    exactly one stop among all turn bars and message diamonds. On an event,
+    press Home and End to reach the first and last visible events. Use the
+    left and right arrow keys to move in time order across lanes, including
+    events with identical timestamps. Press Enter on a bar to pin it, then
+    hover another event. Verify the pinned member, status and duration stay
+    visible. Use **Previous event** and **Next event** to reach a diamond.
+    Check its number against the feed. Pin a turn, inspect its member and
+    return. Verify the replay cursor, pin and original keyboard focus survive.
     Choose **Jump here** and verify the replay cursor
     moves to that event. Press Escape in the chart to clear the pin.
     Use the keyboard to move the cursor across two overlapping turns. Count
@@ -292,6 +299,6 @@ overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-we
     Repeat with an unmerged checkout and verify the checkout and branch stay.
 
 S26 owns the integrated walk and evidence. E2E-002 in
-`web/e2e/__tests__/session-panels.spec.ts` automates step 8 and the Pause,
-Resume, operator message, Stop turn and Retire parts of steps 9 to 11. It does
-not replace the live walk.
+`web/e2e/__tests__/session-panels.spec.ts` covers automatic opening,
+question counts and answers, Pause, Resume, operator messages, Stop turn
+and Retire. Check themes, keyboard navigation and recovery in the live walk.
