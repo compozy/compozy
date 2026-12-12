@@ -35,6 +35,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should keep the latest tab when selection handlers execute out of order", testPanelTabSequence)
 	t.Run("Should order roster focus and clear independently per view", testPanelMemberSequence)
 	t.Run("Should isolate member focus when following or selecting Swarm history", testPanelMemberHistory)
+	t.Run("Should bind focus and message filters to the published Swarm", testPanelMemberRollover)
 	t.Run("Should recover the latest member intent after render and patch failures", testPanelMemberRecovery)
 	t.Run("Should share source reads across views during one workspace refresh", testPanelSharedRefresh)
 	t.Run("Should retry the same foreground patch after a definitive rate refusal", testPanelPatchBackpressure)
