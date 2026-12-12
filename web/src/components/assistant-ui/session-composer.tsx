@@ -44,7 +44,10 @@ import {
   useSessionComposerMetaContext,
   useSessionComposerStateContext,
 } from "./hooks/use-session-composer-context";
-import type { SessionBusyInputHandler } from "./hooks/use-session-busy-input-actions";
+import {
+  useQueuedEditOrigin,
+  type SessionBusyInputHandler,
+} from "./hooks/use-session-busy-input-actions";
 import type { SessionComposerState } from "./hooks/use-session-composer-state";
 import { useMentionWorkspaceId } from "./hooks/use-mention-workspace-id";
 import { ThreadContentRail, type SessionThreadContentInset } from "./session-thread-content-rail";
@@ -175,6 +178,7 @@ function SessionComposerSurface() {
 function SessionComposerQueue() {
   const actions = useSessionComposerActionsContext();
   const meta = useSessionComposerMetaContext();
+  const origin = useQueuedEditOrigin(meta.sessionKey);
   return (
     <SessionQueueStrip
       prompts={meta.queuedPrompts}
@@ -182,7 +186,11 @@ function SessionComposerQueue() {
       queueCap={meta.queueCap}
       onSteer={meta.onSteerQueuedPrompt!}
       onRemove={actions.handleRemoveQueuedPrompt}
-      onSaveEdit={meta.onReplaceQueuedPrompt ? actions.handleSaveQueuedPromptEdit : undefined}
+      onSaveEdit={
+        meta.onReplaceQueuedPrompt
+          ? (prompt, annotation) => actions.handleSaveQueuedPromptEdit(prompt, annotation, origin)
+          : undefined
+      }
       onClear={meta.onClearQueue}
       onRetryUnconfirmed={
         meta.onRetryUnconfirmedSend ? actions.handleRetryUnconfirmedSend : undefined

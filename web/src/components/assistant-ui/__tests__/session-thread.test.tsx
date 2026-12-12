@@ -50,6 +50,7 @@ import { threadScrollLogic, threadScrollMode } from "../hooks/thread-scroll-stor
 import { useThreadScrollResume } from "../hooks/use-thread-scroll-resume";
 
 import { SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import {
   isSessionRunning,
   SessionApiError,
@@ -7386,7 +7387,7 @@ describe("SessionThread composer running semantics", () => {
       expect(screen.queryByTestId("composer-queued-editor")).toBeNull();
     };
     const expectRecovery = async (reason: string) => {
-      view.rerender({ ...controls, queuedPrompts: [] });
+      await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
       expect(screen.queryByTestId("composer-queued-prompts")).toBeNull();
       expect(toast.error).toHaveBeenCalledExactlyOnceWith(
         reason,
@@ -7507,11 +7508,83 @@ describe("SessionThread composer running semantics", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("Should ignore a failed Save after switching sessions", async () => {
-    const { controls, save, view } = await startPendingQueueEdit();
+  const detachedQueueFailures: Array<[Error, string]> = [
+    [new TypeError("Failed to fetch"), "Couldn't update queued prompt."],
+    [
+      new SessionApiError("gone", 409, primarySessionFixture.id, { code: "entry_terminal" }),
+      "This message is no longer in the queue.",
+    ],
+    [
+      new SessionApiError("sending", 409, primarySessionFixture.id, { code: "entry_dispatching" }),
+      "This message is already sending.",
+    ],
+  ];
+
+  it.each(detachedQueueFailures)(
+    "Should offer a detached Save once on return to its session after %s",
+    async (error, reason) => {
+      const { controls, expectRecovery, save, view, write } = await startPendingQueueEdit();
+      const destination = { ...controls, sessionId: "sess-other", queuedPrompts: [] };
+      view.rerender(destination);
+      await setComposerText("Other draft");
+      await act(async () => save.reject(error));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("composer-feedback-note")).toBeNull();
+      expect(composerText()).toBe("Other draft");
+      expect(write).not.toHaveBeenCalled();
+
+      // The same session id on a different computer must not claim the edit.
+      await act(async () => view.rerender({ ...controls, queuedPrompts: [] }, "remote-a"));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+      onTestFinished(() => dismiss.mockRestore());
+      vi.mocked(toast.error).mockReturnValueOnce("recovered-edit");
+      await expectRecovery(reason);
+      view.rerender(destination);
+      expect(dismiss).toHaveBeenCalledWith("recovered-edit");
+      expect(composerText()).toBe("Other draft");
+      await setComposerText("");
+      await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("Should recover a refusal if the original queue reopened before Save settled", async () => {
+    const { controls, expectRecovery, save, view } = await startPendingQueueEdit();
+    view.rerender({ queuedPrompts: [] });
+    view.rerender({ ...controls, queuedPrompts: [] });
+    await act(async () =>
+      save.reject(
+        new SessionApiError("sending", 409, primarySessionFixture.id, { code: "entry_dispatching" })
+      )
+    );
+    expect(screen.queryByTestId("composer-feedback-note")).toBeNull();
+    await expectRecovery("This message is already sending.");
+  });
+
+  it("Should leave no recovery action for a successful Save while away", async () => {
+    const { controls, save, view, write } = await startPendingQueueEdit();
+    view.rerender({ ...controls, sessionId: "sess-other", queuedPrompts: [] });
+    await act(async () => save.resolve());
+    await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(composerText()).toBe("Keep this draft");
+  });
+
+  it("Should skip recovery when the annotation matched the original at Save", async () => {
+    const { controls, editor, save, user, view, write } = await startQueueEdit();
+    await user.clear(editor);
+    await user.type(editor, "Review");
+    await user.click(screen.getByTestId("composer-queued-edit-save"));
+    expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
     view.rerender({ ...controls, sessionId: "sess-other", queuedPrompts: [] });
     await act(async () => save.reject(new TypeError("Failed to fetch")));
+    await act(async () => view.rerender({ ...controls, queuedPrompts: [] }));
     expect(toast.error).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
   });
 
   it("Should discard an untouched edit silently and scope changed edits to their session", async () => {
@@ -8676,7 +8749,7 @@ function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof Ses
     onCancelPrompt: vi.fn(),
   } satisfies Partial<ComponentProps<typeof SessionThread>>;
 
-  const tree = (props: Partial<ComponentProps<typeof SessionThread>>) => (
+  const tree = (props: Partial<ComponentProps<typeof SessionThread>>, computerId = "local") => (
     <QueryClientProvider client={queryClient}>
       <SessionChatRuntimeProvider
         sessionId={primarySessionFixture.id}
@@ -8689,7 +8762,9 @@ function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof Ses
           error={null}
           retry={vi.fn()}
         >
-          <SessionThread {...baseProps} {...props} />
+          <ComputerScopeContext value={computerId}>
+            <SessionThread {...baseProps} {...props} />
+          </ComputerScopeContext>
         </SessionTranscriptThreadProvider>
       </SessionChatRuntimeProvider>
     </QueryClientProvider>
@@ -8697,7 +8772,8 @@ function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof Ses
 
   const view = render(tree(overrides));
   return {
-    rerender: (props: Partial<ComponentProps<typeof SessionThread>>) => view.rerender(tree(props)),
+    rerender: (props: Partial<ComponentProps<typeof SessionThread>>, computerId?: string) =>
+      view.rerender(tree(props, computerId)),
   };
 }
 

@@ -1,6 +1,7 @@
 import { useSelector, useStore } from "@xstate/store-react";
 import { useAui } from "@assistant-ui/react";
-import { toast } from "@compozy/ui";
+import { toast, type ToastId } from "@compozy/ui";
+import { useLayoutEffect, useRef } from "react";
 
 import { sessionBusyInputLogic } from "./session-busy-input-store";
 import type { SessionComposerSubmission } from "./use-session-composer-state";
@@ -11,6 +12,7 @@ import {
   offerQueuedEditCopy,
   oppositeSessionBusyInputMode,
   sessionBusyInputRefusalFromError,
+  sessionPromptRecovery,
   splitQuotedPrompt,
   type QueuedPrompt,
   type QueuedPromptEditOutcome,
@@ -50,6 +52,34 @@ function reportRefusedEdit(reason: string, annotation: string, original: string)
     return;
   }
   offerQueuedEditCopy(reason, annotation);
+}
+
+/** Owned by the queue keyed to this session and computer, not the reusable controller. */
+export function useQueuedEditOrigin(sessionKey: string) {
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    const notices: ToastId[] = [];
+    let unsubscribe: (() => void) | undefined;
+    let disposed = false;
+    // Let a transient Strict Mode mount retire before claiming a one-shot notice.
+    queueMicrotask(() => {
+      if (disposed) return;
+      unsubscribe = sessionPromptRecovery.subscribeQueuedEdits(
+        sessionKey,
+        ({ reason, annotation }) => {
+          notices.push(offerQueuedEditCopy(reason, annotation));
+        }
+      );
+    });
+    return () => {
+      disposed = true;
+      mounted.current = false;
+      unsubscribe?.();
+      for (const id of notices) toast.dismiss(id);
+    };
+  }, [sessionKey]);
+  return { sessionKey, isMounted: () => mounted.current };
 }
 
 export function useSessionBusyInputActions({
@@ -131,7 +161,8 @@ export function useSessionBusyInputActions({
    */
   const handleSaveQueuedPromptEdit = async (
     prompt: QueuedPrompt,
-    annotation: string
+    annotation: string,
+    origin: ReturnType<typeof useQueuedEditOrigin>
   ): Promise<QueuedPromptEditOutcome> => {
     if (!onReplaceQueuedPrompt) {
       return { kind: "failed", message: "Couldn't update queued prompt." };
@@ -142,6 +173,17 @@ export function useSessionBusyInputActions({
       await onReplaceQueuedPrompt(prompt, composeQuotedPrompt(text, quote));
       return "replaced";
     } catch (error) {
+      const reason = describeQueuedPromptRefusal(error, "edit");
+      if (!origin.isMounted()) {
+        if (text !== original.trim()) {
+          sessionPromptRecovery.recoverQueuedEdit({
+            sessionKey: origin.sessionKey,
+            reason: reason ?? "Couldn't update queued prompt.",
+            annotation,
+          });
+        }
+        return "refused";
+      }
       const refusal = sessionBusyInputRefusalFromError(error);
       if (refusal?.code === "entry_dispatching") {
         const current = aui.composer.getState().text;
@@ -150,7 +192,6 @@ export function useSessionBusyInputActions({
         store.trigger.submissionRefused({ action: "queue", composerText: handedOff, refusal });
         return "handed_off";
       }
-      const reason = describeQueuedPromptRefusal(error, "edit");
       if (reason) {
         reportRefusedEdit(reason, annotation, original);
         return "refused";
