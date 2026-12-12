@@ -1975,6 +1975,89 @@ describe("RoutingCoordinator", () => {
     }
   );
 
+  it.each(["Forward", "the new binding"] as const)(
+    "Should distinguish a displaced reply from automatic terminal resolution when %s lands first",
+    async first => {
+      const terminal = windowFixture("terminal", "/terminal/term-a", "term-a");
+      const settings = windowFixture("settings", "/settings");
+      const vault = windowFixture("vault", "/vault");
+      const { coordinator, router, store, currentKey, lastPushKey, traverse, disconnect } =
+        createBridgedCoordinator([settings, terminal, vault], () => false);
+      const bound = route(terminal.route.pathname, { workspace: "ws-atlas" });
+      const bind = () => {
+        const reply = createDeferred<boolean>();
+        store.navigateWindow.mockImplementationOnce((id, next) => {
+          store.setAuthoritativeFocus(id, next);
+          return { accepted: true, completion: reply.promise };
+        });
+        const completion = coordinator.userRetarget(terminal.id, {
+          app: "terminal",
+          instanceKey: "term-a",
+          route: bound,
+        });
+        return { reply, completion };
+      };
+      try {
+        await router.load();
+        coordinator.completeHydration();
+        await coordinator.userActivateWindow(terminal.id);
+        const terminalKey = currentKey();
+        await coordinator.userActivateWindow(settings.id);
+        const settingsKey = currentKey();
+        const historyLength = router.history.length;
+        await traverse("back", terminalKey, terminal);
+
+        const older = bind();
+        expect(store.getState().windows[terminal.id]?.route).toEqual(bound);
+        // A newer unbound snapshot arrives under the overlay. The old reply clears it.
+        coordinator.reportAuthoritativeState();
+        store.setAuthoritativeFocus(terminal.id, terminal.route);
+        older.reply.resolve(true);
+        await expect(older.completion).resolves.toBe(true);
+        expect(currentKey()).toBe(terminalKey);
+        expect(lastPushKey()).toBe(settingsKey);
+        expect(router.history.location.search).toBe("");
+
+        // Model the second request from TerminalAggregateLocation on a warm remount.
+        const fresh = bind();
+        expect(store.navigateWindow).toHaveBeenCalledTimes(2);
+        expect(store.navigateWindow).toHaveBeenNthCalledWith(2, terminal.id, bound);
+        expect(currentKey()).toBe(terminalKey);
+        if (first === "Forward") {
+          // History can move while the focus command queues behind the new binding.
+          store.deferLifecycle();
+          router.history.forward({ ignoreBlocker: true });
+          await router.load();
+          expect(currentKey()).toBe(settingsKey);
+          coordinator.reportRouteMatch(settings.route, settingsKey);
+          expect(store.getState().focusedId).toBe(terminal.id);
+        }
+        fresh.reply.resolve(true);
+        await expect(fresh.completion).resolves.toBe(true);
+        if (first === "Forward") {
+          store.settleLifecycle(true);
+          await Promise.resolve();
+          expect(store.getState().focusedId).toBe(settings.id);
+          expect(currentKey()).toBe(settingsKey);
+          expect(lastPushKey()).toBe(settingsKey);
+          expect(router.history.location.pathname).toBe(settings.route.pathname);
+          return;
+        }
+
+        // The fresh push replaces the Forward branch that previously led to Settings.
+        const boundKey = currentKey();
+        expect(boundKey).toBe(lastPushKey());
+        expect(boundKey).not.toBe(settingsKey);
+        expect(router.history.length).toBe(historyLength);
+        expect(defaultParseSearch(router.history.location.search)).toEqual(bound.search);
+        await traverse("back", terminalKey, terminal);
+        await traverse("forward", boundKey, { ...terminal, route: bound });
+      } finally {
+        disconnect();
+      }
+    }
+  );
+
   it.each(["before", "during"] as const)(
     "Should isolate a workspace switch when an abandoned binding replies %s the next activation",
     async when => {

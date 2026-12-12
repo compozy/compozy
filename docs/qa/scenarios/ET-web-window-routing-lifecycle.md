@@ -56,21 +56,33 @@ its URL. Both live walks are pending.
 In All projects, open Vault, launch a Terminal in a project, then open Settings. Go Back.
 Once Terminal has focus, delay the focus reply and use the window manager to reopen the
 same terminal by ID in the same window without specifying a project. When the terminal
-reappears, release the focus reply. Let the daemon restore the project binding and delay
-that reply. Target this browser with each remote focus command.
+reappears, release the focus reply. Let the Terminal catalog identify the project and
+hold the daemon's reply to the binding request. Target this browser with each remote
+focus command.
 
-- While the binding reply is held, use a second client to restore the same Terminal
-  to its unbound route. Wait for the newer snapshot in the first browser and release
-  the older success reply. The URL must stay unbound and Forward must reach the
-  original Settings entry. Repeat with a different project binding. Its URL must
-  replace the Terminal entry and preserve Forward to Settings. Both walks are pending.
+- Keep the terminal in the cached catalog. Wait for its bound view to appear while
+  the first reply is held. Use a second client to restore the same Terminal to its
+  unbound route. Wait for the newer snapshot in the first browser. Set up the browser
+  to pause the next binding request before sending it, then release the older success
+  reply. That reply must leave the Terminal URL unbound and preserve Forward to Settings.
+  The cached catalog can immediately resolve the project again. With this new request
+  paused, use Forward. Once the URL shows Settings, release the request. Focus and
+  the URL must settle on the original Settings entry.
+- Repeat and let the new automatic binding succeed before using Forward. This fresh
+  command pushes the bound Terminal URL and removes Settings from Forward history.
+  In another run, have the second client supply a different project binding instead
+  of clearing it. The new project URL must replace the Terminal entry and preserve
+  Forward to Settings. These live walks are pending. The coordinator suite drives
+  the two requests directly and checks both orders with browser history in memory.
 - In a development browser with React Strict Mode, keep the terminal in the cached catalog
   so the mount effect requests its project binding twice. Hold the first response. The
-  browser must send only one binding command. Focus Settings remotely and
-  release the reply. Settings must replace Terminal without another focus event. Forward
-  must still reach the original Settings entry. Repeat with a rejected binding and no focus
-  change. The Terminal entry and its Forward destination must both survive. The coordinator
-  suite drives the repeated binding directly. Live walks remain pending.
+  browser must send only one binding command while that request is pending. Focus
+  Settings remotely and release the reply. Settings must replace Terminal without
+  another focus event. Forward must still reach the original Settings entry. Repeat
+  without changing focus. Set up the browser to pause any new binding request before
+  rejecting the first one. The rejection must preserve the Terminal entry and Forward
+  to Settings. Use Forward before releasing any new request. The coordinator suite
+  drives the repeated binding directly. Live walks remain pending.
 - Focus Settings remotely, use Forward to reach the already focused Settings window, then
   focus Vault remotely. The URL must stay on Settings until the binding reply arrives,
   then show Vault without another focus event. Back must reach the same Terminal with
