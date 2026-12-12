@@ -87,21 +87,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 			ID: watch.ID, Kind: watch.Kind, RecreateOnTarget: watch.Kind == "pull_request" && !watch.Undelivered,
 		})
 	}
-	result.response.Capture = &contract.ComputerMoveCapture{
-		Branch:                    inspection.Git.Branch,
-		UnpushedCommits:           inspection.Git.UnpushedCommits,
-		StagedFiles:               inspection.Git.Staged,
-		UnstagedFiles:             inspection.Git.Unstaged,
-		EstimatedBytes:            inspection.Git.Bytes,
-		RunsInWorkspaceRoot:       inspection.Checkout.ID == "",
-		IgnoredRegenerablePresent: []string{},
-	}
-	if ignored := inspection.Ignored; ignored != nil {
-		result.response.Capture.IgnoredEntries = ignored.Count
-		result.response.Capture.IgnoredBytes = ignored.Bytes
-		result.response.Capture.IgnoredBytesPartial = ignored.BytesPartial
-		result.response.Capture.IgnoredRegenerablePresent = append([]string{}, ignored.RegenerablePresent...)
-	}
+	result.response.Capture = buildMoveCapture(inspection)
 	if request.Target.Computer != "" {
 		view, checked, tokensSupported := c.inspectTarget(
 			ctx,
@@ -124,6 +110,25 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 		return target.Eligible
 	})
 	return result
+}
+
+func buildMoveCapture(inspection Inspection) *contract.ComputerMoveCapture {
+	capture := &contract.ComputerMoveCapture{
+		Branch:                    inspection.Git.Branch,
+		UnpushedCommits:           inspection.Git.UnpushedCommits,
+		StagedFiles:               inspection.Git.Staged,
+		UnstagedFiles:             inspection.Git.Unstaged,
+		EstimatedBytes:            inspection.Git.Bytes,
+		RunsInWorkspaceRoot:       inspection.Checkout.ID == "",
+		IgnoredRegenerablePresent: []string{},
+	}
+	if ignored := inspection.Ignored; ignored != nil {
+		capture.IgnoredEntries = ignored.Count
+		capture.IgnoredBytes = ignored.Bytes
+		capture.IgnoredBytesPartial = ignored.BytesPartial
+		capture.IgnoredRegenerablePresent = append([]string{}, ignored.RegenerablePresent...)
+	}
+	return capture
 }
 
 func (c *Coordinator) inspectAllTargets(
