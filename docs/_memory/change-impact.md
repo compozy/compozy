@@ -19,11 +19,19 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   change. A profile config edit remains a restart-required apply until the next boot, even if the
   read view already shows the new value. The shared skills registry keeps a profile-free base
   disabled list: the remembered profile's `skills.disabled_skills` reach only scopes resolved under
-  that profile and never union into another profile or workspace. No SQLite shape, secret, or
-  workspace-boundary change.
+  that profile and never union into another profile or workspace. The live skills apply gate
+  compares the captured profile-free base against the policy the registry actually installed
+  (`Registry.InstalledGlobalPolicy`), because a global-only change to `skills.disabled_skills` is
+  invisible in the profile-aware snapshots and would otherwise leave the registry on the previous
+  base while Settings records the new global layer as applied. The context-aware config loader
+  (`LoadForHomeContext`) observes the caller's context before every layer read, including the
+  workspace-profile overlay, so a canceled request stops at the next layer boundary and a
+  malformed overlay cannot replace the cancellation with a parse error. No SQLite shape, secret,
+  or workspace-boundary change.
 - **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
   profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
-  records the redaction and skills-isolation additions; no route, flag or payload shape changed.
+  records the redaction, skills-isolation and cancellation additions; no route, flag or payload
+  shape changed.
 - **Tests:** `internal/settings/config_apply_state_test.go` covers the profile layer, default,
   no-profile, hash/generation, lookup-error recovery, reload after a switch, partial applies
   re-projecting only the allowed field over the active global base, a managed profile edit staying
@@ -33,8 +41,12 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   the CLI profile-scope read; `internal/daemon/boot_finalize_test.go` proves the registry base
   stays profile-free and two profiles keep their skill-disabled lists isolated;
   `internal/api/core/skills_scope_test.go` proves a profile-only skill read applies that profile's
-  disabled list, and `internal/daemon/settings_runtime_applier_test.go` proves a live skill change
-  uses the captured profile-free generation instead of the boot loader.
+  disabled list; `internal/daemon/settings_runtime_applier_test.go` proves a live skill change
+  uses the captured profile-free generation instead of the boot loader, and that a global base
+  change the profile-aware snapshots hide still rebuilds the registry;
+  `internal/config/config_load_test.go` proves the context-aware load stops at the next layer
+  boundary on cancellation, refuses to read the workspace-profile overlay after the cancellation,
+  and never reports success for a canceled caller.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 

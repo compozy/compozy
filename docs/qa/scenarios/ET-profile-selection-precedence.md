@@ -78,7 +78,18 @@ QA impact 2026-12-11 (profile-runtime skills isolation): the remembered profile 
 profile's disabled list applies only to scopes resolved under that profile, so a workspace or
 session bound to another profile keeps its skills enabled. Profile-only skill reads load the
 selected profile's skills settings, while live registry updates use the captured profile-free
-generation instead of rereading the global file. Automated coverage lives in
-`internal/daemon/boot_finalize_test.go`, `internal/api/core/skills_scope_test.go`, and
-`internal/daemon/settings_runtime_applier_test.go`; the live walk of this addition remains owned by
-the next QA cycle.
+generation instead of rereading the global file. The live apply gate compares that captured base
+against the policy the registry actually installed, so a global-only change to
+`skills.disabled_skills` is applied even when the profile-aware snapshots hide it. Automated
+coverage lives in `internal/daemon/boot_finalize_test.go`, `internal/api/core/skills_scope_test.go`,
+and `internal/daemon/settings_runtime_applier_test.go`; the live walk of this addition remains owned
+by the next QA cycle.
+
+QA impact 2026-12-11 (profile-runtime canceled config load): a request that owns its lifetime
+reads configuration through the context-aware loader, which observes the caller's context before
+every layer read. A canceled request stops at the next layer boundary, including before the
+workspace-profile overlay, so it performs no further file read and a malformed overlay cannot
+replace the cancellation with a parse error. This is an internal read-path contract with no
+observable CLI, HTTP or UDS payload change, so the walk of this addition is covered by automated
+coverage in `internal/config/config_load_test.go`; the live walk remains owned by the next QA
+cycle.
