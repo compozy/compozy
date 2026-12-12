@@ -1,7 +1,6 @@
 package session
 
 import (
-	"context"
 	"slices"
 	"testing"
 
@@ -29,7 +28,7 @@ func TestExecutionAdditionalDirsForMoveHonorsResolvedPolicy(t *testing.T) {
 		},
 	}
 
-	got := spec.executionAdditionalDirs(context.Background())
+	got := spec.executionAdditionalDirs(t.Context())
 	want := []string{"/target/repo"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("move execution additional dirs = %v, want %v (dropped grants must not reach launch roots)", got, want)
@@ -52,7 +51,7 @@ func TestExecutionAdditionalDirsForMoveWithEmptyResolvedPolicyGrantsNone(t *test
 		},
 	}
 
-	if got := spec.executionAdditionalDirs(context.Background()); len(got) != 0 {
+	if got := spec.executionAdditionalDirs(t.Context()); len(got) != 0 {
 		t.Fatalf("explicitly empty move grant set must yield no additional dirs, got %v", got)
 	}
 }
@@ -73,7 +72,7 @@ func TestExecutionAdditionalDirsForMoveDropsStaleResolvedDir(t *testing.T) {
 		},
 	}
 
-	if got := spec.executionAdditionalDirs(context.Background()); len(got) != 0 {
+	if got := spec.executionAdditionalDirs(t.Context()); len(got) != 0 {
 		t.Fatalf("stale resolved dirs must be excluded, got %v", got)
 	}
 }
@@ -92,7 +91,7 @@ func TestExecutionAdditionalDirsWithoutMoveLineageIsUnfiltered(t *testing.T) {
 			workspace: workspacepkg.ResolvedWorkspace{AdditionalDirs: registered},
 			lineage:   lineage,
 		}
-		got := spec.executionAdditionalDirs(context.Background())
+		got := spec.executionAdditionalDirs(t.Context())
 		if !slices.Equal(got, registered) {
 			t.Fatalf(
 				"lineage %+v: execution additional dirs = %v, want full workspace set %v",
