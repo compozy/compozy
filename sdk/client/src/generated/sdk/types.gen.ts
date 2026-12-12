@@ -1699,6 +1699,10 @@ export type ClarifyAnswer = {
   text: string;
 };
 
+export type ClearSurfaceRequest = {
+  expected_revision: number;
+};
+
 export type CloseSessionComponentLiveResponse = {
   closed: boolean;
 };
@@ -12726,6 +12730,24 @@ export type SupportBundleOperationPayload = {
 
 export type SupportBundleOperationResponse = {
   operation: SupportBundleOperationPayload;
+};
+
+export type SurfaceActionRequest = {
+  action: unknown;
+  expected_revision: number;
+  idempotency_key: string;
+};
+
+export type SurfaceInspectionPayload = {
+  catalog_id: string;
+  component_count: number;
+  origin: string;
+  revision: number;
+  surface_id: string;
+};
+
+export type SurfaceInventoryResponse = {
+  surfaces: Array<SurfaceInspectionPayload>;
 };
 
 export type TerminalAnswerInputRequest = {
@@ -46749,6 +46771,189 @@ export type ListSessionSubagentsResponses = {
 
 export type ListSessionSubagentsResponse =
   ListSessionSubagentsResponses[keyof ListSessionSubagentsResponses];
+
+export type ListSessionSurfacesData = {
+  body?: never;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+  };
+  query?: {
+    /**
+     * Read one profile's rows by name
+     */
+    profile?: string;
+    /**
+     * Read the owner-labeled all-profiles aggregate
+     */
+    all_profiles?: boolean;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces";
+};
+
+export type ListSessionSurfacesErrors = {
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type ListSessionSurfacesError = ListSessionSurfacesErrors[keyof ListSessionSurfacesErrors];
+
+export type ListSessionSurfacesResponses = {
+  /**
+   * Live session surfaces
+   */
+  200: SurfaceInventoryResponse;
+};
+
+export type ListSessionSurfacesResponse =
+  ListSessionSurfacesResponses[keyof ListSessionSurfacesResponses];
+
+export type PostSessionSurfaceActionData = {
+  /**
+   * JSON request body
+   */
+  body: SurfaceActionRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Surface id
+     */
+    surface_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions";
+};
+
+export type PostSessionSurfaceActionErrors = {
+  /**
+   * Invalid surface action
+   */
+  400: ErrorPayload;
+  /**
+   * Action requires an authenticated operator
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Stale revision or an undeclared action
+   */
+  409: ErrorPayload;
+  /**
+   * Session input queue is full
+   */
+  413: ErrorPayload;
+  /**
+   * Unsupported A2UI feature
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type PostSessionSurfaceActionError =
+  PostSessionSurfaceActionErrors[keyof PostSessionSurfaceActionErrors];
+
+export type PostSessionSurfaceActionResponses = {
+  /**
+   * Surface action accepted by the idle session
+   */
+  200: SendPromptResultResponse;
+  /**
+   * Surface action queued
+   */
+  202: SendPromptResultResponse;
+};
+
+export type PostSessionSurfaceActionResponse =
+  PostSessionSurfaceActionResponses[keyof PostSessionSurfaceActionResponses];
+
+export type ClearSessionSurfaceData = {
+  /**
+   * JSON request body
+   */
+  body: ClearSurfaceRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Surface id
+     */
+    surface_id: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/clear";
+};
+
+export type ClearSessionSurfaceErrors = {
+  /**
+   * Invalid revision
+   */
+  400: ErrorPayload;
+  /**
+   * Operator access required
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * Surface revision changed
+   */
+  409: ErrorPayload;
+};
+
+export type ClearSessionSurfaceError = ClearSessionSurfaceErrors[keyof ClearSessionSurfaceErrors];
+
+export type ClearSessionSurfaceResponses = {
+  /**
+   * No Content
+   */
+  204: void;
+};
+
+export type ClearSessionSurfaceResponse =
+  ClearSessionSurfaceResponses[keyof ClearSessionSurfaceResponses];
 
 export type ListSessionToolGrantsData = {
   body?: never;

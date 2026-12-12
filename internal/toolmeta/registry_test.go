@@ -361,6 +361,8 @@ func expectedNativeEntries() map[string]toolmeta.Entry {
 		"compozy__tool_info":                    expectedNativeEntry("Reading", " ", false, "🔧", "auto"),
 		"compozy__tool_list":                    expectedNativeEntry("Reading", " ", false, "🔧", "auto"),
 		"compozy__tool_search":                  expectedNativeEntry("Searching", " for ", false, "🔧", "query"),
+		"compozy__ui":                           expectedNativeEntry("Publishing", " ", false, "🧩", "auto"),
+		"compozy__ui_catalog":                   expectedNativeEntry("Reading", " ", false, "🧩", "auto"),
 		"compozy__vault_list":                   expectedNativeEntry("Reading", " ", false, "🔐", "auto"),
 		"compozy__window_activate":              expectedNativeEntry("Activating", " ", false, "🪟", "auto"),
 		"compozy__window_close":                 expectedNativeEntry("Closing", " ", false, "🪟", "auto"),

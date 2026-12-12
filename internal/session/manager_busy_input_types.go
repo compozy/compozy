@@ -74,8 +74,16 @@ const (
 	BusyInputModeSteer     BusyInputMode = "steer"
 )
 
+// SurfaceActionAdmission binds prompt admission to a validated surface revision.
+type SurfaceActionAdmission struct {
+	SurfaceID        string
+	ExpectedRevision int
+	Action           []byte
+}
+
 // SendPromptOpts carries one user-facing prompt plus optional busy-input mode.
 type SendPromptOpts struct {
+	SurfaceAction  *SurfaceActionAdmission
 	InstanceTarget *store.InstancePromptTarget
 	// humanSpawnOrigin is attested by SendSpawnPrompt, never by a public request.
 	humanSpawnOrigin bool

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -278,6 +279,27 @@ func (s *subagentService) Get(ctx context.Context, workspace, id string) (Subage
 	}
 	return result, nil
 }
+
+// GetByChildSession resolves the delegated subagent that owns a hosted child
+// session, scoped to the parent's workspace.
+func (s *subagentService) GetByChildSession(
+	ctx context.Context,
+	workspace, childSessionID string,
+) (Subagent, error) {
+	row, err := s.store.GetSubagentByChild(ctx, strings.TrimSpace(childSessionID))
+	if errors.Is(err, store.ErrSubagentNotFound) {
+		return Subagent{}, ErrSubagentNotFound
+	}
+	if err != nil {
+		return Subagent{}, err
+	}
+	if row.WorkspaceID != workspace || row.ChildSessionID == nil ||
+		*row.ChildSessionID != strings.TrimSpace(childSessionID) {
+		return Subagent{}, ErrSubagentNotFound
+	}
+	return presentSubagent(&row), nil
+}
+
 func (s *subagentService) List(ctx context.Context, q store.SubagentListQuery) (store.SubagentPage, error) {
 	page, err := s.store.ListSubagents(ctx, q)
 	if err != nil {

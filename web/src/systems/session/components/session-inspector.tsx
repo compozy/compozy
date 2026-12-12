@@ -8,6 +8,7 @@ import { SessionContextTurnsSection } from "./session-context-turns-section";
 import { SessionActivitySection, type SessionActivityView } from "./session-activity-section";
 import { SessionInspectorOriginSection } from "./session-inspector-origin-section";
 import { SessionInspectorSubagents } from "./session-inspector-subagents";
+import { SessionInspectorSurfaces } from "./session-inspector-surfaces";
 import { SessionInspectorUsageSection } from "./session-inspector-sections";
 import type { InspectorUsage } from "./session-inspector-types";
 import type { SubagentOpenOptions } from "./subagents/subagent-card";
@@ -75,6 +76,7 @@ export function SessionInspector({
           defaultOpen={turnsDefaultOpen}
         />
         <SessionActivitySection activity={activity} />
+        {session ? <SessionInspectorSurfaces session={session} /> : null}
         {session && sessionSubagentCounts(session) !== null ? (
           <SessionInspectorSubagents session={session} onOpen={onOpenSubagent} />
         ) : null}

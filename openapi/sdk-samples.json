@@ -456,6 +456,13 @@
             "resource": "sessions",
             "app_access": "allowed"
         },
+        "clearSessionSurface": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.clearSessionSurface({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"surface_id\": \"surface_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nerr = c.ClearSessionSurface(ctx, client.ClearSessionSurfaceParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", SurfaceID: \"surface_id\"}, client.ClearSurfaceRequest{ /* request fields */ })\nif err != nil { return err }",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
         "closeCmdPaletteViewSession": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.cmdPalette.closeCmdPaletteViewSession({ path: { \"session\": \"session\" }, headers: { \"X-Compozy-Client-Token\": \"X-Compozy-Client-Token\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.CloseCmdPaletteViewSession(ctx, client.CloseCmdPaletteViewSessionParams{Session: \"session\", XCompozyClientToken: \"X-Compozy-Client-Token\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -2640,6 +2647,13 @@
             "resource": "sessions",
             "app_access": "allowed"
         },
+        "listSessionSurfaces": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.listSessionSurfaces({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListSessionSurfaces(ctx, client.ListSessionSurfacesParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
         "listSessionToolGrants": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.listSessionToolGrants({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ListSessionToolGrants(ctx, client.ListSessionToolGrantsParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3000,6 +3014,13 @@
         "planSessionHistoryCleanup": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.planSessionHistoryCleanup({ body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PlanSessionHistoryCleanup(ctx, client.PlanSessionHistoryCleanupParams{}, client.SessionHistoryCleanupRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
+        "postSessionSurfaceAction": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.postSessionSurfaceAction({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\", \"surface_id\": \"surface_id\" }, body: { /* request fields */ } });",
+            "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.PostSessionSurfaceAction(ctx, client.PostSessionSurfaceActionParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\", SurfaceID: \"surface_id\"}, client.SurfaceActionRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
             "app_access": "denied"

@@ -93,6 +93,7 @@ type sessionOverlay struct {
 	Attachments      sessionAttachmentsOverlay  `toml:"attachments"`
 	Move             sessionMoveOverlay         `toml:"move"`
 	Derive           sessionDeriveOverlay       `toml:"derive"`
+	Surface          sessionSurfaceOverlay      `toml:"surface"`
 	Voice            sessionVoiceOverlay        `toml:"voice"`
 }
 

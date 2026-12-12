@@ -4,6 +4,12 @@ package client
 
 import "time"
 
+// ComputerListResponse is a daemon API value.
+type ComputerListResponse struct {
+	Computers []Computer    `json:"computers"`
+	Local     LocalComputer `json:"local"`
+}
+
 // ComputerMoveBranch is a daemon API value.
 type ComputerMoveBranch struct {
 	Name       string `json:"name"`

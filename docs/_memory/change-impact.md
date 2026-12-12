@@ -156,6 +156,83 @@ Owner: Windows desktop implementation, branch `feat/windows-desktop`.
 
 # Compozy Change Impact
 
+## A2UI interactive surfaces (`spec/a2ui`)
+
+**Delivery status:** In progress. Hosted subagent surface references are implemented; provider-native subagent surfaces stay inline in the parent session with no new attribution field. The full persona QA walk remains unverified, so this audit is not yet a delivery claim.
+
+**Official core spike (2026-12-10).** An isolated install of `@a2ui/react` and `@a2ui/web_core` 0.17.0 with React 19 accepted a v1.0 surface in `MessageProcessor`; Vite 8.3.5 built the minimal client (732.99 kB, 204.28 kB gzip). Both packages declare Apache-2.0 and the React package accepts React 19. `renderToString` failed with `Missing getServerSnapshot`; the production web app is a client SPA, so this alone does not establish a blocking incompatibility. Chromium rendered the basic catalog text; a custom `TextField` catalog resolved a JSON Pointer, exposed an accessible name, and wrote a user edit back to the data model. The production adapter passes targeted component and action tests; the full keyboard, screen-reader and end-to-end journey remain unverified. The spike does not justify the fallback renderer.
+
+Declarative A2UI 1.0 surfaces in the session transcript: an agent publishes `compozy/ui/v1`
+messages, the daemon validates them against the official A2UI schemas, and the web renders a
+native card with two-way-bound inputs and queue-backed actions.
+
+- **Native tools / CLI / HTTP / UDS.** Two new native tools, `compozy__ui` (publish surfaces) and
+  `compozy__ui_catalog` (read the closed catalog), join the `compozy__ui` toolset. A new HTTP/UDS
+  route `POST /api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions`
+  queues an authenticated operator action through the existing `SendPrompt(Mode: queue)` path; it
+  reuses `DELETE .../prompt/queue/{queue_entry_id}` for cancellation, so no second queue, cap, or
+  cancel surface exists. New `a2ui_*` reason codes cover validation, budget, integrity, and stale
+  revision. Operator-only inventory and revision-guarded clear routes support the session inspector.
+  All three surface operations are served by the shared core handler layer and routed on both
+  transports, so the published `x-compozy-transports: [http, uds]` contract is reachable from the
+  CLI, which talks to the daemon over UDS.
+  App access is denied: only an authenticated operator (never an agent or app token)
+  may dispatch an action or clear a surface. The action route declares both receipts: `200`
+  when an idle session admits the action directly and `202` when it is queued or replayed.
+- **Extensibility / hooks / config.** No new hooks or extension contracts. One new global config
+  key, `[session.surface] replay_page_size` (default `500`, between `10` and `10000`, restart-required),
+  bounds the durable surface replay page; the read limit and the termination check read the same
+  configured value, so a replay can neither stop early nor loop on a full page. The surface catalog
+  and component budgets stay the SPEC-fixed product limits.
+- **User state / isolation.** A new durable event type `session.surface` and a new transcript entry
+  kind `EntryKindSurface` fold every surface message into one `data-compozy-surface` part. Surface
+  state is reconstructed by replaying these events; no schema migration is required because events
+  append with deterministic `surface:e<epoch>:<id>:<revision>` IDs. The epoch scopes a surface event
+  to one transcript generation, so a surface id stays reusable after a conversation rewind: the
+  archived ledger keeps the removed rows addressable while the recreated surface lands in its own
+  namespace. A tool batch commits in one writer-owned
+  transaction and replay folds the same per-message rules before validating the committed result, so
+  a staged `createSurface` plus `updateComponents` reconstructs exactly as admitted. The folded cache
+  is invalidated when a conversation clear or rewind commits, and replay reads only unarchived events.
+  The transcript projection folds a surface entry incrementally, so a surface update folds only the
+  messages that arrived since the last one instead of re-folding the whole revision history.
+  Surface content is redacted across all strings and object keys before display, with the collision
+  suffixes assigned in a stable key order so a rebuild does not reshuffle a data model. Action-parameter
+  schemas cannot load external `$ref` resources, tombstones drop their payload, and the admission
+  budget bounds expanded template and repeated-child occurrences, not only unique component ids: a
+  nested list template resolves its path inside the item it renders, so every nested occurrence
+  counts against the same budget.
+  Model-authored text is never rendered as HTML, links, or media.
+- **Subagents.** A provider-native subagent's surface lands in the parent session inline, with no
+  new attribution field. A hosted (delegated) child owns its own surface store; the parent records a
+  durable `session.surface_ref` with `{child_session_id, surface_id, revision}` and renders a
+  reference card that opens the child, so parent and child never duplicate surface state. The
+  surface owner publishes references for every write, including an operator clear's tombstone.
+- **Web / Docs / official skill.** `web/src/components/assistant-ui/a2ui/` renders the closed
+  catalog over `@compozy/ui`, including the existing generic `Chart` primitive in `packages/ui`. The
+  surface action lifecycle lives in an XState store (`surface-action-store.ts`) that owns the
+  submission, its retained identity, and the operator-facing feedback, so a card owns no
+  interaction state of its own. The renderer sends only the leaves the server changed, and a leaf
+  the official core cannot address incrementally (an empty key, a forbidden path segment, an
+  explicit null) is sent as a replacement of its nearest addressable ancestor: every key whose
+  server value differs from the previous server value takes the server's value, a key the server
+  removed stays removed, a key the server never carried stays as the operator typed it, and every
+  other key keeps the live value, so an operator's own edit survives the revision without
+  resurrecting a deleted value and without reverting a sibling the server changed in the same
+  revision. The cancellation of a
+  queued action resets only its own queue entry, so a cancellation that settles after a newer
+  action was dispatched cannot clear the newer action's retained identity. The official skill
+  documents the new tools in `references/native-tools.md`.
+- **QA.** The `RT-agent-surface-action` journey covers creation, replay, deletion, queued actions,
+  subagent references, and refusal paths. A targeted lab walked the host-owned half of the journey
+  end to end on the head binary against an isolated home — publish, inventory, action admission,
+  idempotent replay, restart replay, tombstone, rewind, and the budget and refusal paths — and the
+  browser half stays unwalked because the lab has no browser CLI. The UDS transport of the three
+  surface operations is covered by the route-parity suites in `internal/api/udsapi/` and
+  `internal/api/core/`, which assert that the daemon serves over UDS exactly the surface
+  operations the public contract publishes; that is a host-level check, not a browser walk, and it
+  does not close the browser half.
+
 ## Global time zone and agent clock (GH-2126)
 
 - **CLI / native tools:** `compozy config get|set|unset defaults.timezone` and `compozy__config_*`

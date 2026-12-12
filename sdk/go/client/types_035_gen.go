@@ -4,6 +4,27 @@ package client
 
 import "time"
 
+// WorktreeRemovalResult is a daemon API value.
+type WorktreeRemovalResult struct {
+	Target     WorktreeRemovalTarget         `json:"target"`
+	WorktreeID string                        `json:"worktree_id,omitempty"`
+	State      string                        `json:"state"`
+	Risk       *WorktreeRemovalRiskPayload   `json:"risk,omitempty"`
+	Code       string                        `json:"code,omitempty"`
+	Error      string                        `json:"error,omitempty"`
+	Branch     *WorktreeBranchOutcomePayload `json:"branch,omitempty"`
+}
+
+// WorktreeRemovalRiskPayload is a daemon API value.
+type WorktreeRemovalRiskPayload struct {
+	ChangedFiles    int  `json:"changed_files"`
+	Insertions      int  `json:"insertions"`
+	Deletions       int  `json:"deletions"`
+	UnpushedCommits int  `json:"unpushed_commits"`
+	ExistsOnRemote  bool `json:"exists_on_remote"`
+	LeftoverFiles   int  `json:"leftover_files"`
+}
+
 // WorktreeRemovalTarget is a daemon API value.
 type WorktreeRemovalTarget struct {
 	Ref         string `json:"ref,omitempty"`

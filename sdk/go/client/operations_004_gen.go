@@ -258,6 +258,30 @@ func (c *Client) ClearSessionRuntime(ctx context.Context, params ClearSessionRun
 	return &out, nil
 }
 
+// ClearSessionSurfaceParams carries the path, query, and header parameters.
+type ClearSessionSurfaceParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	SessionID   string  `url:"session_id"`
+	SurfaceID   string  `url:"surface_id"`
+	Profile     *string `url:"profile"`
+}
+
+// ClearSessionSurface Clear a live session surface
+func (c *Client) ClearSessionSurface(ctx context.Context, params ClearSessionSurfaceParams, body ClearSurfaceRequest) error {
+	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/clear"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
+	path = strings.ReplaceAll(path, "{surface_id}", url.PathEscape(params.SurfaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	return c.doContent(ctx, "POST", path, nil, body, nil, "", "")
+}
+
 // CloseCmdPaletteViewSessionParams carries the path, query, and header parameters.
 type CloseCmdPaletteViewSessionParams struct {
 	Session             string `url:"session"`
@@ -408,31 +432,5 @@ func (c *Client) ConfirmComputerMove(ctx context.Context, params ConfirmComputer
 type ContinueSessionParams struct {
 	WorkspaceID string  `url:"workspace_id"`
 	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-}
-
-// ContinueSession Continue a session with another agent, runtime, or declared route
-func (c *Client) ContinueSession(ctx context.Context, params ContinueSessionParams, body ContinueSessionRequest) (*SessionDeriveResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/continue"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionDeriveResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ControlTerminalRecordingParams carries the path, query, and header parameters.
-type ControlTerminalRecordingParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	ID          string  `url:"id"`
 	Profile     *string `url:"profile"`
 }

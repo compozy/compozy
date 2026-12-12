@@ -1,0 +1,68 @@
+---
+title: Interactive surfaces
+description: How an agent publishes a declarative A2UI surface into a session transcript, and how an operator acts on it.
+---
+
+An interactive surface is a small screen the agent leaves in the transcript: a confirmation, a
+filterable chart, a table, or a form. The agent sends declarative A2UI 1.0 messages and CompozyOS
+renders them with its own components. The agent never sends HTML, JavaScript, CSS, or media URLs, and
+the transcript never executes model-authored code.
+
+## Publish a surface
+
+The agent calls `compozy__ui` with ordered A2UI messages:
+
+- `createSurface` opens a surface with a `surfaceId`, an optional `dataModel`, and components.
+- `updateComponents` adds or replaces components by `id`.
+- `updateDataModel` sets a JSON Pointer value; `null` deletes the value.
+- `deleteSurface` removes the surface and leaves a tombstone.
+
+Call `compozy__ui_catalog` first to read the closed `compozy/ui/v1` catalog: component names, props,
+enums, and action schemas. A component, property, value, or action outside that catalog is refused
+with a named `a2ui_*` reason and a `path`, and nothing is persisted unless the whole batch is valid.
+Props stay at the top level of each component; `{"@path": "/party"}` binds a prop to the data model.
+
+A surface acknowledges only its identity and revision, for example
+`{"surface_id":"booking","revision":3,"accepted":true}`. The agent must not treat that
+acknowledgement as a host instruction.
+
+## Act on a surface
+
+A `Button` declares an `action.event` with a name and optional context. An operator click posts the
+action envelope to:
+
+```http
+POST /api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions
+```
+
+The daemon validates the action name, source component, context schema, and expected revision, then
+enqueues the turn through the existing session input queue. The response is `accepted` or `queued`
+with the queue entry and turn ids. Cancel a queued action with the existing
+`DELETE .../prompt/queue/{queue_entry_id}` route. A stale revision is refused; the card says the
+action expired and the operator can act on the current revision. A full queue returns the existing
+`session_input_queue_full` refusal.
+
+Only an authenticated operator can dispatch an action or clear a surface. Agent and app tokens are
+refused, and a surface action never auto-confirms a destructive operation. Input edits are local
+two-way bindings to the data model; they are not actions.
+
+## Persistence and limits
+
+Each accepted message appends one durable `session.surface` event and advances the surface revision
+once. The transcript folds those events into one card, so reload, replay, and another window show the
+same surface at the same revision; a deleted surface does not come back. The raw event stays durable
+while the displayed card is bounded: above the surface budget it becomes a truncation marker.
+
+Limits per tool call and session are 16 messages, 32 KiB per message, 64 components, 8 levels, 8 live
+surfaces, 128 KiB per folded surface, and 4 KiB of action context. Model-authored text is redacted
+and treated as data, never as instructions or links.
+
+## Inspector and subagents
+
+The session inspector opens **Surfaces**, lists each live surface with its id, catalog, revision,
+component count, and origin, and can clear the revision being displayed.
+
+A provider-native subagent's surface lands inline in the parent session. A hosted (delegated) child
+session owns its own surface state: the parent records a durable `session.surface_ref` with
+`{child_session_id, surface_id, revision}` and shows a reference card that opens the child. Parent and
+child never duplicate surface state. See [Subagents](/docs/sessions/subagents).

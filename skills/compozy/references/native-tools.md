@@ -1069,6 +1069,30 @@ No `compozy__loop_edit`. See references/loops.md and references/tasks-and-orches
 publishing, execution result paging, bulk quarantine recovery, approval/self-approval, and Goal
 report binding semantics.
 
+## UI Surface Tools
+
+Toolset `compozy__ui` has two tools for declarative A2UI 1.0 surfaces:
+
+- `compozy__ui_catalog` (read-only) returns the compact `compozy/ui/v1` catalog: component names,
+  props, enums, action rules, the `surfaceId` rule and budgets. Call it before publishing a surface.
+- `compozy__ui` (mutating, coordination) publishes ordered A2UI messages
+  (`createSurface`, `updateComponents`, `updateDataModel`, `deleteSurface`) into the current
+  session. Each message is validated against the official A2UI schemas and the closed catalog;
+  a rejection returns a named `a2ui_*` reason plus a `path`, and nothing is persisted unless the
+  whole batch is valid.
+
+The host owns rendering: no HTML, JavaScript, media URL, or component outside the catalog is ever
+accepted. Actions fire only from an authenticated operator click and enter the existing session
+input queue through `POST /api/workspaces/{workspace_id}/sessions/{session_id}/surfaces/{surface_id}/actions`;
+cancellation reuses the session prompt queue cancellation route. The session inspector lists live
+surfaces and can clear the displayed revision. Agent and app tokens cannot dispatch actions or clear
+surfaces.
+
+A surface published by a hosted subagent stays in the child session. The parent receives a
+`session.surface_ref` referencing `{child_session_id, surface_id, revision}` and renders a card that
+opens the child, so parent and child never duplicate surface state. Provider-native subagent
+surfaces already live in the parent transcript.
+
 ## Config, Hooks, Automation, Marketplace, Extensions, Resources, And MCP Tools
 
 Config tools live under `compozy__config_*` for show/list/get/set/unset/diff/path. Hook tools live under `compozy__hooks_*` for list/info/events/runs/create/update/delete/enable/disable; hooks are typed dispatch, not an event bus.

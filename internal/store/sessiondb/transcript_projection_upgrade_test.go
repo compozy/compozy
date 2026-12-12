@@ -55,7 +55,7 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := old.ExecContext(ctx, `INSERT INTO transcript_projection_state VALUES (1,?,?,?)`,
-			transcript.ProjectionVersion, replay.State.Generation, identity.Key); err != nil {
+			4, replay.State.Generation, identity.Key); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := old.ExecContext(
@@ -101,6 +101,14 @@ func TestTranscriptProjectionUpgrade(t *testing.T) {
 		status, err := store.Status(ctx, db.db, MigrationStream())
 		if err != nil || status.Version != testSessionMigrationHead || status.AppliedCount != testSessionMigrationHead {
 			t.Fatalf("migration status = %#v, %v", status, err)
+		}
+		var version int64
+		if err := db.db.QueryRowContext(ctx, `SELECT projection_version FROM transcript_projection_state WHERE singleton = 1`).
+			Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		if version != transcript.ProjectionVersion {
+			t.Fatalf("projection version = %d, want %d", version, transcript.ProjectionVersion)
 		}
 		page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
 		if err != nil || page.Generation != 3 || page.MaxSequence != 1 {

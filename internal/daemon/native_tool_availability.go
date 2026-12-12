@@ -26,6 +26,7 @@ type nativeToolAvailabilitySet struct {
 	notifications        *toolspkg.NativeAvailabilityGroup
 	sessionCatalog       *toolspkg.NativeAvailabilityGroup
 	sessionRuntime       *toolspkg.NativeAvailabilityGroup
+	uiSurfaces           *toolspkg.NativeAvailabilityGroup
 	sessionHealth        *toolspkg.NativeAvailabilityGroup
 	heartbeatStatus      *toolspkg.NativeAvailabilityGroup
 	heartbeatWake        *toolspkg.NativeAvailabilityGroup
@@ -115,6 +116,10 @@ func (n *daemonNativeTools) applySessionNativeToolAvailability(availability *nat
 		return ok
 	})
 	availability.sessionRuntime = n.sessionRuntimeAvailability()
+	availability.uiSurfaces = n.dependencyAvailability(func() bool {
+		_, ok := n.deps.Sessions.(nativeSurfacePublisher)
+		return ok
+	})
 	availability.sessionHealth = n.dependencyAvailability(func() bool {
 		return n.deps.SessionHealth != nil
 	})

@@ -150,6 +150,9 @@ export interface SessionPromptRequest {
   mode?: SessionBusyInputAction;
   runtime?: OperationRequestBody<"sendSessionPrompt">["runtime"];
 }
+/** The 202 receipt for a queued surface action. */
+export type SurfaceActionResponse = OperationResponse<"postSessionSurfaceAction", 202>;
+export type SurfaceActionPayload = SurfaceActionResponse["prompt"];
 export type SessionPromptResponse =
   | OperationResponse<"sendSessionPrompt", 200>
   | OperationResponse<"sendSessionPrompt", 202>;

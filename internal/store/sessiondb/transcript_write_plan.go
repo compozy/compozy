@@ -85,12 +85,8 @@ func (s *SessionDB) prepareTranscriptWrite(
 		}
 	}()
 	if ifAbsent {
-		existing, found, err := s.findIdenticalEvent(ctx, tx, events[0])
-		if err != nil {
-			return plan, err
-		}
-		if found {
-			return transcriptWritePlan{events: []store.SessionEvent{existing}, existing: true}, nil
+		if existingPlan, found, err := s.existingBatch(ctx, tx, events); err != nil || found {
+			return existingPlan, err
 		}
 	}
 	plan.before, plan.nextSequence, err = loadTranscriptWriteHead(ctx, tx)
@@ -138,6 +134,47 @@ func (s *SessionDB) prepareTranscriptWrite(
 	plan.after = projector.State()
 	plan.toolRoutes = projector.ToolRoutes()
 	return plan, err
+}
+
+func (s *SessionDB) existingBatch(
+	ctx context.Context, db projectionDB, events []store.SessionEvent,
+) (transcriptWritePlan, bool, error) {
+	existing, missing, err := s.findIdenticalBatch(ctx, db, events)
+	if err != nil {
+		return transcriptWritePlan{}, false, err
+	}
+	switch {
+	case missing == 0:
+		return transcriptWritePlan{events: existing, existing: true}, true, nil
+	case missing < len(events):
+		// Part of the batch is already durable. Inserting the rest would
+		// duplicate a boundary the replayed fold cannot reconstruct.
+		return transcriptWritePlan{}, false, fmt.Errorf(
+			"%w: batch partially exists at %q",
+			ErrEventIdentityCollision,
+			events[0].ID,
+		)
+	}
+	return transcriptWritePlan{}, false, nil
+}
+
+func (s *SessionDB) findIdenticalBatch(
+	ctx context.Context, db projectionDB, events []store.SessionEvent,
+) ([]store.SessionEvent, int, error) {
+	existing := make([]store.SessionEvent, 0, len(events))
+	missing := 0
+	for _, event := range events {
+		found, isExisting, err := s.findIdenticalEvent(ctx, db, event)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !isExisting {
+			missing++
+			continue
+		}
+		existing = append(existing, found)
+	}
+	return existing, missing, nil
 }
 
 func (s *SessionDB) findIdenticalEvent(
@@ -242,6 +279,14 @@ func (s *SessionDB) prepareAssignedEntry(
 		row, err := prepareProjectionEntry(&s.projectionEncoder, identity, entry)
 		row.PartCount = int64(count)
 		return preparedTranscriptEntry{row: row, parts: parts}, err
+	}
+	if identity.Kind == transcript.EntryKindSurface {
+		entry, err := s.prepareSurfaceEntry(ctx, db, generation, nextSequence, identity, added)
+		if err != nil {
+			return preparedTranscriptEntry{}, err
+		}
+		row, err := prepareProjectionEntry(&s.projectionEncoder, identity, entry)
+		return preparedTranscriptEntry{row: row}, err
 	}
 	events, err := loadAssignedEvents(ctx, db, s.owner.SessionID, identity.Key)
 	if err != nil {

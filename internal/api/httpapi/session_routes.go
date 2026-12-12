@@ -179,6 +179,7 @@ func registerSessionPromptRoutes(workspaceSessions gin.IRouter, handlers *Handle
 	workspaceSessions.PUT("/:session_id/prompt/queue/:queue_entry_id", handlers.replaceSessionInput)
 	workspaceSessions.POST("/:session_id/prompt/queue/:queue_entry_id/steer", handlers.promoteSessionInput)
 	workspaceSessions.DELETE("/:session_id/prompt/queue/:queue_entry_id", handlers.cancelQueuedSessionPrompt)
+	core.RegisterSessionSurfaceRoutes(workspaceSessions, handlers.BaseHandlers)
 }
 
 func registerSessionLifecycleRoutes(sessions gin.IRouter, handlers *Handlers) {

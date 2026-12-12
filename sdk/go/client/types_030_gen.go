@@ -409,6 +409,27 @@ type SupportBundleOperationResponse struct {
 	Operation SupportBundleOperationPayload `json:"operation"`
 }
 
+// SurfaceActionRequest is a daemon API value.
+type SurfaceActionRequest struct {
+	Action           json.RawMessage `json:"action"`
+	ExpectedRevision int             `json:"expected_revision"`
+	IdempotencyKey   string          `json:"idempotency_key"`
+}
+
+// SurfaceInspectionPayload is a daemon API value.
+type SurfaceInspectionPayload struct {
+	SurfaceID      string `json:"surface_id"`
+	CatalogID      string `json:"catalog_id"`
+	Origin         string `json:"origin"`
+	Revision       int    `json:"revision"`
+	ComponentCount int    `json:"component_count"`
+}
+
+// SurfaceInventoryResponse is a daemon API value.
+type SurfaceInventoryResponse struct {
+	Surfaces []SurfaceInspectionPayload `json:"surfaces"`
+}
+
 // TabID is a daemon API value.
 type TabID string
 
@@ -421,26 +442,4 @@ type TerminalActorKind string
 // TerminalAnswerInputRequest is a daemon API value.
 type TerminalAnswerInputRequest struct {
 	Input string `json:"input"`
-}
-
-// TerminalApprovalCountPayload is a daemon API value.
-type TerminalApprovalCountPayload struct {
-	WorkspaceID string `json:"workspace_id"`
-	ProfileID   string `json:"profile_id"`
-	Count       int    `json:"count"`
-}
-
-// TerminalAttachMode is a daemon API value.
-type TerminalAttachMode string
-
-// TerminalAttachTicketRequest is a daemon API value.
-type TerminalAttachTicketRequest struct {
-	Mode     TerminalAttachMode `json:"mode"`
-	ClientID string             `json:"client_id,omitempty"`
-}
-
-// TerminalAttachTicketResponse is a daemon API value.
-type TerminalAttachTicketResponse struct {
-	Ticket    string    `json:"ticket"`
-	ExpiresAt time.Time `json:"expires_at"`
 }

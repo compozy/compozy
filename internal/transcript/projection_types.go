@@ -11,7 +11,7 @@ import (
 const (
 	// ProjectionVersion identifies the deterministic transcript projection contract.
 	// Changing existing part values requires a versioned repair because appends only write changed fields.
-	ProjectionVersion = 4
+	ProjectionVersion = 5
 	defaultPageLimit  = 200
 	maxPageLimit      = 1000
 )
@@ -121,7 +121,10 @@ const (
 	EntryKindMarker     EntryKind = "marker"
 	EntryKindCompaction EntryKind = "compaction"
 	EntryKindReport     EntryKind = "report"
-	EntryKindComponent  EntryKind = "component"
+	EntryKindSurface    EntryKind = "surface"
+	EntryKindSurfaceRef EntryKind = "surface_ref"
+
+	EntryKindComponent EntryKind = "component"
 )
 
 // EntryIdentity is the stable metadata for one logical transcript segment.

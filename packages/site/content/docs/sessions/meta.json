@@ -17,6 +17,7 @@
         "health",
         "resume",
         "compaction",
+        "surfaces",
         "events",
         "permissions"
     ]

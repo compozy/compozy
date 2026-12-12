@@ -5,6 +5,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function entriesContainSurface(entries: readonly unknown[] | undefined): boolean {
+  return (
+    entries?.some(entry => {
+      if (!isRecord(entry) || !isRecord(entry.message) || !Array.isArray(entry.message.parts))
+        return false;
+      return entry.message.parts.some(
+        (part: unknown) => isRecord(part) && part.type === "data-compozy-surface"
+      );
+    }) ?? false
+  );
+}
+
 /**
  * True when any applied transcript entry carries a `clarify` `data-compozy-event` part. Used as the wake
  * signal to invalidate the live clarifications projection — the transcript event is evidence only;

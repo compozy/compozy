@@ -181,6 +181,11 @@ type ClarifyAnswer struct {
 	Fallback bool   `json:"fallback"`
 }
 
+// ClearSurfaceRequest is a daemon API value.
+type ClearSurfaceRequest struct {
+	ExpectedRevision int `json:"expected_revision"`
+}
+
 // ClientID is a daemon API value.
 type ClientID string
 
@@ -438,9 +443,3 @@ type ComputerEvent struct {
 
 // ComputerID is a daemon API value.
 type ComputerID string
-
-// ComputerListResponse is a daemon API value.
-type ComputerListResponse struct {
-	Computers []Computer    `json:"computers"`
-	Local     LocalComputer `json:"local"`
-}

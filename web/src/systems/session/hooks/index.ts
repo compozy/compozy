@@ -173,6 +173,10 @@ export type { SessionPromptStaging } from "./use-session-prompt-staging";
 export { useTransportGraceElapsed } from "./use-transport-grace-elapsed";
 export { SessionAttachmentAdapter } from "./use-session-attachment-adapter";
 export {
+  useSessionInspectorSurfaces,
+  type SessionInspectorSurfacesView,
+} from "./use-session-inspector-surfaces";
+export {
   useVoiceLocalModelSetting,
   type VoiceLocalModelSetting,
 } from "./use-voice-local-model-setting";

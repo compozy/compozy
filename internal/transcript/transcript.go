@@ -11,6 +11,7 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/events"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/ui/a2ui"
 )
 
 // CanonicalSchema is the stored envelope schema for transcript-aware session events.
@@ -110,6 +111,11 @@ func AssembleContext(ctx context.Context, events []store.SessionEvent) ([]Messag
 	for _, sessionEvent := range sorted {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		// A surface or surface reference lands beside the running turn; it must
+		// not split the assistant message it interrupts.
+		if sessionEvent.Type == a2ui.SurfaceEventType || sessionEvent.Type == a2ui.SurfaceRefEventType {
+			continue
 		}
 		processTranscriptEvent(&messages, &assistant, toolStates, parseEvent(sessionEvent))
 	}
