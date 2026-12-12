@@ -1,6 +1,8 @@
 import { useSelector } from "@xstate/store-react";
 import { useLayoutEffect, useRef } from "react";
 
+import { useProfileReadScopeParams } from "@/systems/profiles";
+
 import type { PanelScope } from "../adapters/session-panels-api";
 import type { PanelBlockHost } from "../contexts/panel-block-context";
 import { isRosterList, memberCells, PREVIOUS_MEMBERS } from "../lib/panel-member-roster";
@@ -23,6 +25,8 @@ export function useMemberInspectorHost({
   viewSession,
 }: MemberInspectorSource) {
   const host = usePanelBlockHost();
+  const params = useProfileReadScopeParams();
+  const owner = params.all_profiles ? scope.profile : params.profile;
   const store = host.memberInspector;
   if (!store) throw new Error("The member inspector requires a scoped panel store.");
   const selection = useSelector(store, snapshot => snapshot.context.selection);
@@ -75,6 +79,10 @@ export function useMemberInspectorHost({
   const local: PanelBlockHost = {
     ...host,
     inspectMember,
+    memberReadScope:
+      swarmId && owner && (!scope.profile || scope.profile === owner)
+        ? { params, owner }
+        : undefined,
     onOpenSession: viewSession ? inspectMember : undefined,
     canInspectActiveMember: sessionId => {
       const cell = cellForSession(sessionId);

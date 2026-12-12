@@ -17,6 +17,13 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  profileScopeParams,
+  resetProfileViews,
+  setProfileView,
+  useProfileReadScopeParams,
+  type ProfileScopeParams,
+} from "@/systems/profiles";
+import {
   SessionApiError,
   SessionNotFoundError,
 } from "@/systems/session/adapters/session-api-errors";
@@ -703,11 +710,16 @@ describe("Swarm member inspection", () => {
   const scope = { workspaceId: WORKSPACE, sessionId: "sess-lead", profile: "default" };
 
   function useScopedSession(id: string) {
-    return useQuery(sessionScopedDetailOptions(id, { profile: scope.profile }));
+    const params = useProfileReadScopeParams();
+    return useQuery(sessionScopedDetailOptions(id, params));
   }
 
-  async function refreshMember(client: QueryClient, error: Error) {
-    const { queryKey } = sessionScopedDetailOptions("sess-api", { profile: scope.profile });
+  async function refreshMember(
+    client: QueryClient,
+    error: Error,
+    params: ProfileScopeParams = { profile: scope.profile }
+  ) {
+    const { queryKey } = sessionScopedDetailOptions("sess-api", params);
     io.verify.mockRejectedValue(error);
     await act(async () => {
       await client.refetchQueries({ queryKey, exact: true, type: "active" });
@@ -1484,29 +1496,63 @@ describe("Swarm member inspection", () => {
     expect(screen.getByText("swarm/active-other")).toBeVisible();
   });
 
-  it("Should keep a verified grid preview through a transient error but lock it after refusal", async () => {
-    await vi.mocked(useSession).withImplementation(useScopedSession, async () => {
-      const user = userEvent.setup();
-      const { client, unmount } = mountInspector(
+  describe("grid session verification", () => {
+    afterEach(() => act(() => resetProfileViews()));
+
+    function mountGrid() {
+      return mountInspector(
         <MemberGrid
           cells={[{ row, group: "Working", blockId: "swarm-members-2" }]}
           filter={null}
           onInspect={vi.fn()}
         />
       );
-      const cell = await screen.findByRole("button", { name: "api: Working" });
-      await refreshMember(client, new SessionApiError("Unavailable", 503, "sess-api"));
-      await user.hover(cell);
-      expect(cell).toHaveAccessibleName("api: Working");
-      expect(screen.getByRole("button", { name: "Inspect" })).toBeVisible();
-      await refreshMember(client, new SessionApiError("Forbidden", 403, "sess-api"));
-      const locked = await screen.findByRole("button", { name: "Session unavailable" });
-      await refreshMember(client, new TypeError("Network error"));
-      await user.click(locked);
-      expect(locked).toHaveAccessibleName("Session unavailable");
-      expect(screen.queryByRole("region", { name: "Member preview" })).toBeNull();
-      expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
-      unmount();
+    }
+
+    it.each([{ kind: "profile", profile: scope.profile }, { kind: "aggregate" }] as const)(
+      "Should keep a verified $kind grid preview through a transient error but lock it after refusal",
+      async view => {
+        const params = profileScopeParams(view);
+        setProfileView(view);
+        await vi.mocked(useSession).withImplementation(useScopedSession, async () => {
+          const user = userEvent.setup();
+          const { client, unmount } = mountGrid();
+          const cell = await screen.findByRole("button", { name: "api: Working" });
+          await refreshMember(client, new SessionApiError("Unavailable", 503, "sess-api"), params);
+          await user.hover(cell);
+          expect(cell).toHaveAccessibleName("api: Working");
+          expect(screen.getByRole("button", { name: "Inspect" })).toBeVisible();
+          await refreshMember(client, new SessionApiError("Forbidden", 403, "sess-api"), params);
+          const locked = await screen.findByRole("button", { name: "Session unavailable" });
+          await refreshMember(client, new TypeError("Network error"), params);
+          await user.click(locked);
+          expect(locked).toHaveAccessibleName("Session unavailable");
+          expect(screen.queryByRole("region", { name: "Member preview" })).toBeNull();
+          expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+          unmount();
+        });
+      }
+    );
+
+    it("Should not transfer an All profiles grant to the same cached session in a single profile", async () => {
+      setProfileView({ kind: "aggregate" });
+      await vi.mocked(useSession).withImplementation(useScopedSession, async () => {
+        const { client, unmount } = mountGrid();
+        expect(await screen.findByRole("button", { name: "api: Working" })).toBeVisible();
+        const aggregate = sessionScopedDetailOptions("sess-api", { all_profiles: true });
+        const single = sessionScopedDetailOptions("sess-api", { profile: scope.profile });
+        const data = client.getQueryData(aggregate.queryKey);
+        expect(data).toBeDefined();
+        client.setQueryData(single.queryKey, data, { updatedAt: 1 });
+        io.verify.mockRejectedValue(new TypeError("Network error"));
+        act(() => {
+          setProfileView({ kind: "profile", profile: scope.profile });
+        });
+        expect(await screen.findByRole("button", { name: "Session unavailable" })).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Inspect" })).toBeNull();
+        expect(io.transcript).not.toHaveBeenCalled();
+        unmount();
+      });
     });
   });
 

@@ -1,5 +1,7 @@
 import { createContext, type ReactNode } from "react";
 
+import type { ProfileScopeParams } from "@/systems/profiles";
+
 import type { RunPanelActionOptions } from "../hooks/use-panel-actions";
 import type { MemberInspectorStore } from "../stores/member-inspector-store";
 import type { PanelActionStore } from "../stores/panel-action-store";
@@ -27,6 +29,8 @@ export interface PanelBlockHost {
   onOpenSession?: (sessionId: string) => void;
   /** Originating header identity, supplied only by the Swarm inspector host. */
   swarmId?: string;
+  /** A roster may read all profiles, but the Swarm still has a single owner. */
+  memberReadScope?: { params: ProfileScopeParams; owner: string };
   memberInspector?: MemberInspectorStore;
   /** A local member destination, available only inside the owning panel. */
   inspectMember?: (sessionId: string, trigger?: HTMLElement) => void;
