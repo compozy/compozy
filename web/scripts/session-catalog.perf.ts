@@ -45,8 +45,9 @@ for (const size of [50, 250]) {
   const entries = pages(size);
   for (const sort of ["last_activity", "attention", "created", "name"] as const) {
     measure(`together/${sort}/4x${size}`, size === 50 ? 50 : 10, () => {
-      const rows = mergeTogetherFlatRows(entries, sort);
-      return rows.length;
+      const page = mergeTogetherFlatRows(entries, sort);
+      // The control revision returns only the rows.
+      return Array.isArray(page) ? page.length : page.rows.length;
     });
   }
 }

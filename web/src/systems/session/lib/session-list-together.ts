@@ -39,6 +39,11 @@ export interface NextTogetherComputer {
   nextCursor: string | null;
 }
 
+interface TogetherFlatPage {
+  rows: TogetherMergedRow[];
+  next: NextTogetherComputer | null;
+}
+
 /**
  * Builds Together + Project groups (`project · computer`) from per-computer facets (`F6`, `N3`).
  * Groups with the same project name sit next to each other (this computer first, then registry
@@ -134,8 +139,18 @@ function parseIso(value: string | null | undefined): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+/** A single computer can advance its pins without reordering them. */
+export function togetherPageTarget(
+  entry: TogetherFlatPageEntry | undefined
+): NextTogetherComputer | null {
+  if (!entry?.hasMore || !entry.nextCursor || entry.source.read !== "ok") return null;
+  const { source, nextCursor } = entry;
+  return { computerId: source.key, computerName: source.name, nextCursor };
+}
+
 /**
  * Merges flat rows across computers using the window's active sort (`O1`, `O2`).
+ * Returns the visible rows and the next computer to load from the same display keys.
  * - `attention`: badge rank (needs-you → failed → working → idle), then `updated_at` desc.
  * - `created`: `created_at` desc, then `updated_at` desc.
  * - `name`: display title with base sensitivity, then `updated_at` desc.
@@ -144,15 +159,17 @@ function parseIso(value: string | null | undefined): number {
 export function mergeTogetherFlatRows(
   entries: readonly TogetherFlatPageEntry[],
   sort: SessionListSort
-): TogetherMergedRow[] {
+): TogetherFlatPage {
   // Keep timestamp parsing, badge lookup and title normalization out of the comparator.
   const keyed: Array<{ row: TogetherMergedRow; key: TogetherSortKey }> = [];
-  // A later page can sort before earlier rows in the UI. Track each unfinished
-  // computer's last displayed key while computing the sort keys once.
-  let tails: Map<TogetherFlatPageEntry, TogetherSortKey> | undefined;
+  let next: NextTogetherComputer | null = null;
+  let tailKey: TogetherSortKey | null = null;
   for (const entry of entries) {
-    const trackTail = entries.length > 1 && canAdvance(entry);
-    let tail: TogetherSortKey | undefined;
+    const target = togetherPageTarget(entry);
+    // Catalog and display order can differ across pages. Bound each unfinished
+    // computer by the last display key across all its loaded rows.
+    const trackTail = entries.length > 1 && target !== null;
+    let tail: TogetherSortKey | null = null;
     const offline = entry.source.read === "offline";
     for (const session of entry.sessions) {
       const row = {
@@ -165,13 +182,13 @@ export function mergeTogetherFlatRows(
       keyed.push({ row, key });
       if (trackTail && (!tail || compareTogetherKeys(key, tail) > 0)) tail = key;
     }
-    if (tail) {
-      tails ??= new Map();
-      tails.set(entry, tail);
+    // An empty page with a cursor advances first without hiding any loaded rows.
+    if (target && (!next || (tailKey && (!tail || compareTogetherKeys(tail, tailKey) < 0)))) {
+      next = target;
+      tailKey = tail;
     }
   }
   keyed.sort((left, right) => compareTogetherKeys(left.key, right.key));
-  const tailKey = tails ? nextTogetherPage(entries, sort, tails)?.tail : null;
   // Upper bound includes every row tied with the frontier, even duplicate row keys.
   let end = keyed.length;
   if (tailKey) {
@@ -184,6 +201,14 @@ export function mergeTogetherFlatRows(
   }
   const visible: TogetherMergedRow[] = [];
   for (let i = 0; i < end; i++) visible.push(keyed[i]!.row);
+  return { rows: includeTogetherAncestors(entries, visible, keyed), next };
+}
+
+function includeTogetherAncestors(
+  entries: readonly TogetherFlatPageEntry[],
+  visible: TogetherMergedRow[],
+  keyed: readonly { row: TogetherMergedRow }[]
+) {
   const hierarchyEntries = entries.filter(entry => entry.ancestors !== undefined);
   if (hierarchyEntries.length === 0) return visible;
   const context = hierarchyEntries.flatMap(entry =>
@@ -195,7 +220,7 @@ export function mergeTogetherFlatRows(
     }))
   );
   // A parent can be ranked on its own computer's page and deferred by the shared frontier.
-  for (let i = end; i < keyed.length; i++) context.push(keyed[i]!.row);
+  for (let i = visible.length; i < keyed.length; i++) context.push(keyed[i]!.row);
   return withCatalogAncestors(visible, context, row => row.session);
 }
 
@@ -257,50 +282,4 @@ export function buildTogetherComputerMap(
     }
   }
   return map;
-}
-
-/** Advance the source whose next page may precede the other sources' loaded tails. */
-export function selectNextTogetherComputer(
-  entries: readonly TogetherFlatPageEntry[],
-  sort: SessionListSort = "last_activity"
-): NextTogetherComputer | null {
-  const candidates = entries.filter(canAdvance);
-  if (candidates.length === 0) return null;
-  if (candidates.length === 1) return pageTarget(candidates[0]!);
-  return nextTogetherPage(candidates, sort)?.target ?? null;
-}
-
-function canAdvance(entry: TogetherFlatPageEntry) {
-  return entry.hasMore && !!entry.nextCursor && entry.source.read === "ok";
-}
-
-function pageTarget({ source, nextCursor }: TogetherFlatPageEntry): NextTogetherComputer {
-  return { computerId: source.key, computerName: source.name, nextCursor };
-}
-
-// Catalog order differs from display order for badge ranks, title collation,
-// activity timestamps and tie breakers. The last page alone cannot bound the list.
-function loadedTail(entry: TogetherFlatPageEntry, sort: SessionListSort) {
-  let tail: TogetherSortKey | null = null;
-  for (const session of entry.sessions) {
-    const key = togetherSortKey({ session, computerId: entry.source.key }, sort);
-    if (!tail || compareTogetherKeys(key, tail) > 0) tail = key;
-  }
-  return tail;
-}
-
-function nextTogetherPage(
-  entries: readonly TogetherFlatPageEntry[],
-  sort: SessionListSort,
-  tails?: ReadonlyMap<TogetherFlatPageEntry, TogetherSortKey>
-) {
-  let next: { target: NextTogetherComputer; tail: TogetherSortKey | null } | null = null;
-  for (const entry of entries) {
-    if (!canAdvance(entry)) continue;
-    const target = pageTarget(entry);
-    const tail = tails ? tails.get(entry) : loadedTail(entry, sort);
-    if (!tail) return { target, tail: null };
-    if (!next?.tail || compareTogetherKeys(tail, next.tail) < 0) next = { target, tail };
-  }
-  return next;
 }
