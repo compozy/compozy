@@ -131,8 +131,10 @@ contracts above were not re-walked.
 
 ## Responsive inventory checks
 
-Narrow the Installed content area to 480px with an update and a server that needs authorization.
-Confirm the contents, scope and source wrap without covering the extension name. The On or Off word,
-switch and overflow menu stay together below the identity. Reach Authorize, Update, the switch and
-More by keyboard and by touch where available. None of those actions opens the row detail link.
-Compare the placement of the controls with the loading state, then widen to 960px.
+At 720px, check that a Running row and its loading placeholder fit the controls beside the name.
+Use a server that needs both authorization and an update. When the controls no longer fit beside
+the identity, they move below it. Narrow the window to 400px and confirm that the contents, scope
+and source wrap without covering the extension name. The On or Off word, switch and overflow menu
+stay together. Reach Authorize, Update, the switch and More by keyboard and by touch where available.
+None of those actions opens the detail link. Compare the narrow loading state and widen to 960px
+to check that the controls return alongside the identity.

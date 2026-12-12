@@ -4,7 +4,11 @@ import { useId, type ReactNode } from "react";
 import { CatalogCard, cn, Pill } from "@compozy/ui";
 
 import { MarketplaceEntryLogo, type MarketplaceEntryLogoEntry } from "./marketplace-entry-logo";
-import { MARKETPLACE_ENTRY_CARD_CLASS } from "./marketplace-classes";
+import {
+  MARKETPLACE_ENTRY_CARD_CLASS,
+  MARKETPLACE_ENTRY_IDENTITY_CLASS,
+  MARKETPLACE_ENTRY_TRAIL_CLASS,
+} from "./marketplace-classes";
 
 interface MarketplaceEntryCardProps {
   /** Identity the logo ladder and the name resolve from. */
@@ -62,7 +66,10 @@ function MarketplaceEntryLink({
       aria-describedby={describedBy || undefined}
       disabled={pending}
       tabIndex={pending ? -1 : undefined}
-      className="group/entry-link col-span-2 grid min-w-0 grid-cols-subgrid items-center rounded-md outline-none focus-visible:shadow-focus-ring"
+      className={cn(
+        MARKETPLACE_ENTRY_IDENTITY_CLASS,
+        "group/entry-link rounded-md outline-none focus-visible:shadow-focus-ring"
+      )}
     >
       <MarketplaceEntryLogo entry={entry} size="md" />
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -130,10 +137,7 @@ function MarketplaceEntryCard({
       }}
     >
       <MarketplaceEntryLink {...details} pending={pending} compact={compact} />
-      <div
-        className="flex min-w-0 flex-wrap items-center justify-end gap-2 @max-lg/entry:has-[>:nth-child(2)]:col-span-full"
-        data-slot="marketplace-trail"
-      >
+      <div className={MARKETPLACE_ENTRY_TRAIL_CLASS} data-slot="marketplace-trail">
         {trail}
       </div>
     </CatalogCard>
