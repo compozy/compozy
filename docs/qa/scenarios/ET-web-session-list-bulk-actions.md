@@ -255,3 +255,5 @@ provider-native not selectable, subagent-only bulk delete route, archive skips l
 archivable). Live walk pending.
 
 Inspect a bulk deletion preview with similarly named sessions and subagents. Check the full titles and status marks before canceling. In a partial failure, focus and scroll the results without losing the retry action.
+
+Inspect the LargePartialFailure story with 30 sessions. Check that the shared reason appears once, all 30 names remain readable, and the preview still shows five receipts and the remaining count. Compare a mixed failure with two identically named sessions on different computers, a subagent and one distinct reason. Check each name, the exact messages and the retry total. Narrow the dialog and confirm the results scroll without hiding the actions.

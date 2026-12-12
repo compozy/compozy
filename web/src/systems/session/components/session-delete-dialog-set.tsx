@@ -172,6 +172,14 @@ function SessionDeleteSetDescription({
   );
 }
 
+const PREVIEW_LIMIT = 5;
+
+interface FailedTarget {
+  key: string;
+  title: string;
+  inSessionPreview: boolean;
+}
+
 function SessionDeleteSetResults({
   sessions,
   count,
@@ -184,7 +192,39 @@ function SessionDeleteSetResults({
   subagents?: SessionDeleteSubagentRows;
 }) {
   const subagentResults = new Map((subagents?.results ?? []).map(result => [result.id, result]));
-  const subagentRows = (subagents?.entries ?? []).slice(0, Math.max(0, 5 - sessions.length));
+  const subagentRows = (subagents?.entries ?? []).slice(
+    0,
+    Math.max(0, PREVIEW_LIMIT - sessions.length)
+  );
+  const titleOf = useSessionTitleOf();
+  // Group by exact daemon message. Keep every scoped receipt even when titles match.
+  const failures = new Map<string | undefined, FailedTarget[]>();
+  function record(error: string | undefined, target: FailedTarget) {
+    const group = failures.get(error);
+    if (group) group.push(target);
+    else failures.set(error, [target]);
+  }
+  sessions.forEach((session, index) => {
+    const key = sessionRowKeyFor(session);
+    const result = resultsById.get(key);
+    if (result?.status === "failed") {
+      record(result.error, {
+        key,
+        title: titleOf(session),
+        inSessionPreview: index < PREVIEW_LIMIT,
+      });
+    }
+  });
+  for (const entry of subagents?.entries ?? []) {
+    const result = subagentResults.get(entry.key);
+    if (result?.status === "failed") {
+      record(result.error, {
+        key: `subagent:${entry.key}`,
+        title: entry.subagent.title,
+        inSessionPreview: false,
+      });
+    }
+  }
   return (
     <div
       role="region"
@@ -193,10 +233,16 @@ function SessionDeleteSetResults({
       className="min-h-0 space-y-4 overflow-y-auto rounded-lg focus-visible:shadow-focus-inset focus-visible:outline-none"
     >
       <ul className="overflow-hidden rounded-lg bg-sunken py-1">
-        {sessions.slice(0, 5).map(session => {
+        {sessions.slice(0, PREVIEW_LIMIT).map(session => {
           const key = sessionRowKeyFor(session);
+          const result = resultsById.get(key);
           return (
-            <SessionDeleteResultRow key={key} session={session} result={resultsById.get(key)} />
+            <SessionDeleteResultRow
+              key={key}
+              session={session}
+              result={result}
+              showError={result?.status === "failed" && failures.get(result.error)?.length === 1}
+            />
           );
         })}
         {subagentRows.map(entry => (
@@ -207,22 +253,30 @@ function SessionDeleteSetResults({
             result={subagentResults.get(entry.key)}
           />
         ))}
-        {count > 5 ? (
-          <li className="px-3 py-1.5 text-micro text-subtle">and {count - 5} more</li>
+        {count > PREVIEW_LIMIT ? (
+          <li className="px-3 py-1.5 text-micro text-subtle">and {count - PREVIEW_LIMIT} more</li>
         ) : null}
       </ul>
-      <SessionDeleteOverflowErrors sessions={sessions.slice(5)} resultsById={resultsById} />
-      {(subagents?.entries ?? []).map(entry => {
-        const result = subagentResults.get(entry.key);
-        return result?.status === "failed" ? (
-          <p
-            key={entry.key}
-            role="alert"
-            className="text-small-body wrap-anywhere text-destructive"
-          >
-            {entry.subagent.title}: Couldn't delete: {result.error}
-          </p>
-        ) : null;
+      {Array.from(failures, ([error, targets]) => {
+        const first = targets[0]!;
+        if (targets.length === 1 && first.inSessionPreview) return null;
+        return (
+          <div key={first.key} className="@container space-y-1.5 text-small-body wrap-anywhere">
+            <p role="alert" className="text-destructive">
+              {targets.length === 1 ? `${first.title}: ` : null}
+              Couldn't delete{error ? `: ${error}` : null}
+            </p>
+            {targets.length > 1 ? (
+              <ul className="grid gap-x-4 gap-y-1 text-meta text-fg @xs:grid-cols-2">
+                {targets.map(target => (
+                  <li key={target.key} className="min-w-0">
+                    <bdi>{target.title}</bdi>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        );
       })}
     </div>
   );
@@ -306,11 +360,13 @@ function SessionDeleteSetFooter({
 function SessionDeleteResultRow({
   session,
   result,
+  showError,
   className,
   ...props
 }: {
   session: SessionPayload;
   result?: SessionBatchResult;
+  showError: boolean;
 } & React.ComponentProps<"li">) {
   const title = useSessionDisplayTitle(session);
   return (
@@ -338,9 +394,9 @@ function SessionDeleteResultRow({
           <StateGlyph label="Failed" size="sm" state="failed" />
         ) : null}
       </span>
-      {result?.status === "failed" ? (
+      {showError ? (
         <span className="col-start-2 col-end-5 text-micro wrap-anywhere text-destructive">
-          Couldn't delete: {result.error}
+          Couldn't delete{result?.error ? `: ${result.error}` : null}
         </span>
       ) : null}
     </li>
@@ -383,25 +439,4 @@ function sessionDeleteNote(isDeleting: boolean, partial: boolean, active: number
   if (isDeleting) return "Don't close the window while this runs.";
   if (partial || active === 0) return null;
   return active === 1 ? "1 of them is active." : `${active} of them are active.`;
-}
-
-/** Disclose every failed target beyond the capped preview without expanding the confirmation list. */
-function SessionDeleteOverflowErrors({
-  sessions,
-  resultsById,
-}: {
-  sessions: readonly SessionPayload[];
-  resultsById: ReadonlyMap<string, SessionBatchResult>;
-}) {
-  const titleOf = useSessionTitleOf();
-  return sessions.map(session => {
-    const key = sessionRowKeyFor(session);
-    const result = resultsById.get(key);
-    if (result?.status !== "failed") return null;
-    return (
-      <p key={key} role="alert" className="text-small-body wrap-anywhere text-destructive">
-        {titleOf(session)}: Couldn't delete: {result.error}
-      </p>
-    );
-  });
 }
