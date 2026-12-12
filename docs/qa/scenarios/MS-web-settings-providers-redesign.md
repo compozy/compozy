@@ -33,8 +33,8 @@ QA impact 2026-11-07 (issue #1326, provider enable toggle): Settings → Provide
 
 QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/2026-11-07-provider-enable-toggle.md`.
 
-## Narrow provider cards and switch feedback
+## Responsive provider cards and switch feedback
 
-1. Use a narrow Settings window in a wide browser. Check that the loading and loaded grids fit the window. Each card shows Edit or Set up before hover.
+1. Open Providers in a wide Settings window. Check that loading placeholders and loaded cards use the available columns and that rows stay compact in a tall window. Expand Disabled and compare its column widths with the active grid. Narrow the Settings window while keeping the browser wide. Both grids should reflow to one full-width column without horizontal scrolling. Each card shows Edit or Set up before hover.
 2. Focus the help button beside the default provider switch. Check its provider-specific name and read why the switch is locked. Press Escape, tap the button, then tap outside. The card stays closed and the provider stays enabled.
 3. In the rejected toggle case from RT-provider-enable-toggle, check that the error is announced and remains readable below the card content. The switch returns to its saved state. Open the provider and repeat in the modal.

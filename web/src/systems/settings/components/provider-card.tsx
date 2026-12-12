@@ -10,7 +10,7 @@ import { ProviderLogo } from "./provider-logo";
 import { ProviderStatusLabel } from "./provider-status-label";
 
 const PROVIDER_GRID_CLASS =
-  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,--spacing(68)),1fr))] gap-3";
+  "grid w-full min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,--spacing(68)),1fr))] content-start gap-3";
 const PROVIDER_CARD_BODY_CLASS =
   "flex w-full min-w-0 flex-1 flex-col gap-2.5 rounded-lg px-4 py-3.5 text-left focus-visible:outline-none focus-visible:shadow-focus-inset";
 const PROVIDER_CARD_FOOTER_CLASS =
