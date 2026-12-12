@@ -79,6 +79,10 @@ export const exitProgressFailureFixture = progress({
   ],
 });
 
+const hookStatus = "Checking 12 staged files before commit.\n";
+const hookDiagnostic =
+  "packages/payments/src/components/retry-window/transaction-summary.test.tsx:14:9 Missing return type.";
+
 /**
  * A hook refused the commit. The commit dialog has already closed, so this
  * report is the only place the streamed hook output lands.
@@ -87,15 +91,15 @@ export const exitProgressHookFailureFixture = progress({
   action: "commit_push",
   status: "failed",
   failedPhase: "commit",
-  message: "hook rejected",
+  message: "The pre-commit hook failed.",
   phases: [
     {
       phase: "commit",
       state: "failed",
-      output: "hook stdout\nhook stderr\n",
+      output: "Pre-commit exited with status 1.",
       chunks: [
-        { stream: "stdout", text: "hook stdout\n" },
-        { stream: "stderr", text: "hook stderr\n" },
+        { stream: "stdout", text: hookStatus },
+        { stream: "stderr", text: hookDiagnostic },
       ],
     },
     { phase: "push", state: "pending" },

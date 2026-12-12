@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { StorySurface } from "@/storybook/story-layout";
 
@@ -70,6 +70,25 @@ function detailModel(
 }
 
 export const DetachedHookFailure: Story = {
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const surface = within(canvasElement).getByRole("complementary", {
+      name: "Worktree exit progress",
+    });
+    const { left, right, top, bottom } = surface.getBoundingClientRect();
+    await expect(left).toBeGreaterThanOrEqual(0);
+    await expect(top).toBeGreaterThanOrEqual(0);
+    await expect(right).toBeLessThanOrEqual(
+      canvasElement.ownerDocument.documentElement.clientWidth
+    );
+    await expect(bottom).toBeLessThanOrEqual(
+      canvasElement.ownerDocument.documentElement.clientHeight
+    );
+    await expect(surface.scrollWidth).toBeLessThanOrEqual(surface.clientWidth);
+    const stream = surface.querySelector<HTMLElement>('[data-slot="worktree-exit-hook-stream"]');
+    if (!stream) throw new Error("Missing hook output");
+    await expect(stream.scrollWidth).toBeLessThanOrEqual(stream.clientWidth);
+  },
   args: { ladder: toWorktreeExitLadder(exitPlanCommitFixture), onAction: fn() },
   parameters: { layout: "fullscreen" },
   render: () => (

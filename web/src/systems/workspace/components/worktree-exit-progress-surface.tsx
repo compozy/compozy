@@ -13,7 +13,7 @@ export function WorktreeExitProgressSurface({ model }: { model: WorktreeDetailMo
   return (
     <aside
       aria-label="Worktree exit progress"
-      className="fixed end-4 bottom-4 z-50 max-h-[calc(100dvh-2rem)] max-w-[min(28rem,calc(100vw-2rem))] overflow-y-auto overscroll-contain rounded-lg bg-popover p-3 shadow-pop"
+      className="fixed end-4 bottom-4 z-50 max-h-[calc(100dvh-2rem)] w-md max-w-[calc(100dvw-2rem)] overflow-y-auto overscroll-contain rounded-lg bg-popover p-3 shadow-pop"
       data-slot="worktree-exit-progress-surface"
     >
       <WorktreeExitProgress
