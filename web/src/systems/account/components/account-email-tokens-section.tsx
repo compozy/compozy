@@ -119,9 +119,11 @@ export function AccountTokensSection({
               <KindIcon aria-hidden="true" icon={KeyRound} size="sm" tone="muted" />
             </ListingRow.Icon>
 
-            <ListingRow.Main>
+            <ListingRow.Main className="@max-md/listing-row:col-span-2">
               <ListingRow.Name>
-                <ListingRow.Title>{token.name}</ListingRow.Title>
+                <ListingRow.Title className="wrap-anywhere whitespace-normal">
+                  {token.name}
+                </ListingRow.Title>
               </ListingRow.Name>
               <ListingRow.Meta className="mt-1">
                 {token.createdLabel ? (
@@ -138,7 +140,7 @@ export function AccountTokensSection({
               </ListingRow.Meta>
             </ListingRow.Main>
 
-            <ListingRow.Trail>
+            <ListingRow.Trail className="min-w-0 justify-end @max-md/listing-row:col-span-full">
               <Button
                 disabled={revokingTokenId === token.id}
                 onClick={() => onRevokeToken(token)}

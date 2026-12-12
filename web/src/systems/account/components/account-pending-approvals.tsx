@@ -114,18 +114,25 @@ export function AccountPendingApprovalsSection({
               />
             </ListingRow.Icon>
 
-            <ListingRow.Main className="gap-1">
+            <ListingRow.Main className="@max-lg/listing-row:col-span-2">
               <ListingRow.Name className="flex-wrap gap-y-1">
                 {isActionable ? <StatusDot size="sm" tone="warning" /> : null}
-                <ListingRow.Title>{approval.deviceName}</ListingRow.Title>
-                <span className="inline-flex items-center gap-1 text-meta text-muted-foreground">
-                  <ArrowRight aria-hidden="true" className="size-3 text-faint" />
+                <ListingRow.Title className="wrap-anywhere whitespace-normal">
+                  {approval.deviceName}
+                </ListingRow.Title>
+                <span className="inline-flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
+                  <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-faint" />
                   <span className="font-medium text-fg">{approval.computerName}</span>
                 </span>
                 {approval.state === "delivering" ? (
-                  <Pill form="plain" size="xs" tone="neutral">
-                    <Spinner aria-hidden="true" className="size-3" />
-                    Delivering to {approval.computerName}…
+                  <Pill
+                    className="h-auto max-w-full leading-normal whitespace-normal"
+                    form="plain"
+                    size="xs"
+                    tone="neutral"
+                  >
+                    <Spinner aria-hidden="true" className="size-3 shrink-0" />
+                    <span>Delivering to {approval.computerName}…</span>
                   </Pill>
                 ) : null}
               </ListingRow.Name>
@@ -134,7 +141,7 @@ export function AccountPendingApprovalsSection({
                 <KeyFingerprint layout="inline" value={approval.keyFingerprint} />
                 <ListingRow.MetaDot />
                 <span className="inline-flex items-center gap-1">
-                  <Clock aria-hidden="true" className="size-3 text-faint" />
+                  <Clock aria-hidden="true" className="size-3 shrink-0 text-faint" />
                   <span>{approval.createdLabel}</span>
                 </span>
               </ListingRow.Meta>
@@ -152,42 +159,40 @@ export function AccountPendingApprovalsSection({
               ) : null}
             </ListingRow.Main>
 
-            <ListingRow.Trail>
-              {isPending ? (
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <Button
-                    disabled={!approval.canDecide}
-                    onClick={() => onDeny(approval.id)}
-                    size="sm"
-                    title={
-                      approval.canDecide
-                        ? `Deny ${approval.deviceName}`
-                        : `Approve on ${approval.computerName}, or from a device it already trusts.`
-                    }
-                    type="button"
-                    variant="outline"
-                  >
-                    <X aria-hidden="true" />
-                    Deny
-                  </Button>
-                  <Button
-                    disabled={!approval.canDecide}
-                    onClick={() => onApprove(approval.id)}
-                    size="sm"
-                    title={
-                      approval.canDecide
-                        ? `Approve ${approval.deviceName}`
-                        : `Approve on ${approval.computerName}, or from a device it already trusts.`
-                    }
-                    type="button"
-                    variant="default"
-                  >
-                    <Check aria-hidden="true" />
-                    Approve
-                  </Button>
-                </div>
-              ) : null}
-            </ListingRow.Trail>
+            {isPending ? (
+              <ListingRow.Trail className="min-w-0 flex-wrap justify-end gap-1.5 @max-lg/listing-row:col-span-full">
+                <Button
+                  disabled={!approval.canDecide}
+                  onClick={() => onDeny(approval.id)}
+                  size="sm"
+                  title={
+                    approval.canDecide
+                      ? `Deny ${approval.deviceName}`
+                      : `Approve on ${approval.computerName}, or from a device it already trusts.`
+                  }
+                  type="button"
+                  variant="outline"
+                >
+                  <X aria-hidden="true" />
+                  Deny
+                </Button>
+                <Button
+                  disabled={!approval.canDecide}
+                  onClick={() => onApprove(approval.id)}
+                  size="sm"
+                  title={
+                    approval.canDecide
+                      ? `Approve ${approval.deviceName}`
+                      : `Approve on ${approval.computerName}, or from a device it already trusts.`
+                  }
+                  type="button"
+                  variant="default"
+                >
+                  <Check aria-hidden="true" />
+                  Approve
+                </Button>
+              </ListingRow.Trail>
+            ) : null}
           </ListingRow>
         );
       })}
@@ -215,11 +220,11 @@ export function AccountPendingApprovalsSection({
                   <div className="flex min-w-0 items-center gap-2.5">
                     <ComputerPlatformIcon deviceKind={item.deviceKind} size="xs" tone="muted" />
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 wrap-anywhere">
                         <span className="wrap-anywhere text-small-body font-medium text-fg">
                           {item.deviceName}
                         </span>
-                        <ArrowRight aria-hidden="true" className="size-3 text-faint" />
+                        <ArrowRight aria-hidden="true" className="size-3 shrink-0 text-faint" />
                         <span className="text-small-body text-muted-foreground">
                           {item.computerName}
                         </span>
