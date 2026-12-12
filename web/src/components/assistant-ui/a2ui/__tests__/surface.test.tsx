@@ -733,4 +733,70 @@ describe("SessionSurfacePart", () => {
     expect(third.idempotency_key).toBe(second.idempotency_key);
     expect(third.action.action.timestamp).toBe(second.action.action.timestamp);
   });
+
+  it("Should keep a newer queued action when an earlier cancellation fails", async () => {
+    let releaseCancel: (() => void) | undefined;
+    vi.mocked(cancelQueuedSessionPrompt).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          releaseCancel = () => reject(new Error("cancel lost"));
+        })
+    );
+    vi.mocked(submitSurfaceAction)
+      .mockResolvedValueOnce({
+        status: "queued",
+        delivery: "queued",
+        idempotency_key: "key-a",
+        message_id: "message-a",
+        queue_entry_id: "entry-a",
+        queue_position: 1,
+        replayed: false,
+      })
+      .mockResolvedValueOnce({
+        status: "queued",
+        delivery: "queued",
+        idempotency_key: "key-b",
+        message_id: "message-b",
+        queue_entry_id: "entry-b",
+        queue_position: 1,
+        replayed: false,
+      });
+
+    const data = payload({
+      components: [
+        { id: "root", component: "Column", children: ["button"] },
+        {
+          id: "button",
+          component: "Button",
+          child: "label",
+          action: { event: { name: "confirm", context: {} } },
+        },
+        { id: "label", component: "Text", text: "Confirm" },
+      ],
+    });
+    render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart data={data} />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    // Action A queues and its cancellation starts.
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.getByText(/queued/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(cancelQueuedSessionPrompt).toHaveBeenCalled());
+
+    // Action B queues while A's cancellation is still in flight.
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(submitSurfaceAction).toHaveBeenCalledTimes(2));
+
+    // A's cancellation fails after B already owns the store. The failure
+    // belongs to A's queue entry, so it must not replace B's queued state.
+    await act(async () => releaseCancel?.());
+    await waitFor(() => expect(screen.getByText(/queued/)).toBeInTheDocument());
+    // B is still queued, so its cancel control stays available.
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.queryByText("Action not queued")).toBeNull();
+  });
 });

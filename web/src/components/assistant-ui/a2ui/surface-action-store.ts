@@ -33,7 +33,7 @@ type SurfaceActionEvents = {
   /** The surface changed, so the retained identity can never succeed. */
   actionExpired: { name: string };
   /** The submission failed and its outcome is unknown. */
-  actionFailed: { name: string; message: string };
+  actionFailed: { name: string; message: string; queueEntryId?: string | null };
   /** The card returns to its resting state, for the cancelled queue entry. */
   actionReset: { queueEntryId: string };
 };
@@ -72,13 +72,25 @@ export const surfaceActionLogic = createStoreLogic<SurfaceActionContext, Surface
       signature: null,
       submission: null,
     }),
-    actionFailed: (context, event) => ({
-      // The submission keeps its identity: an unknown outcome is retried with
-      // the same key, timestamp, and revision.
-      action: { kind: "error", name: event.name, message: event.message },
-      signature: context.signature,
-      submission: context.submission,
-    }),
+    actionFailed: (context, event) => {
+      // A cancellation failure belongs to the queue entry it cancelled. A newer
+      // action owns the store now, so that failure must not replace the newer
+      // action's state with an error it never had.
+      if (
+        event.queueEntryId !== undefined &&
+        event.queueEntryId !== null &&
+        (context.action.kind !== "queued" || context.action.queueEntryId !== event.queueEntryId)
+      ) {
+        return undefined;
+      }
+      return {
+        // The submission keeps its identity: an unknown outcome is retried with
+        // the same key, timestamp, and revision.
+        action: { kind: "error", name: event.name, message: event.message },
+        signature: context.signature,
+        submission: context.submission,
+      };
+    },
     actionReset: (context, event) => {
       // The reset belongs to the cancelled queue entry. A newer action owns
       // the store now, so its retained identity must survive: a later retry of

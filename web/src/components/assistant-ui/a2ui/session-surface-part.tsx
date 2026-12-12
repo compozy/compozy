@@ -139,9 +139,13 @@ function SurfaceCard({ data }: { data: SurfacePayload }) {
     )
       .then(() => store.trigger.actionReset({ queueEntryId }))
       .catch((error: unknown) => {
+        // The failure belongs to the cancelled queue entry. A newer action may
+        // own the store already, so the ownership check keeps that action's
+        // queued state instead of replacing it with this error.
         store.trigger.actionFailed({
           name: action.name,
           message: error instanceof Error ? error.message : "The action could not be canceled.",
+          queueEntryId,
         });
       });
   };
