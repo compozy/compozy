@@ -72,4 +72,6 @@ Settings → Shortcuts after Layouts. Earlier results above are history.
 
 ### Go and Window menus
 
-Open Go by keyboard. Match each app glyph to the dock and confirm the item order, names and shortcuts still match the live commands. Move across to Window and check unavailable commands on an empty desktop. Their reasons stay legible while activation remains disabled. Press Escape and repeat with reduced motion enabled.
+Open Go by keyboard. Match each app glyph to the dock and confirm the item order, names and shortcuts still match the live commands. When all app commands are disabled for the same reason, verify the exact message appears once above the apps and each command has that accessible description. Confirm the palette and workspace picker stay separate. Reattach the shell or change availability while Go is open. For mixed availability, different reasons or a single app, check each unavailable command shows its own reason. Disabled commands must never run.
+
+Move across to Window and check unavailable commands on an empty desktop. Their reasons stay legible while activation remains disabled. Press Escape and repeat with reduced motion enabled.

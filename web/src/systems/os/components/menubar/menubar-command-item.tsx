@@ -9,6 +9,8 @@ export interface MenubarCommandItemProps {
   commandId: string;
   /** Decorative navigation glyph. The registry supplies the entire accessible label. */
   icon?: ReactNode;
+  /** Visible group description when all of its commands share the same disabled reason. */
+  sharedReasonId?: string;
   /** Runs the command through the one dispatch seam. */
   onRun: (commandId: string) => void;
 }
@@ -24,11 +26,17 @@ export interface MenubarCommandItemProps {
  * in place with the runtime's reason; it never vanishes mid-session
  * (US-035.EC-1).
  */
-export function MenubarCommandItem({ commandId, icon, onRun }: MenubarCommandItemProps) {
+export function MenubarCommandItem({
+  commandId,
+  icon,
+  onRun,
+  sharedReasonId,
+}: MenubarCommandItemProps) {
   const command = usePaletteCommand(commandId);
   if (command === null) return null;
   return (
     <MenubarItem
+      aria-describedby={sharedReasonId}
       className={
         command.reason ? "data-disabled:text-muted-foreground data-disabled:opacity-100" : undefined
       }
@@ -39,7 +47,7 @@ export function MenubarCommandItem({ commandId, icon, onRun }: MenubarCommandIte
       {icon}
       <span className="min-w-0 flex-1 wrap-anywhere">
         <span className="block">{command.title}</span>
-        {!command.available && command.reason ? (
+        {!command.available && command.reason && !sharedReasonId ? (
           <span className="mt-0.5 block text-meta text-subtle">{command.reason}</span>
         ) : null}
       </span>
