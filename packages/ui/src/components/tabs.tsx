@@ -12,7 +12,10 @@ function Tabs({ className, orientation = "horizontal", ...props }: TabsPrimitive
       data-slot="tabs"
       data-orientation={orientation}
       orientation={orientation}
-      className={cn("group/tabs flex gap-2 data-horizontal:flex-col", className)}
+      className={cn(
+        "group/tabs flex min-w-0 gap-2 data-[orientation=horizontal]:flex-col",
+        className
+      )}
       {...props}
     />
   );
@@ -24,7 +27,7 @@ function TabsList({ activateOnFocus = true, className, ...props }: TabsPrimitive
       data-slot="tabs-list"
       activateOnFocus={activateOnFocus}
       className={cn(
-        "group/tabs-list inline-flex items-center gap-1 border-b border-line group-data-horizontal/tabs:h-tabs-list group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col group-data-vertical/tabs:border-b-0 group-data-vertical/tabs:border-r",
+        "group/tabs-list inline-flex min-w-0 items-center gap-1 border-b border-line group-data-[orientation=horizontal]/tabs:h-tabs-list group-data-[orientation=horizontal]/tabs:overflow-x-auto group-data-[orientation=horizontal]/tabs:overflow-y-hidden group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col group-data-[orientation=vertical]/tabs:border-b-0 group-data-[orientation=vertical]/tabs:border-r",
         className
       )}
       {...props}
@@ -63,9 +66,9 @@ function TabsTrigger({
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex h-full items-center gap-1.5 px-2 text-body font-medium tracking-body whitespace-nowrap text-muted-foreground transition-colors duration-base ease-out hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/tab relative inline-flex h-full shrink-0 items-center gap-1.5 px-2 text-body font-medium tracking-body whitespace-nowrap text-muted-foreground transition-colors duration-base ease-out hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-inset group-data-[orientation=vertical]/tabs:min-h-8 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         "data-active:bg-transparent data-active:text-fg-strong",
-        "after:absolute after:bg-fg-strong after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:right-0 group-data-horizontal/tabs:after:-bottom-px group-data-horizontal/tabs:after:left-0 group-data-horizontal/tabs:after:h-tab-underline group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-px data-active:after:opacity-100",
+        "after:absolute after:bg-fg-strong after:opacity-0 after:transition-[opacity,scale] after:duration-base after:ease-out motion-reduce:after:transition-none group-data-[orientation=horizontal]/tabs:after:scale-x-75 group-data-[orientation=vertical]/tabs:after:scale-y-75 group-data-[orientation=horizontal]/tabs:after:right-0 group-data-[orientation=horizontal]/tabs:after:bottom-0 group-data-[orientation=horizontal]/tabs:after:left-0 group-data-[orientation=horizontal]/tabs:after:h-tab-underline group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-px group-data-[orientation=vertical]/tabs:after:w-(--height-tab-underline) data-active:after:opacity-100 group-data-[orientation=horizontal]/tabs:data-active:after:scale-x-100 group-data-[orientation=vertical]/tabs:data-active:after:scale-y-100",
         className
       )}
       {...props}
@@ -77,7 +80,7 @@ function TabsTrigger({
         <span
           data-slot="tabs-trigger-count"
           data-pending={count === "pending" || undefined}
-          className="inline-flex items-center font-normal tabular-nums text-subtle"
+          className="inline-flex items-center text-meta font-normal tabular-nums text-subtle group-data-active/tab:text-fg-2"
         >
           {count === "pending" ? (
             <SkeletonText style={{ width: `${Math.max(1, pendingCountDigits)}ch` }} />
