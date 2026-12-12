@@ -174,6 +174,34 @@ describe("ToolCallRow", () => {
     expect(container.querySelector('[data-slot="tool-call-row-body"]')).not.toBeNull();
   });
 
+  it("Should keep the exact tool identifier, stat and preview before and after expanding", async () => {
+    const user = userEvent.setup();
+    const toolName = "compozy__session_transcript_search";
+    const { container } = render(
+      <ToolCallRow
+        toolName={toolName}
+        status="success"
+        stat={<span>12</span>}
+        statLabel="12 matches"
+        preview="workspace event history"
+      >
+        <ToolCallRow.Output source="Matching events" format="code" />
+      </ToolCallRow>
+    );
+    const trigger = screen.getByRole("button");
+    const name = `${toolName} 12 matches Toggle tool call (success)`;
+    expect(trigger).toHaveAccessibleName(name);
+    expect(trigger).toHaveAccessibleDescription("workspace event history");
+
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveAccessibleName(name);
+    expect(trigger).toHaveAccessibleDescription("workspace event history");
+    expect(heading(container)?.textContent).toBe(toolName);
+    expect(heading(container)).toHaveAttribute("title", toolName);
+    expect(heading(container)).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("Should derive the trigger name from a rendered non-string tool name", () => {
     render(
       <ToolCallRow toolName={<span>Read workspace file</span>} status="success">
