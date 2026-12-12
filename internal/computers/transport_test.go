@@ -135,13 +135,16 @@ func TestTunnelTransport(t *testing.T) {
 			case <-t.Context().Done():
 			}
 		}))
+		closerDone := make(chan struct{})
 		go func() {
+			defer close(closerDone)
 			select {
 			case <-arrived:
 				link.close()
 			case <-t.Context().Done():
 			}
 		}()
+		t.Cleanup(func() { <-closerDone })
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/stalled", nil)
 		response, err := registry.RoundTrip(t.Context(), probeComputer, request)
 		if response != nil {
