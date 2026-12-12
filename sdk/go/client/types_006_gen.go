@@ -123,6 +123,7 @@ type ComputerMovePreflightTarget struct {
 	Runtime        *ComputerMoveRuntime    `json:"runtime,omitempty"`
 	Fetch          string                  `json:"fetch,omitempty"`
 	SetupTimeout   string                  `json:"setup_timeout,omitempty"`
+	Warnings       []ComputerMoveWarning   `json:"warnings,omitempty"`
 	Refusal        *ComputerMoveRefusal    `json:"refusal,omitempty"`
 }
 
@@ -238,6 +239,12 @@ type ComputerMoveStatusResponse struct {
 type ComputerMoveTargetInput struct {
 	Computer string `json:"computer"`
 	Profile  string `json:"profile,omitempty"`
+}
+
+// ComputerMoveWarning is a daemon API value.
+type ComputerMoveWarning struct {
+	Code string `json:"code"`
+	Path string `json:"path,omitempty"`
 }
 
 // ComputerMoveWorktreePayload is a daemon API value.

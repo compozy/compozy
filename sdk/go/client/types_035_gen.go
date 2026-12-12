@@ -4,6 +4,13 @@ package client
 
 import "time"
 
+// WorktreeRemovalTarget is a daemon API value.
+type WorktreeRemovalTarget struct {
+	Ref         string `json:"ref,omitempty"`
+	Path        string `json:"path,omitempty"`
+	ExpectStale bool   `json:"expect_stale,omitempty"`
+}
+
 // WorktreeRepoPayload is a daemon API value.
 type WorktreeRepoPayload struct {
 	GitBacked    bool   `json:"git_backed"`

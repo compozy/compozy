@@ -383,6 +383,12 @@ type MovePart struct {
 	FileName     string `json:"file_name,omitempty"`
 }
 
+// MovePermissionWarning is a daemon API value.
+type MovePermissionWarning struct {
+	Code string `json:"code"`
+	Path string `json:"path"`
+}
+
 // MovePreparedReceipt is a daemon API value.
 type MovePreparedReceipt struct {
 	MoveID           string `json:"move_id"`
@@ -437,9 +443,4 @@ type MoveSessionSummary struct {
 type MoveSessionToLaterRequest struct {
 	Reason   string     `json:"reason,omitempty"`
 	ReturnAt *time.Time `json:"return_at,omitempty"`
-}
-
-// MoveSessionToProfileRequest is a daemon API value.
-type MoveSessionToProfileRequest struct {
-	TargetProfile string `json:"target_profile"`
 }
