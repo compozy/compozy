@@ -69,6 +69,36 @@ func TestRingReplayContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve exact cuts around split units after colored ASCII output", func(t *testing.T) {
+		t.Parallel()
+		const prefix = "\x1b[32mPASS\x1b[0m tests/runtime/terminal "
+		// Keep the first write below capacity so the cut occurs only after the unit is complete.
+		tail := strings.Repeat(" visible output", 8)
+		for _, unit := range []string{
+			"🐛", "”", "\x1b7", "\x1b[38;5;2m", "\x9b31m", "\u009b31m",
+			"\x1b]9;a\nb\a", "\x90a\nb\x1b\\", "\u009da\nb\u009c",
+		} {
+			input := prefix + unit + tail
+			end := len(prefix) + len(unit)
+			for cut := len(prefix) - 1; cut <= end+1; cut++ {
+				ring := NewRing(len(input) - cut)
+				ring.Append([]byte(input[:cut]))
+				ring.Append([]byte(input[cut:]))
+				want := cut
+				if cut > len(prefix) && cut < end {
+					want = end
+				}
+				oldest, next := ring.Bounds()
+				replay := ring.ReplayFrom(oldest)
+				if oldest != uint64(want) || next != uint64(len(input)) || replay.Truncated ||
+					replay.Seq != next || string(replay.Bytes()) != input[want:] {
+					t.Fatalf("unit %x cut %d retained %d..%d, want %d..%d, replay = %#v",
+						unit, cut, oldest, next, want, len(input), replay)
+				}
+			}
+		}
+	})
+
 	t.Run("Should retain visible lines and offsets after orphaned raw C1 bytes", func(t *testing.T) {
 		t.Parallel()
 		const visible = "visible ✜\nnext line\n"

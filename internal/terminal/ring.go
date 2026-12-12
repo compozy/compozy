@@ -258,6 +258,11 @@ func trimBoundary(data []byte, minimum int, segment *retainedOutputSegment) int 
 	}
 	offset := 0
 	for offset < minimum {
+		// At a unit boundary only ESC can start a multibyte unit in ASCII.
+		if b := data[offset]; b < utf8.RuneSelf && b != 0x1b {
+			offset++
+			continue
+		}
 		offset += replayUnitSize(data[offset:], segment)
 	}
 	return offset
