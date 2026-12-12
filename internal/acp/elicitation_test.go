@@ -404,6 +404,70 @@ func TestElicitationDeclinesWithoutAnAnswer(t *testing.T) {
 	}
 }
 
+func TestElicitationDeclineCarriesTheAskerCause(t *testing.T) {
+	t.Parallel()
+
+	params := json.RawMessage(`{
+		"sessionId":"sess-direct",
+		"mode":"form",
+		"message":"Questions",
+		"requestedSchema":{"type":"object","properties":{"q0":{"type":"string"}}}
+	}`)
+	tests := []struct {
+		name       string
+		asker      ElicitationAsker
+		wantReason string
+		wantError  string
+	}{
+		{
+			name:       "Should name an unavailable operator channel",
+			asker:      nil,
+			wantReason: "unavailable",
+			wantError:  "operator elicitation is unavailable",
+		},
+		{
+			name: "Should name a timed-out question",
+			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+				return toolspkg.ClarifyAnswer{}, context.DeadlineExceeded
+			},
+			wantReason: "timeout",
+			wantError:  "deadline exceeded",
+		},
+		{
+			name: "Should name an asker failure",
+			asker: func(context.Context, toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+				return toolspkg.ClarifyAnswer{}, errors.New("broker exploded")
+			},
+			wantReason: "ask_failed",
+			wantError:  "broker exploded",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			proc := newElicitationTestProcess(t)
+			proc.elicitationAsker = tt.asker
+
+			result, reqErr := proc.handleCreateElicitation(t.Context(), params)
+			if reqErr != nil {
+				t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+			}
+			response := result.(acpsdk.UnstableCreateElicitationResponse)
+			if response.Decline == nil {
+				t.Fatalf("response = %+v, want decline", response)
+			}
+			if response.Decline.Meta["reason"] != tt.wantReason {
+				t.Fatalf("decline reason = %v, want %q", response.Decline.Meta["reason"], tt.wantReason)
+			}
+			message, _ := response.Decline.Meta["error"].(string)
+			if !strings.Contains(message, tt.wantError) {
+				t.Fatalf("decline error = %q, want %q", message, tt.wantError)
+			}
+		})
+	}
+}
+
 func TestElicitationIgnoresPermissionTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -1482,6 +1546,113 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		response := result.(acpsdk.UnstableCreateElicitationResponse)
 		if response.Accept == nil || response.Accept.Content["q0"] != "r8" {
 			t.Fatalf("response = %+v, want the eighth option", response)
+		}
+	})
+
+	t.Run("Should drop a field whose choices carry duplicate labels", func(t *testing.T) {
+		t.Parallel()
+
+		schema := `{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Questions",
+			"requestedSchema":{"type":"object","properties":{
+				"q0":{"type":"string","title":"Region","oneOf":[
+					{"const":"r1","title":"Same"},{"const":"r2","title":"Same"}
+				]},
+				"q1":{"type":"string","title":"Name","description":"What should I call it?"}
+			}}
+		}`
+		proc := newElicitationTestProcess(t)
+		var asked []toolspkg.ClarifyQuestion
+		proc.elicitationAsker = func(
+			_ context.Context,
+			question toolspkg.ClarifyQuestion,
+		) (toolspkg.ClarifyAnswer, error) {
+			asked = append(asked, question)
+			return toolspkg.ClarifyAnswer{Text: "ledger"}, nil
+		}
+		result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(schema))
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		if len(asked) != 1 || asked[0].Question != "What should I call it?" {
+			t.Fatalf("asked = %#v, want only the supported field", asked)
+		}
+		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		if response.Accept == nil || response.Accept.Content["q1"] != "ledger" {
+			t.Fatalf("response = %+v, want the supported answer", response)
+		}
+	})
+
+	t.Run("Should drop a multi-select field whose choices carry duplicate labels", func(t *testing.T) {
+		t.Parallel()
+
+		schema := `{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Questions",
+			"requestedSchema":{"type":"object","properties":{
+				"q0":{"type":"array","title":"Region","items":{"anyOf":[
+					{"const":"r1","title":"Same"},{"const":"r2","title":"Same"}
+				]}},
+				"q1":{"type":"string","title":"Name","description":"What should I call it?"}
+			}}
+		}`
+		proc := newElicitationTestProcess(t)
+		var asked []toolspkg.ClarifyQuestion
+		proc.elicitationAsker = func(
+			_ context.Context,
+			question toolspkg.ClarifyQuestion,
+		) (toolspkg.ClarifyAnswer, error) {
+			asked = append(asked, question)
+			return toolspkg.ClarifyAnswer{Text: "ledger"}, nil
+		}
+		result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(schema))
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		if len(asked) != 1 || asked[0].Question != "What should I call it?" {
+			t.Fatalf("asked = %#v, want only the supported field", asked)
+		}
+		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		if response.Accept == nil || response.Accept.Content["q1"] != "ledger" {
+			t.Fatalf("response = %+v, want the supported answer", response)
+		}
+	})
+
+	t.Run("Should keep a string property with items.anyOf on the free-text path", func(t *testing.T) {
+		t.Parallel()
+
+		schema := `{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Questions",
+			"requestedSchema":{"type":"object","properties":{
+				"q0":{"type":"string","title":"Region","items":{"anyOf":[
+					{"const":"r1","title":"One"}
+				]}}
+			}}
+		}`
+		proc := newElicitationTestProcess(t)
+		var asked toolspkg.ClarifyQuestion
+		proc.elicitationAsker = func(
+			_ context.Context,
+			question toolspkg.ClarifyQuestion,
+		) (toolspkg.ClarifyAnswer, error) {
+			asked = question
+			return toolspkg.ClarifyAnswer{Text: "typed"}, nil
+		}
+		result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(schema))
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		if asked.Multiple || len(asked.Choices) != 0 {
+			t.Fatalf("asked = %#v, want a single free-text question", asked)
+		}
+		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		if response.Accept == nil || response.Accept.Content["q0"] != "typed" {
+			t.Fatalf("response = %+v, want the typed answer", response)
 		}
 	})
 }

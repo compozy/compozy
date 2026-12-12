@@ -14,11 +14,13 @@
   SDKs and `openapi/compozy.json` co-ship via `make codegen`. The durable `ClarifyEvent` does not
   gain `multiple` or `truncated_choices`.
 - **ACP elicitation.** `items.anyOf` arrays render as multi-select and return the marked provider
-  consts in the provider's declared order; the `_custom` companion still carries free text. A field
-  this client cannot render is dropped (logged as `elicitation.fields_dropped`) instead of
-  declining the form; the form declines only when nothing is renderable, with the named cause in
-  the ACP `decline._meta` (`reason`, `error`). Generic arrays, numeric/boolean fields, and enum
-  fields without `oneOf` remain unsupported.
+  consts in the provider's declared order; the `_custom` companion still carries free text. The
+  declared property type owns the dispatch, so a string property stays on the free-text path. A
+  field this client cannot render — including one whose rendered choices carry duplicate labels —
+  is dropped (logged as `elicitation.fields_dropped`) instead of declining the form; the form
+  declines only when nothing is renderable, with the named cause in the ACP `decline._meta`
+  (`reason`, `error`). Asker-generated declines carry the same named cause. Generic arrays,
+  numeric/boolean fields, and enum fields without `oneOf` remain unsupported.
 - **Extension SDK and CLI.** `clarify/ask` and the Go SDK accept `multiple` and return
   `choice_indices`. `compozy session clarify answer --choices 1,3,5` answers a multiple question
   with one-based presentation converted to zero-based indices, and `--choices` accepts a `--text`

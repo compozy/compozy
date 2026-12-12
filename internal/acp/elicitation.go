@@ -31,6 +31,10 @@ const (
 	elicitationCodexNoneOption = "None of the above"
 	// elicitationReasonMetaKey names the stable cause inside a decline's _meta.
 	elicitationReasonMetaKey = "reason"
+	// elicitationReason* name the asker failures a decline reports.
+	elicitationReasonUnavailable = "unavailable"
+	elicitationReasonTimeout    = "timeout"
+	elicitationReasonFailed     = "ask_failed"
 )
 
 var (
@@ -100,9 +104,12 @@ func (p *AgentProcess) handleCreateElicitation(
 		// so an operator can diagnose a provider field this client cannot render.
 		p.logElicitationDropped(ctx, dropped)
 	}
-	answers, outcome := p.askElicitationQuestions(ctx, questions, elicitationIsAsync(request.Meta))
+	answers, outcome, reason, cause := p.askElicitationQuestions(ctx, questions, elicitationIsAsync(request.Meta))
 	if outcome != "" {
-		return p.elicitationOutcome(ctx, outcome, nil), nil
+		if outcome == elicitationOutcomeCancel {
+			return p.elicitationOutcome(ctx, outcome, nil), nil
+		}
+		return p.declineElicitation(ctx, reason, cause), nil
 	}
 	content, err := elicitationContent(questions, answers)
 	if err != nil {
@@ -124,16 +131,17 @@ func elicitationIsAsync(meta map[string]any) bool {
 }
 
 // askElicitationQuestions asks each rendered question in order. It returns a
-// non-empty outcome when the operator could not answer the whole form.
+// non-empty outcome when the operator could not answer the whole form, with the
+// named reason and the cause that produced it.
 func (p *AgentProcess) askElicitationQuestions(
 	ctx context.Context,
 	questions []elicitationQuestion,
 	async bool,
-) ([]toolspkg.ClarifyAnswer, string) {
+) ([]toolspkg.ClarifyAnswer, string, string, error) {
 	asker := p.elicitationAsker
 	if asker == nil {
 		p.logElicitationDeclined(ctx, "unavailable")
-		return nil, elicitationOutcomeDecline
+		return nil, elicitationOutcomeDecline, elicitationReasonUnavailable, ErrElicitationUnavailable
 	}
 	askCtx, cancel := p.elicitationContext(ctx, async)
 	defer cancel()
@@ -146,7 +154,7 @@ func (p *AgentProcess) askElicitationQuestions(
 		if err != nil {
 			outcome := p.elicitationErrorOutcome(ctx, askCtx, err)
 			p.logElicitationDeclined(ctx, outcome, "error", err)
-			return nil, outcome
+			return nil, outcome, elicitationErrorReason(err), err
 		}
 		// When the operator picks the catch-all option (e.g., "None of the above")
 		// without inline text, prompt once for the paired optional note field.
@@ -160,13 +168,13 @@ func (p *AgentProcess) askElicitationQuestions(
 			if noteErr != nil {
 				outcome := p.elicitationErrorOutcome(ctx, askCtx, noteErr)
 				p.logElicitationDeclined(ctx, outcome, "error", noteErr)
-				return nil, outcome
+				return nil, outcome, elicitationErrorReason(noteErr), noteErr
 			}
 			answer.Text = strings.TrimSpace(noteAnswer.Text)
 		}
 		answers = append(answers, answer)
 	}
-	return answers, ""
+	return answers, "", "", nil
 }
 
 func (p *AgentProcess) elicitationContext(ctx context.Context, async bool) (context.Context, context.CancelFunc) {
@@ -209,6 +217,20 @@ func (p *AgentProcess) elicitationErrorOutcome(ctx, askCtx context.Context, err 
 		return elicitationOutcomeDecline
 	default:
 		return elicitationOutcomeDecline
+	}
+}
+
+// elicitationErrorReason names the asker failure a decline reports. The name
+// stays stable so a provider reading the decline's _meta can tell an
+// unavailable operator channel from a timed-out question.
+func elicitationErrorReason(err error) string {
+	switch {
+	case errors.Is(err, ErrElicitationUnavailable):
+		return elicitationReasonUnavailable
+	case errors.Is(err, context.DeadlineExceeded):
+		return elicitationReasonTimeout
+	default:
+		return elicitationReasonFailed
 	}
 }
 

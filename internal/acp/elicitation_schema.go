@@ -95,8 +95,11 @@ func renderElicitationProperty(
 	if _, constrained := property["enum"]; constrained && property["oneOf"] == nil {
 		return elicitationQuestion{}, false
 	}
-	labels, values, multiple, truncated, err := elicitationOptions(property)
+	labels, values, multiple, truncated, err := elicitationOptions(property, kind)
 	if err != nil {
+		return elicitationQuestion{}, false
+	}
+	if !elicitationChoicesRenderable(labels) {
 		return elicitationQuestion{}, false
 	}
 	rendered := elicitationQuestion{
@@ -257,17 +260,39 @@ func elicitationHasAnyOf(property map[string]any) bool {
 	return ok
 }
 
+// elicitationChoicesRenderable reports whether the rendered choices survive the
+// domain's own question validation. Duplicate labels are rejected there, so a
+// provider offering them would abort the whole form at ask time; the field is
+// unrenderable instead and the partial-form path drops it.
+func elicitationChoicesRenderable(labels []string) bool {
+	seen := make(map[string]struct{}, len(labels))
+	for _, label := range labels {
+		trimmed := strings.TrimSpace(label)
+		if trimmed == "" {
+			return false
+		}
+		if _, duplicate := seen[trimmed]; duplicate {
+			return false
+		}
+		seen[trimmed] = struct{}{}
+	}
+	return true
+}
+
 // elicitationOptions reads the ACP form select shape (oneOf const/title for a
 // single-select, items.anyOf const/title for a multi-select) and returns parallel
 // labels and provider values. It bounds the list to MaxClarifyChoicesRendered and
 // reports how many provider options were dropped.
-func elicitationOptions(property map[string]any) (
+func elicitationOptions(
+	property map[string]any,
+	kind string,
+) (
 	labels, values []string,
 	multiple bool,
 	dropped int,
 	err error,
 ) {
-	entries, multiple, err := elicitationOptionEntries(property)
+	entries, multiple, err := elicitationOptionEntries(property, kind)
 	if err != nil || len(entries) == 0 {
 		return nil, nil, multiple, 0, err
 	}
@@ -306,9 +331,15 @@ func elicitationOptions(property map[string]any) (
 }
 
 // elicitationOptionEntries selects the provider list: oneOf for a single-select,
-// items.anyOf for a multi-select.
-func elicitationOptionEntries(property map[string]any) ([]any, bool, error) {
-	if raw, exists := property["oneOf"]; exists {
+// items.anyOf for a multi-select. The declared property type owns the dispatch, so
+// a string property keeps the free-text path even when it carries an items.anyOf
+// the provider should not have declared.
+func elicitationOptionEntries(property map[string]any, kind string) ([]any, bool, error) {
+	if kind != "array" {
+		raw, exists := property["oneOf"]
+		if !exists {
+			return nil, false, nil
+		}
 		entries, err := elicitationOptionList(raw, "oneOf")
 		return entries, false, err
 	}
