@@ -35,6 +35,7 @@ const (
 	healthInterval    = 2 * time.Second
 	headerTimeout     = 6 * time.Second
 	// patientHeaderTimeout covers the longest accepted transcription plus upload and reply time.
+	// It also covers a prompt that starts the agent runtime before the remote daemon answers.
 	patientHeaderTimeout = config.MaxSessionVoiceTimeout + 15*time.Second
 	tunnelTimeout        = 2500 * time.Millisecond
 	tunnelIOTimeout      = 3 * time.Second
