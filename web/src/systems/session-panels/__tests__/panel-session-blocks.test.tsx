@@ -10,7 +10,7 @@
 // their I/O boundary. The registry and the transport have their own suites.
 
 import { UIProvider } from "@compozy/ui";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
@@ -20,6 +20,7 @@ import {
   SessionApiError,
   SessionNotFoundError,
 } from "@/systems/session/adapters/session-api-errors";
+import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import type {
@@ -33,6 +34,7 @@ import { createDeferred } from "@/test/event-recorder";
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { MemberInspectorHost } from "../components/overview/member-inspector-host";
 import { WorkProgressContext } from "../components/overview/work-views";
+import { MemberGrid } from "../components/blocks/member-grid";
 import { MemberRoster } from "../components/blocks/member-roster";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { panelReconnectDelay } from "../lib/panel-session";
@@ -59,7 +61,7 @@ function readOf(id: string): SessionRead {
 
 vi.mock("@/systems/session/hooks/use-sessions", async importOriginal => ({
   ...(await importOriginal<typeof import("@/systems/session/hooks/use-sessions")>()),
-  useSession: (id: string) => readOf(id),
+  useSession: vi.fn((id: string) => readOf(id)),
   useSessionDetails: (ids: readonly string[]) => ids.map(readOf),
 }));
 
@@ -699,6 +701,19 @@ describe("Swarm member inspection", () => {
     blocks: [{ type: "text", id: "swarm-size-limit-members", text: "Panel size limit" }],
   };
   const scope = { workspaceId: WORKSPACE, sessionId: "sess-lead", profile: "default" };
+
+  function useScopedSession(id: string) {
+    return useQuery(sessionScopedDetailOptions(id, { profile: scope.profile }));
+  }
+
+  async function refreshMember(client: QueryClient, error: Error) {
+    const { queryKey } = sessionScopedDetailOptions("sess-api", { profile: scope.profile });
+    io.verify.mockRejectedValue(error);
+    await act(async () => {
+      await client.refetchQueries({ queryKey, exact: true, type: "active" });
+    });
+    expect(client.getQueryState(queryKey)?.error).toBe(error);
+  }
 
   function mountInspector(children: ReactNode, initial: PanelTab = members, swarmId = "run-1") {
     const sendEvent = vi.fn();
@@ -1469,6 +1484,32 @@ describe("Swarm member inspection", () => {
     expect(screen.getByText("swarm/active-other")).toBeVisible();
   });
 
+  it("Should keep a verified grid preview through a transient error but lock it after refusal", async () => {
+    await vi.mocked(useSession).withImplementation(useScopedSession, async () => {
+      const user = userEvent.setup();
+      const { client, unmount } = mountInspector(
+        <MemberGrid
+          cells={[{ row, group: "Working", blockId: "swarm-members-2" }]}
+          filter={null}
+          onInspect={vi.fn()}
+        />
+      );
+      const cell = await screen.findByRole("button", { name: "api: Working" });
+      await refreshMember(client, new SessionApiError("Unavailable", 503, "sess-api"));
+      await user.hover(cell);
+      expect(cell).toHaveAccessibleName("api: Working");
+      expect(screen.getByRole("button", { name: "Inspect" })).toBeVisible();
+      await refreshMember(client, new SessionApiError("Forbidden", 403, "sess-api"));
+      const locked = await screen.findByRole("button", { name: "Session unavailable" });
+      await refreshMember(client, new TypeError("Network error"));
+      await user.click(locked);
+      expect(locked).toHaveAccessibleName("Session unavailable");
+      expect(screen.queryByRole("region", { name: "Member preview" })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+      unmount();
+    });
+  });
+
   it.each([new SessionApiError("Unavailable", 503, "sess-api"), new TypeError("Network error")])(
     "Should retain the activity filter only while access remains verified after %s",
     async failure => {
@@ -1488,13 +1529,8 @@ describe("Swarm member inspection", () => {
         limit: 24,
       });
       const { client, update } = mountInspector(sessionLink());
-      const { queryKey } = sessionScopedDetailOptions("sess-api", { profile: scope.profile });
       const refresh = async (error: Error, subtitle: string) => {
-        io.verify.mockRejectedValue(error);
-        await act(async () => {
-          await client.refetchQueries({ queryKey, exact: true, type: "active" });
-        });
-        expect(client.getQueryState(queryKey)?.error).toBe(error);
+        await refreshMember(client, error);
         // Deliver the next frame after the failed read so the assertions see the current binding.
         update(roster({ ...row, subtitle }));
       };
