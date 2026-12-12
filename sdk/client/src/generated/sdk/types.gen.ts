@@ -6521,6 +6521,7 @@ export type MoveAdmission = {
   runtime: MoveRuntime;
   setup_allowance_ms: number;
   target: MoveTarget;
+  target_add_dir_tokens_supported?: boolean;
   target_branch: string;
 };
 

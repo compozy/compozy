@@ -15666,6 +15666,7 @@ export interface components {
       /** Format: int64 */
       setup_allowance_ms: number;
       target: components["schemas"]["MoveTarget"];
+      target_add_dir_tokens_supported?: boolean;
       target_branch: string;
     };
     MoveComputer: {

@@ -23627,6 +23627,9 @@
           "target": {
             "$ref": "#/components/schemas/MoveTarget"
           },
+          "target_add_dir_tokens_supported": {
+            "type": "boolean"
+          },
           "target_branch": {
             "type": "string"
           }

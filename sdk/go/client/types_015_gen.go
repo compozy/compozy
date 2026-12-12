@@ -279,19 +279,20 @@ type MoveActivationReceipt struct {
 
 // MoveAdmission is a daemon API value.
 type MoveAdmission struct {
-	Protocol           string               `json:"protocol"`
-	ContinuationPrompt string               `json:"continuation_prompt"`
-	PromptOrigin       string               `json:"prompt_origin"`
-	RequestID          string               `json:"request_id,omitempty"`
-	Target             MoveTarget           `json:"target"`
-	AddProject         bool                 `json:"add_project,omitempty"`
-	ReleaseRetained    *MoveReleaseRetained `json:"release_retained,omitempty"`
-	ConfirmedWriters   []MoveWriter         `json:"confirmed_writers"`
-	KnownCommits       []string             `json:"known_commits"`
-	TargetBranch       string               `json:"target_branch"`
-	Runtime            MoveRuntime          `json:"runtime"`
-	PolicyDigest       string               `json:"policy_digest"`
-	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
+	Protocol                    string               `json:"protocol"`
+	ContinuationPrompt          string               `json:"continuation_prompt"`
+	PromptOrigin                string               `json:"prompt_origin"`
+	RequestID                   string               `json:"request_id,omitempty"`
+	Target                      MoveTarget           `json:"target"`
+	AddProject                  bool                 `json:"add_project,omitempty"`
+	ReleaseRetained             *MoveReleaseRetained `json:"release_retained,omitempty"`
+	ConfirmedWriters            []MoveWriter         `json:"confirmed_writers"`
+	KnownCommits                []string             `json:"known_commits"`
+	TargetBranch                string               `json:"target_branch"`
+	Runtime                     MoveRuntime          `json:"runtime"`
+	PolicyDigest                string               `json:"policy_digest"`
+	SetupAllowanceMS            int64                `json:"setup_allowance_ms"`
+	TargetAddDirTokensSupported bool                 `json:"target_add_dir_tokens_supported,omitempty"`
 }
 
 // MoveComputer is a daemon API value.
