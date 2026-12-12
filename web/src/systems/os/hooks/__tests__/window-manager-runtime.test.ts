@@ -1984,9 +1984,14 @@ describe("WindowManagerRuntime", () => {
       }
     );
 
-    it.each(["before dispatch", "after dispatch"] as const)(
-      "Should evaluate the prior mutation timeout at dispatch when it expires %s",
-      async when => {
+    it.each([
+      [29_997, "conflict"],
+      [30_001, "conflict"],
+      [29_999, "applied"],
+      [30_001, "applied"],
+    ] as const)(
+      "Should wait for HTTP when a close is repeated after %i ms and the same event could belong to either request (%s)",
+      async (delay, outcome) => {
         vi.useFakeTimers({ toFake: ["performance", "setTimeout", "clearTimeout"] });
         onTestFinished(() => {
           vi.useRealTimers();
@@ -1994,19 +1999,33 @@ describe("WindowManagerRuntime", () => {
         const { runtime, send, close, publishSnapshot } = boardRuntime();
         send.mockRejectedValueOnce(new Error("Connection lost"));
         await expect(close("a").completion).resolves.toBe(false);
-        const expired = when === "before dispatch";
-        vi.advanceTimersByTime(expired ? 30_001 : 29_999);
-        const { answers, waitForCommand } = deferCommandAnswers();
-        const { closing, history, open, closed } = backToBoard(runtime, "a");
-        await waitForCommand(1);
+        vi.advanceTimersByTime(delay);
+        const second = createDeferred<CommandAnswer>();
+        send.mockReturnValueOnce(second.promise);
+        const { coordinator, closing, history, open, closed } = backToBoard(runtime, "a");
+        await flushCommandQueue();
+        expect(send.mock.calls.map(call => call[3])).toEqual([7, 7]);
+        // The 30 s server deadline may pass before dispatch or while the frame is in transit.
         vi.advanceTimersByTime(2);
         const reply = answer(8, "a", false);
         runtime.navigationEvents.receive(binding, navigationEvent(8));
         publishSnapshot(reply.snapshot);
-        expect(history.location.href).toBe(expired ? closed : open);
-        answers[0]!(reply);
+        coordinator.reportAuthoritativeState();
+        expect(history.location.href).toBe(open);
+        if (outcome === "conflict") {
+          vi.mocked(fetchWindowManagerSnapshot).mockResolvedValueOnce(reply.snapshot);
+          second.reject(conflictAt(8));
+          await expect(closing).resolves.toBe(false);
+          expect(history.location.href).toBe(closed);
+          history.forward({ ignoreBlocker: true });
+          expect(history.location.href).toBe("/settings");
+          return;
+        }
+        second.resolve(reply);
         await expect(closing).resolves.toBe(true);
         expect(history.location.href).toBe(closed);
+        history.back({ ignoreBlocker: true });
+        expect(history.location.href).toBe(open);
       }
     );
 
