@@ -236,6 +236,7 @@ function UnlistedCommandForm({
         />
         <Button
           aria-busy={pending}
+          aria-label="Send the named command"
           data-testid="session-inspector-unlisted-run"
           disabled={disabled || pending || name.trim() === ""}
           onClick={onRun}
