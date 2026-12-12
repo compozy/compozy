@@ -49,6 +49,9 @@ Walk:
     line number stand out, and the find controls sit above the code without covering the match.
     Focus Find, try Shift+Enter, Enter and Escape, then check an unmatched query and a long query.
     Inspect the active option in the accessibility tree while stepping and after collapsing its file.
+13. Repeat in right-to-left mode. At 180px the search options and filter indicator align to the
+    left of the strip. At 240px the wrapped viewer actions and Find controls follow reading order.
+    Widen the viewer and check that the floating Find bar moves to the top left.
 
 Owning automated coverage: web `use-files-search.test.tsx` (UT-091, UT-092), `search-text.test.ts`
 (UT-093), `file-viewer-pane.test.tsx` (UT-094, UT-095), `@compozy/ui` files suites, and

@@ -150,3 +150,8 @@ query remain. Shorten the split to 320px high, tab to the last filter and back t
 check that the results remain usable. Widen the window and clear filters. The toolbar should return
 to its usual single-line height when space permits. Confirm that focusing Search keeps that height
 and that another app's single-line toolbar is unchanged.
+
+Create two definitions with the same agent name in projects whose long names differ only at the
+end. In a narrow split, compare Cards and Rows on touch. Read each full project name without hover
+and open the intended definition. In right-to-left mode, check the alignment of the name, usage
+summary and actions.

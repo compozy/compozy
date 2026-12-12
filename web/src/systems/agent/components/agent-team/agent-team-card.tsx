@@ -40,7 +40,8 @@ function CardName({
   return (
     <button
       {...preload}
-      className="min-w-0 max-w-full text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring"
+      aria-description={member.origin}
+      className="min-w-0 max-w-full text-start outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring"
       data-testid={`agent-fleet-row-link-${member.name}`}
       onClick={() => onOpen(member)}
       title={title || undefined}

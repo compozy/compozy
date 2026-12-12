@@ -132,7 +132,7 @@ export function FileViewerHeader({
       {mode && onModeChange ? (
         <FileViewerModeToggle mode={mode} onModeChange={onModeChange} />
       ) : null}
-      <div className="ml-auto flex shrink-0 items-center gap-0.5">
+      <div className="ms-auto flex shrink-0 items-center gap-0.5">
         <HeaderAction label="Copy path" testId="file-viewer-copy-path" onClick={onCopyPath}>
           <Copy aria-hidden className="size-3.5" />
         </HeaderAction>

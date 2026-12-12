@@ -23,6 +23,7 @@ import {
   crewInstances,
   crewItems,
   teamInstances,
+  teamItemFixture,
   teamItems,
 } from "../../mocks/team-fixtures";
 import { AgentTeamToolbar } from "../agent-team/agent-team-toolbar";
@@ -199,4 +200,47 @@ export const NarrowFiltered: Story = {
     expect(canvas.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
     expect(canvas.getByRole("button", { name: "Remove Model filter" })).toBeVisible();
   },
+};
+
+const sameNameWorkspaces = ["production", "preview"].map(id => ({
+  id,
+  name: `internationalizationplatformoperations${id}`,
+}));
+const sameNameMembers = buildAgentTeam({
+  items: sameNameWorkspaces.map(({ id }) =>
+    teamItemFixture({ kind: "on_demand", definition_digest: id }, { scopes: [id] })
+  ),
+  instances: [],
+  workspaces: sameNameWorkspaces,
+});
+
+/** Both definitions have the same label. Only the end of the workspace name distinguishes them. */
+export const SameNameCards: Story = {
+  tags: ["play-fn"],
+  args: { members: sameNameMembers, unfiltered: false, view: "cards" },
+  render: args => (
+    <div className="w-64 max-w-full">
+      <AgentTeamPage {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const list = (await canvas.findByTestId("agent-fleet-list")).getBoundingClientRect();
+    for (const workspace of sameNameWorkspaces) {
+      const label = canvas.getByText(workspace.name);
+      const pill = label.closest<HTMLElement>('[data-slot="pill"]');
+      if (!pill) throw new Error("Expected the workspace origin pill");
+      expect(label).toBeVisible();
+      expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      expect(pill.clientHeight).toBeGreaterThanOrEqual(label.clientHeight);
+      const bounds = pill.getBoundingClientRect();
+      expect(bounds.left).toBeGreaterThanOrEqual(list.left);
+      expect(bounds.right).toBeLessThanOrEqual(list.right);
+    }
+  },
+};
+
+export const SameNameRows: Story = {
+  ...SameNameCards,
+  args: { ...SameNameCards.args, view: "rows" },
 };

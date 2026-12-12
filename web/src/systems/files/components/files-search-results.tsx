@@ -29,7 +29,7 @@ function FileRow({
       data-testid="files-search-file"
       data-path={file.path}
       title={file.path}
-      className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 px-2 text-left text-xs hover:bg-hover focus-visible:shadow-focus-inset"
+      className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 px-2 text-start text-xs hover:bg-hover focus-visible:shadow-focus-inset"
     >
       <ChevronRight
         aria-hidden
@@ -70,14 +70,14 @@ function MatchRow({
       data-testid="files-search-match"
       data-line={match.line}
       className={cn(
-        "flex h-full min-w-0 cursor-pointer items-center gap-2 pr-2 pl-3 font-mono text-xs text-fg-2 hover:bg-hover",
+        "flex h-full min-w-0 cursor-pointer items-center gap-2 pe-2 ps-3 font-mono text-xs text-fg-2 hover:bg-hover",
         selected &&
           "bg-selected text-fg hover:bg-selected [&_mark]:bg-brand [&_mark]:text-brand-ink"
       )}
     >
       <span
         className={cn(
-          "min-w-8 shrink-0 text-right tabular-nums",
+          "min-w-8 shrink-0 text-end tabular-nums",
           selected ? "font-medium text-brand-strong" : "text-muted-foreground"
         )}
       >
@@ -154,7 +154,7 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
                   onOpen={() => open(row)}
                 />
               ) : (
-                <p className="flex h-full items-center pl-13 text-xs text-muted-foreground">
+                <p className="flex h-full items-center ps-13 text-xs text-muted-foreground">
                   100+ in this file
                 </p>
               )}
