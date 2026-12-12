@@ -239,21 +239,9 @@ func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) er
 	if timestamp.IsZero() {
 		timestamp = m.now()
 	}
-	agentName := strings.TrimSpace(ref.AgentName)
-	childEpoch := ref.ChildEpoch
-	if agentName == "" {
-		info, err := m.Status(ctx, sessionID)
-		if err != nil {
-			return fmt.Errorf("session: resolve surface reference owner for %q: %w", sessionID, err)
-		}
-		agentName = info.AgentName
-	}
-	if childEpoch <= 0 {
-		childInfo, err := m.Status(ctx, childSessionID)
-		if err != nil {
-			return fmt.Errorf("session: resolve surface reference child epoch for %q: %w", childSessionID, err)
-		}
-		childEpoch = childInfo.TranscriptEpoch
+	agentName, childEpoch, err := m.resolveSurfaceRefOwner(ctx, ref, sessionID, childSessionID)
+	if err != nil {
+		return err
 	}
 	turnID := strings.TrimSpace(ref.TurnID)
 	if turnID == "" {
@@ -303,6 +291,35 @@ func (m *Manager) PublishSurfaceRef(ctx context.Context, ref SurfaceRefBatch) er
 	}
 	m.publishSessionEventByID(ctx, sessionID, persisted)
 	return nil
+}
+
+// resolveSurfaceRefOwner resolves the owning agent name and the child's
+// transcript epoch for one surface reference. The caller supplies them when
+// it already knows them; otherwise the manager reads them from the live
+// sessions.
+func (m *Manager) resolveSurfaceRefOwner(
+	ctx context.Context,
+	ref SurfaceRefBatch,
+	sessionID string,
+	childSessionID string,
+) (string, int, error) {
+	agentName := strings.TrimSpace(ref.AgentName)
+	if agentName == "" {
+		info, err := m.Status(ctx, sessionID)
+		if err != nil {
+			return "", 0, fmt.Errorf("session: resolve surface reference owner for %q: %w", sessionID, err)
+		}
+		agentName = info.AgentName
+	}
+	childEpoch := ref.ChildEpoch
+	if childEpoch <= 0 {
+		childInfo, err := m.Status(ctx, childSessionID)
+		if err != nil {
+			return "", 0, fmt.Errorf("session: resolve surface reference child epoch for %q: %w", childSessionID, err)
+		}
+		childEpoch = childInfo.TranscriptEpoch
+	}
+	return agentName, childEpoch, nil
 }
 
 // publishHostedSurfaceRefs points a hosted subagent's parent at the child
