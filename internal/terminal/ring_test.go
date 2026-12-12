@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"unicode/utf8"
@@ -59,11 +60,77 @@ func TestRingReplayContract(t *testing.T) {
 			}
 		}
 
-		incomplete := NewRing(4)
-		incomplete.Append([]byte("\x1b]unterminated"))
-		got, _ = incomplete.Snapshot()
-		if len(got) > 4 || (len(got) > 0 && got[0] != 0x1b) {
-			t.Fatalf("incomplete escape retained as %q", got)
+		for _, prefix := range []string{"\x1b]", "\x1bP", "\u009d", "\u0090"} {
+			incomplete := NewRing(4)
+			incomplete.Append([]byte(prefix + "unterminated"))
+			if got, _ := incomplete.Snapshot(); len(got) != 0 {
+				t.Fatalf("incomplete control %x retained as %q", prefix, got)
+			}
+		}
+	})
+
+	t.Run("Should retain visible lines and offsets after orphaned raw C1 bytes", func(t *testing.T) {
+		t.Parallel()
+		const visible = "visible ✜\nnext line\n"
+		const tail = "old line\n" + visible
+		for _, raw := range []string{"\x90", "\x9d"} {
+			ring := NewRing(len(tail))
+			input := strings.Repeat(raw, 512) + tail
+			ring.Append([]byte(input))
+			got, seq := ring.Snapshot()
+			oldest, next := ring.Bounds()
+			if string(got) != visible || seq != uint64(len(input)) || next != seq ||
+				oldest != seq-uint64(len(visible)) {
+				t.Fatalf("raw %x retained %q at %d..%d, snapshot seq %d", raw, got, oldest, next, seq)
+			}
+			if replay := ring.ReplayFrom(0); !replay.Truncated || string(replay.Bytes()) != resetSequence+visible {
+				t.Fatalf("raw %x replay = %#v, want reset and visible lines", raw, replay)
+			}
+		}
+
+		// BEL terminates the OSC even after a failed search for a DCS terminator.
+		ring := NewRing(len("inside\aok"))
+		ring.Append([]byte("\x90\x9dinside\aok"))
+		if got, _ := ring.Snapshot(); string(got) != "ok" {
+			t.Fatalf("orphaned DCS followed by a complete OSC retained %q, want ok", got)
+		}
+	})
+
+	t.Run("Should keep long terminated raw controls intact across the line search window", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range []string{"\x90", "\x9d"} {
+			payload := raw + "inside\n" + strings.Repeat("x", 1<<16) + "\x1b\\ok"
+			ring := NewRing(len(payload))
+			ring.Append([]byte("x" + payload))
+			if got, _ := ring.Snapshot(); string(got) != payload {
+				t.Fatalf("raw %x kept %d bytes, want the entire %d-byte payload", raw, len(got), len(payload))
+			}
+			ring.Append([]byte("!"))
+			if got, _ := ring.Snapshot(); string(got) != "ok!" {
+				t.Fatalf("raw %x cut inside a terminated control, retained %d bytes", raw, len(got))
+			}
+		}
+	})
+
+	t.Run("Should recognize split terminators after evicting a stray raw C1 byte", func(t *testing.T) {
+		t.Parallel()
+		for _, raw := range []string{"\x90", "\x9d"} {
+			for _, split := range []struct{ first, last string }{
+				{"\x1b", "\\ok"},
+				{"\xc2", "\x9cok"},
+				{"\xe2\x9c", "\x9cinside\x9cok"}, // Complete ✜ before the actual ST.
+			} {
+				pending := raw + "inside\npayload" + split.first
+				ring := NewRing(len(pending))
+				ring.Append([]byte(raw + pending))
+				if got, _ := ring.Snapshot(); string(got) != pending {
+					t.Fatalf("raw %x lost the pending sequence before %x, retained %q", raw, split.last, got)
+				}
+				ring.Append([]byte(split.last))
+				if got, _ := ring.Snapshot(); string(got) != "ok" {
+					t.Fatalf("raw %x split at %x retained %q, want ok", raw, split.first, got)
+				}
+			}
 		}
 	})
 

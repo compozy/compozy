@@ -46,6 +46,8 @@ type retainedOutputSegment struct {
 	data       []byte
 	head       int
 	characters int
+	// Absolute cursors survive head moves and compaction of the backing slice.
+	oscScanned, dcsScanned uint64
 }
 
 func (s retainedOutputSegment) retained() []byte {
@@ -211,7 +213,7 @@ func (r *Ring) trim() {
 			continue
 		}
 		data := first.retained()
-		cut := safeTrimIndex(data, excess)
+		cut := first.safeTrimIndex(excess)
 		first.head += cut
 		if len(data)-r.capacity > r.capacity {
 			first.data = bytes.Clone(first.retained())
@@ -224,19 +226,21 @@ func (r *Ring) trim() {
 	}
 }
 
-func safeTrimIndex(data []byte, minimum int) int {
+func (s *retainedOutputSegment) safeTrimIndex(minimum int) int {
+	data := s.retained()
 	if minimum >= len(data) {
 		return len(data)
 	}
-	cut := trimBoundary(data, minimum)
+	cut := trimBoundary(data, minimum, s)
 	window := data[cut:min(cut+256, len(data))]
 	for start := 0; start < len(window); {
 		newline := bytes.IndexByte(window[start:], '\n')
 		if newline < 0 {
 			break
 		}
-		// A newline inside an OSC or DCS payload is not a line boundary.
-		next := trimBoundary(window[start:], newline)
+		// A terminator can lie beyond the line search window. Only the full
+		// segment can establish that a raw C1 introducer is orphaned.
+		next := trimBoundary(window[start:], newline, nil)
 		if next == newline {
 			return cut + start + newline + 1
 		}
@@ -246,7 +250,7 @@ func safeTrimIndex(data []byte, minimum int) int {
 }
 
 // Skip a whole rune or control when the requested cut would expose only its suffix.
-func trimBoundary(data []byte, minimum int) int {
+func trimBoundary(data []byte, minimum int, segment *retainedOutputSegment) int {
 	prefix := data[:minimum]
 	if utf8.RuneStart(data[minimum]) && bytes.IndexByte(prefix, 0x1b) < 0 &&
 		bytes.IndexByte(prefix, 0x9d) < 0 && bytes.IndexByte(prefix, 0x90) < 0 && bytes.IndexByte(prefix, 0x9b) < 0 {
@@ -254,12 +258,12 @@ func trimBoundary(data []byte, minimum int) int {
 	}
 	offset := 0
 	for offset < minimum {
-		offset += replayUnitSize(data[offset:])
+		offset += replayUnitSize(data[offset:], segment)
 	}
 	return offset
 }
 
-func replayUnitSize(data []byte) int {
+func replayUnitSize(data []byte, segment *retainedOutputSegment) int {
 	value, width := utf8.DecodeRune(data)
 	if value == utf8.RuneError && width == 1 {
 		value = rune(data[0])
@@ -283,6 +287,9 @@ func replayUnitSize(data []byte) int {
 		if value == 0x90 {
 			kind = 'd'
 		}
+		if width == 1 && segment != nil {
+			return segment.rawControlSize(data, kind)
+		}
 		end, terminator := controlEnd(data[width:], kind)
 		if end < 0 {
 			return len(data)
@@ -298,4 +305,31 @@ func replayUnitSize(data []byte) int {
 		}
 	}
 	return width
+}
+
+// A lone raw C1 byte can be a stray UTF-8 continuation. Keep the following
+// text when no terminator exists, scanning each suffix only once per kind.
+func (s *retainedOutputSegment) rawControlSize(data []byte, kind byte) int {
+	scanned := &s.oscScanned
+	if kind == 'd' {
+		scanned = &s.dcsScanned
+	}
+	if *scanned == s.end {
+		return 1
+	}
+	start := 1
+	if pending := s.end - *scanned; pending < uint64(len(data)) {
+		// #nosec G115 -- pending is smaller than the current suffix.
+		start = len(data) - int(pending)
+	}
+	// A later append can complete ESC \ or a rune containing a 0x9c byte.
+	_, partial := splitCompleteUTF8(data[max(start, len(data)-utf8.UTFMax+1):])
+	if end, size := controlEnd(data[start:len(data)-len(partial)], kind); end >= 0 {
+		return start + end + size
+	}
+	*scanned = s.end - uint64(len(partial))
+	if data[len(data)-1] == 0x1b {
+		*scanned = s.end - 1
+	}
+	return 1
 }
