@@ -56,3 +56,7 @@ The hosted browser backend integration covers key activation, account ownership,
 ### Verification in a short window
 
 Use synthetic sign-in data. Compare waiting and browser activation at 320×480 and on desktop with larger text. Read the full provider and code, reach Copy verification code without covering a character, then tab to Reopen browser and Cancel. Check left-to-right code order in a right-to-left document. Keep user codes out of recorded evidence except fixture values.
+
+### Browser handoff and account notice
+
+On the hosted activation page at 320×480, use a synthetic long installation name. Read the complete code, phishing warning and provider action. Check that the manual code field and Continue fit when text is enlarged. In an isolated account notice, tab to the secondary link. No live account or provider credentials are required.
