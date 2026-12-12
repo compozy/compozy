@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 
 import type { APIResponse, Locator, Page, Request, Route } from "@playwright/test";
 
-import { createDeferred } from "@/test/event-recorder";
 import { reloadDaemonServedPage } from "../fixtures/navigation";
 import { sessionWindow } from "../fixtures/os-navigation";
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
@@ -231,11 +230,12 @@ test("E2E-005: operator switches to Kanban, opens a card in the drawer over the 
   // Let the daemon change the layout, but hold the close reply until Back has restored the URL.
   const drawerUrl = new URL(appPage.url());
   const commands = `**/api/workspaces/${encodeURIComponent(workspace.id)}/window-manager/commands*`;
-  const release = createDeferred<void>();
-  let close: { request: Request; reply: Promise<APIResponse> } | undefined;
-  const holdClose = async (route: Route) => {
+  let accepting = true;
+  let close: Route | undefined;
+  let reply: APIResponse | undefined;
+  const holdClose = (route: Route) => {
     const request = route.request();
-    if (close || request.method() !== "POST") return route.fallback();
+    if (!accepting || close || request.method() !== "POST") return route.fallback();
     const { command_id: commandId, payload } = request.postDataJSON() as {
       command_id: string;
       payload: { window_id?: string; route?: { pathname: string; search?: { drawer?: string } } };
@@ -248,30 +248,42 @@ test("E2E-005: operator switches to Kanban, opens a card in the drawer over the 
     ) {
       return route.fallback();
     }
-    close = { request, reply: route.fetch() };
-    const response = await close.reply;
-    await release.promise;
-    await route.fulfill({ response });
+    // The test owns this paused route until it delivers or aborts it in finally.
+    close = route;
   };
+  await appPage.route(commands, holdClose);
   try {
-    await appPage.route(commands, holdClose);
     await appPage.keyboard.press("Escape");
+    await expect
+      .poll(() => close !== undefined, {
+        message: "Escape must send the target drawer close command",
+      })
+      .toBe(true);
+    reply = await close!.fetch();
+    expect(reply.ok()).toBe(true);
+    expect(await reply.json()).toMatchObject({ applied: true });
     await expect(drawer).toHaveCount(0);
     await expect(openedFrame.getByTestId(`session-board-card-${target}`)).toBeFocused();
     await expect(appPage).toHaveURL(
       url => url.pathname === drawerUrl.pathname && !url.searchParams.has("drawer")
     );
-    if (!close) throw new Error("Escape did not send the target drawer close command");
-    expect((await close.reply).ok()).toBe(true);
     await appPage.goBack({ waitUntil: "commit" });
     await expect(appPage).toHaveURL(drawerUrl.href);
   } finally {
-    // The reopen command is queued behind the close. Release it before waiting for the drawer.
-    release.resolve();
-    await appPage.unroute(commands, holdClose);
+    accepting = false;
+    // Removing the last handler while the route is paused forwards the POST again.
+    // Finish delivery first so the queued reopen sees the applied revision.
+    try {
+      if (close) {
+        if (reply) await close.fulfill({ response: reply });
+        else await close.abort();
+      }
+    } finally {
+      await appPage.unroute(commands, holdClose);
+    }
   }
   // A close that expired in the browser would exercise a lost reply instead.
-  const delivered = await close.request.response();
+  const delivered = await close!.request().response();
   expect(await delivered?.json()).toMatchObject({ applied: true });
   await expect(drawer).toBeVisible();
   await expect(appPage).toHaveURL(drawerUrl.href);
