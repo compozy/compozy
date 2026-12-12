@@ -44,4 +44,8 @@ the authorized local validation is generation and `go build ./...`; integration 
     and confirm its runtime is still active. Repeat the list and ID reads with an upgraded fixture
     whose side chat was already deleted.
 
-In a narrow pane, send a long question containing an unbroken path. Check the opening and failed states, including Retry. Open the switcher and verify long titles wrap while the attention marker stays visible.
+In a 340 px pane, send a long question containing an unbroken path. Check the opening, failed
+and answering states, including Retry after a failure. Verify that only the switcher title
+truncates and its accessible name includes the full pending question or saved title. Tab to
+the main status, Close when available, and Hide. All must stay visible without horizontal
+scrolling. Open the switcher and verify long titles wrap while the attention marker stays visible.

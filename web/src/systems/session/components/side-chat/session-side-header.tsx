@@ -62,7 +62,12 @@ export function SessionSideHeader(props: SessionSideHeaderProps) {
           aria-label={`${SIDE_CHAT_COPY.toggle}: ${switcherLabel(props)}`}
           data-testid="side-chat-switcher"
           render={
-            <Button className="min-w-0 justify-start" size="sm" type="button" variant="quiet" />
+            <Button
+              className="me-auto min-w-0 shrink justify-start"
+              size="sm"
+              type="button"
+              variant="quiet"
+            />
           }
         >
           <span className="min-w-0 truncate text-item-title font-medium text-fg-strong">
@@ -106,7 +111,6 @@ export function SessionSideHeader(props: SessionSideHeaderProps) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <span className="min-w-0 flex-1" />
       <SessionSideMainStatus onActivate={props.onMainStatusActivate} status={mainStatus} />
       {onClose ? (
         <Tooltip>
