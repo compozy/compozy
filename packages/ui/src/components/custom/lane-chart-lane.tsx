@@ -70,7 +70,7 @@ function LaneLabel({ lane }: { lane: LaneChartLane }) {
         render={
           <button
             aria-label={shown === lane.title ? full : `${shown}, ${full}`}
-            className="flex min-w-0 cursor-default items-center gap-2 rounded-xs text-left outline-none focus-visible:shadow-focus-ring"
+            className="flex min-w-0 cursor-default items-center gap-2 rounded-xs text-start outline-none focus-visible:shadow-focus-ring"
             data-slot="lane-chart-lane-label"
             type="button"
           />
@@ -89,7 +89,7 @@ function LaneLabel({ lane }: { lane: LaneChartLane }) {
           ) : null}
         </span>
       </TooltipTrigger>
-      <TooltipContent className="max-w-64 whitespace-normal">{full}</TooltipContent>
+      <TooltipContent className="max-w-64 wrap-anywhere whitespace-normal">{full}</TooltipContent>
     </Tooltip>
   );
 }

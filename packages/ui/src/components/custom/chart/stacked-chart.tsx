@@ -99,7 +99,7 @@ function StackedTooltip({
     <div
       aria-live="polite"
       className={cn(
-        "pointer-events-none absolute top-0 z-20 w-max max-w-[min(260px,calc(100cqw-8px))] min-w-[156px] rounded-lg bg-popover px-2.5 py-2 shadow-pop transition-opacity duration-150",
+        "pointer-events-none absolute top-0 z-20 w-max max-w-[min(260px,calc(100cqw-8px))] min-w-[min(156px,calc(100cqw-8px))] rounded-lg bg-popover px-2.5 py-2 shadow-pop transition-opacity duration-150",
         active ? "opacity-100" : "opacity-0"
       )}
       data-slot="chart-tooltip"
@@ -111,7 +111,7 @@ function StackedTooltip({
       }}
     >
       <div className="flex items-center justify-between gap-4 text-meta font-medium text-fg-strong">
-        <span className="truncate">{column?.label}</span>
+        <span className="min-w-0 wrap-anywhere">{column?.label}</span>
         <span className="shrink-0 tabular-nums">{format(column?.total ?? 0)}</span>
       </div>
       <ul className="m-0 mt-1 grid list-none gap-0.5 border-t border-line-soft p-0 pt-1">
@@ -121,7 +121,7 @@ function StackedTooltip({
             key={part.index}
           >
             <span className="size-2 shrink-0 rounded-[2px]" style={{ background: part.color }} />
-            <span className="min-w-0 flex-1 truncate">{part.label}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere">{part.label}</span>
             <span className="shrink-0 font-medium text-fg tabular-nums">{format(part.value)}</span>
           </li>
         ))}
@@ -202,10 +202,10 @@ function StackedLegend({
           <button
             aria-pressed={visible}
             className={cn(
-              "inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-xs px-2 text-transcript-caption font-medium transition-opacity duration-150 focus-visible:shadow-focus-ring focus-visible:outline-none",
+              "inline-flex min-h-6 max-w-full cursor-pointer items-center gap-1.5 rounded-xs px-2 py-0.5 text-start text-transcript-caption font-medium transition-colors duration-base focus-visible:shadow-focus-ring focus-visible:outline-none",
               visible
                 ? "bg-surface-2/70 text-fg-2 shadow-hairline-inset hover:bg-surface-2"
-                : "bg-transparent text-faint line-through opacity-60 shadow-hairline-inset hover:opacity-85"
+                : "bg-transparent text-muted-foreground line-through shadow-hairline-inset hover:bg-hover hover:text-fg"
             )}
             key={`${entry.label}:${model.colors[index] ?? ""}`}
             onClick={() => onToggle(index)}
@@ -216,13 +216,13 @@ function StackedLegend({
               className="size-2 shrink-0 rounded-[2px]"
               style={{ background: model.colors[index] }}
             />
-            <span className="truncate">{entry.label}</span>
+            <span className="min-w-0 wrap-anywhere">{entry.label}</span>
           </button>
         );
       })}
       {hidden.size > 0 ? (
         <button
-          className="ml-auto cursor-pointer text-transcript-caption font-medium text-subtle transition-colors hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
+          className="ms-auto min-h-6 cursor-pointer rounded-xs px-1 text-transcript-caption font-medium text-subtle transition-colors hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none"
           onClick={onShowAll}
           type="button"
         >

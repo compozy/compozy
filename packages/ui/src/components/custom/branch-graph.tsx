@@ -70,7 +70,7 @@ function BranchCommitRowButton({
     <button
       aria-expanded={expanded}
       className={cn(
-        "flex min-h-13 min-w-0 flex-1 flex-col justify-center gap-1 rounded-md px-2.5 py-2 text-left outline-none",
+        "flex min-h-13 min-w-0 flex-1 flex-col justify-center gap-1 rounded-md px-2.5 py-2 text-start outline-none",
         "transition-colors duration-fast hover:bg-surface-2 focus-visible:shadow-focus-ring",
         expanded && "bg-selected"
       )}
@@ -86,7 +86,12 @@ function BranchCommitRowButton({
       type="button"
     >
       <div className="flex min-w-0 items-start gap-2">
-        <span className="line-clamp-2 min-w-0 flex-1 text-small-body leading-snug font-medium text-fg-strong">
+        <span
+          className={cn(
+            "min-w-0 flex-1 wrap-anywhere text-small-body leading-snug font-medium text-fg-strong",
+            !expanded && "line-clamp-2"
+          )}
+        >
           {commit.title}
         </span>
         <ChevronRight
@@ -98,7 +103,7 @@ function BranchCommitRowButton({
         />
       </div>
 
-      <div className="flex items-center gap-2 text-xs text-subtle tabular-nums">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle tabular-nums">
         <span className={cn("shrink-0", emphasized ? "font-medium text-fg-2" : "text-subtle")}>
           {commitStatusText(item)}
         </span>
@@ -108,7 +113,7 @@ function BranchCommitRowButton({
           </span>
         ) : null}
         {commit.timeLabel ? (
-          <span className="ml-auto shrink-0 text-subtle">{commit.timeLabel}</span>
+          <span className="ms-auto min-w-0 wrap-anywhere text-subtle">{commit.timeLabel}</span>
         ) : null}
       </div>
     </button>
