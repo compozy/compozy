@@ -467,6 +467,45 @@ describe("useSessionChangeSelection", () => {
 });
 
 describe("SessionChangesTab", () => {
+  it("Should explain partial counts by keyboard and touch without leaving Changes", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getSessionChanges).mockResolvedValue(
+      changesSummary(["a.go"], {
+        totals: { files: 1, additions: 12, deletions: 3, partial: true },
+      })
+    );
+    mockPatches();
+    renderChangesTab("sess-partial-totals");
+    const help = await screen.findByRole("button", { name: "About partial totals" });
+    expect(screen.getByTestId("changes-totals")).toHaveTextContent("+12+−3+");
+    const caveat = /these totals are a lower bound/i;
+    screen.getByTestId("changes-scope").focus();
+    await user.tab();
+    expect(help).toHaveFocus();
+    await waitFor(() => expect(screen.getByText(caveat)).toBeVisible());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByText(caveat)).not.toBeInTheDocument());
+    expect(help).toHaveFocus();
+
+    await user.tab();
+    await user.pointer({ keys: "[TouchA]", target: help });
+    await waitFor(() => expect(screen.getByText(caveat)).toBeVisible());
+    await user.click(screen.getByTestId("changes-totals"));
+    await waitFor(() => expect(screen.queryByText(caveat)).not.toBeInTheDocument());
+    expect(screen.getByTestId("session-changes-tab")).toBeInTheDocument();
+  });
+
+  it("Should skip the totals when every file was counted", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getSessionChanges).mockResolvedValue(changesSummary(["a.go"]));
+    mockPatches();
+    renderChangesTab("sess-complete-totals");
+    await screen.findByTestId("changes-totals");
+    screen.getByTestId("changes-scope").focus();
+    await user.tab();
+    expect(screen.getByTestId("changes-base-selector")).toHaveFocus();
+  });
+
   // US-009.AC-1/EC-2. Invariant: `]` steps to the next file, `[` back, and on the last file
   // Next is disabled and `]` stays put.
   it("Should step files with the bracket keys and stop at the last file", async () => {

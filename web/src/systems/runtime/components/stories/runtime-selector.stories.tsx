@@ -217,6 +217,18 @@ export const PopupAdvancedOptions: Story = {
     await expect(body.queryByTestId("runtime-selector-advanced-panel")).not.toBeInTheDocument();
     await userEvent.click(toggle);
     const panel = await body.findByTestId("runtime-selector-advanced-panel");
+    const viewport = panel.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    if (!viewport) throw new Error("Missing advanced options viewport");
+    await waitFor(() =>
+      expect(viewport.tabIndex).toBe(viewport.scrollHeight > viewport.clientHeight ? 0 : -1)
+    );
+    toggle.focus();
+    await userEvent.tab();
+    await expect(
+      viewport.scrollHeight > viewport.clientHeight
+        ? viewport
+        : within(panel).getByTestId("runtime-selector-option-context_window")
+    ).toHaveFocus();
     await expect(within(panel).getByTestId("runtime-selector-option-context_window")).toHaveValue(
       "200k"
     );

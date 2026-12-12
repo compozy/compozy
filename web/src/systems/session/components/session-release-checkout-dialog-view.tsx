@@ -1,6 +1,15 @@
 import { CheckCircle2, File, FileDiff, FolderGit2, TriangleAlert } from "@compozy/ui/icons";
 
-import { Alert, AlertDescription, cn, ConfirmDialog, HelpTip, Pill, Skeleton } from "@compozy/ui";
+import {
+  Alert,
+  AlertDescription,
+  cn,
+  ConfirmDialog,
+  HelpTip,
+  Pill,
+  ScrollArea,
+  Skeleton,
+} from "@compozy/ui";
 
 import { useReleaseConfirmArmed } from "../hooks/use-release-confirm-armed";
 import type { SessionReleaseCheckoutFile } from "../lib/session-move-view";
@@ -71,33 +80,31 @@ function FileList({
   const more = files.length - shown.length;
   const Icon = kind === "ignored" ? File : FileDiff;
   return (
-    <ul
-      tabIndex={0}
-      className={cn(
-        "divide-y focus-visible:shadow-focus-inset focus-visible:outline-none divide-line-soft overflow-y-auto rounded-md border border-line-soft bg-sunken/50",
-        maxHeightClassName
-      )}
-      data-testid={testId}
+    <ScrollArea
+      className="rounded-md border border-line-soft bg-sunken/50"
+      viewportClassName={cn("h-auto focus-visible:shadow-focus-inset", maxHeightClassName)}
     >
-      {shown.map(file => {
-        const { prefix, name } = splitPath(file.path);
-        return (
-          <li
-            className="flex min-w-0 items-center gap-2.5 px-3 py-1.5 text-small-body"
-            key={file.path}
-          >
-            <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            <span className="min-w-0 flex-1 wrap-anywhere font-mono text-mono-id">
-              {prefix ? <span className="text-subtle">{prefix}</span> : null}
-              <span className="text-fg">{name}</span>
-            </span>
-          </li>
-        );
-      })}
-      {more > 0 ? (
-        <li className="px-3 py-1.5 text-meta text-muted-foreground">and {more} more</li>
-      ) : null}
-    </ul>
+      <ul className="divide-y divide-line-soft" data-testid={testId}>
+        {shown.map(file => {
+          const { prefix, name } = splitPath(file.path);
+          return (
+            <li
+              className="flex min-w-0 items-center gap-2.5 px-3 py-1.5 text-small-body"
+              key={file.path}
+            >
+              <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
+              <span className="min-w-0 flex-1 wrap-anywhere font-mono text-mono-id">
+                {prefix ? <span className="text-subtle">{prefix}</span> : null}
+                <span className="text-fg">{name}</span>
+              </span>
+            </li>
+          );
+        })}
+        {more > 0 ? (
+          <li className="px-3 py-1.5 text-meta text-muted-foreground">and {more} more</li>
+        ) : null}
+      </ul>
+    </ScrollArea>
   );
 }
 

@@ -23,7 +23,7 @@ export function WorktreeScopeBlock({ scope }: WorktreeScopeBlockProps) {
 
   return (
     <section
-      className="overflow-hidden rounded-lg bg-card shadow-card"
+      className="min-w-0 shrink-0 overflow-hidden rounded-lg bg-card shadow-card"
       data-slot="worktree-scope-block"
       data-truncated={scope.untracked_truncated ? "" : undefined}
     >
@@ -56,10 +56,11 @@ export function WorktreeScopeBlock({ scope }: WorktreeScopeBlockProps) {
           }}
           contentProps={{ className: "pt-0" }}
         >
-          <ul className="max-h-40 overflow-y-auto px-3 pb-2" data-slot="worktree-scope-list">
+          <ul className="px-3 pb-2" data-slot="worktree-scope-list">
             {untracked.map(path => (
               <li
                 className="py-0.5 font-mono text-mono-id leading-normal whitespace-pre-wrap wrap-anywhere text-fg"
+                dir="ltr"
                 key={path}
               >
                 {path}

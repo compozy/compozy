@@ -7,6 +7,7 @@ import {
   NativeSelect,
   NativeSelectOptGroup,
   NativeSelectOption,
+  ScrollArea,
   Switch,
 } from "@compozy/ui";
 
@@ -238,13 +239,10 @@ export function RuntimeAdvancedOptions({
         />
       </button>
       {expanded ? (
-        <div
+        <ScrollArea
           aria-disabled={controlsDisabled || undefined}
-          className={cn(
-            "max-h-40 overflow-y-auto overscroll-contain bg-sunken focus-visible:shadow-focus-inset focus-visible:outline-none",
-            controlsDisabled && "opacity-60"
-          )}
-          tabIndex={0}
+          className={cn("bg-sunken", controlsDisabled && "opacity-60")}
+          viewportClassName="h-auto max-h-40 overscroll-contain focus-visible:shadow-focus-inset"
           data-testid="runtime-selector-advanced-panel"
           id={panelId}
         >
@@ -263,7 +261,7 @@ export function RuntimeAdvancedOptions({
               This provider controls these settings.
             </p>
           ) : null}
-        </div>
+        </ScrollArea>
       ) : null}
     </section>
   );

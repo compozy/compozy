@@ -103,11 +103,19 @@ describe("WorktreeCommitDialog agent affordance", () => {
 describe("WorktreeCommitDialog scope", () => {
   it("keeps the limit visible when the untracked list is collapsed", async () => {
     const user = userEvent.setup();
-    renderDialog({ scope: { ...SCOPE, untracked_total: 3, untracked_truncated: true } });
+    const { onCommit } = renderDialog({
+      scope: { ...SCOPE, untracked_total: 3, untracked_truncated: true },
+    });
     expect(screen.getByText("docs/notes.md")).toBeVisible();
     const trigger = screen.getByRole("button", { name: /Untracked additions/ });
     await user.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("Showing 1 of 3 untracked additions.")).toBeVisible();
+
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("docs/notes.md")).toBeVisible();
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });

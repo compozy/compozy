@@ -171,6 +171,6 @@ once when the new key is absent and never writes or removes it. Retest: a Review
 with a custom width, split diffs, a scope and a base keeps all of them after upgrade; two windows of
 one session show the same state; opening an extension panel closes Review. Reset to untested.
 
-At 360px with branch comparison, inspect partial totals with the keyboard, filter long base names and open the file tree. Check the tree below the diff, select a file, and widen the pane until the tree moves beside the diff. Verify selected path and scroll target, sensitive-file warning, refresh failure and Retry. Never reveal sensitive contents for a screenshot.
+At 360px with branch comparison, tab from the scope menu to About partial totals and read the lower-bound explanation. Dismiss it with Escape and verify focus stays on the help button. Tap the button, then tap outside to dismiss. Complete totals should have no help stop. Filter long base names and open the file tree. Check the tree below the diff, select a file, and widen the pane until the tree moves beside the diff. Verify selected path and scroll target, sensitive-file warning, refresh failure and Retry. Never reveal sensitive contents for a screenshot.
 
 In a right-to-left transcript, expand changed files and verify the signed counts stay on the trailing edge with a gap before the path. Tab to a long tool diff, check its accessible name and scroll horizontally and vertically with the keyboard. Repeat with a formatted path and verify the region is named Changes.
