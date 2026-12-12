@@ -1,3 +1,5 @@
+"use client";
+
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { useReducedMotionConfig } from "motion/react";
 import type { VariantProps } from "class-variance-authority";

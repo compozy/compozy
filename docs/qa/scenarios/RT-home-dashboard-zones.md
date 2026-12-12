@@ -116,3 +116,8 @@ With a populated Home window on a wide desktop, resize only the window through 1
 Use a long session title, a long attention reason and a narrow System summary. Confirm that the
 text wraps without obscuring times or actions. Expand the quieter Activity events and System with
 the keyboard. Both chevrons should change direction immediately with reduced motion enabled.
+
+With a point selected by keyboard in a stacked outcomes chart, narrow the chart from 300 to 260 px
+without moving the pointer. The tooltip should keep the same value and stay inside the chart.
+Repeat with the LongHeatmap story and a long series label. Press Escape and verify the tooltip
+closes, then reopen it on a different cell.

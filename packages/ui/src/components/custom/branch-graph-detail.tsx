@@ -98,11 +98,12 @@ export function CommitExpandedDetail({
         <CommitFacts commit={commit} />
 
         {commit.trailer ? (
-          <MonoId
-            className="max-w-full self-start rounded-xs bg-surface-2 px-1.5 py-0.5 text-xs text-fg-2"
-            preserveCase
-            value={commit.trailer}
-          />
+          <code
+            className="max-w-full self-start rounded-xs bg-surface-2 px-1.5 py-0.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere text-fg-2 select-text"
+            dir="ltr"
+          >
+            {commit.trailer}
+          </code>
         ) : null}
       </div>
     </div>

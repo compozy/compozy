@@ -254,7 +254,7 @@ export function StackedChart({
   const xPercent = ((state.cur + 0.5) / Math.max(1, count)) * 100;
   const flip = xPercent > 50;
   const { rootRef, plotRef, tipRef } = useTooltipNudge({
-    active: active !== null,
+    active: tooltip && active !== null,
     xPercent,
     flip,
     tagged: false,
