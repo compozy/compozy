@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 
+	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/api/contract"
 	core "github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/testutil"
@@ -104,6 +106,60 @@ func TestInvokeSessionCommandHandler(t *testing.T) {
 	if received.Name != "compact" || received.Args != "keep decisions" ||
 		received.ExpectedCatalogRevision != "rev-7" {
 		t.Fatalf("RequestAgentCommand request = %#v", received)
+	}
+}
+
+// Invariant: the accepted command receipt leaves its turn's event stream with an
+// owner: the handler's drain registry holds it, and the transport's shutdown
+// joins it instead of leaving an untracked goroutine behind.
+func TestInvokeSessionCommandHandlerOwnsItsEventDrain(t *testing.T) {
+	t.Parallel()
+	events := make(chan acp.AgentEvent)
+	stub := &sessionCommandInvokeManagerStub{
+		StatusFn: func(_ context.Context, id string) (*session.Info, error) {
+			return &session.Info{ID: id, WorkspaceID: "ws-command", AgentName: "coder"}, nil
+		},
+		result: session.AgentCommandResult{
+			TurnID:          "turn-1",
+			ResolvedCommand: "compact",
+			Advertised:      true,
+			Events:          events,
+		},
+	}
+	handlers := newSessionCommandHandlers(stub)
+	engine := gin.New()
+	engine.POST(
+		"/workspaces/:workspace_id/sessions/:session_id/commands/:name/invoke",
+		handlers.InvokeSessionCommand,
+	)
+
+	response := performRequest(
+		t,
+		engine,
+		http.MethodPost,
+		"/workspaces/ws-command/sessions/sess-command/commands/compact/invoke",
+		[]byte("{}"),
+	)
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("invoke status = %d, want %d; body=%s", response.Code, http.StatusAccepted, response.Body.String())
+	}
+
+	shutdown := make(chan error, 1)
+	go func() { shutdown <- handlers.ShutdownCommandEventDrains(context.Background()) }()
+	select {
+	case err := <-shutdown:
+		t.Fatalf("ShutdownCommandEventDrains() returned before the drain ended: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(events)
+	select {
+	case err := <-shutdown:
+		if err != nil {
+			t.Fatalf("ShutdownCommandEventDrains() error = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("ShutdownCommandEventDrains() did not join the finished drain")
 	}
 }
 

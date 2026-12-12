@@ -235,6 +235,7 @@ type BaseHandlers struct {
 	activeSessionStreams      atomic.Int64
 	windowManagerStreams      *windowManagerStreamLifecycle
 	eventStreams              *streamLifecycle
+	commandEventDrains        *CommandEventDrain
 	windowManagerPingInterval time.Duration
 	terminalStreams           *terminalStreamLifecycle
 	terminalCatalog           *terminalCatalog
@@ -259,6 +260,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.streamDone = cfg.StreamDone
 	handlers.windowManagerStreams = newWindowManagerStreamLifecycle()
 	handlers.eventStreams = newStreamLifecycle("event")
+	handlers.commandEventDrains = NewCommandEventDrain()
 	handlers.windowManagerPingInterval = cfg.WindowManagerPingInterval
 	handlers.terminalStreams = newTerminalStreamLifecycle()
 	if cfg.Terminal != nil {
@@ -487,4 +489,13 @@ func (h *BaseHandlers) ShutdownTerminalStreams(ctx context.Context) error {
 		return nil
 	}
 	return h.terminalStreams.shutdown(ctx)
+}
+
+// ShutdownCommandEventDrains stops accepting command event drains and waits
+// for the running ones, so no drain outlives the transport.
+func (h *BaseHandlers) ShutdownCommandEventDrains(ctx context.Context) error {
+	if h == nil || h.commandEventDrains == nil {
+		return nil
+	}
+	return h.commandEventDrains.Shutdown(ctx)
 }

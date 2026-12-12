@@ -74,6 +74,9 @@ func (s *Server) shutdownGeneration(ctx context.Context, generation *serverGener
 			if err := s.handlers.ShutdownTerminalStreams(ctx); err != nil {
 				shutdownErrs = append(shutdownErrs, fmt.Errorf("httpapi: shutdown terminal streams: %w", err))
 			}
+			if err := s.handlers.ShutdownCommandEventDrains(ctx); err != nil {
+				shutdownErrs = append(shutdownErrs, fmt.Errorf("httpapi: shutdown command event drains: %w", err))
+			}
 		}
 		joinedServe := waitForServeDone(ctx, generation.serveDone)
 		if joinedServe != nil {

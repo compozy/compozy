@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/compozy/compozy/internal/acp"
 	contract "github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/gin-gonic/gin"
@@ -71,7 +70,7 @@ func (h *BaseHandlers) InvokeSessionCommand(c *gin.Context) {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
-	drainAgentCommandEvents(result.Events)
+	h.commandEventDrains.Start(result.Events)
 	c.JSON(http.StatusAccepted, SessionCommandInvokePayload(result))
 }
 
@@ -86,17 +85,4 @@ func SessionCommandInvokePayload(result session.AgentCommandResult) contract.Ses
 		Status:          "accepted",
 		Replayed:        result.Replayed,
 	}
-}
-
-// drainAgentCommandEvents keeps the durable delivery pump from blocking when the
-// caller only asked for the accepted receipt.
-func drainAgentCommandEvents(events <-chan acp.AgentEvent) {
-	if events == nil {
-		return
-	}
-	go func() {
-		for range events {
-			continue
-		}
-	}()
 }
