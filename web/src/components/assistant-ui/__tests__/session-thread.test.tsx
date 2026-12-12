@@ -79,6 +79,7 @@ import type { SessionTransportState } from "@/systems/session/lib/session-transc
 import type { SessionTranscriptThreadStatus } from "@/systems/session/lib/session-transcript-thread-context-value";
 import { sessionKeys } from "@/systems/session/lib/query-keys";
 import type { SessionTranscriptData } from "@/systems/session/lib/session-transcript-query";
+import { createDeferred } from "@/test/event-recorder";
 
 import {
   SessionOriginContext,
@@ -7348,47 +7349,45 @@ describe("SessionThread composer running semantics", () => {
     expect(screen.getByTestId("composer-queued-edit")).toBeInTheDocument();
   });
 
-  it.each([
-    ["cleared", "This message is no longer in the queue."],
-    ["dispatching", "This message is already sending."],
-  ])(
-    "Should offer a changed annotation once when the last row is %s before Save",
-    async (status, reason) => {
-      const user = userEvent.setup();
-      const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-      onTestFinished(() => write.mockRestore());
-      const quote = buildTerminalQuote({
-        terminalId: "term-4f21c9a03b7e",
-        fromLine: 1,
-        lines: ["FAIL"],
-      });
-      const row = {
-        id: "inq-1",
-        owner: null,
-        position: 1,
-        text: composeQuotedPrompt("Review", quote),
-      };
-      const controls = {
-        onReplaceQueuedPrompt: vi.fn(),
-        onSteerQueuedPrompt: vi.fn(),
-        onRemoveQueuedPrompt: vi.fn(),
-      };
-      const view = renderComposerRerenderable({ ...controls, queuedPrompts: [row] });
-      await setComposerText("Keep this draft");
-      await user.click(await screen.findByTestId("composer-queued-edit"));
-      const editor = screen.getByTestId("composer-queued-editor");
-      expect(editor).toHaveValue("Review");
-      await user.clear(editor);
-      await user.type(editor, "Review the failure");
+  async function startQueueEdit() {
+    const user = userEvent.setup();
+    const save = createDeferred<void>();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    onTestFinished(() => write.mockRestore());
+    const quote = buildTerminalQuote({
+      terminalId: "term-4f21c9a03b7e",
+      fromLine: 1,
+      lines: ["FAIL"],
+    });
+    const row = {
+      id: "inq-1",
+      owner: null,
+      position: 1,
+      text: composeQuotedPrompt("Review", quote),
+    };
+    const controls = {
+      onReplaceQueuedPrompt: vi.fn(() => save.promise),
+      onSteerQueuedPrompt: vi.fn(),
+      onRemoveQueuedPrompt: vi.fn(),
+    };
+    const view = renderComposerRerenderable({ ...controls, queuedPrompts: [row] });
+    await setComposerText("Keep this draft");
+    await user.click(await screen.findByTestId("composer-queued-edit"));
+    const editor = screen.getByTestId("composer-queued-editor");
+    expect(editor).toHaveValue("Review");
+    await user.clear(editor);
+    await user.type(editor, "Review the failure");
 
+    const removeEditor = (status: string) => {
       view.rerender({
         ...controls,
         queuedPrompts: status === "dispatching" ? [{ ...row, status }] : [],
       });
       expect(screen.queryByTestId("composer-queued-editor")).toBeNull();
+    };
+    const expectRecovery = async (reason: string) => {
       view.rerender({ ...controls, queuedPrompts: [] });
       expect(screen.queryByTestId("composer-queued-prompts")).toBeNull();
-      expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
       expect(toast.error).toHaveBeenCalledExactlyOnceWith(
         reason,
         expect.objectContaining({ action: expect.objectContaining({ label: "Copy edit" }) })
@@ -7397,8 +7396,123 @@ describe("SessionThread composer running semantics", () => {
       vi.mocked(toast.error).mock.calls[0]?.[1]?.action?.onClick();
       await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure"));
       expect(composerText()).toBe("Keep this draft");
+    };
+    return { controls, editor, expectRecovery, removeEditor, save, user, view, write };
+  }
+
+  async function startPendingQueueEdit() {
+    const edit = await startQueueEdit();
+    await edit.user.click(screen.getByTestId("composer-queued-edit-save"));
+    expect(edit.controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    expect(edit.editor).toBeDisabled();
+    return edit;
+  }
+
+  const interruptedQueueCases: Array<["cleared" | "dispatching", string]> = [
+    ["cleared", "This message is no longer in the queue."],
+    ["dispatching", "This message is already sending."],
+  ];
+
+  it.each(interruptedQueueCases)(
+    "Should offer a changed annotation once when the last row is %s before Save",
+    async (status, reason) => {
+      const { controls, removeEditor, expectRecovery } = await startQueueEdit();
+      removeEditor(status);
+      expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+      await expectRecovery(reason);
     }
   );
+
+  it.each(interruptedQueueCases)(
+    "Should recover a failed Save once after the row is %s",
+    async (status, reason) => {
+      const { removeEditor, expectRecovery, save } = await startPendingQueueEdit();
+      removeEditor(status);
+      expect(toast.error).not.toHaveBeenCalled();
+      await act(async () => save.reject(new TypeError("Failed to fetch")));
+      await expectRecovery(reason);
+    }
+  );
+
+  it.each(interruptedQueueCases)(
+    "Should replace the retry error with one copy action if the row is later %s",
+    async (status, reason) => {
+      const { controls, editor, removeEditor, save, user, view, write } =
+        await startPendingQueueEdit();
+      const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+      onTestFinished(() => dismiss.mockRestore());
+      vi.mocked(toast.error).mockReturnValueOnce("retry-error");
+      await act(async () => save.reject(new TypeError("Failed to fetch")));
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+      expect(editor).toBeEnabled();
+      await user.clear(editor);
+      await user.type(editor, "Check the timeout");
+      removeEditor(status);
+      expect(dismiss).toHaveBeenCalledWith("retry-error");
+      expect(toast.error).toHaveBeenLastCalledWith(
+        reason,
+        expect.objectContaining({ action: expect.objectContaining({ label: "Copy edit" }) })
+      );
+
+      view.rerender({
+        ...controls,
+        queuedPrompts: [{ id: "inq-2", owner: null, position: 1, text: "Next request" }],
+      });
+      await user.click(await screen.findByTestId("composer-queued-edit"));
+      expect(toast.error).toHaveBeenCalledTimes(2);
+      expect(write).not.toHaveBeenCalled();
+      vi.mocked(toast.error).mock.calls[1]?.[1]?.action?.onClick();
+      await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Check the timeout"));
+      expect(screen.getByTestId("composer-queued-editor")).toHaveValue("Next request");
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it.each(interruptedQueueCases)(
+    "Should dismiss the retry error without offering a copy when a reverted row is %s",
+    async status => {
+      const { editor, removeEditor, save, user, write } = await startPendingQueueEdit();
+      const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+      onTestFinished(() => dismiss.mockRestore());
+      vi.mocked(toast.error).mockReturnValueOnce("retry-error");
+      await act(async () => save.reject(new TypeError("Failed to fetch")));
+      await user.clear(editor);
+      await user.type(editor, "Review");
+      expect(editor).toHaveValue("Review");
+      expect(dismiss).not.toHaveBeenCalledWith("retry-error");
+      removeEditor(status);
+      expect(dismiss).toHaveBeenCalledWith("retry-error");
+      expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+      expect(write).not.toHaveBeenCalled();
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it("Should allow a normal Save retry while the edited row stays in the queue", async () => {
+    const { controls, editor, save, user } = await startPendingQueueEdit();
+    await act(async () => save.reject(new TypeError("Failed to fetch")));
+    expect(editor).toHaveValue("Review the failure");
+    controls.onReplaceQueuedPrompt.mockResolvedValueOnce(undefined);
+    await user.click(screen.getByTestId("composer-queued-edit-save"));
+    expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryByTestId("composer-queued-editor")).toBeNull());
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+    expect(composerText()).toBe("Keep this draft");
+  });
+
+  it("Should not recover a successful Save after the row leaves", async () => {
+    const { controls, save, view } = await startPendingQueueEdit();
+    view.rerender({ ...controls, queuedPrompts: [] });
+    await act(async () => save.resolve());
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("Should ignore a failed Save after switching sessions", async () => {
+    const { controls, save, view } = await startPendingQueueEdit();
+    view.rerender({ ...controls, sessionId: "sess-other", queuedPrompts: [] });
+    await act(async () => save.reject(new TypeError("Failed to fetch")));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 
   it("Should discard an untouched edit silently and scope changed edits to their session", async () => {
     const user = userEvent.setup();

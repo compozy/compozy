@@ -144,6 +144,23 @@ func (s *StubSessionManager) ApprovePermission(
 	return session.ApprovalResult{}, nil
 }
 
+func (s *StubSessionManager) ActivePromptRun(
+	ctx context.Context,
+	id string,
+) (session.PromptRunIdentity, error) {
+	if s.ActivePromptRunFn != nil {
+		return s.ActivePromptRunFn(ctx, id)
+	}
+	return session.PromptRunIdentity{}, session.ErrPromptNotActive
+}
+
+func (s *StubSessionManager) Deliveries(ctx context.Context, id string) ([]session.DeliveryEventEnvelope, error) {
+	if s.DeliveriesFn != nil {
+		return s.DeliveriesFn(ctx, id)
+	}
+	return nil, nil
+}
+
 func (s *StubSessionManager) InputQueueSummary(ctx context.Context, id string) (session.InputQueueSummary, error) {
 	if s.InputQueueFn != nil {
 		return s.InputQueueFn(ctx, id)

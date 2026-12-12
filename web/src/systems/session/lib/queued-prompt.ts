@@ -36,10 +36,14 @@ export interface QueuedPromptOwner {
 /**
  * How an in-row edit ended: the daemon replaced the entry, the daemon refused
  * because the entry had started dispatching and the text went to the composer
- * as a fresh draft, the entry is no longer editable, or a transient failure
- * leaves the editor open.
+ * as a fresh draft, the entry is no longer editable, or the strip must
+ * recover from a transient failure using the latest queue snapshot.
  */
-export type QueuedPromptEditOutcome = "replaced" | "handed_off" | "refused" | "failed";
+export type QueuedPromptEditOutcome =
+  | "replaced"
+  | "handed_off"
+  | "refused"
+  | { kind: "failed"; message: string | null };
 
 export interface QueuedPrompt {
   attachments?: QueuedPromptAttachmentSummary;

@@ -48,14 +48,23 @@ export interface SessionQueueStripProps {
   className?: string;
 }
 
+type EditNotice = { message: string | null; annotation?: string };
+
 /**
  * The strip is in exactly one of these: idle, editing one row, asking to clear
  * everything, or clearing. Editing and clearing are mutually exclusive, so the
  * row verbs are absent whenever the strip is not idle.
  */
 type StripMode =
-  | { kind: "idle"; recovery?: { reason: string; annotation: string } }
-  | { kind: "editing"; id: string; original: string; text: string; saving: boolean }
+  | { kind: "idle"; notice?: EditNotice }
+  | {
+      kind: "editing";
+      id: string;
+      original: string;
+      text: string;
+      saving: boolean;
+      notice?: EditNotice;
+    }
   | { kind: "confirming-clear"; ids: string[] }
   | { kind: "clearing" };
 
@@ -65,14 +74,13 @@ function interruptedEdit(
   edit: Extract<StripMode, { kind: "editing" }>,
   prompts: QueuedPrompt[]
 ): StripMode {
-  // A pending Save owns its own refusal, recovery or handoff to the composer.
-  if (edit.saving || edit.text.trim() === edit.original.trim()) return IDLE;
+  if (edit.text.trim() === edit.original.trim()) return IDLE;
   const row = prompts.find(prompt => prompt.id === edit.id);
-  const reason =
+  const message =
     row?.status === "dispatching"
       ? "This message is already sending."
       : "This message is no longer in the queue.";
-  return { kind: "idle", recovery: { reason, annotation: edit.text } };
+  return { kind: "idle", notice: { message, annotation: edit.text } };
 }
 
 function SessionQueueHeader({
@@ -249,7 +257,7 @@ function queueStripState({
       : null;
   const clearPhase =
     mode.kind === "confirming-clear" || mode.kind === "clearing" ? mode.kind : null;
-  const idle = editing === null && clearPhase === null;
+  const idle = mode.kind === "idle";
   // The daemon preserves dispatching rows when clearing the queue.
   const queuedIds: string[] = [];
   for (const prompt of prompts) {
@@ -300,11 +308,21 @@ export function SessionQueueStrip({
     mode.kind === "confirming-clear" &&
     (mode.ids.length !== queuedCount || mode.ids.some((id, index) => id !== queuedIds[index]));
   if (staleConfirmation) setMode(IDLE);
-  if (mode.kind === "editing" && !editing) setMode(interruptedEdit(mode, prompts));
-  const recovery = mode.kind === "idle" ? mode.recovery : undefined;
+  // An entry can leave before Save settles. Keep its annotation until the
+  // outcome tells us whether the operator still needs a copy.
+  if (mode.kind === "editing" && !mode.saving && !editing) setMode(interruptedEdit(mode, prompts));
+  const notice = mode.kind === "idle" ? mode.notice : editing?.notice;
   useEffect(() => {
-    if (recovery) offerQueuedEditCopy(recovery.reason, recovery.annotation);
-  }, [recovery]);
+    if (!notice?.message) return;
+    if (notice.annotation !== undefined) {
+      offerQueuedEditCopy(notice.message, notice.annotation);
+      return;
+    }
+    // A retry error belongs to the open editor. Retire it before offering
+    // Copy edit if the row leaves, or when the operator retries or navigates.
+    const errorId = toast.error(notice.message);
+    return () => toast.dismiss(errorId);
+  }, [notice]);
   if (prompts.length === 0 && unconfirmedSends.length === 0) return null;
 
   const handleEditRequested = (prompt: QueuedPrompt) => {
@@ -325,16 +343,13 @@ export function SessionQueueStrip({
     if (!editing || !onSaveEdit || editing.saving || disabled) return;
     const prompt = prompts.find(candidate => candidate.id === editing.id);
     if (!prompt || !canEditQueuedPrompt(prompt)) return;
-    setMode({ ...editing, saving: true });
+    setMode({ ...editing, saving: true, notice: undefined });
     onSaveEdit(prompt, editing.text).then(outcome => {
-      // The editor stays open only when the request never landed.
-      setMode(current =>
-        current.kind === "editing" && current.id === editing.id
-          ? outcome === "failed"
-            ? { ...editing, saving: false }
-            : IDLE
-          : current
-      );
+      setMode(current => {
+        if (current.kind !== "editing" || current.id !== editing.id) return current;
+        if (typeof outcome === "string") return IDLE;
+        return { ...current, saving: false, notice: outcome };
+      });
     });
   };
 

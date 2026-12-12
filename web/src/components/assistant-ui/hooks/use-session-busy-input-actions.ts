@@ -134,8 +134,7 @@ export function useSessionBusyInputActions({
     annotation: string
   ): Promise<QueuedPromptEditOutcome> => {
     if (!onReplaceQueuedPrompt) {
-      toast.error("Couldn't update queued prompt.");
-      return "failed";
+      return { kind: "failed", message: "Couldn't update queued prompt." };
     }
     const { quote, annotation: original } = splitQuotedPrompt(prompt.text);
     const text = annotation.trim();
@@ -156,10 +155,11 @@ export function useSessionBusyInputActions({
         reportRefusedEdit(reason, annotation, original);
         return "refused";
       }
-      if (refusal) {
-        toast.error(refusal.message ?? "Couldn't update queued prompt.");
-      }
-      return "failed";
+      // Only the strip knows whether the row is still available for retry.
+      return {
+        kind: "failed",
+        message: refusal ? (refusal.message ?? "Couldn't update queued prompt.") : null,
+      };
     }
   };
 

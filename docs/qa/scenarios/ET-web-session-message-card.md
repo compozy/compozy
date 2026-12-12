@@ -4,7 +4,7 @@ area: ET
 title: See who sent a session message, and the reply it got back
 persona: Bruno
 journey: J-13-follow-a-live-run
-expected: A message one agent session sends another with compozy__session_prompt renders in the receiver's transcript as a left-aligned framed card (the sender's provider mark with no status dot, "From {current title}" as a link, a Steered / Interrupted / Superseded chip only when it arrived that way, "Reply requested" when notify_on_complete was set, the time, and the body with the operator bubble's 176px clamp and Show more), never as a right-aligned operator bubble; a deleted sender reads "From a deleted session" with no link, a renamed one shows its current title, and one in another workspace adds its folder and workspace name; while queued it shows in the queue strip as "From {title}" with the provider mark and Steer and Remove when eligible (no edit); in the sender's transcript the call renders as a "Sent to {title}" card outside the work group (Sending… → Waiting for reply with a pulsing success dot → Replied / Failed / Canceled / Dropped / Unknown, or no reply state when none was requested, or "Could not send to {title}" with the error) and the reply lands as a left-aligned "Reply from {title}" card with the target's mark, an outcome dot and word, and the answer, a fixed sentence for dropped / unknown, "No reply text." when the turn left none, and "Reply truncated · Read the full turn" when cut at 12,000 characters; every surface matches its VC in docs/design/opendesign/agent-collaboration/.
+expected: A message one agent session sends another with compozy__session_prompt renders in the receiver's transcript as a left-aligned framed card (the sender's provider mark with no status dot, "From {current title}" linked once the destination is known, a Steered / Interrupted / Superseded chip only when it arrived that way, "Reply requested" when notify_on_complete was set, the time, and the body with the operator bubble's 176px clamp and Show more), never as a right-aligned operator bubble; a deleted sender reads "From a deleted session" with no link, a renamed one shows its current title, and one in another workspace adds its folder and workspace name; while queued it shows in the queue strip as "From {title}" with the provider mark and Steer and Remove when eligible (no edit); in the sender's transcript the call renders as a "Sent to {title}" card outside the work group (Sending… → Waiting for reply with a pulsing success dot → Replied / Failed / Canceled / Dropped / Unknown, or no reply state when none was requested, or "Could not send to {title}" with the error) and the reply lands as a left-aligned "Reply from {title}" card with the target's mark, an outcome dot and word, and the answer, a fixed sentence for dropped / unknown, "No reply text." when the turn left none, and "Reply truncated · Read the full turn" when cut at 12,000 characters; every surface matches its VC in docs/design/opendesign/agent-collaboration/.
 entry_points: web session window transcript (SessionMessageCard, SessionReplyCard, SessionSentCard); composer queue strip (SessionQueueEntryRow); docs/design/opendesign/agent-collaboration/agent-collaboration-transcript.html (VC-01…VC-04) and agent-collaboration-composer.html (VC-05)
 qa_status: untested
 bug_ids: compozy/compozy#742; compozy/compozy#1097
@@ -31,6 +31,16 @@ overlaps: RT-session-message-origin; RT-session-message-reply; ET-web-session-tr
 4. Inspect a peer card and an automated notice with keyboard and pointer. Neither offers **Edit
    message**, **Rewind to here** or **Fork from here**. Send the same text from the composer and
    check the operator's actions and queue attribution in a writable main session.
+5. From a workspace session, exchange messages with a session in **User** scope. Record both
+   session IDs. Include a truncated reply. On a fresh load, delay the lookup of the other
+   session's owner, then repeat with a failed lookup. On **From**, **Sent to** and **Reply from**
+   cards, the body stays readable. A recorded title or fallback session ID is plain text.
+   Tab skips it, clicking it opens nothing and **Read the full turn** is unavailable.
+6. Allow the lookup to resolve. Open the title with Enter, then use ⌘/Ctrl-click in a separate
+   run. Check the current window and the new window respectively against the recorded **User**
+   session ID and scope. **Read the full turn** must open that same session. Repeat with a
+   session in another workspace and confirm its workspace and ID. Delete the target and reload.
+   The deleted-session label and reply text remain readable without either navigation action.
 
 Use the SessionThreadMessages stories **Swarm and Operator** and **Interleaved Exchanges** for
 the visual states. Repeat on a running session for the delivery and reload checks.
