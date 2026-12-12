@@ -223,17 +223,9 @@ func promptAdmissionFingerprintVersion(
 		canonical.Supersede = req.supersede
 	}
 	if req.surfaceAction != nil {
-		actionIdentity, err := json.Marshal(struct {
-			SurfaceID string          `json:"surface_id"`
-			Revision  int             `json:"revision"`
-			Action    json.RawMessage `json:"action"`
-		}{
-			SurfaceID: req.surfaceAction.SurfaceID,
-			Revision:  req.surfaceAction.ExpectedRevision,
-			Action:    req.surfaceAction.Action,
-		})
+		actionIdentity, err := surfaceActionIdentity(req.surfaceAction)
 		if err != nil {
-			return "", fmt.Errorf("session: encode surface action identity: %w", err)
+			return "", err
 		}
 		canonical.AuthoredText = "compozy-surface-action"
 		canonical.SurfaceAction = actionIdentity
@@ -244,6 +236,25 @@ func promptAdmissionFingerprintVersion(
 	}
 	digest := sha256.Sum256(encoded)
 	return "sha256:" + hex.EncodeToString(digest[:]), nil
+}
+
+// surfaceActionIdentity encodes the surface, revision and action envelope one
+// surface action admission binds to. It keeps the fingerprint stable for the
+// same action and distinct for a different surface, revision or action.
+func surfaceActionIdentity(action *SurfaceActionAdmission) (json.RawMessage, error) {
+	encoded, err := json.Marshal(struct {
+		SurfaceID string          `json:"surface_id"`
+		Revision  int             `json:"revision"`
+		Action    json.RawMessage `json:"action"`
+	}{
+		SurfaceID: action.SurfaceID,
+		Revision:  action.ExpectedRevision,
+		Action:    action.Action,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("session: encode surface action identity: %w", err)
+	}
+	return encoded, nil
 }
 
 func (m *Manager) claimPromptAdmission(

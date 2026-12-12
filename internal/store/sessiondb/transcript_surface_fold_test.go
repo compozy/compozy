@@ -27,7 +27,7 @@ func TestSessionDBSurfaceProjectionFoldsIncrementally(t *testing.T) {
 		const sessionID = "sess-surface-incremental"
 		sessionDB := openTestSessionDB(t, sessionID)
 		timestamp := time.Date(2026, 7, 10, 18, 30, 0, 0, time.UTC)
-		append := func(id string, revision int, message string) {
+		appendEvent := func(id string, revision int, message string) {
 			t.Helper()
 			envelope, err := json.Marshal(a2ui.Envelope{
 				SurfaceID: "booking", Revision: revision, Message: json.RawMessage(message),
@@ -43,17 +43,17 @@ func TestSessionDBSurfaceProjectionFoldsIncrementally(t *testing.T) {
 			}
 		}
 
-		append(
+		appendEvent(
 			"surface:e0:booking:1", 1,
 			`{"version":"1.0","createSurface":{"surfaceId":"booking","catalogId":"compozy/ui/v1",`+
 				`"components":[{"id":"root","component":"Text","text":"first"}]}}`,
 		)
-		append(
+		appendEvent(
 			"surface:e0:booking:2", 2,
 			`{"version":"1.0","updateComponents":{"surfaceId":"booking",`+
 				`"components":[{"id":"root","component":"Text","text":"second"}]}}`,
 		)
-		append(
+		appendEvent(
 			"surface:e0:booking:3", 3,
 			`{"version":"1.0","updateDataModel":{"surfaceId":"booking","path":"/party","value":2}}`,
 		)
@@ -103,7 +103,7 @@ func TestSessionDBSurfaceProjectionFoldsIncrementally(t *testing.T) {
 		const sessionID = "sess-surface-incremental-update"
 		sessionDB := openTestSessionDB(t, sessionID)
 		timestamp := time.Date(2026, 7, 10, 18, 30, 0, 0, time.UTC)
-		append := func(id string, revision int, message string) {
+		appendEvent := func(id string, revision int, message string) {
 			t.Helper()
 			envelope, err := json.Marshal(a2ui.Envelope{
 				SurfaceID: "booking", Revision: revision, Message: json.RawMessage(message),
@@ -119,17 +119,17 @@ func TestSessionDBSurfaceProjectionFoldsIncrementally(t *testing.T) {
 			}
 		}
 
-		append(
+		appendEvent(
 			"surface:e0:booking:1", 1,
 			`{"version":"1.0","createSurface":{"surfaceId":"booking","catalogId":"compozy/ui/v1",`+
 				`"components":[{"id":"root","component":"Text","text":"first"}]}}`,
 		)
-		append(
+		appendEvent(
 			"surface:e0:booking:2", 2,
 			`{"version":"1.0","updateComponents":{"surfaceId":"booking",`+
 				`"components":[{"id":"root","component":"Text","text":"second"}]}}`,
 		)
-		append(
+		appendEvent(
 			"surface:e0:booking:3", 3,
 			`{"version":"1.0","updateComponents":{"surfaceId":"booking",`+
 				`"components":[{"id":"root","component":"Text","text":"third"}]}}`,
