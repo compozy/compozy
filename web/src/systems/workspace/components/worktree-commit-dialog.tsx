@@ -153,10 +153,10 @@ function CommitBranch({ branch }: { branch?: string }) {
   if (!branch) return null;
   return (
     <span
-      className="me-auto flex min-w-0 max-w-full items-center gap-1.5 [&_svg]:size-3 [&_svg]:text-muted-foreground"
+      className="me-auto flex min-w-0 max-w-full items-start gap-1.5"
       data-slot="worktree-commit-branch"
     >
-      <GitBranchIcon aria-hidden="true" />
+      <GitBranchIcon aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-subtle" />
       <MonoId
         dir="ltr"
         className="max-w-full wrap-anywhere text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal"
@@ -245,38 +245,40 @@ export function WorktreeCommitDialog({
           </Field>
         </EntityDialogBody>
         <DialogFooter
-          className="min-h-editor-footer flex-wrap items-center gap-3 max-[760px]:flex-col max-[760px]:items-stretch"
+          className="min-h-editor-footer flex-row flex-wrap items-center justify-end gap-x-3 gap-y-2"
           variant="ruled"
         >
           <CommitBranch branch={branch} />
-          <Button
-            disabled={isSubmitting}
-            onClick={() => onOpenChange(false)}
-            type="button"
-            variant="ghost"
-          >
-            Cancel
-          </Button>
-          <SplitButton
-            blocked={empty || !primary.enabled}
-            blockedReason={empty ? blockedReason : primary.blockedReason}
-            disabled={isSubmitting}
-            label={primaryLabel(primary, isSubmitting)}
-            menuLabel="Commit actions"
-            onAction={() => onCommit(primary, message)}
-          >
-            {alternatives.map(row => (
-              <DropdownMenuItem
-                data-action={row.action}
-                disabled={!row.enabled}
-                key={row.action}
-                onClick={() => onCommit(row, message)}
-                title={row.blockedReason}
-              >
-                {row.label}
-              </DropdownMenuItem>
-            ))}
-          </SplitButton>
+          <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 max-[760px]:[&_button]:min-h-(--height-button-cta-lg) max-[760px]:[&_[data-slot=split-button-trigger]]:min-w-(--height-button-cta-lg)">
+            <Button
+              disabled={isSubmitting}
+              onClick={() => onOpenChange(false)}
+              type="button"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+            <SplitButton
+              blocked={empty || !primary.enabled}
+              blockedReason={empty ? blockedReason : primary.blockedReason}
+              disabled={isSubmitting}
+              label={primaryLabel(primary, isSubmitting)}
+              menuLabel="Commit actions"
+              onAction={() => onCommit(primary, message)}
+            >
+              {alternatives.map(row => (
+                <DropdownMenuItem
+                  data-action={row.action}
+                  disabled={!row.enabled}
+                  key={row.action}
+                  onClick={() => onCommit(row, message)}
+                  title={row.blockedReason}
+                >
+                  {row.label}
+                </DropdownMenuItem>
+              ))}
+            </SplitButton>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
