@@ -1,7 +1,7 @@
 import { Archive, ChevronRight, CircleSlash, Bookmark, type LucideIcon } from "@compozy/ui/icons";
 import { use, useId, type ReactNode } from "react";
 
-import { Button, SkeletonRegion, SkeletonText } from "@compozy/ui";
+import { Button, SkeletonRegion, SkeletonText, useMeasure } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 
@@ -126,12 +126,7 @@ export function SessionsBoardShelfBar({
         <span className="text-subtle tabular-nums">{page.count}</span>
       </button>
       {open ? (
-        <div
-          className="flex items-start gap-2 overflow-x-auto overscroll-x-contain px-4 pt-1 pb-4 focus-visible:shadow-focus-inset focus-visible:outline-none"
-          tabIndex={0}
-          data-testid={`${testId}-body`}
-          id={bodyId}
-        >
+        <ShelfViewport id={bodyId} testId={`${testId}-body`}>
           {page.failure === "refresh" ? (
             <SessionsBoardReadError
               className="w-66"
@@ -176,8 +171,35 @@ export function SessionsBoardShelfBar({
               testId={`sessions-board-load-more-${shelf}`}
             />
           ) : null}
-        </div>
+        </ShelfViewport>
       ) : null}
+    </div>
+  );
+}
+
+/** A page can append cards without resizing the board. Measure both content boxes. */
+function ShelfViewport({
+  id,
+  testId,
+  children,
+}: {
+  id: string;
+  testId: string;
+  children: ReactNode;
+}) {
+  const [viewportRef, viewport] = useMeasure<HTMLDivElement>();
+  const [trackRef, track] = useMeasure<HTMLDivElement>();
+  return (
+    <div
+      ref={viewportRef}
+      id={id}
+      data-testid={testId}
+      tabIndex={track.width > viewport.width ? 0 : undefined}
+      className="overflow-x-auto overscroll-x-contain px-4 pt-1 pb-4 focus-visible:shadow-focus-inset focus-visible:outline-none"
+    >
+      <div ref={trackRef} className="flex w-max min-w-full items-start gap-2">
+        {children}
+      </div>
     </div>
   );
 }
