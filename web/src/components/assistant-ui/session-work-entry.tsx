@@ -72,7 +72,7 @@ export function SessionWorkEntryView({
   onRail?: boolean;
 }) {
   const navigation = useOptionalSessionNavigationTarget();
-  const id = entry.kind === "tool" ? `tool:${entry.toolCallId}` : `reasoning:${entry.id}`;
+  const id = entry.kind === "tool" ? `tool:${entry.toolCallId}` : `${entry.kind}:${entry.id}`;
   const hold = useRevealHold(
     id,
     reveal =>
@@ -80,6 +80,7 @@ export function SessionWorkEntryView({
       entry.partIndex === reveal.partIndex &&
       (entry.kind === "reasoning" || reveal.opensBody)
   );
+  if (entry.kind === "data") return <SessionWorkApprovalReceipt part={entry} />;
   if (entry.kind === "reasoning") {
     return (
       <ThinkingBlock

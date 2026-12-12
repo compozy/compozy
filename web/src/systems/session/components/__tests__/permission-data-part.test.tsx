@@ -364,6 +364,38 @@ describe("allowed receipt inside a work group", () => {
     expect(screen.queryByTestId("permission-allowed-receipt")).toBeNull();
   });
 
+  it("Should disclose the policy receipt as its own step between tools with unrelated ids", () => {
+    const receipt = {
+      ...allowed,
+      data: {
+        ...terminalExecData,
+        request_id: "35",
+        tool_call_id: "35",
+        resolved_by: "policy",
+        decision: "allow-once",
+      },
+    };
+    const [row] = deriveSessionRows([tool(1), receipt, tool(2)]);
+    if (row?.kind !== "work") throw new Error("expected a work row");
+    const { rerender } = render(
+      <SessionToolGroupRow row={row} turnFailed={false} onToggle={() => undefined} />
+    );
+    expect(screen.queryByTestId("permission-allowed-receipt")).toBeNull();
+    rerender(
+      <SessionToolGroupRow
+        row={{ ...row, expanded: true }}
+        turnFailed={false}
+        onToggle={() => undefined}
+      />
+    );
+    const line = screen.getByTestId("permission-allowed-receipt");
+    expect(line).toHaveTextContent("Allowed by the permission level");
+    expect(line.closest("[data-part-index]")).toHaveAttribute("data-part-index", "7");
+    const steps = document.querySelectorAll(".session-rail-step");
+    expect(steps).toHaveLength(3);
+    expect(steps[1]).toContainElement(line);
+  });
+
   it("Should render under its tool once the group opens", () => {
     renderGroup(true);
 
