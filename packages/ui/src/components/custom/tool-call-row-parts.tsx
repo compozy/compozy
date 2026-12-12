@@ -54,10 +54,12 @@ function ToolCallRowPreview({
   id,
   preview,
   variant,
+  expanded,
 }: {
   id: string;
   preview: React.ReactNode;
   variant: ToolCallRowLineProps["previewVariant"];
+  expanded: boolean;
 }) {
   return (
     <span
@@ -65,7 +67,8 @@ function ToolCallRowPreview({
       data-slot="tool-call-row-preview"
       data-variant={variant}
       className={cn(
-        "min-w-0 shrink-[4] truncate",
+        "min-w-0 max-w-full shrink-[4]",
+        expanded ? "line-clamp-3 wrap-anywhere whitespace-normal" : "truncate",
         variant === "chip"
           ? "rounded-xs bg-hover px-1.5 py-px font-mono text-transcript-body text-muted-foreground transition-colors duration-base group-hover/tool-row:text-fg"
           : variant === "code"
@@ -80,7 +83,8 @@ function ToolCallRowPreview({
 }
 
 /**
- * A composed name can wrap ahead of the preview so the complete name remains readable on touch.
+ * Only a collapsed, expandable string can rely on opening the row to reveal its name.
+ * The preview stays bounded even when the tool supplied an entire command as its summary.
  * The line hugs its content so the trailing affordances sit beside the words,
  * never at the far edge of a wide transcript column.
  */
@@ -97,7 +101,8 @@ export function ToolCallRowLine({
   isExpanded,
 }: ToolCallRowLineProps) {
   const reduced = useReducedMotionConfig();
-  const composed = typeof toolName !== "string";
+  const expanded = expandable && isExpanded;
+  const wrapName = !expandable || expanded || typeof toolName !== "string";
   return (
     <>
       {icon === null ? null : (
@@ -109,14 +114,14 @@ export function ToolCallRowLine({
         </span>
       )}
       <span
-        className={cn("flex min-w-0 items-center gap-x-1.5", composed && "flex-wrap gap-y-0.5")}
+        className={cn("flex min-w-0 items-center gap-x-1.5", wrapName && "flex-wrap gap-y-0.5")}
       >
         <span
           id={toolNameId}
           data-slot="tool-call-row-tool"
           className={cn(
             "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
-            composed ? "max-w-full wrap-anywhere whitespace-normal" : "truncate"
+            wrapName ? "max-w-full wrap-anywhere whitespace-normal" : "truncate"
           )}
           title={nativeTitle(toolName)}
         >
@@ -124,6 +129,7 @@ export function ToolCallRowLine({
         </span>
         {preview ? (
           <ToolCallRowPreview
+            expanded={expanded}
             id={`${toolNameId}-preview`}
             preview={preview}
             variant={previewVariant}
