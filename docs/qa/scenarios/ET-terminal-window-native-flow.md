@@ -54,3 +54,5 @@ Coverage remains outstanding; this skip is not a passing result. Resume from the
 report's session matrix in a future QA cycle.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Floating windows and per-pane tab decks are retired; the dock menu no longer has Open in new window. Expected, entry points and steps 3–4 rewritten: New terminal opens a new tab on the desktop tab bar, and the dock menu's Open in split places another terminal in a split beside focus. Walk steps 1–5 again; in step 4 also use the split window's Move to new tab and confirm the terminal keeps its stream. Reset for the current build.
+
+In a narrow tile, expand the launcher, search for a worktree and inspect the expanded state with the keyboard. Open the close confirmation for several running terminals with long names. Confirm that Cancel receives focus and that the full list scrolls independently of the termination warning and both actions. Cancel and check that all terminals remain live.

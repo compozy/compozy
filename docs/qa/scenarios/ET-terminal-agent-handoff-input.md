@@ -49,3 +49,5 @@ raw answers, length-only journal/stream data, and echo-enabled rejection. The ex
 time in nested bash without a redaction opcode. Existing secret-output-sink tests passed with
 `-race`. This slice changes no Web layout or hostile-output filtering behavior. Linux and Windows
 runtime parity is owned by the PR CI lanes.
+
+With two pending requests in a narrow terminal, check that requester, expiry, redaction state and response controls remain reachable. Tab through both requests and inspect the irreversible approval detail without granting it. Check that scrolling a long quote or log leaves the request controls available.

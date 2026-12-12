@@ -6,7 +6,7 @@ persona: Dora
 journey: J-audit-terminal-work
 expected: Journal filters change the server query, approximate boundaries are labeled, filtered misses are distinct from an empty history, and a recording replays from its owning profile with its retention stated.
 entry_points: Terminal window head Journal toggle; terminal journal CLI; terminal recording download; terminal selection to active session composer
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260826-terminal-journal-workspace-id; BUG-20260826-terminal-config-set-unsupported; BUG-20260906-terminal-selection-resize-loop
 fix_status: fixed
 retest_status:
@@ -64,3 +64,5 @@ row. E2E-008 selects the terminal output again after closing the conversation ta
 since switching tabs remounts the emulator, then checks Choose a session and Copy
 as quoted block. Source and rendered failure evidence are retained in PR #1582;
 current-head CI owns the re-walk, with no local execution claimed.
+
+In a narrow terminal tile, open the journal in all-profiles mode. Check the loading rows and the loaded command, actor, profile, result and replay action. Use the arrow keys to move the visible focus, open a row, scroll its details and play a recording. Widen the tile and confirm the same selection and filters survive the return to columns.

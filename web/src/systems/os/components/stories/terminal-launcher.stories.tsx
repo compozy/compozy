@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
@@ -10,6 +11,8 @@ import {
   terminalLauncherDestinations,
   terminalLauncherProjectDestinations,
 } from "../../lib/terminal-launcher-model";
+import { TerminalWindowClose } from "../../lib/terminal-window-close";
+import { TerminalCloseDialog } from "../terminal-close-dialog";
 import { TerminalLauncher } from "../terminal-launcher";
 
 const WORKSPACES = [
@@ -57,7 +60,7 @@ const meta: Meta<typeof TerminalLauncher> = {
     projectNames: new Map(WORKSPACES.map(workspace => [workspace.id, workspace.name])),
     onOpenNew: fn(),
     onAttach: fn(),
-    className: "w-[32rem] rounded-lg border border-line",
+    className: "w-[32rem] max-w-[calc(100dvw-5rem)] rounded-lg border border-line",
   },
   decorators: [
     Story => (
@@ -120,5 +123,25 @@ export const SingleProject: Story = {
       "aria-expanded",
       "true"
     );
+  },
+};
+
+/** A captured close scope with long titles and enough rows to scroll. */
+export const CloseRunningTerminals: Story = {
+  render: function CloseScope() {
+    const [controller] = useState(() => {
+      const close = new TerminalWindowClose();
+      close.confirmation.set({
+        terminals: Array.from({ length: 10 }, (_, index) => ({
+          ...TERMINAL_FIXTURES[0]!,
+          id: `terminal-${index}`,
+          title: `workspace/build-and-release/worker-${index + 1}`,
+          profile_name: index % 2 ? "staging" : "work",
+        })),
+        answer: () => close.confirmation.set(null),
+      });
+      return close;
+    });
+    return <TerminalCloseDialog controller={controller} />;
   },
 };
