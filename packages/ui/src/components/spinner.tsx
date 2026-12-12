@@ -1,3 +1,5 @@
+"use client";
+
 import { useReducedMotionConfig } from "motion/react";
 import type * as React from "react";
 

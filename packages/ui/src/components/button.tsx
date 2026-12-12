@@ -1,3 +1,5 @@
+"use client";
+
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { useReducedMotionConfig } from "motion/react";
 import type { VariantProps } from "class-variance-authority";
