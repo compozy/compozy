@@ -488,14 +488,3 @@ func resolveTargetMovePermissionPolicy(
 	policy.WorkspacePaths = resolved
 	return policy, warnings
 }
-
-// targetMovePermissionPolicy keeps the original call shape for paths that do not
-// supply the destination additional dirs. Portable additional-dir tokens cannot
-// be resolved without that list, so they are dropped (the safe degradation).
-func targetMovePermissionPolicy(
-	policy store.SessionPermissionPolicy,
-	workspaceRoot string,
-) store.SessionPermissionPolicy {
-	resolved, _ := resolveTargetMovePermissionPolicy(policy, workspaceRoot, nil)
-	return resolved
-}
