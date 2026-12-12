@@ -256,8 +256,17 @@ describe("ProviderDetailDialog", () => {
     expect(
       screen.getByTestId("settings-providers-editor-credential-slot-0-target-env-input")
     ).toBeVisible();
+    const warning = /clears credential slots and unsaved keys from this draft/i;
+    expect(screen.getByText(warning)).toBeVisible();
+    expect(
+      screen.getByTestId("settings-providers-editor-auth-mode-native_cli")
+    ).toHaveAccessibleDescription(warning);
+    expect(
+      screen.getByTestId("settings-providers-editor-auth-mode-none")
+    ).toHaveAccessibleDescription(warning);
     // Leaving the mode takes the slots with it — the daemon rejects them elsewhere.
     await user.click(screen.getByTestId("settings-providers-editor-auth-mode-native_cli"));
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("settings-providers-editor-credential-slot-0")
     ).not.toBeInTheDocument();

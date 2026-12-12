@@ -28,6 +28,7 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
             control={
               <Input
                 autoFocus
+                aria-required="true"
                 className="w-full font-mono"
                 data-testid="settings-providers-editor-name-input"
                 onChange={event => onChange(current => ({ ...current, name: event.target.value }))}
@@ -79,6 +80,7 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
         control={
           <Input
             className="w-full font-mono"
+            aria-required={isCreate}
             data-testid="settings-providers-editor-command-input"
             onChange={event =>
               onChange(current => ({
@@ -92,9 +94,11 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
           />
         }
         data-testid="settings-providers-editor-command"
-        description={isCreate ? undefined : "Leave empty to use the default."}
-        help="The program CompozyOS starts to run this agent."
-        helpLabel="About provider command"
+        description={
+          isCreate
+            ? "CompozyOS runs this command to start the provider."
+            : "CompozyOS runs this command at launch. Leave empty to use the default."
+        }
         label={
           <>
             Command
