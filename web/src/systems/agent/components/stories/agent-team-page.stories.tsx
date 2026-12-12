@@ -2,7 +2,7 @@ import type { Filter } from "@compozy/ui";
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
-import { fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 
 import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
 import { storybookMswParameters } from "@/storybook/msw";
@@ -96,29 +96,41 @@ export const NothingMatches: Story = { args: { status: "filtered-empty", unfilte
 
 export const FirstRun: Story = { args: { members: [], status: "first-run-empty" } };
 
-function NarrowTeam(props: AgentTeamPageProps) {
+function NarrowTeam({
+  definitionsFor,
+  initialChips = [],
+  ...props
+}: AgentTeamPageProps & { definitionsFor?: string; initialChips?: Filter<string>[] }) {
   const [view, setView] = useState(props.view);
   const [query, setQuery] = useState("");
-  const [chips, setChips] = useState<Filter<string>[]>([]);
+  const [chips, setChips] = useState(initialChips);
   const [focus, setFocus] = useState<AgentTeamFocus>("all");
   const searchInputRef = useListingSearchShortcut();
   const visible = props.members.filter(
     member =>
       matchesAgentFilters(member, query, chips, TEAM_WORKSPACES) && matchesAgentFocus(member, focus)
   );
-  const needsYou = props.members.filter(member => matchesAgentFocus(member, "needs-you")).length;
+  const statuses = [
+    { value: "needs-you", label: "Needs you" },
+    { value: "working", label: "Working" },
+    { value: "paused", label: "Paused" },
+  ] as const;
+  const available = statuses
+    .map(item => ({
+      ...item,
+      badge: props.members.filter(member => matchesAgentFocus(member, item.value)).length,
+    }))
+    .filter(item => item.badge > 0);
   return (
-    <div className="flex w-full max-w-lg flex-col gap-4">
-      <div className="overflow-x-auto p-1 [&_[data-slot=listing-toolbar]]:flex-nowrap">
+    <div className="flex w-full max-w-lg min-w-0 flex-col gap-4">
+      <div className="flex min-h-(--height-window-toolbar) items-center border-b border-line px-3 py-2">
         <AgentTeamToolbar
           chips={chips}
+          definitionsFor={definitionsFor}
           draftQuery={query}
           fields={buildAgentTeamFilterFields(TEAM_WORKSPACES, [{ id: "claude", name: "Claude" }])}
           focus={focus}
-          focusItems={[
-            { value: "all", label: "Everyone" },
-            { value: "needs-you", label: "Needs you", badge: needsYou },
-          ]}
+          focusItems={[{ value: "all", label: "Everyone" }, ...available]}
           onChipsChange={setChips}
           onDraftQueryChange={setQuery}
           onFocusChange={setFocus}
@@ -148,4 +160,31 @@ export const NarrowWindow: Story = {
   parameters: { layout: "padded" },
   args: { view: "rows" },
   render: args => <NarrowTeam {...args} />,
+};
+
+/** All profiles, four statuses and applied filters within a split pane. */
+export const NarrowFiltered: Story = {
+  tags: ["play-fn"],
+  parameters: { ...ManyAlwaysOn.parameters, layout: "padded" },
+  args: { view: "rows", members: crew },
+  render: args => (
+    <div className="w-80 max-w-full">
+      <NarrowTeam
+        {...args}
+        definitionsFor="production-infrastructure-maintainers"
+        initialChips={[
+          { id: "project", field: "project", operator: "is", values: ["ws-compozy"] },
+          { id: "model", field: "model", operator: "is", values: ["claude"] },
+        ]}
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const toolbar = await canvas.findByTestId("agent-fleet-toolbar");
+    expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth);
+    expect(canvas.getByRole("group", { name: "Agent status" })).toBeVisible();
+    expect(canvas.getByRole("button", { name: "Rows" })).toHaveAttribute("aria-pressed", "true");
+    expect(canvas.getByRole("button", { name: "Remove Model filter" })).toBeVisible();
+  },
 };
