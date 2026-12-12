@@ -154,8 +154,10 @@ export function formatNumber(value: number, format = "number", compactAxis = fal
       return formatPercent(value, compactAxis);
     case "duration":
       return formatDurationSeconds(value);
-    case "date":
-      return SHORT_DATE.format(new Date(value));
+    case "date": {
+      const date = new Date(value);
+      return isFiniteNumber(date.getTime()) ? SHORT_DATE.format(date) : "—";
+    }
     default:
       if (compactAxis) return compactNumber(value);
       return withRealMinus((Math.abs(value) >= 1000 ? WHOLE_NUMBER : SHORT_NUMBER).format(value));
