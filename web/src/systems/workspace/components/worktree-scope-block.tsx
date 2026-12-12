@@ -34,7 +34,7 @@ export function WorktreeScopeBlock({ scope }: WorktreeScopeBlockProps) {
         <FilesIcon aria-hidden="true" />
         Changed files
         <span className="text-form-label text-muted-foreground">{total}</span>
-        <span className="ml-auto">
+        <span className="ms-auto">
           <WorktreeDirtySignal deletions={scope.deletions} dirty insertions={scope.insertions} />
         </span>
       </header>
@@ -44,7 +44,7 @@ export function WorktreeScopeBlock({ scope }: WorktreeScopeBlockProps) {
           label={
             <>
               <Eyebrow>Untracked additions</Eyebrow>
-              <span className="ml-auto text-form-hint text-muted-foreground tabular-nums">
+              <span className="ms-auto text-form-hint text-muted-foreground tabular-nums">
                 {scope.untracked_total}
               </span>
             </>

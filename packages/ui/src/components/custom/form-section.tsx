@@ -12,7 +12,7 @@ export interface FormSectionProps extends Omit<React.ComponentProps<"section">, 
   title: React.ReactNode;
   /** Optional leading icon, painted `--subtle` at 14 px with stroke 1.75. */
   icon?: LucideIcon;
-  /** Optional right-aligned sentence-case eyebrow at 12 px (counts, status, hints). */
+  /** Optional end-aligned sentence-case eyebrow at 12 px (counts, status, hints). */
   rightLabel?: React.ReactNode;
   /**
    * Explanatory prose for the section, moved into a `HelpTip` beside the title.
@@ -82,7 +82,7 @@ function FormSection({
         {rightLabel ? (
           <Eyebrow
             data-slot="form-section-right-label"
-            className="ml-auto min-w-0 text-right wrap-anywhere text-muted-foreground"
+            className="ms-auto min-w-0 text-end wrap-anywhere text-muted-foreground"
           >
             {rightLabel}
           </Eyebrow>

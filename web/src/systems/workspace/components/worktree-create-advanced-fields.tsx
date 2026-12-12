@@ -97,7 +97,7 @@ export function WorktreeCreateAdvancedFields({
             selected={draft.existingBranch !== ""}
             aria-invalid={selectionError || undefined}
             aria-describedby={selectionError ? `${existingBranchId}-error` : undefined}
-            className="h-auto min-h-input text-left"
+            className="h-auto min-h-input text-start"
           >
             {draft.existingBranch ? (
               <span className="min-w-0 font-mono wrap-anywhere">{draft.existingBranch}</span>

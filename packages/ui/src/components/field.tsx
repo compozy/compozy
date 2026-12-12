@@ -152,7 +152,7 @@ function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
     <p
       data-slot="field-description"
       className={cn(
-        "text-left text-form-hint leading-normal font-normal wrap-anywhere text-pretty text-muted-foreground [[data-variant=legend]+&]:-mt-1.5",
+        "text-start text-form-hint leading-normal font-normal wrap-anywhere text-pretty text-muted-foreground [[data-variant=legend]+&]:-mt-1.5",
         "last:mt-0 nth-last-2:-mt-1",
         "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-fg",
         className
@@ -211,7 +211,7 @@ function FieldError({
       uniqueMessages.length === 1 ? (
         uniqueMessages[0]
       ) : (
-        <ul className="ml-4 flex list-disc flex-col gap-1">
+        <ul className="ms-4 flex list-disc flex-col gap-1">
           {uniqueMessages.map(message => (
             <li key={message}>{message}</li>
           ))}

@@ -88,7 +88,6 @@ describe("ProviderModelCatalogStatus", () => {
   });
 
   it("Should show a single stale warning and a model count in the provider inspector", () => {
-    mockStatusQuery.data.sources[0].refresh_state = "stale";
     mockStatusQuery.data.sources[0].row_count = 1;
     render(
       <UIProvider reducedMotion="always" skipAnimations>
@@ -100,6 +99,7 @@ describe("ProviderModelCatalogStatus", () => {
       </UIProvider>
     );
 
+    expect(screen.getByText("succeeded")).toBeVisible();
     expect(screen.getByText("Out of date")).toBeVisible();
     expect(screen.queryByText("stale")).not.toBeInTheDocument();
     expect(screen.getByText("1 model")).toBeVisible();

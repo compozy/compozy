@@ -87,3 +87,4 @@ cause-bearing row was verified through CLI/HTTP in the isolated lab walk recorde
 1. Open New worktree with All profiles selected. Verify the empty name field explains the suggested value. Make the window narrow and confirm the destination profile remains visible below the branch and path.
 2. Trigger a branch refusal, then close Advanced. The refusal stays visible. Expand Advanced again. Verify the failing branch control is marked invalid and announces its error. Repeat with a missing base ref.
 3. While a creation is pending, verify that Close dismisses the dialog and leaves creation running. In a separate attempt, use Cancel creation and verify that the accepted operation is canceled.
+4. In a right-to-left window, expand Advanced and select an existing branch. Its name starts at the leading edge of the picker and stays clear of the toggle icon.

@@ -12,7 +12,7 @@ import { ProviderStatusLabel } from "./provider-status-label";
 const PROVIDER_GRID_CLASS =
   "grid w-full min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,--spacing(68)),1fr))] content-start gap-3";
 const PROVIDER_CARD_BODY_CLASS =
-  "flex w-full min-w-0 flex-1 flex-col gap-2.5 rounded-lg px-4 py-3.5 text-left focus-visible:outline-none focus-visible:shadow-focus-inset";
+  "flex w-full min-w-0 flex-1 flex-col gap-2.5 rounded-lg px-4 py-3.5 text-start focus-visible:outline-none focus-visible:shadow-focus-inset";
 const PROVIDER_CARD_FOOTER_CLASS =
   "mt-auto flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line-soft pt-2.5 text-form-label text-muted-foreground";
 
@@ -44,7 +44,7 @@ export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
         <span
           className={cn(
             "flex w-full min-w-0 items-center gap-2.5",
-            provider.default ? "pr-20" : "pr-10"
+            provider.default ? "pe-20" : "pe-10"
           )}
         >
           <CatalogCard.Logo data-testid={`${testId}-logo`} size="lg">
@@ -79,7 +79,7 @@ export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
           </span>
         </span>
       </button>
-      <ProviderEnabledSwitch className="absolute top-3 right-4 min-h-8" provider={provider} />
+      <ProviderEnabledSwitch className="absolute top-3 end-4 min-h-8" provider={provider} />
     </CatalogCard>
   );
 }
@@ -99,7 +99,7 @@ export function ProviderCardSkeleton({ count = 6 }: { count?: number }) {
           <CatalogCard.Title>
             <SkeletonText className="w-28" />
           </CatalogCard.Title>
-          <Skeleton className="ml-auto h-switch-sm w-switch-sm rounded-pill" />
+          <Skeleton className="ms-auto h-switch-sm w-switch-sm rounded-pill" />
         </span>
         <Skeleton className="h-4 w-28 rounded-pill" />
         <span className={PROVIDER_CARD_FOOTER_CLASS}>

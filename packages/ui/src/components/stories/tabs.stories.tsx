@@ -141,13 +141,34 @@ export const WithoutCounts: Story = {
   ),
 };
 
+/** The narrow site picker uses wrapping, an auto-height list and explicit trigger heights. */
+export const Wrapped: Story = {
+  args: {},
+  render: () => (
+    <Tabs defaultValue="artifacts" className="w-48">
+      <TabsList className="h-auto w-fit flex-wrap gap-1 rounded-md border p-1">
+        {panels.map(panel => (
+          <TabsTrigger key={panel.value} value={panel.value} className="h-9 px-3.5">
+            {panel.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {panels.map(panel => (
+        <TabsContent key={panel.value} value={panel.value}>
+          {panel.body}
+        </TabsContent>
+      ))}
+    </Tabs>
+  ),
+};
+
 export const Vertical: Story = {
   args: {},
   parameters: {
     docs: {
       description: {
         story:
-          "`orientation='vertical'` stacks the list down the left edge and aligns triggers to the start.",
+          "`orientation='vertical'` stacks the list along the leading edge and aligns triggers to the start.",
       },
     },
   },

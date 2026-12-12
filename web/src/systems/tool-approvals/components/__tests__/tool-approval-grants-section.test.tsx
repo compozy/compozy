@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -267,26 +267,27 @@ describe("ToolApprovalGrantsSection", () => {
     stubFetch([listHandler([])]);
     renderSection();
     await screen.findByTestId(`${TEST_ID}-empty`);
-    fireEvent.click(screen.getByTestId(`${TEST_ID}-set-open`));
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
 
-    const one = await screen.findByTestId("tool-approval-grant-scope-agent");
-    const every = screen.getByTestId("tool-approval-grant-scope-tool");
+    const dialog = within(await screen.findByRole("dialog", { name: "Add a rule" }));
+    const one = dialog.getByRole("radio", { name: /^One agent/ });
+    const every = dialog.getByRole("radio", { name: /^Every agent/ });
     expect(one).toHaveAttribute("aria-checked", "false");
     expect(every).toHaveAttribute("aria-checked", "false");
     fireEvent.click(one);
-    expect(screen.getByRole("textbox", { name: "Agent" })).toBeInTheDocument();
+    expect(dialog.getByRole("textbox", { name: "Agent" })).toBeInTheDocument();
     fireEvent.keyDown(one, { key: "ArrowRight" });
 
     expect(every).toHaveFocus();
     expect(every).toHaveAttribute("aria-checked", "true");
-    expect(screen.queryByRole("textbox", { name: "Agent" })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole("textbox", { name: "Tool" }), {
+    expect(dialog.queryByRole("textbox", { name: "Agent" })).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByRole("textbox", { name: "Tool" }), {
       target: { value: "compozy__workspace_list" },
     });
-    const submit = screen.getByTestId("tool-approval-grant-set-confirm");
+    const submit = dialog.getByRole("button", { name: "Add rule" });
     expect(submit).toBeDisabled();
-    fireEvent.keyDown(screen.getByTestId("tool-approval-grant-decision-allow"), { key: "End" });
-    expect(screen.getByTestId("tool-approval-grant-decision-reject")).toHaveFocus();
+    fireEvent.keyDown(dialog.getByRole("radio", { name: /^Allow/ }), { key: "End" });
+    expect(dialog.getByRole("radio", { name: /^Block/ })).toHaveFocus();
     expect(submit).toBeEnabled();
   });
 
