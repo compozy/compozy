@@ -1,6 +1,12 @@
 import { Trash2 } from "@compozy/ui/icons";
 import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffectEvent,
+  useLayoutEffect,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { cn } from "@/lib/utils";
 import { Button, Spinner, toast } from "@compozy/ui";
@@ -39,6 +45,8 @@ export interface SessionQueueStripProps {
    * cannot offer editing. Resolves with how the edit ended, never rejects.
    */
   onSaveEdit?: (prompt: QueuedPrompt, text: string) => Promise<QueuedPromptEditOutcome>;
+  /** The composer owns notice lifetime across retained tabs and session changes. */
+  onEditNotice?: (reason: string, annotation?: string) => (() => void) | undefined;
   /** Explicit clear-all; absent when the surface cannot offer it. Resolves once the daemon answered. */
   onClear?: (expectedQueuedIds: string[]) => Promise<unknown>;
   onRetryUnconfirmed?: (id: string) => void;
@@ -285,6 +293,7 @@ export function SessionQueueStrip({
   onSteer,
   onRemove,
   onSaveEdit,
+  onEditNotice,
   onClear,
   onRetryUnconfirmed,
   onDiscardUnconfirmed,
@@ -312,16 +321,18 @@ export function SessionQueueStrip({
   // outcome tells us whether the operator still needs a copy.
   if (mode.kind === "editing" && !mode.saving && !editing) setMode(interruptedEdit(mode, prompts));
   const notice = mode.kind === "idle" ? mode.notice : editing?.notice;
-  useEffect(() => {
-    if (!notice?.message) return;
-    if (notice.annotation !== undefined) {
-      offerQueuedEditCopy(notice.message, notice.annotation);
+  const presentNotice = useEffectEvent((reason: string, annotation?: string) => {
+    if (onEditNotice) return onEditNotice(reason, annotation);
+    if (annotation !== undefined) {
+      offerQueuedEditCopy(reason, annotation);
       return;
     }
-    // A retry error belongs to the open editor. Retire it before offering
-    // Copy edit if the row leaves, or when the operator retries or navigates.
-    const errorId = toast.error(notice.message);
+    const errorId = toast.error(reason);
     return () => toast.dismiss(errorId);
+  });
+  useLayoutEffect(() => {
+    if (!notice?.message) return;
+    return presentNotice(notice.message, notice.annotation);
   }, [notice]);
   if (prompts.length === 0 && unconfirmedSends.length === 0) return null;
 

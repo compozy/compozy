@@ -30,9 +30,14 @@ const COPY_NOUN: Record<SessionCopyKind, string> = {
 };
 
 /** Keep an interrupted annotation available without touching the composer or clipboard. */
-export function offerQueuedEditCopy(reason: string, annotation: string) {
+export function offerQueuedEditCopy(reason: string, annotation: string, canCopy?: () => boolean) {
   return toast.error(reason, {
-    action: { label: "Copy edit", onClick: () => void copySessionText(annotation, "Edit") },
+    action: {
+      label: "Copy edit",
+      onClick: () => {
+        if (!canCopy || canCopy()) void copySessionText(annotation, "Edit");
+      },
+    },
     closeButton: true,
     duration: Number.POSITIVE_INFINITY,
   });

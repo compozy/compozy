@@ -186,6 +186,7 @@ function SessionComposerQueue() {
       queueCap={meta.queueCap}
       onSteer={meta.onSteerQueuedPrompt!}
       onRemove={actions.handleRemoveQueuedPrompt}
+      onEditNotice={origin.notify}
       onSaveEdit={
         meta.onReplaceQueuedPrompt
           ? (prompt, annotation) => actions.handleSaveQueuedPromptEdit(prompt, annotation, origin)

@@ -10,6 +10,7 @@ import {
 } from "@/systems/session/stores/session-prompt-runtime-store";
 import { StrictMode, useEffect, useLayoutEffect, type ComponentProps } from "react";
 import { useAui, type ThreadMessage } from "@assistant-ui/react";
+import { createAtom } from "@xstate/store";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -51,6 +52,8 @@ import { useThreadScrollResume } from "../hooks/use-thread-scroll-resume";
 
 import { SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
 import { ComputerScopeContext } from "@/lib/computer-scope-context";
+import { WindowScopeContext } from "@/hooks/use-window-scope";
+import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import {
   isSessionRunning,
   SessionApiError,
@@ -7371,7 +7374,22 @@ describe("SessionThread composer running semantics", () => {
       onSteerQueuedPrompt: vi.fn(),
       onRemoveQueuedPrompt: vi.fn(),
     };
-    const view = renderComposerRerenderable({ ...controls, queuedPrompts: [row] });
+    // The adjacent split has focus throughout. Only pane visibility should gate recovery.
+    const desktop = (shown: boolean, activeDesktopId = "desk-a") => ({
+      activeDesktopId,
+      focusedId: "w-other",
+      windows: {
+        "w-other": { desktopId: "desk-a", shown: true },
+        "w-session": { desktopId: "desk-a", shown },
+      },
+    });
+    const projection = createAtom(desktop(true));
+    const view = renderComposerRerenderable({ ...controls, queuedPrompts: [row] }, {
+      projection,
+    } as unknown as OsShellHandle);
+    const setPane = async (shown: boolean, activeDesktopId?: string) => {
+      await act(async () => projection.set(desktop(shown, activeDesktopId)));
+    };
     await setComposerText("Keep this draft");
     await user.click(await screen.findByTestId("composer-queued-edit"));
     const editor = screen.getByTestId("composer-queued-editor");
@@ -7398,7 +7416,7 @@ describe("SessionThread composer running semantics", () => {
       await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure"));
       expect(composerText()).toBe("Keep this draft");
     };
-    return { controls, editor, expectRecovery, removeEditor, save, user, view, write };
+    return { controls, editor, expectRecovery, removeEditor, save, setPane, user, view, write };
   }
 
   async function startPendingQueueEdit() {
@@ -7550,6 +7568,101 @@ describe("SessionThread composer running semantics", () => {
       expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
     }
   );
+
+  it.each(detachedQueueFailures)(
+    "Should defer the failed Save in a retained hidden tab after %s",
+    async (error, reason) => {
+      const { controls, editor, expectRecovery, save, setPane, write } =
+        await startPendingQueueEdit();
+      await setPane(false);
+      expect(screen.getByTestId("composer-queued-editor")).toBe(editor);
+      await act(async () => save.reject(error));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("composer-feedback-note")).toBeNull();
+      expect(composerText()).toBe("Keep this draft");
+      expect(write).not.toHaveBeenCalled();
+      await setPane(true, "desk-b");
+      expect(toast.error).not.toHaveBeenCalled();
+      await setPane(true);
+      await expectRecovery(reason);
+      await setPane(false);
+      await setPane(true);
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+    }
+  );
+
+  it("Should wait for a visible pane when an unsaved row leaves a hidden queue", async () => {
+    const { expectRecovery, removeEditor, setPane, write } = await startQueueEdit();
+    await setPane(false);
+    removeEditor("cleared");
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    await setPane(true);
+    await expectRecovery("This message is no longer in the queue.");
+  });
+
+  it("Should avoid handoff when the same pane reappears before a refusal", async () => {
+    const { expectRecovery, save, setPane } = await startPendingQueueEdit();
+    await setPane(false);
+    await setPane(true);
+    await act(async () =>
+      save.reject(
+        new SessionApiError("sending", 409, primarySessionFixture.id, { code: "entry_dispatching" })
+      )
+    );
+    expect(screen.queryByTestId("composer-feedback-note")).toBeNull();
+    await expectRecovery("This message is already sending.");
+  });
+
+  it.each(["refusal", "removal", "recovery"] as const)(
+    "Should retire the copy action from a %s when its pane is hidden",
+    async source => {
+      const { removeEditor, save, setPane, user, write } = await startQueueEdit();
+      const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+      onTestFinished(() => dismiss.mockRestore());
+      vi.mocked(toast.error).mockReturnValueOnce("origin-edit");
+      if (source === "removal") {
+        removeEditor("cleared");
+      } else {
+        await user.click(screen.getByTestId("composer-queued-edit-save"));
+        if (source === "recovery") await setPane(false);
+        await act(async () =>
+          save.reject(
+            new SessionApiError("gone", 409, primarySessionFixture.id, { code: "entry_terminal" })
+          )
+        );
+        if (source === "recovery") await setPane(true);
+      }
+      expect(toast.error).toHaveBeenCalledOnce();
+      const action = vi.mocked(toast.error).mock.calls[0]?.[1]?.action;
+      expect(action?.label).toBe("Copy edit");
+      await setPane(false);
+      expect(dismiss).toHaveBeenCalledWith("origin-edit");
+      // A click racing the exit animation must not copy the hidden annotation.
+      action?.onClick();
+      await setPane(true);
+      action?.onClick();
+      expect(write).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledOnce();
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it("Should retire a retry error on hide and preserve the mounted editor", async () => {
+    const { editor, save, setPane } = await startPendingQueueEdit();
+    const dismiss = vi.spyOn(toast, "dismiss").mockReturnValue(undefined);
+    onTestFinished(() => dismiss.mockRestore());
+    vi.mocked(toast.error).mockReturnValueOnce("visible-retry");
+    await act(async () => save.reject(new TypeError("Failed to fetch")));
+    await setPane(false);
+    expect(dismiss).toHaveBeenCalledWith("visible-retry");
+    await setPane(true);
+    expect(screen.getByTestId("composer-queued-editor")).toBe(editor);
+    expect(editor).toBeEnabled();
+    expect(editor).toHaveValue("Review the failure");
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith("Failed to fetch");
+  });
 
   it("Should recover a refusal if the original queue reopened before Save settled", async () => {
     const { controls, expectRecovery, save, view } = await startPendingQueueEdit();
@@ -8740,7 +8853,10 @@ function attachmentRequests(fetchMock: ReturnType<typeof createFetchMock>) {
   };
 }
 
-function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof SessionThread>>) {
+function renderComposerRerenderable(
+  overrides: Partial<ComponentProps<typeof SessionThread>>,
+  shell: OsShellHandle | null = null
+) {
   const queryClient = createQueryClient();
   const baseProps = {
     sessionId: primarySessionFixture.id,
@@ -8763,7 +8879,11 @@ function renderComposerRerenderable(overrides: Partial<ComponentProps<typeof Ses
           retry={vi.fn()}
         >
           <ComputerScopeContext value={computerId}>
-            <SessionThread {...baseProps} {...props} />
+            <OsShellContext value={shell}>
+              <WindowScopeContext value={shell ? "w-session" : null}>
+                <SessionThread {...baseProps} {...props} />
+              </WindowScopeContext>
+            </OsShellContext>
           </ComputerScopeContext>
         </SessionTranscriptThreadProvider>
       </SessionChatRuntimeProvider>
