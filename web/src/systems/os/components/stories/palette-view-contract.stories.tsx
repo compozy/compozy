@@ -43,14 +43,16 @@ function ContractFrame({ content }: { content: PaletteViewContent }) {
   return (
     <DesktopShell wallpaper="ember">
       <div className="absolute inset-0 z-20 flex items-start justify-center bg-overlay-scrim pt-[15vh]">
-        <OsPaletteViewShell
-          breadcrumb={{ truncated: false, visible: ["Views", "Fixture"] }}
-          content={content}
-          definition={definition}
-          query={query}
-          onPop={fn()}
-          onQueryChange={setQuery}
-        />
+        <div className="w-[calc(100%-2rem)] max-w-(--width-modal-sm) max-h-[80dvh] overflow-y-auto rounded-lg bg-popover shadow-pop">
+          <OsPaletteViewShell
+            breadcrumb={{ truncated: false, visible: ["Views", "Fixture"] }}
+            content={content}
+            definition={definition}
+            query={query}
+            onPop={fn()}
+            onQueryChange={setQuery}
+          />
+        </div>
       </div>
     </DesktopShell>
   );
@@ -409,5 +411,25 @@ export const ProgramReloaded: Story = {
       ...listContent(),
       header: <OsPaletteProgramReloaded />,
     },
+  },
+};
+
+export const LongDetail: Story = {
+  args: {
+    content: listContent({
+      detail: (
+        <PaletteDetailView
+          detail={{
+            markdown: "## Review release\nConfirm the rollout checklist.",
+            metadata: [
+              { label: "Branch", value: "release/internationalization-preview" },
+              { label: "Revision", value: "f736abcd0123456789faec0225680099" },
+            ],
+            actions: [ACTION],
+          }}
+          onAction={fn()}
+        />
+      ),
+    }),
   },
 };
