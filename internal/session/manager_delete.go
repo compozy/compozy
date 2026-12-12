@@ -127,6 +127,11 @@ func (m *Manager) cleanSessionBeforeDelete(
 func (m *Manager) deletePreparedSession(
 	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
 ) error {
+	unlockSubagents, err := m.lockSubagentFinalization(ctx, target)
+	if err != nil {
+		return fmt.Errorf("session: await subagent finalization lock for %q: %w", target, err)
+	}
+	defer unlockSubagents()
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {
 		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
 	}
@@ -139,6 +144,13 @@ func (m *Manager) deletePreparedSession(
 	staged, err := m.stageSessionDirectoryDelete(ctx, target, info)
 	if err != nil {
 		return err
+	}
+	// Subagent results live only in the parent's cascade-owned rows. The delete
+	// holds the parent finalization lock from before this snapshot through the
+	// catalog transaction, so no result can land in between and be erased.
+	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
+		rollbackErr := m.rollbackStagedSessionDeletes(ctx, []stagedSessionDelete{staged})
+		return errors.Join(err, rollbackErr)
 	}
 
 	staged.replacementSourceID = predecessor
@@ -200,7 +212,7 @@ func (m *Manager) deleteMissingSession(
 	if err != nil {
 		return true, finishSubagent, err
 	}
-	if info.State != StateStopped {
+	if !deletableMissingSessionState(info.State) {
 		return true, finishSubagent, fmt.Errorf(
 			"%w: cannot delete missing session %s before process exit",
 			ErrStopVerificationFailed,
@@ -237,16 +249,34 @@ func (m *Manager) deleteMissingSession(
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return true, finishSubagent, err
 	}
+	if err := m.deleteCatalogOnlySession(ctx, target, info, opts); err != nil {
+		return true, finishSubagent, err
+	}
+	return true, finishSubagent, nil
+}
+
+// deleteCatalogOnlySession removes the row of a session whose directory is already gone.
+func (m *Manager) deleteCatalogOnlySession(
+	ctx context.Context, target string, info *Info, opts sessionDeleteOptions,
+) error {
+	unlockSubagents, err := m.lockSubagentFinalization(ctx, target)
+	if err != nil {
+		return fmt.Errorf("session: await subagent finalization lock for %q: %w", target, err)
+	}
+	defer unlockSubagents()
+	if err := m.exportSubagentResultsBeforeDelete(ctx, info); err != nil {
+		return err
+	}
 	if err := m.lifecycleMu.LockContext(ctx); err != nil {
-		return true, finishSubagent, fmt.Errorf("session: await delete lifecycle lock: %w", err)
+		return fmt.Errorf("session: await delete lifecycle lock: %w", err)
 	}
 	defer m.lifecycleMu.Unlock()
 	predecessor, err := m.sessionReplacementSource(ctx, target)
 	if err != nil {
-		return true, finishSubagent, err
+		return err
 	}
 	if err := m.deleteSessionCatalogRow(ctx, target, opts); err != nil {
-		return true, finishSubagent, err
+		return err
 	}
 	m.replyWatchSessionDeleted(ctx, target)
 	m.publishCommittedSessionDelete(ctx, &stagedSessionDelete{info: info, replacementSourceID: predecessor})
@@ -258,7 +288,13 @@ func (m *Manager) deleteMissingSession(
 	); err != nil {
 		m.logger.Warn("session: reconcile deleted missing session windows", "session_id", target, "error", err)
 	}
-	return true, finishSubagent, nil
+	return nil
+}
+
+// deletableMissingSessionState reports a residual row that can be removed without a directory.
+// A stopped session may have lost only its metadata; an orphaned row has no directory at all.
+func deletableMissingSessionState(state State) bool {
+	return state == StateStopped || state == StateOrphaned
 }
 
 // requireArchivedDelete refuses an archived-only delete of a session that was
@@ -308,6 +344,22 @@ func (m *Manager) deleteSessionCatalogRow(
 	guarded := *opts.archived
 	guarded.SessionID = target
 	return cleanupStore.DeleteArchivedSession(ctx, guarded)
+}
+
+// lockSubagentFinalization takes the per-parent lock that commits a child's
+// settled result. A delete holds it across the export snapshot and the catalog
+// cascade, so a result cannot be committed between them and then erased by the
+// session_subagents cascade. Acquire it before lifecycleMu: finalization takes
+// this lock and then reads runtime state, which locks lifecycleMu.
+//
+// The acquisition honors the caller's cancellation: a delete that gives up
+// waits never exports and never deletes.
+func (m *Manager) lockSubagentFinalization(ctx context.Context, parent string) (func(), error) {
+	service, ok := m.subagentService().(*subagentService)
+	if !ok || service == nil {
+		return func() {}, nil
+	}
+	return service.lockContext(ctx, parent)
 }
 
 // Deletion takes profile-move locks before conversation locks, as profile moves do.

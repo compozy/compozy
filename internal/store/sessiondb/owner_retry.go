@@ -30,9 +30,23 @@ func verifySessionDBOwnerWithDriver(
 	}
 }
 
-func classifyOwnerGuardFailure(ctx context.Context, connection sqlite.ExecQuerierContext, err error) error {
+func classifyOwnerGuardFailure(
+	ctx context.Context, path string, connection sqlite.ExecQuerierContext, err error,
+) error {
 	sqliteErr, ok := errors.AsType[*sqlite.Error](err)
-	if !ok || sqliteErr.Code()&0xff != sqlite3.SQLITE_CORRUPT {
+	if !ok {
+		return err
+	}
+	switch sqliteErr.Code() & 0xff {
+	case sqlite3.SQLITE_NOTADB:
+		// A damaged or non-SQLite header cannot be probed by quick_check; it is
+		// the same corruption incident class as a malformed page.
+		return &store.SQLiteCorruptionError{
+			Path:  path,
+			Cause: fmt.Errorf("store: session database corruption confirmed by integrity check: %w", err),
+		}
+	case sqlite3.SQLITE_CORRUPT:
+	default:
 		return err
 	}
 	values, checkErr := querySessionSQLiteConnectionRow(ctx, connection, "PRAGMA quick_check(1)", 1)
@@ -42,5 +56,8 @@ func classifyOwnerGuardFailure(ctx context.Context, connection sqlite.ExecQuerie
 	if len(values) == 1 && values[0] == "ok" {
 		return errors.Join(errTransientOwnerGuard, err)
 	}
-	return fmt.Errorf("store: session database corruption confirmed by integrity check: %w", err)
+	return &store.SQLiteCorruptionError{
+		Path:  path,
+		Cause: fmt.Errorf("store: session database corruption confirmed by integrity check: %w", err),
+	}
 }

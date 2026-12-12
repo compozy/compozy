@@ -139,7 +139,7 @@ func (h *BaseHandlers) streamRawSessionEvents(
 	if latest != nil {
 		info = latest
 	}
-	if info != nil && info.State == session.StateStopped {
+	if info != nil && session.IsTerminalState(info.State) {
 		if !terminal {
 			h.logSSEWriteFailure("session_stopped", h.writeSessionStoppedEvent(writer, info))
 		}
@@ -258,7 +258,7 @@ func (h *BaseHandlers) writeRawSequenceGap(
 }
 
 func (h *BaseHandlers) writeSessionStoppedEvent(writer FlushWriter, latest *session.Info) error {
-	if latest == nil || latest.State != session.StateStopped {
+	if latest == nil || !session.IsTerminalState(latest.State) {
 		return nil
 	}
 

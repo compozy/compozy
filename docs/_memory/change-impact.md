@@ -119,6 +119,51 @@
 - Catalog-wide and per-server digests use the same tool identity and schema inputs. Bound sessions keep their existing revision across the upgrade.
 - QA coverage includes MS-workspace-resolution-chain and the hosted MCP projection and redaction suites. The paired daemon exercise checks external tools on every live session.
 
+## Orphaned sessions — catalog row without a session directory
+
+Owner: branch `spec/orphaned-session`.
+
+- **Native tools / CLI / HTTP / UDS.** `GET /api/sessions/{id}` now returns `200` for a catalog row
+  whose directory is gone, with `state: "orphaned"` and diagnostic `session_directory_missing`
+  instead of `404 session_not_found`. The health read behind that detail derives from the catalog
+  row, so the route keeps answering `200` with `include_health=true`, which is what the web detail
+  always asks for. `DELETE /api/workspaces/{ws}/sessions/{id}` and `compozy session remove <id>`
+  accept that row. The legacy `compozy__session_stop` response without `wait` reports the target's
+  own terminal state, so an orphaned row reads as `orphaned` and not as `stopped`. No route, verb,
+  flag, DTO or tool ID changes.
+- **State semantics.** `orphaned` becomes a declared session state (`internal/session`), catalog-only:
+  metadata with `state: orphaned` is refused. A missing directory prevents filesystem-backed
+  execution, and liveness consumers treat the catalog row as non-live. `DeleteSession`/`cascade`
+  still owns removal.
+- **Boot and recovery.** A boot step sweeps residual `orphaned` rows whose session directory is
+  absent. Rows that are an instance main or own a token receipt with
+  `ownership_unresolved = 1` are retained and reported by `compozy doctor`. A confirmed
+  `events.db` corruption is classified as `store.ErrSQLiteCorrupt`, diagnosed instead of aborting
+  boot, and keeps the retained history. Subagent results are exported to the audit ledger
+  (`session.subagents.exported`) before the cascade. The delete holds the per-parent subagent
+  finalization lock across the export snapshot and the catalog cascade, so a child result committed
+  in between is exported rather than erased by the cascade; that lock wait honors the caller's
+  cancellation, so a canceled delete neither exports nor deletes.
+- **Deletion failure behavior.** Export failures also block ordinary session deletion, preserving
+  subagent results until the audit ledger is writable. Corruption remains on disk for diagnosis;
+  boot continues, resolving the conflicting fatal-boot prose in the source specification in favor
+  of AC-5.
+- **Persistence and compatibility.** No schema or migration change: `sessions.state` accepts the
+  text value the reconciler already wrote and the `deleted_session_budget_lineage` trigger still
+  records lineage before deletion. Existing clients that already read `"orphaned"` are unaffected.
+- **Monitor targets.** A session monitor and a native Loop `wait` read a target's state through the
+  same reader. An orphaned row reads as `gone` — the same state a deleted or superseded target
+  reads — so the orphaned row can never satisfy a condition as if it were still working. A Loop wait
+  keeps its own scope guard: a target outside the run's workspace and profile stays `unknown` and
+  discloses nothing, not even that its directory is gone. A recovered session watch keeps the stored
+  target scopes, so an authorized foreign target that became an orphaned row while the daemon was
+  down still reads as `gone` instead of waiting for its deadline.
+- **Docs and QA.** `docs/runbooks/orphaned-session.md` covers inspection and removal; the session
+  detail diagnostic is part of the API reference. CLI, tool, hook, extension and config surfaces
+  are unchanged. The scenario `ET-session-orphaned-catalog-row` keeps `qa_status: pending`: the
+  operator walk was not run, and the gap is recorded in
+  `docs/qa/reports/2026-12-11-pr-2223-orphaned-session-catalog-row.md`.
+
 ## Windows desktop distribution — 2026-11-04
 
 Production signing reuses the organization Azure identity. Repository access to the existing `AZURE_*` secrets and the public endpoint/publisher variables must be available before a signed release.

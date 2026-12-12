@@ -142,9 +142,10 @@ func (m *Manager) readPersistedSessionInfos(
 	return infos, seen, nil
 }
 
-// Status returns the current session status from memory or on-disk metadata.
+// Status returns the current session status from memory, on-disk metadata, or the
+// catalog row of a session whose directory is gone.
 func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
-	info, err := m.StoredStatus(ctx, id)
+	info, err := m.CatalogStatus(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +164,33 @@ func (m *Manager) Status(ctx context.Context, id string) (*Info, error) {
 	}
 	m.decorateMCPAuthority(m.MCPAuthorityReadContext(ctx), info)
 	return info, nil
+}
+
+// CatalogStatus resolves a session that exists in the catalog even when its
+// directory is gone. It returns an Info with State == StateOrphaned for a
+// residual row. A session that is unknown to both the filesystem and the
+// catalog still returns ErrSessionNotFound.
+func (m *Manager) CatalogStatus(ctx context.Context, id string) (*Info, error) {
+	info, err := m.StoredStatus(ctx, id)
+	if err == nil || !errors.Is(err, ErrSessionNotFound) {
+		return info, err
+	}
+	if m.sessionCatalog == nil {
+		return nil, err
+	}
+	durable, durableErr := m.durableSessionInfoForLifecycleTransition(ctx, id)
+	if durableErr != nil {
+		// A catalog read failure is not a missing session: reporting it as
+		// ErrSessionNotFound would hide an existing orphaned row behind a 404.
+		if errors.Is(durableErr, ErrSessionNotFound) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("session: read orphaned catalog row %q: %w", id, durableErr)
+	}
+	if durable == nil || durable.State != StateOrphaned {
+		return nil, err
+	}
+	return durable, nil
 }
 
 // StoredStatus reads session state for internal decisions without display-only pins or MCP authority.

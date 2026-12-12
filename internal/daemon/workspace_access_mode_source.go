@@ -52,7 +52,7 @@ func (s *workspaceAccessModeSource) SessionFacts(
 			sessionID,
 		)
 	}
-	if info.State == session.StateStopped {
+	if session.IsTerminalState(info.State) {
 		return workspaceaccess.SessionFacts{}, fmt.Errorf("daemon: workspace access session %q is stopped", sessionID)
 	}
 	mode := workspaceaccess.Mode(strings.TrimSpace(info.EffectivePermissions))

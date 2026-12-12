@@ -825,6 +825,63 @@ func TestMonitorSessionTargets(t *testing.T) {
 		}
 	})
 
+	t.Run("Should read an orphaned target as gone and hide it outside the scope", func(t *testing.T) {
+		t.Parallel()
+
+		// Invariant: an orphaned row has no process and no runtime, so it reads as gone for a
+		// monitor that may observe it, and stays unknown for a scope that may not.
+		for _, testCase := range []struct {
+			name string
+			spec monitorpkg.Spec
+			want []monitorpkg.TargetStatus
+		}{
+			{
+				name: "Should read an in-scope orphaned target as gone",
+				spec: monitorpkg.Spec{
+					WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-orphan", "sess-foreign-orphan"},
+				},
+				want: []monitorpkg.TargetStatus{
+					{SessionID: "sess-orphan", State: monitorpkg.TargetStateGone},
+					{SessionID: "sess-foreign-orphan", State: monitorpkg.TargetStateUnknown},
+				},
+			},
+			{
+				name: "Should read an authorized cross-scope orphaned target as gone",
+				spec: monitorpkg.Spec{
+					WorkspaceID: "ws-1", ProfileID: "p", Targets: []string{"sess-foreign-orphan"},
+					TargetScopes: []monitorpkg.TargetScope{
+						{SessionID: "sess-foreign-orphan", WorkspaceID: "ws-2", ProfileID: "p"},
+					},
+				},
+				want: []monitorpkg.TargetStatus{
+					{SessionID: "sess-foreign-orphan", State: monitorpkg.TargetStateGone},
+				},
+			},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				t.Parallel()
+
+				// Each case owns its stub: the stub counts reads in a map the
+				// read path writes without a lock, so two parallel cases cannot
+				// share one.
+				stub := &monitorTargetManagerStub{
+					reads: map[string]int{},
+					infos: map[string]*session.Info{
+						"sess-orphan": {ID: "sess-orphan", Name: "Orphan", WorkspaceID: "ws-1", ProfileID: "p",
+							State: session.StateOrphaned},
+						"sess-foreign-orphan": {ID: "sess-foreign-orphan", Name: "Foreign", WorkspaceID: "ws-2",
+							ProfileID: "p", State: session.StateOrphaned},
+					},
+				}
+				targets := monitorSessionTargets{sessions: func() any { return stub }}
+				got := targets.ReadTargets(testutil.Context(t), testCase.spec)
+				if !slices.Equal(got, testCase.want) {
+					t.Fatalf("ReadTargets() = %+v, want %+v", got, testCase.want)
+				}
+			})
+		}
+	})
+
 	t.Run("Should read again when a queued turn starts between the first read and the queue read", func(t *testing.T) {
 		t.Parallel()
 

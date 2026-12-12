@@ -253,6 +253,9 @@ func (h *BaseHandlers) GetSession(c *gin.Context) {
 	}
 
 	payload.Diagnostics = MissingWorkspaceDiagnostics(c.GetString("workspace_root_missing"))
+	if info.State == session.StateOrphaned {
+		payload.Diagnostics = append(payload.Diagnostics, SessionDirectoryMissingDiagnostics(info.ID)...)
+	}
 	h.withSessionWorkingDir(c.Request.Context(), &payload)
 	if err := h.withSessionFolder(c.Request.Context(), &payload); err != nil {
 		h.respondError(c, StatusForSessionError(err), err)

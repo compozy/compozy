@@ -97,6 +97,7 @@ func (d *Daemon) servingBootSteps(
 		{name: "reconcileBootDailyBudgetReceipts", run: func() error {
 			return reconcileBootDailyBudgetReceipts(ctx, state)
 		}},
+		{name: "bootOrphanedSessions", run: func() error { return d.bootOrphanedSessions(ctx, state) }},
 		{name: "reconcileBootInstances", run: func() error {
 			return state.admitBootWork(
 				ctx,

@@ -9,6 +9,10 @@ import (
 	speedpkg "github.com/compozy/compozy/internal/speed"
 )
 
+// SessionStateOrphaned is the catalog-only state of a row whose session directory is gone.
+// It is never a valid metadata state: a directory that still exists has a live lifecycle.
+const SessionStateOrphaned = "orphaned"
+
 var (
 	// ErrSessionNotFound reports that a persisted session row does not exist.
 	ErrSessionNotFound = errors.New("store: session not found")
