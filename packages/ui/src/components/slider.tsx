@@ -1,6 +1,7 @@
 "use client";
 
 import { Slider as SliderPrimitive } from "@base-ui/react/slider";
+import { useReducedMotionConfig } from "motion/react";
 import { useId } from "react";
 
 import { cn } from "../lib/utils";
@@ -38,6 +39,7 @@ function Slider<Value extends number | readonly number[] = number>({
   getAriaValueText,
   ...props
 }: SliderProps<Value>) {
+  const reduced = useReducedMotionConfig();
   const resolved = value ?? defaultValue;
   const thumbCount = Array.isArray(resolved) ? resolved.length : 1;
   const thumbDescriptionId = useId();
@@ -96,9 +98,11 @@ function Slider<Value extends number | readonly number[] = number>({
               }
               className={cn(
                 "relative block size-3 shrink-0 rounded-pill border border-line-strong bg-canvas",
-                "transition-[scale] duration-fast ease-out select-none after:absolute after:-inset-2",
+                "select-none after:absolute after:-inset-2",
                 "has-[input:focus-visible]:shadow-focus-ring",
-                "data-disabled:pointer-events-none hover:border-indicator app-motion-safe:hover:scale-110 app-motion-safe:data-dragging:focus-within:scale-125"
+                "data-disabled:pointer-events-none hover:border-indicator",
+                !reduced &&
+                  "transition-[scale] duration-fast ease-out app-motion-safe:hover:scale-110 app-motion-safe:data-dragging:focus-within:scale-125"
               )}
               data-slot="slider-thumb"
               getAriaLabel={resolvedGetAriaLabel}

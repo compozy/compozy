@@ -9,11 +9,14 @@ export const inputStyles = [
 // Checkbox and radio share the same Base UI state attributes and hit area.
 export const choiceStyles = [
   "peer relative flex size-4 shrink-0 items-center justify-center border border-line-strong bg-canvas outline-none after:absolute after:-inset-x-3 after:-inset-y-2",
-  "transition-[background-color,border-color,scale] duration-fast ease-out focus-visible:shadow-focus-ring",
+  "focus-visible:shadow-focus-ring",
   "data-disabled:cursor-not-allowed data-disabled:opacity-50 data-checked:border-primary data-checked:bg-primary",
-  "data-unchecked:not-data-disabled:not-data-readonly:hover:bg-surface-2 app-motion-safe:active:not-data-disabled:not-data-readonly:scale-95",
+  "data-unchecked:not-data-disabled:not-data-readonly:hover:bg-surface-2",
   "aria-invalid:border-destructive aria-invalid:data-checked:border-destructive data-invalid:border-destructive data-invalid:data-checked:border-destructive",
 ];
 
-export const choiceIndicatorStyles =
-  "motion-safe:transition-[opacity,scale] duration-fast ease-out app-motion-safe:data-starting-style:scale-75 motion-safe:data-starting-style:opacity-0 app-motion-safe:data-ending-style:scale-75 motion-safe:data-ending-style:opacity-0";
+export const choiceMotion =
+  "transition-[background-color,border-color,scale] duration-fast ease-out app-motion-safe:active:not-data-disabled:not-data-readonly:scale-95";
+
+export const choiceIndicatorMotion =
+  "app-motion-safe:transition-[opacity,scale] app-motion-safe:duration-fast ease-out app-motion-safe:data-starting-style:scale-75 app-motion-safe:data-starting-style:opacity-0 app-motion-safe:data-ending-style:scale-75 app-motion-safe:data-ending-style:opacity-0";

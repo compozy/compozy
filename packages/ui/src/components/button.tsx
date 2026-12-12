@@ -1,4 +1,5 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { useReducedMotionConfig } from "motion/react";
 import type { VariantProps } from "class-variance-authority";
 import type * as React from "react";
 
@@ -17,10 +18,17 @@ type ButtonProps = ButtonPrimitive.Props &
   };
 
 function Button({ className, variant = "default", size = "default", kbd, ...props }: ButtonProps) {
+  const reduced = useReducedMotionConfig();
   return (
     <ButtonPrimitive
       data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(
+        buttonVariants({ variant, size }),
+        reduced
+          ? "transition-none"
+          : "transition-[color,background-color,border-color,opacity,translate] app-motion-safe:active:not-disabled:not-aria-disabled:not-aria-[haspopup]:translate-y-px",
+        className
+      )}
       {...props}
       {...(kbd == null
         ? null
