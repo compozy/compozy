@@ -61,3 +61,15 @@ Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.
 For a reproducible laptop and VM walkthrough, use the [Remote Computers seed](../../../scripts/demo-seed/README.md#record-remote-computers).
 Start the indexer on Cloud VM. Publish a guide while viewing Laptop, then inspect the updated report on the VM.
 Move the Sidecar session with its uncommitted prefix-search change. Confirm the command returns the same guide on the destination.
+
+### Small panes and hosted phone
+
+- Narrow Settings to 360 px. Expand device permissions and inspect a remote computer with a long
+  route. Reach Status, Routes, Permissions, Providers and any Update tab by keyboard. Check the
+  warning indicators, scope labels and host load reading without changing permissions.
+- On a phone, check the wrong account and approval screens with a long hostname. Match the browser
+  fingerprint against the desktop. Open the switcher, then check long session titles, pending
+  reasons and a multiline command in Approvals. Verify the entire command before deciding.
+- In the synthetic approval fixture, compare pending, submitting and empty states. Verify the
+  session and terminal navigation targets and the selected terminal announcement. Resize to a
+  short landscape viewport and check that retry actions remain reachable.

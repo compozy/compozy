@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Archive, FolderX, History, RotateCcw } from "@compozy/ui/icons";
 
 import {
@@ -67,9 +68,15 @@ export function WorktreeMissingResolutionDialog({
   onDismissRecord,
   onRestore,
 }: WorktreeMissingResolutionDialogProps) {
+  const branchId = useId();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="worktree-missing-dialog" showCloseButton={false} unframed>
+      <DialogContent
+        className="max-h-[calc(100%-2rem)] auto-rows-max overflow-y-auto overscroll-contain wrap-anywhere"
+        data-testid="worktree-missing-dialog"
+        showCloseButton={false}
+        unframed
+      >
         <DialogHeader variant="ruled">
           <span className="flex items-center gap-2">
             <Icon as={FolderX} size="sm" className="text-info" />
@@ -84,10 +91,15 @@ export function WorktreeMissingResolutionDialog({
         <div className="flex flex-col gap-4 px-5 py-4">
           <MetadataList data-testid="worktree-missing-facts">
             <MetadataList.Row label="Branch">
-              <MonoId value={worktree.branch} preserveCase size="sm" />
+              <MonoId
+                className="max-w-full text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal [&>[data-slot=mono-id-value]]:wrap-anywhere"
+                value={worktree.branch}
+                preserveCase
+                size="sm"
+              />
             </MetadataList.Row>
             <MetadataList.Row label="Expected path">
-              <WorktreePath className="w-full" path={worktree.path} />
+              <WorktreePath wrap path={worktree.path} />
             </MetadataList.Row>
           </MetadataList>
 
@@ -125,18 +137,18 @@ export function WorktreeMissingResolutionDialog({
               {worktree.branch ? (
                 <Field orientation="horizontal" className="px-3 py-1">
                   <Checkbox
-                    id="worktree-missing-delete-branch"
-                    aria-describedby="worktree-missing-delete-branch-hint"
+                    id={branchId}
+                    aria-describedby={`${branchId}-hint`}
                     checked={deleteBranch}
                     disabled={isPending}
                     data-testid="worktree-missing-delete-branch"
                     onCheckedChange={checked => onDeleteBranchChange(checked === true)}
                   />
                   <div className="grid gap-1">
-                    <FieldLabel htmlFor="worktree-missing-delete-branch">
+                    <FieldLabel htmlFor={branchId}>
                       Also delete local branch when dismissing
                     </FieldLabel>
-                    <FieldDescription id="worktree-missing-delete-branch-hint">
+                    <FieldDescription id={`${branchId}-hint`}>
                       Kept if it is the main checkout’s branch, the default branch, or has unmerged
                       commits.
                     </FieldDescription>

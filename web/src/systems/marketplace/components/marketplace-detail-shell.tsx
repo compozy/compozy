@@ -75,7 +75,7 @@ function MarketplaceDetailSection({
           aria-hidden="true"
           className={cn(
             "size-3.5 shrink-0 -rotate-90 text-faint",
-            "app-motion-safe:transition-transform duration-base group-data-panel-open/detail-section:rotate-0"
+            "app-motion-safe:transition-transform app-motion-safe:duration-base group-data-panel-open/detail-section:rotate-0"
           )}
         />
       </CollapsibleTrigger>
@@ -129,7 +129,7 @@ function MarketplaceDetailRailCard({
           aria-hidden="true"
           className={cn(
             "size-3 shrink-0 -rotate-90 text-faint",
-            "app-motion-safe:transition-transform duration-base group-data-panel-open/detail-rail:rotate-0"
+            "app-motion-safe:transition-transform app-motion-safe:duration-base group-data-panel-open/detail-rail:rotate-0"
           )}
         />
       </CollapsibleTrigger>

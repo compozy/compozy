@@ -5,6 +5,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  Spinner,
   Textarea,
 } from "@compozy/ui";
 import { ArrowUp, AtSign } from "@compozy/ui/icons";
@@ -77,10 +78,10 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
   const { disabled, sending } = composer;
   const placeholder = block.placeholder ?? "Write a message";
   return (
-    <div className="flex min-w-0 flex-col gap-1" data-slot="panel-composer-block">
+    <div className="flex min-w-0 flex-col gap-1 wrap-anywhere" data-slot="panel-composer-block">
       <div
         className={cn(
-          "flex items-end gap-2 rounded-lg border border-line bg-canvas-soft px-2.5 py-1.5 focus-within:border-line-focus",
+          "flex items-end gap-2 rounded-lg border border-line bg-canvas-soft px-2.5 py-1.5 focus-within:border-line-focus has-[textarea:focus-visible]:shadow-focus-ring",
           disabled && "opacity-60"
         )}
       >
@@ -91,7 +92,7 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
         />
         <Textarea
           aria-label={placeholder}
-          className="max-h-24 min-h-6 flex-1 resize-none border-0 bg-transparent p-0 py-0.5 shadow-none focus-visible:shadow-none"
+          className="max-h-24 min-h-6 min-w-0 flex-1 resize-none border-0 bg-transparent p-0 py-0.5 shadow-none focus-visible:shadow-none"
           disabled={disabled}
           onChange={event => composer.setDraft(event.target.value)}
           onKeyDown={composer.onKeyDown}
@@ -108,7 +109,11 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
           type="button"
           variant="primary"
         >
-          <ArrowUp aria-hidden="true" className="size-3.5" />
+          {sending ? (
+            <Spinner aria-hidden="true" className="size-3.5" />
+          ) : (
+            <ArrowUp aria-hidden="true" className="size-3.5" />
+          )}
         </Button>
       </div>
       <MentionSuggestions onPick={composer.insertMention} suggestions={composer.suggestions} />

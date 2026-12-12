@@ -3,8 +3,10 @@ import { Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 import { contractHomePath } from "../lib/display-path";
 
 export interface WorktreePathProps extends Omit<React.ComponentProps<"span">, "children"> {
-  /** Absolute checkout path. Rendered truncated; the tooltip carries the full string. */
+  /** Absolute checkout path. The tooltip always carries the full string. */
   path: string;
+  /** Show the complete target in confirmations, including on touch screens. */
+  wrap?: boolean;
   /** Disable the extra tab stop when an interactive ancestor already owns focus. */
   focusable?: boolean;
   /** When set, home-rooted paths display `~`-contracted; the tooltip stays absolute. */
@@ -12,11 +14,12 @@ export interface WorktreePathProps extends Omit<React.ComponentProps<"span">, "c
 }
 
 /**
- * The worktree checkout path. It is micro mono and demoted, and it must shrink
- * inside compact dialogs and nest rows — a long absolute path never owns layout.
+ * Nest rows keep one line. Confirmations can show the entire path so two targets
+ * with the same prefix remain distinguishable by touch.
  */
 export function WorktreePath({
   path,
+  wrap = false,
   focusable = true,
   userHomeDir,
   className,
@@ -29,7 +32,10 @@ export function WorktreePath({
           <span
             data-slot="worktree-path"
             className={cn(
-              "block min-w-0 w-full max-w-full truncate font-mono text-micro text-faint",
+              "block min-w-0 w-full max-w-full font-mono",
+              wrap
+                ? "text-mono-id wrap-anywhere whitespace-normal text-muted-foreground"
+                : "truncate text-micro text-faint",
               focusable && "rounded-xs focus-visible:outline-none focus-visible:shadow-focus-ring",
               className
             )}

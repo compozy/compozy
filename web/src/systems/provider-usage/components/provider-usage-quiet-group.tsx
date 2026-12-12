@@ -39,10 +39,10 @@ export function ProviderUsageQuietGroup({
   const label = quietGroupLabel(rows.length);
   return (
     <Collapsible data-slot="provider-usage-quiet-group" className="flex min-w-0 flex-col">
-      <CollapsibleTrigger className="group/quiet flex w-full items-center gap-1 rounded-lg px-2 py-2 text-left text-meta text-muted-foreground transition-colors duration-fast hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-inset data-panel-open:text-fg focus-visible:outline-none">
+      <CollapsibleTrigger className="group/quiet flex w-full items-center gap-1 rounded-lg px-2 py-2 text-start text-meta text-muted-foreground transition-colors duration-fast hover:bg-surface-2 hover:text-fg focus-visible:shadow-focus-inset data-panel-open:text-fg focus-visible:outline-none">
         <ChevronRight
           aria-hidden="true"
-          className="size-3 shrink-0 text-subtle transition-transform duration-base ease-out group-data-panel-open/quiet:rotate-90 motion-reduce:transition-none"
+          className="size-3 shrink-0 text-subtle app-motion-safe:transition-transform duration-base ease-out group-data-panel-open/quiet:rotate-90"
         />
         {label}
       </CollapsibleTrigger>
@@ -53,7 +53,7 @@ export function ProviderUsageQuietGroup({
               key={row.providerId}
               data-provider={row.providerId}
               data-status={row.target.status}
-              className="flex min-w-0 flex-col pr-2 pl-6"
+              className="flex min-w-0 flex-col pe-2 ps-6"
             >
               <span className="flex min-h-6 items-center gap-2">
                 <KindIcon
@@ -74,7 +74,7 @@ export function ProviderUsageQuietGroup({
                 remoteClient={remoteClient}
                 onAction={onAction}
                 pending={pendingProviderIds.has(row.providerId)}
-                className="pl-6"
+                className="ps-6"
               />
             </li>
           ))}

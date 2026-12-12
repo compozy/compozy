@@ -157,7 +157,7 @@ function CommitBranch({ branch }: { branch?: string }) {
     >
       <GitBranchIcon aria-hidden="true" />
       <MonoId
-        className="text-muted-foreground"
+        className="max-w-full wrap-anywhere text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal"
         copy={false}
         preserveCase
         title={branch}
@@ -201,7 +201,7 @@ export function WorktreeCommitDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
-        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("sm")}`}
+        className={`grid-rows-[auto_minmax(6rem,1fr)_auto] ${dialogShellClass("sm")} overflow-y-auto overscroll-contain`}
         data-agent-staged={agentStagedState(onStagePrompt, onStartSession, promptStaged)}
         data-message={message === "" ? "empty" : undefined}
         data-slot="worktree-commit-dialog"
@@ -242,7 +242,7 @@ export function WorktreeCommitDialog({
           </Field>
         </EntityDialogBody>
         <DialogFooter
-          className="min-h-editor-footer items-center gap-3 max-[760px]:flex-col max-[760px]:items-stretch"
+          className="min-h-editor-footer flex-wrap items-center gap-3 max-[760px]:flex-col max-[760px]:items-stretch"
           variant="ruled"
         >
           <CommitBranch branch={branch} />

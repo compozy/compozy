@@ -68,7 +68,7 @@ function WorktreeDetailError({ model }: { model: WorktreeDetailModel }) {
   return (
     <div className="flex flex-col gap-3 px-5 py-4">
       <Alert variant="destructive">
-        <AlertDescription>
+        <AlertDescription className="wrap-anywhere">
           {model.error || "Worktree details could not be loaded."}
         </AlertDescription>
       </Alert>
@@ -110,7 +110,11 @@ function WorktreeDetailBody({ model }: { model: WorktreeDetailModel }) {
 export function WorktreeDetailDialog({ open, onOpenChange, model }: WorktreeDetailDialogProps) {
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className={dialogShellClass("sm")} data-slot="worktree-detail-dialog" unframed>
+      <DialogContent
+        className={`${dialogShellClass("sm")} auto-rows-max overflow-y-auto overscroll-contain wrap-anywhere`}
+        data-slot="worktree-detail-dialog"
+        unframed
+      >
         <DialogTitle className="sr-only">
           {model.worktree ? `${model.worktree.name} worktree details` : "Worktree details"}
         </DialogTitle>

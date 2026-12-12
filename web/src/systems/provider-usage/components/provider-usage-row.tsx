@@ -133,7 +133,7 @@ export function ProviderUsageRow({
           <ChevronRight
             aria-hidden="true"
             className={cn(
-              "size-3 shrink-0 text-subtle transition-transform duration-base ease-out motion-reduce:transition-none",
+              "size-3 shrink-0 text-subtle app-motion-safe:transition-transform duration-base ease-out",
               "group-data-panel-open/usage-row:rotate-90 group-data-panel-open/usage-row:text-fg"
             )}
           />
@@ -149,7 +149,9 @@ export function ProviderUsageRow({
           {target.provider_name}
         </span>
         {plan ? (
-          <span className="max-w-1/3 truncate text-meta text-muted-foreground">{plan}</span>
+          <span className="max-w-1/3 truncate text-meta text-muted-foreground group-data-panel-open/usage-row:wrap-anywhere group-data-panel-open/usage-row:whitespace-normal">
+            {plan}
+          </span>
         ) : null}
         <span className="flex-1" />
         <RowCue row={row} status={status} />

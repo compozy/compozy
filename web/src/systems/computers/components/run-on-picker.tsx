@@ -291,7 +291,7 @@ export function RunOnPicker({
         {showRunOnLabel ? (
           <ChevronDown
             aria-hidden="true"
-            className="size-3 shrink-0 text-subtle transition-transform duration-base ease-out group-aria-expanded/computer-picker:rotate-180 motion-reduce:transition-none"
+            className="size-3 shrink-0 text-subtle app-motion-safe:transition-transform duration-base ease-out group-aria-expanded/computer-picker:rotate-180"
           />
         ) : null}
       </CommandSelectTrigger>

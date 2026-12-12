@@ -263,8 +263,10 @@ export function AddComputerSshProgressView({
         <div className="flex min-w-0 items-center gap-2.5">
           <ComputerPlatformIcon platform="linux_x86_64" size="sm" tone="muted" />
           <div className="min-w-0">
-            <p className="truncate text-small-body font-medium text-fg-strong">{hostLabel}</p>
-            <p className="truncate font-mono text-mono-id text-muted-foreground">{targetAddress}</p>
+            <p className="wrap-anywhere text-small-body font-medium text-fg-strong">{hostLabel}</p>
+            <p className="wrap-anywhere select-text font-mono text-mono-id text-muted-foreground">
+              {targetAddress}
+            </p>
           </div>
         </div>
         {CHANGE_HOST_STAGES.has(sshStage) ? (

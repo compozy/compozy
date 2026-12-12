@@ -26,6 +26,8 @@ import {
   worktreeStatusDivergedFixture,
   worktreeStatusUnknownFixture,
 } from "../../mocks/worktree-exit-fixtures";
+import { exitProgressHookFailureFixture } from "../../mocks/worktree-exit-progress-fixtures";
+import { WorktreeExitProgressSurface } from "../worktree-exit-progress-surface";
 import { WorktreeDetailDialog } from "../worktree-detail-dialog";
 import { WorktreeExitControl } from "../worktree-exit-control";
 import { WorktreeMergedEvidence } from "../worktree-merged-evidence";
@@ -66,6 +68,19 @@ function detailModel(
     ...overrides,
   };
 }
+
+export const DetachedHookFailure: Story = {
+  args: { ladder: toWorktreeExitLadder(exitPlanCommitFixture), onAction: fn() },
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <WorktreeExitProgressSurface
+      model={detailModel({
+        ladder: toWorktreeExitLadder(exitPlanCommitFixture),
+        progress: exitProgressHookFailureFixture,
+      })}
+    />
+  ),
+};
 
 function control(plan: typeof exitPlanCommitFixture) {
   return (

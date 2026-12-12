@@ -164,3 +164,5 @@ Verify each click sends one event and closing one panel leaves the other
 window's stream and controls active. From All profiles, open the
 session of another profile and verify that the panel identifies the profile
 to switch to without sending a panel open with the active profile's token.
+
+In a narrow extension panel, inspect long metric values, empty and error messages, and a long media caption. Submit a required field empty and verify its error is announced with the field, then correct it. Focus the composer, send once, and check the pending feedback. Keyboard through the member filters and read a long completed summary. Check that author names give way to entry numbers and timestamps.

@@ -57,6 +57,13 @@ const baseArgs = {
 /** VC-47 — porcelain dirty total as the file count, with untracked additions listed by name. */
 export const ScopeCountsAndUntracked: Story = { args: baseArgs };
 
+export const LongBranch: Story = {
+  args: {
+    ...baseArgs,
+    branch: "feature/reconcile-international-payment-retry-policies-before-release",
+  },
+};
+
 /**
  * VC-48 — the empty message and its placeholder.
  *

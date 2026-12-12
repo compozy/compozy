@@ -92,7 +92,8 @@ function HeaderMeta({ block }: { block: PanelBlock }) {
       ) : null}
       {summary && block.subtitle ? (
         <p
-          className="m-0 max-h-24 overflow-y-auto text-meta whitespace-pre-wrap text-muted-foreground"
+          tabIndex={0}
+          className="m-0 max-h-24 overflow-y-auto rounded-xs text-meta wrap-anywhere whitespace-pre-wrap text-muted-foreground focus-visible:shadow-focus-inset focus-visible:outline-none"
           title={block.subtitle}
         >
           {block.subtitle}
