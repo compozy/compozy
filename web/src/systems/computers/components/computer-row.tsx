@@ -81,7 +81,7 @@ function ComputerRoutesPanel({
 }) {
   return (
     <div
-      className="border-t border-line-soft bg-sunken/70 px-4 py-3 pl-16"
+      className="border-t border-line-soft bg-sunken/70 px-4 py-3 @xl/computer:pl-16"
       data-slot="computer-routes-disclosure"
     >
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -102,7 +102,7 @@ function ComputerRoutesPanel({
                 <span className="text-small-body font-medium text-fg">
                   {ROUTE_KIND_LABEL[route.kind]}
                 </span>
-                <span className="truncate font-mono text-mono-id text-muted-foreground">
+                <span className="min-w-0 wrap-anywhere font-mono text-mono-id text-muted-foreground">
                   {route.address}
                 </span>
                 {route.inUse ? (
@@ -143,22 +143,24 @@ function ComputerPermissionsPanel({ computer }: { computer: ComputerFixture }) {
   const granted = new Set(computer.scopes);
   return (
     <div
-      className="border-t border-line-soft bg-sunken/70 px-4 py-3 pl-16"
+      className="border-t border-line-soft bg-sunken/70 px-4 py-3 @xl/computer:pl-16"
       data-slot="computer-permissions-disclosure"
     >
-      <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-2 @lg/computer:grid-cols-2 @3xl/computer:grid-cols-3">
         {DISPLAYED_REMOTE_SCOPES.map(item => {
           const allowed = granted.has(item.scope);
           return (
             <div className="flex items-center gap-2 text-meta" key={item.scope}>
               <StateGlyph size="sm" state={allowed ? "done" : "stopped"} />
-              <span className={allowed ? "text-fg" : "text-faint"}>{item.label}</span>
-              <span className="text-badge text-faint">{allowed ? "Allowed" : "Not granted"}</span>
+              <span className={allowed ? "text-fg" : "text-muted-foreground"}>{item.label}</span>
+              <span className="ml-auto shrink-0 text-eyebrow text-muted-foreground">
+                {allowed ? "Allowed" : "Not granted"}
+              </span>
             </div>
           );
         })}
       </div>
-      <p className="mt-2.5 text-badge text-faint">
+      <p className="mt-2.5 wrap-anywhere text-eyebrow text-muted-foreground">
         These permissions apply to this device on {computer.name}. Controls for missing permissions
         stay hidden in remote sessions.
       </p>
@@ -268,7 +270,7 @@ export function ComputerRow({
 
   return (
     <div
-      className="border-b border-line-soft last:border-b-0"
+      className="@container/computer border-b border-line-soft last:border-b-0"
       data-computer-id={computer.id}
       data-computer-status={computer.status}
       data-slot="computer-row-wrap"
@@ -283,9 +285,13 @@ export function ComputerRow({
           />
         </ListingRow.Icon>
 
-        <ListingRow.Main className={cn(dimmed && "opacity-60")}>
+        <ListingRow.Main>
           <ListingRow.Name>
-            <ListingRow.Title>{computer.name}</ListingRow.Title>
+            <ListingRow.Title
+              className={cn("whitespace-normal wrap-anywhere", dimmed && "text-muted-foreground")}
+            >
+              {computer.name}
+            </ListingRow.Title>
             {showAttentionIcon ? (
               <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />
             ) : null}
@@ -336,7 +342,9 @@ function ComputerRowMetadata({
   const routesLabel = computer.routes.length === 1 ? "1 route" : `${computer.routes.length} routes`;
   return (
     <ListingRow.Meta className="mt-1">
-      {routeText ? <span className="truncate text-muted-foreground">{routeText}</span> : null}
+      {routeText ? (
+        <span className="min-w-0 wrap-anywhere text-muted-foreground">{routeText}</span>
+      ) : null}
       {showLoad ? (
         <>
           {routeText ? <ListingRow.MetaDot /> : null}
@@ -353,7 +361,7 @@ function ComputerRowMetadata({
           />
         </>
       ) : null}
-      <ListingRow.MetaDot />
+      {routeText || showLoad || computer.routes.length > 0 ? <ListingRow.MetaDot /> : null}
       <ComputerDisclosureTrigger
         expanded={openDisclosure === "permissions"}
         label="Permissions"
@@ -456,7 +464,7 @@ function ComputerDisclosureTrigger({
     <button
       aria-expanded={expanded}
       className={cn(
-        "inline-flex cursor-pointer items-center gap-0.5 rounded-xs text-eyebrow transition-colors duration-base hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none",
+        "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-xs text-eyebrow transition-colors duration-base motion-reduce:transition-none hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none",
         expanded ? "font-medium text-fg" : "text-muted-foreground"
       )}
       onClick={onToggle}
@@ -465,7 +473,10 @@ function ComputerDisclosureTrigger({
       <span>{label}</span>
       <ChevronRight
         aria-hidden="true"
-        className={cn("size-3 transition-transform duration-base", expanded && "rotate-90")}
+        className={cn(
+          "size-3 transition-transform duration-base ease-out motion-reduce:transition-none",
+          expanded && "rotate-90"
+        )}
       />
     </button>
   );
