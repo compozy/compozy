@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, userEvent, within } from "storybook/test";
 
 import { CodeBlock } from "../code-block";
 import { ToolCallRow, type ToolCallStatus } from "../tool-call-row";
@@ -12,7 +12,7 @@ const meta: Meta<typeof ToolCallRow> = {
     docs: {
       description: {
         component:
-          "Single-line tool call in the transcript language. One ~26px row: icon well + tool heading + mono preview + expand chevron + signal-toned status glyph. Expandable rows open an inline indented body (Input/Output) on click or Enter/Space; hover uses the neutral glaze, never an accent fill.",
+          "A compact transcript row shows the tool, preview and status. Open it with a tap, click, Enter or Space to read the full name, up to three lines of preview and the input or output. Names on static rows wrap in place.",
       },
     },
   },
@@ -263,6 +263,66 @@ export const LongToolName: Story = {
   ),
 };
 
+const narrowRow: Story["decorators"] = [
+  Story => (
+    <div className="w-64 max-w-full">
+      <Story />
+    </div>
+  ),
+];
+
+export const OpenLongToolName: Story = {
+  ...LongToolName,
+  decorators: narrowRow,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", { name: /compozy__session_transcript_search/ });
+    const name = canvas.getByText("compozy__session_transcript_search");
+    const preview = canvas.getByText("workspace event history");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+    await userEvent.click(trigger);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(trigger).toHaveAccessibleDescription("workspace event history");
+    for (const part of [name, preview]) {
+      await expect(part.scrollWidth).toBeLessThanOrEqual(part.clientWidth);
+      await expect(part.scrollHeight).toBeLessThanOrEqual(part.clientHeight);
+      await expect(part).toHaveAttribute("title", part.textContent);
+    }
+  },
+};
+
+export const StaticLongToolName: Story = {
+  args: { ...LongToolName.args, status: "running" },
+  decorators: narrowRow,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const name = canvas.getByText("compozy__session_transcript_search");
+    await expect(canvas.queryByRole("button")).not.toBeInTheDocument();
+    await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    await expect(name.scrollHeight).toBeLessThanOrEqual(name.clientHeight);
+  },
+};
+
+export const BoundedCommandPreview: Story = {
+  ...LongPreviewTruncates,
+  args: { ...LongPreviewTruncates.args, defaultExpanded: true },
+  decorators: narrowRow,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const preview = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="tool-call-row-preview"]'
+    )!;
+    const lineHeight = Number.parseFloat(getComputedStyle(preview).lineHeight);
+    await expect(preview).toHaveAttribute("title", LONG_PREVIEW);
+    await expect(preview.scrollWidth).toBeLessThanOrEqual(preview.clientWidth);
+    await expect(preview.clientHeight).toBeLessThanOrEqual(Math.ceil(lineHeight * 3));
+    await expect(preview.scrollHeight).toBeGreaterThan(preview.clientHeight);
+  },
+};
+
 export const ComposedName: Story = {
   ...LongToolName,
   args: {
@@ -274,13 +334,7 @@ export const ComposedName: Story = {
     ),
     preview: "src/settings/workspaces/example/workspace-config.json",
   },
-  decorators: [
-    Story => (
-      <div className="w-64 max-w-full">
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: narrowRow,
   tags: ["play-fn"],
   play: async ({ canvasElement }) => {
     const trigger = within(canvasElement).getByRole("button", {
