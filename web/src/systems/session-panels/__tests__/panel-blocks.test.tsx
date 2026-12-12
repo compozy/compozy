@@ -14,7 +14,15 @@
 import { createAtom } from "@xstate/store";
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -40,6 +48,7 @@ import { PanelBlockList } from "../components/blocks/panel-block-view";
 import { SessionPanelLinksContext } from "../components/session-panel-links";
 import { SessionPanelHost } from "../components/session-panel-host";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
+import { usePanelHostView } from "../hooks/use-panel-host-view";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
@@ -51,7 +60,7 @@ import {
 import { createPanelActionStore } from "../stores/panel-action-store";
 import { sessionRightRegion, sessionRightRegionStore } from "../stores/right-region-store";
 import type { PanelGraphEdgeData, PanelGraphNodeData } from "../lib/panel-graph-layout";
-import type { PanelBlock, PanelTree } from "../types";
+import type { PanelBlock, PanelTree, PanelViewFrame } from "../types";
 
 vi.mock("../adapters/session-panels-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../adapters/session-panels-api")>()),
@@ -756,6 +765,17 @@ function quietEventSource(): StreamEventSource {
   };
 }
 
+function mockPanelOpen(frame: PanelViewFrame, lastEventSeq = 0) {
+  vi.mocked(openSessionPanel).mockResolvedValue({
+    view_session: FIXTURE_VIEW_SESSION,
+    stream_token: "stream",
+    last_event_seq: lastEventSeq,
+    revision: frame.revision,
+    capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
+    first_frame: frame,
+  });
+}
+
 function renderHost(
   tree: PanelTree,
   activeTab: string,
@@ -763,14 +783,7 @@ function renderHost(
   lastEventSeq = 0,
   descriptor = FIXTURE_PANEL
 ) {
-  vi.mocked(openSessionPanel).mockResolvedValue({
-    view_session: FIXTURE_VIEW_SESSION,
-    stream_token: "stream",
-    last_event_seq: lastEventSeq,
-    revision: "r1",
-    capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
-    first_frame: fullFrame("r1", tree),
-  });
+  mockPanelOpen(fullFrame("r1", tree), lastEventSeq);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const links = { onOpenSession: vi.fn() };
   const element = (proof: PanelAttachmentSource, tab = activeTab) => (
@@ -798,6 +811,90 @@ function renderHost(
     showTab: (tab: string) => host.rerender(element(attachment, tab)),
   };
 }
+
+function blockEventFrame(revision: string, id?: string) {
+  return {
+    ...fullFrame(revision, {
+      ...hintedTree(false),
+      header: { type: "header", title: "Release", id },
+    }),
+    handlers: ["tab.select", "search", "filter", "range", "focus", "replay"],
+  };
+}
+
+async function openEventHost(panelId: string, headerId?: string) {
+  vi.mocked(sendPanelViewEvent).mockClear();
+  mockPanelOpen(blockEventFrame("r1", headerId));
+  const { result } = renderHook(() =>
+    usePanelHostView({
+      scope: { workspaceId: "ws-1", sessionId: "sess-1" },
+      descriptor: { ...FIXTURE_PANEL, id: panelId, extension: "swarm" },
+      attachment: { current: { token: "attach", workspace: "global" } },
+      eventSourceFactory: quietEventSource,
+      blocks: SUPPORTED_PANEL_BLOCKS,
+      renderBlocks: () => null,
+      onSelectTab: vi.fn(),
+    })
+  );
+  await waitFor(() => expect(result.current.connection.viewSession).toBe(FIXTURE_VIEW_SESSION));
+  return result;
+}
+
+describe("panel block event ownership", () => {
+  it("Should keep delayed events and retries bound to their original Swarm across a same-view switch", async () => {
+    const view = await openEventHost("ext.swarm.swarm", "sw-a");
+    const original = view.current.host;
+    act(() => original.onTabLink?.("log", "4")?.());
+    expect(view.current.host.feedCitation).toEqual({ block: "log", number: 4 });
+    act(() => {
+      view.current.connection.store.trigger.frameReceived({ frame: blockEventFrame("r2", "sw-b") });
+    });
+    expect(view.current.host.feedCitation).toBeUndefined();
+
+    const search = { block: "log", query: "release" };
+    original.sendEvent?.("search", [search]);
+    original.sendEvent?.("filter", [{ block: "log", filters: ["api"] }]);
+    original.sendEvent?.("focus", [{ block: "log", read_through: 6, newest: true }]);
+    original.sendEvent?.("focus", [{ block: "graph", node: "api" }]);
+    original.sendEvent?.("focus", [{ block: "captures", ref: "asset" }]);
+    original.sendEvent?.("replay", [{ block: "activity", at: 42, live: false }]);
+    const current = view.current.host;
+    await current.trySendEvent?.("focus", [{ block: "members", member: "", swarm_id: "sw-a" }]);
+    await current.trySendEvent?.("search", [search]);
+    current.sendEvent?.("filter", ["history", "sw-a"]);
+
+    const events = vi.mocked(sendPanelViewEvent).mock.calls.map(([, , event]) => event);
+    expect(events[1]?.revision).toBe("r2");
+    expect(events.map(event => [event.handler, ...(event.args ?? [])])).toEqual([
+      ["range", { block: "log", first: 4, last: 53, citation: true, swarm_id: "sw-a" }],
+      ["search", { block: "log", query: "release", swarm_id: "sw-a" }],
+      ["filter", { block: "log", filters: ["api"], swarm_id: "sw-a" }],
+      ["focus", { block: "log", read_through: 6, newest: true, swarm_id: "sw-a" }],
+      ["focus", { block: "graph", node: "api", swarm_id: "sw-a" }],
+      ["focus", { block: "captures", ref: "asset", swarm_id: "sw-a" }],
+      ["replay", { block: "activity", at: 42, live: false, swarm_id: "sw-a" }],
+      ["focus", { block: "members", member: "", swarm_id: "sw-a" }],
+      ["search", { block: "log", query: "release", swarm_id: "sw-b" }],
+      ["filter", "history", "sw-a"],
+    ]);
+  });
+
+  it.each([
+    { panelId: "ext.swarm.other", headerId: "sw-a" },
+    { panelId: "ext.swarm.swarm", headerId: undefined },
+  ])(
+    "Should preserve unscoped events for $panelId with header ID $headerId",
+    async ({ panelId, headerId }) => {
+      const view = await openEventHost(panelId, headerId);
+      view.current.host.sendEvent?.("focus", [{ block: "graph", node: "api" }]);
+      act(() => view.current.host.onTabLink?.("log", "4")?.());
+      expect(vi.mocked(sendPanelViewEvent).mock.calls.map(([, , event]) => event.args)).toEqual([
+        [{ block: "graph", node: "api" }],
+        [{ block: "log", first: 4, last: 53, citation: true }],
+      ]);
+    }
+  );
+});
 
 /** Aggregate work from progress blocks, including collapsed groups, without reading labels as state. */
 function assignmentTree(): PanelTree {
