@@ -79,3 +79,37 @@ describe("product window permissions", () => {
     }
   });
 });
+
+// Invariant: composer dictation gets the microphone, never the camera. `media` is granted only
+// for audio-only requests from the product main frame; video, mixed, or untyped requests and
+// foreign origins stay denied on both Electron permission paths.
+describe("product window microphone permission", () => {
+  it.each([
+    ["audio only from the product", "http://127.0.0.1:2123/sessions", true, ["audio"], true],
+    ["video from the product", "http://127.0.0.1:2123/sessions", true, ["video"], false],
+    ["audio and video from the product", "http://127.0.0.1:2123/", true, ["audio", "video"], false],
+    ["an untyped media request", "http://127.0.0.1:2123/", true, [], false],
+    ["audio from a foreign origin", "https://example.com/", true, ["audio"], false],
+    ["audio from a subframe", "http://127.0.0.1:2123/", false, ["audio"], false],
+  ])("Should handle %s", (_label, url, isMainFrame, mediaTypes, allowed) => {
+    const check = vi.fn();
+    const request = vi.fn();
+    const session = {
+      setPermissionCheckHandler: check,
+      setPermissionRequestHandler: request,
+    } as unknown as Session;
+    applyDefaultDenyPermissions(session, "http://127.0.0.1:2123");
+    if (mediaTypes.length <= 1) {
+      expect(
+        check.mock.lastCall?.[0](null, "media", url, { isMainFrame, mediaType: mediaTypes[0] })
+      ).toBe(allowed);
+    }
+    const callback = vi.fn();
+    request.mock.lastCall?.[0](null, "media", callback, {
+      requestingUrl: url,
+      isMainFrame,
+      mediaTypes,
+    });
+    expect(callback).toHaveBeenCalledExactlyOnceWith(allowed);
+  });
+});

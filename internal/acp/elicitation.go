@@ -100,6 +100,13 @@ func (p *AgentProcess) handleCreateElicitation(
 	if err != nil {
 		return p.declineElicitation(ctx, "invalid_answer", err), nil
 	}
+	// The answer is a valid Accept. Attach the resumed turn only now, so a
+	// content-construction failure that turns into a decline cannot leave an
+	// orphaned resume sink/bind behind. This still runs before the Accept
+	// response is written, so the sink exists before the adapter steers.
+	if elicitationIsAsync(request.Meta) {
+		p.notifyAsyncElicitationResolved(ctx, asyncClarifyAnswerText(questions, answers))
+	}
 	return acpsdk.UnstableCreateElicitationResponse{
 		Accept: &acpsdk.UnstableCreateElicitationAccept{Action: elicitationOutcomeAccept, Content: content},
 	}, nil
@@ -236,4 +243,56 @@ func (p *AgentProcess) logElicitationDeclined(ctx context.Context, reason string
 		"acp_session_id", string(p.boundSessionRoute()),
 		"reason", reason,
 	}, attrs...)...)
+}
+
+// asyncClarifyAnswerText renders accepted async-clarify answers into plain
+// text. It resolves a choice to the same displayed value elicitationContent
+// sends the provider, and appends a choice note when present. The session
+// host stores it as the recovery message so a transport-failure restart can
+// restate the operator's answer instead of sending an empty prompt (#2220).
+func asyncClarifyAnswerText(questions []elicitationQuestion, answers []toolspkg.ClarifyAnswer) string {
+	parts := make([]string, 0, len(answers))
+	for i, answer := range answers {
+		if answer.Fallback {
+			continue
+		}
+		var value string
+		switch {
+		case answer.Choice != nil && i < len(questions) &&
+			*answer.Choice >= 0 && *answer.Choice < len(questions[i].values):
+			value = strings.TrimSpace(questions[i].values[*answer.Choice])
+			if note := strings.TrimSpace(answer.Text); note != "" {
+				value = strings.TrimSpace(value + " " + note)
+			}
+		default:
+			value = strings.TrimSpace(answer.Text)
+		}
+		if value != "" {
+			parts = append(parts, value)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// notifyAsyncElicitationResolved lets the session layer attach a run binding
+// and event sink for the turn the provider starts on its own after an async
+// clarify answer (Codex request_user_input_async steers a new codex-acp turn
+// from the elicitation response). The hook runs before the response is sent.
+// A hook failure is logged but never blocks the answer: dropping the answer
+// would regress the delivery the async elicitation contract exists to preserve.
+func (p *AgentProcess) notifyAsyncElicitationResolved(ctx context.Context, answerText string) {
+	if p.asyncElicitationResolved == nil {
+		return
+	}
+	if err := p.asyncElicitationResolved(ctx, p, answerText); err != nil {
+		logger := p.logger
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.Log(ctx, slog.LevelWarn, "elicitation.async_resume_attach_failed",
+			"session_id", p.compozySessionID,
+			"acp_session_id", string(p.boundSessionRoute()),
+			"error", err.Error(),
+		)
+	}
 }

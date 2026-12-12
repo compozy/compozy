@@ -108,6 +108,10 @@ type SubagentRequest struct {
 	IdempotencyKey  string                       // "" → Caller.ToolCallID
 	PermissionMode  compozyconfig.PermissionMode // "" = inherit
 	Narrowing       *SubagentPermissionNarrowing // nil = inherit
+	// Labels are observe-only metadata echoed in subagent_status and subagent.settled.
+	// They are excluded from the idempotency fingerprint so retries with the same key
+	// resolve to the same task.
+	Labels map[string]string `json:"-"`
 }
 
 // SubagentAgentOption is one delegable agent in the capabilities payload.

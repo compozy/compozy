@@ -1,0 +1,82 @@
+package core
+
+import (
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/voice/localmodel"
+	"github.com/gin-gonic/gin"
+)
+
+var errVoiceModelUnavailable = errors.New("the on-device dictation model has no storage directory")
+
+func voiceLocalModelPayload(status localmodel.Status) contract.VoiceLocalModelResponse {
+	return contract.VoiceLocalModelResponse{
+		State:           string(status.State),
+		DownloadedBytes: status.Downloaded,
+		TotalBytes:      status.Total,
+		Error:           status.Error,
+	}
+}
+
+// GetVoiceLocalModel reports the on-device model download.
+func (h *BaseHandlers) GetVoiceLocalModel(c *gin.Context) {
+	store := h.voiceModels
+	if store == nil {
+		h.respondError(c, http.StatusInternalServerError, errVoiceModelUnavailable)
+		return
+	}
+	c.JSON(http.StatusOK, voiceLocalModelPayload(store.Status()))
+}
+
+// DownloadVoiceLocalModel starts the download the user agreed to; it returns before the download ends.
+func (h *BaseHandlers) DownloadVoiceLocalModel(c *gin.Context) {
+	store := h.voiceModels
+	if store == nil {
+		h.respondError(c, http.StatusInternalServerError, errVoiceModelUnavailable)
+		return
+	}
+	store.Start()
+	c.JSON(http.StatusAccepted, voiceLocalModelPayload(store.Status()))
+}
+
+// RemoveVoiceLocalModel stops a running download and frees the disk.
+func (h *BaseHandlers) RemoveVoiceLocalModel(c *gin.Context) {
+	store := h.voiceModels
+	if store == nil {
+		h.respondError(c, http.StatusInternalServerError, errVoiceModelUnavailable)
+		return
+	}
+	if err := store.Remove(c.Request.Context()); err != nil {
+		h.respondError(c, http.StatusInternalServerError, err)
+		return
+	}
+	c.JSON(http.StatusOK, voiceLocalModelPayload(store.Status()))
+}
+
+// ReadVoiceLocalModelFile serves one verified model file; names outside the manifest are not found.
+func (h *BaseHandlers) ReadVoiceLocalModelFile(c *gin.Context) {
+	store := h.voiceModels
+	if store == nil {
+		h.respondError(c, http.StatusInternalServerError, errVoiceModelUnavailable)
+		return
+	}
+	path, err := store.Path(strings.TrimPrefix(c.Param("file"), "/"))
+	switch {
+	case errors.Is(err, localmodel.ErrNotReady):
+		h.respondError(c, http.StatusConflict, err)
+		return
+	case errors.Is(err, os.ErrNotExist):
+		h.respondError(c, http.StatusNotFound, errors.New("not an on-device dictation model file"))
+		return
+	case err != nil:
+		h.respondError(c, http.StatusInternalServerError, err)
+		return
+	}
+	// The revision is pinned and every file matched its digest, so the bytes never change.
+	c.Header("Cache-Control", "private, max-age=31536000, immutable")
+	c.File(path)
+}

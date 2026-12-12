@@ -3,9 +3,13 @@
 
 import { isDeliberateTerminalTool } from "@/systems/session/lib/session-terminal-tools";
 
-import { isStreamingState, reasoningRowFromCluster } from "./session-timeline.logic";
+import {
+  dataRowFromCluster,
+  isStreamingState,
+  reasoningRowFromCluster,
+} from "./session-timeline.logic";
 import { workGroupId } from "./session-timeline-group-identity";
-import { MIN_COLLAPSIBLE_TOOL_GROUP_SIZE, summarizeToolGroup } from "./session-timeline-summary";
+import { summarizeToolGroup } from "./session-timeline-summary";
 import type {
   DeriveSessionRowsOptions,
   SessionLiveToolRow,
@@ -20,23 +24,66 @@ export function liveToolRowId(turnId: string | undefined, anchorToolCallId: stri
   return `live:${turnId ?? "none"}:${anchorToolCallId}`;
 }
 
+/** A single live row can move past completed calls, but never past a receipt. */
+function splitAroundLiveRow(entries: SessionWorkEntry[]) {
+  const before: SessionWorkEntry[] = [];
+  const running: SessionTimelineToolPart[] = [];
+  const after: SessionWorkEntry[] = [];
+  for (const entry of entries) {
+    if (entry.kind === "reasoning") return null;
+    if (entry.kind === "tool" && entry.status === "running") {
+      // A receipt between parallel calls needs the ordered work disclosure.
+      if (after.length) return null;
+      running.push(entry);
+    } else if (after.length || (running.length && entry.kind === "data")) {
+      after.push(entry);
+    } else {
+      before.push(entry);
+    }
+  }
+  return { before, running, after };
+}
+
 /** Keep mixed activity ordered while leaving deliberate terminal interactions visible. */
 export function workRowsFromCluster(
   entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
-  liveTailStartId: string | null,
+  atActiveTail: boolean,
   usedGroupIds: Set<string>
 ): SessionRow[] {
   const rows: SessionRow[] = [];
+  // A supervised terminal splits the display, but the surrounding calls still
+  // belong to one live cluster until the turn or its streaming activity ends.
+  const live =
+    atActiveTail ||
+    entries.some(entry =>
+      entry.kind === "tool"
+        ? entry.status === "running"
+        : entry.kind === "reasoning" && isStreamingState(entry.state)
+    );
   let segment: SessionWorkEntry[] = [];
   const flush = () => {
     if (segment.length === 0) return;
     const tools = segment.filter(entry => entry.kind === "tool");
     const reasoning = segment.filter(entry => entry.kind === "reasoning");
+    const split = splitAroundLiveRow(segment);
     if (tools.length === 0) {
-      rows.push(reasoningRowFromCluster(reasoning));
-    } else if (reasoning.length === 0) {
-      rows.push(...toolRowsFromCluster(tools, options, liveTailStartId, usedGroupIds));
+      // No tool list can carry the receipt. Preserve its position between thoughts.
+      let thoughts: typeof reasoning = [];
+      for (const entry of segment) {
+        if (entry.kind === "reasoning") thoughts.push(entry);
+        if (entry.kind === "data") {
+          if (thoughts.length) rows.push(reasoningRowFromCluster(thoughts));
+          thoughts = [];
+          rows.push(dataRowFromCluster([entry]));
+        }
+      }
+      if (thoughts.length) rows.push(reasoningRowFromCluster(thoughts));
+    } else if (split) {
+      rows.push(...settledWorkRows(split.before, options, usedGroupIds, live));
+      if (split.running.length) rows.push(liveToolRow(tools[0]!, split.running, options));
+      if (split.after.length)
+        rows.push(...settledWorkRows(split.after, options, usedGroupIds, live));
     } else {
       const groupId = workGroupId(segment, { ...options, usedGroupIds });
       usedGroupIds.add(groupId);
@@ -45,7 +92,9 @@ export function workRowsFromCluster(
       const thinking = reasoning.some(part => isStreamingState(part.state));
       const label = [
         `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
-        `${reasoning.length} ${reasoning.length === 1 ? "thought" : "thoughts"}`,
+        ...(reasoning.length
+          ? [`${reasoning.length} ${reasoning.length === 1 ? "thought" : "thoughts"}`]
+          : []),
         ...(running ? [`${running} running`] : []),
         ...(thinking ? ["thinking"] : []),
         ...(stopped ? [`${stopped} stopped`] : []),
@@ -61,7 +110,7 @@ export function workRowsFromCluster(
           },
           groupId,
           options,
-          running > 0 || thinking
+          live
         )
       );
     }
@@ -70,7 +119,9 @@ export function workRowsFromCluster(
   for (const entry of entries) {
     if (entry.kind === "tool" && isDeliberateTerminalTool(entry.toolName)) {
       flush();
-      rows.push(...toolRowsFromCluster([entry], options, liveTailStartId, usedGroupIds));
+      const groupId = workGroupId([entry], { ...options, usedGroupIds });
+      usedGroupIds.add(groupId);
+      rows.push(settledWorkRow([entry], null, groupId, options, entry.status === "running"));
     } else {
       segment.push(entry);
     }
@@ -79,124 +130,55 @@ export function workRowsFromCluster(
   return rows;
 }
 
-/** Retain tool-only live and settled presentation within each terminal boundary. */
-function toolRowsFromCluster(
-  tools: SessionTimelineToolPart[],
-  options: DeriveSessionRowsOptions,
-  liveTailStartId: string | null,
-  usedGroupIds: Set<string>
-): SessionRow[] {
-  const live = tools[0]?.id === liveTailStartId || tools.some(tool => tool.status === "running");
-  const rows: SessionRow[] = [];
-  for (const segment of splitTerminalSegments(tools)) {
-    if (segment.terminal) {
-      for (const entry of segment.entries) {
-        const groupId = workGroupId([entry], { ...options, usedGroupIds });
-        usedGroupIds.add(groupId);
-        rows.push(settledWorkRow([entry], null, groupId, options, entry.status === "running"));
-      }
-      continue;
-    }
-    rows.push(
-      ...(live
-        ? liveWorkRows(segment.entries, options, usedGroupIds)
-        : settledWorkRows(segment.entries, options, usedGroupIds))
-    );
-  }
-  return rows;
+/** Only running calls enter the parallel list, anchored to the first real call. */
+function liveToolRow(
+  first: SessionTimelineToolPart,
+  running: SessionTimelineToolPart[],
+  options: DeriveSessionRowsOptions
+): SessionLiveToolRow {
+  const id = liveToolRowId(first.turnId, first.toolCallId);
+  return {
+    kind: "live-tool",
+    id,
+    turnId: first.turnId,
+    timestamp: running[0]?.timestamp,
+    entries: running,
+    expanded: running.length > 1 && (options.expandedWorkGroupIds?.has(id) ?? false),
+  };
 }
 
-function splitTerminalSegments(
-  tools: SessionTimelineToolPart[]
-): { terminal: boolean; entries: SessionTimelineToolPart[] }[] {
-  const segments: { terminal: boolean; entries: SessionTimelineToolPart[] }[] = [];
-  for (const tool of tools) {
-    const terminal = isDeliberateTerminalTool(tool.toolName);
-    const last = segments.at(-1);
-    if (last && last.terminal === terminal && !terminal) {
-      last.entries.push(tool);
-      continue;
-    }
-    segments.push({ terminal, entries: [tool] });
-  }
-  return segments;
-}
-
-/**
- * The live tail: completed calls first (one group when 2+ summarize, otherwise
- * their own rows), then the single live row for every running call. Order inside the narrative reads
- * "what it already did, what it's doing".
- */
-function liveWorkRows(
-  tools: SessionTimelineToolPart[],
-  options: DeriveSessionRowsOptions,
-  usedGroupIds: Set<string>
-): SessionRow[] {
-  const first = tools[0];
-  if (!first) return [];
-  const completed = tools.filter(tool => tool.status !== "running");
-  const running = tools.filter(tool => tool.status === "running");
-  const rows: SessionRow[] = [];
-
-  if (completed.length > 0) {
-    for (const chunk of chunkSettled(completed)) {
-      const summary =
-        chunk.summarizable && chunk.entries.length >= MIN_COLLAPSIBLE_TOOL_GROUP_SIZE
-          ? summarizeToolGroup(chunk.entries)
-          : null;
-      const groupId = workGroupId(chunk.entries, { ...options, usedGroupIds });
-      usedGroupIds.add(groupId);
-      rows.push(settledWorkRow(chunk.entries, summary, groupId, options, true));
-    }
-  }
-
-  const parallel = running;
-  if (parallel.length > 0) {
-    const id = liveToolRowId(first.turnId, first.toolCallId);
-    rows.push({
-      kind: "live-tool",
-      id,
-      turnId: first.turnId,
-      timestamp: parallel[0]?.timestamp,
-      entries: parallel,
-      expanded: parallel.length > 1 ? (options.expandedWorkGroupIds?.has(id) ?? false) : false,
-    } satisfies SessionLiveToolRow);
-  }
-  return rows;
-}
-
-// Summarizable calls (settled, terminal blocks aside) and the rest (interrupted
-// calls stay visible one by one) alternate as chunks so order is preserved.
-function chunkSettled(
-  tools: SessionTimelineToolPart[]
-): { summarizable: boolean; entries: SessionTimelineToolPart[] }[] {
-  const chunks: { summarizable: boolean; entries: SessionTimelineToolPart[] }[] = [];
-  for (const tool of tools) {
-    const summarizable = tool.status === "settled" && !isDeliberateTerminalTool(tool.toolName);
-    const lastChunk = chunks.at(-1);
-    if (lastChunk && lastChunk.summarizable === summarizable) {
-      lastChunk.entries.push(tool);
-    } else {
-      chunks.push({ summarizable, entries: [tool] });
-    }
-  }
-  return chunks;
-}
-
+/** Interrupted calls stay visible. Receipts share the disclosure but never count as calls. */
 function settledWorkRows(
-  tools: SessionTimelineToolPart[],
+  entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
-  usedGroupIds: Set<string>
+  usedGroupIds: Set<string>,
+  active: boolean
 ): SessionRow[] {
-  return chunkSettled(tools).map(chunk => {
-    const summary =
-      chunk.summarizable && chunk.entries.length >= MIN_COLLAPSIBLE_TOOL_GROUP_SIZE
-        ? summarizeToolGroup(chunk.entries)
-        : null;
-    const groupId = workGroupId(chunk.entries, { ...options, usedGroupIds });
-    usedGroupIds.add(groupId);
-    return settledWorkRow(chunk.entries, summary, groupId, options);
-  });
+  const rows: SessionRow[] = [];
+  let chunk: SessionWorkEntry[] = [];
+  const flush = () => {
+    if (chunk.length === 0) return;
+    const tools = chunk.filter(entry => entry.kind === "tool");
+    if (tools.length === 0) {
+      for (const entry of chunk) {
+        if (entry.kind === "data") rows.push(dataRowFromCluster([entry]));
+      }
+    } else {
+      const groupId = workGroupId(tools, { ...options, usedGroupIds });
+      usedGroupIds.add(groupId);
+      rows.push(settledWorkRow(chunk, summarizeToolGroup(tools), groupId, options, active));
+    }
+    chunk = [];
+  };
+  let interrupted = false;
+  for (const entry of entries) {
+    const stopped = entry.kind === "tool" && entry.status === "interrupted";
+    if (stopped !== interrupted) flush();
+    interrupted = stopped;
+    chunk.push(entry);
+  }
+  flush();
+  return rows;
 }
 
 /** Keep original entries and the retained group identity behind an optional summary. */

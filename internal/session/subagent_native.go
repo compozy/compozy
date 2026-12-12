@@ -48,27 +48,30 @@ func (s *subagentService) OnNativeToolEvent(ctx context.Context, parent string, 
 
 func (s *subagentService) ingestNative(ctx context.Context, parent string, ev NativeSubagentEvent) (bool, error) {
 	id := subagentID(parent, ev.ProviderToolCallID)
-	row, err := s.store.GetSubagent(ctx, ev.WorkspaceID, id)
+	stored, err := s.store.GetSubagent(ctx, ev.WorkspaceID, id)
 	if err != nil && !errors.Is(err, store.ErrSubagentNotFound) {
 		return false, err
 	}
 	created := errors.Is(err, store.ErrSubagentNotFound)
+	row := &stored
 	if created {
-		row, err = s.reserveNative(ctx, parent, ev)
-		if err != nil {
-			return false, err
+		reserved, reserveErr := s.reserveNative(ctx, parent, ev)
+		if reserveErr != nil {
+			return false, reserveErr
 		}
+		row = &reserved
 		s.publish(ctx, row)
 		s.runtime.PublishParent(ctx, row.ParentSessionID)
 	}
 	if row.Origin != store.SubagentOriginProviderNative {
 		return false, store.ErrSubagentIdempotencyConflict
 	}
-	row, err = s.updateNativeTitle(ctx, row, ev)
+	titled, err := s.updateNativeTitle(ctx, row, ev)
 	if err != nil {
 		return false, err
 	}
-	if err := s.updateNativeRuntime(ctx, &row, &ev); err != nil {
+	row = titled
+	if err := s.updateNativeRuntime(ctx, row, &ev); err != nil {
 		return false, err
 	}
 	if store.IsSubagentStatusTerminal(row.Status) || ev.sequence < row.NativeResumeSeq {
@@ -78,8 +81,8 @@ func (s *subagentService) ingestNative(ctx context.Context, parent string, ev Na
 	if ev.ParentTurnID != "" && ev.ParentTurnID != row.ParentTurnID {
 		return created, nil
 	}
-	call := s.rememberNativeCall(&row, &ev)
-	changed, err := s.finalizeNativeToolResult(ctx, &row, ev, call.background)
+	call := s.rememberNativeCall(row, &ev)
+	changed, err := s.finalizeNativeToolResult(ctx, row, ev, call.background)
 	if err != nil || !changed {
 		return created, err
 	}
@@ -123,7 +126,7 @@ func (s *subagentService) finalizeNativeToolResult(
 		return false, err
 	}
 	if changed {
-		s.publishTerminal(ctx, updated)
+		s.publishTerminal(ctx, &updated)
 	}
 	*row = updated
 	return changed, nil
@@ -198,7 +201,8 @@ func (s *subagentService) settleBackgroundNative(
 		at = s.now().UTC()
 	}
 	changed := false
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Origin != store.SubagentOriginProviderNative || store.IsSubagentStatusTerminal(row.Status) ||
 			row.ParentTurnID != turn || !calls[row.ProviderToolCallID].background {
 			continue
@@ -211,7 +215,7 @@ func (s *subagentService) settleBackgroundNative(
 			return changed, err
 		}
 		if finalized {
-			s.publishTerminal(ctx, updated)
+			s.publishTerminal(ctx, &updated)
 			changed = true
 		}
 	}
@@ -222,8 +226,8 @@ func (s *subagentService) settleBackgroundNative(
 }
 
 func (s *subagentService) updateNativeTitle(
-	ctx context.Context, row store.SessionSubagent, ev NativeSubagentEvent,
-) (store.SessionSubagent, error) {
+	ctx context.Context, row *store.SessionSubagent, ev NativeSubagentEvent,
+) (*store.SessionSubagent, error) {
 	title := strings.TrimSpace(ev.Title)
 	if title != "" && title != nativeSubagentAgentTool && title != nativeSubagentTaskTool && title != row.Title {
 		runes := []rune(title)
@@ -231,15 +235,16 @@ func (s *subagentService) updateNativeTitle(
 		if at.IsZero() {
 			at = s.now().UTC()
 		}
-		var changed bool
-		var err error
-		row, changed, err = s.store.UpdateNativeSubagentTitle(ctx, row.ID, string(runes[:min(512, len(runes))]), at)
+		updated, changed, err := s.store.UpdateNativeSubagentTitle(
+			ctx, row.ID, string(runes[:min(512, len(runes))]), at,
+		)
 		if err != nil {
-			return row, err
+			return &updated, err
 		}
 		if changed {
-			s.publish(ctx, row)
+			s.publish(ctx, &updated)
 		}
+		return &updated, nil
 	}
 	return row, nil
 }
@@ -262,7 +267,7 @@ func (s *subagentService) updateNativeRuntime(
 	}
 	*row = updated
 	if changed {
-		s.publish(ctx, updated)
+		s.publish(ctx, &updated)
 	}
 	return nil
 }
@@ -273,7 +278,8 @@ func (s *subagentService) interruptNative(ctx context.Context, parent, turn stri
 		return err
 	}
 	changed := false
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Origin != store.SubagentOriginProviderNative || store.IsSubagentStatusTerminal(row.Status) ||
 			(turn != "" && row.ParentTurnID != turn) {
 			continue
@@ -311,13 +317,13 @@ func (s *subagentService) interruptNative(ctx context.Context, parent, turn stri
 	return nil
 }
 
-func (s *subagentService) finalizeInterruptedNative(ctx context.Context, row store.SessionSubagent) error {
+func (s *subagentService) finalizeInterruptedNative(ctx context.Context, row *store.SessionSubagent) error {
 	updated, changed, err := s.store.FinalizeSubagent(ctx, store.SubagentFinalize{
 		ID: row.ID, Status: store.SubagentStatusInterrupted, WorkState: store.SubagentWorkStateResultAvailable,
 		SettledAt: s.now().UTC(),
 	})
 	if err == nil && changed {
-		s.publishTerminal(ctx, updated)
+		s.publishTerminal(ctx, &updated)
 	}
 	return err
 }
@@ -348,7 +354,7 @@ func (s *subagentService) reserveNative(
 	if at.IsZero() {
 		at = s.now().UTC()
 	}
-	row, _, err := s.store.ReserveSubagent(ctx, store.SessionSubagent{
+	reserved := store.SessionSubagent{
 		ID: subagentID(
 			parent,
 			ev.ProviderToolCallID,
@@ -373,7 +379,8 @@ func (s *subagentService) reserveNative(
 		StartedAt:          new(at),
 		CreatedAt:          at,
 		UpdatedAt:          at,
-	})
+	}
+	row, _, err := s.store.ReserveSubagent(ctx, &reserved)
 	return row, err
 }
 

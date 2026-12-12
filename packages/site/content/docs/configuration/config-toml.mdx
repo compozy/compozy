@@ -1333,6 +1333,98 @@ than changing the desired state. A successful structured response reports `lifec
 and `next_action="restart-daemon"`; restart the daemon, then read the path again to confirm the active
 generation.
 
+## `[session.voice]`
+
+Composer dictation turns speech into text in one of two ways. With `endpoint` set, the browser sends
+each recording to the daemon, which forwards it to a speech-to-text server you run or choose. Without
+it, dictation runs Whisper in the browser on this device's GPU, after a one-time model download you
+approve (see [On-device dictation](#on-device-dictation)). No recording reaches the agent: the text
+lands in the composer for you to review before sending. The daemon holds each recording in memory for
+one request and never stores it.
+
+The endpoint must speak the OpenAI audio transcription contract: `POST` multipart with a `file` field
+plus `model`, optional `language`, and `response_format=json`, answering `{"text": "..."}`. A local
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) server or a faster-whisper server fits. The daemon
+sends no API key, so a hosted API needs a local proxy that adds it. A local server runs on your CPU or
+GPU and costs no provider tokens.
+
+```toml
+[session.voice]
+endpoint = "http://127.0.0.1:8178/v1/audio/transcriptions"
+model = "whisper-1"
+timeout = "2m"
+max_bytes = 26214400
+```
+
+| Field       | Type     | Default     | Description                                                                      |
+| ----------- | -------- | ----------- | -------------------------------------------------------------------------------- |
+| `endpoint`  | string   | empty (off) | Absolute `http`/`https` transcription URL. No embedded credentials.              |
+| `model`     | string   | `whisper-1` | Sent as the `model` field. Local servers usually ignore it.                      |
+| `language`  | string   | empty       | ISO-639-1 code such as `pt` or `en`. Empty: see the notes below.                 |
+| `timeout`   | duration | `2m`        | Deadline for one transcription request (one part of a recording). At most `5m`.  |
+| `max_bytes` | integer  | `26214400`  | Largest upload accepted, 256 KiB to 100 MiB. The composer cuts a part before it. |
+
+All `session.voice.*` paths are `restart-required`. `endpoint` is an operator-only trust root, since it
+receives microphone audio: agents can read it but cannot change it. The other keys are agent-mutable.
+The microphone works in the desktop app and in a browser on `localhost` or HTTPS. When the composer
+targets a remote computer, its recording is transcribed by that computer's endpoint; the bridge waits
+for a transcription reply up to the 5 minute `timeout` ceiling, longer than for any other route.
+
+A local whisper.cpp server on an NVIDIA GPU, for example:
+
+```bash
+docker run -d --name whisper-stt --gpus all -p 127.0.0.1:8178:8080 \
+  -v "$HOME/whisper-models:/models:ro" ghcr.io/ggml-org/whisper.cpp:main-cuda \
+  "whisper-server --model /models/ggml-large-v3-turbo-q5_0.bin --host 0.0.0.0 --port 8080 \
+   --inference-path /v1/audio/transcriptions --convert --language auto --no-context --suppress-nst"
+compozy config set session.voice.endpoint http://127.0.0.1:8178/v1/audio/transcriptions -o json
+```
+
+`--convert` lets the server decode the WebM/Opus and MP4/AAC recordings browsers produce. Keep the
+other three flags as well. Without `--language auto`, `whisper-server` assumes English when a request
+names no language and writes other speech as an English translation. Without `--no-context`, it feeds
+the previous request's text into the next one, so a part can drop phrases it thinks were already
+said. `--suppress-nst` keeps non-speech tags such as `[MUSIC]` out of the
+text. Restart the daemon after changing these paths.
+
+The composer cuts a recording into parts at natural pauses, about every 15 to 28 seconds, and
+transcribes each part while you keep talking, so finishing waits only for the last part. At 30
+minutes the recording pauses on its own: what was said up to there is transcribed at once, and the
+dictation waits for you to finish or discard it. A part the endpoint fails to transcribe keeps its
+audio. It is tried again when another part succeeds and when you finish; if it still fails, the
+dictation stays open with Retry, a choice to keep the text transcribed so far, and discard with Undo.
+While recording, the composer shows a level meter, and each finished part's text joins the draft
+as soon as it is transcribed. The part being recorded is never sent early, so text already in the
+draft is final and does not change. Each part is one request. The recording dot opens a microphone
+menu that names the microphone in use and switches to another one mid-dictation: the part so far is
+transcribed and recording continues from the new one. The choice is remembered in that browser; if
+the device is gone next time, dictation records from the system default. Settings > General > Voice
+dictation edits the same keys.
+
+With an endpoint, leave `language` empty if you dictate in more than one language. Setting it forces that language for
+every recording: Whisper then writes speech in any other language in the configured one, which reads
+as a translation. If you always dictate in one language, setting it is faster: on a GTX 1650 Ti with
+`large-v3-turbo`, a 15 second part took about 3.6 seconds with `pt` and 6.6 seconds with detection.
+
+### On-device dictation
+
+Without `endpoint`, the composer offers the microphone wherever the browser can run Whisper on the
+GPU: WebGPU with 16-bit shaders, which current Chrome, Edge and the desktop app have. The first
+click asks before downloading anything. Once you agree, the daemon downloads Whisper large-v3 turbo
+(the ONNX export at a pinned Hugging Face revision, about 563 MB) and the matching ONNX Runtime
+WebAssembly build (about 27 MB) into `~/.compozy/voice-models/`, and checks each file against a
+SHA-256 digest built into the daemon; a file that does not match is deleted. The browser then loads
+the model from the daemon, never from the internet, and dictation starts. Later page loads use the
+browser cache, so only the first load takes about a minute.
+
+Audio stays in the browser: each part is decoded and transcribed there, and no recording is sent to
+the daemon. The model runs on the device of whoever is dictating, so a daemon on a server without a
+GPU still offers dictation to a laptop that has one. `language` applies here too; when it is empty,
+the browser language is used (`pt-BR` becomes `pt`), because this engine does not detect the spoken
+language. The page allows WebAssembly (`'wasm-unsafe-eval'` in its Content Security Policy); `eval`
+stays blocked. Pages opened through the hosted sign-in offer only the endpoint, and browsers without
+WebGPU show no microphone until an endpoint is set.
+
 ## `[session.supervision]`
 
 Session supervision uses fresh work evidence across live sessions. `quiet_after` and `stop_grace`

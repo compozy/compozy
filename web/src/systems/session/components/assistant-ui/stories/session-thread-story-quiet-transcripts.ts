@@ -162,6 +162,38 @@ export const allowedReceiptTranscript: TranscriptMessage[] = [
   } as TranscriptMessage,
 ];
 
+/** Hosted terminal permission ids need not match the provider's calls. */
+function terminalApproval(id: string, command: string) {
+  const receipt = permissionPart(id, id, "allow-once", command);
+  return part({
+    ...receipt,
+    data: {
+      ...receipt.data,
+      title: "Run in terminal",
+      resolved_by: "policy",
+      raw: { tool_id: "compozy__terminal_exec", tool_input: { command: "bun", args: [command] } },
+    },
+  });
+}
+
+export const nativeApprovalsTranscript: TranscriptMessage[] = [
+  userMessage("story_native_user", "Check the site and review the build output"),
+  {
+    id: TURN,
+    role: "assistant",
+    status: { type: "running" },
+    parts: [
+      readPart("read-config", "packages/site/package.json", "2026-07-07T12:00:00Z"),
+      bashPart("toolu-check", "bun typecheck", "2026-07-07T12:00:10Z"),
+      terminalApproval("35", "typecheck"),
+      bashPart("toolu-build", "bun build", "2026-07-07T12:00:20Z"),
+      terminalApproval("36", "build"),
+      readPart("read-output", "packages/site/dist/index.html", "2026-07-07T12:00:30Z"),
+      bashPart("toolu-next", "bun run preview", "2026-07-07T12:00:40Z", { running: true }),
+    ],
+  } as TranscriptMessage,
+];
+
 /** One absorbed failure inside the group; the turn goes on (VC-04). */
 export const partialFailureTranscript: TranscriptMessage[] = [
   userMessage("story_partial_user", "Run the retry tests three times"),

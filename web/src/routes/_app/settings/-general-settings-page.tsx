@@ -44,6 +44,7 @@ import {
 import { SessionDefaultsGroup } from "./-general-session-defaults";
 import { generalUpdateNeedsAttention } from "./-general-update-attention";
 import { GeneralUpdateSection } from "./-general-update-section";
+import { VoiceDictationSection } from "./-general-voice-section";
 
 const PERMISSION_OPTIONS = AGENT_PERMISSION_LEVELS.map(level => ({
   value: level.value,
@@ -448,6 +449,8 @@ export function GeneralSettingsPage() {
           }
         />
       </SettingsGroup>
+
+      <VoiceDictationSection disabled={page.isSaving} draft={draft} setDraft={setDraft} />
 
       <TimezoneSection draft={draft} setDraft={setDraft} runtime={envelope.runtime} />
 

@@ -35,6 +35,10 @@ protocols:
 mac:
   category: public.app-category.developer-tools
   hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: CompozyOS uses the microphone only while you dictate into the composer.
   icon: build/icon.icns
   notarize: false
   target:

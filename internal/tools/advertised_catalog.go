@@ -9,10 +9,14 @@ import (
 )
 
 // AdvertisedCatalog records entitlement independently of transient backend health.
+// NativeDigest fingerprints the callable native views of the same projection so a
+// provider rebind notices a builtin tool entering or leaving the projection. It is
+// internal: only the activation decision reads it, so it never reaches the wire.
 type AdvertisedCatalog struct {
 	Digest        string            `json:"digest"`
 	Servers       map[string]int    `json:"servers"`
 	ServerDigests map[string]string `json:"-"`
+	NativeDigest  string            `json:"-"`
 }
 
 // SessionMCPCatalog holds the advertised revision and tool counts for each MCP server.
@@ -113,21 +117,24 @@ func NewAdvertisedCatalog(views []ToolView) AdvertisedCatalog {
 		ServerDigests: make(map[string]string),
 	}
 	atoms := make([]string, 0, len(views))
+	nativeAtoms := make([]string, 0, len(views))
 	servers := make(map[string][]string)
 	for i := range views {
 		d := &views[i].Descriptor
+		atom := advertisedToolIdentity(d)
 		if !isExternalDescriptor(d) {
+			nativeAtoms = append(nativeAtoms, atom)
 			continue
 		}
 		name := d.Source.RawServerName
 		if name == "" {
 			name = d.Source.Owner
 		}
-		atom := advertisedToolIdentity(d)
 		atoms = append(atoms, atom)
 		servers[name] = append(servers[name], atom)
 	}
 	catalog.Digest = digestAdvertisedTools(atoms)
+	catalog.NativeDigest = digestAdvertisedTools(nativeAtoms)
 	for name, entries := range servers {
 		catalog.Servers[name] = len(entries)
 		if len(entries) == len(atoms) {

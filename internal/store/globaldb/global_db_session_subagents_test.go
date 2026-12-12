@@ -73,7 +73,7 @@ func reserveSubagentWithPolicy(
 	t.Helper()
 	row, created, err := s.ReserveSubagent(
 		t.Context(),
-		store.SessionSubagent{
+		&store.SessionSubagent{
 			ID:                 id,
 			WorkspaceID:        workspace,
 			ParentSessionID:    parent,
@@ -279,7 +279,7 @@ func TestGlobalDBSubagents(t *testing.T) {
 		var port store.SubagentStore = db.SessionRepo
 		native := reserveSubagent(t, port, workspace, parent, "delegated", now)
 		native.ID, native.IdempotencyKey, native.Origin = "native", "native", store.SubagentOriginProviderNative
-		if _, _, err := port.ReserveSubagent(t.Context(), native); err != nil {
+		if _, _, err := port.ReserveSubagent(t.Context(), &native); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := port.ListStaleReserved(t.Context(), now.Add(time.Second))
@@ -308,7 +308,7 @@ func TestGlobalDBSubagents(t *testing.T) {
 		reserveSubagent(t, port, workspace, parent, "kept", now)
 		native := reserveSubagent(t, port, workspace, parent, "native", now)
 		native.ID, native.IdempotencyKey, native.Origin = "native-row", "native-row", store.SubagentOriginProviderNative
-		if _, _, err := port.ReserveSubagent(ctx, native); err != nil {
+		if _, _, err := port.ReserveSubagent(ctx, &native); err != nil {
 			t.Fatal(err)
 		}
 		registerSubagentSession(t, db, workspace, "child", parent, store.SubagentSpawnRole, now)
@@ -401,12 +401,12 @@ func TestGlobalDBSubagents(t *testing.T) {
 		db, workspace, parent, now := subagentFixture(t)
 		var s store.SubagentStore = db.SessionRepo
 		row := reserveSubagent(t, s, workspace, parent, "one", now)
-		replay, created, err := s.ReserveSubagent(ctx, row)
+		replay, created, err := s.ReserveSubagent(ctx, &row)
 		if err != nil || created || replay.PendingTask == nil || *replay.PendingTask != "perform task" {
 			t.Fatalf("replay=%#v created=%v err=%v", replay, created, err)
 		}
 		row.RequestFingerprint = "different"
-		if _, _, err = s.ReserveSubagent(ctx, row); !errors.Is(err, store.ErrSubagentIdempotencyConflict) {
+		if _, _, err = s.ReserveSubagent(ctx, &row); !errors.Is(err, store.ErrSubagentIdempotencyConflict) {
 			t.Fatalf("conflict=%v", err)
 		}
 		if _, err = s.GetSubagent(ctx, "foreign", row.ID); !errors.Is(err, store.ErrSubagentNotFound) {
@@ -484,6 +484,45 @@ func TestGlobalDBSubagents(t *testing.T) {
 		orphans, err := s.ListOrphanSubagentSessions(ctx)
 		if err != nil || !slices.Equal(orphans, []string{"orphan"}) {
 			t.Fatalf("orphans=%v %v", orphans, err)
+		}
+	})
+	t.Run("Should persist optional subagent labels", func(t *testing.T) {
+		t.Parallel()
+		db, workspace, parent, now := subagentFixture(t)
+		labels := map[string]string{"team": "runtime"}
+		row, created, err := db.ReserveSubagent(t.Context(), &store.SessionSubagent{
+			ID:                 "labeled",
+			WorkspaceID:        workspace,
+			ParentSessionID:    parent,
+			ParentTurnID:       "turn",
+			Origin:             store.SubagentOriginDelegated,
+			IdempotencyKey:     "labeled",
+			RequestFingerprint: "fingerprint",
+			Title:              "labeled",
+			Depth:              1,
+			WakePolicy:         store.SubagentWakePolicySettledOnly,
+			PendingTask: new(
+				"perform task",
+			),
+			CreatedAt: now,
+			UpdatedAt: now,
+			Labels:    labels,
+		})
+		if err != nil || !created {
+			t.Fatalf("reserve = %#v, %v, %v", row, created, err)
+		}
+		got, err := db.GetSubagent(t.Context(), workspace, row.ID)
+		if err != nil || !reflect.DeepEqual(got.Labels, labels) {
+			t.Fatalf("get = %#v, %v", got.Labels, err)
+		}
+		page, err := db.ListSubagents(t.Context(), store.SubagentListQuery{ParentSessionID: parent})
+		if err != nil || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0].Labels, labels) {
+			t.Fatalf("list = %#v, %v", page.Items, err)
+		}
+		plain := reserveSubagent(t, db.SessionRepo, workspace, parent, "plain", now)
+		plain, err = db.GetSubagent(t.Context(), workspace, plain.ID)
+		if err != nil || !reflect.DeepEqual(plain.Labels, map[string]string(nil)) {
+			t.Fatalf("plain = %#v, %v", plain.Labels, err)
 		}
 	})
 	// UT-056: one open batch; cancellation returns rows to a successor batch.
@@ -763,7 +802,8 @@ func TestGlobalDBSubagents(t *testing.T) {
 			if err != nil {
 				t.Fatalf("urgency page = %v", err)
 			}
-			for _, row := range page.Items {
+			for index := range page.Items {
+				row := &page.Items[index]
 				got = append(got, row.ID)
 			}
 			if page.NextCursor == "" {
@@ -813,7 +853,8 @@ func TestGlobalDBSubagents(t *testing.T) {
 					if err != nil {
 						t.Fatalf("version 1 cursor at %s = %v", tc.id, err)
 					}
-					for _, row := range got.Items {
+					for index := range got.Items {
+						row := &got.Items[index]
 						rest = append(rest, row.ID)
 					}
 					if got.NextCursor == "" {
@@ -981,7 +1022,8 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 							t.Fatal(err)
 						}
 						var order []string
-						for _, row := range page.Items {
+						for index := range page.Items {
+							row := &page.Items[index]
 							order = append(order, row.ID)
 						}
 						if !slices.Equal(order, wantOrder) {
@@ -1235,7 +1277,8 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 		if err != nil || len(rows) != 2 {
 			t.Fatal(rows, err)
 		}
-		for _, row := range rows {
+		for index := range rows {
+			row := &rows[index]
 			if (row.ID != "working" && row.ID != "idle") || row.ChildActivity != store.SubagentChildActivityStopped {
 				t.Fatal(row)
 			}
@@ -1268,7 +1311,7 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 				Depth:              1,
 				WakePolicy:         store.SubagentWakePolicySettledOnly,
 			}
-			_, _, err := db.ReserveSubagent(t.Context(), row)
+			_, _, err := db.ReserveSubagent(t.Context(), &row)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1320,7 +1363,7 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 			Depth:              1,
 			WakePolicy:         store.SubagentWakePolicySettledOnly,
 		}
-		if _, _, err := db.ReserveSubagent(t.Context(), row); err != nil {
+		if _, _, err := db.ReserveSubagent(t.Context(), &row); err != nil {
 			t.Fatal(err)
 		}
 		at := now.Add(time.Second)
@@ -1370,7 +1413,7 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		db, workspace, parent, at := subagentFixture(t)
-		row, _, err := db.ReserveSubagent(ctx, store.SessionSubagent{
+		row, _, err := db.ReserveSubagent(ctx, &store.SessionSubagent{
 			ID: "native", WorkspaceID: workspace, ParentSessionID: parent, ParentTurnID: "turn",
 			Origin: store.SubagentOriginProviderNative, ProviderToolCallID: "tool", IdempotencyKey: "tool",
 			RequestFingerprint: "native:tool", Title: "Task", Depth: 1, Status: store.SubagentStatusRunning,
@@ -1465,7 +1508,7 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		db, workspace, parent, at := subagentFixture(t)
-		row, _, err := db.ReserveSubagent(ctx, store.SessionSubagent{
+		row, _, err := db.ReserveSubagent(ctx, &store.SessionSubagent{
 			ID: "native", WorkspaceID: workspace, ParentSessionID: parent, ParentTurnID: "turn",
 			Origin: store.SubagentOriginProviderNative, ProviderToolCallID: "tool", IdempotencyKey: "tool",
 			RequestFingerprint: "native:tool", Title: "Task", Depth: 1, Status: store.SubagentStatusRunning,
@@ -1559,7 +1602,7 @@ func TestGlobalDBSubagentStateUpdates(t *testing.T) {
 			Origin: store.SubagentOriginProviderNative, ProviderToolCallID: "tool", IdempotencyKey: "tool",
 			RequestFingerprint: "native:tool", Title: "Task", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
 		}
-		if _, _, err := db.ReserveSubagent(ctx, native); err != nil {
+		if _, _, err := db.ReserveSubagent(ctx, &native); err != nil {
 			t.Fatal(err)
 		}
 		if row, changed, err := db.UpdateSubagentChildActivity(
@@ -1893,7 +1936,7 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			CreatedAt:          now,
 			UpdatedAt:          now,
 		}
-		if _, _, err := s.ReserveSubagent(t.Context(), row); err != nil {
+		if _, _, err := s.ReserveSubagent(t.Context(), &row); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := s.UpdateSubagentUsage(
@@ -2040,7 +2083,7 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 				CreatedAt:          now,
 				UpdatedAt:          now,
 			}
-			if _, _, err := s.ReserveSubagent(t.Context(), row); err != nil {
+			if _, _, err := s.ReserveSubagent(t.Context(), &row); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -2066,7 +2109,7 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 		reserveSubagent(t, s, ws, parent, "delegated", now)
 		finalizeSubagent(t, s, "delegated", now)
 		for _, id := range []string{"native-null", "native-old"} {
-			if _, _, err := s.ReserveSubagent(ctx, store.SessionSubagent{
+			if _, _, err := s.ReserveSubagent(ctx, &store.SessionSubagent{
 				ID: id, WorkspaceID: ws, ParentSessionID: parent, ParentTurnID: "turn",
 				Origin: store.SubagentOriginProviderNative, ProviderToolCallID: id, IdempotencyKey: id,
 				RequestFingerprint: id, Title: id, Depth: 1, Status: store.SubagentStatusRunning,
@@ -2144,7 +2187,7 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 		var want []string
 		for i := range 5 {
 			id := fmt.Sprintf("native-%d", i)
-			if _, _, err := s.ReserveSubagent(ctx, store.SessionSubagent{
+			if _, _, err := s.ReserveSubagent(ctx, &store.SessionSubagent{
 				ID: id, WorkspaceID: ws, ParentSessionID: parent, ParentTurnID: "turn",
 				Origin: store.SubagentOriginProviderNative, ProviderToolCallID: id, IdempotencyKey: id,
 				RequestFingerprint: id, Title: id, Depth: 1, Status: store.SubagentStatusRunning,
@@ -2172,7 +2215,8 @@ func TestGlobalDBSubagentNativeRecovery(t *testing.T) {
 			if err != nil || pages > 3 {
 				t.Fatal(page, err, pages)
 			}
-			for _, row := range page {
+			for index := range page {
+				row := &page[index]
 				got = append(got, row.ID)
 			}
 			if len(page) < 2 {
@@ -2209,7 +2253,7 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, ws, parent, now := subagentFixture(t)
-			row, created, err := db.ReserveSubagent(t.Context(), store.SessionSubagent{
+			row, created, err := db.ReserveSubagent(t.Context(), &store.SessionSubagent{
 				ID: "observed", WorkspaceID: ws, ParentSessionID: parent, ParentTurnID: "turn",
 				Origin: store.SubagentOriginDelegated, IdempotencyKey: "same-key", RequestFingerprint: "fp",
 				Title: "Original", Depth: 1, Isolation: "worktree", WakePolicy: store.SubagentWakePolicyAlways,
@@ -2220,7 +2264,7 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 				t.Fatal(row, created, err)
 			}
 			row.Worktree = &store.SubagentWorktreeState{ID: "original-checkout"}
-			if err := db.AssociateSubagentWorktree(t.Context(), row); err != nil {
+			if err := db.AssociateSubagentWorktree(t.Context(), &row); err != nil {
 				t.Fatal(err)
 			}
 			observed := row
@@ -2241,7 +2285,7 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 					row.Status = store.SubagentStatusCompleted
 					row.Result, row.SettledAt = new("replacement result"), new(now.Add(2*time.Second))
 				}
-				row, created, err = db.ReserveSubagent(t.Context(), row)
+				row, created, err = db.ReserveSubagent(t.Context(), &row)
 				if err != nil || !created {
 					t.Fatal(row, created, err)
 				}
@@ -2249,7 +2293,7 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 				if tc.sameCreated {
 					row.Worktree.ID = "replacement-checkout"
 				}
-				if err := db.AssociateSubagentWorktree(t.Context(), row); err != nil {
+				if err := db.AssociateSubagentWorktree(t.Context(), &row); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -2257,7 +2301,7 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, recordErr := db.RecordSubagentWorktreeFacts(t.Context(), observed)
+			_, recordErr := db.RecordSubagentWorktreeFacts(t.Context(), &observed)
 			if tc.replace {
 				if !errors.Is(recordErr, store.ErrSubagentNotFound) {
 					t.Fatalf("stale observation = %v, want ErrSubagentNotFound", recordErr)
@@ -2354,7 +2398,7 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 		db, ws, parent, now := subagentFixture(t)
 		row, _, err := db.ReserveSubagent(
 			t.Context(),
-			store.SessionSubagent{
+			&store.SessionSubagent{
 				ID:                 "sub-wt",
 				WorkspaceID:        ws,
 				ParentSessionID:    parent,
@@ -2377,7 +2421,7 @@ func TestSubagentWorktreePersistence(t *testing.T) {
 		row.Worktree.BaseRef = "main"
 		row.Worktree.BaseSHA = "base"
 		row.Worktree.Path = "/checkout"
-		if err := db.AssociateSubagentWorktree(t.Context(), row); err != nil {
+		if err := db.AssociateSubagentWorktree(t.Context(), &row); err != nil {
 			t.Fatal(err)
 		}
 		if err := db.SetSubagentWorktreeCleanup(t.Context(), row.ID, "pending"); err != nil {

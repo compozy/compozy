@@ -47,6 +47,7 @@ import (
 	"github.com/compozy/compozy/internal/toolruntime"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
+	"github.com/compozy/compozy/internal/voice/localmodel"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/worktree"
@@ -112,6 +113,7 @@ type bootState struct {
 	modelCatalog          *modelCatalogRuntime
 	providerUsage         *providerUsageRuntime
 	marketplace           *marketplaceRuntime
+	voiceModels           *localmodel.Store
 	marketplaceNotifier   marketplacepkg.Notifier
 	loops                 *loopRuntime
 	subprocessHealth      *subprocessHealthEscalator

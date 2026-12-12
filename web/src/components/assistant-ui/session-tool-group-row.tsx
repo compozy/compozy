@@ -47,7 +47,9 @@ export function SessionToolGroupRow({ row, turnFailed, onToggle }: SessionToolGr
   const detailsId = `${row.groupId}:entries`;
   const failed = summaryFailureSuffix(summary);
   const busy = row.entries.some(entry =>
-    entry.kind === "tool" ? entry.status === "running" : isStreamingState(entry.state)
+    entry.kind === "tool"
+      ? entry.status === "running"
+      : entry.kind === "reasoning" && isStreamingState(entry.state)
   );
   return (
     <div

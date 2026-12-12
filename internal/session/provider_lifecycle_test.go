@@ -951,6 +951,7 @@ func (l *activationHostedLauncher) ActivationCatalog(context.Context, string) (t
 		Digest:        l.catalog.Digest,
 		Servers:       maps.Clone(l.catalog.Servers),
 		ServerDigests: maps.Clone(l.catalog.ServerDigests),
+		NativeDigest:  l.catalog.NativeDigest,
 	}, l.served, nil
 }
 func (l *activationHostedLauncher) BoundActivationCatalog(string) (tools.AdvertisedCatalog, bool) {
@@ -987,6 +988,67 @@ func newActivationHarness(t *testing.T) (*harness, *activationHostedLauncher) {
 	launcher.setCatalog()
 	h.manager.hostedMCP = launcher
 	return h, launcher
+}
+
+// The cached provider must rebind when a Goal report becomes callable after claim,
+// and must not rebind again while that native projection stays the same.
+func TestGoalClaimShouldReloadCachedProvider(t *testing.T) {
+	t.Parallel()
+	h, launcher := newActivationHarness(t)
+	active := createSession(t, h)
+	t.Cleanup(func() { reportSessionStop(t, h, active.ID) })
+	active.mu.Lock()
+	active.hostedMCPRequiresReload = true
+	active.mu.Unlock()
+	launcher.mu.Lock()
+	launcher.catalog = tools.NewAdvertisedCatalog(
+		[]tools.ToolView{
+			{
+				Descriptor: tools.Descriptor{
+					ID:     tools.ToolIDGoalReport,
+					Source: tools.SourceRef{Kind: tools.SourceBuiltin},
+				},
+			},
+		},
+	)
+	launcher.mu.Unlock()
+	if changed, reason := h.manager.needsActivationReload(
+		t.Context(),
+		active,
+	); !changed ||
+		reason != "native_fingerprint" {
+		t.Fatalf("claim made goal_report callable but reload decision = %v, %q", changed, reason)
+	}
+	// After the provider is rebound to that projection, later turns keep the same native set.
+	active.mu.RLock()
+	reboundMode, reboundDigest := active.activation.runtimeMCP, active.activation.runtimeDigest
+	active.mu.RUnlock()
+	// Commit the same production catalog the rebind accepted; without it commitActivation
+	// clears both bound digests and the next decision would exit at the empty-digest guard
+	// instead of comparing the saved native fingerprint.
+	catalog, bound := launcher.BoundActivationCatalog(active.ID)
+	if !bound || catalog.NativeDigest == "" {
+		t.Fatalf("bound activation catalog = %+v, bound=%v, want a native projection", catalog, bound)
+	}
+	h.manager.commitActivation(active, &sessionStartRuntime{
+		activationMode:    reboundMode,
+		activationDigest:  reboundDigest,
+		activationCatalog: &catalog,
+	})
+	active.mu.RLock()
+	boundDigest, boundNativeDigest := active.activation.boundDigest, active.activation.boundNativeDigest
+	active.mu.RUnlock()
+	if boundDigest == "" || boundNativeDigest != catalog.NativeDigest {
+		t.Fatalf(
+			"commit bound digest=%q native=%q, want non-empty digest and native=%q",
+			boundDigest,
+			boundNativeDigest,
+			catalog.NativeDigest,
+		)
+	}
+	if changed, reason := h.manager.needsActivationReload(t.Context(), active); changed {
+		t.Fatalf("stable native projection reloaded every turn: %q", reason)
+	}
 }
 
 // The budget follows the effective provider command and applies only to the daemon-issued proxy.

@@ -15,38 +15,43 @@ var _ store.SubagentStore = (*SessionRepo)(nil)
 
 func (g *SessionRepo) ReserveSubagent(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 ) (out store.SessionSubagent, created bool, err error) {
-	if row.CreatedAt.IsZero() {
-		row.CreatedAt = g.now()
+	// The defaults below fill the reserved row, so the caller's copy stays untouched.
+	reserved := *row
+	if reserved.CreatedAt.IsZero() {
+		reserved.CreatedAt = g.now()
 	}
-	if row.UpdatedAt.IsZero() {
-		row.UpdatedAt = row.CreatedAt
+	if reserved.UpdatedAt.IsZero() {
+		reserved.UpdatedAt = reserved.CreatedAt
 	}
-	if row.Status == "" {
-		row.Status = store.SubagentStatusQueued
+	if reserved.Status == "" {
+		reserved.Status = store.SubagentStatusQueued
 	}
-	if row.WorkState == "" {
-		row.WorkState = store.SubagentWorkStateWorking
+	if reserved.WorkState == "" {
+		reserved.WorkState = store.SubagentWorkStateWorking
 	}
-	if row.Delivery == "" {
-		row.Delivery = store.SubagentDeliveryNone
+	if reserved.Delivery == "" {
+		reserved.Delivery = store.SubagentDeliveryNone
 	}
-	if row.Isolation == "" {
-		row.Isolation = "shared"
+	if reserved.Isolation == "" {
+		reserved.Isolation = "shared"
 	}
-	if row.Role == "" {
-		row.Role = "general"
+	if reserved.Role == "" {
+		reserved.Role = "general"
 	}
 	err = g.withImmediateTransaction(ctx, "reserve subagent", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		key := sqlcgen.GetSubagentByKeyParams{ParentSessionID: row.ParentSessionID, IdempotencyKey: row.IdempotencyKey}
+		key := sqlcgen.GetSubagentByKeyParams{
+			ParentSessionID: reserved.ParentSessionID,
+			IdempotencyKey:  reserved.IdempotencyKey,
+		}
 		existing, e := q.GetSubagentByKey(ctx, key)
 		if errors.Is(e, sql.ErrNoRows) {
-			if e := guardSessionReplacement(ctx, q, row.ParentSessionID, false); e != nil {
+			if e := guardSessionReplacement(ctx, q, reserved.ParentSessionID, false); e != nil {
 				return e
 			}
-			if _, e = q.ReserveSubagent(ctx, subagentInsertParams(row)); e != nil {
+			if _, e = q.ReserveSubagent(ctx, subagentInsertParams(&reserved)); e != nil {
 				return e
 			}
 			created = true
@@ -55,7 +60,7 @@ func (g *SessionRepo) ReserveSubagent(
 		if e != nil {
 			return e
 		}
-		if existing.RequestFingerprint != row.RequestFingerprint {
+		if existing.RequestFingerprint != reserved.RequestFingerprint {
 			return store.ErrSubagentIdempotencyConflict
 		}
 		out, e = subagentFromSQL(&existing)

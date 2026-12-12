@@ -9177,6 +9177,8 @@ type fakeObserver struct {
 	result      store.ReconcileResult
 	err         error
 	onReconcile func()
+	tokenStats  []store.TokenStats
+	tokenErr    error
 }
 
 func (f *fakeObserver) QueryEvents(context.Context, store.EventSummaryQuery) ([]store.EventSummary, error) {
@@ -9200,7 +9202,7 @@ func (f *fakeObserver) QueryHookEvents(context.Context, hookspkg.EventFilter) ([
 }
 
 func (f *fakeObserver) QueryTokenStats(context.Context, store.TokenStatsQuery) ([]store.TokenStats, error) {
-	return nil, nil
+	return f.tokenStats, f.tokenErr
 }
 
 func (f *fakeObserver) QueryObserveOverview(

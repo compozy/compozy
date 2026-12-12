@@ -10,6 +10,16 @@ import (
 	"strings"
 )
 
+// DrainDaemon Stop admitting new work
+func (c *Client) DrainDaemon(ctx context.Context) (*DrainStatusResponse, error) {
+	path := "/api/drain"
+	var out DrainStatusResponse
+	if err := c.doContent(ctx, "POST", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // DrainScheduler Pause the scheduler and wait for active Loop execution claims to drain
 func (c *Client) DrainScheduler(ctx context.Context, body SchedulerDrainRequest) (*SchedulerDrainResponse, error) {
 	path := "/api/scheduler/drain"
@@ -435,9 +445,4 @@ func (c *Client) GetAccount(ctx context.Context, params GetAccountParams) (*Acco
 		return nil, err
 	}
 	return &out, nil
-}
-
-// GetAccountApprovalParams carries the path, query, and header parameters.
-type GetAccountApprovalParams struct {
-	ID string `url:"id"`
 }

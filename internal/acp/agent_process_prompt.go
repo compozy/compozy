@@ -15,19 +15,33 @@ import (
 )
 
 type activePromptState struct {
-	promptContext         context.Context
-	clarificationContext  context.Context
-	cancelClarifications  context.CancelFunc
-	steerMu               sync.Mutex
-	steerWG               sync.WaitGroup
-	finishing             bool
-	turnID                string
-	runID                 string
-	generation            int64
-	events                chan AgentEvent
-	ingest                *IngestGate
-	activity              chan struct{}
-	detached              chan struct{}
+	promptContext        context.Context
+	clarificationContext context.Context
+	cancelClarifications context.CancelFunc
+	steerMu              sync.Mutex
+	steerWG              sync.WaitGroup
+	// finishing is set once the session/prompt RPC response has returned while
+	// runPrompt drains steering and trailing notifications. It is the same
+	// boundary Driver.Steer uses to reject a turn that can no longer accept
+	// injections; the async-resume probe treats a finishing sink as terminal so
+	// an answer attaches a fresh turn instead of joining a detaching one.
+	finishing  atomic.Bool
+	turnID     string
+	runID      string
+	generation int64
+	events     chan AgentEvent
+	ingest     *IngestGate
+	activity   chan struct{}
+	detached   chan struct{}
+	// abandoned is closed only when the event consumer has permanently stopped
+	// reading (pump exited and its finish/teardown runs). Unlike detached, it
+	// is NOT closed by the boundary's terminal endPrompt while the pump is
+	// still draining, so a slow consumer never loses the trailing Done.
+	abandoned   chan struct{}
+	abandonOnce sync.Once
+	// forwardDone closes when forwardIngestEvents exits, letting cleanup/tests
+	// join the ingest forwarder instead of leaking it on abandonment.
+	forwardDone           chan struct{}
 	cancel                context.CancelFunc
 	cooperativeCancelSent atomic.Bool
 
@@ -37,6 +51,12 @@ type activePromptState struct {
 	seenToolCalls        map[string]toolCallProjection
 	pendingToolResults   []AgentEvent
 	pendingToolResultIDs map[string]struct{}
+
+	// externalBoundary is set only for adapter-started external turns and
+	// synthesizes their missing terminal Done on ACP v1 (#2170). It is an
+	// atomic pointer because the active sink is published before the boundary
+	// is installed and SDK events can read it concurrently.
+	externalBoundary atomic.Pointer[externalTurnBoundary]
 
 	usageMu sync.Mutex
 	usage   TokenUsage
@@ -92,6 +112,24 @@ func (p *AgentProcess) beginPromptState(
 	bufferSize int,
 	cancel context.CancelFunc,
 ) (*activePromptState, error) {
+	return p.beginPromptStateWithPrepare(ctx, turnID, runID, generation, traceCtx, bufferSize, cancel, nil)
+}
+
+// beginPromptStateWithPrepare is beginPromptState with a hook that runs while
+// promptMu is held, after the sink is constructed but before it is published
+// as p.activePrompt. External turns use it to install their boundary before
+// any event can be routed to the sink, closing the publish/install ordering
+// window (#2220 review).
+func (p *AgentProcess) beginPromptStateWithPrepare(
+	ctx context.Context,
+	turnID string,
+	runID string,
+	generation int64,
+	traceCtx trace.SpanContext,
+	bufferSize int,
+	cancel context.CancelFunc,
+	prepare func(*activePromptState),
+) (*activePromptState, error) {
 	p.promptMu.Lock()
 	defer p.promptMu.Unlock()
 	if p.triagePolicyErr != nil {
@@ -116,55 +154,18 @@ func (p *AgentProcess) beginPromptState(
 		ingest:               NewIngestGate(defaultIngestCapacity, defaultIngestMaxBytes),
 		activity:             make(chan struct{}, 1),
 		detached:             make(chan struct{}),
+		abandoned:            make(chan struct{}),
+		forwardDone:          make(chan struct{}),
 		cancel:               cancel,
 		seenToolCalls:        make(map[string]toolCallProjection),
 		pendingToolResultIDs: make(map[string]struct{}),
 	}
+	if prepare != nil {
+		prepare(active)
+	}
 	p.activePrompt = active
 	go p.forwardIngestEvents(context.WithoutCancel(ctx), active)
 	return active, nil
-}
-
-func (p *AgentProcess) endPrompt(active *activePromptState) {
-	if active == nil {
-		return
-	}
-	active.cancelClarifications()
-
-	detached := false
-	p.promptMu.Lock()
-	if p.activePrompt == active {
-		p.activePrompt = nil
-		detached = true
-	}
-	p.promptMu.Unlock()
-	if detached {
-		close(active.detached)
-	}
-
-	active.sendMu.Lock()
-	defer active.sendMu.Unlock()
-	if !active.closed {
-		active.closed = true
-		active.ingest.Close(nil)
-	}
-}
-
-func (p *AgentProcess) currentPrompt() *activePromptState {
-	p.promptMu.RLock()
-	defer p.promptMu.RUnlock()
-	return p.activePrompt
-}
-
-func (p *AgentProcess) cancelCurrentPrompt() bool {
-	p.promptMu.RLock()
-	active := p.activePrompt
-	p.promptMu.RUnlock()
-	if active == nil || active.cancel == nil {
-		return false
-	}
-	active.cancel()
-	return true
 }
 
 func (p *AgentProcess) nextPromptText(
@@ -239,6 +240,14 @@ func (p *AgentProcess) emitPromptEvent(event AgentEvent) bool {
 	}
 	active.sendMu.Lock()
 	defer active.sendMu.Unlock()
+	// emitEventLocked also backs the external-turn boundary's fenced terminal
+	// commit against a captured sink, so a stale turn cannot emit to a newer one.
+	return p.emitEventLocked(active, event)
+}
+
+// emitEventLocked runs the admission/projection pipeline. The caller must hold
+// active.sendMu.
+func (p *AgentProcess) emitEventLocked(active *activePromptState, event AgentEvent) bool {
 	if active.closed {
 		return false
 	}
@@ -386,7 +395,15 @@ func (a *activePromptState) sendEventLocked(event AgentEvent) bool {
 			event = event.WithToolResultUpdate()
 		}
 	}
-	if err := a.ingest.Admit(event); err != nil {
+	var err error
+	if isTerminalIngestEvent(event) {
+		// The turn-ending event uses the gate's reserved slot so a saturated
+		// ring cannot drop it in favor of a transport failure (#2220 review).
+		err = a.ingest.AdmitTerminal(event)
+	} else {
+		err = a.ingest.Admit(event)
+	}
+	if err != nil {
 		a.failIngest(err)
 		return false
 	}
@@ -395,6 +412,9 @@ func (a *activePromptState) sendEventLocked(event AgentEvent) bool {
 		projection := a.seenToolCalls[id]
 		projection.hasResult = true
 		a.seenToolCalls[id] = projection
+	}
+	if boundary := a.externalBoundary.Load(); boundary != nil {
+		boundary.noteEvent(event)
 	}
 	select {
 	case a.activity <- struct{}{}:
@@ -458,4 +478,13 @@ func (p *AgentProcess) mergePromptUsage(update TokenUsage) TokenUsage {
 	}
 	active.usage = active.usage.Merge(update)
 	return active.usage
+}
+
+func (a *activePromptState) snapshotUsage() TokenUsage {
+	if a == nil {
+		return TokenUsage{}
+	}
+	a.usageMu.Lock()
+	defer a.usageMu.Unlock()
+	return a.usage
 }

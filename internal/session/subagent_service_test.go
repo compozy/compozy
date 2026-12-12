@@ -160,7 +160,7 @@ func TestSubagentTargetAndPermissions(t *testing.T) {
 	t.Run("Should default omitted runtime speed to normal", func(t *testing.T) {
 		t.Parallel()
 		target := resolveSubagentTarget(SubagentTarget{}, SubagentTarget{}, SubagentTarget{}, false)
-		row := presentSubagent(store.SessionSubagent{Origin: store.SubagentOriginDelegated})
+		row := presentSubagent(&store.SessionSubagent{Origin: store.SubagentOriginDelegated})
 		if target.Speed != "normal" || row.RuntimeSpeed != "normal" {
 			t.Fatal(target, row)
 		}
@@ -557,7 +557,7 @@ func TestSubagentDelegate(t *testing.T) {
 		snapshot := runtime.snapshots[*first.ChildSessionID]
 		snapshot.Held = true
 		runtime.snapshots[*first.ChildSessionID] = snapshot
-		result, err := service.wait(t.Context(), first.SessionSubagent, time.Minute)
+		result, err := service.wait(t.Context(), &first.SessionSubagent, time.Minute)
 		if err != nil || result.Delivery != "held" || result.WaitTimedOut {
 			t.Fatalf("held wait: %+v %v", result, err)
 		}
@@ -839,9 +839,12 @@ func TestSubagentDeliveryPlanner(t *testing.T) {
 	}
 	t.Run("Should apply wake policy and disposition UT-022 UT-024 UT-025 UT-026", func(t *testing.T) {
 		t.Parallel()
-		row := store.SessionSubagent{WakePolicy: store.SubagentWakePolicyAlways, ParentTurnID: "turn", Delivery: "none"}
+		row := &store.SessionSubagent{
+			WakePolicy: store.SubagentWakePolicyAlways, ParentTurnID: "turn", Delivery: "none",
+		}
 		parent := subagentSnapshot{Info: &Info{State: StateActive}, TurnID: "turn", Active: true}
-		if planSubagentDelivery(row, parent, false) != "claim" || planSubagentDelivery(row, parent, true) != "pending" {
+		if planSubagentDelivery(row, parent, false) != "claim" ||
+			planSubagentDelivery(row, parent, true) != "pending" {
 			t.Fatal("async route")
 		}
 		row.WakePolicy = store.SubagentWakePolicySettledOnly
@@ -930,7 +933,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			Origin: store.SubagentOriginDelegated, IdempotencyKey: "archive", RequestFingerprint: "archive",
 			Title: "Child", Depth: 1, WakePolicy: store.SubagentWakePolicyAlways,
 		}
-		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+		if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
 			t.Fatal(err)
 		}
 		now := child.Info().CreatedAt
@@ -1026,7 +1029,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			Origin: store.SubagentOriginDelegated, IdempotencyKey: "tree", RequestFingerprint: "tree",
 			Title: root.Name, Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
 		}
-		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+		if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.db.LinkChild(ctx, row.ID, root.ID, root.UpdatedAt); err != nil {
@@ -1090,7 +1093,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer cancel()
-		svc.publish(ctx, settled)
+		svc.publish(ctx, &settled)
 		select {
 		case update, open := <-updates:
 			if open {
@@ -1136,7 +1139,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			Origin: store.SubagentOriginDelegated, IdempotencyKey: "title", RequestFingerprint: "title",
 			Title: "Original", Depth: 1, WakePolicy: store.SubagentWakePolicySettledOnly,
 		}
-		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+		if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.db.LinkChild(ctx, row.ID, child.ID, child.UpdatedAt); err != nil {
@@ -1344,7 +1347,7 @@ func TestSubagentLifecycle(t *testing.T) {
 		current.ChildSessionID = nil
 		current.ChildActivity = store.SubagentChildActivityStopped
 		db.rows[row.ID] = current
-		if err := s.onChildSessionDeleted(t.Context(), before); err != nil {
+		if err := s.onChildSessionDeleted(t.Context(), &before); err != nil {
 			t.Fatal(err)
 		}
 		if got := db.rows[row.ID]; got.Delivery != store.SubagentDeliveryNone ||
@@ -1375,7 +1378,7 @@ func TestSubagentLifecycle(t *testing.T) {
 			current.ChildSessionID = nil
 			current.ChildActivity = store.SubagentChildActivityStopped
 			db.rows[row.ID] = current
-			if err := s.onChildSessionDeleted(t.Context(), before); err != nil {
+			if err := s.onChildSessionDeleted(t.Context(), &before); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
@@ -1473,9 +1476,10 @@ func TestSubagentLifecycle(t *testing.T) {
 				got.ChildActivity != store.SubagentChildActivityIdle {
 				t.Fatal(got)
 			}
+			activityRow := db.rows[row.ID]
 			if err := s.recordChildActivity(
 				t.Context(),
-				db.rows[row.ID],
+				&activityRow,
 				store.SubagentChildActivityWorking,
 			); err != nil {
 				t.Fatal(err)
@@ -1554,7 +1558,7 @@ func TestSubagentLifecycle(t *testing.T) {
 
 type subagentTestHook struct{ calls int }
 
-func (h *subagentTestHook) DispatchSubagentSettled(context.Context, store.SessionSubagent) error {
+func (h *subagentTestHook) DispatchSubagentSettled(context.Context, *store.SessionSubagent) error {
 	h.calls++
 	return nil
 }
@@ -2835,7 +2839,7 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 		child := createSession(t, h)
 		t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
 		rt := managerSubagentRuntime{h.manager}
-		row := store.SessionSubagent{ID: "delegation", ChildSessionID: &child.ID, ParentSessionID: "parent"}
+		row := &store.SessionSubagent{ID: "delegation", ChildSessionID: &child.ID, ParentSessionID: "parent"}
 		input := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "wake", Text: "do the work"}.
 			WithMessageID(row.ID).WithPromptOrigin(&acp.PromptOriginMeta{
 			Kind: acp.PromptOriginKindSession, SessionID: row.ParentSessionID, WorkspaceID: h.workspaceID, Hop: 1,
@@ -2865,7 +2869,7 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 		parent := createSession(t, h.harness)
 		t.Cleanup(func() { reportSessionStop(t, h.harness, parent.ID) })
 		at := h.manager.now().UTC().Add(-time.Minute)
-		row, _, err := h.db.ReserveSubagent(ctx, store.SessionSubagent{
+		row, _, err := h.db.ReserveSubagent(ctx, &store.SessionSubagent{
 			ID: "native", WorkspaceID: h.workspaceID, ParentSessionID: parent.ID, ParentTurnID: "turn",
 			Origin: store.SubagentOriginProviderNative, ProviderToolCallID: "call", IdempotencyKey: "call",
 			RequestFingerprint: "native:call", Title: "Task", Depth: 1, Status: store.SubagentStatusRunning,
@@ -2965,7 +2969,7 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 			PendingTask:        new("task"),
 			CreatedAt:          s.now().Add(-5 * time.Minute),
 		}
-		if _, _, err := h.db.ReserveSubagent(t.Context(), stale); err != nil {
+		if _, _, err := h.db.ReserveSubagent(t.Context(), &stale); err != nil {
 			t.Fatal(err)
 		}
 		running := stale
@@ -2974,7 +2978,7 @@ func TestSubagentDatabaseRecovery(t *testing.T) {
 		running.RequestFingerprint = "running"
 		running.CreatedAt = s.now()
 		running.PendingTask = new("recover task")
-		if _, _, err := h.db.ReserveSubagent(t.Context(), running); err != nil {
+		if _, _, err := h.db.ReserveSubagent(t.Context(), &running); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.db.LinkChild(t.Context(), running.ID, child.ID, s.now()); err != nil {
@@ -3166,7 +3170,7 @@ type blockingSubagentSettledHook struct{ entered, release chan struct{} }
 
 var _ SubagentSettledDispatcher = (*blockingSubagentSettledHook)(nil)
 
-func (h *blockingSubagentSettledHook) DispatchSubagentSettled(ctx context.Context, _ store.SessionSubagent) error {
+func (h *blockingSubagentSettledHook) DispatchSubagentSettled(ctx context.Context, _ *store.SessionSubagent) error {
 	close(h.entered)
 	select {
 	case <-h.release:
@@ -5690,7 +5694,7 @@ func TestRecoverWakesParentAfterCallerCancellation(t *testing.T) {
 			defer cancel()
 			r.publishParent = func(context.Context, string) { cancel() }
 
-			if err := s.failRecovered(ctx, row, ""); err != nil {
+			if err := s.failRecovered(ctx, &row, ""); err != nil {
 				t.Fatalf("failRecovered() error = %v", err)
 			}
 			settled := db.rows[row.ID]
@@ -6008,7 +6012,8 @@ func TestFailDelegationPublishesTerminalWithLiveContext(t *testing.T) {
 			s.store = slowFinalizeSubagents{SubagentStore: db, delay: 3 * time.Second}
 			published, publishErr := publishContextProbe(r)
 
-			if _, err := s.failDelegation(t.Context(), db.rows["orphan"], "", testSubagentError()); err != nil {
+			orphanRow := db.rows["orphan"]
+			if _, err := s.failDelegation(t.Context(), &orphanRow, "", testSubagentError()); err != nil {
 				t.Fatalf("failDelegation() error = %v", err)
 			}
 			if *published != 1 {
@@ -6037,7 +6042,8 @@ func TestFailIsolatedDelegationPublishesTerminalWithLiveContext(t *testing.T) {
 			published, publishErr := publishContextProbe(r)
 
 			cause := testSubagentError()
-			if _, err := s.failIsolatedDelegation(t.Context(), db.rows["orphan"], "", cause); !errors.Is(err, cause) {
+			orphanRow := db.rows["orphan"]
+			if _, err := s.failIsolatedDelegation(t.Context(), &orphanRow, "", cause); !errors.Is(err, cause) {
 				t.Fatalf("failIsolatedDelegation() error = %v, want %v", err, cause)
 			}
 			if *published != 1 {
@@ -6274,7 +6280,7 @@ type faultySubagentAdmission struct {
 	bad string
 }
 
-func (r faultySubagentAdmission) HasAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
+func (r faultySubagentAdmission) HasAdmission(ctx context.Context, row *store.SessionSubagent) (bool, error) {
 	if row.ID == r.bad {
 		return false, errors.New("corrupt child transcript")
 	}
@@ -6289,7 +6295,9 @@ func TestSubagentRecoveryCorruptChild(t *testing.T) {
 		req := subagentTestRequest()
 		req.IdempotencyKey = "healthy"
 		healthy := requireSubagent(t, s, req)
-		for _, row := range []Subagent{bad, healthy} {
+		rows := []Subagent{bad, healthy}
+		for index := range rows {
+			row := &rows[index]
 			snap := r.snapshots[*row.ChildSessionID]
 			snap.Active = false
 			r.snapshots[*row.ChildSessionID] = snap
@@ -6972,7 +6980,7 @@ func TestSubagentIsolationRecoveryMatrix(t *testing.T) {
 			}
 			if state != "reserved" && state != "unassociated" {
 				associateSubagentWorktree(&row, wt.worktree)
-				if err := db.AssociateSubagentWorktree(t.Context(), row); err != nil {
+				if err := db.AssociateSubagentWorktree(t.Context(), &row); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -7050,7 +7058,8 @@ func TestSubagentIsolationRetention(t *testing.T) {
 				}
 				before := db.rows[row.ID]
 				if outcome == "deleted" {
-					before = s.observeSettledWorktree(t.Context(), before)
+					observed := s.observeSettledWorktree(t.Context(), &before)
+					before = *observed
 				}
 				current := db.rows[row.ID]
 				current.Status = store.SubagentStatusInterrupted
@@ -7059,7 +7068,7 @@ func TestSubagentIsolationRetention(t *testing.T) {
 				current.Delivery = store.SubagentDeliveryPending
 				db.rows[row.ID] = current
 				if outcome == "deleted" {
-					if err := s.onChildSessionDeleted(t.Context(), before); err != nil {
+					if err := s.onChildSessionDeleted(t.Context(), &before); err != nil {
 						t.Fatal(err)
 					}
 				} else {
@@ -7078,8 +7087,9 @@ func TestSubagentIsolationRetention(t *testing.T) {
 					if err := s.Recover(t.Context()); err != nil {
 						t.Fatal(err)
 					}
-					if len(runtime.queues) != 1 || db.rows[second.ID].WorktreeState().Facts.PRStatus != "none" {
-						t.Fatalf("batched recovery lost checkout facts: %+v, %+v", runtime.queues, db.rows[second.ID])
+					secondRow := db.rows[second.ID]
+					if len(runtime.queues) != 1 || secondRow.WorktreeState().Facts.PRStatus != "none" {
+						t.Fatalf("batched recovery lost checkout facts: %+v, %+v", runtime.queues, secondRow)
 					}
 					for _, text := range runtime.queues {
 						if !strings.Contains(text, "first-branch") || !strings.Contains(text, "second-branch") ||
@@ -7127,10 +7137,10 @@ type subagentRecordingHook struct {
 	rows []store.SessionSubagent
 }
 
-func (h *subagentRecordingHook) DispatchSubagentSettled(_ context.Context, row store.SessionSubagent) error {
+func (h *subagentRecordingHook) DispatchSubagentSettled(_ context.Context, row *store.SessionSubagent) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.rows = append(h.rows, row)
+	h.rows = append(h.rows, *row)
 	return nil
 }
 
@@ -7231,6 +7241,19 @@ func TestSubagentFingerprintCompatibility(t *testing.T) {
 		}
 		if emptyPolicy == inheritPolicy {
 			t.Fatalf("explicit inherit must remain distinct from omitted policy")
+		}
+	})
+	t.Run("Should ignore observe-only labels", func(t *testing.T) {
+		t.Parallel()
+		without, err := subagentFingerprint(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		with := base
+		with.Labels = map[string]string{"team": "runtime"}
+		got, err := subagentFingerprint(with)
+		if err != nil || got != without {
+			t.Fatalf("fingerprint = %q, %v; want %q", got, err, without)
 		}
 	})
 }

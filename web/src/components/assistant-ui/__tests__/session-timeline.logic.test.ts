@@ -15,6 +15,7 @@ import {
   type SessionTimelinePart,
   type SessionTimelineToolPart,
 } from "../session-timeline.logic";
+import { rowContainsPart } from "../session-timeline-reveal";
 import { estimateMessageSize } from "../timeline-row-estimates";
 
 function tool(
@@ -918,6 +919,31 @@ describe("session timeline derivation", () => {
       "Read",
       "Read",
     ]);
+  });
+
+  it("Should keep empty results neutral across a supervised terminal until the active turn ends", () => {
+    const parts = [
+      tool(1),
+      tool(2, { toolName: "compozy__terminal_exec" }),
+      tool(3, { result: undefined }),
+    ];
+    const statusAfterTerminal = (activeTurnId?: string) => {
+      const rows = deriveSessionRows(parts, { activeTurnId });
+      expect(rows.map(row => row.kind)).toEqual(["work", "work", "work"]);
+      const last = rows[2];
+      const entry = last?.kind === "work" ? last.entries[0] : undefined;
+      if (last?.kind !== "work" || entry?.kind !== "tool")
+        throw new Error("expected the last call");
+      const message = toolMessageFromPart(entry);
+      return deriveToolRowStatus({
+        toolResult: message.toolResult,
+        resultReceived: message.role === "tool_result",
+        hasInput: true,
+        turnSettled: !last.active,
+      }).status;
+    };
+    expect(statusAfterTerminal("turn-1")).toBe("empty");
+    expect(statusAfterTerminal()).toBe("success");
   });
 
   it("Should keep a running terminal as its own live row beside the live tail", () => {
@@ -2098,6 +2124,155 @@ describe("allowed permission receipts", () => {
     expect(rows.map(row => row.kind)).toEqual(["work", "data", "work"]);
     expect(workRows(rows).every(row => row.approvals === undefined)).toBe(true);
   });
+
+  function nativeApproval(id: string, decision = "allow-once"): SessionTimelineDataPart {
+    return {
+      ...permission(id, id, decision),
+      data: {
+        type: "permission",
+        request_id: id,
+        tool_call_id: id,
+        raw: { tool_id: "compozy__terminal_exec" },
+        decision,
+      },
+    };
+  }
+
+  it("Should keep native approvals in sequence without crediting another call or counting a receipt", () => {
+    const approval = { ...nativeApproval("35"), partIndex: 7 };
+    const entries = [
+      nativeApproval("34"),
+      tool(1),
+      tool(2),
+      approval,
+      tool(3),
+      nativeApproval("36", "allow-always"),
+    ];
+    const rows = deriveSessionRows([...entries, tool(4, { status: "running" })], {
+      activeTurnId: "turn-1",
+      expandedWorkGroupIds: new Set(["work:turn-1:tool-call-1"]),
+    });
+
+    expect(rows.map(row => row.kind)).toEqual(["work", "live-tool"]);
+    const [work, live] = rows;
+    if (work?.kind !== "work" || live?.kind !== "live-tool")
+      throw new Error("expected live activity");
+    expect(work).toMatchObject({
+      expanded: true,
+      active: true,
+      summary: { entryCount: 3, label: "Read 3 files" },
+    });
+    expect(work.entries).toEqual(entries);
+    expect(work.approvals).toBeUndefined();
+    expect(rowContainsPart(work, 7)).toBe(true);
+    expect(live.entries.map(entry => entry.toolCallId)).toEqual(["tool-call-4"]);
+  });
+
+  it("Should keep a native approval after the running call as it settles", () => {
+    const approval = nativeApproval("35");
+    const running = tool(1, { status: "running", result: undefined });
+    const options = { activeTurnId: "turn-1" };
+
+    expect(deriveSessionRows([running, approval], options)).toMatchObject([
+      { kind: "live-tool", entries: [running] },
+      { kind: "data", part: approval },
+    ]);
+    expect(deriveSessionRows([tool(1), approval], options)).toMatchObject([
+      { kind: "work", entries: [tool(1), approval] },
+    ]);
+  });
+
+  it("Should preserve a native approval between parallel calls whichever finishes first", () => {
+    const approval = nativeApproval("35");
+    const first = tool(1, { status: "running", result: undefined });
+    const second = tool(2, { status: "running", result: undefined });
+    const options = { activeTurnId: "turn-1" };
+
+    expect(deriveSessionRows([first, approval, second], options)).toMatchObject([
+      {
+        kind: "work",
+        entries: [first, approval, second],
+        summary: { entryCount: 2, label: "2 tools · 2 running" },
+        active: true,
+      },
+    ]);
+    expect(deriveSessionRows([first, approval, tool(2)], options)).toMatchObject([
+      { kind: "live-tool", entries: [first] },
+      { kind: "work", entries: [approval, tool(2)] },
+    ]);
+    expect(deriveSessionRows([tool(1), approval, second], options)).toMatchObject([
+      { kind: "work", entries: [tool(1), approval] },
+      { kind: "live-tool", entries: [second] },
+    ]);
+    expect(deriveSessionRows([tool(1), approval, tool(2)], options)).toMatchObject([
+      { kind: "work", entries: [tool(1), approval, tool(2)], summary: { entryCount: 2 } },
+    ]);
+  });
+
+  it("Should preserve the receipt through folding and update the row when the grant changes", () => {
+    const foldWith = (decision: string) => {
+      const [fold] = deriveSessionRows(
+        [tool(1), nativeApproval("35", decision), tool(2), text("answer", "Done", "turn-1")],
+        { foldSettledTurns: true }
+      );
+      if (fold?.kind !== "turn-fold") throw new Error("expected a turn fold");
+      expect(fold.counts).toBe("Read 2 files");
+      expect(fold.rows).toHaveLength(1);
+      expect(workRows(fold.rows)[0]?.entries[1]).toEqual(nativeApproval("35", decision));
+      return fold;
+    };
+    expect(sessionRowEqual(foldWith("allow-once"), foldWith("allow-always"))).toBe(false);
+  });
+
+  it("Should keep native receipts outside unrelated turns, replies and supervised terminals", () => {
+    const approval = nativeApproval("35");
+    const rows = deriveSessionRows([
+      tool(1, { turnId: "previous" }),
+      approval,
+      text("note", "Next", "turn-1"),
+      nativeApproval("36"),
+      tool(2, { toolName: "compozy__terminal_exec" }),
+      tool(3),
+      tool(4),
+    ]);
+    expect(rows.map(row => row.kind)).toEqual(["work", "data", "text", "data", "work", "work"]);
+    expect(workRows(rows).map(row => row.entries.length)).toEqual([1, 1, 2]);
+  });
+
+  it.each(["reject-once", "reject-always", "canceled", ""])(
+    "Should keep an unapproved native request (%s) visible between runs",
+    decision => {
+      const rows = deriveSessionRows([tool(1), nativeApproval("35", decision), tool(2)]);
+      expect(rows.map(row => row.kind)).toEqual(["work", "data", "work"]);
+    }
+  );
+
+  it.each(["rule", "policy"])(
+    "Should group a recorded %s allow without a native title or matching call",
+    resolved_by => {
+      const [work] = deriveSessionRows(
+        toTimelineParts({
+          id: "turn-1",
+          content: [
+            { type: "tool-call", toolCallId: "exec-a", toolName: "Bash", result: "done" },
+            {
+              type: "data-compozy-permission",
+              data: { type: "permission", request_id: "35", decision: "allow-once", resolved_by },
+            },
+            { type: "data-compozy-event", data: { type: "runtime_progress" } },
+            { type: "tool-call", toolCallId: "exec-b", toolName: "Bash", result: "done" },
+          ],
+        }),
+        { activeTurnId: "turn-1" }
+      );
+      expect(work).toMatchObject({
+        kind: "work",
+        active: true,
+        summary: { entryCount: 2 },
+        entries: [{ kind: "tool" }, { kind: "data" }, { kind: "tool" }],
+      });
+    }
+  );
 
   it("Should keep the opened group when a pending permission between runs becomes allowed", () => {
     const openedId = "work:turn-1:tool-call-3";

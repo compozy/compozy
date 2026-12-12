@@ -11,6 +11,12 @@ import (
 	"strings"
 )
 
+// GetWindowManagerSnapshotParams carries the path, query, and header parameters.
+type GetWindowManagerSnapshotParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
 // GetWindowManagerSnapshot Read one workspace window-manager snapshot
 func (c *Client) GetWindowManagerSnapshot(ctx context.Context, params GetWindowManagerSnapshotParams) (*WindowManagerSnapshot, error) {
 	path := "/api/workspaces/{workspace_id}/window-manager"

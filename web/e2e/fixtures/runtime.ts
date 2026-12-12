@@ -78,6 +78,8 @@ export interface BrowserRuntimeOptions {
   seed?: BrowserRuntimeSeed;
   seedDefaultWorkspace?: boolean;
   toolsExternalDefault?: "disabled" | "ask" | "enabled";
+  /** `[session.voice].endpoint` for composer dictation specs. */
+  voiceEndpoint?: string;
 }
 
 export interface BrowserRuntime {
@@ -205,6 +207,7 @@ async function createBrowserRuntimeAttempt(
         socketPath: paths.daemonSocket,
         toolsExternalDefault: options.toolsExternalDefault,
         terminalDefaultShell: hermeticTerminalShell(env),
+        voiceEndpoint: options.voiceEndpoint,
       }),
       "utf8"
     );
