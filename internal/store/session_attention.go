@@ -106,7 +106,11 @@ type PendingInteractionPayload struct {
 	Resource  string   `json:"resource,omitempty"`
 	Choices   []string `json:"choices,omitempty"`
 	Decisions []string `json:"decisions,omitempty"`
-	ToolID    string   `json:"tool_id,omitempty"`
+	// ChoicesOnly marks a clarify question that refuses free-text answers.
+	ChoicesOnly bool `json:"choices_only,omitempty"`
+	// Multiple marks a clarify question answered with a set of choices.
+	Multiple bool   `json:"multiple,omitempty"`
+	ToolID   string `json:"tool_id,omitempty"`
 	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
 	// the ACP operation that raised it.
 	ToolKind string `json:"tool_kind,omitempty"`
@@ -372,12 +376,14 @@ func ValidPendingInteractionStatus(status string) bool {
 
 func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
 	result := PendingInteractionPayload{
-		Action:    diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
-		Resource:  diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
-		Choices:   make([]string, 0, len(payload.Choices)),
-		Decisions: make([]string, 0, len(payload.Decisions)),
-		ToolID:    diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:  diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
+		Action:      diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
+		Resource:    diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
+		Choices:     make([]string, 0, len(payload.Choices)),
+		Decisions:   make([]string, 0, len(payload.Decisions)),
+		ChoicesOnly: payload.ChoicesOnly,
+		Multiple:    payload.Multiple,
+		ToolID:      diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
+		ToolKind:    diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
 	}
 	for _, choice := range payload.Choices {
 		if normalized := diagnostics.RedactAndBound(choice, PendingInteractionChoiceMaxBytes); normalized != "" {

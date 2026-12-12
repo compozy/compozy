@@ -10,34 +10,65 @@ import (
 func TestToolRequestAskClarificationCarriesOnlyBoundInvocationAndQuestion(t *testing.T) {
 	t.Parallel()
 
-	transport := &clarifyRecordingTransport{
-		answer: ClarifyAnswer{Text: "Use staging"},
-	}
-	request := ToolRequest[struct{}]{
-		Host:         NewHostAPI(transport, func() bool { return true }),
-		InvocationID: " inv-1 ",
-	}
-	answer, err := request.AskClarification(t.Context(), ClarifyQuestion{
-		Question: "Which workspace should I use?",
-		Choices:  []string{"staging", "production"},
+	t.Run("Should send a text question and return the exact answer", func(t *testing.T) {
+		t.Parallel()
+
+		transport := &clarifyRecordingTransport{
+			answer: ClarifyAnswer{Text: "Use staging"},
+		}
+		request := ToolRequest[struct{}]{
+			Host:         NewHostAPI(transport, func() bool { return true }),
+			InvocationID: " inv-1 ",
+		}
+		answer, err := request.AskClarification(t.Context(), ClarifyQuestion{
+			Question: "Which workspace should I use?",
+			Choices:  []string{"staging", "production"},
+		})
+		if err != nil {
+			t.Fatalf("AskClarification() error = %v", err)
+		}
+		if answer.Text != "Use staging" || answer.Choice != nil || answer.Fallback {
+			t.Fatalf("AskClarification() = %#v, want exact text answer", answer)
+		}
+		if transport.method != string(HostAPIMethodClarifyAsk) {
+			t.Fatalf("host method = %q, want %q", transport.method, HostAPIMethodClarifyAsk)
+		}
+		want := map[string]any{
+			"invocation_id": " inv-1 ",
+			"question":      "Which workspace should I use?",
+			"choices":       []any{"staging", "production"},
+		}
+		if !reflect.DeepEqual(transport.params, want) {
+			t.Fatalf("host params = %#v, want %#v", transport.params, want)
+		}
 	})
-	if err != nil {
-		t.Fatalf("AskClarification() error = %v", err)
-	}
-	if answer.Text != "Use staging" || answer.Choice != nil || answer.Fallback {
-		t.Fatalf("AskClarification() = %#v, want exact text answer", answer)
-	}
-	if transport.method != string(HostAPIMethodClarifyAsk) {
-		t.Fatalf("host method = %q, want %q", transport.method, HostAPIMethodClarifyAsk)
-	}
-	want := map[string]any{
-		"invocation_id": " inv-1 ",
-		"question":      "Which workspace should I use?",
-		"choices":       []any{"staging", "production"},
-	}
-	if !reflect.DeepEqual(transport.params, want) {
-		t.Fatalf("host params = %#v, want %#v", transport.params, want)
-	}
+
+	t.Run("Should carry the multiple mode and return the marked set", func(t *testing.T) {
+		t.Parallel()
+
+		transport := &clarifyRecordingTransport{
+			answer: ClarifyAnswer{ChoiceIndices: []int{1, 0}},
+		}
+		request := ToolRequest[struct{}]{
+			Host:         NewHostAPI(transport, func() bool { return true }),
+			InvocationID: "inv-2",
+		}
+		answer, err := request.AskClarification(t.Context(), ClarifyQuestion{
+			Question: "Which checks block the release?",
+			Choices:  []string{"Lint", "Unit"},
+			Multiple: true,
+		})
+		if err != nil {
+			t.Fatalf("AskClarification() error = %v", err)
+		}
+		if !reflect.DeepEqual(answer.ChoiceIndices, []int{1, 0}) {
+			t.Fatalf("AskClarification() = %#v, want the marked set", answer)
+		}
+		multiple, ok := transport.params["multiple"].(bool)
+		if !ok || !multiple {
+			t.Fatalf("host params = %#v, want multiple true", transport.params)
+		}
+	})
 }
 
 type clarifyRecordingTransport struct {

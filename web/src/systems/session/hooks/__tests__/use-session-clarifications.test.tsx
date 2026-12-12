@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +22,7 @@ import { sessionKeys } from "../../lib/query-keys";
 import { SessionBusyInputRefusalError } from "../../lib/session-busy-input-refusal";
 import type { ClarificationPending, SessionBusyInputDraft } from "../../types";
 import { useClarificationComposerAnswer } from "../use-clarification-composer-answer";
+import { useClarificationDock } from "../use-clarification-dock";
 import { useAnswerSessionClarification } from "../use-session-clarifications";
 
 const WS = "ws_alpha";
@@ -50,6 +51,7 @@ describe("useAnswerSessionClarification", () => {
   it("Should reconcile the owning clarification and transcript after a successful answer", async () => {
     vi.mocked(answerSessionClarification).mockResolvedValue({
       choice: 0,
+      choice_indices: [],
       fallback: false,
       text: "",
     });
@@ -103,6 +105,8 @@ const PENDING: ClarificationPending = {
   asked_at: "2026-11-18T22:00:00Z",
   choices: ["Ship it", "Hold"],
   choices_only: false,
+  multiple: false,
+  truncated_choices: 0,
   deadline: "0001-01-01T00:00:00Z",
   question: "Ship the release?",
   request_id: "req-1",
@@ -144,6 +148,7 @@ describe("useClarificationComposerAnswer", () => {
   it("Should answer the pending clarification with a composer send instead of steering behind it", async () => {
     vi.mocked(answerSessionClarification).mockResolvedValue({
       choice: null,
+      choice_indices: [],
       fallback: false,
       text: "Ship it on Friday",
     });
@@ -168,7 +173,7 @@ describe("useClarificationComposerAnswer", () => {
   it("Should answer the next pending question when the docked one settled first", async () => {
     vi.mocked(answerSessionClarification)
       .mockRejectedValueOnce(new ClarificationNotAnswerableError(ID, "req-1"))
-      .mockResolvedValueOnce({ choice: null, fallback: false, text: "Europe" });
+      .mockResolvedValueOnce({ choice: null, choice_indices: [], fallback: false, text: "Europe" });
     const steer = vi.fn();
     const result = await renderComposerAnswer([PENDING, NEXT]);
     vi.mocked(fetchSessionClarifications).mockResolvedValue([NEXT]);
@@ -206,7 +211,7 @@ describe("useClarificationComposerAnswer", () => {
     vi.mocked(answerSessionClarification)
       .mockRejectedValueOnce(new ClarificationNotAnswerableError(ID, "req-1"))
       .mockRejectedValueOnce(new ClarificationNotAnswerableError(ID, "req-1"))
-      .mockResolvedValueOnce({ choice: null, fallback: false, text: "Europe" });
+      .mockResolvedValueOnce({ choice: null, choice_indices: [], fallback: false, text: "Europe" });
     const steer = vi.fn();
     const result = await renderComposerAnswer([PENDING]);
     vi.mocked(fetchSessionClarifications).mockRejectedValue(new TypeError("Failed to fetch"));
@@ -374,5 +379,115 @@ describe("useClarificationComposerAnswer", () => {
     expect(idle.current.answering(steer)).toBe(steer);
     expect(stopping.current.pending).toBeNull();
     expect(stopping.current.answering(steer)).toBe(steer);
+  });
+});
+
+describe("useClarificationDock", () => {
+  const multiplePending: ClarificationPending = {
+    ...PENDING,
+    choices: ["Lint", "Unit", "E2E"],
+    choices_only: true,
+    multiple: true,
+  };
+
+  async function renderDock(clarification: ClarificationPending) {
+    vi.mocked(answerSessionClarification).mockResolvedValue({
+      choice: null,
+      choice_indices: [1],
+      fallback: false,
+      text: "",
+    });
+    const onResolved = vi.fn();
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () =>
+        useClarificationDock({
+          clarification,
+          sessionId: ID,
+          workspaceId: WS,
+          onResolved,
+        }),
+      { wrapper }
+    );
+    return { result, onResolved };
+  }
+
+  it("Should toggle a multiple choice without firing a mutation", async () => {
+    const { result } = await renderDock(multiplePending);
+
+    act(() => result.current.toggleChoice(2));
+
+    expect(result.current.selectedIndices).toEqual([2]);
+    expect(result.current.canSubmitChoices).toBe(true);
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
+  it("Should submit the marked set in the order it was marked", async () => {
+    const { result, onResolved } = await renderDock(multiplePending);
+
+    act(() => result.current.toggleChoice(2));
+    act(() => result.current.toggleChoice(0));
+    act(() => result.current.submitChoices());
+
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WS,
+        ID,
+        "req-1",
+        { choice_indices: [2, 0] },
+        undefined,
+        "local"
+      )
+    );
+    await waitFor(() => expect(onResolved).toHaveBeenCalled());
+  });
+
+  it("Should enable sending a custom-only answer when the multiple question allows text", async () => {
+    const { result } = await renderDock({ ...multiplePending, choices_only: false });
+
+    expect(result.current.canSubmitChoices).toBe(false);
+    act(() => result.current.setText("none of them"));
+
+    expect(result.current.canSubmitChoices).toBe(true);
+    act(() => result.current.submitChoices());
+
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WS,
+        ID,
+        "req-1",
+        { text: "none of them" },
+        undefined,
+        "local"
+      )
+    );
+  });
+
+  it("Should keep the custom-only answer disabled when the multiple question is choices only", async () => {
+    const { result } = await renderDock(multiplePending);
+
+    act(() => result.current.setText("none of them"));
+
+    expect(result.current.canSubmitChoices).toBe(false);
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
+  it("Should treat an absent multiple flag as a single-select question", async () => {
+    const { multiple: _multiple, ...legacyPending } = PENDING;
+    const { result } = await renderDock(legacyPending as ClarificationPending);
+
+    expect(result.current.multiple).toBe(false);
+    act(() => result.current.submitChoice(1));
+
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WS,
+        ID,
+        "req-1",
+        { choice_index: 1 },
+        undefined,
+        "local"
+      )
+    );
   });
 });

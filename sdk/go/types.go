@@ -335,13 +335,17 @@ type ExtensionToolWorkspaceScope = contracts.ExtensionToolWorkspaceScope
 type ClarifyQuestion struct {
 	Question string   `json:"question"`
 	Choices  []string `json:"choices,omitempty"`
+	// Multiple marks the question as answered with a set of choices.
+	Multiple bool `json:"multiple,omitempty"`
 }
 
 // ClarifyAnswer is the exact operator answer returned to the blocked tool call.
 type ClarifyAnswer struct {
-	Choice   *int   `json:"choice"`
-	Text     string `json:"text"`
-	Fallback bool   `json:"fallback"`
+	Choice *int `json:"choice"`
+	// ChoiceIndices carries the marked choices of a multiple question.
+	ChoiceIndices []int  `json:"choice_indices"`
+	Text          string `json:"text"`
+	Fallback      bool   `json:"fallback"`
 }
 
 // ExtensionToolCallResponse wraps a tool result.

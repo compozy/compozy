@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,6 +114,61 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Should always serialize the multiple mode and truncation count", func(t *testing.T) {
+		t.Parallel()
+
+		broker := &clarifyBrokerStub{multiple: true, truncated: 2}
+		response := performClarifyCoreRequest(
+			t,
+			newClarifyCoreRouter(broker),
+			http.MethodGet,
+			"/api/workspaces/ws-one/sessions/session-one/clarifications",
+			nil,
+		)
+		if response.Code != http.StatusOK {
+			t.Fatalf("list status = %d, want 200", response.Code)
+		}
+		var payload struct {
+			Clarifications []map[string]any `json:"clarifications"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		entry := payload.Clarifications[0]
+		if multiple, ok := entry["multiple"].(bool); !ok || !multiple {
+			t.Fatalf("multiple = %#v, want an always-present true", entry["multiple"])
+		}
+		if truncated, ok := entry["truncated_choices"].(float64); !ok || truncated != 2 {
+			t.Fatalf("truncated_choices = %#v, want 2", entry["truncated_choices"])
+		}
+	})
+
+	t.Run("Should accept and return a choice set", func(t *testing.T) {
+		t.Parallel()
+
+		broker := &clarifyBrokerStub{multiple: true}
+		response := performClarifyCoreRequest(
+			t,
+			newClarifyCoreRouter(broker),
+			http.MethodPost,
+			"/api/workspaces/ws-one/sessions/session-one/clarifications/request-one/answer",
+			[]byte(`{"choice_indices":[1,0]}`),
+		)
+		if response.Code != http.StatusOK {
+			t.Fatalf("answer status = %d, want 200; body=%s", response.Code, response.Body.String())
+		}
+		if !slices.Equal(broker.answerRequest.ChoiceIndices, []int{1, 0}) {
+			t.Fatalf("Answer() request = %#v, want the marked set", broker.answerRequest)
+		}
+		var payload contract.ClarificationAnswerPayload
+		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode answer response error = %v", err)
+		}
+		if !slices.Equal(payload.ChoiceIndices, []int{1, 0}) {
+			t.Fatalf("answer payload = %#v, want the marked set", payload)
+		}
+	})
 
 	t.Run("Should reject a foreign workspace before consulting the broker", func(t *testing.T) {
 		t.Parallel()
@@ -290,6 +346,8 @@ func performClarifyCoreRequest(
 
 type clarifyBrokerStub struct {
 	choicesOnly   bool
+	multiple      bool
+	truncated     int
 	pendingCalls  int
 	pendingScope  toolspkg.Scope
 	answerScope   toolspkg.Scope
@@ -318,14 +376,16 @@ func (s *clarifyBrokerStub) Pending(
 	}
 	now := time.Now().UTC()
 	return []toolspkg.ClarifyPending{{
-		RequestID:   "request-one",
-		WorkspaceID: "ws-one",
-		SessionID:   "session-one",
-		AgentName:   "coder",
-		Question:    "Continue?",
-		ChoicesOnly: s.choicesOnly,
-		AskedAt:     now,
-		Deadline:    now.Add(time.Minute),
+		RequestID:        "request-one",
+		WorkspaceID:      "ws-one",
+		SessionID:        "session-one",
+		AgentName:        "coder",
+		Question:         "Continue?",
+		ChoicesOnly:      s.choicesOnly,
+		Multiple:         s.multiple,
+		TruncatedChoices: s.truncated,
+		AskedAt:          now,
+		Deadline:         now.Add(time.Minute),
 	}}, nil
 }
 
@@ -341,11 +401,15 @@ func (s *clarifyBrokerStub) Answer(
 	if s.answerErr != nil {
 		return toolspkg.ClarifyAnswerResult{}, s.answerErr
 	}
-	answer, err := request.Normalize(toolspkg.ClarifyQuestion{Question: "Continue?", Choices: []string{"Yes"}})
+	answer, err := request.Normalize(toolspkg.ClarifyQuestion{
+		Question: "Continue?",
+		Choices:  []string{"Yes", "No"},
+		Multiple: s.multiple,
+	})
 	return toolspkg.ClarifyAnswerResult{
 		ClarifyAnswer:  answer,
 		Outcome:        "answered",
 		RequestID:      requestID,
-		ResolvedAnswer: "Yes",
+		ResolvedAnswer: answer.Resolution(toolspkg.ClarifyQuestion{Choices: []string{"Yes", "No"}}),
 	}, err
 }

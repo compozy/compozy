@@ -44,6 +44,7 @@ type clarifyAskWireParams struct {
 	InvocationID string   `json:"invocation_id"`
 	Question     string   `json:"question"`
 	Choices      []string `json:"choices,omitempty"`
+	Multiple     bool     `json:"multiple,omitempty"`
 }
 
 // AskClarification blocks this tool call until an operator answers or the daemon timeout expires.
@@ -62,6 +63,7 @@ func (r ToolRequest[TInput]) AskClarification(
 		InvocationID: r.InvocationID,
 		Question:     question.Question,
 		Choices:      append([]string(nil), question.Choices...),
+		Multiple:     question.Multiple,
 	}, &answer)
 	if err != nil {
 		return ClarifyAnswer{}, err

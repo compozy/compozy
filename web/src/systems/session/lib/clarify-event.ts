@@ -14,6 +14,7 @@ const clarifyStatusSchema = z.enum(["pending", "resolved", "timed_out", "cancele
 
 const clarifyAnswerSchema = z.object({
   choice: z.number().nullable().optional(),
+  choice_indices: z.array(z.number()).optional(),
   text: z.string().optional(),
   fallback: z.boolean().optional(),
 });
@@ -55,6 +56,7 @@ function normalizeAnswer(
   }
   return {
     choice: answer.choice ?? null,
+    choice_indices: answer.choice_indices ?? [],
     text: answer.text ?? "",
     fallback: answer.fallback ?? false,
   };
@@ -123,6 +125,15 @@ export function clarifyAnswerLabel(view: ClarifyEventView): string | null {
     const label = view.request.choices?.[answer.choice];
     if (label !== undefined) {
       return label;
+    }
+  }
+  if (answer.choice_indices && answer.choice_indices.length > 0) {
+    const labels = [...answer.choice_indices]
+      .sort((a, b) => a - b)
+      .map(index => view.request.choices?.[index])
+      .filter((label): label is string => label !== undefined);
+    if (labels.length > 0) {
+      return labels.join(", ");
     }
   }
   const text = answer.text.trim();

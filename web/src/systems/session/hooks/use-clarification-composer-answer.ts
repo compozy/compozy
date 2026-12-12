@@ -81,7 +81,13 @@ export function useClarificationComposerAnswer({
     });
   // A failed re-read keeps the last known question: a send still takes the answer path, which
   // re-reads before it lets anything through, so a waiting question is never bypassed.
-  const pending: ClarificationPending | null = routable ? (clarifications.data?.[0] ?? null) : null;
+  // A multiple question that only accepts listed choices cannot take a loose text answer;
+  // the dock owns it, so the composer must not offer the answer-by-text shortcut.
+  const candidate: ClarificationPending | null = routable
+    ? (clarifications.data?.[0] ?? null)
+    : null;
+  const pending: ClarificationPending | null =
+    candidate?.multiple === true && candidate.choices_only === true ? null : candidate;
 
   /** The live question after a re-read; `null` when none waits any more. */
   const rereadPending = async (): Promise<ClarificationPending | null> => {
@@ -151,6 +157,12 @@ export function useClarificationComposerAnswer({
           throw refusal("couldn't check the agent's question. Try again.", draft);
         });
         if (!next) return handler(draft);
+        if (next.multiple === true && next.choices_only === true) {
+          throw refusal(
+            "the agent's question only accepts listed choices. Answer it above.",
+            draft
+          );
+        }
         if (next.request_id !== settled && (await answer(next.request_id, text, draft))) return;
         settled = next.request_id;
       }

@@ -74,6 +74,8 @@ func clarifyPreview(answer toolspkg.ClarifyAnswer) string {
 		return "No clarification answer received before timeout."
 	case answer.Choice != nil:
 		return fmt.Sprintf("Clarification answered with choice %d.", *answer.Choice)
+	case len(answer.ChoiceIndices) > 0:
+		return fmt.Sprintf("Clarification answered with choices %v.", answer.ChoiceIndices)
 	default:
 		return "Clarification answered."
 	}

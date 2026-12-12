@@ -29,6 +29,8 @@ const (
 	// elicitationCodexNoneOption is the catch-all option codex-acp appends to
 	// multiple-choice fields when the operator wants to supply a custom note.
 	elicitationCodexNoneOption = "None of the above"
+	// elicitationReasonMetaKey names the stable cause inside a decline's _meta.
+	elicitationReasonMetaKey = "reason"
 )
 
 var (
@@ -63,6 +65,7 @@ type elicitationQuestion struct {
 	notePrompt      string
 	noneOptionIndex int
 	values          []string
+	multiple        bool
 	description     string
 	title           string
 	message         string
@@ -85,16 +88,21 @@ func (p *AgentProcess) handleCreateElicitation(
 	if strings.TrimSpace(request.Mode) != elicitationModeForm {
 		return p.declineElicitation(ctx, "unsupported_mode", nil), nil
 	}
-	questions, err := elicitationQuestions(
+	questions, dropped, err := elicitationQuestions(
 		request.Message, request.RequestedSchema, request.Meta,
 		compozyconfig.IsNativeAgyACPLaunch(p.Command, p.Args),
 	)
 	if err != nil {
 		return p.declineElicitation(ctx, "unsupported_form", err), nil
 	}
+	if len(dropped) > 0 {
+		// The supported fields still reach the operator; record what the form lost
+		// so an operator can diagnose a provider field this client cannot render.
+		p.logElicitationDropped(ctx, dropped)
+	}
 	answers, outcome := p.askElicitationQuestions(ctx, questions, elicitationIsAsync(request.Meta))
 	if outcome != "" {
-		return p.elicitationOutcome(ctx, outcome), nil
+		return p.elicitationOutcome(ctx, outcome, nil), nil
 	}
 	content, err := elicitationContent(questions, answers)
 	if err != nil {
@@ -204,24 +212,50 @@ func (p *AgentProcess) elicitationErrorOutcome(ctx, askCtx context.Context, err 
 	}
 }
 
-// declineElicitation answers decline and records why the operator never saw
-// the form or could not answer it.
+// declineElicitation answers decline with the named cause and records why the
+// operator never saw the form or could not answer it.
 func (p *AgentProcess) declineElicitation(ctx context.Context, reason string, cause error) any {
 	p.logElicitationDeclined(ctx, reason, "error", cause)
-	return p.elicitationOutcome(ctx, elicitationOutcomeDecline)
+	return p.elicitationOutcome(ctx, elicitationOutcomeDecline, elicitationDeclineMeta(reason, cause))
+}
+
+// elicitationDeclineMeta carries the host-side cause in the only field ACP
+// reserves on decline. Providers that do not read it still receive a decline;
+// the data stays available for those that do.
+func elicitationDeclineMeta(reason string, cause error) map[string]any {
+	meta := map[string]any{elicitationReasonMetaKey: reason}
+	if cause != nil {
+		meta["error"] = cause.Error()
+	}
+	return meta
 }
 
 // elicitationOutcome builds the ACP response variant. A canceled request
 // context always answers cancel, whatever the caller decided.
-func (p *AgentProcess) elicitationOutcome(ctx context.Context, outcome string) any {
+func (p *AgentProcess) elicitationOutcome(ctx context.Context, outcome string, meta map[string]any) any {
 	if outcome == elicitationOutcomeCancel || ctx.Err() != nil {
 		return acpsdk.UnstableCreateElicitationResponse{
 			Cancel: &acpsdk.UnstableCreateElicitationCancel{Action: elicitationOutcomeCancel},
 		}
 	}
 	return acpsdk.UnstableCreateElicitationResponse{
-		Decline: &acpsdk.UnstableCreateElicitationDecline{Action: elicitationOutcomeDecline},
+		Decline: &acpsdk.UnstableCreateElicitationDecline{
+			Action: elicitationOutcomeDecline,
+			Meta:   meta,
+		},
 	}
+}
+
+func (p *AgentProcess) logElicitationDropped(ctx context.Context, dropped []string) {
+	logger := p.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Log(ctx, slog.LevelWarn, "elicitation.fields_dropped",
+		"session_id", p.compozySessionID,
+		"acp_session_id", string(p.boundSessionRoute()),
+		"properties", dropped,
+	)
 }
 
 // logElicitationDeclined records one declined elicitation with the session ids

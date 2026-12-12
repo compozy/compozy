@@ -13,6 +13,8 @@ const boundedClarification: ClarificationPending = {
   question: "Which release path should the payout migration use?",
   choices: ["Canary", "Immediate", "Hold for review"],
   choices_only: true,
+  multiple: false,
+  truncated_choices: 0,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:05:00Z",
 };
@@ -24,6 +26,8 @@ const freeTextClarification: ClarificationPending = {
   question: "What should the release be called?",
   choices: [],
   choices_only: false,
+  multiple: false,
+  truncated_choices: 0,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:10:00Z",
 };
@@ -53,12 +57,49 @@ const multilineClarification: ClarificationPending = {
   ].join("\n"),
   choices: ["Yes, create it", "Change settings", "Cancel"],
   choices_only: true,
+  multiple: false,
+  truncated_choices: 0,
   asked_at: "2026-07-19T20:00:00Z",
   deadline: "2026-07-19T20:05:00Z",
 };
 
 const freeTextWithChoices: ClarificationPending = { ...boundedClarification, choices_only: false };
 const choicesOnly: ClarificationPending = { ...boundedClarification, choices_only: true };
+
+const multipleClarification: ClarificationPending = {
+  ...boundedClarification,
+  request_id: "req-release-scope",
+  question: "Which checks block the release?",
+  choices: ["Lint", "Unit tests", "Integration tests", "E2E"],
+  multiple: true,
+  choices_only: true,
+  truncated_choices: 0,
+};
+
+const multipleWithTextClarification: ClarificationPending = {
+  ...multipleClarification,
+  request_id: "req-release-scope-text",
+  choices_only: false,
+};
+
+const truncatedClarification: ClarificationPending = {
+  ...boundedClarification,
+  request_id: "req-release-regions",
+  question: "Which regions ship in this rollout?",
+  choices: [
+    "us-east",
+    "us-west",
+    "eu-west",
+    "eu-central",
+    "ap-south",
+    "ap-east",
+    "sa-east",
+    "af-south",
+  ],
+  multiple: true,
+  choices_only: true,
+  truncated_choices: 3,
+};
 
 const meta: Meta<typeof ClarificationDock> = {
   title: "systems/session/components/ClarificationDock",
@@ -100,6 +141,15 @@ export const BoundedChoices: Story = {
 
 export const FreeTextWithChoices: Story = { args: { clarification: freeTextWithChoices } };
 export const ChoicesOnly: Story = { args: { clarification: choicesOnly } };
+
+/** Multi-select marks choices and confirms explicitly; nothing is sent on click. */
+export const Multiple: Story = { args: { clarification: multipleClarification } };
+
+/** Multi-select with the optional free-text companion. */
+export const MultipleWithText: Story = { args: { clarification: multipleWithTextClarification } };
+
+/** The provider asked for more choices than the cap allows; the excess is explained. */
+export const Truncated: Story = { args: { clarification: truncatedClarification } };
 
 export const FreeText: Story = {
   args: { clarification: freeTextClarification },

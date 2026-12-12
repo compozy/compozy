@@ -10631,6 +10631,7 @@ export interface components {
     };
     ClarificationAnswerRequest: {
       choice_index?: number | null;
+      choice_indices?: number[];
       text?: string;
     };
     ClarificationPendingPayload: {
@@ -10641,15 +10642,18 @@ export interface components {
       choices_only: boolean;
       /** Format: date-time */
       deadline: string | null;
+      multiple: boolean;
       question: string;
       request_id: string;
       session_id: string;
+      truncated_choices: number;
     };
     ClarificationsResponse: {
       clarifications: components["schemas"]["ClarificationPendingPayload"][];
     };
     ClarifyAnswer: {
       choice: number | null;
+      choice_indices: number[];
       fallback: boolean;
       text: string;
     };

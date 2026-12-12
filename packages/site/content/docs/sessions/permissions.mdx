@@ -467,14 +467,21 @@ pending clarification.
 Questions from an ACP provider, including Antigravity interaction questions, follow the same
 clarification timeout. Canceling the active turn clears its pending provider question.
 
-The question may offer up to four unique choices and, when the provider permits it, accept free
-text. In the Web dock, select “Something else…” to enter a custom answer. A choices-only question
-accepts only a listed choice; the pending response reports this as `choices_only`. The HTTP/UDS
-wire uses a zero-based `choice_index`; the CLI presents one-based choice numbers:
+The question may offer up to eight unique choices. A multiple question asks for a set:
+in the Web dock, mark the choices with `aria-pressed` and confirm with "Send answer"; the
+provider receives the marked values in the order it declared them. When the provider offers
+more than eight options, the dock renders the first eight and the pending response reports the
+drop as `truncated_choices`. When the provider permits it, a question also accepts free text;
+select "Something else…" to enter a custom answer. A choices-only question accepts only listed
+choices; the pending response reports this as `choices_only`, and a multiple question reports
+its mode as `multiple`. The HTTP/UDS wire uses a zero-based `choice_index` for a single choice
+and a non-empty `choice_indices` set for a multiple question; the CLI presents one-based choice
+numbers:
 
 ```bash
 compozy session clarify pending <session-id> -o json
 compozy session clarify answer <session-id> <request-id> --choice 1 -o json
+compozy session clarify answer <session-id> <request-id> --choices 1,3,5 -o json
 compozy session clarify answer <session-id> <request-id> --text "Use staging" -o json
 ```
 

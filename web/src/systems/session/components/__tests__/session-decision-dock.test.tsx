@@ -72,6 +72,8 @@ function clarification(overrides: Partial<ClarificationPending> = {}): Clarifica
     question: "Where should the marker stories live?",
     choices: ["packages/ui (shared primitive)", "web/src/systems/session"],
     choices_only: true,
+    multiple: false,
+    truncated_choices: 0,
     asked_at: "2026-07-19T20:00:00Z",
     deadline: "2026-07-19T20:05:00Z",
     ...overrides,
@@ -722,6 +724,158 @@ describe("SessionDecisionDock", () => {
         "local"
       )
     );
+  });
+
+  it("Should mark and unmark a multi-select choice without submitting", async () => {
+    const user = userEvent.setup();
+    renderDock({
+      clarifications: [
+        clarification({
+          multiple: true,
+          choices: ["Lint", "Unit", "E2E", "Docs"],
+        }),
+      ],
+    });
+
+    const choices = await screen.findAllByTestId("clarification-dock-choice");
+    await user.click(choices[1]);
+    expect(choices[1]).toHaveAttribute("aria-pressed", "true");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+
+    await user.click(choices[1]);
+    expect(choices[1]).toHaveAttribute("aria-pressed", "false");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
+  it("Should submit the marked set in the order it was marked", async () => {
+    const user = userEvent.setup();
+    renderDock({
+      clarifications: [
+        clarification({
+          multiple: true,
+          choices: ["Lint", "Unit", "E2E"],
+        }),
+      ],
+    });
+
+    const submit = await screen.findByTestId("clarification-dock-submit");
+    expect(submit).toBeDisabled();
+    const choices = screen.getAllByTestId("clarification-dock-choice");
+    await user.click(choices[2]);
+    await user.click(choices[0]);
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        SESSION_ID,
+        "clarify-1",
+        { choice_indices: [2, 0] },
+        undefined,
+        "local"
+      )
+    );
+  });
+
+  it("Should toggle a multi-select choice on a digit and not submit", async () => {
+    renderDock({
+      clarifications: [clarification({ multiple: true, choices: ["Lint", "Unit", "E2E"] })],
+    });
+
+    const choices = await screen.findAllByTestId("clarification-dock-choice");
+    fireEvent.keyDown(document.body, { key: "2" });
+    await waitFor(() => expect(choices[1]).toHaveAttribute("aria-pressed", "true"));
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+  });
+
+  it("Should warn when the provider offered more choices than the cap", async () => {
+    renderDock({
+      clarifications: [
+        clarification({
+          multiple: true,
+          choices: ["One", "Two", "Three", "Four"],
+          truncated_choices: 3,
+        }),
+      ],
+    });
+
+    const warning = await screen.findByTestId("clarification-dock-truncated");
+    expect(warning).toHaveTextContent("3 more options weren’t shown.");
+    expect(screen.getByTestId("clarification-dock-question")).toHaveAttribute(
+      "aria-describedby",
+      warning.id
+    );
+  });
+
+  it("Should send marked choices together with optional free text", async () => {
+    const user = userEvent.setup();
+    renderDock({
+      clarifications: [
+        clarification({
+          multiple: true,
+          choices_only: false,
+          choices: ["Lint", "Unit", "E2E"],
+        }),
+      ],
+    });
+
+    const input = await screen.findByTestId("clarification-dock-text-input");
+    await user.click(screen.getAllByTestId("clarification-dock-choice")[1]);
+    await user.type(input, "and docs");
+    await user.click(screen.getByTestId("clarification-dock-submit"));
+
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        SESSION_ID,
+        "clarify-1",
+        { choice_indices: [1], text: "and docs" },
+        undefined,
+        "local"
+      )
+    );
+  });
+
+  it("Should send a custom-only answer without marking a choice when free text is allowed", async () => {
+    const user = userEvent.setup();
+    renderDock({
+      clarifications: [
+        clarification({
+          multiple: true,
+          choices_only: false,
+          choices: ["Lint", "Unit", "E2E"],
+        }),
+      ],
+    });
+
+    const submit = await screen.findByTestId("clarification-dock-submit");
+    expect(submit).toBeDisabled();
+    await user.type(await screen.findByTestId("clarification-dock-text-input"), "none of them");
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+
+    await waitFor(() =>
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        WORKSPACE_ID,
+        SESSION_ID,
+        "clarify-1",
+        { text: "none of them" },
+        undefined,
+        "local"
+      )
+    );
+  });
+
+  it("Should not offer free text on a choices-only multi-select question", async () => {
+    renderDock({
+      clarifications: [
+        clarification({ multiple: true, choices_only: true, choices: ["Lint", "Unit"] }),
+      ],
+    });
+
+    await screen.findByTestId("clarification-dock");
+    expect(screen.queryByTestId("clarification-dock-text-input")).not.toBeInTheDocument();
   });
 
   it("Should prioritize a pending permission over pending clarifications", async () => {

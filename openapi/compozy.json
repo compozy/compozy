@@ -6032,6 +6032,12 @@
             "nullable": true,
             "type": "integer"
           },
+          "choice_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "text": {
             "type": "string"
           }
@@ -6061,6 +6067,9 @@
             "nullable": true,
             "type": "string"
           },
+          "multiple": {
+            "type": "boolean"
+          },
           "question": {
             "type": "string"
           },
@@ -6069,6 +6078,9 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "truncated_choices": {
+            "type": "integer"
           }
         },
         "required": [
@@ -6076,9 +6088,11 @@
           "asked_at",
           "choices_only",
           "deadline",
+          "multiple",
           "question",
           "request_id",
-          "session_id"
+          "session_id",
+          "truncated_choices"
         ],
         "type": "object"
       },
@@ -6102,6 +6116,12 @@
             "nullable": true,
             "type": "integer"
           },
+          "choice_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "fallback": {
             "type": "boolean"
           },
@@ -6111,6 +6131,7 @@
         },
         "required": [
           "choice",
+          "choice_indices",
           "fallback",
           "text"
         ],

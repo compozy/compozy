@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -9,9 +10,10 @@ import (
 )
 
 const (
-	sessionClarifyCommandUse = "clarify"
-	sessionClarifyChoiceFlag = "choice"
-	sessionClarifyTextFlag   = "text"
+	sessionClarifyCommandUse  = "clarify"
+	sessionClarifyChoiceFlag  = "choice"
+	sessionClarifyChoicesFlag = "choices"
+	sessionClarifyTextFlag    = "text"
 )
 
 func newSessionClarifyCommand(deps commandDeps) *cobra.Command {
@@ -46,8 +48,9 @@ func newSessionClarifyPendingCommand(deps commandDeps) *cobra.Command {
 
 func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 	var (
-		choice int
-		text   string
+		choice  int
+		choices string
+		text    string
 	)
 	cmd := &cobra.Command{
 		Use:   "answer <session-id> <request-id>",
@@ -56,10 +59,13 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 		Example: `  # Answer with the first offered choice
   compozy session clarify answer sess_123 req_123 --choice 1
 
+  # Answer a multiple question with a set of choices
+  compozy session clarify answer sess_123 req_123 --choices 1,3,5
+
   # Answer a free-text question
   compozy session clarify answer sess_123 req_123 --text "Use the staging workspace"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			request, err := sessionClarificationAnswerRequest(cmd, choice, text)
+			request, err := sessionClarificationAnswerRequest(cmd, choice, choices, text)
 			if err != nil {
 				return err
 			}
@@ -80,6 +86,12 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVar(&choice, sessionClarifyChoiceFlag, 0, "One-based choice number")
+	cmd.Flags().StringVar(
+		&choices,
+		sessionClarifyChoicesFlag,
+		"",
+		"Comma-separated one-based choice numbers for a multiple question",
+	)
 	cmd.Flags().StringVar(&text, sessionClarifyTextFlag, "", "Free-text answer")
 	return cmd
 }
@@ -87,12 +99,22 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 func sessionClarificationAnswerRequest(
 	cmd *cobra.Command,
 	choice int,
+	choices string,
 	text string,
 ) (ClarificationAnswerRequest, error) {
 	hasChoice := cmd.Flags().Changed(sessionClarifyChoiceFlag)
+	hasChoices := cmd.Flags().Changed(sessionClarifyChoicesFlag)
 	hasText := cmd.Flags().Changed(sessionClarifyTextFlag)
-	if hasChoice == hasText {
-		return ClarificationAnswerRequest{}, errors.New("cli: exactly one of --choice or --text is required")
+	shapes := 0
+	for _, present := range []bool{hasChoice, hasChoices, hasText} {
+		if present {
+			shapes++
+		}
+	}
+	if shapes != 1 {
+		return ClarificationAnswerRequest{}, errors.New(
+			"cli: exactly one of --choice, --choices or --text is required",
+		)
 	}
 	if hasChoice {
 		if choice < 1 {
@@ -101,11 +123,46 @@ func sessionClarificationAnswerRequest(
 		wireChoice := choice - 1
 		return ClarificationAnswerRequest{ChoiceIndex: &wireChoice}, nil
 	}
+	if hasChoices {
+		indices, err := parseClarifyChoiceSet(choices)
+		if err != nil {
+			return ClarificationAnswerRequest{}, err
+		}
+		return ClarificationAnswerRequest{ChoiceIndices: indices}, nil
+	}
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return ClarificationAnswerRequest{}, errors.New("cli: --text cannot be blank")
 	}
 	return ClarificationAnswerRequest{Text: text}, nil
+}
+
+// parseClarifyChoiceSet converts a comma-separated list of one-based choice
+// numbers to the zero-based indices the API accepts.
+func parseClarifyChoiceSet(raw string) ([]int, error) {
+	parts := strings.Split(raw, ",")
+	indices := make([]int, 0, len(parts))
+	seen := make(map[int]struct{}, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return nil, errors.New("cli: --choices must be a comma-separated list of numbers")
+		}
+		choice, err := strconv.Atoi(part)
+		if err != nil {
+			return nil, fmt.Errorf("cli: --choices values must be numbers: %q", part)
+		}
+		if choice < 1 {
+			return nil, errors.New("cli: --choices values are one-based and must be at least 1")
+		}
+		index := choice - 1
+		if _, duplicate := seen[index]; duplicate {
+			return nil, fmt.Errorf("cli: --choices repeats %d", choice)
+		}
+		seen[index] = struct{}{}
+		indices = append(indices, index)
+	}
+	return indices, nil
 }
 
 func sessionClarificationsBundle(response ClarificationsRecord) outputBundle {
@@ -157,6 +214,7 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 					cliOutcomeKey,
 					sessionRequestIDKey,
 					"choice",
+					sessionClarifyChoicesFlag,
 					sessionClarifyTextFlag,
 					"resolved_answer",
 					"fallback",
@@ -165,6 +223,7 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 					answer.Outcome,
 					answer.RequestID,
 					clarificationWireChoice(answer),
+					clarificationWireChoices(answer),
 					answer.Text,
 					answer.ResolvedAnswer,
 					strconv.FormatBool(answer.Fallback),
@@ -175,6 +234,13 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 }
 
 func clarificationHumanChoice(answer ClarificationAnswerRecord) string {
+	if len(answer.ChoiceIndices) > 0 {
+		values := make([]string, 0, len(answer.ChoiceIndices))
+		for _, index := range answer.ChoiceIndices {
+			values = append(values, strconv.Itoa(index+1))
+		}
+		return strings.Join(values, ", ")
+	}
 	if answer.Choice == nil {
 		return "-"
 	}
@@ -186,4 +252,15 @@ func clarificationWireChoice(answer ClarificationAnswerRecord) string {
 		return ""
 	}
 	return strconv.Itoa(*answer.Choice)
+}
+
+func clarificationWireChoices(answer ClarificationAnswerRecord) string {
+	if len(answer.ChoiceIndices) == 0 {
+		return ""
+	}
+	values := make([]string, 0, len(answer.ChoiceIndices))
+	for _, index := range answer.ChoiceIndices {
+		values = append(values, strconv.Itoa(index))
+	}
+	return strings.Join(values, ",")
 }

@@ -54,6 +54,8 @@ type clarifyHandle struct {
 	terminal     bool
 	askingScope  toolspkg.Scope
 	choicesOnly  bool
+	multiple     bool
+	truncated    int
 	timeout      time.Duration
 	// pingSeq counts keepalive attempts from 1 under completionMu.
 	pingSeq uint64
@@ -185,17 +187,21 @@ func (b *clarifyBridge) Ask(
 	handle := &clarifyHandle{
 		askingScope: normalizedScope,
 		choicesOnly: normalizedQuestion.ChoicesOnly,
+		multiple:    normalizedQuestion.Multiple,
+		truncated:   normalizedQuestion.TruncatedChoices,
 		timeout:     policy,
 		pending: toolspkg.ClarifyPending{
-			RequestID:   strings.TrimSpace(b.newID()),
-			WorkspaceID: normalizedScope.WorkspaceID,
-			SessionID:   normalizedScope.SessionID,
-			AgentName:   normalizedScope.AgentName,
-			Question:    normalizedQuestion.Question,
-			Choices:     append([]string(nil), normalizedQuestion.Choices...),
-			ChoicesOnly: normalizedQuestion.ChoicesOnly,
-			AskedAt:     now,
-			Deadline:    deadline,
+			RequestID:        strings.TrimSpace(b.newID()),
+			WorkspaceID:      normalizedScope.WorkspaceID,
+			SessionID:        normalizedScope.SessionID,
+			AgentName:        normalizedScope.AgentName,
+			Question:         normalizedQuestion.Question,
+			Choices:          append([]string(nil), normalizedQuestion.Choices...),
+			ChoicesOnly:      normalizedQuestion.ChoicesOnly,
+			Multiple:         normalizedQuestion.Multiple,
+			TruncatedChoices: normalizedQuestion.TruncatedChoices,
+			AskedAt:          now,
+			Deadline:         deadline,
 		},
 		result:    make(chan clarifyResult, 1),
 		published: make(chan struct{}),
@@ -252,7 +258,7 @@ func (b *clarifyBridge) awaitClarifyResolution(
 		case result := <-handle.result:
 			return result.answer, result.err
 		case <-timerC:
-			fallback := toolspkg.ClarifyAnswer{Fallback: true}
+			fallback := toolspkg.ClarifyAnswer{Fallback: true, ChoiceIndices: []int{}}
 			b.completeAutomatic(handle, toolspkg.ClarifyStatusTimedOut, fallback, nil)
 		case <-ctx.Done():
 			b.completeAutomatic(
@@ -388,9 +394,11 @@ func (b *clarifyBridge) Answer(
 		return b.resolveOrphaned(ctx, normalized, target, request)
 	}
 	question := toolspkg.ClarifyQuestion{
-		Question:    handle.pending.Question,
-		Choices:     append([]string(nil), handle.pending.Choices...),
-		ChoicesOnly: handle.choicesOnly,
+		Question:         handle.pending.Question,
+		Choices:          append([]string(nil), handle.pending.Choices...),
+		ChoicesOnly:      handle.choicesOnly,
+		Multiple:         handle.multiple,
+		TruncatedChoices: handle.truncated,
 	}
 	handle.completionMu.Unlock()
 	answer, err := request.Normalize(question)

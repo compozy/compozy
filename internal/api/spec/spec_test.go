@@ -1383,7 +1383,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				request := jsonRequestSchema(t, answer)
 				assertNotRequired(t, request, "workspace_id", "agent_name", "fallback")
 				response := jsonResponseSchema(t, answer, 200)
-				assertRequired(t, response, "choice", "text", "fallback")
+				assertRequired(t, response, "choice", "choice_indices", "text", "fallback")
 				assertResponseStatus(t, answer, 400)
 				assertResponseStatus(t, answer, 404)
 				assertResponseStatus(t, answer, 409)
@@ -2981,10 +2981,58 @@ func addClarifyChoicesOnlyField(t *testing.T, baseline map[string]any) {
 		t.Fatal("choices_only already exists in the historical clarification baseline")
 	}
 	properties["choices_only"] = map[string]any{"type": "boolean"}
+	properties["multiple"] = map[string]any{"type": "boolean"}
+	properties["truncated_choices"] = map[string]any{"type": "integer"}
 	required, _ := node["required"].([]any)
-	required = append(required, "choices_only")
+	required = append(required, "choices_only", "multiple", "truncated_choices")
 	slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 	node["required"] = required
+
+	answerRequest := nodeAt(t,
+		baseline,
+		"paths", "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer",
+		"post", "requestBody", "content", "application/json", "schema",
+	)
+	answerProperties, ok := answerRequest["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("approved choice_indices addition: answer request has no properties")
+	}
+	answerProperties["choice_indices"] = map[string]any{
+		"type":  "array",
+		"items": map[string]any{"type": "integer"},
+	}
+
+	answerResponse := nodeAt(t,
+		baseline,
+		"paths", "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer",
+		"post", "responses", "200", "content", "application/json", "schema",
+	)
+	answerResponseProperties, ok := answerResponse["properties"].(map[string]any)
+	if !ok {
+		t.Fatal("approved choice_indices addition: answer response has no properties")
+	}
+	answerResponseProperties["choice_indices"] = map[string]any{
+		"type":  "array",
+		"items": map[string]any{"type": "integer"},
+	}
+	answerRequired, _ := answerResponse["required"].([]any)
+	answerRequired = append(answerRequired, "choice_indices")
+	slices.SortFunc(answerRequired, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+	answerResponse["required"] = answerRequired
+}
+
+// nodeAt walks nested object keys and fails the test when a key is missing.
+func nodeAt(t *testing.T, root map[string]any, keys ...string) map[string]any {
+	t.Helper()
+	node := root
+	for _, key := range keys {
+		next, ok := node[key].(map[string]any)
+		if !ok {
+			t.Fatalf("approved schema addition: missing object %q", key)
+		}
+		node = next
+	}
+	return node
 }
 
 func addBoundarySteerDelivery(value any) int {

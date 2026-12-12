@@ -551,9 +551,11 @@ const QUESTION: ClarificationPending = {
   choices: ["Keep the column", "Drop the column"],
   choices_only: true,
   deadline: null,
+  multiple: false,
   question: "Which schema?",
   request_id: "clar-1",
   session_id: "sess-api",
+  truncated_choices: 0,
 };
 
 function attentionBlock(): PanelBlock {
