@@ -213,6 +213,19 @@ footer a {
   font-size: 0.8125rem;
 }
 
+@media (width < 64rem) and (max-height: 32rem) {
+  .art {
+    height: 3.5rem;
+    padding-block: 1rem;
+  }
+  .content {
+    padding-block: 0.75rem;
+  }
+  .panel {
+    gap: 0.625rem;
+  }
+}
+
 @media (min-width: 64rem) {
   .stage {
     flex-direction: row-reverse;

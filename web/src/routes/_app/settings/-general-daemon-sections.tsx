@@ -158,10 +158,12 @@ export function TimezoneSection({
         data-testid="settings-page-general-timezone-row"
         description={
           <>
-            {timezone
-              ? "Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
-              : copy.unset(fallback.zone)}{" "}
-            Applies after CompozyOS restarts.
+            <span>
+              {timezone
+                ? "Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
+                : copy.unset(fallback.zone)}
+            </span>{" "}
+            <span>Applies after CompozyOS restarts.</span>
           </>
         }
         label="Your time zone"

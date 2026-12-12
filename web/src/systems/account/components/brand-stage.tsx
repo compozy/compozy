@@ -87,7 +87,7 @@ export function BrandStage({
     >
       <aside
         aria-hidden="true"
-        className="dark relative m-2 flex h-[min(9rem,22dvh)] shrink-0 flex-col justify-between overflow-hidden rounded-xl bg-black p-5 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] sm:m-3 sm:h-[min(11rem,22dvh)] lg:h-auto lg:w-[42%] lg:max-w-[640px] lg:p-10"
+        className="dark relative m-2 flex h-[min(9rem,22dvh)] shrink-0 flex-col justify-between overflow-hidden rounded-xl bg-black p-5 shadow-[0_0_0_1px_rgba(255,255,255,0.06)] sm:m-3 sm:h-[min(11rem,22dvh)] lg:h-auto lg:w-[42%] lg:max-w-[640px] lg:p-10 max-lg:[@media(max-height:32rem)]:h-14 max-lg:[@media(max-height:32rem)]:py-4"
         data-slot="brand-stage-panel"
       >
         <img
@@ -123,7 +123,7 @@ export function BrandStage({
 
       <div
         className={cn(
-          "relative flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-10",
+          "relative flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain px-4 py-5 sm:px-8 sm:py-10 [@media(max-height:32rem)]:py-3",
           contentClassName
         )}
         data-slot="brand-stage-content"
