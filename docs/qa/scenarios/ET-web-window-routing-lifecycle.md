@@ -53,6 +53,13 @@ same terminal by ID in the same window without specifying a project. When the te
 reappears, release the focus reply. Let the daemon restore the project binding and delay
 that reply. Target this browser with each remote focus command.
 
+- In a development browser with React Strict Mode, keep the terminal in the cached catalog
+  so the mount effect requests its project binding twice. Hold the first response. The
+  browser must send only one binding command. Focus Settings remotely and
+  release the reply. Settings must replace Terminal without another focus event. Forward
+  must still reach the original Settings entry. Repeat with a rejected binding and no focus
+  change. The Terminal entry and its Forward destination must both survive. The coordinator
+  suite drives the repeated binding directly. Live walks remain pending.
 - Focus Settings remotely, use Forward to reach the already focused Settings window, then
   focus Vault remotely. The URL must stay on Settings until the binding reply arrives,
   then show Vault without another focus event. Back must reach the same Terminal with

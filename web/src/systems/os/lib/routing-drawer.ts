@@ -8,11 +8,16 @@ interface DrawerRequest {
   instanceKey: OsWindow["instanceKey"];
   route: OsWindowRoute;
   completion: Promise<boolean>;
+  ownsEntry: () => boolean;
 }
 
 /** Keep the latest requested drawer separate from the daemon's visible projection. */
 export class DrawerNavigation {
   private readonly pending = new Map<string, DrawerRequest>();
+
+  abandon(): void {
+    this.pending.clear();
+  }
 
   requestFor(win: OsWindow): DrawerRequest | undefined {
     const request = this.pending.get(win.id);
@@ -22,11 +27,10 @@ export class DrawerNavigation {
       : undefined;
   }
 
-  // Do not replace the entry a queued reopen already wants to keep with the
-  // intermediate close. On refusal the coordinator reconciles the real route.
-  holdsEntry(win: OsWindow, route: OsWindowRoute | null): boolean {
-    const pending = this.requestFor(win);
-    return pending !== undefined && sameOsWindowRoute(pending.route, route);
+  // A queued reopen or a close behind a card switch can expose an intermediate
+  // route. Keep the original entry only while this gesture still owns it.
+  holdsEntry(win: OsWindow): boolean {
+    return this.requestFor(win)?.ownsEntry() ?? false;
   }
 
   changes(win: OsWindow, route: OsWindowRoute): boolean {
@@ -43,11 +47,17 @@ export class DrawerNavigation {
     manager: RoutingManager,
     win: OsWindow,
     route: OsWindowRoute,
+    ownsEntry: () => boolean,
     commit: () => void
   ): Promise<boolean> {
     const outcome = manager.navigateWindow(win.id, route, "replace", "confirmed");
     if (!outcome.accepted) return false;
-    const request = { instanceKey: win.instanceKey, route, completion: outcome.completion };
+    const request = {
+      instanceKey: win.instanceKey,
+      route,
+      completion: outcome.completion,
+      ownsEntry,
+    };
     this.pending.set(win.id, request);
 
     // A reopen queued behind a close initially sees the old open drawer.
@@ -64,7 +74,7 @@ export class DrawerNavigation {
       }
       if (!changed) return;
       this.pending.delete(win.id);
-      commit();
+      if (ownsEntry()) commit();
     };
     const unsubscribe = manager.subscribe(observe);
     try {

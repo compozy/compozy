@@ -39,6 +39,14 @@ parent with a running child, open a session window and switch it to Kanban (1600
    back into it before confirmation, without entering another pane. Once the drawer opens,
    Back closes it in one step and Forward reopens it. Repeat with a real focus change or Back
    while confirmation is pending. A late response must preserve the newer navigation.
+   Leave card A open on a wide board. Visit Vault and focus that board again so Vault is the
+   previous entry. Choose card B, which has no other window. Delay the response and the
+   matching event for the switch. Once the drawer shows B, choose B
+   again. The browser sends one `window.navigate` with B's instance key. Release the response
+   and event. Back must reach A in one step and Forward must reach B in one step.
+   Repeat the setup with a fresh card, pressing Back before the response. Vault must keep focus
+   and its URL after the response, and Forward must return to A. In another pass, close the
+   drawer while the switch is pending. Once both commands settle, Back must still reach A.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.
@@ -56,7 +64,8 @@ focus return, empty-board click and unsent-input guard, Previous/Next and the sh
 delete focus landing, Open full session), `resizable-drawer.test.tsx` (container breakpoint, custom
 head, resolved return focus, keyboard resize), `use-session-window-sidebar.test.tsx` (card opens the
 drawer, owned-elsewhere session focuses its window in List, in-drawer navigation keeps the drawer, no
-rail reads), `use-session-sidebar-state.test.ts` (per-window drawer width), `use-session-live-tail.test.tsx`
+rail reads), `routing-coordinator.test.ts` (repeated card selection, queued close and Back during
+a switch), `use-session-sidebar-state.test.ts` (per-window drawer width), `use-session-live-tail.test.tsx`
 (catalog reread only outside the drawer), `use-session-topbar-slot.test.tsx` (drawer head drops rail
 and view toggles), `session-deeplink-search.test.ts` (`drawer=open` survives the route), E2E-005
 (`web/e2e/__tests__/sessions-board.spec.ts`).

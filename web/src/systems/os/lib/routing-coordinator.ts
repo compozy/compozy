@@ -17,6 +17,7 @@ import { KeyboardFocusHandoff } from "./keyboard-focus-handoff";
 import { CanonicalCandidate, focusedRouteOrDesktop } from "./routing-route-decision";
 import { DrawerNavigation } from "./routing-drawer";
 import { RoutingEntryLedger } from "./routing-entry-ledger";
+import { OptimisticRetargets, type WindowRetarget } from "./routing-retarget";
 import { RouteReconciler } from "./routing-route-reconciler";
 import { WindowActivations } from "./routing-window-activation";
 import { sameOsWindowRoute } from "./window-manager-route";
@@ -49,6 +50,7 @@ export class RoutingCoordinator {
   private deferredReport: { entry: string | null; intent: number } | null = null;
   private readonly activations = new WindowActivations();
   private readonly drawers = new DrawerNavigation();
+  private readonly retargets = new OptimisticRetargets();
   /**
    * Keyboard handoffs for the focus changes this client asks for itself (#1655); the pane hosts
    * take them. Foreign focus (client views, snapshots) never requests one.
@@ -181,7 +183,7 @@ export class RoutingCoordinator {
     if (state.client === null) return;
     const focused = state.focusedId !== null ? state.windows[state.focusedId] : null;
     if (state.focusedId !== null && !focused) return;
-    if (focused && this.drawers.holdsEntry(focused, this.currentRoute)) return;
+    if (focused && this.drawers.holdsEntry(focused)) return;
     const route = focused?.route ?? { pathname: "/", search: {} };
     if (sameOsWindowRoute(this.currentRoute, route)) return;
     this.replaceRoute(route);
@@ -369,69 +371,58 @@ export class RoutingCoordinator {
   }
 
   /** Activate the target's existing window or re-key this one. Each switch owns one entry. */
-  async userRetarget(
-    windowId: string,
-    target: { app: OsOpenTarget["app"]; instanceKey: string; route: OsWindowRoute }
-  ): Promise<boolean> {
+  async userRetarget(windowId: string, target: WindowRetarget): Promise<boolean> {
     const state = this.manager.getState();
     const win = state.windows[windowId];
     if (!win) return false;
-    const searchOnly =
-      win.instanceKey === target.instanceKey && win.route.pathname === target.route.pathname;
-    if (!searchOnly) requestActivatedComposer(target.app, target.instanceKey);
+    const { app, instanceKey, route } = target;
+    const searchOnly = win.instanceKey === instanceKey && win.route.pathname === route.pathname;
+    if (!searchOnly) requestActivatedComposer(app, instanceKey);
     const existing = mruWindowInstance(state.windows, state.client?.focusOrder ?? [], target);
     const sameWindow = existing?.id === windowId;
     const localSearch = sameWindow && searchOnly;
     const pending = localSearch ? this.drawers.requestFor(win) : undefined;
-    if (pending && sameOsWindowRoute(pending.route, target.route)) return pending.completion;
+    if (pending && sameOsWindowRoute(pending.route, route)) return pending.completion;
+    const matched =
+      !pending && existing && sameOsWindowRoute(existing.route, route) ? existing : null;
+    if (matched && sameWindow) return this.retargets.repeat(win) ?? true;
     const retargetToken = ++this.nextUserRetargetToken;
-    if (!pending && existing && sameOsWindowRoute(existing.route, target.route)) {
-      return sameWindow || this.userActivateWindow(existing.id);
-    }
+    if (matched) return this.userActivateWindow(matched.id);
     const intent = this.nextUserIntentToken;
     const entry = this.entries.currentKey;
-    const focusedSearch = localSearch && state.focusedId === windowId;
-    if (focusedSearch && this.drawers.changes(win, target.route)) {
-      const applied = await this.drawers.navigate(this.manager, win, target.route, () => {
-        if (retargetToken !== this.nextUserRetargetToken || intent !== this.nextUserIntentToken)
-          return;
-        if (this.entries.currentKey !== entry || this.heldRoute || this.phase !== "ready") return;
-        if (!sameOsWindowRoute(this.currentRoute, target.route)) this.pushRoute(target.route);
-      });
-      if (!applied && retargetToken === this.nextUserRetargetToken) this.reportAuthoritativeState();
+    const ownsEntry = () =>
+      retargetToken === this.nextUserRetargetToken &&
+      intent === this.nextUserIntentToken &&
+      entry === this.entries.currentKey &&
+      !this.entries.awaitingTraversalMatch &&
+      !this.heldRoute &&
+      this.phase === "ready";
+    const commit = (switchedWindow = false) => {
+      if (!switchedWindow && sameOsWindowRoute(this.currentRoute, route)) return false;
+      this.pushRoute(route);
+      return true;
+    };
+    if (localSearch && state.focusedId === windowId && this.drawers.changes(win, route)) {
+      const applied = await this.drawers.navigate(this.manager, win, route, ownsEntry, commit);
+      if (!applied && ownsEntry() && !this.activations.settling) this.reportAuthoritativeState();
       return applied;
     }
-    const outcome = !existing
-      ? this.manager.retargetWindow(windowId, target.instanceKey, target.route)
-      : sameWindow
-        ? this.manager.navigateWindow(windowId, target.route)
-        : this.manager.openOrFocus(target);
 
-    // An optimistic search can fail. Keep the previous entry and Forward until it settles.
-    const start =
-      focusedSearch && outcome.accepted ? this.activations.begin(state, windowId, intent) : null;
-    const applied = start
-      ? await outcome.completion.finally(() => this.activations.finish(start))
-      : await outcome.completion;
-    if (retargetToken !== this.nextUserRetargetToken) return applied;
-    if (start && !this.activations.isLive(start)) return applied;
-    if (start && entry !== this.entries.currentKey) {
-      // An already-focused traversal sends no command to replay a later focus report.
+    // Both a search and an instance switch publish synchronously. Protect the entry first.
+    const start = this.activations.begin(state, existing?.id ?? windowId, intent);
+    const finish = (applied: boolean | undefined, landed: string) => {
+      if (!this.activations.finish(start)) return;
+      const current = ownsEntry() && applied !== undefined;
+      const focused = current && applied && this.manager.getState().focusedId === landed;
+      if (focused && commit(start.startedOn !== landed)) return;
+      // Do not manufacture a report from another command's optimistic projection.
+      if (this.activations.settling) return;
       const report = this.deferredReport;
-      if (
-        !this.activations.settling &&
-        report?.intent === this.nextUserIntentToken &&
-        this.entries.isCurrent(report.entry)
-      ) {
-        this.reportAuthoritativeState();
-      }
-      return applied;
-    }
-    const current = intent === this.nextUserIntentToken && !this.heldRoute;
-    if (applied && (!start || (current && this.manager.getState().focusedId === windowId))) {
-      this.pushRoute(target.route);
-    } else if (start) this.reportAuthoritativeState();
-    return applied;
+      const relevant =
+        report?.intent === this.nextUserIntentToken && report.entry === this.entries.currentKey;
+      if ((current && !focused) || relevant) this.reportAuthoritativeState();
+    };
+    return this.retargets.navigate(this.manager, windowId, existing, target, finish);
   }
 
   /** Drop `sessionId`'s instance, unless the window moved on; the frame stays on the empty route. */
@@ -468,6 +459,10 @@ export class RoutingCoordinator {
     if (this.phase === "hydrating" && this.cycle === "workspace-switch") return;
     this.reconciler.invalidate();
     this.activations.abandon();
+    this.nextUserRetargetToken += 1;
+    this.retargets.abandon();
+    this.drawers.abandon();
+    this.deferredReport = null;
     this.phase = "hydrating";
     this.cycle = "workspace-switch";
   }
