@@ -392,6 +392,31 @@ func TestRedactingHandler(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve standard text formatting for opaque fields after rebinding", func(t *testing.T) {
+		t.Parallel()
+		const path = "runtime-opaque-text-rebind"
+		value := struct {
+			Label string
+			data  []byte
+		}{Label: "bound", data: []byte{1, 2}}
+		var got, want bytes.Buffer
+		record := slog.Record{Message: "rebound"}
+		standard := slog.New(slog.NewTextHandler(&want, nil)).With("extra", value, "path", redact.Marker)
+		if err := standard.Handler().Handle(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+
+		log := WithRedaction(slog.New(slog.NewTextHandler(&got, nil))).With("extra", value, "path", path)
+		value.data[0] = 9
+		t.Cleanup(redact.RegisterDynamicSecret(path))
+		if err := log.Handler().Handle(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		if got.String() != want.String() {
+			t.Fatalf("rebound text = %q, want standard text %q", got.String(), want.String())
+		}
+	})
+
 	t.Run("Should refresh a masked parent without reading a later mutation from a text child", func(t *testing.T) {
 		t.Parallel()
 		const original = "runtime-opaque-parent-material"

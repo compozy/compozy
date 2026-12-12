@@ -83,7 +83,7 @@ func freezeLogValue(sink slog.Handler, x any) (value slog.Value, encoded bool) {
 			}
 			frozen.text = bytes.Clone(text)
 		} else {
-			frozen.text = []byte(fmt.Sprint(x))
+			frozen.text = fmt.Appendf([]byte{}, "%+v", x)
 		}
 	default:
 		// An injected handler may attach its own semantics to concrete types.
