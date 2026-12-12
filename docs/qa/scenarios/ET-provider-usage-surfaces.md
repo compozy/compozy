@@ -258,3 +258,8 @@ operator requires CI-only verification and forbids QA daemons and real credentia
 Expand a provider with a long plan name and an unavailable provider group in a narrow Usage
 window. Confirm the expanded name, plan and status remain readable. With reduced motion set in
 the app, disclosure arrows should update without animation even when OS animations are enabled.
+
+With RTL enabled, open the Usage window and expand a provider with a spend cap. Compare the row
+cue, reset countdown, measured time and spend with the LTR view. Confirm the controls mirror
+while the values still read `88% used`, `1 min ago` and `$12.40 of $50.00` in that order. The
+DetailExpandedRtl story uses the same targets as DetailExpanded.

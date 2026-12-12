@@ -157,7 +157,8 @@ function CaptureSection({
       <SettingsFieldRow
         data-testid="settings-page-observability-enabled"
         label="Record activity"
-        help="Save every session step so you can replay it"
+        description="Saves every session step for replay."
+        help={<code className="font-mono text-mono-id wrap-anywhere">observability.enabled</code>}
         control={
           <Switch
             data-testid="settings-page-observability-enabled-switch"

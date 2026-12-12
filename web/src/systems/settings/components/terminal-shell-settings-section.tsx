@@ -45,7 +45,8 @@ export function TerminalShellSettingsSection({
           />
         }
         data-testid="settings-terminal-shell-integration-row"
-        help="Shell markers help agents distinguish individual commands in the terminal history."
+        description="Marks where each command starts and ends."
+        help="Agents use shell markers to tell commands apart in terminal history."
         helpLabel="About command boundaries"
         error={validationErrors.shell_integration}
         label="Mark command boundaries"

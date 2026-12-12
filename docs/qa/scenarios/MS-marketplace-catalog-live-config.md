@@ -16,11 +16,13 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: MS-033; ET-marketplace-kill-switch
 ---
 
-Settings → Marketplace follow-up (untested). Open the help beside Feed URL, Refresh every,
-and Timeout. Each explanation includes its matching configuration key. Close the hints and
-check that timeout fallback and duration units remain visible. Clear a duration and confirm the
-inline error is associated with that input and saving is blocked. Restore the draft and verify
-that opening help by keyboard or touch leaves all values unchanged.
+Settings → Marketplace follow-up (untested). With help closed, check that Feed URL identifies
+the extension list, Refresh every covers the catalog and its marketplaces, and Timeout explains
+the fallback to the previous list. Confirm each input announces its effect. Open each question
+mark by keyboard or touch and verify the matching configuration key. Timeout also gives a
+duration example. Clear Refresh every and reopen help. Both the scope and the inline error
+must remain visible and associated with the input. Saving stays blocked. Dismiss with Escape
+or an outside tap and confirm the draft is unchanged before restoring the original interval.
 
 Marketplace catalog task02 (2026-09-13): HTTP(S) and file roots read only v3/extensions.json and v3/marketplaces.json. Missing or malformed v3 fails without root fallback, retaining last-good data as stale when available. Configured base_url stays unchanged. Apply a live source change and confirm these rules without restarting. Final tasks09/10 own the walk; earlier evidence below is historical.
 
