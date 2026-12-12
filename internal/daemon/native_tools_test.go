@@ -7952,7 +7952,12 @@ func TestDaemonNativeTools(t *testing.T) {
 					DraftText:       "try another path",
 				}, nil
 			},
-			ClearPendingInputsFn: func(_ context.Context, id string, caller session.PromptCaller) (session.ClearPendingInputsResult, error) {
+			ClearPendingInputsFn: func(
+				_ context.Context, id string, caller session.PromptCaller, expected ...string,
+			) (session.ClearPendingInputsResult, error) {
+				if expected != nil {
+					t.Fatalf("unexpected clear precondition = %v", expected)
+				}
 				if id != "sess-1" || caller.Kind != "human" || caller.ID != "operator" {
 					t.Fatalf("native clear target/actor = %q, %#v", id, caller)
 				}

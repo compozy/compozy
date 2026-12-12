@@ -16,6 +16,12 @@ last_report: docs/qa/reports/2026-10-09-subagents-r2.md
 overlaps: RT-subagent-delegate; RT-session-spawn-wake
 ---
 
+## Recover the exact parent turn
+
+After admitting a subagent wake, let a different parent turn finish before restart. Recovery
+must use the admitted wake's turn to decide delivery. Check the parent history and durable
+child status for exactly one notification even when the wake is outside the newest page.
+
 Spec: `.compozy/tasks/subagents/_spec.md` Delivery and lifecycle rule 11 (Recover) and ADR-002.
 Automated owners: IT-011, IT-012, IT-031 (acpmock, restarted daemon over the same DB). This scenario
 is the real-lab walk.

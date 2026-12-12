@@ -2551,6 +2551,13 @@ func TestSubagentSteerCompletion(t *testing.T) {
 					if err := s.OnSteerOutcome(t.Context(), "parent", wake.WakeMessageID, false); err != nil {
 						t.Fatal(err)
 					}
+					if err := s.OnSteerOutcome(t.Context(), "parent", wake.WakeMessageID, true); err != nil {
+						t.Fatal(err)
+					}
+					if db.rows[row.ID].Delivery != store.SubagentDeliveryClaimed ||
+						db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateOpen {
+						t.Fatal("late steering callback settled the queued fallback", db.rows[row.ID])
+					}
 					if len(runtime.queues) != 1 {
 						t.Fatal(runtime.queues)
 					}
@@ -2563,6 +2570,35 @@ func TestSubagentSteerCompletion(t *testing.T) {
 // IT-031 database boundary: recovery consumes persisted tasks and stale reservations against real SQLite.
 // The runtime fixture is the I/O boundary; the port, constraints and transactions are production code.
 func TestSubagentDatabaseRecovery(t *testing.T) {
+	t.Run("Should recover a delegated admission and wake only from top-level events", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		child := createSession(t, h)
+		t.Cleanup(func() { reportSessionStop(t, h, child.ID) })
+		rt := managerSubagentRuntime{h.manager}
+		row := store.SessionSubagent{ID: "delegation", ChildSessionID: &child.ID, ParentSessionID: "parent"}
+		input := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "wake", Text: "do the work"}.
+			WithMessageID(row.ID).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindSession, SessionID: row.ParentSessionID, WorkspaceID: h.workspaceID, Hop: 1,
+		})
+		done := acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "wake"}
+		recordReplyEvent(t, h, child, input.WithProviderToolMetadata("nested", "", ""))
+		recordReplyEvent(t, h, child, done.WithProviderToolMetadata("nested", "", ""))
+		if admitted, err := rt.HasAdmission(t.Context(), row); err != nil || admitted {
+			t.Fatalf("nested admission = %t, %v", admitted, err)
+		}
+		if completed, err := rt.WakeTurnCompleted(t.Context(), child.ID, "wake"); err != nil || completed {
+			t.Fatalf("nested completion = %t, %v", completed, err)
+		}
+		recordReplyEvent(t, h, child, input)
+		recordReplyEvent(t, h, child, done)
+		if admitted, err := rt.HasAdmission(t.Context(), row); err != nil || !admitted {
+			t.Fatalf("delegated admission = %t, %v", admitted, err)
+		}
+		if completed, err := rt.WakeTurnCompleted(t.Context(), child.ID, "wake"); err != nil || !completed {
+			t.Fatalf("wake completion = %t, %v", completed, err)
+		}
+	})
 	t.Run("Should reconcile durable admissions and stale reservations", func(t *testing.T) {
 		t.Parallel()
 		h := newDeriveHarness(t)
@@ -3883,14 +3919,50 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 }
 
 func TestSubagentRecoveryIsolation(t *testing.T) {
+	t.Run("Should reconcile a completed wake while a later parent turn is active", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "earlier-turn"},
+		}
+		r.completedWakeTurns = map[string]bool{"earlier-turn": true}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.rows[row.ID]; got.Delivery != store.SubagentDeliveryDelivered || len(r.queues) != 1 {
+			t.Fatalf("recovered delivery = %+v, queues = %v", got, r.queues)
+		}
+	})
+	t.Run("Should ignore a stale recovery snapshot after the parent acknowledged the wake", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		req := subagentTestRequest()
+		row := requireSubagent(t, s, req)
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		if _, err := s.Status(t.Context(), req.Caller, row.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if got := db.rows[row.ID]; got.Delivery != store.SubagentDeliveryAcknowledged || len(r.queues) != 0 {
+			t.Fatalf("acknowledged delivery = %+v, queues = %v", got, r.queues)
+		}
+	})
 	t.Run("Should keep sent wake inputs and continue after orphan failures", func(t *testing.T) {
 		t.Parallel()
 		s, db, r := newSubagentTestService(t)
 		row := requireSubagent(t, s, subagentTestRequest())
 		settleTestChild(t, s, r, &row)
 		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
-		r.inputStatuses = map[string]string{wake.InputEntryID: store.SessionInputQueueStatusSent}
-		r.completedWakes = map[string]bool{wake.WakeMessageID: true}
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "wake-turn"},
+		}
+		r.completedWakeTurns = map[string]bool{"wake-turn": true}
 		db.orphans = []string{"bad-orphan", "another-orphan"}
 		r.errorStop = testSubagentError()
 		snap := r.snapshots["parent"]
@@ -3912,7 +3984,9 @@ func TestSubagentRecoveryIsolation(t *testing.T) {
 		if err := s.OnWakeDispatched(t.Context(), "parent", wakeID); err != nil {
 			t.Fatal(err)
 		}
-		r.inputStatuses = map[string]string{db.wakes[wakeID].InputEntryID: store.SessionInputQueueStatusSent}
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			db.wakes[wakeID].InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "interrupted"},
+		}
 		snap := r.snapshots["parent"]
 		info := *snap.Info
 		info.State, info.StopReason = StateStopped, store.StopAgentCrashed
@@ -3936,7 +4010,7 @@ func TestSubagentRecoveryIsolation(t *testing.T) {
 			if err := s.OnWakeDispatched(t.Context(), "parent", wake.WakeMessageID); err != nil {
 				t.Fatal(err)
 			}
-			r.inputStatuses = map[string]string{wake.InputEntryID: status}
+			r.wakeInputs = map[string]store.SessionInputQueueEntry{wake.InputEntryID: {Status: status}}
 			if err := s.recoverWake(t.Context(), wake); err != nil {
 				t.Fatal(err)
 			}

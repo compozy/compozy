@@ -73,7 +73,8 @@ const sessionInputPayloadSchema = `{
 	"properties":{
 		"id":{"type":"string","minLength":1},
 		"session_id":{"type":"string","minLength":1},
-		"origin":` + sessionPromptOriginSchema + `,
+		"synthetic_kind":{"type":"string"},
+  "origin":` + sessionPromptOriginSchema + `,
 		"owner_kind":{"type":"string"},
 		"owner_id":{"type":"string"},
 		"message_id":{"type":"string"},

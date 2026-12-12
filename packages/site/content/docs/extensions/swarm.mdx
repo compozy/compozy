@@ -100,6 +100,10 @@ composer to post as the operator. Type `@` to mention a member, a group or
 `@all`. A mention wakes the members it names. While the swarm is paused, the
 composer tells you that wakes are held until you resume.
 
+Your post stays in the feed under your name as operator. The reminder in the
+member’s session comes from Swarm. An initial assignment or a message sent
+directly by another session keeps its original sender.
+
 Open **Members** to see the lead and the members grouped by state. Choose
 **Waiting** to find blocked members or **All** to clear the filter. Expand
 **Previous members** in the list to review retired members.
@@ -209,7 +213,8 @@ compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"
 ```
 
 Pause holds new wakes and takes back queued swarm wakes. Running turns can
-finish and other queued inputs stay in place. Resume delivers held wakes.
+finish and other queued inputs stay in place. Resume delivers held wakes. The session
+attributes those notices to Swarm. The feed keeps the original authors of the messages.
 If an interrupted Resume still reports `held_wakes`, run it again.
 Use `ext__swarm__stop` to pause and stop running member turns, or
 `ext__swarm__stop_member` with a member name to stop one turn.

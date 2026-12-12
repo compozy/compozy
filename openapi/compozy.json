@@ -28016,6 +28016,61 @@
               "provenance"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "extension"
+                ],
+                "type": "string"
+              },
+              "provenance": {
+                "pattern": "^extension:([A-Za-z0-9][A-Za-z0-9._-]{0,127}|sha256:[a-f0-9]{64})$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "provenance"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "hop": {
+                "maximum": 0,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "operator"
+                ],
+                "type": "string"
+              },
+              "session_id": {
+                "enum": [
+                  ""
+                ],
+                "type": "string"
+              },
+              "workspace_id": {
+                "enum": [
+                  ""
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "hop",
+              "kind",
+              "session_id",
+              "workspace_id"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -34853,6 +34908,9 @@
             ],
             "type": "string"
           },
+          "synthetic_kind": {
+            "type": "string"
+          },
           "task_id": {
             "type": "string"
           },
@@ -35758,6 +35816,9 @@
               "after_turn",
               "interrupt_fallback"
             ],
+            "type": "string"
+          },
+          "synthetic_kind": {
             "type": "string"
           },
           "target_turn_id": {
@@ -115279,6 +115340,14 @@
             }
           },
           {
+            "description": "JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear.",
+            "in": "query",
+            "name": "expected_queued_ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -115297,6 +115366,16 @@
               }
             },
             "description": "Per-entry clear outcomes"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid queued IDs"
           },
           "403": {
             "content": {
@@ -115317,6 +115396,16 @@
               }
             },
             "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Queued IDs changed since confirmation"
           },
           "500": {
             "content": {

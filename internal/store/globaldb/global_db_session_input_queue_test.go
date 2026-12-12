@@ -340,6 +340,60 @@ func TestGlobalDBSessionInputQueueGeneration(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should reject a stale clear before mutating entries, traces or generation", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		sessionID := registerInputQueueSession(t, db)
+		now := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
+		for i, id := range []string{"active", "a", "b"} {
+			if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+				ID: id, SessionID: sessionID, Text: id, QueueCap: 3, Now: now.Add(time.Duration(i) * time.Second),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		now = now.Add(3 * time.Second)
+		claimed, ok, err := db.ClaimNextSessionInput(ctx, sessionID, now)
+		if err != nil || !ok || claimed.ID != "active" {
+			t.Fatalf("claim = %#v, %v, %v", claimed, ok, err)
+		}
+		before, err := db.ListPendingSessionInputs(ctx, sessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := store.SessionInputClearRequest{
+			SessionID: sessionID, TurnID: "turn", ActorKind: "human", ActorID: "operator", Now: now,
+		}
+		for _, ids := range [][]string{{}, {"a"}, {"a", "old-b"}, {"active", "a", "b"}, {"a", "b", "b"}} {
+			req.ExpectedQueuedIDs = ids
+			if _, err := db.ClearSessionInputs(ctx, req); !errors.Is(err, store.ErrSessionInputQueueChanged) {
+				t.Fatalf("clear with IDs %v = %v, want queue changed", ids, err)
+			}
+			after, err := db.ListPendingSessionInputs(ctx, sessionID)
+			if err != nil || !reflect.DeepEqual(before, after) {
+				t.Fatalf("pending inputs changed after stale clear %v = %#v, %v", ids, after, err)
+			}
+			generation, err := db.CurrentSessionInputGeneration(ctx, sessionID)
+			if err != nil || generation != 0 {
+				t.Fatalf("generation after stale clear %v = %d, %v", ids, generation, err)
+			}
+			traces, err := db.ListPendingSessionInputClearTraces(ctx, sessionID)
+			if err != nil || len(traces) != 0 {
+				t.Fatalf("traces after stale clear %v = %#v, %v", ids, traces, err)
+			}
+		}
+		req.ExpectedQueuedIDs = []string{"b", "a"}
+		result, err := db.ClearSessionInputs(ctx, req)
+		if err != nil || result.Cleared != 2 || result.Generation != 1 {
+			t.Fatalf("matching confirmation = %#v, %v", result, err)
+		}
+		pending, err := db.ListPendingSessionInputs(ctx, sessionID)
+		if err != nil || len(pending) != 1 || pending[0].ID != claimed.ID ||
+			pending[0].Status != store.SessionInputQueueStatusDispatching {
+			t.Fatalf("preserved dispatch = %#v, %v", pending, err)
+		}
+	})
 	t.Run("Should clear public inputs while preserving Goal dispatch and active outcomes", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -1310,6 +1364,37 @@ func TestGlobalDBSessionInputQueueOriginPolicy(t *testing.T) {
 		second := stage("agent-steer-2", agentOrigin("sess-a"), now.Add(2*time.Second))
 		if !slices.Equal(second.SupersededIDs, []string{"agent-steer-1"}) {
 			t.Fatalf("superseded = %v, want only the same sender's older steer", second.SupersededIDs)
+		}
+		noticeOrigin := func(name, caller string) json.RawMessage {
+			return json.RawMessage(`{"kind":"extension","provenance":"extension:` + name +
+				`","invocation_session_id":"` + caller + `","hop":1}`)
+		}
+		notice := noticeOrigin("swarm", "sess-a")
+		for i, tc := range []struct {
+			id     string
+			origin json.RawMessage
+		}{
+			{"notice", notice},
+			{"background", json.RawMessage(`{"kind":"extension","provenance":"extension:swarm"}`)},
+			{"other-caller", noticeOrigin("swarm", "sess-b")},
+			{"other-extension", noticeOrigin("other", "sess-a")},
+		} {
+			entry := stage(tc.id, tc.origin, now.Add(time.Duration(i+3)*time.Second))
+			if entry.OriginClass != store.SessionInputOriginClassSynthetic || len(entry.SupersededIDs) != 0 {
+				t.Fatalf(
+					"%s class = %q, superseded = %v, want synthetic with no replacements",
+					tc.id,
+					entry.OriginClass,
+					entry.SupersededIDs,
+				)
+			}
+		}
+		replacement := stage("new-notice", notice, now.Add(7*time.Second))
+		if !slices.Equal(replacement.SupersededIDs, []string{"notice"}) {
+			t.Fatalf(
+				"extension superseded = %v, want only its own notice from the same caller",
+				replacement.SupersededIDs,
+			)
 		}
 		human, err := db.GetSessionInputQueueEntry(ctx, sessionID, "human-steer")
 		if err != nil || human.Status != store.SessionInputQueueStatusQueued {
@@ -4001,6 +4086,62 @@ func replyHandoffFixture(
 // UT-017: queued session messages reject edit/promote and still permit cancellation.
 func TestGlobalDBSessionOriginMutation(t *testing.T) {
 	t.Parallel()
+	t.Run("Should replace explicit operator input under a new replay-safe identity", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		sessionID := registerInputQueueSession(t, db)
+		entry, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "operator", SessionID: sessionID, Text: "original", QueueCap: 2,
+			Origin: json.RawMessage(`{"kind":"operator","session_id":"","workspace_id":"","hop":0}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		edit := store.SessionInputQueueInsert{ID: "edited", MessageID: "new-message", Text: "changed", QueueCap: 2}
+		changed, created, err := db.ReplaceSessionInput(t.Context(), sessionID, entry.ID, edit)
+		if err != nil || !created || changed.MessageID != edit.MessageID || changed.Text != edit.Text ||
+			string(changed.Origin) != string(entry.Origin) {
+			t.Fatal(changed, created, err)
+		}
+		replay, created, err := db.ReplaceSessionInput(t.Context(), sessionID, entry.ID, edit)
+		if err != nil || created || replay.ID != changed.ID {
+			t.Fatal(replay, created, err)
+		}
+		edit.MessageID = "different"
+		if _, _, err := db.ReplaceSessionInput(t.Context(), sessionID, entry.ID, edit); !errors.Is(
+			err, store.ErrSessionInputMutationConflict,
+		) {
+			t.Fatalf("identity conflict = %v", err)
+		}
+	})
+	t.Run("Should protect extension notices while allowing cancellation by the producer", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		sessionID := registerInputQueueSession(t, db)
+		entry, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "notice", SessionID: sessionID, Text: "original", QueueCap: 2,
+			Origin: json.RawMessage(`{"kind":"extension","provenance":"extension:swarm"}`),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		change := store.SessionInputQueueInsert{ID: "changed", Text: "edit", TargetTurnID: "turn", QueueCap: 2}
+		if _, _, err := db.ReplaceSessionInput(t.Context(), sessionID, entry.ID, change); !errors.Is(
+			err, store.ErrSessionInputQueueEntryNotFound,
+		) {
+			t.Fatalf("extension edit = %v", err)
+		}
+		change.Text = entry.Text
+		if _, _, err := db.PromoteSessionInputToSteer(t.Context(), sessionID, entry.ID, change); !errors.Is(
+			err, store.ErrSessionInputQueueEntryNotFound,
+		) {
+			t.Fatalf("extension promotion = %v", err)
+		}
+		canceled, err := db.CancelSessionInput(t.Context(), sessionID, entry.ID, time.Now())
+		if err != nil || canceled.Status != store.SessionInputQueueStatusCanceled || canceled.Text != entry.Text {
+			t.Fatal(canceled, err)
+		}
+	})
 	t.Run("Should refuse editing and promotion but allow cancellation of agent input", func(t *testing.T) {
 		t.Parallel()
 		db := openTestGlobalDB(t)
@@ -5232,6 +5373,11 @@ func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
 		); err != nil ||
 			promoted {
 			t.Fatalf("held promotion = %v, %v", promoted, err)
+		}
+		if _, _, err := db.PromoteSessionInputToSteer(ctx, main, "held", store.SessionInputQueueInsert{
+			ID: "manual-steer", Text: "agent", TargetTurnID: "turn-live", QueueCap: 10, Now: now, HumanIngress: true,
+		}); !errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) {
+			t.Fatalf("manual promotion bypassed hold: %v", err)
 		}
 		if _, err := db.Instances().Resume(ctx, instance.ID, 10, true); err != nil {
 			t.Fatal(err)

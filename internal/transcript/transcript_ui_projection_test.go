@@ -1785,6 +1785,42 @@ func assertSessionMessageCards(t *testing.T, rows []store.SessionEvent, want ...
 // UT-013: operator inputs remain unattributed while session origins reach the UI.
 func TestPromptOriginUIProjection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve only the host attribution on a notice with the same text as an operator input", func(t *testing.T) {
+		t.Parallel()
+		event := acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "turn", Text: "[swarm test] Updates for the lead"}
+		notice := acp.ExtensionPromptOrigin("swarm")
+		notice.InvocationSessionID, notice.Hop, notice.AfterTurnOnly = "resumer", 3, true
+		for _, origin := range []*acp.PromptOriginMeta{nil, acp.ExtensionPromptOrigin("swarm"), notice} {
+			input := event.WithPromptOrigin(origin)
+			stored, err := MarshalAgentEvent(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			restored, err := UnmarshalAgentEvent(stored)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if origin == notice {
+				got := restored.PromptOrigin()
+				if !got.IsExtension() || got.Hop != 3 || strings.Contains(stored, "resumer") {
+					t.Fatalf("unexpected notice replay data = %s", stored)
+				}
+			}
+			var metadata struct {
+				Origin map[string]string `json:"origin"`
+			}
+			if err := json.Unmarshal(inputUIMessageMetadata(restored), &metadata); err != nil {
+				t.Fatal(err)
+			}
+			if origin == nil {
+				if metadata.Origin != nil {
+					t.Fatalf("operator acquired provenance: %+v", metadata)
+				}
+			} else if len(metadata.Origin) != 2 || metadata.Origin["kind"] != "extension" || metadata.Origin["provenance"] != "extension:swarm" {
+				t.Fatalf("extension attribution = %+v", metadata)
+			}
+		}
+	})
 	t.Run("Should project daemon origin while leaving operator metadata unattributed", func(t *testing.T) {
 		t.Parallel()
 		origin := &acp.PromptOriginMeta{Kind: "session", SessionID: "sess-a", WorkspaceID: "ws-a", Hop: 2}

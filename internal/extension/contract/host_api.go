@@ -93,6 +93,8 @@ type SessionsVerdictParams struct {
 
 // SessionsPromptParams submits one prompt to an existing session.
 type SessionsPromptParams struct {
+	// ExtensionNotice attributes generated content to the host-bound extension even when a tool call triggered it.
+	ExtensionNotice   bool                                       `json:"extension_notice,omitempty"`
 	WorkspaceID       string                                     `json:"workspace_id"`
 	SessionID         string                                     `json:"session_id"`
 	Message           string                                     `json:"message"`
@@ -219,8 +221,9 @@ type SessionReadResult struct {
 
 // SessionReadMessage contains visible text from a user or assistant message.
 type SessionReadMessage struct {
-	Role string `json:"role"`
-	Text string `json:"text"`
+	Origin *SessionInputOrigin `json:"origin,omitempty"`
+	Role   string              `json:"role"`
+	Text   string              `json:"text"`
 }
 
 // SessionEventsParams filters persisted session events.

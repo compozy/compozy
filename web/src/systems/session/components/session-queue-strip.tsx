@@ -5,7 +5,11 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { Button, Spinner, toast } from "@compozy/ui";
 
+import { SessionApiError } from "../adapters/session-api-errors";
 import {
+  canEditQueuedPrompt,
+  isOperatorQueuedPrompt,
+  isQueuedPromptMutable,
   operatorQueuedCount,
   type QueuedPrompt,
   type QueuedPromptEditOutcome,
@@ -35,7 +39,7 @@ export interface SessionQueueStripProps {
    */
   onSaveEdit?: (prompt: QueuedPrompt, text: string) => Promise<QueuedPromptEditOutcome>;
   /** Explicit clear-all; absent when the surface cannot offer it. Resolves once the daemon answered. */
-  onClear?: () => Promise<unknown>;
+  onClear?: (expectedQueuedIds: string[]) => Promise<unknown>;
   onRetryUnconfirmed?: (id: string) => void;
   onDiscardUnconfirmed?: (id: string) => void;
   /** Row verbs and Retry are suspended while a send or queue mutation is in flight. */
@@ -51,7 +55,7 @@ export interface SessionQueueStripProps {
 type StripMode =
   | { kind: "idle" }
   | { kind: "editing"; id: string; text: string; saving: boolean }
-  | { kind: "confirming-clear" }
+  | { kind: "confirming-clear"; ids: string[] }
   | { kind: "clearing" };
 
 const IDLE: StripMode = { kind: "idle" };
@@ -59,10 +63,14 @@ const IDLE: StripMode = { kind: "idle" };
 function SessionQueueHeader({
   count,
   full,
+  sending,
+  unconfirmed,
   onClearRequested,
 }: {
   count: number;
   full: boolean;
+  sending: number;
+  unconfirmed: number;
   onClearRequested: (() => void) | null;
 }) {
   return (
@@ -71,13 +79,21 @@ function SessionQueueHeader({
       data-full={full ? "true" : undefined}
       className="flex h-8 items-center gap-2 pr-1.5 pl-3.5 text-eyebrow text-subtle"
     >
-      <span
-        className="font-mono text-muted-foreground tabular-nums"
-        data-testid="composer-queue-count"
-      >
-        {count}
+      <span role="status" className="min-w-0 truncate">
+        {count > 0 ? (
+          <>
+            <span
+              className="font-mono text-muted-foreground tabular-nums"
+              data-testid="composer-queue-count"
+            >
+              {count}
+            </span>{" "}
+            queued
+          </>
+        ) : null}
+        {sending > 0 ? `${count ? " · " : ""}${sending} sending` : null}
+        {unconfirmed > 0 ? `${count || sending ? " · " : ""}${unconfirmed} unconfirmed` : null}
       </span>
-      queued
       {full ? (
         <>
           <span aria-hidden="true" className="text-faint">
@@ -110,11 +126,15 @@ function SessionQueueHeader({
 function SessionQueueClearConfirm({
   count,
   clearing,
+  includesOtherSources,
+  disabled,
   onConfirm,
   onKeep,
 }: {
   count: number;
   clearing: boolean;
+  includesOtherSources: boolean;
+  disabled: boolean;
   onConfirm: () => void;
   onKeep: () => void;
 }) {
@@ -135,14 +155,16 @@ function SessionQueueClearConfirm({
     >
       <Trash2 aria-hidden="true" className="size-3 shrink-0 text-subtle" />
       <span className="min-w-0 flex-1 wrap-anywhere">
-        Remove all {count} queued {count === 1 ? "follow-up" : "follow-ups"}?
+        {includesOtherSources
+          ? `Remove all ${count} queued ${count === 1 ? "item" : "items"} from every source?`
+          : `Remove all ${count} queued ${count === 1 ? "follow-up" : "follow-ups"}?`}
       </span>
       <Button
         type="button"
         variant="destructive"
         size="xs"
         onClick={onConfirm}
-        disabled={clearing}
+        disabled={clearing || disabled || count === 0}
         aria-busy={clearing ? "true" : undefined}
         data-testid="composer-queue-clear-confirm-button"
       >
@@ -200,15 +222,21 @@ function queueStripState({
 }) {
   // An edit whose row left the list (dispatched, removed elsewhere) is over.
   const editing =
-    mode.kind === "editing" && prompts.some(prompt => prompt.id === mode.id) ? mode : null;
+    mode.kind === "editing" &&
+    prompts.some(prompt => prompt.id === mode.id && canEditQueuedPrompt(prompt))
+      ? mode
+      : null;
   const clearPhase =
     mode.kind === "confirming-clear" || mode.kind === "clearing" ? mode.kind : null;
   const idle = editing === null && clearPhase === null;
-  const clearable = idle && prompts.length > 0 && onClear !== undefined;
+  // The daemon preserves dispatching rows when clearing the queue.
+  const queuedIds = prompts.filter(isQueuedPromptMutable).map(prompt => prompt.id);
+  const queuedCount = queuedIds.length;
+  const clearable = idle && !disabled && queuedCount > 0 && onClear !== undefined;
   const full = queueCap !== null && operatorQueuedCount(prompts) >= queueCap;
   const rowsSuspended = disabled || !idle;
 
-  return { editing, clearPhase, idle, clearable, full, rowsSuspended };
+  return { editing, clearPhase, idle, clearable, queuedIds, queuedCount, full, rowsSuspended };
 }
 
 /**
@@ -233,20 +261,25 @@ export function SessionQueueStrip({
 }: SessionQueueStripProps) {
   const [mode, setMode] = useState<StripMode>(IDLE);
   const reducedMotion = useReducedMotionConfig() === true;
-  // Nothing durable to show and nothing local to resolve: the strip is absent, not empty.
-  if (prompts.length === 0 && unconfirmedSends.length === 0) {
-    return null;
-  }
-  const { editing, clearPhase, idle, clearable, full, rowsSuspended } = queueStripState({
-    mode,
-    prompts,
-    queueCap,
-    onClear,
-    disabled,
-  });
+  const { editing, clearPhase, idle, clearable, queuedIds, queuedCount, full, rowsSuspended } =
+    queueStripState({
+      mode,
+      prompts,
+      queueCap,
+      onClear,
+      disabled,
+    });
+
+  // A refreshed list must never inherit confirmation for a different batch,
+  // even when the new entries have exactly the same count.
+  const staleConfirmation =
+    mode.kind === "confirming-clear" &&
+    (mode.ids.length !== queuedCount || mode.ids.some((id, index) => id !== queuedIds[index]));
+  if (staleConfirmation || (mode.kind === "editing" && !editing)) setMode(IDLE);
+  if (prompts.length === 0 && unconfirmedSends.length === 0) return null;
 
   const handleEditRequested = (prompt: QueuedPrompt) => {
-    if (!idle) return;
+    if (!idle || disabled || !canEditQueuedPrompt(prompt)) return;
     // The editor holds the annotation only; the terminal-context envelope
     // (when any) rides back unchanged on save.
     setMode({
@@ -258,24 +291,35 @@ export function SessionQueueStrip({
   };
 
   const handleSaveEdit = () => {
-    if (!editing || !onSaveEdit || editing.saving) return;
+    if (!editing || !onSaveEdit || editing.saving || disabled) return;
     const prompt = prompts.find(candidate => candidate.id === editing.id);
     if (!prompt) return;
     setMode({ ...editing, saving: true });
     onSaveEdit(prompt, editing.text).then(outcome => {
       // The editor stays open only when the request never landed.
-      setMode(outcome === "failed" ? { ...editing, saving: false } : IDLE);
+      setMode(current =>
+        current.kind === "editing" && current.id === editing.id
+          ? outcome === "failed"
+            ? { ...editing, saving: false }
+            : IDLE
+          : current
+      );
     });
   };
 
   const handleConfirmClear = () => {
-    if (!onClear) return;
+    if (!onClear || disabled || mode.kind !== "confirming-clear") return;
+    if (staleConfirmation || mode.ids.length === 0) return;
     setMode({ kind: "clearing" });
-    onClear().then(
+    onClear(mode.ids).then(
       () => setMode(IDLE),
       error => {
-        console.error("Failed to clear the queue", error);
-        toast.error("Couldn't clear the queue.");
+        if (error instanceof SessionApiError && error.code === "queue_changed") {
+          toast.warning("The queue changed. Review it before clearing again.");
+        } else {
+          console.error("Failed to clear the queue", error);
+          toast.error("Couldn't clear the queue.");
+        }
         setMode(IDLE);
       }
     );
@@ -287,20 +331,28 @@ export function SessionQueueStrip({
       data-clear-phase={clearPhase ?? undefined}
       className={cn(
         // A secondary list: the sunken inset (no border), set apart above the composer card.
-        "flex flex-col overflow-hidden rounded-lg bg-sunken pb-1",
+        "@container/queue flex flex-col overflow-hidden rounded-lg bg-sunken pb-1",
         className
       )}
     >
       {clearPhase === null ? (
         <SessionQueueHeader
-          count={prompts.length}
+          count={queuedCount}
           full={full}
-          onClearRequested={clearable ? () => setMode({ kind: "confirming-clear" }) : null}
+          sending={prompts.filter(prompt => prompt.status === "dispatching").length}
+          unconfirmed={unconfirmedSends.length}
+          onClearRequested={
+            clearable ? () => setMode({ kind: "confirming-clear", ids: queuedIds }) : null
+          }
         />
       ) : (
         <SessionQueueClearConfirm
-          count={prompts.length}
+          count={queuedCount}
           clearing={clearPhase === "clearing"}
+          includesOtherSources={prompts.some(
+            prompt => isQueuedPromptMutable(prompt) && !isOperatorQueuedPrompt(prompt)
+          )}
+          disabled={disabled}
           onConfirm={handleConfirmClear}
           onKeep={() => setMode(IDLE)}
         />

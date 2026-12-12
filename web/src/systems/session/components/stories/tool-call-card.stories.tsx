@@ -23,6 +23,8 @@ import { OsShellContext, type OsShellHandle } from "@/systems/os";
 import type { UIMessage } from "@/systems/session/types";
 
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
+import { SubagentCard } from "../subagents/subagent-card";
+import { cardStates } from "../subagents/stories/subagent-story-fixtures";
 import { SessionToolCallRow } from "../tool-call-card";
 
 const meta: Meta<typeof SessionToolCallRow> = {
@@ -202,8 +204,8 @@ const truncatedToolMessageFixture: UIMessage = {
 
 function SessionToolCallRowFrame({ children }: { children: React.ReactNode }) {
   return (
-    <CenteredSurface>
-      <div className="w-full max-w-3xl">{children}</div>
+    <CenteredSurface className="w-[calc(100vw-2rem)] max-w-3xl px-0">
+      <div className="min-w-0 w-full">{children}</div>
     </CenteredSurface>
   );
 }
@@ -440,5 +442,80 @@ export const TerminalRowOpened: Story = {
         </div>
       </SessionToolCallRowFrame>
     </OsShellContext.Provider>
+  ),
+};
+
+/** A session send, a delegation and subsequent status reads, including the parent delivery state. */
+export const Messaging: Story = {
+  args: {},
+  render: () => (
+    <SessionToolCallRowFrame>
+      <div className="flex min-w-0 flex-col gap-2">
+        <SessionToolCallRow
+          defaultExpanded
+          message={{
+            id: "billing-send",
+            role: "tool_result",
+            content: "",
+            timestamp: Date.parse("2026-10-09T11:12:00Z"),
+            toolName: "compozy__session_prompt",
+            toolInput: {
+              session_id: "sess-billing",
+              message: "Can you confirm the retry limit before we ship?",
+              notify_on_complete: true,
+            },
+            toolResult: {
+              rawOutput: {
+                prompt: {
+                  status: "queued",
+                  disposition: "queued",
+                  delivery: "after_turn",
+                  target_session_id: "sess-billing",
+                  reply_watch: { id: "rw-billing", state: "armed" },
+                },
+              },
+            },
+          }}
+        />
+        <SessionToolCallRow
+          defaultExpanded
+          message={{
+            id: "billing-delegate",
+            role: "tool_result",
+            content: "",
+            timestamp: Date.parse("2026-10-09T11:13:00Z"),
+            toolName: "compozy__subagent_delegate",
+            toolInput: {
+              title: "Audit payment webhooks",
+              task: "Check retries when a charge times out.",
+            },
+            toolResult: {
+              rawOutput: {
+                structured: {
+                  subagent_id: "sub-billing",
+                  status: "running",
+                  progress: "Reviewing duplicate charge handling.",
+                },
+              },
+            },
+          }}
+        />
+        <SessionToolCallRow
+          message={{
+            id: "review-failed",
+            role: "tool_result",
+            content: "",
+            timestamp: Date.parse("2026-10-09T11:14:00Z"),
+            toolName: "compozy__session_prompt",
+            toolInput: { session_id: "sess-release", message: "Review the release notes." },
+            toolError: true,
+            toolResult: { error: "The release session is archived." },
+          }}
+        />
+        <SubagentCard subagent={cardStates.waiting} />
+        <SubagentCard subagent={{ ...cardStates.completed, delivery: "pending" }} />
+        <SubagentCard subagent={cardStates.resumed} />
+      </div>
+    </SessionToolCallRowFrame>
   ),
 };

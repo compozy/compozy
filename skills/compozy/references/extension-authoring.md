@@ -141,6 +141,11 @@ history; it is not an action result.
 Goal-engine prompts are excluded from these operator queue reads and mutations. Control Goals
 through their dedicated lifecycle operations.
 
+Read `origin.kind` on queued inputs and `sessions/read` user excerpts when present. A
+`session` origin includes `session_id`. An `extension` or `component` origin includes
+`provenance`. Queue entries can also carry `owner_kind`, `synthetic_kind` and
+`coalesced_wakes`. Older entries may lack origin. Never infer a sender from message text.
+
 Every mutating input operation names `workspace_id`, `session_id`, and `queue_entry_id`. Replace and
 promote also require fresh `text`, `message_id`, and `idempotency_key`; promote requires the current
 `expected_turn_id`. Read the list again after an action instead of maintaining a private queue or
@@ -154,6 +159,11 @@ tool request's `invocation_id` to have the daemon stamp the origin. Agent sessio
 carry a sender header and follow the daemon's hop and pair limits. A session-less invocation
 carries operator origin. Use the stamped `caller.kind` to identify a human tool caller and
 `subject_session_id` to identify a session the human selected.
+
+For background prompts, omit `invocation_id`. For a generated notice triggered by a tool
+call, pass its `invocation_id` with `extension_notice: true`. The host validates the call
+and attributes the notice to the bound extension. Leave this flag unset when relaying the
+caller's message.
 
 Set `wait: "admission"` to return after acceptance or queueing. Set `when_busy: "queue"` to
 deliver after the current turn. Send this field without `mode`. Read

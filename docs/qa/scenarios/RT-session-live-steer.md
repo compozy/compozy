@@ -16,6 +16,16 @@ last_report: docs/qa/reports/2026-10-18-issue788-steer-attachments.md
 overlaps: RT-018; RT-019
 ---
 
+## Peer guidance while a tool runs
+
+Send a peer steer that waits for injection. Inspect the pending receipt before the authored
+message arrives. It names the peer on the left and has no operator actions. Once delivered,
+the peer card replaces the receipt. Supersede a separate pending steer and reload. The old
+guidance remains attributed to its sender and marked superseded. Repeat from the composer
+and verify the human receipt remains on the right. Replay a pending extension receipt followed
+by a supersession marker that omits its origin. The final receipt must retain the extension
+label and stay on the left without operator actions.
+
 Start a long turn, send a second prompt without a mode, and compare the CLI envelope, the persisted
 transcript markers and the Web disposition. On a runtime that announces steering the guidance must
 land inside the same turn. On a provider without injection, start two tools and steer: no cancellation

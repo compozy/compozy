@@ -212,6 +212,74 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 			})
 		}
 	})
+	for _, tc := range []struct {
+		name     string
+		initial  *acp.PromptOriginMeta
+		human    bool
+		app      bool
+		conflict bool
+	}{
+		{name: "Should recover a completed background notice from before origin stamping"},
+		{name: "Should replay the same extension", initial: acp.ExtensionPromptOrigin("swarm")},
+		{name: "Should reject a different extension", initial: acp.ExtensionPromptOrigin("other"), conflict: true},
+		{name: "Should reject a human prompt with the same identity and text", human: true, conflict: true},
+		{name: "Should reject an app prompt with the same identity and text", app: true, conflict: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			database := openManagerInputQueueStore(t)
+			h := newHarness(t, WithSessionInputQueueStore(database))
+			registerManagerInputQueueWorkspace(t, database, h)
+			sess := createSession(t, h)
+			registerManagerInputQueueSession(t, database, h, sess)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+			req := promptRequest{
+				target: sess.ID, messageID: "notice", idempotencyKey: "notice", turnID: "notice-turn",
+				authoredMessage: "[swarm test] Updates for the lead", humanIngress: tc.human, appIngress: tc.app,
+				meta: acp.PromptMeta{Origin: tc.initial},
+			}
+			makeRequest := func() store.SessionPromptAdmissionRequest {
+				t.Helper()
+				request, err := h.manager.newPromptAdmissionRequest(h.workspaceID, req, store.SessionPromptOperationPrompt, BusyInputModeQueue)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return request
+			}
+			first := makeRequest()
+			if _, _, err := database.ClaimSessionPromptAdmission(t.Context(), first); err != nil {
+				t.Fatal(err)
+			}
+			req.meta.Origin, req.humanIngress, req.appIngress = acp.ExtensionPromptOrigin("swarm"), false, false
+			retry := makeRequest()
+			if tc.initial == nil {
+				if _, _, err := database.ReplaySessionPromptAdmission(t.Context(), retry); !errors.Is(err, store.ErrSessionPromptIdempotencyConflict) {
+					t.Fatalf("unattributed reservation inherited by extension: %v", err)
+				}
+			}
+			if err := database.CommitSessionPromptDispatch(t.Context(), h.workspaceID, sess.ID, first.IdempotencyKey, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := database.CompleteSessionPromptAdmission(t.Context(), h.workspaceID, sess.ID, first.IdempotencyKey,
+				store.SessionPromptAdmissionResult{Status: "accepted", NewTurnID: req.turnID}, h.manager.now()); err != nil {
+				t.Fatal(err)
+			}
+			replay, found, err := database.ReplaySessionPromptAdmission(t.Context(), retry)
+			if tc.conflict {
+				if !errors.Is(err, store.ErrSessionPromptIdempotencyConflict) {
+					t.Fatalf("replay error = %v", err)
+				}
+				return
+			}
+			if err != nil || !found || replay.Result == nil || replay.Result.NewTurnID != req.turnID || string(replay.Origin) != string(first.Origin) {
+				t.Fatalf("replay changed the recorded sender or turn: %+v, %v", replay, err)
+			}
+			req.authoredMessage = "different text"
+			if _, _, err := database.ReplaySessionPromptAdmission(t.Context(), makeRequest()); !errors.Is(err, store.ErrSessionPromptIdempotencyConflict) {
+				t.Fatalf("changed notice replay error = %v", err)
+			}
+		})
+	}
 	t.Run("Should replay a v4 admission without inventing attribution", func(t *testing.T) {
 		t.Parallel()
 		database := openManagerInputQueueStore(t)

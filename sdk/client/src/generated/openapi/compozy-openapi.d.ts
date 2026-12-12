@@ -16772,6 +16772,20 @@ export interface components {
           kind: "component";
           provenance: string;
           title_at_send?: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "extension";
+          provenance: string;
+        }
+      | {
+          hop: number;
+          /** @enum {string} */
+          kind: "operator";
+          /** @enum {string} */
+          session_id: "";
+          /** @enum {string} */
+          workspace_id: "";
         };
     PromptRuntimeSelectionPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
@@ -18660,6 +18674,7 @@ export interface components {
         | "hook_stopped"
         | "shutdown"
         | "session_move";
+      synthetic_kind?: string;
       task_id?: string;
       /** Format: date-time */
       timestamp: string;
@@ -18900,6 +18915,7 @@ export interface components {
         | "pending_boundary"
         | "after_turn"
         | "interrupt_fallback";
+      synthetic_kind?: string;
       target_turn_id?: string;
       text: string;
     };
@@ -65820,6 +65836,8 @@ export interface operations {
   clearSessionInputs: {
     parameters: {
       query?: {
+        /** @description JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear. */
+        expected_queued_ids?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -65843,6 +65861,15 @@ export interface operations {
           "application/json": components["schemas"]["SessionInputClearResponse"];
         };
       };
+      /** @description Invalid queued IDs */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Forbidden */
       403: {
         headers: {
@@ -65854,6 +65881,15 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Queued IDs changed since confirmation */
+      409: {
         headers: {
           [name: string]: unknown;
         };

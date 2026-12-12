@@ -1,3 +1,7 @@
+import {
+  swarmAndOperatorTranscript,
+  interleavedExchangesTranscript,
+} from "@/systems/session/mocks/session-message-transcripts";
 import { SessionPromptRuntimeContext } from "@/systems/session/contexts/session-prompt-runtime-context-value";
 import {
   sessionPromptRuntimeInput,
@@ -7194,7 +7198,7 @@ describe("SessionThread composer running semantics", () => {
 
     await user.click(screen.getByTestId("composer-queue-clear"));
     await user.click(screen.getByTestId("composer-queue-clear-confirm-button"));
-    await waitFor(() => expect(onClearQueue).toHaveBeenCalledOnce());
+    await waitFor(() => expect(onClearQueue).toHaveBeenCalledExactlyOnceWith(["inq-1"]));
     await waitFor(() => expect(screen.getByTestId("composer-queue-header")).toBeInTheDocument());
   });
 
@@ -8532,8 +8536,7 @@ it("Should preserve provider titles through the runtime on a plain live line", a
 
 // Suite extension: agent-to-agent messages in the thread (agent collaboration `_uiux.md` S1–S3;
 // UT-060, UT-066, UT-067). Invariant: a user turn whose metadata carries a session origin renders
-// as the session message card, never the operator bubble; a system wake renders only when its
-// synthetic kind is `session_reply`; a "Sent to" card resolves its reply state from the reply wake
+// as the session message card, never the operator bubble; only a `session_reply` wake renders a reply card; a "Sent to" card resolves its reply state from the reply wake
 // whose watch id it names. Owning layer: SessionThreadMessage routing over the readonly thread.
 describe("SessionThread session messages", () => {
   const senderId = "sess-7f3a2c11d09e4b58";
@@ -8589,6 +8592,46 @@ describe("SessionThread session messages", () => {
     } as SessionMessage;
   }
 
+  it("Should reserve the operator bubble, queue attribution and actions for the human copy of a Swarm update", async () => {
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(swarmAndOperatorTranscript),
+        durableMessageIds: ["notice", "literal"],
+        forkRequest: vi.fn(),
+      },
+      clientWithPeers()
+    );
+    const notice = await screen.findByRole("article", { name: "Automated message from Swarm" });
+    expect(notice).toHaveTextContent("Updates for the lead");
+    const row = notice.closest<HTMLElement>('[data-testid="thread-message-row"]')!;
+    expect(within(row).queryByTestId("user-message-actions")).not.toBeInTheDocument();
+    expect(within(row).queryByTestId("user-message-steer-meta")).not.toBeInTheDocument();
+    expect(within(row).queryByTestId("user-message-bubble")).not.toBeInTheDocument();
+    expect(screen.getByTestId("user-message-bubble")).toHaveTextContent("Updates for the lead");
+    expect(screen.getByTestId("user-message-steer-meta")).toHaveTextContent("From the queue");
+    expect(screen.getAllByRole("button", { name: "Fork from here" })).toHaveLength(1);
+    expect(screen.getAllByTestId("user-message-rewind")).toHaveLength(1);
+  });
+
+  it("Should retain the complete sent message through interleaved peer updates and a watched reply", async () => {
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(interleavedExchangesTranscript),
+      },
+      clientWithPeers()
+    );
+    const sent = await screen.findByRole("article", { name: "Sent to Billing reviewer, replied" });
+    expect(sent).toHaveTextContent("Please include the setting that controls it.");
+    expect(
+      screen.getByRole("article", { name: "Message from Billing reviewer" })
+    ).toHaveTextContent("In reply");
+    expect(
+      screen.getByRole("article", { name: "Reply from Billing reviewer, completed" })
+    ).toHaveTextContent("retry_budget");
+  });
+
   it("UT-060: Should render an agent-sent user turn as the session message card", async () => {
     const transcript: SessionMessage[] = [
       {
@@ -8630,7 +8673,7 @@ describe("SessionThread session messages", () => {
     expect(screen.getAllByTestId("user-message-bubble")).toHaveLength(1);
   });
 
-  it("UT-066: Should render only session_reply wakes and keep other synthetic kinds hidden", async () => {
+  it("UT-066: Should reserve reply cards for session_reply and keep unrecognized wakes hidden", async () => {
     renderThreadState(
       {
         status: "success",
@@ -8651,6 +8694,128 @@ describe("SessionThread session messages", () => {
       within(card).queryByText(/replied to your message|Wake body text/)
     ).not.toBeInTheDocument();
     expect(screen.getAllByTestId("session-reply-card")).toHaveLength(1);
+  });
+
+  it("Should never offer operator actions on synthetic input carried in a user role", async () => {
+    const messages: SessionMessage[] = [
+      {
+        id: "child-notice",
+        role: "user",
+        metadata: {
+          synthetic: {
+            kind: "session_child",
+            child_session_id: targetId,
+            child_workspace_id: fixtureWorkspaceId(),
+            reason: "completed",
+          },
+        },
+        parts: [{ type: "text", text: "Private instructions for the parent." }],
+      },
+      {
+        id: "other-notice",
+        role: "user",
+        metadata: { synthetic: { kind: "future_kind" } },
+        parts: [{ type: "text", text: "A new kind of update." }],
+      },
+    ];
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages(messages),
+        durableMessageIds: messages.map(item => item.id),
+        forkRequest: vi.fn(),
+      },
+      clientWithPeers()
+    );
+    expect(await screen.findByTestId("session-child-wake")).toHaveTextContent("Completed");
+    expect(screen.queryByText("Private instructions for the parent.")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-automated-message")).toHaveTextContent(
+      "A new kind of update."
+    );
+    expect(screen.queryByTestId("user-message-actions")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("user-message-bubble")).not.toBeInTheDocument();
+  });
+
+  it("Should replace a peer steer receipt with its delivered card without a human echo", async () => {
+    const pending: SessionMessage = {
+      id: "pending-peer",
+      role: "assistant",
+      parts: [
+        {
+          type: "data-compozy-event",
+          data: {
+            type: "transcript_marker.created",
+            raw: {
+              kind: "transcript_marker.prompt_steered",
+              summary: "Waiting.",
+              occurred_at: "2026-12-10T14:00:00Z",
+              evidence: {
+                message_id: "peer-guide",
+                authored_text: "Use the shared counter.",
+                origin: {
+                  kind: "session",
+                  session_id: senderId,
+                  workspace_id: fixtureWorkspaceId(),
+                  hop: 1,
+                },
+                steer_delivery: "pending_injection",
+              },
+            },
+          },
+        },
+      ],
+    };
+    const view = renderThreadState(
+      { status: "success", messages: toReadonlyThreadMessages([pending]) },
+      clientWithPeers()
+    );
+    const name = "Message from Refactor billing";
+    const receipt = await screen.findByRole("article", { name });
+    expect(receipt).toHaveTextContent("Pending");
+    expect(screen.queryByTestId("user-message-receipt")).not.toBeInTheDocument();
+    view.rerenderWith({
+      messages: toReadonlyThreadMessages([
+        pending,
+        inboundMessage("peer-guide", "Use the shared counter."),
+      ]),
+    });
+    expect(await screen.findByRole("article", { name })).toHaveTextContent(
+      "Use the shared counter."
+    );
+    expect(screen.getAllByTestId("session-message-card")).toHaveLength(1);
+    expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+  });
+
+  it("Should show only structured child and subagent status and keep the surrounding peer exchanges separate", async () => {
+    const wake = (id: string, synthetic: Record<string, string>): SessionMessage => ({
+      id,
+      role: "system",
+      metadata: { synthetic },
+      parts: [{ type: "text", text: "Internal wake instructions", state: "done" }],
+    });
+    renderThreadState(
+      {
+        status: "success",
+        messages: toReadonlyThreadMessages([
+          inboundMessage("first", "Checking the queue."),
+          wake("old-child", {
+            child_session_id: targetId,
+            child_workspace_id: fixtureWorkspaceId(),
+            reason: "needs_attention",
+          }),
+          inboundMessage("second", "Checked the queue."),
+          wake("subagent", { kind: "subagent_wake", reason: "subagent_settled" }),
+        ]),
+      },
+      clientWithPeers()
+    );
+    const child = await screen.findByTestId("session-child-wake");
+    expect(child).toHaveTextContent("Billing reviewer");
+    expect(child).toHaveTextContent("Needs attention");
+    expect(screen.getByTestId("session-subagent-wake")).toHaveTextContent("Subagent update");
+    expect(screen.getAllByTestId("session-message-card")).toHaveLength(2);
+    expect(screen.queryByText("Internal wake instructions")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("user-message-actions")).not.toBeInTheDocument();
   });
 
   it("Should render a fired monitor wake as a divider that names its cause", async () => {
@@ -8869,6 +9034,39 @@ describe("SessionThread session messages", () => {
     });
     expect(within(card).getByText("Is the retry budget per request or per job?")).toBeVisible();
     expect(screen.getAllByTestId("session-sent-message-row")).toHaveLength(1);
+  });
+
+  it("Should keep separate turns when a provider reuses a send call id and text", async () => {
+    const send = (id: string): SessionMessage =>
+      ({
+        id,
+        role: "assistant",
+        metadata: { turn_id: id },
+        parts: [
+          {
+            type: "tool-compozy__session_prompt",
+            toolCallId: "reused",
+            state: "output-available",
+            input: { session_id: targetId, message: "Are the tests green?" },
+            output: { status: "accepted" },
+          },
+          {
+            type: "data-compozy-session-message",
+            data: {
+              tool_call_id: "reused",
+              target_session_id: targetId,
+              target_workspace_id: fixtureWorkspaceId(),
+              message_id: `ask-${id}`,
+              state: "done",
+            },
+          },
+        ],
+      }) as unknown as SessionMessage;
+    renderThreadState(
+      { status: "success", messages: toReadonlyThreadMessages([send("turn-a"), send("turn-b")]) },
+      clientWithPeers()
+    );
+    expect(await screen.findAllByText("Are the tests green?")).toHaveLength(2);
   });
 
   function inboundMessage(

@@ -1,10 +1,11 @@
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TooltipProvider, UIProvider } from "@compozy/ui";
+import { TooltipProvider, UIProvider, toast } from "@compozy/ui";
 
 import {
   flattenStorybookHandlerGroups,
@@ -12,6 +13,9 @@ import {
   type StorybookHandlerOverrides,
 } from "@/storybook/msw";
 
+import { compozyApiMock } from "@/storybook/openapi-msw";
+import { SessionQueueStrip } from "../../../session-queue-strip";
+import { QUEUE_STORY_MIXED_ENTRIES, queueStoryHandlers } from "../session-thread-story-queue";
 import * as stories from "../session-thread-queue.stories";
 
 vi.mock("sonner", () => ({
@@ -105,6 +109,7 @@ describe("SessionThread queue stories", () => {
     cleanup();
     server.resetHandlers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
   afterAll(() => server.close());
 
@@ -157,6 +162,91 @@ describe("SessionThread queue stories", () => {
       )
     );
     expect(within(rows[3]!).queryByTestId("composer-queued-remove")).not.toBeInTheDocument();
+  });
+
+  it("Should revoke a clear confirmation if a different row takes the same position", () => {
+    const onClear = vi.fn().mockResolvedValue(undefined);
+    const strip = (id: string) => (
+      <UIProvider>
+        <SessionQueueStrip
+          prompts={[{ id, text: "Same text", owner: null, position: 1 }]}
+          onClear={onClear}
+          onRemove={vi.fn()}
+          onSteer={vi.fn()}
+        />
+      </UIProvider>
+    );
+    const view = render(strip("entry-a"));
+    fireEvent.click(screen.getByTestId("composer-queue-clear"));
+    const confirm = screen.getByTestId("composer-queue-clear-confirm-button");
+    view.rerender(strip("entry-b"));
+    expect(confirm).not.toBeInTheDocument();
+    expect(screen.getByTestId("composer-queue-clear")).toBeEnabled();
+    view.rerender(strip("entry-a"));
+    expect(screen.queryByTestId("composer-queue-clear-confirm")).toBeNull();
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it("Should refresh a rejected clear and ask for review without retrying the new queue", async () => {
+    const warning = vi.spyOn(toast, "warning").mockReturnValue("toast");
+    await mountStory(composed.MixedBusy);
+    fireEvent.click(await screen.findByTestId("composer-queue-clear"));
+    const attempts: (string | null)[] = [];
+    server.use(
+      compozyApiMock.delete(
+        "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue",
+        ({ request }) => {
+          attempts.push(new URL(request.url).searchParams.get("expected_queued_ids"));
+          return HttpResponse.json(
+            { code: "queue_changed", error: "Queue changed" },
+            { status: 409 }
+          );
+        }
+      ),
+      ...queueStoryHandlers({
+        entries: QUEUE_STORY_MIXED_ENTRIES.map(entry =>
+          entry.id === "inp_operator" ? { id: "new", text: "Check the rollout window" } : entry
+        ),
+      })
+    );
+    fireEvent.click(screen.getByTestId("composer-queue-clear-confirm-button"));
+    await waitFor(() => expect(screen.getByText("Check the rollout window")).toBeVisible());
+    await waitFor(() => expect(screen.getByTestId("composer-queue-clear")).toBeEnabled());
+    expect(screen.queryByTestId("composer-queue-clear-confirm")).toBeNull();
+    expect(screen.getByTestId("composer-queue-count")).toHaveTextContent("4");
+    expect(attempts).toEqual([
+      JSON.stringify(["inp_operator", "inp_peer", "inp_wake", "inp_monitor"]),
+    ]);
+    expect(warning).toHaveBeenCalledWith("The queue changed. Review it before clearing again.");
+  });
+
+  it("Should clear only waiting rows and keep the dispatching entry visible", async () => {
+    await mountStory(composed.MixedBusy);
+    const rows = await screen.findAllByTestId("composer-queued-prompt-row");
+    expect(
+      rows.map(row => within(row).getByTestId("composer-queued-position").textContent)
+    ).toEqual(["#1", "#2", "#3", "#4", "#5"]);
+    expect(within(rows[0]!).getByText("Sending…")).toBeVisible();
+    expect(within(rows[0]!).queryByRole("button")).toBeNull();
+    expect(screen.getAllByTestId("composer-queued-edit")).toHaveLength(1);
+    expect(within(rows[1]!).getByTestId("composer-queued-edit")).toBeEnabled();
+    expect(within(rows[3]!).getByTestId("composer-queued-owner")).toHaveTextContent("Swarm");
+    expect(within(rows[3]!).queryByRole("button")).toBeNull();
+    expect(within(rows[4]!).getByTestId("composer-queued-source")).toHaveTextContent("Monitor");
+    expect(within(rows[4]!).getByText("3 monitors fired")).toBeVisible();
+    expect(within(rows[4]!).getByTestId("composer-queued-held")).toBeVisible();
+    expect(screen.getByTestId("composer-queue-count")).toHaveTextContent("4");
+    fireEvent.click(screen.getByTestId("composer-queue-clear"));
+    expect(screen.getByTestId("composer-queue-clear-confirm")).toHaveTextContent(
+      "4 queued items from every source"
+    );
+    fireEvent.click(screen.getByTestId("composer-queue-clear-confirm-button"));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("composer-queued-prompt-row")).toHaveLength(1)
+    );
+    expect(screen.getByTestId("composer-queue-header")).toHaveTextContent("1 sending");
+    expect(screen.getByTestId("composer-queued-state")).toHaveTextContent("Sending…");
+    expect(screen.queryByTestId("composer-queue-clear")).toBeNull();
   });
 
   it("Should refuse the edit of a dispatching head entry and hand the text to the composer (VC-03)", async () => {

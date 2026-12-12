@@ -40,7 +40,7 @@ function LongTitleCards() {
         target={longTitleTarget}
         callState="sent"
         mode="steer"
-        firstLine="Converse em português brasileiro; artefatos em inglês."
+        text="Converse em português brasileiro; artefatos em inglês."
         error={null}
         reply="waiting"
         timestampMs={at(0)}
@@ -50,7 +50,7 @@ function LongTitleCards() {
         target={{ ...longTitleTarget, title: null }}
         callState="sent"
         mode="queue"
-        firstLine={QUESTION}
+        text={QUESTION}
         error={null}
         reply="completed"
         timestampMs={at(0)}

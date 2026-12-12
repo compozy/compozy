@@ -2699,10 +2699,44 @@ func TestSessionInputHandlersExposeAuthoritativeQueueMutations(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should reject malformed confirmations and return a conflict for a stale clear", func(t *testing.T) {
+		t.Parallel()
+		var calls int
+		manager := &stubSessionManager{
+			ClearPendingInputsFn: func(
+				_ context.Context, _ string, _ session.PromptCaller, expected ...string,
+			) (session.ClearPendingInputsResult, error) {
+				calls++
+				if !slices.Equal(expected, []string{"a", "b"}) {
+					t.Fatalf("clear expectation = %v", expected)
+				}
+				return session.ClearPendingInputsResult{}, store.ErrSessionInputQueueChanged
+			},
+		}
+		engine := newTestRouter(t, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
+		const target = "/api/workspaces/ws-workspace/sessions/sess-123/prompt/queue?expected_queued_ids="
+		for _, invalid := range []string{"", "null", "invalid", "[%22%22]", "[%22a%22,%22a%22]", "[]&expected_queued_ids=[]"} {
+			recorder := performRequest(t, engine, http.MethodDelete, target+invalid, nil)
+			if recorder.Code != http.StatusBadRequest || calls != 0 {
+				t.Fatalf("invalid confirmation %q: status %d, calls %d", invalid, recorder.Code, calls)
+			}
+		}
+		recorder := performRequest(t, engine, http.MethodDelete, target+"%5B%22a%22%2C%22b%22%5D", nil)
+		var payload contract.ErrorPayload
+		decodeJSONResponse(t, recorder, &payload)
+		if recorder.Code != http.StatusConflict || payload.Code != "queue_changed" || calls != 1 {
+			t.Fatalf("stale confirmation: status %d, calls %d, payload %#v", recorder.Code, calls, payload)
+		}
+	})
 	t.Run("Should clear with operator attribution and preserve per-entry outcomes", func(t *testing.T) {
 		t.Parallel()
 		manager := &stubSessionManager{
-			ClearPendingInputsFn: func(_ context.Context, id string, caller session.PromptCaller) (session.ClearPendingInputsResult, error) {
+			ClearPendingInputsFn: func(
+				_ context.Context, id string, caller session.PromptCaller, expected ...string,
+			) (session.ClearPendingInputsResult, error) {
+				if expected != nil {
+					t.Fatalf("unexpected clear precondition = %v", expected)
+				}
 				if id != "sess-123" || caller.Kind != "human" || caller.ID == "" || caller.Source == "" {
 					t.Fatalf("clear identity = %q, %#v", id, caller)
 				}

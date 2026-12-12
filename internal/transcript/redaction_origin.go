@@ -8,6 +8,12 @@ func redactPromptOrigin(meta *acp.PromptOriginMeta) *acp.PromptOriginMeta {
 		return nil
 	}
 	m.SessionID = redactStructuralString(m.SessionID)
+	if m.IsExtension() {
+		// Retain the hop for turn recovery, but only admissions and queued inputs
+		// need the invoking session and the delivery fence.
+		m.InvocationSessionID = ""
+		m.AfterTurnOnly = false
+	}
 	m.WorkspaceID = redactStructuralString(m.WorkspaceID)
 	m.AgentName = redactDisplayString(m.AgentName)
 	m.TitleAtSend = redactDisplayString(m.TitleAtSend)

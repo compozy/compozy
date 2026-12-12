@@ -24,6 +24,7 @@ import { transcriptPayload } from "./session-thread-story-transcripts";
  */
 
 export const QUEUE_STORY_TURN_ID = "turn-story-queue";
+const loadedAt = Date.now();
 
 /**
  * The primary fixture as a public user session mid-turn: `canPromptSession`
@@ -44,7 +45,7 @@ export const queueStorySession: SessionPayload = {
     iteration_current: 1,
     iteration_max: 1,
     turn_id: QUEUE_STORY_TURN_ID,
-    turn_started_at: "2026-09-06T14:05:12Z",
+    turn_started_at: new Date(loadedAt - 48_000).toISOString(),
   },
   badge: "running",
   state: "active",
@@ -56,7 +57,9 @@ export interface QueueStoryEntry {
   status?: SessionInputPayload["status"];
   owner_kind?: string;
   owner_id?: string;
-  /** `PromptOriginMeta` of a message another session sent (S4). */
+  held?: boolean;
+  synthetic_kind?: string;
+  coalesced_wakes?: number;
   origin?: PromptOriginPayload;
 }
 
@@ -126,6 +129,33 @@ export const QUEUE_STORY_SESSION_MESSAGE_ENTRIES: QueueStoryEntry[] = [
   },
 ];
 
+export const QUEUE_STORY_MIXED_ENTRIES: QueueStoryEntry[] = [
+  {
+    id: "inp_dispatch",
+    status: "dispatching",
+    text: "Check the retry limit on the billing worker",
+  },
+  { id: "inp_operator", text: "Include the timeout case in the release notes" },
+  {
+    id: "inp_peer",
+    origin: sessionOrigin("sess-7f3a2c11d09e4b58", "Refactor billing"),
+    text: "The worker retries each job twice.",
+  },
+  {
+    id: "inp_wake",
+    origin: { kind: "extension", provenance: "extension:swarm" },
+    text: "[swarm sw_billing] Updates for the lead",
+  },
+  {
+    id: "inp_monitor",
+    owner_kind: "synthetic",
+    synthetic_kind: "monitor",
+    coalesced_wakes: 3,
+    text: "The billing checks finished.",
+    held: true,
+  },
+];
+
 export const QUEUE_STORY_CAP = 10;
 
 export const QUEUE_STORY_FULL_ENTRIES: QueueStoryEntry[] = [
@@ -164,7 +194,7 @@ function clearedMarkerPart(entryId: string, turnId: string, at: string): Transcr
 export const queueStoryClearedTranscript: TranscriptMessage[] = [
   ...liveToolTranscript,
   ...QUEUE_STORY_ENTRIES.flatMap((entry, index) => {
-    const at = `2026-09-06T14:06:0${index}Z`;
+    const at = new Date(loadedAt - (QUEUE_STORY_ENTRIES.length - index) * 1_000).toISOString();
     const marker = clearedMarkerPart(entry.id, QUEUE_STORY_TURN_ID, at);
     const data = (
       marker as unknown as { data: { marker: unknown; type: string; timestamp: string } }
@@ -192,8 +222,8 @@ export const queueStoryClearedTranscript: TranscriptMessage[] = [
 function inputFromEntry(entry: QueueStoryEntry): SessionInputPayload {
   return {
     delivery: "after_turn",
-    held: false,
-    enqueued_at: "2026-09-06T14:05:30Z",
+    held: entry.held ?? false,
+    enqueued_at: new Date(loadedAt - 30_000).toISOString(),
     id: entry.id,
     idempotency_key: `idk_${entry.id}`,
     message_id: `msg_${entry.id}`,
@@ -202,6 +232,8 @@ function inputFromEntry(entry: QueueStoryEntry): SessionInputPayload {
     session_id: primarySessionFixture.id,
     status: entry.status ?? "queued",
     text: entry.text,
+    synthetic_kind: entry.synthetic_kind,
+    coalesced_wakes: entry.coalesced_wakes,
     ...(entry.owner_kind ? { owner_id: entry.owner_id, owner_kind: entry.owner_kind } : {}),
     ...(entry.origin ? { origin: entry.origin } : {}),
   };

@@ -2111,6 +2111,11 @@ func TestPromptOriginContract(t *testing.T) {
 		meta  PromptOriginMeta
 		valid bool
 	}{
+		{"Should accept a background extension", *ExtensionPromptOrigin("swarm"), true},
+		{"Should reject missing extension provenance", PromptOriginMeta{Kind: "extension"}, false},
+		{"Should reject extension paths", PromptOriginMeta{Kind: "extension", Provenance: "extension:/private/path"}, false},
+		{"Should reject extension reply routing", PromptOriginMeta{Kind: "extension", Provenance: "extension:swarm", InReplyTo: "other"}, false},
+		{"Should reject a session on a background send", PromptOriginMeta{Kind: "extension", Provenance: "extension:swarm", SessionID: "peer"}, false},
 		{"Should accept a session origin", PromptOriginMeta{Kind: "session", SessionID: "a", WorkspaceID: "w", Hop: 1}, true},
 		{"Should reject another kind", PromptOriginMeta{Kind: "agent", SessionID: "a", WorkspaceID: "w", Hop: 1}, false},
 		{"Should reject an empty sender", PromptOriginMeta{Kind: "session", WorkspaceID: "w", Hop: 1}, false},
@@ -2125,6 +2130,33 @@ func TestPromptOriginContract(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should expose only the extension identity to the provider for a session-triggered notice", func(t *testing.T) {
+		t.Parallel()
+		notice := ExtensionPromptOrigin("swarm")
+		notice.InvocationSessionID, notice.Hop, notice.AfterTurnOnly = "resumer", 3, true
+		meta := PromptMeta{TurnSource: PromptTurnSourceUser, Origin: notice}
+		if err := meta.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		payload, err := meta.ToMap()
+		want := map[string]any{"kind": "extension", "provenance": "extension:swarm"}
+		if err != nil || !reflect.DeepEqual(payload["origin"], want) || notice.DeliverySessionID() != "resumer" {
+			t.Fatalf("provider origin = %#v, internal origin = %+v, err = %v", payload["origin"], notice, err)
+		}
+		notice.Hop = 0
+		if notice.Validate() == nil {
+			t.Fatal("notice tied to an invocation session lost its required hop")
+		}
+	})
+	t.Run("Should keep private installation details out of provenance and prevent aliasing", func(t *testing.T) {
+		t.Parallel()
+		origin := ExtensionPromptOrigin("/private/path")
+		if err := origin.Validate(); err != nil || !strings.HasPrefix(origin.Provenance, "extension:sha256:") ||
+			strings.Contains(origin.Provenance, "private") || *origin == *ExtensionPromptOrigin("/private/other") ||
+			*origin == *ExtensionPromptOrigin(strings.TrimPrefix(origin.Provenance, "extension:")) {
+			t.Fatalf("unsafe extension origin: %+v, %v", origin, err)
+		}
+	})
 	t.Run("Should restrict origin to user prompt metadata", func(t *testing.T) {
 		t.Parallel()
 		origin := &PromptOriginMeta{Kind: "session", SessionID: "a", WorkspaceID: "w", Hop: 1}

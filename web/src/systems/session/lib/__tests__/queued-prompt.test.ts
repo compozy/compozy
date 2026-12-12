@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canEditQueuedPrompt,
+  canSteerQueuedPrompt,
   coalescedWakesLabel,
+  queueDeliveryLabel,
   operatorQueuedCount,
   queueCapFromInputs,
   queuedPromptOwner,
@@ -113,7 +116,78 @@ describe("queued prompt read model", () => {
       titleAtSend: "Refactor billing",
     });
     expect(sent?.owner).toBeNull();
+    expect(canEditQueuedPrompt(sent!)).toBe(false);
+    expect(canSteerQueuedPrompt(sent!)).toBe(true);
+    expect(canSteerQueuedPrompt({ ...sent!, held: true })).toBe(false);
     expect(own).not.toHaveProperty("sender");
+  });
+
+  it("Should keep identical text editable only on operator input and preserve daemon order", () => {
+    const text = "[swarm sw_billing] Updates for the lead";
+    const base: SessionInputPayload = {
+      delivery: "after_turn",
+      held: false,
+      enqueued_at: "2026-10-09T22:30:12Z",
+      id: "human",
+      mode: "queue",
+      queue_generation: 1,
+      session_id: "sess-current",
+      status: "queued",
+      text,
+    };
+    const rows = queuedPromptsFromInputs(
+      [
+        base,
+        { ...base, id: "notice", origin: { kind: "extension", provenance: "extension:swarm" } },
+        {
+          ...base,
+          id: "future",
+          origin: { kind: "unknown", session_id: "", workspace_id: "", hop: 0 },
+        },
+        { ...base, id: "wake", synthetic_kind: "subagent_wake" },
+        {
+          ...base,
+          id: "component",
+          origin: {
+            kind: "component",
+            provenance: "component:ext.billing",
+            title_at_send: "Release review",
+          },
+        },
+      ],
+      "ws",
+      base.session_id
+    );
+    expect(rows.map(row => [row.id, canEditQueuedPrompt(row), canSteerQueuedPrompt(row)])).toEqual([
+      ["human", true, true],
+      ["notice", false, false],
+      ["future", false, false],
+      ["wake", false, false],
+      ["component", false, true],
+    ]);
+    expect(rows[1]?.owner).toEqual({ kind: "extension", id: "Swarm" });
+    expect(rows[4]?.componentTitle).toBe("Release review");
+    expect(operatorQueuedCount(rows)).toBe(2);
+    const [operator] = queuedPromptsFromInputs(
+      [{ ...base, origin: { kind: "operator", hop: 0, session_id: "", workspace_id: "" } }],
+      "ws",
+      base.session_id
+    );
+    expect(canEditQueuedPrompt(operator!)).toBe(true);
+  });
+
+  it("Should not offer another promotion while a steer awaits the current tool", () => {
+    const row = {
+      id: "steer",
+      text: "Continue",
+      mode: "steer",
+      owner: null,
+      position: 1,
+      steerDelivery: "pending_boundary" as const,
+    };
+    expect(canSteerQueuedPrompt(row)).toBe(false);
+    expect(queueDeliveryLabel(row)).toBe("Waiting for the current tool");
+    expect(queueDeliveryLabel({ ...row, status: "dispatching" })).toBeNull();
   });
 
   it("Should count only operator rows against the cap and label merged wakes", () => {

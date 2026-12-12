@@ -187,6 +187,8 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 		payload.Code = "send_conflict"
 	case errors.Is(err, store.ErrSessionInputQueueFull):
 		payload.Code = "queue_full"
+	case errors.Is(err, store.ErrSessionInputQueueChanged):
+		payload.Code = "queue_changed"
 	case errors.Is(err, store.ErrSessionInputAgentAuthored):
 		payload.Code = "input_agent_authored"
 	case errors.Is(err, session.ErrSessionMessageHopLimit):

@@ -56,13 +56,17 @@ export async function cancelQueuedSessionPrompt(
 export async function clearSessionInputs(
   workspaceId: string,
   id: string,
+  expectedQueuedIds: string[],
   signal?: AbortSignal,
   computerId?: ComputerId
 ): Promise<SessionInputClearResponse> {
   const { data, error, response } = await apiClientFor(computerId).DELETE(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue",
     {
-      params: { path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id } },
+      params: {
+        path: { workspace_id: sessionWorkspacePath(workspaceId), session_id: id },
+        query: { expected_queued_ids: JSON.stringify(expectedQueuedIds) },
+      },
       signal,
     }
   );

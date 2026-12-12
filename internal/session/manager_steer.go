@@ -389,6 +389,13 @@ func steerFallbackWaitsForTurn(entry *store.SessionInputQueueEntry) bool {
 }
 
 func addSteerAuthoredEvidence(evidence map[string]any, entry *store.SessionInputQueueEntry) {
+	origin, err := decodePromptOrigin(entry.Origin)
+	if err == nil && origin != nil && origin.Kind != acp.PromptOriginKindOperator {
+		// Keep the public projection as JSON so marker redaction still visits nested fields.
+		if display, err := encodePromptOrigin(origin.DisplayOrigin()); err == nil {
+			evidence["origin"] = display
+		}
+	}
 	evidence["message_id"] = entry.MessageID
 	evidence["authored_text"] = entry.Text
 	evidence["input_event_id"] = entry.EventID

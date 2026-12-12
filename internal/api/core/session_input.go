@@ -1,7 +1,10 @@
 package core
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -45,12 +48,41 @@ func (h *BaseHandlers) HandleClearSessionInputs(c *gin.Context) {
 		h.respondError(c, http.StatusForbidden, err)
 		return
 	}
-	result, err := h.Sessions.ClearPendingInputs(c.Request.Context(), sessionID, caller)
+	expected, err := expectedQueuedIDs(c.Request.URL.RawQuery)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, err)
+		return
+	}
+	result, err := h.Sessions.ClearPendingInputs(c.Request.Context(), sessionID, caller, expected...)
 	if err != nil {
 		h.respondError(c, StatusForSessionError(err), err)
 		return
 	}
 	c.JSON(http.StatusOK, SessionInputClearPayload(result))
+}
+
+func expectedQueuedIDs(rawQuery string) ([]string, error) {
+	// URL.Query silently drops malformed parameters. Never downgrade a bad guard to an unconditional clear.
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return nil, errors.New("invalid queue clear query")
+	}
+	values, present := query["expected_queued_ids"]
+	if !present {
+		return nil, nil
+	}
+	var ids []string
+	if len(values) != 1 || json.Unmarshal([]byte(values[0]), &ids) != nil || ids == nil {
+		return nil, errors.New("expected_queued_ids must be a JSON array of queue entry IDs")
+	}
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if _, duplicate := seen[id]; duplicate || strings.TrimSpace(id) == "" {
+			return nil, errors.New("expected_queued_ids must contain unique nonempty IDs")
+		}
+		seen[id] = struct{}{}
+	}
+	return ids, nil
 }
 
 func SessionInputClearPayload(result session.ClearPendingInputsResult) contract.SessionInputClearResponse {
@@ -144,6 +176,7 @@ func SessionInputPayloadFromSession(input session.PendingInput) contract.Session
 		Held: input.Held,
 		ID:   input.ID, SessionID: input.SessionID, MessageID: input.MessageID,
 		Origin:         storedPromptOriginPayload(input.Origin),
+		SyntheticKind:  input.SyntheticKind,
 		IdempotencyKey: input.IdempotencyKey, TargetTurnID: input.TargetTurnID,
 		Status: contract.SessionInputStatus(input.Status), Mode: contract.PromptMode(input.Mode),
 		OwnerKind: input.OwnerKind, OwnerID: input.OwnerID,

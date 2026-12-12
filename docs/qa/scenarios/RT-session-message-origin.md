@@ -6,7 +6,7 @@ persona: Ada
 journey: J-15-operate-session-via-cli-api
 expected: Native agent messages retain daemon-stamped origin through direct, queue, steer, interrupt and restart; provider text has the sender header while stored text does not; replay is actor-scoped, self-targeting and hop nine are rejected, and agent-authored queue entries can be canceled or promoted but not replaced.
 entry_points: compozy__session_prompt; session input list/replace/promote/cancel; session events; HTTP and UDS prompt/queue and events
-qa_status: partial
+qa_status: untested
 bug_ids: none
 fix_status: not-applicable
 retest_status: pass
@@ -15,6 +15,17 @@ evidence: internal/daemon/subagent_integration_test.go TestSessionMessageOriginD
 last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
 overlaps: RT-session-message-reply; ET-web-session-message-card
 ---
+
+## Background extension prompts
+
+Deliver a Swarm notice with no invoking session. Verify `origin.kind` is `extension` and
+`origin.provenance` is `extension:swarm` on the queue, event, live transcript and restored
+message. Confirm the stored body excludes the provider header. A session-bound send retains
+the actual sender. An operator-confirmed component action retains its own provenance.
+Repeat the notice text as operator input. Neither text nor an ID prefix changes attribution.
+For daemon-owned inputs, compare the available queue `synthetic_kind` with the delivered
+synthetic metadata. Confirm no cross-workspace destination is invented. When the host supplies
+a hashed extension identity, both the queue and transcript read **Extension** without the digest.
 
 Spec owner: `.compozy/tasks/agent-collaboration/_spec.md`, task 02, business rules 1–5 and 17–18.
 Automated ownership: UT-001–013 (origin portion), UT-015–018; IT-001–004, IT-020/024, IT-029/030.

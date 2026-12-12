@@ -126,6 +126,13 @@ and `inputs` with each entry's outcome. A dispatching entry finishes according t
 outcome; clear does not stop the active turn. Each removed entry leaves a `queue_cleared` transcript
 marker with its ID and the actor who cleared it. Queue removal and durable evidence commit together.
 
+To clear only the queue you reviewed, pass `expected_queued_ids` on the DELETE request as a URL-encoded
+JSON array of all `queued` entry IDs, for example `?expected_queued_ids=%5B%22inq_a%22%2C%22inq_b%22%5D`
+for `["inq_a","inq_b"]`. Exclude `dispatching` entries. Order does not matter. If any ID was added or
+removed, the daemon returns `409 queue_changed` and leaves the queue and its generation unchanged.
+Fetch the queue again and confirm the new list before clearing. An empty array requires an empty
+waiting list. Omitting the parameter clears all entries waiting when the daemon processes the request.
+
 The queue list includes owner attribution and uses only `queued`, `dispatching`, `sent`, `failed`,
 and `canceled` statuses. A client that loses an acknowledgment retains the original identity locally
 as an unconfirmed send. Retrying that identity resolves the recorded outcome without another dispatch.

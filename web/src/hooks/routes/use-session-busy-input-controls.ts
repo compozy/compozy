@@ -6,6 +6,8 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { createClientId } from "@/lib/client-id";
 import { awaitStoreRequest } from "@/lib/store-request";
 import {
+  canEditQueuedPrompt,
+  canSteerQueuedPrompt,
   findUnconfirmedSend,
   queueCapFromInputs,
   queuedPromptsFromInputs,
@@ -190,7 +192,7 @@ export function useSessionBusyInputControls({
 
   return {
     /** Explicit clear-all; the strip confirms first and reports failure itself. */
-    handleClearQueue: () => clearInputs.mutateAsync(),
+    handleClearQueue: (expectedQueuedIds: string[]) => clearInputs.mutateAsync(expectedQueuedIds),
     handleDiscardUnconfirmedSend: (id: string) => {
       store.trigger.unconfirmedSendDiscarded({ id });
     },
@@ -205,7 +207,7 @@ export function useSessionBusyInputControls({
     },
     handleReplaceQueuedPrompt: (prompt: QueuedPrompt, message: string) => {
       const text = message.trim();
-      if (pending || text.length === 0) {
+      if (pending || text.length === 0 || !canEditQueuedPrompt(prompt)) {
         return Promise.reject(new Error("Pending input replacement is not available."));
       }
       return replaceInput.mutateAsync({
@@ -216,7 +218,7 @@ export function useSessionBusyInputControls({
     handleRetryUnconfirmedSend,
     handleSteerPrompt,
     handleSteerQueuedPrompt: (prompt: QueuedPrompt) => {
-      if (!promptControlsAvailable || pending) {
+      if (!promptControlsAvailable || pending || !canSteerQueuedPrompt(prompt)) {
         return;
       }
       promoteInput.mutate(

@@ -1532,6 +1532,48 @@ func TestHostAPIHandlerSessionsPromptReturnsInterruptRuntimeAdmission(t *testing
 func TestHostAPIHandlerSessionInputsUseDurableManagerOperations(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve the stamped sender across queue and conversation reads", func(t *testing.T) {
+		t.Parallel()
+		const notice = "[swarm test] Updates for the lead"
+		raw := json.RawMessage(`{"kind":"extension","provenance":"extension:swarm"}`)
+		queued := hostAPISessionInputFromPending(session.PendingInput{Text: notice, Origin: raw})
+		message := transcriptpkg.UIMessage{
+			Role:     transcriptpkg.UIRoleUser,
+			Parts:    []transcriptpkg.UIMessagePart{{Type: "text", Text: notice}},
+			Metadata: mustMarshalRawMessage(t, map[string]json.RawMessage{"origin": raw}),
+		}
+		manual := message
+		manual.Metadata = nil
+		got := sessionReadProjection(&session.Info{}, transcriptpkg.Page{
+			Entries: []transcriptpkg.Entry{{Message: message}, {Message: manual}},
+		})
+		want := extensioncontract.SessionInputOrigin{Kind: "extension", Provenance: "extension:swarm"}
+		if queued.Origin == nil || *queued.Origin != want || len(got.Messages) != 2 ||
+			got.Messages[0].Origin == nil || *got.Messages[0].Origin != want || got.Messages[1].Origin != nil {
+			t.Fatalf("queue origin = %+v, messages = %+v", queued.Origin, got.Messages)
+		}
+		wake := hostAPISessionInputFromPending(session.PendingInput{
+			OwnerKind: "synthetic", SyntheticKind: "monitor", CoalescedWakes: 3,
+		})
+		if wake.Origin != nil || wake.OwnerKind != "synthetic" || wake.SyntheticKind != "monitor" || wake.CoalescedWakes != 3 {
+			t.Fatalf("coalesced wake = %+v", wake)
+		}
+	})
+
+	t.Run("Should deny pending inputs and events from a foreign profile", func(t *testing.T) {
+		t.Parallel()
+		handler := &HostAPIHandler{sessions: promptSessionManagerStub{
+			statusFn: func(context.Context, string) (*session.Info, error) {
+				return &session.Info{ID: "s", WorkspaceID: "w", ProfileID: "foreign"}, nil
+			},
+		}}
+		raw := mustMarshalRawMessage(t, map[string]string{"workspace_id": "w", "session_id": "s"})
+		_, err := handler.handleSessionsInputsList(testutil.Context(t), raw)
+		assertRPCErrorCode(t, err, HostAPINotFoundCode)
+		_, err = handler.handleSessionsEvents(testutil.Context(t), raw)
+		assertRPCErrorCode(t, err, HostAPINotFoundCode)
+	})
+
 	t.Run("Should list replace cancel and promote pending input without local state", func(t *testing.T) {
 		t.Parallel()
 
@@ -4664,6 +4706,7 @@ func (s promptSessionManagerStub) ClearPendingInputs(
 	context.Context,
 	string,
 	session.PromptCaller,
+	...string,
 ) (session.ClearPendingInputsResult, error) {
 	return session.ClearPendingInputsResult{}, errors.New("unexpected clear pending inputs call")
 }

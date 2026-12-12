@@ -95,7 +95,7 @@ export interface SessionComposerProps {
   onReplaceQueuedPrompt?: (prompt: QueuedPrompt, message: string) => Promise<unknown>;
   onSteerQueuedPrompt?: (prompt: QueuedPrompt) => void;
   /** Explicit clear-all (`DELETE …/prompt/queue`); the strip offers it only when present. */
-  onClearQueue?: () => Promise<unknown>;
+  onClearQueue?: (expectedQueuedIds: string[]) => Promise<unknown>;
   /** The daemon's queue cap once a refusal named it; at cap the queue affordances are absent. */
   queueCap?: number | null;
   /** Client-local sends whose acknowledgment was lost; Retry replays the same identity. */

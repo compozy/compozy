@@ -141,9 +141,18 @@ function survivingInputs(
   current: SessionInputsResponse | undefined,
   response: SessionInputClearResponse
 ): SessionInputsResponse {
+  // A refetch may already have observed a new admission or the end of a
+  // dispatch while the clear response was in flight. Preserve that list's
+  // order and only reconcile the entries this clear actually touched.
+  if (!current) return { inputs: response.inputs.filter(input => input.status !== "canceled") };
+  const changes = new Map(response.inputs.map(input => [input.id, input]));
   return withCachedInputs(
     current,
-    response.inputs.filter(input => input.status !== "canceled")
+    current.inputs.flatMap(input => {
+      const change = changes.get(input.id);
+      if (!change || input.queue_generation > response.queue_generation) return [input];
+      return change.status === "canceled" ? [] : [change];
+    })
   );
 }
 
@@ -151,15 +160,15 @@ export function useClearSessionInputs(workspaceId: string, sessionId: string) {
   const queryClient = useQueryClient();
   const computerId = useCurrentComputerId();
   const queryKey = sessionKeys.forComputer(computerId).inputQueue(workspaceId, sessionId);
-  return useMutation<SessionInputClearResponse, Error, void>({
-    mutationFn: () => clearSessionInputs(workspaceId, sessionId, undefined, computerId),
+  return useMutation<SessionInputClearResponse, Error, string[]>({
+    retry: false,
+    mutationFn: expectedQueuedIds =>
+      clearSessionInputs(workspaceId, sessionId, expectedQueuedIds, undefined, computerId),
     onSuccess: response => {
       queryClient.setQueryData<SessionInputsResponse>(queryKey, current =>
         survivingInputs(current, response)
       );
     },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey, exact: true });
-    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey, exact: true }),
   });
 }

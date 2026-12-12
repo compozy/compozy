@@ -202,6 +202,7 @@ type Manager struct {
 	promptDrains                  map[chan struct{}]struct{}
 	activePromptRuns              map[string]PromptRunIdentity
 	pendingPromptAdmissions       map[string]int
+	queuedInputSelectors          map[string]bool
 	spawnMu                       lifecycleMutex
 	managedInputMu                sync.Mutex
 	managedInputLeases            map[string]managedInputLease

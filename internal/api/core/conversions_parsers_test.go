@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/gin-gonic/gin"
 )
 
@@ -722,6 +723,48 @@ func TestAgentPayloadFromDef(t *testing.T) {
 			)
 		}
 	})
+}
+
+func TestPromptOriginPayloads(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		origin    *acp.PromptOriginMeta
+		synthetic *acp.PromptSyntheticMeta
+		kind      string
+	}{
+		{name: "Should keep operator text unattributed"},
+		{name: "Should retain Swarm provenance on identical text", origin: acp.ExtensionPromptOrigin("swarm")},
+		{name: "Should retain the monitor kind", synthetic: &acp.PromptSyntheticMeta{Kind: "monitor", Reason: "monitor_coalesced"}, kind: "monitor"},
+		{name: "Should distinguish a child wake without an explicit kind", synthetic: &acp.PromptSyntheticMeta{ChildSessionID: "child", Reason: "completed"}, kind: "session_child"},
+		{name: "Should distinguish subagent settlements", synthetic: &acp.PromptSyntheticMeta{Kind: "subagent_wake", Reason: "subagent_settled"}, kind: "subagent_wake"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			event := (acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "[swarm test] Updates for the lead", Synthetic: tc.synthetic}).WithPromptOrigin(tc.origin)
+			if tc.synthetic != nil {
+				event.Type = acp.EventTypeSyntheticReentry
+			}
+			content, err := transcript.MarshalAgentEvent(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			live := core.AgentEventPayloadFromEvent(event)
+			history := core.SessionEventPayloadFromEvent(store.SessionEvent{Type: event.Type, Content: content}, nil)
+			if live.SyntheticKind != tc.kind || history.SyntheticKind != tc.kind {
+				t.Fatalf("live kind = %q, recorded kind = %q, want %q", live.SyntheticKind, history.SyntheticKind, tc.kind)
+			}
+			for _, origin := range []*contract.PromptOriginMeta{live.Origin, history.Origin} {
+				if tc.origin == nil {
+					if origin != nil {
+						t.Fatalf("unexpected origin: %+v", origin)
+					}
+				} else if origin == nil || origin.Kind != "extension" || origin.Provenance != "extension:swarm" {
+					t.Fatalf("lost extension: %+v", origin)
+				}
+			}
+		})
+	}
 }
 
 func TestSessionEventPayloadFromEventIncludesStopDiagnostics(t *testing.T) {

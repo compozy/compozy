@@ -268,6 +268,29 @@ func TestReplyWatchReconcile(t *testing.T) {
 }
 
 func TestReplyWatchRecovery(t *testing.T) {
+	t.Run("Should recover an unbound reply behind a full page of newer inputs", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, _ := replyWatchFixture(t)
+		w := registerReplyTestWatch(t, h, db, sender, target, "older")
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "original", Text: "question"}.WithMessageID(w.MessageID))
+		recordReplyCompletion(t, h, target, "original", "original answer", acp.EventTypeDone)
+		newer := store.SessionEvent{
+			TurnID: "newer", Type: acp.EventTypeUserMessage, AgentName: target.AgentName,
+			Content: `{"type":"user_message","text":"newer"}`, Timestamp: h.manager.now(),
+		}
+		inputs := slices.Repeat([]store.SessionEvent{newer}, 200)
+		if _, err := recordPersistedSessionEventBatch(t.Context(), target.recorderHandle(), inputs); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+		if !strings.Contains(wake.Text, "original answer") {
+			t.Fatalf("recovered wake = %q", wake.Text)
+		}
+	})
 	t.Run("Should deliver a deferred reply on resume UT-045", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w := replyWatchFixture(t)
@@ -2313,6 +2336,55 @@ func TestReplyWatchPeriodicSettlement(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should recover every chunk when the reply starts before the event window", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, w := replyWatchFixture(t)
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "watched"}.WithMessageID(w.MessageID))
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "watched", Text: "prefix:"})
+		chunk := store.SessionEvent{
+			TurnID: "watched", Type: acp.EventTypeAgentMessage, AgentName: target.AgentName,
+			Content: `{"type":"agent_message","text":"x"}`, Timestamp: h.manager.now(),
+		}
+		chunks := slices.Repeat([]store.SessionEvent{chunk}, 4095)
+		if _, err := recordPersistedSessionEventBatch(t.Context(), target.recorderHandle(), chunks); err != nil {
+			t.Fatal(err)
+		}
+		recordReplyEvent(t, h, target, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "watched"})
+		service.(*replyWatchService).sweep(t.Context())
+		wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+		if !strings.Contains(wake.Text, "prefix:"+strings.Repeat("x", len(chunks))) {
+			t.Fatalf("incomplete recovered reply of %d bytes", len(wake.Text))
+		}
+	})
+	t.Run("Should recover the whole interrupted answer without a turn terminal", func(t *testing.T) {
+		t.Parallel()
+		h, db, service, sender, target, w := replyWatchFixture(t)
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "watched"}.WithMessageID(w.MessageID))
+		recordReplyEvent(t, h, target,
+			acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "watched", Text: "begin:"})
+		chunk := store.SessionEvent{
+			TurnID: "watched", Type: acp.EventTypeAgentMessage, AgentName: target.AgentName,
+			Content: `{"type":"agent_message","text":"x"}`, Timestamp: h.manager.now(),
+		}
+		chunks := slices.Repeat([]store.SessionEvent{chunk}, 4096)
+		if _, err := recordPersistedSessionEventBatch(t.Context(), target.recorderHandle(), chunks); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.Stop(t.Context(), target.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.Recover(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+		if !strings.Contains(wake.Text, store.ReplyOutcomeCanceled) ||
+			!strings.Contains(wake.Text, "begin:"+strings.Repeat("x", len(chunks))) {
+			t.Fatalf("interrupted reply incomplete or not canceled, got %d bytes", len(wake.Text))
+		}
+	})
 	t.Run("Should find an answer outside the bounded turn window", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w := replyWatchFixture(t)

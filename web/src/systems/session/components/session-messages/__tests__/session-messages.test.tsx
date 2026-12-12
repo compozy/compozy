@@ -10,6 +10,8 @@ import { SubagentNavigationContext } from "@/systems/session/contexts/session-su
 import { SessionRuntimeRenderContext } from "@/systems/session/lib/session-runtime-render-context-value";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import {
+  extensionMessageSource,
+  isOperatorPrompt,
   sessionMessageOriginFromPayload,
   sessionMessageOrigin,
   sessionMonitorWakeMeta,
@@ -109,6 +111,25 @@ afterEach(() => {
 });
 
 describe("session message payload adapter", () => {
+  it("Should distinguish verified notices, peer prompts and operator-confirmed actions", () => {
+    expect(
+      extensionMessageSource({ origin: { kind: "extension", provenance: "extension:swarm" } })
+    ).toBe("Swarm");
+    expect(
+      extensionMessageSource({ origin: { kind: "extension", provenance: "extension:reports" } })
+    ).toBe("reports");
+    expect(extensionMessageSource({ origin: { kind: "extension" } })).toBe("Extension");
+    const origin = { kind: "extension", provenance: `extension:sha256:${"a".repeat(64)}` };
+    expect(extensionMessageSource({ origin })).toBe("Extension");
+    expect(extensionMessageSource({ custom: { origin } })).toBe("Extension");
+    expect(isOperatorPrompt({ message_id: "swarm:notice:1" })).toBe(true);
+    expect(isOperatorPrompt({ origin: { kind: "component", provenance: "component:123" } })).toBe(
+      true
+    );
+    expect(isOperatorPrompt({ origin: { kind: "session" } })).toBe(false);
+    expect(isOperatorPrompt({ synthetic: { kind: "monitor" } })).toBe(false);
+  });
+
   it("Should read a session origin and ignore every other origin kind", () => {
     const origin = {
       kind: "session",
@@ -318,12 +339,48 @@ describe("session message replies (#760)", () => {
       inbound("msg-from-peer"),
     ]);
     // The sender's side: the answer points at the turn holding the "Sent to" card.
-    expect(sessionReplyTargetMessageId(index, "msg-ask-1", SENDER_ID)).toBe("turn-ask");
+    expect(sessionReplyTargetMessageId(index, "msg-ask-1", SENDER_ID, "incoming")).toBe("turn-ask");
     // The target's side: the received prompt's thread id is its message id.
-    expect(sessionReplyTargetMessageId(index, "msg-from-peer", SENDER_ID)).toBe("msg-from-peer");
-    expect(sessionReplyTargetMessageId(index, "msg-not-loaded", SENDER_ID)).toBeNull();
+    expect(sessionReplyTargetMessageId(index, "msg-from-peer", SENDER_ID, "outgoing")).toBe(
+      "msg-from-peer"
+    );
+    expect(sessionReplyTargetMessageId(index, "msg-not-loaded", SENDER_ID, "incoming")).toBeNull();
     expect(index.answered.has(sessionReplyKey(SENDER_ID, "msg-ask-1"))).toBe(true);
     expect(index.answered.has(sessionReplyKey(SENDER_ID, "msg-from-peer"))).toBe(false);
+  });
+
+  it("Should link to the sender's authored id even when the rendered id was uniquified", () => {
+    const peer = inbound("ask-2");
+    const index = sessionMessageReplyIndex([
+      { id: "ask", role: "user" },
+      { ...peer, metadata: { custom: { ...peer.metadata.custom, message_id: "ask" } } },
+    ]);
+    expect(sessionReplyTargetMessageId(index, "ask", SENDER_ID, "outgoing")).toBe("ask-2");
+    expect(sessionReplyTargetMessageId(index, "ask", "another-session", "outgoing")).toBeNull();
+  });
+
+  it("Should only jump to the opposite direction when both sessions sent the same id", () => {
+    const outgoing = sent("turn-plan", "plan");
+    const incoming = inbound("plan");
+    const both = sessionMessageReplyIndex([outgoing, incoming]);
+    expect(sessionReplyTargetMessageId(both, "plan", SENDER_ID, "incoming")).toBe("turn-plan");
+    expect(sessionReplyTargetMessageId(both, "plan", SENDER_ID, "outgoing")).toBe("plan");
+    expect(
+      sessionReplyTargetMessageId(
+        sessionMessageReplyIndex([incoming]),
+        "plan",
+        SENDER_ID,
+        "incoming"
+      )
+    ).toBeNull();
+    expect(
+      sessionReplyTargetMessageId(
+        sessionMessageReplyIndex([outgoing]),
+        "plan",
+        SENDER_ID,
+        "outgoing"
+      )
+    ).toBeNull();
   });
 
   it("Should keep replies apart when one message id went to two targets", () => {
@@ -335,8 +392,10 @@ describe("session message replies (#760)", () => {
     // Only the target that answered (SENDER_ID) is marked replied and linked.
     expect(index.answered.has(sessionReplyKey(SENDER_ID, "plan"))).toBe(true);
     expect(index.answered.has(sessionReplyKey("sess-target-a", "plan"))).toBe(false);
-    expect(sessionReplyTargetMessageId(index, "plan", SENDER_ID)).toBe("turn-plan-b");
-    expect(sessionReplyTargetMessageId(index, "plan", "sess-target-a")).toBe("turn-plan-a");
+    expect(sessionReplyTargetMessageId(index, "plan", SENDER_ID, "incoming")).toBe("turn-plan-b");
+    expect(sessionReplyTargetMessageId(index, "plan", "sess-target-a", "incoming")).toBe(
+      "turn-plan-a"
+    );
   });
 
   it("Should group consecutive inbound messages per sender across silent rows only", () => {
@@ -484,7 +543,7 @@ describe("long party titles (#1097)", () => {
           target={long(target)}
           callState="sent"
           mode="steer"
-          firstLine="Converse em português brasileiro."
+          text="Converse em português brasileiro."
           error={null}
           reply="waiting"
           timestampMs={AT}
@@ -834,7 +893,7 @@ describe("SessionReplyCard", () => {
           target={pending}
           callState="sent"
           mode="queue"
-          firstLine="Hi"
+          text="Hi"
           error={null}
           reply="waiting"
           timestampMs={AT}
@@ -843,7 +902,7 @@ describe("SessionReplyCard", () => {
           target={pending}
           callState="failed"
           mode="queue"
-          firstLine="Hi"
+          text="Hi"
           error="Message chain limit reached."
           reply="none"
           timestampMs={AT}
@@ -893,7 +952,7 @@ describe("SessionSentCard", () => {
     target,
     callState: "sent",
     mode: "queue",
-    firstLine: "Is the retry budget per request or per job?",
+    text: "Is the retry budget per request or per job?",
     error: null,
     reply: "waiting",
     timestampMs: AT,

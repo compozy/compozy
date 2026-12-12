@@ -421,7 +421,7 @@ const promptTestExtension = "ext-prompt-invocation"
 func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 	t.Parallel()
 	t.Run(
-		"Should stamp sender and enforce its pair budget while preserving replay and legacy prompts",
+		"Should enforce the sender budget and distinguish background extension prompts",
 		func(t *testing.T) {
 			t.Parallel()
 			env := newPromptAdmissionHostAPIEnv(t)
@@ -432,6 +432,7 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 			for index := range 30 {
 				params := promptHostAPIParams(target.ID, env.workspaceID, fmt.Sprintf("message-%d", index))
 				params.InvocationID = invocationID
+				params.ExtensionNotice = index == 29
 				result := submitHostPrompt(t, env, params)
 				if result.TurnID == "" {
 					t.Fatalf("message %d missing turn identity: %+v", index, result)
@@ -446,6 +447,10 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 			params.InvocationID = invocationID
 			_, err := env.call(t, promptTestExtension, "sessions/prompt", params)
 			assertPromptHostError(t, err, HostAPIRateLimitedCode, "message_rate_limited")
+			params.ExtensionNotice = true
+			_, err = env.call(t, promptTestExtension, "sessions/prompt", params)
+			assertPromptHostError(t, err, HostAPIRateLimitedCode, "message_rate_limited")
+			params.ExtensionNotice = false
 			replay := promptHostAPIParams(target.ID, env.workspaceID, "message-0")
 			replay.InvocationID = invocationID
 			if result := submitHostPrompt(t, env, replay); !result.Replayed {
@@ -453,8 +458,14 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 			}
 			params.InvocationID = ""
 			submitHostPrompt(t, env, params)
-			if prompts := env.driver.promptCalls(); len(prompts) != 31 || prompts[30].Meta.Origin != nil {
-				t.Fatalf("legacy send changed: %d prompts", len(prompts))
+			prompts := env.driver.promptCalls()
+			if len(prompts) != 31 {
+				t.Fatalf("got %d prompts, want 30 from the session and one from the extension", len(prompts))
+			}
+			background := prompts[30]
+			if background.Meta.Origin == nil || *background.Meta.Origin != *acp.ExtensionPromptOrigin(promptTestExtension) ||
+				!strings.Contains(background.Message, `Automated message from extension "ext-prompt-invocation"`) {
+				t.Fatalf("background origin = %+v, prompt = %q", background.Meta.Origin, background.Message)
 			}
 			finish()
 			params.InvocationID = invocationID
@@ -463,32 +474,82 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 		},
 	)
 
-	t.Run("Should refuse hop nine from the invoking session's current turn", func(t *testing.T) {
+	t.Run("Should validate a notice invocation without attributing its content to the resumer", func(t *testing.T) {
 		t.Parallel()
 		env := newPromptAdmissionHostAPIEnv(t)
-		origin, sender, target := env.createSession(t), env.createSession(t), env.createSession(t)
+		sender, target := env.createSession(t), env.createSession(t)
+		id, finish := beginPromptHostInvocation(t, env, sender.ID)
+		defer finish()
+		params := promptHostAPIParams(target.ID, env.workspaceID, "held-message")
+		params.InvocationID, params.ExtensionNotice = id, true
+		params.WhenBusy = extensioncontract.PromptWhenBusyQueue
+		submitHostPrompt(t, env, params)
+		prompt := env.driver.promptCalls()[0]
+		origin := prompt.Meta.Origin
+		if !origin.IsExtension() || origin.Provenance != "extension:"+promptTestExtension ||
+			origin.SessionID != "" || origin.InvocationSessionID != sender.ID || origin.Hop != 1 || !origin.AfterTurnOnly {
+			t.Fatalf("notice origin = %+v", origin)
+		}
+		if retry := submitHostPrompt(t, env, params); !retry.Replayed || len(env.driver.promptCalls()) != 1 {
+			t.Fatalf("notice replay = %+v", retry)
+		}
+		other := params
+		otherID, finishOther := beginPromptHostInvocation(t, env, env.createSession(t).ID)
+		defer finishOther()
+		other.InvocationID = otherID
+		_, conflict := env.call(t, promptTestExtension, "sessions/prompt", other)
+		assertPromptHostError(t, conflict, HostAPIInvalidParamsCode, "session_prompt_idempotency_conflict")
+		finish()
+		_, err := env.call(t, promptTestExtension, "sessions/prompt", params)
+		assertPromptHostError(t, err, HostAPINotFoundCode, "invocation_not_found")
+	})
+
+	t.Run("Should refuse a ninth hop after a session-triggered notice carries hop eight", func(t *testing.T) {
+		t.Parallel()
+		env := newPromptAdmissionHostAPIEnv(t)
+		source, sender := env.createSession(t), env.createSession(t)
+		receiver, unrelated := env.createSession(t), env.createSession(t)
 		started := holdHostAPIPrompts(env)
 		seed, err := env.sessions.SendPrompt(t.Context(), sender.ID, session.SendPromptOpts{
-			Message: "eighth hop", MessageID: "eighth", IdempotencyKey: "eighth",
+			Message: "seventh hop", MessageID: "seventh", IdempotencyKey: "seventh",
 			Origin: &acp.PromptOriginMeta{
-				Kind: acp.PromptOriginKindSession, SessionID: origin.ID, WorkspaceID: env.workspaceID,
-				Hop: acp.MaxSessionMessageHops,
+				Kind: acp.PromptOriginKindSession, SessionID: source.ID, WorkspaceID: env.workspaceID,
+				Hop: acp.MaxSessionMessageHops - 1,
 			},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		held := testutil.Receive(t, "eighth-hop turn", 5*time.Second, started)
-		defer close(held.events)
+		held := testutil.Receive(t, "seventh-hop turn", 5*time.Second, started)
+		defer completeHeldHostPrompt(held)
 		if seed.Outcome().TurnID != held.request.TurnID {
 			t.Fatalf("seed turn = %q, want %q", seed.Outcome().TurnID, held.request.TurnID)
 		}
-		invocationID, finish := beginPromptHostInvocation(t, env, sender.ID)
-		defer finish()
-		params := promptHostAPIParams(target.ID, env.workspaceID, "ninth")
-		params.InvocationID = invocationID
+		senderID, finishSender := beginPromptHostInvocation(t, env, sender.ID)
+		defer finishSender()
+		notice := promptHostAPIParams(receiver.ID, env.workspaceID, "eighth")
+		notice.InvocationID, notice.ExtensionNotice = senderID, true
+		notice.Wait, notice.WhenBusy = extensioncontract.PromptWaitAdmission, extensioncontract.PromptWhenBusyQueue
+		receipt := submitHostPrompt(t, env, notice)
+		eighth := testutil.Receive(t, "eighth-hop notice", 5*time.Second, started)
+		defer completeHeldHostPrompt(eighth)
+		if receipt.TurnID != eighth.request.TurnID || !eighth.request.Meta.Origin.IsExtension() ||
+			eighth.request.Meta.Origin.Hop != acp.MaxSessionMessageHops {
+			t.Fatalf("notice turn = %q, origin = %+v", receipt.TurnID, eighth.request.Meta.Origin)
+		}
+		if replay := submitHostPrompt(t, env, notice); !replay.Replayed || replay.TurnID != receipt.TurnID {
+			t.Fatalf("eighth-hop replay = %+v", replay)
+		}
+		receiverID, finishReceiver := beginPromptHostInvocation(t, env, receiver.ID)
+		defer finishReceiver()
+		params := promptHostAPIParams(unrelated.ID, env.workspaceID, "ninth")
+		params.InvocationID, params.Wait = receiverID, extensioncontract.PromptWaitAdmission
 		_, err = env.call(t, promptTestExtension, "sessions/prompt", params)
 		assertPromptHostError(t, err, HostAPIInvalidParamsCode, "message_hop_limit")
+		params.ExtensionNotice = true
+		_, err = env.call(t, promptTestExtension, "sessions/prompt", params)
+		assertPromptHostError(t, err, HostAPIInvalidParamsCode, "message_hop_limit")
+		assertHostPromptState(t, env, params, session.PromptAdmissionUnknown, "", "")
 	})
 
 	t.Run("Should stamp operator origin for an active invocation without a session", func(t *testing.T) {
@@ -551,6 +612,105 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 		)
 	})
 
+	for _, tc := range []struct {
+		name      string
+		interrupt bool
+	}{
+		{name: "Should preserve invocation limits when dispatching a queued extension notice"},
+		{name: "Should defer a session-triggered interrupt notice without canceling an active turn", interrupt: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := newPromptAdmissionHostAPIEnv(t)
+			sender, target := env.createSession(t), env.createSession(t)
+			id, finish := beginPromptHostInvocation(t, env, sender.ID)
+			defer finish()
+			started := holdHostAPIPrompts(env)
+			active := promptHostAPIParams(target.ID, env.workspaceID, "active")
+			active.Wait = extensioncontract.PromptWaitAdmission
+			submitHostPrompt(t, env, active)
+			held := testutil.Receive(t, "active turn", 5*time.Second, started)
+			notice := promptHostAPIParams(target.ID, env.workspaceID, "resumed-notice")
+			notice.InvocationID, notice.ExtensionNotice = id, true
+			notice.Wait = extensioncontract.PromptWaitAdmission
+			if tc.interrupt {
+				notice.Mode, notice.ExpectedTurnID = apicontract.PromptModeInterrupt, held.request.TurnID
+			} else {
+				notice.WhenBusy = extensioncontract.PromptWhenBusyQueue
+			}
+			receipt := submitHostPrompt(t, env, notice)
+			if receipt.Delivery != apicontract.PromptDeliveryAfterTurn || receipt.QueueEntryID == "" {
+				t.Fatalf("notice delivery = %+v", receipt)
+			}
+			if tc.interrupt {
+				if receipt.Disposition != session.DispositionSteering || receipt.Mode != apicontract.PromptModeSteer {
+					t.Fatalf("unsafe interruption = %+v", receipt)
+				}
+			} else if receipt.Disposition != session.DispositionQueued {
+				t.Fatalf("notice disposition = %+v", receipt)
+			}
+			retry := submitHostPrompt(t, env, notice)
+			if !retry.Replayed || retry.QueueEntryID != receipt.QueueEntryID || retry.Delivery != receipt.Delivery {
+				t.Fatalf("notice retry = %+v, want %+v", retry, receipt)
+			}
+			assertHostPromptState(t, env, active, session.PromptAdmissionRunning, held.request.TurnID, "")
+			assertHostPromptState(t, env, notice, session.PromptAdmissionQueued, "", receipt.QueueEntryID)
+			completeHeldHostPrompt(held)
+			next := testutil.Receive(t, "queued notice", 5*time.Second, started)
+			defer completeHeldHostPrompt(next)
+			origin := next.request.Meta.Origin
+			if !origin.IsExtension() || origin.SessionID != "" || origin.InvocationSessionID != sender.ID ||
+				origin.Hop != 1 || origin.AfterTurnOnly != (notice.WhenBusy == extensioncontract.PromptWhenBusyQueue) {
+				t.Fatalf("queued notice lost policy = %+v", origin)
+			}
+			hop, err := env.sessions.CurrentTurnEffectiveHop(t.Context(), target.ID)
+			if err != nil || hop != 1 {
+				t.Fatalf("notice turn hop = %d, %v", hop, err)
+			}
+			canReply, err := env.sessions.CanReplyToSession(t.Context(), target.ID, sender.ID, notice.MessageID)
+			if err != nil || canReply {
+				t.Fatalf("notice became replyable to its resumer = %t, %v", canReply, err)
+			}
+			assertHostPromptState(t, env, active, session.PromptAdmissionCompleted, held.request.TurnID, "")
+			assertHostPromptState(t, env, notice, session.PromptAdmissionRunning, next.request.TurnID, receipt.QueueEntryID)
+			assertVisibleHostNotice(t, env, notice)
+		})
+	}
+
+	t.Run("Should retain a batched notice through queue admission, retry and dispatch", func(t *testing.T) {
+		t.Parallel()
+		env := newPromptAdmissionHostAPIEnv(t)
+		target := env.createSession(t)
+		started := holdHostAPIPrompts(env)
+		active := promptHostAPIParams(target.ID, env.workspaceID, "active")
+		active.Wait = extensioncontract.PromptWaitAdmission
+		submitHostPrompt(t, env, active)
+		held := testutil.Receive(t, "active turn", 5*time.Second, started)
+		notice := promptHostAPIParams(target.ID, env.workspaceID, "swarm:test:wake-notice:1")
+		notice.Message = "[swarm test] Updates for the lead"
+		notice.Wait, notice.WhenBusy = extensioncontract.PromptWaitAdmission, extensioncontract.PromptWhenBusyQueue
+		receipt := submitHostPrompt(t, env, notice)
+		retry := submitHostPrompt(t, env, notice)
+		if receipt.QueueEntryID == "" || !retry.Replayed || retry.QueueEntryID != receipt.QueueEntryID {
+			t.Fatalf("unexpected notice receipts: %+v and %+v", receipt, retry)
+		}
+		entries, err := env.sessions.ListPendingInputs(t.Context(), target.ID)
+		if err != nil || len(entries) != 1 || entries[0].ID != receipt.QueueEntryID || entries[0].Text != notice.Message {
+			t.Fatalf("queued notices: %+v, %v", entries, err)
+		}
+		var origin acp.PromptOriginMeta
+		if err := json.Unmarshal(entries[0].Origin, &origin); err != nil || origin != *acp.ExtensionPromptOrigin(promptTestExtension) {
+			t.Fatalf("queue origin = %+v, %v", origin, err)
+		}
+		completeHeldHostPrompt(held)
+		next := testutil.Receive(t, "notice dispatch", 5*time.Second, started)
+		defer completeHeldHostPrompt(next)
+		if got := next.request.Meta.Origin; got == nil || *got != origin {
+			t.Fatalf("dispatched notice origin = %+v, want %+v", got, origin)
+		}
+		assertHostPromptState(t, env, notice, session.PromptAdmissionRunning, next.request.TurnID, receipt.QueueEntryID)
+		assertVisibleHostNotice(t, env, notice)
+	})
 	t.Run("Should reject mode together with when_busy", func(t *testing.T) {
 		t.Parallel()
 		env := newPromptAdmissionHostAPIEnv(t)
@@ -719,6 +879,32 @@ func assertHostPromptState(
 		decodeResult(t, value, &result)
 		return result == want
 	})
+}
+
+func assertVisibleHostNotice(t *testing.T, env *hostAPITestEnv, notice hostAPISessionPromptParams) {
+	t.Helper()
+	env.grant("ext-reader", []string{"sessions/read"}, []string{"session.read"})
+	raw, err := env.call(t, "ext-reader", "sessions/read", extensioncontract.SessionReadParams{
+		WorkspaceID: env.workspaceID, SessionID: notice.SessionID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conversation extensioncontract.SessionReadResult
+	decodeResult(t, raw, &conversation)
+	want := extensioncontract.SessionInputOrigin{Kind: "extension", Provenance: "extension:" + promptTestExtension}
+	var count int
+	for _, message := range conversation.Messages {
+		if message.Role == "user" && message.Text == notice.Message {
+			if message.Origin == nil || *message.Origin != want {
+				t.Fatalf("visible notice origin = %+v, want %+v", message.Origin, want)
+			}
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("visible notices after retry = %d, want one", count)
+	}
 }
 
 func assertPromptHostError(t *testing.T, err error, code int, reason string) {

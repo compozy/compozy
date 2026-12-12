@@ -112,6 +112,7 @@ type SessionPromptAdmissionRequest struct {
 	FingerprintVersion       string
 	RequestFingerprint       string
 	LegacyRequestFingerprint string
+	UnattributedFingerprint  string
 	Mode                     string
 	AuthoredText             string
 	Runtime                  SessionInputRuntime

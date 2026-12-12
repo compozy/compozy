@@ -33,7 +33,7 @@ func prepareSendPromptOrigin(req *promptRequest, opts SendPromptOpts, mode BusyI
 		return mode, err
 	}
 	req.supersede = !origin.IsComponent() && opts.Supersede
-	if origin.IsSessionMessage() {
+	if origin.DeliverySessionID() != "" {
 		origin.AfterTurnOnly = opts.WhenBusyQueue
 		mode = agentBusyInputMode(mode)
 	}
@@ -102,6 +102,10 @@ func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 	if !attributedPromptOrigin(origin) {
 		return message
 	}
+	if origin.IsExtension() {
+		name := strings.TrimPrefix(origin.Provenance, "extension:")
+		return fmt.Sprintf("[Automated message from extension %q]\n\n%s", name, message)
+	}
 	if origin.Kind == acp.PromptOriginKindOperator {
 		return "[Message from the operator via an extension]\n\n" + message
 	}
@@ -125,9 +129,9 @@ func promptOriginMessage(origin *acp.PromptOriginMeta, message string) string {
 }
 
 // attributedPromptOrigin reports whether a provider prompt needs a sender header.
-// Session messages and operator prompts sent through an extension both carry one.
 func attributedPromptOrigin(origin *acp.PromptOriginMeta) bool {
-	return origin.IsSessionMessage() || (origin != nil && origin.Kind == acp.PromptOriginKindOperator)
+	return origin.IsSessionMessage() || origin.IsExtension() ||
+		(origin != nil && origin.Kind == acp.PromptOriginKindOperator)
 }
 
 func originHop(origin *acp.PromptOriginMeta) int {

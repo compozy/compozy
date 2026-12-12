@@ -2752,6 +2752,39 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 	})
 
+	t.Run("Should outline operator prompts and confirmed component inputs while keeping automated input searchable", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-origin-outline")
+		at := time.Date(2026, 9, 1, 13, 40, 2, 0, time.UTC)
+		const text = "[swarm test] Updates for the lead"
+		var input []SessionEvent
+		for i, origin := range []*acp.PromptOriginMeta{
+			nil,
+			acp.ExtensionPromptOrigin("swarm"),
+			{Kind: "session", SessionID: "peer", Hop: 1},
+			{Kind: "component", Provenance: "component:ext.fixture.answer"},
+			{Kind: "operator"},
+		} {
+			event := acp.AgentEvent{
+				SessionID: "sess-origin-outline", Type: acp.EventTypeUserMessage,
+				TurnID: fmt.Sprintf("turn-%d", i), Timestamp: at, Text: text,
+			}
+			input = append(input, canonicalStoreEvent(t, event.WithPromptOrigin(origin), "coder"))
+		}
+		if _, err := db.RecordPersistedBatch(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+		outline, err := db.TranscriptOutline(ctx)
+		if err != nil || len(outline.Entries) != 3 || outline.Entries[0].TurnID != "turn-0" ||
+			outline.Entries[1].TurnID != "turn-3" || outline.Entries[2].TurnID != "turn-4" {
+			t.Fatalf("operator outline = %+v, %v", outline, err)
+		}
+		search, err := db.TranscriptSearch(ctx, transcript.SearchQuery{Query: "Updates for the lead"})
+		if err != nil || len(search.Matches) != len(input) {
+			t.Fatalf("search = %+v, %v", search, err)
+		}
+	})
 	t.Run("Should search and outline all retained projected messages with bounded matches", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)

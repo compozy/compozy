@@ -94,9 +94,10 @@ func (s *StubSessionManager) ClearPendingInputs(
 	ctx context.Context,
 	id string,
 	caller session.PromptCaller,
+	expectedQueuedIDs ...string,
 ) (session.ClearPendingInputsResult, error) {
 	if s.ClearPendingInputsFn != nil {
-		return s.ClearPendingInputsFn(ctx, id, caller)
+		return s.ClearPendingInputsFn(ctx, id, caller, expectedQueuedIDs...)
 	}
 	return session.ClearPendingInputsResult{}, nil
 }

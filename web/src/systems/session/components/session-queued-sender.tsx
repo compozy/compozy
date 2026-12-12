@@ -1,13 +1,14 @@
 import { Folder } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
-import { Skeleton } from "@compozy/ui";
+import { Button, Skeleton } from "@compozy/ui";
 import { AgentMark } from "@/systems/agent/components/agent-mark";
 
 import {
   sessionPartyMark,
   type SessionMessageParty,
 } from "./session-messages/session-message-party";
+import { useSessionMessageOpen } from "./session-messages/use-session-message-open";
 import { SubagentAvatar } from "./subagents/subagent-avatar";
 
 /** "From {title}" with the sender's provider mark and, across workspaces, its workspace (Gap 5). */
@@ -18,12 +19,13 @@ export function SessionQueuedSender({
   party: SessionMessageParty;
   title: string;
 }) {
+  const open = useSessionMessageOpen();
   return (
     <span
       data-testid="composer-queued-sender"
       aria-busy={party.pending || undefined}
       title={party.pending ? undefined : `From ${title}`}
-      className="inline-flex max-w-[70%] min-w-0 items-center gap-1.5 text-micro text-muted-foreground"
+      className="inline-flex max-w-full @lg/queue:max-w-2/5 min-w-0 items-center gap-1.5 text-micro text-muted-foreground"
     >
       {party.alwaysOn ? (
         <AgentMark
@@ -40,6 +42,17 @@ export function SessionQueuedSender({
       <span className="shrink-0">From</span>
       {party.pending ? (
         <Skeleton aria-hidden="true" className="inline-block h-3 w-16 rounded-xs" />
+      ) : party.title && party.workspaceId && open ? (
+        <Button
+          size="xs"
+          variant="link"
+          type="button"
+          className="h-auto min-w-0 justify-start px-0 text-micro text-fg-2"
+          aria-label={`Open ${title}`}
+          onClick={event => open(party, { newWindow: event.metaKey || event.ctrlKey })}
+        >
+          <span className="truncate">{title}</span>
+        </Button>
       ) : (
         <span
           className={cn(

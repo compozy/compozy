@@ -76,7 +76,7 @@ func testReportWakes(t *testing.T) {
 				return
 			}
 			if len(host.prompts) != 1 || host.prompts[0].SessionID != "sess-lead" ||
-				host.prompts[0].InvocationID != api.invocation ||
+				host.prompts[0].InvocationID != api.invocation || host.prompts[0].ExtensionNotice ||
 				number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE reason = 'report'") != 1 {
 				t.Fatalf("report prompts = %#v", host.prompts)
 			}
@@ -431,22 +431,29 @@ func testOperatorStopWake(t *testing.T) {
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused' AND last_error = 'stopped'") != 1 {
 		t.Fatalf("member wake = %#v, prompts = %#v", blocked, host.prompts)
 	}
-	assertStarted := func(t *testing.T, sender call, request string) {
+	assertStarted := func(t *testing.T, sender call, request string, wantNotice bool) {
 		t.Helper()
 		got := requirePost(t, sender, postInput{Text: "@api Review", RequestID: request})
 		last := host.prompts[len(host.prompts)-1]
 		if !slices.Equal(got.Woken, []string{"api"}) || last.SessionID != "sess-api" ||
-			last.InvocationID != sender.invocation || len(last.RefuseIfStoppedBy) != 0 {
+			last.InvocationID != sender.invocation || last.ExtensionNotice != wantNotice || len(last.RefuseIfStoppedBy) != 0 {
 			t.Fatalf("%s wake = %#v, prompt = %#v", request, got, last)
+		}
+		if wantNotice {
+			post, err := read(t.Context(), memberCall(c, "api"), readInput{Seq: new(got.Seq)})
+			if err != nil || len(post.Messages) != 1 || post.Messages[0].Author.Kind != roleOperator ||
+				post.Messages[0].Text != "@api Review" {
+				t.Fatalf("operator feed post = %+v, %v", post, err)
+			}
 		}
 		if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	assertStarted(t, c, "lead")
+	assertStarted(t, c, "lead", false)
 	operator := c
 	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: "human"}, "sess-lead", "operator"
-	assertStarted(t, operator, "operator")
+	assertStarted(t, operator, "operator", true)
 	if _, err := pause(t.Context(), c, controlInput{}); err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +462,8 @@ func testOperatorStopWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := host.prompts[len(host.prompts)-1]
-	if last.InvocationID != operator.invocation || !slices.Equal(last.RefuseIfStoppedBy, []string{"human"}) {
+	if last.InvocationID != operator.invocation || !last.ExtensionNotice ||
+		!slices.Equal(last.RefuseIfStoppedBy, []string{"human"}) {
 		t.Fatalf("resume lost the member-authored wake guard: %#v", last)
 	}
 }
@@ -679,7 +687,7 @@ func testHeldWake(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(host.prompts) != 1 || host.prompts[0].InvocationID != "resume-invocation" {
+	if len(host.prompts) != 1 || host.prompts[0].InvocationID != "resume-invocation" || !host.prompts[0].ExtensionNotice {
 		t.Fatalf("resume prompts = %#v", host.prompts)
 	}
 }
@@ -711,6 +719,8 @@ func testWakeNoticeThrottle(t *testing.T) {
 		}
 	}
 	if len(host.prompts) != 3 || host.prompts[2].SessionID != "sess-lead" ||
+		host.prompts[2].InvocationID != "" || host.prompts[2].MessageID != "swarm:"+id+":wake-notice:1" ||
+		host.prompts[2].IdempotencyKey != host.prompts[2].MessageID ||
 		strings.Count(host.prompts[2].Message, "message_hop_limit") != 2 {
 		t.Fatalf("lead notice was lost or duplicated: %#v", host.prompts)
 	}

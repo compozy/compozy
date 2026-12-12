@@ -6,7 +6,7 @@ persona: Théo
 journey: J-11
 expected: Repeating the same prompt or steer with the original message_id and idempotency_key returns the stored result without a second stream, queue entry, hook chain, provider call, Goal mutation, or authored transcript row; changing either bound request returns a structured conflict, and an uncertain dispatch is never resent automatically.
 entry_points: Web session thread; HTTP and UDS prompt/steer routes; compozy session prompt CLI; compozy__session_prompt; Extension Host sessions/prompt
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260713-session-user-message-reorders-or-disappears; BUG-20260801-web-prompt-missing-message-id
 fix_status: fixed
 retest_status: pass
@@ -15,6 +15,14 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-curre
 last_report: docs/qa/reports/2026-08-01-session-extension-boundary.md
 overlaps: RT-session-message-reload; RT-session-lifecycle-affordances
 ---
+
+## Upgrade with an unacknowledged extension notice
+
+Start with a completed background Swarm admission from the previous release whose batch still
+awaits acknowledgement. Upgrade and retry the original request. Verify one durable admission,
+one delivery and no change to historical metadata. A new batch must still progress. Reuse the
+new batch's identity from a different extension, then change its body. Both attempts must
+conflict without an extra queue entry or provider call.
 
 Use one real provider session and preserve the original identities for every retry. Prove the first admission and its exact replay from Web plus at least one structured agent-manageable surface. Compare receipt fields, provider-visible effects, durable event ids, queue state, and the cold-reloaded transcript. Reuse of an idempotency key with changed text/runtime/mode and reuse of a message id with a different key must return their distinct 409 diagnostics. Force or inspect a dispatch-committed receipt without retrying it; the only acceptable automated behavior is `prompt_dispatch_indeterminate`.
 

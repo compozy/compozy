@@ -2,7 +2,13 @@ import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionInputPayload, SessionInputsResponse } from "../types";
 import { attachmentExtensionMark, isImageAttachmentMime } from "./attachment-kinds";
 import { sessionAttachmentBytesURL } from "./attachment-url";
-import { queuedInputOrigin, type SessionMessageOrigin } from "./session-message-payload";
+import {
+  componentMessageOrigin,
+  extensionMessageSource,
+  isOperatorPrompt,
+  queuedInputOrigin,
+  type SessionMessageOrigin,
+} from "./session-message-payload";
 
 export type QueuedPromptAttachmentPreview =
   | { kind: "image"; url: string }
@@ -55,6 +61,10 @@ export interface QueuedPrompt {
   text: string;
   /** The daemon holds this non-human row while an always-on agent is paused (S12). */
   held?: boolean;
+  heldReason?: string;
+  componentTitle?: string;
+  steerDelivery?: SessionInputPayload["steer_delivery"];
+  syntheticKind?: string;
 }
 
 export function queuedPromptAttachmentSummary(
@@ -103,15 +113,91 @@ export function queuedPromptOwner(
   return { id: id.length > 0 ? id : null, kind };
 }
 
-/** A row the operator may still edit, promote, or remove: only `queued` entries. */
+/** A pending row that still participates in Clear all. */
 export function isQueuedPromptMutable(prompt: Pick<QueuedPrompt, "status">): boolean {
   return prompt.status === undefined || prompt.status === "queued";
+}
+
+/** Keep queue actions and the composer cap on the same trusted identity. */
+export function isOperatorQueuedPrompt(prompt: QueuedPrompt): boolean {
+  return (
+    prompt.owner === null &&
+    !prompt.sender &&
+    !prompt.coalescedWakes &&
+    !prompt.syntheticKind &&
+    !prompt.held
+  );
+}
+
+export function canEditQueuedPrompt(prompt: QueuedPrompt): boolean {
+  return isQueuedPromptMutable(prompt) && isOperatorQueuedPrompt(prompt) && !prompt.componentTitle;
+}
+
+export function canSteerQueuedPrompt(prompt: QueuedPrompt): boolean {
+  return (
+    isQueuedPromptMutable(prompt) &&
+    !prompt.owner &&
+    !prompt.held &&
+    (Boolean(prompt.sender) || isOperatorQueuedPrompt(prompt)) &&
+    prompt.mode !== "steer" &&
+    prompt.mode !== "interrupt"
+  );
+}
+
+export function queueDeliveryLabel(prompt: QueuedPrompt): string | null {
+  if (prompt.held || !isQueuedPromptMutable(prompt)) return null;
+  switch (prompt.steerDelivery) {
+    case "pending_boundary":
+    case "pending_injection":
+      return "Waiting for the current tool";
+    case "after_turn":
+      return "After this turn";
+    case "interrupt_fallback":
+      return "Interrupting…";
+    default:
+      return null;
+  }
+}
+
+function inputOwner(
+  input: SessionInputPayload,
+  sender: SessionMessageOrigin | null
+): QueuedPromptOwner | null {
+  const extension = extensionMessageSource({ origin: input.origin });
+  if (extension) return { kind: "extension", id: extension };
+  const owner = queuedPromptOwner(input.owner_kind, input.owner_id);
+  if (owner) return owner;
+  if (
+    input.synthetic_kind ||
+    input.coalesced_wakes ||
+    (!sender && input.held) ||
+    (!sender && !isOperatorPrompt(input))
+  ) {
+    return { kind: "synthetic", id: null };
+  }
+  return null;
+}
+
+export function queuedWakeLabel(kind: string | undefined): string {
+  switch (kind) {
+    case "monitor":
+      return "Monitor";
+    case "session_reply":
+      return "Session reply";
+    case "subagent_wake":
+      return "Subagent update";
+    case "session_child":
+    case "session_child_settled":
+      return "Child session";
+    default:
+      return "System";
+  }
 }
 
 /**
  * The strip's read model from the daemon queue list, in dispatch order. Every
  * row is a durable entry the daemon accepted; position is its list index and
- * attribution is the daemon's `owner_kind` / `owner_id` pair.
+ * attribution comes from the daemon’s origin, owner and synthetic metadata.
  */
 export function queuedPromptsFromInputs(
   inputs: readonly SessionInputPayload[] | undefined,
@@ -128,17 +214,21 @@ export function queuedPromptsFromInputs(
       computerId
     );
     const sender = queuedInputOrigin(input);
+    const component = componentMessageOrigin(input);
     return {
       id: input.id,
       mode: input.mode,
-      owner: queuedPromptOwner(input.owner_kind, input.owner_id),
+      owner: inputOwner(input, sender),
       position: index + 1,
       status: input.status,
       text: input.text,
       ...(input.coalesced_wakes ? { coalescedWakes: input.coalesced_wakes } : {}),
       ...(attachments ? { attachments } : {}),
       ...(sender ? { sender } : {}),
-      ...(input.held ? { held: true } : {}),
+      ...(component ? { componentTitle: component.titleAtSend } : {}),
+      ...(input.held ? { held: true, heldReason: input.held_reason } : {}),
+      ...(input.steer_delivery ? { steerDelivery: input.steer_delivery } : {}),
+      ...(input.synthetic_kind ? { syntheticKind: input.synthetic_kind } : {}),
     };
   });
 }
@@ -148,7 +238,7 @@ export function queuedPromptsFromInputs(
  * messages and daemon wakes hold their own capacity and never refuse the operator.
  */
 export function operatorQueuedCount(prompts: readonly QueuedPrompt[]): number {
-  return prompts.filter(prompt => prompt.owner === null && prompt.sender === undefined).length;
+  return prompts.filter(isOperatorQueuedPrompt).length;
 }
 
 /** The row label for merged wakes, whose text is agent-facing. */

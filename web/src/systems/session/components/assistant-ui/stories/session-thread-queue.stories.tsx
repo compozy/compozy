@@ -15,6 +15,7 @@ import {
   QUEUE_STORY_CAP,
   QUEUE_STORY_ENTRIES,
   QUEUE_STORY_FULL_ENTRIES,
+  QUEUE_STORY_MIXED_ENTRIES,
   QUEUE_STORY_OTHER_ACTOR_ENTRIES,
   QUEUE_STORY_SESSION_MESSAGE_ENTRIES,
   queueStoryClearedTranscript,
@@ -127,7 +128,7 @@ const meta: Meta<typeof QueueStoryHost> = {
       >
         <SessionChatRuntimeProvider sessionId={queueStorySession.id} workspaceId={storyWorkspaceId}>
           <div
-            className="flex h-[560px] w-[860px] max-w-full flex-col overflow-hidden rounded-lg border border-line bg-canvas shadow-elevated"
+            className="flex h-[560px] w-[860px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-line bg-canvas shadow-elevated"
             data-testid="queue-story-window"
           >
             <Story />
@@ -169,6 +170,10 @@ export const OtherActor: Story = {
  */
 export const SessionMessages: Story = {
   parameters: scene({ entries: QUEUE_STORY_SESSION_MESSAGE_ENTRIES }),
+};
+
+export const MixedBusy: Story = {
+  parameters: scene({ entries: QUEUE_STORY_MIXED_ENTRIES }),
 };
 
 /**

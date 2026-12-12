@@ -16,6 +16,15 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-session-thread-full-bleed
 ---
 
+## Messaging tool transitions
+
+Watch a send whose target becomes available during streaming. The fallback tool row gives way
+to one sent card as soon as the typed part identifies the target. Expand an unprojected send,
+delegation, status and cancellation. Verify their target or task, delivery state, result or
+error and the underlying details. A cancellation request alone must not claim cancellation.
+Check nested sends stay inside the native subagent and the settled transcript keeps separate
+turns with identical prose after reload.
+
 2026-08-20 retry: skipped by explicit user instruction. No real-provider transcript was created or inspected.
 
 story: As a person supervising agent work I read a calm, text-first transcript where settled work collapses to semantic summaries and only failures and the live tail demand attention.

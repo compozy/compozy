@@ -196,6 +196,8 @@ export {
   type SessionListViewModel,
 } from "./attention";
 export {
+  canEditQueuedPrompt,
+  canSteerQueuedPrompt,
   isQueuedPromptMutable,
   queueCapFromInputs,
   queuedPromptAttachmentSummary,

@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -44,13 +45,31 @@ func (m *Manager) scheduleQueuedInputReselect(sessionID string) {
 	})
 }
 
-// selectNextQueuedInputPrompt reports whether selection stopped at its bound with the queue still
-// changing under it.
+// Coalesce overlapping kicks through prompt setup, including synchronous turn-end callbacks.
 func (m *Manager) selectNextQueuedInputPrompt(ctx context.Context, sessionID string) bool {
-	for attempt := 1; attempt <= maxQueuedInputSelectAttempts; attempt++ {
-		if !m.tryStartNextQueuedInputPrompt(ctx, sessionID, attempt) {
-			return false
-		}
+	sessionID = strings.TrimSpace(sessionID)
+	m.mu.Lock()
+	if _, running := m.queuedInputSelectors[sessionID]; running {
+		m.queuedInputSelectors[sessionID] = true
+		m.mu.Unlock()
+		return false
 	}
-	return true
+	if m.queuedInputSelectors == nil {
+		m.queuedInputSelectors = make(map[string]bool)
+	}
+	m.queuedInputSelectors[sessionID] = false
+	m.mu.Unlock()
+
+	for attempt := 1; ; attempt++ {
+		retry := m.tryStartNextQueuedInputPrompt(ctx, sessionID, attempt)
+		m.mu.Lock()
+		retry = retry || m.queuedInputSelectors[sessionID]
+		if !retry || attempt == maxQueuedInputSelectAttempts {
+			delete(m.queuedInputSelectors, sessionID)
+			m.mu.Unlock()
+			return retry
+		}
+		m.queuedInputSelectors[sessionID] = false
+		m.mu.Unlock()
+	}
 }

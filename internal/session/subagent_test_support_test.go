@@ -503,7 +503,7 @@ type subagentTestRuntime struct {
 	deleteSettles                   func(context.Context, string) error
 	terminationBudget               time.Duration
 	publishParent                   func(context.Context, string)
-	inputStatuses                   map[string]string
+	wakeInputs                      map[string]store.SessionInputQueueEntry
 	errorResume                     error
 	mu                              sync.Mutex
 	snapshots                       map[string]subagentSnapshot
@@ -522,7 +522,7 @@ type subagentTestRuntime struct {
 	steerErr                        error
 	spawnBlock                      chan struct{}
 	queueFull                       int
-	completedWakes                  map[string]bool
+	completedWakeTurns              map[string]bool
 	nativeTasks                     []store.SessionEvent
 	nativeTurnReads                 int
 }
@@ -973,15 +973,15 @@ func (d *memorySubagents) FailWake(
 	}
 	return wake, rows, nil
 }
-func (r *subagentTestRuntime) WakeInputStatus(_ context.Context, wake store.SessionSubagentWake) (string, error) {
+func (r *subagentTestRuntime) WakeInput(_ context.Context, wake store.SessionSubagentWake) (store.SessionInputQueueEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.inputStatuses[wake.InputEntryID], nil
+	return r.wakeInputs[wake.InputEntryID], nil
 }
-func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, wake store.SessionSubagentWake) (bool, error) {
+func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, _, turn string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.completedWakes[wake.WakeMessageID], nil
+	return r.completedWakeTurns[turn], nil
 }
 func (r *subagentTestRuntime) ResumeChild(_ context.Context, row store.SessionSubagent) error {
 	r.mu.Lock()

@@ -257,11 +257,14 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 	if err != nil {
 		return err
 	}
-	status, err := s.runtime.WakeInputStatus(ctx, current)
+	if current.State == store.SubagentWakeStateSettled || current.State == store.SubagentWakeStateCanceled {
+		return nil
+	}
+	input, err := s.runtime.WakeInput(ctx, current)
 	if err != nil {
 		return err
 	}
-	switch status {
+	switch input.Status {
 	case store.SessionInputQueueStatusFailed:
 		return s.failWake(ctx, wake.ParentSessionID, wake.WakeMessageID)
 	case store.SessionInputQueueStatusCanceled:
@@ -269,16 +272,7 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 	case store.SessionInputQueueStatusQueued, store.SessionInputQueueStatusDispatching:
 		return nil
 	case store.SessionInputQueueStatusSent:
-		if snap.Active {
-			return s.store.MarkWakeDispatched(ctx, wake.WakeMessageID)
-		}
-		completed, err := s.runtime.WakeTurnCompleted(ctx, current)
-		if err != nil {
-			return err
-		}
-		// An admitted wake whose turn never completed (the daemon died first)
-		// returns its rows to pending for the parent's next resume.
-		return s.settleWake(ctx, wake.ParentSessionID, wake.WakeMessageID, !completed)
+		return s.recoverSentWake(ctx, &current, snap, input.TurnID)
 	}
 	if current.State == store.SubagentWakeStateDispatched && current.Route == store.SubagentWakeRouteQueue {
 		return s.failWake(ctx, wake.ParentSessionID, wake.WakeMessageID)
@@ -289,6 +283,21 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 		}
 	}
 	return s.deliver(ctx, current, rows, true)
+}
+
+// A sent wake stays in flight only while the parent is running the turn that consumed it.
+func (s *subagentService) recoverSentWake(
+	ctx context.Context, wake *store.SessionSubagentWake, snap subagentSnapshot, turnID string,
+) error {
+	if snap.Active && snap.TurnID == turnID {
+		return s.store.MarkWakeDispatched(ctx, wake.WakeMessageID)
+	}
+	completed, err := s.runtime.WakeTurnCompleted(ctx, wake.ParentSessionID, turnID)
+	if err != nil {
+		return err
+	}
+	// If the daemon died before the turn completed, return the rows to pending for the next resume.
+	return s.settleWake(ctx, wake.ParentSessionID, wake.WakeMessageID, !completed)
 }
 
 func (s *subagentService) recoverPending(ctx context.Context) error {

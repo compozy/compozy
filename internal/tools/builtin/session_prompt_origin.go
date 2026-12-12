@@ -8,7 +8,28 @@ import (
 // The union has no top-level "type": each closed branch is an object, and compact result views
 // reject an open top-level object.
 const sessionPromptOriginSchema = `{"oneOf":[` + sessionSenderOriginSchema +
-	`,` + componentSenderOriginSchema + `]}`
+	`,` + componentSenderOriginSchema + `,` + extensionSenderOriginSchema + `,` + operatorSenderOriginSchema + `]}`
+
+const extensionSenderOriginSchema = `{
+ "type":"object",
+ "required":["kind","provenance"],
+ "properties":{
+  "kind":{"type":"string","enum":["` + acp.PromptOriginKindExtension + `"]},
+  "provenance":{"type":"string","pattern":"` + acp.ExtensionPromptProvenancePattern + `"}
+ },
+ "additionalProperties":false
+}`
+
+const operatorSenderOriginSchema = `{
+ "type":"object",
+ "required":["kind","session_id","workspace_id","hop"],
+ "properties":{
+  "kind":{"type":"string","enum":["` + acp.PromptOriginKindOperator + `"]},
+  "session_id":{"type":"string","enum":[""]},"workspace_id":{"type":"string","enum":[""]},
+  "hop":{"type":"integer","minimum":0,"maximum":0}
+ },
+ "additionalProperties":false
+}`
 
 const sessionSenderOriginSchema = `{
  "type":"object",

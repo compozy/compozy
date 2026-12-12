@@ -44,6 +44,7 @@ func SessionFailurePayloadFromStore(failure *store.SessionFailure) *contract.Ses
 // SessionEventPayloadFromEvent converts a session event into the shared payload.
 func SessionEventPayloadFromEvent(event store.SessionEvent, info *session.Info) contract.SessionEventPayload {
 	ref := workref.NewPath(sessionWorkspaceFromInfo(info))
+	origin, syntheticKind := sessionEventInputMetadata(event.Content)
 	payload := contract.SessionEventPayload{
 		ID:               event.ID,
 		SessionID:        event.SessionID,
@@ -56,7 +57,8 @@ func SessionEventPayloadFromEvent(event store.SessionEvent, info *session.Info) 
 		EventCorrelation: sessionEventCorrelation(event),
 		Content:          PayloadJSON(event.Content),
 		Goal:             sessionEventGoalPromptMeta(event.Content),
-		Origin:           sessionEventPromptOrigin(event.Content),
+		Origin:           origin,
+		SyntheticKind:    syntheticKind,
 		ProviderError:    sessionEventProviderError(event),
 		Timestamp:        event.Timestamp,
 	}

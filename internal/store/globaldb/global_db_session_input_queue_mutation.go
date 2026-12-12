@@ -166,7 +166,8 @@ func (g *SessionRepo) replacePendingSessionInput(
 	err = g.withImmediateTransaction(ctx, action, func(exec globalSQLExecutor) error {
 		existing, getErr := getSessionInputQueueEntry(ctx, exec, target, entryID)
 		replayed, replayErr := getSessionInputQueueEntry(ctx, exec, target, replacement.ID)
-		if replayErr == nil && (len(existing.Origin) == 0 || promote) {
+		editable, promotable := existing.OriginMutationPermissions()
+		if replayErr == nil && (editable || promote && promotable) {
 			if !sameSessionInputMutation(&replayed, replacement) {
 				return fmt.Errorf("%w: %s", store.ErrSessionInputMutationConflict, replacement.ID)
 			}
@@ -179,11 +180,12 @@ func (g *SessionRepo) replacePendingSessionInput(
 		if getErr != nil {
 			return getErr
 		}
-		if err := validateSessionInputMutation(ctx, &existing, replacement.Text, promote); err != nil {
+		queries := sqlcgen.New(exec)
+		if err := validateSessionInputMutation(ctx, queries, &existing, replacement.Text, promote); err != nil {
 			return err
 		}
 
-		replacement = inheritReplacedSessionInput(&existing, replacement)
+		replacement = inheritReplacedSessionInput(&existing, replacement, editable)
 		var superseded []string
 		if promote {
 			var cancelErr error
@@ -194,7 +196,6 @@ func (g *SessionRepo) replacePendingSessionInput(
 				return cancelErr
 			}
 		}
-		queries := sqlcgen.New(exec)
 		if err := cancelReplacedSessionInput(ctx, queries, &existing, replacement.Now); err != nil {
 			return err
 		}
@@ -220,12 +221,13 @@ func (g *SessionRepo) replacePendingSessionInput(
 func inheritReplacedSessionInput(
 	existing *store.SessionInputQueueEntry,
 	replacement store.SessionInputQueueInsert,
+	editable bool,
 ) store.SessionInputQueueInsert {
 	replacement.SessionGeneration = existing.SessionGeneration
-	if len(existing.Origin) == 0 {
+	replacement.Origin = append(json.RawMessage(nil), existing.Origin...)
+	if editable {
 		return replacement
 	}
-	replacement.Origin = append(json.RawMessage(nil), existing.Origin...)
 	replacement.OriginClass = store.SessionInputOriginClassHuman
 	replacement.MessageID = existing.MessageID
 	replacement.EventID = existing.EventID
@@ -239,8 +241,9 @@ func sameSessionInputMutation(
 	// A promoted agent row answers with the sender's message id, not the operator's.
 	// Mentions are excluded: they derive from the compared text plus filesystem state at
 	// admission, so a replay may re-resolve differently while the stored row keeps its mentions.
+	editable, promotable := entry.OriginMutationPermissions()
 	return entry.SessionID == replacement.SessionID &&
-		(entry.MessageID == replacement.MessageID || len(entry.Origin) > 0) &&
+		(entry.MessageID == replacement.MessageID || !editable && promotable) &&
 		entry.IdempotencyKey == replacement.IdempotencyKey &&
 		entry.TargetTurnID == replacement.TargetTurnID &&
 		entry.Mode == replacement.Mode &&
@@ -273,23 +276,35 @@ func cancelPriorPendingSessionSteers(
 	return ids, nil
 }
 
-// validateSessionInputMutation refuses edits of agent-authored rows. Promotion
-// changes only priority, so it may target an agent row when the text is unchanged.
+// Recheck the pause in the same transaction as replacement. A promotion changes
+// dispatch priority and must never release a held message.
 func validateSessionInputMutation(
 	ctx context.Context,
+	queries *sqlcgen.Queries,
 	existing *store.SessionInputQueueEntry,
 	text string,
 	promote bool,
 ) error {
-	if len(existing.Origin) > 0 && (!promote || strings.TrimSpace(text) != existing.Text) {
+	editable, promotable := existing.OriginMutationPermissions()
+	if !promotable {
+		return fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotFound, existing.ID)
+	}
+	if !editable && (!promote || text != existing.Text) {
 		slog.WarnContext(ctx, "session.input.mutation_refused", "entry_id", existing.ID, "reason", "agent_authored")
 		return store.ErrSessionInputAgentAuthored
 	}
-	if existing.OwnerKind != "" {
-		return fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotFound, existing.ID)
-	}
 	if existing.Status != store.SessionInputQueueStatusQueued {
 		return &store.SessionInputNotQueuedError{EntryID: existing.ID, Status: existing.Status, Text: text}
+	}
+	if promote && existing.Mode != store.SessionInputQueueModeQueue {
+		return fmt.Errorf("%w: input is already in %s mode", store.ErrSessionInputQueueEntryNotQueued, existing.Mode)
+	}
+	reason, err := sessionInputHoldReasonInTransaction(ctx, queries, existing)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		return fmt.Errorf("%w: input is held by %s", store.ErrSessionInputQueueEntryNotQueued, reason)
 	}
 	return nil
 }
