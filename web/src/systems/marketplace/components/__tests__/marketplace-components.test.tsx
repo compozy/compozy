@@ -330,6 +330,8 @@ describe("Marketplace page and cards", () => {
     const title = await screen.findByRole("link", { name: "View Ops [tools] details" });
     expect(title).toHaveAttribute("href", "/marketplace/ops-tools");
     expect(title).toHaveTextContent("Ops [tools]");
+    expect(title).toContainElement(screen.getByText("Use", { exact: false }));
+    expect(title).not.toContainElement(screen.getByRole("button", { name: "Install" }));
     expect(screen.getAllByRole("mark").map(mark => mark.textContent)).toEqual([
       "[tools]",
       "[TOOLS]",
@@ -337,6 +339,30 @@ describe("Marketplace page and cards", () => {
     expect(screen.getByText("Use", { exact: false })).toHaveTextContent(
       "Use [TOOLS] alongside other tools."
     );
+  });
+
+  it("Should disable the entire detail target while an entry is being added", async () => {
+    const { router } = setup(
+      <MarketplaceEntryCard
+        entry={entry}
+        link={{ to: "/marketplace/$entryId", params: { entryId: entry.entry_id } }}
+        pending
+        unverified
+        trail={
+          <button disabled type="button">
+            Adding…
+          </button>
+        }
+      />
+    );
+    const detail = await screen.findByRole("link", { name: `View ${entry.name} details` });
+    expect(detail).toHaveAccessibleDescription("unverified");
+    expect(detail).toHaveAttribute("aria-disabled", "true");
+    expect(detail).not.toHaveAttribute("href");
+    const logo = detail.querySelector<HTMLElement>('[data-slot="marketplace-entry-logo"]');
+    expect(logo).toBeInTheDocument();
+    await userEvent.click(logo!);
+    expect(router.state.location.pathname).toBe("/marketplace");
   });
 
   it("Should open one flat catalog with complete count, search, Refresh, and two Add choices", async () => {

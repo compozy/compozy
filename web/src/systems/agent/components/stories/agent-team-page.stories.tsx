@@ -1,11 +1,21 @@
+import type { Filter } from "@compozy/ui";
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
 import { fn } from "storybook/test";
 
+import { useListingSearchShortcut } from "@/hooks/use-listing-search-shortcut";
 import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 
-import { agentAlwaysOn, buildAgentTeam } from "../../lib/agent-team";
+import {
+  agentAlwaysOn,
+  buildAgentTeam,
+  buildAgentTeamFilterFields,
+  matchesAgentFilters,
+  matchesAgentFocus,
+  type AgentTeamFocus,
+} from "../../lib/agent-team";
 import {
   TEAM_WORKSPACES,
   activityFixture,
@@ -14,7 +24,8 @@ import {
   teamInstances,
   teamItems,
 } from "../../mocks/team-fixtures";
-import { AgentTeamPage } from "../agent-team/agent-team-page";
+import { AgentTeamToolbar } from "../agent-team/agent-team-toolbar";
+import { AgentTeamPage, type AgentTeamPageProps } from "../agent-team/agent-team-page";
 
 const members = buildAgentTeam({
   items: teamItems(),
@@ -84,3 +95,57 @@ export const NobodyAlwaysOn: Story = {
 export const NothingMatches: Story = { args: { status: "filtered-empty", unfiltered: false } };
 
 export const FirstRun: Story = { args: { members: [], status: "first-run-empty" } };
+
+function NarrowTeam(props: AgentTeamPageProps) {
+  const [view, setView] = useState(props.view);
+  const [query, setQuery] = useState("");
+  const [chips, setChips] = useState<Filter<string>[]>([]);
+  const [focus, setFocus] = useState<AgentTeamFocus>("all");
+  const searchInputRef = useListingSearchShortcut();
+  const visible = props.members.filter(
+    member =>
+      matchesAgentFilters(member, query, chips, TEAM_WORKSPACES) && matchesAgentFocus(member, focus)
+  );
+  const needsYou = props.members.filter(member => matchesAgentFocus(member, "needs-you")).length;
+  return (
+    <div className="flex w-full max-w-lg flex-col gap-4">
+      <div className="overflow-x-auto p-1 [&_[data-slot=listing-toolbar]]:flex-nowrap">
+        <AgentTeamToolbar
+          chips={chips}
+          draftQuery={query}
+          fields={buildAgentTeamFilterFields(TEAM_WORKSPACES, [{ id: "claude", name: "Claude" }])}
+          focus={focus}
+          focusItems={[
+            { value: "all", label: "Everyone" },
+            { value: "needs-you", label: "Needs you", badge: needsYou },
+          ]}
+          onChipsChange={setChips}
+          onDraftQueryChange={setQuery}
+          onFocusChange={setFocus}
+          onViewChange={setView}
+          searchInputRef={searchInputRef}
+          showFacets
+          view={view}
+        />
+      </div>
+      <AgentTeamPage
+        {...props}
+        members={visible}
+        onClearFilters={() => {
+          setQuery("");
+          setChips([]);
+          setFocus("all");
+        }}
+        status={visible.length ? "ready" : "filtered-empty"}
+        unfiltered={!query && !chips.length && focus === "all"}
+        view={view}
+      />
+    </div>
+  );
+}
+
+export const NarrowWindow: Story = {
+  parameters: { layout: "padded" },
+  args: { view: "rows" },
+  render: args => <NarrowTeam {...args} />,
+};

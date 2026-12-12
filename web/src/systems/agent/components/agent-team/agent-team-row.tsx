@@ -14,7 +14,7 @@ import { AgentAddPlaceButton, AgentFlags, AgentNowLine, AgentPlaceChips } from "
 function RowPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?: AgentPulseRead }) {
   const pulse = pulseRead?.pulse;
   return (
-    <span className="w-20 shrink-0">
+    <span className="w-20 shrink-0 @max-2xl/listing-row:empty:hidden">
       {pulse?.values.some(value => value > 0) ? (
         <Sparkline
           ariaLabel={`${member.label}'s activity over the last 2 weeks`}
@@ -41,6 +41,7 @@ export function AgentTeamRow({
   return (
     <ListingRow data-testid={`agent-row-${member.name}`}>
       <ListingRow.Link
+        className="text-left"
         render={
           <button
             {...preload}
@@ -63,7 +64,7 @@ export function AgentTeamRow({
           />
         </ListingRow.Icon>
         <ListingRow.Main>
-          <ListingRow.Name>
+          <ListingRow.Name className="flex-wrap">
             <ListingRow.Title>{member.label}</ListingRow.Title>
             <AgentFlags member={member} />
           </ListingRow.Name>
@@ -78,7 +79,7 @@ export function AgentTeamRow({
           </ListingRow.Meta>
         </ListingRow.Main>
       </ListingRow.Link>
-      <ListingRow.Trail className="gap-4">
+      <ListingRow.Trail className="gap-3 @max-2xl/listing-row:col-span-full @max-2xl/listing-row:justify-end @max-2xl/listing-row:gap-2">
         {alwaysOn ? (
           <>
             <AgentPlaceChips member={member} />
@@ -87,8 +88,9 @@ export function AgentTeamRow({
           </>
         ) : (
           <>
-            <span className="text-eyebrow text-subtle">{agentUsageLine(member)}</span>
-            <span className="w-20 shrink-0" />
+            <span className="text-eyebrow text-muted-foreground tabular-nums">
+              {agentUsageLine(member)}
+            </span>
             <AgentFleetNewSessionButton
               agentName={member.name}
               disabled={actions.newSessionDisabled}

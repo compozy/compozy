@@ -6,7 +6,6 @@ import {
   FiltersWithSearch,
   ListingToolbar,
   PillGroup,
-  SearchInput,
   type Filter,
   type FilterFieldsConfig,
   type ListingViewMode,
@@ -49,11 +48,10 @@ export function AgentTeamToolbar({
   return (
     <ListingToolbar data-testid="agent-fleet-toolbar">
       <ListingToolbar.Leading>
-        <SearchInput
+        <ListingToolbar.Search
           ref={searchInputRef}
           aria-label="Search agents"
           data-testid="agent-fleet-search"
-          kbd="/"
           onChange={onDraftQueryChange}
           placeholder="Search agents"
           value={draftQuery}
@@ -86,14 +84,20 @@ export function AgentTeamToolbar({
       <ListingToolbar.Trailing>
         {definitionsFor ? (
           <span
-            className="text-micro text-muted-foreground"
+            className="text-eyebrow whitespace-nowrap text-muted-foreground"
             data-testid="agent-fleet-definitions-for"
           >
             Definitions for {definitionsFor}
           </span>
         ) : null}
         {focusItems.length > 1 ? (
-          <PillGroup items={focusItems} onChange={onFocusChange} size="sm" value={focus} />
+          <PillGroup
+            aria-label="Agent status"
+            items={focusItems}
+            onChange={onFocusChange}
+            size="sm"
+            value={focus}
+          />
         ) : null}
         <ListingToolbar.ViewToggle onChange={onViewChange} value={view} />
       </ListingToolbar.Trailing>

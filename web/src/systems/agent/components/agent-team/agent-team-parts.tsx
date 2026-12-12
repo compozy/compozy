@@ -29,7 +29,9 @@ function PlaceChip({ place }: { place: AgentTeamPlace }) {
       tone={place.state === "needs-you" ? "attn" : "neutral"}
     >
       {tone ? <StatusDot size="sm" tone={tone} /> : null}
-      <span className="truncate">{place.label}</span>
+      <span className="truncate" title={place.label}>
+        {place.label}
+      </span>
     </Pill>
   );
 }
@@ -38,11 +40,15 @@ function PlaceChip({ place }: { place: AgentTeamPlace }) {
 export function AgentPlaceChips({ member }: { member: AgentTeamMember }) {
   const places = [...member.places].sort((left, right) => placeOrder(left) - placeOrder(right));
   if (places.length === 0) {
-    return <span className="text-small-body text-subtle">Not working anywhere yet</span>;
+    return (
+      <span className="min-w-0 text-small-body text-pretty text-subtle">
+        Not working anywhere yet
+      </span>
+    );
   }
   const rest = places.length - PLACES_SHOWN;
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 @min-2xl/listing-row:max-w-60 @min-4xl/listing-row:max-w-96">
       {places.slice(0, PLACES_SHOWN).map(place => (
         <PlaceChip key={place.scope} place={place} />
       ))}
@@ -115,7 +121,14 @@ export function AgentNowLine({
       )}
     >
       {dot ? <StatusDot className="shrink-0" size="sm" tone={dot} /> : null}
-      <span className="min-w-0 truncate">{text}</span>
+      <span
+        className={
+          tone === "needs-you" || tone === "paused" ? "wrap-anywhere" : "line-clamp-2 wrap-anywhere"
+        }
+        title={text}
+      >
+        {text}
+      </span>
     </span>
   );
 }
@@ -123,7 +136,13 @@ export function AgentNowLine({
 export function AgentFlags({ member }: { member: AgentTeamMember }) {
   return (
     <>
-      {member.origin ? <Pill size="xs">{member.origin}</Pill> : null}
+      {member.origin ? (
+        <Pill className="min-w-0 max-w-full" size="xs">
+          <span className="truncate" title={member.origin}>
+            {member.origin}
+          </span>
+        </Pill>
+      ) : null}
       {member.invalid ? (
         <Pill size="sm" tone="warning">
           Can't start
