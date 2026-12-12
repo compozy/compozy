@@ -25,12 +25,14 @@ function DiffStat({
       id={id}
       data-slot="changed-files-diffstat"
       className={cn(
-        "flex max-w-1/2 shrink-0 flex-wrap items-center justify-end gap-x-1.5 font-mono text-transcript-caption leading-normal tabular-nums",
+        "max-w-1/2 shrink-0 font-mono text-transcript-caption leading-normal tabular-nums",
         className
       )}
     >
-      <span className="font-medium text-success">+{additions}</span>
-      <span className="font-medium text-destructive">−{deletions}</span>
+      <bdi dir="ltr" className="flex flex-wrap items-center justify-end gap-x-1.5">
+        <span className="font-medium text-success">+{additions}</span>
+        <span className="font-medium text-destructive">−{deletions}</span>
+      </bdi>
     </span>
   );
 }
@@ -78,8 +80,10 @@ function ChangedFileRow({
           additions={file.additions}
           deletions={file.deletions}
         />
-        {dir ? <span className="text-subtle">{pathWithBreaks(dir)}</span> : null}
-        <span className="text-fg">{pathWithBreaks(name)}</span>
+        <bdi dir="ltr">
+          {dir ? <span className="text-subtle">{pathWithBreaks(dir)}</span> : null}
+          <span className="text-fg">{pathWithBreaks(name)}</span>
+        </bdi>
       </span>
     </>
   );
