@@ -76,7 +76,7 @@ export function ListingToolbarTrailing({ className, ...props }: ListingToolbarTr
   return (
     <div
       data-slot="listing-toolbar-trailing"
-      className={cn("ml-auto flex shrink-0 items-center gap-2", className)}
+      className={cn("ms-auto flex shrink-0 items-center gap-2", className)}
       {...props}
     />
   );
