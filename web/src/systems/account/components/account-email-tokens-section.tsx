@@ -89,7 +89,15 @@ export function AccountTokensSection({
         </Button>
       }
       data-testid="account-tokens"
-      description="Sign in CI and throwaway environments with COMPOZY_ACCOUNT_TOKEN. Unlocks local use only."
+      description={
+        <>
+          Sign in CI and throwaway environments with{" "}
+          <code dir="ltr" className="font-mono text-form-hint text-fg">
+            COMPOZY_ACCOUNT_TOKEN
+          </code>
+          . Unlocks local use only.
+        </>
+      }
       title={tokens.length > 0 ? `Account tokens (${tokens.length})` : "Account tokens"}
     >
       {tokens.length === 0 ? (
