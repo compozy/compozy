@@ -30,6 +30,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should page the lead history selector", testPanelHistoryPages)
 	t.Run("Should replay stored turns and count mentions [UT-055]", testPanelActivity)
 	t.Run("Should project capture series in time order [UT-055]", testPanelProgress)
+	t.Run("Should preserve the selected tab when a capture jump crosses Swarms", testPanelCaptureRollover)
 	t.Run("Should navigate history beyond the panel wire cap [UT-055]", testPanelHistoryWindows)
 	t.Run("Should replay lanes and graph across a member's retirement [UT-055]", testPanelReplayRetirement)
 	t.Run("Should keep selected and overview details within the overall byte budget", testPanelBudget)
@@ -549,7 +550,8 @@ func testPanelFeedScope(t *testing.T) {
 		requirePanelEvent(t, p, sdk.PanelEvent{
 			ViewSession: "view", Seq: seq, Name: name, Args: []any{args}, Updates: updates,
 		})
-		if id == previous && (updates.patchCalls != 0 || updates.collection.Block != "" || updates.reset.Header != nil) {
+		if id == previous &&
+			(updates.patchCalls != 0 || updates.collection.Block != "" || updates.reset.Header != nil) {
 			t.Fatalf("a stale %s event published a frame", name)
 		}
 	}
