@@ -307,7 +307,7 @@ func testHarnessContextIntegrationResolverStableAcrossResume(t *testing.T) {
 		t.Fatal("resume policy must retain skill filtering")
 	}
 	for _, skill := range daemonInstance.skillsRegistry.List() {
-		if beforeFilter(skill) != afterFilter(skill) {
+		if beforeFilter(t.Context(), skill) != afterFilter(t.Context(), skill) {
 			t.Fatalf("resume changed filtering for skill %q", skill.Meta.Name)
 		}
 	}
@@ -587,8 +587,10 @@ func TestHarnessContextIntegrationMeasuresDeliveredSkillCatalogs(t *testing.T) {
 		cfg := testConfig(t, homePaths)
 		workspace := newHarnessIntegrationWorkspace(t, homePaths, cfg, filepath.Join(homePaths.HomeDir, "workspace"))
 		workspace.Agents[0].Model = "" // The receipt fixture advertises no selectable model.
-		// The bundled spec-cycle extension contributes cy-create-spec and git-rebase to every workspace.
-		expectedSkills := []string{"compozy", "cy-create-spec", "git-rebase"}
+		// The bundled spec-cycle extension needs its provider subprocess, which the test binary cannot run.
+		// It stays unregistered here, so its skills are absent. agent_skill_resources_integration_test.go
+		// owns spec-cycle skill delivery.
+		expectedSkills := []string{"compozy"}
 		for index := range 23 {
 			name := fmt.Sprintf("measured-skill-%02d", index)
 			expectedSkills = append(expectedSkills, name)

@@ -30,14 +30,17 @@ export function WorkspaceProfilesHint({ hints, workspaceId }: WorkspaceProfilesH
 
   return (
     <aside
-      className="absolute top-3 left-1/2 z-30 flex w-[min(42rem,calc(100%-1.5rem))] -translate-x-1/2 items-start gap-2 rounded-lg bg-popover px-3 py-2.5 shadow-pop"
+      className="absolute top-3 left-1/2 z-30 flex max-h-[calc(100%-1.5rem)] w-[min(42rem,calc(100%-1.5rem))] overflow-y-auto overscroll-contain -translate-x-1/2 items-start gap-2 rounded-lg bg-popover px-3 py-2.5 shadow-pop"
       data-testid="workspace-profiles-hint"
     >
       <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-info" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        <span className="mr-auto text-small-body text-fg">{workspaceProfileHintLabel(absent)}</span>
+        <span className="me-auto min-w-0 grow basis-48 text-small-body wrap-anywhere text-fg">
+          {workspaceProfileHintLabel(absent)}
+        </span>
         {absent.map(hint => (
           <Button
+            className="h-auto min-h-button-sm max-w-full py-1 wrap-anywhere whitespace-normal"
             data-testid={`workspace-profiles-hint-create-${hint.name}`}
             key={hint.name}
             onClick={() => openProfileDialog({ flow: "create", profile: hint.name })}

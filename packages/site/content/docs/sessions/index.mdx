@@ -108,9 +108,21 @@ operator-created sessions ordered by their latest runtime activity. The response
 `sessions` and reports exact `total`, applied `limit`, `has_more`, and `next_cursor` values under
 `page`.
 
+Use `--kind`, `--agents`, and `--model` to find sessions by type, agent, and model. A model selector
+uses `provider/model`. For example, `--model 'codex/*'` includes every model from Codex. Repeat a
+flag to match any of its values. A session must match every filter you set. Use the corresponding
+`--kind-match`, `--agents-match`, or `--model-match` flag with `is_not` to exclude selected values.
+In All projects, `--workspace-ids` and `--workspace-match` work the same way. Use either `--agent`
+or `--agents` for agent filtering. See the [session list reference](/docs/cli/session/list).
+
 Archived sessions are omitted by default. Use `--archived` to return only archived sessions, or
 `--include-archived` to return archived and unarchived sessions together. Archiving changes catalog
 visibility, not the runtime state, and preserves the complete session record.
+
+To see an archived session with its parents, run
+`compozy session list --archived --include-ancestors --ancestor-scope thread -o json`. Parents in
+your selected project and profile scope appear in `ancestors`, even when the archive or other
+filters hide them from `sessions`. The page count and cursor refer to `sessions`.
 
 Sessions in Later are omitted by default too. Use `--later` to return only sessions in Later, or
 `--include-later` to include them.
@@ -536,15 +548,17 @@ Let the session's active Goal or queued or running Loop execution finish before 
 
 1. Open the session menu and choose **Move** ▸ **Continue on another computer…**. In the command
    palette, the same action is available for the focused session.
-2. Pick the computer. Each row shows the computer's status and the project path on it, or **No
-   project yet**. You cannot select an offline computer. A computer that cannot take the session
-   shows the reason in its row.
-3. Check **Profile on \{computer\}**. The default is the profile that owns the project on that
+2. If the dialog asks, select **Link this computer**. The dialog checks your destinations after the link completes.
+   If the link fails, read the error. Select **Open Computers** to open Settings.
+3. Pick the destination computer. Each row shows its status and project path.
+   The row shows **No project yet** if the project is missing. You cannot select an offline computer.
+   If the computer cannot accept the session, its row shows the reason.
+4. Check **Profile on \{computer\}**. The default is the profile that owns the project on that
    computer, else its active profile. Pick another profile if necessary.
-4. Read **What moves** and **Stops before copy**, and the notes below them.
-5. Optionally, add a message under **Add a message for the agent**. It becomes the first prompt on
+5. Read **What moves** and **Stops before copy**, and the notes below them.
+6. Optionally, add a message under **Add a message for the agent**. It becomes the first prompt on
    the other computer.
-6. Select **Move to \{computer\}**.
+7. Select **Move to \{computer\}**.
 
 The dialog shows each step: stopping processes, copying, preparing, running the project setup, and
 starting on the other computer. You can close the dialog, and the move keeps going. When the
@@ -640,6 +654,7 @@ Common refusals:
 
 | Code                            | Meaning                                                             |
 | ------------------------------- | ------------------------------------------------------------------- |
+| `move_requires_linked_computer` | The computer must be linked to your account.                        |
 | `move_requires_pro`             | Continue on another computer is part of Compozy Pro.                |
 | `move_target_runs_no_agents`    | The target does not run agents. Turn on **Run agents here** there.  |
 | `move_session_busy_interaction` | Answer the pending question first.                                  |

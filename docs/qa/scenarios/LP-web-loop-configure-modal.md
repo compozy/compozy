@@ -27,3 +27,7 @@ Read-only loop inspectors (`LoopRunInspectSheet`) deliberately stay sheets.
 src: web/src/systems/loops/components/configure/loop-configure-dialog.tsx; web/src/systems/os/apps/loops/loop-configure-location.tsx; packages/ui/src/components/custom/entity-dialog-footer.tsx
 
 inventory: Needs QA
+
+### Compact layout follow-up
+
+Compare loading and loaded settings at phone and desktop widths. Check the strategy choices and limit fields stack when the dialog body is narrow and each option stays readable.

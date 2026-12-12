@@ -51,7 +51,7 @@ export function LoopRequestDetails({
       >
         <ChevronRight
           aria-hidden="true"
-          className="size-3 shrink-0 transition-transform group-data-open/details:rotate-90 motion-reduce:transition-none"
+          className="size-3 shrink-0 app-motion-safe:transition-transform group-data-open/details:rotate-90"
         />
         Details
       </CollapsibleTrigger>

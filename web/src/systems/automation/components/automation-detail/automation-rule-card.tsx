@@ -103,7 +103,7 @@ function OnlyIfRow({ trigger }: { trigger: AutomationTrigger }) {
         <Filter aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         {condition.clauses.map(clause => (
           <span
-            className="inline-flex items-center gap-1.5 text-form-input font-medium text-fg-strong"
+            className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-form-input font-medium text-fg-strong"
             key={`${clause.lead}-${clause.value}`}
           >
             {clause.lead} <AutomationValueBadge value={clause.value} />
@@ -149,7 +149,7 @@ export function AutomationRuleCard({
 }: AutomationRuleCardProps) {
   return (
     <div
-      className={cn("overflow-hidden rounded-lg bg-card shadow-card", className)}
+      className={cn("@container/rule overflow-hidden rounded-lg bg-card shadow-card", className)}
       data-testid="automation-rule-card"
       {...props}
     >

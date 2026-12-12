@@ -160,9 +160,10 @@ func queryPinnedSessionCatalogRows(
 			joinCleanupError(&err, fmt.Errorf("store: close pinned session catalog rows: %w", closeErr))
 		}
 	}()
+	var reader sessionInfoScanner
 	for rows.Next() {
 		scope := store.SessionPinScope{}
-		info, scanErr := scanSessionInfo(pinScopeRowScanner{rows: rows, scope: &scope})
+		info, scanErr := reader.scan(pinScopeRowScanner{rows: rows, scope: &scope})
 		if scanErr != nil {
 			return nil, scanErr
 		}

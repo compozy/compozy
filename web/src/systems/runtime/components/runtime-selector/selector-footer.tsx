@@ -36,12 +36,12 @@ function FooterNote({
 }) {
   return (
     <div
-      className="flex h-10 shrink-0 items-center gap-2.5 border-t border-line-soft bg-popover px-3"
+      className="flex min-h-10 shrink-0 items-center gap-2.5 border-t border-line-soft bg-popover px-3 py-1.5"
       data-testid="runtime-selector-reasoning"
       data-reasoning-mode={mode}
     >
       <Brain aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-      <span className="min-w-0 flex-1 truncate text-small-body text-subtle">{children}</span>
+      <span className="min-w-0 flex-1 wrap-anywhere text-small-body text-subtle">{children}</span>
       {speedSwitch}
     </div>
   );

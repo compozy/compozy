@@ -129,7 +129,7 @@ export function FormBlock({ block }: { block: PanelBlock }) {
 
   return (
     <form
-      className="flex min-w-0 flex-col gap-2.5"
+      className="flex min-w-0 flex-col gap-2.5 wrap-anywhere"
       data-slot="panel-form-block"
       noValidate
       onSubmit={onSubmit}
@@ -137,13 +137,14 @@ export function FormBlock({ block }: { block: PanelBlock }) {
       {fields.map(field => {
         const id = `${baseId}-${field.id}`;
         const error = errors[field.id];
+        const errorId = error ? `${id}-error` : undefined;
         const value = values[field.id];
         if (field.type === "toggle") {
           return (
             <Field data-invalid={error ? true : undefined} key={field.id} orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
-                {error ? <FieldError>{error}</FieldError> : null}
+                {error ? <FieldError id={errorId}>{error}</FieldError> : null}
               </FieldContent>
               <Switch
                 checked={Boolean(value)}
@@ -169,7 +170,13 @@ export function FormBlock({ block }: { block: PanelBlock }) {
                 }}
                 value={typeof value === "string" ? value : ""}
               >
-                <SelectTrigger aria-invalid={error ? true : undefined} className="w-full" id={id}>
+                <SelectTrigger
+                  aria-describedby={errorId}
+                  aria-invalid={error ? true : undefined}
+                  aria-required={field.required || undefined}
+                  className="w-full"
+                  id={id}
+                >
                   <SelectValue placeholder="Choose an option" />
                 </SelectTrigger>
                 <SelectContent>
@@ -189,7 +196,9 @@ export function FormBlock({ block }: { block: PanelBlock }) {
               />
             ) : (
               <Input
+                aria-describedby={errorId}
                 aria-invalid={error ? true : undefined}
+                aria-required={field.required || undefined}
                 disabled={submitting}
                 id={id}
                 inputMode={field.type === "number" ? "decimal" : undefined}
@@ -198,7 +207,7 @@ export function FormBlock({ block }: { block: PanelBlock }) {
                 value={typeof value === "string" || typeof value === "number" ? value : ""}
               />
             )}
-            {error ? <FieldError>{error}</FieldError> : null}
+            {error ? <FieldError id={errorId}>{error}</FieldError> : null}
           </Field>
         );
       })}
@@ -206,6 +215,7 @@ export function FormBlock({ block }: { block: PanelBlock }) {
         <div className="flex flex-col items-end gap-1 border-t border-line pt-2.5">
           <Button
             aria-busy={submitting || undefined}
+            className="h-auto min-h-button-sm max-w-full py-1 wrap-anywhere whitespace-normal"
             data-testid={`panel-action-${submit.id}`}
             disabled={submitting || status?.status === "denied"}
             size="sm"

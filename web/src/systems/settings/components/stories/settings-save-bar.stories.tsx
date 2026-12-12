@@ -60,6 +60,42 @@ export const WithError: Story = {
   },
 };
 
+export const CompactConflict: Story = {
+  args: {
+    slug: "general",
+    state: {
+      kind: "conflict",
+      message: "Settings changed elsewhere. Reload the latest settings or reapply your changes.",
+      canReload: true,
+      canReapply: true,
+    },
+    onSave: fn(),
+    onReset: fn(),
+    onReload: fn(),
+    onReapply: fn(),
+  },
+  decorators: [
+    Story => (
+      <div className="w-72 max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const status = canvas.getByRole("status");
+    await expect(status.scrollWidth).toBeLessThanOrEqual(status.clientWidth);
+    const reload = canvas.getByRole("button", { name: "Reload latest" });
+    const reapply = canvas.getByRole("button", { name: "Reapply changes" });
+    await userEvent.click(reload);
+    await expect(args.onReload).toHaveBeenCalledOnce();
+    await userEvent.tab();
+    await expect(reapply).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onReapply).toHaveBeenCalledOnce();
+  },
+};
+
 export const WithWarnings: Story = {
   args: {
     slug: "general",

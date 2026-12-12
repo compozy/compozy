@@ -162,11 +162,9 @@ function ComputerRailToolbar({
       onNewFolder={scoped ? noop : undefined}
       onNewSession={noop}
       onShelfChange={noop}
-      onShowAutomationChange={noop}
       onShowEmptyProjectsChange={noop}
       onSortChange={noop}
       shelf="active"
-      showAutomation={false}
       showEmptyProjects={false}
       sort={scoped ? "manual" : "created"}
       testIdPrefix="draft-rail"

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -588,16 +589,24 @@ func (f sessionWorktreeLookupFunc) Get(
 }
 
 type daemonWorktreeResolverStub struct {
-	resolved    workspacepkg.ResolvedWorkspace
-	profiled    workspacepkg.ResolvedWorkspace
-	profileName string
-	listed      []workspacepkg.Workspace
+	resolveCalls, listCalls int
+	resolveErr              error
+	resolved                workspacepkg.ResolvedWorkspace
+	profiled                workspacepkg.ResolvedWorkspace
+	profileName             string
+	listed                  []workspacepkg.Workspace
 }
 
 func (r *daemonWorktreeResolverStub) Resolve(
 	context.Context,
 	string,
 ) (workspacepkg.ResolvedWorkspace, error) {
+	r.resolveCalls++
+	if r.resolveErr != nil {
+		err := r.resolveErr
+		r.resolveErr = nil
+		return workspacepkg.ResolvedWorkspace{}, err
+	}
 	return r.resolved, nil
 }
 
@@ -616,6 +625,7 @@ func (r *daemonWorktreeResolverStub) ResolveOrRegister(
 }
 
 func (r *daemonWorktreeResolverStub) List(context.Context) ([]workspacepkg.Workspace, error) {
+	r.listCalls++
 	return append([]workspacepkg.Workspace(nil), r.listed...), nil
 }
 
@@ -1186,6 +1196,92 @@ func (s *subagentWorktreeServiceStub) ObserveForgeStatus(
 // Owner: daemon Git and forge adapters; canonical worktree composition suite.
 func TestSessionPullRequestAdapters(t *testing.T) {
 	t.Parallel()
+	t.Run("Should resolve missing roots once per scoped catalog operation", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		registry, manager, query := runtimeCatalogFixture(ctx, t)
+		if _, err := manager.CatalogFacets(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+		if registry.reads != len(query.WorkspaceIDs) {
+			t.Fatalf("facet workspace reads = %d, want %d", registry.reads, len(query.WorkspaceIDs))
+		}
+		registry.reads = 0
+		query.WorkspaceIDs = query.WorkspaceIDs[:2]
+		if _, err := manager.ListPage(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+		if registry.reads != 2 {
+			t.Fatalf("page workspace reads = %d, want 2", registry.reads)
+		}
+		registry.reads = 0
+		info := &session.Info{ID: "detail", WorkspaceID: query.WorkspaceIDs[0], ProfileID: store.DefaultProfileID}
+		if err := manager.PopulateSessionRelations(ctx, info); err != nil {
+			t.Fatal(err)
+		}
+		if registry.reads != 1 {
+			t.Fatalf("detail workspace reads = %d, want 1", registry.reads)
+		}
+	})
+
+	t.Run("Should scope catalog roots and retry transient resolution without mixing repositories", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		root := t.TempDir()
+		git, err := worktree.NewRealGitRunner(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{
+			{"init", "--initial-branch=main"},
+			{"remote", "add", "origin", "https://forge.test/acme/project.git"},
+			{"symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"},
+		} {
+			if _, _, err := git.Run(ctx, root, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stub := &daemonWorktreeResolverStub{
+			resolved: workspacepkg.ResolvedWorkspace{ID: "ws", RootDir: root},
+			listed:   []workspacepkg.Workspace{{ID: "ws", RootDir: root}, {ID: "@user"}, {}},
+		}
+		prs := worktree.NewPullRequestService(ctx, nil, nil, git, nil)
+		t.Cleanup(prs.Close)
+		adapter := sessionPullRequestAdapter{service: prs, resolver: daemonWorktreeWorkspaceResolver{
+			resolver: stub, homePaths: testHomePaths(t),
+		}}
+		scope := store.ReadScope{ProfileID: store.DefaultProfileID}
+		ids := []string{"ws", "", "@user", "ws"}
+		adapter.CatalogRepositories(ctx, store.ReadScope{}, ids)
+		adapter.CatalogRepositories(ctx, store.ReadScope{AllProfiles: true, ProfileID: store.DefaultProfileID}, nil)
+		adapter.CatalogRepositories(ctx, scope, []string{})
+		if stub.resolveCalls != 0 || stub.listCalls != 0 {
+			t.Fatalf("invalid or empty scope resolved %d and listed %d", stub.resolveCalls, stub.listCalls)
+		}
+		keys, defaults := adapter.CatalogRepositories(ctx, scope, ids)
+		if stub.resolveCalls != 1 || stub.listCalls != 0 || len(keys) != 1 || len(defaults) != 1 ||
+			keys["ws"] != "forge.test/acme/project" || !slices.Equal(defaults["ws"], []string{"trunk"}) {
+			t.Fatalf("scoped roots = %+v, keys = %v, defaults = %v", stub, keys, defaults)
+		}
+		keys, defaults = adapter.CatalogRepositories(ctx, store.ReadScope{AllProfiles: true}, nil)
+		if stub.listCalls != 1 || len(keys) != 1 || len(defaults) != 1 ||
+			keys["ws"] != "forge.test/acme/project" || !slices.Equal(defaults["ws"], []string{"trunk"}) {
+			t.Fatalf("listed roots = %+v, keys = %v, defaults = %v", stub, keys, defaults)
+		}
+		stub.resolved.RootDir = t.TempDir()
+		stub.resolveErr = errors.New("temporary registry failure")
+		keys, defaults = adapter.CatalogRepositories(ctx, scope, []string{"ws"})
+		if stub.resolveCalls != 3 || keys["ws"] != "local:ws" ||
+			!slices.Equal(defaults["ws"], []string{"main", "master"}) {
+			t.Fatalf("retried roots = %+v, keys = %v, defaults = %v", stub, keys, defaults)
+		}
+		stub.resolved.RootDir = filepath.Join(root, "unavailable")
+		keys, defaults = adapter.CatalogRepositories(ctx, scope, []string{"ws"})
+		if len(keys) != 0 || !slices.Equal(defaults["ws"], []string{"main", "master"}) {
+			t.Fatalf("failed Git lookup keys = %v, defaults = %v", keys, defaults)
+		}
+	})
+
 	// Invariant: local repository identity and substring paging cross branch slashes without forge access.
 	t.Run("Should search local branches across path separators", func(t *testing.T) {
 		t.Parallel()
@@ -1339,7 +1435,7 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := manager.Shutdown(context.Background()); err != nil {
+			if err := manager.Shutdown(context.WithoutCancel(t.Context())); err != nil {
 				t.Error(err)
 			}
 		})

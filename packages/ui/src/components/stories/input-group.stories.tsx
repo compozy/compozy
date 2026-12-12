@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, within } from "storybook/test";
 
 import {
   ArrowUp,
@@ -9,7 +10,12 @@ import {
   Paperclip,
   SearchIcon,
 } from "../../icons";
+import { Button } from "../button";
+import { Checkbox } from "../checkbox";
+import { SearchInput } from "../custom/search-input";
+import { UIProvider } from "../custom/ui-provider";
 import { Field, FieldDescription, FieldError, FieldLabel } from "../field";
+import { Input } from "../input";
 import {
   InputGroup,
   InputGroupAddon,
@@ -20,6 +26,11 @@ import {
 } from "../input-group";
 import { Kbd } from "../kbd";
 import { Label } from "../label";
+import { NativeSelect, NativeSelectOption } from "../native-select";
+import { RadioGroup, RadioGroupItem } from "../radio-group";
+import { Slider } from "../slider";
+import { Switch } from "../switch";
+import { ToggleGroup, ToggleGroupItem } from "../toggle-group";
 
 const meta: Meta<typeof InputGroup> = {
   title: "components/ui/InputGroup",
@@ -156,4 +167,87 @@ export const Composer: Story = {
       </InputGroup>
     </div>
   ),
+};
+
+/** Tab through the controls to compare focus, validation and disabled feedback. */
+export const FormFeedback: Story = {
+  render: () => (
+    <div className="grid w-80 max-w-full gap-4">
+      <SearchInput aria-label="Search projects" defaultValue="Design" />
+      <Field data-invalid>
+        <FieldLabel htmlFor="feedback-email">Email</FieldLabel>
+        <InputGroup>
+          <InputGroupAddon>
+            <MailIcon />
+          </InputGroupAddon>
+          <InputGroupInput
+            id="feedback-email"
+            type="email"
+            defaultValue="alex@"
+            aria-invalid
+            aria-describedby="feedback-error"
+          />
+        </InputGroup>
+        <FieldError id="feedback-error">Enter a valid email address.</FieldError>
+      </Field>
+      <Input aria-label="Workspace" defaultValue="Design team" disabled />
+      <NativeSelect aria-label="Delivery schedule" className="w-full" disabled>
+        <NativeSelectOption>Weekly digest</NativeSelectOption>
+      </NativeSelect>
+      <div className="flex items-center justify-between">
+        <Label htmlFor="feedback-alerts">Notifications</Label>
+        <Switch id="feedback-alerts" defaultChecked />
+      </div>
+      <div className="flex items-center gap-3">
+        <Checkbox id="feedback-all" indeterminate disabled />
+        <Label htmlFor="feedback-all">All projects</Label>
+        <Checkbox id="feedback-owned" defaultChecked />
+        <Label htmlFor="feedback-owned">My projects</Label>
+      </div>
+      <RadioGroup aria-label="Activity" defaultValue="all" className="flex gap-3">
+        <RadioGroupItem id="feedback-all-events" value="all" />
+        <Label htmlFor="feedback-all-events">All activity</Label>
+        <RadioGroupItem id="feedback-mentions" value="mentions" />
+        <Label htmlFor="feedback-mentions">Mentions</Label>
+      </RadioGroup>
+      <Slider aria-label="Volume" defaultValue={60} />
+      <div className="flex items-center justify-between">
+        <ToggleGroup aria-label="View" defaultValue={["list"]} size="sm">
+          <ToggleGroupItem value="list">List</ToggleGroupItem>
+          <ToggleGroupItem value="grid">Grid</ToggleGroupItem>
+        </ToggleGroup>
+        <Button disabled>Save changes</Button>
+      </div>
+    </div>
+  ),
+};
+
+/** The provider can suppress motion even when the host and OS allow it. */
+export const ReducedMotionFeedback: Story = {
+  ...FormFeedback,
+  tags: ["play-fn"],
+  decorators: [
+    Story => (
+      <UIProvider reducedMotion="always">
+        <Story />
+      </UIProvider>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const checkbox = canvas.getByRole("checkbox", { name: "My projects" });
+    const radio = canvas.getByRole("radio", { name: "Mentions" });
+    await userEvent.click(checkbox);
+    await expect(checkbox).not.toBeChecked();
+    await userEvent.click(checkbox);
+    await userEvent.click(radio);
+    for (const choice of [checkbox, radio]) {
+      await expect(choice).toBeChecked();
+      await expect(getComputedStyle(choice).transitionProperty).toBe("none");
+      const indicator = choice.querySelector<HTMLElement>('[data-slot$="-indicator"]');
+      await expect(indicator).toBeVisible();
+      await expect(getComputedStyle(indicator!).transitionProperty).toBe("none");
+      await expect(getComputedStyle(indicator!).scale).toBe("none");
+    }
+  },
 };

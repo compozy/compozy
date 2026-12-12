@@ -141,7 +141,7 @@ func (g *ObserveRepo) tokenStatsParams(update store.TokenStatsUpdate) (sqlcgen.U
 	}, nil
 }
 
-// ListTokenStats returns aggregated token usage rows.
+// ListTokenStats returns lifetime token aggregates. The Observer owns historical windows.
 func (g *ObserveRepo) ListTokenStats(
 	ctx context.Context,
 	query store.TokenStatsQuery,
@@ -151,6 +151,9 @@ func (g *ObserveRepo) ListTokenStats(
 	}
 	if err := query.Validate(); err != nil {
 		return nil, err
+	}
+	if !query.From.IsZero() {
+		return nil, errors.New("store: usage windows require the session event ledger")
 	}
 
 	// dynamic-sql: optional session/agent filters and the caller limit change the statement shape.

@@ -25,7 +25,10 @@ var HostAPISessionsInputsReplaceContract = HostAPIMethodContract[SessionInputRep
 var HostAPISessionsInputsCancelContract = HostAPIMethodContract[SessionInputTargetParams, SessionPromptResult]{Method: HostAPIMethodSessionsInputsCancel}
 var HostAPISessionsInputsPromoteContract = HostAPIMethodContract[SessionInputPromoteParams, SessionPromptResult]{Method: HostAPIMethodSessionsInputsPromote}
 var HostAPISessionsStopContract = HostAPIMethodContract[SessionTargetParams, EmptyResult]{Method: HostAPIMethodSessionsStop}
+
+// HostAPISessionsArchiveContract retains the original target parameters for existing callers.
 var HostAPISessionsArchiveContract = HostAPIMethodContract[SessionTargetParams, SessionStatus]{Method: HostAPIMethodSessionsArchive}
+var HostAPISessionsArchiveWithProcessesContract = HostAPIMethodContract[SessionArchiveParams, SessionStatus]{Method: HostAPIMethodSessionsArchive}
 var HostAPISessionsUnarchiveContract = HostAPIMethodContract[SessionTargetParams, SessionStatus]{Method: HostAPIMethodSessionsUnarchive}
 var HostAPISessionsStatusContract = HostAPIMethodContract[SessionTargetParams, SessionStatus]{Method: HostAPIMethodSessionsStatus}
 var HostAPISessionsEventsContract = HostAPIMethodContract[SessionEventsParams, []SessionEvent]{Method: HostAPIMethodSessionsEvents}

@@ -63,9 +63,9 @@ function DiffPickersSkeleton() {
         />
       </div>
       {["Base", "Against"].map(label => (
-        <div className="flex min-w-0 flex-col gap-1.5" key={label}>
+        <div className="flex min-w-0 flex-col gap-1.5 @max-xl/comparison:w-full" key={label}>
           <span className="eyebrow text-subtle">{label}</span>
-          <Skeleton className="h-control-compact w-full min-w-44 sm:w-44" />
+          <Skeleton className="h-control-compact w-full @xl/comparison:w-44" />
         </div>
       ))}
     </div>

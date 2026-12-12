@@ -196,3 +196,29 @@ export const SelectedActive: Story = {
     </div>
   ),
 };
+
+export const NarrowInspector: Story = {
+  render: () => (
+    <div className="w-80 max-w-full">
+      <Item size="sm" variant="outline">
+        <ItemMedia variant="icon">
+          <DatabaseIcon aria-hidden="true" />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle>documentation-search-index-production</ItemTitle>
+          <ItemDescription>
+            Indexes published references for the documentation workspace.
+          </ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <Button variant="ghost" size="icon-sm" aria-label="Preview">
+            <EyeIcon aria-hidden="true" />
+          </Button>
+          <Button variant="ghost" size="icon-sm" aria-label="More">
+            <MoreHorizontalIcon aria-hidden="true" />
+          </Button>
+        </ItemActions>
+      </Item>
+    </div>
+  ),
+};

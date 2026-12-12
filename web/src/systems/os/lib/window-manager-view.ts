@@ -299,7 +299,10 @@ export function buildWindowManagerWindows(input: {
     windows[authoritative.id] = {
       id: authoritative.id,
       app,
-      instanceKey: routeIntent?.instanceKey ?? authoritative.instanceKey,
+      instanceKey:
+        routeIntent?.instanceKey === undefined
+          ? authoritative.instanceKey
+          : routeIntent.instanceKey,
       route: { pathname: route.pathname, search: { ...route.search } },
       navStack: authoritative.navStack.map(entry => ({
         pathname: entry.pathname,

@@ -28,7 +28,7 @@ compozy session list --active`;
         </Pill>
       }
     >
-      <div className="grid gap-4 pt-4 md:grid-cols-2">
+      <div className="grid gap-4 pt-4 @2xl/showcase:grid-cols-2">
         <CodeBlock code={sampleCode} language="shell" showPrompt />
         <ToolCallRow toolName="read_file" preview="internal/daemon/daemon.go" status="running" />
       </div>

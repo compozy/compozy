@@ -112,3 +112,5 @@ QA impact 2026-12-01 — clarify-text: re-walk a question with choices and `choi
 open “Something else…”, verify focus, Enter submission and Shift+Enter, then verify choice submission.
 Repeat with `choices_only: true` and with the field absent: neither offers the free-text row.
 Confirm a question without choices still accepts text. Integration QA owns this walk.
+
+In a 320px pane with all four decisions enabled, inspect a long subject with the keyboard. Verify that the decision row wraps without clipping or changing its order. Check the irreversible terminal warning before dismissing the request.

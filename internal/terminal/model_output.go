@@ -2,9 +2,22 @@ package terminal
 
 import (
 	"bytes"
+	"strings"
 
 	"github.com/compozy/compozy/internal/redact"
 )
+
+// Retained output is already immutable text. Both the one-byte and UTF-8
+// forms of a C1 introducer contain the same trailing byte. Any candidate
+// still goes through the rune-aware control parser and exact redaction.
+func modelFacingText(text string) string {
+	if !strings.Contains(text, "\x1b]") && !strings.Contains(text, "\x1bP") &&
+		strings.IndexByte(text, 0x9d) < 0 && strings.IndexByte(text, 0x90) < 0 &&
+		!redact.ContainsRegisteredSecret(text) {
+		return text
+	}
+	return string(modelFacingOutput([]byte(text)))
+}
 
 func modelFacingOutput(input []byte) []byte {
 	output := make([]byte, 0, len(input))

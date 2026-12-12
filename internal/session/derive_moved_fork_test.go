@@ -85,11 +85,14 @@ func TestForkMovedSession(t *testing.T) {
 	t.Run("Should prefer departure bytes and carry the prior hop before local turns", func(t *testing.T) {
 		t.Parallel()
 		f := newMovedForkFixture(t, true, nil)
-		f.complete(t)
-		if moved, err := f.s.Journal(t.Context(), moveTestID); err == nil {
-			t.Logf("moved checkout disposition=%q reason=%q", moved.WorktreeDisposition, moved.WorktreeReason)
-		}
+		// A checkout that still matches the snapshot is removed at completion. A change after
+		// the move keeps it as retained{changed_after_move}, which UT-083 forks from.
 		f.write(t, f.checkout.Path, "a.txt", "v2")
+		f.complete(t)
+		moved, err := f.s.Journal(t.Context(), moveTestID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, moveCheckoutRetained, moved.WorktreeDisposition)
+		requireMoveEqual(t, "changed_after_move", moved.WorktreeReason)
 		result, bundle := f.fork(t, "prior-hop", worktree.ForkCodeBundle)
 		assertMoveRecoveryFile(t, filepath.Join(bundle.Path, "a.txt"), "v1\n")
 		f.expire(t)

@@ -52,3 +52,24 @@ The S1b HTTP and Postgres integration suite covers the cloud portion with fake p
 The daemon and Postgres integration suite covers enrollment, sign-out, cloud unavailability, and account stream isolation (IT-010, IT-011, IT-012, IT-099, IT-103).
 
 The hosted browser backend integration covers key activation, account ownership, peer discovery, and approval retry (UT-114, IT-072, IT-073, IT-077, IT-080). The hosted sign-in screens are exercised by E2E-006 after UI integration.
+
+### Verification in a short window
+
+Use synthetic sign-in data. Compare waiting and browser activation at 320×480, 960×400 and on a tall desktop. At normal text size, confirm the wordmark, verification code, matching instruction and complete first provider button appear together before scrolling on the activation page. Tab to the legal links. Repeat with larger text and check that scrolling reaches every action. Read the full provider and code, reach Copy verification code without covering a character, then tab to Reopen browser and Cancel. Check left-to-right code order in a right-to-left document. Keep user codes out of recorded evidence except fixture values.
+
+### Browser handoff and account notice
+
+On the hosted activation page at 320×480 and 960×400, use a synthetic long installation name. Read the complete code, phishing warning and first provider button before scrolling. Scroll through any other provider choices to the legal links. Check that the manual code field and Continue fit when text is enlarged. In an isolated account notice, tab to the secondary link. No live account or provider credentials are required.
+
+### Short landscape handoff
+
+At 960×400, compare the synthetic AccountHandoff Waiting, Activation, UpgradeRedirect and
+UpgradeComplete stories with the corresponding hosted pages where available. Check that the
+wordmark and statement are readable over the right panel. On the left, the complete primary
+action and the alternate provider in Waiting should be visible before scrolling. Keep the
+verification instructions, account and plan visible in their respective flows. Tab through
+the actions to the legal links without starting an authorization or purchase.
+
+Resize to 800×400 and 1023×400, then enlarge text. Check that the form still scrolls vertically
+and that nothing overlaps the art or forces horizontal scrolling. At 799×400, 960×512 and in
+portrait, check that the band remains above the form. At 1024×400, check the desktop split.

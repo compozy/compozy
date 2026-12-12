@@ -216,7 +216,10 @@ function SessionComposerEditor() {
         />
       ) : null}
       <SessionComposerDropRoot disabled={!meta.canPrompt || !meta.attachments}>
-        <InputGroup variant="composer">
+        <InputGroup
+          variant="composer"
+          className="has-[[contenteditable=true]:focus-visible]:shadow-focus-ring"
+        >
           <ComposerPrimitive.Root
             className="flex min-w-0 flex-col gap-transcript-inline-gap"
             data-testid="session-composer-stack"
@@ -234,12 +237,12 @@ function SessionComposerEditor() {
           >
             {edit?.active ? (
               <div
-                className="flex items-center gap-2 text-caption text-muted-foreground"
+                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-form-hint leading-snug text-muted-foreground"
                 role="status"
               >
-                <span className="flex-1">
-                  Editing message · Sending replaces this message and later replies. Files and tool
-                  effects stay.
+                <span className="min-w-0 flex-1 wrap-anywhere">
+                  <span className="font-medium text-fg">Editing message</span> · Sending replaces
+                  this message and later replies. Files and tool effects stay.
                 </span>
                 <Button
                   variant="quiet"
@@ -306,7 +309,11 @@ function SessionComposerInput() {
         },
       }}
       className={cn(
-        "max-h-72 min-h-6 w-full text-body leading-relaxed text-fg",
+        // Lexical renders the placeholder in an aria-hidden sibling of the editor.
+        // Let wrapped hints size the same cell, keeping the caret and toolbar clear.
+        "grid max-h-72 min-h-6 w-full min-w-0 grid-cols-1 text-body leading-relaxed wrap-anywhere text-fg",
+        "[&>.aui-lexical-input]:col-start-1 [&>.aui-lexical-input]:row-start-1",
+        "[&>div:has(>.aui-lexical-placeholder)]:pointer-events-none [&>div:has(>.aui-lexical-placeholder)]:col-start-1 [&>div:has(>.aui-lexical-placeholder)]:row-start-1 [&_.aui-lexical-placeholder]:static!",
         !meta.canPrompt ? "opacity-60" : null
       )}
     >

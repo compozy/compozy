@@ -123,7 +123,7 @@ export const panelSessionTransitions = {
       ...context,
       phase: missing.length > 0 ? "missing" : "open",
       snapshot: outcome.snapshot,
-      handlers: event.frame.handlers,
+      handlers: event.frame.handlers ?? [],
       resync: "none",
       resyncAttempts: 0,
       failure: null,
@@ -167,7 +167,7 @@ export const panelSessionTransitions = {
     return {
       ...context,
       snapshot: outcome.snapshot,
-      handlers: event.frame.handlers,
+      handlers: event.frame.handlers ?? [],
       resync: "none",
       resyncAttempts: 0,
     };

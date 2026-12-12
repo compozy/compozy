@@ -129,6 +129,7 @@ type Observer struct {
 	retentionMu           sync.RWMutex
 	agentProbeSource      AgentProbeTargetSource
 	agentProbeTimeout     time.Duration
+	usageWindowPageSize   int
 	eventMetrics          EventMetrics
 	toolCalls             toolCallDedup
 }
@@ -283,6 +284,7 @@ func New(ctx context.Context, opts ...Option) (*Observer, error) {
 		sessions:              make(map[string]observedSession),
 		executionHealthConfig: defaultExecutionHealthConfig(),
 		freshnessStaleAfter:   defaultOverviewFreshnessStaleAfter,
+		usageWindowPageSize:   defaultUsageWindowPageSize,
 	}
 
 	for _, opt := range opts {

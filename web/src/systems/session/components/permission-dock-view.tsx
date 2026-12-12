@@ -63,6 +63,7 @@ export function PermissionDockView({
       data-permission-action={permission.action || undefined}
       role="region"
       aria-label="Permission required"
+      className="min-w-0 max-h-[50dvh] overflow-y-auto wrap-anywhere"
     >
       <PermissionDockHead
         agentName={agentName}
@@ -132,7 +133,7 @@ function PermissionDockHead({
         {origin}
       </span>
       {countLabel ? (
-        <Dock.Count className="self-start" data-testid="permission-dock-count">
+        <Dock.Count className="shrink-0 self-start text-subtle" data-testid="permission-dock-count">
           {countLabel}
         </Dock.Count>
       ) : null}
@@ -161,7 +162,13 @@ function PermissionDockBody({
       {terminalDetail ? (
         <TerminalApprovalDetail detail={terminalDetail} />
       ) : subject ? (
-        <Dock.Pre data-testid="permission-dock-subject">{subject}</Dock.Pre>
+        <Dock.Pre
+          tabIndex={0}
+          className="focus-visible:shadow-focus-inset focus-visible:outline-none"
+          data-testid="permission-dock-subject"
+        >
+          {subject}
+        </Dock.Pre>
       ) : null}
       {/* The protocol action rides on the dock's data-permission-action; only the resource is shown. */}
       {!terminalDetail && permission.resource ? (
@@ -190,7 +197,7 @@ function PermissionDockActions({
   const offersRejectAlways = decisionOptions.includes("reject-always");
 
   return (
-    <Dock.Actions className="justify-end border-t border-line pt-3">
+    <Dock.Actions className="flex-wrap justify-end border-t border-line pt-3">
       <PermissionRejectActions
         decide={decide}
         isSubmitting={isSubmitting}

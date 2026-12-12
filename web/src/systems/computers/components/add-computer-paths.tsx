@@ -221,7 +221,7 @@ function SingleActionFooter({
       {hint ? (
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-form-hint text-muted-foreground">
           <Info aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-          <span className="block min-w-0 flex-1 truncate">{hint}</span>
+          <span className="block min-w-0 flex-1 wrap-anywhere">{hint}</span>
         </div>
       ) : null}
       <Button onClick={onAction} type="button" variant={variant}>

@@ -5,8 +5,12 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json/jsontext"
 	"errors"
+	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -40,6 +44,34 @@ func TestAccountSignIn(t *testing.T) {
 		s.mu.Unlock()
 		if len(changes) != 1 || changes[0].Event != "account.changed" || changes[0].Data.Kind != "sign_in" {
 			t.Fatalf("account changes = %#v, want one sign-in event", changes)
+		}
+	})
+
+	t.Run("Should replay only the current sign-in completion to a reconnecting subscriber", func(t *testing.T) {
+		t.Parallel()
+		cloud := accountCloudStub{start: testGrant, poll: testAuthorized, enroll: testEnroll, profile: testProfile}
+		s, _, clock := newAccountTest(t, &cloud, Installation{State: SignedOut})
+		attempt := startTestLogin(t, s, "google")
+		live, stop := s.SubscribeSignIn()
+		defer stop()
+
+		advanceSignIn(t, clock)
+		completion := SignInEvent{AttemptID: attempt.AttemptID, State: "signed_in"}
+		expectSignIn(t, live, completion)
+
+		resumed, stopResumed := s.SubscribeSignIn()
+		defer stopResumed()
+		expectSignIn(t, resumed, completion)
+
+		if err := s.Logout(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		signedOut, stopSignedOut := s.SubscribeSignIn()
+		defer stopSignedOut()
+		select {
+		case event := <-signedOut:
+			t.Fatalf("unexpected progress after sign-out: %#v", event)
+		default:
 		}
 	})
 
@@ -380,6 +412,37 @@ func TestAccountRefresh(t *testing.T) {
 		}
 	})
 
+	t.Run("Should deliver the next account change after bare empty SSE frames", func(t *testing.T) {
+		t.Parallel()
+		cloud := &accountFeedCloudStub{
+			profile: testProfile,
+			refresh: func() (remoteproto.DeviceSessionTokens, error) { return testTokens(), nil },
+			stream:  "data:\n\ndata:\ndata:\n\nevent: approval.pending\ndata: {\"approval_id\":\"apr_next\"}\n\n",
+		}
+		s, _, _ := newAccountTest(t, cloud, signedInInstallation())
+		g := s.generation
+		if connected, err := s.receiveFeed(t.Context(), g); !connected || err != nil {
+			t.Fatalf("receiveFeed = %v, %v, want one uninterrupted stream", connected, err)
+		}
+		s.mu.Lock()
+		changes := g.replay(strconv.FormatUint(g.base, 10))
+		s.mu.Unlock()
+		if len(changes) != 1 || changes[0].Data.Kind != "approval.pending" || changes[0].Data.ApprovalID != "apr_next" {
+			t.Fatalf("account changes = %+v, want only the pending approval", changes)
+		}
+
+		cloud.stream = "event: approval.pending\ndata:\n\n"
+		connected, err := s.receiveFeed(t.Context(), g)
+		syntaxErr, ok := errors.AsType[*jsontext.SyntacticError](err)
+		if !connected || !ok || !errors.Is(syntaxErr, io.ErrUnexpectedEOF) {
+			t.Fatalf(
+				"receiveFeed = %v, %v, want true and *jsontext.SyntacticError wrapping io.ErrUnexpectedEOF for the named event",
+				connected,
+				err,
+			)
+		}
+	})
+
 	t.Run("Should stay signed out on restart after logout (UT-116)", func(t *testing.T) {
 		t.Parallel()
 		cloud := accountCloudStub{}
@@ -634,6 +697,22 @@ func (s *accountKeyringStub) Delete(service, user string) error {
 	}
 	s.entries.Delete([2]string{service, user})
 	return nil
+}
+
+type accountFeedCloudStub struct {
+	accountCloudStub
+	stream string
+}
+
+func (s *accountFeedCloudStub) OpenAccountEvents(context.Context, cloudclient.Credentials) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader(s.stream)), nil
+}
+
+func (*accountFeedCloudStub) Approvals(
+	context.Context,
+	cloudclient.Credentials,
+) ([]remoteproto.AccountApproval, error) {
+	return nil, nil
 }
 
 type accountCloudStub struct {

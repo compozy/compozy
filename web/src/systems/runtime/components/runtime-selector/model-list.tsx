@@ -167,6 +167,8 @@ export interface ModelListProps {
   onToggleFavorite: (row: RuntimeGroupModel) => void;
   onCustomCommit: (id: string) => void;
   onStartExactEntry: () => void;
+  /** Several rows can be chosen at once (a filter); the runtime selector picks one. */
+  multiselectable?: boolean;
 }
 
 export function ModelList({
@@ -175,6 +177,7 @@ export function ModelList({
   listModel,
   highlightIndex,
   loading = false,
+  multiselectable = false,
   providerName,
   providerKind,
   onSelect,
@@ -207,7 +210,7 @@ export function ModelList({
     // while the `role="listbox"` stays PURE options — the custom-ID affordance is an
     // action, not a selectable option, so it sits OUTSIDE the listbox.
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1 pt-0.5 pb-1.5"
+      className="flex min-h-16 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1 pt-0.5 pb-1.5"
       data-testid="runtime-selector-scroll"
     >
       {listModel.exactEntry ? null : (
@@ -215,6 +218,7 @@ export function ModelList({
           role={showsOptions ? "listbox" : "status"}
           id={listId}
           aria-label={showsOptions ? "Models" : undefined}
+          aria-multiselectable={showsOptions && multiselectable ? true : undefined}
           aria-live={showsOptions ? undefined : "polite"}
           data-testid="runtime-selector-list"
         >

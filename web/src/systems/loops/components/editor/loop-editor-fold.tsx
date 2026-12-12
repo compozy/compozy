@@ -16,12 +16,12 @@ interface LoopEditorFoldProps {
 export function LoopEditorFold({ label, subLabel, defaultOpen, children }: LoopEditorFoldProps) {
   return (
     <Collapsible className="rounded-md bg-sunken" defaultOpen={defaultOpen}>
-      <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left text-form-label font-medium text-fg-strong">
+      <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 rounded-md text-start text-form-label focus-visible:shadow-focus-inset focus-visible:outline-none font-medium text-fg-strong">
         {label}
         {subLabel ? <span className="text-badge font-normal text-faint">{subLabel}</span> : null}
         <ChevronDown
           aria-hidden="true"
-          className="ml-auto size-3.5 shrink-0 text-faint transition-transform group-data-[state=closed]:-rotate-90"
+          className="ms-auto size-3.5 shrink-0 -rotate-90 text-subtle app-motion-safe:transition-transform group-data-panel-open:rotate-0"
         />
       </CollapsibleTrigger>
       <CollapsibleContent>

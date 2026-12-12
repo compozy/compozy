@@ -244,7 +244,7 @@ export function TerminalHeader({
   if (hostChrome) return null;
   return (
     <header
-      className="flex min-h-window-head flex-none items-center gap-2.5 border-line border-b bg-canvas px-4"
+      className="flex min-h-window-head flex-none flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5 border-line border-b bg-canvas px-4"
       data-testid="terminal-header"
     >
       <span className="flex min-w-0 items-center gap-2">
@@ -255,7 +255,7 @@ export function TerminalHeader({
         {identityCount}
       </span>
       <span aria-hidden="true" className="min-w-2 flex-1" />
-      <div className="flex flex-none items-center gap-2">
+      <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
         {status}
         {actions}
       </div>

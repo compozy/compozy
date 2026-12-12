@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { cn, Switch, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { cn, HelpTip, Switch } from "@compozy/ui";
 
 import { isProviderEnabled } from "@/systems/providers";
 
@@ -56,27 +56,33 @@ export function ProviderEnabledSwitch({
   );
 
   return (
-    <span className={cn("flex flex-col items-end gap-1", className)}>
-      {locked ? (
-        <Tooltip>
-          <TooltipTrigger render={<span data-testid={`${testId}-locked`} />}>
-            {control}
-          </TooltipTrigger>
-          <TooltipContent>{DEFAULT_PROVIDER_LOCK_COPY}</TooltipContent>
-        </Tooltip>
-      ) : (
-        control
-      )}
-      {locked ? (
-        <span className="sr-only" id={lockId}>
-          {DEFAULT_PROVIDER_LOCK_COPY}
-        </span>
-      ) : null}
+    <>
+      <span className={cn("flex items-center gap-3", className)}>
+        {locked ? (
+          <>
+            <HelpTip data-testid={`${testId}-locked`} label={`Why ${displayName} stays enabled`}>
+              {DEFAULT_PROVIDER_LOCK_COPY}
+            </HelpTip>
+            <span className="sr-only" id={lockId}>
+              {DEFAULT_PROVIDER_LOCK_COPY}
+            </span>
+          </>
+        ) : null}
+        {control}
+      </span>
       {mutation.isError ? (
-        <span className="text-meta text-destructive" data-testid={`${testId}-error`} id={errorId}>
+        <span
+          className={cn(
+            "text-form-hint wrap-anywhere text-destructive",
+            showLabel ? "basis-full" : "px-4 pb-3"
+          )}
+          data-testid={`${testId}-error`}
+          id={errorId}
+          role="alert"
+        >
           {mutation.error.message}
         </span>
       ) : null}
-    </span>
+    </>
   );
 }

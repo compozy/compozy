@@ -18,11 +18,7 @@ import {
 } from "../lib/session-catalog-options";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import type { SessionListSort } from "../lib/session-list-preferences";
-import {
-  mergeTogetherFlatRows,
-  selectNextTogetherComputer,
-  type TogetherFlatPageEntry,
-} from "../lib/session-list-together";
+import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
 import { sessionRowKey } from "../lib/session-row-ref";
 import type { SessionListFilters } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
@@ -113,10 +109,8 @@ function buildTogetherColumnView(input: {
   }
 
   recordColumnProvenance(entries, computerBySessionId);
-  const sessions = mergeTogetherFlatRows(entries, sort).map(
-    row => row.session as SessionBoardPayload
-  );
-  const next = selectNextTogetherComputer(entries, sort);
+  const { rows, next } = mergeTogetherFlatRows(entries, sort);
+  const sessions = rows.map(row => row.session as SessionBoardPayload);
   const failure = resolveMultiBoardFailure(summary, sessions.length);
 
   return {

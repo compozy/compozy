@@ -488,6 +488,20 @@ func TestViewProgramSessions(t *testing.T) {
 		t.Parallel()
 		testPanelViewFrameLimit(t)
 	})
+	t.Run("Should invalidate a global desktop panel by its provider workspace", func(t *testing.T) {
+		t.Parallel()
+		testPanelViewWorkspaceInvalidation(t)
+	})
+	t.Run("Should collect a panel after its last viewer disconnects", func(t *testing.T) {
+		t.Parallel()
+		testPanelViewIdle(t)
+	})
+	t.Run("Should isolate events and close between mounted panel hosts", testIndependentPanelHosts)
+	t.Run(
+		"Should renew a replayed panel and resume its host event sequence",
+		testPanelReopenExtendsIdleAndResumesEvents,
+	)
+	t.Run("Should keep healthy profile streams during a scoped extension crash", testPanelInstanceProfileInvalidation)
 
 	t.Run("Should emit the correlated programmable-view lifecycle [IT-033]", func(t *testing.T) {
 		t.Parallel()

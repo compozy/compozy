@@ -198,6 +198,8 @@ type extensionManagerDeps struct {
 	HeartbeatStatus   core.HeartbeatStatusService
 	HeartbeatWake     core.HeartbeatWakeService
 	SessionHealth     core.SessionHealthReader
+	SessionProcesses  core.SessionProcessService
+	ArchiveCaptures   extensionpkg.HostAPIArchiveCaptureStore
 	WakeEvents        core.HeartbeatWakeEventReader
 	CmdPalette        cmdpalette.ViewService
 	PanelBadge        extensionpkg.PanelBadgeWriter

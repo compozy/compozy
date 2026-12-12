@@ -101,7 +101,8 @@ type DialogChromeVariant = "default" | "ruled";
 
 const DIALOG_CONTENT_BASE =
   "fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] grid-cols-[minmax(0,1fr)] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-popover text-small-body text-fg shadow-overlay outline-none sm:max-w-sm";
-const DIALOG_CONTENT_FRAMED = "gap-4 p-4";
+const DIALOG_CONTENT_FRAMED =
+  "max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto overscroll-contain p-4";
 const DIALOG_CONTENT_UNFRAMED = "gap-0 p-0";
 
 const DIALOG_HEADER_DEFAULT = "flex flex-col gap-2";
@@ -110,7 +111,7 @@ const DIALOG_HEADER_DEFAULT = "flex flex-col gap-2";
 const DIALOG_HEADER_RULED = "flex flex-col gap-2 border-b border-line bg-popover px-5 py-4";
 
 const DIALOG_FOOTER_DEFAULT =
-  "-mx-4 -mb-4 flex min-w-0 flex-col-reverse gap-2 rounded-b-lg border-t border-line-soft p-4 sm:flex-row sm:justify-end";
+  "-mx-4 -mb-4 flex min-w-0 flex-col-reverse gap-2 rounded-b-lg border-t border-line-soft p-4 sm:flex-row sm:flex-wrap sm:justify-end";
 // Ruled chrome is one dialog surface: the same `popover` (elevated) fill as the
 // header and unframed body. A second fill here made entity editors look two-toned.
 const DIALOG_FOOTER_RULED =
@@ -193,6 +194,9 @@ function DialogContentPopup({
         DIALOG_CONTENT_BASE,
         unframed ? DIALOG_CONTENT_UNFRAMED : DIALOG_CONTENT_FRAMED,
         unframed && "overflow-hidden",
+        showCloseButton &&
+          !unframed &&
+          "[&>[data-slot=dialog-header]:first-child]:pe-10 [&>[data-slot=dialog-title]:first-child]:pe-10",
         className
       )}
       style={{
@@ -216,7 +220,7 @@ function DialogContentPopup({
           render={
             <Button
               variant="quiet"
-              className={cn("absolute top-2 right-2", DIALOG_CLOSE_BUTTON_CLASS)}
+              className={cn("absolute top-2 end-2", DIALOG_CLOSE_BUTTON_CLASS)}
               size="icon-sm"
             />
           }
@@ -271,12 +275,16 @@ function DialogFooter({
   );
 }
 
+// Resolve the sentence independently of RTL chrome without flipping the header or its actions.
+const RTL_DIALOG_TEXT = "[&:dir(rtl)]:text-right [&:dir(rtl)]:[unicode-bidi:plaintext]";
+
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "text-item-title leading-none font-medium tracking-tight text-fg-strong",
+        "text-item-title leading-tight wrap-anywhere font-medium tracking-tight text-fg-strong",
+        props.dir == null && RTL_DIALOG_TEXT,
         className
       )}
       {...props}
@@ -289,7 +297,8 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
     <DialogPrimitive.Description
       data-slot="dialog-description"
       className={cn(
-        "text-small-body text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-fg-strong",
+        "text-small-body wrap-anywhere text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-fg-strong",
+        props.dir == null && RTL_DIALOG_TEXT,
         className
       )}
       {...props}

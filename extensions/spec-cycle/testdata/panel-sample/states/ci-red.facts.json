@@ -1,0 +1,412 @@
+{
+    "head": "f42a9109d2",
+    "landed": [
+        {
+            "Part": "S1",
+            "SHA": "e4f5a619d2",
+            "Title": "Export job schema and SQLite migration",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:05:00Z"
+        },
+        {
+            "Part": "S2",
+            "SHA": "e4f5a629d2",
+            "Title": "Streaming CSV and Parquet writer",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:09:00Z"
+        },
+        {
+            "Part": "S3",
+            "SHA": "e4f5a639d2",
+            "Title": "Audit ledger event emitter and retention",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:13:00Z"
+        },
+        {
+            "Part": "S4",
+            "SHA": "e4f5a649d2",
+            "Title": "HTTP export endpoints and signed download URLs",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:17:00Z"
+        },
+        {
+            "Part": "S5",
+            "SHA": "e4f5a659d2",
+            "Title": "Async export queue runner and retry policy",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:21:00Z"
+        },
+        {
+            "Part": "S6",
+            "SHA": "e4f5a669d2",
+            "Title": "Export dialog with format and range controls",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:25:00Z"
+        },
+        {
+            "Part": "S7",
+            "SHA": "e4f5a679d2",
+            "Title": "Export history drawer and live download state",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:29:00Z"
+        },
+        {
+            "Part": "S8",
+            "SHA": "e4f5a689d2",
+            "Title": "Billing settings export permissions panel",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:33:00Z"
+        },
+        {
+            "Part": "S9",
+            "SHA": "e4f5a699d2",
+            "Title": "CLI reference, OpenAPI spec and operator guide",
+            "Author": "Conductor",
+            "At": "2026-12-10T17:37:00Z"
+        }
+    ],
+    "pr": {
+        "url": "https://github.com/acme/billing/pull/418",
+        "state": "OPEN",
+        "headRefOid": "f42a9109d2",
+        "isDraft": false,
+        "reviewDecision": "APPROVED",
+        "statusCheckRollup": [
+            {
+                "name": "Backend tests",
+                "workflowName": "CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-10T17:50:00Z",
+                "completedAt": "2026-12-10T17:51:42Z"
+            },
+            {
+                "name": "Go checks",
+                "workflowName": "CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-10T17:50:05Z",
+                "completedAt": "2026-12-10T17:50:43Z"
+            },
+            {
+                "name": "Codegen check",
+                "workflowName": "CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-10T17:50:10Z",
+                "completedAt": "2026-12-10T17:50:34Z"
+            },
+            {
+                "name": "Web unit tests",
+                "workflowName": "CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-10T17:50:15Z",
+                "completedAt": "2026-12-10T17:51:06Z"
+            },
+            {
+                "name": "Web type check",
+                "workflowName": "CI",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+                "startedAt": "2026-12-10T17:50:20Z",
+                "completedAt": "2026-12-10T17:51:01Z"
+            },
+            {
+                "name": "Web style checks",
+                "workflowName": "CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-10T17:50:25Z",
+                "completedAt": "2026-12-10T17:50:44Z"
+            },
+            {
+                "name": "UI package build",
+                "workflowName": "CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-10T17:50:30Z",
+                "completedAt": "2026-12-10T17:51:03Z"
+            },
+            {
+                "name": "End-to-end export",
+                "workflowName": "CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-10T17:50:35Z",
+                "completedAt": "2026-12-10T17:52:20Z"
+            }
+        ],
+        "latestReviews": [
+            {
+                "author": {
+                    "login": "coderabbitai[bot]",
+                    "is_bot": true
+                },
+                "state": "APPROVED"
+            },
+            {
+                "author": {
+                    "login": "greptile-apps[bot]",
+                    "is_bot": true
+                },
+                "state": "APPROVED"
+            }
+        ]
+    },
+    "sessions": [
+        {
+            "id": "sess-conductor",
+            "model": "claude-opus-5-5",
+            "created_at": "2026-12-10T16:40:00Z",
+            "tokens": 290000,
+            "cost": 3.45,
+            "currency": "USD",
+            "working": true,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:40:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T16:52:00Z"
+                },
+                {
+                    "sequence": 3,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T17:30:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s1",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T16:41:00Z",
+            "tokens": 129000,
+            "cost": 1.5,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:41:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:00:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s2",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T16:42:00Z",
+            "tokens": 138000,
+            "cost": 1.5999999999999999,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:42:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:03:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s3",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T16:43:00Z",
+            "tokens": 147000,
+            "cost": 1.7,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:43:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:06:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s4",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T16:44:00Z",
+            "tokens": 156000,
+            "cost": 1.7999999999999998,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:44:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:09:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s5",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T16:45:00Z",
+            "tokens": 165000,
+            "cost": 1.9,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:45:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:12:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s6",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T16:46:00Z",
+            "tokens": 174000,
+            "cost": 2.0,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:46:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:15:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s8",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T16:47:00Z",
+            "tokens": 192000,
+            "cost": 2.2,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:47:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:18:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s9",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T16:48:00Z",
+            "tokens": 201000,
+            "cost": 2.3,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T16:48:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:21:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-builder-s7",
+            "model": "gpt-6.2-sol",
+            "created_at": "2026-12-10T17:10:00Z",
+            "tokens": 125000,
+            "cost": 1.7000000000000002,
+            "currency": "USD",
+            "working": true,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T17:10:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-reviewer-1",
+            "model": "claude-fable-5-2",
+            "created_at": "2026-12-10T17:30:00Z",
+            "tokens": 150000,
+            "cost": 1.9,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T17:30:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:40:00Z"
+                }
+            ]
+        },
+        {
+            "id": "sess-reviewer-2",
+            "model": "claude-fable-5-2",
+            "created_at": "2026-12-10T17:31:00Z",
+            "tokens": 150000,
+            "cost": 1.9,
+            "currency": "USD",
+            "working": false,
+            "events": [
+                {
+                    "sequence": 1,
+                    "type": "user_message",
+                    "timestamp": "2026-12-10T17:31:00Z"
+                },
+                {
+                    "sequence": 2,
+                    "type": "done",
+                    "timestamp": "2026-12-10T17:41:00Z"
+                }
+            ]
+        }
+    ],
+    "session": "sess-conductor"
+}

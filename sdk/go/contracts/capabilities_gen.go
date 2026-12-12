@@ -2,7 +2,7 @@
 
 package contracts
 
-const TranscriptComponentsFloor = "0.9.0"
+const TranscriptComponentsFloor = "0.8.5"
 
 var requiredMethodsByProvide = map[string][]string{
 	"forge.provider":                []string{"forge/capabilities", "forge/pr_create", "forge/status"},

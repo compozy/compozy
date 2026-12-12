@@ -30,8 +30,9 @@ type transcriptWritePlan struct {
 }
 
 type preparedTranscriptEntry struct {
-	row   sqlcgen.UpsertTranscriptEntryParams
-	parts []sqlcgen.UpsertTranscriptEntryPartParams
+	published bool
+	row       sqlcgen.UpsertTranscriptEntryParams
+	parts     []sqlcgen.UpsertTranscriptEntryPartParams
 }
 
 func (s *SessionDB) writeProjectedEvents(
@@ -92,11 +93,7 @@ func (s *SessionDB) prepareTranscriptWrite(
 			return transcriptWritePlan{events: []store.SessionEvent{existing}, existing: true}, nil
 		}
 	}
-	plan.before, err = loadProjectionState(ctx, tx)
-	if err != nil {
-		return plan, err
-	}
-	plan.nextSequence, err = nextEventSequence(ctx, tx)
+	plan.before, plan.nextSequence, err = loadTranscriptWriteHead(ctx, tx)
 	if err != nil {
 		return plan, err
 	}
@@ -194,6 +191,8 @@ func (s *SessionDB) prepareTranscriptEntries(
 		if err != nil {
 			return nil, err
 		}
+		// A provisional row can still acquire its first visible message here.
+		entry.published = identity.MessageID != ""
 		if entry.row.MessageJson.Valid && identity.MessageID == "" {
 			identity.MessageID, err = allocateProjectionMessageID(
 				ctx,
@@ -256,17 +255,37 @@ func (s *SessionDB) prepareAssignedEntry(
 	return preparedTranscriptEntry{row: row}, err
 }
 
+// A plain append preserves the published message ID and turn index.
+func (entry *preparedTranscriptEntry) write(ctx context.Context, queries *sqlcgen.Queries, plainAppend bool) error {
+	if !plainAppend || !entry.published {
+		return queries.UpsertTranscriptEntry(ctx, entry.row)
+	}
+	row := &entry.row
+	n, err := queries.UpdateTranscriptEntryContents(ctx, sqlcgen.UpdateTranscriptEntryContentsParams{
+		EntryKey:        row.EntryKey,
+		UpdatedSequence: row.UpdatedSequence,
+		Complete:        row.Complete,
+		MessageJson:     row.MessageJson,
+		EventType:       row.EventType,
+		MarkerJson:      row.MarkerJson,
+		PartCount:       row.PartCount,
+	})
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: updated %d rows for published entry", transcript.ErrProjectionCorrupt, n)
+	}
+	return nil
+}
+
 func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWritePlan) error {
 	return store.ExecuteWriteOperation(
 		ctx,
 		s.db,
 		"append session events and transcript",
 		func(ctx context.Context, tx *store.WriteTx) error {
-			state, err := loadProjectionState(ctx, tx)
-			if err != nil {
-				return err
-			}
-			next, err := nextEventSequence(ctx, tx)
+			state, next, err := loadTranscriptWriteHead(ctx, tx)
 			if err != nil {
 				return err
 			}
@@ -285,8 +304,8 @@ func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWr
 				}
 			}
 			for _, entry := range plan.entries {
-				if err := queries.UpsertTranscriptEntry(ctx, entry.row); err != nil {
-					return fmt.Errorf("store: upsert prepared transcript entry %q: %w", entry.row.EntryKey, err)
+				if err := entry.write(ctx, queries, plan.mutate == nil); err != nil {
+					return fmt.Errorf("store: write prepared transcript entry %q: %w", entry.row.EntryKey, err)
 				}
 				for _, part := range entry.parts {
 					if err := queries.UpsertTranscriptEntryPart(ctx, part); err != nil {
@@ -300,6 +319,10 @@ func (s *SessionDB) commitTranscriptWrite(ctx context.Context, plan transcriptWr
 				}); err != nil {
 					return fmt.Errorf("store: upsert transcript tool route %q: %w", toolKey, err)
 				}
+			}
+			// A related mutation may have changed the routing state independently.
+			if plan.mutate == nil && plan.before == plan.after {
+				return nil
 			}
 			return persistProjectionState(ctx, tx, plan.after)
 		},

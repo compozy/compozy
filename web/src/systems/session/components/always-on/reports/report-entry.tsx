@@ -57,7 +57,7 @@ function Face({
 
 function ChoiceText({ choice }: { choice: ProposalChoice }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+    <span className="flex min-w-0 flex-[1_1_10rem] flex-col gap-0.5 wrap-anywhere">
       <span className="text-item-title font-medium text-fg-strong">{choice.title}</span>
       <span className="text-small-body text-muted-foreground">{choice.body}</span>
       {choice.note ? <span className="text-small-body text-warning">{choice.note}</span> : null}
@@ -69,12 +69,12 @@ function ChoiceText({ choice }: { choice: ProposalChoice }) {
 function AutoAcceptedChoice({ choice, index }: { choice: ProposalChoice; index: number }) {
   return (
     <div
-      className="flex min-h-0 items-start gap-3 rounded-lg bg-card px-3.5 py-3 shadow-card"
+      className="flex min-h-0 flex-wrap items-start gap-3 rounded-lg bg-card px-3.5 py-3 shadow-card"
       data-testid="auto-accepted-choice"
     >
       <ChoiceKey>{index + 1}</ChoiceKey>
       <ChoiceText choice={choice} />
-      <span className="flex shrink-0 flex-col items-end gap-1">
+      <span className="ms-auto flex min-w-0 max-w-full flex-col items-end gap-1 wrap-anywhere">
         <Pill size="sm" tone="success">
           Auto-accepted
         </Pill>
@@ -131,7 +131,7 @@ export function ShoulderTap({
       <Face agent={agent} size={48} state="needs-you" />
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-col gap-1">
-          <p className="flex items-baseline gap-2">
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="text-body font-medium text-fg">{agent.label}</span>
             <span className="text-eyebrow text-subtle tabular-nums">{when}</span>
           </p>
@@ -154,7 +154,7 @@ export function ShoulderTap({
                 <ChoiceText choice={choice} />
                 <ArrowRight
                   aria-hidden="true"
-                  className="size-4 shrink-0 text-subtle transition-transform duration-base group-hover/choice:translate-x-0.5 motion-reduce:transition-none"
+                  className="size-4 shrink-0 text-subtle transition-transform duration-base app-motion-safe:group-hover/choice:translate-x-0.5 motion-reduce:transition-none"
                 />
               </ChoiceRow>
             )
@@ -200,7 +200,7 @@ export function NoticeCard({
       {face}
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
         <div className="flex flex-col gap-1">
-          <p className="flex items-baseline justify-between gap-3">
+          <p className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span className="text-item-title font-medium text-fg-strong">{title}</span>
             <span className="shrink-0 text-eyebrow text-subtle tabular-nums">{when}</span>
           </p>
@@ -289,7 +289,7 @@ export function SettledAsk({
         />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <Dock.Title>{title}</Dock.Title>
-          <span className="truncate text-small-body text-muted-foreground">
+          <span className="wrap-anywhere text-small-body text-muted-foreground">
             In {session} · {when}
           </span>
         </span>
@@ -306,10 +306,19 @@ export function SettledAsk({
           wrapLines
         />
       ) : null}
-      {subject && isFilePath(subject) ? <Dock.Pre>{subject}</Dock.Pre> : null}
+      {subject && isFilePath(subject) ? (
+        <Dock.Pre
+          tabIndex={0}
+          className="focus-visible:shadow-focus-inset focus-visible:outline-none"
+        >
+          {subject}
+        </Dock.Pre>
+      ) : null}
       <p className="text-body text-muted-foreground">{why}</p>
       {actions ? (
-        <Dock.Actions className="justify-end border-t border-line pt-3">{actions}</Dock.Actions>
+        <Dock.Actions className="flex-wrap justify-end border-t border-line pt-3">
+          {actions}
+        </Dock.Actions>
       ) : null}
     </Dock>
   );

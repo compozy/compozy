@@ -62,7 +62,7 @@ export function LoopEditorSkeleton() {
       data-testid="loop-editor-loading"
       label="Loading Loop editor"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-0" inert>
+      <div className="@container/editor flex min-h-0 flex-1 flex-col gap-0" inert>
         <ReactFlowProvider>
           <LoopEditorToolbar
             addNodeDisabled

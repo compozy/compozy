@@ -162,3 +162,5 @@ dot, **Not working**, or `<server> isn't working` with `"Tool discovery failed"`
 
 Repeat with a static-header HTTP server returning HTTP `401` (bad API key) and an unreachable or
 broken server: both remain `failed` (**Not working** opening `<server> isn't working`).
+
+In a narrow composer, check stale and pending server changes. Read the full update timing note and reach Manage and the final server row in a short window.

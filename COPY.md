@@ -413,7 +413,7 @@ A session's profile never changes; **Move to profile** copies it into another pr
 - Remove worktree dialog: title "Remove the kept worktree?"; confirm "Remove worktree"; cancel "Keep worktree"; stale "The worktree changed. Review it again."; in use "{title} uses this worktree."
 - Fork of a moved session: "This creates a separate session on {source}. The session on {target} keeps going. The two can diverge."; code source "Code: changes as of the move", "Code: current checkout (changed after the move)", "Code: branch tip only. Uncommitted changes are not available."; "The move to {target} has not finished."
 - Agent card: "{agent} suggests moving to {computer}" ("{agent} suggests continuing on another computer" when no computer is named); actions "Move to {computer}" and "Dismiss"; receipts "Moved to {computer}", "Dismissed", "Dismissed: you sent a message", "Move to {computer} failed: {reason}", "Expired", "A newer move request replaced this one.", "This move request was {status}."
-- Pro and link: "Continue on another computer is part of Compozy Pro." with "Upgrade" and "Not now"; "Link this computer to move sessions here."
+- Pro and link: "Continue on another computer is part of Compozy Pro." with "Upgrade" and "Not now"; "Link this computer to move sessions between computers." with "Link this computer" and "Not now". Say "Linking adds this computer to your account and turns on remote access." If the link fails, show the error and offer "Open Computers".
 
 ### Session Parent Terms
 

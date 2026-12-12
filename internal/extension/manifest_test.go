@@ -1667,6 +1667,23 @@ func TestValidateDaemonCompatibilityNormalizesDaemonBuildVersions(t *testing.T) 
 			minVersion: "0.0.9",
 		},
 		{
+			name:       "Should accept a git-describe build at the next patch release floor",
+			current:    "v0.8.4-73-g6a6927ac6",
+			minVersion: "0.8.5",
+		},
+		{
+			name:       "Should refuse a git-describe build below the next minor release floor",
+			current:    "v0.8.4-73-g6a6927ac6",
+			minVersion: "0.9.0",
+			wantErr:    true,
+		},
+		{
+			name:       "Should keep the prerelease tag of a git-describe build past a prerelease",
+			current:    "v1.0.0-rc.1-3-gd2731f105",
+			minVersion: "1.0.0",
+			wantErr:    true,
+		},
+		{
 			name:       "Should accept dirty release tag at the manifest minimum",
 			current:    "v0.0.9-dirty",
 			minVersion: "0.0.9",

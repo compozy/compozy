@@ -64,6 +64,7 @@ export function RoleRoutingFields({
       <SettingsFieldRow
         data-testid={`${testId}-runtime`}
         label={<span id={runtimeLabelId}>Model</span>}
+        helpLabel="About model"
         help="Provider, model and reasoning effort for this role."
         description={
           noProviders ? (
@@ -78,7 +79,7 @@ export function RoleRoutingFields({
           )
         }
         control={
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 [&>*]:max-w-full">
             {vm.hasRuntimeOverride ? (
               <Button
                 type="button"

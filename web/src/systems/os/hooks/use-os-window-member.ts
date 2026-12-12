@@ -57,7 +57,10 @@ export function useOsWindowMember(windowId: string) {
     },
     handlePointerEnter: (event: PointerEvent<HTMLElement>) => {
       if (!inPane(event)) return;
-      if (manager.getState().windowManagerConfig?.focusFollowsPointer) {
+      const { focusedId, windowManagerConfig, windows } = manager.getState();
+      // Re-entering the focused pane must not supersede a pending drawer navigation.
+      const alreadyActive = focusedId === windowId && windows[windowId]?.shown;
+      if (windowManagerConfig?.focusFollowsPointer && !alreadyActive) {
         void coordinator.userFocus(windowId);
       }
     },

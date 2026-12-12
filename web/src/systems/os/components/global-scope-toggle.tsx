@@ -58,7 +58,7 @@ export function GlobalScopeToggle({
                 // Tray icon button (shell-rail v2 `.ib`): hover takes the chrome plate;
                 // pressed holds no plate and turns the globe accent, so the mode reads
                 // as a lit glyph rather than another selected chip beside the switcher.
-                "size-8.5 min-w-8.5 p-0 hover:bg-rail-hover",
+                "size-8.5 min-w-8.5 p-0 hover:bg-rail-hover @max-[23rem]/bar:size-7.5 @max-[23rem]/bar:min-w-7.5",
                 "aria-pressed:bg-transparent aria-pressed:text-brand aria-pressed:hover:bg-rail-hover",
                 "aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground",
                 "aria-disabled:aria-pressed:hover:bg-transparent aria-disabled:aria-pressed:hover:text-brand",

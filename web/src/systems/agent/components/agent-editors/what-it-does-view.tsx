@@ -122,7 +122,7 @@ function WhatItDoesForm({
   const patch = (next: Partial<SoulForm>) => document.setForm({ ...form, ...next });
   const locked = readOnly || raw !== null;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_21rem] items-start gap-5">
+    <div className="grid grid-cols-1 items-start gap-4 @4xl/editor:grid-cols-[minmax(0,1fr)_21rem] @4xl/editor:gap-5">
       <div className="flex min-w-0 flex-col gap-4">
         <MarkdownEditor
           aria-label="Instructions"
@@ -164,7 +164,7 @@ export function AgentWhatItDoesView({
   const { block, problem } = document;
   const label = agent.label || agent.name;
   return (
-    <div className="flex flex-col gap-6 py-2">
+    <div className="@container/editor flex min-w-0 flex-col gap-6 py-2">
       <EditorHead agent={agent} state={state} subtitle={agent.description} title="Instructions" />
       {readOnly ? <ReadOnlyNotice agent={agent} /> : null}
       <WhatItDoesConflict document={document} label={label} />

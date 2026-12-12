@@ -39,7 +39,9 @@ export function SessionListComputerNote({
             size="sm"
           />
         ) : null}
-        <span className="min-w-0 flex-1">{children}</span>
+        <span className="min-w-0 flex-1 leading-snug text-pretty wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
+          {children}
+        </span>
         {action}
       </span>
     </GroupNote>

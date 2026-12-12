@@ -52,12 +52,12 @@ export function MCPAllowPanel({
       data-testid="mcp-allow-panel"
       icon={ShieldCheck}
       tone="warning"
-      title={`Allow ${server}?`}
-      subtitle={allowPanelSubtitle(reason, source)}
+      title={<bdi>{`Allow ${server}?`}</bdi>}
+      subtitle={<bdi>{allowPanelSubtitle(reason, source)}</bdi>}
       onClose={onClose}
       footer={
         <>
-          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onClose}>
+          <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
             Not now
           </Button>
           <Button
@@ -73,8 +73,10 @@ export function MCPAllowPanel({
       }
     >
       <p className="text-meta text-muted-foreground">
-        Project files can add servers that run on your computer. Allow it only if you trust what it
-        runs.
+        <bdi>
+          Project files can add servers that run on your computer. Allow it only if you trust what
+          it runs.
+        </bdi>
       </p>
       {launch ? (
         <MCPPanelFact
@@ -90,7 +92,7 @@ export function MCPAllowPanel({
             data-testid="mcp-allow-panel-source"
             className="font-mono text-mono-id break-all text-muted-foreground"
           >
-            {source}
+            <bdi dir="ltr">{source}</bdi>
           </span>
         </MCPPanelFact>
       ) : null}

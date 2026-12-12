@@ -38,6 +38,7 @@ type revision struct {
 	id       string
 	bindings map[string]binding
 	served   time.Time
+	retained bool
 }
 
 type actionCallKey struct {
@@ -59,6 +60,7 @@ func (s *Service) remember(key panelKey, id string, bindings map[string]binding)
 	defer s.mu.Unlock()
 	s.pruneLocked(now)
 	history := s.history[key]
+	next := revision{id: id, bindings: bindings, served: now}
 	for i, old := range history {
 		if old.id != id {
 			continue
@@ -66,28 +68,47 @@ func (s *Service) remember(key panelKey, id string, bindings map[string]binding)
 		if !reflect.DeepEqual(old.bindings, bindings) {
 			return invalidInput("revision already serves different action bindings")
 		}
+		next.retained = old.retained
 		history = slices.Delete(history, i, i+1)
 		break
 	}
-	s.history[key] = append(history, revision{id: id, bindings: bindings, served: now})
+	s.history[key] = append(history, next)
 	return nil
+}
+
+func (s *Service) retainRevision(key panelKey, id string) func() {
+	key = key.storageKey()
+	s.setRevisionRetained(key, id, true)
+	return func() { s.setRevisionRetained(key, id, false) }
+}
+
+func (s *Service) setRevisionRetained(key panelKey, id string, retained bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	history := s.history[key]
+	for i := range history {
+		if history[i].id == id {
+			history[i].retained = retained
+			return
+		}
+	}
 }
 
 func (s *Service) pruneLocked(now time.Time) {
 	for key, history := range s.history {
-		old := 0
-		for i, revision := range history {
-			age := now.Sub(revision.served)
-			if age < idleRetention && (len(history)-i <= recentRevisions || age < minRevisionAge) {
-				break
+		remaining := history[:0]
+		for i, entry := range history {
+			age := now.Sub(entry.served)
+			if entry.retained || (age < idleRetention && (len(history)-i <= recentRevisions || age < minRevisionAge)) {
+				remaining = append(remaining, entry)
 			}
-			old++
 		}
-		if old == len(history) {
+		clear(history[len(remaining):])
+		if len(remaining) == 0 {
 			delete(s.history, key)
 			continue
 		}
-		s.history[key] = slices.Delete(history, 0, old)
+		s.history[key] = remaining
 	}
 	for key, call := range s.calls {
 		if !call.finished.IsZero() && now.Sub(call.finished) >= idleRetention {

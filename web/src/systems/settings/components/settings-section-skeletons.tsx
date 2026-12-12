@@ -29,6 +29,12 @@ import { SettingsSkillSourceRowSkeletons } from "./settings-skill-source-row";
 // of lines its consequence text wraps to in the loaded page.
 
 const HOOK_ROWS = ["first", "second"] as const;
+const APPEARANCE_TEXT_ROWS = [
+  { id: "interface", control: "select" },
+  { id: "code", control: "select" },
+  { id: "size", control: "segmented" },
+  { id: "spacing", control: "segmented" },
+] as const;
 const WALLPAPER_CARDS = ["flat", "ember", "mesh", "carbon"] as const;
 const SKILL_PRESET_ROWS = ["builtin", "universal", "claude"] as const;
 const SKILL_CUSTOM_ROWS = ["team"] as const;
@@ -98,8 +104,9 @@ function AppearanceSkeleton() {
             { id: "motion", control: "switch" },
           ]}
         />
+        <SettingsGroupSkeleton description={1} rows={APPEARANCE_TEXT_ROWS} />
         <SettingsGroup bare title={<SkeletonText className="w-24" />}>
-          <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3">
+          <div className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3">
             {WALLPAPER_CARDS.map(card => (
               <div className="overflow-hidden rounded-lg border border-line bg-card" key={card}>
                 <Skeleton className="aspect-video w-full rounded-none" />
@@ -259,9 +266,9 @@ function SkillsSkeleton() {
         </div>
         <div className="overflow-hidden rounded-lg bg-card shadow-card">
           <SettingsSkillSourceRowSkeletons rows={SKILL_CUSTOM_ROWS} />
-          <div className="flex min-h-11 items-center justify-between gap-2 px-3 py-2.5">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-3 py-2.5">
             <SkeletonText className="w-36 text-body" />
-            <Skeleton className="h-control-compact w-64 rounded-md" />
+            <Skeleton className="h-control-compact w-64 max-w-full rounded-md" />
           </div>
         </div>
       </Section>
@@ -403,7 +410,7 @@ function HooksSkeleton() {
           <div className="flex flex-wrap items-center gap-2">
             <SkeletonText className="w-24 text-small-body" />
             <Skeleton className="h-search w-56 rounded-pill" />
-            <Skeleton className="ml-auto h-control-compact w-36 rounded-pill" />
+            <Skeleton className="ms-auto h-control-compact w-36 rounded-pill" />
           </div>
           <ul className="overflow-hidden rounded-lg bg-card shadow-card">
             {HOOK_ROWS.map(row => (

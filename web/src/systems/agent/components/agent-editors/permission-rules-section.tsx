@@ -47,7 +47,7 @@ function RuleRow({
 }) {
   return (
     <li
-      className="grid grid-cols-[9rem_minmax(0,1fr)_7rem_auto] items-center gap-2"
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @max-lg/rules:border-b @max-lg/rules:border-line-soft @max-lg/rules:pb-3 @lg/rules:grid-cols-[9rem_minmax(0,1fr)_7rem_auto]"
       data-testid="agent-permission-rule"
     >
       <Select
@@ -55,7 +55,11 @@ function RuleRow({
         onValueChange={value => onChange({ ...rule, kind: String(value) })}
         value={rule.kind}
       >
-        <SelectTrigger aria-label="Action" className="w-full" size="sm">
+        <SelectTrigger
+          aria-label="Action"
+          className="min-w-0 w-full @max-lg/rules:col-span-full"
+          size="sm"
+        >
           <SelectValue>{permissionRuleKindLabel(rule.kind)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
@@ -70,7 +74,7 @@ function RuleRow({
         aria-describedby={invalid ? describedBy : undefined}
         aria-invalid={invalid || undefined}
         aria-label="Folder or file"
-        className="font-mono"
+        className="font-mono @max-lg/rules:col-span-full"
         disabled={disabled}
         onChange={event => onChange({ ...rule, path: event.target.value })}
         placeholder="Anywhere"
@@ -131,7 +135,7 @@ export function PermissionRulesSection({
       title="Exceptions"
     >
       {rules.length > 0 ? (
-        <ul aria-label="Exceptions" className="flex flex-col gap-2">
+        <ul aria-label="Exceptions" className="@container/rules flex min-w-0 flex-col gap-2">
           {rules.map(rule => (
             <RuleRow
               disabled={readOnly}

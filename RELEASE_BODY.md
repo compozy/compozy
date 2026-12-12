@@ -1,15 +1,21 @@
-## 0.8.4 - 2026-12-06
+## 0.8.6 - 2026-12-11
 
 ### Bug Fixes
 
-- Keep session workers nested after unpin (#2160)
-- Clarify the heartbeat triage action field (#2155)
-- Repair main CI after the compozy-upgrader catalog entry (#2163)
-- Honor full access for native Antigravity files (#2166)
-- Resolve 12 open outside-collaborator bug issues (#2165)
+- Link the computer from Remote access and session moves (#2245)
+- Reopen Swarm panels across desktop partitions (#2247)
+- Load the spec cycle panel states JSON with an import attribute
+- Keep the bundled spec cycle floor that dev and test daemons satisfy
+- Label spec cycle path spans with their part codes
 
 ### Features
 
-- Add compozy-upgrader extension to community catalog (#2156)
-- Give subagents the same lifecycle and bulk actions as child sessions (#2161)
-- Switch agents from the session composer (#2164)
+- Teach CompozyOS swarm leads and members how to coordinate (#2236)
+- Add a live Swarm walkthrough to the demo seed (#2235)
+- Filter the session list and keep archived threads nested (#2237)
+- Seed a laptop-to-VM remote development demo (#2248)
+- Add a live spec cycle panel to CompozyOS sessions (#2246)
+
+### Testing
+
+- Match the visualization panel E2E to the spec cycle producer tree

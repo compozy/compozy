@@ -67,3 +67,11 @@ The controller needs the signed release assets for the version under test. Befor
 E2E-002 trusts the SSH host key, starts a session on the new computer through Run on, and verifies the reply to `echo` and the computer name in the sidebar. E2E-003 adds an account-linked computer and finds one of its sessions in the project-grouped sidebar and Search, including when the controller has no local projects.
 
 Walk this scenario after the Remote Computers slices are integrated.
+
+### Host identity at small widths
+
+At 360 px, pick a long SSH alias. Compare the complete user, host and port on selection and in the
+progress view. Try the first connection and changed-key fixtures. Verify that the old and observed
+fingerprints stay separately labeled, retain left-to-right chunk order in both layout directions
+and copy their original values. Keep the blocked connection blocked and the explanation visible.
+Check that a failed step and its action remain readable together.

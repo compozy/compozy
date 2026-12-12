@@ -40,10 +40,10 @@ function InventoryRowsSkeleton() {
               <SkeletonText className="mt-0.5 w-56 text-small-body" />
             </span>
           </span>
-          <div className="hidden min-w-0 flex-1 lg:block">
+          <div className="hidden min-w-0 flex-1 @4xl/inventory:block">
             <SkeletonText className="w-28 text-small-body" />
           </div>
-          <div className="hidden min-w-0 flex-1 md:block">
+          <div className="hidden min-w-0 flex-1 @2xl/inventory:block">
             <SkeletonText className="w-40 text-small-body" />
           </div>
           <div className="w-24 shrink-0">

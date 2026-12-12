@@ -133,7 +133,11 @@ func (h *HostAPIHandler) extensionCreatedAnnotationTarget(
 	if info.InitiatorKind == string(workspaceaccess.ActorExtension) && info.InitiatorID == owner {
 		return true, nil
 	}
-	if info.Lineage == nil || info.Lineage.ParentSessionID == "" || h.children.store == nil {
+	return h.hasExtensionChildReceipt(ctx, info, owner)
+}
+
+func (h *HostAPIHandler) hasExtensionChildReceipt(ctx context.Context, info *session.Info, owner string) (bool, error) {
+	if owner == "" || info.Lineage == nil || info.Lineage.ParentSessionID == "" || h.children.store == nil {
 		return false, nil
 	}
 	rows, err := h.children.store.ListSessions(ctx, store.SessionListQuery{
@@ -143,10 +147,17 @@ func (h *HostAPIHandler) extensionCreatedAnnotationTarget(
 	if err != nil || len(rows) != 1 {
 		return false, err
 	}
+	return extensionChildReceiptMatches(rows[0].AnnotationIntent, info.Lineage, owner), nil
+}
+
+func extensionChildReceiptMatches(raw string, lineage *store.SessionLineage, owner string) bool {
+	if owner == "" || lineage == nil || lineage.ParentSessionID == "" || raw == "" {
+		return false
+	}
 	var receipt childCreationReceipt
-	err = json.Unmarshal([]byte(rows[0].AnnotationIntent), &receipt)
-	return err == nil && receipt.Owner == owner && receipt.Intent.ParentID == info.Lineage.ParentSessionID &&
-		receipt.Intent.Agent != "", nil
+	err := json.Unmarshal([]byte(raw), &receipt)
+	return err == nil && receipt.Owner == owner && receipt.Intent.ParentID == lineage.ParentSessionID &&
+		receipt.Intent.Agent != ""
 }
 
 func sessionAnnotationExpectedKey(raw json.RawMessage, key *string) (string, error) {

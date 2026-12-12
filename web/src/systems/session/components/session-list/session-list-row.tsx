@@ -1,5 +1,10 @@
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
+import { resolveSessionRowModelView } from "../../lib/session-row-model-view";
+import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
+import { use } from "react";
+
+import { isSessionListContextRow, SessionListLookContext } from "../../lib/session-list-look";
 import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
@@ -14,7 +19,10 @@ export type { SessionListRowProps } from "./session-list-row-view";
  * row menus (`…` actions and right-click, one tree); the presentation is `SessionListRowView`. Linked work
  * and the always-on agent that started a session show inside the session, not on its row (#1191).
  */
-export function SessionListRow(props: SessionListRowProps) {
+export function SessionListRow({
+  group,
+  ...props
+}: SessionListRowProps & { group?: AnnotatedGroupSummary | null }) {
   const {
     session: row,
     computerId,
@@ -25,8 +33,12 @@ export function SessionListRow(props: SessionListRowProps) {
     onSelect,
     parentArchived,
   } = props;
+  const look = use(SessionListLookContext);
   const session = withSessionComputer(row, computerId ?? sessionComputerOf(row));
   const runtime = useSessionRowRuntimeLabel(session);
+  const modelView = group
+    ? resolveSessionRowModelView(runtime, props.descendantsEscalation, group)
+    : undefined;
   const preloadHandlers = useSessionEntryPreload(session, !current && !selection?.mode);
   const rowKey = sessionRowKey({
     computerId: computerId ?? sessionComputerOf(session),
@@ -38,12 +50,15 @@ export function SessionListRow(props: SessionListRowProps) {
   return (
     <SessionListRowView
       {...props}
+      archiveShelf={props.archiveShelf ?? look.archive}
+      contextRow={props.contextRow ?? isSessionListContextRow(row, look)}
       session={session}
+      modelView={modelView}
       preloadHandlers={preloadHandlers}
       rowActions={
         <span className="flex items-center">
           {/* Out of the layout at rest, so the slot keeps the time's width and titles their room. */}
-          <span className="hidden group-focus-within/session-row:inline-flex group-hover/session-row:inline-flex group-has-data-popup-open/session-row:inline-flex">
+          <span className="hidden pointer-coarse:inline-flex group-focus-within/session-row:inline-flex group-hover/session-row:inline-flex group-has-data-popup-open/session-row:inline-flex">
             <SessionListPinButton session={session} actions={sessionActions} />
           </span>
           <SessionRowActions

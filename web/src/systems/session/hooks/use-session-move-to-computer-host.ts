@@ -43,10 +43,8 @@ export function useSessionMoveToComputerHost() {
     open,
     setOpen,
     request,
-    accessAction: () => {
-      setOpen(false);
-      if (target?.access === "upgrade") access.upgrade();
-      else access.openComputers();
+    linked: (nonce: number) => {
+      setTarget(current => (current?.nonce === nonce ? { ...current, access: null } : current));
     },
     openComputers: () => {
       setOpen(false);

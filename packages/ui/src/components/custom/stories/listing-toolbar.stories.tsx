@@ -10,11 +10,13 @@ function ListingToolbarDemo({
   withFilters = true,
   withViewToggle = true,
   collapsedSearch = false,
+  narrow = false,
 }: {
   initialView?: ListingViewMode;
   withFilters?: boolean;
   withViewToggle?: boolean;
   collapsedSearch?: boolean;
+  narrow?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [view, setView] = useState<ListingViewMode>(initialView);
@@ -22,8 +24,8 @@ function ListingToolbarDemo({
   return (
     <div
       className={
-        collapsedSearch
-          ? "w-[300px] rounded-lg border border-line bg-canvas p-4"
+        collapsedSearch || narrow
+          ? "w-[300px] max-w-full rounded-lg border border-line bg-canvas p-4"
           : "w-[720px] rounded-lg border border-line bg-canvas p-4"
       }
     >
@@ -86,4 +88,8 @@ export const SearchOnly: Story = {
 /** A strip too narrow for a usable field: search folds to a toggle that opens it on demand. */
 export const CollapsedSearch: Story = {
   render: () => <ListingToolbarDemo collapsedSearch withViewToggle={false} />,
+};
+
+export const NarrowPane: Story = {
+  render: () => <ListingToolbarDemo narrow withFilters={false} />,
 };

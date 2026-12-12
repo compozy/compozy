@@ -215,6 +215,15 @@ func (r *RuntimeRegistry) availabilityFor(ctx context.Context, scope Scope, entr
 	if len(entry.conflicts) > 0 {
 		return r.uncachedAvailabilityFor(ctx, scope, entry)
 	}
+	// A registered native binding without a service check always has the
+	// default availability. No handle or per-read memo is needed for it.
+	// Conflicts above still take precedence, even during the same read.
+	if native, ok := entry.provider.(*NativeProvider); ok {
+		tool := native.tools[entry.descriptor.ID]
+		if tool != nil && tool.Call != nil && tool.Availability == nil {
+			return validateProjectionAvailability(Available())
+		}
+	}
 	if value, found := r.pinnedAvailability(ctx, scope, entry); found {
 		return value
 	}

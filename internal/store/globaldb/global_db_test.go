@@ -680,6 +680,64 @@ func isRepositoryField(field reflect.StructField) bool {
 }
 
 func TestOpenGlobalDBReopenPreservesRowsAndStatus(t *testing.T) {
+	t.Run("Should preserve the extension profile fence and disabled exceptions on upgrade", func(t *testing.T) {
+		t.Parallel()
+		ctx := globalMigrationTestContext(t)
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prior, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00248_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		const otherProfile = "01K00000000000000000000091"
+		for _, statement := range []string{
+			`INSERT INTO profiles (id, name, color, icon, state, created_at)
+				VALUES ('` + otherProfile + `', 'Swarm', '#8E8EB5', 'circle', 'active', '2026-12-10T00:00:00Z')`,
+			`INSERT INTO extensions (name, version, source, manifest_path, installed_at, checksum)
+				VALUES ('swarm', '0.8.5', 'bundled', '/ext/swarm/extension.json', '2026-12-10T00:00:00Z', 'test')`,
+			`INSERT INTO extension_profile_enablement (extension_name, profile_id, enabled, lifecycle_token)
+				VALUES ('swarm', '` + otherProfile + `', 1, 'profile-token'), ('swarm', '` + store.DefaultProfileID + `', 0, '')`,
+		} {
+			if _, err := prior.ExecContext(ctx, statement); err != nil {
+				t.Fatal(errors.Join(err, prior.Close()))
+			}
+		}
+		target, err := telemetrydb.Open(ctx, telemetrydb.Path(path))
+		if err != nil {
+			t.Fatal(errors.Join(err, prior.Close()))
+		}
+		bindErr := bindTelemetryDestination(ctx, prior, target.DB())
+		if err := errors.Join(bindErr, target.Close(ctx), prior.Close()); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
+		var token string
+		err = upgraded.db.QueryRowContext(ctx, `SELECT lifecycle_token FROM extension_profile_lifecycle
+			WHERE extension_name = 'swarm' AND profile_id = ?`, otherProfile).Scan(&token)
+		if err != nil || token != "profile-token" {
+			t.Fatalf("migrated lifecycle token = %q, %v", token, err)
+		}
+		var count, disabled int
+		err = upgraded.db.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE profile_id = ? AND enabled = 0)
+			FROM extension_profile_enablement WHERE extension_name = 'swarm'`, store.DefaultProfileID).
+			Scan(&count, &disabled)
+		if err != nil || count != 1 || disabled != 1 {
+			t.Fatalf("enablement after upgrade = %d exceptions, %d default disables, %v", count, disabled, err)
+		}
+		status, err := store.Status(ctx, upgraded.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, status, MigrationStream())
+	})
+
 	t.Run(
 		"Should preserve each device's latest connection when upgrading the remote host database",
 		func(t *testing.T) {
@@ -4060,6 +4118,7 @@ func assertExtensionTableColumns(t *testing.T, globalDB *GlobalDB) {
 		"permissions_json",
 		"checksum",
 		"lifecycle_token",
+		"installation_token",
 		"registry_slug",
 		"registry_name",
 		"remote_version",
@@ -4069,6 +4128,12 @@ func assertExtensionTableColumns(t *testing.T, globalDB *GlobalDB) {
 		"extension_name",
 		"profile_id",
 		"enabled",
+		"lifecycle_token",
+	})
+	assertTableColumns(t, globalDB.db, "extension_profile_lifecycle", []string{
+		"extension_name",
+		"profile_id",
+		"lifecycle_token",
 	})
 	assertTableColumns(t, globalDB.db, "extension_dev_links", []string{
 		"extension_name",
