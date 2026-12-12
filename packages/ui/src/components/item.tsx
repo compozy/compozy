@@ -320,8 +320,7 @@ function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="item-title"
       className={cn(
-        "w-fit max-w-full text-card-title leading-snug font-medium text-fg-strong underline-offset-4",
-        typeof props.children === "string" ? "truncate" : "flex items-center gap-2 wrap-anywhere",
+        "w-fit max-w-full items-center gap-2 text-card-title leading-snug font-medium wrap-anywhere text-fg-strong underline-offset-4 has-[>*]:flex",
         className
       )}
       {...props}
