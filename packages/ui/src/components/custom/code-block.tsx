@@ -96,7 +96,7 @@ function codeBlockPreClassName({
     compact ? "px-3 py-2" : "px-5 py-4",
     wrapLines ? "whitespace-pre-wrap wrap-anywhere" : "whitespace-pre",
     labeled ? "pt-1.5" : null,
-    copyable && !labeled ? (compact ? "pr-10" : "pr-12") : null,
+    copyable && !labeled ? (compact ? "pe-10" : "pe-12") : null,
     clamped ? clampClass : null
   );
 }
@@ -218,7 +218,7 @@ function CodeBlock({
           className={cn(
             "block wrap-anywhere text-subtle",
             density === "compact" ? "px-3 pt-2" : "px-5 pt-3",
-            copyable && "min-h-8 pr-12 pointer-coarse:min-h-10"
+            copyable && "min-h-8 pe-12 pointer-coarse:min-h-10"
           )}
         >
           {label}
@@ -232,7 +232,7 @@ function CodeBlock({
           copyFailedLabel={copyFailedLabel}
           className={cn(
             "absolute pointer-coarse:size-8 text-subtle hover:text-fg data-[copied=true]:text-success data-[copy-state=failed]:text-destructive data-[copy-state=failed]:hover:text-destructive",
-            density === "compact" ? "top-1.5 right-1.5" : "top-2 right-2"
+            density === "compact" ? "top-1.5 end-1.5" : "top-2 end-2"
           )}
         />
       ) : null}

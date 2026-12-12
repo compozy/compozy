@@ -80,7 +80,7 @@ function ToolCallRowPreview({
 }
 
 /**
- * The single line: `[icon well] [verb] [object] [diff stat] [actions] [chevron] [status glyph]`.
+ * A composed name can wrap ahead of the preview so the complete name remains readable on touch.
  * The line hugs its content so the trailing affordances sit beside the words,
  * never at the far edge of a wide transcript column.
  */
@@ -97,6 +97,7 @@ export function ToolCallRowLine({
   isExpanded,
 }: ToolCallRowLineProps) {
   const reduced = useReducedMotionConfig();
+  const composed = typeof toolName !== "string";
   return (
     <>
       {icon === null ? null : (
@@ -107,11 +108,16 @@ export function ToolCallRowLine({
           {renderToolCallIcon(icon)}
         </span>
       )}
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span
+        className={cn("flex min-w-0 items-center gap-x-1.5", composed && "flex-wrap gap-y-0.5")}
+      >
         <span
           id={toolNameId}
           data-slot="tool-call-row-tool"
-          className="min-w-0 truncate text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground"
+          className={cn(
+            "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
+            composed ? "max-w-full wrap-anywhere whitespace-normal" : "truncate"
+          )}
           title={nativeTitle(toolName)}
         >
           {toolName}

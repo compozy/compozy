@@ -302,3 +302,14 @@ export const LongCaption: Story = {
     wrapLines: true,
   },
 };
+
+export const RightToLeft: Story = {
+  args: LongCaption.args,
+  decorators: [
+    Story => (
+      <div dir="rtl" className="w-72 max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
+};

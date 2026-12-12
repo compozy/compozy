@@ -49,8 +49,8 @@ export function TranscriptDisclosure({
       className={cn(
         "group/disclosure min-w-0 max-w-full",
         turn
-          ? "-ml-0.5 inline-flex items-center gap-1 rounded-xs px-1 py-px text-transcript-body text-subtle tabular-nums"
-          : "inline-flex min-h-transcript-line w-fit items-center gap-transcript-inline-gap rounded-md px-1 text-left text-small-body text-subtle",
+          ? "-ms-0.5 inline-flex items-center gap-1 rounded-xs px-1 py-px text-transcript-body text-subtle tabular-nums"
+          : "inline-flex min-h-transcript-line w-fit items-center gap-transcript-inline-gap rounded-md px-1 text-start text-small-body text-subtle",
         !reduced && "transition-colors duration-base ease-out",
         turn ? "hover:text-fg" : "hover:text-muted-foreground",
         "focus-visible:shadow-focus-ring focus-visible:outline-none",
@@ -94,7 +94,7 @@ export function TranscriptDisclosure({
           />
         </span>
       )}
-      <span className={cn("min-w-0", turn ? "wrap-anywhere text-left" : "shrink truncate")}>
+      <span className={cn("min-w-0", turn ? "wrap-anywhere text-start" : "shrink truncate")}>
         {label}
       </span>
       {trailing}

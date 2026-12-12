@@ -95,12 +95,12 @@ export function DiffCard({
                 key={line.id}
                 data-slot="diff-card-line"
                 data-kind={line.kind}
-                className={cn("relative flex items-baseline pr-3", tone.row)}
+                className={cn("relative flex items-baseline pe-3", tone.row)}
               >
                 {tone.bar ? (
                   <span
                     aria-hidden="true"
-                    className={cn("absolute inset-y-0 left-0 w-0.5", tone.bar)}
+                    className={cn("absolute inset-y-0 start-0 w-0.5", tone.bar)}
                   />
                 ) : null}
                 <span

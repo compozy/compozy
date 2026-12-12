@@ -73,7 +73,7 @@ function ChangedFileRow({
       <span className="min-w-0 flex-1 font-mono text-transcript-caption leading-normal whitespace-pre-wrap wrap-anywhere">
         {/* Let continuation lines reclaim the width below the counts. */}
         <DiffStat
-          className="float-right ml-2"
+          className="float-end ms-2"
           id={statId}
           additions={file.additions}
           deletions={file.deletions}
@@ -98,7 +98,7 @@ function ChangedFileRow({
       aria-describedby={statId}
       className={cn(
         ROW_CLASS,
-        "w-full cursor-pointer rounded-sm text-left outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring pointer-coarse:min-h-11 pointer-coarse:py-3"
+        "w-full cursor-pointer rounded-sm text-start outline-none hover:bg-surface-2 focus-visible:shadow-focus-ring pointer-coarse:min-h-11 pointer-coarse:py-3"
       )}
       onClick={() => onOpen(file.path)}
     >
@@ -150,7 +150,7 @@ export function SessionChangedFilesRowView({
         inert={!row.expanded}
         className={
           row.expanded
-            ? "mt-0.5 mb-0.5 ml-transcript-detail-indent flex flex-col gap-px border-l border-line pl-transcript-detail-gutter"
+            ? "mt-0.5 mb-0.5 ms-transcript-detail-indent flex flex-col gap-px border-s border-line ps-transcript-detail-gutter"
             : undefined
         }
       >

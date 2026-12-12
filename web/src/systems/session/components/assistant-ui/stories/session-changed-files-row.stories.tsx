@@ -84,3 +84,14 @@ export const DuplicateLongNames: Story = {
     },
   },
 };
+
+export const RightToLeft: Story = {
+  ...DuplicateLongNames,
+  decorators: [
+    Story => (
+      <div dir="rtl">
+        <Story />
+      </div>
+    ),
+  ],
+};
