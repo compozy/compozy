@@ -17,7 +17,7 @@ func buildToolResult(toolName string, failed bool, contentText string, rawOutput
 	displayText := strings.TrimSpace(firstNonEmpty(contentText, stringifyValue(rawOutput)))
 	raw, mapped := rawToolResultOutput(rawOutput)
 	if len(raw) > 0 {
-		result.RawOutput = acp.CloneRawMessage(raw)
+		result.RawOutput = raw
 		if mapped == nil {
 			mapped = rawToolResultObject(raw)
 		}
@@ -31,9 +31,7 @@ func buildToolResult(toolName string, failed bool, contentText string, rawOutput
 			)
 			result.Content = firstNonEmpty(result.Content, nestedString(mapped, "content"))
 			result.Error = firstNonEmpty(result.Error, nestedString(mapped, "error"))
-			if patch := rawMessageFromValue(mapped["structuredPatch"]); len(patch) > 0 {
-				result.StructuredPatch = acp.CloneRawMessage(patch)
-			}
+			result.StructuredPatch = rawMessageFromValue(mapped["structuredPatch"])
 		}
 	}
 

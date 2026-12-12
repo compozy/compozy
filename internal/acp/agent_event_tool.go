@@ -55,28 +55,15 @@ type EventAttachment struct {
 	Height   int    `json:"height,omitzero"`
 }
 
+// Setters replace whole fields and getters isolate mutable values, so the header can share them.
 func (e AgentEvent) clonePayload() *agentEventPayload {
 	if e.payload == nil {
 		return &agentEventPayload{}
 	}
-	cloned := *e.payload
-	cloned.goal = CloneGoalPromptMeta(e.payload.goal)
-	cloned.origin = ClonePromptOriginMeta(e.payload.origin)
-	cloned.delivery = cloneDeliveryManifest(e.payload.delivery)
-	cloned.toolInput = CloneRawMessage(e.payload.toolInput)
-	cloned.subagentCard = CloneRawMessage(e.payload.subagentCard)
-	cloned.sessionMessageCard = CloneRawMessage(e.payload.sessionMessageCard)
-	cloned.promptRuntime = ClonePromptRuntime(e.payload.promptRuntime)
-	if e.payload.availableCommands != nil {
-		cloned.availableCommands = NewAvailableCommandSet(e.payload.availableCommands.Values())
-	}
-	cloned.skillInvocations = append([]commandpkg.Invocation(nil), e.payload.skillInvocations...)
-	cloned.mentions = append([]mention.Mention(nil), e.payload.mentions...)
-	cloned.attachments = append([]EventAttachment(nil), e.payload.attachments...)
-	cloned.nativeTask = e.payload.nativeTask.Clone()
-	return &cloned
+	return new(*e.payload)
 }
 
+// Keep the temporary header on the stack for text deltas with no optional fields.
 func normalizeAgentEventPayload(payload *agentEventPayload) *agentEventPayload {
 	if payload == nil || payload.eventID == "" && payload.messageID == "" && payload.requestID == "" &&
 		payload.resolvedBy == "" && !payload.hasProviderToolFacts() &&
@@ -85,7 +72,7 @@ func normalizeAgentEventPayload(payload *agentEventPayload) *agentEventPayload {
 		!payload.hasTool && !payload.toolPrechecked && !payload.toolResultUpdate && !payload.hasStructuredFacts() {
 		return nil
 	}
-	return payload
+	return new(*payload)
 }
 
 func (payload *agentEventPayload) hasStructuredFacts() bool {
@@ -114,7 +101,7 @@ func (e AgentEvent) AvailableCommandSet() *AvailableCommandSet {
 	if e.payload == nil || e.payload.availableCommands == nil {
 		return nil
 	}
-	return NewAvailableCommandSet(e.payload.availableCommands.Values())
+	return NewAvailableCommandSet(*e.payload.availableCommands)
 }
 
 // WithSkillInvocations returns an event carrying isolated admitted slash metadata.

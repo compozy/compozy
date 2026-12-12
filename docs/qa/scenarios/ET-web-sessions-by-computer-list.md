@@ -28,6 +28,15 @@ Start with one empty remote computer and a new window.
 6. Confirm the empty connected computer shows "No sessions on {computer} yet." and an eligible **+**.
 7. Choose **Together**. Confirm the shared repository shows distinct project groups with computer names.
 8. Select **Group by → None**. Confirm the shared list shows a computer label on each remote row.
+   Load another page with ties in the sort field. Check that earlier rows remain visible once each,
+   including when another computer has no more pages. Under **Attention**, repeat with a page of
+   finished sessions followed by running sessions. Under **Name**, use an English or Portuguese
+   locale and load a page with Álvaro after a page ending in Zulu while another page is still
+   available. Under **Last activity**, load a session with older activity but a newer edit on the
+   second page. In both cases, confirm the new row appears above the earlier one and both remain
+   visible. With two computers that have more pages, confirm **Load more** names the computer
+   whose last displayed session comes first in the selected order. Confirm the request uses that
+   computer's previous `next_cursor`. The button disappears when both computers run out of pages.
 9. Focus the shared repository in the topbar. Confirm the list matches the remote project by repository.
 10. Scope the window to the remote computer. Confirm the computer header and **Computers** choice disappear.
 11. Open **New session**. Confirm **Run on** uses the scoped computer.

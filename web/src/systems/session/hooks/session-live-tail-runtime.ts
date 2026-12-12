@@ -5,9 +5,8 @@ import { buildSessionStreamUrl, fetchSessionTranscript } from "../adapters/sessi
 import { normalizeTranscriptEntries } from "../lib/message-schemas";
 import { sessionKeys } from "../lib/query-keys";
 import {
+  createSessionLiveQueryInvalidator,
   invalidateSessionByIdReads,
-  invalidateSessionLiveQueries,
-  invalidateSessionOwnLiveQueries,
   invalidateSessionUsageQueries,
 } from "../lib/session-query-invalidation";
 import {
@@ -161,7 +160,13 @@ export function createSessionLiveTailRuntime({
   workspaceId,
   catalogDeltaRefreshMs = SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS,
 }: CreateSessionLiveTailRuntimeOptions): SessionLiveTailRuntime {
-  let catalogRefreshedAt = Number.NEGATIVE_INFINITY;
+  const invalidateLive = createSessionLiveQueryInvalidator(
+    queryClient,
+    workspaceId,
+    sessionId,
+    computerId,
+    catalogDeltaRefreshMs
+  );
   const keys = sessionKeys.forComputer(computerId);
   const transcriptQueryKey = keys.transcript(workspaceId, sessionId);
   const readTranscript = () => queryClient.getQueryData<SessionTranscriptData>(transcriptQueryKey);
@@ -174,13 +179,9 @@ export function createSessionLiveTailRuntime({
   };
 
   const invalidateSessionSurfaces = (reason?: "delta") => {
-    const now = Date.now();
-    const catalogs = reason !== "delta" || now - catalogRefreshedAt >= catalogDeltaRefreshMs;
-    if (catalogs) catalogRefreshedAt = now;
-    const invalidation = catalogs
-      ? invalidateSessionLiveQueries(queryClient, workspaceId, sessionId, computerId)
-      : invalidateSessionOwnLiveQueries(queryClient, workspaceId, sessionId, computerId);
-    void invalidation.catch(error => reportInvalidationFailure("session live queries", error));
+    void invalidateLive(reason).catch(error =>
+      reportInvalidationFailure("session live queries", error)
+    );
   };
 
   const invalidateExact = (queryKey: readonly unknown[], surface: string) => {

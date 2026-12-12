@@ -69,8 +69,9 @@ func (g *SessionRepo) ListSessionSides(
 		}
 	}()
 	result = []store.SessionInfo{}
+	var reader sessionInfoScanner
 	for rows.Next() {
-		info, scanErr := scanSessionInfo(rows)
+		info, scanErr := reader.scan(rows)
 		if scanErr != nil {
 			return nil, fmt.Errorf("store: scan side chat list: %w", scanErr)
 		}

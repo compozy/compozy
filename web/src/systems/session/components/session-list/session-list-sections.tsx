@@ -44,6 +44,7 @@ import type {
 } from "../../hooks/use-session-list-partitions";
 import { SessionGroupRowsSkeleton } from "./session-list-skeleton";
 import { GroupLoadFailure } from "./session-list-group-note";
+import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread, type SessionThreadRootLayout } from "./session-list-thread";
 import { sessionComputerOf, sessionRowKeyFor } from "../../lib/session-row-ref";
 import type {
@@ -338,28 +339,37 @@ function SectionThreads({
       dragging: rowDragged(dnd?.dragging ?? null, rowKey),
     };
   };
-  return threads.map(thread => {
-    const rowKey = sessionRowKeyFor(thread.session);
-    return (
-      <SessionListThread
-        key={rowKey}
-        session={thread.session}
-        owner={ownerOf?.(thread.session)}
-        ownerOf={ownerOf}
-        childSessions={thread.childSessions}
-        currentSessionId={currentSessionId}
-        collapsed={threadCollapsed(thread, collapsedThreads)}
-        foldsByDefault={thread.foldsByDefault}
-        revealed={threadRevealed(thread, collapsedThreads)}
-        threadFolds={collapsedThreads}
-        subagentThreads={subagentThreads}
-        onThreadBranchChange={onThreadBranchChange}
-        onSelectSession={onSelectSession}
-        selection={selection}
-        sessionActions={sessionActions}
-        testIdPrefix={testIdPrefix}
-        layoutFor={layoutFor}
-      />
-    );
-  });
+  return (
+    <SessionListThreadCatalog
+      threads={threads}
+      collapsedThreads={collapsedThreads}
+      currentSessionId={currentSessionId}
+      selectedIds={selection?.selectedIds}
+    >
+      {threads.map(thread => {
+        const rowKey = sessionRowKeyFor(thread.session);
+        return (
+          <SessionListThread
+            key={rowKey}
+            session={thread.session}
+            owner={ownerOf?.(thread.session)}
+            ownerOf={ownerOf}
+            childSessions={thread.childSessions}
+            currentSessionId={currentSessionId}
+            collapsed={threadCollapsed(thread, collapsedThreads)}
+            foldsByDefault={thread.foldsByDefault}
+            revealed={threadRevealed(thread, collapsedThreads)}
+            threadFolds={collapsedThreads}
+            subagentThreads={subagentThreads}
+            onThreadBranchChange={onThreadBranchChange}
+            onSelectSession={onSelectSession}
+            selection={selection}
+            sessionActions={sessionActions}
+            testIdPrefix={testIdPrefix}
+            layoutFor={layoutFor}
+          />
+        );
+      })}
+    </SessionListThreadCatalog>
+  );
 }

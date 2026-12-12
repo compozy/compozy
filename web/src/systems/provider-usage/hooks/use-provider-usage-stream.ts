@@ -12,6 +12,9 @@ export type ProviderUsageEventSourceFactory = (url: string) => StreamEventSource
 
 export const PROVIDER_USAGE_STREAM_EVENTS = ["ready", "provider_usage_changed"] as const;
 
+// Cap the wait from the first queued change, even if more frames keep arriving.
+const WARM_READ_MAX_WAIT_MS = 5_000;
+
 export interface UseProviderUsageStreamOptions {
   enabled?: boolean;
   /** Test seam; the ticketed browser source is the default. */
@@ -59,26 +62,50 @@ function acquireStreamLease(
 
 /**
  * Frames carry only `{revision, boot_id}`; the envelope is always re-read.
- * `ready` (every connect, reconnects included) and every change frame
- * invalidate, so a daemon restart (new `boot_id`, revisions starting over)
- * needs no revision bookkeeping here. A frame from a closed source is dropped
- * so a late event cannot write into the profile that replaced it.
+ * A warm reconnect supersedes a possibly stuck read and its queued follow-up.
+ * Changes and cold starts join the active read, then reread once to cover
+ * frames that may have arrived after the daemon took its snapshot.
  */
 function openProviderUsageStream(
   queryClient: QueryClient,
   profile: string,
   factory: ProviderUsageEventSourceFactory
 ): () => void {
-  const queryKey = providerUsageKeys.envelope(profile);
+  const filter = { queryKey: providerUsageKeys.envelope(profile), exact: true };
   let closed = false;
-  const reread: EventListener = () => {
+  let pending: Promise<void> | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const clearFollowup = () => {
+    pending = undefined;
+    clearTimeout(timeout);
+    timeout = undefined;
+  };
+  const reread: EventListener = event => {
     if (closed) return;
-    void queryClient.invalidateQueries({ queryKey, exact: true });
+    const state = queryClient.getQueryState(filter.queryKey);
+    if (state?.fetchStatus !== "fetching" || (event.type === "ready" && state.data !== undefined)) {
+      clearFollowup();
+      void queryClient.invalidateQueries(filter);
+      return;
+    }
+    if (pending) return;
+    const joined = queryClient.invalidateQueries(filter, { cancelRefetch: false });
+    pending = joined;
+    const followup = (cancelRefetch: boolean) => {
+      if (pending !== joined) return;
+      clearFollowup();
+      void queryClient.invalidateQueries(filter, { cancelRefetch });
+    };
+    if (state.data !== undefined) {
+      timeout = setTimeout(() => followup(true), WARM_READ_MAX_WAIT_MS);
+    }
+    void joined.then(() => followup(false));
   };
   const source = factory(providerUsageStreamPath(profile));
   for (const name of PROVIDER_USAGE_STREAM_EVENTS) source.addEventListener(name, reread);
   return () => {
     closed = true;
+    clearFollowup();
     for (const name of PROVIDER_USAGE_STREAM_EVENTS) source.removeEventListener(name, reread);
     source.close();
   };

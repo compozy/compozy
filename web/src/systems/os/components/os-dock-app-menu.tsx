@@ -12,7 +12,7 @@ import { useDesktop } from "../hooks/use-desktop";
 import { useOsShell } from "../hooks/use-os-shell";
 import { openContextMenuFromKeyboard } from "../lib/context-menu-keyboard";
 import type { LaunchPlacement } from "../lib/launch-placement";
-import { mruWindowInstance, windowInstancesFor } from "../lib/window-instance-lookup";
+import { hasWindowForApp, mruWindowInstance } from "../lib/window-instance-lookup";
 import type { OsAppId } from "../lib/os-types";
 
 export interface OsDockAppMenuProps {
@@ -30,9 +30,7 @@ export interface OsDockAppMenuProps {
  */
 export function OsDockAppMenu({ appId, onLaunch, children }: OsDockAppMenuProps) {
   const { manager, coordinator } = useOsShell();
-  const hasInstance = useDesktop(
-    state => windowInstancesFor(state.windows, { app: appId }).length > 0
-  );
+  const hasInstance = useDesktop(state => hasWindowForApp(state.windows, appId));
 
   const goToTab = () => {
     const state = manager.getState();

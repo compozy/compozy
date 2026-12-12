@@ -1,5 +1,6 @@
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
-import { useSessionRowModelView } from "../../hooks/use-session-row-model-view";
+import { resolveSessionRowModelView } from "../../lib/session-row-model-view";
+import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
 import { use } from "react";
 
@@ -18,7 +19,10 @@ export type { SessionListRowProps } from "./session-list-row-view";
  * row menus (`…` actions and right-click, one tree); the presentation is `SessionListRowView`. Linked work
  * and the always-on agent that started a session show inside the session, not on its row (#1191).
  */
-export function SessionListRow(props: SessionListRowProps) {
+export function SessionListRow({
+  group,
+  ...props
+}: SessionListRowProps & { group?: AnnotatedGroupSummary | null }) {
   const {
     session: row,
     computerId,
@@ -32,7 +36,9 @@ export function SessionListRow(props: SessionListRowProps) {
   const look = use(SessionListLookContext);
   const session = withSessionComputer(row, computerId ?? sessionComputerOf(row));
   const runtime = useSessionRowRuntimeLabel(session);
-  const modelView = useSessionRowModelView(session, runtime, props.descendantsEscalation);
+  const modelView = group
+    ? resolveSessionRowModelView(runtime, props.descendantsEscalation, group)
+    : undefined;
   const preloadHandlers = useSessionEntryPreload(session, !current && !selection?.mode);
   const rowKey = sessionRowKey({
     computerId: computerId ?? sessionComputerOf(session),

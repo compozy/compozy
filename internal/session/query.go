@@ -25,6 +25,10 @@ func (m *Manager) ListAll(ctx context.Context) ([]*Info, error) {
 		return nil, errors.New("session: list context is required")
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("session: list sessions canceled: %w", err)
+	}
+
 	ctx = m.MCPAuthorityReadContext(ctx)
 	active := m.activeSessionInfos()
 	activeByID := make(map[string]*Info, len(active))
@@ -170,6 +174,10 @@ func (m *Manager) StoredStatus(ctx context.Context, id string) (*Info, error) {
 	target := strings.TrimSpace(id)
 	if target == "" {
 		return nil, errors.New("session: session id is required")
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("session: status canceled: %w", err)
 	}
 
 	if session, ok := m.Get(target); ok {

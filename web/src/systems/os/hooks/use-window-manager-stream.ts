@@ -25,13 +25,16 @@ import type {
   WindowManagerClientView,
   WindowManagerConnectionStatus,
   WindowManagerErrorPayload,
+  WindowManagerEvent,
   WindowManagerSnapshot,
 } from "../lib/window-manager-types";
+import type { WindowManagerBinding } from "@/systems/os/stores/window-manager-store";
 import {
   createStreamLiveness,
   windowManagerReconnectDelay,
 } from "./window-manager-stream-liveness";
 import { windowManagerStreamLogic } from "./window-manager-stream-store";
+import { createWindowManagerEventRefresh } from "./window-manager-event-refresh";
 import { workspaceKeys } from "@/systems/workspace";
 import {
   serializeWindowManagerClientContext,
@@ -57,6 +60,7 @@ export interface UseWindowManagerStreamOptions {
   socketFactory?: WindowManagerSocketFactory;
   onStatusChange: (status: WindowManagerConnectionStatus) => void;
   onSnapshot: (snapshot: WindowManagerSnapshot) => void;
+  onNavigationEvent?: (binding: WindowManagerBinding, event: WindowManagerEvent | null) => void;
   onClient: (client: WindowManagerAttachedClientView) => void;
   onClientCommand?: WindowManagerClientCommandExecutor;
   onClientInvalidated: () => void;
@@ -75,6 +79,7 @@ export function useWindowManagerStream({
   socketFactory,
   onStatusChange,
   onSnapshot,
+  onNavigationEvent,
   onClient,
   onClientCommand,
   onClientInvalidated,
@@ -87,6 +92,10 @@ export function useWindowManagerStream({
   const reconnectEpoch = useSelector(lifecycleStore, snapshot => snapshot.context.reconnectEpoch);
   const publishStatus = useEffectEvent(onStatusChange);
   const publishSnapshot = useEffectEvent(onSnapshot);
+  const publishNavigation = useEffectEvent(
+    (binding: WindowManagerBinding, event: WindowManagerEvent | null) =>
+      onNavigationEvent?.(binding, event)
+  );
   const publishClient = useEffectEvent(onClient);
   const executeClientCommand = useEffectEvent(
     onClientCommand ??
@@ -193,19 +202,13 @@ export function useWindowManagerStream({
     let stopped = false;
     let receivedSnapshot = false;
     let clientRecoveryRequested = false;
-    let refresh: Promise<void> | null = null;
-    let refreshRetryTimer: ReturnType<typeof setTimeout> | null = null;
-    let refreshRetryAttempt = 0;
-    // Set once this socket is being replaced: the reconnect fence, not a refresh, clears the error.
-    let recovering = false;
-    let pendingMinimumRevision = -1;
-    const refreshController = new AbortController();
-    const cachedAtOpen = queryClient.getQueryData<WindowManagerSnapshot>(
-      windowManagerKeys.snapshot(workspaceId, profileId)
-    );
+    const key = windowManagerKeys.snapshot(workspaceId, profileId);
+    const binding = { workspaceId, profileId, clientId };
+    const currentTopologyRevision = () =>
+      queryClient.getQueryData<WindowManagerSnapshot>(key)?.revision ?? -1;
     const topologyFence = Math.max(
       lifecycleStore.getSnapshot().context.topologyRevision,
-      cachedAtOpen?.revision ?? 0
+      currentTopologyRevision()
     );
     const socket = (socketFactory ?? browserWindowManagerSocket)(
       buildWindowManagerStreamUrl(workspaceId, profileId, clientId, topologyFence)
@@ -222,36 +225,77 @@ export function useWindowManagerStream({
      */
     const applySnapshot = (snapshot: WindowManagerSnapshot, authoritative = false) => {
       if (snapshot.workspaceId !== workspaceId) return;
-      const key = windowManagerKeys.snapshot(workspaceId, profileId);
+      if (authoritative) {
+        eventRefresh.reset();
+        publishNavigation(binding, null);
+      }
       const cached = queryClient.getQueryData<WindowManagerSnapshot>(key);
       if (authoritative && cached !== undefined && snapshot.revision <= cached.revision) {
         lifecycleStore.trigger.snapshotObserved({ revision: snapshot.revision });
         queryClient.setQueryData<WindowManagerSnapshot>(key, snapshot);
       } else {
         lifecycleStore.trigger.topologyObserved({ revision: snapshot.revision });
-        queryClient.setQueryData<WindowManagerSnapshot>(key, current =>
-          reconcileWindowManagerSnapshot(current, snapshot)
-        );
+        if (snapshot !== cached) {
+          queryClient.setQueryData<WindowManagerSnapshot>(key, current =>
+            reconcileWindowManagerSnapshot(current, snapshot)
+          );
+        }
       }
       publishSnapshot(snapshot);
     };
 
-    let resync: Promise<void> | null = null;
+    let resync: {
+      controller: AbortController;
+      cachedRevision: LayoutRevision;
+      announced: LayoutRevision;
+    } | null = null;
+    const cancelResync = () => {
+      resync?.controller.abort();
+      resync = null;
+    };
     /** The daemon announced a revision behind the cache: re-read and accept its truth. */
-    const resyncSnapshot = () => {
+    const resyncSnapshot = (cachedRevision: LayoutRevision) => {
       if (resync !== null) return;
-      resync = fetchWindowManagerSnapshot(workspaceId, profileId, refreshController.signal)
-        .then(snapshot => {
-          if (stopped) return;
-          applySnapshot(snapshot, true);
-        })
+      const request = { controller: new AbortController(), cachedRevision, announced: -1 };
+      resync = request;
+      // A command reply can advance Query before its event reaches this socket.
+      // Preserve that exact snapshot on a stale read or failure, but still accept
+      // a newer read and a reset when the cache has not advanced.
+      const acceptNewerReply = (readRevision = -1) => {
+        const current = queryClient.getQueryData<WindowManagerSnapshot>(key);
+        if (
+          current?.workspaceId !== workspaceId ||
+          current.revision <= cachedRevision ||
+          current.revision < readRevision
+        ) {
+          return false;
+        }
+        // A covering reply also settles the event retry or command grace. If a higher
+        // revision is pending, leave that refresh intact and still discard the stale read.
+        eventRefresh.acceptReply();
+        return true;
+      };
+      void fetchWindowManagerSnapshot(workspaceId, profileId, request.controller.signal)
+        .then(
+          snapshot => {
+            if (request.controller.signal.aborted || acceptNewerReply(snapshot.revision)) return;
+            applySnapshot(snapshot, true);
+            // After a restart, even an event below the old cache can be newer than this read.
+            if (request.announced > snapshot.revision) eventRefresh.refresh(request.announced);
+          },
+          (cause: unknown) => {
+            // Only a read failure can be superseded. A subscriber throw still requires recovery.
+            if (!request.controller.signal.aborted && !acceptNewerReply()) throw cause;
+          }
+        )
         .catch(cause => {
+          if (request.controller.signal.aborted) return;
           recoverStream(
             cause instanceof Error ? cause : new Error("Unable to re-read the window layout.")
           );
         })
         .finally(() => {
-          resync = null;
+          if (resync === request) resync = null;
         });
     };
 
@@ -268,73 +312,13 @@ export function useWindowManagerStream({
       lifecycleStore.trigger.presentationObserved({ revision: client.presentationRevision });
     };
 
-    const currentTopologyRevision = () =>
-      queryClient.getQueryData<WindowManagerSnapshot>(
-        windowManagerKeys.snapshot(workspaceId, profileId)
-      )?.revision ?? -1;
-
-    let refreshSnapshot: (minimumRevision: LayoutRevision) => void;
-    const scheduleRefreshRetry = () => {
-      if (stopped || recovering || refreshRetryTimer !== null) return;
-      const delay = Math.min(8_000, 500 * 2 ** Math.min(refreshRetryAttempt, 4));
-      refreshRetryAttempt += 1;
-      refreshRetryTimer = setTimeout(() => {
-        refreshRetryTimer = null;
-        refreshSnapshot(pendingMinimumRevision);
-      }, delay);
-    };
-
-    refreshSnapshot = (minimumRevision: LayoutRevision) => {
-      pendingMinimumRevision = Math.max(pendingMinimumRevision, minimumRevision);
-      if (recovering || refresh !== null || refreshRetryTimer !== null) return;
-      let retryNeeded = false;
-      refresh = (async () => {
-        while (!stopped && currentTopologyRevision() < pendingMinimumRevision) {
-          const before = currentTopologyRevision();
-          const snapshot = await fetchWindowManagerSnapshot(
-            workspaceId,
-            profileId,
-            refreshController.signal
-          );
-          if (stopped) return;
-          if (snapshot.revision > before) {
-            try {
-              applySnapshot(snapshot);
-            } catch (cause) {
-              // Applying, not reading, failed: reconnect for a fresh fence (#1543).
-              retryNeeded = true;
-              recoverStream(
-                cause instanceof Error ? cause : new Error("Unable to apply the window layout.")
-              );
-              return;
-            }
-            refreshRetryAttempt = 0;
-            continue;
-          }
-          retryNeeded = true;
-          return;
-        }
-      })()
-        .catch(cause => {
-          if (stopped) return;
-          retryNeeded = true;
-          publishError(
-            cause instanceof Error ? cause : new Error("Unable to refresh the window layout.")
-          );
-        })
-        .finally(() => {
-          refresh = null;
-          if (stopped || currentTopologyRevision() >= pendingMinimumRevision) {
-            refreshRetryAttempt = 0;
-            return;
-          }
-          if (retryNeeded) {
-            scheduleRefreshRetry();
-          } else {
-            refreshSnapshot(pendingMinimumRevision);
-          }
-        });
-    };
+    const eventRefresh = createWindowManagerEventRefresh(binding, {
+      current: () => queryClient.getQueryData<WindowManagerSnapshot>(key),
+      read: signal => fetchWindowManagerSnapshot(workspaceId, profileId, signal),
+      apply: applySnapshot,
+      onError: cause => publishError(cause),
+      recover: cause => recoverStream(cause),
+    });
 
     const recoverMissingClient = () => {
       if (clientRecoveryRequested) return;
@@ -362,9 +346,8 @@ export function useWindowManagerStream({
     const recoverStream = (cause: Error) => {
       if (stopped) return;
       publishError(cause);
-      recovering = true;
-      if (refreshRetryTimer !== null) clearTimeout(refreshRetryTimer);
-      refreshRetryTimer = null;
+      eventRefresh.stop();
+      cancelResync();
       const attempt = recoveryAttemptRef.current;
       recoveryAttemptRef.current = attempt + 1;
       liveness.restart(windowManagerReconnectDelay(attempt));
@@ -423,6 +406,8 @@ export function useWindowManagerStream({
           return;
         }
         if (frame.type === "snapshot") {
+          // The stream fence supersedes any older heartbeat reread, even at a lower revision.
+          cancelResync();
           receivedSnapshot = true;
           lifecycleStore.trigger.snapshotObserved({ revision: frame.snapshot.revision });
           applySnapshot(frame.snapshot, true);
@@ -435,17 +420,28 @@ export function useWindowManagerStream({
           applyClient(frame.client);
           return;
         }
+        const supersedesResync = resync !== null && frame.revision > resync.cachedRevision;
+        if (supersedesResync) cancelResync();
+        else if (resync !== null) resync.announced = Math.max(resync.announced, frame.revision);
+        // A cancelled heartbeat read can no longer publish the command reply that recovered Query.
         if (frame.type === "heartbeat") {
           const cachedRevision = currentTopologyRevision();
-          if (frame.revision > cachedRevision) refreshSnapshot(frame.revision);
-          else if (frame.revision < cachedRevision) resyncSnapshot();
+          if (frame.revision > cachedRevision) eventRefresh.heartbeat(frame.revision);
+          else if (frame.revision < cachedRevision) resyncSnapshot(cachedRevision);
+          else if (supersedesResync) eventRefresh.acceptReply();
           return;
         }
         lifecycleStore.trigger.topologyObserved({ revision: frame.revision });
-        const cached = queryClient.getQueryData<WindowManagerSnapshot>(
-          windowManagerKeys.snapshot(workspaceId, profileId)
-        );
-        if (frame.revision > (cached?.revision ?? -1)) refreshSnapshot(frame.revision);
+        // A heartbeat or another read may have delivered the snapshot before its author.
+        if (
+          frame.event.commandId === "window.navigate" ||
+          frame.event.commandId === "window.tab.activate"
+        ) {
+          publishNavigation(binding, frame.event);
+        }
+        if (supersedesResync && frame.event.revision <= currentTopologyRevision()) {
+          eventRefresh.acceptReply();
+        } else eventRefresh.receive(frame.event);
       } catch (cause) {
         recoverStream(
           cause instanceof Error ? cause : new Error("The window-manager stream was invalid.")
@@ -467,19 +463,17 @@ export function useWindowManagerStream({
     };
     return () => {
       stopped = true;
+      publishNavigation(binding, null);
       liveness.dispose();
       if (boundSocketRef.current?.socket === socket) boundSocketRef.current = null;
       if (contextRefreshTimerRef.current !== null) {
         clearTimeout(contextRefreshTimerRef.current);
         contextRefreshTimerRef.current = null;
       }
-      refreshController.abort();
+      eventRefresh.stop();
+      cancelResync();
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
       socket.close();
-      if (refreshRetryTimer !== null) {
-        clearTimeout(refreshRetryTimer);
-        refreshRetryTimer = null;
-      }
       if (receivedSnapshot) publishStatus("disconnected");
     };
   }, [

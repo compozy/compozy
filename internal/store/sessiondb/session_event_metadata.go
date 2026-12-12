@@ -47,12 +47,12 @@ func queryEventMetadata(
 	sessionID string,
 	query store.EventQuery,
 ) (events []store.EventMetadata, err error) {
-	sqlQuery, args, err := buildEventQuerySQL(sessionEventMetadataColumns, query)
+	plan, err := buildEventQuerySQL(sessionEventMetadataColumns, query)
 	if err != nil {
 		return nil, err
 	}
 	// dynamic-sql: buildEventQuerySQL composes the existing metadata projection, filters, and cursor bounds.
-	rows, err := db.QueryContext(ctx, sqlQuery, args...)
+	rows, err := db.QueryContext(ctx, plan.statement, plan.args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query session event metadata: %w", err)
 	}
@@ -61,33 +61,21 @@ func queryEventMetadata(
 			joinSessionCleanupError(&err, fmt.Errorf("store: close session event metadata rows: %w", closeErr))
 		}
 	}()
-	events = make([]store.EventMetadata, 0)
-	for rows.Next() {
-		event, scanErr := scanEventMetadata(rows, sessionID)
-		if scanErr != nil {
-			return nil, scanErr
+	event := store.EventMetadata{SessionID: sessionID}
+	var timestamp string
+	return scanEventPage(ctx, rows, plan.reverse, "session event metadata", &event, func() error {
+		if err := rows.Scan(
+			&event.ID,
+			&event.Sequence,
+			&event.TurnID,
+			&event.Type,
+			&event.AgentName,
+			&timestamp,
+		); err != nil {
+			return fmt.Errorf("store: scan session event metadata: %w", err)
 		}
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate session event metadata: %w", err)
-	}
-	return events, nil
-}
-
-func scanEventMetadata(row rowScanner, sessionID string) (store.EventMetadata, error) {
-	var event store.EventMetadata
-	var timestampRaw string
-	if err := row.Scan(
-		&event.ID, &event.Sequence, &event.TurnID, &event.Type, &event.AgentName, &timestampRaw,
-	); err != nil {
-		return store.EventMetadata{}, fmt.Errorf("store: scan session event metadata: %w", err)
-	}
-	timestamp, err := store.ParseTimestamp(timestampRaw)
-	if err != nil {
-		return store.EventMetadata{}, err
-	}
-	event.SessionID = sessionID
-	event.Timestamp = timestamp
-	return event, nil
+		parsed, err := store.ParseTimestamp(timestamp)
+		event.Timestamp = parsed
+		return err
+	})
 }

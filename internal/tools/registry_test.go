@@ -544,6 +544,66 @@ func TestRuntimeRegistryProjections(t *testing.T) {
 		})
 	})
 
+	t.Run(
+		"Should keep static native availability separate from policy, conflicts and scoped checks",
+		func(t *testing.T) {
+			t.Parallel()
+
+			fixed := descriptorWithID("compozy__fixed", "Fixed")
+			scoped := descriptorWithID("compozy__scoped", "Scoped")
+			hidden := descriptorWithID("compozy__hidden", "Hidden")
+			call := func(context.Context, Scope, CallRequest) (ToolResult, error) { return ToolResult{}, nil }
+			check := &NativeAvailabilityGroup{Check: func(_ context.Context, scope Scope) Availability {
+				if scope.SessionID == "ready" {
+					return Available()
+				}
+				return Unavailable(ReasonDependencyMissing)
+			}}
+			native, err := NewNativeProvider(fixed.Source,
+				NativeTool{Descriptor: fixed, Call: call},
+				NativeTool{Descriptor: scoped, Call: call, Availability: check},
+				NativeTool{Descriptor: hidden, Call: call},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inputs := DefaultPolicyInputs()
+			inputs.Session.Enforced = true
+			inputs.Session.Tools = []ToolID{fixed.ID, scoped.ID}
+			r, err := NewRegistry(WithProviders(native), WithPolicyInputs(inputs, ToolsetCatalog{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := r.ReadContext(t.Context())
+			for _, session := range []string{"ready", "offline", "ready"} {
+				views, err := r.SessionProjection(ctx, Scope{SessionID: session})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := []ToolID{fixed.ID}
+				if session == "ready" {
+					want = append(want, scoped.ID)
+				}
+				requireToolIDs(t, views, want...)
+				available := Available()
+				available.Registered = true
+				if !reflect.DeepEqual(views[0].Availability, available) {
+					t.Fatalf("static availability = %+v, want %+v", views[0].Availability, available)
+				}
+			}
+
+			conflict, err := NewRegistry(WithProviders(native, providerWithDescriptors(fixed.Source, fixed)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			views, err := conflict.DiagnosticProjection(conflict.ReadContext(t.Context()), Scope{SessionID: "ready"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireViewReason(t, views, fixed.ID, ReasonConflictedID)
+		},
+	)
+
 	t.Run("Should retain conflicts after native availability was classified in the same read", func(t *testing.T) {
 		t.Parallel()
 		descriptor := validDescriptor()

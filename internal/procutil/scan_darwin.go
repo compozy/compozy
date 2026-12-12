@@ -24,7 +24,18 @@ func scanProcessGroup(ctx context.Context, pgid int) ([]ScannedProcess, bool, er
 }
 
 func scanProcesses(ctx context.Context, environment bool, pgid int) ([]ScannedProcess, bool, error) {
-	rows, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	var rows []unix.KinfoProc
+	var err error
+	if pgid > 0 {
+		// Exit verification repeatedly inspects one group. Ask the kernel for
+		// that group only, keeping the identity check below before attribution.
+		rows, err = unix.SysctlKinfoProcSlice("kern.proc.pgrp", pgid)
+	} else {
+		rows, err = unix.SysctlKinfoProcSlice("kern.proc.all")
+	}
 	if err != nil {
 		return nil, true, fmt.Errorf("scan process table: %w", err)
 	}
