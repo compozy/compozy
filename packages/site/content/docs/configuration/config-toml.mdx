@@ -50,7 +50,7 @@ CompozyOS archives them on load instead of failing; see
 | `[session.auth_recovery]`            | How long a turn waits for a lost provider sign-in before it fails.                     | enabled, 10-minute window, 15-second first retry, 1-minute cap                                        |
 | `[session]`                          | OpenUI authoring catalog in the startup prompt.                                        | `component_catalog = true`                                                                            |
 | `[session.derive]`                   | Size bounds of every transcript replay into a new agent session.                       | `max_replay_bytes = 131072`, `max_message_bytes = 16384`                                              |
-| `[session.surface]`                  | Page size of the durable A2UI surface replay.                                            | `replay_page_size = 500`                                                                              |
+| `[session.surface]`                  | Page size of the durable A2UI surface replay.                                          | `replay_page_size = 500`                                                                              |
 | `[session.move]`                     | Limits and time-outs for moving a session to another computer.                         | 200 MiB bundle, 8 MiB transcript, 14-day retention, 10m phase timeout                                 |
 | `[subagents]`                        | Size cap of the answer a subagent returns to its parent session.                       | `result_max_chars = 60000`                                                                            |
 | `[agents.soul]`                      | Optional `SOUL.md` parsing, body limits, and compact projection budget.                | enabled, 32 KiB body, 2 KiB compact projection                                                        |
@@ -1526,9 +1526,9 @@ surface state of a session, it reads the durable `session.surface` events in pag
 validates the committed result. The page size is the operational knob: a larger page reads more
 events per round trip, a smaller page keeps each read short.
 
-| Field             | Type    | Default | Valid values        | Description                                                      |
-| ----------------- | ------- | ------- | ------------------- | ---------------------------------------------------------------- |
-| `replay_page_size` | integer | `500`   | `10` through `10000`. | Durable surface events one replay page reads.                   |
+| Field              | Type    | Default | Valid values          | Description                                   |
+| ------------------ | ------- | ------- | --------------------- | --------------------------------------------- |
+| `replay_page_size` | integer | `500`   | `10` through `10000`. | Durable surface events one replay page reads. |
 
 Invalid values fail config validation with
 `session.surface.replay_page_size must be between 10 and 10000`.
