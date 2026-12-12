@@ -93,7 +93,7 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
       );
     }
     return (
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1 @max-[36rem]/review:flex-col">
         <DiffViewer
           ref={diffRef}
           className="min-w-0 flex-1"
@@ -124,7 +124,7 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
           data-testid="changes-diff-list"
         />
         {view.treeOpen ? (
-          <div className="flex w-60 shrink-0 flex-col border-l border-line-soft">
+          <div className="flex w-60 shrink-0 flex-col border-l border-line-soft @max-[36rem]/review:h-2/5 @max-[36rem]/review:w-full @max-[36rem]/review:border-t @max-[36rem]/review:border-l-0">
             <SessionChangedFilesTree
               files={summary.files}
               selectedPath={view.selectedPath}
@@ -140,7 +140,7 @@ export function SessionChangesTab({ workspaceId, sessionId, review }: SessionCha
   return (
     <div
       ref={rootRef}
-      className="flex h-full min-h-0 flex-col"
+      className="@container/review flex h-full min-h-0 min-w-0 flex-col"
       onKeyDown={onKeyDown}
       data-testid="session-changes-tab"
       data-large={view.large ? "true" : undefined}

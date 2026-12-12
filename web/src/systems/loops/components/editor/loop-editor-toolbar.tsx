@@ -108,7 +108,7 @@ export function LoopEditorToolbar({
         <LoopEditorPaletteMenu disabled={addNodeDisabled} onAddNode={onAddNode} />
       )}
 
-      <div className="ml-auto flex items-center gap-2.5">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1.5">
         <div className="flex items-center gap-0.5 rounded-md bg-sunken p-0.5">
           <ToolIcon label="Auto layout" onClick={onAutoLayout}>
             <LayoutGrid aria-hidden="true" className="size-3.5" />

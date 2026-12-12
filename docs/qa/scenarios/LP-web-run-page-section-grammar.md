@@ -23,3 +23,7 @@ QA impact 2026-08-31: the distinct killed beat was removed. Re-walk the unified 
 verify Kill is absent from the run page.
 
 qa-impact: 2026-09-30 shell rail v2 (surf-tasks). Needs-you cards now lead with the canonical state glyph instead of amber icons: an approval shows the attention glyph (accent orange) and a set-aside (quarantined) step shows the failed glyph; amber is kept for real warnings only. The expected text's "warning glyph" reads as "state glyph" under this contract. Verification walk: `.compozy/tasks/shell-rail/reports/surf-tasks-T3.md`.
+
+### Compact layout follow-up
+
+Tile a live run beside its definition. The rail should follow the main column, with the same order during loading. Check a nested run with long slot and Loop names, expand Goal turns and Details with the keyboard, then repeat with reduced motion and check the arrow directions.

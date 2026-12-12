@@ -70,3 +70,5 @@ profiles).
 4. Scope the window to one computer. Confirm **Computers** is hidden.
 5. In a window without a layout choice, change `shell.sessions.computers`. Confirm the window follows the new default.
 6. Select a layout in that window. Confirm later config changes preserve its choice.
+
+On a coarse pointer, inspect a card with a branch, PR number and status. Open its visible actions menu without opening the session. Toggle a column selection, verify selection controls replace the menu, clear it and inspect the restored card. Focus and scroll an expanded shelf with the keyboard.

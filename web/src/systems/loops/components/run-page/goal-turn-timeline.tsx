@@ -196,7 +196,7 @@ function GoalTurnRow({ turn }: { turn: GoalTurn }) {
       data-turn-seq={turn.seq}
       data-result-status={turn.result_status ?? "open"}
     >
-      <dl className="mt-1.5 grid gap-3 border-t border-line-soft pt-2.5 sm:grid-cols-3">
+      <dl className="mt-1.5 grid gap-3 border-t border-line-soft pt-2.5 @lg/turns:grid-cols-3">
         <TurnFact label="Stop reason">
           <span className={turn.stop_reason ? "text-fg" : "text-faint"}>{stopReasonLabel}</span>
         </TurnFact>
@@ -228,7 +228,9 @@ function GoalTurnRow({ turn }: { turn: GoalTurn }) {
                 className="flex min-w-0 gap-2 py-1.5 text-form-label first:pt-0 last:pb-0"
               >
                 <MonoId value={issue.id} className="shrink-0 text-warning" />
-                <span className="min-w-0 text-pretty text-muted-foreground">{issue.note}</span>
+                <span className="min-w-0 text-pretty wrap-anywhere text-muted-foreground">
+                  {issue.note}
+                </span>
               </li>
             ))}
           </ul>
@@ -276,7 +278,7 @@ export function GoalTurnTimeline({
     <section
       aria-label="Goal turn timeline"
       data-live={live ? "true" : "false"}
-      className={cn("min-w-0 border-t border-line-soft pt-3", className)}
+      className={cn("@container/turns min-w-0 border-t border-line-soft pt-3", className)}
       {...props}
     >
       <div className="mb-3 flex flex-wrap items-center gap-2">
