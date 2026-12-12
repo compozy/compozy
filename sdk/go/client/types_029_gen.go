@@ -4,6 +4,18 @@ package client
 
 import "time"
 
+// SettingsTransportParityPayload is a daemon API value.
+type SettingsTransportParityPayload struct {
+	Known          bool `json:"known"`
+	SettingsHTTP   bool `json:"settings_http"`
+	SettingsUDS    bool `json:"settings_uds"`
+	ExtensionsHTTP bool `json:"extensions_http"`
+	ExtensionsUDS  bool `json:"extensions_uds"`
+}
+
+// SettingsUpdateActor is a daemon API value.
+type SettingsUpdateActor string
+
 // SettingsUpdateAppPayload is a daemon API value.
 type SettingsUpdateAppPayload struct {
 	Status         SettingsUpdateStatusKind `json:"status"`
@@ -427,22 +439,3 @@ type SnapConfig struct {
 	ExitSlack    float64   `json:"exit_slack"`
 	RepeatRatios []float64 `json:"repeat_ratios"`
 }
-
-// Snapshot is a daemon API value.
-type Snapshot struct {
-	Runtime     string      `json:"runtime"`
-	DisplayName string      `json:"display_name"`
-	Installed   bool        `json:"installed"`
-	RuntimeMCP  RuntimeMode `json:"runtime_mcp"`
-	ReadState   string      `json:"read_state"`
-	ReadError   string      `json:"read_error,omitempty"`
-	ConfigFiles []string    `json:"config_files"`
-	Notes       []string    `json:"notes,omitempty"`
-	Servers     []Server    `json:"servers"`
-}
-
-// SourceErrorCode is a daemon API value.
-type SourceErrorCode string
-
-// SourceHealth is a daemon API value.
-type SourceHealth string

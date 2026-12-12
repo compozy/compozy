@@ -34,6 +34,8 @@ type ProviderSettings struct {
 	AuthACPMethod    string
 	AuthACPMethodSet bool
 	CredentialSlots  []compozyconfig.ProviderCredentialSlot
+	Vertex           *compozyconfig.ProviderVertexConfig
+	VertexSet        bool
 }
 
 // ProviderCredentialStatus is a redacted launch credential status.

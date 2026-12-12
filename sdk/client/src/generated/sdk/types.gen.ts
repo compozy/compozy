@@ -11470,6 +11470,7 @@ export type SettingsProviderSettingsPayload = {
   };
   steer_capability?: "steer_ext" | "concurrent_prompt" | "none";
   transport?: string;
+  vertex?: SettingsProviderVertexPayload | null;
 };
 
 export type SettingsProviderUsagePayload = {
@@ -11512,6 +11513,15 @@ export type SettingsProviderUsageUpdateRequest = {
   expected_revision?: string;
 };
 
+export type SettingsProviderVertexPayload = {
+  api_key_ref?: string;
+  auth?: string;
+  credentials_file_ref?: string;
+  enabled?: boolean | null;
+  location?: string;
+  project?: string;
+};
+
 export type SettingsProviderWritePayload = {
   auth_acp_method?: string | null;
   auth_login_command?: string | null;
@@ -11533,6 +11543,7 @@ export type SettingsProviderWritePayload = {
   };
   steer_capability?: "steer_ext" | "concurrent_prompt" | "none";
   transport?: string;
+  vertex?: SettingsProviderVertexPayload | null;
 };
 
 export type SettingsProvidersResponse = {

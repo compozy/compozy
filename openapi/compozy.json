@@ -41735,6 +41735,19 @@
           },
           "transport": {
             "type": "string"
+          },
+          "vertex": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsProviderVertexPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -41845,6 +41858,30 @@
         ],
         "type": "object"
       },
+      "SettingsProviderVertexPayload": {
+        "properties": {
+          "api_key_ref": {
+            "type": "string"
+          },
+          "auth": {
+            "type": "string"
+          },
+          "credentials_file_ref": {
+            "type": "string"
+          },
+          "enabled": {
+            "nullable": true,
+            "type": "boolean"
+          },
+          "location": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SettingsProviderWritePayload": {
         "properties": {
           "auth_acp_method": {
@@ -41924,6 +41961,19 @@
           },
           "transport": {
             "type": "string"
+          },
+          "vertex": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsProviderVertexPayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "type": "object"

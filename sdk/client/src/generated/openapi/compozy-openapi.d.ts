@@ -20657,6 +20657,7 @@ export interface components {
       /** @enum {string} */
       steer_capability?: "steer_ext" | "concurrent_prompt" | "none";
       transport?: string;
+      vertex?: components["schemas"]["SettingsProviderVertexPayload"] | null;
     };
     SettingsProviderUsagePayload: {
       enabled: boolean;
@@ -20696,6 +20697,14 @@ export interface components {
       config: components["schemas"]["SettingsProviderUsagePayload"];
       expected_revision?: string;
     };
+    SettingsProviderVertexPayload: {
+      api_key_ref?: string;
+      auth?: string;
+      credentials_file_ref?: string;
+      enabled?: boolean | null;
+      location?: string;
+      project?: string;
+    };
     SettingsProviderWritePayload: {
       auth_acp_method?: string | null;
       auth_login_command?: string | null;
@@ -20718,6 +20727,7 @@ export interface components {
       /** @enum {string} */
       steer_capability?: "steer_ext" | "concurrent_prompt" | "none";
       transport?: string;
+      vertex?: components["schemas"]["SettingsProviderVertexPayload"] | null;
     };
     SettingsProvidersResponse: {
       available_scopes: "user"[];

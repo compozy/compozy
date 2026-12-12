@@ -45,6 +45,38 @@ func providerSettingsMap(settings ProviderSettings) map[string]any {
 	if settings.SessionEnv != nil {
 		values["session_env"] = sessionEnvSettingsMap(settings.SessionEnv)
 	}
+	if vertex := providerVertexSettingsMap(settings.Vertex); len(vertex) > 0 {
+		values["vertex"] = vertex
+	}
+	return values
+}
+
+func providerVertexSettingsMap(vertex *compozyconfig.ProviderVertexConfig) map[string]any {
+	if vertex == nil {
+		return nil
+	}
+	values := make(map[string]any)
+	if vertex.Enabled != nil {
+		values[sectionsEnabledKey] = *vertex.Enabled
+	}
+	if project := strings.TrimSpace(vertex.Project); project != "" {
+		values["project"] = project
+	}
+	if location := strings.TrimSpace(vertex.Location); location != "" {
+		values["location"] = location
+	}
+	if auth := strings.TrimSpace(string(vertex.Auth)); auth != "" {
+		values["auth"] = auth
+	}
+	if ref := strings.TrimSpace(vertex.CredentialsFileRef); ref != "" {
+		values["credentials_file_ref"] = ref
+	}
+	if ref := strings.TrimSpace(vertex.APIKeyRef); ref != "" {
+		values["api_key_ref"] = ref
+	}
+	if len(values) == 0 {
+		return nil
+	}
 	return values
 }
 

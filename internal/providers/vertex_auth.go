@@ -97,7 +97,7 @@ func classifyVertexDeclared(
 	}
 	return Classification{
 		State: ProviderAuthStateNeedsLogin,
-		Code:  diagcontract.CodeProviderAuthRequired,
+		Code:  diagcontract.CodeProviderNotAuthenticated,
 		Message: "Google Cloud Application Default Credentials were not found for Vertex AI; " +
 			"run `gcloud auth application-default login` or configure vertex.credentials_file_ref.",
 		Kind:   ProviderFailureNotAuthenticated,

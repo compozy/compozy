@@ -226,6 +226,7 @@ func (s *service) buildProviderItem(ctx context.Context, cfg *compozyconfig.Conf
 		credentials,
 		s.providerAuthCommandResolver,
 		s.providerAuthVerdicts,
+		s.lookupEnv,
 	)
 	if err != nil {
 		return ProviderItem{}, fmt.Errorf("settings: provider %q auth status: %w", name, err)
@@ -274,6 +275,7 @@ func providerAuthStatus(
 	credentials []ProviderCredentialStatus,
 	resolver authproviders.ProviderAuthCommandResolver,
 	verdicts *authproviders.AuthVerdicts,
+	lookupEnv func(string) (string, bool),
 ) (ProviderAuthStatus, error) {
 	status := ProviderAuthStatus{
 		Mode:       provider.EffectiveAuthMode(),
@@ -287,6 +289,7 @@ func providerAuthStatus(
 		provider,
 		credentials,
 		resolver,
+		lookupEnv,
 	)
 	if err != nil {
 		classification := authproviders.ClassifyError(err)
@@ -328,6 +331,7 @@ func providerAuthStatusProbeEnv(
 	provider compozyconfig.ProviderConfig,
 	credentials []ProviderCredentialStatus,
 	resolver authproviders.ProviderAuthCommandResolver,
+	lookupEnv func(string) (string, bool),
 ) (*authproviders.ProbeEnv, error) {
 	commandEnv, err := providerauth.DiagnosticCommandEnv(homePaths, providerName, provider, os.Environ())
 	if err != nil {
@@ -344,6 +348,11 @@ func providerAuthStatusProbeEnv(
 				}
 				envName, err := vault.EnvNameFromRef(credential.SecretRef)
 				if err == nil && envName == key {
+					if lookupEnv != nil {
+						if value, ok := lookupEnv(key); ok && strings.TrimSpace(value) != "" {
+							return value, true
+						}
+					}
 					return "present", true
 				}
 			}
@@ -374,6 +383,9 @@ func (s *service) providerCredentialStatuses(
 	provider compozyconfig.ProviderConfig,
 ) ([]ProviderCredentialStatus, error) {
 	slots := provider.EffectiveCredentialSlots()
+	if vertexSlot, ok := provider.VertexCredentialSlot(); ok {
+		slots = append(slots, vertexSlot)
+	}
 	if len(slots) == 0 {
 		return nil, nil
 	}

@@ -83,6 +83,7 @@ func buildProviderAuthStatus(
 		StatusCommand: strings.TrimSpace(provider.AuthStatusCmd),
 		Login:         authproviders.DescribeProviderLogin(provider, nil, classification),
 		Credentials:   credentials,
+		Vertex:        providerVertexStatusFromConfig(provider.Vertex),
 	}
 	nativeReady, err := populateProviderNativeCLIStatus(ctx, &providerNativeCLIStatusInput{
 		record:       &record,
@@ -108,7 +109,7 @@ func probeProviderAuthStatus(
 	options providerAuthStatusOptions,
 ) (providerAuthStatusRecord, error) {
 	statusCommand := strings.TrimSpace(provider.AuthStatusCmd) != ""
-	if !options.probe || (!statusCommand && !authproviders.UsesACPProbe(provider)) {
+	if !options.probe || provider.VertexEnabled() || (!statusCommand && !authproviders.UsesACPProbe(provider)) {
 		return record, nil
 	}
 	// The daemon reports no ACP command, so only status-command verdicts can be matched to this config.

@@ -3,10 +3,10 @@ package cli
 import (
 	"fmt"
 	"strconv"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
 const outputRequiredValue = "Required"
@@ -16,6 +16,9 @@ func providerAuthStatusBundle(record providerAuthStatusRecord) outputBundle {
 		jsonValue: record,
 		human: func() (string, error) {
 			sections := []string{renderHumanSection("Provider Auth", providerAuthStatusRows(record))}
+			if record.Vertex != nil {
+				sections = append(sections, renderHumanSection("Vertex AI", providerVertexStatusRows(record.Vertex)))
+			}
 			if len(record.Credentials) > 0 {
 				sections = append(sections, renderHumanTable(
 					"Credentials",
@@ -158,4 +161,38 @@ func providerCredentialStatusRows(statuses []providerCredentialStatusItem) [][]s
 		})
 	}
 	return rows
+}
+
+func providerVertexStatusRows(vertex *providerVertexStatusRecord) []keyValue {
+	rows := []keyValue{
+		{Label: automationEnabledValue, Value: boolString(vertex.Enabled)},
+		{Label: "Auth", Value: stringOrDash(vertex.Auth)},
+		{Label: "Project", Value: stringOrDash(vertex.Project)},
+		{Label: "Location", Value: stringOrDash(vertex.Location)},
+	}
+	if vertex.CredentialsFileRef != "" {
+		rows = append(rows, keyValue{Label: "Credentials File Ref", Value: vertex.CredentialsFileRef})
+	}
+	if vertex.APIKeyRef != "" {
+		rows = append(rows, keyValue{Label: "API Key Ref", Value: vertex.APIKeyRef})
+	}
+	return rows
+}
+
+func providerVertexStatusFromConfig(vertex *compozyconfig.ProviderVertexConfig) *providerVertexStatusRecord {
+	if vertex == nil || vertex.IsZero() {
+		return nil
+	}
+	auth := strings.TrimSpace(string(vertex.Auth))
+	if auth == "" && vertex.EffectiveEnabled() {
+		auth = string(vertex.EffectiveAuth())
+	}
+	return &providerVertexStatusRecord{
+		Enabled:            vertex.EffectiveEnabled(),
+		Project:            strings.TrimSpace(vertex.Project),
+		Location:           strings.TrimSpace(vertex.Location),
+		Auth:               auth,
+		CredentialsFileRef: strings.TrimSpace(vertex.CredentialsFileRef),
+		APIKeyRef:          strings.TrimSpace(vertex.APIKeyRef),
+	}
 }
