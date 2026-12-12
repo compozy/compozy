@@ -299,7 +299,7 @@ describe("Together layout helpers (T-F6)", () => {
     ]);
   });
 
-  it.each(["created", "name", "last_activity", "attention"] as const)(
+  it.each(["created", "name", "last_activity", "manual", "attention"] as const)(
     "Should keep loaded rows visible when the %s cursor advances through a tie",
     sort => {
       const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
@@ -334,44 +334,57 @@ describe("Together layout helpers (T-F6)", () => {
     }
   );
 
-  it("Should retain visible Attention rows across a finished-to-running page and respect other cursors", () => {
-    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
-    const remote = makeSource({ key: "cmp_remote", name: "Remote" });
-    const done = makeSession({ id: "done", badge: "done" });
-    const running = makeSession({
-      id: "running",
-      badge: "running",
-      updated_at: "2026-04-10T12:00:00Z",
-    });
-    const peer = { ...running, id: "peer", updated_at: "2026-04-10T10:00:00Z" };
-    const later = makeSession({ id: "later", updated_at: "2026-04-09T00:00:00Z" });
-    const exhausted = { source: remote, sessions: [peer, later], hasMore: false, nextCursor: null };
-    const first = { source: local, sessions: [done], hasMore: true, nextCursor: "page-2" };
-    const second = { ...first, sessions: [done, running], nextCursor: "page-3" };
+  it.each(["attention", "name", "last_activity", "manual"] as const)(
+    "Should retain visible rows and advance the right cursor when pages invert the %s display order",
+    sort => {
+      const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+      const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+      // The daemon can put finished before running, Zulu before Álvaro, or a
+      // more recently active session before a more recently edited one.
+      const done = makeSession({
+        id: "done",
+        name: "Zulu",
+        badge: "done",
+        updated_at: "2026-04-10T09:00:00Z",
+      });
+      const running = makeSession({
+        id: "running",
+        name: "Álvaro",
+        badge: "running",
+        updated_at: "2026-04-10T12:00:00Z",
+      });
+      const peer = { ...running, id: "peer", name: "Middle", updated_at: "2026-04-10T10:00:00Z" };
+      const later = makeSession({ id: "later", name: "Zzz", updated_at: "2026-04-09T00:00:00Z" });
+      const exhausted = {
+        source: remote,
+        sessions: [peer, later],
+        hasMore: false,
+        nextCursor: null,
+      };
+      const first = { source: local, sessions: [done], hasMore: true, nextCursor: "page-2" };
+      const second = { ...first, sessions: [done, running], nextCursor: "page-3" };
 
-    expect(mergeTogetherFlatRows([first, exhausted], "attention").map(row => row.session)).toEqual([
-      peer,
-      done,
-    ]);
-    const advanced = [second, exhausted];
-    expect(mergeTogetherFlatRows(advanced, "attention").map(row => row.session)).toEqual([
-      running,
-      peer,
-      done,
-    ]);
-    expect(selectNextTogetherComputer(advanced, "attention")?.nextCursor).toBe("page-3");
+      expect(mergeTogetherFlatRows([first, exhausted], sort).map(row => row.session)).toEqual([
+        peer,
+        done,
+      ]);
+      const advanced = [second, exhausted];
+      expect(mergeTogetherFlatRows(advanced, sort).map(row => row.session)).toEqual([
+        running,
+        peer,
+        done,
+      ]);
+      expect(selectNextTogetherComputer(advanced, sort)?.nextCursor).toBe("page-3");
 
-    // An unfinished peer still bounds the merged prefix, even with a mixed local page.
-    const pending = [
-      second,
-      { source: remote, sessions: [peer], hasMore: true, nextCursor: "peer-2" },
-    ];
-    expect(mergeTogetherFlatRows(pending, "attention").map(row => row.session)).toEqual([
-      running,
-      peer,
-    ]);
-    expect(selectNextTogetherComputer(pending, "attention")?.nextCursor).toBe("peer-2");
-  });
+      // An unfinished peer still bounds the merged prefix, even with a mixed local page.
+      const pending = [
+        second,
+        { source: remote, sessions: [peer], hasMore: true, nextCursor: "peer-2" },
+      ];
+      expect(mergeTogetherFlatRows(pending, sort).map(row => row.session)).toEqual([running, peer]);
+      expect(selectNextTogetherComputer(pending, sort)?.nextCursor).toBe("peer-2");
+    }
+  );
 
   it("Should keep a remote parent behind the merge frontier as context for its visible child", () => {
     const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
