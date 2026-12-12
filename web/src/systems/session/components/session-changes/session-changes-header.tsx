@@ -5,9 +5,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
+  HelpTip,
   cn,
 } from "@compozy/ui";
 import {
@@ -97,24 +95,15 @@ function ChangeTotals({ totals }: { totals: SessionChangesSummary["totals"] }) {
   );
   if (!partial) return counts;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className="rounded-xs focus-visible:shadow-focus-ring focus-visible:outline-none"
-            tabIndex={0}
-          />
-        }
-      >
-        {counts}
-        <span className="sr-only">
-          (lower bound: large or binary untracked files aren't fully counted)
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-64">
+    <span className="inline-flex shrink-0 items-center gap-0.5">
+      {counts}
+      <span className="sr-only">
+        (lower bound: large or binary untracked files aren't fully counted)
+      </span>
+      <HelpTip label="About partial totals">
         Large or binary untracked files aren't fully counted, so these totals are a lower bound.
-      </TooltipContent>
-    </Tooltip>
+      </HelpTip>
+    </span>
   );
 }
 
