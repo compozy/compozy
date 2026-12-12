@@ -68,12 +68,14 @@ describe("TerminalSettingsSections", () => {
 
     const toggle = screen.getByTestId("settings-terminal-shell-integration");
     expect(toggle).toHaveAccessibleName("Mark command boundaries");
-    const effect = screen.getByText(/where each command starts and ends/i);
+    const effect = screen.getByText(/agents can tell commands apart in terminal history/i);
     expect(effect).toBeVisible();
-    expect(toggle).toHaveAccessibleDescription(/where each command starts and ends/i);
+    expect(toggle).toHaveAccessibleDescription(
+      /agents can tell commands apart in terminal history/i
+    );
     expect(screen.queryByText(/shell markers/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "About command boundaries" }));
-    const hint = await screen.findByText(/shell markers/i);
+    const hint = await screen.findByText(/shell markers.*where each command starts and ends/i);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(hint).not.toBeInTheDocument());
     expect(effect).toBeVisible();
