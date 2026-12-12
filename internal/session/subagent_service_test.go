@@ -3059,8 +3059,10 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 			}
 			r.nativeTasks = []store.SessionEvent{{Sequence: 1, TurnID: "turn", Type: event.Type, Content: content}}
 			// Model a recorder that cannot return until the parent lifecycle callback finishes.
-			r.beforeNativeRead = func() {
-				runSubagentLifecycleDuringRead(t, func() error {
+			var callbackErr error
+			r.beforeNativeRead = func() error {
+				r.beforeNativeRead = nil
+				callbackErr = runSubagentLifecycleDuringRead(t, func() error {
 					if !tc.resultsOnly {
 						if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
 							return err
@@ -3071,8 +3073,11 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 					resume.Task.RunID = tc.runID
 					return s.OnNativeToolEvent(ctx, "parent", resume)
 				})
+				return callbackErr
 			}
-			if err := s.recoverNativeRows(ctx); err != nil {
+			// Recovery logs isolated read errors. Fail only after it has released the parent lock.
+			err = s.recoverNativeRows(ctx)
+			if err := errors.Join(err, callbackErr); err != nil {
 				t.Fatal(err)
 			}
 			if r.nativeTurnReads != 1 || len(s.nativeReplays) != 1 {
@@ -3082,7 +3087,6 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 					len(s.nativeReplays),
 				)
 			}
-			r.beforeNativeRead = nil
 			if tc.resultsOnly {
 				err = earlier.replayNativeResults(ctx, rows)
 			} else {
@@ -3179,12 +3183,99 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 		return s, db, runtime, rows
 	}
 
+	taskFrame := func(t *testing.T, seq int64, call, status string, summary *string, at time.Time) store.SessionEvent {
+		t.Helper()
+		event := acp.AgentEvent{Type: acp.EventTypeNativeTask, TurnID: "turn", ToolCallID: call}.WithNativeTask(
+			&acp.NativeTaskObservation{Kind: acp.NativeTaskKindState, TaskID: call, ToolCallID: call,
+				Status: status, Summary: summary})
+		content, err := transcript.MarshalAgentEvent(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return store.SessionEvent{Sequence: seq, TurnID: "turn", Type: event.Type, Content: content, Timestamp: at}
+	}
+
+	t.Run("Should retry a live resume already visible to the unfinalized listing", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, runtime, rows := newInactiveTurn(t, "resumed")
+		id, at := rows[0].ID, s.now()
+		if _, _, err := db.FinalizeSubagent(ctx, store.SubagentFinalize{
+			ID: id, Status: store.SubagentStatusCompleted, SettledAt: at,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		resume := nativeTaskEvent("resumed", acp.NativeTaskKindState, acp.NativeTaskStatusRunning, nil)
+		resume.At = at.Add(time.Second)
+		runtime.nativeTasks = []store.SessionEvent{
+			taskFrame(t, 1, "resumed", acp.NativeTaskStatusRunning, nil, resume.At),
+		}
+		failure := errors.New("temporary interruption failure")
+		db.finalizeErrIDs = map[string]error{id: failure}
+		var callbackErr error
+		runtime.beforeNativeRead = func() error {
+			runtime.beforeNativeRead = nil
+			callbackErr = runSubagentLifecycleDuringRead(t, func() error {
+				if err := s.OnNativeToolEvent(ctx, "parent", resume); err != nil {
+					return err
+				}
+				if err := s.OnParentTurnSettled(ctx, "parent", "turn"); !errors.Is(err, failure) {
+					return fmt.Errorf("live settlement = %v, want transient interruption failure", err)
+				}
+				return nil
+			})
+			if callbackErr == nil {
+				db.finalizeErrIDs = nil
+			}
+			return callbackErr
+		}
+		err := s.recoverNativeRows(ctx)
+		if err := errors.Join(err, callbackErr); err != nil {
+			t.Fatal(err)
+		}
+		if runtime.nativeTurnReads != 2 || db.rows[id].Status != store.SubagentStatusInterrupted {
+			t.Fatalf("reads = %d, recovered row = %+v", runtime.nativeTurnReads, db.rows[id])
+		}
+	})
+
+	t.Run("Should use one ownership read per row and carry each committed task outcome forward", func(t *testing.T) {
+		t.Parallel()
+		s, db, runtime, rows := newInactiveTurn(t, "unfinished", "finished")
+		at := s.now()
+		runtime.nativeTasks = []store.SessionEvent{
+			taskFrame(t, 1, "unfinished", acp.NativeTaskStatusRunning, nil, at),
+			taskFrame(t, 2, "finished", acp.NativeTaskStatusRunning, nil, at),
+			taskFrame(t, 3, "finished", acp.NativeTaskStatusCompleted, nil, at.Add(time.Second)),
+			taskFrame(t, 4, "finished", acp.NativeTaskStatusCompleted, new("later summary"), at.Add(2*time.Second)),
+		}
+		counted := &countingNativeSubagentStore{SubagentStore: db}
+		s.store = counted
+		replay := s.beginNativeReplay()
+		defer replay.close()
+		if err := replay.recoverNative(t.Context(), rows); err != nil {
+			t.Fatal(err)
+		}
+		unfinished, finished := db.rows[rows[0].ID], db.rows[rows[1].ID]
+		if unfinished.Status != store.SubagentStatusInterrupted || finished.Status != store.SubagentStatusCompleted ||
+			finished.Result == nil || *finished.Result != "later summary" {
+			t.Fatalf("unfinished = %+v, finished = %+v", unfinished, finished)
+		}
+		if counted.rowLookups != len(rows) || db.finalizeCalls != len(rows) {
+			t.Fatalf(
+				"row reads = %d, finalizations = %d, want one of each per row",
+				counted.rowLookups,
+				db.finalizeCalls,
+			)
+		}
+	})
+
 	// Invariant: an inactive turn releases every independently verified sibling.
 	for _, tc := range []struct {
 		name                    string
 		failRead, failInterrupt bool
 	}{
-		{name: "Should interrupt siblings after a committed result cannot be reread", failRead: true},
+		{name: "Should settle the parent after every unfinished sibling is interrupted"},
+		{name: "Should interrupt siblings after an ownership read fails", failRead: true},
 		{name: "Should interrupt later siblings when the first interruption fails", failInterrupt: true},
 		{name: "Should retain both row failures while interrupting a healthy sibling", failRead: true, failInterrupt: true},
 	} {
@@ -3202,12 +3293,11 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 			runtime.nativeTasks = []store.SessionEvent{
 				{Sequence: 1, TurnID: "turn", Type: answer.Type, Content: content},
 			}
-			readErr, interruptErr := errors.New("projected row unavailable"), errors.New("interruption unavailable")
+			readErr, interruptErr := errors.New("ownership read unavailable"), errors.New("interruption unavailable")
 			if tc.failRead {
 				s.store = &countingNativeSubagentStore{
 					SubagentStore: db,
 					failID:        rows[0].ID,
-					failStatus:    store.SubagentStatusCompleted,
 					lookupErr:     readErr,
 				}
 			}
@@ -3218,18 +3308,29 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 			defer replay.close()
 			err = replay.recoverNative(ctx, rows)
 			if tc.failRead && (!errors.Is(err, readErr) || !strings.Contains(err.Error(), rows[0].ID)) {
-				t.Fatalf("missing projected row and read failure: %v", err)
+				t.Fatalf("missing unreadable row and read failure: %v", err)
 			}
 			if tc.failInterrupt && (!errors.Is(err, interruptErr) || !strings.Contains(err.Error(), rows[1].ID)) {
 				t.Fatalf("missing interrupted row and write failure: %v", err)
 			}
-			if got := db.rows[rows[0].ID]; got.Status != store.SubagentStatusCompleted ||
-				got.Result == nil || *got.Result != "saved answer" {
-				t.Fatalf("committed result changed: %+v", got)
+			if !tc.failRead && !tc.failInterrupt && err != nil {
+				t.Fatal(err)
+			}
+			answered := db.rows[rows[0].ID]
+			if tc.failRead {
+				if answered.Status != store.SubagentStatusRunning || answered.Result != nil {
+					t.Fatalf("unverified row changed: %+v", answered)
+				}
+			} else if answered.Status != store.SubagentStatusCompleted ||
+				answered.Result == nil || *answered.Result != "saved answer" {
+				t.Fatalf("committed result changed: %+v", answered)
 			}
 			wantFirst, wantSettles := store.SubagentStatusInterrupted, 1
 			if tc.failInterrupt {
-				wantFirst, wantSettles = store.SubagentStatusRunning, 0
+				wantFirst = store.SubagentStatusRunning
+			}
+			if tc.failInterrupt || tc.failRead {
+				wantSettles = 0
 			}
 			first, last := db.rows[rows[1].ID], db.rows[rows[2].ID]
 			if first.Status != wantFirst || last.Status != store.SubagentStatusInterrupted ||
@@ -4064,11 +4165,9 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 		snap.Active = false
 		r.snapshots["parent"] = snap
 		// A progress tick during the transcript read does not transfer ownership.
-		r.beforeNativeRead = func() {
+		r.beforeNativeRead = func() error {
 			id := subagentID("parent", "toolu_answered")
-			if err := db.UpdateProgress(t.Context(), id, "working", s.now().Add(time.Second)); err != nil {
-				t.Fatal(err)
-			}
+			return db.UpdateProgress(t.Context(), id, "working", s.now().Add(time.Second))
 		}
 		if err := s.Recover(t.Context()); err != nil {
 			t.Fatal(err)
@@ -4146,12 +4245,13 @@ func TestSubagentRecoveryIsolation(t *testing.T) {
 		r.wakeInputs = map[string]store.SessionInputQueueEntry{
 			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: "wake-turn"},
 		}
-		r.afterSnapshot = func(snap subagentSnapshot) {
+		r.afterSnapshot = func(snap subagentSnapshot) error {
 			if snap.Info.ID == "parent" {
 				r.mu.Lock()
 				delete(r.snapshots, "parent")
 				r.mu.Unlock()
 			}
+			return nil
 		}
 		if err := s.recoverWake(t.Context(), wake); err != nil {
 			t.Fatal(err)
@@ -4214,11 +4314,11 @@ func TestSubagentRecoveryIsolation(t *testing.T) {
 		r.wakeInputs = map[string]store.SessionInputQueueEntry{
 			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: parent.TurnID},
 		}
-		r.afterSnapshot = func(snap subagentSnapshot) {
+		r.afterSnapshot = func(snap subagentSnapshot) error {
 			if snap.TurnID != parent.TurnID {
-				return
+				return nil
 			}
-			runSubagentLifecycleDuringRead(t, func() error {
+			return runSubagentLifecycleDuringRead(t, func() error {
 				return s.OnWakeTurnSettled(t.Context(), "parent", wake.WakeMessageID, false)
 			})
 		}
@@ -4847,17 +4947,17 @@ type countingNativeSubagentStore struct {
 	store.SubagentStore
 	lookups    int
 	failID     string
-	failStatus string
+	rowLookups int
 	lookupErr  error
 }
 
 func (s *countingNativeSubagentStore) GetSubagent(ctx context.Context, ws, id string) (store.SessionSubagent, error) {
 	s.lookups++
-	row, err := s.SubagentStore.GetSubagent(ctx, ws, id)
-	if err == nil && id == s.failID && s.lookupErr != nil && (s.failStatus == "" || s.failStatus == row.Status) {
+	s.rowLookups++
+	if id == s.failID && s.lookupErr != nil {
 		return store.SessionSubagent{}, s.lookupErr
 	}
-	return row, err
+	return s.SubagentStore.GetSubagent(ctx, ws, id)
 }
 
 func (s *countingNativeSubagentStore) GetSubagentByChild(

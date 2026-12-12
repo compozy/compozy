@@ -505,7 +505,7 @@ type subagentTestRuntime struct {
 	publishParent                   func(context.Context, string)
 	wakeInputs                      map[string]store.SessionInputQueueEntry
 	parentAtWakeInput               *subagentSnapshot
-	afterSnapshot                   func(subagentSnapshot)
+	afterSnapshot                   func(subagentSnapshot) error
 	wakeTurnErr                     error
 	errorResume                     error
 	mu                              sync.Mutex
@@ -528,7 +528,7 @@ type subagentTestRuntime struct {
 	completedWakeTurns              map[string]bool
 	nativeTasks                     []store.SessionEvent
 	nativeTurnReads                 int
-	beforeNativeRead                func()
+	beforeNativeRead                func() error
 }
 
 var _ subagentRuntime = (*subagentTestRuntime)(nil)
@@ -542,7 +542,9 @@ func (r *subagentTestRuntime) Snapshot(_ context.Context, id string) (subagentSn
 		return snap, ErrSessionNotFound
 	}
 	if after != nil {
-		after(snap)
+		if err := after(snap); err != nil {
+			return subagentSnapshot{}, err
+		}
 	}
 	return snap, nil
 }
@@ -719,7 +721,7 @@ func (r *subagentTestRuntime) SettleParent(context.Context, string) error {
 
 // A timeout must unwind recovery and release its locks before waiting for the
 // callback. Register this join after the fixture so it runs before teardown.
-func runSubagentLifecycleDuringRead(t *testing.T, callback func() error) {
+func runSubagentLifecycleDuringRead(t *testing.T, callback func() error) error {
 	t.Helper()
 	var worker sync.WaitGroup
 	t.Cleanup(worker.Wait)
@@ -727,11 +729,9 @@ func runSubagentLifecycleDuringRead(t *testing.T, callback func() error) {
 	worker.Go(func() { done <- callback() })
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
+		return err
 	case <-time.After(5 * time.Second):
-		t.Fatal("parent lifecycle blocked during recovery read")
+		return errors.New("parent lifecycle blocked during recovery read")
 	}
 }
 
@@ -906,7 +906,9 @@ func (r *subagentTestRuntime) NativeTurnEvents(
 	_ context.Context, _, turnID string, types []string, afterSequence int64, limit int,
 ) ([]store.SessionEvent, error) {
 	if r.beforeNativeRead != nil {
-		r.beforeNativeRead()
+		if err := r.beforeNativeRead(); err != nil {
+			return nil, err
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

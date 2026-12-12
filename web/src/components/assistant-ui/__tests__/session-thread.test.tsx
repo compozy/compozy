@@ -7393,7 +7393,7 @@ describe("SessionThread composer running semantics", () => {
     };
     await setComposerText("Keep this draft");
     await user.click(await screen.findByTestId("composer-queued-edit"));
-    const editor = screen.getByTestId("composer-queued-editor");
+    const editor = screen.getByTestId<HTMLTextAreaElement>("composer-queued-editor");
     expect(editor).toHaveValue("Review");
     await user.clear(editor);
     await user.type(editor, "Review the failure");
@@ -7417,8 +7417,69 @@ describe("SessionThread composer running semantics", () => {
       await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Review the failure"));
       expect(composerText()).toBe("Keep this draft");
     };
-    return { controls, editor, expectRecovery, removeEditor, save, setPane, user, view, write };
+    return {
+      controls,
+      editor,
+      expectRecovery,
+      removeEditor,
+      row,
+      save,
+      setPane,
+      user,
+      view,
+      write,
+    };
   }
+
+  it.each(["button", "keyboard"])(
+    "Should suspend queue Save during a composer send and resume it by %s",
+    async method => {
+      const { controls, editor, row, save, user, view } = await startQueueEdit();
+      const props = { ...controls, queuedPrompts: [row] };
+      const button = screen.getByTestId("composer-queued-edit-save");
+      const cancel = screen.getByTestId("composer-queued-edit-cancel");
+      editor.setSelectionRange(7, 10);
+      view.rerender({ ...props, isBusyInputPending: true });
+      expect(button).toBeDisabled();
+      expect(button).not.toHaveAttribute("aria-busy", "true");
+      expect(cancel).toBeEnabled();
+      expect(editor).toBeEnabled();
+      expect(editor).not.toHaveAttribute("readonly");
+      expect(editor).toHaveFocus();
+      await user.keyboard("{Control>}{Enter}{/Control}{Meta>}{Enter}{/Meta}");
+      expect(editor).toHaveValue("Review the failure");
+      expect([editor.selectionStart, editor.selectionEnd]).toEqual([7, 10]);
+      await user.click(button);
+      expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+
+      view.rerender({ ...props, isBusyInputPending: false });
+      expect(screen.getByTestId("composer-queued-editor")).toBe(editor);
+      expect([editor.selectionStart, editor.selectionEnd]).toEqual([7, 10]);
+      expect(button).toBeEnabled();
+      if (method === "button") await user.click(button);
+      else {
+        editor.focus();
+        await user.keyboard("{Control>}{Enter}{/Control}");
+      }
+      expect(controls.onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(editor).toBeDisabled();
+      expect(cancel).toBeDisabled();
+      await act(async () => save.resolve());
+      expect(screen.queryByTestId("composer-queued-editor")).toBeNull();
+      expect(composerText()).toBe("Keep this draft");
+    }
+  );
+
+  it("Should allow Cancel while a composer send suspends queue Save", async () => {
+    const { controls, row, user, view } = await startQueueEdit();
+    view.rerender({ ...controls, queuedPrompts: [row], isBusyInputPending: true });
+    await user.click(screen.getByTestId("composer-queued-edit-cancel"));
+    expect(screen.queryByTestId("composer-queued-editor")).toBeNull();
+    expect(controls.onReplaceQueuedPrompt).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(composerText()).toBe("Keep this draft");
+  });
 
   async function startPendingQueueEdit() {
     const edit = await startQueueEdit();

@@ -410,6 +410,7 @@ export function SessionQueueStrip({
                 <SessionQueueEditingRow
                   prompt={prompt}
                   text={editing.text}
+                  disabled={disabled}
                   saving={editing.saving}
                   onTextChange={text => setMode({ ...editing, text })}
                   onSave={handleSaveEdit}

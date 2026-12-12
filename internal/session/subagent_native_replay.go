@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -51,11 +52,28 @@ func (r *nativeReplay) resumedSinceList(id string) bool {
 	return r.resumed[id]
 }
 
-func (s *subagentService) recoverNativeRows(ctx context.Context) error {
-	// Register before listing so changes between the list and the first page count.
+// Fence only resumes racing with this listing. A later listing already
+// includes any completed resume and must recover that run on its own merits.
+func (s *subagentService) recoverNativeResultPage(
+	ctx context.Context, since time.Time, after store.NativeReplayCursor,
+) ([]store.SessionSubagent, error) {
 	replay := s.beginNativeReplay()
 	defer replay.close()
-	s.recoveryResult(ctx, "", "native_results", replay.recoverNativeResults(ctx))
+	rows, err := s.store.ListNativeReplayCandidates(ctx, since, after, nativeTaskReplayRowPage)
+	if err != nil {
+		return nil, err
+	}
+	for _, group := range groupNativeReplayRows(rows, false) {
+		err := replay.replayNativeResults(ctx, group)
+		s.recoveryResult(ctx, group[0].ParentSessionID, "native_result", err)
+	}
+	return rows, nil
+}
+
+func (s *subagentService) recoverNativeRows(ctx context.Context) error {
+	s.recoveryResult(ctx, "", "native_results", s.recoverNativeResults(ctx))
+	replay := s.beginNativeReplay()
+	defer replay.close()
 	native, err := s.store.ListUnfinalizedNative(ctx)
 	if err != nil {
 		return err
@@ -104,20 +122,8 @@ func (r *nativeReplay) replayNativeRow(
 	if err != nil || !sameNativeReplayRow(&current, &listed) {
 		return false, err
 	}
-	if call.result == nil && len(call.tasks) == 0 {
-		return !store.IsSubagentStatusTerminal(current.Status), nil
-	}
-	if err := r.replayNativeCall(ctx, current, call); err != nil {
+	if err := r.replayNativeCall(ctx, &current, call); err != nil {
 		return false, err
 	}
-	if store.IsSubagentStatusTerminal(listed.Status) {
-		return false, nil
-	}
-	// A foreground result or task summary may have settled this row. Avoid
-	// opening another write transaction just to discover it is terminal.
-	projected, err := r.service.store.GetSubagent(ctx, listed.WorkspaceID, listed.ID)
-	if err != nil {
-		return false, fmt.Errorf("session: read projected native subagent: %w", err)
-	}
-	return sameNativeReplayRow(&projected, &listed), nil
+	return !store.IsSubagentStatusTerminal(current.Status) && sameNativeReplayRow(&current, &listed), nil
 }

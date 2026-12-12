@@ -79,7 +79,7 @@ func (s *subagentService) ingestNative(ctx context.Context, parent string, ev Na
 		return created, nil
 	}
 	call := s.rememberNativeCall(parent, row.ParentTurnID, ev)
-	changed, err := s.finalizeNativeToolResult(ctx, row, ev, call.background)
+	changed, err := s.finalizeNativeToolResult(ctx, &row, ev, call.background)
 	if err != nil || !changed {
 		return created, err
 	}
@@ -92,7 +92,7 @@ func (s *subagentService) ingestNative(ctx context.Context, parent string, ev Na
 // reports a terminal state (subagent_native_task.go) or, as a fallback, the
 // launching turn ends.
 func (s *subagentService) finalizeNativeToolResult(
-	ctx context.Context, row store.SessionSubagent, ev NativeSubagentEvent, background bool,
+	ctx context.Context, row *store.SessionSubagent, ev NativeSubagentEvent, background bool,
 ) (bool, error) {
 	terminal := ev.Status == store.SubagentStatusCompleted || ev.Status == store.SubagentStatusFailed
 	if !terminal || background && ev.Status == store.SubagentStatusCompleted {
@@ -119,11 +119,14 @@ func (s *subagentService) finalizeNativeToolResult(
 		ID: row.ID, Status: ev.Status, WorkState: store.SubagentWorkStateResultAvailable,
 		Result: new(string(result)), Error: failure, ResultTruncated: truncated, SettledAt: at,
 	})
-	if err != nil || !changed {
+	if err != nil {
 		return false, err
 	}
-	s.publishTerminal(ctx, updated)
-	return true, nil
+	*row = updated
+	if changed {
+		s.publishTerminal(ctx, updated)
+	}
+	return changed, nil
 }
 
 // nativeCall is what the parent's stream has shown about one native Agent/Task call.

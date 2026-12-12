@@ -11,6 +11,8 @@ export interface SessionQueueEditingRowProps {
   prompt: QueuedPrompt;
   /** The annotation being edited — never the terminal-context envelope. */
   text: string;
+  /** Another mutation suspends Save without locking this editor. */
+  disabled: boolean;
   saving: boolean;
   onTextChange: (text: string) => void;
   onSave: () => void;
@@ -26,6 +28,7 @@ export interface SessionQueueEditingRowProps {
 export function SessionQueueEditingRow({
   prompt,
   text,
+  disabled,
   saving,
   onTextChange,
   onSave,
@@ -35,16 +38,16 @@ export function SessionQueueEditingRow({
   useLayoutEffect(() => {
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
-  const canSave = !saving && canEditQueuedPrompt(prompt) && text.trim().length > 0;
+  const canSave = !disabled && !saving && canEditQueuedPrompt(prompt) && text.trim().length > 0;
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape" && !saving) {
       event.preventDefault();
       onCancel();
       return;
     }
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && canSave) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
-      onSave();
+      if (canSave) onSave();
     }
   };
   return (

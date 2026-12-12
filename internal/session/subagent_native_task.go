@@ -90,12 +90,12 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		}
 		return false, nil
 	case store.IsSubagentStatusTerminal(row.Status):
-		return false, s.enrichNativeResult(ctx, row, status, ev.Task, ev.At)
+		return false, s.enrichNativeResult(ctx, &row, status, ev.Task, ev.At)
 	case !call.background:
 		// A foreground call's own tool result carries its full outcome.
 		return false, nil
 	default:
-		return s.finalizeNativeTask(ctx, row, status, ev.Task, ev.At)
+		return s.finalizeNativeTask(ctx, &row, status, ev.Task, ev.At)
 	}
 }
 
@@ -133,7 +133,7 @@ func nativeTaskOutcome(task *NativeSubagentTask) (string, bool) {
 // An absent summary leaves the result NULL for a later notification to fill.
 func (s *subagentService) finalizeNativeTask(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	status string,
 	task *NativeSubagentTask,
 	at time.Time,
@@ -154,11 +154,15 @@ func (s *subagentService) finalizeNativeTask(
 		ID: row.ID, Status: status, WorkState: store.SubagentWorkStateResultAvailable,
 		Result: result, Error: nativeTaskFailure(status, task), ResultTruncated: truncated, SettledAt: at,
 	})
-	if err != nil || !changed {
+	if err != nil {
 		return false, err
 	}
-	s.publishTerminal(ctx, updated)
-	return true, s.settleParent(ctx, row.ParentSessionID)
+	*row = updated
+	if changed {
+		s.publishTerminal(ctx, updated)
+		return true, s.settleParent(ctx, row.ParentSessionID)
+	}
+	return false, nil
 }
 
 // enrichNativeResult fills a settled native row's missing result from a later
@@ -166,7 +170,7 @@ func (s *subagentService) finalizeNativeTask(
 // hook, wake, or delivery change.
 func (s *subagentService) enrichNativeResult(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	status string,
 	task *NativeSubagentTask,
 	at time.Time,
@@ -195,10 +199,14 @@ func (s *subagentService) enrichNativeResult(
 		ParentTurnID: row.ParentTurnID, ProviderToolCallID: row.ProviderToolCallID, Status: status,
 		Result: text, Error: failure, ResultTruncated: truncated, At: at,
 	})
-	if err == nil && changed {
+	if err != nil {
+		return err
+	}
+	*row = updated
+	if changed {
 		s.publish(ctx, updated)
 	}
-	return err
+	return nil
 }
 
 // nativeTaskFailure is a failed task's structured error, else its summary.
@@ -369,9 +377,11 @@ func sameNativeReplayRow(current, listed *store.SessionSubagent) bool {
 	return current.SettledAt.Equal(*listed.SettledAt)
 }
 
-// A foreground tool result carries the full answer and takes precedence over task summaries.
+// A foreground tool result takes precedence over task summaries. Each write
+// returns the stored row, including a no-op, for the next observation and the
+// final interruption decision under the same parent lock.
 func (r *nativeReplay) replayNativeCall(
-	ctx context.Context, row store.SessionSubagent, call *nativeReplayCall,
+	ctx context.Context, row *store.SessionSubagent, call *nativeReplayCall,
 ) error {
 	s := r.service
 	if call.result != nil && !store.IsSubagentStatusTerminal(row.Status) {
@@ -380,48 +390,44 @@ func (r *nativeReplay) replayNativeCall(
 		}
 	}
 	for _, ev := range call.tasks {
-		status, _ := nativeTaskOutcome(ev.Task)
-		current, err := s.store.GetSubagent(ctx, row.WorkspaceID, row.ID)
-		if err != nil {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		active := nativeTaskActive(ev.Task)
-		if active {
-			var changed bool
-			current, changed, err = s.store.ResumeNativeSubagent(
-				ctx,
-				current.ID,
-				ev.ParentTurnID,
-				ev.Task.RunID,
-				ev.At,
-			)
-			if err != nil {
-				return err
-			}
-			if changed {
-				s.noteNativeResume(current.ID, r)
-				s.publish(ctx, current)
-			}
-		}
-		if current.ParentTurnID != ev.ParentTurnID {
-			continue
-		}
-		if err := s.recordNativeUsage(ctx, &current, &ev); err != nil {
-			return err
-		}
-		if active {
-			continue
-		}
-		if store.IsSubagentStatusTerminal(current.Status) {
-			err = s.enrichNativeResult(ctx, current, status, ev.Task, ev.At)
-		} else {
-			_, err = s.finalizeNativeTask(ctx, current, status, ev.Task, ev.At)
-		}
-		if err != nil {
+		if err := r.replayNativeTask(ctx, row, &ev); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (r *nativeReplay) replayNativeTask(
+	ctx context.Context, row *store.SessionSubagent, ev *NativeSubagentEvent,
+) error {
+	s := r.service
+	active := nativeTaskActive(ev.Task)
+	if active {
+		updated, changed, err := s.store.ResumeNativeSubagent(ctx, row.ID, ev.ParentTurnID, ev.Task.RunID, ev.At)
+		if err != nil {
+			return err
+		}
+		*row = updated
+		if changed {
+			s.noteNativeResume(row.ID, r)
+			s.publish(ctx, updated)
+		}
+	}
+	if row.ParentTurnID != ev.ParentTurnID {
+		return nil
+	}
+	if err := s.recordNativeUsage(ctx, row, ev); err != nil || active {
+		return err
+	}
+	status, _ := nativeTaskOutcome(ev.Task)
+	if store.IsSubagentStatusTerminal(row.Status) {
+		return s.enrichNativeResult(ctx, row, status, ev.Task, ev.At)
+	}
+	_, err := s.finalizeNativeTask(ctx, row, status, ev.Task, ev.At)
+	return err
 }
 
 // groupNativeReplayRows preserves first-seen order, grouping result-only replay across turns.
@@ -448,18 +454,13 @@ func groupNativeReplayRows(rows []store.SessionSubagent, perTurn bool) [][]store
 // native rows, including saved resumes with an older result. Candidates are
 // paged with a stable cursor so older recoverable rows are never starved, and
 // each page reads a parent's transcript once for all of its rows.
-func (r *nativeReplay) recoverNativeResults(ctx context.Context) error {
-	s := r.service
+func (s *subagentService) recoverNativeResults(ctx context.Context) error {
 	since := s.now().UTC().Add(-nativeTaskReplayResultSince)
 	var after store.NativeReplayCursor
 	for {
-		rows, err := s.store.ListNativeReplayCandidates(ctx, since, after, nativeTaskReplayRowPage)
+		rows, err := s.recoverNativeResultPage(ctx, since, after)
 		if err != nil {
 			return err
-		}
-		for _, turn := range groupNativeReplayRows(rows, false) {
-			err := r.replayNativeResults(ctx, turn)
-			s.recoveryResult(ctx, turn[0].ParentSessionID, "native_result", err)
 		}
 		if len(rows) < nativeTaskReplayRowPage {
 			return nil
