@@ -72,8 +72,9 @@ function FileList({
   const Icon = kind === "ignored" ? File : FileDiff;
   return (
     <ul
+      tabIndex={0}
       className={cn(
-        "divide-y divide-line-soft overflow-y-auto rounded-md border border-line-soft bg-sunken/50",
+        "divide-y focus-visible:shadow-focus-inset focus-visible:outline-none divide-line-soft overflow-y-auto rounded-md border border-line-soft bg-sunken/50",
         maxHeightClassName
       )}
       data-testid={testId}
@@ -86,9 +87,9 @@ function FileList({
             key={file.path}
           >
             <Icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            <span className="flex min-w-0 flex-1 items-baseline font-mono text-mono-id">
-              {prefix ? <span className="min-w-0 truncate text-subtle">{prefix}</span> : null}
-              <span className="shrink-0 text-fg">{name}</span>
+            <span className="min-w-0 flex-1 wrap-anywhere font-mono text-mono-id">
+              {prefix ? <span className="text-subtle">{prefix}</span> : null}
+              <span className="text-fg">{name}</span>
             </span>
           </li>
         );
@@ -145,9 +146,9 @@ function Body(props: SessionReleaseCheckoutDialogViewProps) {
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-          <code className="flex min-w-0 flex-1 items-baseline font-mono text-mono-id">
-            {prefix ? <span className="min-w-0 truncate text-subtle">{prefix}</span> : null}
-            <span className="shrink-0 font-medium text-fg">{name}</span>
+          <code className="min-w-0 flex-1 wrap-anywhere font-mono text-mono-id">
+            {prefix ? <span className="text-subtle">{prefix}</span> : null}
+            <span className="font-medium text-fg">{name}</span>
           </code>
         </div>
         <Pill className="shrink-0 font-mono tabular-nums" form="tint" size="sm" tone="neutral">

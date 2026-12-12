@@ -54,6 +54,18 @@ export const NoDifferences: Story = { args: { state: "clean", differingFiles: []
 /** Files here were not part of the move. */
 export const Differences: Story = {};
 
+/** Both directories must be readable before removing the kept worktree. */
+export const SimilarLongPaths: Story = {
+  args: {
+    path: "/projects/storefront/worktrees/payment-provider-checkout-accessibility",
+    differingFiles: [
+      { path: "packages/storefront/src/checkout/payment/production/confirm-payment.tsx" },
+      { path: "packages/storefront/src/checkout/payment/preview/confirm-payment.tsx" },
+      ...MOVE_RELEASE_FILES,
+    ],
+  },
+};
+
 /** Ignored items and regenerable folders go with the worktree too. */
 export const IgnoredItems: Story = {
   args: {

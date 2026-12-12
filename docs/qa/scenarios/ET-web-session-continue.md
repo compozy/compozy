@@ -244,3 +244,5 @@ At 390 CSS pixels, select another agent in the composer. Read the entire switch 
 then reach Cancel with the keyboard. Check that the original model picker returns and
 the draft survives. With the switch held or the remote catalog unavailable, confirm
 that the reason stays readable and the trailing action remains reachable.
+
+In a narrow Continue dialog, check a long source title and the agent identity alongside the actions. Verify that the pending state remains readable.

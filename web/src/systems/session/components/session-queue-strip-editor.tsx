@@ -77,7 +77,7 @@ export function SessionQueueEditingRow({
         value={text}
         className="resize-none px-2.5 py-1.5 leading-normal"
       />
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
         <Button
           type="button"
           variant="ghost"

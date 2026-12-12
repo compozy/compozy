@@ -253,3 +253,5 @@ Automated owners: the `SessionList subagents` cases in `session-list.test.tsx` (
 provider-native not selectable, subagent-only bulk delete route, archive skips live rows) and
 `use-session-selection.test.ts` (subagent keys outlive catalog pruning; settled subagent sessions
 archivable). Live walk pending.
+
+Inspect a bulk deletion preview with similarly named sessions and subagents. Check the full titles and status marks before canceling. In a partial failure, focus and scroll the results without losing the retry action.

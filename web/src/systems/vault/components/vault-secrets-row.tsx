@@ -51,7 +51,7 @@ export function VaultSecretsRow({
       <ListingRow.Trail className="min-w-0 empty:hidden @max-md/listing-row:col-span-full @max-md/listing-row:justify-end">
         {trimmedKind ? (
           <Pill
-            className="h-auto min-h-(--height-pill-sm) max-w-[min(100%,10rem)] rounded-md py-0.5 whitespace-normal wrap-anywhere leading-tight"
+            className="h-auto min-h-pill-sm max-w-[min(100%,10rem)] rounded-md py-0.5 whitespace-normal wrap-anywhere leading-tight"
             mono
             data-testid={`vault-secrets-kind-${secret.ref}`}
             size="sm"
