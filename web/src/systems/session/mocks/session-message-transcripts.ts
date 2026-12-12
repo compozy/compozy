@@ -81,7 +81,7 @@ export const billingPeer = {
 export const interleavedExchangesTranscript: TranscriptMessage[] = [
   prompt("request", "Check the retry budget with the billing reviewer.", 12),
   {
-    id: "turn-request",
+    id: "msg-budget-send",
     role: "assistant",
     metadata: { turn_id: "turn-request" },
     parts: [

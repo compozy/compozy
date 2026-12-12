@@ -272,8 +272,18 @@ func TestReplyWatchRecovery(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, _ := replyWatchFixture(t)
 		w := registerReplyTestWatch(t, h, db, sender, target, "older")
-		recordReplyEvent(t, h, target,
-			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "original", Text: "question"}.WithMessageID(w.MessageID))
+		recordReplyEvent(
+			t,
+			h,
+			target,
+			acp.AgentEvent{
+				Type:   acp.EventTypeUserMessage,
+				TurnID: "original",
+				Text:   "question",
+			}.WithMessageID(
+				w.MessageID,
+			),
+		)
 		recordReplyCompletion(t, h, target, "original", "original answer", acp.EventTypeDone)
 		newer := store.SessionEvent{
 			TurnID: "newer", Type: acp.EventTypeUserMessage, AgentName: target.AgentName,
@@ -2369,7 +2379,8 @@ func TestReplyWatchPeriodicSettlement(t *testing.T) {
 				advance(replyWatchSweepInterval)
 				replies.sweep(t.Context())
 				wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
-				if !strings.Contains(wake.Text, replyResultUnreadable) || !strings.Contains(wake.Text, store.ReplyOutcomeUnknown) {
+				if !strings.Contains(wake.Text, replyResultUnreadable) ||
+					!strings.Contains(wake.Text, store.ReplyOutcomeUnknown) {
 					t.Fatalf("unexpected reply after unreadable chunk: %d bytes", len(wake.Text))
 				}
 				return

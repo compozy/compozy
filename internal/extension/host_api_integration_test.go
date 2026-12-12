@@ -463,7 +463,8 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 				t.Fatalf("got %d prompts, want 30 from the session and one from the extension", len(prompts))
 			}
 			background := prompts[30]
-			if background.Meta.Origin == nil || *background.Meta.Origin != *acp.ExtensionPromptOrigin(promptTestExtension) ||
+			if background.Meta.Origin == nil ||
+				*background.Meta.Origin != *acp.ExtensionPromptOrigin(promptTestExtension) ||
 				!strings.Contains(background.Message, `Automated message from extension "ext-prompt-invocation"`) {
 				t.Fatalf("background origin = %+v, prompt = %q", background.Meta.Origin, background.Message)
 			}
@@ -542,7 +543,10 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 		}
 		env.grant("ext-reader", []string{"sessions/events"}, []string{"session.read"})
 		raw, err := env.call(t, "ext-reader", "sessions/events", extensioncontract.SessionEventsParams{
-			WorkspaceID: env.workspaceID, SessionID: receiver.ID, TurnID: receipt.TurnID, Type: acp.EventTypeUserMessage,
+			WorkspaceID: env.workspaceID,
+			SessionID:   receiver.ID,
+			TurnID:      receipt.TurnID,
+			Type:        acp.EventTypeUserMessage,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -692,7 +696,14 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 				t.Fatalf("notice became replyable to its resumer = %t, %v", canReply, err)
 			}
 			assertHostPromptState(t, env, active, session.PromptAdmissionCompleted, held.request.TurnID, "")
-			assertHostPromptState(t, env, notice, session.PromptAdmissionRunning, next.request.TurnID, receipt.QueueEntryID)
+			assertHostPromptState(
+				t,
+				env,
+				notice,
+				session.PromptAdmissionRunning,
+				next.request.TurnID,
+				receipt.QueueEntryID,
+			)
 			assertVisibleHostNotice(t, env, notice)
 		})
 	}
@@ -715,11 +726,16 @@ func TestHostAPIIntegrationPromptAdmissionStatus(t *testing.T) {
 			t.Fatalf("unexpected notice receipts: %+v and %+v", receipt, retry)
 		}
 		entries, err := env.sessions.ListPendingInputs(t.Context(), target.ID)
-		if err != nil || len(entries) != 1 || entries[0].ID != receipt.QueueEntryID || entries[0].Text != notice.Message {
+		if err != nil || len(entries) != 1 || entries[0].ID != receipt.QueueEntryID ||
+			entries[0].Text != notice.Message {
 			t.Fatalf("queued notices: %+v, %v", entries, err)
 		}
 		var origin acp.PromptOriginMeta
-		if err := json.Unmarshal(entries[0].Origin, &origin); err != nil || origin != *acp.ExtensionPromptOrigin(promptTestExtension) {
+		if err := json.Unmarshal(
+			entries[0].Origin,
+			&origin,
+		); err != nil ||
+			origin != *acp.ExtensionPromptOrigin(promptTestExtension) {
 			t.Fatalf("queue origin = %+v, %v", origin, err)
 		}
 		completeHeldHostPrompt(held)

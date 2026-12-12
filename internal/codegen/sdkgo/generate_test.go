@@ -8,11 +8,11 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/compozy/compozy/internal/api/contract"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/windowmanager"
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -152,23 +152,35 @@ func TestGenerateClient(t *testing.T) {
 		}
 	})
 
-	t.Run("Should keep typed queue origins with a value JSON marshaler", func(t *testing.T) {
-		t.Parallel()
-		result, err := GenerateClient(nil, ClientOptions{
-			Types: []ClientType{{Name: "SessionInputPayload", Value: contract.SessionInputPayload{}}},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		result.Files["queue_consumer.go"] = []byte(`package client
+	t.Run(
+		"Should select the origin marshaler by registered type even when another DTO uses its name",
+		func(t *testing.T) {
+			t.Parallel()
+			type PromptOriginMeta struct{ Other string }
+			type QueueOrigin struct{ Kind, Provenance, TitleAtSend string }
+			type QueueItem struct {
+				Origin *QueueOrigin
+				Other  *PromptOriginMeta
+			}
+			result, err := GenerateClient(nil, ClientOptions{
+				Types: []ClientType{{Name: "QueueItem", Value: QueueItem{}}},
+				PromptOrigin: ClientPromptOrigin{
+					Type:          reflect.TypeFor[QueueOrigin](),
+					ExtensionKind: "extension",
+					ComponentKind: "component",
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.Files["queue_consumer.go"] = []byte(`package client
 import "encoding/json"
-var _ json.Marshaler = PromptOriginMeta{Kind: "extension", Provenance: "extension:swarm"}
-var _ = SessionInputPayload{Origin: &PromptOriginMeta{
- Kind: "session", SessionID: "peer", WorkspaceID: "workspace", Hop: 1, NotifyOnComplete: true,
-}}
+var _ json.Marshaler = QueueOrigin{Kind: "extension", Provenance: "extension:swarm"}
+var _ = QueueItem{Origin: &QueueOrigin{}, Other: &PromptOriginMeta{Other: "unrelated"}}
 `)
-		assertClientCompiles(t, result)
-	})
+			assertClientCompiles(t, result)
+		},
+	)
 
 	t.Run("Should preserve source-compatible typed workspace config fields", func(t *testing.T) {
 		t.Parallel()

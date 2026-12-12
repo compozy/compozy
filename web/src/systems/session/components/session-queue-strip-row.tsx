@@ -124,6 +124,14 @@ function SessionQueuedState({
   );
 }
 
+function SessionQueuedDelivery({ prompt }: { prompt: QueuedPrompt }) {
+  if (prompt.held === true) return <SessionQueuedHeld reason={prompt.heldReason} />;
+  const delivery = queueDeliveryLabel(prompt);
+  return delivery ? (
+    <SessionQueuedState testId="composer-queued-delivery">{delivery}</SessionQueuedState>
+  ) : null;
+}
+
 function SessionQueueRowFrame({
   children,
   className,
@@ -264,15 +272,7 @@ function SessionQueuedSessionMessageRow({
   actionsHidden,
   onSteer,
   onRemove,
-}: {
-  prompt: QueuedPrompt;
-  sender: SessionMessageOrigin;
-  held: boolean;
-  disabled: boolean;
-  actionsHidden: boolean;
-  onSteer: (prompt: QueuedPrompt) => void;
-  onRemove: (id: string) => void;
-}) {
+}: Omit<SessionQueueEntryRowProps, "onEdit"> & { sender: SessionMessageOrigin; held: boolean }) {
   // The viewing session's workspace: a sender in another one is named with its workspace (Gap 5).
   const viewWorkspaceId = useSessionRuntimeRenderContext()?.workspaceId || sender.workspaceId;
   const party = useSessionLabel({
@@ -283,7 +283,6 @@ function SessionQueuedSessionMessageRow({
     titleAtSend: sender.titleAtSend,
   });
   const dispatching = prompt.status === "dispatching";
-  const delivery = queueDeliveryLabel(prompt);
   const title = party.title ?? DELETED_SESSION_LABEL;
   const actionable = isQueuedPromptMutable(prompt) && !prompt.owner && !actionsHidden;
   return (
@@ -298,10 +297,7 @@ function SessionQueuedSessionMessageRow({
         <SessionQueuedSender party={party} title={title} />
         <SessionQueuedPreview text={prompt.text} className="basis-full @lg/queue:basis-24" />
         {prompt.attachments ? <SessionQueuedAttachmentWell summary={prompt.attachments} /> : null}
-        {held ? <SessionQueuedHeld reason={prompt.heldReason} /> : null}
-        {delivery ? (
-          <SessionQueuedState testId="composer-queued-delivery">{delivery}</SessionQueuedState>
-        ) : null}
+        <SessionQueuedDelivery prompt={prompt} />
       </div>
       {dispatching ? (
         <SessionQueuedState spinning testId="composer-queued-state">
@@ -334,11 +330,7 @@ export interface SessionQueueEntryRowProps {
   onRemove: (id: string) => void;
 }
 
-/**
- * Session messages and operator entries have distinct actions. Automated
- * entries and dispatching rows show their source and state without actions.
- */
-export function SessionQueueEntryRow({
+function SessionQueuedOperatorActions({
   prompt,
   disabled,
   actionsHidden,
@@ -346,6 +338,43 @@ export function SessionQueueEntryRow({
   onEdit,
   onRemove,
 }: SessionQueueEntryRowProps) {
+  if (actionsHidden || !isQueuedPromptMutable(prompt) || !isOperatorQueuedPrompt(prompt)) {
+    return null;
+  }
+  return (
+    <div className="flex shrink-0 items-center gap-px">
+      {canSteerQueuedPrompt(prompt) ? (
+        <SessionQueuedSteer prompt={prompt} disabled={disabled} onSteer={onSteer} />
+      ) : null}
+      {onEdit && canEditQueuedPrompt(prompt) ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => onEdit(prompt)}
+          disabled={disabled}
+          data-testid="composer-queued-edit"
+          aria-label="Edit queued message"
+          className="text-faint hover:text-fg"
+        >
+          <Pencil aria-hidden="true" className="size-3" />
+        </Button>
+      ) : null}
+      <SessionQueuedRemove
+        label="Remove from queue"
+        disabled={disabled}
+        onRemove={() => onRemove(prompt.id)}
+      />
+    </div>
+  );
+}
+
+/**
+ * Session messages and operator entries have distinct actions. Automated
+ * entries and dispatching rows show their source and state without actions.
+ */
+export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
+  const { prompt, disabled, actionsHidden, onSteer, onRemove } = props;
   const held = prompt.held === true;
   if (prompt.sender) {
     return (
@@ -361,8 +390,6 @@ export function SessionQueueEntryRow({
     );
   }
   const dispatching = prompt.status === "dispatching";
-  const delivery = queueDeliveryLabel(prompt);
-  const mutable = isQueuedPromptMutable(prompt) && isOperatorQueuedPrompt(prompt) && !actionsHidden;
   return (
     <SessionQueueRowFrame
       data-status={prompt.status}
@@ -389,42 +416,14 @@ export function SessionQueueEntryRow({
           className="basis-24"
           text={prompt.coalescedWakes ? coalescedWakesLabel(prompt.coalescedWakes) : prompt.text}
         />
-        {held ? <SessionQueuedHeld reason={prompt.heldReason} /> : null}
-        {delivery ? (
-          <SessionQueuedState testId="composer-queued-delivery">{delivery}</SessionQueuedState>
-        ) : null}
+        <SessionQueuedDelivery prompt={prompt} />
       </div>
       {dispatching ? (
         <SessionQueuedState spinning testId="composer-queued-state">
           Sending…
         </SessionQueuedState>
       ) : null}
-      {mutable ? (
-        <div className="flex shrink-0 items-center gap-px">
-          {canSteerQueuedPrompt(prompt) ? (
-            <SessionQueuedSteer prompt={prompt} disabled={disabled} onSteer={onSteer} />
-          ) : null}
-          {onEdit && canEditQueuedPrompt(prompt) ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => onEdit(prompt)}
-              disabled={disabled}
-              data-testid="composer-queued-edit"
-              aria-label="Edit queued message"
-              className="text-faint hover:text-fg"
-            >
-              <Pencil aria-hidden="true" className="size-3" />
-            </Button>
-          ) : null}
-          <SessionQueuedRemove
-            label="Remove from queue"
-            disabled={disabled}
-            onRemove={() => onRemove(prompt.id)}
-          />
-        </div>
-      ) : null}
+      <SessionQueuedOperatorActions {...props} />
     </SessionQueueRowFrame>
   );
 }

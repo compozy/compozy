@@ -760,7 +760,8 @@ func TestPromptOriginPayloads(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := replayed.PromptOrigin(); !got.IsExtension() || got.Hop != notice.Hop || got.InvocationSessionID != "" {
+		if got := replayed.PromptOrigin(); !got.IsExtension() || got.Hop != notice.Hop ||
+			got.InvocationSessionID != "" {
 			t.Fatalf("stored origin = %+v", got)
 		}
 	})
@@ -778,7 +779,10 @@ func TestPromptOriginPayloads(t *testing.T) {
 			history.Origin.Hop != peer.Hop || history.Origin.InReplyTo != peer.InReplyTo {
 			t.Fatalf("peer payload = %+v, content = %s", history.Origin, history.Content)
 		}
-		unrelated := store.SessionEvent{Type: acp.EventTypeToolResult, Content: `{"origin":{"kind":"extension","hop":8}}`}
+		unrelated := store.SessionEvent{
+			Type:    acp.EventTypeToolResult,
+			Content: `{"origin":{"kind":"extension","hop":8}}`,
+		}
 		if got := core.SessionEventPayloadFromEvent(unrelated, nil); string(got.Content) != unrelated.Content {
 			t.Fatalf("unrelated event changed to %s", got.Content)
 		}
@@ -798,7 +802,9 @@ func TestPromptOriginPayloads(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			event := (acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "[swarm test] Updates for the lead", Synthetic: tc.synthetic}).WithPromptOrigin(tc.origin)
+			event := (acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "[swarm test] Updates for the lead", Synthetic: tc.synthetic}).WithPromptOrigin(
+				tc.origin,
+			)
 			if tc.synthetic != nil {
 				event.Type = acp.EventTypeSyntheticReentry
 			}
@@ -809,7 +815,12 @@ func TestPromptOriginPayloads(t *testing.T) {
 			live := core.AgentEventPayloadFromEvent(event)
 			history := core.SessionEventPayloadFromEvent(store.SessionEvent{Type: event.Type, Content: content}, nil)
 			if live.SyntheticKind != tc.kind || history.SyntheticKind != tc.kind {
-				t.Fatalf("live kind = %q, recorded kind = %q, want %q", live.SyntheticKind, history.SyntheticKind, tc.kind)
+				t.Fatalf(
+					"live kind = %q, recorded kind = %q, want %q",
+					live.SyntheticKind,
+					history.SyntheticKind,
+					tc.kind,
+				)
 			}
 			for _, origin := range []*contract.PromptOriginMeta{live.Origin, history.Origin} {
 				if tc.origin == nil {

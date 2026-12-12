@@ -29,28 +29,38 @@ func addComponentPromptOriginSchema(value any) int {
 		delete(node, "type")
 		delete(node, "required")
 		delete(node, "properties")
-		node["oneOf"] = []any{session, map[string]any{
-			"type": "object", "required": []any{"kind", "provenance"}, "additionalProperties": false,
-			"properties": map[string]any{
-				"kind":          map[string]any{"type": "string", "enum": []any{"component"}},
-				"provenance":    map[string]any{"type": "string", "pattern": `^component:ext[.].+$`},
-				"title_at_send": map[string]any{"type": "string"},
+		node["oneOf"] = []any{
+			session,
+			map[string]any{
+				"type": "object", "required": []any{"kind", "provenance"}, "additionalProperties": false,
+				"properties": map[string]any{
+					"kind":          map[string]any{"type": "string", "enum": []any{"component"}},
+					"provenance":    map[string]any{"type": "string", "pattern": `^component:ext[.].+$`},
+					"title_at_send": map[string]any{"type": "string"},
+				},
 			},
-		}, map[string]any{
-			"type": "object", "required": []any{"kind", "provenance"}, "additionalProperties": false,
-			"properties": map[string]any{
-				"kind":       map[string]any{"type": "string", "enum": []any{"extension"}},
-				"provenance": map[string]any{"type": "string", "pattern": `^extension:([A-Za-z0-9][A-Za-z0-9._-]{0,127}|sha256:[a-f0-9]{64})$`},
+			map[string]any{
+				"type": "object", "required": []any{"kind", "provenance"}, "additionalProperties": false,
+				"properties": map[string]any{
+					"kind": map[string]any{"type": "string", "enum": []any{"extension"}},
+					"provenance": map[string]any{
+						"type":    "string",
+						"pattern": `^extension:([A-Za-z0-9][A-Za-z0-9._-]{0,127}|sha256:[a-f0-9]{64})$`,
+					},
+				},
 			},
-		}, map[string]any{
-			"type": "object", "required": []any{"hop", "kind", "session_id", "workspace_id"}, "additionalProperties": false,
-			"properties": map[string]any{
-				"kind":         map[string]any{"type": "string", "enum": []any{"operator"}},
-				"session_id":   map[string]any{"type": "string", "enum": []any{""}},
-				"workspace_id": map[string]any{"type": "string", "enum": []any{""}},
-				"hop":          map[string]any{"type": "integer", "minimum": float64(0), "maximum": float64(0)},
+			map[string]any{
+				"type":                 "object",
+				"required":             []any{"hop", "kind", "session_id", "workspace_id"},
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"kind":         map[string]any{"type": "string", "enum": []any{"operator"}},
+					"session_id":   map[string]any{"type": "string", "enum": []any{""}},
+					"workspace_id": map[string]any{"type": "string", "enum": []any{""}},
+					"hop":          map[string]any{"type": "integer", "minimum": float64(0), "maximum": float64(0)},
+				},
 			},
-		}}
+		}
 		count++
 	}
 	return count

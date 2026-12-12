@@ -84,7 +84,8 @@ func sessionReadOrigin(message transcript.UIMessage) *extensioncontract.SessionI
 	var meta struct {
 		Origin json.RawMessage `json:"origin"`
 	}
-	if message.Role != transcript.UIRoleUser || len(message.Metadata) == 0 || json.Unmarshal(message.Metadata, &meta) != nil {
+	if message.Role != transcript.UIRoleUser || len(message.Metadata) == 0 ||
+		json.Unmarshal(message.Metadata, &meta) != nil {
 		return nil
 	}
 	return hostAPIInputOrigin(meta.Origin)

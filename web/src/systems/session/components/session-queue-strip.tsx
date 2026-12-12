@@ -230,7 +230,10 @@ function queueStripState({
     mode.kind === "confirming-clear" || mode.kind === "clearing" ? mode.kind : null;
   const idle = editing === null && clearPhase === null;
   // The daemon preserves dispatching rows when clearing the queue.
-  const queuedIds = prompts.filter(isQueuedPromptMutable).map(prompt => prompt.id);
+  const queuedIds: string[] = [];
+  for (const prompt of prompts) {
+    if (isQueuedPromptMutable(prompt)) queuedIds.push(prompt.id);
+  }
   const queuedCount = queuedIds.length;
   const clearable = idle && !disabled && queuedCount > 0 && onClear !== undefined;
   const full = queueCap !== null && operatorQueuedCount(prompts) >= queueCap;

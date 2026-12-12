@@ -2130,24 +2130,27 @@ func TestPromptOriginContract(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should expose only the extension identity to the provider for a session-triggered notice", func(t *testing.T) {
-		t.Parallel()
-		notice := ExtensionPromptOrigin("swarm")
-		notice.InvocationSessionID, notice.Hop, notice.AfterTurnOnly = "resumer", 3, true
-		meta := PromptMeta{TurnSource: PromptTurnSourceUser, Origin: notice}
-		if err := meta.Validate(); err != nil {
-			t.Fatal(err)
-		}
-		payload, err := meta.ToMap()
-		want := map[string]any{"kind": "extension", "provenance": "extension:swarm"}
-		if err != nil || !reflect.DeepEqual(payload["origin"], want) || notice.DeliverySessionID() != "resumer" {
-			t.Fatalf("provider origin = %#v, internal origin = %+v, err = %v", payload["origin"], notice, err)
-		}
-		notice.Hop = 0
-		if notice.Validate() == nil {
-			t.Fatal("notice tied to an invocation session lost its required hop")
-		}
-	})
+	t.Run(
+		"Should expose only the extension identity to the provider for a session-triggered notice",
+		func(t *testing.T) {
+			t.Parallel()
+			notice := ExtensionPromptOrigin("swarm")
+			notice.InvocationSessionID, notice.Hop, notice.AfterTurnOnly = "resumer", 3, true
+			meta := PromptMeta{TurnSource: PromptTurnSourceUser, Origin: notice}
+			if err := meta.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			payload, err := meta.ToMap()
+			want := map[string]any{"kind": "extension", "provenance": "extension:swarm"}
+			if err != nil || !reflect.DeepEqual(payload["origin"], want) || notice.DeliverySessionID() != "resumer" {
+				t.Fatalf("provider origin = %#v, internal origin = %+v, err = %v", payload["origin"], notice, err)
+			}
+			notice.Hop = 0
+			if notice.Validate() == nil {
+				t.Fatal("notice tied to an invocation session lost its required hop")
+			}
+		},
+	)
 	t.Run("Should keep private installation details out of provenance and prevent aliasing", func(t *testing.T) {
 		t.Parallel()
 		origin := ExtensionPromptOrigin("/private/path")

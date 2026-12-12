@@ -10,9 +10,13 @@ func clearSessionInputsOperationSpec() OperationSpec {
 		OperationID: "clearSessionInputs", Summary: "Clear queued input with attributed per-entry traces",
 		Tags: []string{specSessionsKey}, Transports: []Transport{TransportHTTP, TransportUDS},
 		Parameters: []ParameterSpec{
-			pathParam("workspace_id", "Workspace id"), pathParam("session_id", "Session id"),
-			queryParam("expected_queued_ids",
-				"JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear.", false),
+			pathParam("workspace_id", "Workspace id"),
+			pathParam("session_id", "Session id"),
+			queryParam(
+				"expected_queued_ids",
+				"JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear.",
+				false,
+			),
 		},
 		Responses: []ResponseSpec{
 			{Status: 200, Description: "Per-entry clear outcomes", Body: contract.SessionInputClearResponse{}},

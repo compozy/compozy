@@ -973,7 +973,11 @@ func (d *memorySubagents) FailWake(
 	}
 	return wake, rows, nil
 }
-func (r *subagentTestRuntime) WakeInput(_ context.Context, wake store.SessionSubagentWake) (store.SessionInputQueueEntry, error) {
+
+func (r *subagentTestRuntime) WakeInput(
+	_ context.Context,
+	wake store.SessionSubagentWake,
+) (store.SessionInputQueueEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.wakeInputs[wake.InputEntryID], nil

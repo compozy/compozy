@@ -4035,47 +4035,58 @@ func TestManagerBusyInputInterrupt(t *testing.T) {
 func TestManagerPendingInputPromotionReplay(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should promote component output unchanged exactly once and preserve whitespace on replay", func(t *testing.T) {
-		t.Parallel()
-		db := openManagerInputQueueStore(t)
-		h := newHarness(t, WithSessionInputQueueStore(db))
-		registerManagerInputQueueWorkspace(t, db, h)
-		sess := createSession(t, h)
-		registerManagerInputQueueSession(t, db, h, sess)
-		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
-		source, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
-			ID: "component", SessionID: sess.ID, Text: "  component output  ", QueueCap: 2,
-			Origin: json.RawMessage(`{"kind":"component","provenance":"component:ext.example"}`),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		queue := h.manager.inputQueue
-		if _, _, err := queue.Replace(t.Context(), sess.ID, source.ID, "edited", "message", "edit", nil,
-			inputqueue.MentionAdmission{}); !errors.Is(err, store.ErrSessionInputAgentAuthored) {
-			t.Fatalf("component edit = %v", err)
-		}
-		promote := func(id, key, text string) (store.SessionInputQueueEntry, bool, error) {
-			return queue.PromoteToSteer(t.Context(), sess.ID, id, text, "turn", "message", key, nil,
-				inputqueue.MentionAdmission{HumanIngress: true})
-		}
-		first, created, err := promote(source.ID, "promote", source.Text)
-		if err != nil || !created || first.Text != "  component output  " || string(first.Origin) != string(source.Origin) {
-			t.Fatal(first, created, err)
-		}
-		replay, created, err := promote(source.ID, "promote", source.Text)
-		if err != nil || created || replay.ID != first.ID {
-			t.Fatal(replay, created, err)
-		}
-		if _, _, err := promote(source.ID, "promote", strings.TrimSpace(source.Text)); !errors.Is(
-			err, store.ErrSessionInputMutationConflict,
-		) {
-			t.Fatalf("changed replay = %v", err)
-		}
-		if _, _, err := promote(first.ID, "again", source.Text); !errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) {
-			t.Fatalf("re-promoting a steer = %v", err)
-		}
-	})
+	t.Run(
+		"Should promote component output unchanged exactly once and preserve whitespace on replay",
+		func(t *testing.T) {
+			t.Parallel()
+			db := openManagerInputQueueStore(t)
+			h := newHarness(t, WithSessionInputQueueStore(db))
+			registerManagerInputQueueWorkspace(t, db, h)
+			sess := createSession(t, h)
+			registerManagerInputQueueSession(t, db, h, sess)
+			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+			source, _, err := db.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+				ID: "component", SessionID: sess.ID, Text: "  component output  ", QueueCap: 2,
+				Origin: json.RawMessage(`{"kind":"component","provenance":"component:ext.example"}`),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			queue := h.manager.inputQueue
+			if _, _, err := queue.Replace(t.Context(), sess.ID, source.ID, "edited", "message", "edit", nil,
+				inputqueue.MentionAdmission{}); !errors.Is(err, store.ErrSessionInputAgentAuthored) {
+				t.Fatalf("component edit = %v", err)
+			}
+			promote := func(id, key, text string) (store.SessionInputQueueEntry, bool, error) {
+				return queue.PromoteToSteer(t.Context(), sess.ID, id, text, "turn", "message", key, nil,
+					inputqueue.MentionAdmission{HumanIngress: true})
+			}
+			first, created, err := promote(source.ID, "promote", source.Text)
+			if err != nil || !created || first.Text != "  component output  " ||
+				string(first.Origin) != string(source.Origin) {
+				t.Fatal(first, created, err)
+			}
+			replay, created, err := promote(source.ID, "promote", source.Text)
+			if err != nil || created || replay.ID != first.ID {
+				t.Fatal(replay, created, err)
+			}
+			if _, _, err := promote(source.ID, "promote", strings.TrimSpace(source.Text)); !errors.Is(
+				err, store.ErrSessionInputMutationConflict,
+			) {
+				t.Fatalf("changed replay = %v", err)
+			}
+			if _, _, err := promote(
+				first.ID,
+				"again",
+				source.Text,
+			); !errors.Is(
+				err,
+				store.ErrSessionInputQueueEntryNotQueued,
+			) {
+				t.Fatalf("re-promoting a steer = %v", err)
+			}
+		},
+	)
 
 	t.Run(
 		"Should replay promotion after the replacement turn starts without interrupting it again",
@@ -5378,7 +5389,9 @@ func TestManagerPromptOriginDelivery(t *testing.T) {
 		if pending.SyntheticKind != "monitor" || pending.CoalescedWakes != 2 || len(pending.Origin) != 0 {
 			t.Fatalf("pending monitors: %+v", pending)
 		}
-		entry.SyntheticPrompt = &store.SessionInputSyntheticPrompt{Metadata: json.RawMessage(`{"child_session_id":"child","reason":"completed"}`)}
+		entry.SyntheticPrompt = &store.SessionInputSyntheticPrompt{
+			Metadata: json.RawMessage(`{"child_session_id":"child","reason":"completed"}`),
+		}
 		if got := pendingInputFromStore(&entry); got.SyntheticKind != "session_child" || got.CoalescedWakes != 0 {
 			t.Fatalf("pending child: %+v", got)
 		}

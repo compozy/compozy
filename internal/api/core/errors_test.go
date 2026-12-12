@@ -423,7 +423,8 @@ func TestErrorPayloadForError(t *testing.T) {
 			}
 		}
 		missing := store.ErrSessionInputQueueEntryNotFound
-		if StatusForSessionError(missing) != http.StatusNotFound || ErrorPayloadForError(missing).Code == "entry_terminal" {
+		if StatusForSessionError(missing) != http.StatusNotFound ||
+			ErrorPayloadForError(missing).Code == "entry_terminal" {
 			t.Fatal("missing or hidden input reported as a terminal row")
 		}
 	})

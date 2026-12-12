@@ -4811,7 +4811,10 @@ func TestSessionNavigationCommands(t *testing.T) {
 					return contract.SessionTranscriptOutlineResponse{
 						Entries: []transcript.OutlineEntry{
 							{
-								Origin:       &transcript.OutlineOrigin{Kind: "extension", Provenance: "extension:swarm"},
+								Origin: &transcript.OutlineOrigin{
+									Kind:       "extension",
+									Provenance: "extension:swarm",
+								},
 								Sequence:     1,
 								TurnID:       "turn-1",
 								Preview:      "question",

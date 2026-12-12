@@ -494,7 +494,8 @@ func TestGlobalDBSessionInputQueueGeneration(t *testing.T) {
 		}
 		_, created, err := db.ReplaceSessionInput(ctx, sessionID, visible[0].ID, edit)
 		refusal, ok := errors.AsType[*store.SessionInputNotQueuedError](err)
-		if created || !ok || refusal.Status != store.SessionInputQueueStatusCanceled || refusal.EntryID != visible[0].ID {
+		if created || !ok || refusal.Status != store.SessionInputQueueStatusCanceled ||
+			refusal.EntryID != visible[0].ID {
 			t.Fatalf("stale edit created=%t, refusal=%v", created, err)
 		}
 		if _, err := db.GetSessionInputQueueEntry(ctx, sessionID, edit.ID); !errors.Is(
@@ -5383,7 +5384,8 @@ func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
 			t.Fatalf("editing held input = %v", err)
 		}
 		inputs, err := db.ListPendingSessionInputs(ctx, main)
-		if err != nil || len(inputs) != 1 || inputs[0].ID != source.ID || !inputs[0].Held || inputs[0].Text != source.Text {
+		if err != nil || len(inputs) != 1 || inputs[0].ID != source.ID || !inputs[0].Held ||
+			inputs[0].Text != source.Text {
 			t.Fatal(inputs, err)
 		}
 		if canceled, err := db.CancelSessionInput(ctx, main, source.ID, time.Now()); err != nil ||

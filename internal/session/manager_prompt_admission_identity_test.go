@@ -16,6 +16,7 @@ import (
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/mention"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 func TestPromptAdmissionFingerprintAttachments(t *testing.T) {
@@ -244,7 +245,12 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 			}
 			makeRequest := func() store.SessionPromptAdmissionRequest {
 				t.Helper()
-				request, err := h.manager.newPromptAdmissionRequest(h.workspaceID, req, store.SessionPromptOperationPrompt, BusyInputModeQueue)
+				request, err := h.manager.newPromptAdmissionRequest(
+					h.workspaceID,
+					req,
+					store.SessionPromptOperationPrompt,
+					BusyInputModeQueue,
+				)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -257,15 +263,36 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 			req.meta.Origin, req.humanIngress, req.appIngress = acp.ExtensionPromptOrigin("swarm"), false, false
 			retry := makeRequest()
 			if tc.initial == nil || tc.conflict {
-				if _, _, err := database.ReplaySessionPromptAdmission(t.Context(), retry); !errors.Is(err, store.ErrSessionPromptIdempotencyConflict) {
+				if _, _, err := database.ReplaySessionPromptAdmission(
+					t.Context(),
+					retry,
+				); !errors.Is(
+					err,
+					store.ErrSessionPromptIdempotencyConflict,
+				) {
 					t.Fatalf("incompatible reservation inherited by extension: %v", err)
 				}
 			}
-			if err := database.CommitSessionPromptDispatch(t.Context(), h.workspaceID, sess.ID, first.IdempotencyKey, h.manager.now()); err != nil {
+			if err := database.CommitSessionPromptDispatch(
+				t.Context(),
+				h.workspaceID,
+				sess.ID,
+				first.IdempotencyKey,
+				h.manager.now(),
+			); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := database.CompleteSessionPromptAdmission(t.Context(), h.workspaceID, sess.ID, first.IdempotencyKey,
-				store.SessionPromptAdmissionResult{Status: "accepted", NewTurnID: req.turnID}, h.manager.now()); err != nil {
+			if _, err := database.CompleteSessionPromptAdmission(
+				t.Context(),
+				h.workspaceID,
+				sess.ID,
+				first.IdempotencyKey,
+				store.SessionPromptAdmissionResult{
+					Status:    "accepted",
+					NewTurnID: req.turnID,
+				},
+				h.manager.now(),
+			); err != nil {
 				t.Fatal(err)
 			}
 			replay, found, err := database.ReplaySessionPromptAdmission(t.Context(), retry)
@@ -275,11 +302,18 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || !found || replay.Result == nil || replay.Result.NewTurnID != req.turnID || string(replay.Origin) != string(first.Origin) {
+			if err != nil || !found || replay.Result == nil || replay.Result.NewTurnID != req.turnID ||
+				string(replay.Origin) != string(first.Origin) {
 				t.Fatalf("replay changed the recorded sender or turn: %+v, %v", replay, err)
 			}
 			req.authoredMessage = "different text"
-			if _, _, err := database.ReplaySessionPromptAdmission(t.Context(), makeRequest()); !errors.Is(err, store.ErrSessionPromptIdempotencyConflict) {
+			if _, _, err := database.ReplaySessionPromptAdmission(
+				t.Context(),
+				makeRequest(),
+			); !errors.Is(
+				err,
+				store.ErrSessionPromptIdempotencyConflict,
+			) {
 				t.Fatalf("changed notice replay error = %v", err)
 			}
 		})
@@ -944,27 +978,12 @@ func (r recoveryReportAckFailure) MarkIndeterminateReportNoted(context.Context, 
 	return errors.New("acknowledgement unavailable")
 }
 
-// IT-002: an idle paused instance admits peer input durably without direct dispatch.
+// IT-002: an idle paused instance holds unattended input but allows operator prompts.
 func TestPausedInstancePromptAdmission(t *testing.T) {
 	for _, mode := range []BusyInputMode{BusyInputModeQueue, BusyInputModeSteer, BusyInputModeInterrupt} {
 		t.Run("Should queue paused instance input requested as "+string(mode), func(t *testing.T) {
 			t.Parallel()
-			database := openManagerInputQueueStore(t)
-			h := newHarness(t, WithSessionInputQueueStore(database), WithEventLedger(database))
-			registerManagerInputQueueWorkspace(t, database, h)
-			sess := createSession(t, h)
-			registerManagerInputQueueSession(t, database, h, sess)
-			t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
-			instance, err := database.Instances().Adopt(t.Context(), agentinstance.Instance{
-				ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: sess.AgentName,
-				PermissionCeiling: "{}", CreatedByKind: "human",
-			}, sess.ID, 10)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := database.Instances().Pause(t.Context(), instance.ID, "manual"); err != nil {
-				t.Fatal(err)
-			}
+			h, database, sess, _ := newPausedAdmissionSession(t)
 			result, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
 				Message: "peer work", MessageID: "peer-message", IdempotencyKey: "peer-key", Mode: mode,
 				Origin: &acp.PromptOriginMeta{Kind: "session", SessionID: "peer", WorkspaceID: h.workspaceID, Hop: 1},
@@ -986,6 +1005,86 @@ func TestPausedInstancePromptAdmission(t *testing.T) {
 			}
 		})
 	}
+	t.Run("Should hold a background extension notice and dispatch it once after resume", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		h, database, sess, instanceID := newPausedAdmissionSession(t)
+		opts := SendPromptOpts{
+			Message: "background work", MessageID: "notice-message", IdempotencyKey: "notice-key",
+			Origin: acp.ExtensionPromptOrigin("swarm"),
+		}
+		result, err := h.manager.SendPrompt(ctx, sess.ID, opts)
+		if err != nil || result.Status != store.SessionPromptResultStatusQueued || result.Events != nil {
+			t.Fatalf("paused notice = %+v, %v", result, err)
+		}
+		replay, err := h.manager.SendPrompt(ctx, sess.ID, opts)
+		if err != nil || !replay.Replayed || replay.QueueEntryID != result.QueueEntryID {
+			t.Fatalf("notice retry = %+v, %v", replay, err)
+		}
+		entries, err := database.ListPendingSessionInputs(ctx, sess.ID)
+		if err != nil || len(entries) != 1 || entries[0].ID != result.QueueEntryID ||
+			!entries[0].Held || entries[0].HeldReason != "manual" ||
+			entries[0].OriginClass != store.SessionInputOriginClassSynthetic {
+			t.Fatalf("held notice = %+v, %v", entries, err)
+		}
+		if calls := managerPromptCalls(h); len(calls) != 0 {
+			t.Fatalf("provider calls during pause = %d", len(calls))
+		}
+		if _, err := database.Instances().Resume(ctx, instanceID, 10, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.ReleaseInstanceInputs(ctx, sess.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		calls := managerPromptCalls(h)
+		if len(calls) != 1 || !strings.HasSuffix(calls[0].Message, opts.Message) {
+			t.Fatalf("provider calls after resume = %+v", calls)
+		}
+		entry, err := database.GetSessionInputQueueEntry(ctx, sess.ID, result.QueueEntryID)
+		if err != nil || entry.Status != store.SessionInputQueueStatusSent {
+			t.Fatalf("resumed notice = %+v, %v", entry, err)
+		}
+	})
+	t.Run("Should dispatch an explicit operator prompt during a manual pause", func(t *testing.T) {
+		t.Parallel()
+		h, _, sess, _ := newPausedAdmissionSession(t)
+		result, err := h.manager.SendPrompt(t.Context(), sess.ID, SendPromptOpts{
+			Message: "operator work", MessageID: "operator-message", IdempotencyKey: "operator-key",
+			Origin: &acp.PromptOriginMeta{Kind: acp.PromptOriginKindOperator},
+		})
+		if err != nil || result.Events == nil {
+			t.Fatalf("operator prompt = %+v, %v", result, err)
+		}
+		collectEvents(t, result.Events)
+		calls := managerPromptCalls(h)
+		if len(calls) != 1 || !strings.HasSuffix(calls[0].Message, "operator work") {
+			t.Fatalf("operator calls during pause = %+v", calls)
+		}
+	})
+}
+
+func newPausedAdmissionSession(t *testing.T) (*harness, *globaldb.GlobalDB, *Session, string) {
+	t.Helper()
+	database := openManagerInputQueueStore(t)
+	h := newHarness(t, WithSessionInputQueueStore(database), WithEventLedger(database))
+	registerManagerInputQueueWorkspace(t, database, h)
+	sess := createSession(t, h)
+	registerManagerInputQueueSession(t, database, h, sess)
+	t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+	instance, err := database.Instances().Adopt(t.Context(), agentinstance.Instance{
+		ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID, AgentName: sess.AgentName,
+		PermissionCeiling: "{}", CreatedByKind: "human",
+	}, sess.ID, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Instances().Pause(t.Context(), instance.ID, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	return h, database, sess, instance.ID
 }
 
 // IT-004: a queued trip invokes post-commit pause effects and still dispatches the selected turn.

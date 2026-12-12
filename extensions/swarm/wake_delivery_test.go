@@ -725,7 +725,8 @@ func testHeldWake(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(host.prompts) != 1 || host.prompts[0].InvocationID != "resume-invocation" || !host.prompts[0].ExtensionNotice {
+	if len(host.prompts) != 1 || host.prompts[0].InvocationID != "resume-invocation" ||
+		!host.prompts[0].ExtensionNotice {
 		t.Fatalf("resume prompts = %#v", host.prompts)
 	}
 }

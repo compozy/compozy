@@ -8678,6 +8678,13 @@ describe("SessionThread session messages", () => {
     );
     const sent = await screen.findByRole("article", { name: "Sent to Billing reviewer, replied" });
     expect(sent).toHaveTextContent("Please include the setting that controls it.");
+    expect(within(sent).getByTestId("session-message-body").textContent).toBe(
+      "Is the retry budget per request or per job?\nPlease include the setting that controls it."
+    );
+    expect(within(sent).getByTestId("session-message-time")).toHaveAttribute(
+      "datetime",
+      "2026-12-11T19:12:00.000Z"
+    );
     expect(
       screen.getByRole("article", { name: "Message from Billing reviewer" })
     ).toHaveTextContent("In reply");

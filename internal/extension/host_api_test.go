@@ -1555,7 +1555,8 @@ func TestHostAPIHandlerSessionInputsUseDurableManagerOperations(t *testing.T) {
 		wake := hostAPISessionInputFromPending(session.PendingInput{
 			OwnerKind: "synthetic", SyntheticKind: "monitor", CoalescedWakes: 3,
 		})
-		if wake.Origin != nil || wake.OwnerKind != "synthetic" || wake.SyntheticKind != "monitor" || wake.CoalescedWakes != 3 {
+		if wake.Origin != nil || wake.OwnerKind != "synthetic" || wake.SyntheticKind != "monitor" ||
+			wake.CoalescedWakes != 3 {
 			t.Fatalf("coalesced wake = %+v", wake)
 		}
 	})
