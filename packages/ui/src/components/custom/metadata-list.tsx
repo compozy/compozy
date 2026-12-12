@@ -57,7 +57,7 @@ function MetadataListRow({
   return (
     <div
       data-slot="metadata-list-row"
-      className={cn("flex min-w-0 items-center gap-1.5", className)}
+      className={cn("flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5", className)}
       {...props}
     >
       {children}
