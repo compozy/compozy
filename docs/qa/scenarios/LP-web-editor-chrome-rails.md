@@ -23,3 +23,5 @@ src: .compozy/tasks/graph-eng/task_08.md
 ### Compact layout follow-up
 
 With the inspector open, tile the editor at 360, 640 and 1100 px inside a wide desktop. Check that the toolbar wraps, the canvas keeps a usable height and the inspector moves below it in narrow panes. Open both rails and reach the validation dock by keyboard. Check a long node ID appears once in the inspector header and the fold arrows track their sections with reduced motion.
+
+Start at 1100 px and pan until the nodes sit at the right edge. Resize to 640 px and 360 px. The graph keeps its zoom and stays put while any node is visible. Once the last node leaves the pane, a previously visible node returns to view. Repeat with a shorter pane. Pan to empty space deliberately and resize again. The empty view should stay put until you use Fit view. Reveal a node with reduced motion enabled and verify it appears immediately. Editing its label must preserve the viewport.

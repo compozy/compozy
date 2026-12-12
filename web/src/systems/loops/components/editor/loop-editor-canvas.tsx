@@ -1,9 +1,17 @@
-import { useEffect, useRef, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+import { useReducedMotionConfig } from "motion/react";
 import {
   Background,
   BackgroundVariant,
   ReactFlow,
   useReactFlow,
+  useReactFlowStoreApi,
   type Connection,
   type EdgeChange,
   type EdgeTypes,
@@ -11,6 +19,8 @@ import {
   type NodeChange,
   type NodeTypes,
   type OnConnectEnd,
+  type Rect,
+  type ViewportStore,
 } from "@xyflow/react";
 
 import "@xyflow/react/style.css";
@@ -81,6 +91,11 @@ function releasePoint(event: MouseEvent | TouchEvent): { x: number; y: number } 
   return { x: event.clientX, y: event.clientY };
 }
 
+/** React Flow reports pane dimensions in pixels and tests intersections in graph coordinates. */
+function visibleGraphRect({ width, height, transform: [x, y, zoom] }: ViewportStore): Rect {
+  return { x: -x / zoom, y: -y / zoom, width: width / zoom, height: height / zoom };
+}
+
 export function LoopEditorCanvas({
   nodes,
   edges,
@@ -96,7 +111,10 @@ export function LoopEditorCanvas({
   readOnly,
   loopDefaultEnvironment,
 }: LoopEditorCanvasProps) {
-  const { getZoom, screenToFlowPosition, setCenter } = useReactFlow();
+  const { getIntersectingNodes, getNodesBounds, getZoom, screenToFlowPosition, setCenter } =
+    useReactFlow<EditorNode, EditorEdge>();
+  const { viewportStore } = useReactFlowStoreApi();
+  const reducedMotion = useReducedMotionConfig();
   const { resolvedTheme } = useThemePreference();
   const lastHandledSeq = useRef(0);
   const displayNodes = nodes.map(node => ({
@@ -133,6 +151,24 @@ export function LoopEditorCanvas({
     onQuickAdd(centeredPosition({ x: event.clientX, y: event.clientY }));
   };
 
+  const recoverVisibleNode = useEffectEvent((next: ViewportStore, previous: ViewportStore) => {
+    if (next.paneDragging) return;
+    if (next.width >= previous.width && next.height >= previous.height) return;
+    if (!previous.width || !previous.height || !next.width || !next.height) return;
+    if (getIntersectingNodes(visibleGraphRect(next)).some(node => !node.hidden)) return;
+
+    // A blank viewport may be intentional. Only recover a node that the resize displaced.
+    const visible = getIntersectingNodes(visibleGraphRect(previous)).filter(node => !node.hidden);
+    const anchor = visible.find(node => node.id === selectedNodeId) ?? visible[0];
+    if (!anchor) return;
+    const bounds = getNodesBounds([anchor.id]);
+    void setCenter(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, {
+      zoom: next.transform[2],
+    });
+  });
+
+  useEffect(() => viewportStore.subscribe(recoverVisibleNode), [viewportStore]);
+
   useEffect(() => {
     if (revealSeq === 0 || !selectedNodeId) return;
     if (revealSeq <= lastHandledSeq.current) return;
@@ -141,11 +177,10 @@ export function LoopEditorCanvas({
     lastHandledSeq.current = revealSeq;
     void setCenter(
       node.position.x + EDITOR_NODE_WIDTH / 2,
-
       node.position.y + editorNodeHeight(node) / 2,
-      { duration: 200, zoom: getZoom() }
+      { duration: reducedMotion ? 0 : 200, zoom: getZoom() }
     );
-  }, [getZoom, nodes, revealSeq, selectedNodeId, setCenter]);
+  }, [getZoom, nodes, reducedMotion, revealSeq, selectedNodeId, setCenter]);
 
   return (
     <ReactFlow
