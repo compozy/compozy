@@ -88,4 +88,35 @@ func TestForcedAgentCommandHookRewrite(t *testing.T) {
 			t.Fatalf("prepareAgentCommandDelivery() error = %v, want a single-slash token", err)
 		}
 	})
+
+	t.Run("Should refuse a hook rewrite that only changes whitespace", func(t *testing.T) {
+		t.Parallel()
+		request := &promptRequest{
+			delivery:        PromptDeliveryAgentCommand,
+			authoredMessage: "/compact keep decisions  ",
+		}
+		err := manager.prepareAgentCommandDelivery(
+			context.Background(),
+			request,
+			"/compact keep decisions",
+		)
+		if !errors.Is(err, ErrCommandRewritten) {
+			t.Fatalf("prepareAgentCommandDelivery() error = %v, want command_rewritten", err)
+		}
+	})
+
+	t.Run("Should deliver a forced command whose authored text keeps its trailing spaces", func(t *testing.T) {
+		t.Parallel()
+		request := &promptRequest{
+			delivery:        PromptDeliveryAgentCommand,
+			authoredMessage: "/compact keep decisions  ",
+		}
+		if err := manager.prepareAgentCommandDelivery(
+			context.Background(),
+			request,
+			"/compact keep decisions  ",
+		); err != nil {
+			t.Fatalf("prepareAgentCommandDelivery() error = %v", err)
+		}
+	})
 }

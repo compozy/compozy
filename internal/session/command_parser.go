@@ -56,8 +56,11 @@ func standaloneAgentCommand(message string, catalog commandpkg.Catalog) string {
 func (m *Manager) prepareAgentCommandDelivery(ctx context.Context, req *promptRequest, message string) error {
 	if req.delivery == PromptDeliveryAgentCommand {
 		// A forced command is admitted as exact text. A hook that rewrites it can
-		// no longer be delivered as the command the operator chose.
-		if strings.TrimSpace(message) != strings.TrimSpace(req.authoredMessage) {
+		// no longer be delivered as the command the operator chose. The comparison
+		// is byte-exact: a whitespace-only change is still a rewrite, because the
+		// forced path skips the ordinary trimming and would deliver the altered
+		// bytes to the agent.
+		if message != req.authoredMessage {
 			return fmt.Errorf("%w: %s", ErrCommandRewritten, firstCommandToken(message))
 		}
 		return nil
