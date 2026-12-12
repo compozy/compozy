@@ -65,9 +65,11 @@ export function AgentMcpServersPanel({
                 <ListingRow.Icon>
                   <Plug className="size-4" />
                 </ListingRow.Icon>
-                <ListingRow.Main>
+                <ListingRow.Main className="@max-md/listing-row:col-[2/-1]">
                   <ListingRow.Name mono>
-                    <ListingRow.Title>{server.name}</ListingRow.Title>
+                    <ListingRow.Title className="whitespace-normal wrap-anywhere">
+                      {server.name}
+                    </ListingRow.Title>
                   </ListingRow.Name>
                   {commandOrUrl ? (
                     <ListingRow.Description className="font-mono tracking-mono">
@@ -77,19 +79,31 @@ export function AgentMcpServersPanel({
                   {envKeys.length > 0 || secretKeys.length > 0 ? (
                     <ListingRow.Meta data-testid={`agent-mcp-keys-${server.name}`}>
                       {envKeys.map(key => (
-                        <Pill key={`env:${key}`} mono size="sm" tone="neutral">
+                        <Pill
+                          className="h-auto min-h-(--height-pill-sm) max-w-full whitespace-normal rounded-md py-0.5 wrap-anywhere leading-tight"
+                          key={`env:${key}`}
+                          mono
+                          size="sm"
+                          tone="neutral"
+                        >
                           {key}
                         </Pill>
                       ))}
                       {secretKeys.map(key => (
-                        <Pill key={`secret:${key}`} mono size="sm" tone="warning">
+                        <Pill
+                          className="h-auto min-h-(--height-pill-sm) max-w-full whitespace-normal rounded-md py-0.5 wrap-anywhere leading-tight"
+                          key={`secret:${key}`}
+                          mono
+                          size="sm"
+                          tone="warning"
+                        >
                           {key}
                         </Pill>
                       ))}
                     </ListingRow.Meta>
                   ) : null}
                 </ListingRow.Main>
-                <ListingRow.Trail>
+                <ListingRow.Trail className="empty:hidden @max-md/listing-row:col-span-full @max-md/listing-row:justify-end">
                   {!readOnly && pending.has(server.name) && onRemovePending ? (
                     <Button
                       type="button"

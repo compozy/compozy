@@ -28,3 +28,6 @@ overlaps: MS-web-agent-permissions, MS-web-mcp-editor-simple-advanced
 10. Use a stale digest to add a server. The request conflicts without changing files or Vault. Discard an unsaved connection and confirm no Vault write took place. Reopen Add and confirm the canceled dialog did not retain its mode, draft or credential rows.
 
 Adjacent canary: change an allowed-tool entry and confirm it still saves independently of MCP attachments.
+
+Inspect a server with long synthetic environment key names at 320px. Verify the keys wrap within the
+row, any pending removal action stays reachable, and the panel displays no values.
