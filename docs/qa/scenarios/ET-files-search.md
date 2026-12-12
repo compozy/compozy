@@ -47,6 +47,7 @@ Walk:
     the pattern is cleared. Reopen the fields and confirm Include and Exclude stay labeled.
 12. With the viewer at 240 px, step to a match on one of the first lines. The selected row and its
     line number stand out, and the find controls sit above the code without covering the match.
+13. In the RTL Files explorer, open the second match in `docs/guide.md`. The controls mirror. The path, `**/*.md` filter, `# File explorer` snippet and source, and `2 of 2` counter read left to right. Enter a Hebrew or Arabic word in Search and Find and check that the caret follows the text direction.
     Focus Find, try Shift+Enter, Enter and Escape, then check an unmatched query and a long query.
     Inspect the active option in the accessibility tree while stepping and after collapsing its file.
 13. Repeat in right-to-left mode. At 180px the search options and filter indicator align to the

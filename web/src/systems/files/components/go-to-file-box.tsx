@@ -62,7 +62,7 @@ function PathRow({
   return (
     <CommandItem value={path} onSelect={onSelect} data-testid="go-to-file-row" data-path={path}>
       <Icon aria-hidden className="size-3.5 text-muted-foreground" />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span dir="ltr" className="flex min-w-0 flex-1 flex-col gap-0.5">
         <HighlightedText
           text={parts.name}
           ranges={parts.nameRanges}
@@ -150,6 +150,7 @@ export function GoToFileBox({
           autoFocus
           variant="quiet"
           aria-label="Go to file"
+          dir="ltr"
           placeholder="Go to file…"
           value={input}
           onValueChange={setInput}
@@ -186,7 +187,10 @@ export function GoToFileBox({
           {state.kind === "results" ? (
             <>
               <CommandEmpty data-testid="go-to-file-empty">
-                No files match <code className="font-mono wrap-anywhere">{query.name}</code>
+                No files match{" "}
+                <code dir="ltr" className="font-mono wrap-anywhere">
+                  {query.name}
+                </code>
               </CommandEmpty>
               {state.response.results.map(match => (
                 <PathRow

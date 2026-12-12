@@ -174,7 +174,35 @@ export const SearchResults: Story = {
       expect(results).toHaveAttribute("aria-activedescendant", selected.id);
       expect(results).toHaveFocus();
     });
+
+    const header = within(canvas.getByTestId("file-viewer-header"));
+    const directory = header.getByText("docs/").getBoundingClientRect();
+    const file = header.getByText("guide.md").getBoundingClientRect();
+    expect(directory.right).toBeLessThanOrEqual(file.left);
+    const include = canvas.getByTestId("files-search-include");
+    expect(include).toHaveValue("**/*.md");
+    expect(getComputedStyle(include).direction).toBe("ltr");
+    expect(getComputedStyle(canvas.getByText("2 of 2")).direction).toBe("ltr");
+    const match = within(results).getByRole("option", { selected: true });
+    expect(match).toHaveTextContent("# File explorer");
+    expect(getComputedStyle(within(match).getByText("File")).direction).toBe("ltr");
+    const source = canvas
+      .getByTestId("file-viewer-text")
+      .querySelector('[data-slot="code-viewer-source"]');
+    if (!source) throw new Error("Expected the Markdown source");
+    expect(getComputedStyle(source).direction).toBe("ltr");
   },
+};
+
+export const RightToLeftSearchResults: Story = {
+  ...SearchResults,
+  decorators: [
+    Story => (
+      <div dir="rtl">
+        <Story />
+      </div>
+    ),
+  ],
 };
 
 export const NarrowSearchResults: Story = {
