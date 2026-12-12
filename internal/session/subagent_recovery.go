@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
@@ -252,7 +253,7 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 	if !subagentParentAcceptsWake(snap.Info) {
 		return s.OnParentStopped(ctx, wake.ParentSessionID)
 	}
-	unlock := s.lock(wake.ParentSessionID)
+	unlock := sync.OnceFunc(s.lock(wake.ParentSessionID))
 	defer unlock()
 	current, rows, err := s.store.GetWake(ctx, wake.WakeMessageID)
 	if err != nil {
@@ -273,6 +274,9 @@ func (s *subagentService) recoverWake(ctx context.Context, wake store.SessionSub
 	case store.SessionInputQueueStatusQueued, store.SessionInputQueueStatusDispatching:
 		return nil
 	case store.SessionInputQueueStatusSent:
+		// Snapshot takes lifecycle locks and transcript reads can wait for stop
+		// finalization. Let lifecycle callbacks settle the wake during those reads.
+		unlock()
 		return s.recoverSentWake(ctx, &current, input.TurnID)
 	}
 	if current.State == store.SubagentWakeStateDispatched && current.Route == store.SubagentWakeRouteQueue {
@@ -296,12 +300,29 @@ func (s *subagentService) recoverSentWake(
 	if err != nil {
 		return fmt.Errorf("session: read parent turn for wake %q: %w", wake.WakeMessageID, err)
 	}
-	if turnID != "" && snap.TurnID == turnID {
-		return s.store.MarkWakeDispatched(ctx, wake.WakeMessageID)
+	// Finishing a prompt clears activity before it releases the current turn ID.
+	running := snap.Active && snap.Info != nil && snap.Info.State == StateActive &&
+		turnID != "" && snap.TurnID == turnID
+	var completed bool
+	if !running {
+		completed, err = s.runtime.WakeTurnCompleted(ctx, wake.ParentSessionID, turnID)
+		if err != nil {
+			return fmt.Errorf("session: check completion of wake turn %q: %w", turnID, err)
+		}
 	}
-	completed, err := s.runtime.WakeTurnCompleted(ctx, wake.ParentSessionID, turnID)
+
+	unlock := s.lock(wake.ParentSessionID)
+	defer unlock()
+	current, _, err := s.store.GetWake(ctx, wake.WakeMessageID)
 	if err != nil {
-		return fmt.Errorf("session: check completion of wake turn %q: %w", turnID, err)
+		return fmt.Errorf("session: recheck sent wake %q: %w", wake.WakeMessageID, err)
+	}
+	if current.InputEntryID != wake.InputEntryID || current.State == store.SubagentWakeStateSettled ||
+		current.State == store.SubagentWakeStateCanceled {
+		return nil
+	}
+	if running {
+		return s.store.MarkWakeDispatched(ctx, wake.WakeMessageID)
 	}
 	// If the daemon died before the turn completed, return the rows to pending for the next resume.
 	return s.settleWake(ctx, wake.ParentSessionID, wake.WakeMessageID, !completed)

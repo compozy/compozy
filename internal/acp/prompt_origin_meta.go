@@ -127,15 +127,7 @@ func (m PromptOriginMeta) Validate() error {
 		return nil
 	}
 	if m.IsExtension() {
-		if !extensionPromptProvenance.MatchString(m.Provenance) || m.Hop < 0 || m.Hop > MaxSessionMessageHops ||
-			(m.InvocationSessionID != "" && m.Hop == 0) || (m.AfterTurnOnly && m.InvocationSessionID == "") ||
-			m != (PromptOriginMeta{
-				Kind: PromptOriginKindExtension, Provenance: m.Provenance,
-				InvocationSessionID: m.InvocationSessionID, Hop: m.Hop, AfterTurnOnly: m.AfterTurnOnly,
-			}) {
-			return invalidPromptMetadata("acp: extension prompt provenance is invalid")
-		}
-		return nil
+		return m.validateExtension()
 	}
 	if m.InvocationSessionID != "" {
 		return invalidPromptMetadata("acp: only extension notices have an invocation session")
@@ -156,6 +148,19 @@ func (m PromptOriginMeta) Validate() error {
 		return invalidPromptMetadata("acp: session prompt origin hop must be between 1 and 8")
 	}
 	return ValidatePromptOriginInReplyTo(m.InReplyTo)
+}
+
+func (m PromptOriginMeta) validateExtension() error {
+	allowed := PromptOriginMeta{
+		Kind: PromptOriginKindExtension, Provenance: m.Provenance,
+		InvocationSessionID: m.InvocationSessionID, Hop: m.Hop, AfterTurnOnly: m.AfterTurnOnly,
+	}
+	if !extensionPromptProvenance.MatchString(m.Provenance) || m.Hop < 0 || m.Hop > MaxSessionMessageHops ||
+		(m.InvocationSessionID != "" && m.Hop == 0) || (m.AfterTurnOnly && m.InvocationSessionID == "") ||
+		m != allowed {
+		return invalidPromptMetadata("acp: extension prompt provenance is invalid")
+	}
+	return nil
 }
 
 // ValidatePromptOriginInReplyTo accepts an empty value or one bounded message id without whitespace.

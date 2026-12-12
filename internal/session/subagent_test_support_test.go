@@ -505,6 +505,7 @@ type subagentTestRuntime struct {
 	publishParent                   func(context.Context, string)
 	wakeInputs                      map[string]store.SessionInputQueueEntry
 	parentAtWakeInput               *subagentSnapshot
+	afterSnapshot                   func(subagentSnapshot)
 	wakeTurnErr                     error
 	errorResume                     error
 	mu                              sync.Mutex
@@ -533,10 +534,14 @@ var _ subagentRuntime = (*subagentTestRuntime)(nil)
 
 func (r *subagentTestRuntime) Snapshot(_ context.Context, id string) (subagentSnapshot, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	snap, ok := r.snapshots[id]
+	after := r.afterSnapshot
+	r.mu.Unlock()
 	if !ok {
 		return snap, ErrSessionNotFound
+	}
+	if after != nil {
+		after(snap)
 	}
 	return snap, nil
 }

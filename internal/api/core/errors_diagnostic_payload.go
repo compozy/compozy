@@ -157,7 +157,7 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 		validation.Code == "shell_config_invalid" {
 		payload.Code = validation.Code
 	}
-	switch {
+	switch queueCode := sessionQueueErrorCode(err); {
 	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
 		payload.Code = sessionNotFoundCode
 	case errors.Is(err, workspace.ErrWorkspaceReserved), errors.Is(err, session.ErrWorkspaceSelectionReserved):
@@ -185,12 +185,8 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	case errors.Is(err, store.ErrSessionPromptIdempotencyConflict),
 		errors.Is(err, store.ErrSessionPromptMessageConflict), errors.Is(err, store.ErrSessionInputMutationConflict):
 		payload.Code = "send_conflict"
-	case errors.Is(err, store.ErrSessionInputQueueFull):
-		payload.Code = "queue_full"
-	case errors.Is(err, store.ErrSessionInputQueueChanged):
-		payload.Code = "queue_changed"
-	case errors.Is(err, store.ErrSessionInputAgentAuthored):
-		payload.Code = "input_agent_authored"
+	case queueCode != "":
+		payload.Code = queueCode
 	case errors.Is(err, session.ErrSessionMessageHopLimit):
 		payload.Code = "message_hop_limit"
 	case errors.Is(err, session.ErrSessionMessageRateLimited):
@@ -201,6 +197,19 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 		payload.Code = "session_not_promptable"
 	default:
 		payload.Code = cmp.Or(subagentActionErrorCode(err), payload.Code)
+	}
+}
+
+func sessionQueueErrorCode(err error) string {
+	switch {
+	case errors.Is(err, store.ErrSessionInputQueueFull):
+		return "queue_full"
+	case errors.Is(err, store.ErrSessionInputQueueChanged):
+		return "queue_changed"
+	case errors.Is(err, store.ErrSessionInputAgentAuthored):
+		return "input_agent_authored"
+	default:
+		return ""
 	}
 }
 

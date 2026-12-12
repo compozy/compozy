@@ -3953,6 +3953,67 @@ func TestSubagentRecoveryIsolation(t *testing.T) {
 			t.Fatalf("settled delivery = %+v, queues = %v", db.rows[row.ID], r.queues)
 		}
 	})
+	t.Run("Should honor settlement during the parent snapshot without reopening the wake", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		if err := s.OnWakeDispatched(t.Context(), "parent", wake.WakeMessageID); err != nil {
+			t.Fatal(err)
+		}
+		parent := r.snapshots["parent"]
+		parent.TurnID = "wake-turn"
+		r.parentAtWakeInput = &parent
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: parent.TurnID},
+		}
+		r.afterSnapshot = func(snap subagentSnapshot) {
+			if snap.TurnID != parent.TurnID {
+				return
+			}
+			done := make(chan error, 1)
+			go func() {
+				done <- s.OnWakeTurnSettled(t.Context(), "parent", wake.WakeMessageID, false)
+			}()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("parent settlement blocked during wake snapshot")
+			}
+		}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateSettled ||
+			db.rows[row.ID].Delivery != store.SubagentDeliveryDelivered || len(r.queues) != 1 {
+			t.Fatalf("settlement was lost: %+v, %+v", db.wakes, db.rows[row.ID])
+		}
+	})
+	t.Run("Should settle an inactive turn even while its ID is still visible", func(t *testing.T) {
+		t.Parallel()
+		s, db, r := newSubagentTestService(t)
+		row := requireSubagent(t, s, subagentTestRequest())
+		settleTestChild(t, s, r, &row)
+		wake := db.wakes[*db.rows[row.ID].WakeMessageID]
+		parent := r.snapshots["parent"]
+		parent.Active = false
+		r.snapshots["parent"] = parent
+		r.wakeInputs = map[string]store.SessionInputQueueEntry{
+			wake.InputEntryID: {Status: store.SessionInputQueueStatusSent, TurnID: parent.TurnID},
+		}
+		r.completedWakeTurns = map[string]bool{parent.TurnID: true}
+		if err := s.recoverWake(t.Context(), wake); err != nil {
+			t.Fatal(err)
+		}
+		if db.wakes[wake.WakeMessageID].State != store.SubagentWakeStateSettled ||
+			db.rows[row.ID].Delivery != store.SubagentDeliveryDelivered || len(r.queues) != 1 {
+			t.Fatalf("inactive wake was stranded: %+v, %+v", db.wakes, db.rows[row.ID])
+		}
+	})
 	t.Run("Should preserve the claimed wake and the cause when turn lookup fails", func(t *testing.T) {
 		t.Parallel()
 		s, db, r := newSubagentTestService(t)
