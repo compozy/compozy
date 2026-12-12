@@ -96,6 +96,12 @@ function visibleGraphRect({ width, height, transform: [x, y, zoom] }: ViewportSt
   return { x: -x / zoom, y: -y / zoom, width: width / zoom, height: height / zoom };
 }
 
+function containsNodeCenter(view: Rect, bounds: Rect): boolean {
+  const x = bounds.x + bounds.width / 2;
+  const y = bounds.y + bounds.height / 2;
+  return x >= view.x && x < view.x + view.width && y >= view.y && y < view.y + view.height;
+}
+
 export function LoopEditorCanvas({
   nodes,
   edges,
@@ -155,11 +161,19 @@ export function LoopEditorCanvas({
     if (next.paneDragging) return;
     if (next.width >= previous.width && next.height >= previous.height) return;
     if (!previous.width || !previous.height || !next.width || !next.height) return;
-    if (getIntersectingNodes(visibleGraphRect(next)).some(node => !node.hidden)) return;
+    const view = visibleGraphRect(next);
+    const remaining = getIntersectingNodes(view).filter(node => !node.hidden);
+    // Preserve partial pans unless the resize completely displaced the selection
+    // and left only the edges of other nodes in view.
+    if (remaining.length > 0) {
+      if (!selectedNodeId || remaining.some(node => node.id === selectedNodeId)) return;
+      if (remaining.some(node => containsNodeCenter(view, getNodesBounds([node.id])))) return;
+    }
 
-    // A blank viewport may be intentional. Only recover a node that the resize displaced.
+    // Never pull an offscreen selection back from a deliberate pan.
     const visible = getIntersectingNodes(visibleGraphRect(previous)).filter(node => !node.hidden);
-    const anchor = visible.find(node => node.id === selectedNodeId) ?? visible[0];
+    const selected = visible.find(node => node.id === selectedNodeId);
+    const anchor = selected ?? (remaining.length === 0 ? visible[0] : undefined);
     if (!anchor) return;
     const bounds = getNodesBounds([anchor.id]);
     void setCenter(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, {

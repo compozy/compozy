@@ -57,6 +57,27 @@ function renderCanvas(canvas: ReactElement) {
   return render(canvas, { wrapper: ReactFlowProvider });
 }
 
+function renderViewport(nodes: EditorNode[], selectedNodeId: string | null) {
+  return renderHook(() => useReactFlowStoreApi().viewportStore, {
+    wrapper: ({ children }) => (
+      <ReactFlowProvider initialNodes={nodes} initialWidth={1100} initialHeight={600}>
+        {children}
+        <LoopEditorCanvas
+          edges={[]}
+          nodes={nodes}
+          onConnect={noop}
+          onEdgesChange={noop}
+          onNodesChange={noop}
+          onSelectNode={noop}
+          readOnly={false}
+          revealSeq={0}
+          selectedNodeId={selectedNodeId}
+        />
+      </ReactFlowProvider>
+    ),
+  });
+}
+
 describe("LoopEditorCanvas reveal", () => {
   beforeEach(() => {
     setCenter.mockClear();
@@ -123,24 +144,7 @@ describe("LoopEditorCanvas reveal", () => {
         measured: { width: 188, height: 96 },
       },
     ];
-    const { result, unmount } = renderHook(() => useReactFlowStoreApi().viewportStore, {
-      wrapper: ({ children }) => (
-        <ReactFlowProvider initialNodes={nodes} initialWidth={1100} initialHeight={600}>
-          {children}
-          <LoopEditorCanvas
-            edges={[]}
-            nodes={nodes}
-            onConnect={noop}
-            onEdgesChange={noop}
-            onNodesChange={noop}
-            onSelectNode={noop}
-            readOnly={false}
-            revealSeq={0}
-            selectedNodeId={null}
-          />
-        </ReactFlowProvider>
-      ),
-    });
+    const { result, unmount } = renderViewport(nodes, null);
     const viewport = result.current;
     // A deliberate pan to blank space must survive a resize.
     act(() => viewport.setState({ transform: [1200, -50, 0.75] }));
@@ -164,6 +168,38 @@ describe("LoopEditorCanvas reveal", () => {
     viewport.setState({ height: 600 });
     viewport.setState({ width: 360 });
     expect(setCenter).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should recover a displaced selection when only an edge of another node survives", () => {
+    const nodes = [
+      {
+        ...editorNode("backlog"),
+        position: { x: 40, y: 1060 },
+        measured: { width: 188, height: 96 },
+      },
+      {
+        ...editorNode("review"),
+        position: { x: 1800, y: 280 },
+        measured: { width: 188, height: 96 },
+      },
+    ];
+    const { result } = renderViewport(nodes, "review");
+    const viewport = result.current;
+    act(() => viewport.setState({ transform: [0, 0, 0.4] }));
+    // Backlog's center remains visible, so losing review alone preserves the pan.
+    act(() => viewport.setState({ width: 640 }));
+    expect(setCenter).not.toHaveBeenCalled();
+    // Shrinking again with review already offscreen must not recall it.
+    act(() => viewport.setState({ height: 440 }));
+    expect(setCenter).not.toHaveBeenCalled();
+
+    act(() => viewport.setState({ width: 1100 }));
+    // The selected node begins at x=720. Preserve it even when partially visible.
+    act(() => viewport.setState({ width: 740 }));
+    expect(setCenter).not.toHaveBeenCalled();
+    // Only the top 16px of backlog now intersect the viewport.
+    act(() => viewport.setState({ width: 640 }));
+    expect(setCenter).toHaveBeenCalledExactlyOnceWith(1894, 328, { zoom: 0.4 });
   });
 
   it("Should open quick-add from a captured double-click on the empty pane", () => {
