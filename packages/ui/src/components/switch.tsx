@@ -23,7 +23,7 @@ function Switch({
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="pointer-events-none block rounded-full bg-knob shadow-card ring-0 data-checked:bg-primary-foreground transition-transform duration-base ease-out motion-safe:group-active/switch:not-data-disabled:not-data-readonly:scale-x-110 data-checked:origin-right data-unchecked:origin-left group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 data-checked:translate-x-[calc(100%-var(--space-switch-thumb-inset))] data-unchecked:translate-x-0"
+        className="pointer-events-none block rounded-full bg-knob shadow-card ring-0 data-checked:bg-primary-foreground transition-transform duration-base ease-out motion-safe:[html:not([data-reduce-motion=true])_&]:group-active/switch:not-data-disabled:not-data-readonly:scale-x-110 data-checked:origin-right data-unchecked:origin-left group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 data-checked:translate-x-[calc(100%-var(--space-switch-thumb-inset))] data-unchecked:translate-x-0"
       />
     </SwitchPrimitive.Root>
   );

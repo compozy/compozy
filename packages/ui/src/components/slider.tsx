@@ -98,7 +98,7 @@ function Slider<Value extends number | readonly number[] = number>({
                 "relative block size-3 shrink-0 rounded-pill border border-line-strong bg-canvas",
                 "transition-[scale] duration-fast ease-out select-none after:absolute after:-inset-2",
                 "has-[input:focus-visible]:shadow-focus-ring",
-                "data-disabled:pointer-events-none hover:border-indicator motion-safe:hover:scale-110 motion-safe:data-dragging:focus-within:scale-125"
+                "data-disabled:pointer-events-none hover:border-indicator motion-safe:[html:not([data-reduce-motion=true])_&]:hover:scale-110 motion-safe:[html:not([data-reduce-motion=true])_&]:data-dragging:focus-within:scale-125"
               )}
               data-slot="slider-thumb"
               getAriaLabel={resolvedGetAriaLabel}

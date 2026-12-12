@@ -22,7 +22,7 @@ const PRESSED_BRAND_INK =
 // 30 / 13 / 16 · lg 34 and cta 36 / 13.5 / 16. An explicit `size-*` on the
 // glyph wins over the size default.
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-pill border border-transparent bg-clip-padding font-sans font-medium whitespace-nowrap transition-[color,background-color,border-color,opacity,translate] duration-fast ease-out outline-none select-none focus-visible:outline-none focus-visible:shadow-focus-ring motion-safe:active:not-disabled:not-aria-disabled:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-pill border border-transparent bg-clip-padding font-sans font-medium whitespace-nowrap transition-[color,background-color,border-color,opacity,translate] duration-fast ease-out outline-none select-none focus-visible:outline-none focus-visible:shadow-focus-ring motion-safe:[html:not([data-reduce-motion=true])_&]:active:not-disabled:not-aria-disabled:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
