@@ -1471,6 +1471,34 @@ func TestSessionTailReadContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should select pipe lines after filtering and before grep and byte limits", func(t *testing.T) {
+		t.Parallel()
+		const secret = "terminal-pipe-range-credential"
+		t.Cleanup(redact.RegisterDynamicSecret(secret))
+		s := &session{ring: NewRing(8192), info: Info{Mode: ModePipe}}
+		s.ring.Append([]byte("first\n\nmid\x1b]7;private\nhidden\a€\n" + secret + "\n"))
+		s.ring.AppendRedactedInput(4)
+		_, seq := s.ring.Append([]byte("\nlast\n"))
+		check := func(options ReadOptions, want string, truncated bool) {
+			t.Helper()
+			result, err := s.readLines(t.Context(), options)
+			if err != nil || result.Content != want || result.Seq != seq ||
+				result.Truncated != truncated || !result.Untrusted {
+				t.Fatalf("readLines(%+v) = %+v, %v, want %q (truncated %v)", options, result, err, want, truncated)
+			}
+		}
+		check(ReadOptions{FromLine: -1, ToLine: 2}, "first\n", false)
+		check(ReadOptions{FromLine: 1, ToLine: 3}, "\nmid€", false)
+		check(ReadOptions{FromLine: 2, ToLine: 4, Grep: "mid|REDACTED"}, "mid€\n"+redact.Marker, false)
+		check(ReadOptions{ToLine: 3, Grep: "mid", MaxBytes: 2}, "", true)
+		check(ReadOptions{FromLine: 4}, "hidden input · 4 characters\nlast\n", false)
+		check(ReadOptions{FromLine: 5, ToLine: 6}, "last", false)
+		check(ReadOptions{FromLine: 5, ToLine: 80}, "last\n", false)
+		check(ReadOptions{FromLine: 5, ToLine: 4}, "", false)
+		check(ReadOptions{FromLine: 7}, "", false)
+		check(ReadOptions{FromLine: 9, Grep: "mid"}, "0 matches of 1 lines", false)
+	})
+
 	t.Run("Should select rendered PTY lines while preserving raw tail bytes", func(t *testing.T) {
 		t.Parallel()
 		manager, starter, _ := newTestManager(t, DefaultSettings())
@@ -3890,6 +3918,33 @@ func TestCommandClassificationAndOutputShaping(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should retain valid UTF-8 around malformed output without discarding literal replacement runes",
+		func(t *testing.T) {
+			t.Parallel()
+			const prefix = "x\uFFFD"
+			content := []byte(prefix + "\xff" + strings.Repeat("z", 128))
+			shaped, truncated, err := shapeOutput(content, OutputShape{MaxBytes: 64, Strategy: "head_tail"})
+			want := prefix + "\n⟨97 bytes elided⟩\n" + strings.Repeat("z", 32)
+			if err != nil || !truncated || shaped != want {
+				t.Fatalf("shaped = %q (truncated %v), %v, want %q", shaped, truncated, err, want)
+			}
+
+			padding := strings.Repeat("a", MaximumOutputTailBytes)
+			for _, tc := range []struct{ input, want string }{
+				{padding + "\xffbad\x80ok\uFFFD€", "ok\uFFFD€"},
+				{padding + "\xe2\x82", ""},
+				{"€" + padding[2:], padding[2:]},
+				{padding + "z", padding[1:] + "z"},
+			} {
+				tail := BoundedOutputTail([]OutputSegment{{Kind: OutputSegmentBytes, Text: tc.input}})
+				if got := RenderOutputSegments(tail); got != tc.want {
+					t.Fatalf("tail has %d bytes, want %d valid suffix bytes", len(got), len(tc.want))
+				}
+			}
+		},
+	)
+
 	t.Run("Should bound exec capture while preserving the exact head tail and byte count", func(t *testing.T) {
 		t.Parallel()
 		item := &session{captureOutput: true}
@@ -3944,6 +3999,22 @@ func TestSessionTypingGrantAndInputRequestLifecycle(t *testing.T) {
 		RunID:      "run-a",
 		Generation: 1,
 	}
+
+	t.Run("Should count only complete redacted characters in a partial write", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			value           string
+			delivered, want int
+		}{
+			{"a€b", 2, 1},
+			{"a€b", 4, 2},
+			{"\uFFFD\xffbc", 5, 1},
+		} {
+			if got := deliveredRedactedCharacters([]byte(tc.value), tc.delivered, 3); got != tc.want {
+				t.Fatalf("delivered characters for %d bytes = %d, want %d", tc.delivered, got, tc.want)
+			}
+		}
+	})
 
 	t.Run("Should reject input requests when the PTY cannot guarantee echo suppression", func(t *testing.T) {
 		t.Parallel()

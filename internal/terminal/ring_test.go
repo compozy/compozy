@@ -214,11 +214,18 @@ func TestRingReplayContract(t *testing.T) {
 		ring.Append(input)
 		input[0] = 'X'
 		replay := ring.ReplayFrom(0)
-		segments, _ := ring.SnapshotSegments()
+		segments, seq, truncated := ring.SnapshotSegments()
+		if seq != replay.Seq || truncated {
+			t.Fatalf("initial segment cursor = %d, truncated = %v", seq, truncated)
+		}
 		snapshot, _ := ring.Snapshot()
 		snapshot[0] = 'Y'
 		for range 32 {
 			ring.Append([]byte("new output "))
+		}
+		oldest, latest := ring.Bounds()
+		if _, next, trimmed := ring.SnapshotSegments(); oldest == 0 || !trimmed || next != latest {
+			t.Fatalf("trimmed segment cursor = %d, truncated = %v", next, trimmed)
 		}
 		if got := string(replay.Bytes()); got != "first output" {
 			t.Fatalf("saved replay = %q, want first output", got)

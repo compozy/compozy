@@ -91,8 +91,16 @@ func elidedHeadTail(content []byte, maximum int) string {
 }
 
 func trimPartialTrailingRune(content []byte) []byte {
-	for len(content) > 0 && !utf8.Valid(content) {
-		content = content[:len(content)-1]
+	if utf8.Valid(content) {
+		return content
+	}
+	// Stop at the first malformed byte instead of validating a shrinking prefix repeatedly.
+	for start := 0; start < len(content); {
+		r, width := utf8.DecodeRune(content[start:])
+		if r == utf8.RuneError && width == 1 {
+			return content[:start]
+		}
+		start += width
 	}
 	return content
 }

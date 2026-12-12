@@ -66,9 +66,7 @@ func (s *session) readTail(options ReadOptions) (*ReadResult, error) {
 	var seq uint64
 	truncated := false
 	if options.SinceSeq == 0 {
-		segments, seq = s.ring.SnapshotSegments()
-		oldest, _ := s.ring.Bounds()
-		truncated = oldest > 0
+		segments, seq, truncated = s.ring.SnapshotSegments()
 	} else {
 		replay := s.ring.ReplayFrom(options.SinceSeq)
 		preamble, seq, truncated = string(replay.Preamble), replay.Seq, replay.Truncated
@@ -109,42 +107,71 @@ func boundedTail(content string, maxBytes int) string {
 	return strings.Clone(trimPartialLeadingRune(content[len(content)-maxBytes:]))
 }
 
-func (s *session) readLines(ctx context.Context, options ReadOptions) (*ReadResult, error) {
-	data, seq := s.ring.Snapshot()
+func (s *session) lineSnapshot(ctx context.Context) (string, uint64, error) {
 	s.mu.RLock()
 	mode, cols, rows := s.info.Mode, s.cols, s.rows
 	s.mu.RUnlock()
-	if mode == ModePTY {
-		content, err := terminalvt.RenderLines(ctx, data, int(cols), int(rows))
-		if err != nil {
-			return nil, fmt.Errorf("terminal: read rendered lines: %w", err)
-		}
-		data = []byte(content)
+	if mode != ModePTY {
+		segments, seq, _ := s.ring.SnapshotSegments()
+		return RenderOutputSegments(segments), seq, nil
 	}
-	data = modelFacingOutput(data)
-	lines := strings.Split(string(data), "\n")
-	from := max(options.FromLine, 0)
-	to := options.ToLine
-	if to <= 0 || to > len(lines) {
-		to = len(lines)
+	data, seq := s.ring.Snapshot()
+	content, err := terminalvt.RenderLines(ctx, data, int(cols), int(rows))
+	if err != nil {
+		return "", 0, fmt.Errorf("terminal: read rendered lines: %w", err)
 	}
-	if from > to {
-		from = to
+	return content, seq, nil
+}
+
+func (s *session) readLines(ctx context.Context, options ReadOptions) (*ReadResult, error) {
+	content, seq, err := s.lineSnapshot(ctx)
+	if err != nil {
+		return nil, err
 	}
-	selected := strings.Join(lines[from:to], "\n")
+	// Filtering precedes slicing because a control sequence or secret may span lines.
+	content = modelFacingText(content)
+	selected := outputLineRange(content, options.FromLine, options.ToLine)
 	if options.Grep != "" {
-		matched, err := grepOutput(selected, options.Grep)
+		selected, err = grepOutput(selected, options.Grep)
 		if err != nil {
 			return nil, err
 		}
-		selected = matched
 	}
-	truncated := false
-	if options.MaxBytes > 0 && len(selected) > options.MaxBytes {
+	truncated := options.MaxBytes > 0 && len(selected) > options.MaxBytes
+	if truncated {
 		selected = boundedTail(selected, options.MaxBytes)
-		truncated = true
+	} else if options.Grep == "" && len(selected) < len(content) {
+		// A short result must not pin the whole scrollback.
+		selected = strings.Clone(selected)
 	}
 	return &ReadResult{Content: selected, Seq: seq, Truncated: truncated, Untrusted: true}, nil
+}
+
+// A nonpositive end includes the final (possibly empty) line in this half-open range.
+func outputLineRange(text string, from, to int) string {
+	from = max(0, from)
+	if to > 0 && from >= to {
+		return ""
+	}
+	for range from {
+		_, rest, ok := strings.Cut(text, "\n")
+		if !ok {
+			return ""
+		}
+		text = rest
+	}
+	if to <= 0 {
+		return text
+	}
+	offset := 0
+	for range to - from {
+		newline := strings.IndexByte(text[offset:], '\n')
+		if newline < 0 {
+			return text
+		}
+		offset += newline + 1
+	}
+	return text[:offset-1]
 }
 
 func (s *session) runtimeRecovered(previous, current Actor) bool {

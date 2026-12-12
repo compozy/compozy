@@ -180,14 +180,15 @@ func (r *Ring) Snapshot() ([]byte, uint64) {
 	return content, r.next
 }
 
-func (r *Ring) SnapshotSegments() ([]OutputSegment, uint64) {
+// SnapshotSegments captures content, its cursor and truncation under the same read lock.
+func (r *Ring) SnapshotSegments() (segments []OutputSegment, seq uint64, truncated bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	segments := make([]OutputSegment, 0, len(r.segments))
+	segments = make([]OutputSegment, 0, len(r.segments))
 	for _, segment := range r.segments {
 		segments = append(segments, segment.output())
 	}
-	return segments, r.next
+	return segments, r.next, r.oldest > 0
 }
 
 func (r *Ring) Bounds() (oldest uint64, next uint64) {

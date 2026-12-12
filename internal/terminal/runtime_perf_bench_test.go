@@ -26,6 +26,32 @@ func BenchmarkRuntimeTerminalReaders(b *testing.B) {
 			}
 		}
 	})
+	b.Run("Lines", func(b *testing.B) {
+		options := ReadOptions{FromLine: 100, ToLine: 110}
+		want := strings.TrimSuffix(strings.Repeat(line, 10), "\n")
+		b.ReportAllocs()
+		b.SetBytes(capacity)
+		for b.Loop() {
+			read, err := s.readLines(b.Context(), options)
+			if err != nil || read.Truncated || read.Seq != capacity || read.Content != want || !read.Untrusted {
+				b.Fatalf("incorrect line range, error = %v", err)
+			}
+		}
+	})
+	b.Run("MalformedTail", func(b *testing.B) {
+		const suffix = "error \uFFFD"
+		input := []OutputSegment{{
+			Kind: OutputSegmentBytes, Text: strings.Repeat("x", MaximumOutputTailBytes) + "\xff" + suffix,
+		}}
+		b.ReportAllocs()
+		b.SetBytes(MaximumOutputTailBytes)
+		for b.Loop() {
+			tail := BoundedOutputTail(input)
+			if len(tail) != 1 || tail[0].Text != suffix {
+				b.Fatal("incorrect suffix after a malformed byte")
+			}
+		}
+	})
 	b.Run("Tail", func(b *testing.B) {
 		b.ReportAllocs()
 		b.SetBytes(capacity)
