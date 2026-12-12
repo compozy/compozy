@@ -89,7 +89,6 @@ func (v *swarmPanelView) focusSwarmPanel(ctx context.Context, event sdk.PanelEve
 			return nil
 		}
 		input.selection.node, input.selection.edge, input.selection.ref = "", panelMention{}, seq
-		input.Tab = messagesTab
 		input.messages = panelMessageQuery{first: seq, last: seq + min(49, math.MaxInt64-seq)}
 	default:
 		return nil

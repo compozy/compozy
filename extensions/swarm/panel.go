@@ -35,6 +35,10 @@ type panelReadInput struct {
 // The empty SwarmID follows the latest Swarm, but a view's filters always belong to the displayed one.
 func (in panelReadInput) forSwarm(id string) panelReadInput {
 	if in.selection.swarmID == id {
+		// A capture jump changes tabs only if its Swarm is still current when rendered.
+		if in.selection.ref > 0 {
+			in.Tab = messagesTab
+		}
 		return in
 	}
 	if in.selection.swarmID != "" {
