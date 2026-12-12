@@ -39,9 +39,9 @@ export function AgentTeamRow({
   const alwaysOn = member.kind === "always_on";
   const preload = useIntentPreload(() => actions.onPreload?.(member), Boolean(actions.onPreload));
   return (
-    <ListingRow data-testid={`agent-row-${member.name}`}>
+    <ListingRow className="flex flex-wrap" data-testid={`agent-row-${member.name}`}>
       <ListingRow.Link
-        className="text-left"
+        className="grow basis-64 text-left @max-sm/listing-row:basis-full"
         render={
           <button
             {...preload}
@@ -79,16 +79,18 @@ export function AgentTeamRow({
           </ListingRow.Meta>
         </ListingRow.Main>
       </ListingRow.Link>
-      <ListingRow.Trail className="gap-3 @max-2xl/listing-row:col-span-full @max-2xl/listing-row:justify-end @max-2xl/listing-row:gap-2">
+      <ListingRow.Trail className="ml-auto max-w-full justify-end gap-2 @max-md/listing-row:flex-nowrap @min-2xl/listing-row:gap-3">
         {alwaysOn ? (
           <>
-            <AgentPlaceChips member={member} />
-            <RowPulse member={member} pulseRead={pulseRead} />
+            <div className="flex min-w-20 flex-col items-end gap-0.5 @min-2xl/listing-row:flex-row @min-2xl/listing-row:items-center @min-2xl/listing-row:gap-3">
+              <AgentPlaceChips member={member} />
+              <RowPulse member={member} pulseRead={pulseRead} />
+            </div>
             <AgentAddPlaceButton add={actions.add} member={member} />
           </>
         ) : (
           <>
-            <span className="text-eyebrow text-muted-foreground tabular-nums">
+            <span className="min-w-0 text-right text-eyebrow wrap-anywhere text-muted-foreground tabular-nums">
               {agentUsageLine(member)}
             </span>
             <AgentFleetNewSessionButton
