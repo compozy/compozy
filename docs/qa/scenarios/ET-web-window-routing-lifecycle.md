@@ -34,3 +34,10 @@ fails or returns a not-found page. While it loads, a focus update from another c
 leave the destination intact, even if the previous load finishes. After the error page settles,
 focus another window from the CLI. Its URL must replace the current entry once, and Forward
 must still reach the next entry. Covered by `routing-coordinator.test.ts`. Live walk pending.
+
+For #2255, visit Vault, Terminal and Settings in order. Go Back to Terminal and change its
+workspace binding. Delay the reply after the daemon accepts the change. Remotely focus Settings
+in this browser, use Forward to reach the already focused Settings window, then remotely focus
+Vault in the same browser. Release the terminal reply. The URL must now show Vault without another
+focus event. Back must reach the original Terminal entry and Forward must return to Vault.
+The router suite covers this order. The live walk is pending.

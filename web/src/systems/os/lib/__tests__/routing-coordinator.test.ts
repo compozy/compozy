@@ -1521,7 +1521,15 @@ describe("RoutingCoordinator", () => {
     }
   );
 
-  it.each(["refused", "applied", "Forward before completion", "remote focus change"])(
+  const terminalBindingOutcomes = [
+    "refused",
+    "applied",
+    "Forward before completion",
+    "remote focus change",
+    "focus reported after Forward",
+    "no report after Forward",
+  ] as const;
+  it.each(terminalBindingOutcomes)(
     "Should commit an optimistic terminal binding only after it succeeds (%s)",
     async outcome => {
       const vault = windowFixture("vault", "/vault");
@@ -1555,6 +1563,34 @@ describe("RoutingCoordinator", () => {
         expect(currentKey()).toBe(terminalKey);
         expect(router.history.location.search).toBe("");
         expect(lastPushKey()).toBe(settingsKey);
+
+        if (outcome === "focus reported after Forward" || outcome === "no report after Forward") {
+          // Settings is already focused, so Forward needs no command or completion callback.
+          store.setAuthoritativeFocus(settings.id);
+          coordinator.reportAuthoritativeState();
+          store.openOrFocus.mockClear();
+          await traverse("forward", settingsKey, settings);
+          expect(store.openOrFocus).not.toHaveBeenCalled();
+
+          // A projection alone must not turn the older terminal reply into a new focus report.
+          store.setAuthoritativeFocus(vault.id);
+          if (outcome === "focus reported after Forward") coordinator.reportAuthoritativeState();
+          expect(currentKey()).toBe(settingsKey);
+          reply.resolve(true);
+          await expect(binding).resolves.toBe(true);
+          expect(lastPushKey()).toBe(settingsKey);
+          expect(store.getState().focusedId).toBe(vault.id);
+          if (outcome === "no report after Forward") {
+            expect(currentKey()).toBe(settingsKey);
+            return;
+          }
+          expect(router.history.location.pathname).toBe(vault.route.pathname);
+          const replacement = currentKey();
+          expect(replacement).not.toBe(settingsKey);
+          await traverse("back", terminalKey, terminal);
+          await traverse("forward", replacement, vault);
+          return;
+        }
 
         if (outcome === "Forward before completion")
           await traverse("forward", settingsKey, settings);

@@ -44,13 +44,9 @@ export class RoutingCoordinator {
   private heldRoute: OsWindowRoute | null = null;
   private desktopDefaultViewIntentPending = false;
   private nextUserRetargetToken = 0;
-  /**
-   * Bumped by every navigation the coordinator did not write itself and by every explicit
-   * user navigation or focus choice. A user command still waiting on the daemon compares its
-   * token before writing history or taking focus: a newer intent already owns the URL, and a
-   * late push would drag the operator back to a destination they left (rule 3 coalescing).
-   */
+  // External navigation and explicit focus choices supersede older commands (rule 3).
   private nextUserIntentToken = 0;
+  private deferredReport: { entry: string | null; intent: number } | null = null;
   private readonly activations = new WindowActivations();
   private readonly drawers = new DrawerNavigation();
   /**
@@ -81,13 +77,7 @@ export class RoutingCoordinator {
     });
   }
 
-  /**
-   * Sync-controllers report every matched location here (cause: route-pop).
-   * During hydration the location is held as the final focus intent — on a
-   * workspace switch this is exactly the cross-workspace deep link that must
-   * win over the target workspace's restored focus (US-016.EC-2). `entryKey` is the reported
-   * history entry's own key (`__TSR_key`).
-   */
+  /** During hydration the matched deep link wins over restored focus (US-016.EC-2). */
   reportRouteMatch(route: OsWindowRoute, entryKey: string | null = null): void {
     this.entries.settleTraversal(entryKey);
     // The router echoing the coordinator's own navigation is never intent: authoritative focus
@@ -98,6 +88,7 @@ export class RoutingCoordinator {
       this.reportAuthoritativeState();
       return;
     }
+    this.deferredReport = null;
     if (isDesktopDefaultViewIntent(route)) this.desktopDefaultViewIntentPending = true;
     // The coordinator sets `currentRoute` before its own pushes and replaces, so
     // a report that differs is external intent: a link, back/forward, a deep link.
@@ -163,12 +154,7 @@ export class RoutingCoordinator {
     if (focused) this.replaceRoute(focused.route);
   }
 
-  /**
-   * Daemon/client events report authoritative focus here after their runtime
-   * projection is applied. Remote transitions replace the current entry:
-   * user actions already own pushes, and repeated snapshot/client frames must
-   * not manufacture browser history.
-   */
+  /** Remote focus replaces the current entry. Only user actions push history. */
   reportAuthoritativeState(): void {
     if (this.phase !== "ready" || this.heldRoute || this.entries.awaitingTraversalMatch) return;
     if (this.desktopDefaultViewIntentPending) {
@@ -185,8 +171,11 @@ export class RoutingCoordinator {
       if (!pending.inFlight) this.reconciler.reconcilePending();
       return;
     }
-    // A window activation in flight writes the URL once it settles (`activate`).
-    if (this.activations.settling) return;
+    if (this.activations.settling) {
+      this.deferredReport = { entry: this.entries.currentKey, intent: this.nextUserIntentToken };
+      return;
+    }
+    this.deferredReport = null;
     this.currentRoute = this.canonical.settle(this.manager, this.currentRoute);
     const state = this.manager.getState();
     if (state.client === null) return;
@@ -425,8 +414,19 @@ export class RoutingCoordinator {
       ? await outcome.completion.finally(() => this.activations.finish(start))
       : await outcome.completion;
     if (retargetToken !== this.nextUserRetargetToken) return applied;
-    if (start && (!this.activations.isLive(start) || entry !== this.entries.currentKey))
+    if (start && !this.activations.isLive(start)) return applied;
+    if (start && entry !== this.entries.currentKey) {
+      // An already-focused traversal sends no command to replay a later focus report.
+      const report = this.deferredReport;
+      if (
+        !this.activations.settling &&
+        report?.intent === this.nextUserIntentToken &&
+        this.entries.isCurrent(report.entry)
+      ) {
+        this.reportAuthoritativeState();
+      }
       return applied;
+    }
     const current = intent === this.nextUserIntentToken && !this.heldRoute;
     if (applied && (!start || (current && this.manager.getState().focusedId === windowId))) {
       this.pushRoute(target.route);
