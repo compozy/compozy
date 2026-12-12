@@ -150,9 +150,9 @@ function CurrentTabBlocks({
 }
 
 /**
- * The panel body: the tab on screen, then the tree's root blocks. A tab whose list sets the
- * `roster` hint draws its lists as a roster with list and grid views; the extension name never
- * selects a presentation (ADR-001 decision 5, ADR-006). Pure, so stories draw a fixture tree.
+ * The block registry and the list's `roster` hint select renderers for every extension
+ * (ADR-001 decision 5, ADR-006). The host separately gates local member inspection and
+ * run-scoped events on the Swarm panel ID. Stories can render this body from a fixture tree.
  */
 export function PanelHostBody({
   tree,

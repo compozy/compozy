@@ -18,6 +18,7 @@ interface InspectorProps {
   scope: PanelScope;
   swarmId: string | undefined;
   onBack: () => void;
+  onViewMembers?: () => void;
   onOpenFull?: (id: string) => void;
 }
 
@@ -104,7 +105,14 @@ function InspectedMember({
   );
 }
 
-export function MemberInspector({ cell, swarmId, scope, onBack, onOpenFull }: InspectorProps) {
+export function MemberInspector({
+  cell,
+  swarmId,
+  scope,
+  onBack,
+  onViewMembers,
+  onOpenFull,
+}: InspectorProps) {
   const back = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     back.current?.focus({ preventScroll: true });
@@ -134,6 +142,16 @@ export function MemberInspector({ cell, swarmId, scope, onBack, onOpenFull }: In
     >
       {cell ? (
         <InspectedMember cell={cell} swarmId={swarmId} scope={scope} onOpenFull={onOpenFull} />
+      ) : onViewMembers ? (
+        <Button
+          className="self-start"
+          onClick={onViewMembers}
+          size="sm"
+          type="button"
+          variant="quiet"
+        >
+          View members
+        </Button>
       ) : (
         <UnavailableMember />
       )}

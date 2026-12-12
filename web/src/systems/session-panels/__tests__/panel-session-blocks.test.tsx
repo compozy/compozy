@@ -685,6 +685,10 @@ describe("Swarm member inspection", () => {
     };
   }
   const members = roster(row);
+  const reducedMembers: PanelTab = {
+    ...members,
+    blocks: [{ type: "text", id: "swarm-size-limit-members", text: "Panel size limit" }],
+  };
   const scope = { workspaceId: WORKSPACE, sessionId: "sess-lead", profile: "default" };
 
   function mountInspector(children: ReactNode, initial: PanelTab = members, swarmId = "run-1") {
@@ -695,11 +699,15 @@ describe("Swarm member inspection", () => {
     const escape = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const jump = vi.fn();
+    const showMembers = vi.fn();
     const blockHost = {
       ...host(),
       sendEvent,
       trySendEvent,
-      onTabLink: (id: string) => (id === "messages" ? jump : undefined),
+      onTabLink: (id: string) => {
+        if (id === "members") return showMembers;
+        return id === "messages" ? jump : undefined;
+      },
     };
     const view = (tabs: PanelTab[], viewSession: string | undefined, currentSwarm = swarmId) => (
       <QueryClientProvider client={client}>
@@ -726,6 +734,7 @@ describe("Swarm member inspection", () => {
     const result = render(view([initial], "view-1"));
     return {
       panel: within(result.container),
+      showMembers,
       sendEvent,
       trySendEvent,
       jump,
@@ -1261,6 +1270,34 @@ describe("Swarm member inspection", () => {
     expect(screen.queryByText("new-swarm")).toBeNull();
     expect(screen.queryByRole("region", { name: "Recent activity" })).toBeNull();
     expect(io.transcript).not.toHaveBeenCalled();
+  });
+
+  it("Should prioritize a reduced Members tab without reading or opening an unbound session", async () => {
+    const user = userEvent.setup();
+    const { showMembers, trySendEvent, update } = mountInspector(sessionLink(), reducedMembers);
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(showMembers).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+    update(members);
+    expect(trySendEvent).not.toHaveBeenCalled();
+    expect(io.verify).not.toHaveBeenCalled();
+    expect(io.transcript).not.toHaveBeenCalled();
+    expect(openSession).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeVisible();
+  });
+
+  it("Should offer a local return to Members if the roster exceeds the budget during inspection", async () => {
+    const user = userEvent.setup();
+    const { showMembers, update } = mountInspector(sessionLink());
+    await user.click(screen.getByRole("button", { name: "Open api" }));
+    expect(await screen.findByText("Review the trace")).toBeVisible();
+    update(reducedMembers);
+    expect(screen.queryByText("Review the trace")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "View members" }));
+    expect(showMembers).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+    expect(openSession).not.toHaveBeenCalled();
   });
 
   it("Should drop member content immediately when a live frame removes that binding", async () => {
