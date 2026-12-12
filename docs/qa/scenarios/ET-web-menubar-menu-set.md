@@ -91,3 +91,8 @@ Move across to Window and check unavailable commands on an empty desktop. Their 
    and tab to the final control without moving the document or losing the warning. On macOS
    keep the traffic lights clear and verify the empty bar still drags the window.
 5. Return to normal width and verify the full menu set, inline progress and desktop drop targets.
+6. At 640 and 1024 CSS pixels, select the fourth desktop with an update available. Pair
+   `compozy` with `feature/customer-support-workflows`. Check that the full project name
+   stays visible and the worktree truncates first. Repeat with two long names and verify
+   both remain identifiable. At 320 and 390 px, check that the names stack inside the focus
+   outline. The trigger's accessible name must include both full names at every width.

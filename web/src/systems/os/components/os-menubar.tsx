@@ -190,7 +190,12 @@ function WorkspaceChip({ workspace }: { workspace: OsMenuBarProps["workspace"] }
   return (
     <>
       <span className="flex min-w-0 items-center gap-2.25 @max-[40rem]/bar:flex-col @max-[40rem]/bar:items-start @max-[40rem]/bar:gap-0.5">
-        <span className="max-w-full truncate text-item-title font-medium text-fg @max-[40rem]/bar:leading-none">
+        <span
+          className={cn(
+            "max-w-full truncate text-item-title font-medium text-fg @max-[40rem]/bar:leading-none",
+            workspace.worktree && "@min-[40rem]/bar:max-w-3/5 @min-[40rem]/bar:shrink-0"
+          )}
+        >
           {workspace.name}
         </span>
         {workspace.worktree ? (
