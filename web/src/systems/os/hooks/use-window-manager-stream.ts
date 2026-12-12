@@ -233,19 +233,29 @@ export function useWindowManagerStream({
       publishSnapshot(snapshot);
     };
 
-    let resync: AbortController | null = null;
+    let resync: {
+      controller: AbortController;
+      cachedRevision: LayoutRevision;
+      announced: LayoutRevision;
+    } | null = null;
+    const cancelResync = () => {
+      resync?.controller.abort();
+      resync = null;
+    };
     /** The daemon announced a revision behind the cache: re-read and accept its truth. */
-    const resyncSnapshot = () => {
+    const resyncSnapshot = (cachedRevision: LayoutRevision) => {
       if (resync !== null) return;
-      const request = new AbortController();
+      const request = { controller: new AbortController(), cachedRevision, announced: -1 };
       resync = request;
-      void fetchWindowManagerSnapshot(workspaceId, profileId, request.signal)
+      void fetchWindowManagerSnapshot(workspaceId, profileId, request.controller.signal)
         .then(snapshot => {
-          if (request.signal.aborted) return;
+          if (request.controller.signal.aborted) return;
           applySnapshot(snapshot, true);
+          // After a restart, even an event below the old cache can be newer than this read.
+          if (request.announced > snapshot.revision) eventRefresh.refresh(request.announced);
         })
         .catch(cause => {
-          if (request.signal.aborted) return;
+          if (request.controller.signal.aborted) return;
           recoverStream(
             cause instanceof Error ? cause : new Error("Unable to re-read the window layout.")
           );
@@ -306,7 +316,7 @@ export function useWindowManagerStream({
       if (stopped) return;
       publishError(cause);
       eventRefresh.stop();
-      resync?.abort();
+      cancelResync();
       const attempt = recoveryAttemptRef.current;
       recoveryAttemptRef.current = attempt + 1;
       liveness.restart(windowManagerReconnectDelay(attempt));
@@ -366,8 +376,7 @@ export function useWindowManagerStream({
         }
         if (frame.type === "snapshot") {
           // The stream fence supersedes any older heartbeat reread, even at a lower revision.
-          resync?.abort();
-          resync = null;
+          cancelResync();
           receivedSnapshot = true;
           lifecycleStore.trigger.snapshotObserved({ revision: frame.snapshot.revision });
           applySnapshot(frame.snapshot, true);
@@ -380,10 +389,15 @@ export function useWindowManagerStream({
           applyClient(frame.client);
           return;
         }
+        if (resync !== null) {
+          // A newer event already proves the old heartbeat read cannot be the latest fence.
+          if (frame.revision > resync.cachedRevision) cancelResync();
+          else resync.announced = Math.max(resync.announced, frame.revision);
+        }
         if (frame.type === "heartbeat") {
           const cachedRevision = currentTopologyRevision();
           if (frame.revision > cachedRevision) eventRefresh.refresh(frame.revision);
-          else if (frame.revision < cachedRevision) resyncSnapshot();
+          else if (frame.revision < cachedRevision) resyncSnapshot(cachedRevision);
           return;
         }
         lifecycleStore.trigger.topologyObserved({ revision: frame.revision });
@@ -417,7 +431,7 @@ export function useWindowManagerStream({
       }
       eventRefresh.stop();
       refreshController.abort();
-      resync?.abort();
+      cancelResync();
       socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
       socket.close();
       if (receivedSnapshot) publishStatus("disconnected");

@@ -6,7 +6,7 @@ persona: Bruno
 journey:
 expected: Clicking a board card opens that session in a drawer beside the live board (#1052) instead of switching the window to List. The drawer is the full session view — transcript, composer, runtime selector, Goal controls, subagents, terminal blocks, approvals and clarifications — headed by the session's own head (state mark, title, PR/status chips, Stop, context toggle) plus Previous session, Next session, Open full session, the session's … menu and Close; no sessions rail and no List | Kanban switch inside it. The board keeps its own head ("Sessions", Group by, Sort by, New session), stays live and highlights the open card (aria-current). Another card swaps the drawer; composer drafts stay per session and the card shows "Draft". Previous/Next and Ctrl+Shift+↑/↓ (the session-cycle shortcuts, also when remapped) walk the cards in board order outside text entry. Escape, Close and a click on the empty board close it — the click never while the composer holds unsent input, never at the end of a drag — and focus returns to the card even after it moved column. The window route carries `drawer=open`: Back reopens a closed drawer, Forward/Back walk opened sessions, a reload and a window restore keep it open. The left edge resizes by drag and by ←/→/Home/End; the width persists per window and seeds new windows. A window narrower than 960 px shows the drawer edge to edge. A child session's head starts with its parent's title, which opens the parent in the drawer. Archive or delete of the open session (drawer … or card menu) closes the drawer and focuses the next card in its column. "Open full session" and the List switch show the session in List and drop `drawer=open`. A card whose session another window already shows brings that window forward in List. Streaming in the drawer does not reread the board's catalogs per transcript burst.
 entry_points: web session window Kanban view (sessions-board, session-board-drawer-head, session-board-drawer-controls); window route `/agents/<agent>/sessions/<id>?drawer=open`; localStorage compozy:session:sidebar:v1 (`byScope.<window>.drawerWidth`); shortcuts `session.cycle.next` / `session.cycle.previous`
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -35,6 +35,10 @@ parent with a running child, open a session window and switch it to Kanban (1600
    The current card and URL stay put. Back and Forward must each take one step without a duplicate.
    Then delay a successful close on a wide board and select the same card before confirmation.
    The drawer ends up open on that session. A repeated press adds no duplicate history entry.
+   Enable focus follows pointer. Open a card and move the pointer out of the focused pane and
+   back into it before confirmation, without entering another pane. Once the drawer opens,
+   Back closes it in one step and Forward reopens it. Repeat with a real focus change or Back
+   while confirmation is pending. A late response must preserve the newer navigation.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.

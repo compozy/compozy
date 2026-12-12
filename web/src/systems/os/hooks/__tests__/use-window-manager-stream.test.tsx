@@ -1314,45 +1314,78 @@ describe("useWindowManagerStream", () => {
     });
   });
 
-  it("Should re-read and accept the daemon's truth when a heartbeat falls behind the cache", async () => {
-    vi.useFakeTimers();
-    const queryClient = new QueryClient();
-    const { factory, sockets } = createSocketFactory();
-    vi.mocked(fetchWindowManagerSnapshot).mockResolvedValue(snapshot(2));
-    renderHook(
-      () =>
-        useWindowManagerStream({
-          workspaceId: "workspace:test",
-          profileId: "marketing",
-          clientId: "client:web",
-          registrationEpoch: 0,
-          currentClient: client(1),
-          enabled: true,
-          afterRevision: 0,
-          socketFactory: factory,
-          onStatusChange: vi.fn(),
-          onSnapshot: vi.fn(),
-          onClient: vi.fn(),
-          onClientInvalidated: vi.fn(),
-          onError: vi.fn(),
-        }),
-      { wrapper: wrapper(queryClient) }
-    );
-    act(() => sockets[0]?.open());
-    act(() => sockets[0]?.message(rawSnapshotFrame(5)));
+  it.each(["restart", "resync first", "refresh first", "event after restart"])(
+    "Should honor a lower heartbeat fence without losing a later layout event (%s)",
+    async scenario => {
+      vi.useFakeTimers();
+      const queryClient = new QueryClient();
+      const key = windowManagerKeys.snapshot("workspace:test", "marketing");
+      const { factory, sockets } = createSocketFactory();
+      const resync = deferred<WindowManagerSnapshot>();
+      const refresh = deferred<WindowManagerSnapshot>();
+      const read = vi.mocked(fetchWindowManagerSnapshot).mockReturnValueOnce(resync.promise);
+      const onSnapshot = vi.fn();
+      const stream = renderHook(
+        () =>
+          useWindowManagerStream({
+            workspaceId: "workspace:test",
+            profileId: "marketing",
+            clientId: "client:web",
+            registrationEpoch: 0,
+            currentClient: client(1),
+            enabled: true,
+            afterRevision: 0,
+            socketFactory: factory,
+            onStatusChange: vi.fn(),
+            onSnapshot,
+            onClient: vi.fn(),
+            onClientInvalidated: vi.fn(),
+            onError: vi.fn(),
+          }),
+        { wrapper: wrapper(queryClient) }
+      );
+      try {
+        act(() => sockets[0]?.open());
+        act(() => sockets[0]?.message(rawSnapshotFrame(5)));
+        const restarted = scenario === "restart" || scenario === "event after restart";
+        act(() =>
+          sockets[0]?.message({
+            type: "heartbeat",
+            workspace_id: "workspace:test",
+            revision: restarted ? 2 : 4,
+          })
+        );
+        expect(read).toHaveBeenCalledOnce();
+        if (scenario === "restart") {
+          await act(async () => resync.resolve(snapshot(2)));
+          expect(queryClient.getQueryData(key)).toMatchObject({ revision: 2 });
+          expect(read).toHaveBeenCalledOnce();
+          return;
+        }
 
-    act(() =>
-      sockets[0]?.message({ type: "heartbeat", workspace_id: "workspace:test", revision: 2 })
-    );
-    await act(() => vi.advanceTimersByTimeAsync(0));
-
-    expect(fetchWindowManagerSnapshot).toHaveBeenCalledOnce();
-    expect(
-      queryClient.getQueryData<WindowManagerSnapshot>(
-        windowManagerKeys.snapshot("workspace:test", "marketing")
-      )?.revision
-    ).toBe(2);
-  });
+        const revision = restarted ? 3 : 6;
+        read.mockReturnValueOnce(refresh.promise);
+        const event = rawEventFrame(revision);
+        event.event.actor.id = "client:peer";
+        act(() => sockets[0]?.message(event));
+        if (scenario === "refresh first") {
+          await act(async () => refresh.resolve(snapshot(revision)));
+          expect(queryClient.getQueryData(key)).toMatchObject({ revision });
+        }
+        await act(async () => resync.resolve(snapshot(restarted ? 2 : 5)));
+        expect(read).toHaveBeenCalledTimes(2);
+        if (scenario !== "refresh first") {
+          await act(async () => refresh.resolve(snapshot(revision)));
+        }
+        expect(queryClient.getQueryData(key)).toMatchObject({ revision });
+        expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ revision }));
+      } finally {
+        stream.unmount();
+        read.mockReset();
+        queryClient.clear();
+      }
+    }
+  );
 
   it("Should reconnect after a frame handler throws while heartbeats repeat the cached revision [#1543]", async () => {
     vi.useFakeTimers();
