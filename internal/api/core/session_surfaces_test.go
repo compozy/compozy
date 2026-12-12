@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/compozy/compozy/internal/api/contract"
@@ -24,12 +25,19 @@ import (
 // the shared session manager stub.
 type surfaceSessionManager struct {
 	*testutil.StubSessionManager
+	cleared []clearedSurface
+}
+
+type clearedSurface struct {
+	surfaceID string
+	revision  int
 }
 
 func (m *surfaceSessionManager) ClearSurface(_ context.Context, _ string, surfaceID string, revision int) error {
 	if surfaceID != "booking" || revision != 2 {
 		return a2ui.Errorf(a2ui.ReasonStaleRevision, "/expected_revision", "stale")
 	}
+	m.cleared = append(m.cleared, clearedSurface{surfaceID: surfaceID, revision: revision})
 	return nil
 }
 
@@ -42,11 +50,24 @@ func (m *surfaceSessionManager) InspectSurfaces(
 	}, nil
 }
 
+// newSurfaceFixture builds the shared surface routes over a manager that carries the
+// surface capabilities. The fixture helper copies the shared session stub, so the
+// capability-bearing manager replaces the fixture's manager after the fixture is
+// built; otherwise the route cannot reach the surface operations at all.
 func newSurfaceFixture(t *testing.T, manager *surfaceSessionManager) handlerFixture {
+	t.Helper()
+	fixture := newSurfaceRouteFixture(t, manager.StubSessionManager)
+	fixture.Handlers.Sessions = manager
+	return fixture
+}
+
+// newSurfaceRouteFixture registers the shared surface routes over a plain session
+// manager, for the case where the manager carries no surface capability at all.
+func newSurfaceRouteFixture(t *testing.T, manager *testutil.StubSessionManager) handlerFixture {
 	t.Helper()
 	fixture := newHandlerFixture(
 		t,
-		manager.StubSessionManager,
+		manager,
 		testutil.StubObserver{},
 		testutil.StubWorkspaceService{},
 	)
@@ -63,8 +84,8 @@ func newSurfaceFixture(t *testing.T, manager *surfaceSessionManager) handlerFixt
 
 func newSurfaceSessionManager(t *testing.T) *surfaceSessionManager {
 	t.Helper()
-	manager := &surfaceSessionManager{StubSessionManager: testSessionManager("ws-workspace", "sess-123")}
-	manager.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
+	stub := testSessionManager("ws-workspace", "sess-123")
+	stub.StatusFn = func(_ context.Context, id string) (*session.Info, error) {
 		return &session.Info{
 			ID:          id,
 			ProfileID:   store.DefaultProfileID,
@@ -72,7 +93,7 @@ func newSurfaceSessionManager(t *testing.T) *surfaceSessionManager {
 			State:       session.StateActive,
 		}, nil
 	}
-	return manager
+	return &surfaceSessionManager{StubSessionManager: stub}
 }
 
 func TestSessionSurfaceRoutes(t *testing.T) {
@@ -123,6 +144,43 @@ func TestSessionSurfaceRoutes(t *testing.T) {
 					response.Body.String(),
 				)
 			}
+		}
+	})
+
+	t.Run("Should answer the inventory with the live surfaces and clear the revision it displayed", func(t *testing.T) {
+		t.Parallel()
+		manager := newSurfaceSessionManager(t)
+		fixture := newSurfaceFixture(t, manager)
+		inventory := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodGet,
+			"/api/workspaces/ws-workspace/sessions/sess-123/surfaces",
+			nil,
+		)
+		if inventory.Code != http.StatusOK {
+			t.Fatalf("inventory status = %d, body = %s", inventory.Code, inventory.Body.String())
+		}
+		var result contract.SurfaceInventoryResponse
+		if err := json.Unmarshal(inventory.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Surfaces) != 1 || result.Surfaces[0].SurfaceID != "booking" {
+			t.Fatalf("inventory = %#v", result)
+		}
+		cleared := performRequest(
+			t,
+			fixture.Engine,
+			http.MethodPost,
+			"/api/workspaces/ws-workspace/sessions/sess-123/surfaces/booking/clear",
+			[]byte(`{"expected_revision":2}`),
+		)
+		if cleared.Code != http.StatusNoContent {
+			t.Fatalf("clear status = %d, body = %s", cleared.Code, cleared.Body.String())
+		}
+		if len(manager.cleared) != 1 || manager.cleared[0].surfaceID != "booking" ||
+			manager.cleared[0].revision != result.Surfaces[0].Revision {
+			t.Fatalf("cleared = %#v, want the displayed revision %d", manager.cleared, result.Surfaces[0].Revision)
 		}
 	})
 
@@ -192,4 +250,26 @@ func TestSessionSurfaceRoutes(t *testing.T) {
 			t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 		}
 	})
+
+	t.Run(
+		"Should report the surfaces as unavailable when the manager carries no surface capability",
+		func(t *testing.T) {
+			t.Parallel()
+			manager := testSessionManager("ws-workspace", "sess-123")
+			fixture := newSurfaceRouteFixture(t, manager)
+			response := performRequest(
+				t,
+				fixture.Engine,
+				http.MethodGet,
+				"/api/workspaces/ws-workspace/sessions/sess-123/surfaces",
+				nil,
+			)
+			if response.Code != http.StatusNotImplemented {
+				t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+			}
+			if !strings.Contains(response.Body.String(), "session surfaces are unavailable") {
+				t.Fatalf("body = %s, want the unavailable reason", response.Body.String())
+			}
+		},
+	)
 }
