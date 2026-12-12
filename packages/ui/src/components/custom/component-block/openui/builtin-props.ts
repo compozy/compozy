@@ -310,12 +310,13 @@ function normalizeTable(props: unknown, partial: boolean): unknown {
   const rows: unknown[] = [];
   let highlight: number | undefined;
   for (const [index, row] of props.rows.entries()) {
+    if (row === undefined) continue;
     const decoded = tableRow(positionalRow(row, keys), partial);
     if (decoded === INVALID) continue;
     if (props.highlight === index) highlight = rows.length;
     rows.push(decoded);
   }
-  if (!partial && rows.length === 0 && props.rows.length > 0) return INVALID;
+  if (!partial && rows.length === 0 && props.rows.some(row => row !== undefined)) return INVALID;
   const totals = tableRow(positionalRow(props.totals, keys), partial);
   return {
     columns,

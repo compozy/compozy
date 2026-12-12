@@ -291,6 +291,15 @@ describe("OpenUIFence", () => {
     expect(table.getByRole("cell", { name: "Total" })).toBeVisible();
   });
 
+  it("keeps the highlight on its original row when an empty row is skipped", () => {
+    const code = 'root = Card("Review", [Table(["Owner"], [null, ["Ada"], ["Grace"]], null, 1)])';
+    render(<OpenUIFence code={code} host={host()} />);
+
+    const table = within(screen.getByRole("table"));
+    expect(table.getByRole("row", { name: "Ada" })).toHaveAttribute("data-highlighted", "true");
+    expect(table.getByRole("row", { name: "Grace" })).not.toHaveAttribute("data-highlighted");
+  });
+
   it("keeps a later fence visible when an earlier fence contains a malformed element", () => {
     const transcript = [
       "```openui",

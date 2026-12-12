@@ -131,10 +131,9 @@ function sanitizeProp(name: string, key: string, value: unknown): unknown {
     return sanitizeArray(value, true);
   }
   if (name === "Table" && key === "rows") {
-    return value.flatMap((row: unknown) => {
-      const clean = Array.isArray(row) ? sanitizeArray(row, true) : sanitize(row);
-      return clean === undefined ? [] : [clean];
-    });
+    return value.map((row: unknown) =>
+      Array.isArray(row) ? sanitizeArray(row, true) : sanitize(row)
+    );
   }
   if (name === "Table" && key === "totals") {
     return sanitizeArray(value, true);
