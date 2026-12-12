@@ -29,3 +29,13 @@ Visible count is porcelain `changed_files`. Untracked additions are listed by na
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+## Commit scope and prompt review
+
+1. Open Commit at 320 × 480 with a long branch name and a bounded list of untracked paths. Scroll the dialog body from Changed files to the message field. Read every listed path and the count of shown and total additions without a second scrollbar inside the list. Use the keyboard to collapse Untracked additions and verify the count remains visible. Reopen it with Enter and confirm the paths return without submitting.
+2. With a bound session, verify the agent action explains where to review the prompt. Use it and check that the prompt is staged without sending it or making a commit.
+3. Repeat in a right-to-left window. Check that the change summary and the untracked count sit at the trailing edge of their respective rows. Verify the branch stays separate from the footer actions. Read each wrapped path from its first directory through the filename, with the separators in the same order as in the left-to-right window.
+
+### Long references
+
+At 320×480 and desktop width, inspect the commit and pull request footers with long source and target branches. Read both references, tab from Title to Description and inspect the disabled action explanation. Cancel without submitting.

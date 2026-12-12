@@ -57,6 +57,13 @@ const baseArgs = {
 /** VC-47 — porcelain dirty total as the file count, with untracked additions listed by name. */
 export const ScopeCountsAndUntracked: Story = { args: baseArgs };
 
+export const LongBranch: Story = {
+  args: {
+    ...baseArgs,
+    branch: "feature/reconcile-international-payment-retry-policies-before-release",
+  },
+};
+
 /**
  * VC-48 — the empty message and its placeholder.
  *
@@ -79,5 +86,22 @@ export const NothingToCommit: Story = {
     scope: EMPTY_LADDER.commitScope,
     actions: EMPTY_COMMIT_ROWS,
     blockedReason: "No uncommitted changes to commit.",
+  },
+};
+
+export const LimitedScope: Story = {
+  args: {
+    ...baseArgs,
+    scope: {
+      ...COMMIT_LADDER.commitScope,
+      changed_files: 8,
+      untracked_files: [
+        "packages/payments/src/components/retry-window/transaction-summary.tsx",
+        "packages/payments/src/components/retry-window/transaction-summary.test.tsx",
+      ],
+      untracked_total: 4,
+      untracked_truncated: true,
+    },
+    onStagePrompt: fn(),
   },
 };
