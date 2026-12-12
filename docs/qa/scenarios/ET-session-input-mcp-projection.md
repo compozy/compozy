@@ -9,7 +9,7 @@ entry_points: compozy mcp serve --workspace; official-SDK MCP stdio client; comp
 qa_status: untested
 bug_ids:
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: final loop-lifecycle remediation commit
 evidence: /Users/pedronauck/dev/qa-labs/compozy-release-runtime-startup-20260809-192742-317027-lab/qa-artifacts/qa/release-runtime-startup-evidence.md
 last_report: docs/qa/reports/2026-08-09-release-runtime-startup.md

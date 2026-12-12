@@ -12,7 +12,7 @@ import type { SessionTranscriptOutlineResponse } from "../../types";
 import { SessionMessageTrail, type SessionMessageTrailProps } from "../session-message-trail";
 
 // Suite: SessionMessageTrail (S9, US-029).
-// Invariant: one tick per operator message from the daemon's outline (full history), the
+// Invariant: one tick per sent message from the daemon's outline (full history), the
 // anchor is `aria-current`, hover/focus shows what was asked and the final reply, click and
 // Enter jump through the host's scroll owner, the rail is one roving tab stop, and it is
 // absent (not squeezed) below two messages. The preview opens away from the pane's right edge.
@@ -135,6 +135,61 @@ describe("SessionMessageTrail", () => {
 
     await user.click(ticks[3]!);
     expect(props.onJumpToSequence).toHaveBeenCalledWith(40);
+  });
+
+  it("Should keep identical messages from different senders distinct on hover and keyboard jumps", async () => {
+    const user = userEvent.setup();
+    const preview = "[swarm sw_demo1] Updates for the lead";
+    const [manual, peer, notice, component, legacy] = outline(5).entries;
+    outlineResponse = {
+      entries: [
+        {
+          ...manual!,
+          preview,
+          origin: { kind: "operator" },
+        },
+        {
+          ...peer!,
+          preview,
+          origin: {
+            kind: "session",
+            session_id: "sess_review",
+            title_at_send: "Billing reviewer",
+          },
+        },
+        { ...notice!, preview, origin: { kind: "extension", provenance: "extension:swarm" } },
+        {
+          ...component!,
+          preview,
+          origin: {
+            kind: "component",
+            provenance: "component:ext.billing",
+            title_at_send: "Billing report",
+          },
+        },
+        { ...legacy!, preview },
+      ],
+    };
+    const props = renderTrail();
+    const tick = (label: string) => screen.getByRole("button", { name: `${label}: ${preview}` });
+    await screen.findByRole("navigation", { name: "Message navigation" });
+    const peerTick = tick("Message 2, From Billing reviewer");
+    await user.hover(peerTick);
+    expect(await screen.findByText("From Billing reviewer")).toBeInTheDocument();
+    await user.click(peerTick);
+    expect(props.onJumpToSequence).toHaveBeenLastCalledWith(20);
+    await user.unhover(peerTick);
+    await user.keyboard("{ArrowDown}");
+    expect(tick("Message 3, Automated message from Swarm")).toHaveFocus();
+    expect(await screen.findByText("Automated message from Swarm")).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(props.onJumpToSequence).toHaveBeenLastCalledWith(30);
+    await user.click(tick("Message 4, You via Billing report"));
+    expect(props.onJumpToSequence).toHaveBeenLastCalledWith(40);
+    await user.click(tick("Message 1, You"));
+    expect(props.onJumpToSequence).toHaveBeenLastCalledWith(10);
+    await user.click(tick("Message 5"));
+    expect(props.onJumpToSequence).toHaveBeenLastCalledWith(50);
   });
 
   it("Should show what was asked and the final reply on hover and follow the keyboard", async () => {

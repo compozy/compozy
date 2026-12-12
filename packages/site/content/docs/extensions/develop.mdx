@@ -573,6 +573,14 @@ A session-triggered notice counts toward that session’s sending limits and ret
 hop count and `when_busy` policy. The triggering session does not become a reply target.
 Leave the flag unset when forwarding a message from the caller.
 
+**Upgrading an extension.** Starting in v0.9.0, a prompt without `invocation_id` carries
+the extension's identity, including a sender header in the prompt the provider receives.
+This also applies to timers and background jobs. Queued notices follow operator and peer
+messages in normal dispatch order and wait while the instance is paused. They remain
+visible in the queue, but you cannot edit them or promote them to steering. Forward the
+active invocation ID when submitting a caller's own message. The host checks the target's
+profile and workspace for prompts, event reads and queue operations.
+
 Pass `refuse_if_stopped_by: ["human"]` to keep a stopped session stopped when the operator
 last stopped it. The host checks the recorded actor during admission and returns
 `session_stopped` without starting a turn. The list accepts `human`, `agent_session`,
@@ -584,12 +592,17 @@ Declare `sessions/prompt/status` to look up a prompt by its `workspace_id`, `ses
 and `queue_entry_id` when available. `unknown` means the key has no accepted prompt. After a
 transport failure, read the receipt before attempting delivery again.
 
-An extension retry can reuse an older receipt that lacks sender metadata while the
-receipt is retained and both requests use the `session-prompt/v5` fingerprint format.
-There is no separate time limit. Only completed admissions without human or app ingress
-qualify. The workspace, session, message ID, idempotency key, operation, and original
-request fingerprint must match. Replay returns the recorded result and leaves history
-unchanged. New receipts distinguish extensions by their host-assigned identity.
+During v0.9.x, a background retry can reuse a retained `session-prompt/v5` receipt
+that predates sender attribution. Only completed admissions without an origin, human
+input or app input qualify. The workspace, session, message ID, idempotency key,
+operation and original request fingerprint must match. Replay leaves history unchanged.
+The v4 and unattributed v5 compatibility paths retire in v0.10.0.
+
+An older Swarm wake can have an explicit `operator` receipt. Swarm recovers an
+interrupted send by reading its status with the original key. Resubmitting the same
+key as an extension notice returns `session_prompt_idempotency_conflict` because the
+operator receipt cannot identify the extension. Keep the original receipt. Sending
+again under a new key could deliver a duplicate.
 
 Prompt refusals carry a stable `error.data.code`: `invocation_not_found` for an expired or
 foreign invocation, `message_hop_limit` for excessive forwarding, or `message_rate_limited` for

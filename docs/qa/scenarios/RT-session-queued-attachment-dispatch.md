@@ -9,7 +9,7 @@ entry_points: HTTP+UDS prompt; native session_prompt; CLI session input; persist
 qa_status: untested
 bug_ids:
 fix_status:
-retest_status: pass
+retest_status: pending
 fix_commits:
 evidence: docs/qa/evidence/2026-08-15-session-attachments-pr-412-final/07-busy-attachment-ready.png; docs/qa/evidence/2026-08-15-session-attachments-pr-412-final/08-queued-attachment.png; docs/qa/evidence/2026-08-15-session-attachments-pr-412-final/09-queued-attachment-delivered.png
 last_report: docs/qa/reports/2026-08-15-session-attachments-pr-412-final.md

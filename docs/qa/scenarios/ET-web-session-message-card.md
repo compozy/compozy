@@ -9,9 +9,9 @@ entry_points: web session window transcript (SessionMessageCard, SessionReplyCar
 qa_status: untested
 bug_ids: compozy/compozy#742; compozy/compozy#1097
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: branch fix/issue-742-session-message-cards
-evidence:; docs/qa/reports/artifacts/2026-11-03-stays-on-hardening-qa/ (2026-11-03 always-on QA walk)
+evidence: docs/qa/reports/artifacts/2026-11-03-stays-on-hardening-qa/ (2026-11-03 always-on QA walk)
 last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
 overlaps: RT-session-message-origin; RT-session-message-reply; ET-web-session-transcript-calm-grammar; ET-web-subagent-card
 ---

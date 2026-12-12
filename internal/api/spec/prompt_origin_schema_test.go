@@ -1,5 +1,7 @@
 package spec
 
+import "testing"
+
 // Add the component, extension and operator branches to historical session origin schemas. Keep the historical properties
 // and required list in the session branch so the baseline still checks the established wire.
 func addComponentPromptOriginSchema(value any) int {
@@ -52,4 +54,28 @@ func addComponentPromptOriginSchema(value any) int {
 		count++
 	}
 	return count
+}
+
+// The outline keeps every historical field and required set. Only origin is new.
+func addOutlineOriginSchema(t *testing.T, baseline map[string]any) {
+	t.Helper()
+	paths := baseline["paths"].(map[string]any)
+	for _, path := range []string{
+		"/api/sessions/{session_id}/transcript/outline",
+		"/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/outline",
+	} {
+		response := baselineOperationSchema(t, paths, path, "get", "responses", "200")
+		entries := response["properties"].(map[string]any)["entries"].(map[string]any)
+		item := entries["items"].(map[string]any)
+		item["properties"].(map[string]any)["origin"] = map[string]any{
+			"type": "object", "nullable": true, "required": []any{"kind"},
+			"properties": map[string]any{
+				"kind":          map[string]any{"type": "string"},
+				"session_id":    map[string]any{"type": "string"},
+				"agent_name":    map[string]any{"type": "string"},
+				"title_at_send": map[string]any{"type": "string"},
+				"provenance":    map[string]any{"type": "string"},
+			},
+		}
+	}
 }

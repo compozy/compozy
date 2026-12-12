@@ -186,7 +186,6 @@ LEFT JOIN transcript_entries AS r ON r.entry_key = (
     ORDER BY candidate.start_sequence DESC LIMIT 1
 )
 WHERE e.kind = 'user' AND e.message_json IS NOT NULL AND e.start_sequence > sqlc.arg(after_sequence)
-  AND COALESCE(json_extract(e.message_json, '$.metadata.origin.kind'), 'operator') IN ('operator', 'component')
 ORDER BY e.start_sequence ASC
 LIMIT sqlc.arg(row_limit);
 

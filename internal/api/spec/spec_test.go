@@ -3456,6 +3456,7 @@ func addNativeReadPagingSchemas(t *testing.T, baseline map[string]any) {
 
 func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	t.Helper()
+	addOutlineOriginSchema(t, baseline)
 	if addComponentPromptOriginSchema(baseline) == 0 {
 		t.Fatal("approved component origin variant: no historical prompt origin schemas found")
 	}

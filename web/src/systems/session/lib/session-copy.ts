@@ -1,6 +1,7 @@
 import { toast } from "@compozy/ui";
 
 export type SessionCopyKind =
+  | "Edit"
   | "Session ID"
   | "Session IDs"
   | "Title"
@@ -14,6 +15,7 @@ export type SessionCopyKind =
   | "IDs";
 
 const COPY_NOUN: Record<SessionCopyKind, string> = {
+  Edit: "edit",
   "Session ID": "session ID",
   "Session IDs": "session IDs",
   Title: "title",
@@ -27,7 +29,7 @@ const COPY_NOUN: Record<SessionCopyKind, string> = {
   IDs: "IDs",
 };
 
-/** Copies what a session menu hands out with the menus' clipboard and toast policy. */
+/** Use the same clipboard and toast policy for session actions. */
 export async function copySessionText(value: string, kind: SessionCopyKind): Promise<void> {
   const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
   const failure = `Couldn't copy the ${COPY_NOUN[kind]}`;

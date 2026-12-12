@@ -9,7 +9,7 @@ entry_points: Web session thread; HTTP and UDS prompt/steer routes; compozy sess
 qa_status: untested
 bug_ids: BUG-20260713-session-user-message-reorders-or-disappears; BUG-20260801-web-prompt-missing-message-id
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: a73b6587; b9da1778
 evidence: /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/structured-replay.json; /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/identity-conflicts.json; /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/goal-http-replay.json; /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-coderabbit-20260801-093002-740482-lab/qa-artifacts/qa/goal-replay-coderabbit.json; /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-coderabbit-20260801-093002-740482-lab/qa-artifacts/qa/screenshots/coderabbit-goal-replay-clean.png; /Users/pedronauck/dev/qa-labs/compozy-session-extension-boundary-20260801-140242-564687-lab/qa-artifacts/qa/boundary-verification.json
 last_report: docs/qa/reports/2026-08-01-session-extension-boundary.md

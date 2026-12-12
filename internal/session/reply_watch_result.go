@@ -148,6 +148,7 @@ func (m *Manager) replyTurnEvents(
 	ctx context.Context, sessionID string, query store.EventQuery,
 ) (replyTurnLedger, error) {
 	var ledger replyTurnLedger
+	var answerErr error
 	for {
 		page, err := m.Events(ctx, sessionID, query)
 		if err != nil {
@@ -160,18 +161,20 @@ func (m *Manager) replyTurnEvents(
 			}
 			if _, err := transcript.UnmarshalAgentEvent(event.Content); err != nil {
 				ledger.decodeErr = err
+				// A readable terminal cannot make a partial answer complete. Keep scanning
+				// for its identity so the watch can apply the usual settlement grace.
+				if event.Type == acp.EventTypeAgentMessage {
+					answerErr = err
+				}
 				continue
 			}
 			ledger.events = append(ledger.events, event)
 		}
-		if !query.Forward {
-			if len(page) == query.Limit {
-				ledger.before = page[0].Sequence
-			}
-			return ledger, nil
+		if !query.Forward && len(page) == query.Limit {
+			ledger.before = page[0].Sequence
 		}
-		if len(page) < query.Limit {
-			return ledger, nil
+		if !query.Forward || len(page) < query.Limit {
+			return ledger, answerErr
 		}
 		query.AfterSequence = page[len(page)-1].Sequence
 	}

@@ -12,6 +12,22 @@ import type {
 import { throwSessionRequestError } from "./session-api-errors";
 import { sessionWorkspacePath } from "./session-workspace-path";
 
+// A missing entry has the same HTTP status as a missing session. The queue
+// list owns session availability, so keep the entry mutation's 404 generic.
+function throwQueueEntryError(
+  response: Response,
+  error: unknown,
+  fallback: string,
+  sessionId: string
+): never {
+  throwSessionRequestError(
+    response,
+    error,
+    fallback,
+    response.status === 404 ? undefined : sessionId
+  );
+}
+
 export async function cancelQueuedSessionPrompt(
   workspaceId: string,
   id: string,
@@ -33,7 +49,7 @@ export async function cancelQueuedSessionPrompt(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(
+    throwQueueEntryError(
       response,
       error,
       `Failed to cancel queued prompt "${queueEntryId}" for session "${id}"`,
@@ -123,7 +139,7 @@ export async function replaceSessionInput(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(
+    throwQueueEntryError(
       response,
       error,
       `Failed to replace pending input "${queueEntryId}" for session "${id}"`,
@@ -160,7 +176,7 @@ export async function promoteSessionInputToSteer(
     }
   );
   if (apiRequestFailed(response, error)) {
-    throwSessionRequestError(
+    throwQueueEntryError(
       response,
       error,
       `Failed to steer pending input "${queueEntryId}" for session "${id}"`,

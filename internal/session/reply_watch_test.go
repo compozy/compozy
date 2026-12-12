@@ -2336,28 +2336,50 @@ func TestReplyWatchPeriodicSettlement(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should recover every chunk when the reply starts before the event window", func(t *testing.T) {
-		t.Parallel()
-		h, db, service, sender, target, w := replyWatchFixture(t)
-		recordReplyEvent(t, h, target,
-			acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "watched"}.WithMessageID(w.MessageID))
-		recordReplyEvent(t, h, target,
-			acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "watched", Text: "prefix:"})
-		chunk := store.SessionEvent{
-			TurnID: "watched", Type: acp.EventTypeAgentMessage, AgentName: target.AgentName,
-			Content: `{"type":"agent_message","text":"x"}`, Timestamp: h.manager.now(),
+	for _, corrupt := range []bool{false, true} {
+		name := "Should recover every chunk across several pages before the event window"
+		if corrupt {
+			name = "Should report an unreadable reply when a prefix page contains a corrupt answer chunk"
 		}
-		chunks := slices.Repeat([]store.SessionEvent{chunk}, 4095)
-		if _, err := recordPersistedSessionEventBatch(t.Context(), target.recorderHandle(), chunks); err != nil {
-			t.Fatal(err)
-		}
-		recordReplyEvent(t, h, target, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "watched"})
-		service.(*replyWatchService).sweep(t.Context())
-		wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
-		if !strings.Contains(wake.Text, "prefix:"+strings.Repeat("x", len(chunks))) {
-			t.Fatalf("incomplete recovered reply of %d bytes", len(wake.Text))
-		}
-	})
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			clock, advance := replyTestClock()
+			h, db, service, sender, target, w := replyWatchFixtureWith(t, []Option{WithNow(clock)})
+			recordReplyEvent(t, h, target,
+				acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: "watched"}.WithMessageID(w.MessageID))
+			recordReplyEvent(t, h, target,
+				acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "watched", Text: "prefix:"})
+			chunk := store.SessionEvent{
+				TurnID: "watched", Type: acp.EventTypeAgentMessage, AgentName: target.AgentName,
+				Content: `{"type":"agent_message","text":"x"}`, Timestamp: h.manager.now(),
+			}
+			// The middle prefix page is outside both the initial tail and the first forward page.
+			chunks := slices.Repeat([]store.SessionEvent{chunk}, 4095+450)
+			if corrupt {
+				chunks[250].Content = `{"schema":"compozy.session.event.v1","type":"agent_message","usage":false}`
+			}
+			if _, err := recordPersistedSessionEventBatch(t.Context(), target.recorderHandle(), chunks); err != nil {
+				t.Fatal(err)
+			}
+			recordReplyEvent(t, h, target, acp.AgentEvent{Type: acp.EventTypeDone, TurnID: "watched"})
+			replies := service.(*replyWatchService)
+			replies.sweep(t.Context())
+			if corrupt {
+				requireReplyWatchState(t, db, w.ID, store.ReplyWatchArmed)
+				advance(replyWatchSweepInterval)
+				replies.sweep(t.Context())
+				wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+				if !strings.Contains(wake.Text, replyResultUnreadable) || !strings.Contains(wake.Text, store.ReplyOutcomeUnknown) {
+					t.Fatalf("unexpected reply after unreadable chunk: %d bytes", len(wake.Text))
+				}
+				return
+			}
+			wake := requireReplyWake(t, h, db, sender, w.ID, store.ReplyWatchDelivered)
+			if !strings.Contains(wake.Text, "prefix:"+strings.Repeat("x", len(chunks))) {
+				t.Fatalf("incomplete recovered reply of %d bytes", len(wake.Text))
+			}
+		})
+	}
 	t.Run("Should recover the whole interrupted answer without a turn terminal", func(t *testing.T) {
 		t.Parallel()
 		h, db, service, sender, target, w := replyWatchFixture(t)

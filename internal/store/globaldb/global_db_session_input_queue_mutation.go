@@ -276,8 +276,8 @@ func cancelPriorPendingSessionSteers(
 	return ids, nil
 }
 
-// Recheck the pause in the same transaction as replacement. A promotion changes
-// dispatch priority and must never release a held message.
+// Check the pause in the replacement transaction. Both edits and promotions can
+// change ingress or priority, so held input allows removal only until release.
 func validateSessionInputMutation(
 	ctx context.Context,
 	queries *sqlcgen.Queries,
@@ -285,26 +285,29 @@ func validateSessionInputMutation(
 	text string,
 	promote bool,
 ) error {
-	editable, promotable := existing.OriginMutationPermissions()
-	if !promotable {
+	if existing.OwnerKind == goalPromptOwnerKind {
 		return fmt.Errorf("%w: %s", store.ErrSessionInputQueueEntryNotFound, existing.ID)
-	}
-	if !editable && (!promote || text != existing.Text) {
-		slog.WarnContext(ctx, "session.input.mutation_refused", "entry_id", existing.ID, "reason", "agent_authored")
-		return store.ErrSessionInputAgentAuthored
 	}
 	if existing.Status != store.SessionInputQueueStatusQueued {
 		return &store.SessionInputNotQueuedError{EntryID: existing.ID, Status: existing.Status, Text: text}
 	}
-	if promote && existing.Mode != store.SessionInputQueueModeQueue {
-		return fmt.Errorf("%w: input is already in %s mode", store.ErrSessionInputQueueEntryNotQueued, existing.Mode)
+	editable, promotable := existing.OriginMutationPermissions()
+	if !promotable {
+		return store.ErrSessionInputProtected
 	}
 	reason, err := sessionInputHoldReasonInTransaction(ctx, queries, existing)
 	if err != nil {
 		return err
 	}
 	if reason != "" {
-		return fmt.Errorf("%w: input is held by %s", store.ErrSessionInputQueueEntryNotQueued, reason)
+		return store.ErrSessionInputHeld
+	}
+	if !editable && (!promote || text != existing.Text) {
+		slog.WarnContext(ctx, "session.input.mutation_refused", "entry_id", existing.ID, "reason", "agent_authored")
+		return store.ErrSessionInputAgentAuthored
+	}
+	if promote && existing.Mode != store.SessionInputQueueModeQueue {
+		return fmt.Errorf("%w: input is already in %s mode", store.ErrSessionInputQueueEntryNotQueued, existing.Mode)
 	}
 	return nil
 }

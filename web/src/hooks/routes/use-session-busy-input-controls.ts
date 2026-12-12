@@ -8,6 +8,7 @@ import { awaitStoreRequest } from "@/lib/store-request";
 import {
   canEditQueuedPrompt,
   canSteerQueuedPrompt,
+  describeQueuedPromptRefusal,
   findUnconfirmedSend,
   queueCapFromInputs,
   queuedPromptsFromInputs,
@@ -199,9 +200,10 @@ export function useSessionBusyInputControls({
     handleQueuePrompt,
     handleRemoveQueuedPrompt: (queueEntryId: string) => {
       cancelInput.mutate(queueEntryId, {
-        onError: () => {
-          console.error("Failed to remove a queued prompt");
-          toast.error("Couldn't remove queued prompt.");
+        onError: error => {
+          const refusal = describeQueuedPromptRefusal(error, "remove");
+          if (!refusal) console.error("Failed to remove a queued prompt");
+          toast.error(refusal ?? "Couldn't remove queued prompt.");
         },
       });
     },
@@ -233,8 +235,9 @@ export function useSessionBusyInputControls({
         },
         {
           onError: error => {
-            console.error("Failed to steer a queued prompt", error);
-            toast.error("Couldn't steer queued prompt.");
+            const refusal = describeQueuedPromptRefusal(error, "steer");
+            if (!refusal) console.error("Failed to steer a queued prompt", error);
+            toast.error(refusal ?? "Couldn't steer queued prompt.");
           },
         }
       );

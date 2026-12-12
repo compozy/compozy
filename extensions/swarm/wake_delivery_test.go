@@ -199,6 +199,7 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should resume while a durable wake is queued for an inactive session", testResumeWithInactiveQueuedWake)
 	t.Run("Should record admission and ignore a failure from an older attempt", testWakeAdmission)
 	t.Run("Should recover an uncertain send from the durable prompt receipt", testWakeReceipt)
+	t.Run("Should recover a pre-upgrade operator wake by receipt without resending", testOperatorWakeRecovery)
 	t.Run("Should lose a wake after three sends with no admission", testWakeLost)
 	t.Run("Should record each refusal once and report the reason to the lead", testWakeRefusal)
 	t.Run("Should batch more failures until the notice interval expires", testWakeNoticeThrottle)
@@ -583,6 +584,43 @@ func testWakeAdmission(t *testing.T) {
 			"SELECT COUNT(*) FROM outbox WHERE state='admitted' AND disposition='started' AND turn_id='turn-1'",
 		) != 1 {
 		t.Fatalf("late result changed an admission: updated=%t, err=%v", changed, err)
+	}
+}
+
+func testOperatorWakeRecovery(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c, id, host := messageFixture(t, "api")
+	operator := c
+	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: "human"}, "sess-lead", "operator"
+	requirePost(t, operator, postInput{Text: "@api Review", RequestID: "before-upgrade"})
+	if len(host.prompts) != 1 {
+		t.Fatalf("original prompts = %+v", host.prompts)
+	}
+	key := host.prompts[0].IdempotencyKey
+	// The old process sent via the operator invocation and stopped before recording the receipt.
+	applySQL(t, c.db, `UPDATE outbox SET state = 'sending', origin = 'invocation', disposition = NULL,
+		turn_id = NULL, queue_entry_id = NULL, settled_at = NULL WHERE idempotency_key = ?`, key)
+	if err := recoverWakeReservations(ctx, c.db); err != nil {
+		t.Fatal(err)
+	}
+	host.onPromptStatus = func(p contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		if p.WorkspaceID != c.workspace || p.SessionID != "sess-api" || p.IdempotencyKey != key {
+			t.Fatalf("receipt lookup = %+v", p)
+		}
+		return contracts.SessionPromptStatusResult{State: "queued", QueueEntryID: "original-entry"}, nil
+	}
+	c.invocation = ""
+	if err := recoverAbandonedWakes(ctx, c, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := refreshWakeStatuses(ctx, c, id, "sess-api"); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 1 || number(t, c.db, `SELECT COUNT(*) FROM outbox
+		WHERE idempotency_key = ? AND state = 'admitted' AND origin = 'invocation'
+		AND queue_entry_id = 'original-entry'`, key) != 1 {
+		t.Fatalf("operator wake was resubmitted or its original receipt was lost: %+v", host.prompts)
 	}
 }
 

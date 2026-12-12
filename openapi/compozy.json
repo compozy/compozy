@@ -24851,6 +24851,19 @@
             "format": "date-time",
             "type": "string"
           },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutlineOrigin"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "preview": {
             "type": "string"
           },
@@ -24871,6 +24884,29 @@
           "reply_preview",
           "sequence",
           "turn_id"
+        ],
+        "type": "object"
+      },
+      "OutlineOrigin": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title_at_send": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },
@@ -89795,7 +89831,7 @@
             "description": "Transcript projection is incompatible"
           }
         },
-        "summary": "Get the full retained operator-message trail with reply previews for a Global session",
+        "summary": "Get the full retained sent-message trail with reply previews for a Global session",
         "tags": [
           "sessions"
         ],
@@ -118200,7 +118236,7 @@
             "description": "Transcript projection is incompatible"
           }
         },
-        "summary": "Get the full retained operator-message trail with reply previews",
+        "summary": "Get the full retained sent-message trail with reply previews",
         "tags": [
           "sessions"
         ],

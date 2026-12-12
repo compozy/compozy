@@ -165,10 +165,17 @@ call, pass its `invocation_id` with `extension_notice: true`. The host validates
 and attributes the notice to the bound extension. Leave this flag unset when relaying the
 caller's message.
 
+The host checks profile and workspace ownership for prompts, session events and queue operations.
+Without an invocation, the host adds the extension sender header. Its queued notices follow
+operator and session messages, wait through instance pauses and cannot be edited or promoted.
+Use the original invocation for messages you forward on behalf of its caller.
+
 Set `wait: "admission"` to return after acceptance or queueing. Set `when_busy: "queue"` to
 deliver after the current turn. Send this field without `mode`. Read
 `sessions/prompt/status` with the workspace, session, and idempotency key after an uncertain
 delivery. Reuse the message identity and idempotency key when repeating the same admission.
+For a pre-upgrade Swarm notice with an operator receipt, recover by status. Resubmitting it as
+an extension notice returns `session_prompt_idempotency_conflict`. Keep the original receipt.
 Pass `refuse_if_stopped_by: ["human"]` when a wake must respect an operator stop. The host
 returns `session_stopped` before starting a turn if the last stop actor matches.
 

@@ -60,12 +60,29 @@ func (m *Manager) selectNextQueuedInputPrompt(ctx context.Context, sessionID str
 	m.queuedInputSelectors[sessionID] = false
 	m.mu.Unlock()
 
+	// The request boundary can recover a panic. Release our slot on unwind and
+	// hand any joined kick to a fresh selector outside the manager lock.
+	released := false
+	defer func() {
+		if released {
+			return
+		}
+		m.mu.Lock()
+		joined := m.queuedInputSelectors[sessionID]
+		delete(m.queuedInputSelectors, sessionID)
+		m.mu.Unlock()
+		if joined {
+			m.scheduleQueuedInputReselect(sessionID)
+		}
+	}()
+
 	for attempt := 1; ; attempt++ {
 		retry := m.tryStartNextQueuedInputPrompt(ctx, sessionID, attempt)
 		m.mu.Lock()
 		retry = retry || m.queuedInputSelectors[sessionID]
 		if !retry || attempt == maxQueuedInputSelectAttempts {
 			delete(m.queuedInputSelectors, sessionID)
+			released = true
 			m.mu.Unlock()
 			return retry
 		}

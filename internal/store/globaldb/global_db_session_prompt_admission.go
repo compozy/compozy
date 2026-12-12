@@ -289,12 +289,13 @@ func promptAdmissionFingerprintMatches(
 	if req.FingerprintVersion != sessionPromptOriginFingerprintVersion {
 		return false
 	}
-	// Remove the v4 replay boundary shim in v0.5.0. Historical admissions remain unattributed.
+	// Remove both pre-attribution replay cases in v0.10.0 after the v0.9 compatibility window.
+	// Historical receipts keep their recorded origin.
 	if admission.FingerprintVersion == "session-prompt/v4" {
 		return req.LegacyRequestFingerprint != "" && admission.RequestFingerprint == req.LegacyRequestFingerprint
 	}
 	// Accept pre-stamping retries only for completed, unattributed nonhuman v5 receipts.
-	// Never adopt a reservation or change the recorded actor. Retire with the v5 writer.
+	// An explicit operator origin cannot prove which extension, if any, submitted the prompt.
 	return admission.FingerprintVersion == sessionPromptOriginFingerprintVersion &&
 		admission.State == store.SessionPromptAdmissionCompleted && len(admission.Origin) == 0 &&
 		!admission.HumanIngress && !admission.AppIngress && req.UnattributedFingerprint != "" &&

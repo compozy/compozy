@@ -16,6 +16,18 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-session-thread-full-bleed
 ---
 
+## Message trail across senders
+
+1. Open a wide session with the message trail enabled. Send a prompt, confirm a component
+   action, receive a peer message and trigger a Swarm notice. Paste the notice as a new
+   operator prompt. Compare the ticks in order with the retained transcript outline.
+2. Hover each tick, then use Tab and the arrow keys. Each preview and accessible name should
+   identify the recorded source when available. The notice and the identical operator prompt
+   must have separate ticks. Older rows without origin keep their original preview and label.
+3. Click the peer tick and press Enter on the notice tick. Each jump lands on the corresponding
+   message, including after a reload with the target outside the loaded window. Repeat with
+   only peer and extension messages. The trail remains available with two or more messages.
+
 ## Messaging tool transitions
 
 Watch a send whose target becomes available during streaming. The fallback tool row gives way

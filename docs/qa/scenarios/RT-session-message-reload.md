@@ -9,7 +9,7 @@ entry_points: web session thread; POST session prompt; transcript REST and SSE
 qa_status: untested
 bug_ids: BUG-20260713-session-user-message-reorders-or-disappears; BUG-20260801-web-prompt-missing-message-id
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: 8eeb8a38; a73b6587
 evidence: /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/session-prompt-reloaded-centered.png; /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/session-prompt-reloaded-deterministic.png; /Users/pedronauck/dev/qa-labs/compozy-session-prompt-idempotency-current-web-20260801-081126-391752-lab/qa-artifacts/qa/cold-reload-dom-counts.json; docs/qa/evidence/2026-08-03-pr-291-remediation/CH-session-prompt-identity-permission.png; docs/qa/evidence/2026-08-03-pr-291-remediation/CH-session-prompt-identity-complete.png; docs/qa/evidence/2026-08-03-pr-291-remediation/CH-session-prompt-identity-reload.png; docs/qa/evidence/2026-08-03-pr-291-remediation/session-thread-folded-turns.png
 last_report: docs/qa/reports/2026-08-03-pr-291-remediation.md

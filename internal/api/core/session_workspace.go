@@ -286,6 +286,8 @@ func statusForSessionConflictError(err error) (int, bool) {
 		errors.Is(err, store.ErrSessionWorktreeConflict),
 		errors.Is(err, session.ErrPromptNotInProgress),
 		errors.Is(err, session.ErrActiveTurnMismatch),
+		errors.Is(err, store.ErrSessionInputProtected),
+		errors.Is(err, store.ErrSessionInputHeld),
 		errors.Is(err, store.ErrSessionInputQueueEntryNotQueued),
 		errors.Is(err, store.ErrSessionInputMutationConflict),
 		errors.Is(err, store.ErrSessionInputAgentAuthored),

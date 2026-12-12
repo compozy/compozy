@@ -9,12 +9,21 @@ entry_points: compozy__session_prompt; session input list/replace/promote/cancel
 qa_status: untested
 bug_ids: none
 fix_status: not-applicable
-retest_status: pass
+retest_status: pending
 fix_commits: pending
 evidence: internal/daemon/subagent_integration_test.go TestSessionMessageOriginDaemonIntegration and TestReplyWatchNativeIntegration (output schema, #1186); internal/session/manager_busy_input_test.go TestManagerPromptOriginDelivery and TestManagerPromptOriginHopFence; docs/qa/reports/artifacts/2026-11-03-stays-on-hardening-qa/ (2026-11-03 always-on QA walk)
 last_report: docs/qa/reports/2026-11-03-stays-on-hardening-qa.md
 overlaps: RT-session-message-reply; ET-web-session-message-card
 ---
+
+## Retained outline
+
+Compare `compozy session outline`, `compozy__session_outline` and the HTTP outline for the
+same session. Include a peer prompt, a background notice, an operator-confirmed component
+and a manual prompt with the same text as the notice. Verify one row per retained sent
+message in sequence order. Compare each available origin with its public event. Extension
+origins expose only kind and provenance. Repeat after restart and with a session that has
+received only peer and extension messages.
 
 ## Background extension prompts
 

@@ -500,6 +500,43 @@ func TestManagerBusyInputQueue(t *testing.T) {
 			t.Fatalf("provider prompts out of order: %+v", calls)
 		}
 	})
+	t.Run("Should dispatch a joined kick after a request recovers a selector panic", func(t *testing.T) {
+		t.Parallel()
+		database := openManagerInputQueueStore(t)
+		queueStore := &queuePeekDisagreementStore{GlobalDB: database}
+		h := newHarness(t, WithSessionInputQueueStore(queueStore))
+		registerManagerInputQueueWorkspace(t, database, h)
+		sess := createSession(t, h)
+		registerManagerInputQueueSession(t, database, h, sess)
+		t.Cleanup(func() { reportSessionStop(t, h, sess.ID) })
+
+		injected := errors.New("interrupted queue peek")
+		queueStore.onFirstPeek = func() {
+			h.manager.startNextQueuedInputPrompt(sess.ID)
+			panic(injected)
+		}
+		if _, _, err := database.EnqueueSessionInput(t.Context(), store.SessionInputQueueInsert{
+			ID: "pending", SessionID: sess.ID, Text: "send once", QueueCap: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		func() {
+			defer func() {
+				if got := recover(); got != injected {
+					t.Fatalf("recovered %v, want the original peek panic", got)
+				}
+			}()
+			h.manager.startNextQueuedInputPrompt(sess.ID)
+		}()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := h.manager.WaitForPromptDrains(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if calls := managerPromptCalls(h); len(calls) != 1 || !promptRequestEndsWith(calls[0].Message, "send once") {
+			t.Fatalf("joined kick dispatched %d times", len(calls))
+		}
+	})
 	t.Run("Should bound retries and keep re-kicking until a disagreeing queue settles", func(t *testing.T) {
 		t.Parallel()
 		database := openManagerInputQueueStore(t)
@@ -4459,6 +4496,7 @@ func (s *drainQueueClaimStore) ClaimSelectedSessionInput(
 type queuePeekDisagreementStore struct {
 	*globaldb.GlobalDB
 	disagreements int32
+	onFirstPeek   func()
 	peeks         atomic.Int32
 }
 
@@ -4467,8 +4505,15 @@ func (s *queuePeekDisagreementStore) PeekNextSessionInput(
 	sessionID string,
 ) (store.SessionInputQueueEntry, bool, error) {
 	entry, found, err := s.GlobalDB.PeekNextSessionInput(ctx, sessionID)
-	if err != nil || !found || s.peeks.Add(1) > s.disagreements {
+	if err != nil || !found {
 		return entry, found, err
+	}
+	peek := s.peeks.Add(1)
+	if peek == 1 && s.onFirstPeek != nil {
+		s.onFirstPeek()
+	}
+	if peek > s.disagreements {
+		return entry, found, nil
 	}
 	return store.SessionInputQueueEntry{ID: "ghost", SessionID: sessionID}, true, nil
 }

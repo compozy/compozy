@@ -6850,10 +6850,19 @@ export type OptionalStringList = Array<string>;
 
 export type OutlineEntry = {
   at: string;
+  origin?: OutlineOrigin | null;
   preview: string;
   reply_preview: string;
   sequence: number;
   turn_id: string;
+};
+
+export type OutlineOrigin = {
+  agent_name?: string;
+  kind: string;
+  provenance?: string;
+  session_id?: string;
+  title_at_send?: string;
 };
 
 export type OutlineResult = {

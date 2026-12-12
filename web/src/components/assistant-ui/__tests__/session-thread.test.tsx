@@ -7397,6 +7397,60 @@ describe("SessionThread composer running semantics", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["input_protected", "This automated message can’t be edited or steered."],
+    ["input_held", "This message is held until the agent resumes."],
+    ["input_agent_authored", "You can’t edit this message."],
+  ])(
+    "Should recover a refused edit by explicit copy without replacing the draft (%s)",
+    async (code, reason) => {
+      const user = userEvent.setup();
+      const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      onTestFinished(() => write.mockRestore());
+      const quote = buildTerminalQuote({
+        terminalId: "term-4f21c9a03b7e",
+        fromLine: 1,
+        lines: ["FAIL"],
+      });
+      const onReplaceQueuedPrompt = vi
+        .fn()
+        .mockRejectedValue(
+          new SessionApiError("internal detail", 409, primarySessionFixture.id, { code })
+        );
+      renderComposer({
+        isSessionRunning: true,
+        allowBusyInput: true,
+        onQueuePrompt: vi.fn(() => Promise.resolve()),
+        onReplaceQueuedPrompt,
+        onSteerQueuedPrompt: vi.fn(),
+        onRemoveQueuedPrompt: vi.fn(),
+        queuedPrompts: [
+          { id: "inq-1", owner: null, position: 1, text: composeQuotedPrompt("Review", quote) },
+        ],
+      });
+
+      await setComposerText("Keep this draft");
+      await user.click(await screen.findByTestId("composer-queued-edit"));
+      const editor = await screen.findByTestId("composer-queued-editor");
+      await user.clear(editor);
+      await user.type(editor, "Check the release");
+      await user.click(screen.getByTestId("composer-queued-edit-save"));
+      await waitFor(() => expect(screen.queryByTestId("composer-queued-editor")).toBeNull());
+      expect(onReplaceQueuedPrompt).toHaveBeenCalledOnce();
+      expect(composerText()).toBe("Keep this draft");
+      expect(write).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(
+        reason,
+        expect.objectContaining({
+          action: expect.objectContaining({ label: "Copy edit" }),
+        })
+      );
+      const [, options] = vi.mocked(toast.error).mock.calls.at(-1)!;
+      options?.action?.onClick();
+      await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith("Check the release"));
+    }
+  );
+
   it("Should keep the editor open when the replacement never landed", async () => {
     const user = userEvent.setup();
     const onReplaceQueuedPrompt = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));

@@ -222,6 +222,10 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 		{name: "Should recover a completed background notice from before origin stamping"},
 		{name: "Should replay the same extension", initial: acp.ExtensionPromptOrigin("swarm")},
 		{name: "Should reject a different extension", initial: acp.ExtensionPromptOrigin("other"), conflict: true},
+		{
+			name:    "Should refuse to adopt a pre-upgrade operator receipt as an extension notice",
+			initial: &acp.PromptOriginMeta{Kind: acp.PromptOriginKindOperator}, conflict: true,
+		},
 		{name: "Should reject a human prompt with the same identity and text", human: true, conflict: true},
 		{name: "Should reject an app prompt with the same identity and text", app: true, conflict: true},
 	} {
@@ -252,9 +256,9 @@ func TestPromptOriginAdmissionIdentity(t *testing.T) {
 			}
 			req.meta.Origin, req.humanIngress, req.appIngress = acp.ExtensionPromptOrigin("swarm"), false, false
 			retry := makeRequest()
-			if tc.initial == nil {
+			if tc.initial == nil || tc.conflict {
 				if _, _, err := database.ReplaySessionPromptAdmission(t.Context(), retry); !errors.Is(err, store.ErrSessionPromptIdempotencyConflict) {
-					t.Fatalf("unattributed reservation inherited by extension: %v", err)
+					t.Fatalf("incompatible reservation inherited by extension: %v", err)
 				}
 			}
 			if err := database.CommitSessionPromptDispatch(t.Context(), h.workspaceID, sess.ID, first.IdempotencyKey, h.manager.now()); err != nil {

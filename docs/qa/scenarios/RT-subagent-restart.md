@@ -9,7 +9,7 @@ entry_points: compozy daemon restart; isolated daemon SIGKILL; compozy daemon st
 qa_status: untested
 bug_ids: BUG-20261009-subagent-daemon-stop-cancels; BUG-20261009-subagent-crash-no-wake
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: 5b33ec550
 evidence: .compozy/tasks/subagents/orchestration/screens/pr/
 last_report: docs/qa/reports/2026-10-09-subagents-r2.md

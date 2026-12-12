@@ -4352,7 +4352,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the full retained operator-message trail with reply previews for a Global session */
+    /** Get the full retained sent-message trail with reply previews for a Global session */
     get: operations["getGlobalSessionTranscriptOutline"];
     put?: never;
     post?: never;
@@ -7970,7 +7970,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the full retained operator-message trail with reply previews */
+    /** Get the full retained sent-message trail with reply previews */
     get: operations["getSessionTranscriptOutline"];
     put?: never;
     post?: never;
@@ -15943,11 +15943,19 @@ export interface components {
     OutlineEntry: {
       /** Format: date-time */
       at: string;
+      origin?: components["schemas"]["OutlineOrigin"] | null;
       preview: string;
       reply_preview: string;
       /** Format: int64 */
       sequence: number;
       turn_id: string;
+    };
+    OutlineOrigin: {
+      agent_name?: string;
+      kind: string;
+      provenance?: string;
+      session_id?: string;
+      title_at_send?: string;
     };
     OutlineResult: {
       entries: components["schemas"]["OutlineEntry"][];

@@ -411,6 +411,22 @@ func TestErrorPayloadForError(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should distinguish a removed queue entry from a dispatch without returning draft text", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []string{store.SessionInputQueueStatusCanceled, store.SessionInputQueueStatusFailed} {
+			entry := &store.SessionInputNotQueuedError{EntryID: "entry-1", Status: status, Text: "changed annotation"}
+			err := fmt.Errorf("replace input: %w", entry)
+			payload := ErrorPayloadForError(err)
+			if StatusForSessionError(err) != http.StatusConflict || payload.Code != "entry_terminal" ||
+				payload.Retryable || payload.Details["text"] != "" || strings.Contains(payload.Error, entry.Text) {
+				t.Fatalf("terminal refusal for %s = %#v", status, payload)
+			}
+		}
+		missing := store.ErrSessionInputQueueEntryNotFound
+		if StatusForSessionError(missing) != http.StatusNotFound || ErrorPayloadForError(missing).Code == "entry_terminal" {
+			t.Fatal("missing or hidden input reported as a terminal row")
+		}
+	})
 	t.Run("Should expose actionable session refusals with their HTTP status", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -424,6 +440,8 @@ func TestErrorPayloadForError(t *testing.T) {
 			{&session.ErrSessionMoved{MoveID: "mv_fixture", Computer: "devbox"}, "session_moved", http.StatusConflict},
 			{session.ErrSessionMoveInProgress, "session_move_in_progress", http.StatusConflict},
 			{store.ErrSessionInputQueueFull, "queue_full", http.StatusConflict},
+			{store.ErrSessionInputProtected, "input_protected", http.StatusConflict},
+			{store.ErrSessionInputHeld, "input_held", http.StatusConflict},
 			{store.ErrSessionInputMutationConflict, "send_conflict", http.StatusConflict},
 			{&compozyconfig.ProviderDisabledError{Provider: "gemini"}, "provider_disabled", http.StatusConflict},
 		} {

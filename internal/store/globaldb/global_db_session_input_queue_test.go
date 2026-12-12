@@ -288,6 +288,13 @@ func TestGlobalDBSessionInputQueueGeneration(t *testing.T) {
 		if err != nil || summary.PendingActive != 3 || summary.PendingQueued != 3 || summary.PendingLeased != 0 {
 			t.Fatalf("public queue summary = %#v, %v", summary, err)
 		}
+		for _, id := range []string{"synthetic", "agent"} {
+			if _, _, err := db.ReplaceSessionInput(ctx, sessionID, id, store.SessionInputQueueInsert{
+				ID: "replacement", Text: "operator edit", QueueCap: 5, Now: now,
+			}); !errors.Is(err, store.ErrSessionInputProtected) {
+				t.Fatalf("replace visible %s input = %v", id, err)
+			}
+		}
 		for _, id := range []string{"goal-queued", "goal-dispatching"} {
 			before, err := db.GetSessionInputQueueEntry(ctx, sessionID, id)
 			if err != nil {
@@ -458,6 +465,42 @@ func TestGlobalDBSessionInputQueueGeneration(t *testing.T) {
 		nextGoal, found, err := db.PeekNextSessionInput(ctx, sessionID)
 		if err != nil || !found || nextGoal.ID != "goal" {
 			t.Fatalf("Goal dispatch after clear = %#v, %v, %v", nextGoal, found, err)
+		}
+	})
+	t.Run("Should refuse a stale edit when another client clears the queue before Save commits", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		sessionID := registerInputQueueSession(t, db)
+		now := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
+		if _, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "original", SessionID: sessionID, Text: "original annotation", QueueCap: 2, Now: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// The editor holds the identity from its last read. The clear wins the write transaction.
+		visible, err := db.ListPendingSessionInputs(ctx, sessionID)
+		if err != nil || len(visible) != 1 {
+			t.Fatal(visible, err)
+		}
+		cleared, err := db.ClearSessionInputs(ctx, store.SessionInputClearRequest{
+			SessionID: sessionID, TurnID: "turn", ActorKind: "human", ActorID: "other", Now: now.Add(time.Second),
+		})
+		if err != nil || cleared.Cleared != 1 {
+			t.Fatal(cleared, err)
+		}
+		edit := store.SessionInputQueueInsert{
+			ID: "replacement", Text: "changed annotation", QueueCap: 2, Now: now.Add(2 * time.Second),
+		}
+		_, created, err := db.ReplaceSessionInput(ctx, sessionID, visible[0].ID, edit)
+		refusal, ok := errors.AsType[*store.SessionInputNotQueuedError](err)
+		if created || !ok || refusal.Status != store.SessionInputQueueStatusCanceled || refusal.EntryID != visible[0].ID {
+			t.Fatalf("stale edit created=%t, refusal=%v", created, err)
+		}
+		if _, err := db.GetSessionInputQueueEntry(ctx, sessionID, edit.ID); !errors.Is(
+			err, store.ErrSessionInputQueueEntryNotFound,
+		) {
+			t.Fatalf("stale edit persisted after clear: %v", err)
 		}
 	})
 	t.Run("Should roll back clear and generation when an attributed trace cannot be persisted", func(t *testing.T) {
@@ -4127,13 +4170,13 @@ func TestGlobalDBSessionOriginMutation(t *testing.T) {
 		}
 		change := store.SessionInputQueueInsert{ID: "changed", Text: "edit", TargetTurnID: "turn", QueueCap: 2}
 		if _, _, err := db.ReplaceSessionInput(t.Context(), sessionID, entry.ID, change); !errors.Is(
-			err, store.ErrSessionInputQueueEntryNotFound,
+			err, store.ErrSessionInputProtected,
 		) {
 			t.Fatalf("extension edit = %v", err)
 		}
 		change.Text = entry.Text
 		if _, _, err := db.PromoteSessionInputToSteer(t.Context(), sessionID, entry.ID, change); !errors.Is(
-			err, store.ErrSessionInputQueueEntryNotFound,
+			err, store.ErrSessionInputProtected,
 		) {
 			t.Fatalf("extension promotion = %v", err)
 		}
@@ -5313,6 +5356,41 @@ func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
 			t.Fatalf("claim=%+v %v %v", claimed, found, err)
 		}
 	})
+	t.Run("Should keep held input removable without letting an edit bypass the daily budget", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace, main := registerHeartbeatWorkspaceAndSession(t, db, "held-edit", "sess-held-edit")
+		instance, err := db.Instances().Adopt(ctx, agentinstance.Instance{
+			ProfileID: store.DefaultProfileID, AgentName: "coder", WorkspaceID: workspace,
+			PermissionCeiling: "{}", CreatedByKind: "human",
+		}, main, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source, _, err := db.EnqueueSessionInput(ctx, store.SessionInputQueueInsert{
+			ID: "original", SessionID: main, Text: "waiting", AppIngress: true, QueueCap: 2,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Instances().Pause(ctx, instance.ID, "daily_budget"); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := db.ReplaceSessionInput(ctx, main, source.ID, store.SessionInputQueueInsert{
+			ID: "edited", Text: "edited", HumanIngress: true, QueueCap: 2,
+		}); !errors.Is(err, store.ErrSessionInputHeld) {
+			t.Fatalf("editing held input = %v", err)
+		}
+		inputs, err := db.ListPendingSessionInputs(ctx, main)
+		if err != nil || len(inputs) != 1 || inputs[0].ID != source.ID || !inputs[0].Held || inputs[0].Text != source.Text {
+			t.Fatal(inputs, err)
+		}
+		if canceled, err := db.CancelSessionInput(ctx, main, source.ID, time.Now()); err != nil ||
+			canceled.Status != store.SessionInputQueueStatusCanceled {
+			t.Fatal(canceled, err)
+		}
+	})
 	t.Run("Should hold agent input across peek claim batch and promotion until resume", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -5376,7 +5454,7 @@ func TestGlobalDBPausedInstanceInputSelection(t *testing.T) {
 		}
 		if _, _, err := db.PromoteSessionInputToSteer(ctx, main, "held", store.SessionInputQueueInsert{
 			ID: "manual-steer", Text: "agent", TargetTurnID: "turn-live", QueueCap: 10, Now: now, HumanIngress: true,
-		}); !errors.Is(err, store.ErrSessionInputQueueEntryNotQueued) {
+		}); !errors.Is(err, store.ErrSessionInputHeld) {
 			t.Fatalf("manual promotion bypassed hold: %v", err)
 		}
 		if _, err := db.Instances().Resume(ctx, instance.ID, 10, true); err != nil {

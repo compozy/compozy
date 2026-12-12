@@ -1,6 +1,7 @@
 import { composeStories, setProjectAnnotations } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,8 +15,16 @@ import {
 } from "@/storybook/msw";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
+import { clearSessionInputs } from "@/systems/session/adapters/session-input-api";
+import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { createDeferred } from "@/test/event-recorder";
 import { SessionQueueStrip } from "../../../session-queue-strip";
-import { QUEUE_STORY_MIXED_ENTRIES, queueStoryHandlers } from "../session-thread-story-queue";
+import {
+  QUEUE_STORY_ENTRIES,
+  QUEUE_STORY_MIXED_ENTRIES,
+  queueStoryHandlers,
+  queueStorySession,
+} from "../session-thread-story-queue";
 import * as stories from "../session-thread-queue.stories";
 
 vi.mock("sonner", () => ({
@@ -45,19 +54,11 @@ setProjectAnnotations([
   {
     decorators: [
       Story => (
-        <QueryClientProvider
-          client={
-            new QueryClient({
-              defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
-            })
-          }
-        >
-          <UIProvider>
-            <TooltipProvider delay={0}>
-              <Story />
-            </TooltipProvider>
-          </UIProvider>
-        </QueryClientProvider>
+        <UIProvider>
+          <TooltipProvider delay={0}>
+            <Story />
+          </TooltipProvider>
+        </UIProvider>
       ),
     ],
   },
@@ -78,14 +79,21 @@ async function mountStory(Story: (typeof composed)[keyof typeof composed]) {
   server.use(...storyHandlers(Story));
   // The meta loaders run as in Storybook: the session's persisted draft is discarded.
   await Story.load();
-  const view = render(<Story />);
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <Story />
+    </QueryClientProvider>
+  );
   // The composer is live: the session is public, active and mid-turn.
   await waitFor(() =>
     expect(within(view.container).getByLabelText("Session prompt")).not.toHaveAttribute("inert")
   );
   expect(within(view.container).queryByText("Session is not active")).not.toBeInTheDocument();
   await Story.play?.({ canvasElement: view.container });
-  return view;
+  return client;
 }
 
 // jsdom ships no `ClipboardEvent`; the plays paste the draft (Lexical reads the
@@ -247,6 +255,71 @@ describe("SessionThread queue stories", () => {
     expect(screen.getByTestId("composer-queue-header")).toHaveTextContent("1 sending");
     expect(screen.getByTestId("composer-queued-state")).toHaveTextContent("Sending…");
     expect(screen.queryByTestId("composer-queue-clear")).toBeNull();
+  });
+
+  it("Should recover an edit after another client clears its row before Save answers", async () => {
+    const client = await mountStory(composed.EditingOwnRow);
+    const user = userEvent.setup();
+    const draft = screen.getByLabelText("Session prompt");
+    await waitFor(async () => {
+      await user.click(draft);
+      await user.clear(draft);
+      await user.paste("Keep this draft");
+      expect(draft).toHaveTextContent("Keep this draft");
+    });
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    const notice = vi.spyOn(toast, "error").mockReturnValue("toast");
+    const release = createDeferred<void>();
+    let attempts = 0;
+    server.use(
+      compozyApiMock.put(
+        "/api/workspaces/{workspace_id}/sessions/{session_id}/prompt/queue/{queue_entry_id}",
+        async () => {
+          attempts++;
+          await release.promise;
+          return HttpResponse.json(
+            { code: "entry_terminal", error: "Queue entry canceled" },
+            { status: 409 }
+          );
+        }
+      ),
+      ...queueStoryHandlers({ entries: QUEUE_STORY_ENTRIES })
+    );
+    const edit = "Include the migration guide";
+    fireEvent.change(screen.getByTestId("composer-queued-editor"), { target: { value: edit } });
+    fireEvent.click(screen.getByTestId("composer-queued-edit-save"));
+    try {
+      await waitFor(() => expect(attempts).toBe(1));
+      const workspace = queueStorySession.workspace_id ?? "ws_alpha";
+      const session = queueStorySession.id;
+      const cleared = await clearSessionInputs(
+        workspace,
+        session,
+        QUEUE_STORY_ENTRIES.map(entry => entry.id)
+      );
+      expect(cleared.cleared_count).toBe(QUEUE_STORY_ENTRIES.length);
+      await act(async () => {
+        await client.invalidateQueries({
+          queryKey: sessionKeys.inputQueue(workspace, session),
+          exact: true,
+        });
+      });
+      await waitFor(() => expect(screen.queryByTestId("composer-queued-prompts")).toBeNull());
+      expect(notice).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+    }
+    await waitFor(() =>
+      expect(notice).toHaveBeenCalledExactlyOnceWith(
+        "This message is no longer in the queue.",
+        expect.objectContaining({ action: expect.objectContaining({ label: "Copy edit" }) })
+      )
+    );
+    expect(attempts).toBe(1);
+    expect(write).not.toHaveBeenCalled();
+    notice.mock.calls[0]?.[1]?.action?.onClick();
+    await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith(edit));
+    expect(screen.getByLabelText("Session prompt").textContent).toBe("Keep this draft");
   });
 
   it("Should refuse the edit of a dispatching head entry and hand the text to the composer (VC-03)", async () => {

@@ -18,7 +18,7 @@ func sessionSearchDescriptor() toolspkg.Descriptor {
 
 func sessionOutlineDescriptor() toolspkg.Descriptor {
 	descriptor := nativeDescriptor(toolspkg.ToolIDSessionOutline, "session_outline", "Session Outline",
-		"Read every retained operator message with stable sequence, turn, timestamp and reply preview.",
+		"Read retained sent messages with sender when known, sequence, turn, timestamp and reply preview.",
 		sessionIDInputSchema, toolspkg.RiskRead, true, false, false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions}, []string{sessionsSessionsKey, "outline"},
 		[]string{"session outline", "message trail"})
@@ -53,6 +53,10 @@ const sessionOutlineOutputSchema = `{
   "type":"object","required":["sequence","turn_id","preview","reply_preview","at"],
   "properties":{"sequence":{"type":"integer"},"turn_id":{"type":"string"},
    "preview":{"type":"string"},"reply_preview":{"type":"string"},
+   "origin":{"type":"object","required":["kind"],"additionalProperties":false,
+    "properties":{"kind":{"type":"string","enum":["session","extension","operator","component"]},
+     "session_id":{"type":"string"},"agent_name":{"type":"string"},
+     "title_at_send":{"type":"string"},"provenance":{"type":"string"}}},
    "at":{"type":"string","format":"date-time"}},"additionalProperties":false
  }}},"additionalProperties":false
 }`

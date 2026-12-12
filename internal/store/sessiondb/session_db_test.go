@@ -2752,7 +2752,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 	})
 
-	t.Run("Should outline operator prompts and confirmed component inputs while keeping automated input searchable", func(t *testing.T) {
+	t.Run("Should outline every retained message with its recorded sender even when the text matches", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
 		db := openTestSessionDB(t, "sess-origin-outline")
@@ -2762,8 +2762,8 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		for i, origin := range []*acp.PromptOriginMeta{
 			nil,
 			acp.ExtensionPromptOrigin("swarm"),
-			{Kind: "session", SessionID: "peer", Hop: 1},
-			{Kind: "component", Provenance: "component:ext.fixture.answer"},
+			{Kind: "session", SessionID: "peer", AgentName: "coder", TitleAtSend: "Child", Hop: 1, InReplyTo: "old"},
+			{Kind: "component", Provenance: "component:ext.fixture.answer", TitleAtSend: "Answer"},
 			{Kind: "operator"},
 		} {
 			event := acp.AgentEvent{
@@ -2776,9 +2776,21 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 		outline, err := db.TranscriptOutline(ctx)
-		if err != nil || len(outline.Entries) != 3 || outline.Entries[0].TurnID != "turn-0" ||
-			outline.Entries[1].TurnID != "turn-3" || outline.Entries[2].TurnID != "turn-4" {
-			t.Fatalf("operator outline = %+v, %v", outline, err)
+		want := []*transcript.OutlineOrigin{
+			nil,
+			{Kind: "extension", Provenance: "extension:swarm"},
+			{Kind: "session", SessionID: "peer", AgentName: "coder", TitleAtSend: "Child"},
+			{Kind: "component", Provenance: "component:ext.fixture.answer", TitleAtSend: "Answer"},
+			{Kind: "operator"},
+		}
+		if err != nil || len(outline.Entries) != len(want) {
+			t.Fatalf("outline = %+v, %v", outline, err)
+		}
+		for i, entry := range outline.Entries {
+			if entry.TurnID != fmt.Sprintf("turn-%d", i) || entry.Preview != text ||
+				!reflect.DeepEqual(entry.Origin, want[i]) {
+				t.Fatalf("outline entry %d = %+v, origin = %+v, want %+v", i, entry, entry.Origin, want[i])
+			}
 		}
 		search, err := db.TranscriptSearch(ctx, transcript.SearchQuery{Query: "Updates for the lead"})
 		if err != nil || len(search.Matches) != len(input) {

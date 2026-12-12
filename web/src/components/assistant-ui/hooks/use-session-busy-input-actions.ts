@@ -6,6 +6,8 @@ import { sessionBusyInputLogic } from "./session-busy-input-store";
 import type { SessionComposerSubmission } from "./use-session-composer-state";
 import {
   composeQuotedPrompt,
+  copySessionText,
+  describeQueuedPromptRefusal,
   findUnconfirmedSend,
   oppositeSessionBusyInputMode,
   sessionBusyInputRefusalFromError,
@@ -42,17 +44,18 @@ interface UseSessionBusyInputActionsOptions {
   onDraftConsumed?: () => void;
 }
 
-function describeComposerActionError(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim().length > 0) {
-    return error.message;
+function reportRefusedEdit(reason: string, annotation: string, original: string) {
+  if (annotation.trim() === original.trim()) {
+    toast.error(reason);
+    return;
   }
-  return fallback;
-}
-
-function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === "object" && error !== null && "name" in error && error.name === "AbortError"
-  );
+  // A refetch may already have closed the editor. Keep the annotation available
+  // without adding the entry to an operator draft or copying terminal context.
+  toast.error(reason, {
+    action: { label: "Copy edit", onClick: () => void copySessionText(annotation, "Edit") },
+    closeButton: true,
+    duration: Number.POSITIVE_INFINITY,
+  });
 }
 
 export function useSessionBusyInputActions({
@@ -140,7 +143,7 @@ export function useSessionBusyInputActions({
       toast.error("Couldn't update queued prompt.");
       return "failed";
     }
-    const { quote } = splitQuotedPrompt(prompt.text);
+    const { quote, annotation: original } = splitQuotedPrompt(prompt.text);
     const text = annotation.trim();
     try {
       await onReplaceQueuedPrompt(prompt, composeQuotedPrompt(text, quote));
@@ -154,8 +157,13 @@ export function useSessionBusyInputActions({
         store.trigger.submissionRefused({ action: "queue", composerText: handedOff, refusal });
         return "handed_off";
       }
-      if (!isAbortError(error)) {
-        toast.error(describeComposerActionError(error, "Couldn't update queued prompt."));
+      const reason = describeQueuedPromptRefusal(error, "edit");
+      if (reason) {
+        reportRefusedEdit(reason, annotation, original);
+        return "refused";
+      }
+      if (refusal) {
+        toast.error(refusal.message ?? "Couldn't update queued prompt.");
       }
       return "failed";
     }
