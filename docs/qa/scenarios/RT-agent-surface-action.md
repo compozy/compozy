@@ -38,3 +38,8 @@ cancellation, the cross-workspace and app-token refusals, the hosted-subagent re
 the provider-native inline surface stay unwalked. The renderer behavior the pointer drives is
 covered by `web/src/components/assistant-ui/a2ui/__tests__/` instead.
 
+The UDS transport of the three surface operations is covered by the route-parity suites in
+`internal/api/udsapi/` and `internal/api/core/`, which assert that the daemon serves over UDS
+exactly the surface operations the public contract publishes. That is a host-level check, not a
+browser walk, and it does not close the browser half above.
+

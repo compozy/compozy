@@ -221,7 +221,11 @@ native card with two-way-bound inputs and queue-backed actions.
   subagent references, and refusal paths. A targeted lab walked the host-owned half of the journey
   end to end on the head binary against an isolated home — publish, inventory, action admission,
   idempotent replay, restart replay, tombstone, rewind, and the budget and refusal paths — and the
-  browser half stays unwalked because the lab has no browser CLI.
+  browser half stays unwalked because the lab has no browser CLI. The UDS transport of the three
+  surface operations is covered by the route-parity suites in `internal/api/udsapi/` and
+  `internal/api/core/`, which assert that the daemon serves over UDS exactly the surface
+  operations the public contract publishes; that is a host-level check, not a browser walk, and it
+  does not close the browser half.
 
 ## Global time zone and agent clock (GH-2126)
 
