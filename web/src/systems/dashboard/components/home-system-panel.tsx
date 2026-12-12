@@ -47,18 +47,18 @@ export function HomeSystemPanel({
     <Panel bodyClassName="p-0" data-slot="home-system">
       <Collapsible onOpenChange={onOpenChange} open={open}>
         <CollapsibleTrigger
-          className={`group ${HOME_SYSTEM_ROW_CLASS} text-left transition-colors duration-base hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none`}
+          className={`group ${HOME_SYSTEM_ROW_CLASS} text-start transition-colors duration-base hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none`}
         >
           <Pill.Dot tone={system.allNormal ? "success" : "warning"} />
           <span className="shrink-0 text-small-body font-medium text-fg-strong">
             {system.allNormal ? "All systems normal" : "Needs a look"}
           </span>
-          <span className="min-w-0 flex-1 truncate text-small-body text-muted-foreground">
+          <span className="min-w-0 flex-1 wrap-anywhere text-small-body text-muted-foreground">
             {system.summary}
           </span>
           <ChevronDown
             aria-hidden="true"
-            className="size-3.5 shrink-0 text-faint transition-transform duration-base group-data-[panel-open]:rotate-180"
+            className="size-3.5 shrink-0 text-subtle app-motion-safe:transition-transform duration-base group-data-[panel-open]:rotate-180"
           />
         </CollapsibleTrigger>
         <CollapsibleContent>

@@ -161,10 +161,10 @@ function OptionRow({
       data-option-id={option.id}
     >
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-small-body text-fg">{label}</span>
+        <span className="block wrap-anywhere text-small-body text-fg">{label}</span>
         {description ? (
           <span
-            className="block truncate text-form-hint text-subtle"
+            className="mt-0.5 block wrap-anywhere text-form-hint text-subtle"
             data-testid={`runtime-selector-option-${option.id}-description`}
             id={descriptionId}
           >
@@ -240,7 +240,11 @@ export function RuntimeAdvancedOptions({
       {expanded ? (
         <div
           aria-disabled={controlsDisabled || undefined}
-          className={cn("bg-sunken", controlsDisabled && "opacity-60")}
+          className={cn(
+            "max-h-40 overflow-y-auto overscroll-contain bg-sunken focus-visible:shadow-focus-inset focus-visible:outline-none",
+            controlsDisabled && "opacity-60"
+          )}
+          tabIndex={0}
           data-testid="runtime-selector-advanced-panel"
           id={panelId}
         >

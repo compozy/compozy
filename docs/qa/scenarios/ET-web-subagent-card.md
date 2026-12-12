@@ -224,3 +224,5 @@ parent, bulk Unarchive skip receipt, Archived shelf Unarchive under an active pa
 route), the Archived shelf population case in `use-session-list-groups.test.tsx`, the Archived
 shelf context case in `session-hierarchy.test.ts` and the
 `profile-bound subagents` adapter cases. Live walk pending; verdict unchanged.
+
+With touch input, check that Stop is visible for a running child and absent for a settled child. Open a detail with long text in a narrow window and read status, elapsed time, tools and tokens. Inspect a bulk deletion with long names and scroll the selection by keyboard before canceling.

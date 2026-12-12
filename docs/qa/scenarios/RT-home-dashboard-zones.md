@@ -112,3 +112,7 @@ QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Home no longer que
 ### Narrow Home windows
 
 With a populated Home window on a wide desktop, resize only the window through 1024, 640 and 360 px of content width. Compare loading and loaded layouts. Paired sections should stack before data collides. Usage keeps the time range above the value and sparkline. With four tiles in a 768 px grid and 1,234,567,890 tokens, confirm the full 1234.6M remains visible and the daily series can move below it. Check that Active and Runtime stay labeled when the Agents panel drops secondary columns. In Needs you, find an expiring request and confirm its deadline and action remain visible. Tab through the linked metrics and row actions, checking that the focus indicator stays visible.
+
+Use a long session title, a long attention reason and a narrow System summary. Confirm that the
+text wraps without obscuring times or actions. Expand the quieter Activity events and System with
+the keyboard. Both chevrons should change direction immediately with reduced motion enabled.

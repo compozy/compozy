@@ -53,7 +53,7 @@ export function SubagentDeleteDialog({
     >
       <DialogContent
         showCloseButton={!isDeleting}
-        className="flex max-h-[calc(100dvh-2rem)] max-w-md flex-col overflow-hidden"
+        className="flex max-h-[calc(100dvh-2rem)] max-w-md flex-col overflow-y-auto wrap-anywhere"
         data-testid="subagent-delete-dialog"
       >
         <DialogHeader className="shrink-0">
@@ -127,7 +127,7 @@ function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
       role="region"
       aria-label="Subagents to delete"
       tabIndex={0}
-      className="min-h-0 overflow-y-auto rounded-lg"
+      className="min-h-0 overflow-y-auto rounded-lg focus-visible:shadow-focus-inset focus-visible:outline-none"
     >
       <ul
         className="overflow-hidden rounded-lg bg-sunken py-1"
@@ -138,7 +138,7 @@ function SubagentDeleteRows({ rows }: { rows: readonly SubagentDeleteRow[] }) {
             key={key}
             className="grid grid-cols-[minmax(0,1fr)_14px] items-center gap-x-2.5 px-3 py-1.5 text-form"
           >
-            <span className="truncate">{subagent.title}</span>
+            <span className="min-w-0 wrap-anywhere">{subagent.title}</span>
             <span className="grid size-3.5 place-items-center">
               {result?.status === "done" ? (
                 <StateGlyph label="Deleted" size="sm" state="done" />

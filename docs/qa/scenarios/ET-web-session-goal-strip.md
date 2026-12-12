@@ -6,7 +6,7 @@ persona: Bruno
 journey: J-26
 expected: The newest session-origin Goal renders as one quiet line pinned above the transcript scroller — state dot (accent pulse active · warning blocked/paused · success done · faint moved) + GOAL kicker + objective + "turn a/b · ctx n%" mono facts — expanding to key/value rows (Contract, Run link, Context tokens + nudge threshold, Last verdict, Node/cause mono, Session link for moved goals, Draft goal command / Draft replacement staging /goal into the composer without sending). Pending/unknown context reads "ctx —" with an honest body sentence, never an invented percentage. Exactly one state-gated goal action rides the window head: Approve (needs-approval) > Resume (paused) > Pause (active) > Clear (terminal snapshot only). Goal prompts in the transcript render as one marker line; a failed goal read renders a session-level banner, not a full-bleed tinted bar.
 entry_points: web session window head + goal zone; GET session goal; POST session prompt (/goal commands)
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -33,3 +33,5 @@ waiting label and pause affordance.
 
 For #1149 attention outcomes, verify that the paused strip displays the wait timeout or unavailable
 reason from the snapshot, with its recovery guidance, including after refresh.
+
+At 320px, expand the goal, read the objective, contract and verdict, then open verification sessions. Tab through the run and verification links and confirm focus and the full session name remain visible.
