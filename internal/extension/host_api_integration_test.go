@@ -540,6 +540,26 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 		if replay := submitHostPrompt(t, env, notice); !replay.Replayed || replay.TurnID != receipt.TurnID {
 			t.Fatalf("eighth-hop replay = %+v", replay)
 		}
+		env.grant("ext-reader", []string{"sessions/events"}, []string{"session.read"})
+		raw, err := env.call(t, "ext-reader", "sessions/events", extensioncontract.SessionEventsParams{
+			WorkspaceID: env.workspaceID, SessionID: receiver.ID, TurnID: receipt.TurnID, Type: acp.EventTypeUserMessage,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var events []struct {
+			Data struct {
+				Origin map[string]string `json:"origin"`
+			} `json:"data"`
+		}
+		decodeResult(t, raw, &events)
+		if len(events) != 1 {
+			t.Fatalf("eighth-hop inputs after replay = %d, want one", len(events))
+		}
+		if got := events[0].Data.Origin; len(got) != 2 || got["kind"] != "extension" ||
+			got["provenance"] != "extension:"+promptTestExtension {
+			t.Fatalf("public eighth-hop origin = %+v", got)
+		}
 		receiverID, finishReceiver := beginPromptHostInvocation(t, env, receiver.ID)
 		defer finishReceiver()
 		params := promptHostAPIParams(unrelated.ID, env.workspaceID, "ninth")

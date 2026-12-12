@@ -9,7 +9,8 @@ import (
 )
 
 func promptOriginPayload(origin *acp.PromptOriginMeta) *contract.PromptOriginMeta {
-	redacted := transcript.RedactAgentEvent((acp.AgentEvent{}).WithPromptOrigin(origin)).PromptOrigin()
+	event := transcript.RedactAgentEvent((acp.AgentEvent{}).WithPromptOrigin(origin))
+	redacted := event.PromptOrigin().DisplayOrigin()
 	if redacted == nil {
 		return nil
 	}

@@ -55,7 +55,7 @@ func SessionEventPayloadFromEvent(event store.SessionEvent, info *session.Info) 
 		WorkspaceID:      ref.WorkspaceID,
 		WorkspacePath:    ref.WorkspacePath,
 		EventCorrelation: sessionEventCorrelation(event),
-		Content:          PayloadJSON(event.Content),
+		Content:          PayloadJSON(transcript.DisplayEventContent(event)),
 		Goal:             sessionEventGoalPromptMeta(event.Content),
 		Origin:           origin,
 		SyntheticKind:    syntheticKind,

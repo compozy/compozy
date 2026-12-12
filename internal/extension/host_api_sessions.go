@@ -12,6 +12,7 @@ import (
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 func (h *HostAPIHandler) handleSessionsInputsList(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -290,7 +291,7 @@ func (h *HostAPIHandler) handleSessionsEvents(ctx context.Context, raw json.RawM
 			TurnID:    event.TurnID,
 			Type:      event.Type,
 			Timestamp: event.Timestamp,
-			Data:      decodeJSONValue(event.Content),
+			Data:      decodeJSONValue(transcript.DisplayEventContent(event)),
 		})
 	}
 	return result, nil
