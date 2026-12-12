@@ -47,12 +47,23 @@ The live walk remains pending. Confirm the desktop stays open and the “Page no
 toast appears in the browser. A slow navigation can show the shell skeleton. A root
 loader error removes the desktop and exercises a different path.
 
+From session A on the board, select B. Hold the reply and the event until B appears
+in the same tab. Click that selected tab again, then release the reply and event.
+Back must return to A in one step and Forward must reach B. Repeat with a switch
+to a different tab while the reply is pending. The chosen tab must keep focus and
+its URL. Both live walks are pending.
+
 In All projects, open Vault, launch a Terminal in a project, then open Settings. Go Back.
 Once Terminal has focus, delay the focus reply and use the window manager to reopen the
 same terminal by ID in the same window without specifying a project. When the terminal
 reappears, release the focus reply. Let the daemon restore the project binding and delay
 that reply. Target this browser with each remote focus command.
 
+- While the binding reply is held, use a second client to restore the same Terminal
+  to its unbound route. Wait for the newer snapshot in the first browser and release
+  the older success reply. The URL must stay unbound and Forward must reach the
+  original Settings entry. Repeat with a different project binding. Its URL must
+  replace the Terminal entry and preserve Forward to Settings. Both walks are pending.
 - In a development browser with React Strict Mode, keep the terminal in the cached catalog
   so the mount effect requests its project binding twice. Hold the first response. The
   browser must send only one binding command. Focus Settings remotely and

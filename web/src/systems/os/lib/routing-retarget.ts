@@ -7,19 +7,32 @@ export type WindowRetarget = Required<Pick<OsOpenTarget, "app" | "instanceKey" |
 interface PendingRetarget {
   target: WindowRetarget;
   completion: Promise<boolean>;
+  ownsEntry: () => boolean;
+}
+
+export function matchesRetarget(win: OsWindow | undefined, target: WindowRetarget): boolean {
+  return (
+    win?.app === target.app &&
+    win.instanceKey === target.instanceKey &&
+    sameOsWindowRoute(win.route, target.route)
+  );
 }
 
 // A refused admission or a throw provides no command result to reconcile.
-type FinishRetarget = (applied: boolean | undefined, landed: string) => void;
+type FinishRetarget = (applied: boolean | undefined, landed: string, projected: boolean) => void;
 
-async function settle(outcome: WindowManagerOpenOutcome, finish: FinishRetarget): Promise<boolean> {
+async function settle(
+  outcome: WindowManagerOpenOutcome,
+  projected: boolean,
+  finish: FinishRetarget
+): Promise<boolean> {
   let applied: boolean | undefined;
   try {
     applied = await outcome.completion;
     return applied;
   } finally {
     // Conflict recovery can change an open's destination before it settles.
-    finish(outcome.accepted ? applied : undefined, outcome.windowId);
+    finish(outcome.accepted ? applied : undefined, outcome.windowId, projected);
   }
 }
 
@@ -27,17 +40,9 @@ async function settle(outcome: WindowManagerOpenOutcome, finish: FinishRetarget)
 export class OptimisticRetargets {
   private readonly pending = new Map<string, PendingRetarget>();
 
-  repeat(projected: OsWindow): Promise<boolean> | undefined {
+  requestFor(projected: OsWindow): PendingRetarget | undefined {
     const request = this.pending.get(projected.id);
-    if (!request) return;
-    const { target } = request;
-    if (
-      target.app === projected.app &&
-      target.instanceKey === projected.instanceKey &&
-      sameOsWindowRoute(target.route, projected.route)
-    ) {
-      return request.completion;
-    }
+    return request && matchesRetarget(projected, request.target) ? request : undefined;
   }
 
   async navigate(
@@ -45,9 +50,11 @@ export class OptimisticRetargets {
     windowId: string,
     existing: OsWindow | null,
     target: WindowRetarget,
+    ownsEntry: () => boolean,
     finish: FinishRetarget
   ): Promise<boolean> {
     let outcome: WindowManagerOpenOutcome;
+    let projected = false;
     try {
       if (existing && existing.id !== windowId) {
         outcome = manager.openOrFocus(target);
@@ -56,16 +63,19 @@ export class OptimisticRetargets {
           ? manager.navigateWindow(windowId, target.route)
           : manager.retargetWindow(windowId, target.instanceKey, target.route);
         outcome = { windowId, ...command };
+        // A delayed view cannot disprove a switch it has never shown.
+        projected =
+          command.accepted && matchesRetarget(manager.getState().windows[windowId], target);
       }
     } catch (error) {
       // The activation already protects synchronous projection during dispatch.
-      finish(undefined, existing?.id ?? windowId);
+      finish(undefined, existing?.id ?? windowId, false);
       throw error;
     }
-    const completion = settle(outcome, finish);
+    const completion = settle(outcome, projected, finish);
     if (!outcome.accepted) return completion;
     const owner = outcome.windowId;
-    const request = { target, completion };
+    const request = { target, completion, ownsEntry };
     this.pending.set(owner, request);
     try {
       return await completion;

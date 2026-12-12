@@ -1380,14 +1380,20 @@ describe("RoutingCoordinator", () => {
     expect(store.getState().windows[current.id]?.instanceKey).toBe("sess-b");
   });
 
-  it.each(["repeat", "Back before match", "Back after match"] as const)(
+  it.each(["repeat", "active tab", "Back before match", "Back after match"] as const)(
     "Should preserve the original board entry during an optimistic card switch (%s)",
     async gesture => {
       const vault = windowFixture("vault", "/vault");
       const original = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
       original.route = route(original.route.pathname, { workspace: "w", drawer: "open" });
       // Once the board switches to B, navigating back to A can open a different window.
-      const board = { ...original, id: "board-host", tabId: "tab:board-host" };
+      const board = {
+        ...original,
+        id: "board-host",
+        tabId: "tab:board-host",
+        shown: true,
+        tabActive: true,
+      };
       const next = route("/agents/general/sessions/sess-b", { workspace: "w", drawer: "open" });
       const { coordinator, router, store, currentKey, lastPushKey, traverse, disconnect } =
         createBridgedCoordinator([board, vault], () => false);
@@ -1416,19 +1422,24 @@ describe("RoutingCoordinator", () => {
             : null;
         expect(store.retargetWindow).toHaveBeenCalledExactlyOnceWith(board.id, "sess-b", next);
         expect(store.navigateWindow).not.toHaveBeenCalled();
-        // In the repeat case both the command response and its event are still held.
-        if (!repeat) coordinator.reportAuthoritativeState();
+        // Both repeat gestures precede the command response and its event.
+        if (gesture === "active tab") {
+          await expect(coordinator.userFocus(board.id, { viaTab: true })).resolves.toBe(false);
+          expect(store.focusWindow).toHaveBeenCalledExactlyOnceWith(board.id, {
+            replaceable: true,
+          });
+        } else if (!repeat) coordinator.reportAuthoritativeState();
         expect(currentKey()).toBe(boardKey);
 
         if (gesture === "Back before match") router.history.back({ ignoreBlocker: true });
         if (gesture === "Back after match") await traverse("back", vaultKey, vault);
         reply.resolve(true);
-        if (repeat) {
-          await expect(repeat).resolves.toBe(true);
+        if (repeat || gesture === "active tab") {
+          await expect(repeat ?? opening).resolves.toBe(true);
           const nextKey = currentKey();
           expect(nextKey).not.toBe(boardKey);
           expect(nextKey).toBe(lastPushKey());
-          await expect(opening).resolves.toBe(true);
+          if (repeat) await expect(opening).resolves.toBe(true);
           coordinator.reportAuthoritativeState();
           expect(currentKey()).toBe(nextKey);
           expect(router.history.location.pathname).toBe(next.pathname);
@@ -1451,6 +1462,28 @@ describe("RoutingCoordinator", () => {
         reply.resolve(false);
         disconnect();
       }
+    }
+  );
+
+  it.each(["tab", "keyboard"] as const)(
+    "Should keep a newer %s activation when a pending card switch succeeds",
+    async source => {
+      const board = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
+      const vault = windowFixture("vault", "/vault");
+      const { coordinator, router, store } = createCoordinator([vault, board]);
+      coordinator.completeHydration();
+      const reply = deferRetarget(store);
+      const opening = coordinator.userRetarget(board.id, {
+        app: "session",
+        instanceKey: "sess-b",
+        route: route("/agents/general/sessions/sess-b"),
+      });
+      const options = source === "tab" ? { viaTab: true } : { keyboard: true };
+      await expect(coordinator.userFocus(vault.id, options)).resolves.toBe(true);
+      reply.resolve(true);
+      await expect(opening).resolves.toBe(true);
+      expect(store.getState().focusedId).toBe(vault.id);
+      expect(router.navigate).toHaveBeenCalledExactlyOnceWith(vault.route);
     }
   );
 
@@ -1798,6 +1831,9 @@ describe("RoutingCoordinator", () => {
   const terminalBindingOutcomes = [
     ["refused", false],
     ["applied", false],
+    ["delayed projection", false],
+    ["newer unbound route", true],
+    ["newer binding under projection", false],
     ["Forward before completion", false],
     ["remote focus change", false],
     ["focus reported after Forward", false],
@@ -1826,7 +1862,7 @@ describe("RoutingCoordinator", () => {
         const bound = route(terminal.route.pathname, { workspace: "ws-atlas" });
         const reply = createDeferred<boolean>();
         store.navigateWindow.mockImplementationOnce((id, nextRoute) => {
-          store.setAuthoritativeFocus(id, nextRoute);
+          if (outcome !== "delayed projection") store.setAuthoritativeFocus(id, nextRoute);
           return { accepted: true, completion: reply.promise };
         });
         const bind = () =>
@@ -1838,7 +1874,9 @@ describe("RoutingCoordinator", () => {
         const binding = bind();
         const repeated = repeat ? bind() : null;
         expect(store.navigateWindow).toHaveBeenCalledExactlyOnceWith(terminal.id, bound);
-        expect(store.getState().windows[terminal.id]?.route).toEqual(bound);
+        expect(store.getState().windows[terminal.id]?.route).toEqual(
+          outcome === "delayed projection" ? terminal.route : bound
+        );
         coordinator.reportAuthoritativeState();
         expect(currentKey()).toBe(terminalKey);
         expect(router.history.location.search).toBe("");
@@ -1878,18 +1916,45 @@ describe("RoutingCoordinator", () => {
           store.setAuthoritativeFocus(settings.id);
           coordinator.reportAuthoritativeState();
         }
+        const otherBinding = route(terminal.route.pathname, { workspace: "ws-other" });
+        if (outcome === "newer unbound route") {
+          store.setAuthoritativeFocus(terminal.id, terminal.route);
+          coordinator.reportAuthoritativeState();
+          expect(currentKey()).toBe(terminalKey);
+        }
+        if (outcome === "newer binding under projection") {
+          // The snapshot was reported under the overlay, which clears just before completion.
+          store.setAuthoritativeFocus(terminal.id, otherBinding);
+        }
         if (outcome === "refused") store.setAuthoritativeFocus(terminal.id, terminal.route);
         reply.resolve(outcome !== "refused");
         await expect(binding).resolves.toBe(outcome !== "refused");
         if (repeated) await expect(repeated).resolves.toBe(outcome !== "refused");
+        if (outcome === "newer unbound route" || outcome === "newer binding under projection") {
+          expect(lastPushKey()).toBe(settingsKey);
+          if (outcome === "newer unbound route") {
+            expect(currentKey()).toBe(terminalKey);
+            expect(router.history.location.search).toBe("");
+          } else {
+            expect(currentKey()).not.toBe(terminalKey);
+            expect(defaultParseSearch(router.history.location.search)).toEqual(otherBinding.search);
+          }
+          await traverse("forward", settingsKey, settings);
+          return;
+        }
         if (outcome === "remote focus change") {
           expect(lastPushKey()).toBe(settingsKey);
           expect(router.history.location.pathname).toBe(settings.route.pathname);
           await traverse("forward", settingsKey, settings);
           return;
         }
+        if (outcome === "delayed projection") {
+          expect(currentKey()).toBe(lastPushKey());
+          expect(defaultParseSearch(router.history.location.search)).toEqual(bound.search);
+          store.setAuthoritativeFocus(terminal.id, bound);
+        }
         coordinator.reportAuthoritativeState();
-        if (outcome === "applied") {
+        if (outcome === "applied" || outcome === "delayed projection") {
           expect(currentKey()).toBe(lastPushKey());
           expect(defaultParseSearch(router.history.location.search)).toEqual(bound.search);
           await traverse("back", terminalKey, terminal);
@@ -2424,26 +2489,32 @@ describe("RoutingCoordinator", () => {
       expect(router.navigate).toHaveBeenCalledExactlyOnceWith(created.route);
     });
 
-    it("Should replay a report deferred to a landing a newer focus superseded [#1655]", async () => {
-      const focused = sessionWindow("sess-a");
-      const { coordinator, router, store, history } = createCoordinator([focused]);
-      coordinator.completeHydration();
-      coordinator.reportRouteMatch(focused.route, history.current());
-      vi.mocked(router.replace).mockClear();
-      store.deferLifecycle();
+    it.each([false, true])(
+      "Should replay a report deferred to a landing a newer focus superseded [#1655] (tab %s)",
+      async viaTab => {
+        const focused = sessionWindow("sess-a");
+        const { coordinator, router, store, history } = createCoordinator([focused]);
+        coordinator.completeHydration();
+        coordinator.reportRouteMatch(focused.route, history.current());
+        vi.mocked(router.replace).mockClear();
+        store.deferLifecycle();
 
-      const landing = coordinator.userOpenCreatedSession(created);
-      // The operator clicks the already active host: a newer intent, but no activation.
-      await coordinator.userFocus(focused.id);
-      store.setAuthoritativeFocus(focused.id, created.route);
-      coordinator.reportAuthoritativeState();
-      expect(router.replace).not.toHaveBeenCalled();
-      store.settleLifecycle(true);
-      await expect(landing).resolves.toBe(focused.id);
+        const landing = coordinator.userOpenCreatedSession(created);
+        // The operator clicks the already active host: a newer intent, but no activation.
+        await expect(
+          coordinator.userFocus(focused.id, viaTab ? { viaTab } : undefined)
+        ).resolves.toBe(false);
+        expect(store.focusWindow).not.toHaveBeenCalled();
+        store.setAuthoritativeFocus(focused.id, created.route);
+        coordinator.reportAuthoritativeState();
+        expect(router.replace).not.toHaveBeenCalled();
+        store.settleLifecycle(true);
+        await expect(landing).resolves.toBe(focused.id);
 
-      expect(router.navigate).not.toHaveBeenCalledWith(created.route);
-      expect(router.replace).toHaveBeenCalledExactlyOnceWith(created.route);
-    });
+        expect(router.navigate).not.toHaveBeenCalledWith(created.route);
+        expect(router.replace).toHaveBeenCalledExactlyOnceWith(created.route);
+      }
+    );
 
     it("Should focus the session's own window instead of retargeting the focused one", async () => {
       const owner = sessionWindow("sess-new", { id: "w-session-owner" });

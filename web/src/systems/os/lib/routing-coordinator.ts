@@ -17,7 +17,7 @@ import { KeyboardFocusHandoff } from "./keyboard-focus-handoff";
 import { CanonicalCandidate, focusedRouteOrDesktop } from "./routing-route-decision";
 import { DrawerNavigation } from "./routing-drawer";
 import { RoutingEntryLedger } from "./routing-entry-ledger";
-import { OptimisticRetargets, type WindowRetarget } from "./routing-retarget";
+import { matchesRetarget, OptimisticRetargets, type WindowRetarget } from "./routing-retarget";
 import { RouteReconciler } from "./routing-route-reconciler";
 import { WindowActivations } from "./routing-window-activation";
 import { sameOsWindowRoute } from "./window-manager-route";
@@ -312,21 +312,20 @@ export class RoutingCoordinator {
   }
 
   /**
-   * Window activation (pointerdown, Tab, Enter — Routing Model rule 5). When
-   * the activation target is a link, the link's own navigation writes the one
-   * history entry and reconciliation follows it (rule 3 coalescing). `keyboard`
-   * marks an activation from a chord or the palette (tab next/previous/jump,
-   * "Focus last window"): the keyboard follows it into the window. A pointer or
-   * pane activation leaves focus where the operator put it.
+   * Links write their own entry (rule 3). Selecting the active tab again while it
+   * shows a pending switch leaves that switch in charge of its entry (rule 5).
+   * Keyboard focus follows chords and palette activations into the window.
+   * Pointer and pane activations leave it where the operator put it.
    */
   async userFocus(
     windowId: string,
-    opts: { viaLink?: boolean; keyboard?: boolean } = {}
+    opts: { viaLink?: boolean; viaTab?: boolean; keyboard?: boolean } = {}
   ): Promise<boolean> {
     const state = this.manager.getState();
     const win = state.windows[windowId];
     const alreadyActive = state.focusedId === windowId && win?.shown === true;
     if (!win || opts.viaLink) return false;
+    if (alreadyActive && opts.viaTab && this.retargets.requestFor(win)?.ownsEntry()) return false;
     this.nextUserIntentToken += 1;
     if (alreadyActive) return false;
     return this.activate(windowId, opts.keyboard === true);
@@ -385,7 +384,7 @@ export class RoutingCoordinator {
     if (pending && sameOsWindowRoute(pending.route, route)) return pending.completion;
     const matched =
       !pending && existing && sameOsWindowRoute(existing.route, route) ? existing : null;
-    if (matched && sameWindow) return this.retargets.repeat(win) ?? true;
+    if (matched && sameWindow) return this.retargets.requestFor(win)?.completion ?? true;
     const retargetToken = ++this.nextUserRetargetToken;
     if (matched) return this.userActivateWindow(matched.id);
     const intent = this.nextUserIntentToken;
@@ -409,20 +408,25 @@ export class RoutingCoordinator {
     }
 
     // Both a search and an instance switch publish synchronously. Protect the entry first.
+    const priorReport = this.deferredReport;
     const start = this.activations.begin(state, existing?.id ?? windowId, intent);
-    const finish = (applied: boolean | undefined, landed: string) => {
+    const finish = (applied: boolean | undefined, landed: string, projected: boolean) => {
       if (!this.activations.finish(start)) return;
-      const current = ownsEntry() && applied !== undefined;
-      const focused = current && applied && this.manager.getState().focusedId === landed;
-      if (focused && commit(start.startedOn !== landed)) return;
-      // Do not manufacture a report from another command's optimistic projection.
-      if (this.activations.settling) return;
       const report = this.deferredReport;
       const relevant =
         report?.intent === this.nextUserIntentToken && report.entry === this.entries.currentKey;
+      const current = ownsEntry() && applied !== undefined;
+      const view = current && applied ? this.manager.getState() : null;
+      const focused = view?.focusedId === landed;
+      // A snapshot can arrive under the route overlay. Read the binding after it clears.
+      const reported = relevant && report !== priorReport;
+      const displaced = projected && reported && !matchesRetarget(view?.windows[landed], target);
+      if (focused && !displaced && commit(start.startedOn !== landed)) return;
+      // Do not manufacture a report from another command's optimistic projection.
+      if (this.activations.settling) return;
       if ((current && !focused) || relevant) this.reportAuthoritativeState();
     };
-    return this.retargets.navigate(this.manager, windowId, existing, target, finish);
+    return this.retargets.navigate(this.manager, windowId, existing, target, ownsEntry, finish);
   }
 
   /** Drop `sessionId`'s instance, unless the window moved on; the frame stays on the empty route. */
