@@ -18,6 +18,10 @@ const (
 	identityTimeout       = 5 * time.Second
 	requestTimeout        = 30 * time.Second
 	profileRequestTimeout = 130 * time.Second
+	// voiceRequestTimeout outlasts the longest transcription the daemon accepts (five minutes) plus
+	// the upload and the reply.
+	voiceRequestTimeout = 5*time.Minute + 15*time.Second
+	voicePath           = "/api/voice/transcriptions"
 )
 
 // Client connects an app to a CompozyOS daemon.

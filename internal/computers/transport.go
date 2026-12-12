@@ -24,6 +24,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
 
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
 	"github.com/compozy/compozy/internal/store"
 )
@@ -33,10 +34,12 @@ const (
 	tunnelProofOrigin = "https://" + remoteproto.TunnelHost
 	healthInterval    = 2 * time.Second
 	headerTimeout     = 6 * time.Second
-	tunnelTimeout     = 2500 * time.Millisecond
-	tunnelIOTimeout   = 3 * time.Second
-	policyCloseDrain  = 1500 * time.Millisecond
-	maxTunnelResponse = 64 << 10
+	// patientHeaderTimeout covers the longest accepted transcription plus upload and reply time.
+	patientHeaderTimeout = config.MaxSessionVoiceTimeout + 15*time.Second
+	tunnelTimeout        = 2500 * time.Millisecond
+	tunnelIOTimeout      = 3 * time.Second
+	policyCloseDrain     = 1500 * time.Millisecond
+	maxTunnelResponse    = 64 << 10
 )
 
 type tunnel struct {
@@ -44,7 +47,9 @@ type tunnel struct {
 	socket        *websocket.Conn
 	transport     *http.Transport
 	moveTransport *http.Transport
-	once          sync.Once
+	// patient serves the few routes whose reply waits on slow work; see WaitsForWork.
+	patient *http.Transport
+	once    sync.Once
 }
 
 type connection struct {
@@ -167,20 +172,43 @@ func multiplexTunnel(inner net.Conn, socket *websocket.Conn) (*tunnel, error) {
 	if err != nil {
 		return nil, errors.Join(err, socket.CloseNow())
 	}
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			return mux.Open()
-		},
-		DisableKeepAlives: true, DisableCompression: true, ResponseHeaderTimeout: headerTimeout,
-		MaxConnsPerHost: 128, MaxResponseHeaderBytes: maxTunnelResponse,
-	}
+	transport, patient := tunnelTransports(func(ctx context.Context, _, _ string) (net.Conn, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return mux.Open()
+	}, headerTimeout, patientHeaderTimeout)
 	// Move peers have a controller-owned deadline that includes the target setup allowance.
 	moveTransport := transport.Clone()
 	moveTransport.ResponseHeaderTimeout = 0
-	return &tunnel{mux: mux, socket: socket, transport: transport, moveTransport: moveTransport}, nil
+	return &tunnel{
+		mux: mux, socket: socket, transport: transport, moveTransport: moveTransport, patient: patient,
+	}, nil
+}
+
+// tunnelTransports returns the bridge transport and a twin that waits longer for response headers.
+func tunnelTransports(
+	dial func(ctx context.Context, network, address string) (net.Conn, error), wait, patientWait time.Duration,
+) (*http.Transport, *http.Transport) {
+	transport := &http.Transport{
+		DialContext: dial, DisableKeepAlives: true, DisableCompression: true,
+		ResponseHeaderTimeout: wait,
+		MaxConnsPerHost:       128, MaxResponseHeaderBytes: maxTunnelResponse,
+	}
+	patient := transport.Clone()
+	patient.ResponseHeaderTimeout = patientWait
+	return transport, patient
+}
+
+// transportFor picks the transport whose response-header wait fits the request.
+func (t *tunnel) transportFor(req *http.Request) *http.Transport {
+	if _, bounded := req.Context().Deadline(); bounded && movePeerCanWaitForHeaders(req) {
+		return t.moveTransport
+	}
+	if WaitsForWork(req.Method, req.URL.Path) {
+		return t.patient
+	}
+	return t.transport
 }
 
 func (t *tunnel) close() {
@@ -193,6 +221,7 @@ func (t *tunnel) close() {
 		}
 		t.transport.CloseIdleConnections()
 		t.moveTransport.CloseIdleConnections()
+		t.patient.CloseIdleConnections()
 	})
 }
 

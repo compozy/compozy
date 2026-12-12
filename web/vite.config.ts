@@ -1,10 +1,29 @@
 import { proto } from "@protohq/cli/vite";
 import { devtools } from "@tanstack/devtools-vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 import { resolveApiProxyOrigin, resolveApiProxyTarget } from "./src/lib/vite-api-proxy-target.ts";
 import presentationConfig from "./vite.presentation.ts";
+
+/**
+ * onnxruntime-web names its WebAssembly runtime with `new URL(..., import.meta.url)`, so Vite would
+ * emit 27 MB into the embedded bundle. The on-device dictation engine loads that runtime from the
+ * daemon, which downloads and verifies it on demand, so the emitted copy is never fetched.
+ */
+function dropOnnxRuntimeWasm(): Plugin {
+  return {
+    name: "compozy-drop-onnxruntime-wasm",
+    apply: "build",
+    generateBundle(_options, bundle) {
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (output.type === "asset" && /^assets\/ort-wasm-[^/]+\.wasm$/.test(fileName)) {
+          delete bundle[fileName];
+        }
+      }
+    },
+  };
+}
 
 const apiProxyTarget = resolveApiProxyTarget(process.env);
 const apiProxyOrigin = resolveApiProxyOrigin(process.env);
@@ -20,6 +39,7 @@ export default defineConfig(({ command }) => ({
     // Prototypes, drafts, flows and the gallery never reach the SPA bundle. `proto dev` and
     // `proto build` reuse this config for the render origin, where the boundary steps aside.
     proto(),
+    dropOnnxRuntimeWasm(),
   ],
   resolve: presentationConfig.resolve,
   build: presentationConfig.build,

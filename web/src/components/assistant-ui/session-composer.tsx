@@ -223,6 +223,7 @@ function SessionComposerEditor() {
         >
           <ComposerPrimitive.Root
             className="flex min-w-0 flex-col gap-transcript-inline-gap"
+            data-slot="session-composer"
             data-testid="session-composer-stack"
             onSubmit={event => {
               if (!edit?.active) return;

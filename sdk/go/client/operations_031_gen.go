@@ -301,6 +301,22 @@ func (c *Client) ReadToolArtifact(ctx context.Context, params ReadToolArtifactPa
 	return &out, nil
 }
 
+// ReadVoiceLocalModelFileParams carries the path, query, and header parameters.
+type ReadVoiceLocalModelFileParams struct {
+	File string `url:"file"`
+}
+
+// ReadVoiceLocalModelFile Serve one verified file of the on-device dictation model
+func (c *Client) ReadVoiceLocalModelFile(ctx context.Context, params ReadVoiceLocalModelFileParams) (*[]byte, error) {
+	path := "/api/voice/local-model/files/{file}"
+	path = strings.ReplaceAll(path, "{file}", url.PathEscape(params.File))
+	var out []byte
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", "*/*"); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ReadWorktreeFileBytesParams carries the path, query, and header parameters.
 type ReadWorktreeFileBytesParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -422,25 +438,4 @@ func (c *Client) RefreshProviderModels(ctx context.Context, params RefreshProvid
 // RefreshProviderModelsByProviderParams carries the path, query, and header parameters.
 type RefreshProviderModelsByProviderParams struct {
 	ProviderID string `url:"provider_id"`
-}
-
-// RefreshProviderModelsByProvider Refresh provider model catalog sources for one provider
-func (c *Client) RefreshProviderModelsByProvider(ctx context.Context, params RefreshProviderModelsByProviderParams, body ProviderModelRefreshRequest) (*ProviderModelRefreshResponse, error) {
-	path := "/api/model-catalog/providers/{provider_id}/models/refresh"
-	path = strings.ReplaceAll(path, "{provider_id}", url.PathEscape(params.ProviderID))
-	var out ProviderModelRefreshResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// RefreshProviderUsage Refresh provider usage (experimental) Experimental: pin the exact SDK version.
-func (c *Client) RefreshProviderUsage(ctx context.Context, body ProviderUsageRefreshRequest) (*ProviderUsageEnvelope, error) {
-	path := "/api/provider-usage/refresh"
-	var out ProviderUsageEnvelope
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

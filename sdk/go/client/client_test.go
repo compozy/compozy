@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -963,3 +964,66 @@ type profileDeadlineTransport func(*http.Request) (*http.Response, error)
 var _ http.RoundTripper = profileDeadlineTransport(nil)
 
 func (f profileDeadlineTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// deadlineTransport records the deadline each request carries before forwarding it.
+type deadlineTransport struct {
+	mu        sync.Mutex
+	deadlines map[string]time.Time
+}
+
+func (d *deadlineTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if deadline, ok := req.Context().Deadline(); ok {
+		d.mu.Lock()
+		d.deadlines[req.URL.Path] = deadline
+		d.mu.Unlock()
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func (d *deadlineTransport) deadline(path string) time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.deadlines[path]
+}
+
+func TestClientVoiceTimeout(t *testing.T) {
+	t.Parallel()
+	newClient := func(t *testing.T) (*Client, *deadlineTransport) {
+		t.Helper()
+		transport := &deadlineTransport{deadlines: map[string]time.Time{}}
+		c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeResponse(t, w, `{"text":"ok"}`)
+		}, WithHTTPClient(&http.Client{Transport: transport}))
+		return c, transport
+	}
+	upload := func() *UploadFile {
+		return &UploadFile{Name: "clip.webm", ContentType: "audio/webm", Reader: strings.NewReader("audio")}
+	}
+
+	t.Run("Should give a transcription without a caller deadline the voice fallback", func(t *testing.T) {
+		t.Parallel()
+		c, transport := newClient(t)
+		started := time.Now()
+		if _, err := c.TranscribeVoice(t.Context(), upload()); err != nil {
+			t.Fatalf("TranscribeVoice() error = %v", err)
+		}
+		got := transport.deadline(voicePath).Sub(started)
+		if got < voiceRequestTimeout-time.Minute || got > voiceRequestTimeout+time.Minute {
+			t.Fatalf("transcription deadline = %s from start, want about %s", got, voiceRequestTimeout)
+		}
+	})
+
+	t.Run("Should keep an explicit caller deadline", func(t *testing.T) {
+		t.Parallel()
+		c, transport := newClient(t)
+		want := time.Now().Add(10 * time.Second)
+		ctx, cancel := context.WithDeadline(t.Context(), want)
+		defer cancel()
+		if _, err := c.TranscribeVoice(ctx, upload()); err != nil {
+			t.Fatalf("TranscribeVoice() error = %v", err)
+		}
+		if got := transport.deadline(voicePath); !got.Equal(want) {
+			t.Fatalf("transcription deadline = %s, want the caller's %s", got, want)
+		}
+	})
+}

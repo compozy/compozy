@@ -23,6 +23,7 @@ func defaultSessionConfig() SessionConfig {
 		Derive:           DefaultSessionDeriveConfig(),
 		Move:             DefaultSessionMoveConfig(),
 		Attachments:      DefaultSessionAttachmentsConfig(),
+		Voice:            DefaultSessionVoiceConfig(),
 	}
 }
 

@@ -109,6 +109,9 @@ func (d *Daemon) shutdownBackgroundWorkers(ctx context.Context, targets *shutdow
 	if targets.modelCatalog != nil {
 		appendWrappedError(errs, "daemon: shutdown model catalog", targets.modelCatalog.Shutdown(ctx))
 	}
+	if targets.voiceModels != nil {
+		appendWrappedError(errs, "daemon: stop on-device dictation model download", targets.voiceModels.Close(ctx))
+	}
 	appendWrappedError(
 		errs,
 		"daemon: stop loop effect relay",

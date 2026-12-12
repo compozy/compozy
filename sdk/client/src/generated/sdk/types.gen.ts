@@ -10804,6 +10804,7 @@ export type SettingsGeneralConfigPayload = {
   session_timeout: string;
   terminal: SettingsTerminalPayload;
   timezone?: string | null;
+  voice?: SettingsVoicePayload | null;
 };
 
 export type SettingsGeneralResponse = {
@@ -12027,6 +12028,14 @@ export type SettingsUpdateRuntimePayload = {
     | "unsupported"
     | "failed"
     | "canceled";
+};
+
+export type SettingsVoicePayload = {
+  endpoint: string;
+  language: string;
+  max_bytes: number;
+  model: string;
+  timeout: string;
 };
 
 /**
@@ -14325,6 +14334,23 @@ export type ViewPayload = {
   panel?: Panel;
   sections?: Array<Section>;
   view: string;
+};
+
+export type VoiceLocalModelResponse = {
+  downloaded_bytes: number;
+  error?: string;
+  state: string;
+  total_bytes: number;
+};
+
+export type VoiceStatusResponse = {
+  enabled: boolean;
+  language?: string;
+  max_bytes: number;
+};
+
+export type VoiceTranscriptionResponse = {
+  text: string;
 };
 
 export type WebhookDeliveryPayload = {
@@ -36643,6 +36669,192 @@ export type GetVaultSecretMetadataResponses = {
 
 export type GetVaultSecretMetadataResponse =
   GetVaultSecretMetadataResponses[keyof GetVaultSecretMetadataResponses];
+
+export type GetVoiceStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice";
+};
+
+export type GetVoiceStatusResponses = {
+  /**
+   * Dictation availability
+   */
+  200: VoiceStatusResponse;
+};
+
+export type GetVoiceStatusResponse = GetVoiceStatusResponses[keyof GetVoiceStatusResponses];
+
+export type RemoveVoiceLocalModelData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice/local-model";
+};
+
+export type RemoveVoiceLocalModelErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type RemoveVoiceLocalModelError =
+  RemoveVoiceLocalModelErrors[keyof RemoveVoiceLocalModelErrors];
+
+export type RemoveVoiceLocalModelResponses = {
+  /**
+   * Model removed
+   */
+  200: VoiceLocalModelResponse;
+};
+
+export type RemoveVoiceLocalModelResponse =
+  RemoveVoiceLocalModelResponses[keyof RemoveVoiceLocalModelResponses];
+
+export type GetVoiceLocalModelData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice/local-model";
+};
+
+export type GetVoiceLocalModelErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type GetVoiceLocalModelError = GetVoiceLocalModelErrors[keyof GetVoiceLocalModelErrors];
+
+export type GetVoiceLocalModelResponses = {
+  /**
+   * Download state
+   */
+  200: VoiceLocalModelResponse;
+};
+
+export type GetVoiceLocalModelResponse =
+  GetVoiceLocalModelResponses[keyof GetVoiceLocalModelResponses];
+
+export type DownloadVoiceLocalModelData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice/local-model";
+};
+
+export type DownloadVoiceLocalModelErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type DownloadVoiceLocalModelError =
+  DownloadVoiceLocalModelErrors[keyof DownloadVoiceLocalModelErrors];
+
+export type DownloadVoiceLocalModelResponses = {
+  /**
+   * Download running or already complete
+   */
+  202: VoiceLocalModelResponse;
+};
+
+export type DownloadVoiceLocalModelResponse =
+  DownloadVoiceLocalModelResponses[keyof DownloadVoiceLocalModelResponses];
+
+export type ReadVoiceLocalModelFileData = {
+  body?: never;
+  path: {
+    /**
+     * Manifest file name; its slashes are path segments
+     */
+    file: string;
+  };
+  query?: never;
+  url: "/api/voice/local-model/files/{file}";
+};
+
+export type ReadVoiceLocalModelFileErrors = {
+  /**
+   * Not a model file
+   */
+  404: ErrorPayload;
+  /**
+   * Model not downloaded
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type ReadVoiceLocalModelFileError =
+  ReadVoiceLocalModelFileErrors[keyof ReadVoiceLocalModelFileErrors];
+
+export type ReadVoiceLocalModelFileResponses = {
+  /**
+   * File bytes
+   */
+  200: Blob | File;
+};
+
+export type ReadVoiceLocalModelFileResponse =
+  ReadVoiceLocalModelFileResponses[keyof ReadVoiceLocalModelFileResponses];
+
+export type TranscribeVoiceData = {
+  /**
+   * Multipart upload with one required binary file field
+   */
+  body: {
+    file: Blob | File;
+  };
+  path?: never;
+  query?: never;
+  url: "/api/voice/transcriptions";
+};
+
+export type TranscribeVoiceErrors = {
+  /**
+   * Invalid or empty recording upload
+   */
+  400: ErrorPayload;
+  /**
+   * Recording exceeds session.voice.max_bytes
+   */
+  413: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Speech-to-text endpoint failed
+   */
+  502: ErrorPayload;
+  /**
+   * Dictation is not configured
+   */
+  503: ErrorPayload;
+  /**
+   * Speech-to-text endpoint timed out
+   */
+  504: ErrorPayload;
+};
+
+export type TranscribeVoiceError = TranscribeVoiceErrors[keyof TranscribeVoiceErrors];
+
+export type TranscribeVoiceResponses = {
+  /**
+   * Recognized text
+   */
+  200: VoiceTranscriptionResponse;
+};
+
+export type TranscribeVoiceResponse = TranscribeVoiceResponses[keyof TranscribeVoiceResponses];
 
 export type DeliverGlobalWebhookData = {
   /**

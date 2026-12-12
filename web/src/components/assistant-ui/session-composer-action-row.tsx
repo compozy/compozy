@@ -14,6 +14,7 @@ import {
 
 import { SessionAttachButton } from "./session-attach-button";
 import { SessionComposerSendButton } from "./session-composer-send-button";
+import { SessionVoiceButton } from "./session-voice-button";
 import type { SessionComposerEnterHint } from "./hooks/use-session-composer-controller";
 
 interface SessionComposerActionRowProps {
@@ -162,31 +163,27 @@ export function SessionComposerActionRow({
   const canPrompt = actionState.prompt === "enabled";
   const busyControls = actionState.controls.kind === "busy" ? actionState.controls : null;
   const attachControl = canPrompt && attachments ? <SessionAttachButton /> : null;
+  // Dictation follows the typing gate to start, but stays mounted so a session that stops
+  // accepting prompts mid-dictation cannot wipe what was recorded.
+  const voiceControl = <SessionVoiceButton disabled={!canPrompt} />;
 
   // Every control is 28 px tall (`tool-icon` squares, `tool` pills, the send disc).
   // Only the tools wrap. Reserve the trailing edge for Send, Stop or the wider
   // Stopping pill, including when the host has no tools.
   return (
     <div className="flex min-h-(--size-button-icon-default) min-w-0 items-end justify-end gap-2">
-      {runtimeControl ||
-      environmentControl ||
-      contextControl ||
-      mcpControl ||
-      subagentControl ||
-      monitorControl ||
-      processControl ||
-      attachControl ? (
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-          {runtimeControl}
-          {environmentControl}
-          {contextControl}
-          {subagentControl}
-          {monitorControl}
-          {processControl}
-          {attachControl}
-          {mcpControl}
-        </div>
-      ) : null}
+      {/* Always rendered: the dictation control below must keep its place in the tree. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 empty:hidden">
+        {runtimeControl}
+        {environmentControl}
+        {contextControl}
+        {subagentControl}
+        {monitorControl}
+        {processControl}
+        {attachControl}
+        {voiceControl}
+        {mcpControl}
+      </div>
       {canPrompt ? <SessionComposerEnterHintLabel enterHint={actionState.enterHint} /> : null}
       {busyControls ? (
         // While a turn runs the row holds only Stop, where the send disc sits; Enter and the

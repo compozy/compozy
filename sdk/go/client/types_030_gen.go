@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// SourceKind is a daemon API value.
+type SourceKind string
+
 // SourceOutcome is a daemon API value.
 type SourceOutcome struct {
 	ID         string `json:"id"`

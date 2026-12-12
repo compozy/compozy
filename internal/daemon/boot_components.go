@@ -57,6 +57,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 			d.bootMCPDeclarationWatcher(ctx, state, cleanup)
 			return nil
 		}},
+		{name: "bootVoiceModels", run: func() error { return d.bootVoiceModels(ctx, state, cleanup) }},
 		{name: "prepareServerDependencies", run: func() error { return d.prepareServerDependencies(ctx, state) }},
 		{name: "bootAppAccess", run: func() error { return d.bootAppAccess(ctx, state) }},
 		{name: "bootServers", run: func() error { return d.bootServers(ctx, state, cleanup) }},

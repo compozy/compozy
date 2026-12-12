@@ -27,6 +27,8 @@ export interface RuntimeConfigInput {
   toolsExternalDefault?: "disabled" | "ask" | "enabled";
   /** `[terminal].default_shell`; pins specs to a POSIX shell whatever the host account uses. */
   terminalDefaultShell?: string;
+  /** `[session.voice].endpoint`; points composer dictation at a fake speech-to-text server. */
+  voiceEndpoint?: string;
 }
 
 /**
@@ -122,6 +124,9 @@ export function renderRuntimeConfig(input: RuntimeConfigInput): string {
     ...(input.terminalDefaultShell === undefined
       ? []
       : ["[terminal]", `default_shell = ${tomlString(input.terminalDefaultShell)}`, ""]),
+    ...(input.voiceEndpoint === undefined
+      ? []
+      : ["[session.voice]", `endpoint = ${tomlString(input.voiceEndpoint)}`, ""]),
     ...(input.toolsExternalDefault === undefined
       ? []
       : ["[tools.policy]", `external_default = ${tomlString(input.toolsExternalDefault)}`, ""]),

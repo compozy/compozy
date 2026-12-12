@@ -30,6 +30,8 @@ const (
 	ToolArtifactsDirName = "tool-artifacts"
 	// SessionAttachmentsDirName is the directory used for persisted session attachments.
 	SessionAttachmentsDirName = "session-attachments"
+	// VoiceModelsDirName is the directory holding the downloaded on-device dictation model.
+	VoiceModelsDirName = "voice-models"
 	// RestartsDirName is the directory used for persisted daemon restart operations.
 	RestartsDirName = "restarts"
 	// UpgradeDirName is the directory used for staging in-place SQLite upgrades.
