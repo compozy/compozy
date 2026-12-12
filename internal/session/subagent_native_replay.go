@@ -26,7 +26,7 @@ type nativeReplayCall struct {
 	tasks           []NativeSubagentEvent
 }
 
-// A cancellation can commit after the interruption but before its usage
+// A terminal report can commit after the interruption but before its usage
 // reaches the roster. Keep only the counters, separate from any later resume.
 type nativeReplayInterruption struct {
 	turn, run  string
@@ -134,8 +134,7 @@ func (c *nativeReplayCall) matchesTerminal(ev *NativeSubagentEvent) bool {
 }
 
 func (stop *nativeReplayInterruption) observeUsage(ev *NativeSubagentEvent) {
-	status, _ := nativeTaskOutcome(ev.Task)
-	if status != store.SubagentStatusCanceled || ev.Task.Usage == nil ||
+	if !hasFinalNativeUsage(ev.Task) ||
 		ev.ParentTurnID != stop.turn || stop.run == "" || ev.Task.RunID != stop.run {
 		return
 	}
@@ -217,12 +216,14 @@ func (s *subagentService) replayNativeRow(
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	// Anonymous and same-run resumes inherit the interrupted run's final totals.
+	if stop := call.interruption; call.hasFinalUsage() && (call.resumeRunID == "" || call.resumeRunID == stop.run) {
+		if err := s.saveNativeUsage(ctx, &current, stop.run, stop.usage, stop.reportedAt); err != nil {
+			return false, err
+		}
+	}
 	if err := s.replayNativeCall(ctx, &current, call); err != nil {
 		return false, err
-	}
-	if stop := call.interruption; call.hasFinalUsage() && current.Status == store.SubagentStatusInterrupted &&
-		current.NativeRunID() == stop.run && current.ParentTurnID == stop.turn && current.NativeResumeSeq == call.resumeSeq {
-		return false, s.saveNativeUsage(ctx, &current, stop.run, stop.usage, stop.reportedAt)
 	}
 	// Only this projection could have resumed the row under the parent lock.
 	return current.ParentTurnID == listed.ParentTurnID && !store.IsSubagentStatusTerminal(current.Status), nil

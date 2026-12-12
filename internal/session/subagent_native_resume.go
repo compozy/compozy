@@ -25,7 +25,9 @@ func (call nativeCall) acceptsResumedTask(row *store.SessionSubagent, ev *Native
 	resume := call.anonymous
 	// A later binding advances the replay boundary within this same resume.
 	if resume == nil || resume.sequence > row.NativeResumeSeq || call.turnID != row.ParentTurnID {
-		return true
+		_, terminal := nativeTaskOutcome(ev.Task)
+		return !terminal || row.NativeResumeSeq == 0 ||
+			ev.sequence > row.NativeResumeSeq && (row.NativeRunID() == "" || ev.Task.RunID == row.NativeRunID())
 	}
 	if ev.sequence <= row.NativeResumeSeq || ev.At.Before(resume.at) {
 		return false
@@ -163,12 +165,15 @@ func (c *nativeReplayCall) retainNativeRunUsage(
 	return &task
 }
 
-// A live terminal frame can supply final totals after cancellation. A
-// rejected attempt to resume the task cannot contribute usage.
+func hasFinalNativeUsage(task *NativeSubagentTask) bool {
+	_, terminal := nativeTaskOutcome(task)
+	return terminal && task.Usage != nil
+}
+
 func (s *subagentService) recordInterruptedNativeUsage(
 	ctx context.Context, row *store.SessionSubagent, ev *NativeSubagentEvent,
 ) error {
-	if _, terminal := nativeTaskOutcome(ev.Task); !terminal || ev.sequence <= row.NativeResumeSeq {
+	if !hasFinalNativeUsage(ev.Task) || ev.sequence <= row.NativeResumeSeq {
 		return nil
 	}
 	return s.recordNativeUsage(ctx, row, ev)

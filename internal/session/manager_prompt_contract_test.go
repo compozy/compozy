@@ -4754,14 +4754,38 @@ func TestNativeSubagentPersistenceOrder(t *testing.T) {
 				t.Fatalf("%s metadata lookups = %+v, %v", unrelated.Type, recorder.metadataCalls, err)
 			}
 		}
-		if _, err := recordPersistedSessionEvent(ctx, recorder, event); !errors.Is(err, failure) {
+		if _, err := readCommittedNativeEvent(ctx, recorder, event); !errors.Is(err, failure) {
 			t.Fatalf("readback error = %v, want %v", err, failure)
 		}
-		for _, events := range [][]store.SessionEvent{{other}, {event}, nil} {
-			recorder.events = events
-			if row, err := recordPersistedSessionEvent(ctx, recorder, event); err == nil || row.Sequence != 0 {
-				t.Fatalf("invalid metadata %+v returned %+v, %v", events, row, err)
-			}
+		for _, tc := range []struct {
+			name   string
+			events []store.SessionEvent
+		}{
+			{"Should reject a different event ID", []store.SessionEvent{other}},
+			{"Should reject a zero sequence", []store.SessionEvent{event}},
+			{"Should reject missing metadata", nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				r := &queryRecorderStub{events: tc.events}
+				row, err := readCommittedNativeEvent(t.Context(), r, event)
+				if err == nil || !strings.Contains(err.Error(), "missing or invalid committed native event metadata") ||
+					row.Sequence != 0 {
+					t.Fatalf("invalid metadata %+v returned %+v, %v", tc.events, row, err)
+				}
+				got, err := recordPersistedSessionEvent(t.Context(), r, event)
+				if err != nil || got.ID != event.ID || got.Sequence != 0 {
+					t.Fatalf("committed event = %+v, error = %v", got, err)
+				}
+			})
+		}
+		recorder.metadataErrs = []error{failure}
+		rows, err := recordPersistedSessionEventBatch(ctx, recorder, []store.SessionEvent{
+			{ID: "first", Type: acp.EventTypeAgentMessage}, event, {ID: "last", Type: acp.EventTypeAgentMessage},
+		})
+		if err != nil || len(rows) != 3 || rows[0].ID != "first" || rows[1].ID != event.ID || rows[1].Sequence != 0 ||
+			rows[2].ID != "last" {
+			t.Fatalf("committed batch = %+v, error = %v", rows, err)
 		}
 	})
 	// Invariant: only committed late summaries enrich retired rows, immediately or through durable replay.

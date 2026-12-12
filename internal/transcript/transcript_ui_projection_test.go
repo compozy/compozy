@@ -1812,14 +1812,17 @@ func TestPromptOriginUIProjection(t *testing.T) {
 	})
 	t.Run("Should reject malformed extension metadata even with a redaction marker", func(t *testing.T) {
 		t.Parallel()
-		for _, raw := range []string{
-			`{"origin":{"kind":"extension","provenance":"extension:bad/[REDACTED]"}}`,
-			`{"origin":{"kind":"extension","provenance":"extension:[REDACTED]","session_id":"peer"}}`,
+		for _, tc := range []struct{ name, raw string }{
+			{"Should reject a slash in redacted provenance", `{"origin":{"kind":"extension","provenance":"extension:bad/[REDACTED]"}}`},
+			{"Should reject a session ID on an extension", `{"origin":{"kind":"extension","provenance":"extension:[REDACTED]","session_id":"peer"}}`},
 		} {
-			message := UIMessage{Metadata: json.RawMessage(raw)}
-			if got := message.OutlineOrigin(); got != nil {
-				t.Fatalf("unexpected attribution for malformed metadata: %+v", got)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				message := UIMessage{Metadata: json.RawMessage(tc.raw)}
+				if got := message.OutlineOrigin(); got != nil {
+					t.Fatalf("unexpected attribution for malformed metadata: %+v", got)
+				}
+			})
 		}
 	})
 	t.Run(
@@ -1833,35 +1836,46 @@ func TestPromptOriginUIProjection(t *testing.T) {
 			}
 			notice := acp.ExtensionPromptOrigin("swarm")
 			notice.InvocationSessionID, notice.Hop, notice.AfterTurnOnly = "resumer", 3, true
-			for _, origin := range []*acp.PromptOriginMeta{nil, acp.ExtensionPromptOrigin("swarm"), notice} {
-				input := event.WithPromptOrigin(origin)
-				stored, err := MarshalAgentEvent(input)
-				if err != nil {
-					t.Fatal(err)
-				}
-				restored, err := UnmarshalAgentEvent(stored)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if origin == notice {
-					got := restored.PromptOrigin()
-					if !got.IsExtension() || got.Hop != 3 || strings.Contains(stored, "resumer") {
-						t.Fatalf("unexpected notice replay data = %s", stored)
+			for _, tc := range []struct {
+				name   string
+				origin *acp.PromptOriginMeta
+			}{
+				{"Should leave operator input unattributed", nil},
+				{"Should retain extension provenance", acp.ExtensionPromptOrigin("swarm")},
+				{"Should retain notice hops without the invoking session", notice},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					origin := tc.origin
+					input := event.WithPromptOrigin(origin)
+					stored, err := MarshalAgentEvent(input)
+					if err != nil {
+						t.Fatal(err)
 					}
-				}
-				var metadata struct {
-					Origin map[string]string `json:"origin"`
-				}
-				if err := json.Unmarshal(inputUIMessageMetadata(restored), &metadata); err != nil {
-					t.Fatal(err)
-				}
-				if origin == nil {
-					if metadata.Origin != nil {
-						t.Fatalf("operator acquired provenance: %+v", metadata)
+					restored, err := UnmarshalAgentEvent(stored)
+					if err != nil {
+						t.Fatal(err)
 					}
-				} else if len(metadata.Origin) != 2 || metadata.Origin["kind"] != "extension" || metadata.Origin["provenance"] != "extension:swarm" {
-					t.Fatalf("extension attribution = %+v", metadata)
-				}
+					if origin == notice {
+						got := restored.PromptOrigin()
+						if !got.IsExtension() || got.Hop != 3 || strings.Contains(stored, "resumer") {
+							t.Fatalf("unexpected notice replay data = %s", stored)
+						}
+					}
+					var metadata struct {
+						Origin map[string]string `json:"origin"`
+					}
+					if err := json.Unmarshal(inputUIMessageMetadata(restored), &metadata); err != nil {
+						t.Fatal(err)
+					}
+					if origin == nil {
+						if metadata.Origin != nil {
+							t.Fatalf("operator acquired provenance: %+v", metadata)
+						}
+					} else if len(metadata.Origin) != 2 || metadata.Origin["kind"] != "extension" || metadata.Origin["provenance"] != "extension:swarm" {
+						t.Fatalf("extension attribution = %+v", metadata)
+					}
+				})
 			}
 		},
 	)

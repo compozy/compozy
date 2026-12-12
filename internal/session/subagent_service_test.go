@@ -2119,6 +2119,49 @@ func TestSubagentNativeLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should require active evidence before a new run can settle a named resume", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		s, db, _ := newSubagentTestService(t)
+		id, at := subagentID("parent", "named"), s.now()
+		launch := NativeSubagentEvent{
+			WorkspaceID: "ws", ParentTurnID: "turn", ProviderToolCallID: "named", ToolName: "Agent", sequence: 1,
+		}
+		if err := s.OnNativeToolEvent(ctx, "parent", launch); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.OnParentTurnInterrupted(ctx, "parent", "turn"); err != nil {
+			t.Fatal(err)
+		}
+		frame := func(seq int64, run, status string, tokens int64) {
+			t.Helper()
+			ev := nativeTaskEvent("named", acp.NativeTaskKindState, status, nil)
+			ev.sequence, ev.At, ev.Task.RunID = seq, at.Add(time.Duration(seq)*time.Second), run
+			ev.Task.Usage = &acp.NativeTaskUsage{TotalTokens: tokens}
+			if status == acp.NativeTaskStatusCompleted {
+				ev.Task.Summary = new("answer-" + run)
+			}
+			if err := s.OnNativeToolEvent(ctx, "parent", ev); err != nil {
+				t.Fatal(err)
+			}
+		}
+		frame(2, "0002", acp.NativeTaskStatusRunning, 21)
+		frame(3, "0003", acp.NativeTaskStatusCompleted, 900)
+		frame(4, "", acp.NativeTaskStatusCompleted, 900)
+		if got := db.rows[id]; got.Status != store.SubagentStatusRunning || got.Result != nil ||
+			got.NativeRunID() != "0002" || got.Usage == nil || got.Usage.TotalTokens != 21 || db.finalizeCalls != 1 {
+			t.Fatalf("unbound answer changed task: %+v, usage = %+v", got, got.Usage)
+		}
+		frame(5, "0003", acp.NativeTaskStatusRunning, 10)
+		frame(6, "0002", acp.NativeTaskStatusCompleted, 900)
+		frame(7, "0003", acp.NativeTaskStatusCompleted, 35)
+		if got := db.rows[id]; got.Status != store.SubagentStatusCompleted || got.Result == nil || *got.Result != "answer-0003" ||
+			got.NativeRunID() != "0003" || got.Usage == nil || got.Usage.TotalTokens != 35 ||
+			db.finalizeCalls != 2 {
+			t.Fatalf("replacement task = %+v, usage = %+v", got, got.Usage)
+		}
+	})
+
 	// The last named counters survive an anonymous resume, but the previous
 	// run cannot complete the resumed task. Only newer activity can identify it.
 	for _, tc := range []struct {
@@ -3849,7 +3892,7 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 				{"stopped", "turn", "0001", acp.NativeTaskStatusRunning, later, 900},
 				{"stopped", "turn", "0003", acp.NativeTaskStatusKilled, later, 900},
 				{"stopped", "turn", "", acp.NativeTaskStatusStopped, later, 900},
-				{"stopped", "turn", "0002", acp.NativeTaskStatusCompleted, later, 900},
+				{"stopped", "turn", "0002", acp.NativeTaskStatusCompleted, later, 63},
 				{"stopped", "turn", "0002", acp.NativeTaskStatusStopped, later, 42},
 				{"unknown", "turn", "0002", acp.NativeTaskStatusKilled, later, 900},
 				{"resumed", "turn", "0002", acp.NativeTaskStatusKilled, later, 900},
@@ -3871,7 +3914,7 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 			}
 			synctest.Wait()
 			if got := db.rows[rows[0].ID]; got.Status != store.SubagentStatusInterrupted || got.NativeResumeSeq != 3 ||
-				got.Usage == nil || got.Usage.TotalTokens != 42 || got.Result != nil || got.SettledAt == nil ||
+				got.Usage == nil || got.Usage.TotalTokens != 63 || got.Result != nil || got.SettledAt == nil ||
 				!got.SettledAt.Equal(stop) {
 				t.Fatalf("interrupted task = %+v, usage = %+v", got, got.Usage)
 			}
@@ -4049,8 +4092,11 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 		projectedThrough int64
 		replacement      bool
 		withUsage        bool
+		finalUsage       bool
 	}{
 		{name: "Should replay an anonymous resume and answer after an identified interruption"},
+		{name: "Should inherit stopped counters before an anonymous resume", finalUsage: true},
+		{name: "Should reset stopped counters when a replacement binds", finalUsage: true, replacement: true},
 		{name: "Should finish a projected anonymous resume without changing the prior usage", projectedThrough: 4},
 		{name: "Should reject late prior activity when enriching a settled anonymous resume", projectedThrough: 14},
 		{name: "Should recover a new named run after late prior activity", replacement: true},
@@ -4101,6 +4147,9 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 			}
 			running, completed := acp.NativeTaskStatusRunning, acp.NativeTaskStatusCompleted
 			earlier := start.Add(-time.Second)
+			if tc.finalUsage {
+				frame(2, earlier, "turn", "0002", acp.NativeTaskStatusStopped, nil, 42)
+			}
 			frame(3, end, "turn", "", completed, new("earlier sequence"), 900)
 			frame(4, start, "turn", "", running, nil, 800)
 			frame(5, earlier, "turn", "", completed, new("earlier time"), 900)
@@ -4112,6 +4161,9 @@ func TestSubagentNativeRecoveryEdges(t *testing.T) {
 			frame(11, end, "turn", "0002", completed, new("prior run"), 900)
 			frame(12, end, "turn", "0003", completed, new("unproven replacement"), 900)
 			wantRun, wantSeq, wantUsage := "0002", int64(4), prior
+			if tc.finalUsage {
+				wantUsage = store.SubagentUsage{TotalTokens: 42, ToolUses: 9}
+			}
 			answerRun := ""
 			if tc.replacement {
 				peak := int64(0)

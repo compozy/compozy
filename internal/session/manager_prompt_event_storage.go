@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -376,6 +377,20 @@ func recordNativeEventWithSequence(
 	if err := recorder.Record(ctx, event); err != nil {
 		return store.SessionEvent{}, err
 	}
+	committed, err := readCommittedNativeEvent(ctx, recorder, event)
+	if err != nil {
+		// Record already committed. Dispatch without a fence and let replay recover the sequence.
+		slog.WarnContext(ctx, "session.native_event_metadata_unavailable", "event_id", id, "error", err)
+		event.Sequence = 0
+		return event, nil
+	}
+	return committed, nil
+}
+
+func readCommittedNativeEvent(
+	ctx context.Context, recorder EventRecorder, event store.SessionEvent,
+) (store.SessionEvent, error) {
+	id := event.ID
 	rows, err := recorder.QueryEventMetadata(ctx, store.EventQuery{ID: id, Limit: 1})
 	if err != nil {
 		return store.SessionEvent{}, fmt.Errorf("session: read committed native event sequence: %w", err)
