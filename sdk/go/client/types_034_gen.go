@@ -7,6 +7,16 @@ import (
 	"time"
 )
 
+// WindowManagerPreview is a daemon API value.
+type WindowManagerPreview struct {
+	Deprecations []Deprecation            `json:"deprecations"`
+	Snapshot     WindowManagerSnapshot    `json:"snapshot"`
+	Changed      bool                     `json:"changed"`
+	Changes      ChangeSet                `json:"changes"`
+	Diagnostics  []Diagnostic             `json:"diagnostics,omitempty"`
+	Client       *WindowManagerClientView `json:"client,omitzero"`
+}
+
 // WindowManagerRebaseGuard is a daemon API value.
 type WindowManagerRebaseGuard struct {
 	TabID         *TabID               `json:"tab_id,omitzero"`
@@ -437,11 +447,4 @@ type WorktreeRemovalRiskPayload struct {
 	UnpushedCommits int  `json:"unpushed_commits"`
 	ExistsOnRemote  bool `json:"exists_on_remote"`
 	LeftoverFiles   int  `json:"leftover_files"`
-}
-
-// WorktreeRemovalTarget is a daemon API value.
-type WorktreeRemovalTarget struct {
-	Ref         string `json:"ref,omitempty"`
-	Path        string `json:"path,omitempty"`
-	ExpectStale bool   `json:"expect_stale,omitempty"`
 }
