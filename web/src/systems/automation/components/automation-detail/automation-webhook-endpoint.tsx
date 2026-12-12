@@ -24,7 +24,9 @@ export function AutomationWebhookEndpoint({
     >
       <div className="flex items-center gap-2 rounded-sm border border-line-soft bg-rail px-2.5 py-2">
         <Eyebrow className="rounded-xs bg-surface-2 px-1.5 py-0.5 text-subtle">POST</Eyebrow>
-        <span className="min-w-0 flex-1 truncate font-mono text-form-hint text-fg">{path}</span>
+        <span className="min-w-0 flex-1 wrap-anywhere select-text font-mono text-form-hint text-fg">
+          {path}
+        </span>
         <CopyIconButton
           copiedLabel="Webhook path copied"
           copyLabel="Copy webhook path"

@@ -89,7 +89,7 @@ export function AutomationsCatalogBanner({ page }: { page: AutomationsPage }) {
 /** First-run starters: a schedule or an event. */
 export function AutomationsFirstRunActions() {
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap justify-center gap-2">
       <Link
         className={buttonVariants({ size: "sm", variant: "neutral" })}
         data-testid="automations-empty-start-schedule"

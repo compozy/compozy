@@ -195,7 +195,7 @@ export function AutomationRail({
           Inspect
         </Button>
         <span
-          className="truncate font-mono text-badge text-faint"
+          className="min-w-0 wrap-anywhere select-text font-mono text-badge text-subtle"
           data-testid="automation-rail-cli"
         >
           {automationCliHint(entity)}

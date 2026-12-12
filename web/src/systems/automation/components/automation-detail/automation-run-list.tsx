@@ -127,7 +127,7 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
           data-state={view.glyph}
         >
           <StateGlyph state={view.glyph} />
-          <span className="truncate">{view.statusLabel}</span>
+          <span className="wrap-anywhere">{view.statusLabel}</span>
         </span>
         <span
           className={cn(
@@ -160,7 +160,7 @@ function RunRow({ view, open, onOpenToggle, onSetUpRetries, className, ...props 
           aria-hidden="true"
           className={cn(
             RUN_ROW_CHEVRON,
-            "text-subtle transition-transform duration-base ease-out motion-reduce:transition-none",
+            "text-subtle app-motion-safe:transition-transform duration-base ease-out",
             open && "rotate-90 text-fg"
           )}
         />

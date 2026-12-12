@@ -118,7 +118,7 @@ function HomeAttentionRow({
         data-slot="home-attention-row"
       >
         <StateGlyph label="Resolved" state="done" />
-        <span className="truncate text-small-body text-muted-foreground">
+        <span className="wrap-anywhere text-small-body text-muted-foreground">
           Retrying — <span className="font-medium text-fg-strong">{item.title}</span> is queued
           again
         </span>
@@ -150,7 +150,7 @@ function HomeAttentionRow({
             Needs a decision
           </Pill>
         ) : null}
-        <span className="min-w-0 truncate text-small-body text-muted-foreground @max-2xl/attention:wrap-anywhere @max-2xl/attention:whitespace-normal">
+        <span className="min-w-0 wrap-anywhere text-small-body text-muted-foreground">
           <span className="font-medium text-fg-strong">{item.title}</span> · {item.sentence}
         </span>
       </span>
