@@ -13,6 +13,7 @@ import {
   EntityDialogHeader,
   Field,
   FieldError,
+  FieldDescription,
   FieldLabel,
   MonoId,
   SplitButton,
@@ -86,22 +87,32 @@ function CommitAgentAction({
 }) {
   if (onStagePrompt && promptStaged) {
     return (
-      <p className="text-badge text-subtle" data-slot="worktree-commit-agent-staged">
+      <p
+        role="status"
+        className="text-form-hint text-muted-foreground"
+        data-slot="worktree-commit-agent-staged"
+      >
         Prompt staged in the session composer.
       </p>
     );
   }
   if (onStagePrompt) {
     return (
-      <Button
-        data-slot="worktree-commit-agent-stage"
-        onClick={() => onStagePrompt(AGENT_MESSAGE_PROMPT)}
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        Have the agent write it
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <Button
+          aria-describedby="worktree-commit-agent-hint"
+          data-slot="worktree-commit-agent-stage"
+          onClick={() => onStagePrompt(AGENT_MESSAGE_PROMPT)}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Have the agent write it
+        </Button>
+        <FieldDescription id="worktree-commit-agent-hint" className="grow basis-44">
+          You review and send the prompt in the session.
+        </FieldDescription>
+      </div>
     );
   }
   if (!onStartSession) return null;
@@ -127,7 +138,7 @@ function CommitHookFeedback({
       {hookError ? <FieldError>{hookError}</FieldError> : null}
       {hookOutput ? (
         <pre
-          className="mt-1.5 max-h-24 overflow-y-auto rounded-md bg-sunken px-2.5 py-2 font-mono text-eyebrow leading-relaxed whitespace-pre-wrap text-subtle"
+          className="max-h-32 overflow-y-auto rounded-md bg-sunken px-3 py-2 font-mono text-eyebrow leading-relaxed whitespace-pre-wrap wrap-anywhere text-fg"
           data-slot="worktree-commit-hook-output"
         >
           {hookOutput}
@@ -141,11 +152,17 @@ function CommitBranch({ branch }: { branch?: string }) {
   if (!branch) return null;
   return (
     <span
-      className="mr-auto flex items-center gap-1.5 [&_svg]:size-3 [&_svg]:text-muted-foreground"
+      className="mr-auto flex min-w-0 max-w-full items-center gap-1.5 [&_svg]:size-3 [&_svg]:text-muted-foreground"
       data-slot="worktree-commit-branch"
     >
       <GitBranchIcon aria-hidden="true" />
-      <MonoId copy={false} preserveCase size="sm" value={branch} />
+      <MonoId
+        className="text-muted-foreground"
+        copy={false}
+        preserveCase
+        title={branch}
+        value={branch}
+      />
     </span>
   );
 }
@@ -216,12 +233,12 @@ export function WorktreeCommitDialog({
               rows={4}
               value={message}
             />
+            <CommitHookFeedback hookError={hookError} hookOutput={hookOutput} />
             <CommitAgentAction
               onStagePrompt={onStagePrompt}
               onStartSession={onStartSession}
               promptStaged={promptStaged}
             />
-            <CommitHookFeedback hookError={hookError} hookOutput={hookOutput} />
           </Field>
         </EntityDialogBody>
         <DialogFooter

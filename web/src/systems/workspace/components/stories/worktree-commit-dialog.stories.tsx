@@ -81,3 +81,20 @@ export const NothingToCommit: Story = {
     blockedReason: "No uncommitted changes to commit.",
   },
 };
+
+export const LimitedScope: Story = {
+  args: {
+    ...baseArgs,
+    scope: {
+      ...COMMIT_LADDER.commitScope,
+      changed_files: 8,
+      untracked_files: [
+        "packages/payments/src/components/retry-window/transaction-summary.tsx",
+        "packages/payments/src/components/retry-window/transaction-summary.test.tsx",
+      ],
+      untracked_total: 4,
+      untracked_truncated: true,
+    },
+    onStagePrompt: fn(),
+  },
+};
