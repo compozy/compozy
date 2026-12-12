@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { hashKey, useQuery } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { LOCAL_COMPUTER_ID, normalizeComputerId } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { useProfileReadScopeParams } from "@/systems/profiles";
 // Deep imports avoid a session barrel cycle through the window.
 import {
@@ -12,6 +12,7 @@ import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options"
 
 import type { PanelScope } from "../adapters/session-panels-api";
 import { panelBoundSession, type PanelBoundSession } from "../lib/panel-bound-session";
+import { useVerifiedPanelSession } from "./use-panel-bound-session";
 
 /** Match the owner against the active profile before starting a local detail read. */
 function useMemberReadScope(sessionId: string, ownerProfile?: string) {
@@ -34,17 +35,23 @@ function useMemberReadScope(sessionId: string, ownerProfile?: string) {
 /** Revalidate on entry. A list's cached data alone cannot authorize a transcript read. */
 export function useInspectedMember(sessionId: string, scope: PanelScope): PanelBoundSession {
   const { computerId, profile, enabled, deleted } = useMemberReadScope(sessionId, scope.profile);
-  const read = useQuery({
-    ...sessionScopedDetailOptions(sessionId, { profile: profile ?? "" }, { computerId, enabled }),
-    refetchOnMount: "always",
-  });
+  const options = sessionScopedDetailOptions(
+    sessionId,
+    { profile: profile ?? "" },
+    { computerId, enabled }
+  );
+  const verified = useVerifiedPanelSession(
+    enabled ? hashKey(options.queryKey) : undefined,
+    scope.workspaceId,
+    sessionId,
+    profile
+  );
+  const read = useQuery({ ...options, refetchOnMount: "always" });
   if (deleted) return { kind: "deleted" };
   if (!enabled || read.fetchStatus === "paused") return { kind: "unavailable" };
   if (!read.isFetchedAfterMount) return { kind: "loading" };
-  const bound = panelBoundSession(read, scope.workspaceId, sessionId);
+  const bound = panelBoundSession(read, scope.workspaceId, sessionId, verified);
   if (bound.kind !== "live") return bound;
-  const session = bound.session;
-  return session.profile_name === profile && normalizeComputerId(session.computerId) === computerId
-    ? bound
-    : { kind: "unavailable" };
+  if (verified !== bound.session) return { kind: read.isFetching ? "loading" : "unavailable" };
+  return bound;
 }
