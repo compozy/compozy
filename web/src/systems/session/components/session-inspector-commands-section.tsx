@@ -13,7 +13,10 @@ import {
   Spinner,
 } from "@compozy/ui";
 
-import { useInspectorCommandInvocation } from "../hooks/use-inspector-command-invocation";
+import {
+  unlistedCommandRow,
+  useInspectorCommandInvocation,
+} from "../hooks/use-inspector-command-invocation";
 import { hasActivePrompt } from "../lib/session-running";
 import type { SessionCommandPayload, SessionCommandsResponse, SessionPayload } from "../types";
 import {
@@ -180,6 +183,132 @@ function CommandRow({
   );
 }
 
+/**
+ * The way to reach a command the catalog does not list. The operator names it,
+ * the daemon decides whether the agent announced it, and a refusal offers the
+ * confirmed opt-in. The catalog revision is not sent: a name the catalog does
+ * not list has no revision to check, and the daemon owns the truth.
+ */
+function UnlistedCommandForm({
+  args,
+  disabled,
+  error,
+  name,
+  onArgsChange,
+  onNameChange,
+  onRun,
+  onSendAnyway,
+  pending,
+  receipt,
+  unadvertised,
+}: {
+  args: string;
+  disabled: boolean;
+  error?: string;
+  name: string;
+  onArgsChange: (value: string) => void;
+  onNameChange: (value: string) => void;
+  onRun: () => void;
+  onSendAnyway: () => void;
+  pending: boolean;
+  receipt?: string;
+  unadvertised: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="session-inspector-unlisted-command">
+      <Eyebrow className="text-faint" variant="caps">
+        Other command
+      </Eyebrow>
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label="Unlisted command name"
+          disabled={disabled || pending}
+          onChange={event => onNameChange(event.target.value)}
+          placeholder="command name"
+          value={name}
+        />
+        <Input
+          aria-label="Unlisted command arguments"
+          disabled={disabled || pending}
+          onChange={event => onArgsChange(event.target.value)}
+          placeholder="arguments"
+          value={args}
+        />
+        <Button
+          aria-busy={pending}
+          data-testid="session-inspector-unlisted-run"
+          disabled={disabled || pending || name.trim() === ""}
+          onClick={onRun}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          {pending ? <Spinner aria-hidden="true" className="size-3" /> : null}
+          Run
+        </Button>
+        {unadvertised ? (
+          <Button
+            data-testid="session-inspector-unlisted-send-anyway"
+            disabled={disabled || pending}
+            onClick={onSendAnyway}
+            size="sm"
+            type="button"
+            variant="quiet"
+          >
+            Send anyway…
+          </Button>
+        ) : null}
+      </div>
+      {receipt ? (
+        <span
+          className="text-small-body text-muted-foreground"
+          data-testid="session-inspector-unlisted-receipt"
+        >
+          {receipt}
+        </span>
+      ) : null}
+      {error ? (
+        <FieldError data-testid="session-inspector-unlisted-error">{error}</FieldError>
+      ) : null}
+      <p className="text-small-body text-subtle">
+        A command this agent never announced is refused first; a confirmation then offers to send it
+        anyway.
+      </p>
+    </div>
+  );
+}
+
+/** The unlisted form bound to the inspector's invocation state. */
+function BoundUnlistedCommandForm({
+  disabled,
+  invocation,
+}: {
+  disabled: boolean;
+  invocation: ReturnType<typeof useInspectorCommandInvocation>;
+}) {
+  const token = invocation.unlistedToken;
+  const refused = invocation.refused;
+  return (
+    <UnlistedCommandForm
+      args={token ? (invocation.argsByToken[token] ?? "") : ""}
+      disabled={disabled}
+      error={token ? invocation.errorByToken[token] : undefined}
+      name={invocation.unlistedName}
+      onArgsChange={value => {
+        if (token) invocation.setArgs(unlistedCommandRow(token), value);
+      }}
+      onNameChange={invocation.setUnlistedName}
+      onRun={invocation.runUnlisted}
+      onSendAnyway={() => {
+        if (token) invocation.setConfirming(unlistedCommandRow(token));
+      }}
+      pending={invocation.pendingTokens.has(token)}
+      receipt={token ? invocation.receiptByToken[token] : undefined}
+      unadvertised={refused !== null && refused.id === `unlisted:${token.replace(/^\//u, "")}`}
+    />
+  );
+}
+
 function SessionInspectorCommandsControl({
   workspaceId,
   sessionId,
@@ -206,11 +335,14 @@ function SessionInspectorCommandsControl({
   }
   if (sections.length === 0) {
     return (
-      <SessionInspectorEmpty
-        data-testid="session-inspector-commands-empty"
-        description="This agent has not announced commands. Built-in and skill commands stay in the composer."
-        title="No commands"
-      />
+      <>
+        <SessionInspectorEmpty
+          data-testid="session-inspector-commands-empty"
+          description="This agent has not announced commands. Built-in and skill commands stay in the composer."
+          title="No commands"
+        />
+        <BoundUnlistedCommandForm disabled={!runnable} invocation={invocation} />
+      </>
     );
   }
 
@@ -243,6 +375,7 @@ function SessionInspectorCommandsControl({
       <span className="font-mono text-mono-id text-faint">
         Catalog revision {catalog?.revision.slice(0, 12)}
       </span>
+      <BoundUnlistedCommandForm disabled={!runnable} invocation={invocation} />
       <Dialog
         open={invocation.confirming !== null}
         onOpenChange={open => {

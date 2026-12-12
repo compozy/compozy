@@ -335,4 +335,97 @@ describe("SessionInspector commands", () => {
       )
     );
   });
+
+  it("reaches a command the catalog does not list and offers the confirmed opt-in", async () => {
+    mockJsonResponse(
+      { code: "command_not_advertised", error: "session: command is not advertised" },
+      { status: 409 }
+    );
+    renderInspector(catalog([]));
+
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Unlisted command name"), "deploy");
+    await user.type(screen.getByLabelText("Unlisted command arguments"), "keep decisions");
+    await user.click(screen.getByTestId("session-inspector-unlisted-run"));
+
+    // A name the catalog does not list carries no revision: the daemon owns
+    // the truth about what the agent announced.
+    await expectFetchRequest({
+      body: { args: "keep decisions" },
+      method: "POST",
+      path: `/api/workspaces/ws_alpha/sessions/${session.id}/commands/deploy/invoke`,
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("session-inspector-unlisted-error")).toHaveTextContent(
+        "command is not advertised"
+      )
+    );
+    expect(screen.getByTestId("session-inspector-unlisted-send-anyway")).toBeInTheDocument();
+
+    mockJsonResponse(
+      {
+        session_id: session.id,
+        turn_id: "turn-11",
+        kind: "agent_command",
+        resolved_command: "deploy",
+        advertised: false,
+        status: "accepted",
+      },
+      { status: 202 }
+    );
+    await user.click(screen.getByTestId("session-inspector-unlisted-send-anyway"));
+    expect(screen.getByTestId("session-command-unadvertised-dialog")).toHaveTextContent(
+      "may not support it"
+    );
+
+    await user.click(screen.getByTestId("session-command-unadvertised-confirm"));
+
+    await expectFetchRequest({
+      body: { args: "keep decisions", allow_unadvertised: true },
+      callIndex: 1,
+      method: "POST",
+      path: `/api/workspaces/ws_alpha/sessions/${session.id}/commands/deploy/invoke`,
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("session-inspector-unlisted-receipt")).toHaveTextContent(
+        "Sent (not advertised)"
+      )
+    );
+  });
+
+  it("keeps the catalog revision on a command the catalog lists", async () => {
+    mockJsonResponse(
+      {
+        session_id: session.id,
+        turn_id: "turn-9",
+        kind: "agent_command",
+        resolved_command: "compact",
+        advertised: true,
+        status: "accepted",
+      },
+      { status: 202 }
+    );
+    renderInspector(
+      catalog([
+        {
+          id: "agent:compact",
+          canonical_token: "/compact",
+          display_name: "/compact",
+          description: "Compact the conversation",
+          lane: "agent",
+          source: { kind: "acp", scope: "session" },
+          placements: ["standalone"],
+          available: true,
+        },
+      ])
+    );
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Run" }));
+
+    await expectFetchRequest({
+      body: { args: "", expected_catalog_revision: "rev-0123456789abcdef" },
+      method: "POST",
+      path: `/api/workspaces/ws_alpha/sessions/${session.id}/commands/compact/invoke`,
+    });
+  });
 });

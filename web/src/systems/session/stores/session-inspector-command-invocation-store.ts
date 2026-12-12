@@ -25,6 +25,8 @@ interface SessionInspectorCommandInvocationContext {
   refused: SessionCommandPayload | null;
   /** The row whose opt-in confirmation dialog is open. */
   confirming: SessionCommandPayload | null;
+  /** The name of a command the catalog does not list, typed by the operator. */
+  unlistedName: string;
 }
 
 function withoutResult(
@@ -51,6 +53,7 @@ export const sessionInspectorCommandInvocationLogic = createStoreLogic({
     pendingTokens: [],
     refused: null,
     confirming: null,
+    unlistedName: "",
   }),
   on: {
     /** Typing arguments for one command touches no other command's state. */
@@ -120,6 +123,21 @@ export const sessionInspectorCommandInvocationLogic = createStoreLogic({
     ): SessionInspectorCommandInvocationContext => ({
       ...context,
       confirming: command,
+    }),
+    /**
+     * The operator names a command the catalog does not list. The name is
+     * plain text until an attempt starts; the daemon owns the truth about
+     * whether the agent announced it. A renamed command owns no refusal: the
+     * previous refusal described the name the operator has now replaced.
+     */
+    unlistedNameSet: (
+      context,
+      { value }: { value: string }
+    ): SessionInspectorCommandInvocationContext => ({
+      ...context,
+      unlistedName: value,
+      refused: context.refused?.id.startsWith("unlisted:") ? null : context.refused,
+      confirming: context.confirming?.id.startsWith("unlisted:") ? null : context.confirming,
     }),
   },
 });

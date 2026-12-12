@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { invokeSessionCommand } from "../adapters/session-command-api";
 import { invalidateSessionLiveQueries } from "../lib/session-query-invalidation";
+import { sessionKeys } from "../lib/query-keys";
 import type { SessionCommandInvokeReceipt, SessionCommandInvokeRequest } from "../types";
 
 export interface InvokeSessionCommandVariables {
@@ -23,6 +24,14 @@ export function useInvokeSessionCommand(workspaceId: string, sessionId: string) 
   return useMutation<SessionCommandInvokeReceipt, Error, InvokeSessionCommandVariables>({
     mutationFn: ({ name, request }) =>
       invokeSessionCommand(workspaceId, sessionId, name, request, undefined, computerId),
-    onSettled: () => invalidateSessionLiveQueries(queryClient, workspaceId, sessionId, computerId),
+    onSettled: async () => {
+      // The agent may have announced or dropped commands while the turn ran, so
+      // the catalog is reread: the next attempt must fence on the current
+      // revision, not on the one the operator was looking at.
+      await queryClient.invalidateQueries({
+        queryKey: sessionKeys.forComputer(computerId).commands(workspaceId, sessionId),
+      });
+      await invalidateSessionLiveQueries(queryClient, workspaceId, sessionId, computerId);
+    },
   });
 }

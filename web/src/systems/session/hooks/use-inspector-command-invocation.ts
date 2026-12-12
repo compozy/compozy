@@ -19,14 +19,63 @@ export interface InspectorCommandInvocation {
   confirming: SessionCommandPayload | null;
   /** The canonical tokens whose attempt is in flight. */
   pendingTokens: ReadonlySet<string>;
+  /** The name of a command the catalog does not list, typed by the operator. */
+  unlistedName: string;
+  /** The canonical token of the unlisted command the operator typed. */
+  unlistedToken: string;
   setArgs: (command: SessionCommandPayload, value: string) => void;
   setConfirming: (command: SessionCommandPayload | null) => void;
+  setUnlistedName: (value: string) => void;
   run: (command: SessionCommandPayload, allowUnadvertised?: boolean) => void;
+  /** Runs a command the catalog does not list, to earn the refusal that offers the opt-in. */
+  runUnlisted: () => void;
 }
 
 function receiptLabel(advertised: boolean, turnId: string): string {
   if (!advertised) return "Sent (not advertised)";
   return turnId ? `Accepted · turn ${turnId}` : "Accepted";
+}
+
+/** The bare command name of a canonical token: "/deploy" reads as "deploy". */
+function bareToken(token: string): string {
+  return token.replace(/^\//u, "");
+}
+
+/** The canonical token of a bare command name: "deploy" reads as "/deploy". */
+function canonicalToken(name: string): string {
+  const bare = bareToken(name.trim());
+  return bare === "" ? "" : `/${bare}`;
+}
+
+/**
+ * A row the catalog does not list. It is not a catalog row: the daemon owns the
+ * truth about whether the agent announced the command, so this one only
+ * carries the token the operator typed and the args beside it.
+ */
+function unlistedRow(token: string): SessionCommandPayload {
+  return {
+    id: `unlisted:${bareToken(token)}`,
+    canonical_token: token,
+    display_name: token,
+    description: "",
+    lane: "agent",
+    source: { kind: "acp", scope: "session" },
+    placements: ["standalone"],
+    available: true,
+  };
+}
+
+/** Reports whether a row names a command the catalog does not list. */
+function isUnlistedRow(command: SessionCommandPayload): boolean {
+  return command.id.startsWith("unlisted:");
+}
+
+/**
+ * The row of a command the operator named by hand. The catalog does not list
+ * it, so the daemon owns the truth about whether the agent announced it.
+ */
+export function unlistedCommandRow(token: string): SessionCommandPayload {
+  return unlistedRow(canonicalToken(token));
 }
 
 /**
@@ -48,8 +97,8 @@ export function useInspectorCommandInvocation(
   const state = useSelector(store, snapshot => snapshot.context);
   const revision = catalog?.revision;
 
-  const run = useCallback(
-    (command: SessionCommandPayload, allowUnadvertised = false) => {
+  const attempt = useCallback(
+    (command: SessionCommandPayload, allowUnadvertised: boolean, expectedRevision?: string) => {
       const token = command.canonical_token;
       // The typed arguments are read when the attempt starts, not when the
       // callback was created: the callback stays stable across keystrokes.
@@ -58,10 +107,10 @@ export function useInspectorCommandInvocation(
       // Every attempt settles through its own promise, so a second command's
       // attempt never takes the first one's result with it.
       void mutateAsync({
-        name: token.replace(/^\//u, ""),
+        name: bareToken(token),
         request: {
           args,
-          expected_catalog_revision: revision,
+          ...(expectedRevision ? { expected_catalog_revision: expectedRevision } : {}),
           ...(allowUnadvertised ? { allow_unadvertised: true } : {}),
         },
       })
@@ -82,8 +131,25 @@ export function useInspectorCommandInvocation(
           });
         });
     },
-    [mutateAsync, revision, store]
+    [mutateAsync, store]
   );
+
+  const run = useCallback(
+    (command: SessionCommandPayload, allowUnadvertised = false) => {
+      // A name the catalog does not list has no catalog revision to check: the
+      // daemon owns the truth about what the agent announced, and it refuses
+      // the name it does not know. The revision is only the catalog's fence.
+      const expected = isUnlistedRow(command) ? undefined : revision;
+      attempt(command, allowUnadvertised, expected);
+    },
+    [attempt, revision]
+  );
+
+  const runUnlisted = useCallback(() => {
+    const token = canonicalToken(store.getSnapshot().context.unlistedName);
+    if (token === "") return;
+    attempt(unlistedRow(token), false, undefined);
+  }, [attempt, store]);
 
   const receiptByToken: Record<string, string> = {};
   const errorByToken: Record<string, string> = {};
@@ -99,8 +165,12 @@ export function useInspectorCommandInvocation(
     refused: state.refused,
     confirming: state.confirming,
     pendingTokens: new Set(state.pendingTokens),
+    unlistedName: state.unlistedName,
+    unlistedToken: canonicalToken(state.unlistedName),
     setArgs: (command, value) => store.trigger.argsSet({ token: command.canonical_token, value }),
     setConfirming: command => store.trigger.confirmingSet({ command }),
+    setUnlistedName: value => store.trigger.unlistedNameSet({ value }),
     run,
+    runUnlisted,
   };
 }
