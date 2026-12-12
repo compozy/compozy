@@ -211,21 +211,28 @@ func (r *nativeReplay) recoverNative(ctx context.Context, rows []store.SessionSu
 		unlock()
 		return err
 	}
-	// Interrupt only rows still owned by this turn and unfinished after projection.
-	current, err := r.applyNativeReplay(ctx, rows, calls)
+	// A row error leaves its siblings' ownership and evidence intact.
+	current, replayErr := r.applyNativeReplay(ctx, rows, calls)
+	errs := []error{replayErr}
 	for _, row := range current {
-		if err == nil {
-			err = s.finalizeInterruptedNative(ctx, row)
+		if ctx.Err() != nil {
+			break
+		}
+		if err := s.finalizeInterruptedNative(ctx, row); err != nil {
+			errs = append(errs, fmt.Errorf("session: interrupt native row %s: %w", row.ID, err))
 		}
 	}
+	// A failed reread may follow a committed result. Let the persisted live
+	// count decide whether the parent can settle, even after a row error.
+	err = ctx.Err()
 	if err == nil {
 		err = s.settleParent(ctx, parent)
 	}
 	unlock()
-	if err != nil {
-		return err
+	if err == nil {
+		err = s.OnChildSettled(ctx, parent)
 	}
-	return s.OnChildSettled(ctx, parent)
+	return errors.Join(append(errs, err)...)
 }
 
 func (s *subagentService) nativeTurnActive(ctx context.Context, parent, turn string) (bool, error) {
@@ -248,7 +255,7 @@ func (r *nativeReplay) replayNativeResults(ctx context.Context, rows []store.Ses
 	unlock := s.lock(rows[0].ParentSessionID)
 	defer unlock()
 	_, err = r.applyNativeReplay(ctx, rows, calls)
-	return err
+	return errors.Join(err, ctx.Err())
 }
 
 func (s *subagentService) recoverWakes(ctx context.Context) error {

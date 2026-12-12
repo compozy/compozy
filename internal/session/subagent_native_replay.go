@@ -74,6 +74,9 @@ func (r *nativeReplay) applyNativeReplay(
 	var unfinished []store.SessionSubagent
 	var errs []error
 	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
 		call := calls[row.ProviderToolCallID]
 		if store.IsSubagentStatusTerminal(row.Status) && len(call.tasks) == 0 {
 			continue
