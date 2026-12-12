@@ -302,7 +302,7 @@ func (m *Manager) resolveSurfaceRefOwner(
 	ref SurfaceRefBatch,
 	sessionID string,
 	childSessionID string,
-) (string, int, error) {
+) (string, int64, error) {
 	agentName := strings.TrimSpace(ref.AgentName)
 	if agentName == "" {
 		info, err := m.Status(ctx, sessionID)
