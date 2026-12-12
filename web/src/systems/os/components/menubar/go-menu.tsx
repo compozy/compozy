@@ -69,14 +69,13 @@ function GoAppCommands({ groups, onRun }: { groups: GoApp[][]; onRun: GoMenuProp
 export function GoMenu({ open, onOpenChange, onRun }: GoMenuProps) {
   const registry = usePaletteRegistry();
   const has = (commandId: string) => registry.byId.has(commandId);
-  const dockGroups = dockApps()
-    .map(group =>
-      group.flatMap(app => {
-        const command = registry.byId.get(`app.open.${app.id}`);
-        return command ? [{ app, command }] : [];
-      })
-    )
-    .filter(group => group.length > 0);
+  const dockGroups = dockApps().flatMap(group => {
+    const commands = group.flatMap(app => {
+      const command = registry.byId.get(`app.open.${app.id}`);
+      return command ? [{ app, command }] : [];
+    });
+    return commands.length > 0 ? [commands] : [];
+  });
   return (
     <MenubarMenu open={open} onOpenChange={onOpenChange}>
       <MenubarTrigger>Go</MenubarTrigger>
