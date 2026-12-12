@@ -140,6 +140,10 @@ historical verdicts above are unchanged.
 4. In General, confirm **Pause idle agents after** announces that the next message resumes the agent. Open help for the memory benefit and the exception for agents that cannot resume. Dismiss and confirm the duration is unchanged.
 5. In Diagnostics, **Record activity** explains that every session step is saved for replay. Confirm the switch announces this effect with help closed. Open help to see `observability.enabled` and check that the switch stays unchanged. Retention and transcript consequences remain visible.
 
+### Right-to-left summaries
+
+At 890px in a right-to-left window, open Hooks with two enabled hooks and three retired ones. Read “2 of 2 hooks enabled · 3 retired” in order. Keep the layout aligned to the right. Check the registered count, retirement notices, matcher and command arguments, including trailing punctuation. Compare the session and agent counts in General and the source counts in MCP servers. Confirm each phrase keeps its own reading order as the header wraps.
+
 ### Compact windows and save recovery
 
 - Resize the Settings window to 320px wide on a wide desktop. Compare General, Notifications, Appearance, Palette, Automation, Diagnostics and Skills with the wide view. Keep the search and chip strip reachable and the loaded content aligned with its skeleton. Expand error details in a short window and reach Try again by keyboard.
