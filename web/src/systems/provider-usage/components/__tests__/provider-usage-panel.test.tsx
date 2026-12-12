@@ -284,6 +284,25 @@ describe("Provider usage components", () => {
       expect(detail.getByText("pedro@example.com")).toBeInTheDocument();
     });
 
+    it("Should read the provider error once and keep the retry action reachable by keyboard", async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      const message = "The provider is temporarily unavailable";
+      const target = usageTarget({
+        provider_id: "agy",
+        provider_name: "Antigravity",
+        status: "error",
+        error: { code: "provider_unavailable", message, action: "retry", retry_after: null },
+      });
+      const { onAction } = renderPanel({ viewModel: viewModelOf([target]) });
+      screen.getByRole("button", { name: /^Antigravity/ }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByText(message)).toBeVisible();
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(onAction).toHaveBeenCalledWith("agy", "retry");
+    });
+
     it("Should draw no bar for unknown percent and never call a missing cap unlimited (UT-058, UT-059)", async () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       renderPanel({ viewModel: viewModelOf([edgeCaseTarget(NOW)]) });

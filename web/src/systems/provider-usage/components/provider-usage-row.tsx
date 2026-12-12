@@ -125,16 +125,16 @@ export function ProviderUsageRow({
         className={cn(
           "group/usage-row",
           PROVIDER_USAGE_ROW_TRIGGER_FRAME,
-          "text-left transition-colors duration-base hover:bg-surface-2",
-          "focus-visible:shadow-focus-ring focus-visible:outline-none"
+          "text-left transition-colors duration-fast hover:bg-surface-2 data-panel-open:bg-surface-2",
+          "focus-visible:shadow-focus-inset focus-visible:outline-none"
         )}
       >
         <span className="flex shrink-0 items-center gap-1">
           <ChevronRight
             aria-hidden="true"
             className={cn(
-              "size-3 shrink-0 text-faint transition-transform duration-base motion-reduce:transition-none",
-              "group-data-panel-open/usage-row:rotate-90"
+              "size-3 shrink-0 text-subtle transition-transform duration-base ease-out motion-reduce:transition-none",
+              "group-data-panel-open/usage-row:rotate-90 group-data-panel-open/usage-row:text-fg"
             )}
           />
           <KindIcon
@@ -145,12 +145,16 @@ export function ProviderUsageRow({
             tone="muted"
           />
         </span>
-        <span className="truncate text-small-body font-medium text-fg">{target.provider_name}</span>
-        {plan ? <span className="truncate text-meta text-muted-foreground">{plan}</span> : null}
+        <span className="truncate text-small-body font-medium text-fg group-data-panel-open/usage-row:wrap-anywhere group-data-panel-open/usage-row:whitespace-normal">
+          {target.provider_name}
+        </span>
+        {plan ? (
+          <span className="max-w-1/3 truncate text-meta text-muted-foreground">{plan}</span>
+        ) : null}
         <span className="flex-1" />
         <RowCue row={row} status={status} />
       </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-2 pt-1 pr-2 pb-2 pl-12">
+      <CollapsibleContent className="flex min-w-0 flex-col gap-2 px-2 py-3 wrap-anywhere @sm/usage-row:pl-12">
         <ProviderUsageStatusLine
           target={target}
           now={now}
@@ -160,7 +164,7 @@ export function ProviderUsageRow({
           pending={pending}
           dot={false}
         />
-        <ProviderUsageDetail target={target} now={now} />
+        <ProviderUsageDetail target={target} now={now} statusText={status?.text} />
       </CollapsibleContent>
     </Collapsible>
   );
