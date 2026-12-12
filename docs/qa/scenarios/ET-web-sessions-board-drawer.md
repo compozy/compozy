@@ -55,12 +55,17 @@ parent with a running child, open a session window and switch it to Kanban (1600
    switch is pending. Select A again before the reply. Try both a successful switch and
    HTTP 503. The board must keep B's identity while showing B's route. Returning to A
    must never save A's route under B's session. Reload and verify the selected session.
-   Repeat with A and B in the same project. Hold B's request after the browser sends it.
-   Close B and choose A from the ordinary command palette before releasing the request.
-   If the switch succeeds, B stays on the board with its drawer closed and A opens once
-   in full on a new tab. If the switch fails before applying, the original window shows
-   A in full and no second A opens. Repeat with another client opening A before the
-   palette request reaches the daemon. A revision conflict must focus that client's A.
+   Start with A open on a wide Kanban board and B in the same project with no window.
+   Select B and hold its `window.navigate` request after the browser sends it and before
+   the daemon applies it. Once B appears, click Close session drawer and choose A from
+   the ordinary command palette while the request is still on hold.
+   Release the request. B stays on the board with its drawer closed and A opens once
+   in List on a new tab. Repeat with HTTP 503 before the daemon applies B. The original
+   window stays in Kanban with A highlighted, the drawer closed and no composer visible.
+   The URL points to A without `drawer=open`. No second A opens. Click A's card and
+   verify that its drawer and composer reopen in the same window.
+   Repeat the successful switch with another client opening A just before the palette's
+   `window.open` reaches the daemon. A revision conflict must focus that client's A.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.
@@ -73,8 +78,9 @@ parent with a running child, open a session window and switch it to Kanban (1600
     session of another profile: it shows the owner banner read-only, as in List.
 11. Select "Open full session": the window shows the session in List; the URL drops `drawer=open`.
 
-Owning automated coverage: `session-board-window.test.tsx` (open/close through the route, Escape and
-focus return, empty-board click and unsent-input guard, Previous/Next and the shortcut, archive and
+Owning automated coverage: `session-board-window.test.tsx` (open/close through the route, Kanban
+selection and card reopen after a palette return, Escape and focus return, empty-board click and
+unsent-input guard, Previous/Next and the shortcut, archive and
 delete focus landing, Open full session), `resizable-drawer.test.tsx` (container breakpoint, custom
 head, resolved return focus, keyboard resize), `use-session-window-sidebar.test.tsx` (card opens the
 drawer, owned-elsewhere session focuses its window in List, in-drawer navigation keeps the drawer, no
