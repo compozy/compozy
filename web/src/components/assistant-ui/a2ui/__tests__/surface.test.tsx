@@ -506,6 +506,83 @@ describe("SessionSurfacePart", () => {
     expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Bia");
   });
 
+  it("Should apply the server change to a sibling the ancestor replacement also touched", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["name", "extra", "text"] },
+      { id: "name", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "extra", component: "TextField", label: "Extra", value: { "@path": "/extra" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({ components, data_model: { name: "Ana", extra: "old" } })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    // The server sets an explicit null on "name", which the official core reads
+    // as a deletion, so the whole model is replaced. It also changes "extra" in
+    // the same revision, and that server value must survive the replacement.
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { name: null, extra: "new" },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    // The server owns "name" now, so the operator's edit of it is gone.
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("");
+    // The sibling the server also changed takes the server's value, not the
+    // stale local one.
+    expect(screen.getByRole("textbox", { name: "Extra" })).toHaveValue("new");
+  });
+
+  it("Should keep the operator edit of a sibling the server did not change", async () => {
+    const components: SurfacePayload["components"] = [
+      { id: "root", component: "Column", children: ["name", "extra", "text"] },
+      { id: "name", component: "TextField", label: "Name", value: { "@path": "/name" } },
+      { id: "extra", component: "TextField", label: "Extra", value: { "@path": "/extra" } },
+      { id: "text", component: "Text", text: "First" },
+    ];
+    const view = render(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({ components, data_model: { name: "Ana", extra: "old" } })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    const extra = screen.getByRole("textbox", { name: "Extra" });
+    fireEvent.change(extra, { target: { value: "typed" } });
+    view.rerender(
+      <UIProvider>
+        <SessionSurfaceScopeProvider workspaceId="workspace" sessionId="session">
+          <SessionSurfacePart
+            data={payload({
+              revision: 2,
+              components,
+              data_model: { name: null, extra: "old" },
+            })}
+          />
+        </SessionSurfaceScopeProvider>
+      </UIProvider>
+    );
+    expect(await screen.findByText("First")).toBeInTheDocument();
+    // The server did not change "extra", so the operator's edit of it survives
+    // the ancestor replacement.
+    expect(screen.getByRole("textbox", { name: "Extra" })).toHaveValue("typed");
+  });
+
   it("Should not restore a key the server removed when it replaces an ancestor", async () => {
     const components: SurfacePayload["components"] = [
       { id: "root", component: "Column", children: ["name", "extra", "text"] },

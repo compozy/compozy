@@ -101,9 +101,10 @@ function diffDataModel(
     const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
     for (const key of keys) {
       const childPath = path === "/" ? `/${escapePointer(key)}` : `${path}/${escapePointer(key)}`;
-      if (!(key in next)) {
+      if (!Object.prototype.hasOwnProperty.call(next, key)) {
         // The server removed the key; the official core reads a null leaf as a
-        // deletion, so the leaf update carries the removal.
+        // deletion, so the leaf update carries the removal. An own property
+        // only: an inherited member is not a key the server carried.
         updates.push({ path: childPath, value: null });
         continue;
       }
@@ -150,11 +151,12 @@ function localValue(local: unknown, key: string): unknown {
  * Rebuild the object at one path for a replacement the official core cannot
  * address incrementally.
  *
- * The server owns the keys it changed: the changed key takes the server's
- * value, and a key the server removed stays removed. Every other key keeps the
- * live value, which is where the operator's own edit lives: the server did not
- * change it, so it must not overwrite it. A key the server never carried is
- * the operator's own, so it stays as well.
+ * The server owns the keys it changed: a key whose server value differs from
+ * the previous server value takes the server's value, and a key the server
+ * removed stays removed. Every other key keeps the live value, which is where
+ * the operator's own edit lives: the server did not change it, so it must not
+ * overwrite it. A key the server never carried is the operator's own, so it
+ * stays as well.
  */
 function rebuildWithServerValue(
   local: unknown,
@@ -173,15 +175,7 @@ function rebuildWithServerValue(
       entries.push([key, cloneJSON(changedValue)]);
       continue;
     }
-    // The server did not change this key, so the live value wins: it carries
-    // the operator's own edit. An own property only: an inherited member is
-    // not part of the model.
-    entries.push([
-      key,
-      Object.prototype.hasOwnProperty.call(local, key)
-        ? cloneJSON(local[key])
-        : cloneJSON(server[key]),
-    ]);
+    entries.push([key, mergedServerValue(local, server, previousKeys, key)]);
   }
   // A key the server never carried is the operator's own: it stays, so a form
   // field the operator filled in is not lost by an unrelated server change.
@@ -192,6 +186,67 @@ function rebuildWithServerValue(
   }
   // `fromEntries` defines the keys instead of assigning them, so a forbidden
   // key stays an inert own property rather than changing the prototype.
+  return Object.fromEntries(entries);
+}
+
+/**
+ * The value one server key takes in a rebuilt ancestor.
+ *
+ * The server owns a key it changed in this revision, even when a sibling
+ * forced the ancestor replacement: the live value there is the stale one the
+ * operator never saw. A key the server did not change keeps the live value,
+ * which carries the operator's own edit. An own property only: an inherited
+ * member is not part of the model.
+ */
+function mergedServerValue(
+  local: unknown,
+  server: Record<string, unknown>,
+  previousServer: Record<string, unknown>,
+  key: string
+): unknown {
+  const serverValue = server[key];
+  const localHasKey = isPlainObject(local) && Object.prototype.hasOwnProperty.call(local, key);
+  const localValue = localHasKey ? (local as Record<string, unknown>)[key] : undefined;
+  const previousHasKey = Object.prototype.hasOwnProperty.call(previousServer, key);
+  const previousValue = previousHasKey ? previousServer[key] : undefined;
+  if (!previousHasKey) {
+    // The server never carried this key, so it is the operator's own field and
+    // it stays as the operator typed it.
+    return localHasKey ? cloneJSON(localValue) : cloneJSON(serverValue);
+  }
+  if (JSON.stringify(previousValue) === JSON.stringify(serverValue)) {
+    // The server did not change this key, so the live value wins.
+    return localHasKey ? cloneJSON(localValue) : cloneJSON(serverValue);
+  }
+  // The server changed this key. An object it changed is merged leaf by leaf,
+  // so an unrelated operator edit inside it survives the replacement.
+  if (isPlainObject(serverValue) && isPlainObject(previousValue) && isPlainObject(localValue)) {
+    return mergeServerObject(localValue, serverValue, previousValue);
+  }
+  return cloneJSON(serverValue);
+}
+
+/**
+ * Merge a server object over the live one, key by key.
+ *
+ * Every key the server changed takes the server's value; every key it did not
+ * change keeps the live value, and every key it never carried is the
+ * operator's own and stays.
+ */
+function mergeServerObject(
+  local: Record<string, unknown>,
+  server: Record<string, unknown>,
+  previousServer: Record<string, unknown>
+): Record<string, unknown> {
+  const entries: [string, unknown][] = [];
+  for (const key of Object.keys(server)) {
+    entries.push([key, mergedServerValue(local, server, previousServer, key)]);
+  }
+  for (const key of Object.keys(local)) {
+    if (Object.prototype.hasOwnProperty.call(server, key)) continue;
+    if (Object.prototype.hasOwnProperty.call(previousServer, key)) continue;
+    entries.push([key, cloneJSON(local[key])]);
+  }
   return Object.fromEntries(entries);
 }
 
