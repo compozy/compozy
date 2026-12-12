@@ -1391,7 +1391,7 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 			t.Fatalf("ResolveOrphanedClarification(competing set) error = %v", err)
 		}
 		if competing.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
-			competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{0, 2}) ||
+			competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{2, 0}) ||
 			competing.ResolvedAnswer != "Lint, E2E" {
 			t.Fatalf("ResolveOrphanedClarification(competing set) = %#v, want the winning set", competing)
 		}
@@ -1406,6 +1406,9 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 		if len(resolved) != 1 || !resolved[0].Payload.Multiple || !resolved[0].Payload.ChoicesOnly {
 			t.Fatalf("resolved interaction payload = %#v, want durable multiple/choices-only flags", resolved)
+		}
+		if !slices.Equal(resolved[0].Payload.AnswerIndices, []int{2, 0}) {
+			t.Fatalf("resolved interaction answer indices = %#v, want the winning set", resolved[0].Payload.AnswerIndices)
 		}
 	})
 
@@ -1459,6 +1462,57 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 			competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{2}) ||
 			competing.Text != "after the backup finishes" || competing.ResolvedAnswer != wantResolution {
 			t.Fatalf("ResolveOrphanedClarification(competing set) = %#v, want the winner and its text", competing)
+		}
+	})
+
+	t.Run("Should keep the winning set of a competing orphaned multi-select answer whose labels contain a comma", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{
+				Choices:  []string{"Lint, Unit", "E2E"},
+				Multiple: true,
+			},
+		)
+		creator := createSession(t, h)
+		registerManagerInputQueueSession(t, catalog, h, creator)
+		ctx := WithActingSession(testutil.Context(t), creator.ID)
+		scope := toolspkg.Scope{
+			WorkspaceID: h.workspaceID,
+			SessionID:   sessionID,
+			AgentName:   "coder",
+			Operator:    true,
+		}
+		result, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{1, 0}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(choice set) error = %v", err)
+		}
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
+			!slices.Equal(result.ChoiceIndices, []int{1, 0}) ||
+			result.ResolvedAnswer != "Lint, Unit, E2E" {
+			t.Fatalf("ResolveOrphanedClarification(choice set) = %#v", result)
+		}
+
+		competing, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{1}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(competing set) error = %v", err)
+		}
+		if competing.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+			competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{1, 0}) ||
+			competing.ResolvedAnswer != "Lint, Unit, E2E" {
+			t.Fatalf("ResolveOrphanedClarification(competing set) = %#v, want the winning set", competing)
 		}
 	})
 

@@ -30,6 +30,9 @@ type PendingInteractionResolution struct {
 	InteractionID string
 	RequestID     string
 	Resolution    string
+	// Winner is the structured answer persisted with the resolution. A competing
+	// answer observes this answer, never its own.
+	Winner toolspkg.ClarifyAnswer
 }
 
 // ApprovePermission resolves either a live provider request or its restart-orphaned record.
@@ -183,6 +186,8 @@ func (m *Manager) resolveOrphanedPermission(
 		interaction,
 		decision,
 		resolvedByFromContext(ctx, "operator:control"),
+		nil,
+		"",
 	)
 	if err != nil {
 		return ApprovalResult{}, err
@@ -244,6 +249,8 @@ func (m *Manager) ResolveOrphanedClarification(
 		interaction,
 		answer.Resolution(question),
 		resolvedByFromContext(ctx, "operator:control"),
+		clarifyAnswerIndices(&answer),
+		clarifyAnswerText(&answer),
 	)
 	if errors.Is(err, errPendingInteractionNotOrphaned) {
 		return toolspkg.ClarifyAnswerResult{}, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, target)
@@ -252,6 +259,11 @@ func (m *Manager) ResolveOrphanedClarification(
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
 	winner := answerForStoredResolution(question, resolution.Resolution, answer)
+	if stored := resolution.Winner; len(stored.ChoiceIndices) > 0 || stored.Text != "" {
+		// The persisted winner is authoritative: a competing answer observes the
+		// set that won, not its own proposal.
+		winner = stored
+	}
 	return toolspkg.ClarifyAnswerResult{
 		ClarifyAnswer:  winner,
 		Outcome:        resolution.Outcome,
@@ -261,6 +273,10 @@ func (m *Manager) ResolveOrphanedClarification(
 	}, nil
 }
 
+// answerForStoredResolution returns the answer a caller observes for a resolved
+// clarification. A stored resolution is display text, so a multiple question
+// recovers its winning set from the persisted indices; without them the labels
+// are the only evidence left.
 func answerForStoredResolution(
 	question toolspkg.ClarifyQuestion,
 	resolution string,
@@ -289,6 +305,8 @@ func (m *Manager) resolveOrphanedInteraction(
 	interaction store.PendingInteraction,
 	resolution string,
 	resolvedBy string,
+	answerIndices []int,
+	answerText string,
 ) (PendingInteractionResolution, error) {
 	if interaction.Status == store.PendingInteractionStatusPending {
 		return PendingInteractionResolution{}, errPendingInteractionNotOrphaned
@@ -299,6 +317,8 @@ func (m *Manager) resolveOrphanedInteraction(
 		Resolution:    resolution,
 		ResolvedBy:    resolvedBy,
 		At:            m.now().UTC(),
+		AnswerIndices: answerIndices,
+		AnswerText:    answerText,
 	}
 	if interaction.Status == store.PendingInteractionStatusOrphaned {
 		insert, err := m.prepareInteractionContinuation(ctx, interaction, resolution)
@@ -339,7 +359,25 @@ func (m *Manager) resolveOrphanedInteraction(
 		InteractionID: resolved.InteractionID,
 		RequestID:     resolved.ProviderRequestID,
 		Resolution:    resolved.Resolution,
+		Winner:        storedClarifyWinner(resolved),
 	}, nil
+}
+
+// storedClarifyWinner rebuilds the structured answer persisted with a resolved
+// clarification. The persisted indices are the winning set; the persisted text is
+// the winning free-text companion.
+func storedClarifyWinner(interaction store.PendingInteraction) toolspkg.ClarifyAnswer {
+	indices := make([]int, 0, len(interaction.Payload.AnswerIndices))
+	for _, index := range interaction.Payload.AnswerIndices {
+		if index < 0 {
+			continue
+		}
+		indices = append(indices, index)
+	}
+	return toolspkg.ClarifyAnswer{
+		ChoiceIndices: indices,
+		Text:          strings.TrimSpace(interaction.Payload.AnswerText),
+	}
 }
 
 func (m *Manager) prepareInteractionContinuation(

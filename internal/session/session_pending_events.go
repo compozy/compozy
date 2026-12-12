@@ -186,6 +186,10 @@ func (m *Manager) commitApplyClarifyAttentionEvent(
 		}
 		transition.Resolution = event.Answer.Resolution(question)
 		transition.ResolvedBy = event.ResolvedBy
+		// The stored resolution is display text; the winning indices are the
+		// structured answer a competing answer must recover.
+		transition.AnswerIndices = clarifyAnswerIndices(event.Answer)
+		transition.AnswerText = clarifyAnswerText(event.Answer)
 		if trackedAnswer {
 			if info.State == StateStopping || info.State == StateStopped {
 				return store.SessionAttentionCommit{}, false, toolspkg.ErrClarifyCanceled
@@ -248,6 +252,31 @@ func clarifyDeadline(deadline time.Time) *time.Time {
 		return nil
 	}
 	return new(deadline)
+}
+
+// clarifyAnswerIndices returns the indices a winning answer marked on a
+// multiple question. A single-choice or text-only answer marks no set, so the
+// stored payload keeps no indices for it.
+func clarifyAnswerIndices(answer *toolspkg.ClarifyAnswer) []int {
+	if answer == nil || len(answer.ChoiceIndices) == 0 {
+		return nil
+	}
+	indices := make([]int, 0, len(answer.ChoiceIndices))
+	for _, index := range answer.ChoiceIndices {
+		if index < 0 {
+			continue
+		}
+		indices = append(indices, index)
+	}
+	return indices
+}
+
+// clarifyAnswerText returns the winning answer's free-text companion.
+func clarifyAnswerText(answer *toolspkg.ClarifyAnswer) string {
+	if answer == nil {
+		return ""
+	}
+	return strings.TrimSpace(answer.Text)
 }
 
 func clarifyInteractionStatus(status toolspkg.ClarifyStatus) (string, error) {

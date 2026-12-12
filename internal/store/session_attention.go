@@ -109,8 +109,17 @@ type PendingInteractionPayload struct {
 	// ChoicesOnly marks a clarify question that refuses free-text answers.
 	ChoicesOnly bool `json:"choices_only,omitempty"`
 	// Multiple marks a clarify question answered with a set of choices.
-	Multiple bool   `json:"multiple,omitempty"`
-	ToolID   string `json:"tool_id,omitempty"`
+	Multiple bool `json:"multiple,omitempty"`
+	// AnswerIndices carries the indices the winning answer marked on a multiple
+	// clarify question. The stored resolution is display text; these indices are
+	// the structured winner, so a competing answer returns the same set instead of
+	// rebuilding it from labels.
+	AnswerIndices []int `json:"answer_indices,omitempty"`
+	// AnswerText carries the winning answer's free-text companion. It travels with
+	// the indices so the structured winner survives a truncated or ambiguous
+	// display resolution.
+	AnswerText string `json:"answer_text,omitempty"`
+	ToolID     string `json:"tool_id,omitempty"`
 	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
 	// the ACP operation that raised it.
 	ToolKind string `json:"tool_kind,omitempty"`
@@ -233,6 +242,13 @@ type PendingInteractionTransition struct {
 	ResolvedBy        string
 	At                time.Time
 	ContinuationInput *SessionInputQueueInsert
+	// AnswerIndices carries the indices the winning answer marked on a multiple
+	// clarify question. It is stored with the transition so a competing answer
+	// returns the same structured set instead of rebuilding it from labels.
+	AnswerIndices []int
+	// AnswerText carries the winning answer's free-text companion alongside the
+	// indices, so the structured winner survives a truncated display resolution.
+	AnswerText string
 }
 
 // Normalize applies the same secret and size boundary used by every read surface.
@@ -376,19 +392,27 @@ func ValidPendingInteractionStatus(status string) bool {
 
 func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
 	result := PendingInteractionPayload{
-		Action:      diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
-		Resource:    diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
-		Choices:     make([]string, 0, len(payload.Choices)),
-		Decisions:   make([]string, 0, len(payload.Decisions)),
-		ChoicesOnly: payload.ChoicesOnly,
-		Multiple:    payload.Multiple,
-		ToolID:      diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:    diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
+		Action:        diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
+		Resource:      diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
+		Choices:       make([]string, 0, len(payload.Choices)),
+		Decisions:     make([]string, 0, len(payload.Decisions)),
+		ChoicesOnly:   payload.ChoicesOnly,
+		Multiple:      payload.Multiple,
+		AnswerIndices: make([]int, 0, len(payload.AnswerIndices)),
+		AnswerText:    diagnostics.RedactAndBound(payload.AnswerText, PendingInteractionResolutionMaxBytes),
+		ToolID:        diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
+		ToolKind:      diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
 	}
 	for _, choice := range payload.Choices {
 		if normalized := diagnostics.RedactAndBound(choice, PendingInteractionChoiceMaxBytes); normalized != "" {
 			result.Choices = append(result.Choices, normalized)
 		}
+	}
+	for _, index := range payload.AnswerIndices {
+		if index < 0 {
+			continue
+		}
+		result.AnswerIndices = append(result.AnswerIndices, index)
 	}
 	seen := make(map[string]struct{}, len(payload.Decisions))
 	for _, decision := range payload.Decisions {

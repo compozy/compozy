@@ -25,9 +25,10 @@
   `--text` are mutually exclusive. `make cli-docs` regenerates the CLI reference.
 - **Workspace isolation, config, and storage.** No config key, hook, or SQLite schema changes. The
   restart-durable attention payload gains optional `choices_only`/`multiple` flags so a rebuilt
-  orphan request validates the same answer shape; existing rows stay readable and resolved text
-  keeps the joined labels plus any free-text companion, so a competing retry returns the winning
-  set and its note.
+  orphan request validates the same answer shape, and optional `answer_indices`/`answer_text` so
+  the winning structured answer is persisted next to its display resolution; existing rows stay
+  readable and resolved text keeps the joined labels plus any free-text companion, so a competing
+  retry returns the winning set and its note.
 - **Web, docs and QA.** The clarification dock marks choices and confirms explicitly
   (`aria-pressed`, disabled submit without a mark or allowed text), keeps digit keys as toggles on
   multi-select, shows the truncation warning linked through `aria-describedby`, and sends

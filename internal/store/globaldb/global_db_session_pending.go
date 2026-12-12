@@ -143,7 +143,11 @@ func transitionPendingInteraction(
 	if err := appendPendingInteractionReport(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
-	if err := updatePendingInteraction(ctx, exec, normalized); err != nil {
+	payloadJSON, err := pendingInteractionPayloadJSON(interaction.Payload, normalized)
+	if err != nil {
+		return store.SessionAttentionCommit{}, err
+	}
+	if err := updatePendingInteraction(ctx, exec, normalized, payloadJSON); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
@@ -212,6 +216,7 @@ func updatePendingInteraction(
 	ctx context.Context,
 	exec globalSQLExecutor,
 	transition store.PendingInteractionTransition,
+	payloadJSON string,
 ) error {
 	resolvedAt := any(nil)
 	if transition.Status != store.PendingInteractionStatusOrphaned {
@@ -219,12 +224,13 @@ func updatePendingInteraction(
 	}
 	// dynamic-sql: lifecycle status and resolution are mutated inside the canonical transaction.
 	result, err := exec.ExecContext(ctx, `UPDATE session_pending_interactions
-SET status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
+SET status = ?, resolved_at = ?, resolution = ?, resolved_by = ?, payload_json = ?
 WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
 		transition.Status,
 		resolvedAt,
 		transition.Resolution,
 		transition.ResolvedBy,
+		payloadJSON,
 		transition.InteractionID,
 	)
 	if err != nil {
@@ -238,6 +244,36 @@ WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
 		return fmt.Errorf("%w: %s", store.ErrPendingInteractionAlreadyResolved, transition.InteractionID)
 	}
 	return nil
+}
+
+// pendingInteractionPayloadJSON returns the stored payload with the winning
+// answer's indices recorded. A transition without indices or text keeps the
+// payload as it is, so a permission or an unrelated transition never rewrites it.
+func pendingInteractionPayloadJSON(
+	payload store.PendingInteractionPayload,
+	transition store.PendingInteractionTransition,
+) (string, error) {
+	if len(transition.AnswerIndices) == 0 && transition.AnswerText == "" {
+		return marshalPendingInteractionPayload(payload)
+	}
+	updated := payload
+	updated.AnswerIndices = append([]int(nil), transition.AnswerIndices...)
+	updated.AnswerText = transition.AnswerText
+	return marshalPendingInteractionPayload(updated)
+}
+
+func marshalPendingInteractionPayload(payload store.PendingInteractionPayload) (string, error) {
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("store: encode pending interaction payload: %w", err)
+	}
+	if len(encoded) > store.PendingInteractionPayloadMaxBytes {
+		return "", fmt.Errorf(
+			"store: pending interaction payload exceeds %d bytes",
+			store.PendingInteractionPayloadMaxBytes,
+		)
+	}
+	return string(encoded), nil
 }
 
 // ListPendingInteractions returns sanitized durable interactions for one session.
