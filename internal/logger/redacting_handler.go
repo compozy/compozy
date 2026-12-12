@@ -53,11 +53,17 @@ func (h *redactingHandler) Handle(ctx context.Context, record slog.Record) error
 }
 
 func (h *redactingHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	// Bind now so the sink sees the same concrete values (and ReplaceAttr
-	// callbacks) as a record would. Keep private copies for future rebinds.
 	fingerprint := redact.SecretFingerprint()
-	bound := h.engine.RedactLogAttrs(attrs)
-	snapshot, encoded := snapshotLogAttrs(bound, h.next)
+	bound := attrs
+	var snapshot []slog.Attr
+	var encoded bool
+	if h.parent == nil && redact.OnlyProtectedLogStrings(attrs) {
+		// Transfer the owned slice to the sink, retaining one copy to replay ReplaceAttr on policy changes.
+		snapshot = slices.Clone(attrs)
+	} else {
+		bound = h.engine.RedactLogAttrs(attrs)
+		snapshot, encoded = snapshotLogAttrs(bound, h.next)
+	}
 	child := &redactingHandler{next: h.next, parent: h, engine: h.engine, attrs: snapshot}
 	handler := h.handler().WithAttrs(bound)
 	// A parent may already be masking a value at this point. Reusing that

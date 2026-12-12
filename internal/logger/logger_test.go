@@ -501,6 +501,61 @@ func TestRedactingHandler(t *testing.T) {
 		},
 	)
 
+	t.Run(
+		"Should replay protected ID callbacks and refresh dynamic fields in either binding order",
+		func(t *testing.T) {
+			t.Parallel()
+			const value = "runtime-protected-scope-value"
+			var output bytes.Buffer
+			phase := "before"
+			handler := slog.NewJSONHandler(&output, &slog.HandlerOptions{
+				ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+					if attr.Key == "session_id" {
+						return slog.String(attr.Key, phase+"-"+attr.Value.String())
+					}
+					return attr
+				},
+			})
+			root := WithRedaction(slog.New(handler))
+			scopes := []*slog.Logger{
+				root.With("session_id", value, "run_id", value).With("path", value),
+				root.With("path", value).With("session_id", value, "run_id", value),
+				root.With("session_id", value, "run_id", value, "path", value),
+			}
+			emit := func() {
+				for _, log := range scopes {
+					log.Info(value, "detail", value)
+				}
+			}
+			emit()
+			unregister := redact.RegisterDynamicSecret(value)
+			t.Cleanup(unregister)
+			phase = "registered"
+			emit()
+			unregister()
+			phase = "after"
+			emit()
+
+			decoder := json.NewDecoder(&output)
+			for _, stage := range []string{"before", "registered", "after"} {
+				want := value
+				if stage == "registered" {
+					want = redact.Marker
+				}
+				for i := range scopes {
+					var got map[string]string
+					if err := decoder.Decode(&got); err != nil {
+						t.Fatal(err)
+					}
+					if got["session_id"] != stage+"-"+value || got["run_id"] != value ||
+						got["path"] != want || got["msg"] != want || got["detail"] != want {
+						t.Fatalf("%s scope %d lost callback output or redaction: %v", stage, i, got)
+					}
+				}
+			}
+		},
+	)
+
 	t.Run("Should preserve repeated scoped warnings across secret registration changes", func(t *testing.T) {
 		t.Parallel()
 

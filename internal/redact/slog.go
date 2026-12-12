@@ -26,6 +26,16 @@ var logContentFields = map[string]struct{}{
 	"text":                   {},
 }
 
+// OnlyProtectedLogStrings reports whether every field is an immutable, policy-independent envelope string.
+func OnlyProtectedLogStrings(attrs []slog.Attr) bool {
+	for _, attr := range attrs {
+		if attr.Value.Kind() != slog.KindString || !isProtectedEnvelopeKey(normalizeFieldName(attr.Key)) {
+			return false
+		}
+	}
+	return len(attrs) != 0
+}
+
 // RedactLogAttrs applies field-aware redaction while preserving correlation,
 // numeric, boolean, duration, time, and other structured envelope values.
 func (e *Engine) RedactLogAttrs(attrs []slog.Attr) []slog.Attr {
