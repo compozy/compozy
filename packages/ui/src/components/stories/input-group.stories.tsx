@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, within } from "storybook/test";
 
 import {
   ArrowUp,
@@ -12,6 +13,7 @@ import {
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
 import { SearchInput } from "../custom/search-input";
+import { UIProvider } from "../custom/ui-provider";
 import { Field, FieldDescription, FieldError, FieldLabel } from "../field";
 import { Input } from "../input";
 import {
@@ -218,4 +220,34 @@ export const FormFeedback: Story = {
       </div>
     </div>
   ),
+};
+
+/** The provider can suppress motion even when the host and OS allow it. */
+export const ReducedMotionFeedback: Story = {
+  ...FormFeedback,
+  tags: ["play-fn"],
+  decorators: [
+    Story => (
+      <UIProvider reducedMotion="always">
+        <Story />
+      </UIProvider>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const checkbox = canvas.getByRole("checkbox", { name: "My projects" });
+    const radio = canvas.getByRole("radio", { name: "Mentions" });
+    await userEvent.click(checkbox);
+    await expect(checkbox).not.toBeChecked();
+    await userEvent.click(checkbox);
+    await userEvent.click(radio);
+    for (const choice of [checkbox, radio]) {
+      await expect(choice).toBeChecked();
+      await expect(getComputedStyle(choice).transitionProperty).toBe("none");
+      const indicator = choice.querySelector<HTMLElement>('[data-slot$="-indicator"]');
+      await expect(indicator).toBeVisible();
+      await expect(getComputedStyle(indicator!).transitionProperty).toBe("none");
+      await expect(getComputedStyle(indicator!).scale).toBe("none");
+    }
+  },
 };
