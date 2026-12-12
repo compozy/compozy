@@ -63,7 +63,7 @@ func queryEventMetadata(
 	}()
 	event := store.EventMetadata{SessionID: sessionID}
 	var timestamp string
-	return scanEventPage(rows, plan.reverse, "session event metadata", &event, func() error {
+	return scanEventPage(ctx, rows, plan.reverse, "session event metadata", &event, func() error {
 		if err := rows.Scan(
 			&event.ID,
 			&event.Sequence,

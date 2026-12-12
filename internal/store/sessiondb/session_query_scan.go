@@ -1,6 +1,7 @@
 package sessiondb
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -35,6 +36,7 @@ func (s *SessionDB) scanHookRunRecords(
 // Reuse destinations for a single result set. Scanning into strings and
 // appending the event by value keeps every payload independent of Next.
 func scanSessionEvents(
+	ctx context.Context,
 	rows *sql.Rows, reverse bool, sessionID, label string,
 ) (events []store.SessionEvent, err error) {
 	defer func() {
@@ -44,7 +46,7 @@ func scanSessionEvents(
 	}()
 	event := store.SessionEvent{SessionID: sessionID}
 	var timestamp string
-	return scanEventPage(rows, reverse, label+"s", &event, func() error {
+	return scanEventPage(ctx, rows, reverse, label+"s", &event, func() error {
 		if err := rows.Scan(&event.ID, &event.Sequence, &event.TurnID, &event.Type,
 			&event.AgentName, &event.Content, &event.Archived, &timestamp); err != nil {
 			return fmt.Errorf("store: scan %s: %w", label, err)
@@ -55,7 +57,14 @@ func scanSessionEvents(
 	})
 }
 
-func scanEventPage[T any](rows *sql.Rows, reverse bool, label string, event *T, scan func() error) ([]T, error) {
+func scanEventPage[T any](
+	ctx context.Context,
+	rows *sql.Rows, reverse bool, label string, event *T, scan func() error,
+) ([]T, error) {
+	// QueryContext keeps cancellation bound to rows.Next and rows.Err during iteration.
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate %s: %w", label, err)
+	}
 	events := make([]T, 0)
 	var firstErr error
 	for rows.Next() {

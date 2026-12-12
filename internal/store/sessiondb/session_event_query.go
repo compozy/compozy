@@ -33,7 +33,7 @@ func (s *SessionDB) Query(ctx context.Context, query store.EventQuery) ([]store.
 	if err != nil {
 		return nil, fmt.Errorf("store: query session events: %w", err)
 	}
-	return scanSessionEvents(rows, plan.reverse, s.owner.SessionID, "session event")
+	return scanSessionEvents(ctx, rows, plan.reverse, s.owner.SessionID, "session event")
 }
 
 // History returns ordered session events grouped by turn id.

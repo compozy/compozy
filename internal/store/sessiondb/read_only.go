@@ -277,7 +277,7 @@ func (s *ReadOnlySessionDB) Query(
 	if err != nil {
 		return nil, fmt.Errorf("store: query read-only session events: %w", err)
 	}
-	return scanSessionEvents(rows, plan.reverse, s.owner.SessionID, "read-only session event")
+	return scanSessionEvents(ctx, rows, plan.reverse, s.owner.SessionID, "read-only session event")
 }
 
 // EventWindowSequences finds the sequence bounds for events in [since, until).
