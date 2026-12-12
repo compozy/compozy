@@ -5137,6 +5137,40 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 			query.Columns = []string{store.SessionBoardInReview}
 		}
 	})
+
+	t.Run("Should preserve facets when pending input has no repository facts", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		workspace := registerWorkspaceForGlobalTests(t, db, "queue-board", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		info := sessionInfoForWorkspaceStateIndexTest("queue-board-session", workspace, globalDBSessionStateActive, at)
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+		query := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: workspace, Limit: 10, Sort: "recent",
+		}
+		before, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(
+			ctx,
+			`INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updated_at)
+   VALUES ('pending-board','queue-board-session','queued','queue','Continue','2026-11-01T12:00:00Z','2026-11-01T12:00:00Z')`,
+		); err != nil {
+			t.Fatal(err)
+		}
+		after, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before.Facets.Board.Done != 1 || !reflect.DeepEqual(before, after) {
+			t.Fatalf("facets changed: before=%+v after=%+v", before, after)
+		}
+	})
 }
 
 // BenchmarkSessionCatalogBoard measures the database owner with many repository-scoped rows.
@@ -5735,43 +5769,6 @@ func TestSessionCatalogSummaries(t *testing.T) {
 					t.Fatalf("status scope error = %v, want ErrReadScopeInvalid containing %q", err, tc.message)
 				}
 			})
-		}
-	})
-}
-
-func TestCatalogQueueWithoutRepository(t *testing.T) {
-	t.Parallel()
-	t.Run("Should preserve facets when pending input has no repository facts", func(t *testing.T) {
-		t.Parallel()
-		db := openTestGlobalDB(t)
-		ctx := t.Context()
-		workspace := registerWorkspaceForGlobalTests(t, db, "queue-board", filepath.Join(t.TempDir(), "workspace"))
-		at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
-		info := sessionInfoForWorkspaceStateIndexTest("queue-board-session", workspace, globalDBSessionStateActive, at)
-		if err := db.RegisterSession(ctx, &info); err != nil {
-			t.Fatal(err)
-		}
-		query := store.SessionCatalogPageQuery{
-			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
-			WorkspaceID: workspace, Limit: 10, Sort: "recent",
-		}
-		before, err := db.SessionCatalogFacets(ctx, query)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.db.ExecContext(
-			ctx,
-			`INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updated_at)
-   VALUES ('pending-board','queue-board-session','queued','queue','Continue','2026-11-01T12:00:00Z','2026-11-01T12:00:00Z')`,
-		); err != nil {
-			t.Fatal(err)
-		}
-		after, err := db.SessionCatalogFacets(ctx, query)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if before.Facets.Board.Done != 1 || !reflect.DeepEqual(before, after) {
-			t.Fatalf("facets changed: before=%+v after=%+v", before, after)
 		}
 	})
 }
