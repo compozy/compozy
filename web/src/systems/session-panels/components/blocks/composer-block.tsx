@@ -11,6 +11,7 @@ import {
 import { ArrowUp, AtSign } from "@compozy/ui/icons";
 
 import type { PanelBlock } from "../../types";
+import { PanelMemberAvatar } from "./panel-member-avatar";
 import { PanelActionNote } from "./panel-action-button";
 import { usePanelComposer } from "../../hooks/use-panel-composer";
 
@@ -31,7 +32,7 @@ function MentionMenu({
           <Button
             aria-label="Insert mention"
             disabled={disabled}
-            size="icon-xs"
+            size="icon-sm"
             type="button"
             variant="quiet"
           />
@@ -39,9 +40,12 @@ function MentionMenu({
       >
         <AtSign aria-hidden="true" className="size-3.5" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <DropdownMenuContent align="start" className="max-h-64 overflow-y-auto">
         {mentions.map(name => (
           <DropdownMenuItem key={name} onClick={() => onPick(name)}>
+            <span aria-hidden="true">
+              <PanelMemberAvatar name={name} size={18} />
+            </span>{" "}
             {name}
           </DropdownMenuItem>
         ))}
@@ -62,6 +66,9 @@ function MentionSuggestions({
     <div aria-label="Mention suggestions" className="flex flex-wrap gap-1" role="group">
       {suggestions.map(name => (
         <Button key={name} onClick={() => onPick(name)} size="xs" type="button" variant="quiet">
+          <span aria-hidden="true">
+            <PanelMemberAvatar name={name} size={16} />
+          </span>{" "}
           @{name}
         </Button>
       ))}
@@ -81,7 +88,7 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
     <div className="flex min-w-0 flex-col gap-1 wrap-anywhere" data-slot="panel-composer-block">
       <div
         className={cn(
-          "flex items-end gap-2 rounded-lg border border-line bg-canvas-soft px-2.5 py-1.5 focus-within:border-line-focus has-[textarea:focus-visible]:shadow-focus-ring",
+          "flex items-end gap-2 rounded-lg border border-line bg-canvas-soft p-2 focus-within:border-line-focus focus-within:shadow-focus-ring",
           disabled && "opacity-60"
         )}
       >
@@ -92,7 +99,7 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
         />
         <Textarea
           aria-label={placeholder}
-          className="max-h-24 min-h-6 min-w-0 flex-1 resize-none border-0 bg-transparent p-0 py-0.5 shadow-none focus-visible:shadow-none"
+          className="max-h-24 min-h-7 min-w-0 flex-1 resize-none border-0 bg-transparent p-0 py-1 shadow-none focus-visible:shadow-none"
           disabled={disabled}
           onChange={event => composer.setDraft(event.target.value)}
           onKeyDown={composer.onKeyDown}
@@ -105,7 +112,7 @@ export function ComposerBlock({ block }: { block: PanelBlock }) {
           aria-label="Send"
           disabled={disabled || sending || !composer.canSend}
           onClick={() => void composer.send()}
-          size="icon-xs"
+          size="icon-sm"
           type="button"
           variant="primary"
         >

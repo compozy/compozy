@@ -12,11 +12,12 @@ import {
   TooltipTrigger,
 } from "@compozy/ui";
 import { Check, ChevronDown, ChevronUp } from "@compozy/ui/icons";
-import { Fragment, useState } from "react";
+import { Fragment, use, useState } from "react";
 
 import { panelKeyedEntries } from "../../lib/panel-keys";
 import { panelMetricValue, panelSignalTone } from "../../lib/panel-format";
 import type { PanelAction, PanelBlock, PanelMetric } from "../../types";
+import { WorkProgressContext, WorkViewsContext } from "../overview/work-views";
 import { PanelActionButton, PanelActionMenu } from "./panel-action-button";
 import { usePanelBlockHost } from "../../hooks/use-panel-block-host";
 import { PanelBlockDialog } from "./panel-block-dialog";
@@ -54,8 +55,26 @@ function HeaderGlyph({ state }: { state: PanelBlock["state"] }) {
 
 /** The header's state word. Draws nothing without a word. */
 function HeaderStateWord({ state }: { state: PanelBlock["state"] }) {
+  const workViews = use(WorkViewsContext);
   if (!state?.word) return null;
-  return <span className={cn("shrink-0", stateWordClass(state.tone))}>{state.word}</span>;
+  if (!workViews)
+    return <span className={cn("shrink-0", stateWordClass(state.tone))}>{state.word}</span>;
+  const glyph = stateGlyph(state.tone);
+  return (
+    <span
+      title={state.word}
+      className={cn(
+        "min-w-0 truncate text-meta font-medium",
+        glyph === "running" && "text-brand-strong",
+        glyph === "done" && "text-success",
+        glyph === "failed" && "text-destructive",
+        glyph === "attention" && "text-warning",
+        glyph === "idle" && "text-muted-foreground"
+      )}
+    >
+      {state.word}
+    </span>
+  );
 }
 
 /** The longest finished summary that still reads as one meta-row fact. */
@@ -104,8 +123,15 @@ function HeaderMeta({ block }: { block: PanelBlock }) {
 }
 
 /** Expands or collapses a condensed header in place. */
-function HeaderExpandToggle({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
-  const label = expanded ? "Collapse summary" : "Show summary";
+function HeaderExpandToggle({
+  expanded,
+  onToggle,
+  label = expanded ? "Collapse summary" : "Show summary",
+}: {
+  expanded: boolean;
+  onToggle: () => void;
+  label?: string;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -170,7 +196,28 @@ function HeaderControls({
 }
 
 function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
+  const workViews = use(WorkViewsContext);
   if (metrics.length === 0) return null;
+  if (workViews) {
+    return (
+      <dl className="m-0 flex flex-wrap gap-y-2 py-0.5">
+        {metrics.map(metric => (
+          <div
+            className="flex min-w-0 flex-1 flex-col-reverse gap-1 border-s border-line-soft px-2 first:border-s-0 first:ps-0 last:pe-0 @min-[30rem]/work-panel:px-4 @min-[36rem]/work-panel:flex-row-reverse @min-[36rem]/work-panel:items-baseline @min-[36rem]/work-panel:justify-end @min-[36rem]/work-panel:gap-2"
+            key={metric.label}
+            title={metric.hint}
+          >
+            <dt className="text-micro text-muted-foreground [overflow-wrap:anywhere] @min-[26rem]/work-panel:text-meta">
+              {metric.label}
+            </dt>
+            <dd className="m-0 text-kpi-value font-semibold text-fg-strong tabular-nums [overflow-wrap:anywhere]">
+              {panelMetricValue(metric.value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
   return (
     <dl className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1">
       {metrics.map(metric => (
@@ -187,6 +234,58 @@ function HeaderMetrics({ metrics }: { metrics: readonly PanelMetric[] }) {
   );
 }
 
+/** Keep even a long objective accessible at narrow widths, without burying the tab list. */
+function WorkMeta({ block }: { block: PanelBlock }) {
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+
+  // Measure the clamped paragraph, since a resize can change how many lines fit.
+  const observeText = (node: HTMLParagraphElement | null) => {
+    if (!node || expanded) return;
+    const measure = () => setOverflowing(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  };
+  return (
+    <div className="flex min-w-0 items-start gap-2">
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 items-start gap-2 text-meta leading-relaxed",
+          (expanded || (block.state?.word?.length ?? 0) > 16) && "flex-col gap-1"
+        )}
+      >
+        {block.state?.word ? (
+          <span className="inline-flex min-h-5 max-w-full shrink-0 items-center gap-1.5">
+            <HeaderGlyph state={block.state} />
+            <HeaderStateWord state={block.state} />
+          </span>
+        ) : null}
+        {block.subtitle ? (
+          <p
+            className={cn(
+              "m-0 min-w-0 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]",
+              !expanded && "line-clamp-2"
+            )}
+            ref={observeText}
+          >
+            {block.subtitle}
+          </p>
+        ) : null}
+      </div>
+      {expanded || overflowing ? (
+        <HeaderExpandToggle
+          label={expanded ? "Show less" : "Show full text"}
+          expanded={expanded}
+          onToggle={() => setExpanded(previous => !previous)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * `header`: a leading state glyph and the title, the `<state word> · <subtitle>` meta row,
  * metrics and controls. Off the first tab it condenses to one 44 px row that expands in place.
@@ -195,14 +294,16 @@ export function HeaderBlock({ block }: { block: PanelBlock }) {
   const { headerCondensed, renderBlocks } = usePanelBlockHost();
   const [expanded, setExpanded] = useState(false);
   const condensed = headerCondensed && !expanded;
+  const workViews = use(WorkViewsContext);
+  const details = block.blocks?.filter(child => child.type !== "form");
 
   const topRow = (
     <div className={cn("flex items-center gap-2", condensed ? "h-11 px-4" : "min-h-7")}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <HeaderGlyph state={block.state} />
+        {!workViews || condensed ? <HeaderGlyph state={block.state} /> : null}
         <HeaderTitle block={block} />
         {condensed ? (
-          <span className="text-micro">
+          <span className={cn("text-micro", workViews && "flex min-w-0 max-w-1/2")}>
             <HeaderStateWord state={block.state} />
           </span>
         ) : null}
@@ -226,23 +327,38 @@ export function HeaderBlock({ block }: { block: PanelBlock }) {
   }
   return (
     <header
-      className="flex flex-col gap-1.5 px-4 py-2.5"
+      className={cn(
+        "flex flex-col gap-1.5 px-4 py-2.5",
+        workViews && "gap-1.5 py-2 @min-[30rem]/work-panel:px-6"
+      )}
       data-density="full"
       data-slot="panel-header-block"
     >
       {topRow}
-      <HeaderMeta block={block} />
+      {workViews ? <WorkMeta key={block.subtitle} block={block} /> : <HeaderMeta block={block} />}
       <HeaderMetrics metrics={block.metrics ?? NO_METRICS} />
-      {renderBlocks(block.blocks?.filter(child => child.type !== "form"))}
+      {workViews && details?.length ? (
+        <WorkProgressContext value="usage">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-meta tabular-nums [&_[data-slot=panel-text-block]>span]:text-meta [&_[data-slot=panel-text-block]>span]:text-muted-foreground [&_button]:text-warning">
+            {renderBlocks(details)}
+          </div>
+        </WorkProgressContext>
+      ) : (
+        renderBlocks(details)
+      )}
     </header>
   );
 }
 
 function HeaderTitle({ block }: { block: PanelBlock }) {
   const { sendEvent } = usePanelBlockHost();
+  const workViews = use(WorkViewsContext);
   const title = (
     <span
-      className="min-w-0 truncate text-item-title font-medium text-fg-strong"
+      className={cn(
+        "min-w-0 truncate text-item-title font-medium text-fg-strong",
+        workViews && "text-compact-h1 font-semibold @min-[30rem]/work-panel:text-detail-h1"
+      )}
       title={block.title}
     >
       {block.title}
@@ -255,7 +371,14 @@ function HeaderTitle({ block }: { block: PanelBlock }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`${block.title ?? "Panel"} history`}
-        render={<Button className="min-w-0 justify-start" size="xs" variant="quiet" />}
+        data-panel-history-trigger=""
+        render={
+          <Button
+            className={cn("min-w-0 justify-start", workViews && "-ms-1 px-1")}
+            size="xs"
+            variant="quiet"
+          />
+        }
       >
         {title}
         <ChevronDown aria-hidden="true" className="size-3 shrink-0" />

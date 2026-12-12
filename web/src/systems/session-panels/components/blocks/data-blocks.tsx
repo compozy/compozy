@@ -1,8 +1,11 @@
-import { cn, Empty, StackedProgress } from "@compozy/ui";
+import { cn, Empty, StackedProgress, type StackedProgressSegment } from "@compozy/ui";
 import { Inbox } from "@compozy/ui/icons";
+import { use } from "react";
 
 import { panelMetricValue, panelSignalTone, panelToneTextClass } from "../../lib/panel-format";
-import type { PanelBlock, PanelMetric } from "../../types";
+import type { PanelBlock, PanelMetric, PanelSegment } from "../../types";
+import { assignmentCounts } from "../overview/assignment-counts";
+import { WorkProgressContext } from "../overview/work-views";
 import { PanelActionButton } from "./panel-action-button";
 
 function rowsOf<T>(items: readonly T[], size: number): T[][] {
@@ -49,12 +52,75 @@ function stackedTone(tone: string): "neutral" | "attn" | "destructive" {
   return "neutral";
 }
 
-/** `progress`: one stacked bar with a legend; color marks only attention and danger segments. */
+function WorkProgress({
+  label,
+  total,
+  segments,
+  failed,
+}: {
+  label: string;
+  total: number;
+  segments: readonly PanelSegment[];
+  /** Usage has no failure count. A group with no failures reports zero. */
+  failed?: number;
+}) {
+  const assignment = failed !== undefined;
+  return (
+    <div
+      className={cn("flex min-w-0 items-center gap-3", assignment ? "w-full" : "grow basis-56")}
+      data-slot="panel-progress-block"
+    >
+      {!assignment ? (
+        <span className="text-meta text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+          {label}
+        </span>
+      ) : null}
+      <div
+        className={cn(
+          "flex flex-1 items-center gap-3",
+          assignment ? "min-w-0" : "min-w-14 max-w-40"
+        )}
+      >
+        <StackedProgress
+          ariaLabel={[label, ...segments.map(segment => segment.label + " " + segment.value)].join(
+            ", "
+          )}
+          className="h-1 min-w-0 flex-1"
+          segments={segments.map((segment): StackedProgressSegment => ({
+            label: segment.label,
+            value: segment.value,
+            tone: !assignment
+              ? "neutral"
+              : segment.tone === "destructive"
+                ? "destructive"
+                : "success",
+          }))}
+          total={total}
+        />
+        {assignment && failed > 0 ? (
+          <span className="text-meta text-destructive tabular-nums">
+            {failed.toLocaleString()} failed
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Work groups already carry the completion label. A failed assignment must not count as finished. */
 export function ProgressBlock({ block }: { block: PanelBlock }) {
   const segments = block.segments ?? [];
   const sum = segments.reduce((total, segment) => total + Math.max(0, segment.value), 0);
   const total = Math.max(block.total ?? 0, sum);
   const label = block.label ?? "";
+  const placement = use(WorkProgressContext);
+  const counts = placement === "assignment" ? assignmentCounts(block) : null;
+  if (
+    counts ||
+    (placement === "usage" && segments.length === 1 && segments[0]?.tone === "neutral")
+  ) {
+    return <WorkProgress label={label} total={total} segments={segments} failed={counts?.failed} />;
+  }
   return (
     <div className="flex min-w-0 flex-col gap-2" data-slot="panel-progress-block">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
