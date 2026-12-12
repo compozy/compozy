@@ -173,21 +173,7 @@ func (c *Coordinator) inspectTarget(
 		Status:       "connected",
 	}
 	var check session.MoveTargetInspection
-	var err error
-	var capabilities []string
-	switch target.ComputerID {
-	case flight.source.ComputerID:
-		err = refusal("move_same_computer", "The session already runs on this computer.")
-	default:
-		capabilities, err = c.checkComputer(ctx, target, targetScopes)
-	}
-	tokensSupported := err == nil && moveTargetSupportsAddDirTokens(capabilities)
-	if err == nil {
-		err = addDirTokenCapabilityError(
-			target, capabilities,
-			session.MovePolicyHasAdditionalDirTokens(flight.inspection.Session.PermissionPolicy),
-		)
-	}
+	tokensSupported, err := c.resolveTargetTokenGate(ctx, target, flight)
 	if err == nil {
 		check, err = c.checkPeerMoveTarget(ctx, id, flight, target, profile)
 	}
@@ -355,6 +341,23 @@ func addDirTokenCapabilityError(target session.MoveComputer, capabilities []stri
 	name := cmp.Or(strings.TrimSpace(target.Name), "The target computer")
 	return refusal("move_unsupported_version",
 		"Update "+name+" to move this session's extra directories there.")
+}
+
+// resolveTargetTokenGate fetches the target identity, reports whether it advertises
+// session_move/2, and refuses a token-bearing move to a target that cannot resolve tokens.
+func (c *Coordinator) resolveTargetTokenGate(
+	ctx context.Context, target session.MoveComputer, flight *preflight,
+) (bool, error) {
+	if target.ComputerID == flight.source.ComputerID {
+		return false, refusal("move_same_computer", "The session already runs on this computer.")
+	}
+	capabilities, err := c.checkComputer(ctx, target, targetScopes)
+	if err != nil {
+		return false, err
+	}
+	supported := moveTargetSupportsAddDirTokens(capabilities)
+	hasTokens := session.MovePolicyHasAdditionalDirTokens(flight.inspection.Session.PermissionPolicy)
+	return supported, addDirTokenCapabilityError(target, capabilities, hasTokens)
 }
 
 func (c *Coordinator) computerIDs(ctx context.Context, exclude string) []session.MoveComputer {
