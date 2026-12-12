@@ -70,7 +70,9 @@ export function WorktreeAdoptDialog({
                 {refusal.message}
               </AlertDescription>
             </Alert>
-            <p className="text-form-hint text-subtle">The directory stays exactly where it is.</p>
+            <p className="text-form-hint text-subtle rtl:text-right rtl:[unicode-bidi:plaintext]">
+              The directory stays exactly where it is.
+            </p>
           </div>
           <DialogFooter variant="ruled">
             <Button onClick={() => onOpenChange(false)}>Close</Button>

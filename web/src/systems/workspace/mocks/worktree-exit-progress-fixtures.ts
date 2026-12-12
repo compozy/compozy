@@ -135,5 +135,5 @@ export const cleanupStaleRemoteFixture: WorktreeExitCleanupEvidence = {
   stale: true,
   safe: false,
   source: "local",
-  blocker: "1 commits exist nowhere else.",
+  blocker: "1 commit exists nowhere else.",
 };
