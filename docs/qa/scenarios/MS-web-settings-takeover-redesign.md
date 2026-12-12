@@ -137,3 +137,10 @@ historical verdicts above are unchanged.
 1. Open General and Terminal in a narrow Settings window. Confirm long controls wrap below their labels before they crowd the text. Switches stay beside the first line when space permits. Check that errors and consequences remain visible at increased text scale.
 2. Tab to Automations under Manage in Automation, then to Settings file changes in General. Verify the focus outline is visible within the panel, including at its edges. Activate each row and confirm that its destination or action is unchanged.
 3. Search Settings for **shell** and open Terminal. Focus **About command boundaries** beside **Mark command boundaries**. Read the hint, press Escape, then open it by touch and tap outside. The switch and any pending edits stay unchanged. Confirm a validation error remains attached to its field when help is closed.
+
+### Compact windows and save recovery
+
+- Resize the Settings window to 320px wide on a wide desktop. Compare General, Notifications, Appearance, Palette, Automation, Diagnostics and Skills with the wide view. Keep the search and chip strip reachable and the loaded content aligned with its skeleton. Expand error details in a short window and reach Try again by keyboard.
+- In General, check the update recommendation and apply history in a narrow sheet. Read each hash and diagnostic. Check privacy, time zone and memory reporting for visible restart requirements. Open help with touch and keyboard, dismiss with Escape and continue editing.
+- Cause a settings revision conflict. Read the complete message and tab from Reload latest to Reapply changes. Verify both actions are reachable without horizontal scrolling. Confirm a save warning remains visible beside its status or below it. In Skills, add and remove a long allowed hook name.
+- Check Automation's full running state and synchronization times and Diagnostics' storage total, percentage and status together. Turn on reduced motion and change storage usage. The gauge updates without animating.

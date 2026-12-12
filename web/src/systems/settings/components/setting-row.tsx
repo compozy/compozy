@@ -208,7 +208,7 @@ export function SettingLinkRow({
     props: mergeProps<"a">(
       {
         className: cn(
-          "flex min-h-setting-row w-full items-center justify-between gap-5 border-t border-line-soft px-4 py-3 text-left first:border-t-0",
+          "flex min-h-setting-row w-full items-center justify-between gap-5 border-t border-line-soft px-4 py-3 text-start first:border-t-0",
           "cursor-pointer transition-colors duration-fast hover:bg-surface-2 focus-visible:bg-surface-2 motion-reduce:transition-none",
           "focus-visible:outline-none focus-visible:shadow-focus-inset",
           className
@@ -255,7 +255,7 @@ export function SettingActionRow({
   return (
     <button
       className={cn(
-        "flex min-h-setting-row w-full items-center justify-between gap-5 border-t border-line-soft px-4 py-3 text-left first:border-t-0",
+        "flex min-h-setting-row w-full items-center justify-between gap-5 border-t border-line-soft px-4 py-3 text-start first:border-t-0",
         "cursor-pointer transition-colors duration-fast hover:bg-surface-2 focus-visible:bg-surface-2 motion-reduce:transition-none",
         "focus-visible:outline-none focus-visible:shadow-focus-inset",
         className

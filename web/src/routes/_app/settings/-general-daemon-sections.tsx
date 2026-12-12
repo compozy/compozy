@@ -17,8 +17,8 @@ export function MemoryReportRow({ draft, setDraft }: DraftSectionProps) {
   return (
     <SettingRow
       data-testid="settings-page-general-memory-report-interval"
-      help="Applies after CompozyOS restarts."
-      description="How often CompozyOS writes its memory use to the logs. 0 turns it off."
+      help="How often CompozyOS writes its memory use to the logs."
+      description="0 turns it off. Applies after CompozyOS restarts."
       label="Memory usage logging"
       control={
         <Input
@@ -46,8 +46,8 @@ export function RedactionSection({ draft, setDraft }: DraftSectionProps) {
     <SettingsGroup data-testid="settings-page-general-redact" title="Privacy">
       <SettingRow
         data-testid="settings-page-general-redact-enabled"
-        help="Applies after CompozyOS restarts."
-        description="Masks text that looks like a password or API key. Known secrets are always hidden."
+        help="Masks text that looks like a password or API key."
+        description="Known secrets are always hidden. Applies after CompozyOS restarts."
         label="Hide passwords and keys in logs"
         control={
           <Switch
@@ -156,11 +156,13 @@ export function TimezoneSection({
     <SettingsGroup data-testid="settings-page-general-timezone" title="Time zone">
       <SettingRow
         data-testid="settings-page-general-timezone-row"
-        help="Applies after CompozyOS restarts."
         description={
-          timezone
-            ? "Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
-            : copy.unset(fallback.zone)
+          <>
+            {timezone
+              ? "Agents show times in this zone. Scheduled automations use it unless Automation sets its own."
+              : copy.unset(fallback.zone)}{" "}
+            Applies after CompozyOS restarts.
+          </>
         }
         label="Your time zone"
         control={

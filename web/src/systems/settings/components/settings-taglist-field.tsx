@@ -51,8 +51,8 @@ export function SettingsTaglistField({
           </span>
         ) : (
           value.map(entry => (
-            <Pill key={entry} mono tone="neutral">
-              {entry}
+            <Pill className="h-auto max-w-full whitespace-normal" key={entry} mono tone="neutral">
+              <bdi className="min-w-0 wrap-anywhere">{entry}</bdi>
               <Button
                 aria-label={`Remove ${entry}`}
                 disabled={disabled}
@@ -70,7 +70,7 @@ export function SettingsTaglistField({
       <div className="flex items-center gap-1.5">
         <Input
           aria-label={label}
-          className="h-control-compact w-64 font-mono text-form-input"
+          className="h-control-compact min-w-0 max-w-64 flex-1 font-mono text-form-input"
           disabled={disabled}
           onChange={event => setDraft(event.target.value)}
           onKeyDown={event => {
