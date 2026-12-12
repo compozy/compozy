@@ -13,15 +13,10 @@ import {
   windowManagerStore,
 } from "../stores/window-manager-store";
 import type { WindowManagerRuntimeBinding } from "./window-manager-runtime-core";
-import {
-  commandClockNow,
-  randomWindowManagerId,
-  sameRuntimeBinding,
-} from "./window-manager-runtime-helpers";
+import { randomWindowManagerId, sameRuntimeBinding } from "./window-manager-runtime-helpers";
 
-// The daemon may finish an admitted mutation after the browser loses its response
-// (window_manager_handlers.go, windowManagerCommandTimeout).
-const MUTATION_TIMEOUT_MS = 30_000;
+// A committed event can arrive after the daemon's mutation deadline. Bound
+// the records by count and use revision evidence, never age, for attribution.
 const MAX_LOST_NAVIGATIONS = 64;
 
 interface Destination {
@@ -33,7 +28,6 @@ interface Destination {
 interface LostNavigation extends Destination {
   binding: WindowManagerRuntimeBinding;
   revision: number;
-  expires: number;
 }
 
 // Under exceptional pressure retain the constraints shared by all evicted
@@ -42,7 +36,6 @@ interface Overflow {
   binding?: WindowManagerRuntimeBinding;
   windowId?: string;
   revision: number;
-  expires: number;
 }
 
 function sameDestination(a: Destination, b: Destination): boolean {
@@ -66,11 +59,7 @@ export class WindowNavigationEvents {
   private overflow?: Overflow;
 
   requestId(command: WindowManagerCommandInput): string | undefined {
-    const id = this.requests.get(command);
-    // The queue runs one command at a time, across rebinds too. Keep ambiguity
-    // fixed while a confirmed command is in flight, even if its event is late.
-    if (id && (this.lost.length || this.overflow)) this.expire(commandClockNow());
-    return id;
+    return this.requests.get(command);
   }
 
   unbind(): void {
@@ -81,11 +70,6 @@ export class WindowNavigationEvents {
     this.unbind();
     this.lost = [];
     this.overflow = undefined;
-  }
-
-  private expire(now: number): void {
-    this.lost = this.lost.filter(item => now < item.expires);
-    if (this.overflow && now >= this.overflow.expires) this.overflow = undefined;
   }
 
   // A focus or desktop switch can return the current layout without committing
@@ -123,24 +107,20 @@ export class WindowNavigationEvents {
     const win = snapshot.windows[windowId];
     const destination = mode === "pop" ? win?.navStack.at(-1) : route;
     if (!win || !destination) return;
-    const now = commandClockNow();
-    this.expire(now);
     const prior: LostNavigation = {
       binding,
       windowId,
       revision: command.expectedRevision ?? snapshot.revision,
       instanceKey: typeof key !== "string" ? win.instanceKey : key.trim() === "" ? null : key,
       route: destination,
-      expires: now + MUTATION_TIMEOUT_MS,
     };
-    this.lost = this.lost.filter(
-      item =>
-        !(
-          item.revision === prior.revision &&
-          sameRuntimeBinding(item.binding, binding) &&
-          sameDestination(item, prior)
-        )
-    );
+    // A command sent at R+2 already requires an event beyond the last
+    // possible commit of a lost R, even if neither reply reached us.
+    this.lost = this.lost.filter(item => {
+      if (!sameRuntimeBinding(item.binding, binding)) return true;
+      if (item.revision + 2 <= prior.revision) return false;
+      return item.revision !== prior.revision || !sameDestination(item, prior);
+    });
     if (this.lost.length === MAX_LOST_NAVIGATIONS) {
       const evicted = this.lost.shift();
       if (evicted) this.compact(evicted);
@@ -148,16 +128,15 @@ export class WindowNavigationEvents {
     this.lost.push(prior);
   }
 
-  private compact({ binding, windowId, revision, expires }: LostNavigation): void {
+  private compact({ binding, windowId, revision }: LostNavigation): void {
     const group = this.overflow;
     if (!group) {
-      this.overflow = { binding, windowId, revision, expires };
+      this.overflow = { binding, windowId, revision };
       return;
     }
     if (group.binding && !sameRuntimeBinding(group.binding, binding)) delete group.binding;
     if (group.windowId !== windowId) delete group.windowId;
     group.revision = Math.max(group.revision, revision);
-    group.expires = expires;
   }
 
   private ambiguous(
