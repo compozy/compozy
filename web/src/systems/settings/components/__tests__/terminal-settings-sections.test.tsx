@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
@@ -60,6 +60,19 @@ describe("TerminalSettingsSections", () => {
     expect(screen.getByTestId("settings-terminal-recording-retention-row")).toHaveTextContent(
       "days"
     );
+  });
+
+  it("Should let the user read boundary help without changing shell integration", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const toggle = screen.getByTestId("settings-terminal-shell-integration");
+    expect(toggle).toHaveAccessibleName("Mark command boundaries");
+    await user.click(screen.getByRole("button", { name: "About command boundaries" }));
+    const hint = await screen.findByText(/shell markers/i);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(hint).not.toBeInTheDocument());
+    expect(toggle).toBeChecked();
   });
 
   it("Should never project autonomy policy, which permissions owns", () => {
