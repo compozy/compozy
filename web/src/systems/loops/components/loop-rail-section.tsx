@@ -3,9 +3,9 @@ import { ChevronRight } from "@compozy/ui/icons";
 
 import { cn, Collapsible, CollapsibleContent, CollapsibleTrigger } from "@compozy/ui";
 
-const RAIL_TRIGGER_CLASS = "flex w-full items-center gap-2 px-4 py-3 text-left";
+const RAIL_TRIGGER_CLASS = "flex w-full items-center gap-2 px-4 py-3 text-start";
 const RAIL_TITLE_CLASS = "text-form-label font-medium text-fg-strong";
-const RAIL_GIST_CLASS = "min-w-0 flex-1 truncate text-right text-form-hint text-subtle";
+const RAIL_GIST_CLASS = "min-w-0 flex-1 wrap-anywhere text-end text-form-hint text-subtle";
 
 interface LoopRailSectionProps extends Omit<ComponentProps<typeof Collapsible>, "title"> {
   title: string;
@@ -31,13 +31,18 @@ export function LoopRailSection({
 }: LoopRailSectionProps) {
   return (
     <Collapsible className={cn("rounded-lg bg-card shadow-card", className)} {...props}>
-      <CollapsibleTrigger className={cn("group/rail-trigger", RAIL_TRIGGER_CLASS)}>
+      <CollapsibleTrigger
+        className={cn(
+          "group/rail-trigger rounded-lg focus-visible:shadow-focus-inset focus-visible:outline-none",
+          RAIL_TRIGGER_CLASS
+        )}
+      >
         {icon ? <span className="shrink-0 text-muted-foreground">{icon}</span> : null}
         <span className={RAIL_TITLE_CLASS}>{title}</span>
         <span className={RAIL_GIST_CLASS}>{gist}</span>
         <ChevronRight
           aria-hidden="true"
-          className="size-3.5 shrink-0 text-faint transition-transform group-data-panel-open/rail-trigger:rotate-90"
+          className="size-3.5 shrink-0 text-subtle app-motion-safe:transition-transform group-data-panel-open/rail-trigger:rotate-90"
         />
       </CollapsibleTrigger>
       <CollapsibleContent className="border-t border-line-soft">{children}</CollapsibleContent>

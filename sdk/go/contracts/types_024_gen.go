@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+type StuckLoopExecution struct {
+	ExecutionID string              `json:"execution_id"`
+	LoopRunID   string              `json:"loop_run_id"`
+	Kind        LoopExecutionKind   `json:"kind"`
+	NodeID      string              `json:"node_id,omitempty"`
+	Status      LoopExecutionStatus `json:"status"`
+	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
+	SessionID   string              `json:"session_id,omitempty"`
+	AgeMillis   int64               `json:"age_ms"`
+}
+
 type SubagentObservationPatch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
@@ -36,6 +47,12 @@ type SubagentSettledPayload struct {
 	Status          string                   `json:"status"`
 	Runtime         SubagentRuntimePayload   `json:"runtime"`
 	DurationMS      int64                    `json:"duration_ms"`
+	Role            string                   `json:"role"`
+	Depth           int                      `json:"depth"`
+	TaskChars       int                      `json:"task_chars"`
+	ResultTruncated bool                     `json:"result_truncated"`
+	Usage           *SubagentUsagePayload    `json:"usage,omitempty"`
+	Labels          map[string]string        `json:"labels,omitempty"`
 }
 
 type SubagentSpawnPayload struct {
@@ -44,6 +61,11 @@ type SubagentSpawnPayload struct {
 	Title      string `json:"title"`
 	Role       string `json:"role"`
 	TaskChars  int    `json:"task_chars"`
+}
+
+type SubagentUsagePayload struct {
+	TotalTokens *int64 `json:"total_tokens,omitempty"`
+	ToolUses    *int64 `json:"tool_uses,omitempty"`
 }
 
 type SubagentWorktreePayload struct {
@@ -313,35 +335,3 @@ type TerminalLimitRejectedPayload struct {
 }
 
 type TerminalObservationPatch struct{}
-
-type TerminalOpenedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	Mode        string    `json:"mode"`
-	Cwd         string    `json:"cwd"`
-	Title       string    `json:"title,omitempty"`
-}
-
-type TerminalRecordingStartedPayload struct {
-	Event       HookEvent `json:"event"`
-	Timestamp   time.Time `json:"timestamp"`
-	WorkspaceID string    `json:"workspace_id"`
-	ProfileID   string    `json:"profile_id"`
-	TerminalID  string    `json:"terminal_id,omitempty"`
-	ActorKind   string    `json:"actor_kind"`
-	ActorID     string    `json:"actor_id"`
-	SessionID   string    `json:"session_id,omitempty"`
-	RunID       string    `json:"run_id,omitempty"`
-	Generation  int64     `json:"generation,omitempty"`
-	At          time.Time `json:"at"`
-	RecordingID string    `json:"recording_id"`
-}

@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { sessionWindow } from "../fixtures/os-navigation";
 import type { BrowserRuntime, RuntimePaths } from "../fixtures/runtime";
@@ -121,6 +121,19 @@ async function openFixtureSession(appPage: Page, runtime: BrowserRuntime) {
   return { window, ui: sessionWindowSelectors(window, appPage) };
 }
 
+async function barContentGaps(cell: Locator, value: string) {
+  return cell.getByText(value, { exact: true }).evaluate(label => {
+    const group = label.parentElement;
+    if (!group) throw new Error("Missing rendered bar group.");
+    const bounds = group.getBoundingClientRect();
+    const contents = Array.from(group.children, child => child.getBoundingClientRect());
+    return {
+      left: Math.min(...contents.map(box => box.left)) - bounds.left,
+      right: bounds.right - Math.max(...contents.map(box => box.right)),
+    };
+  });
+}
+
 test("tool cards and agent openui fences render, survive reload, and note a failed render", async ({
   appPage,
   runtime,
@@ -181,6 +194,13 @@ test("tool cards and agent openui fences render, survive reload, and note a fail
       await expect(fence).toBeVisible({ timeout: 30_000 });
       await expect(fence.getByText("Merged PRs")).toBeVisible();
       await expect(fence.getByText("Open blockers")).toBeVisible();
+      const table = fence.getByRole("table").filter({
+        has: appPage.getByRole("columnheader", { name: "Stage", exact: true }),
+      });
+      await expect(table.getByRole("columnheader", { name: "Stage" })).toBeVisible();
+      await expect(table.getByRole("row", { name: "Review changes Done" })).toBeVisible();
+      await expect(table.getByRole("row", { name: "Prepare release Pending" })).toBeVisible();
+      await expect(window.getByText("Release summary ready.")).toBeVisible();
       await expect(fence.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible({
         timeout: 30_000,
       });
@@ -195,6 +215,19 @@ test("tool cards and agent openui fences render, survive reload, and note a fail
     await appPage.reload({ waitUntil: "domcontentloaded" });
     await expectFenceRendered();
     expect(await renderCount(counterPath)).toBe(rendersBefore + 1);
+
+    const metrics = fence.getByRole("table").filter({
+      has: appPage.getByRole("columnheader", { name: "Checks passed", exact: true }),
+    });
+    const passed = metrics.getByRole("cell", { name: "18", exact: true });
+    const total = metrics.getByRole("cell", { name: "24", exact: true });
+    for (const direction of ["ltr", "rtl"]) {
+      await metrics.evaluate((table, dir) => table.setAttribute("dir", dir), direction);
+      const left = await barContentGaps(passed, "18");
+      const right = await barContentGaps(total, "24");
+      expect(left.left).toBeLessThan(left.right);
+      expect(right.right).toBeLessThan(right.left);
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }

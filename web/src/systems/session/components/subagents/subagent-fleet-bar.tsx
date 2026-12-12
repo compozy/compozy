@@ -10,7 +10,7 @@ function barSegment(subagent: SubagentView) {
   if (glyph === "stopped") return { rank: 1, tone: "bg-fg/30" };
   if (settled) return { rank: 0, tone: "bg-success" };
   if (glyph === "queued") return { rank: 4, tone: "bg-fg/15" };
-  return { rank: 3, tone: "animate-pulse bg-success/50 motion-reduce:animate-none" };
+  return { rank: 3, tone: "app-motion-safe:animate-pulse bg-success/50" };
 }
 
 /**

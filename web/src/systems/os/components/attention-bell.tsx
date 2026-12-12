@@ -33,7 +33,9 @@ function BellSection({
     >
       <Eyebrow className="flex items-center gap-1.5 px-2.5 pt-1.5 pb-1 text-subtle">
         {label}
-        <span className="font-mono text-micro text-faint">{rows.length}</span>
+        <span className="font-mono text-meta text-muted-foreground tabular-nums">
+          {rows.length}
+        </span>
       </Eyebrow>
       {rows.map(row => (
         <div
@@ -110,7 +112,7 @@ export function AttentionBell({
       {...props}
     >
       {showClearAll ? (
-        <div className="flex items-center justify-end gap-2 border-b border-line px-1 pb-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-b border-line px-1 pb-2">
           <Button
             size="sm"
             variant="ghost"
@@ -129,7 +131,7 @@ export function AttentionBell({
         loopRequestsDisconnected={loopRequestsDisconnected}
         scriptsUnavailable={scriptsUnavailable}
       />
-      <div className="-mx-1 flex max-h-96 min-h-0 flex-col overflow-y-auto">
+      <div className="-mx-1 flex max-h-96 min-h-0 flex-col overflow-y-auto overscroll-contain">
         {scripts}
         <BellSection
           label="Needs you"
@@ -186,7 +188,7 @@ function BellNotices({
   return (
     <>
       {error ? (
-        <p role="alert" className="px-2 py-2 text-small-body text-destructive">
+        <p role="alert" className="px-2 py-2 wrap-anywhere text-small-body text-destructive">
           {error}
         </p>
       ) : null}

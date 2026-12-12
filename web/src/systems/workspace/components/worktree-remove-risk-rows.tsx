@@ -24,11 +24,19 @@ function WorktreeRiskRow({ icon, what, quantity, why, compact }: WorktreeRiskRow
     >
       <Icon as={icon} size="sm" className="mt-0.5 justify-self-center text-warning" />
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 items-baseline gap-2">
-          <span className="text-small-body font-medium text-fg">{what}</span>
-          <span className="font-mono text-mono-id text-subtle tabular-nums">{quantity}</span>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 wrap-anywhere">
+          <span dir="auto" className="text-small-body font-medium text-fg">
+            {what}
+          </span>
+          <span dir="ltr" className="font-mono text-mono-id text-subtle tabular-nums">
+            {quantity}
+          </span>
         </span>
-        {compact ? null : <span className="text-form-hint text-subtle">{why}</span>}
+        {compact ? null : (
+          <span className="text-form-hint wrap-anywhere text-subtle rtl:text-right rtl:[unicode-bidi:plaintext]">
+            {why}
+          </span>
+        )}
       </span>
     </li>
   );

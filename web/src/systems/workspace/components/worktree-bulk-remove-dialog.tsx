@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Trash2, TriangleAlert } from "@compozy/ui/icons";
 
 import {
@@ -75,20 +76,24 @@ function batchTitle(model: BatchModel, successes: number) {
 
 /** The opt-in is part of the confirmed consequences, so it only shows before the run. */
 function BranchOptIn({ model }: { model: BatchModel }) {
+  const branchId = useId();
   if (model.batch.worktrees.length === 0 || model.attempted) return null;
   const hasDiscovered = (model.batch.discovered ?? []).length > 0;
   return (
     <Field orientation="horizontal">
       <Checkbox
-        id="worktree-bulk-delete-branch"
-        aria-describedby="worktree-bulk-delete-branch-hint"
+        id={branchId}
+        aria-describedby={`${branchId}-hint`}
         checked={model.deleteBranch}
         data-testid="worktree-bulk-delete-branch"
         onCheckedChange={checked => model.setDeleteBranch(checked === true)}
       />
       <div className="grid gap-0.5">
-        <FieldLabel htmlFor="worktree-bulk-delete-branch">Also delete local branches</FieldLabel>
-        <FieldDescription id="worktree-bulk-delete-branch-hint">
+        <FieldLabel htmlFor={branchId}>Also delete local branches</FieldLabel>
+        <FieldDescription
+          className="rtl:text-right rtl:[unicode-bidi:plaintext]"
+          id={`${branchId}-hint`}
+        >
           Only merged branches are deleted; the default branch is always kept.
           {hasDiscovered ? " Discovered worktrees keep theirs." : null}
         </FieldDescription>
@@ -122,7 +127,7 @@ export function WorktreeBulkRemoveDialog({
       <DialogContent
         showCloseButton={false}
         unframed
-        className="sm:max-w-md"
+        className="max-h-[calc(100%-2rem)] auto-rows-max overflow-y-auto overscroll-contain wrap-anywhere sm:max-w-md"
         data-testid="worktree-bulk-remove-dialog"
       >
         <DialogHeader variant="ruled">
@@ -144,7 +149,7 @@ export function WorktreeBulkRemoveDialog({
           <BranchOptIn model={model} />
         </div>
         <DialogFooter variant="ruled" className="sm:items-center">
-          <div className="flex shrink-0 items-center justify-end gap-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <Button variant="ghost" disabled={model.running} onClick={onClose}>
               {model.attempted ? "Close" : "Cancel"}
             </Button>

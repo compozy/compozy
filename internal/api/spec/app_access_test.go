@@ -13,6 +13,8 @@ func TestAppAccessPolicy(t *testing.T) {
 	decisions := map[AppAccess][]string{
 		AppAccessAllowed: {
 			"getComputerMove", "listComputerMoves", "resolveComputerMoveChain",
+			"getVoiceStatus",
+			"transcribeVoice",
 			"getSessionMCP",
 			"findFiles",
 			"findSessionFiles",
@@ -211,6 +213,7 @@ func TestAppAccessPolicy(t *testing.T) {
 			"postSessionSurfaceAction",
 			"clearSessionSurface",
 
+			"getVoiceLocalModel", "downloadVoiceLocalModel", "removeVoiceLocalModel", "readVoiceLocalModelFile",
 			"confirmComputerMove",
 			"dismissComputerMove",
 			"previewReleaseCheckout",

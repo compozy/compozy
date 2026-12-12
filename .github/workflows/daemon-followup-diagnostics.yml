@@ -45,11 +45,16 @@ jobs:
 
   boundary-steer-race:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The 20 repetitions stay fixed: they are the race-detection invariant, not a
+    # latency target. A slow 4-vCPU runner measures 30-45% more per subtest
+    # (6.5-7.0s vs 3.6-4.7s) and the same 20 repetitions then need ~16 minutes,
+    # so the ceiling carries the observed runner spread instead of dropping
+    # repetitions or failing an assertion-free timeout.
+    timeout-minutes: 40
     env:
       CGO_ENABLED: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-go
       - name: Repeat boundary steering with original drain deadlines
-        run: go test -race ./internal/session -run '^TestManagerBoundarySteer$' -count=20 -parallel=4 -timeout=15m -v
+        run: go test -race ./internal/session -run '^TestManagerBoundarySteer$' -count=20 -parallel=4 -timeout=25m -v

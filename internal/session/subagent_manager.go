@@ -22,29 +22,35 @@ func (m *Manager) prepareSubagentSessionDelete(ctx context.Context, child string
 	if err != nil {
 		return nil, err
 	}
-	row = service.observeSettledWorktree(ctx, row)
+	observed := service.observeSettledWorktree(ctx, &row)
 	return func(deleted bool) {
 		if !deleted {
 			return
 		}
 		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
-		m.logSubagentError(service.onChildSessionDeleted(settleCtx, row))
+		m.logSubagentError(service.onChildSessionDeleted(settleCtx, observed))
 	}, nil
 }
 
-func (s *subagentService) onChildSessionDeleted(ctx context.Context, before store.SessionSubagent) error {
+func (s *subagentService) onChildSessionDeleted(ctx context.Context, before *store.SessionSubagent) error {
 	unlock := s.lock(before.ParentSessionID)
-	row, err := s.store.GetSubagent(ctx, before.WorkspaceID, before.ID)
+	stored, err := s.store.GetSubagent(ctx, before.WorkspaceID, before.ID)
 	if errors.Is(err, store.ErrSubagentNotFound) {
 		unlock()
 		return nil
 	}
+	row := &stored
 	if err == nil && store.IsSubagentStatusTerminal(row.Status) {
-		row, err = s.persistTerminalWorktreeFacts(ctx, before, row)
-		if errors.Is(err, store.ErrSubagentNotFound) {
+		facts, factsErr := s.persistTerminalWorktreeFacts(ctx, before, row)
+		if errors.Is(factsErr, store.ErrSubagentNotFound) {
 			unlock()
 			return nil
+		}
+		if factsErr == nil {
+			row = facts
+		} else {
+			err = factsErr
 		}
 	}
 	// Normal child finalization stores a result, including an empty one. Only

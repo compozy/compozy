@@ -6,10 +6,10 @@ persona: Bruno
 journey: J-marketplace-acquisition
 expected: The installed shelf opens a flat local extension inventory independent of catalog pagination or availability. Rows show contents, enablement and overflow actions; the updates line and Update all preserve per-item results, including partial failure.
 entry_points: /marketplace/installed; Marketplace installed-count shelf
-qa_status: pass
+qa_status: untested
 bug_ids: [BUG-20260913-marketplace-installed-plugin-panic, BUG-20260913-marketplace-instance-mutation-scope, BUG-20260913-marketplace-workspace-dev-state]
 fix_status:
-retest_status: pass
+retest_status: pending
 fix_commits:
 evidence: docs/qa/evidence/2026-11-22-gh-1845-pr-a/screenshots
 last_report: docs/qa/reports/2026-11-22-gh-1845-pr-a-extension-inputs.md
@@ -128,3 +128,19 @@ labels, still-needs-setup on an empty save, inline and 422 `input_id` field erro
 plus "Restarted acme-tool", the daemon-environment toast, the OAuth server under the sign-in hint
 (action label "Sign in") and no secret prefill. The dev-overlay hide was not walked. Earlier
 contracts above were not re-walked.
+
+## Responsive inventory checks
+
+At 720px, check that a Running row and its loading placeholder fit the controls beside the name.
+Use a server that needs both authorization and an update. When the controls no longer fit beside
+the identity, they move below it. Narrow the window to 400px and confirm that the contents, scope
+and source wrap without covering the extension name. The On or Off word, switch and overflow menu
+stay together. Reach Authorize, Update, the switch and More by keyboard and by touch where available.
+None of those actions opens the detail link. Compare the narrow loading state and widen to 960px
+to check that the controls return alongside the identity.
+
+Repeat the narrow case in right-to-left mode. The controls sit at the inline end of the row and
+the On or Off label stays next to its switch.
+
+With updates available, narrow the window and check that every update summary is readable and
+Update all remains accessible. Inspect dormant profiles and the expanded placement matrix.

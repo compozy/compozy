@@ -120,7 +120,12 @@ func (c *transcriptFoldCache) take(
 }
 
 func (c *transcriptFoldCache) stage(fold transcript.EntryFolder) {
+	// Preparation visits each entry once (an ID retry immediately follows
+	// its candidate). Only the newest folds can survive commitAt.
 	c.staged = append([]transcript.EntryFolder{fold}, c.staged...)
+	if len(c.staged) > maxCachedTranscriptFolds {
+		c.staged = c.staged[:maxCachedTranscriptFolds]
+	}
 }
 
 // holdsSurfaceFold reports whether the cache keeps an incremental surface fold.

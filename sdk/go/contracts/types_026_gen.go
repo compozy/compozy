@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+type TranscriptNode struct {
+	Type     TranscriptNodeType `json:"type"`
+	ID       string             `json:"id,omitempty"`
+	Props    json.RawMessage    `json:"props"`
+	Children []TranscriptNode   `json:"children,omitempty"`
+}
+
+type TranscriptNodeType string
+
+const (
+	TranscriptNodeTypeCard      TranscriptNodeType = "card"
+	TranscriptNodeTypeStack     TranscriptNodeType = "stack"
+	TranscriptNodeTypeText      TranscriptNodeType = "text"
+	TranscriptNodeTypeMarkdown  TranscriptNodeType = "markdown"
+	TranscriptNodeTypeBadge     TranscriptNodeType = "badge"
+	TranscriptNodeTypeMetadata  TranscriptNodeType = "metadata"
+	TranscriptNodeTypeTable     TranscriptNodeType = "table"
+	TranscriptNodeTypeStat      TranscriptNodeType = "stat"
+	TranscriptNodeTypeProgress  TranscriptNodeType = "progress"
+	TranscriptNodeTypeImage     TranscriptNodeType = "image"
+	TranscriptNodeTypeActions   TranscriptNodeType = "actions"
+	TranscriptNodeTypeChart     TranscriptNodeType = "chart"
+	TranscriptNodeTypeBreakdown TranscriptNodeType = "breakdown"
+	TranscriptNodeTypeList      TranscriptNodeType = "list"
+	TranscriptNodeTypeTimeline  TranscriptNodeType = "timeline"
+	TranscriptNodeTypeGallery   TranscriptNodeType = "gallery"
+	TranscriptNodeTypeDraft     TranscriptNodeType = "draft"
+	TranscriptNodeTypeSources   TranscriptNodeType = "sources"
+	TranscriptNodeTypeChoice    TranscriptNodeType = "choice"
+)
+
 type TranscriptOrigin string
 
 const (
@@ -256,10 +287,3 @@ type ViewPayload struct {
 }
 
 type ViewSurface string
-
-type Visibility string
-
-type WindowManagerActor struct {
-	Kind string `json:"kind,omitempty"`
-	ID   string `json:"id,omitempty"`
-}

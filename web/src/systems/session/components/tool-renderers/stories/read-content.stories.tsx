@@ -45,3 +45,20 @@ export const Truncated: Story = {
     </ReadFrame>
   ),
 };
+
+export const NarrowPath: Story = {
+  args: {},
+  render: () => (
+    <div className="w-64 max-w-full">
+      <ReadContent
+        message={{
+          ...readToolMessageFixture,
+          toolInput: {
+            file_path:
+              "packages/ui/src/components/custom/stories/tool-call-row-activity.stories.tsx",
+          },
+        }}
+      />
+    </div>
+  ),
+};

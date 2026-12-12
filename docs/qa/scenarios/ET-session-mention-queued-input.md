@@ -16,6 +16,12 @@ last_report:
 overlaps: RT-session-live-steer; ET-session-mention-containment
 ---
 
+## Mixed senders
+
+Queue an operator mention beside a peer message containing a mention and a Swarm notice.
+Edit the operator row, then promote the unchanged peer row. Confirm sender labels, verified
+links and attachment order survive dispatch and reload. No peer or notice can be edited.
+
 US-007.AC-3, US-007.EC-5, US-010.AC-4/AC-5 (IT-004, IT-011). Start a long turn. Queue
 `Next: @a.go and @session:<A>` with `--queue`; `compozy session input list <id> -o json`, the HTTP
 queue route, and compozy__session_inputs_list each show `mentions` for `a.go` and A beside

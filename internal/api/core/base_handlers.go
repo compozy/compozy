@@ -24,6 +24,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/voice/localmodel"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/compozy/compozy/internal/workspacefiles"
 )
@@ -76,15 +77,17 @@ type BaseHandlerConfig struct {
 	WorkspaceAccess              workspaceaccess.Policy
 	WindowManager                WindowManagerProvider
 	// WindowManagerPingInterval spaces stream pings and heartbeat frames; zero keeps the default.
-	WindowManagerPingInterval   time.Duration
-	Terminal                    TerminalProvider
-	Onboarding                  OnboardingStore
-	AgentCatalog                AgentCatalog
-	AgentDefinitionSync         AgentDefinitionSync
-	ContextWindowResolver       ContextWindowResolver
-	ModelCatalog                ModelCatalogService
-	ProviderUsage               ProviderUsageService
-	MarketplaceCatalog          MarketplaceCatalogService
+	WindowManagerPingInterval time.Duration
+	Terminal                  TerminalProvider
+	Onboarding                OnboardingStore
+	AgentCatalog              AgentCatalog
+	AgentDefinitionSync       AgentDefinitionSync
+	ContextWindowResolver     ContextWindowResolver
+	ModelCatalog              ModelCatalogService
+	ProviderUsage             ProviderUsageService
+	MarketplaceCatalog        MarketplaceCatalogService
+	// VoiceModels is the one on-device dictation model store; every handler set must share it.
+	VoiceModels                 *localmodel.Store
 	OnProviderAuthSuccess       func()
 	ProviderAuthVerdicts        *authproviders.AuthVerdicts
 	ProviderAuthRunner          authproviders.ProviderAuthCommandRunner
@@ -238,6 +241,8 @@ type BaseHandlers struct {
 	windowManagerPingInterval time.Duration
 	terminalStreams           *terminalStreamLifecycle
 	terminalCatalog           *terminalCatalog
+	// voiceModels is the daemon-owned on-device dictation model store, shared by every transport.
+	voiceModels *localmodel.Store
 }
 
 // NewBaseHandlers builds a shared handler set with transport-specific defaults applied.
@@ -255,6 +260,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.MoveCoordinator = cfg.MoveCoordinator
 	handlers.Ingress = cfg.Ingress
 	handlers.MigrationNotices = cfg.MigrationNotices
+	handlers.voiceModels = cfg.VoiceModels
 	handlers.applyAuthoredContextConfig(cfg)
 	handlers.streamDone = cfg.StreamDone
 	handlers.windowManagerStreams = newWindowManagerStreamLifecycle()

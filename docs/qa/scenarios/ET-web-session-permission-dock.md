@@ -82,9 +82,17 @@ report's session matrix in a future QA cycle.
 
 #1155 2026-11-02: an allowed receipt whose `tool_call_id` matches a tool in the same message and turn
 now renders with that tool, behind its work group, and no longer splits the run; a call still running
-shows it once it stops. Rejected, expired, pending and unmatched permissions stay standalone. Native
-`compozy__terminal_exec` approvals carry a synthetic id, so they stay standalone. Rendered in Chromium
+shows it once it stops. Rejected, expired, pending and unmatched permissions stay standalone. At the time, native
+`compozy__terminal_exec` approvals stayed standalone because they carried a synthetic id. Rendered in Chromium
 through the `AllowedReceiptInGroup` story; the dock walk above remains outstanding.
+
+2026-12-12 follow-up to #1155. Approve a native command between completed calls with a
+different provider call ID. The dock clears and the calls share one summary. Expand it and
+check that the receipt appears once in transcript order as a separate step. An exact ID
+match still places the receipt under its call. Repeat with a rejection, cancellation and
+timeout. Each must stay outside the group. An isolated approval remains readable.
+The Chromium captures for `NativeApprovals` and `NativeApprovalsExpanded` cover the
+policy decision with fixture data. The live provider walk remains unverified.
 
 B2 hosted-tool denial follow-up (verification pending): let a hosted tool approval
 expire without answering. The calling agent receives the existing
@@ -112,3 +120,5 @@ QA impact 2026-12-01 — clarify-text: re-walk a question with choices and `choi
 open “Something else…”, verify focus, Enter submission and Shift+Enter, then verify choice submission.
 Repeat with `choices_only: true` and with the field absent: neither offers the free-text row.
 Confirm a question without choices still accepts text. Integration QA owns this walk.
+
+In a 320px pane with all four decisions enabled, inspect a long subject with the keyboard. Verify that the decision row wraps without clipping or changing its order. Check the irreversible terminal warning before dismissing the request.

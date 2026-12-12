@@ -106,7 +106,7 @@ function DetailInspector({
         {title ? (
           <header
             data-slot="detail-inspector-header"
-            className="flex shrink-0 items-center gap-2 border-b border-line px-4 py-3 text-small-body font-medium text-fg-strong"
+            className="flex min-w-0 shrink-0 items-center gap-2 wrap-anywhere border-b border-line px-4 py-3 text-small-body font-medium text-fg-strong"
           >
             {title}
           </header>
@@ -122,7 +122,7 @@ function DetailInspector({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         aria-label={labelledBy}
-        className={cn("w-(--detail-inspector-width) gap-0 sm:max-w-none", drawerClassName)}
+        className={cn("w-(--detail-inspector-width) max-w-full gap-0", drawerClassName)}
         data-mode="drawer"
         data-slot="detail-inspector"
         side="right"
@@ -137,7 +137,7 @@ function DetailInspector({
           <SheetHeader className="shrink-0 gap-0 border-b border-line px-4 py-3 pr-12">
             <SheetTitle
               data-slot="detail-inspector-header"
-              className="flex items-center gap-2 text-small-body font-medium tracking-normal text-fg-strong"
+              className="flex min-w-0 items-center gap-2 wrap-anywhere text-small-body font-medium tracking-normal text-fg-strong"
             >
               {title}
             </SheetTitle>

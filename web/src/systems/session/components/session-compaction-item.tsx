@@ -1,7 +1,7 @@
-import { AlertCircle, Ban, CircleDashed, FoldVertical, LoaderCircle } from "@compozy/ui/icons";
+import { AlertCircle, Ban, CircleDashed, FoldVertical } from "@compozy/ui/icons";
 import type { ReactNode } from "react";
 
-import { Disclosure, Marker, type MarkerTone } from "@compozy/ui";
+import { Disclosure, Marker, type MarkerTone, Spinner } from "@compozy/ui";
 
 import type { SessionCompactionItemData } from "../types";
 import { MessageMarkdown } from "./message-markdown";
@@ -28,9 +28,10 @@ function compactionView(status: string): CompactionView {
       return {
         tone: "neutral",
         icon: (
-          <LoaderCircle
+          <Spinner
+            aria-hidden="true"
             data-testid="session-compaction-spinner"
-            className="animate-spin text-subtle motion-reduce:animate-none"
+            className="size-3 text-subtle"
           />
         ),
         label: "Compacting context…",

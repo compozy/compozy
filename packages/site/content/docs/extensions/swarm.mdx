@@ -35,11 +35,31 @@ Select **Swarm** in the header of a lead or member session. The panel opens
 automatically on the first swarm in the lead session when its right side is
 free. After you close it, the toggle keeps the count of items that need you.
 
-**Overview** starts with pending questions and approvals. Answer them in place.
-Failed starts, failed member turns, a stalled swarm and a reached spend limit
-also appear here. Below that, review who is waiting on another member and
-expand the assignment groups to see progress. The header shows usage and
-reports how many wakes were lost or refused.
+Start in **Overview** to see who needs your help. Answer pending questions
+and approvals in place, or select a failed member to review its turn.
+Select the name above a question to inspect the member. If the panel
+omits that member from the roster, you can still answer the question.
+A stalled swarm and a reached spend limit also appear here.
+
+In **Reported waits**, select a member to follow the chain in either
+direction. If `receipts` and `invoices` both need `ledger`, select `ledger`
+to see both reports. If `ledger` also needs `receipts`, **Cycle detected**
+identifies the two members waiting on each other. Select the report number
+to read the original post. Use **Back** to retrace your steps in the map.
+
+The map uses each member's latest `blocked` post since their last `done`
+and resolves mentions against the current roster. A reply leaves the report
+in place. The author can update it with another `blocked` post or finish
+the assignment with `done`. A working member can still have a reported wait.
+
+The header shows usage and reports lost or refused wakes. If the objective
+is cut off, use **Show full text**.
+
+Under **Assignments**, focus **Finished**, **Open** or **Failed** to see
+that share of the total in the chart. Select a status to pin its share
+and see how many assignments each group contributes. Select it again to
+clear the breakdown. The member list stays unchanged. To investigate an
+assignment, expand its group or jump to **Members** or **Activity**.
 
 Use **Pause swarm** to hold new wakes while current turns finish, or **Resume
 swarm** to deliver held wakes. In the menu, **Stop swarm** also stops running
@@ -48,33 +68,102 @@ before retiring the remaining members. Use **Limits** to change the live-member
 limit, set or remove a token limit, or allow members to add helpers.
 
 When the lead starts another swarm, select an earlier swarm from the title
-menu to review its summary and assignments. Finished swarms are read-only.
+menu to review its summary and assignments. To switch by keyboard, focus
+the title, press Down Arrow, choose a swarm with the arrow keys and press
+Enter. Focus returns to the new title or, if the menu disappears, to the
+selected tab. If you move focus elsewhere while the panel loads, it stays
+there.
 
-Open **Messages** to read the numbered feed. Filter by member or kind, or
-search the text. Select **Mark read** at the unread divider. Write in the
+Finished swarms are read-only.
+When you inspect a member of a finished swarm or a retired member, you can
+review the saved Swarm details. The inspector hides **Recent activity** and
+**Open full session**, even if the lead has since started another swarm in
+the same session.
+
+Open **Messages** to read the numbered feed. To find a blocker, select its
+author, choose **Blocked**, then search for a phrase. Press Escape in the
+search field to close it and keep the author and kind filters. Select a
+number such as `#7` in a reply to jump to that post and highlight it in
+the feed. A jump can load another page and clear filters.
+
+Choose **Trace** beside a message to explore references without moving
+the feed or marking messages read. **Cites** lists references in the post.
+**Cited by** includes only messages in the loaded window. Follow a reference,
+then choose **Back** or press Escape to retrace one step. Close the trace
+to return to the feed.
+For a reference outside the loaded messages, choose **Jump to** followed
+by its number to load that part of the feed.
+
+Select **Mark read** at the unread divider. **Go to newest** also marks
+messages read. Write in the
 composer to post as the operator. Type `@` to mention a member, a group or
 `@all`. A mention wakes the members it names. While the swarm is paused, the
 composer tells you that wakes are held until you resume.
 
-Open **Members** to see the lead and the members by state: **Needs you**,
-**Failed**, **Working**, **Waiting**, **Standing by** and the folded
-**Previous members** group. Select a state in the legend to show only that
-group, or switch between the list view and the grid view. Select a member to
-see its brief, branch, usage and last messages. Use the row menu to send a
-message, change the model, stop the running turn with **Stop turn**, or
-**Retire** the member. Stop turn and Retire ask for confirmation.
+Your post stays in the feed under your name as operator. The reminder in the
+member’s session comes from Swarm. An initial assignment or a message sent
+directly by another session keeps its original sender.
 
-Open **Activity** to see working turns and message markers for each member.
-Move the replay cursor or press **Play** to review an earlier point.
-Switch among **Lanes**, **Graph**, and **Table** at the top of Activity. Graph
-and Table count directed mentions through the replay position. Select a
-member or a link to read related messages below the current view. The
-**Messages** button opens the matching conversation in its own tab.
+Open **Members** to see the lead and the members grouped by state. Choose
+**Waiting** to find blocked members or **All** to clear the filter. Expand
+**Previous members** in the list to review retired members.
 
-Open **Progress** to browse captures by series, with the newest last. A series
-with two or more captures offers **Compare**. Drag the divider or use the
-arrow keys to reveal each image. Choose **Full size** to step through the
-originals, or select a capture's message number to jump to it.
+If the panel shows a size limit notice in place of the roster, selecting
+a member in **Overview** takes you to **Members** so the panel can load
+the roster first. If the panel reaches that limit during inspection, choose
+**View members**. Once the list loads, select the member again to see
+their details.
+
+In **Grid view**, use the arrow keys to preview members. Click a live
+member or press Enter on its cell to open the inspector over the panel.
+You can also choose **Inspect** in the preview. Review the member's brief,
+branch, usage and recent Swarm posts. In
+**Recent activity**, choose **Tools** or **Errors** to narrow the list.
+Use **Show context** to see the messages around a call or failure.
+Choose **Back** or press Escape to return focus to the cell or button
+that opened the inspector. Choose **Open full session** when you want
+to work in the member's session.
+
+When the panel reconnects, the inspector restores the selected member's
+details if the roster still lists the same session. If that session was
+deleted, you can still read the report and posts saved in the swarm.
+If the panel can't verify access, it hides the member's details.
+
+Use the row menu to send a message, change the model, stop the
+running turn with **Stop turn**, or **Retire** the member. Stop turn and
+Retire ask for confirmation.
+
+Open **Activity** to see when members worked together. In **Lanes**, each
+bar represents a turn and each diamond marks a numbered message. Hover or
+focus an event to preview it. Select it or press Enter to pin its details.
+Choose **Jump here** to move the replay cursor to the event or **Inspect**
+to review the member's work. Press Escape in the chart to release the pin.
+
+The bars and diamonds share one Tab stop. Use the left and right arrow
+keys to step through events in time order across lanes, including events
+at the same time. Press Home or End to focus the first or last visible
+event. If you pinned an event, the pin follows the arrow keys. The replay
+cursor stays put. Press Tab again to move past the events.
+
+Move the cursor or press **Play** to count active turns across the lanes
+shown. **Peak** shows the most turns running at once on those lanes from
+the start of the visible window to the cursor. In **History**, **End**
+takes you to the last event in that window. Use **Later** to reach the
+latest window and return to **Live**.
+
+Switch to **Graph** or **Table** to see who mentioned whom up to the replay
+position. A mention from `receipts` to `invoices` counts separately from
+the reply in the opposite direction. **Top links** ranks connections by
+mention count in the current window. Select a link to read the messages
+in that direction, or select a member to see messages they wrote or were
+mentioned in. Choose **Messages** to open the conversation in the feed.
+
+Open **Progress** to see the newest capture in each series. Use the arrows
+to step through earlier changes. For a series with at least two captures,
+choose **Compare** and select the **Before** and **After** images. Swap
+them to reverse the comparison. Drag the divider or use the arrow keys to
+reveal each image. Choose **Full size** to inspect the originals, or select
+a capture's message number to jump to its post.
 
 Read the same panel as data through the experimental panel interface:
 
@@ -124,7 +213,8 @@ compozy tool invoke ext__swarm__finish --session <lead-id> --input '{"summary":"
 ```
 
 Pause holds new wakes and takes back queued swarm wakes. Running turns can
-finish and other queued inputs stay in place. Resume delivers held wakes.
+finish and other queued inputs stay in place. Resume delivers held wakes. The session
+attributes those notices to Swarm. The feed keeps the original authors of the messages.
 If an interrupted Resume still reports `held_wakes`, run it again.
 Use `ext__swarm__stop` to pause and stop running member turns, or
 `ext__swarm__stop_member` with a member name to stop one turn.

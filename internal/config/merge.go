@@ -94,6 +94,7 @@ type sessionOverlay struct {
 	Move             sessionMoveOverlay         `toml:"move"`
 	Derive           sessionDeriveOverlay       `toml:"derive"`
 	Surface          sessionSurfaceOverlay      `toml:"surface"`
+	Voice            sessionVoiceOverlay        `toml:"voice"`
 }
 
 type sessionStopOverlay struct {

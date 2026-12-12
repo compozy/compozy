@@ -95,7 +95,7 @@ function MCPEditorJSONServerPicker({
   return (
     <RadioCardGroup
       aria-label="Server to add"
-      className="grid-cols-2"
+      className="grid-cols-1 @sm/editor:grid-cols-2"
       data-testid="settings-mcp-servers-editor-json-servers"
       onValueChange={value => {
         const index = Number(value);
@@ -106,7 +106,7 @@ function MCPEditorJSONServerPicker({
         value: String(index),
         icon: server.transport === "http" ? Globe : Terminal,
         title: server.name || `Server ${index + 1}`,
-        titleClassName: "min-w-0 flex-1 truncate font-mono",
+        titleClassName: "min-w-0 flex-1 wrap-anywhere whitespace-normal font-mono",
       }))}
       value={chosenIndex === null ? null : String(chosenIndex)}
     />
@@ -143,7 +143,7 @@ export function MCPEditorJSONPaste({
   return (
     <div className="flex flex-col gap-4" data-testid="settings-mcp-servers-editor-json">
       <Field data-invalid={error ? "true" : undefined}>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <FieldLabel htmlFor="mcp-editor-json">Config from the docs</FieldLabel>
           <Button
             className="h-auto px-0"

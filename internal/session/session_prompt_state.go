@@ -154,6 +154,21 @@ func (s *Session) currentPromptCompletion() <-chan struct{} {
 	return s.currentPromptDone
 }
 
+// asyncSlotSnapshot reads every admission signal the resume wait needs in a
+// single critical section: the active turn id, its completion channel, the
+// exclusive setup counter and its completion channel. Reading them through
+// separate locks can observe turn A's id together with turn B's freshly
+// allocated channel after A cleared and B claimed the slot, which would make a
+// waiter block on B instead of A (#2220 review Major).
+func (s *Session) asyncSlotSnapshot() (turnID string, done <-chan struct{}, setupCount int, setupDone <-chan struct{}) {
+	if s == nil {
+		return "", nil, 0, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.currentTurnID, s.currentPromptDone, s.promptSetupCount, s.promptSetupDone
+}
+
 func (s *Session) setCurrentTurnSource(source TurnSource) {
 	if s == nil {
 		return

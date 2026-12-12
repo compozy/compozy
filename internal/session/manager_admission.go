@@ -54,7 +54,8 @@ func (m *Manager) ActiveSessionExecutionCount(ctx context.Context) (int, error) 
 		for _, session := range sessions {
 			parents[session.ID] = struct{}{}
 		}
-		for _, row := range rows {
+		for index := range rows {
+			row := &rows[index]
 			if _, present := parents[row.ParentSessionID]; present &&
 				row.Status == store.SubagentStatusRunning && row.WorkState == store.SubagentWorkStateWorking {
 				active[row.ParentSessionID] = struct{}{}

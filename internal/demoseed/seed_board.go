@@ -232,7 +232,7 @@ func seedPixSubagent(
 	if sub.ParentID != "" {
 		parentID, parentTurn, depth = sub.ParentID, "turn_"+sub.ParentID, sub.Depth
 	}
-	if _, _, err := db.ReserveSubagent(ctx, store.SessionSubagent{
+	if _, _, err := db.ReserveSubagent(ctx, &store.SessionSubagent{
 		ID: sub.ID, WorkspaceID: record.ID, ParentSessionID: parentID,
 		ParentTurnID: parentTurn, ParentToolCallID: subagentToolCallID(parentID, sub),
 		Origin: store.SubagentOriginDelegated, IdempotencyKey: sub.ID, RequestFingerprint: "seed:" + sub.ID,

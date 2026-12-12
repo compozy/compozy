@@ -176,3 +176,7 @@ export {
   useSessionInspectorSurfaces,
   type SessionInspectorSurfacesView,
 } from "./use-session-inspector-surfaces";
+export {
+  useVoiceLocalModelSetting,
+  type VoiceLocalModelSetting,
+} from "./use-voice-local-model-setting";

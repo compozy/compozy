@@ -46,14 +46,13 @@ func WithProfileProviders(base *Config, homePaths HomePaths, profileName string)
 	if resolved.Providers == nil {
 		resolved.Providers = make(map[string]ProviderConfig)
 	}
-	builtins := BuiltinProviders()
 	for name, overlay := range decoded.Providers {
 		providerName := CanonicalProviderName(name)
 		if providerName == "" {
 			continue
 		}
 		provider, known := resolved.Providers[providerName]
-		if _, builtin := builtins[providerName]; known || builtin {
+		if _, builtin := builtinProviders[providerName]; known || builtin {
 			if overlay.Enabled != nil {
 				provider.Enabled = new(*overlay.Enabled)
 				resolved.Providers[providerName] = provider

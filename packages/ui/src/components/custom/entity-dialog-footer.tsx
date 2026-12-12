@@ -70,7 +70,7 @@ function EntityDialogFooter({
     <DialogFooter
       variant="ruled"
       className={cn(
-        "min-h-editor-footer items-center gap-3",
+        "min-h-editor-footer items-center gap-3 min-[761px]:flex-wrap",
         // `DialogFooter` stacks column-reverse on narrow viewports, which would
         // print the consequence note *after* the action it describes. The shell
         // keeps source order below 760px: note, then Cancel, then the primary
@@ -82,7 +82,10 @@ function EntityDialogFooter({
     >
       {leading ? (
         <div
-          className={cn("flex shrink-0 items-center", DIALOG_TOUCH_TARGET_CLASS)}
+          className={cn(
+            "flex min-w-0 max-w-full flex-wrap items-center",
+            DIALOG_TOUCH_TARGET_CLASS
+          )}
           data-slot="entity-dialog-footer-leading"
           data-testid={leadingTestId}
         >
@@ -91,12 +94,12 @@ function EntityDialogFooter({
       ) : null}
       {hint ? (
         <div
-          className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-form-hint text-muted-foreground"
+          className="flex min-w-0 grow basis-40 items-center gap-2 text-form-hint max-[760px]:basis-auto text-muted-foreground"
           data-slot="entity-dialog-footer-hint"
           data-testid={hintTestId}
         >
           <Info aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-          <span className="block min-w-0 flex-1 overflow-hidden">{hint}</span>
+          <span className="block min-w-0 flex-1 wrap-anywhere">{hint}</span>
         </div>
       ) : null}
       {leading && !hint ? (
@@ -117,7 +120,10 @@ function EntityDialogFooter({
         {cancelLabel}
       </Button>
       <Button
-        className={cn("min-w-32", DIALOG_TOUCH_TARGET_CLASS)}
+        className={cn(
+          "h-auto min-h-button-default min-w-[min(100%,--spacing(32))] max-w-full wrap-anywhere whitespace-normal",
+          DIALOG_TOUCH_TARGET_CLASS
+        )}
         data-slot="entity-dialog-footer-primary"
         data-testid={primaryTestId}
         disabled={primaryDisabled || isSaving}

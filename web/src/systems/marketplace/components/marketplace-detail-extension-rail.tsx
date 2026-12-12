@@ -158,7 +158,9 @@ function MarketplaceExtensionRuntimeRows({
           />
         ) : null}
         {extension.health_message ? (
-          <p className="pb-1 text-eyebrow leading-relaxed text-faint">{extension.health_message}</p>
+          <p className="pb-1 text-eyebrow leading-relaxed wrap-anywhere text-muted-foreground">
+            {extension.health_message}
+          </p>
         ) : null}
         <PropertyRow label="Process ID" mono>
           {extension.pid ? String(extension.pid) : "—"}

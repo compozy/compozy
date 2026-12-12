@@ -4,9 +4,9 @@ import { cn, CollapsibleTrigger, Skeleton, SkeletonText, Switch } from "@compozy
 
 import type { RoleViewModel } from "../lib/roles-view-model";
 
-const HEADER_ROW_CLASS = "flex items-center gap-2 pr-4";
-const TRIGGER_LAYOUT_CLASS = "flex min-w-0 flex-1 items-start gap-2.5 py-3 pl-4 text-left";
-const TEXT_STACK_CLASS = "flex min-w-0 flex-1 flex-col gap-0.5";
+const HEADER_ROW_CLASS = "@container/role flex flex-wrap items-center gap-x-2 pe-4";
+const TRIGGER_LAYOUT_CLASS = "flex min-w-0 flex-1 items-start gap-2.5 py-3 ps-4 text-start";
+const TEXT_STACK_CLASS = "flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere";
 
 export interface RolePanelHeaderProps {
   vm: RoleViewModel;
@@ -43,7 +43,7 @@ export function RolePanelHeader({
       >
         <ChevronRight
           aria-hidden="true"
-          className="mt-0.5 size-3.5 shrink-0 text-faint transition-transform duration-base group-data-panel-open/role:rotate-90"
+          className="mt-0.5 size-3.5 shrink-0 text-faint transition-transform duration-base group-data-panel-open/role:rotate-90 motion-reduce:transition-none in-[html[data-reduce-motion=true]]:transition-none"
         />
         <span className={TEXT_STACK_CLASS}>
           <span className="text-body font-medium text-fg">{vm.label}</span>
@@ -67,7 +67,7 @@ export function RolePanelHeader({
       ) : null}
       {vm.routeSummary ? (
         <span
-          className="hidden max-w-56 shrink-0 truncate font-mono text-badge text-subtle md:block"
+          className="order-last min-w-0 basis-full ps-10 pb-3 font-mono text-mono-id wrap-anywhere text-subtle @xl/role:order-none @xl/role:max-w-56 @xl/role:basis-auto @xl/role:p-0"
           data-testid={`${testId}-route`}
         >
           {vm.routeSummary}

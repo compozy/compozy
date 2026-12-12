@@ -16,6 +16,8 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-worktree-exit-commit-scope; RT-worktree-exit-pr-idempotency; RT-worktree-exit-browser-fallback
 ---
 
+In a right-to-left pane, inspect a long source branch and target branch. Read the source, arrow and target in order and check the outer corners of the split action. Leave the dialog without submitting.
+
 QA impact: Task 07 adds the commit and pull-request dialogs, including the zero-credential absence contract.
 
 2026-08-14 layout: the PR dialog uses the unframed Entity shell, FieldGroup spacing, and the
@@ -27,3 +29,19 @@ Visible count is porcelain `changed_files`. Untracked additions are listed by na
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+## Commit scope and prompt review
+
+1. Open Commit at 320 × 480 with a long branch name and a bounded list of untracked paths. Scroll the dialog body from Changed files to the message field. Read every listed path and the count of shown and total additions without a second scrollbar inside the list. Use the keyboard to collapse Untracked additions and verify the count remains visible. Reopen it with Enter and confirm the paths return without submitting.
+2. With a bound session, verify the agent action explains where to review the prompt. Use it and check that the prompt is staged without sending it or making a commit.
+3. Repeat in a right-to-left window. Check that the change summary and the untracked count sit at the trailing edge of their respective rows. Verify the branch stays separate from the footer actions. Read each wrapped path from its first directory through the filename, with the separators in the same order as in the left-to-right window.
+
+### Long references
+
+At 320×480 and desktop width, inspect the commit and pull request footers with long source and target branches. Read both references, tab from Title to Description and inspect the disabled action explanation. Cancel without submitting.
+
+On a 320px-wide screen in both reading directions, verify Cancel sits beside the split action at the trailing edge. Check that the branch icon stays beside the first line, the description scrolls into view and the full base and source names wrap within the footer. Tab from Cancel to the primary action and then its menu. Use the Committing, NothingToCommit and NoChangesBlocked fixtures to inspect pending and blocked controls without submitting.
+
+In a right-to-left layout, read the English blocked reasons in NothingToCommit and NoChangesBlocked and the failure message in DetachedHookFailure. Check that each period follows the final word. Keep the failure message right-aligned and scroll the left-to-right hook output to its last line without moving the actions.
+
+Compare Committing in both reading directions at 320px. The ellipsis follows the English word in both layouts. Confirm that both segments stay disabled and the menu trigger stays at the trailing edge. In SplitButton/PendingInRtl, check that the action icon stays to the right of the label.

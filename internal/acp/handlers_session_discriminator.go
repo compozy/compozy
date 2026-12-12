@@ -7,6 +7,7 @@ const (
 	sessionUpdateUserMessage    = "user_message_chunk"
 	sessionUpdateCurrentMode    = "current_mode_update"
 	sessionUpdateUsage          = "usage_update"
+	sessionUpdateSessionInfo    = "session_info_update"
 )
 
 func knownSessionUpdate(kind string) bool {
@@ -14,7 +15,7 @@ func knownSessionUpdate(kind string) bool {
 	case sessionUpdateUserMessage, "agent_message_chunk", "agent_thought_chunk",
 		EventTypeToolCall, sessionUpdateToolCallUpdate, EventTypePlan, "plan_update", "plan_removed",
 		EventTypeAvailableCommands, sessionUpdateCurrentMode, sessionUpdateConfigOption,
-		"session_info_update", sessionUpdateUsage:
+		sessionUpdateSessionInfo, sessionUpdateUsage:
 		return true
 	default:
 		return false

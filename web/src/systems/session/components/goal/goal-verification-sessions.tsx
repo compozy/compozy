@@ -11,8 +11,8 @@ function VerificationSessionList({ sessionId }: { sessionId: string }) {
     <span className="flex flex-col gap-1">
       {query.isPending ? (
         <SkeletonRegion label="Loading verification sessions" className="flex flex-col gap-1">
-          <SkeletonText className="w-44" />
-          <SkeletonText className="w-36" />
+          <SkeletonText className="w-44 max-w-full" />
+          <SkeletonText className="w-36 max-w-full" />
         </SkeletonRegion>
       ) : null}
       {query.isError ? (
@@ -28,7 +28,7 @@ function VerificationSessionList({ sessionId }: { sessionId: string }) {
           key={session.id}
           to="/session/$id"
           params={{ id: session.id }}
-          className="text-info hover:underline hover:underline-offset-2"
+          className="rounded-xs wrap-anywhere text-info underline-offset-2 hover:underline focus-visible:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
         >
           {session.name || session.id} · {session.state}
         </Link>

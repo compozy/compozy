@@ -44,11 +44,7 @@ func (r *Registry) RoundTrip(
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
 	}
-	transport := link.transport
-	if _, bounded := ctx.Deadline(); bounded && movePeerCanWaitForHeaders(out) {
-		transport = link.moveTransport
-	}
-	response, err := transport.RoundTrip(out)
+	response, err := link.transportFor(out).RoundTrip(out)
 	if err != nil {
 		return nil, ErrOffline
 	}
@@ -98,6 +94,14 @@ func (c *connection) bridgeRequest(ctx context.Context, req *http.Request, r *Re
 		return nil, err
 	}
 	return out, nil
+}
+
+// voiceTranscriptionPath mirrors contract.VoiceTranscriptionPath, which this package may not import.
+const voiceTranscriptionPath = "/api/voice/transcriptions"
+
+// WaitsForWork reports whether a bridged route answers only after slow work on the remote computer.
+func WaitsForWork(method, path string) bool {
+	return method == http.MethodPost && path == voiceTranscriptionPath
 }
 
 func bridgePath(path string) bool {

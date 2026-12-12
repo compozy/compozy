@@ -25,3 +25,11 @@ Walk each listed public entry point, then reload and read the stored result inde
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+## Responsive inventory checks
+
+Open What's inside on an installed extension while its inventory loads. Check that the placeholder
+uses the same group header and count position as the loaded list. Compare each group count with
+the number of rows and compare an identifier containing uppercase letters with the daemon response.
+At a narrow width, a long identifier must leave the live or shipped state visible. Confirm Retry
+remains reachable when a long error message wraps.

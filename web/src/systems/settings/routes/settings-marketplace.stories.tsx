@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { delay, HttpResponse } from "msw";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { storybookMswParameters } from "@/storybook/msw";
@@ -38,6 +38,32 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   parameters: appRouteParameters("/settings/marketplace"),
   render: () => <StorybookWorkspaceSetup />,
+};
+
+/** The feed and refresh scope stay associated with the fields while help reveals each key. */
+export const CatalogGuidance: Story = {
+  ...Default,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const feed = await body.findByRole("textbox", { name: "Feed URL" });
+    const interval = body.getByRole("textbox", { name: "Refresh every" });
+    await expect(feed).toHaveAccessibleDescription(/loads the extension list/i);
+    await expect(interval).toHaveAccessibleDescription(/catalog and its marketplaces/i);
+
+    await userEvent.click(body.getByRole("button", { name: "About feed url" }));
+    const key = await body.findByText("marketplace.catalog.base_url");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(key).not.toBeInTheDocument());
+
+    await userEvent.clear(interval);
+    await expect(interval).toHaveAccessibleDescription(
+      /catalog and its marketplaces.*enter a duration/i
+    );
+    await userEvent.click(body.getByRole("button", { name: "About refresh every" }));
+    await expect(await body.findByText("marketplace.catalog.ttl")).toBeInTheDocument();
+    await expect(body.getByText("Enter a duration.")).toBeVisible();
+  },
 };
 
 /** The degraded custom row opened: sentence with the last-read age, mono reason, diagnostics, Try again. */

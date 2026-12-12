@@ -33,7 +33,7 @@ func TestStaticRoutesServeEmbeddedIndexForRootAndDeepLinks(t *testing.T) {
 		if strings.Contains(rootResp.Body.String(), `name="compozy-cloud-origin"`) {
 			t.Fatal("The local SPA shell contains hosted sign-in metadata")
 		}
-		const expectedContentSecurityPolicy = "default-src 'self'; script-src 'self'; " +
+		const expectedContentSecurityPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
 			"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; " +
 			"connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; " +
 			"object-src 'none'; base-uri 'self'; form-action 'self'"

@@ -29,6 +29,51 @@ const (
 func TestListSessionsWorkspaceStateIndex(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should return independent session snapshots across nullable catalog fields", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "snapshots", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+		for i, id := range []string{"first", "middle", "last"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, at)
+			info.UpdatedAt = at.Add(time.Duration(i) * time.Minute)
+			if id != "middle" {
+				acpID := "acp-" + id
+				info.ACPSessionID = &acpID
+				info.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: "failure-" + id}
+			}
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		query := store.SessionListQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: workspace,
+		}
+		for range 2 {
+			rows, err := db.ListSessions(ctx, query)
+			if err != nil || len(rows) != 3 {
+				t.Fatalf("ListSessions returned %d rows, %v", len(rows), err)
+			}
+			for i := range rows {
+				row := &rows[i]
+				if row.ID == "middle" {
+					if row.ACPSessionID != nil || row.Failure != nil {
+						t.Fatalf("unexpected values on middle row: %v, %+v", row.ACPSessionID, row.Failure)
+					}
+					continue
+				}
+				if row.ACPSessionID == nil || *row.ACPSessionID != "acp-"+row.ID ||
+					row.Failure == nil || row.Failure.Summary != "failure-"+row.ID {
+					t.Fatalf("wrong values on %s: %v, %+v", row.ID, row.ACPSessionID, row.Failure)
+				}
+				*row.ACPSessionID = "changed"
+				row.Failure.Summary = "changed"
+			}
+		}
+	})
+
 	t.Run("Should use the covering recent catalog index for workspace and state filters", func(t *testing.T) {
 		t.Parallel()
 
@@ -2262,6 +2307,57 @@ func TestDeleteSessionRemovesDurableCatalogTruth(t *testing.T) {
 func TestPageSessionsStableKeyset(t *testing.T) {
 	t.Parallel()
 
+	// Both recency sorts must cut the same visible population before hydrating payloads.
+	t.Run("Should page tied archive rows past hidden move targets without changing signal totals", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		workspace := registerWorkspaceForGlobalTests(t, db, "mixed-history", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		for _, id := range []string{"archived", "return", "working", "x-prepared", "z-preparing"} {
+			info := sessionInfoForWorkspaceStateIndexTest(id, workspace, globalDBSessionStateStopped, at)
+			info.UpdatedAt = at
+			if id == "working" {
+				info.State = "starting"
+			}
+			if err := db.RegisterSession(ctx, &info); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx, `UPDATE sessions SET archived_at = created_at WHERE id = 'archived';
+ UPDATE sessions SET later_returned_at = created_at WHERE id = 'return';
+ INSERT INTO session_moves(move_id, role, session_id, protocol, phase, phase_entered_at, created_at, updated_at)
+ SELECT 'move-' || id, 'target', id, 'fixture',
+ CASE id WHEN 'x-prepared' THEN 'prepared' WHEN 'z-preparing' THEN 'preparing' ELSE 'active' END,
+ created_at, created_at, updated_at FROM sessions WHERE id IN ('x-prepared','z-preparing','working')`); err != nil {
+			t.Fatal(err)
+		}
+		for _, sortKey := range []string{sessionCatalogSortRecent, sessionListSortActivity} {
+			query := store.SessionCatalogPageQuery{
+				ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+				WorkspaceID: workspace, Archive: store.SessionArchiveInclude, Limit: 2, Sort: sortKey,
+			}
+			for _, want := range [][]string{{"working", "return"}, {"archived"}} {
+				page, err := db.PageSessions(ctx, query)
+				if err != nil {
+					t.Fatal(err)
+				}
+				ids := sessionIDsForWorkspaceStateIndexTest(page.Sessions)
+				if !slices.Equal(ids, want) || page.Total != 3 || page.Working != 1 || page.NeedsYou != 1 {
+					t.Fatalf("%s got %v, counts %d/%d/%d, want %v and 3/1/1", sortKey, ids,
+						page.Total, page.Working, page.NeedsYou, want)
+				}
+				last := page.Sessions[len(page.Sessions)-1]
+				if (last.ArchivedAt != nil) != (last.ID == "archived") {
+					t.Fatalf("%s lost the archive status of %q", sortKey, last.ID)
+				}
+				query.After = &store.SessionCatalogPosition{
+					PrimaryAt: at, SecondaryAt: at, CreatedAt: at, ID: last.ID,
+				}
+			}
+		}
+	})
+
 	t.Run(
 		"Should page navigator bands before recent history and preserve latest-created selection",
 		func(t *testing.T) {
@@ -4479,6 +4575,126 @@ func TestSessionCatalogBoard(t *testing.T) {
 		}
 	})
 
+	// Invariant: a leaf can inherit a predecessor's children, but never a hidden move target.
+	t.Run("Should find inherited children on an otherwise childless page", func(t *testing.T) {
+		t.Parallel()
+		db, _ := sessionWorkFamilyFixture(t)
+		ctx := t.Context()
+		q := store.SessionCatalogRelationsQuery{
+			ReadScope:  store.ReadScope{ProfileID: store.DefaultProfileID},
+			SessionIDs: []string{"family-0013"},
+		}
+		before, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || len(before.Children) != 0 {
+			t.Fatalf("leaf relations = %+v, error = %v", before, err)
+		}
+		if _, err := db.db.ExecContext(ctx, `
+UPDATE sessions SET parent_session_id='family-0000', lineage_kind='continue' WHERE id='family-0013';
+INSERT INTO session_replacements(source_session_id,child_session_id) VALUES ('family-0000','family-0013');
+INSERT INTO session_moves(move_id,role,session_id,protocol,phase,phase_entered_at,created_at,updated_at)
+SELECT 'move','target',id,'test','prepared',created_at,created_at,updated_at FROM sessions WHERE id='family-0002';`); err != nil {
+			t.Fatal(err)
+		}
+		for _, ids := range [][]string{{"family-0013"}, {"family-0006", "family-0013", "family-0013"}} {
+			q.SessionIDs = ids
+			got, err := db.SessionCatalogRelations(ctx, q)
+			if err != nil || len(got.Children) != 1 || got.Children["family-0013"].Done != 1 ||
+				got.Children["family-0013"].Total() != 1 {
+				t.Fatalf("relations for %v = %+v, error = %v", ids, got, err)
+			}
+		}
+	})
+
+	t.Run("Should seek scoped annotated members through unannotated parents", func(t *testing.T) {
+		t.Parallel()
+		db, _ := sessionWorkFamilyFixture(t)
+		ctx := t.Context()
+		if _, err := db.db.ExecContext(ctx, `
+UPDATE sessions SET annotation_namespace='tasks',annotation_key='group',annotation_name=id
+ WHERE id BETWEEN 'family-0000' AND 'family-0007' AND id <> 'family-0001';
+UPDATE sessions SET state='stopped', archived_at=created_at WHERE id='family-0006';
+INSERT INTO forge_pull_requests(workspace_id,repo_key,branch,pr_state)
+ VALUES ('ws-family','example.org/org/repo','topic','open');
+INSERT INTO session_work_links(session_id,workspace_id,repo_key,branch,provenance)
+ SELECT id,workspace_id,'example.org/org/repo','topic','agent' FROM sessions WHERE id IN ('family-0002','family-0003');
+INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updated_at)
+ SELECT 'next',id,'queued','queue','next',created_at,updated_at FROM sessions WHERE id='family-0002';`); err != nil {
+			t.Fatal(err)
+		}
+		const root = "family-0000"
+		q := store.SessionCatalogRelationsQuery{
+			ReadScope:        store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceIDs:     []string{"ws-family"},
+			SessionIDs:       []string{root, "family-0007"},
+			AnnotatedRootIDs: []string{root, root, "family-0007"},
+			ActiveColumns:    map[string]string{"family-0004": store.SessionBoardNeedsYou, "family-0005": ""},
+			RepositoryKeys:   map[string]string{"ws-family": "example.org/org/repo"},
+		}
+		got, err := db.SessionCatalogRelations(ctx, q)
+		want := map[string]store.SessionBoardCounts{
+			root:          {Working: 1, InReview: 1, NeedsYou: 1},
+			"family-0007": {},
+		}
+		if err != nil || !maps.Equal(got.Annotated, want) ||
+			got.Children[root] != (store.SessionBoardCounts{Done: 1, Working: 1}) {
+			t.Fatalf("relations = %+v, error = %v", got, err)
+		}
+		// A parked member is excluded from both the direct and annotated counts.
+		if _, err := db.db.ExecContext(
+			ctx,
+			"UPDATE sessions SET state='stopped', root_session_id='family-0000', spawn_depth=1, lineage_kind='provenance' WHERE id='family-0002'",
+		); err != nil {
+			t.Fatal(err)
+		}
+		stopped, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || stopped.Annotated[root] != (store.SessionBoardCounts{InReview: 2, NeedsYou: 1}) {
+			t.Fatalf("stopped relations = %+v, error = %v", stopped, err)
+		}
+		if _, err := db.ParkSession(
+			ctx,
+			store.SessionLaterPark{WorkspaceID: "ws-family", SessionID: "family-0002"},
+		); err != nil {
+			t.Fatal(err)
+		}
+		parked, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || parked.Annotated[root] != (store.SessionBoardCounts{InReview: 1, NeedsYou: 1}) ||
+			parked.Children[root] != (store.SessionBoardCounts{Done: 1}) {
+			t.Fatalf("parked relations = %+v, error = %v", parked, err)
+		}
+		if ok, err := db.UnparkSession(ctx, "ws-family", "family-0002"); err != nil || !ok {
+			t.Fatalf("unpark = %v, %v", ok, err)
+		}
+		restored, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || !maps.Equal(restored.Annotated, stopped.Annotated) ||
+			!maps.Equal(restored.Children, stopped.Children) {
+			t.Fatalf("restored relations = %+v, error = %v", restored, err)
+		}
+		children, args, err := sessionCatalogRelationsSQL(q, store.FormatTimestamp(time.Now()), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		annotated, annotationArgs, err := annotatedCatalogCountsSQL(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, plan := range []string{
+			explainQueryPlan(t, db.readDB, children, args...),
+			explainQueryPlan(t, db.readDB, annotated, annotationArgs...),
+		} {
+			t.Log(plan)
+			if !strings.Contains(plan, "SEARCH child USING INDEX idx_sessions_parent (parent_session_id=?)") ||
+				!strings.Contains(plan, "SEARCH sessions USING INDEX sqlite_autoindex_sessions_1 (id=?)") ||
+				strings.Contains(plan, "SCAN sessions USING INDEX sqlite_autoindex_sessions_1") {
+				t.Fatalf("expected parent and member seeks, got %s", plan)
+			}
+		}
+		q.WorkspaceIDs = []string{"other"}
+		hidden, err := db.SessionCatalogRelations(ctx, q)
+		if err != nil || len(hidden.Annotated) != 0 || len(hidden.Children) != 0 {
+			t.Fatalf("out-of-scope relations = %+v, error = %v", hidden, err)
+		}
+	})
+
 	t.Run("Should scope direct child rollups and preserve archived parent titles", func(t *testing.T) {
 		t.Parallel()
 		ctx, db := t.Context(), openTestGlobalDB(t)
@@ -4493,8 +4709,9 @@ func TestSessionCatalogBoard(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
+		const workingParent = `working-"one"\branch`
 		for _, id := range []string{
-			"parent", "needs", "working-1", "working-2", "working-3", "archived", "parked", "grandchild", "foreign",
+			"parent", "needs", workingParent, "working-2", "working-3", "archived", "parked", "grandchild", "foreign",
 		} {
 			state := globalDBSessionStateStopped
 			if strings.HasPrefix(id, "working") {
@@ -4510,7 +4727,7 @@ func TestSessionCatalogBoard(t *testing.T) {
 			if id != "parent" {
 				parent := "parent"
 				if id == "grandchild" {
-					parent = "working-1"
+					parent = workingParent
 				}
 				if _, err := db.db.ExecContext(
 					ctx,
@@ -4555,6 +4772,25 @@ func TestSessionCatalogBoard(t *testing.T) {
 		}
 		if relations.ParentTitles["parent"] == "" {
 			t.Fatal("archived parent lost title")
+		}
+		query.ParentIDs = nil
+		query.SessionIDs = []string{"needs", workingParent, workingParent}
+		query.WorkspaceIDs = []string{workspace}
+		scoped, err := db.SessionCatalogRelations(ctx, query)
+		if err != nil || len(scoped.Children) != 1 ||
+			scoped.Children[workingParent] != (store.SessionBoardCounts{Done: 1}) {
+			t.Fatalf("scoped children = %+v, error = %v", scoped.Children, err)
+		}
+		query.ActiveIDs = []string{"grandchild"}
+		active, err := db.SessionCatalogRelations(ctx, query)
+		if err != nil || len(active.Children) != 0 {
+			t.Fatalf("active child counted twice: %+v, error = %v", active.Children, err)
+		}
+		query.ActiveIDs = nil
+		query.WorkspaceIDs = []string{"other"}
+		hidden, err := db.SessionCatalogRelations(ctx, query)
+		if err != nil || len(hidden.Children) != 0 {
+			t.Fatalf("out-of-scope children = %+v, error = %v", hidden.Children, err)
 		}
 		pageQuery := store.SessionCatalogPageQuery{
 			ReadScope:    query.ReadScope,
@@ -4784,14 +5020,20 @@ func TestSessionCatalogBoard(t *testing.T) {
 			session.BadgeHung, session.BadgeWaitingForAuth, session.BadgeWaitingForInput, session.BadgeDone,
 			session.BadgeStopped, session.BadgeFailed, session.BadgeUnknown, session.BadgeNeedsAttention, session.BadgeWaiting} {
 			for _, pr := range []session.PullRequestState{"", session.PullRequestOpen, session.PullRequestClosed, session.PullRequestMerged} {
-				var got string
-				expression := sessionCatalogBoardColumnSQL("badge", "pr_state")
-				if err := db.db.QueryRowContext(t.Context(), "SELECT "+expression+" FROM (SELECT ? AS badge, ? AS pr_state)", string(badge), string(pr)).
-					Scan(&got); err != nil {
-					t.Fatal(err)
-				}
-				if want := session.BoardColumnFor(badge, pr); got != string(want) {
-					t.Fatalf("%s/%s: SQL %s, Go %s", badge, pr, got, want)
+				for _, linked := range []bool{false, true} {
+					for _, pending := range []bool{false, true} {
+						var got string
+						const statement = "SELECT " + sessionCatalogBoardColumnExpression +
+							" FROM (SELECT ? AS board_badge, ? AS board_pr_state, ? AS board_link_open, ? AS board_pending_input)"
+						if err := db.db.QueryRowContext(t.Context(), statement, string(badge), string(pr), linked, pending).
+							Scan(&got); err != nil {
+							t.Fatal(err)
+						}
+						want := session.BoardColumnWithLinkedWork(badge, pr, linked, pending)
+						if got != string(want) {
+							t.Fatalf("%s/%s linked=%t pending=%t: SQL %s, Go %s", badge, pr, linked, pending, got, want)
+						}
+					}
 				}
 			}
 		}
@@ -4893,6 +5135,40 @@ func TestSessionCatalogBoard(t *testing.T) {
 				t.Fatalf("unknown repository facets=%+v error=%v", facets.Facets, err)
 			}
 			query.Columns = []string{store.SessionBoardInReview}
+		}
+	})
+
+	t.Run("Should preserve facets when pending input has no repository facts", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := t.Context()
+		workspace := registerWorkspaceForGlobalTests(t, db, "queue-board", filepath.Join(t.TempDir(), "workspace"))
+		at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		info := sessionInfoForWorkspaceStateIndexTest("queue-board-session", workspace, globalDBSessionStateActive, at)
+		if err := db.RegisterSession(ctx, &info); err != nil {
+			t.Fatal(err)
+		}
+		query := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+			WorkspaceID: workspace, Limit: 10, Sort: "recent",
+		}
+		before, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(
+			ctx,
+			`INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updated_at)
+   VALUES ('pending-board','queue-board-session','queued','queue','Continue','2026-11-01T12:00:00Z','2026-11-01T12:00:00Z')`,
+		); err != nil {
+			t.Fatal(err)
+		}
+		after, err := db.SessionCatalogFacets(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before.Facets.Board.Done != 1 || !reflect.DeepEqual(before, after) {
+			t.Fatalf("facets changed: before=%+v after=%+v", before, after)
 		}
 	})
 }
@@ -5420,19 +5696,24 @@ func TestSessionCatalogSummaries(t *testing.T) {
 		if err != nil || len(rows) != 21 {
 			t.Fatalf("status rows=%d, %v", len(rows), err)
 		}
-		byID := make(map[string]*store.SessionInfo, len(rows))
-		for i := range rows {
-			byID[rows[i].ID] = &rows[i]
+		if rows[foreign.ID] == nil || rows[foreign.ID].ProfileID != foreignProfile ||
+			rows[foreign.ID].WorkspaceID != workspace {
+			t.Fatalf("foreign owner = %+v", rows[foreign.ID])
 		}
-		if byID["summary-14"].Attention.PendingPermissionCount != 1 ||
-			byID["summary-15"].Attention.PendingClarifyCount != 1 ||
-			byID["summary-17"].Attention.EndedEarlyTurnID != "early" ||
-			byID["summary-19"].Attention.LastSettledRevision != 1 {
+		if rows["summary-14"].Attention.PendingPermissionCount != 1 ||
+			rows["summary-15"].Attention.PendingClarifyCount != 1 ||
+			rows["summary-17"].Attention.EndedEarlyTurnID != "early" ||
+			rows["summary-19"].Attention.LastSettledRevision != 1 {
 			t.Fatalf("narrow attention rows=%+v", rows)
 		}
 		scoped, err := db.SessionStatusRows(ctx, store.ReadScope{ProfileID: store.DefaultProfileID})
-		if err != nil || len(scoped) != 20 {
-			t.Fatalf("scoped rows=%d, %v", len(scoped), err)
+		if err != nil || len(scoped) != 20 || scoped[foreign.ID] != nil {
+			t.Fatalf("scoped rows=%d, foreign owner=%+v, %v", len(scoped), scoped[foreign.ID], err)
+		}
+		rows["summary-14"].Attention.PendingPermissionCount = 0
+		if row := scoped["summary-14"]; row == nil || row.Attention.PendingPermissionCount != 1 ||
+			row.WorkspaceID != workspace || row.ProfileID != store.DefaultProfileID {
+			t.Fatalf("scoped status changed across reads: %+v", row)
 		}
 		failures, err := db.SessionFailureSummary(ctx, store.ReadScope{ProfileID: store.DefaultProfileID})
 		if err != nil {

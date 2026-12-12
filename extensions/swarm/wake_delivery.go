@@ -33,6 +33,10 @@ func deliverWake(ctx context.Context, c call, id int64, from string) error {
 	if err != nil || w.state != from {
 		return err
 	}
+	// Resuming a swarm authorizes delivery. The resumer did not write the pending notice.
+	if from == wakeHeld {
+		w.origin = extensionWakeOrigin
+	}
 	for {
 		claimed, err := claimWake(ctx, c.db, &w)
 		if err != nil || !claimed {
@@ -72,6 +76,7 @@ func sendWake(ctx context.Context, c call, w wake) (wakeSettlement, error) {
 	params := contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: w.sessionID, MessageID: w.key, IdempotencyKey: w.key,
 		InvocationID: c.invocation, Wait: waitForAdmission, WhenBusy: whenBusyQueue,
+		ExtensionNotice: w.origin == extensionWakeOrigin && c.invocation != "",
 		Message: fmt.Sprintf("[swarm %s] New messages from #%d (from: %s). Read them with ext__swarm__read.",
 			w.swarmID, w.firstUnread, w.author),
 	}

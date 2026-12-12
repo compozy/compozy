@@ -91,6 +91,9 @@ const (
 	ReasonApprovalSelfDenied ReasonCode = "approval_self_denied"
 	// ReasonSelfTargetDenied reports an attempted action against the caller session.
 	ReasonSelfTargetDenied ReasonCode = "self_target_denied"
+	// ReasonSessionRequired reports a tool call that needs a caller session and the
+	// scope carries none.
+	ReasonSessionRequired ReasonCode = "session_required"
 	// ReasonSessionDenied reports session lineage denial.
 	ReasonSessionDenied ReasonCode = "session_denied"
 	// ReasonGoalNotActive reports that no visible or reportable Goal exists for the caller session.
@@ -288,6 +291,7 @@ var validReasonCodes = map[ReasonCode]struct{}{
 	ReasonApprovalTokenReplayed:          {},
 	ReasonApprovalSelfDenied:             {},
 	ReasonSelfTargetDenied:               {},
+	ReasonSessionRequired:                {},
 	ReasonSessionDenied:                  {},
 	ReasonGoalNotActive:                  {},
 	ReasonGoalReportConflict:             {},

@@ -26,6 +26,7 @@ func (o sessionOverlay) Apply(dst *SessionConfig) {
 	o.Derive.Apply(&dst.Derive)
 	o.Surface.Apply(&dst.Surface)
 	o.Move.apply(&dst.Move)
+	o.Voice.Apply(&dst.Voice)
 }
 
 func (o sessionLimitsOverlay) Apply(dst *SessionLimitsConfig) {

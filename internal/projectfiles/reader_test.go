@@ -683,6 +683,11 @@ func TestReader(t *testing.T) {
 		if !reflect.DeepEqual(GitStatus("untracked"), entries["new.txt"].GitStatus) {
 			t.Fatalf("got %v, want %v", entries["new.txt"].GitStatus, GitStatus("untracked"))
 		}
+		visible, err := r.List(t.Context(), sub, "", ListOptions{})
+		if err != nil || len(visible.Entries) != len(got.Entries)-1 ||
+			slices.ContainsFunc(visible.Entries, func(e Entry) bool { return e.Name == "ignored" }) {
+			t.Fatalf("visible entries=%+v err=%v", visible.Entries, err)
+		}
 		if !(entries["ignored"].Ignored) {
 			t.Fatal("expected true: entries['ignored'].Ignored")
 		}
@@ -758,6 +763,75 @@ func gitReader(t *testing.T, root Root, args ...string) {
 
 func TestFileSearch(t *testing.T) {
 	t.Parallel()
+	t.Run("Should replenish stale fuzzy matches in path order with UTF-8 byte ranges", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		search := NewSearch(nil)
+		var entries []workspacefiles.Entry
+		for _, name := range []string{"É-x3", "É-x1", "É-x0", "É-x2"} {
+			if name == "É-x1" {
+				if err := os.Mkdir(filepath.Join(root.AbsPath, name), 0700); err != nil {
+					t.Fatal(err)
+				}
+				entries = append(entries, workspacefiles.Entry{Path: name + "/", Kind: workspacefiles.KindFolder})
+				continue
+			}
+			entries = append(entries, workspacefiles.Entry{Path: name, Kind: workspacefiles.KindFile})
+			if name != "É-x0" {
+				writeReaderFile(t, root, name, "")
+			}
+		}
+		search.index = searchPathsFixture{entries: entries}
+		got, err := search.Find(t.Context(), root, "ex", 2)
+		if err != nil || got.IndexedFiles != 3 || len(got.Results) != 2 ||
+			got.Results[0].Kind != EntryKindDirectory || got.Results[1].Kind != EntryKindFile {
+			t.Fatalf("find=%+v err=%v", got, err)
+		}
+		for i, name := range []string{"É-x1", "É-x2"} {
+			match := got.Results[i]
+			if match.Path != name || !slices.Equal(match.MatchRanges, [][2]int{{0, 2}, {3, 4}}) {
+				t.Fatalf("match %d = %+v", i, match)
+			}
+		}
+	})
+	t.Run("Should rank matches beyond fifty stale paths without mutating the index", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		entries := make([]workspacefiles.Entry, 1024)
+		for i := range entries {
+			name := fmt.Sprintf("item%04d.go", i)
+			entries[len(entries)-1-i] = workspacefiles.Entry{Path: name, Kind: workspacefiles.KindFile}
+			if i >= len(entries)-3 {
+				writeReaderFile(t, root, name, "")
+			}
+		}
+		original := slices.Clone(entries)
+		search := NewSearch(nil)
+		search.index = searchPathsFixture{entries: entries}
+		got, err := search.Find(t.Context(), root, "item", 2)
+		if err != nil || got.IndexedFiles != len(entries) || len(got.Results) != 2 ||
+			got.Results[0].Path != "item1021.go" || got.Results[1].Path != "item1022.go" {
+			t.Fatalf("find = %+v, error = %v", got, err)
+		}
+		if !slices.Equal(entries, original) {
+			t.Fatal("find reordered the shared index")
+		}
+	})
+	t.Run("Should honor cancellation when fuzzy paths are already available", func(t *testing.T) {
+		t.Parallel()
+		root := readerRoot(t)
+		writeReaderFile(t, root, "item.go", "")
+		search := NewSearch(nil)
+		search.index = searchPathsFixture{
+			entries: []workspacefiles.Entry{{Path: "item.go", Kind: workspacefiles.KindFile}},
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		got, err := search.Find(ctx, root, "item", 1)
+		if !errors.Is(err, context.Canceled) || len(got.Results) != 0 {
+			t.Fatalf("canceled find = %+v, error = %v", got, err)
+		}
+	})
 	t.Run("Should rank fuzzy paths and refresh an isolated index", func(t *testing.T) {
 		t.Parallel()
 		root := readerRoot(t)

@@ -117,7 +117,7 @@ function RosterRowStop({ pending, onStop }: { pending: boolean; onStop: () => vo
       className={cn(
         "text-muted-foreground",
         !pending &&
-          "hidden group-hover/roster-row:inline-flex group-has-focus-visible/roster-row:inline-flex"
+          "hidden pointer-coarse:inline-flex group-hover/roster-row:inline-flex group-has-focus-visible/roster-row:inline-flex"
       )}
     >
       {pending ? <StateGlyph size="sm" state="running" /> : <Square aria-hidden="true" />}
@@ -188,7 +188,7 @@ function RosterRow({ subagent, onOpen, onStop, stale }: RosterRowProps) {
             className={cn(
               "size-3.5 shrink-0 text-subtle",
               stoppable &&
-                "group-hover/roster-row:hidden group-has-focus-visible/roster-row:hidden",
+                "pointer-coarse:hidden group-hover/roster-row:hidden group-has-focus-visible/roster-row:hidden",
               pending && "hidden"
             )}
           />

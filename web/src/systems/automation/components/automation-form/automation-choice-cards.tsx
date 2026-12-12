@@ -29,7 +29,11 @@ export function AutomationChoiceCards<T extends string>({
   testIdPrefix,
 }: AutomationChoiceCardsProps<T>) {
   return (
-    <div aria-label={label} className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup">
+    <div
+      aria-label={label}
+      className="grid grid-cols-1 gap-2 @xl/automation:grid-cols-3"
+      role="radiogroup"
+    >
       {choices.map(choice => {
         const locked = choice.lockedReason !== undefined;
         return (
@@ -61,7 +65,7 @@ export function AutomationChoiceCards<T extends string>({
 /** `🔒 Locked` / `🔒 Only events and links can reach an always-on agent`. */
 export function AutomationLockLine({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-faint">
+    <span className="inline-flex items-center gap-1.5 text-subtle">
       <Lock aria-hidden="true" className="size-3 shrink-0" />
       {children}
     </span>

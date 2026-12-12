@@ -19,7 +19,6 @@ import {
   buildTogetherComputerMap,
   buildTogetherProfileGroups,
   buildTogetherProjectGroups,
-  mergeTogetherFlatRows,
 } from "../../lib/session-list-together";
 import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
@@ -157,6 +156,7 @@ export function SessionListTogetherFlatBody({
   const {
     answeredSources,
     entries,
+    rows: merged,
     initialLoading,
     loadingMore,
     nextToLoad,
@@ -164,7 +164,6 @@ export function SessionListTogetherFlatBody({
     failed,
   } = useSessionListTogetherFlatPages({ sources, scope, view });
 
-  const merged = mergeTogetherFlatRows(entries, view.sort);
   const mergedSessions = merged.map(row => row.session);
   const writable = new Set(sources.flatMap(source => (source.canOperate ? [source.key] : [])));
   const selectable = merged.flatMap(row => (writable.has(row.computerId) ? [row.session] : []));

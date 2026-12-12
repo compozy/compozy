@@ -360,6 +360,12 @@ func TestToolConfigPathPolicy(t *testing.T) {
 			denial: ConfigPathTrustForbidden,
 		},
 		{
+			// The dictation endpoint receives the operator's microphone audio.
+			name:   "Should reject voice dictation endpoint trust root",
+			path:   "session.voice.endpoint",
+			denial: ConfigPathTrustForbidden,
+		},
+		{
 			// Telemetry settings decide what leaves the machine and where, so every OTLP key stays operator-only.
 			name:   "Should reject OTLP export switch trust root",
 			path:   "observability.otel.enabled",

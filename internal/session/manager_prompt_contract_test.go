@@ -4491,6 +4491,119 @@ func TestRequestCompaction(t *testing.T) {
 	})
 }
 
+// Hide RecordPersisted and interleave a second commit with the same turn, type
+// and timestamp before the caller can read back the first commit.
+type interleavedTaskRecorder struct{ EventRecorder }
+
+func (r interleavedTaskRecorder) Record(ctx context.Context, event store.SessionEvent) error {
+	if err := r.EventRecorder.Record(ctx, event); err != nil {
+		return err
+	}
+	switch event.Type {
+	case acp.EventTypeNativeTask, acp.EventTypeThought, acp.EventTypeToolCall, acp.EventTypeToolResult:
+		event.ID = "other-" + event.ID
+	default:
+		return nil
+	}
+	return r.EventRecorder.Record(ctx, event)
+}
+
+func requireNestedProgressAfterResume(
+	t *testing.T, m *Manager, parent *Session, s *subagentService, row *store.SessionSubagent, batch bool,
+) {
+	t.Helper()
+	// Model an open coalescing window at the resume boundary. The service
+	// replaces this pending update synchronously, without starting a timer.
+	s.mu.Lock()
+	s.progress[row.ID] = &subagentProgress{sequence: row.NativeResumeSeq}
+	s.mu.Unlock()
+	ctx := t.Context()
+	const update = "Inspecting results"
+	var progress acp.AgentEvent
+	var err error
+	if batch {
+		progress = acp.AgentEvent{Type: acp.EventTypeThought, TurnID: row.ParentTurnID, Text: update}.
+			WithProviderToolMetadata(row.ProviderToolCallID, "", "")
+		err = m.recordPromptEventBatch(ctx, parent, []acp.AgentEvent{progress})
+	} else {
+		progress = acp.AgentEvent{
+			Type: acp.EventTypeToolCall, TurnID: row.ParentTurnID, ToolCallID: "child", Title: update,
+		}.WithProviderToolMetadata(row.ProviderToolCallID, "Read", "pending")
+		err = m.recordEvent(ctx, parent, progress)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := parent.recorderHandle().QueryEventMetadata(ctx, store.EventQuery{
+		Type: progress.Type, AfterSequence: row.NativeResumeSeq,
+	})
+	if err != nil || len(rows) != 2 || rows[1].ID != "other-"+rows[0].ID {
+		t.Fatalf("post-resume events = %+v, %v", rows, err)
+	}
+	s.mu.Lock()
+	got := *s.progress[row.ID]
+	s.mu.Unlock()
+	if got.sequence != rows[0].Sequence || got.sequence <= row.NativeResumeSeq || got.text != update {
+		t.Fatalf("pending progress = %+v, want %s at sequence %d", got, progress.Type, rows[0].Sequence)
+	}
+}
+
+func requireNativeFailureAfterResume(
+	t *testing.T, h *deriveHarness, parent *Session, row *store.SessionSubagent, tool string, batch bool,
+) {
+	t.Helper()
+	ctx := t.Context()
+	live, cancel, err := h.manager.subscribePersistedSessionEvents(ctx, parent.ID, row.NativeResumeSeq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	const failure = "provider execution failed"
+	call := acp.AgentEvent{
+		Type: acp.EventTypeToolCall, TurnID: row.ParentTurnID, ToolCallID: row.ProviderToolCallID,
+		Timestamp: row.UpdatedAt.Add(time.Second),
+	}
+	result := call
+	result.Type = acp.EventTypeToolResult
+	result.Timestamp = call.Timestamp.Add(time.Second)
+	events := []acp.AgentEvent{
+		call.WithProviderToolMetadata("", tool, "pending").WithEventID("native-call"),
+		result.WithProviderToolMetadata("", tool, "failed").WithToolDetail(tool, nil, true, failure).
+			WithEventID("native-failure"),
+	}
+	if batch {
+		if err := h.manager.recordPromptEventBatch(ctx, parent, events); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		for _, event := range events {
+			if err := h.manager.recordEvent(ctx, parent, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	failed, err := h.db.GetSubagent(ctx, row.WorkspaceID, row.ID)
+	if err != nil || failed.Status != store.SubagentStatusFailed || failed.Error == nil || *failed.Error != failure ||
+		failed.NativeResumeSeq != row.NativeResumeSeq {
+		t.Fatalf("after native failure = %+v, %v", failed, err)
+	}
+	for _, event := range events {
+		id := event.EventIDValue()
+		rows, err := parent.recorderHandle().QueryEventMetadata(ctx, store.EventQuery{ID: id, Limit: 1})
+		if err != nil || len(rows) != 1 || rows[0].Sequence <= row.NativeResumeSeq {
+			t.Fatalf("committed %s = %+v, %v", id, rows, err)
+		}
+		select {
+		case got := <-live:
+			if got.ID != id || got.Sequence != rows[0].Sequence {
+				t.Fatalf("live %s = %s at %d, want sequence %d", id, got.ID, got.Sequence, rows[0].Sequence)
+			}
+		default:
+			t.Fatalf("missing live %s after resume", id)
+		}
+	}
+}
+
 // nativeOrderRecorder records the subagent transitions the prompt path drives, in order.
 type nativeOrderRecorder struct {
 	SubagentService
@@ -4546,6 +4659,135 @@ func (r *nativeOrderRecorder) Summaries(context.Context, []string) (map[string]s
 // stream (issue #766), and the next turn stays excluded until settlement returns; owner: Manager prompt persistence.
 func TestNativeSubagentPersistenceOrder(t *testing.T) {
 	t.Parallel()
+	// The resume fence belongs to the committed task observation, even when
+	// the recorder exposes only Record and another write overtakes publication.
+	for _, tc := range []struct {
+		tool  string
+		batch bool
+	}{{tool: "Agent"}, {tool: "Task", batch: true}} {
+		t.Run("Should resume and fail "+tc.tool+" at the committed sequences via Record fallback", func(t *testing.T) {
+			t.Parallel()
+			h := newDeriveHarness(t)
+			parent := createSession(t, h.harness)
+			t.Cleanup(func() { reportSessionStop(t, h.harness, parent.ID) })
+			s, _, _ := newSubagentTestService(t)
+			s.store, s.runtime, s.now = h.db, managerSubagentRuntime{m: h.manager}, h.manager.now
+			h.manager.SetSubagentService(s)
+			ctx := t.Context()
+			at := s.now().UTC()
+			launch := acp.AgentEvent{Type: acp.EventTypeToolCall, TurnID: "turn", ToolCallID: "call", Timestamp: at}.
+				WithProviderToolMetadata("", tc.tool, "pending").
+				WithTool(tc.tool, json.RawMessage(`{"run_in_background":true}`), false)
+			task := func(status string, offset time.Duration) acp.AgentEvent {
+				return acp.AgentEvent{
+					Type: acp.EventTypeNativeTask, TurnID: "turn", ToolCallID: "call", Timestamp: at.Add(offset),
+				}.WithNativeTask(&acp.NativeTaskObservation{
+					Kind: acp.NativeTaskKindState, TaskID: "agent", ToolCallID: "call", Status: status,
+				})
+			}
+			for _, event := range []acp.AgentEvent{launch, task(acp.NativeTaskStatusCompleted, time.Second)} {
+				if err := h.manager.recordEvent(ctx, parent, event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			id := subagentID(parent.ID, "call")
+			row, err := h.db.GetSubagent(ctx, h.workspaceID, id)
+			if err != nil || row.Status != store.SubagentStatusCompleted {
+				t.Fatalf("before resume = %+v, %v", row, err)
+			}
+			recorder := parent.recorderHandle()
+			parent.setRecorder(interleavedTaskRecorder{recorder})
+			resume := task(acp.NativeTaskStatusRunning, 2*time.Second)
+			if tc.batch {
+				resume = resume.WithEventID("identified-resume")
+				err = h.manager.recordPromptEventBatch(ctx, parent, []acp.AgentEvent{
+					{Type: acp.EventTypeAgentMessage, TurnID: "turn", Text: "Continuing"},
+					resume,
+				})
+			} else {
+				err = h.manager.recordEvent(ctx, parent, resume)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := recorder.QueryEventMetadata(ctx, store.EventQuery{Type: acp.EventTypeNativeTask})
+			if err != nil || len(rows) != 3 || rows[1].Sequence <= 0 || rows[2].ID != "other-"+rows[1].ID ||
+				rows[2].Sequence <= rows[1].Sequence || tc.batch && rows[1].ID != resume.EventIDValue() {
+				t.Fatalf("committed tasks = %+v, %v", rows, err)
+			}
+			row, err = h.db.GetSubagent(ctx, h.workspaceID, id)
+			if err != nil || row.Status != store.SubagentStatusRunning || row.NativeResumeSeq != rows[1].Sequence {
+				t.Fatalf("resumed row = %+v, %v, want running at sequence %d", row, err, rows[1].Sequence)
+			}
+			requireNestedProgressAfterResume(t, h.manager, parent, s, &row, tc.batch)
+			requireNativeFailureAfterResume(t, h, parent, &row, tc.tool, tc.batch)
+		})
+	}
+	t.Run("Should reject unverified task sequences without querying unrelated events", func(t *testing.T) {
+		t.Parallel()
+		failure := errors.New("metadata unavailable")
+		event := store.SessionEvent{ID: "resume", Type: acp.EventTypeNativeTask, TurnID: "turn"}
+		other := event
+		other.ID, other.Sequence = "another-event", 9
+		recorder := &queryRecorderStub{events: []store.SessionEvent{other}, metadataErrs: []error{failure}}
+		ctx := t.Context()
+		for _, unrelated := range []acp.AgentEvent{
+			acp.AgentEvent{Type: acp.EventTypeAgentMessage}.WithProviderToolMetadata("call", "", ""),
+			{Type: acp.EventTypeThought, Text: `{"parent_tool_call_id":"call"}`},
+			acp.AgentEvent{Type: acp.EventTypeToolCall}.
+				WithTool("Read", json.RawMessage(`{"parent_tool_call_id":"call"}`), false),
+			acp.AgentEvent{Type: acp.EventTypeToolResult, ToolCallID: "read", Title: "Agent"}.
+				WithProviderToolMetadata("call", "Read", "failed").WithTool("Task", nil, true),
+			acp.AgentEvent{Type: acp.EventTypeToolResult}.WithProviderToolMetadata("", "Agent", "failed"),
+		} {
+			payload, err := marshalAgentEvent(unrelated)
+			if err != nil {
+				t.Fatal(err)
+			}
+			candidate := store.SessionEvent{Type: unrelated.Type, Content: payload}
+			if _, err := recordPersistedSessionEvent(
+				ctx,
+				recorder,
+				candidate,
+			); err != nil ||
+				len(recorder.metadataCalls) != 0 {
+				t.Fatalf("%s metadata lookups = %+v, %v", unrelated.Type, recorder.metadataCalls, err)
+			}
+		}
+		if _, err := readCommittedNativeEvent(ctx, recorder, event); !errors.Is(err, failure) {
+			t.Fatalf("readback error = %v, want %v", err, failure)
+		}
+		for _, tc := range []struct {
+			name   string
+			events []store.SessionEvent
+		}{
+			{"Should reject a different event ID", []store.SessionEvent{other}},
+			{"Should reject a zero sequence", []store.SessionEvent{event}},
+			{"Should reject missing metadata", nil},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				r := &queryRecorderStub{events: tc.events}
+				row, err := readCommittedNativeEvent(t.Context(), r, event)
+				if err == nil || !strings.Contains(err.Error(), "missing or invalid committed native event metadata") ||
+					row.Sequence != 0 {
+					t.Fatalf("invalid metadata %+v returned %+v, %v", tc.events, row, err)
+				}
+				got, err := recordPersistedSessionEvent(t.Context(), r, event)
+				if err != nil || got.ID != event.ID || got.Sequence != 0 {
+					t.Fatalf("committed event = %+v, error = %v", got, err)
+				}
+			})
+		}
+		recorder.metadataErrs = []error{failure}
+		rows, err := recordPersistedSessionEventBatch(ctx, recorder, []store.SessionEvent{
+			{ID: "first", Type: acp.EventTypeAgentMessage}, event, {ID: "last", Type: acp.EventTypeAgentMessage},
+		})
+		if err != nil || len(rows) != 3 || rows[0].ID != "first" || rows[1].ID != event.ID || rows[1].Sequence != 0 ||
+			rows[2].ID != "last" {
+			t.Fatalf("committed batch = %+v, error = %v", rows, err)
+		}
+	})
 	// Invariant: only committed late summaries enrich retired rows, immediately or through durable replay.
 	for _, boundary := range []string{"live", "projection-failure", "stopped"} {
 		t.Run(

@@ -62,7 +62,12 @@ export function PaletteFormView({
   };
 
   return (
-    <form ref={formRef} className="space-y-4 p-4" data-testid="palette-form-view" onSubmit={submit}>
+    <form
+      ref={formRef}
+      className="space-y-3 px-3 py-1 wrap-anywhere"
+      data-testid="palette-form-view"
+      onSubmit={submit}
+    >
       {form.fields.map(field => {
         const error = errors[field.id] ?? field.error;
         return (
@@ -103,7 +108,11 @@ export function PaletteFormView({
           {submitError}
         </p>
       ) : null}
-      <Button disabled={submitting} type="submit">
+      <Button
+        className="h-auto min-h-control-compact max-w-full py-1.5 whitespace-normal wrap-anywhere"
+        disabled={submitting}
+        type="submit"
+      >
         {submitting ? "Submitting…" : (form.submit?.title ?? "Submit")}
       </Button>
     </form>

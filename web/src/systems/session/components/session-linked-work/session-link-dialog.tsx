@@ -82,7 +82,7 @@ function Candidate({
         />
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-small-body font-medium text-fg">
+        <span className="line-clamp-2 wrap-anywhere text-small-body font-medium whitespace-normal text-fg">
           {candidate.title || candidate.branch}
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-eyebrow text-subtle">
@@ -94,12 +94,14 @@ function Candidate({
               <span aria-hidden="true" className="text-faint">
                 ·
               </span>
-              <span className="truncate">{candidate.branch}</span>
+              <span className="min-w-0 truncate" title={candidate.branch}>
+                {candidate.branch}
+              </span>
             </>
           ) : null}
         </span>
       </span>
-      <span className="shrink-0 font-mono text-mono-id tracking-mono-id text-faint tabular-nums">
+      <span className="shrink-0 font-mono text-mono-id tracking-mono-id text-subtle tabular-nums">
         {linked || !number ? null : `#${number}`}
       </span>
       {linked ? <span className="shrink-0 text-eyebrow text-subtle">Already linked</span> : null}

@@ -39,6 +39,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SendPromptResultPayload", []string{"side"}},
 	{"#/components/schemas/SessionDeriveErrorPayload", []string{"child_session_id"}},
 	{"#/components/schemas/SessionCatalogEventPayload", []string{"name", "side_session_id"}},
+	// Structured wake classification is optional on durable inputs and their events.
+	{"#/components/schemas/SessionInputPayload", []string{"synthetic_kind"}},
+	{"#/components/schemas/SessionEventPayload", []string{"synthetic_kind"}},
 	// Held diagnostics are optional additions to these three exact contracts.
 	{"#/components/schemas/SendPromptResultPayload", []string{"held_reason", "held_instance_id"}},
 	{"#/components/schemas/SessionInputPayload", []string{"held_reason", "held_instance_id"}},
@@ -87,6 +90,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/components/schemas/SessionDerivationPayload", []string{"replace_source"}},
 	{"#/components/schemas/SessionPayload", []string{"replaced_by_session_id", "supports_source_replacement"}},
 	{"#/components/schemas/WorkspaceDetailPayload", []string{"profile_providers", "profile_providers_unavailable"}},
+	// General settings gain the optional session voice dictation block; omitted keeps the current value.
+	{"#/paths/~1api~1settings~1general", []string{"voice"}},
+	{"#/components/schemas/SettingsGeneralConfigPayload", []string{"voice"}},
 	// Session catalog stream notifications carry the permission request they announce.
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.
@@ -125,6 +131,8 @@ func addAlwaysOnHardeningSchemas(t *testing.T, baseline map[string]any) {
 		components:    components,
 		seen:          map[string]bool{},
 	}
+	// Align both session streams and the catalog before pairing alternatives by index.
+	addSubagentRemovedStreamEvent(t, baseline, current)
 	addMCPAuthGrantRejectedStreamSchema(t, baseline, walker)
 	walker.copy(baseline["paths"], current["paths"], "#/paths")
 	walker.copy(baseline["components"].(map[string]any)["schemas"], components, "#/components/schemas")

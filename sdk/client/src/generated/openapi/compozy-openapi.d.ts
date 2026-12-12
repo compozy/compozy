@@ -4352,7 +4352,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the full retained operator-message trail with reply previews for a Global session */
+    /** Get the full retained sent-message trail with reply previews for a Global session */
     get: operations["getGlobalSessionTranscriptOutline"];
     put?: never;
     post?: never;
@@ -5551,6 +5551,76 @@ export interface paths {
     get: operations["getVaultSecretMetadata"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report whether composer dictation is configured */
+    get: operations["getVoiceStatus"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice/local-model": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report the on-device dictation model download */
+    get: operations["getVoiceLocalModel"];
+    put?: never;
+    /** Start downloading the on-device dictation model, verified against pinned digests */
+    post: operations["downloadVoiceLocalModel"];
+    /** Stop the download and delete the on-device dictation model */
+    delete: operations["removeVoiceLocalModel"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice/local-model/files/{file}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Serve one verified file of the on-device dictation model */
+    get: operations["readVoiceLocalModelFile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice/transcriptions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Transcribe one recording through the configured speech-to-text endpoint */
+    post: operations["transcribeVoice"];
     delete?: never;
     options?: never;
     head?: never;
@@ -8021,7 +8091,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the full retained operator-message trail with reply previews */
+    /** Get the full retained sent-message trail with reply previews */
     get: operations["getSessionTranscriptOutline"];
     put?: never;
     post?: never;
@@ -15997,11 +16067,19 @@ export interface components {
     OutlineEntry: {
       /** Format: date-time */
       at: string;
+      origin?: components["schemas"]["OutlineOrigin"] | null;
       preview: string;
       reply_preview: string;
       /** Format: int64 */
       sequence: number;
       turn_id: string;
+    };
+    OutlineOrigin: {
+      agent_name?: string;
+      kind: string;
+      provenance?: string;
+      session_id?: string;
+      title_at_send?: string;
     };
     OutlineResult: {
       entries: components["schemas"]["OutlineEntry"][];
@@ -16826,6 +16904,20 @@ export interface components {
           kind: "component";
           provenance: string;
           title_at_send?: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "extension";
+          provenance: string;
+        }
+      | {
+          hop: number;
+          /** @enum {string} */
+          kind: "operator";
+          /** @enum {string} */
+          session_id: "";
+          /** @enum {string} */
+          workspace_id: "";
         };
     PromptRuntimeSelectionPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
@@ -17269,6 +17361,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -18714,6 +18807,7 @@ export interface components {
         | "hook_stopped"
         | "shutdown"
         | "session_move";
+      synthetic_kind?: string;
       task_id?: string;
       /** Format: date-time */
       timestamp: string;
@@ -18954,6 +19048,7 @@ export interface components {
         | "pending_boundary"
         | "after_turn"
         | "interrupt_fallback";
+      synthetic_kind?: string;
       target_turn_id?: string;
       text: string;
     };
@@ -19959,6 +20054,7 @@ export interface components {
       session_timeout: string;
       terminal: components["schemas"]["SettingsTerminalPayload"];
       timezone?: string | null;
+      voice?: components["schemas"]["SettingsVoicePayload"] | null;
     };
     SettingsGeneralResponse: {
       actions: components["schemas"]["SettingsGeneralActionsPayload"];
@@ -21197,6 +21293,14 @@ export interface components {
         | "failed"
         | "canceled";
     };
+    SettingsVoicePayload: {
+      endpoint: string;
+      language: string;
+      /** Format: int64 */
+      max_bytes: number;
+      model: string;
+      timeout: string;
+    };
     /**
      * @deprecated
      * @description Deprecated: accepted and ignored; remove before v0.8.0.
@@ -21720,6 +21824,9 @@ export interface components {
       error: string | null;
       hint?: string;
       isolation: string;
+      labels?: {
+        [key: string]: string;
+      };
       origin: string;
       parent_session_id: string;
       parent_turn_id: string;
@@ -22395,6 +22502,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22583,6 +22691,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22804,6 +22913,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22931,6 +23041,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -23073,6 +23184,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -23492,6 +23604,23 @@ export interface components {
       panel?: components["schemas"]["Panel"];
       sections?: components["schemas"]["Section"][];
       view: string;
+    };
+    VoiceLocalModelResponse: {
+      /** Format: int64 */
+      downloaded_bytes: number;
+      error?: string;
+      state: string;
+      /** Format: int64 */
+      total_bytes: number;
+    };
+    VoiceStatusResponse: {
+      enabled: boolean;
+      language?: string;
+      /** Format: int64 */
+      max_bytes: number;
+    };
+    VoiceTranscriptionResponse: {
+      text: string;
     };
     WebhookDeliveryPayload: {
       matched: number;
@@ -54758,6 +54887,245 @@ export interface operations {
       };
     };
   };
+  getVoiceStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Dictation availability */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceStatusResponse"];
+        };
+      };
+    };
+  };
+  getVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Download state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  downloadVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Download running or already complete */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  removeVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Model removed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readVoiceLocalModelFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Manifest file name; its slashes are path segments */
+        file: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description File bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Not a model file */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Model not downloaded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  transcribeVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Multipart upload with one required binary file field */
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** Format: binary */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Recognized text */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceTranscriptionResponse"];
+        };
+      };
+      /** @description Invalid or empty recording upload */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Recording exceeds session.voice.max_bytes */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Speech-to-text endpoint failed */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Dictation is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Speech-to-text endpoint timed out */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   deliverGlobalWebhook: {
     parameters: {
       query?: {
@@ -65889,6 +66257,8 @@ export interface operations {
   clearSessionInputs: {
     parameters: {
       query?: {
+        /** @description JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear. */
+        expected_queued_ids?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -65912,6 +66282,15 @@ export interface operations {
           "application/json": components["schemas"]["SessionInputClearResponse"];
         };
       };
+      /** @description Invalid queued IDs */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Forbidden */
       403: {
         headers: {
@@ -65923,6 +66302,15 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Queued IDs changed since confirmation */
+      409: {
         headers: {
           [name: string]: unknown;
         };

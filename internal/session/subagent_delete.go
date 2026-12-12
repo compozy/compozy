@@ -38,7 +38,7 @@ func (s *subagentService) Delete(
 	if row.Origin == store.SubagentOriginProviderNative {
 		return ErrSubagentNotDeletable
 	}
-	finishDelivery := s.prepareDeletingDelivery(ctx, row)
+	finishDelivery := s.prepareDeletingDelivery(ctx, &row)
 	defer func() { finishDelivery(err != nil) }()
 	wakeErr, settleErr, err := s.removeSubagent(ctx, &row, opts)
 	if err != nil {
@@ -290,7 +290,7 @@ func (s *subagentService) deletingDelivery(id string) bool {
 
 // prepareDeletingDelivery serializes the delivery guard with wake claims. A failed
 // removal reconciles its retained row through the same owner as session deletion.
-func (s *subagentService) prepareDeletingDelivery(ctx context.Context, row store.SessionSubagent) func(bool) {
+func (s *subagentService) prepareDeletingDelivery(ctx context.Context, row *store.SessionSubagent) func(bool) {
 	unlock := s.lock(row.ParentSessionID)
 	release := s.suppressDeletingDelivery(row.ID)
 	unlock()
@@ -302,10 +302,13 @@ func (s *subagentService) prepareDeletingDelivery(ctx context.Context, row store
 				current.WorktreeState().ID == row.WorktreeState().ID {
 				// Keep delivery suppressed while observing the retained checkout. Preserve
 				// the captured row's identity and live status for deletion reconciliation.
-				observed := s.observeSettledWorktree(factsCtx, current)
+				// The observed checkout replaces the captured row's worktree, so the
+				// stored row keeps its own pre-observation facts for the write guard.
+				stored := current
+				observed := s.observeSettledWorktree(factsCtx, &current)
 				row.Worktree = observed.Worktree
 				unlockFacts := s.lock(row.ParentSessionID)
-				_, err = s.persistTerminalWorktreeFacts(factsCtx, row, current)
+				_, err = s.persistTerminalWorktreeFacts(factsCtx, row, &stored)
 				unlockFacts()
 			}
 			if !errors.Is(err, store.ErrSubagentNotFound) {

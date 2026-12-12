@@ -15,7 +15,10 @@ export const SESSION_WARM_CACHE_POLICY = {
 
 /** True when `queryKey` starts with every element of `scope`, element by element. */
 export function queryKeyHasScope(queryKey: readonly unknown[], scope: readonly unknown[]): boolean {
-  return (
-    scope.length <= queryKey.length && scope.every((element, index) => queryKey[index] === element)
-  );
+  // Session IDs and resource names distinguish reads near the end of a shared prefix.
+  if (scope.length > queryKey.length) return false;
+  for (let index = scope.length - 1; index >= 0; index--) {
+    if (queryKey[index] !== scope[index]) return false;
+  }
+  return true;
 }

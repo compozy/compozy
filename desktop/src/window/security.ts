@@ -15,15 +15,24 @@ function normalizedOrigin(raw: string | undefined): string | null {
 // (`window.queryLocalFonts`); Electron shows no prompt, so the grant is ours.
 const PRODUCT_PERMISSIONS = new Set(["clipboard-sanitized-write", "notifications", "local-fonts"]);
 
+// `media` backs composer dictation. Only the microphone is granted: a request that
+// names video, or names no media type at all, stays denied.
+function isMicrophoneOnly(mediaTypes: readonly string[] | undefined): boolean {
+  return Boolean(mediaTypes?.length) && mediaTypes!.every(type => type === "audio");
+}
+
 function allowsProductPermission(
   permission: string,
   requestingURL: string,
   isMainFrame: boolean,
-  productOrigin: string | undefined
+  productOrigin: string | undefined,
+  mediaTypes?: readonly string[]
 ): boolean {
+  const allowedKind =
+    PRODUCT_PERMISSIONS.has(permission) || (permission === "media" && isMicrophoneOnly(mediaTypes));
   return (
     isMainFrame &&
-    PRODUCT_PERMISSIONS.has(permission) &&
+    allowedKind &&
     normalizedOrigin(requestingURL) !== null &&
     normalizedOrigin(requestingURL) === normalizedOrigin(productOrigin)
   );
@@ -31,11 +40,23 @@ function allowsProductPermission(
 
 export function applyDefaultDenyPermissions(session: Session, productOrigin?: string): void {
   session.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) =>
-    allowsProductPermission(permission, requestingOrigin, details.isMainFrame, productOrigin)
+    allowsProductPermission(
+      permission,
+      requestingOrigin,
+      details.isMainFrame,
+      productOrigin,
+      "mediaType" in details && details.mediaType ? [details.mediaType] : undefined
+    )
   );
   session.setPermissionRequestHandler((_webContents, permission, callback, details) =>
     callback(
-      allowsProductPermission(permission, details.requestingUrl, details.isMainFrame, productOrigin)
+      allowsProductPermission(
+        permission,
+        details.requestingUrl,
+        details.isMainFrame,
+        productOrigin,
+        "mediaTypes" in details ? details.mediaTypes : undefined
+      )
     )
   );
 }

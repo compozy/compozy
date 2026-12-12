@@ -54,7 +54,7 @@ function SessionContextTurnRow({ turn }: { turn: Turn }) {
       <span className="truncate font-mono text-mono-id text-subtle" title={turn.turn_id}>
         Turn {formatContextTurn(turn.turn_id)}
       </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
         {context != null ? (
           <span className="font-mono text-mono-id tabular-nums text-fg">
             {formatContextTokens(context)}
@@ -66,7 +66,7 @@ function SessionContextTurnRow({ turn }: { turn: Turn }) {
           </span>
         ) : null}
         {details.length > 0 ? (
-          <span className="text-micro leading-4 text-faint">{details.join(" · ")}</span>
+          <span className="text-micro leading-4 text-subtle">{details.join(" · ")}</span>
         ) : null}
       </span>
       <dl className="text-right font-mono text-mono-id tabular-nums">
@@ -161,7 +161,7 @@ export function SessionContextTurnsSection({
         </SessionInspectorDisclosureHead>
         <CollapsibleContent className="flex flex-col gap-2.25 pt-2.25">
           {unavailable ? (
-            <p className="text-micro leading-4 text-faint">Turn usage unavailable</p>
+            <p className="text-micro leading-4 text-subtle">Turn usage unavailable</p>
           ) : null}
           {loading && rows.length === 0 ? (
             <SessionContextTurnsSkeleton />

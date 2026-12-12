@@ -24862,6 +24862,19 @@
             "format": "date-time",
             "type": "string"
           },
+          "origin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutlineOrigin"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "preview": {
             "type": "string"
           },
@@ -24882,6 +24895,29 @@
           "reply_preview",
           "sequence",
           "turn_id"
+        ],
+        "type": "object"
+      },
+      "OutlineOrigin": {
+        "properties": {
+          "agent_name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "provenance": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title_at_send": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },
@@ -28027,6 +28063,61 @@
               "provenance"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "extension"
+                ],
+                "type": "string"
+              },
+              "provenance": {
+                "pattern": "^extension:([A-Za-z0-9][A-Za-z0-9._-]{0,127}|sha256:[a-f0-9]{64})$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "provenance"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "hop": {
+                "maximum": 0,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "operator"
+                ],
+                "type": "string"
+              },
+              "session_id": {
+                "enum": [
+                  ""
+                ],
+                "type": "string"
+              },
+              "workspace_id": {
+                "enum": [
+                  ""
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "hop",
+              "kind",
+              "session_id",
+              "workspace_id"
+            ],
+            "type": "object"
           }
         ]
       },
@@ -29548,6 +29639,7 @@
               "schema_invalid",
               "secret_metadata",
               "session_denied",
+              "session_required",
               "skill_definition_invalid",
               "skill_resource_not_found",
               "slow_consumer",
@@ -34864,6 +34956,9 @@
             ],
             "type": "string"
           },
+          "synthetic_kind": {
+            "type": "string"
+          },
           "task_id": {
             "type": "string"
           },
@@ -35769,6 +35864,9 @@
               "after_turn",
               "interrupt_fallback"
             ],
+            "type": "string"
+          },
+          "synthetic_kind": {
             "type": "string"
           },
           "target_turn_id": {
@@ -39575,6 +39673,19 @@
           "timezone": {
             "nullable": true,
             "type": "string"
+          },
+          "voice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SettingsVoicePayload"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -43493,6 +43604,34 @@
         ],
         "type": "object"
       },
+      "SettingsVoicePayload": {
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "max_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint",
+          "language",
+          "max_bytes",
+          "model",
+          "timeout"
+        ],
+        "type": "object"
+      },
       "SettingsWindowManagerBindingPayload": {
         "additionalProperties": false,
         "deprecated": true,
@@ -45396,6 +45535,12 @@
           },
           "isolation": {
             "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "origin": {
             "type": "string"
@@ -47656,6 +47801,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -47916,6 +48062,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -48326,6 +48473,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -48573,6 +48721,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -48861,6 +49010,7 @@
                 "schema_invalid",
                 "secret_metadata",
                 "session_denied",
+                "session_required",
                 "skill_definition_invalid",
                 "skill_resource_not_found",
                 "slow_consumer",
@@ -50457,6 +50607,60 @@
         },
         "required": [
           "view"
+        ],
+        "type": "object"
+      },
+      "VoiceLocalModelResponse": {
+        "properties": {
+          "downloaded_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "total_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "downloaded_bytes",
+          "state",
+          "total_bytes"
+        ],
+        "type": "object"
+      },
+      "VoiceStatusResponse": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "language": {
+            "type": "string"
+          },
+          "max_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "max_bytes"
+        ],
+        "type": "object"
+      },
+      "VoiceTranscriptionResponse": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
         ],
         "type": "object"
       },
@@ -89803,7 +90007,7 @@
             "description": "Transcript projection is incompatible"
           }
         },
-        "summary": "Get the full retained operator-message trail with reply previews for a Global session",
+        "summary": "Get the full retained sent-message trail with reply previews for a Global session",
         "tags": [
           "sessions"
         ],
@@ -98045,6 +98249,305 @@
         "x-compozy-transports": [
           "http",
           "uds"
+        ]
+      }
+    },
+    "/api/voice": {
+      "get": {
+        "operationId": "getVoiceStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStatusResponse"
+                }
+              }
+            },
+            "description": "Dictation availability"
+          }
+        },
+        "summary": "Report whether composer dictation is configured",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
+    "/api/voice/local-model": {
+      "delete": {
+        "operationId": "removeVoiceLocalModel",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceLocalModelResponse"
+                }
+              }
+            },
+            "description": "Model removed"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Stop the download and delete the on-device dictation model",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      },
+      "get": {
+        "operationId": "getVoiceLocalModel",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceLocalModelResponse"
+                }
+              }
+            },
+            "description": "Download state"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Report the on-device dictation model download",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      },
+      "post": {
+        "operationId": "downloadVoiceLocalModel",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceLocalModelResponse"
+                }
+              }
+            },
+            "description": "Download running or already complete"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Start downloading the on-device dictation model, verified against pinned digests",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
+    "/api/voice/local-model/files/{file}": {
+      "get": {
+        "operationId": "readVoiceLocalModelFile",
+        "parameters": [
+          {
+            "description": "Manifest file name; its slashes are path segments",
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "File bytes"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Not a model file"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Model not downloaded"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Serve one verified file of the on-device dictation model",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
+        "x-compozy-transports": [
+          "http"
+        ]
+      }
+    },
+    "/api/voice/transcriptions": {
+      "post": {
+        "operationId": "transcribeVoice",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "Multipart upload with one required binary file field",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceTranscriptionResponse"
+                }
+              }
+            },
+            "description": "Recognized text"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid or empty recording upload"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Recording exceeds session.voice.max_bytes"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Speech-to-text endpoint failed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Dictation is not configured"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Speech-to-text endpoint timed out"
+          }
+        },
+        "summary": "Transcribe one recording through the configured speech-to-text endpoint",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http"
         ]
       }
     },
@@ -115348,6 +115851,14 @@
             }
           },
           {
+            "description": "JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear.",
+            "in": "query",
+            "name": "expected_queued_ids",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Act as this profile by name",
             "in": "query",
             "name": "profile",
@@ -115366,6 +115877,16 @@
               }
             },
             "description": "Per-entry clear outcomes"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid queued IDs"
           },
           "403": {
             "content": {
@@ -115386,6 +115907,16 @@
               }
             },
             "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Queued IDs changed since confirmation"
           },
           "500": {
             "content": {
@@ -118523,7 +119054,7 @@
             "description": "Transcript projection is incompatible"
           }
         },
-        "summary": "Get the full retained operator-message trail with reply previews",
+        "summary": "Get the full retained sent-message trail with reply previews",
         "tags": [
           "sessions"
         ],

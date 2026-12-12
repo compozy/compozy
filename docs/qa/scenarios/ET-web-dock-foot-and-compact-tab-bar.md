@@ -21,3 +21,5 @@ Added 2026-09-30 for the shell rail (D2 compact, D6 rail foot). Walk at 1440×90
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+Move focus along the dock rail and compact tab bar with the keyboard. Keep the focus indicator visible at scroll boundaries and verify that disabled controls remain distinct from interactive controls. Repeat in RTL.

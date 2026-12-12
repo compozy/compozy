@@ -135,7 +135,7 @@ export function MCPOverrideEditor({
           leading={
             hasStoredOverride ? (
               <Button
-                className="-ml-2"
+                className="-ms-2"
                 data-testid="settings-mcp-override-editor-reset"
                 disabled={isSaving}
                 onClick={onReset}

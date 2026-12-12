@@ -35,7 +35,9 @@ export function FilesProjectSwitcher({
       >
         <FolderGit2 aria-hidden className="size-3.5 text-subtle" />
         <SelectValue className="min-w-0">
-          <span className="min-w-0 truncate">{workspaceName}</span>
+          <span dir="auto" className="min-w-0 truncate">
+            {workspaceName}
+          </span>
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -81,10 +83,12 @@ export function FilesRootPicker({
       >
         <GitBranch aria-hidden className="size-3.5 text-subtle" />
         <SelectValue className="min-w-0">
-          <span className="min-w-0 truncate">{current?.label ?? "Worktree unavailable"}</span>
+          <span dir="auto" className="min-w-0 truncate">
+            {current?.label ?? "Worktree unavailable"}
+          </span>
         </SelectValue>
       </SelectTrigger>
-      <SelectContent className="min-w-64">
+      <SelectContent className="min-w-[min(16rem,var(--available-width))] max-w-[min(24rem,var(--available-width))]">
         {options.map(option => {
           const optionValue = option.worktreeId ?? CHECKOUT_VALUE;
           return (
@@ -93,12 +97,14 @@ export function FilesRootPicker({
               value={optionValue}
               data-testid={`files-root-option-${optionValue}`}
             >
-              <span className="truncate">{option.label}</span>
-              {option.branch ? (
-                <span className="truncate font-mono text-xs text-muted-foreground">
-                  {option.branch}
-                </span>
-              ) : null}
+              <span className="flex min-w-0 flex-col gap-0.5 whitespace-normal wrap-anywhere">
+                <bdi>{option.label}</bdi>
+                {option.branch ? (
+                  <span dir="ltr" className="font-mono text-xs text-muted-foreground">
+                    {option.branch}
+                  </span>
+                ) : null}
+              </span>
             </SelectItem>
           );
         })}

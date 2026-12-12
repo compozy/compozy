@@ -11,6 +11,7 @@ interface LoopRunButtonProps extends ComponentProps<typeof Button> {
 export function LoopRunButton({ loopName, onRun, className, ...props }: LoopRunButtonProps) {
   return (
     <Button
+      aria-description={loopName}
       className={cn("shrink-0", className)}
       data-testid={`loop-catalog-run-${loopName}`}
       onClick={onRun}

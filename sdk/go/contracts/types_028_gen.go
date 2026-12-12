@@ -2,6 +2,19 @@
 
 package contracts
 
+type WorktreeRisk struct {
+	ChangedFiles    int  `json:"changed_files"`
+	Insertions      int  `json:"insertions"`
+	Deletions       int  `json:"deletions"`
+	UnpushedCommits int  `json:"unpushed_commits"`
+	ExistsOnRemote  bool `json:"exists_on_remote"`
+}
+
+type WorktreesGetParams struct {
+	WorkspaceID string `json:"workspace_id"`
+	WorktreeID  string `json:"worktree_id"`
+}
+
 type WorktreesGetResult struct {
 	ID             string `json:"id"`
 	Path           string `json:"path"`

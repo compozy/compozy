@@ -1,6 +1,7 @@
 package contract
 
 import (
+	"maps"
 	"strings"
 	"time"
 
@@ -54,6 +55,7 @@ type SubagentPayload struct {
 	Runtime       SubagentRuntimePayload `json:"runtime"`
 	// Usage is omitted until the provider reports one, and for delegated rows.
 	Usage           *SubagentUsagePayload `json:"usage,omitempty"`
+	Labels          map[string]string     `json:"labels,omitempty"`
 	Depth           int                   `json:"depth"`
 	Progress        string                `json:"progress"`
 	Result          *string               `json:"result"`
@@ -138,8 +140,9 @@ func SubagentFromDomain(row *session.Subagent) SubagentPayload {
 		ChildActivity: subagentChildActivity(row),
 		Runtime: SubagentRuntimePayload{Agent: row.RuntimeAgent, Provider: row.RuntimeProvider,
 			Model: row.RuntimeModel, ReasoningEffort: row.RuntimeEffort, Speed: runtimeSpeed},
-		Usage: subagentUsagePayload(row.Usage),
-		Depth: row.Depth, Progress: row.Progress, Result: row.Result, ResultPreview: resultPreview,
+		Usage:  subagentUsagePayload(row.Usage),
+		Labels: maps.Clone(row.Labels),
+		Depth:  row.Depth, Progress: row.Progress, Result: row.Result, ResultPreview: resultPreview,
 		ResultTruncated: row.ResultTruncated, Error: row.Error, WaitTimedOut: row.WaitTimedOut,
 		Hint: hint, Delivery: row.Delivery, StartedAt: row.StartedAt,
 		SettledAt: row.SettledAt, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,

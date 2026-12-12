@@ -296,18 +296,25 @@ function rankedPlacementCount(
   }
   const cached = counts.get(key);
   if (cached !== undefined) return cached;
-  const fence = fencePlacements({
-    code,
-    fenceIndex,
-    complete: true,
-    library,
-    snapshots: own,
-    rememberedPaths: new Map(),
-  });
-  const count =
-    fence.kind === "placements"
-      ? fence.placements.filter(placement => !isDroppedPlacement(placement, fence.context)).length
-      : 0;
+  let count = 0;
+  try {
+    const fence = fencePlacements({
+      code,
+      fenceIndex,
+      complete: true,
+      library,
+      snapshots: own,
+      rememberedPaths: new Map(),
+    });
+    if (fence.kind === "placements") {
+      count = fence.placements.filter(
+        placement => !isDroppedPlacement(placement, fence.context)
+      ).length;
+    }
+  } catch (error) {
+    // The failing fence has its own fallback. Its count must not fail a later fence.
+    console.error("Could not count OpenUI placements.", error);
+  }
   counts.set(key, count);
   return count;
 }

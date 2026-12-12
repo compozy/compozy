@@ -1,3 +1,9 @@
+## Goal tool projection follows the active prompt
+
+- **Native tools and hosted MCP.** The Goal work prompt claim invalidates the callable projection after the durable claim and before provider submission. Settlement and cancellation invalidate it again. The provider rebind decision fingerprints the callable native views alongside the external advertised catalog, so a builtin such as `compozy__goal_report` entering the projection forces the cached provider to re-list without reloading on unchanged turns. `compozy__goal_report` is prompt-scoped; `compozy__goal_get` remains available while the Goal is visible until clear.
+- **Compatibility and isolation.** No schema, route, DTO, config key, hook, extension SDK, or native tool ID changes. Report calls still validate workspace, Run, prompt, control, and binding identity.
+- **Web, docs, official skill, and QA.** No Web change. The site and official skill describe the report tool lifecycle. `LP-goal-command-judge` records the live provider walk status.
+
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 
 - **Native tools:** six new IDs in the `sessions` toolset. `compozy__session_computer_move_propose` (agent proposal, risk `write`, not forwardable) and `compozy__session_computer_move_status` (risk `read`, forwardable with `sessions:operate`, never adopts) are agent-usable. `compozy__session_computer_move_start`, `_confirm`, `_cancel` and `_release_checkout` are operator-only: the calling side refuses an agent caller or app token with `move_operator_only` before it calls or forwards. `_release_checkout` is forwardable with `sessions:operate` + `files:write`. `compozy__session_describe`, `_list` and `_status` add `computer_move` and `computer_move_request`; `_list` hides prepared targets; `compozy__session_fork` accepts a sealed source and returns `code_source`, `forked_from_moved` and `uncommitted_unavailable`. Gated write tools return `session_moved` or `session_move_in_progress`.
@@ -253,6 +259,29 @@ native card with two-way-bound inputs and queue-backed actions.
   inherited zone and clears overrides with the shared `TimezonePicker`. The config reference,
   automation schedules page, and `skills/compozy/references/{configuration,tools-and-skills}.md`
   describe the keys and the clock block. QA owner: `TA-web-automations-shell-entry`.
+
+## Loop monitor waits (`wait.params.monitor`)
+
+Owner: native Loop wait implementation, branch `spec/monitor-wait`.
+
+- **Native tools / CLI / HTTP / UDS:** no new tool, verb, route, or DTO. `kind: wait` accepts a fourth
+  discriminator, `params.monitor`, with kinds `terminal`, `timer`, `pull_request`, and `session`. The
+  resumed output is a uniform JSON envelope (`kind`, `status`, `reason`, `observed_at`,
+  `elapsed_ms`) plus the kind object; `pull_request` reuses the `session pr --refresh` payload.
+- **Extensibility / hooks / config:** no hook or config change. The extension `watch-source` and the
+  session `compozy__monitor_create` path keep their current contracts; `wait.for`, `wait.until`, and
+  `wait.event` are unchanged.
+- **User state / isolation:** migration `00239_schema.sql` adds nullable `monitor_spec_json` and the
+  `monitor` kind to `loop_node_waits`, preserving every existing row. The daemon observes only the
+  run's workspace/profile through existing terminal, session, and pull request readers. Terminal
+  screens stay untrusted. Limits are per run (8), workspace (64), and daemon (256).
+- **Web / Docs / official skill:** the loop reference documents the discriminator, kinds, deadline
+  requirement, envelope, and fail-closed causes. The external `create-pr` catalog loop is
+  operator-owned outside this repository; the documented replacement pattern drops the agent waiter
+  and reads `pull_request.checks.state`.
+- **QA:** `docs/qa/scenarios/LP-durable-wait-restart.md` gains the restart re-arm and expiry steps.
+  Unit/store suites cover the linter, coordinator intent, runner resume/cancel/caps/boot, watchers,
+  parked listing, and expiry routing. No live scenario lab was walked in this session.
 
 ## Sessions by computer
 
@@ -7444,6 +7473,32 @@ Owner: [#1887](https://github.com/compozy/compozy/issues/1887).
   `computers.md` reference, the controller, remote-host, and account security docs, the glossary
   Device entry, `RT-computers-rename`, and a release-note fragment describe the behavior.
 
+## Session-scoped tools require a caller session — 2026-12-09
+
+Owner: session-scope-required spec, branch `spec/session-scope-required`.
+
+- **Native tools.** Adds `session_required` to the documented reason set. `compozy__monitor_create`,
+  `compozy__monitor_list`, `compozy__monitor_cancel`, `compozy__notify` and `compozy__agent_memory_*`
+  without a caller session classify the error internally as `session_required`, with the static
+  `operator_cause: session_id is required` and recovery guidance; previously they returned
+  `tool_invalid_input` / `schema_invalid` without a cause. Input schemas are unchanged: the session
+  remains dispatch scope (`--session`), never an input field. With a session, behavior is unchanged.
+- **Availability.** The monitor, notifications and agent-memory availability groups now also require
+  `scope.SessionID` and stay scoped (`Shared: false`), so `tool info`/`tool list` report
+  `unavailable`/`callable: false` without a session and never reuse one scope's answer for another.
+  Admission precedes input validation, so a sessionless call reports the scope before any schema
+  error; with a session the existing schema-first order is unchanged.
+- **CLI / HTTP / UDS.** During v0.8.7 error payloads preserve HTTP 400 / `tool_invalid_input` / `schema_invalid`,
+  while cause and recovery explain the missing session and warn that v0.8.8 changes the code to
+  `tool_denied` / `session_required`. The reason-code enum
+  in the OpenAPI document gains `session_required`; no route, DTO or config key changes.
+- **Extensibility, hooks and state.** No new tools, hooks, extension contracts, config keys,
+  migrations or persisted shapes. `session_denied`, `session_lineage`, and the `goal_get`/
+  `goal_report` contract are unchanged.
+- **Official skill, docs and QA.** `skills/compozy/references/tools-and-skills.md` notes that session
+  tools need `--session`; `ET-compozy-native-tool-invocation` gains the re-walk contract, and a
+  release-note fragment describes the classification change. Web is unaffected.
+
 ## Loop run usage Host API — 2026-12-02
 
 Owner: `run-usage`.
@@ -7645,3 +7700,15 @@ Final entry for the whole spec. Slice IDs name the owner of each surface. The sp
   resume, wake recovery, usage limits, retention and read-only recovery.
   ET-swarm and ET-session-panels, plus the palette, browser identity and
   extension logs scenarios, own the affected QA journeys.
+
+## Composer voice dictation (Refs #1661, #2138)
+
+- **HTTP / UDS & OpenAPI contracts (additive only):** `GET /api/voice` returns `{enabled, max_bytes}`; `POST /api/voice/transcriptions` takes a multipart `file` and returns `{text}`. Both live in the `sessions` remote scope. Errors: `400` missing or empty file, `413` above `session.voice.max_bytes`, `503` dictation off, `502` endpoint failure, `504` endpoint timeout. OpenAPI and generated Go/TypeScript SDKs co-ship via `make codegen`. The request-body limit middleware now takes a per-route upload map so the transcription route gets its own ceiling beside attachments.
+- **Configuration and native tools:** new restart-required `[session.voice]` table (`endpoint`, `model`, `language`, `timeout`, `max_bytes`), empty endpoint by default. `compozy__config_*` exposes the five keys; `session.voice.endpoint` is an operator-only trust root (it receives microphone audio), the other four are agent-mutable. The general settings payload (`GET`/`PATCH /api/settings/general`) gains an optional `voice` block; omitting it keeps the current values.
+- **Desktop:** the product window grants microphone-only `media` permission requests from the product origin; camera and screen capture stay denied. Packaged macOS builds add the `com.apple.security.device.audio-input` entitlement (with electron-builder's default hardened-runtime entitlements kept) and `NSMicrophoneUsageDescription`; not verified on a Mac.
+- **On-device engine (no endpoint):** `GET`/`POST`/`DELETE /api/voice/local-model` report, start (`202`) and remove the download of Whisper large-v3 turbo (ONNX, pinned Hugging Face revision) and the onnxruntime-web WebAssembly runtime it needs, and `GET /api/voice/local-model/files/{file}` serves one verified file (`409` before the download completes, `404` outside the manifest). All four are `AppAccessDenied`. `internal/voice/localmodel` downloads each file once into `HomePaths.VoiceModelsDir` (`~/.compozy/voice-models/<revision>/`), hashing while streaming and renaming only on a SHA-256 match, so a tampered or truncated file is never served; HTTPS-only redirects. `GET /api/voice` gains `language`. The web adds `@huggingface/transformers` 4.3.2, loaded on demand: the model and runtime come from the daemon, not from a CDN, so the embedded web bundle does not grow by the 27 MB runtime. The page CSP adds `'wasm-unsafe-eval'` to `script-src`; `'unsafe-eval'` stays forbidden by `static_test.go`. Hosted-browser mode is left out because its requests need a per-request DPoP proof the model loader cannot sign.
+- **Remote computers:** `internal/computers` gives `POST /api/voice/transcriptions` a patient bridge transport whose response-header timeout is `config.MaxSessionVoiceTimeout` (5 m, now the validated ceiling of `session.voice.timeout`) plus 15 s; every other bridged route keeps the 6 s bound. The bridge may not import the API layer (`magefiles/boundaries.go`), so it names the route itself and `TestVoiceTranscriptionRouteWaitsAcrossTheBridge` keeps it equal to `contract.VoiceTranscriptionPath`. `session.voice.max_bytes` is validated between 256 KiB and 100 MiB.
+- **Tokens and data:** no provider, model or session is involved, so dictation consumes no tokens. A recording is cut into parts of under 30 s at pauses (target 15 s, ceiling 28 s), each transcribed once while recording continues. The part being recorded is never sent early, so a dictation makes one request per part and the draft only shows final text. Audio is streamed to the configured endpoint and discarded; nothing is written to SQLite, transcripts or logs.
+- **Workspace isolation:** no change. The route is daemon-wide and reads no workspace or profile data.
+- **Hooks / extension SDKs / CLI verbs:** no change.
+- **Web, docs, official skill and QA:** composer action row gains `SessionVoiceButton`, shown when an endpoint is set or the browser can run the on-device model; the first click on the latter opens a consent dialog with the download size, progress and the load into the browser, and dictation starts once the model is ready. Settings > General > Voice dictation shows the downloaded model with a Remove button. While recording, one outlined pill holds discard (left), recording dot, level meter and timer, pause or resume, and a finish check (right); each finished part's final text joins the draft and never changes; the recording dot opens a microphone menu that names the device in use and switches devices mid-dictation (choice kept in browser storage, falling back to the system default when the device is gone); Enter finishes instead of sending, P toggles pause outside text fields, discard offers Undo for 8 s, recordings under 1 s and parts that never hear speech make no request, recording pauses at 30 minutes after sending everything recorded to transcription, a part that fails keeps its audio (retried when another part succeeds and at finish, then a `failed` pill with Retry, keep the text so far, and discard with Undo), and a disconnected microphone transcribes what was captured; Settings > General gains a Voice dictation group; `packages/site/content/docs/configuration/config-toml.mdx` and `skills/compozy/references/configuration.md` document `[session.voice]`; `docs/qa/scenarios/ET-session-composer-voice-dictation.md` covers the journey. `SESSION-REDESIGN-SPEC.md` §10.6 says the reference apps' `ComposerVoiceButton`/`ComposerVoiceRecorderBar` "were evaluated, and are out of Compozy's scope — do not reintroduce them as reference parity"; this change is not a port of those components but a separate, opt-in feature (off by default, no provider or tokens), and the PR asks the maintainer to confirm the scope.

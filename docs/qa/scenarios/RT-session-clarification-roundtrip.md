@@ -6,7 +6,7 @@ persona: Théo
 journey: J-answer-agent-requests
 expected: A live session derives `waiting-for-input`, exposes one sanitized clarification through status and interaction discovery, accepts an offered choice or free text through Web, CLI, HTTP, or UDS, resumes the live tool with `answered`, resolves a restart-orphaned request with `resolved-after-restart`, returns the original winner on duplicate resolution, and keeps all evidence workspace-isolated; an unbounded pending request shows `deadline: null` with no countdown, stays answerable past the 60s mark while keepalive pings flow, and a late answer returns the answer while a finite policy still falls back with `timed_out`.
 entry_points: Web session timeline; compozy__clarify; compozy session clarify pending/answer; GET/POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications; compozy config get/set tools.clarify.timeout
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260917-clarify-timeout-config-set
 fix_status: fixed
 retest_status: pass
@@ -174,3 +174,29 @@ QA impact 2026-12-01 — clarify-text: verify the pending GET always includes a 
 `choices_only`, and answer a question with choices using custom text when false. Verify a
 choices-only provider rejects text, and durable clarification events do not expose the field.
 Integration QA owns this walk.
+
+QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
+issuing turn ends. The card stays answerable once the original turn has finished; answering it
+makes codex-acp start a continuation turn inside its app-server on the same ACP session. Walk
+the real Codex provider and verify all three legs:
+
+- The adapter-started continuation reaches the transcript: its assistant messages, tool calls,
+  and terminal `Done` are persisted under the resumed turn (not dropped as events with no active
+  sink), and the session returns to idle exactly once.
+- The continuation can use hosted MCP tools: the synthetic resume run carries a real run id and
+  generation, so `BindRun` succeeds and hosted tools do not fail with `hosted_mcp_run_required`.
+- The continuation finishes cleanly: the external-turn boundary emits the terminal event and the
+  sink/run are released; answering a second async card afterwards attaches a fresh turn and the
+  prompt queue drains with no duplicate sinks or leaked forwarders.
+
+Also exercise the timing split: answer while the issuing `session/prompt` RPC is still live
+(the answer joins that turn via `turn/steer`, no second sink), and answer inside the post-RPC
+draining window (`finishing`/quiescence before the synthetic `Done` and sink detach) — the latter
+must wait for slot teardown and attach the external resume turn rather than steer into the
+detaching sink. Automated evidence: `internal/session/async_clarify_resume_test.go` (live-skip,
+closed/finishing attach, slow-teardown wait with the past-deadline mutation window, rollback
+kick) and `internal/acp/external_turn_test.go` (`ActivePromptState` reports a `finishing` sink as
+terminal), plus the boundary idle/startup and invalid-status tests. Real-provider Codex walk
+remains a Human Verification item; the local evidence is headless fakes and narrow package tests.
+
+In a narrow pane, focus an expanded multi-line question, scroll its full text with the keyboard, and confirm the queue position, timeout and answers are reachable. Collapse and reopen before answering.

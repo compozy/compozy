@@ -21,7 +21,13 @@ func (m *Manager) startHostedPromptRun(
 	state.generation = request.Generation
 	if m.hostedMCP != nil {
 		if err := m.hostedMCP.BindRun(ctx, session.ID, state.runID, request.Generation); err != nil {
-			return nil, err
+			// A session with no hosted launch (hosted MCP inactive or the provider
+			// disabled session MCP) has no run identity to bind; the ordinary
+			// prompt still runs. The async clarify-resume path stays strict and
+			// treats this same sentinel as a failed bind (#2220 review).
+			if !errors.Is(err, ErrHostedRunLaunchMissing) {
+				return nil, err
+			}
 		}
 	}
 	if state.recovery == nil {
@@ -52,6 +58,14 @@ func (m *Manager) startHostedPromptRun(
 		m.clearActivePromptRunForState(session, state)
 		m.releaseHostedPromptRun(session, state)
 		return nil, err
+	}
+	// Bind the ingest-forwarder release to this turn's concrete ACP sink so the
+	// pump finalizer can free a blocked forwarder if the consumer stops early.
+	// The closure captures the active state and survives endPrompt detaching it.
+	if process != nil {
+		if native, ok := process.native.(*acp.AgentProcess); ok {
+			state.abandonEventSink = native.AbandonForwarderFunc()
+		}
 	}
 	return source, nil
 }

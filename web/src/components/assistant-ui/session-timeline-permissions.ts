@@ -1,20 +1,24 @@
-// Allowed permission receipts travel with their tool (#1155). Grouping reads only the
-// part's recorded decision and `tool_call_id`, never the actor resolved later, so a
-// receipt keeps its place while that detail arrives. Rejected, expired, pending and
-// unmatched permissions stay in the flow as standalone rows.
+// Exact matches travel with their calls. Grouping uses only the recorded part,
+// so a later interaction lookup can add attribution without moving the receipt.
 
 import {
   isAgentEventPayload,
   normalizePermissionDecision,
+  toPermissionRequest,
 } from "@/systems/session/lib/message-parts";
 import type {
   SessionTimelineDataPart,
   SessionTimelinePart,
   SessionTimelineToolPart,
 } from "@/systems/session/lib/session-timeline-parts";
+import { canonicalCompozyToolName } from "@/systems/session/lib/session-terminal-tools";
 import type { CompozyPermissionData } from "@/systems/session/types";
 
-import type { SessionRow, SessionWorkApprovals } from "./session-timeline-rows";
+import type {
+  SessionGroupReceipt,
+  SessionRow,
+  SessionWorkApprovals,
+} from "./session-timeline-rows";
 
 export interface PermissionPartition {
   /** The flow without the permissions a tool in that same flow now carries. */
@@ -32,17 +36,30 @@ export function isCompozyPermissionData(value: unknown): value is CompozyPermiss
   return isAgentEventPayload(value) && typeof value.request_id === "string";
 }
 
-function allowedToolCallId(part: SessionTimelineDataPart): string | null {
+function allowedPermission(part: SessionTimelineDataPart): CompozyPermissionData | null {
   if (part.name !== "data-compozy-permission" || !isCompozyPermissionData(part.data)) return null;
   const decision = normalizePermissionDecision(part.data.decision);
   if (decision !== "allow-once" && decision !== "allow-always") return null;
-  return part.data.tool_call_id?.trim() ? part.data.tool_call_id : null;
+  return part.data;
+}
+
+/**
+ * Hosted tools can receive an approval id independent of the provider call id.
+ * After exact matches leave the flow, keep these receipts in sequence without
+ * guessing a call from proximity or command text. Only use recorded metadata.
+ */
+export function isGroupReceipt(part: SessionTimelinePart): part is SessionGroupReceipt {
+  if (part.kind !== "data") return false;
+  const data = allowedPermission(part);
+  if (!data) return false;
+  if (data.resolved_by === "policy" || data.resolved_by === "rule") return true;
+  const { toolId, toolName } = toPermissionRequest(data);
+  return canonicalCompozyToolName(toolId ?? toolName).startsWith("compozy__");
 }
 
 /**
  * Matches across the whole flow, not by adjacency: the ACP request can arrive before its
- * `tool_call`. A call that left the flow for a card has no row to carry the receipt, so
- * its permission stays standalone.
+ * `tool_call`. Only an exact id match may place a receipt under a particular call.
  */
 export function partitionAllowedPermissions(
   parts: readonly SessionTimelinePart[]
@@ -57,8 +74,8 @@ export function partitionAllowedPermissions(
   const boundaries = new Set<SessionTimelinePart>();
   let removed = false;
   for (const part of parts) {
-    const toolCallId = part.kind === "data" ? allowedToolCallId(part) : null;
-    const tool = toolCallId === null ? undefined : tools.get(toolCallId);
+    const toolCallId = part.kind === "data" ? allowedPermission(part)?.tool_call_id : undefined;
+    const tool = toolCallId?.trim() ? tools.get(toolCallId) : undefined;
     if (
       part.kind === "data" &&
       tool &&

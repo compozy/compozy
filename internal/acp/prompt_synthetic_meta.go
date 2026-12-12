@@ -33,6 +33,18 @@ type PromptSyntheticMeta struct {
 	Goal                 *GoalPromptMeta `json:"goal,omitempty"`
 }
 
+// InputKind labels child notifications that predate explicit synthetic kinds by
+// their structured child identity. It leaves the persisted delivery policy intact.
+func (m *PromptSyntheticMeta) InputKind() string {
+	if m == nil {
+		return ""
+	}
+	if strings.TrimSpace(m.Kind) == "" && strings.TrimSpace(m.ChildSessionID) != "" {
+		return "session_child"
+	}
+	return strings.TrimSpace(m.Kind)
+}
+
 // Normalize returns a trimmed copy of the synthetic metadata.
 func (m PromptSyntheticMeta) Normalize() PromptSyntheticMeta {
 	return PromptSyntheticMeta{

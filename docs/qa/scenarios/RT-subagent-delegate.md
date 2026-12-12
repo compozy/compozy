@@ -16,6 +16,12 @@ last_report: docs/qa/reports/2026-10-09-subagents-r2.md
 overlaps: RT-session-spawn-wake; RT-subagent-restart; ET-web-subagent-card; ET-web-native-subagent
 ---
 
+## Queued notification and later work
+
+Keep the parent busy until two delegated children finish. Compare their notification states
+with the queued receipt. Let the parent consume the batch and run another turn. Confirm the
+first receipt settles exactly once and a resumed child reports its current work.
+
 Spec: `.compozy/tasks/subagents/` (`_spec.md` Business Rules 1–18 and Delivery and lifecycle rules;
 `_dx.md` for exact payloads, wake text, CLI transcripts, and error messages). Walk on an isolated lab
 with real Claude and Codex providers; automated owners are IT-001…IT-032 and E2E-001, E2E-007,
@@ -91,7 +97,8 @@ E2E-008, which use acpmock.
     and the `compozy__session_history` hint. `999` fails validation with
     `subagents.result_max_chars must be between 1000 and 1000000: 999`.
 13. **Hooks.** A config hook on `subagent.settled` receives the documented payload once per settled
-    subagent (delegated and provider-native); a `spawn.pre_create` hook sees `spawn_role: "subagent"`
+    subagent (delegated and provider-native), including `usage.total_tokens` and `usage.tool_uses`
+    when known and the accepted `labels`; a `spawn.pre_create` hook sees `spawn_role: "subagent"`
     and the `subagent` object, and a deny blocks the delegation with `capability_denied`. A slow
     observe-only settled hook must not block parent status reads, acknowledgement, or wake delivery.
 14. **Scale.** From one turn, delegate 10 and then 20 subagents concurrently; record delegate latency
@@ -126,6 +133,11 @@ E2E-008, which use acpmock.
     `provider`, `model`, `reasoning_effort`, or `speed`, or without `target.agent`: each fails with
     `invalid_request`. Repeat with `pinned` and `acp_options` on a pinned agent and confirm `acp_options`
     are allowed and applied.
+19. **Labels.** Delegate with up to 16 string `labels`. Confirm that the delegation record and the
+    `subagent.settled` hook payload show the trimmed labels. Repeat with an explicit JSON `null`
+    value and with each reserved key (`subagent_id`, `parent_session_id`, `workspace_id`, `event`,
+    `timestamp`, or `status`). Confirm that each invalid request returns `invalid_request` before
+    the daemon creates a child.
 
 QA impact 2026-10-08 (subagents): new in this change; no prior verdict.
 

@@ -1062,6 +1062,16 @@ export type PromptOriginMeta =
       kind: "component";
       provenance: string;
       title_at_send?: string;
+    }
+  | {
+      kind: "extension";
+      provenance: string;
+    }
+  | {
+      hop: number;
+      kind: "operator";
+      session_id: "";
+      workspace_id: "";
     };
 
 export type ProtocolRange = {
@@ -1235,6 +1245,7 @@ export type SessionEventPayload = {
     | "hook_stopped"
     | "shutdown"
     | "session_move";
+  synthetic_kind?: string;
   task_id?: string;
   timestamp: string;
   turn_id: string;
@@ -1273,6 +1284,9 @@ export type SubagentPayload = {
   error: string | null;
   hint?: string;
   isolation: string;
+  labels?: {
+    [key: string]: string;
+  };
   origin: string;
   parent_session_id: string;
   parent_turn_id: string;

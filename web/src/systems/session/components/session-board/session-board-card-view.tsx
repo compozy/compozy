@@ -282,11 +282,14 @@ function SessionBoardCardMetaRow({
   return (
     <span className={SESSION_BOARD_CARD_META_ROW}>
       <span
-        className="flex min-w-0 flex-1 items-center gap-1.25 font-mono text-mono-id tracking-mono-id whitespace-nowrap text-faint tabular-nums"
+        className="flex min-w-0 flex-1 items-center gap-1.25 font-mono text-mono-id tracking-mono-id whitespace-nowrap text-subtle tabular-nums"
         data-testid={`session-board-card-meta-${sessionId}`}
       >
         {meta.workspaceName !== null ? (
-          <span className="min-w-0 truncate font-sans text-eyebrow tracking-eyebrow text-muted-foreground">
+          <span
+            className="min-w-0 truncate font-sans text-eyebrow tracking-eyebrow text-muted-foreground"
+            title={meta.workspaceName}
+          >
             {meta.workspaceName}
           </span>
         ) : null}

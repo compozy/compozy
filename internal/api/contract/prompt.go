@@ -114,12 +114,13 @@ type SendPromptResultPayload struct {
 	ToolGrant *store.SessionToolGrantResult `json:"tool_grant,omitempty"`
 }
 
-// SessionInputPayload is one durable operator input waiting for session dispatch.
+// SessionInputPayload is one durable input waiting for session dispatch.
 type SessionInputPayload struct {
 	HeldReason       string                          `json:"held_reason,omitempty"`
 	HeldInstanceID   string                          `json:"held_instance_id,omitempty"`
 	Held             bool                            `json:"held"`
 	Origin           *PromptOriginMeta               `json:"origin,omitzero"`
+	SyntheticKind    string                          `json:"synthetic_kind,omitempty"`
 	ID               string                          `json:"id"`
 	SessionID        string                          `json:"session_id"`
 	OwnerKind        string                          `json:"owner_kind,omitempty"`

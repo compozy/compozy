@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -111,6 +112,20 @@ func TestHarnessContextResolverScopesInputOnlyContext(t *testing.T) {
 	}
 }
 
+type skillInjectionTurnKey struct{}
+
+type skillInjectionLogHandler struct{ slog.Handler }
+
+var _ slog.Handler = skillInjectionLogHandler{}
+
+func (h skillInjectionLogHandler) Handle(ctx context.Context, record slog.Record) error {
+	record.AddAttrs(slog.Any("turn", ctx.Value(skillInjectionTurnKey{})))
+	if err := h.Handler.Handle(ctx, record); err != nil {
+		return fmt.Errorf("handle skill injection test log: %w", err)
+	}
+	return nil
+}
+
 func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *testing.T) {
 	t.Parallel()
 	t.Run("Should suppress only winning native preset roots", func(t *testing.T) {
@@ -122,7 +137,7 @@ func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *te
 		resolver := NewHarnessContextResolver(
 			HarnessRuntimeSignals{SkillsPromptSectionEnabled: true, SkillsAugmenter: true},
 			WithHarnessSkillInjectionHome(compozyconfig.HomePaths{OperatorHomeDir: operatorHome}),
-			WithHarnessSkillInjectionLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+			WithHarnessSkillInjectionLogger(slog.New(skillInjectionLogHandler{slog.NewTextHandler(&logs, nil)})),
 			WithHarnessSkillInjectionEnvLookup(func(string) (string, bool) { return "", false }),
 		)
 		resolved, err := resolver.Resolve(HarnessResolutionInput{
@@ -156,13 +171,25 @@ func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *te
 		if err := os.WriteFile(workspaceClaude.FilePath, []byte("Native body"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if filter(workspaceClaude) {
-			t.Fatal("workspace claude winner retained, want suppressed for Claude")
+		for _, turn := range []string{"first", "second"} {
+			ctx := context.WithValue(t.Context(), skillInjectionTurnKey{}, turn)
+			if filter(ctx, workspaceClaude) {
+				t.Fatal("workspace claude winner retained, want suppressed for Claude")
+			}
+			if !strings.Contains(logs.String(), "turn="+turn) {
+				t.Fatalf("suppression log missing caller context for %s turn: %s", turn, logs.String())
+			}
 		}
-		if !filter(workspaceAgents) {
+		if err := os.Remove(workspaceClaude.FilePath); err != nil {
+			t.Fatal(err)
+		}
+		if !filter(t.Context(), workspaceClaude) {
+			t.Fatal("a removed winner must no longer suppress the skill")
+		}
+		if !filter(t.Context(), workspaceAgents) {
 			t.Fatal("agents winner suppressed, want retained because no provider reads .agents/skills natively")
 		}
-		if !filter(custom) {
+		if !filter(t.Context(), custom) {
 			t.Fatal("custom-origin winner suppressed, want fail-open retention")
 		}
 		for _, fragment := range []string{
@@ -245,7 +272,7 @@ func TestHarnessSkillInjectionFilterSuppressesOnlyWinningNativePresetRoots(t *te
 				}
 				got := true
 				if filter := matrix.Policy.SkillInjectionFilter; filter != nil {
-					got = filter(candidate)
+					got = filter(t.Context(), candidate)
 				}
 				if got != test.wantKeep {
 					t.Fatalf("filter(%s, %s) = %t, want keep %t", test.provider, test.root, got, test.wantKeep)

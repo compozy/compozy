@@ -2644,6 +2644,192 @@ func appendLifecycleFallback(def *dsl.Definition) {
 	def.Graph.Edges = append(def.Graph.Edges, dsl.Edge{From: "agent", To: "fallback"})
 }
 
+// Invariant: params.monitor is one wait discriminator with one closed kind, each
+// kind accepts only its own fields, and the node deadline is mandatory. This is
+// the canonical wait-lint suite.
+func TestLinterShouldValidateMonitorWaitShape(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		params   dsl.NodeParams
+		wantCode string
+	}{
+		{
+			name: "Should reject monitor combined with for",
+			params: dsl.NodeParams{
+				"for": "1m",
+				"monitor": map[string]any{
+					"kind": "timer", "delay": "30s",
+				},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should reject an unknown monitor kind",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{"kind": "ssh"},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should require expires.after for a monitor wait",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{
+					"kind": "pull_request", "until": "checks_settled",
+				},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should require a terminal id",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{"kind": "terminal", "until": "exit"},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should require a pattern for until match",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{
+					"kind": "terminal", "terminal_id": "term-1", "until": "match",
+				},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should reject a terminal monitor carrying a branch",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{
+					"kind": "terminal", "terminal_id": "term-1", "branch": "main",
+				},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should require a timer delay",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{"kind": "timer"},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should reject an invalid timer delay",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{"kind": "timer", "delay": "soon"},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeDurationInvalid,
+		},
+		{
+			name: "Should reject an unknown pull request until",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{"kind": "pull_request", "until": "eventually"},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should reject pull request fields of another kind",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{
+					"kind": "pull_request", "terminal_id": "term-1",
+				},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should require session targets",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{"kind": "session", "until": "all"},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should reject an unknown session until",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{
+					"kind": "session", "targets": []string{"sess-1"}, "until": "some",
+				},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+		{
+			name: "Should reject an unselectable session state",
+			params: dsl.NodeParams{
+				"monitor": map[string]any{
+					"kind": "session", "targets": []string{"sess-1"}, "states": []string{"unknown"},
+				},
+				"expires": map[string]any{"after": "2m"},
+			},
+			wantCode: loop.CodeWaitShapeInvalid,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			def := validDefinition()
+			def.Normalize()
+			appendLifecycleWait(&def, tt.params)
+			requireLintDiagnostic(t, loop.NewLinter().Lint(def), tt.wantCode, loop.SeverityError)
+		})
+	}
+
+	t.Run("Should accept each monitor kind with its own fields", func(t *testing.T) {
+		t.Parallel()
+		valid := []dsl.NodeParams{
+			{
+				"monitor": map[string]any{
+					"kind": "terminal", "terminal_id": "term-1", "until": "match", "pattern": "ready-[0-9]+",
+				},
+				"expires": map[string]any{"after": "30m"},
+			},
+			{
+				"monitor": map[string]any{"kind": "timer", "delay": "30m"},
+				"expires": map[string]any{"after": "45m"},
+			},
+			{
+				"monitor": map[string]any{
+					"kind": "pull_request", "branch": "feature/x", "until": "checks_settled",
+				},
+				"expires": map[string]any{"after": "1h"},
+			},
+			{
+				"monitor": map[string]any{
+					"kind": "session", "targets": "{{ .inputs.session_ids }}", "until": "all",
+				},
+				"expires": map[string]any{"after": "2h"},
+			},
+			{
+				"monitor": map[string]any{
+					"kind": "session", "targets": []string{"sess-1", "sess-2"}, "until": "all",
+					"states": []string{"idle", "failed"},
+				},
+				"expires": map[string]any{"after": "2h"},
+			},
+		}
+		for _, params := range valid {
+			def := validDefinition()
+			def.Normalize()
+			appendLifecycleWait(&def, params)
+			for _, diagnostic := range loop.NewLinter().Lint(def) {
+				if diagnostic.Code == loop.CodeWaitShapeInvalid && diagnostic.Severity == loop.SeverityError {
+					t.Fatalf("valid monitor wait %#v produced %#v", params, diagnostic)
+				}
+			}
+		}
+	})
+}
+
 func appendLifecycleWait(def *dsl.Definition, params dsl.NodeParams) {
 	def.Graph.Nodes = append(def.Graph.Nodes, dsl.Node{
 		ID:     "wait",

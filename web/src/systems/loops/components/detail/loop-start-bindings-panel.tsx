@@ -124,17 +124,17 @@ function LoopBindingItem({ binding }: { binding: LoopBindingRow }) {
           tone={binding.enabled ? "success" : "faint"}
         />
         <span
-          className={`min-w-0 truncate text-form-label ${
+          className={`min-w-0 wrap-anywhere text-form-label ${
             binding.enabled ? "text-fg-strong" : "text-muted-foreground"
           }`}
         >
           {binding.name}
         </span>
-        <Pill className="ml-auto shrink-0" size="xs" tone="neutral">
+        <Pill className="ms-auto shrink-0" size="xs" tone="neutral">
           {bindingKindLabel(binding.kind)}
         </Pill>
       </div>
-      <div className="mt-1 pl-3.5 text-form-hint text-subtle">{binding.meta}</div>
+      <div className="mt-1 ps-3.5 wrap-anywhere text-form-hint text-subtle">{binding.meta}</div>
     </div>
   );
 }

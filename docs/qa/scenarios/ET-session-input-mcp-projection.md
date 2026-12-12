@@ -6,15 +6,21 @@ persona: Ada
 journey: J-operate-compozy-from-mcp-client
 expected: A standard MCP stdio client can start compozy mcp serve for one workspace, discover the exact sessions/inputs list, replace, cancel, and promote Host API tools with schemas, call the list tool through the workspace binding, and observe no new compozy__ native tool IDs.
 entry_points: compozy mcp serve --workspace; official-SDK MCP stdio client; compozy tool list -o json
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status: fixed
-retest_status: pass
+retest_status: pending
 fix_commits: final loop-lifecycle remediation commit
 evidence: /Users/pedronauck/dev/qa-labs/compozy-release-runtime-startup-20260809-192742-317027-lab/qa-artifacts/qa/release-runtime-startup-evidence.md
 last_report: docs/qa/reports/2026-08-09-release-runtime-startup.md
 overlaps: ET-workspace-host-api-mcp; RT-019
 ---
+
+## Attributed pending inputs
+
+List mixed queued inputs through the workspace MCP relay. Compare peer origin, extension
+provenance and daemon wake kind with the HTTP list. A forbidden edit or promotion leaves the
+entry and its attribution intact. Retain the supported cancellation path for lifecycle callers.
 
 QA impact 2026-08-04: the durable session-input Host API methods became canonical in PR #304, but
 the MCP projection decision table omitted all four methods and caused `compozy mcp serve` to fail

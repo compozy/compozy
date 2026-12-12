@@ -72,7 +72,7 @@ export const Grouped: Story = {
         <SelectTrigger className="w-full">
           <SelectValue />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent alignItemWithTrigger={false}>
           <SelectGroup>
             <SelectLabel>Local</SelectLabel>
             <SelectItem value="claude">Claude Code</SelectItem>

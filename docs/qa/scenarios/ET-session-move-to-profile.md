@@ -118,3 +118,5 @@ behavior. No SQLite schema change is required.
     is cleared as for a family. Rename an archived original while completion provenance is being
     recorded: both the new name and the completed-move record survive. The owning move suite
     covers the childless workflow and coordinates the rename snapshot with the provenance write.
+
+With a long session title, inspect the source and destination in a narrow dialog and verify a refusal or error wraps above the actions.

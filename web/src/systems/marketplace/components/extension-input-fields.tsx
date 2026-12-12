@@ -99,12 +99,12 @@ function ExtensionFieldLabel({
   input,
 }: Pick<ExtensionFieldProps, "annotation" | "controlId" | "input">) {
   return (
-    <FieldHeader>
+    <FieldHeader className="flex-wrap gap-y-1 wrap-anywhere">
       <FieldLabel htmlFor={controlId}>{input.prompt}</FieldLabel>
       {annotation ? (
         annotation.marker
       ) : input.required ? null : (
-        <span className="text-form-hint whitespace-nowrap text-faint">· optional</span>
+        <span className="text-form-hint whitespace-nowrap text-subtle">· optional</span>
       )}
     </FieldHeader>
   );

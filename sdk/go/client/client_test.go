@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -558,10 +559,42 @@ func TestClientGeneratedOperations(t *testing.T) {
 	})
 	// Invariant: public DTOs preserve the daemon's scalar, union, list and null JSON forms.
 	// Owner: generated Go client codec; canonical generated-operations suite.
+	const queueFields = `{"held":false,"id":"entry","session_id":"target","status":"queued","mode":"queue",` +
+		`"delivery":"after_turn","text":"same","queue_generation":1,"enqueued_at":"2026-12-12T00:00:00Z"`
+	const withOrigin = queueFields + `,"origin":`
 	for _, test := range []struct {
 		name, wire string
 		target     any
 	}{
+		{"queue without origin", queueFields + "}", new(SessionInputPayload)},
+		{
+			"extension queue origin",
+			withOrigin + `{"kind":"extension","provenance":"extension:swarm"}}`,
+			new(SessionInputPayload),
+		},
+		{
+			"component queue origin",
+			withOrigin + `{"kind":"component","provenance":"component:ext.demo","title_at_send":"Review"}}`,
+			new(SessionInputPayload),
+		},
+		{
+			"untitled component queue origin",
+			withOrigin + `{"kind":"component","provenance":"component:ext.demo"}}`,
+			new(SessionInputPayload),
+		},
+		{
+			"peer queue origin",
+			withOrigin + `{"kind":"session","session_id":"peer","workspace_id":"","hop":1,"agent_name":"helper",` +
+				`"notify_on_complete":true,"reply_watch_id":"watch","in_reply_to":"prior"}}`,
+			new(SessionInputPayload),
+		},
+		{
+			"operator queue origin",
+			withOrigin + `{"kind":"operator","session_id":"","workspace_id":"","hop":0}}`,
+			new(SessionInputPayload),
+		},
+		{"zero origin", `{"kind":"","session_id":"","workspace_id":"","hop":0}`, new(PromptOriginMeta)},
+		{"nil origin", `null`, new(*PromptOriginMeta)},
 		{"execution status", `"running"`, new(ExecutionStatus)},
 		{"execution kind", `"worker"`, new(Kind)},
 		{"percent threshold", `"66%"`, new(StrategyThreshold)},
@@ -931,3 +964,66 @@ type profileDeadlineTransport func(*http.Request) (*http.Response, error)
 var _ http.RoundTripper = profileDeadlineTransport(nil)
 
 func (f profileDeadlineTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// deadlineTransport records the deadline each request carries before forwarding it.
+type deadlineTransport struct {
+	mu        sync.Mutex
+	deadlines map[string]time.Time
+}
+
+func (d *deadlineTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if deadline, ok := req.Context().Deadline(); ok {
+		d.mu.Lock()
+		d.deadlines[req.URL.Path] = deadline
+		d.mu.Unlock()
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func (d *deadlineTransport) deadline(path string) time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.deadlines[path]
+}
+
+func TestClientVoiceTimeout(t *testing.T) {
+	t.Parallel()
+	newClient := func(t *testing.T) (*Client, *deadlineTransport) {
+		t.Helper()
+		transport := &deadlineTransport{deadlines: map[string]time.Time{}}
+		c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			writeResponse(t, w, `{"text":"ok"}`)
+		}, WithHTTPClient(&http.Client{Transport: transport}))
+		return c, transport
+	}
+	upload := func() *UploadFile {
+		return &UploadFile{Name: "clip.webm", ContentType: "audio/webm", Reader: strings.NewReader("audio")}
+	}
+
+	t.Run("Should give a transcription without a caller deadline the voice fallback", func(t *testing.T) {
+		t.Parallel()
+		c, transport := newClient(t)
+		started := time.Now()
+		if _, err := c.TranscribeVoice(t.Context(), upload()); err != nil {
+			t.Fatalf("TranscribeVoice() error = %v", err)
+		}
+		got := transport.deadline(voicePath).Sub(started)
+		if got < voiceRequestTimeout-time.Minute || got > voiceRequestTimeout+time.Minute {
+			t.Fatalf("transcription deadline = %s from start, want about %s", got, voiceRequestTimeout)
+		}
+	})
+
+	t.Run("Should keep an explicit caller deadline", func(t *testing.T) {
+		t.Parallel()
+		c, transport := newClient(t)
+		want := time.Now().Add(10 * time.Second)
+		ctx, cancel := context.WithDeadline(t.Context(), want)
+		defer cancel()
+		if _, err := c.TranscribeVoice(ctx, upload()); err != nil {
+			t.Fatalf("TranscribeVoice() error = %v", err)
+		}
+		if got := transport.deadline(voicePath); !got.Equal(want) {
+			t.Fatalf("transcription deadline = %s, want the caller's %s", got, want)
+		}
+	})
+}

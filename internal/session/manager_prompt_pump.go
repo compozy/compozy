@@ -208,6 +208,23 @@ func (m *Manager) handleLabeledPromptPumpRun(
 	return stop
 }
 
+// releaseTurnEventSinks frees the turn's event-source resources after the pump
+// loop has stopped reading. The generic abandon release unblocks an ingest
+// forwarder stuck on a full channel; the external detach additionally tears
+// down the adapter-owned sink and joins its boundary. Both run after the
+// terminal event was consumed, so neither can drop Done.
+func (m *Manager) releaseTurnEventSinks(turnState *promptTurnDispatchState) {
+	if turnState == nil {
+		return
+	}
+	if turnState.abandonEventSink != nil {
+		turnState.abandonEventSink()
+	}
+	if turnState.detachExternalSink != nil {
+		turnState.detachExternalSink()
+	}
+}
+
 // finishPromptPump settles prompt activity and attention before publishing the final lifecycle edge.
 func (m *Manager) finishPromptPump(
 	lifecycleCtx context.Context,
@@ -253,6 +270,7 @@ func (m *Manager) finishPromptPump(
 	}
 	m.finishManagedInputPrompt(lifecycleCtx, session, turnState)
 	if turnState != nil {
+		m.releaseTurnEventSinks(turnState)
 		clearPromptState(session, turnState.turnID)
 	}
 	if identityErr == nil {

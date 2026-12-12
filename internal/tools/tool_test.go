@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -331,6 +332,41 @@ func TestShouldValidateIdentifierHelpers(t *testing.T) {
 
 func TestShouldValidateDescriptorAndRefBranches(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should encode a tool batch exactly as the individual descriptors appear on the wire", func(t *testing.T) {
+		t.Parallel()
+
+		read := validDescriptor()
+		read.Description = "Search <items> & notes\u2028"
+		read.InputSchema = json.RawMessage(`{ "type": "object", "description": "x < y & z" }`)
+		write := validDescriptor()
+		write.ID = ToolIDNotify
+		write.ReadOnly = false
+		write.Risk = RiskMutating
+		write.ToolPresentation = nil
+		write.ToolExecutionMetadata = nil
+		batch := []ToolView{
+			{Descriptor: read, Availability: Availability{Enabled: true, Executable: true}},
+			{Descriptor: write, Decision: EffectiveToolDecision{ApprovalRequired: true, HookResult: "check"}},
+		}
+		for _, views := range [][]ToolView{nil, {}, batch} {
+			want, err := json.Marshal(views)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := MarshalToolViews(views)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("batch JSON = %s, want %s", got, want)
+			}
+		}
+		batch[1].Descriptor.OutputSchema = json.RawMessage(`{`)
+		if _, err := MarshalToolViews(batch); err == nil {
+			t.Fatal("invalid output schema in the second tool must fail the entire batch")
+		}
+	})
 
 	t.Run(
 		"Should preserve optional execution metadata across wire round trips and isolated copies",

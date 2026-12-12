@@ -14,7 +14,15 @@
 import { createAtom } from "@xstate/store";
 import { UIProvider } from "@compozy/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -37,8 +45,10 @@ import {
 import { PanelBlockHostContext, type PanelBlockHost } from "../contexts/panel-block-context";
 import { SUPPORTED_PANEL_BLOCKS } from "../components/blocks/panel-block-registry";
 import { PanelBlockList } from "../components/blocks/panel-block-view";
+import { SessionPanelLinksContext } from "../components/session-panel-links";
 import { SessionPanelHost } from "../components/session-panel-host";
 import type { PanelAttachmentSource } from "../hooks/use-panel-connection";
+import { usePanelHostView } from "../hooks/use-panel-host-view";
 import { useSessionPanelsHost } from "../hooks/use-session-panels-host";
 import {
   feedItems,
@@ -50,7 +60,7 @@ import {
 import { createPanelActionStore } from "../stores/panel-action-store";
 import { sessionRightRegion, sessionRightRegionStore } from "../stores/right-region-store";
 import type { PanelGraphEdgeData, PanelGraphNodeData } from "../lib/panel-graph-layout";
-import type { PanelBlock, PanelTree } from "../types";
+import type { PanelBlock, PanelTree, PanelViewFrame } from "../types";
 
 vi.mock("../adapters/session-panels-api", async importOriginal => ({
   ...(await importOriginal<typeof import("../adapters/session-panels-api")>()),
@@ -329,6 +339,7 @@ describe("panel section looks [UT-044]", () => {
     expect(shipped.parentElement).toBe(screen.getByText("All 9 parts shipped").parentElement);
     const done = screen.getByText("Done", { exact: true });
     expect(screen.getByText(summary).tagName).toBe("P");
+    expect(screen.getByText(summary)).not.toHaveAttribute("tabindex");
     expect(done.parentElement).not.toContainElement(screen.getByText(summary));
   });
 });
@@ -755,43 +766,305 @@ function quietEventSource(): StreamEventSource {
   };
 }
 
-function renderHost(
-  tree: PanelTree,
-  activeTab: string,
-  attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
-  lastEventSeq = 0
-) {
+function mockPanelOpen(frame: PanelViewFrame, lastEventSeq = 0) {
   vi.mocked(openSessionPanel).mockResolvedValue({
     view_session: FIXTURE_VIEW_SESSION,
     stream_token: "stream",
     last_event_seq: lastEventSeq,
-    revision: "r1",
+    revision: frame.revision,
     capabilities: { protocol_version: 1, blocks: [], capabilities: [] },
-    first_frame: fullFrame("r1", tree),
+    first_frame: frame,
   });
+}
+
+function renderHost(
+  tree: PanelTree,
+  activeTab: string,
+  attachment: PanelAttachmentSource = { current: { token: "attach", workspace: "global" } },
+  lastEventSeq = 0,
+  descriptor = FIXTURE_PANEL
+) {
+  mockPanelOpen(fullFrame("r1", tree), lastEventSeq);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const links = { onOpenSession: vi.fn() };
   const element = (proof: PanelAttachmentSource, tab = activeTab) => (
     <UIProvider>
       <QueryClientProvider client={client}>
-        <SessionPanelHost
-          activeTab={tab}
-          attachment={proof}
-          descriptor={FIXTURE_PANEL}
-          eventSourceFactory={quietEventSource}
-          onClose={() => undefined}
-          onSelectTab={() => undefined}
-          scope={{ workspaceId: "ws-1", sessionId: "sess-1" }}
-        />
+        <SessionPanelLinksContext value={links}>
+          <SessionPanelHost
+            activeTab={tab}
+            attachment={proof}
+            descriptor={descriptor}
+            eventSourceFactory={quietEventSource}
+            onClose={() => undefined}
+            onSelectTab={() => undefined}
+            scope={{ workspaceId: "ws-1", sessionId: "sess-1" }}
+          />
+        </SessionPanelLinksContext>
       </QueryClientProvider>
     </UIProvider>
   );
   const host = render(element(attachment));
   return {
     ...host,
+    links,
     replaceAttachment: (proof: PanelAttachmentSource) => host.rerender(element(proof)),
     showTab: (tab: string) => host.rerender(element(attachment, tab)),
   };
 }
+
+function blockEventFrame(revision: string, id?: string) {
+  return {
+    ...fullFrame(revision, {
+      ...hintedTree(false),
+      header: { type: "header", title: "Release", id },
+    }),
+    handlers: ["tab.select", "search", "filter", "range", "focus", "replay"],
+  };
+}
+
+async function openEventHost(panelId: string, headerId?: string) {
+  vi.mocked(sendPanelViewEvent).mockClear();
+  mockPanelOpen(blockEventFrame("r1", headerId));
+  const { result } = renderHook(() =>
+    usePanelHostView({
+      scope: { workspaceId: "ws-1", sessionId: "sess-1" },
+      descriptor: { ...FIXTURE_PANEL, id: panelId, extension: "swarm" },
+      attachment: { current: { token: "attach", workspace: "global" } },
+      eventSourceFactory: quietEventSource,
+      blocks: SUPPORTED_PANEL_BLOCKS,
+      renderBlocks: () => null,
+      onSelectTab: vi.fn(),
+    })
+  );
+  await waitFor(() => expect(result.current.connection.viewSession).toBe(FIXTURE_VIEW_SESSION));
+  return result;
+}
+
+describe("panel block event ownership", () => {
+  it("Should keep delayed events and retries bound to their original Swarm across a same-view switch", async () => {
+    const view = await openEventHost("ext.swarm.swarm", "sw-a");
+    const original = view.current.host;
+    act(() => original.onTabLink?.("log", "4")?.());
+    expect(view.current.host.feedCitation).toEqual({ block: "log", number: 4 });
+    act(() => {
+      view.current.connection.store.trigger.frameReceived({ frame: blockEventFrame("r2", "sw-b") });
+    });
+    expect(view.current.host.feedCitation).toBeUndefined();
+
+    const search = { block: "log", query: "release" };
+    original.sendEvent?.("search", [search]);
+    original.sendEvent?.("filter", [{ block: "log", filters: ["api"] }]);
+    original.sendEvent?.("focus", [{ block: "log", read_through: 6, newest: true }]);
+    original.sendEvent?.("focus", [{ block: "graph", node: "api" }]);
+    original.sendEvent?.("focus", [{ block: "captures", ref: "asset" }]);
+    original.sendEvent?.("replay", [{ block: "activity", at: 42, live: false }]);
+    const current = view.current.host;
+    await current.trySendEvent?.("focus", [{ block: "members", member: "", swarm_id: "sw-a" }]);
+    await current.trySendEvent?.("search", [search]);
+    current.sendEvent?.("filter", ["history", "sw-a"]);
+
+    const events = vi.mocked(sendPanelViewEvent).mock.calls.map(([, , event]) => event);
+    expect(events[1]?.revision).toBe("r2");
+    expect(events.map(event => [event.handler, ...(event.args ?? [])])).toEqual([
+      ["range", { block: "log", first: 4, last: 53, citation: true, swarm_id: "sw-a" }],
+      ["search", { block: "log", query: "release", swarm_id: "sw-a" }],
+      ["filter", { block: "log", filters: ["api"], swarm_id: "sw-a" }],
+      ["focus", { block: "log", read_through: 6, newest: true, swarm_id: "sw-a" }],
+      ["focus", { block: "graph", node: "api", swarm_id: "sw-a" }],
+      ["focus", { block: "captures", ref: "asset", swarm_id: "sw-a" }],
+      ["replay", { block: "activity", at: 42, live: false, swarm_id: "sw-a" }],
+      ["focus", { block: "members", member: "", swarm_id: "sw-a" }],
+      ["search", { block: "log", query: "release", swarm_id: "sw-b" }],
+      ["filter", "history", "sw-a"],
+    ]);
+  });
+
+  it.each([
+    { panelId: "ext.swarm.other", headerId: "sw-a" },
+    { panelId: "ext.swarm.swarm", headerId: undefined },
+  ])(
+    "Should preserve unscoped events for $panelId with header ID $headerId",
+    async ({ panelId, headerId }) => {
+      const view = await openEventHost(panelId, headerId);
+      view.current.host.sendEvent?.("focus", [{ block: "graph", node: "api" }]);
+      act(() => view.current.host.onTabLink?.("log", "4")?.());
+      expect(vi.mocked(sendPanelViewEvent).mock.calls.map(([, , event]) => event.args)).toEqual([
+        [{ block: "graph", node: "api" }],
+        [{ block: "log", first: 4, last: 53, citation: true }],
+      ]);
+    }
+  );
+});
+
+/** Aggregate work from progress blocks, including collapsed groups, without reading labels as state. */
+function assignmentTree(): PanelTree {
+  const group = (id: string, total: number, finished: number, failed: number): PanelBlock => ({
+    id: "group-" + id,
+    type: "section",
+    title: id,
+    collapsed: true,
+    blocks: [
+      {
+        type: "progress",
+        label: "Group progress",
+        total,
+        segments: [
+          { label: "Errors", value: failed, tone: "destructive" },
+          { label: "Delivered", value: finished, tone: "neutral" },
+        ],
+      },
+      { type: "text", text: id + " details" },
+    ],
+  });
+  return {
+    protocol_version: 1,
+    header: {
+      type: "header",
+      title: "Release",
+      subtitle: "Publish the command line tool and the migration guide together.",
+      state: { word: "Preparing", tone: "neutral" },
+      metrics: [{ label: "Budget", value: 300 }],
+    },
+    tabs: [
+      {
+        id: "overview",
+        title: "Overview",
+        blocks: [
+          {
+            type: "section",
+            id: "assignments",
+            title: "Assignments",
+            blocks: [group("CLI", 3, 1, 1), group("Guide", 2, 1, 0)],
+          },
+        ],
+      },
+      { id: "messages", title: "Log", blocks: [] },
+      { id: "members", title: "Crew", blocks: [] },
+      { id: "activity", title: "History", blocks: [] },
+      { id: "progress", title: "Captures", blocks: [] },
+    ],
+  };
+}
+
+describe("panel assignment overview", () => {
+  it("Should keep a trimmed Swarm target local while preserving other extensions' session links", async () => {
+    const tree: PanelTree = {
+      ...assignmentTree(),
+      blocks: [
+        { type: "text", spans: [{ type: "session", id: "sess-api", text: "Inspect release" }] },
+      ],
+    };
+    const generic = renderHost(tree, "overview");
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect release" }));
+    expect(generic.links.onOpenSession).toHaveBeenCalledExactlyOnceWith("sess-api");
+    generic.unmount();
+
+    const swarm = renderHost(tree, "overview", undefined, 0, {
+      ...FIXTURE_PANEL,
+      id: "ext.swarm.swarm",
+      extension: "swarm",
+      title: "Swarm",
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Inspect release" }));
+    expect(screen.getByRole("region", { name: "Member inspector" })).toBeInTheDocument();
+    expect(swarm.links.onOpenSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.queryByRole("region", { name: "Member inspector" })).toBeNull();
+  });
+
+  it("Should count folded groups, distinguish errors from completion and pin a status through inspection", async () => {
+    renderHost(assignmentTree(), "overview");
+    expect(await screen.findByRole("img", { name: "Finished 2 of 5" })).toBeVisible();
+    expect(screen.queryByText("CLI details")).toBeNull();
+    const legend = within(screen.getByRole("group", { name: "Highlight assignments by status" }));
+    const failures = legend.getByRole("button", { name: /Failed/ });
+    const open = legend.getByRole("button", { name: /Open/ });
+    fireEvent.click(failures);
+    expect(failures).toHaveAttribute("aria-pressed", "true");
+    const groups = screen.getByRole("list", { name: "Failed by group" });
+    expect(within(groups).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(groups).getByText("CLI")).toBeVisible();
+    fireEvent.focus(open);
+    expect(screen.getByRole("img", { name: "Open 2 of 5" })).toBeVisible();
+    fireEvent.blur(open);
+    expect(screen.getByRole("img", { name: "Failed 1 of 5" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "CLI" }));
+    expect(screen.getByText("CLI details")).toBeVisible();
+    expect(screen.getByText("1 failed")).toBeVisible();
+    fireEvent.click(failures);
+    expect(screen.queryByRole("list", { name: "Failed by group" })).toBeNull();
+    expect(screen.getByRole("img", { name: "Finished 2 of 5" })).toBeVisible();
+  });
+
+  it("Should offer expansion only when the objective exceeds its measured space", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
+    const content = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(40);
+    try {
+      const host = renderHost(assignmentTree(), "overview");
+      await screen.findByText(/Publish the command line tool/);
+      expect(screen.queryByRole("button", { name: "Show full text" })).toBeNull();
+      host.unmount();
+
+      content.mockReturnValue(80);
+      renderHost(assignmentTree(), "overview");
+      const reveal = await screen.findByRole("button", { name: "Show full text" });
+      fireEvent.click(reveal);
+      expect(reveal).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+      expect(screen.getByRole("button", { name: "Show full text" })).toHaveAttribute(
+        "aria-expanded",
+        "false"
+      );
+    } finally {
+      height.mockRestore();
+      content.mockRestore();
+    }
+  });
+
+  it.each([
+    ["Crew", "members"],
+    ["History", "activity"],
+  ])("Should open %s through the panel's own tab event exactly once", async (label, id) => {
+    const send = vi.mocked(sendPanelViewEvent);
+    send.mockClear();
+    const host = renderHost(assignmentTree(), "overview");
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    host.showTab(id);
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "attach",
+        expect.objectContaining({ handler: "tab.select", args: [id] })
+      )
+    );
+    expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Show summary" })).toBeVisible();
+  });
+
+  it("Should keep the supplied blocks without reporting partial totals for an unfamiliar group", async () => {
+    const tree = assignmentTree();
+    tree.tabs?.[0].blocks[0].blocks?.push({
+      type: "section",
+      id: "group-extra",
+      title: "Extra",
+      blocks: [{ type: "text", text: "Waiting for estimates" }],
+    });
+    renderHost(tree, "overview");
+    expect(await screen.findByText("Waiting for estimates")).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Highlight assignments by status" })).toBeNull();
+  });
+
+  it("Should keep the generic progress legend for other panels with assignment sections", async () => {
+    const tree = assignmentTree();
+    tree.tabs = tree.tabs?.slice(0, 2);
+    renderHost(tree, "overview");
+    fireEvent.click(await screen.findByRole("button", { name: "CLI" }));
+    expect(screen.getByText("Delivered")).toBeVisible();
+    expect(screen.getByText("Errors")).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Highlight assignments by status" })).toBeNull();
+  });
+});
 
 describe("panel presentation hints [UT-044]", () => {
   it("Should close with a rotated proof before reopening under the same desktop partition", async () => {

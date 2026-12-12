@@ -67,6 +67,7 @@ type SessionConfig struct {
 	Derive           SessionDeriveConfig       `toml:"derive"`
 	Surface          SessionSurfaceConfig      `toml:"surface"`
 	ComponentCatalog bool                      `toml:"component_catalog"`
+	Voice            SessionVoiceConfig        `toml:"voice"`
 }
 
 // SessionStopConfig bounds the cooperative phase before process termination.

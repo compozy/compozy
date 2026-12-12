@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/acp"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -173,11 +172,10 @@ func (m *Manager) submitAdmittedPromptByTarget(
 }
 
 func promptBudgetSender(req promptRequest) string {
-	origin := req.meta.Origin
-	if origin != nil && origin.Kind == acp.PromptOriginKindSession && req.meta.Synthetic == nil {
-		return origin.SessionID
+	if req.meta.Synthetic != nil {
+		return ""
 	}
-	return ""
+	return req.meta.Origin.DeliverySessionID()
 }
 
 func (m *Manager) dispatchAdmittedPrompt(

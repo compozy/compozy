@@ -15,38 +15,43 @@ var _ store.SubagentStore = (*SessionRepo)(nil)
 
 func (g *SessionRepo) ReserveSubagent(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 ) (out store.SessionSubagent, created bool, err error) {
-	if row.CreatedAt.IsZero() {
-		row.CreatedAt = g.now()
+	// The defaults below fill the reserved row, so the caller's copy stays untouched.
+	reserved := *row
+	if reserved.CreatedAt.IsZero() {
+		reserved.CreatedAt = g.now()
 	}
-	if row.UpdatedAt.IsZero() {
-		row.UpdatedAt = row.CreatedAt
+	if reserved.UpdatedAt.IsZero() {
+		reserved.UpdatedAt = reserved.CreatedAt
 	}
-	if row.Status == "" {
-		row.Status = store.SubagentStatusQueued
+	if reserved.Status == "" {
+		reserved.Status = store.SubagentStatusQueued
 	}
-	if row.WorkState == "" {
-		row.WorkState = store.SubagentWorkStateWorking
+	if reserved.WorkState == "" {
+		reserved.WorkState = store.SubagentWorkStateWorking
 	}
-	if row.Delivery == "" {
-		row.Delivery = store.SubagentDeliveryNone
+	if reserved.Delivery == "" {
+		reserved.Delivery = store.SubagentDeliveryNone
 	}
-	if row.Isolation == "" {
-		row.Isolation = "shared"
+	if reserved.Isolation == "" {
+		reserved.Isolation = "shared"
 	}
-	if row.Role == "" {
-		row.Role = "general"
+	if reserved.Role == "" {
+		reserved.Role = "general"
 	}
 	err = g.withImmediateTransaction(ctx, "reserve subagent", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		key := sqlcgen.GetSubagentByKeyParams{ParentSessionID: row.ParentSessionID, IdempotencyKey: row.IdempotencyKey}
+		key := sqlcgen.GetSubagentByKeyParams{
+			ParentSessionID: reserved.ParentSessionID,
+			IdempotencyKey:  reserved.IdempotencyKey,
+		}
 		existing, e := q.GetSubagentByKey(ctx, key)
 		if errors.Is(e, sql.ErrNoRows) {
-			if e := guardSessionReplacement(ctx, q, row.ParentSessionID, false); e != nil {
+			if e := guardSessionReplacement(ctx, q, reserved.ParentSessionID, false); e != nil {
 				return e
 			}
-			if _, e = q.ReserveSubagent(ctx, subagentInsertParams(row)); e != nil {
+			if _, e = q.ReserveSubagent(ctx, subagentInsertParams(&reserved)); e != nil {
 				return e
 			}
 			created = true
@@ -55,7 +60,7 @@ func (g *SessionRepo) ReserveSubagent(
 		if e != nil {
 			return e
 		}
-		if existing.RequestFingerprint != row.RequestFingerprint {
+		if existing.RequestFingerprint != reserved.RequestFingerprint {
 			return store.ErrSubagentIdempotencyConflict
 		}
 		out, e = subagentFromSQL(&existing)
@@ -280,6 +285,39 @@ func (g *SessionRepo) UpdateNativeSubagentRuntime(
 	return out, changed, err
 }
 
+func (g *SessionRepo) BindNativeSubagentRun(
+	ctx context.Context, id, turn, runID string, seq int64, usage *store.SubagentUsage, at time.Time,
+) (out store.SessionSubagent, changed bool, err error) {
+	err = g.withImmediateTransaction(ctx, "bind native subagent run", func(exec globalSQLExecutor) error {
+		q := sqlcgen.New(exec)
+		n, e := q.BindNativeSubagentRun(ctx, sqlcgen.BindNativeSubagentRunParams{
+			ID: id, Turn: turn, RunID: runID, NativeResumeSeq: seq, UpdatedAt: store.FormatTimestamp(at),
+		})
+		if e != nil {
+			return e
+		}
+		if n == 1 && usage != nil {
+			if _, err := q.UpdateSubagentUsage(ctx, subagentUsageParams(id, runID, *usage, at)); err != nil {
+				return err
+			}
+		}
+		out, e = readSubagent(ctx, q, id)
+		changed = n == 1
+		return e
+	})
+	return out, changed, err
+}
+
+func subagentUsageParams(id, runID string, usage store.SubagentUsage, at time.Time) sqlcgen.UpdateSubagentUsageParams {
+	return sqlcgen.UpdateSubagentUsageParams{
+		ID:          id,
+		RunID:       runID,
+		TotalTokens: sql.NullInt64{Int64: usage.TotalTokens, Valid: true},
+		ToolUses:    sql.NullInt64{Int64: usage.ToolUses, Valid: true},
+		UpdatedAt:   store.FormatTimestamp(at),
+	}
+}
+
 func (g *SessionRepo) UpdateSubagentUsage(
 	ctx context.Context,
 	id, runID string,
@@ -288,13 +326,7 @@ func (g *SessionRepo) UpdateSubagentUsage(
 ) (out store.SessionSubagent, changed bool, err error) {
 	err = g.withImmediateTransaction(ctx, "update subagent usage", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
-		n, e := q.UpdateSubagentUsage(ctx, sqlcgen.UpdateSubagentUsageParams{
-			ID:          id,
-			RunID:       runID,
-			TotalTokens: sql.NullInt64{Int64: usage.TotalTokens, Valid: true},
-			ToolUses:    sql.NullInt64{Int64: usage.ToolUses, Valid: true},
-			UpdatedAt:   store.FormatTimestamp(at),
-		})
+		n, e := q.UpdateSubagentUsage(ctx, subagentUsageParams(id, runID, usage, at))
 		if e != nil {
 			return e
 		}
@@ -377,7 +409,7 @@ func (g *SessionRepo) EnrichNativeSubagentResult(
 }
 
 func (g *SessionRepo) ResumeNativeSubagent(
-	ctx context.Context, id, turn, runID string, at time.Time,
+	ctx context.Context, id, turn, runID string, seq int64, at time.Time,
 ) (out store.SessionSubagent, changed bool, err error) {
 	err = g.withImmediateTransaction(ctx, "resume native subagent", func(exec globalSQLExecutor) error {
 		q := sqlcgen.New(exec)
@@ -389,7 +421,7 @@ func (g *SessionRepo) ResumeNativeSubagent(
 			return e
 		}
 		n, e := q.ResumeNativeSubagent(ctx, sqlcgen.ResumeNativeSubagentParams{
-			ID: id, Turn: turn, RunID: runID, Now: store.FormatTimestamp(at),
+			ID: id, Turn: turn, RunID: runID, NativeResumeSeq: seq, Now: store.FormatTimestamp(at),
 		})
 		if e != nil {
 			return e

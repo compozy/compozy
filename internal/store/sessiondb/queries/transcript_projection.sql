@@ -27,6 +27,12 @@ SELECT projection_version, generation, COALESCE(active_entry_key, '') AS active_
 FROM transcript_projection_state
 WHERE singleton = 1;
 
+-- name: GetTranscriptWriteHead :one
+SELECT projection_version, generation, COALESCE(active_entry_key, '') AS active_entry_key,
+       CAST(COALESCE((SELECT MAX(sequence) FROM events), 0) AS INTEGER) AS last_sequence
+FROM transcript_projection_state
+WHERE singleton = 1;
+
 -- name: UpdateTranscriptProjectionState :exec
 UPDATE transcript_projection_state
 SET projection_version = sqlc.arg(projection_version),
@@ -55,6 +61,16 @@ ON CONFLICT(entry_key) DO UPDATE SET
     event_type = excluded.event_type,
     marker_json = excluded.marker_json,
     part_count = excluded.part_count;
+
+-- name: UpdateTranscriptEntryContents :execrows
+UPDATE transcript_entries
+SET updated_sequence = sqlc.arg(updated_sequence),
+    complete = sqlc.arg(complete),
+    message_json = sqlc.narg(message_json),
+    event_type = sqlc.arg(event_type),
+    marker_json = sqlc.narg(marker_json),
+    part_count = sqlc.arg(part_count)
+WHERE entry_key = sqlc.arg(entry_key);
 
 -- name: GetTranscriptEntryPartCount :one
 SELECT part_count FROM transcript_entries WHERE entry_key = sqlc.arg(entry_key);

@@ -6424,12 +6424,15 @@ func TestManagerBoardCatalog(t *testing.T) {
 	})
 }
 
-func (r *pullRequestQueryReader) DefaultBranchNames(context.Context, store.ReadScope, []string) map[string][]string {
-	result := make(map[string][]string)
-	for workspace := range r.repositories {
-		result[workspace] = []string{"main", "master"}
+func (r *pullRequestQueryReader) CatalogRepositories(
+	ctx context.Context, scope store.ReadScope, ids []string,
+) (map[string]string, map[string][]string) {
+	keys := r.RepositoryKeys(ctx, scope, ids)
+	defaults := make(map[string][]string, len(keys))
+	for workspace := range keys {
+		defaults[workspace] = []string{"main", "master"}
 	}
-	return result
+	return keys, defaults
 }
 
 type displayPullRequestQueryReader struct {
@@ -7717,6 +7720,79 @@ func TestSideVisibilityAndNotifications(t *testing.T) {
 				}
 			}
 		drained:
+		}
+	})
+}
+
+func TestCanceledSessionReads(t *testing.T) {
+	t.Parallel()
+	for _, read := range []struct {
+		name string
+		call func(context.Context, *Manager) error
+	}{
+		{"Should cancel detail before reading metadata", func(ctx context.Context, m *Manager) error {
+			_, err := m.Status(ctx, "sess-canceled")
+			return err
+		}},
+		{"Should cancel inventory before snapshotting sessions", func(ctx context.Context, m *Manager) error {
+			_, err := m.ListAll(ctx)
+			return err
+		}},
+		{"Should cancel page before preparing catalog decorations", func(ctx context.Context, m *Manager) error {
+			_, err := m.ListPage(ctx, ListQuery{ReadScope: store.ReadScope{AllProfiles: true}, AllWorkspaces: true, Limit: 50})
+			return err
+		}},
+	} {
+		t.Run(read.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			manager := &Manager{readSessionMeta: func(string) (store.SessionMeta, error) {
+				t.Fatal("canceled read accessed metadata")
+				return store.SessionMeta{}, nil
+			}}
+			if err := read.call(ctx, manager); !errors.Is(err, context.Canceled) {
+				t.Fatalf("error = %v, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+func TestCatalogSortProjection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should rank the same badges as fully hydrated catalog rows", func(t *testing.T) {
+		t.Parallel()
+		at := benchmarkSessionTime
+		rows := []store.SessionInfo{
+			{State: "starting"},
+			{State: "active", StopVerificationFailed: true},
+			{
+				State:    "active",
+				Liveness: &store.SessionLivenessMeta{Activity: &store.SessionActivityMeta{TurnID: "turn"}},
+			},
+			{State: "active", Liveness: &store.SessionLivenessMeta{StallState: store.SessionStallStateDetected}},
+			{State: "active", Attention: &store.SessionAttention{PendingPermissionCount: 1}},
+			{State: "active", Attention: &store.SessionAttention{PendingClarifyCount: 1}},
+			{State: "active", Attention: &store.SessionAttention{EndedEarlyTurnID: "turn"}},
+			{State: "active", Attention: &store.SessionAttention{LastSettledRevision: 2, LastSeenRevision: 1}},
+			{State: "active", Attention: &store.SessionAttention{LastSettledRevision: 2, LastSeenRevision: 2}},
+			{State: "stopped", Attention: &store.SessionAttention{LaterReturnedAt: &at}},
+			{State: "stopped", Failure: &store.SessionFailure{Kind: store.FailurePrompt}},
+			{
+				State:     "stopped",
+				Failure:   &store.SessionFailure{Kind: store.FailurePrompt},
+				Attention: &store.SessionAttention{FailureSeenAt: &at},
+			},
+			{State: "active"},
+		}
+		rows[len(rows)-1].SetRuntimeRecovery(
+			&store.SessionRuntimeRecovery{Reason: store.SessionRuntimeRecoveryProviderAuth},
+		)
+		for i := range rows {
+			want := BadgeForInfo(sessionInfoFromCatalog(&rows[i]))
+			if got := sessionCatalogBadge(&rows[i]); got != want {
+				t.Fatalf("row %d: badge=%s, want %s", i, got, want)
+			}
 		}
 	})
 }

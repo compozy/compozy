@@ -200,7 +200,7 @@ function ProviderDetailTabs({
   provider: SettingsProviderEntry | null;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-line px-5 pb-2">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-5 pb-2">
       <LaneTabs<DetailTab>
         ariaLabel="Provider detail sections"
         items={DETAIL_TABS}

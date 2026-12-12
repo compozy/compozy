@@ -27,7 +27,11 @@ import {
 } from "../../contexts/session-window-presentation-context";
 import { sessionKeys } from "../../lib/query-keys";
 import { SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS } from "../session-live-tail-runtime";
-import { invalidateSessionMutationQueries } from "../../lib/session-query-invalidation";
+import {
+  createSessionLiveQueryInvalidator,
+  invalidateSessionMutationQueries,
+} from "../../lib/session-query-invalidation";
+import { sessionFacetsOptions } from "../../lib/session-catalog-options";
 import { sessionUsageOptions } from "../../lib/query-options";
 import { isSessionStreamLive } from "../../lib/session-stream-liveness";
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
@@ -1450,6 +1454,131 @@ describe("useSessionLiveTail", () => {
       now.mockRestore();
     }
   );
+
+  // The sidebar outlives each tail. Count real observer fetches, since a query can be
+  // marked stale yet miss TanStack's second pass over the invalidation predicate.
+  describe("catalog refreshes across session switches", () => {
+    const page = sessionKeys.catalogPage({ workspace_id: WORKSPACE_ID, profile: "default" });
+    const facets = sessionFacetsOptions({ all_workspaces: true, profile: "default" }).queryKey;
+    const clients: QueryClient[] = [];
+    const subscriptions: Array<() => void> = [];
+
+    afterEach(() => {
+      for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
+      for (const client of clients.splice(0)) client.clear();
+    });
+
+    function clientWithTail() {
+      const client = createQueryClient();
+      clients.push(client);
+      const tail = (session: string, workspace = WORKSPACE_ID, computer?: string) =>
+        createSessionLiveQueryInvalidator(
+          client,
+          workspace,
+          session,
+          computer,
+          SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS
+        );
+      function observe(queryKey: readonly unknown[]) {
+        const read = vi.fn(async () => "fresh");
+        const observer = new QueryObserver(client, {
+          queryKey,
+          queryFn: read,
+          initialData: "cached",
+          staleTime: Infinity,
+        });
+        const unsubscribe = observer.subscribe(() => undefined);
+        subscriptions.push(unsubscribe);
+        return { read, unsubscribe };
+      }
+      return { client, tail, observe };
+    }
+
+    it("Should share each active read until expiry without delaying session or snapshot reads", async () => {
+      const now = vi.spyOn(Date, "now").mockReturnValue(10_000);
+      const { tail, observe } = clientWithTail();
+      const catalog = [page, facets, sessionKeys.folders(WORKSPACE_ID, "default")].map(observe);
+      const queue = observe(sessionKeys.inputQueue(WORKSPACE_ID, "second"));
+      await tail("first")("delta");
+      expect(queue.read).not.toHaveBeenCalled();
+      const second = tail("second");
+      now.mockReturnValue(10_000 + SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS - 1);
+      await second("delta");
+      expect(queue.read).toHaveBeenCalledTimes(1);
+      for (const { read } of catalog) expect(read).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(10_000 + SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS);
+      await second("delta");
+      for (const { read } of catalog) expect(read).toHaveBeenCalledTimes(2);
+      await second();
+      await tail("third")("delta");
+      for (const { read } of catalog) expect(read).toHaveBeenCalledTimes(3);
+      expect(queue.read).toHaveBeenCalledTimes(3);
+    });
+
+    it("Should keep new scopes, cache entries and clients independent and still mark inactive reads stale", async () => {
+      const { client, tail, observe } = clientWithTail();
+      const other = clientWithTail();
+      const local = observe(page);
+      const aggregate = observe(facets);
+      const project = observe(sessionKeys.catalogPage({ workspace_id: "ws_other" }));
+      const remote = observe(
+        sessionKeys.forComputer("cmp_remote").catalogPage({ workspace_id: WORKSPACE_ID })
+      );
+      const independent = other.observe(page);
+      await tail("first")("delta");
+      expect(project.read).not.toHaveBeenCalled();
+      expect(remote.read).not.toHaveBeenCalled();
+      local.unsubscribe();
+      const profile = observe(
+        sessionKeys.catalogPage({ workspace_id: WORKSPACE_ID, profile: "marketing" })
+      );
+      await tail("second")("delta");
+      expect(client.getQueryState(page)?.isInvalidated).toBe(true);
+      expect(profile.read).toHaveBeenCalledTimes(1);
+      client.removeQueries({ queryKey: page, exact: true });
+      const replacement = observe(page);
+      await tail("first")("delta");
+      expect(replacement.read).toHaveBeenCalledTimes(1);
+      await tail("second", "ws_other")("delta");
+      expect(project.read).toHaveBeenCalledTimes(1);
+      expect(aggregate.read).toHaveBeenCalledTimes(1);
+      await tail("second", WORKSPACE_ID, "cmp_remote")("delta");
+      expect(remote.read).toHaveBeenCalledTimes(1);
+      await other.tail("first")("delta");
+      expect(independent.read).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["failed", "cancelled"])(
+      "Should share a pending read and retry a %s read without refetching healthy siblings",
+      async outcome => {
+        const { client, tail, observe } = clientWithTail();
+        const pending = createDeferred<string>();
+        const catalog = observe(page);
+        const counts = observe(facets);
+        catalog.read.mockReturnValueOnce(pending.promise);
+        const first = tail("first");
+        const request = first("delta");
+        const second = tail("second");
+        await second("delta");
+        expect(catalog.read).toHaveBeenCalledTimes(1);
+        if (outcome === "cancelled") {
+          await client.cancelQueries({ queryKey: page, exact: true });
+          pending.resolve("discarded");
+        } else {
+          pending.reject(new Error("catalog unavailable"));
+        }
+        await request;
+        expect(client.getQueryState(page)).toMatchObject({ isInvalidated: true, data: "cached" });
+        await first("delta");
+        expect(catalog.read).toHaveBeenCalledTimes(1);
+        await second("delta");
+        expect(catalog.read).toHaveBeenCalledTimes(2);
+        expect(client.getQueryData(page)).toBe("fresh");
+        expect(counts.read).toHaveBeenCalledTimes(1);
+      }
+    );
+  });
 
   it("Should reject a mismatched delta and reconnect without replacing history", async () => {
     vi.useFakeTimers();

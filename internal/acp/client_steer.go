@@ -51,7 +51,7 @@ func (d *Driver) Steer(
 	}
 	active.steerMu.Lock()
 	defer active.steerMu.Unlock()
-	if active.finishing || proc.currentPrompt() != active || active.turnID != turnID {
+	if active.finishing.Load() || proc.currentPrompt() != active || active.turnID != turnID {
 		return SteerResult{Attempt: SteerAttemptUnsupported}, ErrSteerTurnMismatch
 	}
 	capability := proc.CapsSnapshot().SteerCapability

@@ -1010,6 +1010,7 @@ type recordingHostedMCPLauncher struct {
 	toolDigestErr     error
 	mu                sync.Mutex
 	bindErr           error
+	bindRunErr        error
 	waits             []string
 	server            compozyconfig.MCPServer
 	serverForLaunch   func(HostedMCPLaunchRequest, int) compozyconfig.MCPServer
@@ -1053,7 +1054,11 @@ func (l *recordingHostedMCPLauncher) WaitForBind(_ context.Context, sessionID st
 	return l.bindErr
 }
 
-func (*recordingHostedMCPLauncher) BindRun(context.Context, string, string, int64) error { return nil }
+func (l *recordingHostedMCPLauncher) BindRun(context.Context, string, string, int64) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.bindRunErr
+}
 
 func (l *recordingHostedMCPLauncher) ReleaseRun(string, string, int64) {
 	if l.releaseRunHook != nil {

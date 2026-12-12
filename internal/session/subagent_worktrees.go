@@ -49,7 +49,7 @@ func associateSubagentWorktree(row *store.SessionSubagent, wt SubagentWorktree) 
 		Path: wt.Path, BaseRef: wt.BaseRef, BaseSHA: wt.BaseSHA, Cleanup: previous.Cleanup, Facts: previous.Facts}
 }
 
-func subagentFirstPrompt(row store.SessionSubagent, task string) string {
+func subagentFirstPrompt(row *store.SessionSubagent, task string) string {
 	text := subagentPrompt(row.Role, task)
 	if row.Isolation != SubagentIsolationWorktree {
 		return text

@@ -54,6 +54,7 @@ func (d *Daemon) publishBootState(state *bootState) {
 		mcpStdioPool:          state.mcpStdioPool,
 		providerUsage:         state.providerUsage,
 		marketplace:           state.marketplace,
+		voiceModels:           state.voiceModels,
 		skillsCancel:          state.skillsCancel,
 		skillsDone:            state.skillsDone,
 		loopsCancel:           state.loopsCancel,

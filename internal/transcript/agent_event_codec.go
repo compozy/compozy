@@ -128,10 +128,9 @@ func applyLegacyRawPayload(
 	}
 	payload.ToolName = firstNonEmpty(payload.ToolName, legacyToolName(rawPayload))
 	payload.ToolKind = firstNonEmpty(payload.ToolKind, nestedString(rawPayload, "kind"))
-	payload.ToolInput = acp.CloneRawMessage(firstNonEmptyRaw(
-		payload.ToolInput,
-		rawMessageFromValue(rawPayload["rawInput"]),
-	))
+	if len(payload.ToolInput) == 0 {
+		payload.ToolInput = rawMessageFromValue(rawPayload["rawInput"])
+	}
 	if event.Type == acp.EventTypeToolResult {
 		rawToolError := strings.EqualFold(nestedString(rawPayload, "status"), "failed")
 		effectiveToolError := rawToolError

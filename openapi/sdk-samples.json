@@ -925,6 +925,13 @@
             "resource": "workspaces",
             "app_access": "denied"
         },
+        "downloadVoiceLocalModel": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.downloadVoiceLocalModel();",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.DownloadVoiceLocalModel(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
         "draftAgentInstructions": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.agents.draftAgentInstructions({ body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.DraftAgentInstructions(ctx, client.DraftAgentInstructionsParams{}, client.DraftAgentInstructionsRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
@@ -1932,6 +1939,20 @@
             "kind": "json",
             "resource": "vault",
             "app_access": "denied"
+        },
+        "getVoiceLocalModel": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.getVoiceLocalModel();",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.GetVoiceLocalModel(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
+        "getVoiceStatus": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.getVoiceStatus();",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.GetVoiceStatus(ctx)\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
         },
         "getWindowManagerMigration": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.getWindowManagerMigration({ path: { \"workspace_id\": \"workspace_id\" } });",
@@ -3284,6 +3305,13 @@
             "resource": "tools",
             "app_access": "denied"
         },
+        "readVoiceLocalModelFile": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.readVoiceLocalModelFile({ path: { \"file\": \"file\" } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.ReadVoiceLocalModelFile(ctx, client.ReadVoiceLocalModelFileParams{File: \"file\"})\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
         "readWorktreeFileBytes": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.workspaces.readWorktreeFileBytes({ path: { \"workspace_id\": \"workspace_id\", \"worktree_id\": \"worktree_id\", \"path\": \"path\" } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.ReadWorktreeFileBytes(ctx, client.ReadWorktreeFileBytesParams{WorkspaceID: \"workspace_id\", WorktreeID: \"worktree_id\", Path: \"path\"})\nif err != nil { return err }\nfmt.Println(result)",
@@ -3448,6 +3476,13 @@
         "removeSessionWorkLink": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.removeSessionWorkLink({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.RemoveSessionWorkLink(ctx, client.RemoveSessionWorkLinkParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"}, client.SessionWorkLinkRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "denied"
+        },
+        "removeVoiceLocalModel": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.removeVoiceLocalModel();",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.RemoveVoiceLocalModel(ctx)\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
             "app_access": "denied"
@@ -4155,6 +4190,13 @@
         "terminateSessionProcesses": {
             "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.terminateSessionProcesses({ path: { \"workspace_id\": \"workspace_id\", \"session_id\": \"session_id\" }, body: { /* request fields */ } });",
             "go": "c, err := client.New(ctx)\nif err != nil { return err }\n\nresult, err := c.TerminateSessionProcesses(ctx, client.TerminateSessionProcessesParams{WorkspaceID: \"workspace_id\", SessionID: \"session_id\"}, client.TerminateSessionProcessesRequest{ /* request fields */ })\nif err != nil { return err }\nfmt.Println(result)",
+            "kind": "json",
+            "resource": "sessions",
+            "app_access": "allowed"
+        },
+        "transcribeVoice": {
+            "typescript": "import { Compozy } from \"@compozy/client\";\n\nconst compozy = await Compozy.connect();\nconst result = await compozy.sessions.transcribeVoice({ body: { file: new Blob([\"content\"]) } });",
+            "go": "c, err := client.New(ctx, client.WithBaseURL(\"http://127.0.0.1:2123\"))\nif err != nil { return err }\n\nresult, err := c.TranscribeVoice(ctx, &client.UploadFile{ /* name, content type, reader */ })\nif err != nil { return err }\nfmt.Println(result)",
             "kind": "json",
             "resource": "sessions",
             "app_access": "allowed"

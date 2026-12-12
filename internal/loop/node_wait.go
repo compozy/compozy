@@ -48,6 +48,7 @@ type NodeWait struct {
 	AdmissionFailures int
 	Expect            json.RawMessage
 	AheadPayload      json.RawMessage
+	MonitorSpec       json.RawMessage
 	IssuedEpoch       int64
 	CreatedAt         time.Time
 }

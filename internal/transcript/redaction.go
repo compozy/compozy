@@ -151,7 +151,7 @@ func redactTranscriptToolResult(result *ToolResult) *ToolResult {
 	if result == nil {
 		return nil
 	}
-	redacted := cloneToolResult(result)
+	redacted := *result
 	redacted.Stdout = redactDisplayString(redacted.Stdout)
 	redacted.Stderr = redactDisplayString(redacted.Stderr)
 	redacted.FilePath = redactStructuralString(redacted.FilePath)
@@ -159,7 +159,7 @@ func redactTranscriptToolResult(result *ToolResult) *ToolResult {
 	redacted.StructuredPatch = redactRawMessage(redacted.StructuredPatch)
 	redacted.Error = redactDisplayString(redacted.Error)
 	redacted.RawOutput = redactRawMessage(redacted.RawOutput)
-	return redacted
+	return &redacted
 }
 
 func redactSessionFailure(failure *store.SessionFailure) *store.SessionFailure {

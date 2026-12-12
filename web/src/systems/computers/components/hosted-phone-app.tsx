@@ -47,7 +47,7 @@ function PhoneTabButton({
       <span className="relative inline-flex items-center justify-center">
         {icon}
         {badgeCount && badgeCount > 0 ? (
-          <PillCount className="absolute -top-1.5 -right-2.5" count={badgeCount} />
+          <PillCount className="absolute -top-1.5 -end-2.5" count={badgeCount} />
         ) : null}
       </span>
       <span>{label}</span>
@@ -137,7 +137,7 @@ export function HostedPhoneApp() {
           <Logo className="size-5 shrink-0" decorative variant="symbol" />
           <button
             aria-label={`Connected to ${computer.name}. Switch computer`}
-            className="inline-flex h-8 max-w-52 items-center gap-1.5 rounded-pill border border-line bg-surface px-2.5 text-small-body font-medium text-fg transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
+            className="inline-flex min-h-10 min-w-0 max-w-52 items-center gap-1.5 rounded-pill border border-line bg-surface px-2.5 text-small-body font-medium text-fg transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
             data-testid="phone-computer-pill"
             onClick={() => model.setComputerMenuOpen(true)}
             type="button"
@@ -168,9 +168,15 @@ export function HostedPhoneApp() {
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">Reconnecting to {computer.name}…</span>
+            <span className="line-clamp-2 wrap-anywhere">Reconnecting to {computer.name}…</span>
           </span>
-          <Button onClick={retryConnection} size="xs" type="button" variant="ghost">
+          <Button
+            className="min-h-10 shrink-0"
+            onClick={retryConnection}
+            size="xs"
+            type="button"
+            variant="ghost"
+          >
             <RefreshCw aria-hidden="true" className="size-3" />
             Retry
           </Button>
@@ -184,10 +190,13 @@ export function HostedPhoneApp() {
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
             <Smartphone aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
-            <span className="truncate">Add to Home Screen for quick access to {computer.name}</span>
+            <span className="line-clamp-2 wrap-anywhere">
+              Add to Home Screen for quick access to {computer.name}
+            </span>
           </span>
           <Button
             aria-label="Dismiss install hint"
+            className="size-10 shrink-0"
             onClick={model.dismissInstallHint}
             size="icon-xs"
             type="button"

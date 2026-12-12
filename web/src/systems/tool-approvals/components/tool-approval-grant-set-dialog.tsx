@@ -8,12 +8,46 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  Input,
+  Field,
+  FieldError,
   FieldLabel,
-  RadioCard,
+  FieldTitle,
+  Input,
+  RadioCardGroup,
+  Spinner,
 } from "@compozy/ui";
 
 import type { ToolApprovalGrantSetDraft } from "../hooks/use-tool-approval-grants-panel";
+
+const SCOPE_OPTIONS = [
+  {
+    value: "agent",
+    title: "One agent",
+    description: "This tool, for one agent, on every request",
+    "data-testid": "tool-approval-grant-scope-agent",
+  },
+  {
+    value: "tool",
+    title: "Every agent",
+    description: "This tool, for every agent in the project",
+    "data-testid": "tool-approval-grant-scope-tool",
+  },
+] as const;
+
+const DECISION_OPTIONS = [
+  {
+    value: "allow",
+    title: "Allow",
+    description: "Don't ask again when your project's settings permit it",
+    "data-testid": "tool-approval-grant-decision-allow",
+  },
+  {
+    value: "reject",
+    title: "Block",
+    description: "Block matching requests without asking",
+    "data-testid": "tool-approval-grant-decision-reject",
+  },
+] as const;
 
 export interface ToolApprovalGrantSetDialogProps {
   draft: ToolApprovalGrantSetDraft;
@@ -59,95 +93,81 @@ export function ToolApprovalGrantSetDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="min-h-0 overflow-y-auto px-5 py-4">
-            <div className="flex flex-col gap-5">
-              <div className="flex flex-col gap-2">
-                <FieldLabel>Applies to</FieldLabel>
-                <div
+          <div className="@container/rule min-h-0 overflow-y-auto px-5 py-4">
+            <div className="flex flex-col gap-4">
+              <Field>
+                <FieldTitle>Applies to</FieldTitle>
+                <RadioCardGroup
                   aria-label="Remembered decision scope"
-                  className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                  role="radiogroup"
-                >
-                  <RadioCard
-                    data-testid="tool-approval-grant-scope-agent"
-                    description="This tool, for one agent, on every request"
-                    onSelect={() => onChange({ ...draft, scope: "agent" })}
-                    selected={draft.scope === "agent"}
-                    title="One agent"
-                  />
-                  <RadioCard
-                    data-testid="tool-approval-grant-scope-tool"
-                    description="This tool, for every agent in the project"
-                    onSelect={() => onChange({ ...draft, scope: "tool" })}
-                    selected={draft.scope === "tool"}
-                    title="Every agent"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <FieldLabel htmlFor="tool-approval-grant-tool-id">Tool</FieldLabel>
-                <Input
-                  autoComplete="off"
-                  className="font-mono"
-                  data-testid="tool-approval-grant-tool-id"
-                  id="tool-approval-grant-tool-id"
-                  onChange={event => onChange({ ...draft, toolId: event.target.value })}
-                  placeholder="compozy__workspace_list"
-                  required
-                  value={draft.toolId}
+                  aria-required="true"
+                  className="grid-cols-1 @md/rule:grid-cols-2"
+                  disabled={isPending}
+                  options={SCOPE_OPTIONS}
+                  value={draft.scope || null}
+                  onValueChange={scope => onChange({ ...draft, scope })}
                 />
-              </div>
+              </Field>
 
-              {draft.scope === "agent" ? (
-                <div className="flex flex-col gap-1.5">
-                  <FieldLabel htmlFor="tool-approval-grant-agent-name">Agent</FieldLabel>
+              <div
+                className={
+                  draft.scope === "agent" ? "grid gap-4 @md/rule:grid-cols-[3fr_2fr]" : undefined
+                }
+              >
+                <Field>
+                  <FieldLabel htmlFor="tool-approval-grant-tool-id">Tool</FieldLabel>
                   <Input
                     autoComplete="off"
+                    disabled={isPending}
                     className="font-mono"
-                    data-testid="tool-approval-grant-agent-name"
-                    id="tool-approval-grant-agent-name"
-                    onChange={event => onChange({ ...draft, agentName: event.target.value })}
-                    placeholder="claude-code"
+                    data-testid="tool-approval-grant-tool-id"
+                    id="tool-approval-grant-tool-id"
+                    onChange={event => onChange({ ...draft, toolId: event.target.value })}
+                    placeholder="compozy__workspace_list"
                     required
-                    value={draft.agentName}
+                    value={draft.toolId}
                   />
-                </div>
-              ) : null}
+                </Field>
 
-              <div className="flex flex-col gap-2">
-                <FieldLabel>Decision</FieldLabel>
-                <div
-                  aria-label="Remembered decision"
-                  className="grid grid-cols-1 gap-2 sm:grid-cols-2"
-                  role="radiogroup"
-                >
-                  <RadioCard
-                    data-testid="tool-approval-grant-decision-allow"
-                    description="Don't ask again when your project's settings permit it"
-                    onSelect={() => onChange({ ...draft, decision: "allow" })}
-                    selected={draft.decision === "allow"}
-                    title="Allow"
-                  />
-                  <RadioCard
-                    data-testid="tool-approval-grant-decision-reject"
-                    description="Block matching requests without asking"
-                    onSelect={() => onChange({ ...draft, decision: "reject" })}
-                    selected={draft.decision === "reject"}
-                    title="Block"
-                  />
-                </div>
+                {draft.scope === "agent" ? (
+                  <Field>
+                    <FieldLabel htmlFor="tool-approval-grant-agent-name">Agent</FieldLabel>
+                    <Input
+                      autoComplete="off"
+                      disabled={isPending}
+                      className="font-mono"
+                      data-testid="tool-approval-grant-agent-name"
+                      id="tool-approval-grant-agent-name"
+                      onChange={event => onChange({ ...draft, agentName: event.target.value })}
+                      placeholder="claude-code"
+                      required
+                      value={draft.agentName}
+                    />
+                  </Field>
+                ) : null}
               </div>
+
+              <Field>
+                <FieldTitle>Decision</FieldTitle>
+                <RadioCardGroup
+                  aria-label="Remembered decision"
+                  aria-required="true"
+                  className="grid-cols-1 @md/rule:grid-cols-2"
+                  disabled={isPending}
+                  options={DECISION_OPTIONS}
+                  value={draft.decision || null}
+                  onValueChange={decision => onChange({ ...draft, decision })}
+                />
+              </Field>
             </div>
           </div>
 
           {error ? (
-            <div
-              className="border-t border-line px-5 py-3 text-eyebrow text-destructive"
+            <FieldError
+              className="max-h-24 overflow-y-auto border-t border-line px-5 py-3"
               data-testid="tool-approval-grant-set-error"
             >
               {error}
-            </div>
+            </FieldError>
           ) : null}
 
           <DialogFooter
@@ -164,10 +184,11 @@ export function ToolApprovalGrantSetDialog({
             </Button>
             <Button
               data-testid="tool-approval-grant-set-confirm"
+              aria-busy={isPending}
               disabled={!canSubmit || isPending}
               type="submit"
             >
-              <Plus aria-hidden="true" />
+              {isPending ? <Spinner aria-hidden="true" /> : <Plus aria-hidden="true" />}
               Add rule
             </Button>
           </DialogFooter>

@@ -4,6 +4,19 @@ package client
 
 import "encoding/json"
 
+// OverviewTodayPayload is a daemon API value.
+type OverviewTodayPayload struct {
+	RunsCompleted    int `json:"runs_completed"`
+	RunsFailed       int `json:"runs_failed"`
+	SessionsFinished int `json:"sessions_finished"`
+}
+
+// OverviewUsageDayPayload is a daemon API value.
+type OverviewUsageDayPayload struct {
+	Date   string `json:"date"`
+	Tokens int64  `json:"tokens"`
+}
+
 // OverviewUsagePayload is a daemon API value.
 type OverviewUsagePayload struct {
 	WindowDays    int                           `json:"window_days"`
@@ -434,15 +447,4 @@ type PanelOpenRequest struct {
 	ProtocolVersion int      `json:"protocol_version,omitzero"`
 	Capabilities    []string `json:"capabilities,omitempty"`
 	Blocks          []string `json:"blocks,omitempty"`
-}
-
-// PanelOpenResponse is a daemon API value.
-type PanelOpenResponse struct {
-	ViewSession  string                `json:"view_session"`
-	StreamToken  string                `json:"stream_token"`
-	LastEventSeq int64                 `json:"last_event_seq,omitempty"`
-	Revision     string                `json:"revision"`
-	FirstFrame   ViewFrame             `json:"first_frame"`
-	Capabilities PanelHostCapabilities `json:"capabilities"`
-	Missing      []string              `json:"missing,omitempty"`
 }

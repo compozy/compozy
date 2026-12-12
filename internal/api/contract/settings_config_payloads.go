@@ -32,6 +32,17 @@ type SettingsGeneralConfigPayload struct {
 	// automation.timezone, then the detected host zone, then UTC, and schedules resolve to an
 	// explicit automation.timezone, then UTC.
 	Timezone *string `json:"timezone,omitempty"`
+	// Voice mirrors [session.voice]; omitted on update keeps the current value.
+	Voice *SettingsVoicePayload `json:"voice,omitzero"`
+}
+
+// SettingsVoicePayload projects [session.voice]. Timeout is a Go duration string.
+type SettingsVoicePayload struct {
+	Endpoint string `json:"endpoint"`
+	Model    string `json:"model"`
+	Language string `json:"language"`
+	Timeout  string `json:"timeout"`
+	MaxBytes int64  `json:"max_bytes"`
 }
 
 // SettingsDesktopPayload projects the [desktop] block read by the desktop app.

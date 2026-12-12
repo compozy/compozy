@@ -123,7 +123,7 @@ export function InputsAndSearchSection() {
       label={<SectionLink section={sectionById("inputs")}>Inputs & Search</SectionLink>}
       right={<Pill mono>form primitives</Pill>}
     >
-      <div className="grid gap-6 pt-4 md:grid-cols-2">
+      <div className="grid gap-6 pt-4 @2xl/showcase:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="showcase-name">Display name</FieldLabel>
           <Input id="showcase-name" placeholder="e.g. compozy-core" />
@@ -227,7 +227,7 @@ export function StatusAndMetricSection() {
         </Pill>
       }
     >
-      <div className="grid gap-3 pt-4 md:grid-cols-3">
+      <div className="grid gap-3 pt-4 @3xl/showcase:grid-cols-3">
         <Metric label="Active sessions" value="12" detail="+3" />
         <Metric
           label="Throughput"

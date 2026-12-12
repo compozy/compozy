@@ -2177,7 +2177,12 @@ func TestSessionInputClearHandlerUsesSharedQueueContract(t *testing.T) {
 	t.Run("Should preserve per-entry clear outcomes over UDS", func(t *testing.T) {
 		t.Parallel()
 		manager := &stubSessionManager{
-			ClearPendingInputsFn: func(_ context.Context, id string, caller session.PromptCaller) (session.ClearPendingInputsResult, error) {
+			ClearPendingInputsFn: func(
+				_ context.Context, id string, caller session.PromptCaller, expected ...string,
+			) (session.ClearPendingInputsResult, error) {
+				if !slices.Equal(expected, []string{"removed"}) {
+					t.Fatalf("clear precondition = %v", expected)
+				}
 				if id != "sess-123" || caller.Kind != "human" || caller.ID == "" || caller.Source == "" {
 					t.Fatalf("clear identity = %q, %#v", id, caller)
 				}
@@ -2191,7 +2196,7 @@ func TestSessionInputClearHandlerUsesSharedQueueContract(t *testing.T) {
 		}
 		engine := newTestRouter(t, newTestHandlers(t, manager, stubObserver{}, newTestHomePaths(t)))
 		recorder := performRequest(t, engine, http.MethodDelete,
-			"/api/workspaces/ws-workspace/sessions/sess-123/prompt/queue", nil)
+			"/api/workspaces/ws-workspace/sessions/sess-123/prompt/queue?expected_queued_ids=%5B%22removed%22%5D", nil)
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("clear status = %d, body=%s", recorder.Code, recorder.Body.String())
 		}

@@ -6,10 +6,10 @@
 export const HOME_BODY_CLASS = "pt-6 pb-20";
 
 /** The stack every zone sits in. */
-export const HOME_ZONE_STACK_CLASS = "flex min-w-0 flex-col gap-6";
+export const HOME_ZONE_STACK_CLASS = "@container/home flex min-w-0 flex-col gap-6";
 
 /** The two-up grid the paired zones (outcomes | usage, agents | activity) share. */
-export const HOME_ZONE_PAIR_CLASS = "grid grid-cols-1 items-stretch gap-5 min-[1080px]:grid-cols-2";
+export const HOME_ZONE_PAIR_CLASS = "grid grid-cols-1 items-stretch gap-5 @5xl/home:grid-cols-2";
 
 /** The KPI tile labels. */
 export const HOME_KPI_LABELS = {
@@ -18,7 +18,7 @@ export const HOME_KPI_LABELS = {
   finishedToday: "Finished today",
 } as const;
 
-/** The usage tile's sparkline height; its placeholder reserves the taller head row it makes. */
+/** The usage tile's sparkline height; the live chart can wrap below long totals. */
 export const HOME_KPI_SPARKLINE_HEIGHT = 22;
 
 export function homeUsageLabel(windowDays: number): string {
@@ -45,15 +45,16 @@ export const HOME_PULSE_INSIGHTS_CLASS =
   "flex flex-wrap items-center gap-2.5 border-t border-line-soft px-4 py-2.5 text-small-body text-muted-foreground";
 
 /** The outcomes and usage charts' headline rows and the outcomes legend. */
-export const HOME_OUTCOMES_HEADLINE_CLASS = "flex items-baseline gap-2.5";
+export const HOME_OUTCOMES_HEADLINE_CLASS = "flex flex-wrap items-baseline gap-x-2.5 gap-y-1";
 export const HOME_OUTCOMES_LEGEND_CLASS =
   "flex flex-wrap items-center gap-4 text-small-body text-muted-foreground";
-export const HOME_USAGE_HEADLINE_CLASS = "flex items-baseline gap-2.5";
+export const HOME_USAGE_HEADLINE_CLASS = "flex flex-wrap items-baseline gap-x-2.5 gap-y-1";
 
 /** The agents table: column grid (with its narrow form), row frame and name cell. */
-export const HOME_AGENTS_ROW_GRID = "grid-cols-[minmax(0,1.1fr)_52px_64px_52px_minmax(0,1fr)]";
-const HOME_AGENTS_ROW_GRID_NARROW = "max-[760px]:grid-cols-[minmax(0,1fr)_52px_minmax(0,1fr)]";
-export const HOME_AGENTS_ROW_CLASS = `grid ${HOME_AGENTS_ROW_GRID} ${HOME_AGENTS_ROW_GRID_NARROW} flex-1 items-center gap-3 px-4 py-2.5`;
+export const HOME_AGENTS_ROW_GRID =
+  "grid-cols-[minmax(0,1fr)_3rem_minmax(4rem,0.7fr)] @md/fleet:grid-cols-[minmax(0,1.1fr)_52px_64px_52px_minmax(0,1fr)]";
+export const HOME_AGENTS_DETAIL = "hidden @md/fleet:block";
+export const HOME_AGENTS_ROW_CLASS = `grid ${HOME_AGENTS_ROW_GRID} flex-1 items-center gap-3 px-4 py-2.5`;
 export const HOME_AGENTS_NAME_CLASS =
   "flex min-w-0 items-center gap-2 text-body font-medium text-fg-strong";
 

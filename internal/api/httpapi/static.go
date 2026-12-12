@@ -26,9 +26,11 @@ import (
 
 const webDistDirEnvVar = "COMPOZY_WEB_DIST_DIR"
 
-const productionContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-	"img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; " +
-	"frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+// wasm-unsafe-eval lets the on-device dictation engine compile WebAssembly; eval stays forbidden.
+const productionContentSecurityPolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
+	"style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; " +
+	"connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; " +
+	"object-src 'none'; base-uri 'self'; form-action 'self'"
 
 type staticSourceFS struct {
 	fs     fs.FS

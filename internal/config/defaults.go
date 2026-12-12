@@ -24,6 +24,7 @@ func defaultSessionConfig() SessionConfig {
 		Move:             DefaultSessionMoveConfig(),
 		Attachments:      DefaultSessionAttachmentsConfig(),
 		Surface:          DefaultSessionSurfaceConfig(),
+		Voice:            DefaultSessionVoiceConfig(),
 	}
 }
 

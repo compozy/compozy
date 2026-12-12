@@ -24,6 +24,7 @@ export interface OsRouterPort {
 }
 
 export type RoutingManager = {
+  subscribe(listener: () => void): () => void;
   getState(): Pick<OsDesktopRuntimeStore, "client" | "windows" | "focusedId" | "hydration">;
   openOrFocus(target: OsOpenTarget): WindowManagerOpenOutcome;
   /** `viewOnly` takes the window off the desk without the operator guard; its item keeps running. */
@@ -32,7 +33,8 @@ export type RoutingManager = {
   navigateWindow(
     windowId: string,
     route: OsWindowRoute,
-    mode?: "replace" | "push" | "pop"
+    mode?: "replace" | "push" | "pop",
+    projection?: "optimistic" | "confirmed"
   ): WindowManagerCommandOutcome;
   retargetWindow(
     windowId: string,

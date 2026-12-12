@@ -25,6 +25,7 @@ import (
 	"github.com/compozy/compozy/internal/situation"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/voice/localmodel"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
@@ -85,6 +86,7 @@ type RuntimeDeps struct {
 	Computers           core.ComputersService
 	ProviderUsage       core.ProviderUsageService
 	MarketplaceCatalog  core.MarketplaceCatalogService
+	VoiceModels         *localmodel.Store
 	AgentContext        *situation.Service
 	SoulAuthoring       core.SoulAuthoringService
 	AgentMemory         *agentmemory.Store

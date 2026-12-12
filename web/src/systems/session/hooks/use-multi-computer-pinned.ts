@@ -19,7 +19,7 @@ import { sessionListPair } from "../lib/session-list-groups";
 import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListPinnedFilters } from "../lib/session-list-pinned";
 import { sessionListSortParam, type SessionListSort } from "../lib/session-list-preferences";
-import { mergeTogetherFlatRows, selectNextTogetherComputer } from "../lib/session-list-together";
+import { mergeTogetherFlatRows, togetherPageTarget } from "../lib/session-list-together";
 import { sessionComputerOf, sessionRowKey } from "../lib/session-row-ref";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
@@ -195,17 +195,9 @@ function aggregatePinnedEntries(input: {
     }
   }
 
-  const entries = bySource.map(({ source, sessions, hasMore, nextCursor }) => ({
-    source,
-    sessions,
-    hasMore,
-    nextCursor,
-  }));
-  const sessions =
-    bySource.length > 1
-      ? mergeTogetherFlatRows(entries, sort).map(row => row.session)
-      : (bySource[0]?.sessions ?? []);
-  const nextToLoad = selectNextTogetherComputer(entries, sort);
+  const page = bySource.length > 1 ? mergeTogetherFlatRows(bySource, sort) : null;
+  const sessions = page ? page.rows.map(row => row.session) : (bySource[0]?.sessions ?? []);
+  const nextToLoad = page ? page.next : togetherPageTarget(bySource[0]);
 
   return {
     sessions,

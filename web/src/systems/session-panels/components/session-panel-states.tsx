@@ -55,11 +55,11 @@ function RetryButton({ onRetry, size = "sm" }: { onRetry: () => void; size?: "xs
 
 function VersionPair({ rows }: { rows: readonly { label: string; value: string }[] }) {
   return (
-    <dl className="mt-1 grid w-full max-w-xs grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 rounded-md border border-line bg-sunken px-3.5 py-2.5 text-left text-micro">
+    <dl className="mt-1 grid w-full max-w-xs grid-cols-[minmax(0,1fr)_minmax(0,auto)] gap-x-4 gap-y-1.5 rounded-md border border-line bg-sunken px-3.5 py-2.5 text-left text-micro">
       {rows.map(row => (
         <div className="contents" key={row.label}>
           <dt className="text-muted-foreground">{row.label}</dt>
-          <dd className="m-0 text-right">
+          <dd className="m-0 min-w-0 text-right wrap-anywhere">
             <MonoId value={row.value} />
           </dd>
         </div>
@@ -169,7 +169,7 @@ export function PanelCrashBand({
     >
       <TriangleAlert aria-hidden="true" className="size-4" />
       <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
-        <AlertDescription className="min-w-0 flex-1 text-micro leading-relaxed text-fg">
+        <AlertDescription className="min-w-0 flex-1 text-micro leading-relaxed wrap-anywhere text-fg">
           The {extensionName} extension stopped. This is the last update. Your session keeps
           running.
         </AlertDescription>
