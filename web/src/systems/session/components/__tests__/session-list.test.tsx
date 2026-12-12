@@ -74,8 +74,10 @@ import { sessionScopedDetailOptions, sessionTranscriptOptions } from "../../lib/
 import { preloadSessionEntry } from "../../lib/session-entry-preload";
 import { sessionRowKey } from "../../lib/session-row-ref";
 import { subagentViewFromPayload } from "../../lib/subagent-payload";
+import { SessionListChildBranch } from "../session-list/session-list-child-branch";
 import { SessionListSubagentBranch } from "../session-list/session-list-subagent-branch";
 import { SessionListSubagentActionsHost } from "../session-list/session-list-subagent-actions";
+import { SessionListThreadCatalog } from "../session-list/session-list-thread-catalog";
 import { listMatchCount } from "../session-list/session-list-computer-counts";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { formatLaterReturn } from "../../lib/session-later";
@@ -1242,6 +1244,51 @@ describe("SessionList subagents", () => {
       await user.click(screen.getByRole("button", { name: "Show less" }));
       expect(childRowIds()).toHaveLength(6);
       expect(screen.getByRole("button", { name: "Show 3 more" })).toBeInTheDocument();
+    });
+
+    it("Should retain both reveals when the same parent has different child lists", async () => {
+      const user = userEvent.setup();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      client.setQueryDefaults(agentKeys.lists(), { initialData: [], staleTime: Infinity });
+      seedRuntimeCatalog(client);
+      const firstSix = parentWithChildren(6).slice(1);
+      const threads = ["viewed", "selected"].map(id => ({
+        id,
+        session: row("parent"),
+        childSessions: [...firstSix, row(id, { lineage: lineage("parent") })],
+      }));
+      const catalog = (reveal: boolean) => (
+        <QueryClientProvider client={client}>
+          <SessionListThreadCatalog
+            threads={threads}
+            collapsedThreads={new Set<string>()}
+            currentSessionId={reveal ? "viewed" : undefined}
+            selectedIds={reveal ? new Set(["selected"]) : undefined}
+          >
+            {threads.map(({ id, session, childSessions }) => (
+              <SessionListChildBranch
+                key={id}
+                session={session}
+                childSessions={childSessions}
+                childRow={child => <span key={child.id}>{child.id}</span>}
+                testIdPrefix={id}
+              />
+            ))}
+          </SessionListThreadCatalog>
+        </QueryClientProvider>
+      );
+
+      const { rerender } = render(catalog(true));
+      expect(screen.getByText("viewed")).toBeVisible();
+      expect(screen.getByText("selected")).toBeVisible();
+      rerender(catalog(false));
+      expect(screen.getByText("viewed")).toBeVisible();
+      expect(screen.getByText("selected")).toBeVisible();
+
+      await user.click(screen.getByTestId("viewed-children-more-parent"));
+      expect(screen.queryByText("viewed")).toBeNull();
+      expect(screen.queryByText("selected")).toBeNull();
+      expect(screen.getAllByRole("button", { name: "Show 1 more" })).toHaveLength(2);
     });
 
     it("Should show no control while every child fits under the cap", () => {

@@ -23,7 +23,7 @@ export function SessionListChildBranch({
 }) {
   const key = sessionRowKeyFor(session);
   const branches = childSessions.length > CHILD_BRANCH_LIMIT ? use(ChildBranchesContext) : null;
-  const projection = branches?.projections.get(key);
+  const projection = branches?.projectionFor(key, childSessions);
   // A closing branch can outlive its catalog subscription during the fold animation.
   const shown =
     projection?.shown ?? (branches ? childSessions.slice(0, CHILD_BRANCH_LIMIT) : childSessions);

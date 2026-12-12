@@ -1,4 +1,5 @@
-import { createContext, useState } from "react";
+import { createAtomConfig, useAtomState } from "@xstate/store-react";
+import { createContext, useLayoutEffect } from "react";
 
 import { isActiveChildSession } from "../lib/session-hierarchy";
 import { visibleThreadChildren, type SessionThreadModel } from "../lib/session-list-threads";
@@ -8,6 +9,7 @@ import type { SessionPayload } from "../types";
 
 export const CHILD_BRANCH_LIMIT = 6;
 type Disclosure = "all" | ReadonlySet<string>;
+const branchHistory = createAtomConfig((): ReadonlyMap<string, Disclosure> => new Map());
 
 interface ChildBranch {
   shown: SessionPayload[];
@@ -16,7 +18,7 @@ interface ChildBranch {
 }
 
 export const ChildBranchesContext = createContext<{
-  projections: ReadonlyMap<string, ChildBranch>;
+  projectionFor: (key: string, children: readonly SessionPayload[]) => ChildBranch | undefined;
   setExpanded: (key: string, expanded: boolean) => void;
 } | null>(null);
 
@@ -25,7 +27,7 @@ export const ChildBranchesContext = createContext<{
  * until "Show less" so leaving a row or deselecting it never takes it out of focus.
  */
 function projectChildBranch(
-  children: SessionPayload[],
+  children: readonly SessionPayload[],
   disclosure: Disclosure | undefined,
   currentSessionId?: string,
   selectedIds?: ReadonlySet<string>
@@ -61,14 +63,19 @@ function projectThreads(
   { threads, collapsedThreads, currentSessionId, selectedIds }: ThreadCatalogInput,
   disclosures: ReadonlyMap<string, Disclosure>
 ) {
-  const projections = new Map<string, ChildBranch>();
+  const projections = new Map<string, ChildBranch | null>();
   const retained = new Map<string, Disclosure>();
   let changed = false;
   const shown = (key: string, rows: SessionPayload[]) => {
-    const previous = disclosures.get(key);
-    if (rows.length <= CHILD_BRANCH_LIMIT && !previous) return rows;
+    // A repeated parent can have different filtered children. Keep reveals from every visit.
+    const previous = retained.get(key) ?? disclosures.get(key);
+    if (rows.length <= CHILD_BRANCH_LIMIT) {
+      if (previous) retained.set(key, previous);
+      return rows;
+    }
     const branch = projectChildBranch(rows, previous, currentSessionId, selectedIds);
-    projections.set(key, branch);
+    // Only a unique parent key identifies a specific list of rows.
+    projections.set(key, projections.has(key) ? null : branch);
     if (branch.disclosure) retained.set(key, branch.disclosure);
     if (branch.disclosure !== previous) changed = true;
     return branch.shown;
@@ -82,21 +89,30 @@ function projectThreads(
   }
   // A removed or folded branch loses its disclosure just as it did on unmount.
   const next = changed || retained.size !== disclosures.size ? retained : disclosures;
-  return { sessions, projections, next };
+  const projectionFor = (key: string, children: readonly SessionPayload[]) => {
+    const branch = projections.get(key);
+    return branch === null
+      ? projectChildBranch(children, next.get(key), currentSessionId, selectedIds)
+      : branch;
+  };
+  return { sessions, projectionFor, next };
 }
 
 /** The catalog and rows consume one projection. Keyboard navigation still sees every child. */
 export function useSessionListChildBranches(input: ThreadCatalogInput) {
-  const [disclosures, setDisclosures] = useState<ReadonlyMap<string, Disclosure>>(() => new Map());
-  const { sessions, projections, next } = projectThreads(input, disclosures);
-  if (next !== disclosures) setDisclosures(next);
+  const [disclosures, history] = useAtomState(branchHistory);
+  const { sessions, projectionFor, next } = projectThreads(input, disclosures);
+  // Only a committed list can remember a reveal or forget a folded branch.
+  useLayoutEffect(() => {
+    if (next !== disclosures) history.set(next);
+  }, [disclosures, history, next]);
   const setExpanded = (key: string, expanded: boolean) => {
-    setDisclosures(previous => {
+    history.set(previous => {
       const updated = new Map(previous);
       if (expanded) updated.set(key, "all");
       else updated.delete(key);
       return updated;
     });
   };
-  return { sessions, branches: { projections, setExpanded } };
+  return { sessions, branches: { projectionFor, setExpanded } };
 }

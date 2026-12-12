@@ -317,3 +317,10 @@ the list reads threads the same way: a parent that does not match stays as a qui
 its thread opens on the matches unless the operator folded it. Owning suites: `session-list.test.tsx`
 ("Should show a context parent in …"), `session-hierarchy.test.ts` (orphan rule) and
 `session-catalog-auto-fill.test.ts` (context rows). Not walked; verify in the next QA cycle.
+
+QA impact for #2255. In a thread with more than six settled children, select a child beyond
+the first six and open another. Refresh or filter the list while both are visible. If the same
+parent occurs twice with different children, each occurrence must show its own rows. Move focus
+away and clear the selection. Both revealed children must remain available until **Show less**
+or a branch fold. Verify that reopening the folded branch restores the six-row cap. Covered by
+the child session cap suite in `session-list.test.tsx`. Live walk pending.
