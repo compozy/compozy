@@ -37,7 +37,7 @@ export function SettingsGroup({
   "data-testid": testId,
 }: SettingsGroupProps) {
   return (
-    <section className={cn("flex flex-col gap-2.5", className)} data-testid={testId}>
+    <section className={cn("flex min-w-0 flex-col gap-2.5", className)} data-testid={testId}>
       <SettingsGroupHeader action={action} description={description} help={help} title={title} />
       {bare ? (
         children
@@ -53,7 +53,9 @@ function SettingsGroupTitle({ title, help }: Pick<SettingsGroupProps, "title" | 
   return (
     <div className="flex min-w-0 items-center gap-1.5">
       {title ? (
-        <h2 className="text-item-title font-medium tracking-tight text-fg">{title}</h2>
+        <h2 className="min-w-0 text-item-title font-medium tracking-tight wrap-anywhere text-fg-strong">
+          {title}
+        </h2>
       ) : null}
       {help ? <HelpTip label={groupHelpLabel(title)}>{help}</HelpTip> : null}
     </div>
@@ -68,16 +70,18 @@ function SettingsGroupHeader({
 }: Pick<SettingsGroupProps, "title" | "help" | "description" | "action">) {
   if (!title && !help && !description && !action) return null;
   return (
-    <header className="flex items-start justify-between gap-3">
-      <div className="flex min-w-0 flex-col gap-0.5">
+    <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="flex min-w-[min(100%,--spacing(40))] flex-1 flex-col gap-1">
         <SettingsGroupTitle help={help} title={title} />
         {description ? (
-          <p className="max-w-settings-page-description text-small-body text-muted-foreground">
+          <p className="max-w-settings-page-description text-form-label leading-normal wrap-anywhere text-pretty text-muted-foreground">
             {description}
           </p>
         ) : null}
       </div>
-      {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
+      {action ? (
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{action}</div>
+      ) : null}
     </header>
   );
 }

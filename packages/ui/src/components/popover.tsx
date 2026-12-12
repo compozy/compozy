@@ -145,6 +145,7 @@ function PopoverContent({
               }
               className={cn(
                 "z-50 flex w-72 max-w-(--available-width) origin-(--transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-small-body text-fg shadow-pop outline-hidden",
+                "in-[html[data-reduce-motion=true]]:transform-none!",
                 className
               )}
               {...props}

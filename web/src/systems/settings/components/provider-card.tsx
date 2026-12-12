@@ -9,11 +9,12 @@ import { ProviderEnabledSwitch } from "./provider-enabled-switch";
 import { ProviderLogo } from "./provider-logo";
 import { ProviderStatusLabel } from "./provider-status-label";
 
-const PROVIDER_GRID_CLASS = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
+const PROVIDER_GRID_CLASS =
+  "grid grid-cols-[repeat(auto-fill,minmax(min(100%,--spacing(68)),1fr))] gap-3";
 const PROVIDER_CARD_BODY_CLASS =
-  "flex min-h-full w-full flex-col gap-3 px-4 py-3.5 text-left focus-visible:outline-none focus-visible:shadow-focus-inset";
+  "flex w-full min-w-0 flex-1 flex-col gap-2.5 rounded-lg px-4 py-3.5 text-left focus-visible:outline-none focus-visible:shadow-focus-inset";
 const PROVIDER_CARD_FOOTER_CLASS =
-  "flex items-center justify-between gap-2 border-t border-line-soft pt-2.5 text-form-label text-muted-foreground";
+  "mt-auto flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line-soft pt-2.5 text-form-label text-muted-foreground";
 
 /** The grid every provider card sits in, shared by the loaded list and its loading shape. */
 export function ProviderCardGrid({ className, ...props }: ComponentProps<"section">) {
@@ -32,7 +33,7 @@ export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
   const disabled = view.state.label === "disabled";
 
   return (
-    <CatalogCard actionable className="relative p-0" data-state={view.state.label}>
+    <CatalogCard actionable className="relative gap-0 p-0" data-state={view.state.label}>
       <button
         className={cn("group", PROVIDER_CARD_BODY_CLASS, disabled && "opacity-60")}
         data-testid={testId}
@@ -40,42 +41,45 @@ export function ProviderCard({ provider, onOpen }: ProviderCardProps) {
         type="button"
       >
         {/* Room for the switch, which sits outside this button so it never opens the detail. */}
-        <span className="flex min-w-0 items-center gap-3 pr-10">
+        <span
+          className={cn(
+            "flex w-full min-w-0 items-center gap-2.5",
+            provider.default ? "pr-20" : "pr-10"
+          )}
+        >
           <CatalogCard.Logo data-testid={`${testId}-logo`} size="lg">
             <ProviderLogo className="size-4.5" provider={providerLogoKey(provider)} />
           </CatalogCard.Logo>
-          <span className="flex min-w-0 flex-col">
-            <span className="flex min-w-0 items-center gap-2">
-              <CatalogCard.Title data-testid={`${testId}-name`}>
-                {view.displayName}
-              </CatalogCard.Title>
-              {provider.default ? (
-                <Pill data-testid={`${testId}-default`} tone="neutral">
-                  Default
-                </Pill>
-              ) : null}
-            </span>
-          </span>
+          <CatalogCard.Title data-testid={`${testId}-name`} title={view.displayName}>
+            {view.displayName}
+          </CatalogCard.Title>
         </span>
-        <ProviderStatusLabel
-          data-state={view.state.label}
-          data-testid={`${testId}-status`}
-          label={view.status.label}
-          tone={view.status.tone}
-        />
+        <span className="flex flex-wrap items-center gap-2">
+          {provider.default ? (
+            <Pill data-testid={`${testId}-default`} tone="neutral">
+              Default
+            </Pill>
+          ) : null}
+          <ProviderStatusLabel
+            data-state={view.state.label}
+            data-testid={`${testId}-status`}
+            label={view.status.label}
+            tone={view.status.tone}
+          />
+        </span>
         <span className={PROVIDER_CARD_FOOTER_CLASS}>
-          {view.authSummary}
+          <span className="min-w-0 wrap-anywhere">{view.authSummary}</span>
           <span
             className={cn(
-              "text-form-label font-medium text-fg opacity-0 transition-opacity duration-base",
-              "group-hover:opacity-100 group-focus-visible:opacity-100"
+              "shrink-0 text-form-label font-medium text-fg-2 transition-colors duration-fast motion-reduce:transition-none",
+              "group-hover:text-fg-strong group-focus-visible:text-fg-strong"
             )}
           >
             {view.actionLabel}
           </span>
         </span>
       </button>
-      <ProviderEnabledSwitch className="absolute top-3.5 right-4" provider={provider} />
+      <ProviderEnabledSwitch className="absolute top-3 right-4 min-h-8" provider={provider} />
     </CatalogCard>
   );
 }
@@ -88,17 +92,19 @@ export function ProviderCardSkeleton({ count = 6 }: { count?: number }) {
   return (
     <CatalogCardSkeleton className="p-0" count={count}>
       <div className={PROVIDER_CARD_BODY_CLASS}>
-        <span className="flex min-w-0 items-center gap-3">
+        <span className="flex w-full min-w-0 items-center gap-2.5">
           <CatalogCard.Logo size="lg">
             <Skeleton className="size-full rounded-sm" />
           </CatalogCard.Logo>
           <CatalogCard.Title>
             <SkeletonText className="w-28" />
           </CatalogCard.Title>
+          <Skeleton className="ml-auto h-switch-sm w-switch-sm rounded-pill" />
         </span>
         <Skeleton className="h-4 w-28 rounded-pill" />
         <span className={PROVIDER_CARD_FOOTER_CLASS}>
-          <SkeletonText className="w-44" />
+          <SkeletonText className="w-32" />
+          <SkeletonText className="w-10" />
         </span>
       </div>
     </CatalogCardSkeleton>
