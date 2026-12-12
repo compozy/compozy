@@ -40,7 +40,7 @@ function LongTitleCards() {
         target={longTitleTarget}
         callState="sent"
         mode="steer"
-        firstLine="Converse em português brasileiro; artefatos em inglês."
+        text="Converse em português brasileiro; artefatos em inglês."
         error={null}
         reply="waiting"
         timestampMs={at(0)}
@@ -50,7 +50,7 @@ function LongTitleCards() {
         target={{ ...longTitleTarget, title: null }}
         callState="sent"
         mode="queue"
-        firstLine={QUESTION}
+        text={QUESTION}
         error={null}
         reply="completed"
         timestampMs={at(0)}
@@ -114,7 +114,40 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const LongTitles: Story = { render: () => <LongTitleStates /> };
+export const LongTitles: Story = {
+  tags: ["play-fn"],
+  render: () => <LongTitleStates />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const width of ["long-title-narrow", "long-title-wide"]) {
+      const column = within(canvas.getByTestId(width));
+      const card = column.getByRole("article", {
+        name: `Message from ${longTitleCrossWorkspace.title}`,
+      });
+      const header = within(card);
+      const link = header.getByTestId("session-message-party-link");
+      const title = within(link).getByText(longTitleCrossWorkspace.title!);
+      const linkBounds = link.getBoundingClientRect();
+      const workspace = header
+        .getByTestId("session-message-party-workspace")
+        .getBoundingClientRect();
+      const cardBounds = card.getBoundingClientRect();
+      // A zero-width link can still have an accessible name and report overflow.
+      await expect(title.clientWidth).toBeGreaterThan(0);
+      await expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+      await expect(linkBounds.right).toBeLessThanOrEqual(workspace.left);
+      for (const item of [
+        header.getByText("Steered"),
+        header.getByText("Reply requested"),
+        header.getByTestId("session-message-time"),
+      ]) {
+        const bounds = item.getBoundingClientRect();
+        await expect(bounds.right).toBeLessThanOrEqual(cardBounds.right);
+        await expect(bounds.top >= linkBounds.bottom || bounds.left >= workspace.right).toBe(true);
+      }
+    }
+  },
+};
 
 const sendError =
   "Cannot reach session sess_6bd41cd3712b4acf92af23aab4c861d8. Check the session ID and try again.";
@@ -142,7 +175,7 @@ export const CompactHeaders: Story = {
           target={longTitleTarget}
           callState="failed"
           mode="queue"
-          firstLine={QUESTION}
+          text={QUESTION}
           error={sendError}
           reply="none"
           timestampMs={at(5)}

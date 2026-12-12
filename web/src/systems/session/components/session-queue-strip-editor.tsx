@@ -4,12 +4,15 @@ import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import { Button, Spinner, Textarea } from "@compozy/ui";
 
-import type { QueuedPrompt } from "../lib/queued-prompt";
+import { canEditQueuedPrompt, type QueuedPrompt } from "../lib/queued-prompt";
+import { SessionQueuedHeld } from "./session-queued-held";
 
 export interface SessionQueueEditingRowProps {
   prompt: QueuedPrompt;
   /** The annotation being edited — never the terminal-context envelope. */
   text: string;
+  /** Another mutation suspends Save without locking this editor. */
+  disabled: boolean;
   saving: boolean;
   onTextChange: (text: string) => void;
   onSave: () => void;
@@ -25,6 +28,7 @@ export interface SessionQueueEditingRowProps {
 export function SessionQueueEditingRow({
   prompt,
   text,
+  disabled,
   saving,
   onTextChange,
   onSave,
@@ -34,16 +38,16 @@ export function SessionQueueEditingRow({
   useLayoutEffect(() => {
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
-  const canSave = !saving && text.trim().length > 0;
+  const canSave = !disabled && !saving && canEditQueuedPrompt(prompt) && text.trim().length > 0;
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape" && !saving) {
       event.preventDefault();
       onCancel();
       return;
     }
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && canSave) {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
-      onSave();
+      if (canSave) onSave();
     }
   };
   return (
@@ -62,15 +66,20 @@ export function SessionQueueEditingRow({
           #{prompt.position}
         </span>
         <ListPlus aria-hidden="true" className="size-3 shrink-0 text-faint" />
-        <span data-testid="composer-queued-state" className="text-micro text-subtle">
-          {saving ? "Saving…" : "Editing"}
-        </span>
+        {prompt.held ? (
+          <SessionQueuedHeld reason={prompt.heldReason} />
+        ) : (
+          <span data-testid="composer-queued-state" className="text-micro text-subtle">
+            {saving ? "Saving…" : "Editing"}
+          </span>
+        )}
       </div>
       <Textarea
         aria-label="Queued message"
         autoFocus
         data-testid="composer-queued-editor"
         disabled={saving}
+        readOnly={prompt.held}
         onChange={event => onTextChange(event.target.value)}
         onKeyDown={handleKeyDown}
         rows={2}

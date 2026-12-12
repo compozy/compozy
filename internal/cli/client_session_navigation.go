@@ -32,7 +32,7 @@ func (c *daemonClient) SearchSessionTranscript(
 	return result, err
 }
 
-// GetSessionOutline returns the full retained operator-message trail.
+// GetSessionOutline returns the full retained sent-message trail.
 func (c *daemonClient) GetSessionOutline(
 	ctx context.Context,
 	id string,

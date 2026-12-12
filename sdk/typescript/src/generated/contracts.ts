@@ -4555,6 +4555,12 @@ export interface SessionHealthUpdateAfterPayload {
   last_error?: string;
 }
 
+export interface SessionInputOrigin {
+  kind: string;
+  provenance?: string;
+  session_id?: string;
+}
+
 export type SteerDeliveryMode =
   | "injected"
   | "pending_injection"
@@ -4567,6 +4573,10 @@ export type PromptMode = string;
 export type PromptDelivery = string;
 
 export interface SessionInput {
+  origin?: SessionInputOrigin;
+  owner_kind?: string;
+  synthetic_kind?: string;
+  coalesced_wakes?: number;
   steer_delivery?: SteerDeliveryMode;
   id: string;
   session_id: string;
@@ -4905,6 +4915,7 @@ export interface SessionReadParams {
 }
 
 export interface SessionReadMessage {
+  origin?: SessionInputOrigin;
   role: string;
   text: string;
 }
@@ -5336,6 +5347,7 @@ export type PromptWait = "turn" | "admission";
 export type PromptWhenBusy = "queue";
 
 export interface SessionsPromptParams {
+  extension_notice?: boolean;
   workspace_id: string;
   session_id: string;
   message: string;

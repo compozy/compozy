@@ -12,10 +12,9 @@ import { Spinner, StatusDot, cn, type StatusDotTone } from "@compozy/ui";
 import {
   SessionMessageChip,
   SessionMessagePartyLabel,
-  SessionMessageTime,
+  SessionMessageFrame,
 } from "./session-message-frame";
 import {
-  SESSION_MESSAGE_FRAME_CLASS,
   sessionPartyPhrase,
   type SessionPartyVerb,
   type SessionMessageOpen,
@@ -66,7 +65,7 @@ function SessionSentReply({
   if (callState === "sending") {
     return (
       <span
-        className="inline-flex items-center gap-1.5 text-transcript-caption whitespace-nowrap text-subtle"
+        className="inline-flex shrink-0 items-center gap-1.5 text-transcript-caption whitespace-nowrap text-subtle"
         data-testid="session-sent-reply-state"
         data-state="sending"
       >
@@ -80,7 +79,7 @@ function SessionSentReply({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-transcript-caption whitespace-nowrap",
+        "inline-flex shrink-0 items-center gap-1.5 text-transcript-caption whitespace-nowrap",
         tone === "success"
           ? "text-muted-foreground"
           : tone === "destructive"
@@ -121,8 +120,8 @@ export interface SessionSentCardProps {
   target: SessionMessageParty;
   callState: SessionSentCallState;
   mode: SessionMessageMode;
-  /** The first line of the message; on a failed call, the error replaces it. */
-  firstLine: string;
+  /** The full message; on a failed call, the error replaces it. */
+  text: string;
   error: string | null;
   reply: SessionSentReplyState;
   /** The `in_reply_to` correlation chip; absent when the send answers nothing. */
@@ -133,40 +132,16 @@ export interface SessionSentCardProps {
   held?: boolean;
 }
 
-function SessionSentPreview({
-  callState,
-  firstLine,
-  error,
-}: Pick<SessionSentCardProps, "callState" | "firstLine" | "error">) {
-  const failed = callState === "failed";
-  const text = failed ? (error ?? firstLine) : firstLine;
-  if (!text) return null;
-  return (
-    <span
-      className={cn(
-        "min-w-0 text-transcript-caption",
-        failed
-          ? "wrap-anywhere whitespace-pre-wrap text-destructive"
-          : "truncate text-muted-foreground"
-      )}
-      dir={failed ? "auto" : undefined}
-      data-testid="session-sent-line-two"
-    >
-      {text}
-    </span>
-  );
-}
-
 /**
  * A `compozy__session_prompt` call in the sender's transcript (S3, VC-04): one
  * row with the arrow-out tile, "Sent to {title}", the steer or interrupt chip,
- * the message's first line, and whether the target answered.
+ * the full message, and whether the target answered.
  */
 export function SessionSentCard({
   target,
   callState,
   mode,
-  firstLine,
+  text,
   error,
   reply,
   replyTo,
@@ -176,47 +151,51 @@ export function SessionSentCard({
 }: SessionSentCardProps) {
   const failed = callState === "failed";
   const verb = VERB[callState];
+  const body = failed ? (error ?? text) : text;
   const replyWord = sentReplyDescription(callState, reply);
   const showHeld = held && !failed;
   const name = `${sessionPartyPhrase(verb, target)}${showHeld ? ", held until it resumes" : ""}`;
   return (
-    <article
+    <SessionMessageFrame
       aria-label={replyWord ? `${name}, ${replyWord}` : name}
       aria-busy={target.pending || undefined}
       data-testid="session-sent-card"
       data-state={callState}
       data-reply={reply}
       data-held={held || undefined}
-      className={cn(
-        SESSION_MESSAGE_FRAME_CLASS,
-        "grid min-h-11.5 grid-cols-[24px_minmax(0,1fr)] items-center gap-x-2.5 py-1.75 ps-2.25 pe-3"
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "grid size-6 place-items-center rounded-full border bg-surface-2",
-          failed
-            ? "border-destructive/40 text-destructive"
-            : "border-line-strong text-muted-foreground"
-        )}
-      >
-        <ArrowUpRight className="size-3" />
-      </span>
-      <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span className="flex min-w-0 flex-[1_1_10rem] flex-col gap-px">
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-            <SessionMessagePartyLabel verb={verb} party={target} onOpen={onOpenTarget} />
-            <SessionSentChips mode={mode} held={showHeld} />
-            {replyTo}
-          </span>
-          <SessionSentPreview callState={callState} firstLine={firstLine} error={error} />
+      bodyTone={failed ? "destructive" : "default"}
+      timestampMs={timestampMs}
+      avatar={
+        <span
+          aria-hidden="true"
+          className={cn(
+            "grid size-6 place-items-center rounded-full border bg-surface-2",
+            failed
+              ? "border-destructive/40 text-destructive"
+              : "border-line-strong text-muted-foreground"
+          )}
+        >
+          <ArrowUpRight className="size-3.5" />
         </span>
-        <span className="ms-auto inline-flex max-w-full flex-wrap items-center justify-end gap-x-2.5 gap-y-1 empty:hidden">
+      }
+      header={
+        <>
+          <SessionMessagePartyLabel verb={verb} party={target} onOpen={onOpenTarget} />
+          <SessionSentChips mode={mode} held={showHeld} />
+          {replyTo}
           <SessionSentReply callState={callState} reply={reply} />
-          <SessionMessageTime timestampMs={timestampMs} />
-        </span>
-      </span>
-    </article>
+        </>
+      }
+    >
+      {body ? (
+        <p
+          dir="auto"
+          className="wrap-anywhere whitespace-pre-wrap"
+          data-testid="session-sent-line-two"
+        >
+          {body}
+        </p>
+      ) : null}
+    </SessionMessageFrame>
   );
 }

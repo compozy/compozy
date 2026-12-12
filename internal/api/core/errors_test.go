@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -390,6 +391,27 @@ func TestRespondOpenAIErrorRedaction(t *testing.T) {
 
 func TestErrorPayloadForError(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve a queue confirmation escape error without exposing the escape", func(t *testing.T) {
+		t.Parallel()
+		_, err := expectedQueuedIDs("expected_queued_ids=%ZZ")
+		if cause, ok := errors.AsType[url.EscapeError](err); !ok || cause != "%ZZ" {
+			t.Fatalf("expectedQueuedIDs() error = %v, want original URL escape error", err)
+		}
+		if got := ErrorPayloadForError(err).Error; got != "invalid queue clear query" {
+			t.Fatalf("public queue query error = %q", got)
+		}
+	})
+	t.Run("Should preserve a queue confirmation JSON error without exposing the token", func(t *testing.T) {
+		t.Parallel()
+		_, err := expectedQueuedIDs("expected_queued_ids=[!]")
+		if cause, ok := errors.AsType[*json.SyntaxError](err); !ok || cause.Offset != 2 {
+			t.Fatalf("expectedQueuedIDs() error = %v, want JSON syntax error at offset 2", err)
+		}
+		const want = "expected_queued_ids must be a JSON array of queue entry IDs"
+		if got := ErrorPayloadForError(err).Error; got != want {
+			t.Fatalf("public queue confirmation error = %q", got)
+		}
+	})
 	t.Run("Should expose queue capacity and preserve the edited draft on dispatch refusal", func(t *testing.T) {
 		t.Parallel()
 		full := &store.SessionInputQueueFullError{SessionID: "sess-1", Cap: 3, Count: 3}
@@ -411,6 +433,23 @@ func TestErrorPayloadForError(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should distinguish a removed queue entry from a dispatch without returning draft text", func(t *testing.T) {
+		t.Parallel()
+		for _, status := range []string{store.SessionInputQueueStatusCanceled, store.SessionInputQueueStatusFailed} {
+			entry := &store.SessionInputNotQueuedError{EntryID: "entry-1", Status: status, Text: "changed annotation"}
+			err := fmt.Errorf("replace input: %w", entry)
+			payload := ErrorPayloadForError(err)
+			if StatusForSessionError(err) != http.StatusConflict || payload.Code != "entry_terminal" ||
+				payload.Retryable || payload.Details["text"] != "" || strings.Contains(payload.Error, entry.Text) {
+				t.Fatalf("terminal refusal for %s = %#v", status, payload)
+			}
+		}
+		missing := store.ErrSessionInputQueueEntryNotFound
+		if StatusForSessionError(missing) != http.StatusNotFound ||
+			ErrorPayloadForError(missing).Code == "entry_terminal" {
+			t.Fatal("missing or hidden input reported as a terminal row")
+		}
+	})
 	t.Run("Should expose actionable session refusals with their HTTP status", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
@@ -424,6 +463,18 @@ func TestErrorPayloadForError(t *testing.T) {
 			{&session.ErrSessionMoved{MoveID: "mv_fixture", Computer: "devbox"}, "session_moved", http.StatusConflict},
 			{session.ErrSessionMoveInProgress, "session_move_in_progress", http.StatusConflict},
 			{store.ErrSessionInputQueueFull, "queue_full", http.StatusConflict},
+			{store.ErrSessionInputQueueChanged, "queue_changed", http.StatusConflict},
+			{store.ErrSessionInputAgentAuthored, "input_agent_authored", http.StatusConflict},
+			{
+				errors.Join(store.ErrSessionInputQueueChanged, store.ErrSessionInputMutationConflict),
+				"send_conflict", http.StatusConflict,
+			},
+			{
+				errors.Join(session.ErrSessionMessageHopLimit, store.ErrSessionInputQueueChanged),
+				"queue_changed", http.StatusConflict,
+			},
+			{store.ErrSessionInputProtected, "input_protected", http.StatusConflict},
+			{store.ErrSessionInputHeld, "input_held", http.StatusConflict},
 			{store.ErrSessionInputMutationConflict, "send_conflict", http.StatusConflict},
 			{&compozyconfig.ProviderDisabledError{Provider: "gemini"}, "provider_disabled", http.StatusConflict},
 		} {

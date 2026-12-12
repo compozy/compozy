@@ -54,12 +54,20 @@ type ClientType struct {
 	Value any
 }
 
+// ClientPromptOrigin identifies the API type and its two non-session wire variants.
+type ClientPromptOrigin struct {
+	Type          reflect.Type
+	ExtensionKind string
+	ComponentKind string
+}
+
 // ClientOptions defines the generated package and the identifiers owned by its runtime.
 type ClientOptions struct {
-	PackageName string
-	Header      string
-	Reserved    []string
-	Types       []ClientType
+	PackageName  string
+	Header       string
+	Reserved     []string
+	Types        []ClientType
+	PromptOrigin ClientPromptOrigin
 	// StringTypes identifies domain enums whose JSON wire representation is a string.
 	StringTypes map[reflect.Type]bool
 }

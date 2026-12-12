@@ -64,6 +64,7 @@ func NativeSubagentEventFromStored(workspaceID string, stored store.SessionEvent
 		at = event.Timestamp
 	}
 	return NativeSubagentEvent{
+		sequence:           stored.Sequence,
 		WorkspaceID:        workspaceID,
 		ParentTurnID:       cmp.Or(stored.TurnID, event.TurnID),
 		ProviderToolCallID: event.ToolCallID,
@@ -104,6 +105,7 @@ func nativeTaskEventFromStored(
 		at = event.Timestamp
 	}
 	return NativeSubagentEvent{
+		sequence:           stored.Sequence,
 		WorkspaceID:        workspaceID,
 		ParentTurnID:       cmp.Or(stored.TurnID, event.TurnID),
 		ProviderToolCallID: event.ToolCallID,

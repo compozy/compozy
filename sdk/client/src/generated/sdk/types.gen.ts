@@ -6850,10 +6850,19 @@ export type OptionalStringList = Array<string>;
 
 export type OutlineEntry = {
   at: string;
+  origin?: OutlineOrigin | null;
   preview: string;
   reply_preview: string;
   sequence: number;
   turn_id: string;
+};
+
+export type OutlineOrigin = {
+  agent_name?: string;
+  kind: string;
+  provenance?: string;
+  session_id?: string;
+  title_at_send?: string;
 };
 
 export type OutlineResult = {
@@ -7719,6 +7728,16 @@ export type PromptOriginMeta =
       kind: "component";
       provenance: string;
       title_at_send?: string;
+    }
+  | {
+      kind: "extension";
+      provenance: string;
+    }
+  | {
+      hop: number;
+      kind: "operator";
+      session_id: "";
+      workspace_id: "";
     };
 
 export type PromptRuntimeSelectionPayload = {
@@ -9550,6 +9569,7 @@ export type SessionEventPayload = {
     | "hook_stopped"
     | "shutdown"
     | "session_move";
+  synthetic_kind?: string;
   task_id?: string;
   timestamp: string;
   turn_id: string;
@@ -9791,6 +9811,7 @@ export type SessionInputPayload = {
     | "pending_boundary"
     | "after_turn"
     | "interrupt_fallback";
+  synthetic_kind?: string;
   target_turn_id?: string;
   text: string;
 };
@@ -45473,6 +45494,10 @@ export type ClearSessionInputsData = {
   };
   query?: {
     /**
+     * JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear.
+     */
+    expected_queued_ids?: string;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -45482,6 +45507,10 @@ export type ClearSessionInputsData = {
 
 export type ClearSessionInputsErrors = {
   /**
+   * Invalid queued IDs
+   */
+  400: ErrorPayload;
+  /**
    * Forbidden
    */
   403: ErrorPayload;
@@ -45489,6 +45518,10 @@ export type ClearSessionInputsErrors = {
    * Session not found
    */
   404: ErrorPayload;
+  /**
+   * Queued IDs changed since confirmation
+   */
+  409: ErrorPayload;
   /**
    * Internal server error
    */

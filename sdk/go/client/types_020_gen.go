@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+// ReleaseCheckoutIgnored is a daemon API value.
+type ReleaseCheckoutIgnored struct {
+	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
+	Count              int                           `json:"count"`
+	Bytes              int64                         `json:"bytes"`
+	BytesPartial       bool                          `json:"bytes_partial,omitzero"`
+	RegenerablePresent []string                      `json:"regenerable_present"`
+}
+
 // ReleaseCheckoutIgnoredEntry is a daemon API value.
 type ReleaseCheckoutIgnoredEntry struct {
 	Path  string `json:"path"`
@@ -436,15 +445,4 @@ type ResultTrust string
 type ResultViewContract struct {
 	Schema json.RawMessage `json:"schema"`
 	Digest string          `json:"digest,omitempty"`
-}
-
-// ResultViews is a daemon API value.
-type ResultViews struct {
-	Compact ResultViewContract `json:"compact"`
-	Full    ResultViewContract `json:"full"`
-}
-
-// ResumeSessionFromLaterRequest is a daemon API value.
-type ResumeSessionFromLaterRequest struct {
-	WithChildren bool `json:"with_children,omitempty"`
 }

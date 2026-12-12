@@ -95,7 +95,7 @@ export interface SessionComposerProps {
   onReplaceQueuedPrompt?: (prompt: QueuedPrompt, message: string) => Promise<unknown>;
   onSteerQueuedPrompt?: (prompt: QueuedPrompt) => void;
   /** Explicit clear-all (`DELETE …/prompt/queue`); the strip offers it only when present. */
-  onClearQueue?: () => Promise<unknown>;
+  onClearQueue?: (expectedQueuedIds: string[]) => Promise<unknown>;
   /** The daemon's queue cap once a refusal named it; at cap the queue affordances are absent. */
   queueCap?: number | null;
   /** Client-local sends whose acknowledgment was lost; Retry replays the same identity. */
@@ -161,7 +161,7 @@ function SessionComposerSurface() {
       >
         <div className="group/composer relative flex min-w-0 flex-col gap-2">
           {meta.decisionDock}
-          {state.showQueuedStrip ? <SessionComposerQueue /> : null}
+          {state.showQueuedStrip ? <SessionComposerQueue key={meta.sessionKey} /> : null}
           <div className="flex min-w-0 flex-col">
             {meta.editorBanner}
             <SessionComposerEditor />
@@ -182,6 +182,7 @@ function SessionComposerQueue() {
       queueCap={meta.queueCap}
       onSteer={meta.onSteerQueuedPrompt!}
       onRemove={actions.handleRemoveQueuedPrompt}
+      sessionKey={meta.sessionKey}
       onSaveEdit={meta.onReplaceQueuedPrompt ? actions.handleSaveQueuedPromptEdit : undefined}
       onClear={meta.onClearQueue}
       onRetryUnconfirmed={

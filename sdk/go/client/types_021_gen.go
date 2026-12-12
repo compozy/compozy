@@ -7,6 +7,17 @@ import (
 	"time"
 )
 
+// ResultViews is a daemon API value.
+type ResultViews struct {
+	Compact ResultViewContract `json:"compact"`
+	Full    ResultViewContract `json:"full"`
+}
+
+// ResumeSessionFromLaterRequest is a daemon API value.
+type ResumeSessionFromLaterRequest struct {
+	WithChildren bool `json:"with_children,omitempty"`
+}
+
 // RetryConfig is a daemon API value.
 type RetryConfig struct {
 	Strategy   RetryStrategy `json:"strategy"`
@@ -430,18 +441,4 @@ type SchedulerDrainResponse struct {
 	RemainingClaims int                    `json:"remaining_claims"`
 	StartedAt       time.Time              `json:"started_at"`
 	CompletedAt     time.Time              `json:"completed_at"`
-}
-
-// SchedulerPauseHealthPayload is a daemon API value.
-type SchedulerPauseHealthPayload struct {
-	Paused    bool       `json:"paused"`
-	PausedBy  string     `json:"paused_by,omitempty"`
-	PausedAt  *time.Time `json:"paused_at,omitempty"`
-	Reason    string     `json:"reason,omitempty"`
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
-}
-
-// SchedulerPauseRequest is a daemon API value.
-type SchedulerPauseRequest struct {
-	Reason string `json:"reason,omitempty"`
 }

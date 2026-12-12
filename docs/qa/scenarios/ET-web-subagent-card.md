@@ -16,6 +16,15 @@ last_report: docs/qa/reports/2026-10-09-subagents-r2.md
 overlaps: RT-subagent-delegate; ET-web-native-subagent; ET-web-session-sidebar-threads; ET-web-session-transcript-calm-grammar
 ---
 
+## Settlement and parent updates
+
+Let a delegated child finish while its parent is busy. Compare the card's result and notification
+state before dispatch, after delivery and after reload. A waiting notification reads **Waiting
+to notify the parent**. A disposed one reads **Parent notification skipped**. A child that
+resumes work shows live progress again. A delivered batch shows one **Subagent update** with
+individual outcomes on the cards. Never show internal wake instructions as an operator message.
+For a governed child, follow the child session link on the status row and verify the outcome.
+
 Spec: `.compozy/tasks/subagents/_uiux.md` S1–S7 and ADR-005; copy in `COPY.md` §6 "Subagent Terms".
 Automated owners: E2E-001…E2E-005 (acpmock "claude" + "codex"), UT-W01…UT-W16, and the subagent
 component stories. This scenario is the real-provider walk with visual parity against the boards.

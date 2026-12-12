@@ -14,7 +14,7 @@ func (m *Manager) agentMessageToLater(
 	target *promptAdmissionTarget,
 	req *promptRequest,
 ) (bool, error) {
-	if target.session != nil || !req.meta.Origin.IsSessionMessage() {
+	if target.session != nil || req.meta.Origin.DeliverySessionID() == "" {
 		return false, nil
 	}
 	return m.sessionInLater(ctx, target.workspaceID, req.target)

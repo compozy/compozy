@@ -16,6 +16,18 @@ last_report:
 overlaps: ET-session-composer-skill-chip, ET-session-mention-queued-input, ET-web-extensions-manage
 ---
 
+## Lead notice and operator copy
+
+While the lead is busy, trigger a failed member wake and let Swarm batch the notice.
+Inspect the queued input, then let it dispatch. The notice beginning
+`[swarm …] Updates for the lead` names Swarm and reads as an automated message on the left.
+Its body remains readable. No **From the queue**, edit, rewind or fork action appears on it.
+Queue the exact same body from the composer. Only this copy appears on the right with its
+queue attribution and eligible actions. Reconnect, reload and confirm one row per admission.
+An old unmarked prompt keeps its historical presentation even when its text matches.
+Trigger a generated reminder with an operator post and resume a held notice from another
+session. Both retain Swarm attribution. The original authored post still names its sender.
+
 1. In a Git-backed workspace, create a session on an agent whose tool list
    omits the Swarm tools. Send `/swarm Migrate the billing pages to the new
    table`. Verify that the first lead turn can call start, plan and add.

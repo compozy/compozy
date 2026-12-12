@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type WindowManagerActor struct {
+	Kind string `json:"kind,omitempty"`
+	ID   string `json:"id,omitempty"`
+}
+
 type WindowManagerChanges struct {
 	TabIDs         []string `json:"tab_ids,omitempty"`
 	TabSplit       []string `json:"tab_split,omitempty"`
@@ -222,9 +227,4 @@ type WorktreeRisk struct {
 	Deletions       int  `json:"deletions"`
 	UnpushedCommits int  `json:"unpushed_commits"`
 	ExistsOnRemote  bool `json:"exists_on_remote"`
-}
-
-type WorktreesGetParams struct {
-	WorkspaceID string `json:"workspace_id"`
-	WorktreeID  string `json:"worktree_id"`
 }

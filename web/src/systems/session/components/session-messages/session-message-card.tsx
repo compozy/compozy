@@ -17,9 +17,10 @@ import {
 } from "./session-message-party";
 
 /** How the message reached the turn; queue and direct delivery show no chip (Gap 3). */
-export type SessionMessageDelivery = "steered" | "interrupted" | "superseded";
+export type SessionMessageDelivery = "pending" | "steered" | "interrupted" | "superseded";
 
 const DELIVERY_CHIP: Record<SessionMessageDelivery, { label: string; icon: ReactNode }> = {
+  pending: { label: "Pending", icon: <CornerDownRight aria-hidden="true" /> },
   steered: { label: "Steered", icon: <CornerDownRight aria-hidden="true" /> },
   interrupted: { label: "Interrupted", icon: <Scissors aria-hidden="true" /> },
   superseded: { label: "Superseded", icon: <CornerDownRight aria-hidden="true" /> },

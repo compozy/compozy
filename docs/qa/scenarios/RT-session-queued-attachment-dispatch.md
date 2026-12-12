@@ -9,12 +9,18 @@ entry_points: HTTP+UDS prompt; native session_prompt; CLI session input; persist
 qa_status: untested
 bug_ids:
 fix_status:
-retest_status: pass
+retest_status: pending
 fix_commits:
 evidence: docs/qa/evidence/2026-08-15-session-attachments-pr-412-final/07-busy-attachment-ready.png; docs/qa/evidence/2026-08-15-session-attachments-pr-412-final/08-queued-attachment.png; docs/qa/evidence/2026-08-15-session-attachments-pr-412-final/09-queued-attachment-delivered.png
 last_report: docs/qa/reports/2026-08-15-session-attachments-pr-412-final.md
 overlaps: RT-019
 ---
+
+## Concurrent dispatch requests
+
+Queue two distinct attachments on separate prompts. Trigger simultaneous dispatch requests
+as the active turn finishes. Confirm each prompt consumes only its own attachment once and
+the claimed head completes admission before its follower.
 
 QA impact 2026-11-02 (responsiveness audit): the Put traversal reduction preserves a fresh pin
 lookup before reserving capacity, so a newly pinned queued attachment cannot be evicted by the

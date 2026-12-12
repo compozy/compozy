@@ -1,5 +1,6 @@
 import { SESSION_TRANSCRIPT_SEARCH_MAX_BYTES } from "../adapters/session-navigation-api";
 import { findFoldedOccurrences } from "./session-find-text";
+import { componentMessageOrigin, extensionMessageSource } from "./session-message-payload";
 import type { SessionTranscriptOutlineEntry, SessionTranscriptSearchMatch } from "../types";
 
 /*
@@ -262,14 +263,42 @@ export function trailKeyTarget(key: string, index: number, count: number): numbe
   }
 }
 
-/** Accessible name for a tick: ordinal plus the first line of what was asked. */
-export function trailTickLabel(entry: SessionTranscriptOutlineEntry, ordinal: number): string {
+/** Use the recorded identity without fetching session details for every tick in the history. */
+export function trailMessageSource(entry: SessionTranscriptOutlineEntry): string | null {
+  const { origin } = entry;
+  if (!origin) return null;
+  switch (origin.kind) {
+    case "session": {
+      const name =
+        origin.title_at_send?.trim() || origin.agent_name?.trim() || origin.session_id?.trim();
+      return name ? `From ${name}` : "From another session";
+    }
+    case "extension":
+      return `Automated message from ${extensionMessageSource(entry)}`;
+    case "component": {
+      const component = componentMessageOrigin(entry);
+      return component ? `You via ${component.titleAtSend}` : "You via a component";
+    }
+    case "operator":
+      return "You";
+    default:
+      return null;
+  }
+}
+
+/** Unmarked history keeps its original ordinal and first non-empty line. */
+export function trailTickLabel(
+  entry: SessionTranscriptOutlineEntry,
+  ordinal: number,
+  source = trailMessageSource(entry)
+): string {
   const preview =
     entry.preview
       .split(/\r?\n/)
       .find(line => line.trim().length > 0)
       ?.trim() ?? "";
-  return preview.length > 0 ? `Message ${ordinal}: ${preview}` : `Message ${ordinal}`;
+  const label = source ? `Message ${ordinal}, ${source}` : `Message ${ordinal}`;
+  return preview.length > 0 ? `${label}: ${preview}` : label;
 }
 
 // ---------------------------------------------------------------------------
