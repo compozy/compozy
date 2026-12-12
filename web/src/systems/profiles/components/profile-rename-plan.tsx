@@ -15,9 +15,9 @@ export interface ProfileRenamePlanProps {
 function Tier({ title, tag, children }: { title: string; tag: string; children: React.ReactNode }) {
   return (
     <div className="border-t border-line-soft px-3 py-2.5 first:border-t-0">
-      <div className="flex items-baseline gap-2">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <span className="text-small-body font-medium text-fg">{title}</span>
-        <span className="ml-auto shrink-0 text-micro font-medium text-faint">{tag}</span>
+        <span className="ms-auto shrink-0 text-form-hint font-medium text-subtle">{tag}</span>
       </div>
       <div className="mt-1 flex flex-col gap-1">{children}</div>
     </div>
@@ -25,7 +25,8 @@ function Tier({ title, tag, children }: { title: string; tag: string; children: 
 }
 
 const ROW_CLASS = "flex min-h-7 items-center gap-2 text-small-body text-muted-foreground";
-const CODE_CLASS = "rounded-xs bg-sunken px-1 py-px font-mono text-micro text-muted-foreground";
+const CODE_CLASS =
+  "min-w-0 rounded-xs bg-sunken px-1 py-px font-mono text-mono-id wrap-anywhere text-muted-foreground";
 
 /**
  * What a rename will do, grouped by who decides.
@@ -121,9 +122,9 @@ export function ProfileRenamePlanSkeleton() {
   return (
     <div aria-hidden="true" className="overflow-hidden rounded-md border border-line">
       <div className="px-3 py-2.5">
-        <div className="flex items-baseline gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <SkeletonText className="w-32 text-small-body font-medium" />
-          <SkeletonText className="ml-auto w-16 text-micro" />
+          <SkeletonText className="ms-auto w-16 text-micro" />
         </div>
         <div className="mt-1 flex flex-col gap-1">
           <div className={ROW_CLASS}>
