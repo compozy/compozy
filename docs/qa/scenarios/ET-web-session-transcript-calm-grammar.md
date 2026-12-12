@@ -24,6 +24,8 @@ overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-se
 3. Expand the group. Both approvals should appear once in arrival order. Collapse it and let
    the turn finish with a text answer. Reopen the turn and locate each receipt with Find.
 4. Repeat across a reply and a supervised terminal block. Each must still separate the runs.
+   Finish a call with empty output after the terminal. Its status stays neutral while the
+   turn streams and changes to success when the turn ends.
 
 The `NativeApprovals` and `NativeApprovalsExpanded` Storybook captures cover steps 1 and 2
 and the expanded list in step 3. The live provider and Find walk remains unverified.

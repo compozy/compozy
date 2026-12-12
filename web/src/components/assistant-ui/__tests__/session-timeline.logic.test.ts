@@ -921,6 +921,31 @@ describe("session timeline derivation", () => {
     ]);
   });
 
+  it("Should keep empty results neutral across a supervised terminal until the active turn ends", () => {
+    const parts = [
+      tool(1),
+      tool(2, { toolName: "compozy__terminal_exec" }),
+      tool(3, { result: undefined }),
+    ];
+    const statusAfterTerminal = (activeTurnId?: string) => {
+      const rows = deriveSessionRows(parts, { activeTurnId });
+      expect(rows.map(row => row.kind)).toEqual(["work", "work", "work"]);
+      const last = rows[2];
+      const entry = last?.kind === "work" ? last.entries[0] : undefined;
+      if (last?.kind !== "work" || entry?.kind !== "tool")
+        throw new Error("expected the last call");
+      const message = toolMessageFromPart(entry);
+      return deriveToolRowStatus({
+        toolResult: message.toolResult,
+        resultReceived: message.role === "tool_result",
+        hasInput: true,
+        turnSettled: !last.active,
+      }).status;
+    };
+    expect(statusAfterTerminal("turn-1")).toBe("empty");
+    expect(statusAfterTerminal()).toBe("success");
+  });
+
   it("Should keep a running terminal as its own live row beside the live tail", () => {
     const rows = deriveSessionRows(
       [

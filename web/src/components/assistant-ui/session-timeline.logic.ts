@@ -225,7 +225,7 @@ function deriveBaseRows(
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   const usedWorkGroupIds = new Set<string>();
-  const liveTailStartId = findLiveTailClusterStart(parts, options.activeTurnId);
+  const activeTail = activeTurnTail(parts, options.activeTurnId);
   let workCluster: SessionWorkEntry[] = [];
   let markerCluster: SessionTimelineDataPart[] = [];
   let markerKey: string | null = null;
@@ -235,7 +235,8 @@ function deriveBaseRows(
 
   const flushWorkCluster = () => {
     if (workCluster.length === 0) return;
-    rows.push(...workRowsFromCluster(workCluster, options, liveTailStartId, usedWorkGroupIds));
+    const atActiveTail = workCluster.at(-1) === activeTail;
+    rows.push(...workRowsFromCluster(workCluster, options, atActiveTail, usedWorkGroupIds));
     workCluster = [];
   };
 
@@ -398,32 +399,18 @@ export function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDat
   };
 }
 
-/**
- * Find the same-turn work run that can still receive activity, ignoring internal
- * progress ticks and the working indicator. Earlier settled segments may fold.
- */
-function findLiveTailClusterStart(
+/** The last visible part identifies the active cluster even when a receipt ends it. */
+function activeTurnTail(
   parts: readonly SessionTimelinePart[],
   activeTurnId: string | undefined
-): string | null {
-  let first: SessionWorkEntry | undefined;
-  let running = false;
+): SessionTimelinePart | undefined {
+  if (!activeTurnId) return undefined;
   for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index]!;
-    if (!first && part.kind === "working") continue;
-    if (part.kind === "data" && isProgressTick(part)) continue;
-    if (first && part.turnId !== first.turnId) break;
-    if (part.kind !== "tool" && part.kind !== "reasoning" && !isGroupReceipt(part)) break;
-    // Receipts can delimit a turn, but only activity can anchor its live row.
-    if (part.kind === "data") {
-      first ??= part;
-      continue;
-    }
-    first = part;
-    running ||= part.kind === "tool" ? part.status === "running" : isStreamingState(part.state);
+    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part))) continue;
+    return part.turnId === activeTurnId ? part : undefined;
   }
-  if (!first || first.kind === "data") return null;
-  return running || (activeTurnId && first.turnId === activeTurnId) ? first.id : null;
+  return undefined;
 }
 
 /**

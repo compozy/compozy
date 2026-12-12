@@ -28,10 +28,19 @@ export function liveToolRowId(turnId: string | undefined, anchorToolCallId: stri
 export function workRowsFromCluster(
   entries: SessionWorkEntry[],
   options: DeriveSessionRowsOptions,
-  liveTailStartId: string | null,
+  atActiveTail: boolean,
   usedGroupIds: Set<string>
 ): SessionRow[] {
   const rows: SessionRow[] = [];
+  // A supervised terminal splits the display, but the surrounding calls still
+  // belong to one live cluster until the turn or its streaming activity ends.
+  const live =
+    atActiveTail ||
+    entries.some(entry =>
+      entry.kind === "tool"
+        ? entry.status === "running"
+        : entry.kind === "reasoning" && isStreamingState(entry.state)
+    );
   let segment: SessionWorkEntry[] = [];
   const flush = () => {
     if (segment.length === 0) return;
@@ -50,8 +59,6 @@ export function workRowsFromCluster(
       }
       if (thoughts.length) rows.push(reasoningRowFromCluster(thoughts));
     } else if (reasoning.length === 0) {
-      const live =
-        tools[0]?.id === liveTailStartId || tools.some(tool => tool.status === "running");
       const completed = segment.filter(
         entry => entry.kind !== "tool" || entry.status !== "running"
       );
@@ -82,7 +89,7 @@ export function workRowsFromCluster(
           },
           groupId,
           options,
-          running > 0 || thinking
+          live
         )
       );
     }
