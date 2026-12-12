@@ -45,7 +45,8 @@ no-forge step, run the daemon with `gh` absent from `PATH` or signed out.
    activity log entries match the session events. Verify the replay control stays live until you
    press Play.
 6. **Integration.** After S1 lands, verify the branch graph shows one landed commit whose
-   `Spec-Slice` trailer names S1. Compare it with
+   `Spec-Slice` trailer names S1. At 320 px, expand a commit with a multiline trailer. Check that every
+   line and long identifier can be read and selected without hovering. Compare it with
    `git log --grep "Spec-Slice: <spec>/"` on the integration branch. Add an `Overlap:` line with
    the state `open` to `_run.md`. Verify the Integration conflict matrix shows the file and its
    line range. Verify the **Handled by conductor** card shows on Overview, with a **View
