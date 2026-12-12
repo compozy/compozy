@@ -168,6 +168,51 @@ describe("session transcript presentation", () => {
     ]);
   });
 
+  // The transcript cache can share pagination across a full head revision only
+  // when every loaded page already has a matching parameter.
+  it("keeps loaded pages stable and repairs mismatched page parameters on a tail revision", () => {
+    const older = { ...transcriptData([entry(1, 1, "older").message]).pages[0]!, limit: 1 };
+    const head = {
+      ...older,
+      cursor: 2,
+      entries: [entry(2, 2, "draft")],
+      has_older: true,
+      max_sequence: 2,
+      next_before_sequence: 2,
+    };
+    const single = { pages: [head], pageParams: [undefined] };
+    const loaded = {
+      pages: [head, older],
+      pageParams: [undefined, { beforeSequence: 2, epoch: 1, generation: 1 }],
+    };
+    const before = structuredClone([single, loaded]);
+    const revision = entry(2, 3, "completed");
+    const delta = {
+      cursor: 3,
+      entries: [revision],
+      epoch: 1,
+      generation: 1,
+      has_more: false,
+      max_sequence: 3,
+      session_id: "chat",
+    };
+    const revise = (data: SessionTranscriptData) => applyTranscriptDelta(data, delta, 4);
+
+    const current = revise(single);
+    expect(current.pages).toEqual([{ ...head, cursor: 4, entries: [revision], max_sequence: 3 }]);
+    expect(current.pageParams).toBe(single.pageParams);
+    const paged = revise(loaded);
+    expect(paged.pages).toEqual([current.pages[0], older]);
+    expect(paged.pages[1]).toBe(older);
+    expect(paged.pageParams).toBe(loaded.pageParams);
+
+    const short = revise({ ...loaded, pageParams: single.pageParams });
+    const long = revise({ ...single, pageParams: loaded.pageParams });
+    expect(short.pageParams).toStrictEqual([undefined, undefined]);
+    expect(long.pageParams).toStrictEqual([undefined]);
+    expect([single, loaded]).toStrictEqual(before);
+  });
+
   it("orders HTTP history before a stale single delta and replaces it on reset", () => {
     const data = transcriptData([]);
     const first = entry(1, 1, "first");
