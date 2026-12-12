@@ -236,10 +236,12 @@ function rawSnapshotFrame(revision: number, migration?: Record<string, unknown>)
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => {
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function wrapper(queryClient: QueryClient) {
@@ -434,6 +436,10 @@ describe("useWindowManagerStream", () => {
 
   it.each([
     "command reply",
+    "next command during fallback",
+    "reply during fallback",
+    "new fence during fallback",
+    "new fence during heartbeat resync",
     "lost reply",
     "different client",
     "different profile",
@@ -457,6 +463,15 @@ describe("useWindowManagerStream", () => {
       queryClient.setQueryData(key, snapshot(1));
       const { factory, sockets } = createSocketFactory();
       const read = vi.mocked(fetchWindowManagerSnapshot).mockResolvedValue(snapshot(3));
+      const onError = vi.fn();
+      const onSnapshot = vi.fn();
+      const fallback = deferred<WindowManagerSnapshot>();
+      if (
+        scenario.endsWith("during fallback") ||
+        scenario === "new fence during heartbeat resync"
+      ) {
+        read.mockReturnValueOnce(fallback.promise);
+      }
       const { trigger } = windowManagerStore;
       trigger.bindingBound({
         binding: scenario === "different profile" ? { ...binding, profileId: "other" } : binding,
@@ -474,14 +489,31 @@ describe("useWindowManagerStream", () => {
             afterRevision: 1,
             socketFactory: factory,
             onStatusChange: vi.fn(),
-            onSnapshot: vi.fn(),
+            onSnapshot,
             onClient: vi.fn(),
             onClientInvalidated: vi.fn(),
-            onError: vi.fn(),
+            onError,
           }),
         { wrapper: wrapper(queryClient) }
       );
       try {
+        if (scenario === "new fence during heartbeat resync") {
+          act(() =>
+            sockets[0]?.message({
+              type: "heartbeat",
+              workspace_id: binding.workspaceId,
+              revision: 0,
+            })
+          );
+          expect(read).toHaveBeenCalledOnce();
+          act(() => sockets[0]?.message(rawSnapshotFrame(2)));
+          await act(async () => fallback.resolve(snapshot(0)));
+          expect(queryClient.getQueryData(key)).toMatchObject({ revision: 2 });
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({ revision: 2 })
+          );
+          return;
+        }
         const event = rawEventFrame(scenario === "revision gap" ? 3 : 2);
         if (scenario === "different client") event.event.actor.id = "client:other";
         if (scenario === "different command") event.event.command_id = "window.open";
@@ -491,6 +523,38 @@ describe("useWindowManagerStream", () => {
           return;
         }
         expect(read).not.toHaveBeenCalled();
+        if (scenario.endsWith("during fallback")) {
+          await act(() => vi.advanceTimersByTimeAsync(55));
+          expect(read).toHaveBeenCalledOnce();
+          if (scenario === "new fence during fallback") {
+            act(() => sockets[0]?.message(rawSnapshotFrame(0)));
+            await act(async () => fallback.resolve(snapshot(3)));
+            expect(queryClient.getQueryData(key)).toMatchObject({ revision: 0 });
+            expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(
+              expect.objectContaining({ revision: 0 })
+            );
+            return;
+          }
+          queryClient.setQueryData(key, snapshot(2));
+          trigger.commandCompleted({ commandId: "first" });
+          if (scenario === "next command during fallback") {
+            trigger.commandBegan({
+              command: { id: "next", kind: "window.navigate", expectedRevision: 2 },
+            });
+            act(() => sockets[0]?.message(rawEventFrame(3)));
+          }
+          await act(async () => fallback.reject(new Error("late failure")));
+          expect(onError).not.toHaveBeenCalled();
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot(2));
+          await act(() => vi.advanceTimersByTimeAsync(55));
+          if (scenario === "next command during fallback") {
+            expect(read).toHaveBeenCalledTimes(2);
+            expect(onSnapshot).toHaveBeenLastCalledWith(snapshot(3));
+          } else {
+            expect(read).toHaveBeenCalledOnce();
+          }
+          return;
+        }
         if (scenario === "command reply" || scenario === "next local command") {
           queryClient.setQueryData(key, snapshot(2));
           trigger.commandCompleted({ commandId: "first" });
@@ -524,6 +588,8 @@ describe("useWindowManagerStream", () => {
           scenario
         );
         expect(read).toHaveBeenCalledTimes(fetches ? 1 : 0);
+        if (scenario === "command reply")
+          expect(onSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot(2));
         if (fetches) expect(queryClient.getQueryData(key)).toMatchObject({ revision: 3 });
       } finally {
         if (scenario !== "unmount") stream.unmount();
@@ -532,6 +598,81 @@ describe("useWindowManagerStream", () => {
       }
     }
   );
+
+  it("Should restore layout commands from a cached reply after a failed fallback", async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient();
+    const binding = {
+      workspaceId: "workspace:test",
+      profileId: "marketing",
+      clientId: "client:web",
+    };
+    const key = windowManagerKeys.snapshot(binding.workspaceId, binding.profileId);
+    queryClient.setQueryData(
+      windowManagerKeys.config(binding.workspaceId, binding.clientId, binding.profileId),
+      SETTINGS_SECTION
+    );
+    const runtime = new WindowManagerRuntime(queryClient);
+    runtime.start();
+    runtime.bind(binding);
+    runtime.setClient(client(1));
+    const { factory, sockets } = createSocketFactory();
+    const failure = new Error("Layout temporarily unavailable");
+    const read = vi.mocked(fetchWindowManagerSnapshot).mockRejectedValueOnce(failure);
+    const stream = renderHook(
+      () =>
+        useWindowManagerStream({
+          ...binding,
+          registrationEpoch: 0,
+          currentClient: client(1),
+          enabled: true,
+          afterRevision: 0,
+          socketFactory: factory,
+          onStatusChange: status => runtime.setConnectionStatus(status),
+          onSnapshot: () => runtime.setLoadError(null),
+          onClient: vi.fn(),
+          onClientInvalidated: vi.fn(),
+          onError: error =>
+            runtime.setLoadError(error instanceof Error ? error : new Error(error.error)),
+        }),
+      { wrapper: wrapper(queryClient) }
+    );
+    try {
+      act(() => sockets[0]?.open());
+      act(() => sockets[0]?.message(rawSnapshotFrame(1)));
+      expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+      const { trigger } = windowManagerStore;
+      trigger.commandBegan({
+        command: { id: "first", kind: "window.navigate", expectedRevision: 1 },
+      });
+      act(() => sockets[0]?.message(rawEventFrame(2)));
+      await act(() => vi.advanceTimersByTimeAsync(55));
+      expect(runtime.getState().loadError).toBe(failure);
+      expect(windowManagerCommandsAvailable(runtime.getState())).toBe(false);
+
+      queryClient.setQueryData(key, snapshot(2));
+      trigger.commandCompleted({ commandId: "first" });
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      expect(runtime.getState().loadError).toBeNull();
+      expect(windowManagerCommandsAvailable(runtime.getState())).toBe(true);
+
+      trigger.commandBegan({
+        command: { id: "next", kind: "window.navigate", expectedRevision: 2 },
+      });
+      act(() => sockets[0]?.message(rawEventFrame(3)));
+      queryClient.setQueryData(key, snapshot(3));
+      trigger.commandCompleted({ commandId: "next" });
+      await act(() => vi.advanceTimersByTimeAsync(55));
+      expect(runtime.getState().hydration).toBe("live");
+      expect(read).toHaveBeenCalledOnce();
+    } finally {
+      stream.unmount();
+      runtime.unbind();
+      runtime.stop();
+      read.mockReset();
+      queryClient.clear();
+    }
+  });
 
   it("Should serialize burst refreshes until Query reaches the highest announced revision", async () => {
     const queryClient = new QueryClient();

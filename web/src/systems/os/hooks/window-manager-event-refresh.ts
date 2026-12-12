@@ -1,4 +1,8 @@
-import type { LayoutRevision, WindowManagerEvent } from "../lib/window-manager-types";
+import type {
+  LayoutRevision,
+  WindowManagerEvent,
+  WindowManagerSnapshot,
+} from "../lib/window-manager-types";
 import { sameRuntimeBinding } from "../runtime/window-manager-runtime-helpers";
 import {
   selectPendingWindowManagerCommand,
@@ -31,34 +35,141 @@ function matchesPendingCommand(
   );
 }
 
+interface SnapshotRefresh {
+  current: () => WindowManagerSnapshot | undefined;
+  read: () => Promise<WindowManagerSnapshot>;
+  apply: (snapshot: WindowManagerSnapshot) => void;
+  onError: (error: Error) => void;
+  recover: (error: Error) => void;
+}
+
 export function createWindowManagerEventRefresh(
   binding: WindowManagerBinding,
-  revision: () => LayoutRevision,
-  refresh: (minimum: LayoutRevision) => void
+  snapshots: SnapshotRefresh
 ) {
   let minimum = -1;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const cancel = () => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
-  };
+  let pendingCommandRevision = -1;
+  let generation = 0;
+  let stopped = false;
+  let reading = false;
+  let retryAttempt = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let grace: ReturnType<typeof setTimeout> | undefined;
+
+  function cancelGrace() {
+    if (grace !== undefined) clearTimeout(grace);
+    grace = undefined;
+    pendingCommandRevision = -1;
+  }
+
+  function clearRetry() {
+    if (retry !== undefined) clearTimeout(retry);
+    retry = undefined;
+    retryAttempt = 0;
+  }
+
+  // A fresh authority can have a lower revision. Never replay a read or a
+  // retry from the previous fence over that new arrangement.
+  function reset() {
+    generation++;
+    minimum = -1;
+    reading = false;
+    clearRetry();
+    cancelGrace();
+  }
+
+  function apply(snapshot: WindowManagerSnapshot) {
+    clearRetry();
+    if (snapshot.revision >= pendingCommandRevision) cancelGrace();
+    try {
+      snapshots.apply(snapshot);
+    } catch (cause) {
+      // Applying the layout failed. Only a reconnect fence can repair it (#1543).
+      snapshots.recover(
+        cause instanceof Error ? cause : new Error("Unable to apply the window layout.")
+      );
+    }
+  }
+
+  function acceptReply() {
+    const cached = snapshots.current();
+    if (!cached || cached.workspaceId !== binding.workspaceId || cached.revision < minimum)
+      return false;
+    // Command replies write Query directly. They still need the stream's
+    // success notification to recover hydration after a failed fallback.
+    apply(cached);
+    return true;
+  }
+
+  function scheduleRetry() {
+    if (stopped || retry !== undefined) return;
+    const delay = Math.min(8_000, 500 * 2 ** Math.min(retryAttempt++, 4));
+    retry = setTimeout(() => {
+      retry = undefined;
+      refresh(minimum);
+    }, delay);
+  }
+
+  async function read(active: number) {
+    const before = snapshots.current()?.revision ?? -1;
+    let snapshot: WindowManagerSnapshot;
+    try {
+      snapshot = await snapshots.read();
+    } catch (cause) {
+      if (active !== generation) return;
+      reading = false;
+      if (acceptReply()) return;
+      snapshots.onError(
+        cause instanceof Error ? cause : new Error("Unable to refresh the window layout.")
+      );
+      scheduleRetry();
+      return;
+    }
+    if (active !== generation) return;
+    reading = false;
+    const current = snapshots.current()?.revision ?? before;
+    if (snapshot.revision <= current || snapshot.workspaceId !== binding.workspaceId) {
+      if (!acceptReply()) scheduleRetry();
+      return;
+    }
+    apply(snapshot);
+    if (active !== generation) return;
+    const applied = snapshots.current()?.revision ?? -1;
+    if (applied < minimum) {
+      if (applied > current) refresh(minimum);
+      else scheduleRetry();
+    }
+  }
+
+  function refresh(revision: LayoutRevision) {
+    if (stopped) return;
+    minimum = Math.max(minimum, revision, pendingCommandRevision);
+    cancelGrace();
+    if (reading || acceptReply() || retry !== undefined) return;
+    reading = true;
+    void read(generation);
+  }
+
   return {
-    cancel,
+    reset,
+    stop() {
+      stopped = true;
+      reset();
+    },
+    refresh,
     receive(event: WindowManagerEvent) {
-      const current = revision();
-      if (event.revision <= current) return;
+      const current = snapshots.current()?.revision ?? -1;
+      if (stopped || event.revision <= current) return;
       if (!matchesPendingCommand(binding, event, current)) {
-        cancel();
         refresh(event.revision);
         return;
       }
-      // Repeated frames cannot postpone recovery. If the previous command
-      // settled and another started, its earlier timer still bounds the wait.
-      minimum = event.revision;
-      if (timer !== undefined) return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (revision() < minimum) refresh(minimum);
+      // Repeated frames cannot postpone recovery. A second local command
+      // raises the minimum without extending the first command's deadline.
+      pendingCommandRevision = Math.max(pendingCommandRevision, event.revision);
+      if (grace !== undefined) return;
+      grace = setTimeout(() => {
+        refresh(pendingCommandRevision);
       }, COMMAND_SNAPSHOT_GRACE_MS);
     },
   };
