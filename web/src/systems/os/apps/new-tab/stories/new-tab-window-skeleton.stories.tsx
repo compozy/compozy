@@ -1,4 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
+
+import { cn } from "@compozy/ui";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
@@ -17,9 +20,14 @@ const meta = {
     },
   },
   decorators: [
-    Story => (
+    (Story, { parameters }) => (
       <CenteredSurface>
-        <div className="flex h-[360px] w-[640px] overflow-hidden rounded-lg border border-line-strong bg-canvas">
+        <div
+          className={cn(
+            "flex overflow-hidden rounded-lg border border-line-strong bg-canvas",
+            parameters.shortPane ? "h-28 w-80" : "h-[360px] w-[640px]"
+          )}
+        >
           <Story />
         </div>
       </CenteredSurface>
@@ -31,3 +39,17 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+export const ShortPane: Story = {
+  parameters: { shortPane: true },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const status = within(canvasElement).getByRole("status", { busy: true });
+    const shapes = status.querySelectorAll<HTMLElement>('[data-slot="skeleton"]');
+    await expect(shapes).toHaveLength(3);
+    for (const shape of shapes) {
+      await expect(shape.clientHeight).toBeGreaterThan(0);
+    }
+    await expect(status.scrollHeight).toBeLessThanOrEqual(status.clientHeight);
+  },
+};
