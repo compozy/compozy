@@ -1,5 +1,6 @@
 import {
   Button,
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -54,7 +55,10 @@ export function SessionSideHeader(props: SessionSideHeaderProps) {
   const { sides, currentId, mainStatus, onSelect, onNew, onClose, closing, onHide } = props;
   return (
     <header
-      className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2"
+      className={cn(
+        "flex shrink-0 items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2",
+        mainStatus && "flex-wrap"
+      )}
       data-testid="side-chat-header"
     >
       <DropdownMenu>
@@ -63,7 +67,7 @@ export function SessionSideHeader(props: SessionSideHeaderProps) {
           data-testid="side-chat-switcher"
           render={
             <Button
-              className="me-auto min-w-0 shrink justify-start"
+              className="min-w-0 grow shrink basis-36 justify-start"
               size="sm"
               type="button"
               variant="quiet"
@@ -111,44 +115,46 @@ export function SessionSideHeader(props: SessionSideHeaderProps) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <SessionSideMainStatus onActivate={props.onMainStatusActivate} status={mainStatus} />
-      {onClose ? (
+      <div className="ms-auto flex shrink-0 items-center gap-2">
+        <SessionSideMainStatus onActivate={props.onMainStatusActivate} status={mainStatus} />
+        {onClose ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  aria-label={SIDE_CHAT_COPY.closeSideChat}
+                  data-testid="side-chat-close"
+                  disabled={closing}
+                  onClick={onClose}
+                  size="icon-sm"
+                  type="button"
+                  variant="quiet"
+                />
+              }
+            >
+              <Archive aria-hidden="true" />
+            </TooltipTrigger>
+            <TooltipContent>{SIDE_CHAT_COPY.closeSideChat}</TooltipContent>
+          </Tooltip>
+        ) : null}
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
-                aria-label={SIDE_CHAT_COPY.closeSideChat}
-                data-testid="side-chat-close"
-                disabled={closing}
-                onClick={onClose}
+                aria-label={SIDE_CHAT_COPY.hide}
+                data-testid="side-chat-hide"
+                onClick={onHide}
                 size="icon-sm"
                 type="button"
                 variant="quiet"
               />
             }
           >
-            <Archive aria-hidden="true" />
+            <Minus aria-hidden="true" />
           </TooltipTrigger>
-          <TooltipContent>{SIDE_CHAT_COPY.closeSideChat}</TooltipContent>
+          <TooltipContent>{SIDE_CHAT_COPY.hide}</TooltipContent>
         </Tooltip>
-      ) : null}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              aria-label={SIDE_CHAT_COPY.hide}
-              data-testid="side-chat-hide"
-              onClick={onHide}
-              size="icon-sm"
-              type="button"
-              variant="quiet"
-            />
-          }
-        >
-          <Minus aria-hidden="true" />
-        </TooltipTrigger>
-        <TooltipContent>{SIDE_CHAT_COPY.hide}</TooltipContent>
-      </Tooltip>
+      </div>
     </header>
   );
 }

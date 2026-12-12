@@ -46,6 +46,9 @@ the authorized local validation is generation and `go build ./...`; integration 
 
 In a 340 px pane, send a long question containing an unbroken path. Check the opening, failed
 and answering states, including Retry after a failure. Verify that only the switcher title
-truncates and its accessible name includes the full pending question or saved title. Tab to
+truncates and its accessible name includes the full pending question or saved title. With
+267 px available for the header, the title should be readable above a single row of status
+and actions. Check that the header uses one row when the status is unknown or the pane
+has enough width for the label, status and actions. Tab from the switcher to
 the main status, Close when available, and Hide. All must stay visible without horizontal
 scrolling. Open the switcher and verify long titles wrap while the attention marker stays visible.
