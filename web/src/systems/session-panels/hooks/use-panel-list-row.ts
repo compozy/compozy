@@ -1,5 +1,6 @@
 import { useState, type MouseEventHandler } from "react";
 
+import { panelMemberFocusArgs } from "../lib/panel-events";
 import type { PanelBoundSession } from "../lib/panel-bound-session";
 import { panelRowDetail } from "../lib/panel-list-row";
 import type { PanelRow } from "../types";
@@ -32,7 +33,7 @@ function useRowDisclosure({
   initiallyExpanded,
   liveSessionId,
 }: RowDisclosureOptions) {
-  const { renderBlocks, onOpenSession, sendEvent } = usePanelBlockHost();
+  const { renderBlocks, onOpenSession, sendEvent, swarmId } = usePanelBlockHost();
   const [detailOpen, setDetailOpen] = useState(() => initiallyExpanded);
   const [helpersFolded, setHelpersFolded] = useState(() => Boolean(onInspect));
   return {
@@ -47,7 +48,8 @@ function useRowDisclosure({
         return;
       }
       setDetailOpen(!detailOpen);
-      if (blockId) sendEvent?.("focus", [{ block: blockId, member: detailOpen ? "" : row.id }]);
+      if (blockId)
+        sendEvent?.("focus", panelMemberFocusArgs(blockId, detailOpen ? "" : row.id, swarmId));
     },
   };
 }

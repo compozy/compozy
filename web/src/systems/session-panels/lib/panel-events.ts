@@ -17,6 +17,11 @@ export function panelFocusArgs(blockId: string | undefined, target: PanelFocusTa
   return [{ block: blockId ?? "", ...target }];
 }
 
+/** A roster clear sends an empty member, still bound to the originating Swarm. */
+export function panelMemberFocusArgs(block: string, member: string, swarmId?: string) {
+  return [swarmId ? { block, member, swarm_id: swarmId } : { block, member }];
+}
+
 /**
  * `replay` arguments: `[{block, at, live}]`. `at` is the cursor time in Unix milliseconds, the unit
  * of the block's `range`; `live` is true at the end of the range.

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSessionDetails } from "@/systems/session/hooks/use-sessions";
 import { sessionBadgeOf } from "@/systems/session/lib/session-badge";
 
+import { panelMemberFocusArgs } from "../lib/panel-events";
 import {
   groupStuckMembers,
   isRosterList,
@@ -34,7 +35,7 @@ function useRosterLists(blocks: readonly PanelBlock[], workspaceId?: string) {
 }
 
 export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
-  const { renderBlocks, sendEvent, workspaceId, inspectMember } = usePanelBlockHost();
+  const { renderBlocks, sendEvent, workspaceId, inspectMember, swarmId } = usePanelBlockHost();
   const [mode, setMode] = useState<RosterMode>("list");
   const [filter, setFilter] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -69,11 +70,11 @@ export function usePanelMemberRoster(blocks: readonly PanelBlock[]) {
     returnFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedId(cell.row.id);
-    sendEvent?.("focus", [{ block: cell.blockId, member: cell.row.id }]);
+    sendEvent?.("focus", panelMemberFocusArgs(cell.blockId, cell.row.id, swarmId));
   };
 
   const back = () => {
-    if (selected) sendEvent?.("focus", [{ block: selected.blockId, member: "" }]);
+    if (selected) sendEvent?.("focus", panelMemberFocusArgs(selected.blockId, "", swarmId));
     setSelectedId(null);
   };
 

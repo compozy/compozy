@@ -24,6 +24,8 @@ export interface PanelBlockHost {
   feedCitation?: { block: string; number: number };
   onTabLink?: (id: string, ref?: string) => (() => void) | undefined;
   onOpenSession?: (sessionId: string) => void;
+  /** Originating header identity, supplied only by the Swarm inspector host. */
+  swarmId?: string;
   /** A local member destination, available only inside the owning panel. */
   inspectMember?: (sessionId: string, trigger?: HTMLElement) => void;
   /** A live ask can outlast the visible roster when the panel drops a tab for space. */
