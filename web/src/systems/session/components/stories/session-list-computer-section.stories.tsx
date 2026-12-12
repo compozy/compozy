@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
+
+import { cn } from "@compozy/ui";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 import {
@@ -51,10 +53,15 @@ const meta: Meta<typeof SessionListComputerSection> = {
     layout: "fullscreen",
   },
   decorators: [
-    Story => (
+    (Story, { parameters }) => (
       <QueryClientProvider client={client}>
         <CenteredSurface>
-          <div className="flex w-72 flex-col gap-2 rounded-lg border border-line-strong bg-sunken p-2.5">
+          <div
+            className={cn(
+              "flex min-w-0 flex-col gap-2 rounded-lg border border-line-strong bg-sunken p-2.5",
+              parameters.wideSidebar ? "w-128" : "w-72"
+            )}
+          >
             <Story />
           </div>
         </CenteredSurface>
@@ -67,6 +74,18 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const ComputerStates: Story = {
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const text of ["workstation", "Offline · 2h ago", "Couldn't load sessions from devbox"]) {
+      const label = canvas.getByText(text);
+      await expect(label).toBeVisible();
+      await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
+      await expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight);
+    }
+    await expect(canvas.getByRole("button", { name: "Retry" })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Reconnect" })).toBeVisible();
+  },
   render: () => {
     const sources: ComputerSessionsSource[] = [
       sourceFixture({
@@ -150,6 +169,11 @@ export const ComputerStates: Story = {
       </>
     );
   },
+};
+
+export const WideComputerStates: Story = {
+  ...ComputerStates,
+  parameters: { wideSidebar: true },
 };
 
 export const ScopeNotices: Story = {
