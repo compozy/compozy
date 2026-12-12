@@ -6,6 +6,10 @@ import { alertVariants } from "./alert-variants";
 
 type AlertProps = React.ComponentProps<"div"> & VariantProps<typeof alertVariants>;
 
+// Read each paragraph in its own direction while keeping the alert's alignment.
+const ALERT_TEXT_FLOW =
+  "[unicode-bidi:plaintext] [text-align:match-parent] [&>p:not([dir])]:[unicode-bidi:plaintext]";
+
 function Alert({ className, variant, role = "alert", ...props }: AlertProps) {
   return (
     <div
@@ -24,6 +28,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
       data-slot="alert-title"
       className={cn(
         "text-item-title font-medium text-fg",
+        props.dir == null && ALERT_TEXT_FLOW,
         "group-has-[>svg]/alert:col-start-2",
         "[&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-fg",
         className
@@ -39,6 +44,7 @@ function AlertDescription({ className, ...props }: React.ComponentProps<"div">) 
       data-slot="alert-description"
       className={cn(
         "text-form-input leading-normal text-muted-foreground text-pretty",
+        props.dir == null && ALERT_TEXT_FLOW,
         "group-has-[>svg]/alert:col-start-2",
         "[&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-fg",
         "[&_p:not(:last-child)]:mb-2",
