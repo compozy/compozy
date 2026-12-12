@@ -29,7 +29,8 @@ func snapshotLogAttrs(attrs []slog.Attr, sink slog.Handler) ([]slog.Attr, bool) 
 			if x == nil {
 				continue
 			}
-			copier := logValueCopier{seen: make(map[logReference]reflect.Value)}
+			_, text := sink.(*slog.TextHandler)
+			copier := logValueCopier{seen: make(map[logReference]reflect.Value), text: text}
 			value := copier.copyValue(reflect.ValueOf(x))
 			if copier.opaque {
 				if frozen, ok := freezeLogValue(sink, x); ok {
@@ -106,6 +107,7 @@ func freezeLogValue(sink slog.Handler, x any) (value slog.Value, encoded bool) {
 // copied. Remember shared or cyclic containers throughout the entire value.
 type logValueCopier struct {
 	seen   map[logReference]reflect.Value
+	text   bool
 	opaque bool
 }
 
@@ -170,8 +172,8 @@ func mutableLogField(t reflect.Type) bool {
 	case reflect.Array:
 		return mutableLogField(t.Elem())
 	case reflect.Struct:
-		for i := range t.NumField() {
-			if mutableLogField(t.Field(i).Type) {
+		for field := range t.Fields() {
+			if mutableLogField(field.Type) {
 				return true
 			}
 		}
@@ -187,6 +189,39 @@ func mutableLogField(t reflect.Type) bool {
 	return false
 }
 
+// TextHandler's %+v can call methods on map keys and their exported fields.
+// Copying a pointer key would change its identity and possibly the map's print order.
+func mutableTextKey(key reflect.Value) bool {
+	if key.Kind() == reflect.Interface {
+		key = key.Elem()
+	}
+	if !key.IsValid() || !key.CanInterface() || !mutableLogField(key.Type()) {
+		return false
+	}
+	if key.Kind() == reflect.Pointer && key.IsNil() {
+		return false
+	}
+	switch key.Interface().(type) {
+	case fmt.Formatter, fmt.Stringer, error:
+		return true
+	}
+	switch key.Kind() {
+	case reflect.Struct:
+		for _, field := range key.Fields() {
+			if mutableTextKey(field) {
+				return true
+			}
+		}
+	case reflect.Array:
+		for i := range key.Len() {
+			if mutableTextKey(key.Index(i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *logValueCopier) copyReference(v reflect.Value, ref logReference) reflect.Value {
 	switch v.Kind() {
 	case reflect.Map:
@@ -196,6 +231,9 @@ func (c *logValueCopier) copyReference(v reflect.Value, ref logReference) reflec
 		copyKeys := v.Type().Key().Implements(reflect.TypeFor[encoding.TextMarshaler]())
 		for it := v.MapRange(); it.Next(); {
 			key := it.Key()
+			if c.text && !c.opaque && mutableTextKey(key) {
+				c.opaque = true
+			}
 			if copyKeys {
 				key = c.copyValue(key)
 			}

@@ -3,6 +3,7 @@ package logger
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -248,6 +249,12 @@ type panickingLogValue struct {
 
 func (v *panickingLogValue) MarshalJSON() ([]byte, error) { panic(string(v.data)) }
 
+type formattedLogKey string
+
+func (k *formattedLogKey) Format(state fmt.State, _ rune) {
+	_, _ = io.WriteString(state, string(*k))
+}
+
 func TestRedactingHandler(t *testing.T) {
 	t.Run("Should freeze text-handler fields and recheck their original values after registration", func(t *testing.T) {
 		t.Parallel()
@@ -414,6 +421,51 @@ func TestRedactingHandler(t *testing.T) {
 		}
 		if got.String() != want.String() {
 			t.Fatalf("rebound text = %q, want standard text %q", got.String(), want.String())
+		}
+	})
+
+	t.Run("Should preserve mutable map key text and plain key identity across a rebind", func(t *testing.T) {
+		t.Parallel()
+		const path = "runtime-map-key-text-rebind"
+		label := bytes.NewBufferString("bound")
+		formatted := formattedLogKey("original")
+		failure := &os.PathError{Op: "read", Path: "initial", Err: os.ErrNotExist}
+		plain := new(int)
+		bind := func(log *slog.Logger, path string) *slog.Logger {
+			return log.With(
+				"labels", map[*bytes.Buffer]int{label: 7},
+				"formatted", map[any]int{nil: 0, &formatted: 8},
+				"failures", map[struct{ Errors [1]error }]int{{Errors: [1]error{failure}}: 9},
+				"plain", map[any]int{plain: 10, (*bytes.Buffer)(nil): 11},
+				"path", path,
+			)
+		}
+		var got, want bytes.Buffer
+		standard := bind(slog.New(slog.NewTextHandler(&want, nil)), redact.Marker)
+		handler := slog.NewTextHandler(&got, &slog.HandlerOptions{
+			ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+				if attr.Key == "plain" {
+					if values, ok := attr.Value.Any().(map[any]int); !ok || values[plain] != 10 {
+						t.Errorf("lost the original pointer key in %v", attr.Value)
+					}
+				}
+				return attr
+			},
+		})
+		log := bind(WithRedaction(slog.New(handler)), path)
+		label.Reset()
+		formatted = "later"
+		failure.Path = "changed"
+		t.Cleanup(redact.RegisterDynamicSecret(path))
+		record := slog.Record{Message: "rebound"}
+		if err := standard.Handler().Handle(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		if err := log.Handler().Handle(t.Context(), record); err != nil {
+			t.Fatal(err)
+		}
+		if got.String() != want.String() {
+			t.Fatalf("rebound map keys = %q, want standard text %q", got.String(), want.String())
 		}
 	})
 
