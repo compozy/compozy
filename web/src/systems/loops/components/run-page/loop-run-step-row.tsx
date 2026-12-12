@@ -97,7 +97,7 @@ export function LoopRunStepRow({ step, className, ...props }: LoopRunStepRowProp
               authored id reaches the reader as words. `data-node-id` above and
               the test id keep the canonical spelling for everything that is not
               a reader (task_05 requirement 1, E2E-012). */}
-          <span className="min-w-0 truncate text-small-body font-medium text-fg-strong">
+          <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg-strong">
             {humanizeLoopNodeId(step.nodeId)}
           </span>
           {step.attemptLabel ? (

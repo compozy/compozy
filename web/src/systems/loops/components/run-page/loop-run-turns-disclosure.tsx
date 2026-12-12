@@ -26,7 +26,7 @@ export function LoopRunTurnsDisclosure({ read, isLive }: { read: GoalTurnsRead; 
         </span>
         <ChevronDown
           aria-hidden="true"
-          className="size-3 transition-transform group-data-[state=closed]:-rotate-90"
+          className="size-3 -rotate-90 app-motion-safe:transition-transform group-data-panel-open:rotate-0"
         />
       </CollapsibleTrigger>
       <CollapsibleContent>

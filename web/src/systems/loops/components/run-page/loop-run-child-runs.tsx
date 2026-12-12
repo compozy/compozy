@@ -88,14 +88,14 @@ function LoopRunChildRunRow({ child, inputs, depth }: LoopRunChildRunRowProps) {
       data-depth={depth}
       data-testid="loop-run-child-run"
     >
-      <span className="flex min-w-0 items-baseline gap-1.5">
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
         {child.slotLabel ? (
-          <span className="shrink-0 text-small-body text-subtle">
+          <span className="min-w-0 wrap-anywhere text-small-body text-subtle">
             {humanizeLoopNodeId(child.slotLabel)}
           </span>
         ) : null}
         <Link
-          className="shrink-0 text-small-body font-medium text-fg-strong underline-offset-3 hover:underline focus-visible:underline"
+          className="min-w-0 wrap-anywhere text-small-body font-medium text-fg-strong underline-offset-3 hover:underline focus-visible:underline"
           data-testid="loop-run-child-run-link"
           params={{ runId: child.runId }}
           title={child.runId}
@@ -131,7 +131,7 @@ function LoopRunChildRunRow({ child, inputs, depth }: LoopRunChildRunRowProps) {
       </span>
       {grandchildren.length > 0 && depth < CHILD_RUNS_MAX_DEPTH ? (
         <LoopRunChildRuns
-          className="col-span-2 border-l border-line-soft pl-3"
+          className="col-span-2 min-w-0 border-s border-line-soft ps-2"
           childRuns={grandchildren}
           depth={depth + 1}
         />
@@ -237,7 +237,7 @@ export function LoopRunChildRuns({
           aria-hidden="true"
           data-icon="inline-start"
           className={cn(
-            "transition-transform duration-150 ease-out motion-reduce:transition-none",
+            "app-motion-safe:transition-transform duration-150 ease-out",
             open && "rotate-90"
           )}
         />

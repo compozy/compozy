@@ -19,3 +19,7 @@ overlaps: ""
 story: As a Loop author, I get the whole canvas by default and the chrome I choose stays chosen across reloads.
 
 src: .compozy/tasks/graph-eng/task_08.md
+
+### Compact layout follow-up
+
+With the inspector open, tile the editor at 360, 640 and 1100 px inside a wide desktop. Check that the toolbar wraps, the canvas keeps a usable height and the inspector moves below it in narrow panes. Open both rails and reach the validation dock by keyboard. Check a long node ID appears once in the inspector header and the fold arrows track their sections with reduced motion.
