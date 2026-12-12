@@ -135,6 +135,7 @@ function ToolCallRowInner({
         <ToolCallRowHeader
           isExpanded={isExpanded}
           onToggle={toggle}
+          plainName={typeof toolName === "string" ? toolName : undefined}
           previewId={preview ? `${toolNameId}-preview` : undefined}
           statLabel={stat ? statLabel : undefined}
           status={status}

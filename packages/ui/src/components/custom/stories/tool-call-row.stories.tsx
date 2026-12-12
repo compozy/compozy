@@ -281,6 +281,10 @@ export const OpenLongToolName: Story = {
     const name = canvas.getByText("compozy__session_transcript_search");
     const preview = canvas.getByText("workspace event history");
     await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(trigger).toHaveAccessibleName(
+      "compozy__session_transcript_search Toggle tool call (success)"
+    );
+    await expect(trigger).toHaveAccessibleDescription("workspace event history");
     await expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
     await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute("aria-expanded", "true");

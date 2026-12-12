@@ -134,6 +134,7 @@ export function ToolCallRowLine({
       >
         <span
           id={toolNameId}
+          aria-hidden={expandable && typeof toolName === "string" ? true : undefined}
           data-slot="tool-call-row-tool"
           className={cn(
             "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
@@ -190,10 +191,12 @@ export function ToolCallRowLine({
   );
 }
 
-/** Expandable header: a full-bleed trigger button under the line, labelled by its parts. */
+/** Chromium inserts spaces at wbr boundaries. Name the trigger from the original string
+ * when available and use the rendered label for composed names. */
 export function ToolCallRowHeader({
   isExpanded,
   status,
+  plainName,
   statLabel,
   previewId,
   toolNameId,
@@ -202,6 +205,7 @@ export function ToolCallRowHeader({
 }: {
   isExpanded: boolean;
   status: ToolCallStatus;
+  plainName?: string;
   statLabel?: string;
   previewId?: string;
   toolNameId: string;
@@ -211,6 +215,9 @@ export function ToolCallRowHeader({
   const statDescriptionId = React.useId();
   const triggerDescriptionId = React.useId();
   const statLabelledBy = statLabel ? ` ${statDescriptionId}` : "";
+  const action = `Toggle tool call (${status})`;
+  const label =
+    plainName === undefined ? undefined : [plainName, statLabel, action].filter(Boolean).join(" ");
   return (
     <div
       data-slot="tool-call-row-header"
@@ -225,14 +232,19 @@ export function ToolCallRowHeader({
         aria-expanded={isExpanded}
         aria-describedby={previewId}
         aria-controls={isExpanded ? `${toolNameId}-details` : undefined}
-        aria-labelledby={`${toolNameId}${statLabelledBy} ${triggerDescriptionId}`}
+        aria-label={label}
+        aria-labelledby={
+          label ? undefined : `${toolNameId}${statLabelledBy} ${triggerDescriptionId}`
+        }
         className="absolute inset-0 rounded-md outline-none transition-colors duration-base ease-out hover:bg-chat-fill-user focus-visible:shadow-focus-inset"
         onClick={onToggle}
       />
-      <span id={triggerDescriptionId} className="sr-only">
-        Toggle tool call ({status})
-      </span>
-      {statLabel ? (
+      {label ? null : (
+        <span id={triggerDescriptionId} className="sr-only">
+          {action}
+        </span>
+      )}
+      {!label && statLabel ? (
         <span id={statDescriptionId} className="sr-only">
           {statLabel}
         </span>
