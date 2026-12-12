@@ -13,7 +13,7 @@ import { ActivityMember } from "./graph-member";
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
 
 const SIGNAL = {
-  running: "text-brand-cyan",
+  running: "text-brand-strong",
   done: "text-success",
   waiting: "text-subtle",
   attention: "text-attn",
@@ -264,7 +264,7 @@ export function TimelineInspector({
                 ))}
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-0 z-10 w-px bg-brand-cyan/60"
+                  className="pointer-events-none absolute inset-y-0 z-10 w-px bg-brand-strong/85"
                   style={{ left: position(cursorMs) }}
                 />
                 {row.map(entry => {
@@ -341,7 +341,7 @@ export function TimelineInspector({
                         >
                           <span
                             className={cn(
-                              "hidden w-full truncate px-1 text-center font-mono text-micro tabular-nums",
+                              "hidden w-full truncate px-1 text-center font-mono text-micro text-fg-strong tabular-nums",
                               elapsed.length <= 3
                                 ? "@min-[2rem]/bar:block"
                                 : "@min-[4rem]/bar:block"

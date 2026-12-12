@@ -11,12 +11,12 @@ export function ActivityMember({ member, children }: { member?: PanelNode; child
   return (
     <button
       aria-label={`Inspect ${member.title}`}
-      className="inline-flex min-w-0 items-center gap-1.5 rounded-xs text-start outline-none hover:text-brand-cyan hover:underline focus-visible:shadow-focus-ring"
+      className="inline-flex min-w-0 items-center gap-1.5 rounded-xs text-start outline-none hover:text-brand-strong hover:underline focus-visible:shadow-focus-ring"
       onClick={event => inspectMember(session, event.currentTarget)}
       title={member.title}
       type="button"
     >
-      {children ?? <span className="truncate text-brand-cyan">Inspect {member.title}</span>}
+      {children ?? <span className="truncate text-brand-strong">Inspect {member.title}</span>}
     </button>
   );
 }

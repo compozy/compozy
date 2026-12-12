@@ -25,8 +25,8 @@ function UnreadDivider({ count, onMarkRead }: { count: number; onMarkRead: () =>
       <Separator
         className="min-w-0 flex-1 gap-2"
         label={`New entries · ${count} unread`}
-        labelClassName="text-brand-cyan tabular-nums"
-        lineClassName="bg-brand-cyan/35"
+        labelClassName="text-brand-strong tabular-nums"
+        lineClassName="bg-brand-strong/50"
       />
       <button
         className="shrink-0 rounded-xs px-1 text-micro text-subtle outline-none hover:text-fg focus-visible:shadow-focus-ring"
@@ -170,7 +170,7 @@ export function FeedBlock({ block }: { block: PanelBlock }) {
       <section
         ref={trace.feedRef}
         aria-label={trace.enabled ? "Swarm messages" : undefined}
-        className="flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-cyan"
+        className="flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         inert={trace.origin !== null}
         tabIndex={trace.enabled ? -1 : undefined}
       >

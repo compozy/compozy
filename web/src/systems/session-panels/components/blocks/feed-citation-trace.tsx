@@ -37,7 +37,7 @@ function TraceMessage({ entry, jump }: { entry: CitationEntry; jump: (number: nu
   const author = entry.item.author;
   const session = author && memberSessionId?.(author);
   return (
-    <article className="border-s-2 border-brand-cyan bg-brand-cyan/5 px-3 py-2.5">
+    <article className="border-s-2 border-brand-strong bg-brand-glow px-3 py-2.5">
       <CitationAuthor entry={entry} />
       <p className="my-2 max-h-40 overflow-y-auto overscroll-contain text-small-body leading-relaxed whitespace-pre-wrap wrap-anywhere text-fg">
         {citationText(entry.item)}
@@ -51,7 +51,7 @@ function TraceMessage({ entry, jump }: { entry: CitationEntry; jump: (number: nu
             type="button"
             size="xs"
             variant="quiet"
-            className="max-w-full text-brand-cyan"
+            className="max-w-full text-brand-strong"
             onClick={event => inspectMember(session, event.currentTarget)}
           >
             <span className="truncate">Inspect {author}</span>
@@ -80,7 +80,7 @@ function TraceBranch({
   return (
     <section aria-label={label} className="min-w-0">
       <div className="flex items-center gap-1.5 py-2">
-        <Direction aria-hidden="true" className="size-3.5 text-brand-cyan" />
+        <Direction aria-hidden="true" className="size-3.5 text-brand-strong" />
         <Eyebrow className="text-muted-foreground">{label}</Eyebrow>
         <span className="text-micro text-subtle tabular-nums">{refs.length}</span>
       </div>
@@ -119,7 +119,7 @@ function TraceBranch({
                   </span>
                   <ChevronRight
                     aria-hidden="true"
-                    className="size-3.5 shrink-0 text-subtle group-hover:text-brand-cyan"
+                    className="size-3.5 shrink-0 text-subtle group-hover:text-brand-strong"
                   />
                 </button>
               ) : (
@@ -178,7 +178,7 @@ export function FeedCitationTrace({
           Back
         </Button>
         <span className="inline-flex items-center gap-1.5 text-meta font-medium text-fg-strong">
-          <Link2 aria-hidden="true" className="size-3.5 text-brand-cyan" />
+          <Link2 aria-hidden="true" className="size-3.5 text-brand-strong" />
           Citation trace
         </span>
         <span className="text-micro text-muted-foreground">
@@ -214,7 +214,7 @@ export function FeedCitationTrace({
               ›
             </span>
           ) : null}
-          <span className="text-brand-cyan">#{current}</span>
+          <span className="text-brand-strong">#{current}</span>
         </div>
         {entry ? (
           <>

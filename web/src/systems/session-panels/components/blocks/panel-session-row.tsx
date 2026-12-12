@@ -79,7 +79,7 @@ export function MemberSessionState({ facts, rowId }: { facts: PanelSessionFacts;
         {
           "text-destructive": facts.failed,
           "text-attn": facts.needsYou,
-          "text-brand-cyan": facts.badge === "running",
+          "text-brand-strong": facts.badge === "running",
           "text-success": facts.badge === "done",
         }
       )}

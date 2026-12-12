@@ -65,7 +65,7 @@ function HeaderStateWord({ state }: { state: PanelBlock["state"] }) {
       title={state.word}
       className={cn(
         "min-w-0 truncate text-meta font-medium",
-        glyph === "running" && "text-brand-teal",
+        glyph === "running" && "text-brand-strong",
         glyph === "done" && "text-success",
         glyph === "failed" && "text-destructive",
         glyph === "attention" && "text-warning",

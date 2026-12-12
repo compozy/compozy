@@ -175,7 +175,7 @@ export function PanelGraphEdgeView({
             className={cn(
               "nodrag nopan pointer-events-none absolute rounded-pill border bg-canvas px-1.5 py-0.5 text-micro tabular-nums",
               selected
-                ? "border-brand-cyan font-medium text-brand-cyan"
+                ? "border-brand-strong font-medium text-brand-strong"
                 : dimmed
                   ? "border-line text-muted-foreground"
                   : "border-line-strong text-fg"

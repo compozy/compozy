@@ -63,7 +63,7 @@ export function GraphMessageSheet({
           {from ? <Participant name={from} nodes={nodes} /> : null}
           {to ? (
             <>
-              <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-brand-cyan" />
+              <ArrowRight aria-hidden="true" className="size-3.5 shrink-0 text-brand-strong" />
               <Participant name={to} nodes={nodes} />
             </>
           ) : null}

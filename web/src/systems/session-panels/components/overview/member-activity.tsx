@@ -22,7 +22,7 @@ import {
 import { PanelClockTime } from "../blocks/panel-clock-time";
 
 const tones = {
-  Running: "text-brand-cyan",
+  Running: "text-brand-strong",
   Completed: "text-success",
   Failed: "text-destructive",
   Denied: "text-destructive",
@@ -135,7 +135,7 @@ function ContextLink({ onClick }: { onClick: () => void }) {
       variant="quiet"
       size="xs"
       type="button"
-      className="mt-1 self-start text-brand-cyan"
+      className="mt-1 self-start text-brand-strong"
       onClick={onClick}
     >
       Show context

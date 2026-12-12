@@ -154,7 +154,7 @@ function TraceButton({ row, onTrace }: Pick<PanelFeedItemRowProps, "row" | "onTr
       type="button"
       size="xs"
       variant="quiet"
-      className="gap-1 text-muted-foreground hover:text-brand-cyan"
+      className="gap-1 text-muted-foreground hover:text-brand-strong"
       aria-label={`Trace citations for #${number}`}
       title="Trace citations"
       onClick={event => onTrace(number, event.currentTarget)}
