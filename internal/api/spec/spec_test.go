@@ -3634,6 +3634,10 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	if addToolErrorCode(baseline, string(tools.ErrorCodeSessionArchiveStopFailed)) == 0 {
 		t.Fatal("approved tool error code addition: no historical tool error code enums found")
 	}
+	// Session-scoped tools report a missing caller session as session_required; existing reasons stay unchanged.
+	if added := addToolReasonCode(baseline, string(tools.ReasonSessionRequired)); added == 0 {
+		t.Fatal("approved tool reason addition: no historical tool reason enums found")
+	}
 	// #832: last_known has the existing optional RuntimeSelectionPayload contract.
 	// #914: requested has the existing optional PromptRuntimeSelectionPayload contract.
 	if addSessionRuntimeReadSchemas(baseline) == 0 {
@@ -4163,6 +4167,29 @@ func addToolErrorCode(value any, code string) int {
 				continue
 			}
 			count += addToolErrorCode(child, code)
+		}
+	}
+	return count
+}
+
+// addToolReasonCode inserts code into every tools.ReasonCode enum, identified by
+// the session_denied member only tool reason enums carry.
+func addToolReasonCode(value any, code string) int {
+	count := 0
+	switch node := value.(type) {
+	case []any:
+		for _, child := range node {
+			count += addToolReasonCode(child, code)
+		}
+	case map[string]any:
+		for key, child := range node {
+			if values, ok := child.([]any); ok &&
+				slices.Contains(values, any(string(tools.ReasonSessionDenied))) {
+				node[key] = insertReasonCode(values, code)
+				count++
+				continue
+			}
+			count += addToolReasonCode(child, code)
 		}
 	}
 	return count

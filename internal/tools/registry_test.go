@@ -2250,3 +2250,22 @@ func TestRuntimeRegistryProjectionInvalidation(t *testing.T) {
 		})
 	}
 }
+
+// Invariant: a missing caller session is a denial with operator guidance, never an
+// unavailable tool. Owner: registry admission diagnostics.
+func TestDenialErrorForSessionRequired(t *testing.T) {
+	t.Parallel()
+	err := denialErrorForView(&ToolView{
+		Descriptor:   validDescriptor(),
+		Availability: Availability{ReasonCodes: []ReasonCode{ReasonSessionRequired}},
+		Decision:     EffectiveToolDecision{ReasonCodes: []ReasonCode{ReasonSessionRequired}},
+	})
+	toolErr, ok := errors.AsType[*ToolError](err)
+	if !ok || toolErr.Code != ErrorCodeDenied || !errors.Is(err, ErrToolDenied) {
+		t.Fatalf("error=%#v", err)
+	}
+	if toolErr.Operator == nil || toolErr.Operator.Cause != SessionRequiredCause ||
+		toolErr.Operator.Recovery != SessionRequiredRecovery {
+		t.Fatalf("operator guidance=%#v", toolErr.Operator)
+	}
+}
