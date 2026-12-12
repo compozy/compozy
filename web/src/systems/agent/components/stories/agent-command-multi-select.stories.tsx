@@ -6,7 +6,7 @@ import { storyAgentNames } from "@/storybook/fintech-scenario";
 import { agentFixtures } from "@/systems/agent/mocks";
 
 import { AgentCommandMultiSelect } from "../agent-command-multi-select";
-import { withStoryAgentCategories } from "./agent-command-select.stories";
+import { withStoryAgentCategories } from "./agent-command-fixtures";
 
 const categorizedAgents = withStoryAgentCategories(agentFixtures);
 
