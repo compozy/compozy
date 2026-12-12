@@ -34,7 +34,11 @@ func testPanelActivity(t *testing.T) {
 	}
 
 	at := panelFixtureStart.Add(5 * time.Second).UnixMilli()
-	sendPanelFixtureEvent(t, p, "replay", map[string]any{"block": activityLanes, "at": at, "live": false})
+	sendPanelFixtureEvent(t, p, "replay", map[string]any{"swarm_id": "other", "block": activityLanes, "at": at})
+	if view.input.selection.replay != nil {
+		t.Fatal("a stale replay changed the current timeline")
+	}
+	sendPanelFixtureEvent(t, p, "replay", map[string]any{"swarm_id": id, "block": activityLanes, "at": at, "live": false})
 	timeline = findSwarmPanelBlock(view.tree.Tabs, activityLanes)
 	graph = findSwarmPanelBlock(view.tree.Tabs, activityGraph)
 	edge.Weight = 1
@@ -43,7 +47,10 @@ func testPanelActivity(t *testing.T) {
 		len(timeline.Marks) != 1 || graph == nil || !slices.Equal(graph.Edges, []contracts.PanelEdge{edge}) {
 		t.Fatalf("replay timeline = %+v, graph = %+v", timeline, graph)
 	}
-	sendPanelFixtureEvent(t, p, "focus", map[string]any{"block": activityGraph, "node": "api"})
+	sendPanelFixtureEvent(t, p, "focus", map[string]any{"swarm_id": "other", "block": activityGraph, "node": "api"})
+	assertFocusedPanelMessages(t, view.tree, 1, 2, 3, 4)
+	assertActivitySheet(t, view.tree, "")
+	sendPanelFixtureEvent(t, p, "focus", map[string]any{"swarm_id": id, "block": activityGraph, "node": "api"})
 	if view.input.selection.node != "api" {
 		t.Fatalf("node focus = %+v", view.input.selection)
 	}
@@ -162,12 +169,22 @@ func testPanelProgress(t *testing.T) {
 		!slices.Equal(billing.Originals, []string{"early.png", "late.png"}) {
 		t.Fatalf("billing series = %+v", billing)
 	}
-	sendPanelFixtureEvent(t, p, "focus", map[string]any{"block": progressCaptures, "ref": "#1"})
+	sendPanelFixtureEvent(t, p, "focus", map[string]any{"swarm_id": "other", "block": progressCaptures, "ref": "#1"})
+	if view.tree.Focus != nil || view.input.Tab == messagesTab {
+		t.Fatal("a stale capture moved the current Swarm to Messages")
+	}
+	sendPanelFixtureEvent(t, p, "focus", map[string]any{"swarm_id": id, "block": progressCaptures, "ref": "#1"})
 	focus := view.tree.Focus
 	if focus == nil || focus.Tab != messagesTab || focus.Ref != 1 {
 		t.Fatalf("capture jump = %+v", focus)
 	}
 	assertFocusedPanelMessages(t, view.tree, 1, 2)
+	requirePanelEvent(t, p, sdk.PanelEvent{
+		ViewSession: "view", Seq: 1, Name: panelEventTabSelect, Args: []any{progressTab}, Updates: &panelTestUpdates{},
+	})
+	if view.tree.Focus != nil || view.input.Tab != progressTab {
+		t.Fatal("returning to Progress retained the capture jump")
+	}
 }
 
 func testPanelHistoryWindows(t *testing.T) {
@@ -194,7 +211,11 @@ func testPanelHistoryWindows(t *testing.T) {
 		if initial.First <= 1 || initial.Last != initial.Total || initial.Total < historyCount {
 			t.Fatalf("%s initial window = %+v", blockID, initial)
 		}
-		sendPanelFixtureEvent(t, p, "range", map[string]any{"block": blockID, "first": 1, "last": 15})
+		sendPanelFixtureEvent(t, p, "range", map[string]any{"swarm_id": "other", "block": blockID, "first": 1, "last": 15})
+		if got := requirePanelWindow(t, view.tree, blockID); got != initial {
+			t.Fatalf("a stale range changed the %s window to %+v", blockID, got)
+		}
+		sendPanelFixtureEvent(t, p, "range", map[string]any{"swarm_id": id, "block": blockID, "first": 1, "last": 15})
 		window := requirePanelWindow(t, view.tree, blockID)
 		if window.First != 1 || window.Last != 15 || window.HasEarlier {
 			t.Fatalf("%s earliest window = %+v", blockID, window)
