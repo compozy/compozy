@@ -201,9 +201,11 @@ export function createCatalogReconciler(queryClient: QueryClient) {
     renameTimer = setTimeout(() => {
       renameTimer = undefined;
       if (!visible()) return;
+      const ready = new Set<Query>();
       for (const [query, waiting] of renamedPages) {
+        const active = query.isActive();
         const read = query.promise;
-        if (query.isActive() && query.state.fetchStatus === "fetching" && read) {
+        if (active && query.state.fetchStatus === "fetching" && read) {
           if (waiting !== read) {
             renamedPages.set(query, read);
             void read.then(scheduleRenames, scheduleRenames);
@@ -211,12 +213,14 @@ export function createCatalogReconciler(queryClient: QueryClient) {
           continue;
         }
         renamedPages.delete(query);
-        if (!query.isActive() || hasRecentCatalogError(query)) continue;
-        void queryClient.refetchQueries(
-          { queryKey: query.queryKey, exact: true, type: "active" },
-          { cancelRefetch: false }
-        );
+        if (active && !hasRecentCatalogError(query)) ready.add(query);
       }
+      if (ready.size === 0) return;
+      // Scan the cache once. A replacement under the same key did not receive this wake.
+      void queryClient.refetchQueries(
+        { predicate: query => ready.has(query) && query.isActive() },
+        { cancelRefetch: false }
+      );
     }, 25);
   };
   const flush = () => {

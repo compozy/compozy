@@ -2,6 +2,7 @@ import { agentKeys } from "@/systems/agent/lib/query-keys";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { notificationKeys } from "@/systems/notifications";
 import {
+  InfiniteQueryObserver,
   QueryClient,
   QueryClientProvider,
   QueryObserver,
@@ -35,6 +36,7 @@ import {
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
 import type {
   NormalizedSessionTranscriptResponse,
+  SessionCatalogPageResponse,
   SessionMessage,
   SessionPayload,
   SessionState,
@@ -44,8 +46,10 @@ import {
   useSessionCatalogStreams,
   type SessionCatalogEventSource,
 } from "../use-session-catalog-streams";
+import { createCatalogReconciler } from "../session-catalog-reconciliation";
 import { sessionCatalogStreamsLogic } from "../session-catalog-streams-store";
 import {
+  SESSION_BOARD_PAGE_SIZE,
   sessionBoardPageOptions,
   sessionCatalogPageQueryOptions,
   sessionFacetsOptions,
@@ -835,6 +839,76 @@ describe("useSessionCatalogStreams", () => {
     unmount();
     for (const unsubscribe of stop) unsubscribe();
     client.clear();
+  });
+
+  it("Should refresh overlapping list and board pages and defer a replacement to the regular refresh", async () => {
+    vi.useFakeTimers();
+    const client = createQueryClient();
+    const scope = { workspace_id: WORKSPACE_ID, profile: "default" };
+    const first: SessionCatalogPageResponse = {
+      sessions: [{ ...primarySessionFixture, id: "other" }],
+      page: { limit: SESSION_BOARD_PAGE_SIZE, has_more: true, next_cursor: "old" },
+    };
+    const last: SessionCatalogPageResponse = {
+      sessions: [primarySessionFixture],
+      page: { limit: SESSION_BOARD_PAGE_SIZE, has_more: false, next_cursor: "" },
+    };
+    const renamed: SessionCatalogPageResponse = {
+      ...last,
+      sessions: [{ ...primarySessionFixture, name: "Renamed" }],
+    };
+    const cursors: (string | undefined)[] = [];
+    const board = new InfiniteQueryObserver(client, {
+      ...sessionBoardPageOptions({ ...scope, board_column: ["working"] }),
+      initialData: { pages: [first, last], pageParams: [undefined, "old"] },
+      queryFn: async ({ pageParam }) => {
+        cursors.push(pageParam);
+        return pageParam ? renamed : { ...first, page: { ...first.page, next_cursor: "fresh" } };
+      },
+    });
+    const listRead = vi.fn(async () => renamed);
+    const list = new QueryObserver(client, {
+      ...sessionCatalogPageQueryOptions(scope),
+      initialData: last,
+      queryFn: listRead,
+    });
+    const aggregate = {
+      ...sessionCatalogPageQueryOptions({ workspace_ids: [WORKSPACE_ID], all_profiles: true }),
+      initialData: last,
+      queryFn: vi.fn(async () => renamed),
+    };
+    const old = new QueryObserver(client, aggregate);
+    const stop = [board.subscribe(() => {}), list.subscribe(() => {}), old.subscribe(() => {})];
+    const reconciler = createCatalogReconciler(client);
+    try {
+      reconciler.wake(WORKSPACE_ID, {
+        kind: "upserted",
+        workspace_id: WORKSPACE_ID,
+        profile_name: scope.profile,
+        session_id: SESSION_ID,
+        name_changed: true,
+      });
+      client.removeQueries({ queryKey: aggregate.queryKey, exact: true });
+      const replacement = new QueryObserver(client, {
+        ...aggregate,
+        initialData: { ...last, sessions: [] },
+      });
+      stop.push(replacement.subscribe(() => {}));
+      await vi.advanceTimersByTimeAsync(25);
+      expect(listRead).toHaveBeenCalledTimes(1);
+      expect(list.getCurrentResult().data).toEqual(renamed);
+      expect(cursors).toEqual([undefined, "fresh"]);
+      expect(board.getCurrentResult().data?.pages[1]).toEqual(renamed);
+      expect(aggregate.queryFn).not.toHaveBeenCalled();
+      // The replacement still participates in the next ordinary catalog refresh.
+      await vi.advanceTimersByTimeAsync(5_000 - 25);
+      expect(aggregate.queryFn).toHaveBeenCalledTimes(1);
+      expect(replacement.getCurrentResult().data).toEqual(renamed);
+    } finally {
+      reconciler.close();
+      for (const unsubscribe of stop) unsubscribe();
+      client.clear();
+    }
   });
 
   it("Should keep workspace and profile paired across a coalesced catalog wake", async () => {
