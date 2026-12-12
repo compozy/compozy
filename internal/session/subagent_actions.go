@@ -95,7 +95,7 @@ func (s *subagentService) subagentMutationResult(
 	if err != nil {
 		return Subagent{}, err
 	}
-	result := presentSubagent(current)
+	result := presentSubagent(&current)
 	result.SubagentChildFields = subagentChildFields(&current, info)
 	return result, nil
 }
@@ -171,7 +171,7 @@ func (m *Manager) publishSubagentChildFields(ctx context.Context, info *Info) {
 	}
 	row, err := service.store.GetSubagentByChild(ctx, info.ID)
 	if err == nil && row.WorkspaceID == info.WorkspaceID && row.ParentSessionID == info.Lineage.ParentSessionID {
-		service.publish(ctx, row)
+		service.publish(ctx, &row)
 		m.publishSessionCatalogEvent(CatalogEvent{
 			Name: CatalogEventNameChanged, Kind: CatalogEventUpserted, SessionID: row.ParentSessionID,
 			WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,

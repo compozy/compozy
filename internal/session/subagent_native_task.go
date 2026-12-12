@@ -41,7 +41,7 @@ func (s *subagentService) onNativeTask(ctx context.Context, parent string, ev Na
 
 func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev NativeSubagentEvent) (bool, error) {
 	call, known := s.observeNativeTaskCall(parent, ev)
-	row, err := s.store.GetSubagent(ctx, ev.WorkspaceID, subagentID(parent, ev.ProviderToolCallID))
+	stored, err := s.store.GetSubagent(ctx, ev.WorkspaceID, subagentID(parent, ev.ProviderToolCallID))
 	if errors.Is(err, store.ErrSubagentNotFound) {
 		if !known {
 			s.queueNativeTask(parent, ev)
@@ -51,6 +51,7 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 	if err != nil {
 		return false, err
 	}
+	row := &stored
 	if row.Origin != store.SubagentOriginProviderNative || ev.sequence < row.NativeResumeSeq {
 		return false, nil
 	}
@@ -61,13 +62,14 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		return false, nil
 	}
 
-	row, resumed, err := s.resumeNativeTask(ctx, row, ev)
+	resumedRow, resumed, err := s.resumeNativeTask(ctx, row, ev)
 	if err != nil {
 		return false, err
 	}
+	row = resumedRow
 	if resumed {
-		call = s.rememberNativeCall(&row, &ev)
-	} else if !call.acceptsResumedTask(&row, &ev) {
+		call = s.rememberNativeCall(row, &ev)
+	} else if !call.acceptsResumedTask(row, &ev) {
 		return false, nil
 	}
 
@@ -76,7 +78,7 @@ func (s *subagentService) applyNativeTask(ctx context.Context, parent string, ev
 		s.logger.DebugContext(ctx, "subagent.native_task_stale", "subagent_id", row.ID, "turn_id", ev.ParentTurnID)
 		return false, nil
 	}
-	return s.projectNativeTask(ctx, &row, &ev, call.background)
+	return s.projectNativeTask(ctx, row, &ev, call.background)
 }
 
 func (s *subagentService) projectNativeTask(
@@ -164,7 +166,7 @@ func (s *subagentService) finalizeNativeTask(
 		return false, err
 	}
 	if changed {
-		s.publishTerminal(ctx, updated)
+		s.publishTerminal(ctx, &updated)
 		err = s.settleParent(ctx, updated.ParentSessionID)
 	}
 	*row = updated
@@ -210,7 +212,7 @@ func (s *subagentService) enrichNativeResult(
 	}
 	*row = updated
 	if changed {
-		s.publish(ctx, updated)
+		s.publish(ctx, &updated)
 	}
 	return nil
 }
@@ -327,8 +329,9 @@ func (s *subagentService) readNativeReplay(
 		turn = ""
 	}
 	calls := make(map[string]*nativeReplayCall, len(rows))
-	for _, row := range rows {
-		calls[row.ProviderToolCallID] = newNativeReplayCall(&row)
+	for i := range rows {
+		row := &rows[i]
+		calls[row.ProviderToolCallID] = newNativeReplayCall(row)
 	}
 	types := []string{acp.EventTypeNativeTask}
 	if toolResults {
@@ -413,7 +416,7 @@ func (s *subagentService) replayNativeTask(
 		}
 		*row = updated
 		if changed {
-			s.publish(ctx, updated)
+			s.publish(ctx, &updated)
 			s.runtime.PublishParent(ctx, updated.ParentSessionID)
 		}
 	}
@@ -437,7 +440,8 @@ func (s *subagentService) replayNativeTask(
 func groupNativeReplayRows(rows []store.SessionSubagent, perTurn bool) [][]store.SessionSubagent {
 	index := make(map[[2]string]int)
 	var groups [][]store.SessionSubagent
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		key := [2]string{row.ParentSessionID, ""}
 		if perTurn {
 			key[1] = row.ParentTurnID
@@ -448,7 +452,7 @@ func groupNativeReplayRows(rows []store.SessionSubagent, perTurn bool) [][]store
 			index[key] = at
 			groups = append(groups, nil)
 		}
-		groups[at] = append(groups[at], row)
+		groups[at] = append(groups[at], *row)
 	}
 	return groups
 }

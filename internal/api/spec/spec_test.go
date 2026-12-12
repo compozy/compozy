@@ -3755,6 +3755,10 @@ func applyApprovedAdditiveSchemaChanges(t *testing.T, baseline map[string]any) {
 	if addSubagentUsage(baseline) == 0 {
 		t.Fatal("approved subagent usage addition: no historical subagent row schemas found")
 	}
+	// Optional additive task labels on subagent rows; no required/type/removal change.
+	if addSubagentLabelsSchema(baseline) == 0 {
+		t.Fatal("approved subagent labels addition: no historical subagent row schemas found")
+	}
 	addSubagentLifecycleSchemaFields(t, baseline)
 
 	// #993: optional urgency order on one parent's subagent list; the default
@@ -4966,6 +4970,33 @@ func addSubagentUsage(node any) int {
 		count := 0
 		for _, child := range value {
 			count += addSubagentUsage(child)
+		}
+		return count
+	default:
+		return 0
+	}
+}
+
+func addSubagentLabelsSchema(node any) int {
+	switch value := node.(type) {
+	case map[string]any:
+		count := 0
+		if properties, ok := value["properties"].(map[string]any); ok &&
+			properties["subagent_id"] != nil && properties["work_state"] != nil {
+			properties["labels"] = map[string]any{
+				"type":                 "object",
+				"additionalProperties": map[string]any{"type": "string"},
+			}
+			count++
+		}
+		for _, child := range value {
+			count += addSubagentLabelsSchema(child)
+		}
+		return count
+	case []any:
+		count := 0
+		for _, child := range value {
+			count += addSubagentLabelsSchema(child)
 		}
 		return count
 	default:

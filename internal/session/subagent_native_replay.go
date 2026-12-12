@@ -186,7 +186,8 @@ func (s *subagentService) applyNativeReplay(
 ) ([]store.SessionSubagent, error) {
 	var unfinished []store.SessionSubagent
 	var errs []error
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if ctx.Err() != nil {
 			break
 		}
@@ -198,14 +199,14 @@ func (s *subagentService) applyNativeReplay(
 		if err != nil {
 			errs = append(errs, fmt.Errorf("session: replay native row %s: %w", row.ID, err))
 		} else if interrupt {
-			unfinished = append(unfinished, row)
+			unfinished = append(unfinished, *row)
 		}
 	}
 	return unfinished, errors.Join(errs...)
 }
 
 func (s *subagentService) replayNativeRow(
-	ctx context.Context, listed store.SessionSubagent, call *nativeReplayCall,
+	ctx context.Context, listed *store.SessionSubagent, call *nativeReplayCall,
 ) (bool, error) {
 	current, err := s.readNativeOwner(ctx, listed.WorkspaceID, listed.ID)
 	if errors.Is(err, store.ErrSubagentNotFound) {
@@ -214,7 +215,7 @@ func (s *subagentService) replayNativeRow(
 	if err != nil {
 		return false, err
 	}
-	if !sameNativeReplayRow(&current, &listed) {
+	if !sameNativeReplayRow(&current, listed) {
 		return false, nil
 	}
 	if err := ctx.Err(); err != nil {

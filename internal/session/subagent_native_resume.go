@@ -46,9 +46,9 @@ func (call nativeCall) acceptsResumedTask(row *store.SessionSubagent, ev *Native
 
 func (s *subagentService) resumeNativeTask(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	ev NativeSubagentEvent,
-) (store.SessionSubagent, bool, error) {
+) (*store.SessionSubagent, bool, error) {
 	if !nativeTaskActive(ev.Task) || !store.IsSubagentStatusTerminal(row.Status) {
 		return row, false, nil
 	}
@@ -70,10 +70,10 @@ func (s *subagentService) resumeNativeTask(
 		return row, false, err
 	}
 	if changed {
-		s.publish(ctx, updated)
+		s.publish(ctx, &updated)
 		s.runtime.PublishParent(ctx, row.ParentSessionID)
 	}
-	return updated, changed, nil
+	return &updated, changed, nil
 }
 
 func (c *nativeReplayCall) observe(ev NativeSubagentEvent) {
@@ -205,7 +205,7 @@ func (s *subagentService) recordNativeUsage(
 			return err
 		}
 		if changed && (usage != nil || row.Usage != nil && updated.Usage == nil) {
-			s.publish(ctx, updated)
+			s.publish(ctx, &updated)
 		}
 		*row = updated
 		return nil
@@ -225,7 +225,7 @@ func (s *subagentService) saveNativeUsage(
 	}
 	*row = updated
 	if changed {
-		s.publish(ctx, updated)
+		s.publish(ctx, &updated)
 	}
 	return nil
 }

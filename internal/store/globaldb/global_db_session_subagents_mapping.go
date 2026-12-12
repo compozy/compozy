@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -44,10 +45,10 @@ func subagentFromSQL(row *sqlcgen.SessionSubagent) (store.SessionSubagent, error
 		AcknowledgedTurnID: row.AcknowledgedTurnID,
 	}
 	out.Usage = subagentUsage(row.UsageTotalTokens, row.UsageToolUses)
-	var err error
-	if out.ChildActivity, err = store.ParseSubagentChildActivity(row.ChildActivity); err != nil {
+	if err := hydrateSubagentMetadata(row, &out); err != nil {
 		return out, err
 	}
+	var err error
 	if out.WakePolicy, err = store.ParseSubagentWakePolicy(row.WakePolicy); err != nil {
 		return out, err
 	}
@@ -104,6 +105,20 @@ func subagentWorktreeFromSQL(row *sqlcgen.SessionSubagent) (*store.SubagentWorkt
 	return state, nil
 }
 
+func hydrateSubagentMetadata(row *sqlcgen.SessionSubagent, out *store.SessionSubagent) error {
+	labels, err := unmarshalSubagentLabels(row.LabelsJson)
+	if err != nil {
+		return err
+	}
+	out.Labels = labels
+	childActivity, err := store.ParseSubagentChildActivity(row.ChildActivity)
+	if err != nil {
+		return err
+	}
+	out.ChildActivity = childActivity
+	return nil
+}
+
 func subagentsFromSQL(rows []sqlcgen.SessionSubagent) ([]store.SessionSubagent, error) {
 	out := make([]store.SessionSubagent, 0, len(rows))
 	for i := range rows {
@@ -158,7 +173,7 @@ func subagentWakeFromSQL(row sqlcgen.SessionSubagentWake) (store.SessionSubagent
 	out.UpdatedAt, err = store.ParseTimestamp(row.UpdatedAt)
 	return out, err
 }
-func subagentInsertParams(row store.SessionSubagent) sqlcgen.ReserveSubagentParams {
+func subagentInsertParams(row *store.SessionSubagent) sqlcgen.ReserveSubagentParams {
 	return sqlcgen.ReserveSubagentParams{
 		ID:                     row.ID,
 		Isolation:              row.Isolation,
@@ -195,7 +210,33 @@ func subagentInsertParams(row store.SessionSubagent) sqlcgen.ReserveSubagentPara
 		SettledAt:              subagentNullTime(row.SettledAt),
 		CreatedAt:              store.FormatTimestamp(row.CreatedAt),
 		UpdatedAt:              store.FormatTimestamp(row.UpdatedAt),
+		LabelsJson:             marshalSubagentLabels(row.Labels),
 	}
+}
+
+func marshalSubagentLabels(labels map[string]string) sql.NullString {
+	if len(labels) == 0 {
+		return sql.NullString{}
+	}
+	raw, err := json.Marshal(labels)
+	if err != nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: string(raw), Valid: true}
+}
+
+func unmarshalSubagentLabels(raw sql.NullString) (map[string]string, error) {
+	if !raw.Valid || raw.String == "" {
+		return nil, nil
+	}
+	var labels map[string]string
+	if err := json.Unmarshal([]byte(raw.String), &labels); err != nil {
+		return nil, fmt.Errorf("store: subagent labels: %w", err)
+	}
+	if len(labels) == 0 {
+		return nil, nil
+	}
+	return labels, nil
 }
 
 func subagentUsage(tokens, tools sql.NullInt64) *store.SubagentUsage {

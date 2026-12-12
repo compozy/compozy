@@ -12995,8 +12995,105 @@ func requireNativeDerivePartial(t *testing.T, err error, want string) {
 	}
 }
 
+func isInvalidSubagentRequest(err error) bool {
+	detail, ok := errors.AsType[*session.SubagentError](err)
+	return ok && detail.Code == "invalid_request" && errors.Is(err, session.ErrSubagentInvalidRequest)
+}
+
 // The native binding suite owns caller resolution, request translation, and public error mapping.
 func TestNativeSubagentBindings(t *testing.T) {
+	t.Run("Should validate and normalize delegation labels", func(t *testing.T) {
+		t.Parallel()
+		label := func(value string) *string { return &value }
+		request, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]*string{" team ": label(" runtime ")}}).request(
+			session.SubagentCaller{ToolCallID: "call"},
+		)
+		if err != nil || !reflect.DeepEqual(request.Labels, map[string]string{"team": "runtime"}) {
+			t.Fatalf("request = %#v, err = %v", request, err)
+		}
+		const paddedLabelKey = " a "
+		for _, labels := range []map[string]*string{{" ": label("value")}, {"status": label("value")}, {strings.Repeat("k", 33): label("value")}, {"key": label(strings.Repeat("v", 257))}, {paddedLabelKey: label("one"), "a": label("two")}} {
+			if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: labels}).request(
+				session.SubagentCaller{ToolCallID: "call"},
+			); !isInvalidSubagentRequest(err) {
+				t.Fatalf("labels %#v error = %v, want invalid_request", labels, err)
+			}
+		}
+		tooMany := make(map[string]*string, 17)
+		for i := range 17 {
+			tooMany[fmt.Sprintf("key-%d", i)] = label("value")
+		}
+		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: tooMany}).request(
+			session.SubagentCaller{ToolCallID: "call"},
+		); !isInvalidSubagentRequest(err) {
+			t.Fatalf("too many labels error = %v, want invalid_request", err)
+		}
+		if _, err := (nativeSubagentDelegateInput{Task: "work", Labels: map[string]*string{"key": label(strings.Repeat("v", 2049))}}).request(
+			session.SubagentCaller{ToolCallID: "call"},
+		); !isInvalidSubagentRequest(
+			err,
+		) {
+			t.Fatalf("oversized labels error = %v, want invalid_request", err)
+		}
+		for _, raw := range []string{`{"task":"work"}`, `{"task":"work","labels":null}`} {
+			var input nativeSubagentDelegateInput
+			if err := json.Unmarshal([]byte(raw), &input); err != nil || len(input.Labels) != 0 {
+				t.Fatalf("decode %s = %#v, %v", raw, input.Labels, err)
+			}
+		}
+		var malformed nativeSubagentDelegateInput
+		if err := json.Unmarshal([]byte(`{"task":"work","labels":{"key":null}}`), &malformed); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := malformed.request(session.SubagentCaller{ToolCallID: "call"}); !isInvalidSubagentRequest(err) {
+			t.Fatalf("null label value error = %v, want invalid_request", err)
+		}
+		var schema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		}
+		for _, descriptor := range builtintools.NativeDescriptors() {
+			if descriptor.ID == toolspkg.ToolIDSubagentDelegate {
+				if err := json.Unmarshal(descriptor.InputSchema, &schema); err != nil {
+					t.Fatalf("decode delegate input schema: %v", err)
+				}
+				break
+			}
+		}
+		var labelsSchema struct {
+			Type                 string `json:"type"`
+			MaxProperties        int    `json:"maxProperties"`
+			AdditionalProperties struct {
+				Type string `json:"type"`
+			} `json:"additionalProperties"`
+			Description string `json:"description"`
+		}
+		if err := json.Unmarshal(schema.Properties["labels"], &labelsSchema); err != nil {
+			t.Fatalf("decode labels input schema: %v", err)
+		}
+		if labelsSchema.Type != "object" || labelsSchema.MaxProperties != 16 ||
+			labelsSchema.AdditionalProperties.Type != "string" ||
+			!strings.Contains(labelsSchema.Description, "2048 bytes") ||
+			!strings.Contains(labelsSchema.Description, "trimmed") ||
+			!strings.Contains(labelsSchema.Description, "nonempty and unique") {
+			t.Fatalf("labels input schema = %#v", labelsSchema)
+		}
+		for _, reserved := range []string{
+			"subagent_id",
+			"parent_session_id",
+			"workspace_id",
+			"event",
+			"timestamp",
+			"status",
+		} {
+			if !strings.Contains(labelsSchema.Description, reserved) {
+				t.Fatalf(
+					"labels input schema description = %q, missing reserved key %q",
+					labelsSchema.Description,
+					reserved,
+				)
+			}
+		}
+	})
 	t.Run("Should carry isolation inputs and expose optional worktree facts", func(t *testing.T) {
 		t.Parallel()
 		input := nativeSubagentDelegateInput{Task: "work", Isolation: "worktree", BaseRef: "origin/main"}
@@ -13028,6 +13125,7 @@ func TestNativeSubagentBindings(t *testing.T) {
 		row.Origin, row.Status = store.SubagentOriginDelegated, store.SubagentStatusCompleted
 		row.WorkState, row.Delivery = store.SubagentWorkStateResultAvailable, store.SubagentDeliveryNone
 		row.Usage = &store.SubagentUsage{TotalTokens: 900, ToolUses: 4}
+		row.Labels = map[string]string{"team": "runtime"}
 		encoded, err := json.Marshal(subagentPayload(&row))
 		if err != nil {
 			t.Fatal(err)
@@ -13041,6 +13139,24 @@ func TestNativeSubagentBindings(t *testing.T) {
 		if err := json.Unmarshal(encoded, &emitted); err != nil || emitted.Usage == nil ||
 			emitted.Usage.TotalTokens != 900 || emitted.Usage.ToolUses != 4 {
 			t.Fatalf("usage = %+v, err = %v", emitted.Usage, err)
+		}
+		if !strings.Contains(string(encoded), `"labels":{"team":"runtime"}`) {
+			t.Fatalf("status = %s", encoded)
+		}
+		// The labeled payload must satisfy the declared output contract too: the
+		// schema is closed, so a payload that emits labels the schema does not
+		// declare would violate it.
+		for _, descriptor := range builtintools.NativeDescriptors() {
+			if descriptor.ID == toolspkg.ToolIDSubagentDelegate || descriptor.ID == toolspkg.ToolIDSubagentStatus {
+				requireNativeOutputSchemaAccepts(t, descriptor, encoded)
+			}
+		}
+		row.Labels = nil
+		if encoded, err = json.Marshal(
+			subagentPayload(&row),
+		); err != nil ||
+			strings.Contains(string(encoded), `"labels"`) {
+			t.Fatalf("empty labels status = %s, %v", encoded, err)
 		}
 		for _, descriptor := range builtintools.NativeDescriptors() {
 			if descriptor.ID == toolspkg.ToolIDSubagentDelegate || descriptor.ID == toolspkg.ToolIDSubagentStatus {

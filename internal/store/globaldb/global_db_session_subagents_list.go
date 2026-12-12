@@ -79,7 +79,7 @@ func (g *SessionRepo) ListSubagents(ctx context.Context, q store.SubagentListQue
 	last := rows[len(rows)-1].SessionSubagent
 	next := subagentPosition{CreatedAt: last.CreatedAt, ID: last.ID}
 	if q.Order == store.SubagentOrderUrgency {
-		next.Rank = store.SubagentUrgencyRank(out.Items[len(out.Items)-1])
+		next.Rank = store.SubagentUrgencyRank(&out.Items[len(out.Items)-1])
 	}
 	out.NextCursor, err = listcursor.Encode(subagentCursorVersion(q.Order), "subagents", fingerprint, next)
 	return out, err

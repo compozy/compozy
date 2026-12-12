@@ -2675,6 +2675,7 @@ type SessionSubagent struct {
 	UsageToolUses          sql.NullInt64  `json:"usage_tool_uses"`
 	UsageRunID             string         `json:"usage_run_id"`
 	NativeResumeSeq        int64          `json:"native_resume_seq"`
+	LabelsJson             sql.NullString `json:"labels_json"`
 }
 
 type SessionSubagentWake struct {

@@ -155,6 +155,9 @@ func subagentID(parent, key string) string { return subagentid.Derive(parent, ke
 func subagentFingerprint(req SubagentRequest) (string, error) {
 	// Invocation identity is outside the request semantics, allowing retries from another tool call.
 	req.Caller = SubagentCaller{}
+	// Observe-only labels do not enter the delegate idempotency fingerprint: a retry with the
+	// same idempotency key and task is the same delegation.
+	req.Labels = nil
 	// A shared delegation hashes in its pre-isolation shape, so retries of delegations admitted before the
 	// upgrade replay their original result; only worktree requests carry the isolation fields.
 	if req.Isolation == subagentIsolationShared {
@@ -290,17 +293,18 @@ func subagentPermissions(
 	policy.MaterializedMCPServers = false
 	return mode, policy, ValidatePermissionSubset(ceiling, policy)
 }
-func presentSubagent(row store.SessionSubagent) Subagent {
+func presentSubagent(row *store.SessionSubagent) Subagent {
 	// PendingTask is recovery state, never a presentation field.
-	row.PendingTask = nil
-	if row.Origin == store.SubagentOriginDelegated && row.RuntimeSpeed == "" {
-		row.RuntimeSpeed = string(speedpkg.SpeedNormal)
+	view := *row
+	view.PendingTask = nil
+	if view.Origin == store.SubagentOriginDelegated && view.RuntimeSpeed == "" {
+		view.RuntimeSpeed = string(speedpkg.SpeedNormal)
 	}
-	result := Subagent{SessionSubagent: row}
-	if row.Result != nil {
-		result.ResultPreview = subagentFirstLine(*row.Result, 280)
+	result := Subagent{SessionSubagent: view}
+	if view.Result != nil {
+		result.ResultPreview = subagentFirstLine(*view.Result, 280)
 	}
-	if row.ResultTruncated {
+	if view.ResultTruncated {
 		result.Hint = "Read the full answer with compozy__session_history on child_session_id, type=agent_message, limit=1."
 	}
 	return result

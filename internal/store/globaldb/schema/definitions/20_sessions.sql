@@ -485,6 +485,7 @@ CREATE TABLE session_subagents (
  usage_tool_uses INTEGER,
  usage_run_id TEXT NOT NULL DEFAULT '',
  native_resume_seq INTEGER NOT NULL DEFAULT 0,
+ labels_json TEXT,
  FOREIGN KEY (workspace_id,parent_session_id) REFERENCES sessions(workspace_id,id) ON DELETE CASCADE,
  UNIQUE (parent_session_id,idempotency_key)
 );

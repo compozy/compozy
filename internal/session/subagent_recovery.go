@@ -20,7 +20,8 @@ func (s *subagentService) Recover(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range stale {
+	for i := range stale {
+		row := &stale[i]
 		if s.inFlight(row.ID) {
 			continue
 		}
@@ -62,7 +63,8 @@ func (s *subagentService) recoverRunning(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Status == store.SubagentStatusQueued {
 			continue
 		}
@@ -97,7 +99,7 @@ func (s *subagentService) recoverRunning(ctx context.Context) error {
 // child. A failed rollback must not keep the row running until the next boot:
 // the row still settles and the parent still wakes, while the checkout stays
 // queued for recoverIsolationCleanup, which retries the rollback from disk.
-func (s *subagentService) recoverOrphanedIsolation(ctx context.Context, row store.SessionSubagent) error {
+func (s *subagentService) recoverOrphanedIsolation(ctx context.Context, row *store.SessionSubagent) error {
 	if err := s.recoverIsolation(ctx, row); err != nil {
 		s.recoveryResult(ctx, row.ID, "orphaned_isolation_compensation", err)
 		// The cleanup recovery only selects rows marked pending, so the marker has
@@ -113,7 +115,7 @@ func (s *subagentService) recoverOrphanedIsolation(ctx context.Context, row stor
 	return nil
 }
 
-func (s *subagentService) recoverChild(ctx context.Context, row store.SessionSubagent) error {
+func (s *subagentService) recoverChild(ctx context.Context, row *store.SessionSubagent) error {
 	snap, err := s.runtime.Snapshot(ctx, *row.ChildSessionID)
 	if err != nil {
 		return err
@@ -170,7 +172,7 @@ func (s *subagentService) recoverChild(ctx context.Context, row store.SessionSub
 // failRecovered settles a delegation the previous daemon run abandoned. Unlike a
 // live delegate call, no caller is left to receive the failure, so the parent
 // is told through an ordinary wake (always, whatever the original wait policy).
-func (s *subagentService) failRecovered(ctx context.Context, row store.SessionSubagent, child string) error {
+func (s *subagentService) failRecovered(ctx context.Context, row *store.SessionSubagent, child string) error {
 	failed, err := s.failDelegation(ctx, row, child, errors.New(subagentRecoveredInterrupted))
 	if err != nil {
 		return err
@@ -186,7 +188,7 @@ func (s *subagentService) failRecovered(ctx context.Context, row store.SessionSu
 	}
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
-	return s.planDelivery(wakeCtx, failed.SessionSubagent)
+	return s.planDelivery(wakeCtx, &failed.SessionSubagent)
 }
 
 func (s *subagentService) inFlight(id string) bool {
@@ -213,7 +215,8 @@ func (s *subagentService) recoverNative(ctx context.Context, rows []store.Sessio
 	// A row error leaves its siblings' ownership and evidence intact.
 	current, replayErr := s.applyNativeReplay(ctx, rows, calls)
 	errs := []error{replayErr}
-	for _, row := range current {
+	for i := range current {
+		row := &current[i]
 		if ctx.Err() != nil {
 			break
 		}
@@ -365,7 +368,8 @@ func (s *subagentService) recoverPending(ctx context.Context) error {
 	// A successor claims every pending row for its parent in one batch. Save all
 	// retained checkout facts before composing any parent's completion message.
 	seen := make(map[string]bool)
-	for _, row := range pending {
+	for i := range pending {
+		row := &pending[i]
 		factsErr := s.recoverDeletedChildFacts(ctx, row)
 		if factsErr != nil && !errors.Is(factsErr, store.ErrSubagentNotFound) {
 			s.recoveryResult(ctx, row.ID, "deleted_child_facts", factsErr)
@@ -374,7 +378,8 @@ func (s *subagentService) recoverPending(ctx context.Context) error {
 			seen[row.ParentSessionID] = true
 		}
 	}
-	for _, row := range pending {
+	for i := range pending {
+		row := &pending[i]
 		if seen[row.ParentSessionID] {
 			continue
 		}
@@ -392,15 +397,19 @@ func (s *subagentService) recoverPending(ctx context.Context) error {
 	return nil
 }
 
-func (s *subagentService) recoverDeletedChildFacts(ctx context.Context, row store.SessionSubagent) error {
+func (s *subagentService) recoverDeletedChildFacts(ctx context.Context, row *store.SessionSubagent) error {
 	if row.ChildSessionID != nil || !store.IsSubagentStatusTerminal(row.Status) ||
 		row.WorktreeState().ID == "" || row.WorktreeState().Facts.PRStatus != "" {
 		return nil
 	}
+	// Observation fills the checkout facts in place, so the persisted row keeps
+	// its own pre-observation copy: persistTerminalWorktreeFacts only writes
+	// when the observed facts are newer than the stored ones.
+	current := *row
 	observed := s.observeSettledWorktree(ctx, row)
 	unlock := s.lock(row.ParentSessionID)
 	defer unlock()
-	_, err := s.persistTerminalWorktreeFacts(ctx, observed, row)
+	_, err := s.persistTerminalWorktreeFacts(ctx, observed, &current)
 	return err
 }
 
@@ -411,7 +420,8 @@ func (s *subagentService) recoverPendingFacts(ctx context.Context, parent string
 	if err != nil {
 		return err
 	}
-	for _, row := range pending {
+	for i := range pending {
+		row := &pending[i]
 		if err := s.recoverDeletedChildFacts(ctx, row); err != nil && !errors.Is(err, store.ErrSubagentNotFound) {
 			return err
 		}

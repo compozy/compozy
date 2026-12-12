@@ -79,7 +79,7 @@ func (d *failingRosterDelete) GetSubagent(
 }
 
 func (d *failingRosterDelete) RecordSubagentWorktreeFacts(
-	ctx context.Context, observed store.SessionSubagent,
+	ctx context.Context, observed *store.SessionSubagent,
 ) (store.SessionSubagent, error) {
 	if err := ctx.Err(); err != nil {
 		return store.SessionSubagent{}, err

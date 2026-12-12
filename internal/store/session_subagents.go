@@ -167,7 +167,8 @@ type SessionSubagent struct {
 	Isolation       string
 	Worktree        *SubagentWorktreeState
 	// Usage is nil until the provider reports usage for the run.
-	Usage *SubagentUsage
+	Usage  *SubagentUsage
+	Labels map[string]string `json:"labels,omitempty"`
 
 	ID                 string
 	WorkspaceID        string
@@ -211,7 +212,7 @@ type SessionSubagent struct {
 }
 
 // NativeRunID identifies the current provider run even before it reports usage.
-func (s SessionSubagent) NativeRunID() string {
+func (s *SessionSubagent) NativeRunID() string {
 	if s.nativeRunID == nil {
 		return ""
 	}
@@ -219,12 +220,13 @@ func (s SessionSubagent) NativeRunID() string {
 }
 
 // WithNativeRunID returns a new snapshot without changing earlier readers' run identity.
-func (s SessionSubagent) WithNativeRunID(runID string) SessionSubagent {
-	s.nativeRunID = nil
+func (s *SessionSubagent) WithNativeRunID(runID string) SessionSubagent {
+	next := *s
+	next.nativeRunID = nil
 	if runID != "" {
-		s.nativeRunID = new(runID)
+		next.nativeRunID = new(runID)
 	}
-	return s
+	return next
 }
 
 // SubagentWorktreeState is present only after an isolated checkout is associated.
@@ -234,7 +236,7 @@ type SubagentWorktreeState struct {
 }
 
 // WorktreeState returns the optional checkout state as a value, safe for shared rows.
-func (s SessionSubagent) WorktreeState() SubagentWorktreeState {
+func (s *SessionSubagent) WorktreeState() SubagentWorktreeState {
 	if s.Worktree == nil {
 		return SubagentWorktreeState{}
 	}
@@ -299,7 +301,7 @@ const (
 // SubagentUrgencyRank orders rows active work first, as clients display them:
 // waiting, working (a resumed child included), then failed, queued, settled.
 // It mirrors the ranking in ListSubagentsByParentUrgency.
-func SubagentUrgencyRank(row SessionSubagent) int {
+func SubagentUrgencyRank(row *SessionSubagent) int {
 	if IsSubagentStatusTerminal(row.Status) && row.ChildActivity == SubagentChildActivityWorking {
 		return 1
 	}
@@ -377,12 +379,12 @@ type SubagentDisposeFilter struct {
 // transition runs in one transaction; callers hold the parent's mutex.
 type SubagentStore interface {
 	HasSubagentCommittedAdmission(ctx context.Context, workspaceID, childID, subagentID string) (bool, error)
-	AssociateSubagentWorktree(ctx context.Context, row SessionSubagent) error
+	AssociateSubagentWorktree(ctx context.Context, row *SessionSubagent) error
 	// RecordSubagentWorktreeFacts verifies creation and checkout identity without changing terminal state.
-	RecordSubagentWorktreeFacts(ctx context.Context, observed SessionSubagent) (SessionSubagent, error)
+	RecordSubagentWorktreeFacts(ctx context.Context, observed *SessionSubagent) (SessionSubagent, error)
 	SetSubagentWorktreeCleanup(ctx context.Context, id, state string) error
 	ListSubagentWorktreeCleanupPending(ctx context.Context) ([]SessionSubagent, error)
-	ReserveSubagent(ctx context.Context, row SessionSubagent) (SessionSubagent, bool, error)
+	ReserveSubagent(ctx context.Context, row *SessionSubagent) (SessionSubagent, bool, error)
 	LinkChild(ctx context.Context, id, childSessionID string, startedAt time.Time) (SessionSubagent, error)
 	// MarkFirstPromptAdmitted clears PendingTask once the child's first prompt is admitted.
 	MarkFirstPromptAdmitted(ctx context.Context, id string) error

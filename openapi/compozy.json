@@ -45484,6 +45484,12 @@
           "isolation": {
             "type": "string"
           },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "origin": {
             "type": "string"
           },
