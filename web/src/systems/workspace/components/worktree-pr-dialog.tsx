@@ -101,6 +101,7 @@ export function WorktreePrDialog({
                 <Field>
                   <FieldLabel htmlFor={`${fieldId}-title`}>Title</FieldLabel>
                   <Input
+                    dir="auto"
                     disabled={Boolean(submittingKey)}
                     id={`${fieldId}-title`}
                     maxLength={300}
@@ -112,6 +113,7 @@ export function WorktreePrDialog({
                 <Field>
                   <FieldLabel htmlFor={`${fieldId}-body`}>Description</FieldLabel>
                   <Textarea
+                    dir="auto"
                     disabled={Boolean(submittingKey)}
                     id={`${fieldId}-body`}
                     onChange={event => setBody(event.target.value)}

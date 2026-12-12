@@ -68,11 +68,11 @@ function EvidenceText({
     <span className="min-w-0 grow basis-40 wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
       {cleanup.summary ?? cleanup.forge_state}
       {cleanup.stale && staleLabel ? (
-        <span className="ms-1 text-form-hint text-subtle">{`as of ${staleLabel}`}</span>
+        <span className="text-form-hint text-subtle">{` as of ${staleLabel}`}</span>
       ) : null}
       {cleanup.blocker ? (
         <span
-          className="mt-px block text-form-hint text-subtle"
+          className="mt-px block text-form-hint text-subtle rtl:[unicode-bidi:plaintext]"
           data-slot="worktree-cleanup-blocker"
         >
           {cleanup.blocker}

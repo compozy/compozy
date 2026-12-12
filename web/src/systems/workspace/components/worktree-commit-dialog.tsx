@@ -228,6 +228,7 @@ export function WorktreeCommitDialog({
             <FieldLabel htmlFor="worktree-commit-message">Commit message</FieldLabel>
             <Textarea
               autoFocus
+              dir="auto"
               disabled={isSubmitting}
               id="worktree-commit-message"
               onChange={event => setMessage(event.target.value)}
