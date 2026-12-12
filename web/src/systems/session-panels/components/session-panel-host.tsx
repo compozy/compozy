@@ -271,7 +271,7 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
   const scope = props.scope;
   return (
     <PanelBlockHostContext value={view.host}>
-      {descriptor.id === "ext.swarm.swarm" ? (
+      {view.isSwarm ? (
         <MemberInspectorHost
           scope={scope}
           swarmId={tree.header?.id}

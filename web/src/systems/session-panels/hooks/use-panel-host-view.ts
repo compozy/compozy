@@ -4,6 +4,7 @@ import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import { extensionAssetUrl, type PanelScope } from "../adapters/session-panels-api";
 import type { PanelBlockHost } from "../contexts/panel-block-context";
+import { swarmBlockArgs } from "../lib/panel-events";
 import { FEED_RANGE_PAGE } from "../lib/panel-feed";
 import { panelReconnectDelay, PANEL_TAB_SELECT_HANDLER } from "../lib/panel-session";
 import type { PanelDescriptor, PanelTab, PanelTree } from "../types";
@@ -43,6 +44,19 @@ function focusFeedOf(tree: PanelTree | undefined, currentTab: PanelTab | undefin
   return feedBlockOf(currentTab);
 }
 
+type BlockEvents = Required<Pick<PanelBlockHost, "sendEvent" | "trySendEvent">>;
+
+// The connection reads the latest revision at send time. A delayed search or replay
+// still belongs to the Swarm that rendered the control, even under the same view session.
+function blockEvents({ sendEvent, trySendEvent }: BlockEvents, swarmId?: string): BlockEvents {
+  if (!swarmId) return { sendEvent, trySendEvent };
+  return {
+    sendEvent: (handler, args = []) => sendEvent(handler, swarmBlockArgs(swarmId, handler, args)),
+    trySendEvent: (handler, args = []) =>
+      trySendEvent(handler, swarmBlockArgs(swarmId, handler, args)),
+  };
+}
+
 /**
  * The view state of one open extension panel: its view session, the tab on screen, the feed
  * citation and the block host that the block renderers read.
@@ -58,7 +72,10 @@ export function usePanelHostView({
   renderBlocks,
   onOpenSession,
 }: PanelHostViewInput) {
-  const [feedCitation, setFeedCitation] = useState<PanelBlockHost["feedCitation"]>();
+  const [citation, setCitation] = useState<{
+    swarmId?: string;
+    target: NonNullable<PanelBlockHost["feedCitation"]>;
+  }>();
   const { connection, actions } = usePanelHostSession({
     scope,
     panelId: descriptor.id,
@@ -70,6 +87,10 @@ export function usePanelHostView({
   usePanelFocusTab(connection.store, onSelectTab);
 
   const tree = connection.state.snapshot?.tree;
+  const isSwarm = descriptor.id === "ext.swarm.swarm";
+  const swarmId = isSwarm ? tree?.header?.id : undefined;
+  const events = blockEvents(connection, swarmId);
+  const feedCitation = citation?.swarmId === swarmId ? citation?.target : undefined;
   const tabs = tree?.tabs ?? [];
   const currentTab = currentTabOf(tabs, activeTab);
   const focusFeed = focusFeedOf(tree, currentTab);
@@ -114,7 +135,7 @@ export function usePanelHostView({
 
   const selectTab = (tab: string) => {
     if (viewSession) requestedTab.current = { viewSession, tab };
-    setFeedCitation(undefined);
+    setCitation(undefined);
     onSelectTab(tab);
     connection.sendEvent(PANEL_TAB_SELECT_HANDLER, [tab]);
   };
@@ -128,9 +149,9 @@ export function usePanelHostView({
     if (!block || !Number.isSafeInteger(number) || number <= 0) return () => selectTab(id);
     return () => {
       if (viewSession) requestedTab.current = { viewSession, tab: id };
-      setFeedCitation({ block, number });
+      setCitation({ swarmId, target: { block, number } });
       onSelectTab(id);
-      connection.sendEvent("range", [
+      events.sendEvent("range", [
         {
           block,
           first: number,
@@ -151,8 +172,7 @@ export function usePanelHostView({
     feedCitation: focusFeed && focusRef ? { block: focusFeed, number: focusRef } : feedCitation,
     onTabLink,
     onOpenSession,
-    sendEvent: connection.sendEvent,
-    trySendEvent: connection.trySendEvent,
+    ...events,
     assetUrl: (asset, attempt) => extensionAssetUrl(scope, descriptor.extension, asset, attempt),
   };
 
@@ -160,6 +180,7 @@ export function usePanelHostView({
     connection,
     actions,
     host,
+    isSwarm,
     tree,
     tabs,
     currentTab,
