@@ -24,6 +24,7 @@ func TestSwarmPanel(t *testing.T) {
 	t.Run("Should keep wait summaries before dropping tabs at the wire limit", testPanelWaitBudget)
 	t.Run("Should group members by urgency and nest helpers in the same state", testPanelRosterUrgency)
 	t.Run("Should combine feed filters and persist the operator read cursor", testPanelMessageFilters)
+	t.Run("Should discard delayed feed actions after the lead starts another Swarm", testPanelFeedScope)
 	t.Run("Should select earlier swarms as read-only history [UT-067]", testPanelHistory)
 	t.Run("Should bound feed items and find older indexed messages", testPanelBoundedFeed)
 	t.Run("Should page the lead history selector", testPanelHistoryPages)
@@ -526,6 +527,59 @@ func testPanelRosterUrgency(t *testing.T) {
 		working.Rows[0].Children[0].ID != "api-tests" || waiting.Count != 1 ||
 		len(waiting.Rows) != 1 || waiting.Rows[0].ID != "api-migration" {
 		t.Fatalf("working = %+v, waiting = %+v", working, waiting)
+	}
+}
+
+func testPanelFeedScope(t *testing.T) {
+	t.Parallel()
+	p, c, _ := newTestSwarm(t)
+	previous := startTestSwarm(t, p, c).SwarmID
+	postLeadReports(t, c)
+	view := openActivityView(t, p, c)
+	current := nextPanelSwarm(t, p, c)
+	requirePanelEvent(t, p, sdk.PanelEvent{ViewSession: "view", Seq: 6, Name: "resync", Updates: &panelTestUpdates{}})
+	if view.tree.Header.ID != current {
+		t.Fatal("the panel did not follow the lead")
+	}
+
+	send := func(seq int64, id, name string, args map[string]any) {
+		t.Helper()
+		args["block"], args["swarm_id"] = messagesFeed, id
+		updates := &panelTestUpdates{}
+		requirePanelEvent(t, p, sdk.PanelEvent{
+			ViewSession: "view", Seq: seq, Name: name, Args: []any{args}, Updates: updates,
+		})
+		if id == previous && (updates.patchCalls != 0 || updates.collection.Block != "" || updates.reset.Header != nil) {
+			t.Fatalf("a stale %s event published a frame", name)
+		}
+	}
+	const cursor = "SELECT operator_read_seq FROM swarms WHERE id = ?"
+	send(7, current, "search", map[string]any{"query": "Receipts"})
+	assertFocusedPanelMessages(t, view.tree, 3)
+	send(1, previous, panelEventFocus, map[string]any{"newest": true})
+	send(2, previous, panelEventFocus, map[string]any{"read_through": 2})
+	send(3, previous, "search", map[string]any{"query": "Invoices"})
+	send(4, previous, panelEventFilter, map[string]any{"filters": []string{"kind:system"}})
+	send(5, previous, panelEventRange, map[string]any{"first": 1, "last": 2, "citation": true})
+	if got := number(t, c.db, cursor, current); got != 0 {
+		t.Fatalf("delayed reads advanced the current Swarm cursor to %d", got)
+	}
+	assertFocusedPanelMessages(t, view.tree, 3)
+
+	send(8, current, panelEventFocus, map[string]any{"read_through": 2})
+	if got := number(t, c.db, cursor, current); got != 2 {
+		t.Fatalf("read through #2 left the cursor at %d", got)
+	}
+	send(9, current, panelEventFocus, map[string]any{"newest": true})
+	if got := number(t, c.db, cursor, current); got != 3 {
+		t.Fatalf("newest left the cursor at %d", got)
+	}
+	send(10, current, panelEventFilter, map[string]any{"filters": []string{"kind:note"}, "query": ""})
+	assertFocusedPanelMessages(t, view.tree, 2, 3)
+	send(11, current, panelEventRange, map[string]any{"first": 1, "last": 2, "citation": true})
+	assertFocusedPanelMessages(t, view.tree, 1, 2)
+	if got := number(t, c.db, cursor, previous); got != 0 {
+		t.Fatalf("current reads changed the previous Swarm cursor to %d", got)
 	}
 }
 
