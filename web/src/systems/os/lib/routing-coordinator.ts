@@ -312,10 +312,8 @@ export class RoutingCoordinator {
   }
 
   /**
-   * Links write their own entry (rule 3). Selecting the active tab again while it
-   * shows a pending switch leaves that switch in charge of its entry (rule 5).
-   * Keyboard focus follows chords and palette activations into the window.
-   * Pointer and pane activations leave it where the operator put it.
+   * Links write their own entry (rule 3). Reselecting a tab preserves its pending switch or drawer.
+   * Chords and palette actions move keyboard focus. Pointer and pane activations leave it in place.
    */
   async userFocus(
     windowId: string,
@@ -325,7 +323,9 @@ export class RoutingCoordinator {
     const win = state.windows[windowId];
     const alreadyActive = state.focusedId === windowId && win?.shown === true;
     if (!win || opts.viaLink) return false;
-    if (alreadyActive && opts.viaTab && this.retargets.requestFor(win)?.ownsEntry()) return false;
+    const repeatedTab = alreadyActive && opts.viaTab;
+    if (repeatedTab && this.drawers.holdsEntry(win)) return false;
+    if (repeatedTab && this.retargets.requestFor(win)?.ownsEntry()) return false;
     this.nextUserIntentToken += 1;
     if (alreadyActive) return false;
     return this.activate(windowId, opts.keyboard === true);

@@ -1537,6 +1537,68 @@ describe("RoutingCoordinator", () => {
     }
   );
 
+  it.each(["open", "close"] as const)(
+    "Should keep a pending drawer %s in history when the active tab is selected again",
+    async change => {
+      const vault = windowFixture("vault", "/vault");
+      const session = windowFixture("session", "/agents/general/sessions/sess-a", "sess-a");
+      const closed = route(session.route.pathname, { workspace: "w" });
+      const open = route(session.route.pathname, { workspace: "w", drawer: "open" });
+      const before = change === "open" ? closed : open;
+      const after = change === "open" ? open : closed;
+      const board = { ...session, route: before, shown: true, tabActive: true };
+      const { coordinator, router, store, currentKey, lastPushKey, traverse, disconnect } =
+        createBridgedCoordinator([board, vault], () => false);
+      const reply = createDeferred<boolean>();
+      try {
+        await router.load();
+        coordinator.completeHydration();
+        await coordinator.userActivateWindow(board.id);
+        const originalKey = currentKey();
+        const keyboard = vi.fn((id: string) => id === board.id);
+        onTestFinished(coordinator.keyboardFocus.register(keyboard));
+        store.navigateWindow.mockReturnValueOnce({ accepted: true, completion: reply.promise });
+        const changing = coordinator.userRetarget(board.id, {
+          app: "session",
+          instanceKey: "sess-a",
+          route: after,
+        });
+
+        // The tab is already selected. Neither the snapshot nor the reply has arrived.
+        await expect(coordinator.userFocus(board.id, { viaTab: true })).resolves.toBe(false);
+        expect(store.navigateWindow).toHaveBeenCalledExactlyOnceWith(
+          board.id,
+          after,
+          "replace",
+          "confirmed"
+        );
+        expect(store.focusWindow).toHaveBeenCalledExactlyOnceWith(board.id, { replaceable: true });
+        expect(keyboard).not.toHaveBeenCalled();
+        expect(currentKey()).toBe(originalKey);
+
+        store.setAuthoritativeFocus(board.id, after);
+        coordinator.reportAuthoritativeState();
+        const drawerKey = currentKey();
+        expect(drawerKey).not.toBe(originalKey);
+        expect(drawerKey).toBe(lastPushKey());
+        expect(defaultParseSearch(router.history.location.search)).toEqual(after.search);
+
+        await traverse("back", originalKey, board);
+        reply.resolve(true);
+        await expect(changing).resolves.toBe(true);
+        coordinator.reportAuthoritativeState();
+        expect(currentKey()).toBe(originalKey);
+        expect(defaultParseSearch(router.history.location.search)).toEqual(before.search);
+        expect(keyboard).toHaveBeenCalledExactlyOnceWith(board.id);
+        await traverse("forward", drawerKey, { ...board, route: after });
+        expect(defaultParseSearch(router.history.location.search)).toEqual(after.search);
+      } finally {
+        reply.resolve(false);
+        disconnect();
+      }
+    }
+  );
+
   it("Should reopen the same drawer behind its pending close without confirming the old projection", async () => {
     const current = windowFixture("session", "/agents/coder/sessions/sess-a", "sess-a");
     const open = route(current.route.pathname, { drawer: "open" });

@@ -53,6 +53,12 @@ Back must return to A in one step and Forward must reach B. Repeat with a switch
 to a different tab while the reply is pending. The chosen tab must keep focus and
 its URL. Both live walks are pending.
 
+With the drawer closed, select the current session's card. Pause the navigation
+request before it reaches the daemon and click the active tab again. Send the
+request and hold the reply until the snapshot opens the drawer. Go Back once,
+then release the reply. When navigation settles, the drawer must be closed.
+Forward must reopen it on the same session. This live walk is pending.
+
 In All projects, open Vault, launch a Terminal in a project, then open Settings. Go Back.
 Once Terminal has focus, delay the focus reply and use the window manager to reopen the
 same terminal by ID in the same window without specifying a project. When the terminal
