@@ -166,7 +166,7 @@ export function SessionSentCard({
       data-held={held || undefined}
       className={cn(
         SESSION_MESSAGE_FRAME_CLASS,
-        "grid min-h-11.5 grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1.75 pr-3 pl-2.25"
+        "grid min-h-11.5 grid-cols-[24px_minmax(0,1fr)] items-center gap-x-2.5 py-1.75 ps-2.25 pe-3"
       )}
     >
       <span
@@ -180,27 +180,29 @@ export function SessionSentCard({
       >
         <ArrowUpRight className="size-3" />
       </span>
-      <span className="flex min-w-0 flex-col gap-px">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <SessionMessagePartyLabel verb={verb} party={target} onOpen={onOpenTarget} />
-          <SessionSentChips mode={mode} held={showHeld} />
-          {replyTo}
-        </span>
-        {lineTwo ? (
-          <span
-            className={cn(
-              "min-w-0 truncate text-transcript-caption",
-              failed ? "text-destructive" : "text-muted-foreground"
-            )}
-            data-testid="session-sent-line-two"
-          >
-            {lineTwo}
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+        <span className="flex min-w-0 flex-[1_1_10rem] flex-col gap-px">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+            <SessionMessagePartyLabel verb={verb} party={target} onOpen={onOpenTarget} />
+            <SessionSentChips mode={mode} held={showHeld} />
+            {replyTo}
           </span>
-        ) : null}
-      </span>
-      <span className="inline-flex shrink-0 items-center gap-2.5">
-        <SessionSentReply callState={callState} reply={reply} />
-        <SessionMessageTime timestampMs={timestampMs} />
+          {lineTwo ? (
+            <span
+              className={cn(
+                "min-w-0 truncate text-transcript-caption",
+                failed ? "text-destructive" : "text-muted-foreground"
+              )}
+              data-testid="session-sent-line-two"
+            >
+              {lineTwo}
+            </span>
+          ) : null}
+        </span>
+        <span className="ms-auto inline-flex max-w-full flex-wrap items-center justify-end gap-x-2.5 gap-y-1 empty:hidden">
+          <SessionSentReply callState={callState} reply={reply} />
+          <SessionMessageTime timestampMs={timestampMs} />
+        </span>
       </span>
     </article>
   );

@@ -38,16 +38,16 @@ export function SessionMessagePartyLabel({
   const handleOpen = (event: MouseEvent<HTMLButtonElement>) => {
     onOpen?.(party, { newWindow: event.metaKey || event.ctrlKey });
   };
-  // A grid, not a flex row: the verb keeps its width, the folder track yields
-  // only once the title track has shrunk to zero, so a long title ellipsizes
-  // instead of pushing the chips, reply state and time under each other (#1097).
+  // Reserve space for the title before the header decides where to wrap.
+  // Short names take only their natural width. Long workspace names share
+  // the available space with the link instead of taking its entire track.
   return (
     <span
       className={cn(
-        "inline-grid min-w-0 items-baseline gap-1 text-transcript-meta whitespace-nowrap text-subtle",
+        "inline-grid min-w-0 max-w-max items-baseline gap-1 text-transcript-meta whitespace-nowrap text-subtle",
         party.workspaceName
-          ? "grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)]"
-          : "grid-cols-[auto_minmax(0,1fr)]"
+          ? "flex-[1_1_11rem] grid-cols-[auto_minmax(1.5rem,1fr)_fit-content(33%)]"
+          : "flex-[1_1_10rem] grid-cols-[auto_minmax(1.5rem,1fr)]"
       )}
       data-slot="session-message-party"
     >
@@ -74,10 +74,12 @@ export function SessionMessagePartyLabel({
           title={party.title}
           // The Button is a flex box, where `truncate` on the box itself never
           // ellipsizes: the inner text clips and the button fills the track.
-          className="h-auto min-w-0 justify-start px-0 text-transcript-meta font-medium text-fg-strong"
+          className="h-auto min-h-6 min-w-0 justify-start px-0 text-transcript-meta font-medium text-fg-strong"
           data-testid="session-message-party-link"
         >
-          <span className="truncate">{party.title}</span>
+          <span className="truncate" dir="auto">
+            {party.title}
+          </span>
         </Button>
       ) : (
         <span className="min-w-0 truncate font-medium text-fg-strong" title={party.title}>
@@ -86,12 +88,14 @@ export function SessionMessagePartyLabel({
       )}
       {party.workspaceName ? (
         <span
-          className="ml-0.5 inline-flex min-w-0 items-center gap-0.5 self-center overflow-hidden text-transcript-caption text-subtle"
+          className="ms-0.5 inline-flex min-w-0 items-center gap-0.5 self-center overflow-hidden text-transcript-caption text-subtle"
           data-testid="session-message-party-workspace"
           title={party.workspaceName}
         >
           <Folder aria-hidden="true" className="size-2.75 shrink-0 text-faint" />
-          <span className="truncate">{party.workspaceName}</span>
+          <span className="truncate" dir="auto">
+            {party.workspaceName}
+          </span>
         </span>
       ) : null}
     </span>
@@ -125,17 +129,17 @@ export function SessionMessageChip({
   );
 }
 
-/** Header time, pushed right: `HH:MM` with the full timestamp on hover. */
+/** Keep the whole timestamp at the inline end of its row. */
 export function SessionMessageTime({ timestampMs }: { timestampMs: number | null }) {
   if (timestampMs === null) return null;
   return (
     <time
       dateTime={new Date(timestampMs).toISOString()}
       title={formatMessageTimestampFull(timestampMs)}
-      className="ml-auto shrink-0 pl-2 font-mono text-transcript-caption text-subtle tabular-nums"
+      className="ms-auto shrink-0 ps-2 font-mono text-transcript-caption whitespace-nowrap text-subtle tabular-nums"
       data-testid="session-message-time"
     >
-      {formatMessageTimestamp(timestampMs)}
+      <bdi>{formatMessageTimestamp(timestampMs)}</bdi>
     </time>
   );
 }
@@ -185,13 +189,13 @@ export function SessionMessageFrame({
       data-subdued={subdued || undefined}
       className={cn(
         SESSION_MESSAGE_FRAME_CLASS,
-        "grid grid-cols-[24px_minmax(0,1fr)] gap-x-2.5 gap-y-1 py-2.25 pr-3 pl-2.25",
+        "grid grid-cols-[24px_minmax(0,1fr)] gap-x-2.5 gap-y-1 py-2.25 ps-2.25 pe-3",
         className
       )}
       {...props}
     >
       <span className="row-span-2 self-start">{avatar}</span>
-      <div className="flex min-h-6 min-w-0 items-center gap-1.5">
+      <div className="@container/message-header flex min-h-6 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
         {header}
         <SessionMessageTime timestampMs={timestampMs} />
       </div>

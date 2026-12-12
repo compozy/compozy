@@ -99,4 +99,11 @@ whose name equals its agent reads "From {agent}" (for example "From issue-triage
 New session". An operator's untitled sender still reads "From New session". Owner:
 `session-messages.test.tsx` (useSessionLabel). Not walked.
 
-Open a message from a session with a long title and workspace name in a narrow pane. Verify that the time and reply state stay readable, then focus the sender link and open the source session.
+In **SessionMessages / LongTitles / CompactHeaders**, check a 320 px pane with
+8 px side insets. Repeat in both text directions in the transcript. With
+**Reply requested** and either **Steered** or **Interrupted**, check that the
+sender, each chip and the full time remain visible without overlapping. Tab to
+the sender and press Enter to open the source session. Check a long title from
+another workspace on received, sent and reply cards. The title may truncate,
+but its link, workspace, outcome and time must remain distinct. Widen the pane
+and check that the header returns to one line when the items fit.
