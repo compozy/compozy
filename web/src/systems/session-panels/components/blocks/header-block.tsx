@@ -370,6 +370,7 @@ function HeaderTitle({ block }: { block: PanelBlock }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`${block.title ?? "Panel"} history`}
+        data-panel-history-trigger=""
         render={
           <Button
             className={cn("min-w-0 justify-start", workViews && "-ms-1 px-1")}
