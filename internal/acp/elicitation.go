@@ -33,8 +33,8 @@ const (
 	elicitationReasonMetaKey = "reason"
 	// elicitationReason* name the asker failures a decline reports.
 	elicitationReasonUnavailable = "unavailable"
-	elicitationReasonTimeout    = "timeout"
-	elicitationReasonFailed     = "ask_failed"
+	elicitationReasonTimeout     = "timeout"
+	elicitationReasonFailed      = "ask_failed"
 )
 
 var (
