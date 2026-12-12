@@ -146,4 +146,7 @@ In a 320px Agents split, use All profiles with a long acting profile name and a 
 paused and waiting agents. Apply project and model filters. Check that the full profile name, status
 counts, applied filters and both view controls fit without horizontal scrolling. Use `/` to focus
 Search, then Tab to change a status or view and remove a filter. Confirm the other filter and
-query remain. Widen the window and check that short controls share a line again.
+query remain. Shorten the split to 320px high, tab to the last filter and back to search, and
+check that the results remain usable. Widen the window and clear filters. The toolbar should return
+to its usual single-line height when space permits. Confirm that focusing Search keeps that height
+and that another app's single-line toolbar is unchanged.
