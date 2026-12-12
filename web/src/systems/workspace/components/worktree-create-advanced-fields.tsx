@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import {
   CommandEmpty,
   CommandItem,
@@ -33,6 +35,9 @@ export function WorktreeCreateAdvancedFields({
   branchPickerOpen,
   onBranchPickerOpenChange,
 }: WorktreeCreateAdvancedFieldsProps) {
+  const branchId = useId();
+  const baseRefId = useId();
+  const existingBranchId = useId();
   const { draft, setDraft, fieldError, refusal, isSubmitting, branchCandidates } = model;
   const branchError = fieldError === "branch" && !draft.existingBranch;
   const selectionError = fieldError === "branch" && Boolean(draft.existingBranch);
@@ -43,55 +48,55 @@ export function WorktreeCreateAdvancedFields({
     <div className="@container/branches flex min-w-0 flex-col gap-4">
       <div className="grid gap-4 @md/branches:grid-cols-2">
         <Field>
-          <FieldLabel htmlFor="worktree-branch">Branch</FieldLabel>
+          <FieldLabel htmlFor={branchId}>Branch</FieldLabel>
           <Input
-            id="worktree-branch"
+            id={branchId}
             data-testid="worktree-create-branch"
             value={draft.branch}
             disabled={isSubmitting}
             placeholder={model.preview?.branch ?? ""}
             className="font-mono"
             aria-invalid={branchError || undefined}
-            aria-describedby={branchError ? "worktree-branch-error" : undefined}
+            aria-describedby={branchError ? `${branchId}-error` : undefined}
             onChange={event => setDraft({ branch: event.target.value })}
           />
           {branchError ? (
-            <FieldError id="worktree-branch-error" data-testid="worktree-create-branch-error">
+            <FieldError id={`${branchId}-error`} data-testid="worktree-create-branch-error">
               {refusal?.message}
             </FieldError>
           ) : null}
         </Field>
 
         <Field>
-          <FieldLabel htmlFor="worktree-base-ref">Base ref</FieldLabel>
+          <FieldLabel htmlFor={baseRefId}>Base ref</FieldLabel>
           <Input
-            id="worktree-base-ref"
+            id={baseRefId}
             data-testid="worktree-create-base-ref"
             value={draft.baseRef}
             disabled={isSubmitting}
             className="font-mono"
-            aria-describedby={fieldError === "baseRef" ? "worktree-base-ref-error" : undefined}
+            aria-describedby={fieldError === "baseRef" ? `${baseRefId}-error` : undefined}
             placeholder="main"
             aria-invalid={fieldError === "baseRef" || undefined}
             onChange={event => setDraft({ baseRef: event.target.value })}
           />
           {fieldError === "baseRef" ? (
-            <FieldError id="worktree-base-ref-error" data-testid="worktree-create-base-ref-error">
+            <FieldError id={`${baseRefId}-error`} data-testid="worktree-create-base-ref-error">
               {refusal?.message}
             </FieldError>
           ) : null}
         </Field>
       </div>
       <Field>
-        <FieldLabel htmlFor="worktree-existing-branch">Use existing branch</FieldLabel>
+        <FieldLabel htmlFor={existingBranchId}>Use existing branch</FieldLabel>
         <CommandSelect open={branchPickerOpen} onOpenChange={onBranchPickerOpenChange}>
           <CommandSelectTrigger
-            id="worktree-existing-branch"
+            id={existingBranchId}
             data-testid="worktree-create-existing-branch"
             disabled={isSubmitting}
             selected={draft.existingBranch !== ""}
             aria-invalid={selectionError || undefined}
-            aria-describedby={selectionError ? "worktree-existing-branch-error" : undefined}
+            aria-describedby={selectionError ? `${existingBranchId}-error` : undefined}
             className="h-auto min-h-input text-left"
           >
             {draft.existingBranch ? (
@@ -128,10 +133,7 @@ export function WorktreeCreateAdvancedFields({
           </CommandSelectShell>
         </CommandSelect>
         {selectionError ? (
-          <FieldError
-            id="worktree-existing-branch-error"
-            data-testid="worktree-create-branch-error"
-          >
+          <FieldError id={`${existingBranchId}-error`} data-testid="worktree-create-branch-error">
             {refusal?.message}
           </FieldError>
         ) : null}
