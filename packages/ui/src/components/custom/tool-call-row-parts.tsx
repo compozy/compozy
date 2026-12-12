@@ -98,12 +98,51 @@ function ToolCallRowPreview({
   );
 }
 
-/**
- * Only a collapsed, expandable string can rely on opening the row to reveal its name.
- * The preview stays bounded even when the tool supplied an entire command as its summary.
- * The line hugs its content so the trailing affordances sit beside the words,
- * never at the far edge of a wide transcript column.
- */
+/** Keep plain names on one line only while the user can expand them to read more. */
+function ToolCallRowSummary({
+  toolName,
+  toolNameId,
+  preview,
+  previewVariant,
+  expandable,
+  isExpanded,
+}: Pick<
+  ToolCallRowLineProps,
+  "toolName" | "toolNameId" | "preview" | "previewVariant" | "expandable" | "isExpanded"
+>) {
+  const plain = typeof toolName === "string";
+  const expanded = expandable && isExpanded;
+  const wrapName = !expandable || expanded || !plain;
+  const wrapIdentifier = plain && wrapName;
+
+  return (
+    <span className={cn("flex min-w-0 items-center gap-x-1.5", wrapName && "flex-wrap gap-y-0.5")}>
+      <span
+        id={toolNameId}
+        aria-hidden={expandable && plain ? true : undefined}
+        data-slot="tool-call-row-tool"
+        className={cn(
+          "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
+          wrapName ? "max-w-full wrap-anywhere whitespace-normal" : "truncate",
+          wrapIdentifier && "text-balance"
+        )}
+        title={nativeTitle(toolName)}
+      >
+        {wrapIdentifier ? wrapToolIdentifier(toolName) : toolName}
+      </span>
+      {preview ? (
+        <ToolCallRowPreview
+          expanded={expanded}
+          id={`${toolNameId}-preview`}
+          preview={preview}
+          variant={previewVariant}
+        />
+      ) : null}
+    </span>
+  );
+}
+
+/** Keep the trailing controls beside the summary, even in a wide transcript. */
 export function ToolCallRowLine({
   toolName,
   toolNameId,
@@ -117,8 +156,6 @@ export function ToolCallRowLine({
   isExpanded,
 }: ToolCallRowLineProps) {
   const reduced = useReducedMotionConfig();
-  const expanded = expandable && isExpanded;
-  const wrapName = !expandable || expanded || typeof toolName !== "string";
   return (
     <>
       {icon === null ? null : (
@@ -129,31 +166,14 @@ export function ToolCallRowLine({
           {renderToolCallIcon(icon)}
         </span>
       )}
-      <span
-        className={cn("flex min-w-0 items-center gap-x-1.5", wrapName && "flex-wrap gap-y-0.5")}
-      >
-        <span
-          id={toolNameId}
-          aria-hidden={expandable && typeof toolName === "string" ? true : undefined}
-          data-slot="tool-call-row-tool"
-          className={cn(
-            "min-w-0 text-subtle transition-colors duration-base group-hover/tool-row:text-muted-foreground",
-            wrapName ? "max-w-full wrap-anywhere whitespace-normal" : "truncate",
-            wrapName && typeof toolName === "string" && "text-balance"
-          )}
-          title={nativeTitle(toolName)}
-        >
-          {wrapName && typeof toolName === "string" ? wrapToolIdentifier(toolName) : toolName}
-        </span>
-        {preview ? (
-          <ToolCallRowPreview
-            expanded={expanded}
-            id={`${toolNameId}-preview`}
-            preview={preview}
-            variant={previewVariant}
-          />
-        ) : null}
-      </span>
+      <ToolCallRowSummary
+        toolName={toolName}
+        toolNameId={toolNameId}
+        preview={preview}
+        previewVariant={previewVariant}
+        expandable={expandable}
+        isExpanded={isExpanded}
+      />
       {stat ? (
         <span
           data-slot="tool-call-row-stat"
