@@ -241,8 +241,9 @@ describe("Together layout helpers (T-F6)", () => {
     const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
     const offline = makeSource({ key: "cmp_off", name: "Offline", read: "offline" });
     const remote = makeSource({ key: "cmp_remote", name: "Remote" });
-    const first = makeSession({ id: "Alpha" });
-    const cached = makeSession({ id: "Zulu" });
+    // A name equal to the session ID is untitled. Make ID order oppose title order.
+    const first = makeSession({ id: "sess_z", name: "Alpha" });
+    const cached = makeSession({ id: "sess_a", name: "Zulu" });
     const localPage = { source: local, sessions: [first], hasMore: true, nextCursor: "local-2" };
     const cachedPage = { source: offline, sessions: [cached], hasMore: true, nextCursor: "stale" };
     const empty = { source: remote, sessions: [], hasMore: true, nextCursor: "remote-2" };
@@ -264,6 +265,30 @@ describe("Together layout helpers (T-F6)", () => {
     );
     expect(finished.rows.map(row => row.session)).toEqual([first, cached]);
     expect(finished.next).toBeNull();
+  });
+
+  it("Should sort a cached title before an untitled live row without advancing the offline cursor", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const offline = makeSource({ key: "cmp_off", name: "Offline", read: "offline" });
+    const untitled = makeSession({ id: "Alpha", name: "Alpha" });
+    const cached = makeSession({ id: "sess_b", name: "Bravo" });
+    const page = mergeTogetherFlatRows(
+      [
+        { source: local, sessions: [untitled], hasMore: true, nextCursor: "local-2" },
+        { source: offline, sessions: [cached], hasMore: true, nextCursor: "stale" },
+      ],
+      "name"
+    );
+
+    expect(page.rows.map(row => [row.session.id, row.offline])).toEqual([
+      [cached.id, true],
+      [untitled.id, false],
+    ]);
+    expect(page.next).toEqual({
+      computerId: local.key,
+      computerName: local.name,
+      nextCursor: "local-2",
+    });
   });
 
   it("Should merge by name and creation time and break ties by computer, then session id", () => {
