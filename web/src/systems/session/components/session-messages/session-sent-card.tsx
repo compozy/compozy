@@ -31,7 +31,8 @@ const VERB: Record<SessionSentCallState, SessionPartyVerb> = {
   failed: "Could not send to",
 };
 
-const REPLY_WORD: Record<SessionReplyOutcome, string> = {
+const REPLY_WORD: Record<Exclude<SessionSentReplyState, "none">, string> = {
+  waiting: "Waiting for reply",
   completed: "Replied",
   failed: "Failed",
   canceled: "Canceled",
@@ -39,6 +40,11 @@ const REPLY_WORD: Record<SessionReplyOutcome, string> = {
   expired: "No reply",
   unknown: "Unknown",
 };
+
+function sentReplyDescription(callState: SessionSentCallState, reply: SessionSentReplyState) {
+  if (callState !== "sent" || reply === "none") return null;
+  return REPLY_WORD[reply].toLowerCase();
+}
 
 const REPLY_TONE: Record<SessionReplyOutcome, StatusDotTone> = {
   completed: "success",
@@ -71,7 +77,6 @@ function SessionSentReply({
   }
   if (callState === "failed" || reply === "none") return null;
   const tone: StatusDotTone = reply === "waiting" ? "success" : REPLY_TONE[reply];
-  const word = reply === "waiting" ? "Waiting for reply" : REPLY_WORD[reply];
   return (
     <span
       className={cn(
@@ -86,7 +91,7 @@ function SessionSentReply({
       data-state={reply}
     >
       <StatusDot tone={tone} className={cn(reply === "waiting" && !reduced && "animate-pulse")} />
-      {word}
+      {REPLY_WORD[reply]}
     </span>
   );
 }
@@ -128,6 +133,30 @@ export interface SessionSentCardProps {
   held?: boolean;
 }
 
+function SessionSentPreview({
+  callState,
+  firstLine,
+  error,
+}: Pick<SessionSentCardProps, "callState" | "firstLine" | "error">) {
+  const failed = callState === "failed";
+  const text = failed ? (error ?? firstLine) : firstLine;
+  if (!text) return null;
+  return (
+    <span
+      className={cn(
+        "min-w-0 text-transcript-caption",
+        failed
+          ? "wrap-anywhere whitespace-pre-wrap text-destructive"
+          : "truncate text-muted-foreground"
+      )}
+      dir={failed ? "auto" : undefined}
+      data-testid="session-sent-line-two"
+    >
+      {text}
+    </span>
+  );
+}
+
 /**
  * A `compozy__session_prompt` call in the sender's transcript (S3, VC-04): one
  * row with the arrow-out tile, "Sent to {title}", the steer or interrupt chip,
@@ -147,13 +176,7 @@ export function SessionSentCard({
 }: SessionSentCardProps) {
   const failed = callState === "failed";
   const verb = VERB[callState];
-  const lineTwo = failed ? (error ?? firstLine) : firstLine;
-  const replyWord =
-    failed || callState === "sending" || reply === "none"
-      ? null
-      : reply === "waiting"
-        ? "waiting for reply"
-        : REPLY_WORD[reply].toLowerCase();
+  const replyWord = sentReplyDescription(callState, reply);
   const showHeld = held && !failed;
   const name = `${sessionPartyPhrase(verb, target)}${showHeld ? ", held until it resumes" : ""}`;
   return (
@@ -187,20 +210,7 @@ export function SessionSentCard({
             <SessionSentChips mode={mode} held={showHeld} />
             {replyTo}
           </span>
-          {lineTwo ? (
-            <span
-              className={cn(
-                "min-w-0 text-transcript-caption",
-                failed
-                  ? "wrap-anywhere whitespace-pre-wrap text-destructive"
-                  : "truncate text-muted-foreground"
-              )}
-              dir={failed ? "auto" : undefined}
-              data-testid="session-sent-line-two"
-            >
-              {lineTwo}
-            </span>
-          ) : null}
+          <SessionSentPreview callState={callState} firstLine={firstLine} error={error} />
         </span>
         <span className="ms-auto inline-flex max-w-full flex-wrap items-center justify-end gap-x-2.5 gap-y-1 empty:hidden">
           <SessionSentReply callState={callState} reply={reply} />
