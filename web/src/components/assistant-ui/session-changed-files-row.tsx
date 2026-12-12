@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { TranscriptDisclosure, cn } from "@compozy/ui";
 import { FileText } from "@compozy/ui/icons";
@@ -13,16 +13,21 @@ function DiffStat({
   additions,
   deletions,
   id,
+  className,
 }: {
   additions: number;
   deletions: number;
   id?: string;
+  className?: string;
 }) {
   return (
     <span
       id={id}
       data-slot="changed-files-diffstat"
-      className="flex max-w-1/2 shrink-0 flex-wrap items-center justify-end gap-x-1.5 font-mono text-transcript-caption leading-normal tabular-nums"
+      className={cn(
+        "flex max-w-1/2 shrink-0 flex-wrap items-center justify-end gap-x-1.5 font-mono text-transcript-caption leading-normal tabular-nums",
+        className
+      )}
     >
       <span className="font-medium text-success">+{additions}</span>
       <span className="font-medium text-destructive">−{deletions}</span>
@@ -36,7 +41,21 @@ function splitPath(path: string): { dir: string; name: string } {
   return { dir: path.slice(0, index + 1), name: path.slice(index + 1) };
 }
 
-const ROW_CLASS = "flex min-h-transcript-row min-w-0 items-start gap-2 py-0.5";
+// Soft breaks preserve the original path when it is copied. Only an unbroken
+// segment wider than the line needs the CSS overflow fallback.
+function pathWithBreaks(text: string) {
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (const match of text.matchAll(/[/\\._-]/g)) {
+    const end = match.index + 1;
+    parts.push(text.slice(start, end), <wbr key={end} />);
+    start = end;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+const ROW_CLASS = "flex min-h-transcript-row min-w-0 items-start gap-1.5 px-1.5 py-1";
 
 function ChangedFileRow({
   file,
@@ -52,11 +71,16 @@ function ChangedFileRow({
     <>
       <FileText aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-faint" />
       <span className="min-w-0 flex-1 font-mono text-transcript-caption leading-normal whitespace-pre-wrap wrap-anywhere">
-        {dir ? <span className="text-subtle">{dir}</span> : null}
-        <wbr />
-        <span className="text-fg">{name}</span>
+        {/* Let continuation lines reclaim the width below the counts. */}
+        <DiffStat
+          className="float-right ml-2"
+          id={statId}
+          additions={file.additions}
+          deletions={file.deletions}
+        />
+        {dir ? <span className="text-subtle">{pathWithBreaks(dir)}</span> : null}
+        <span className="text-fg">{pathWithBreaks(name)}</span>
       </span>
-      <DiffStat id={statId} additions={file.additions} deletions={file.deletions} />
     </>
   );
   if (!onOpen) {
