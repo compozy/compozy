@@ -142,7 +142,7 @@ export function SplitButton({
         variant={variant}
       >
         {icon}
-        {label}
+        {typeof label === "string" && label ? <bdi>{label}</bdi> : label}
       </Button>
       {blocked && blockedReason ? (
         <span className="sr-only" id={reasonId}>
