@@ -2,6 +2,7 @@ import { agentKeys } from "@/systems/agent/lib/query-keys";
 import { agentInstanceFixture } from "@/systems/agent/mocks";
 import { notificationKeys } from "@/systems/notifications";
 import {
+  type InferDataFromTag,
   InfiniteQueryObserver,
   QueryClient,
   QueryClientProvider,
@@ -36,7 +37,6 @@ import {
 import type { SessionTranscriptData } from "../../lib/session-transcript-query";
 import type {
   NormalizedSessionTranscriptResponse,
-  SessionCatalogPageResponse,
   SessionMessage,
   SessionPayload,
   SessionState,
@@ -845,15 +845,17 @@ describe("useSessionCatalogStreams", () => {
     vi.useFakeTimers();
     const client = createQueryClient();
     const scope = { workspace_id: WORKSPACE_ID, profile: "default" };
-    const first: SessionCatalogPageResponse = {
+    const listOptions = sessionCatalogPageQueryOptions(scope);
+    type OwnedCatalogPage = InferDataFromTag<unknown, typeof listOptions.queryKey>;
+    const first: OwnedCatalogPage = {
       sessions: [{ ...primarySessionFixture, id: "other" }],
       page: { limit: SESSION_BOARD_PAGE_SIZE, has_more: true, next_cursor: "old" },
     };
-    const last: SessionCatalogPageResponse = {
+    const last: OwnedCatalogPage = {
       sessions: [primarySessionFixture],
       page: { limit: SESSION_BOARD_PAGE_SIZE, has_more: false, next_cursor: "" },
     };
-    const renamed: SessionCatalogPageResponse = {
+    const renamed: OwnedCatalogPage = {
       ...last,
       sessions: [{ ...primarySessionFixture, name: "Renamed" }],
     };
@@ -868,7 +870,7 @@ describe("useSessionCatalogStreams", () => {
     });
     const listRead = vi.fn(async () => renamed);
     const list = new QueryObserver(client, {
-      ...sessionCatalogPageQueryOptions(scope),
+      ...listOptions,
       initialData: last,
       queryFn: listRead,
     });
@@ -889,9 +891,10 @@ describe("useSessionCatalogStreams", () => {
         name_changed: true,
       });
       client.removeQueries({ queryKey: aggregate.queryKey, exact: true });
+      const emptyPage: OwnedCatalogPage = { ...last, sessions: [] };
       const replacement = new QueryObserver(client, {
         ...aggregate,
-        initialData: { ...last, sessions: [] },
+        initialData: emptyPage,
       });
       stop.push(replacement.subscribe(() => {}));
       await vi.advanceTimersByTimeAsync(25);
@@ -900,6 +903,7 @@ describe("useSessionCatalogStreams", () => {
       expect(cursors).toEqual([undefined, "fresh"]);
       expect(board.getCurrentResult().data?.pages[1]).toEqual(renamed);
       expect(aggregate.queryFn).not.toHaveBeenCalled();
+      expect(replacement.getCurrentResult().data).toEqual(emptyPage);
       // The replacement still participates in the next ordinary catalog refresh.
       await vi.advanceTimersByTimeAsync(5_000 - 25);
       expect(aggregate.queryFn).toHaveBeenCalledTimes(1);
