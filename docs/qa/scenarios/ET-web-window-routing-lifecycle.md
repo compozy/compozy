@@ -29,23 +29,32 @@ qa-impact: 2026-11-13 window-tabs-split S10. Zoom, minimize and restore are reti
 
 qa-impact: 2026-11-13 #1655. Open-or-focus (dock, palette, Go menu) writes one entry even when the stream shows the new focus first. Walk: Tasks focused → dock Files with no Files window, Back once → Tasks; dock Files again (window open), Back once → Tasks; repeat from the palette and the Go menu. The keyboard follows a focus change you make: two windows in a split, caret in the left composer, focus-right chord, type → the text lands in the right window; chord back → the caret is in the left composer again; Back to an earlier window's entry → that window holds the keyboard. Kept behavior: after a project switch, Back opens the entry's page in the current project (the URL names no project).
 
-QA impact for #2255. Use Back twice in quick succession to reach an entry whose loader now
-fails or returns a not-found page. While it loads, a focus update from another client must
-leave the destination intact, even if the previous load finishes. After the error page settles,
-focus another window from the CLI. Its URL must replace the current entry once, and Forward
-must still reach the next entry. Covered by `routing-coordinator.test.ts`. Live walk pending.
+### Browser history and delayed window replies (#2255)
 
-For #2255, visit Vault, Terminal and Settings in order. Go Back to Terminal and change its
-workspace binding. Delay the reply after the daemon accepts the change. Remotely focus Settings
-in this browser, use Forward to reach the already focused Settings window, then remotely focus
-Vault in the same browser. Release the terminal reply. The URL must now show Vault without another
-focus event. Back must reach the original Terminal entry and Forward must return to Vault.
-The router suite covers this order. The live walk is pending.
+Use Back twice to reach a missing page that keeps the desktop open. A remote focus change
+and the previous load finishing must leave the second destination intact while it loads.
+Once the missing page settles, use the CLI to focus a different window in this browser.
+Its URL must replace the current entry once. Forward must still reach the next entry.
+`routing-coordinator.test.ts` controls the order of the two resolutions and checks the
+single replacement. It does not run a failing loader or exercise Forward in that case.
+A root loader error removes the desktop, and a slow navigation can show the shell skeleton.
+The live walk remains pending.
 
-Repeat the delayed Terminal binding in workspace A. Switch to workspace B with Settings focused.
-Remotely focus Vault in this browser. The URL must change to Vault while A's reply is still pending.
-Start activating Settings in B, then release A's reply. Let B's Settings focus frame arrive
-while delaying B's reply.
-The URL must stay on Vault until B's reply arrives. Release it and verify that Settings appears
-without another focus event. Back must reach Vault and Forward must return to Settings. Repeat
-with A's reply arriving just before the Settings activation. Both live walks are pending.
+In All projects, open Vault, launch a Terminal in a project, then open Settings. Go Back.
+Once Terminal has focus, delay the focus reply and use the window manager to reopen the
+same terminal by ID in the same window without specifying a project. When the terminal
+reappears, release the focus reply. Let the daemon restore the project binding and delay
+that reply. Target this browser with each remote focus command.
+
+- Focus Settings remotely, use Forward to reach the already focused Settings window, then
+  focus Vault remotely. The URL must stay on Settings until the binding reply arrives,
+  then show Vault without another focus event. Back must reach the same Terminal with
+  its original project binding. Forward must return to Vault. Live walk pending.
+- Repeat with Vault and Settings already open in the project and Settings focused there.
+  While the All projects binding reply is pending, turn off All projects. Use
+  `compozy window focus` with the project's ID and this browser's client ID to focus Vault.
+  Its URL must appear immediately. Click the Settings tab, then release the binding reply.
+  Delay the Settings reply until Settings has focus. The URL must stay on Vault until that
+  reply arrives, then show Settings without another focus event. Back must reach Vault and
+  Forward must return to Settings. Repeat with the binding reply delivered just before the
+  Settings click. Both live walks are pending.
