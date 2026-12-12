@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 
 import {
   Button,
+  Filters,
   FiltersWithSearch,
   ListingToolbar,
   PillGroup,
@@ -46,11 +47,16 @@ export function AgentTeamToolbar({
   onViewChange,
 }: AgentTeamToolbarProps) {
   return (
-    <ListingToolbar data-testid="agent-fleet-toolbar">
-      <ListingToolbar.Leading>
+    <ListingToolbar
+      className="w-full min-w-0 gap-x-2 gap-y-1.5"
+      data-testid="agent-fleet-toolbar"
+      data-wrap="true"
+    >
+      <ListingToolbar.Leading className="min-w-0 basis-56 flex-wrap gap-1.5">
         <ListingToolbar.Search
           ref={searchInputRef}
           aria-label="Search agents"
+          containerClassName="max-w-56 grow basis-(--min-width-search-input-floor)"
           data-testid="agent-fleet-search"
           onChange={onDraftQueryChange}
           placeholder="Search agents"
@@ -64,6 +70,7 @@ export function AgentTeamToolbar({
               fields={fields}
               filters={chips}
               onChange={onChipsChange}
+              showChips={false}
               size="sm"
               trigger={
                 <Button
@@ -81,26 +88,40 @@ export function AgentTeamToolbar({
           </ListingToolbar.Filters>
         ) : null}
       </ListingToolbar.Leading>
-      <ListingToolbar.Trailing>
-        {definitionsFor ? (
-          <span
-            className="text-eyebrow whitespace-nowrap text-muted-foreground"
-            data-testid="agent-fleet-definitions-for"
-          >
-            Definitions for {definitionsFor}
-          </span>
-        ) : null}
+      {definitionsFor ? (
+        <span
+          className="min-w-0 max-w-full text-eyebrow wrap-anywhere text-muted-foreground"
+          data-testid="agent-fleet-definitions-for"
+        >
+          Definitions for {definitionsFor}
+        </span>
+      ) : null}
+      <ListingToolbar.Trailing className="max-w-full justify-between @max-md/listing-toolbar:has-[>:nth-child(2)]:w-full">
         {focusItems.length > 1 ? (
           <PillGroup
             aria-label="Agent status"
+            className="min-w-0 flex-wrap"
             items={focusItems}
             onChange={onFocusChange}
             size="sm"
             value={focus}
           />
         ) : null}
-        <ListingToolbar.ViewToggle onChange={onViewChange} value={view} />
+        <ListingToolbar.ViewToggle className="shrink-0" onChange={onViewChange} value={view} />
       </ListingToolbar.Trailing>
+      {showFacets && chips.length > 0 ? (
+        <ListingToolbar.Filters className="min-w-0 basis-full flex-wrap gap-1.5 [&_[data-slot=button-group]]:max-w-full">
+          <Filters<string>
+            allowMultiple={false}
+            className="contents [&_button:has(>div)]:h-auto [&_button:has(>div)]:shrink [&_button:has(>div)]:wrap-anywhere [&_button:has(>div)]:whitespace-normal"
+            fields={fields}
+            filters={chips}
+            onChange={onChipsChange}
+            showMenu={false}
+            size="sm"
+          />
+        </ListingToolbar.Filters>
+      ) : null}
     </ListingToolbar>
   );
 }

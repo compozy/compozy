@@ -141,3 +141,9 @@ should sit beside the agent. Check a long usage cue and several projects at 320p
 can move below the agent, with all the usage text still readable. Check a populated activity chart
 at both widths and widen the window to confirm the charts line up without leaving an empty chart
 column for on-demand agents.
+
+In a 320px Agents split, use All profiles with a long acting profile name and a team with working,
+paused and waiting agents. Apply project and model filters. Check that the full profile name, status
+counts, applied filters and both view controls fit without horizontal scrolling. Use `/` to focus
+Search, then Tab to change a status or view and remove a filter. Confirm the other filter and
+query remain. Widen the window and check that short controls share a line again.
