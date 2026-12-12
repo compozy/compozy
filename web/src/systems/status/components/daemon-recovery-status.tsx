@@ -38,8 +38,9 @@ export function DaemonRecoveryStatus({ recovery, defaultOpen }: DaemonRecoverySt
       aria-label={position === null ? label : `${label}, step ${position} of ${total}`}
       aria-live="polite"
       className={cn(
-        "min-h-8 shrink-0 cursor-help gap-1.5 hover:bg-rail-hover data-popup-open:bg-rail-selected",
-        "@max-[32rem]/bar:gap-y-0.5 @max-[32rem]/bar:text-micro",
+        "min-h-8 shrink-0 cursor-help gap-1.5 px-2 hover:bg-rail-hover data-popup-open:bg-rail-selected",
+        "@max-[32rem]/bar:gap-y-0.5 @max-[32rem]/bar:rounded-sm @max-[32rem]/bar:px-1.5 @max-[32rem]/bar:text-micro",
+        "@max-[23rem]/bar:px-0.75",
         position === null
           ? "@max-[32rem]/bar:flex-col"
           : "@max-[32rem]/bar:grid @max-[32rem]/bar:grid-cols-2 @max-[32rem]/bar:justify-items-center @max-[32rem]/bar:gap-x-1"
