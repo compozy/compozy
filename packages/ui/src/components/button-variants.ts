@@ -3,9 +3,12 @@ import { cva } from "class-variance-authority";
 // Disabled is a deliberate state, not a fade: a faded inverted pill reads as a
 // washed-out grey. Filled variants settle on the quiet `surface-2` plate with
 // `subtle` ink; bare variants keep no fill and only lose their ink.
-const DISABLED_FILLED = "disabled:bg-surface-2 disabled:text-subtle disabled:shadow-none";
-const DISABLED_BARE = "disabled:text-subtle";
-const DISABLED_OUTLINE = "disabled:border-line-soft disabled:text-subtle";
+const DISABLED_FILLED =
+  "disabled:bg-surface-2 disabled:text-subtle aria-disabled:bg-surface-2 aria-disabled:text-subtle aria-disabled:hover:bg-surface-2";
+const DISABLED_BARE =
+  "disabled:text-subtle aria-disabled:text-subtle aria-disabled:hover:bg-transparent aria-disabled:hover:text-subtle";
+const DISABLED_OUTLINE =
+  "disabled:border-line-soft disabled:text-subtle aria-disabled:border-line-soft aria-disabled:text-subtle aria-disabled:hover:bg-transparent";
 // A pressed toggle button reads as the hover plate held down — a fill and full
 // ink, never a ring or outline.
 const PRESSED_PLATE = "aria-pressed:bg-surface-2 aria-pressed:text-fg";
@@ -19,7 +22,7 @@ const PRESSED_BRAND_INK =
 // 30 / 13 / 16 · lg 34 and cta 36 / 13.5 / 16. An explicit `size-*` on the
 // glyph wins over the size default.
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-pill border border-transparent bg-clip-padding font-sans font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-fast ease-out outline-none select-none focus-visible:outline-none focus-visible:shadow-focus-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-pill border border-transparent bg-clip-padding font-sans font-medium whitespace-nowrap transition-[color,background-color,border-color,opacity,translate] duration-fast ease-out outline-none select-none focus-visible:outline-none focus-visible:shadow-focus-ring motion-safe:active:not-disabled:not-aria-disabled:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
