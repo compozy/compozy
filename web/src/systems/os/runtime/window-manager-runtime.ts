@@ -251,7 +251,7 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     if (desktopId === null || desktopId === undefined) {
       return { windowId: id, accepted: false, completion: Promise.resolve(false) };
     }
-    if (recoverTopologyConflict && this.switchHidesInstance(state.snapshot, target)) {
+    if (recoverTopologyConflict && this.switchDisplacesInstance(state.snapshot, target)) {
       return this.openAfterSwitch(target, id, desktopId);
     }
     const outcome = this.dispatch({
@@ -266,7 +266,7 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
     return this.recoverOpenOrFocus(target, id, outcome, recoverTopologyConflict);
   }
 
-  private switchHidesInstance(
+  private switchDisplacesInstance(
     snapshot: WindowManagerSnapshot | null,
     target: OsOpenTarget
   ): boolean {
@@ -276,7 +276,13 @@ export class WindowManagerRuntime extends WindowManagerDesktopRuntime implements
       if (intent.instanceKey === undefined || intent.instanceKey === target.instanceKey)
         return false;
       const owner = snapshot.windows[intent.windowId];
-      return owner?.app === target.app && owner.instanceKey === target.instanceKey;
+      if (owner?.app !== target.app) return false;
+      if (owner.instanceKey === target.instanceKey) return true;
+      // The stream can confirm the destination before the switch reply. Only
+      // the displaced instance still needs to wait behind this window's edits.
+      return (
+        owner.instanceKey === intent.instanceKey && intent.sourceInstanceKey === target.instanceKey
+      );
     });
   }
 

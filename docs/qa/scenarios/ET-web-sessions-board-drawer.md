@@ -66,6 +66,15 @@ parent with a running child, open a session window and switch it to Kanban (1600
    verify that its drawer and composer reopen in the same window.
    Repeat the successful switch with another client opening A just before the palette's
    `window.open` reaches the daemon. A revision conflict must focus that client's A.
+   Now let the daemon apply the switch from A to B and hold only the HTTP response.
+   Wait for the stream-triggered layout read to report B in the original window at the
+   new revision. The drawer alone can show B before the daemon applies the switch.
+   Request Close and choose A from the palette before releasing the response. Try this
+   with the board focused and with the other split pane focused when requesting Close.
+   Release the response. The close must use B's revision and the single open of A must
+   use the revision after the close. B's drawer stays closed and A opens in List.
+   This ordering applies to the session displaced by the pending switch. Start each
+   pass with A in its original window and no other window showing A or B.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.

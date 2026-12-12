@@ -74,6 +74,10 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
     const previous = this.routeIntent(id);
     // Replacing only the route must keep a pending instance switch (including a clear).
     const key = instanceKey === undefined ? previous?.instanceKey : instanceKey;
+    const sourceInstanceKey =
+      instanceKey === undefined
+        ? previous?.sourceInstanceKey
+        : this.snapshot()?.windows[id]?.instanceKey;
     const applyIntent = () => {
       windowManagerStore.trigger.routeIntentSet({
         intent: {
@@ -81,6 +85,7 @@ export abstract class WindowManagerTabRuntime extends WindowManagerRuntimeCore {
           windowId: id,
           route,
           ...(key === undefined ? {} : { instanceKey: key }),
+          ...(sourceInstanceKey && sourceInstanceKey !== key ? { sourceInstanceKey } : {}),
         },
       });
       this.publish();

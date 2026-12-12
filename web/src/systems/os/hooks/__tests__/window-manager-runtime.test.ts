@@ -20,7 +20,7 @@ import {
 import type { WindowCloseGuard } from "../../lib/window-close-targets";
 import { composeCloseGuards, UnsavedWindowClose } from "../../lib/unsaved-window-close";
 import type { OsWindowRoute } from "../../lib/os-types";
-import { windowManagerKeys } from "../../lib/window-manager-query";
+import { reconcileWindowManagerSnapshot, windowManagerKeys } from "../../lib/window-manager-query";
 import type { WindowManagerSettingsSection } from "../../lib/window-manager-settings-section";
 import type {
   LayoutDesktop,
@@ -1619,10 +1619,13 @@ describe("WindowManagerRuntime", () => {
 
     function boardRuntime(initialKey = "a") {
       const queryClient = new QueryClient();
-      queryClient.setQueryData(
-        windowManagerKeys.snapshot(binding.workspaceId, binding.profileId),
-        answer(7, initialKey).snapshot
-      );
+      const snapshotKey = windowManagerKeys.snapshot(binding.workspaceId, binding.profileId);
+      const publishSnapshot = (snapshot: WindowManagerSnapshot) => {
+        queryClient.setQueryData<WindowManagerSnapshot>(snapshotKey, current =>
+          reconcileWindowManagerSnapshot(current, snapshot)
+        );
+      };
+      publishSnapshot(answer(7, initialKey).snapshot);
       queryClient.setQueryData(TEST_CONFIG_KEY, SETTINGS_SECTION);
       const runtime = new WindowManagerRuntime(queryClient);
       runtime.start();
@@ -1635,7 +1638,7 @@ describe("WindowManagerRuntime", () => {
       });
       const close = (key: string) =>
         runtime.navigateWindow(id, card(key, false), "replace", "confirmed");
-      return { runtime, send, close };
+      return { runtime, send, close, publishSnapshot };
     }
 
     it.each(["confirmed", "optimistic"] as const)(
@@ -1747,26 +1750,33 @@ describe("WindowManagerRuntime", () => {
     );
 
     it.each([
-      { timing: "same turn", switched: true, drawer: true },
-      { timing: "same turn", switched: false, drawer: true },
-      { timing: "in flight", switched: true, drawer: false },
-      { timing: "in flight", switched: false, drawer: false },
-      { timing: "in flight", switched: false, drawer: true },
-    ])(
-      "Should resolve A once after B ($timing, applied=$switched, drawer=$drawer)",
-      async ({ timing, switched, drawer }) => {
-        const { runtime, send } = boardRuntime();
+      { timing: "same turn", switched: true, drawer: true, projection: "optimistic" },
+      { timing: "same turn", switched: false, drawer: true, projection: "optimistic" },
+      { timing: "in flight", switched: true, drawer: false, projection: "optimistic" },
+      { timing: "in flight", switched: false, drawer: false, projection: "optimistic" },
+      { timing: "in flight", switched: false, drawer: true, projection: "optimistic" },
+      { timing: "socket first", switched: true, drawer: false, projection: "confirmed" },
+      { timing: "socket first", switched: true, drawer: false, projection: "optimistic" },
+    ] as const)(
+      "Should resolve A once after B ($timing, $projection close, applied=$switched, drawer=$drawer)",
+      async ({ timing, switched, drawer, projection }) => {
+        const { runtime, send, publishSnapshot } = boardRuntime();
         const reply = createDeferred<CommandAnswer>();
         send.mockReturnValueOnce(reply.promise);
         const switching = runtime.retargetWindow(id, "b", card("b"));
-        if (timing === "in flight") await flushCommandQueue();
-        expect(send).toHaveBeenCalledTimes(timing === "in flight" ? 1 : 0);
-        const closing = runtime.navigateWindow(id, card("b", false));
+        if (timing !== "same turn") await flushCommandQueue();
+        expect(send).toHaveBeenCalledTimes(timing === "same turn" ? 0 : 1);
+        if (timing === "socket first") {
+          // The stream updates the cache before the HTTP reply releases the queue.
+          publishSnapshot(answer(8, "b").snapshot);
+          expect(runtime.getState().snapshot?.windows[id]?.instanceKey).toBe("b");
+        }
+        const closing = runtime.navigateWindow(id, card("b", false), "replace", projection);
         expect(runtime.getState().windows[id]).toMatchObject({
           instanceKey: "b",
-          route: card("b", false),
+          route: card("b", projection === "confirmed"),
         });
-        // The ordinary palette asks for the full session, without drawer=open.
+        // The ordinary palette requests the session route without drawer=open.
         const route = card("a", drawer);
         const selecting = runtime.openOrFocus({ app: "session", instanceKey: "a", route });
         const requestedId = selecting.windowId;
@@ -1849,8 +1859,51 @@ describe("WindowManagerRuntime", () => {
         expect(runtime.getState().focusedId).toBe(landing);
         expect(runtime.getState().windows[landing]).toMatchObject({ instanceKey: "a", route });
         expect(Object.keys(runtime.getState().windows)).toHaveLength(switched ? 2 : 1);
+        expect(windowManagerStore.getSnapshot().context.routeIntents[id]).toBeUndefined();
       }
     );
+
+    it("Should remember the new switch's source and honor a newer owner over its late reply", async () => {
+      const { runtime, send, publishSnapshot } = boardRuntime();
+      const first = createDeferred<CommandAnswer>();
+      const second = createDeferred<CommandAnswer>();
+      send
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise)
+        .mockResolvedValueOnce(answer(11, "b", false));
+      const toB = runtime.retargetWindow(id, "b", card("b"));
+      await flushCommandQueue();
+      publishSnapshot(answer(8, "b").snapshot);
+      const toC = runtime.retargetWindow(id, "c", card("c"));
+      first.resolve(answer(8, "b"));
+      await expect(toB.completion).resolves.toBe(true);
+      await flushCommandQueue();
+      expect(send).toHaveBeenCalledTimes(2);
+      const closing = runtime.navigateWindow(id, card("c", false));
+      publishSnapshot(answer(9, "c").snapshot);
+      const selecting = runtime.openOrFocus({
+        app: "session",
+        instanceKey: "b",
+        route: card("b", false),
+      });
+
+      // Another client returns the window to B while C's reply is still in flight.
+      publishSnapshot(answer(10, "b").snapshot);
+      second.resolve(answer(9, "c"));
+      await expect(
+        Promise.all([toC.completion, closing.completion, selecting.completion])
+      ).resolves.toEqual([true, false, true]);
+      expect(send.mock.calls.map(call => [call[3], call[4].commandId, call[4].payload])).toEqual([
+        [7, "window.navigate", { window_id: id, instance_key: "b", route: card("b") }],
+        [8, "window.navigate", { window_id: id, instance_key: "c", route: card("c") }],
+        [10, "window.navigate", { window_id: id, route: card("b", false) }],
+      ]);
+      expect(selecting.windowId).toBe(id);
+      expect(runtime.getState().windows[id]).toMatchObject({
+        instanceKey: "b",
+        route: card("b", false),
+      });
+    });
 
     it("Should resolve a palette choice before a later switch even when its projection is already visible", async () => {
       const { runtime, send } = boardRuntime();
@@ -1989,14 +2042,20 @@ describe("WindowManagerRuntime", () => {
       }
     );
 
-    it.each(["expire", "rebind"] as const)(
-      "Should drop the old palette choice before its turn on %s",
-      async action => {
-        const { runtime, send } = boardRuntime();
+    it.each([
+      { action: "expire", socketFirst: false },
+      { action: "rebind", socketFirst: false },
+      { action: "expire", socketFirst: true },
+      { action: "rebind", socketFirst: true },
+    ])(
+      "Should drop the old palette choice before its turn on $action (socket first=$socketFirst)",
+      async ({ action, socketFirst }) => {
+        const { runtime, send, publishSnapshot } = boardRuntime();
         const reply = createDeferred<CommandAnswer>();
         send.mockReturnValueOnce(reply.promise);
         const switching = runtime.retargetWindow(id, "b", card("b"));
         await flushCommandQueue();
+        if (socketFirst) publishSnapshot(answer(8, "b").snapshot);
         const deadline = new AbortController();
         const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(deadline.signal);
         const selecting = runtime.openOrFocus({
