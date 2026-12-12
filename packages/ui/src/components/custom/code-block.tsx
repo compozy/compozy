@@ -10,6 +10,7 @@ import { cn } from "../../lib/utils";
 import { Button } from "../button";
 import { Eyebrow } from "./eyebrow";
 import { useCodeBlock } from "./hooks/use-code-block";
+import { useOverflowFocus } from "./hooks/use-overflow-focus";
 
 export type { CodeBlockHighlightState } from "./hooks/use-code-block";
 
@@ -201,6 +202,7 @@ function CodeBlock({
     themeMode,
     truncateLines,
   });
+  const scrollFocus = useOverflowFocus();
   const label = caption ?? language;
 
   return (
@@ -244,7 +246,7 @@ function CodeBlock({
       <pre
         data-slot="code-block-pre"
         dir="ltr"
-        tabIndex={clampedLines || !wrapLines ? 0 : undefined}
+        {...scrollFocus}
         style={
           clampedLines ? ({ "--code-block-lines": clampedLines } as React.CSSProperties) : undefined
         }
@@ -256,21 +258,23 @@ function CodeBlock({
           wrapLines,
         })}
       >
-        {highlighted ?? (
-          <code data-slot="code-block-code">
-            {displayLines.map(({ id, line, lineNumber }, index) => (
-              <CodeBlockLine
-                key={id}
-                highlighted={highlightedLineNumbers.has(lineNumber)}
-                line={line}
-                lineNumber={lineNumber}
-                showLineNumbers={showLineNumbers}
-                tokens={highlightedCode?.[index]?.tokens}
-                withPrompt={showPrompt && shouldRenderPrompt(line)}
-              />
-            ))}
-          </code>
-        )}
+        <span className={wrapLines ? "block" : "block w-max min-w-full"}>
+          {highlighted ?? (
+            <code data-slot="code-block-code">
+              {displayLines.map(({ id, line, lineNumber }, index) => (
+                <CodeBlockLine
+                  key={id}
+                  highlighted={highlightedLineNumbers.has(lineNumber)}
+                  line={line}
+                  lineNumber={lineNumber}
+                  showLineNumbers={showLineNumbers}
+                  tokens={highlightedCode?.[index]?.tokens}
+                  withPrompt={showPrompt && shouldRenderPrompt(line)}
+                />
+              ))}
+            </code>
+          )}
+        </span>
       </pre>
     </div>
   );

@@ -319,6 +319,8 @@ export const RightToLeft: Story = {
     const clipped = sources[1]!;
     await expect(full.scrollWidth).toBeLessThanOrEqual(full.clientWidth);
     await expect(clipped.scrollWidth).toBeGreaterThan(clipped.clientWidth);
+    await expect(full).not.toHaveAttribute("tabindex");
+    await waitFor(() => expect(clipped).toHaveAttribute("tabindex", "0"));
     await expect(clipped.textContent).toBe(full.textContent);
     for (const source of [full, clipped]) {
       await expect(getComputedStyle(source).direction).toBe("ltr");

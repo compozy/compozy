@@ -329,6 +329,7 @@ describe("panel section looks [UT-044]", () => {
     expect(shipped.parentElement).toBe(screen.getByText("All 9 parts shipped").parentElement);
     const done = screen.getByText("Done", { exact: true });
     expect(screen.getByText(summary).tagName).toBe("P");
+    expect(screen.getByText(summary)).not.toHaveAttribute("tabindex");
     expect(done.parentElement).not.toContainElement(screen.getByText(summary));
   });
 });

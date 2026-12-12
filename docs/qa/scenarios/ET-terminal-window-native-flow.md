@@ -58,3 +58,5 @@ qa-impact: 2026-11-13 window-tabs-split S10. Floating windows and per-pane tab d
 In a narrow tile, expand the launcher, search for a worktree and inspect the expanded state with the keyboard. Open the close confirmation for one running terminal, then cancel. Repeat with enough long names to scroll. Verify that the plural heading shows the total number of running terminals, including those below the fold. Confirm that Cancel receives focus and that the full list scrolls independently of the termination warning and both actions. Cancel and check that all terminals remain live.
 
 In a narrow right-to-left window, inspect a terminal disconnect alert with an English explanation. The title and wrapped description align with the leading icon on the right. Sentence punctuation follows the last word. The recovery action stays reachable.
+
+From Cancel, use Shift+Tab to reach the list of running terminals when it scrolls. If every row fits, confirm Tab skips the list and each terminal is still announced as a list item.
