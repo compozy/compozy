@@ -759,6 +759,44 @@ describe("Swarm member inspection", () => {
     );
   }
 
+  it.each(["history", "outside"])(
+    "Should preserve %s focus when a history selection replaces the Swarm frame",
+    async location => {
+      const user = userEvent.setup();
+      const { sendEvent, switchSwarm } = mountInspector(
+        <PanelBlockList
+          blocks={[
+            {
+              type: "header",
+              id: "run-1",
+              title: "Swarm",
+              filters: [
+                { id: "run-2", label: "Prior run" },
+                { id: "run-1", label: "Current run" },
+              ],
+            },
+          ]}
+        />
+      );
+      render(<button type="button">Outside panel</button>);
+      const outside = screen.getByRole("button", { name: "Outside panel" });
+      const history = () => screen.getByRole("button", { name: "Swarm history" });
+      const original = history();
+      original.focus();
+      await user.keyboard("{ArrowDown}");
+      const option = await screen.findByRole("menuitem", { name: "Prior run" });
+      await waitFor(() => expect(option).toHaveFocus());
+      await user.keyboard("{Enter}");
+      expect(sendEvent).toHaveBeenCalledWith("filter", ["history", "run-2"]);
+      await waitFor(() => expect(original).toHaveFocus());
+      if (location === "outside") await user.click(outside);
+
+      switchSwarm("run-2");
+      expect(original).not.toBeInTheDocument();
+      expect(location === "history" ? history() : outside).toHaveFocus();
+    }
+  );
+
   it("Should scope fallback roster selection and inline disclosure to the originating Swarm", async () => {
     const user = userEvent.setup();
     const fallback = roster({
