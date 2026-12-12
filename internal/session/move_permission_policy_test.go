@@ -2,6 +2,7 @@ package session
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/compozy/compozy/internal/store"
@@ -25,10 +26,7 @@ func TestSourceMovePermissionPolicyEncodesAdditionalDirs(t *testing.T) {
 	additional := filepath.Clean("/Users/alice/Dev/projects/repo")
 
 	info := policyInfoWithPaths("sess-1", root, additional)
-	policy, err := sourceMovePermissionPolicy(info, root)
-	if err != nil {
-		t.Fatalf("sourceMovePermissionPolicy returned error for an add_dir project: %v", err)
-	}
+	policy := sourceMovePermissionPolicy(info, root)
 
 	got := policy.WorkspacePaths
 	wantRoot := moveWorkspaceRoot
@@ -36,10 +34,10 @@ func TestSourceMovePermissionPolicyEncodesAdditionalDirs(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("WorkspacePaths len = %d (%v), want 2 entries", len(got), got)
 	}
-	if !containsString(got, wantRoot) {
+	if !slices.Contains(got, wantRoot) {
 		t.Errorf("root entry missing: want %q in %v", wantRoot, got)
 	}
-	if !containsString(got, wantToken) {
+	if !slices.Contains(got, wantToken) {
 		t.Errorf("additional dir not encoded: want %q in %v", wantToken, got)
 	}
 	for _, p := range got {
@@ -58,11 +56,8 @@ func TestSourceMovePermissionPolicyToleratesStaleRemovedAddDirs(t *testing.T) {
 	stale := filepath.Clean("/home/bob/work/old-extra")
 
 	info := policyInfoWithPaths("sess-2", root, stale)
-	policy, err := sourceMovePermissionPolicy(info, root)
-	if err != nil {
-		t.Fatalf("stale add_dir must degrade, not refuse: %v", err)
-	}
-	if !containsString(policy.WorkspacePaths, moveAdditionalDirToken(filepath.Base(stale))) {
+	policy := sourceMovePermissionPolicy(info, root)
+	if !slices.Contains(policy.WorkspacePaths, moveAdditionalDirToken(filepath.Base(stale))) {
 		t.Errorf("stale add_dir should still be encoded for target-side matching: %v", policy.WorkspacePaths)
 	}
 }
@@ -72,11 +67,8 @@ func TestSourceMovePermissionPolicyKeepsNonAbsoluteAtoms(t *testing.T) {
 
 	root := filepath.Clean("/srv/app")
 	info := policyInfoWithPaths("sess-3", root, moveWorkspaceRoot)
-	policy, err := sourceMovePermissionPolicy(info, root)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !containsString(policy.WorkspacePaths, moveWorkspaceRoot) {
+	policy := sourceMovePermissionPolicy(info, root)
+	if !slices.Contains(policy.WorkspacePaths, moveWorkspaceRoot) {
 		t.Errorf("expected root marker in %v", policy.WorkspacePaths)
 	}
 }
@@ -94,10 +86,10 @@ func TestTargetMovePermissionPolicyResolvesMatchingAdditionalDir(t *testing.T) {
 	if len(warnings) != 0 {
 		t.Fatalf("expected no warnings, got %#v", warnings)
 	}
-	if !containsString(got.WorkspacePaths, root) {
+	if !slices.Contains(got.WorkspacePaths, root) {
 		t.Errorf("root not mapped: %v", got.WorkspacePaths)
 	}
-	if !containsString(got.WorkspacePaths, "/home/bob/dev/repo") {
+	if !slices.Contains(got.WorkspacePaths, "/home/bob/dev/repo") {
 		t.Errorf("add_dir token not mapped to target path: %v", got.WorkspacePaths)
 	}
 }
@@ -110,10 +102,10 @@ func TestTargetMovePermissionPolicyDropsMissingAdditionalDirWithWarning(t *testi
 	}
 	got, warnings := resolveTargetMovePermissionPolicy(policy, "/target/root", []string{"/target/other"})
 
-	if containsString(got.WorkspacePaths, moveAdditionalDirToken("gone-repo")) {
+	if slices.Contains(got.WorkspacePaths, moveAdditionalDirToken("gone-repo")) {
 		t.Errorf("unmatched token must be dropped, got %v", got.WorkspacePaths)
 	}
-	if !containsString(got.WorkspacePaths, "/target/root") {
+	if !slices.Contains(got.WorkspacePaths, "/target/root") {
 		t.Errorf("root must survive: %v", got.WorkspacePaths)
 	}
 	if len(warnings) != 1 || warnings[0].Path != "gone-repo" {
@@ -136,13 +128,4 @@ func TestTargetMovePermissionPolicyDropsAmbiguousAdditionalDir(t *testing.T) {
 	if len(warnings) != 1 || warnings[0].Path != "repo" {
 		t.Fatalf("expected one ambiguity warning, got %#v", warnings)
 	}
-}
-
-func containsString(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
 }

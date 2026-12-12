@@ -412,7 +412,7 @@ func parseMoveAdditionalDirToken(path string) (string, bool) {
 	return base, ok && base != ""
 }
 
-func sourceMovePermissionPolicy(info *Info, workspaceRoot string) (store.SessionPermissionPolicy, error) {
+func sourceMovePermissionPolicy(info *Info, workspaceRoot string) store.SessionPermissionPolicy {
 	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
 	// The workspace root is generated when a normal session starts. Its equivalent on the
 	// destination is the matched workspace root. Other absolute grants are extra registered
@@ -431,7 +431,7 @@ func sourceMovePermissionPolicy(info *Info, workspaceRoot string) (store.Session
 		}
 		policy.WorkspacePaths[i] = moveAdditionalDirToken(filepath.Base(clean))
 	}
-	return store.NormalizeSessionPermissionPolicy(policy), nil
+	return store.NormalizeSessionPermissionPolicy(policy)
 }
 
 // MovePermissionWarning describes a non-blocking permission grant that could not
