@@ -29,17 +29,17 @@ export interface PropertyRowProps extends React.ComponentProps<"div"> {
 }
 
 const ROW_CLASS: Record<PropertyRowVariant, string> = {
-  rail: "flex min-h-property-row items-center justify-between gap-3 py-property-row-y",
+  rail: "flex min-h-property-row min-w-0 items-center justify-between gap-3 py-property-row-y",
   facts: "grid grid-cols-[62px_minmax(0,1fr)] items-center gap-x-2.5 text-micro",
 };
 
 const LABEL_CLASS: Record<PropertyRowVariant, string> = {
-  rail: "shrink-0 text-eyebrow text-subtle",
+  rail: "max-w-1/2 shrink-0 text-eyebrow wrap-anywhere text-subtle",
   facts: "min-w-0 truncate text-subtle",
 };
 
 const VALUE_CLASS: Record<PropertyRowVariant, string> = {
-  rail: "max-w-full text-right font-medium",
+  rail: "max-w-full justify-end text-right font-medium",
   facts: "gap-1.25 text-left",
 };
 
@@ -52,7 +52,7 @@ const VALUE_VOICE: Record<PropertyRowVariant, { mono: string; plain: string }> =
 };
 
 /**
- * Key/value row: one line, no frame. The rail and fact lists speak entirely
+ * Key/value row with a single-line value and room for a wrapping label. The rail and fact lists speak entirely
  * through these rows — never bespoke dls.
  */
 function PropertyRow({

@@ -193,6 +193,9 @@ function DialogContentPopup({
         DIALOG_CONTENT_BASE,
         unframed ? DIALOG_CONTENT_UNFRAMED : DIALOG_CONTENT_FRAMED,
         unframed && "overflow-hidden",
+        showCloseButton &&
+          !unframed &&
+          "[&>[data-slot=dialog-header]:first-child]:pe-8 [&>[data-slot=dialog-title]:first-child]:pe-8",
         className
       )}
       style={{
@@ -276,7 +279,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
     <DialogPrimitive.Title
       data-slot="dialog-title"
       className={cn(
-        "text-item-title leading-none font-medium tracking-tight text-fg-strong",
+        "text-item-title leading-tight wrap-anywhere font-medium tracking-tight text-fg-strong",
         className
       )}
       {...props}
@@ -289,7 +292,7 @@ function DialogDescription({ className, ...props }: DialogPrimitive.Description.
     <DialogPrimitive.Description
       data-slot="dialog-description"
       className={cn(
-        "text-small-body text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-fg-strong",
+        "text-small-body wrap-anywhere text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-fg-strong",
         className
       )}
       {...props}

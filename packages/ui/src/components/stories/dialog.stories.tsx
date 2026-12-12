@@ -251,3 +251,16 @@ export const RuledFull: Story = {
     </Dialog>
   ),
 };
+
+export const LongTitle: Story = {
+  render: () => (
+    <Dialog defaultOpen>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Archive workspace web-platform-integration-preview?</DialogTitle>
+          <DialogDescription>You can reopen this workspace from the archive.</DialogDescription>
+        </DialogHeader>
+      </DialogContent>
+    </Dialog>
+  ),
+};

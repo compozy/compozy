@@ -10,7 +10,7 @@ const meta: Meta<typeof Tabs> = {
     docs: {
       description: {
         component:
-          "Page-head filter row. Counts use 11px sans with tabular numerals in compact neutral chips. Segmented-control surfaces use `<PillGroup>` instead.",
+          "Page-head filter row. Tabular counts sit beside their labels. Segmented-control surfaces use `<PillGroup>` instead.",
       },
     },
   },
@@ -42,13 +42,12 @@ export const Default: Story = {
   parameters: {
     docs: {
       description: {
-        story:
-          "Default lane row with 11px sans counts, tabular numerals, and compact neutral chips.",
+        story: "The selected tab uses a foreground underline and a brighter count.",
       },
     },
   },
   render: () => (
-    <Tabs defaultValue="all" className="w-xl">
+    <Tabs defaultValue="all" className="w-xl max-w-full">
       <TabsList>
         <TabsTrigger count={42} value="all">
           All
@@ -90,7 +89,7 @@ export const PendingCount: Story = {
     },
   },
   render: () => (
-    <Tabs defaultValue="all" className="w-xl">
+    <Tabs defaultValue="all" className="w-xl max-w-full">
       <TabsList>
         <TabsTrigger count={42} value="all">
           All
@@ -123,7 +122,7 @@ export const WithoutCounts: Story = {
     },
   },
   render: () => (
-    <Tabs defaultValue="overview" className="w-xl">
+    <Tabs defaultValue="overview" className="w-xl max-w-full">
       <TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="usage">Usage</TabsTrigger>

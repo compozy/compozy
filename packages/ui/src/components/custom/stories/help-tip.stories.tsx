@@ -17,7 +17,7 @@ const meta: Meta<typeof HelpTip> = {
   },
   decorators: [
     Story => (
-      <div className="w-[420px] bg-background p-6">
+      <div className="w-[420px] max-w-screen bg-background p-6">
         <Story />
       </div>
     ),

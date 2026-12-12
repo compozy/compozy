@@ -31,13 +31,16 @@ export interface ListingToolbarViewToggleProps extends Omit<
   onChange: (next: ListingViewMode) => void;
 }
 
+const VIEW_ICON_CLASS =
+  "motion-safe:transition-transform motion-safe:duration-fast motion-safe:ease-out motion-safe:[html:not([data-reduce-motion=true])_button:active_&]:scale-90";
+
 const VIEW_ITEMS = [
   {
     value: "rows" as const,
     label: (
       <span className="inline-flex items-center gap-1.5">
-        <List aria-hidden="true" />
-        Rows
+        <List aria-hidden="true" className={VIEW_ICON_CLASS} />
+        <span className="@max-xl/listing-toolbar:sr-only">Rows</span>
       </span>
     ),
     testId: "listing-view-rows",
@@ -46,8 +49,8 @@ const VIEW_ITEMS = [
     value: "cards" as const,
     label: (
       <span className="inline-flex items-center gap-1.5">
-        <LayoutGrid aria-hidden="true" />
-        Cards
+        <LayoutGrid aria-hidden="true" className={VIEW_ICON_CLASS} />
+        <span className="@max-xl/listing-toolbar:sr-only">Cards</span>
       </span>
     ),
     testId: "listing-view-cards",
@@ -73,7 +76,7 @@ export function ListingToolbarTrailing({ className, ...props }: ListingToolbarTr
   return (
     <div
       data-slot="listing-toolbar-trailing"
-      className={cn("ml-auto flex shrink-0 items-center", className)}
+      className={cn("ml-auto flex shrink-0 items-center gap-2", className)}
       {...props}
     />
   );
