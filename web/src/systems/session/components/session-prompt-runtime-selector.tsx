@@ -30,7 +30,7 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
       : null);
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
       <span id={labelId} className="sr-only">
         Agent and model for this session
       </span>
@@ -57,7 +57,7 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
           role="status"
           data-testid="session-prompt-runtime-apply-notice"
           className={cn(
-            "truncate text-form-hint",
+            "min-w-0 text-form-hint leading-snug wrap-anywhere",
             runtime.applyNotice.tone === "destructive" ? "text-destructive" : "text-subtle"
           )}
         >
@@ -66,7 +66,9 @@ export function SessionPromptRuntimeSelector({ canPrompt }: SessionPromptRuntime
       ) : null}
       {runtime.availabilityError ? (
         <div className="flex min-w-0 items-center gap-1.5" role="status">
-          <p className="truncate text-form-hint text-destructive">{runtime.availabilityError}</p>
+          <p className="min-w-0 text-form-hint leading-snug wrap-anywhere text-destructive">
+            {runtime.availabilityError}
+          </p>
           <Button
             type="button"
             variant="ghost"

@@ -1,5 +1,5 @@
-import { Play } from "@compozy/ui/icons";
-import { type FormEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { Clock, Play, TriangleAlert } from "@compozy/ui/icons";
+import { type FormEvent, type ReactNode, useId, useLayoutEffect, useRef } from "react";
 
 import {
   Dialog,
@@ -86,6 +86,7 @@ function SessionCreateDialog({
   notice,
   submitDisabled = false,
 }: SessionCreateDialogProps) {
+  const submitErrorId = useId();
   const restoreFocusOnCloseRef = useRef(restoreFocusOnClose);
   useLayoutEffect(() => {
     restoreFocusOnCloseRef.current = restoreFocusOnClose;
@@ -94,13 +95,11 @@ function SessionCreateDialog({
   const trimmedSelectedAgentName = selectedAgentName.trim();
   const hasAgents = agents.length > 0;
   const hasSelectedAgent = agents.some(agent => agent.name === trimmedSelectedAgentName);
+  // A pending worktree already has a captured launch request. Keep its choices
+  // visible and stable until Cancel restores the draft or creation completes.
+  const launchPending = isSubmitting || isAwaitingEnvironment;
   const canSubmit =
-    !isSubmitting &&
-    !submitDisabled &&
-    destinationReady &&
-    !isAwaitingEnvironment &&
-    hasAgents &&
-    hasSelectedAgent;
+    !launchPending && !submitDisabled && destinationReady && hasAgents && hasSelectedAgent;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -133,7 +132,6 @@ function SessionCreateDialog({
         unframed
       >
         <EntityDialogHeader
-          eyebrow="New session"
           icon={Play}
           onClose={isSubmitting ? undefined : () => handleOpenChange(false)}
           title="Start session"
@@ -141,13 +139,18 @@ function SessionCreateDialog({
 
         <EntityModeToolbar mode={mode} onModeChange={onModeChange} testIdPrefix="session-create" />
 
-        <form className="contents" onSubmit={handleSubmit}>
+        <form
+          aria-label="Start session"
+          aria-describedby={submitError ? submitErrorId : undefined}
+          className="contents"
+          onSubmit={handleSubmit}
+        >
           <EntityDialogBody className="flex flex-col gap-4">
             {runOn}
 
             <SessionCreateSimpleSection
               agents={agents}
-              isSubmitting={isSubmitting}
+              isSubmitting={launchPending}
               onAgentChange={onAgentChange}
               selectedAgentName={selectedAgentName}
               workspaceSelected={destinationReady}
@@ -158,7 +161,7 @@ function SessionCreateDialog({
                 environment={environment}
                 environmentListingError={environmentListingError}
                 environmentListingState={environmentListingState}
-                isSubmitting={isSubmitting || isAwaitingEnvironment}
+                isSubmitting={launchPending}
                 onSessionNameChange={onSessionNameChange}
                 sessionName={sessionName}
               />
@@ -168,28 +171,31 @@ function SessionCreateDialog({
 
             {submitError ? (
               <FieldError
-                className="mt-4 text-form-hint text-destructive"
+                className="flex items-start gap-2"
                 data-testid="session-create-submit-error"
+                id={submitErrorId}
               >
-                {submitError}
+                <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                <span className="min-w-0 wrap-anywhere">{submitError}</span>
               </FieldError>
             ) : null}
 
             {isAwaitingEnvironment ? (
               <p
                 aria-live="polite"
-                className="mt-4 text-form-hint text-subtle"
+                className="flex items-start gap-2 text-form-hint leading-snug text-muted-foreground"
                 data-testid="session-create-environment-status"
                 role="status"
               >
-                Creating the environment. The session starts once it is ready.
+                <Clock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                <span>Creating the environment. The session starts once it is ready.</span>
               </p>
             ) : null}
 
             {isSubmitting ? (
               <p
                 aria-live="polite"
-                className="mt-4 text-form-hint text-subtle"
+                className="text-form-hint leading-snug text-muted-foreground"
                 data-testid="session-create-pending-status"
                 role="status"
               >
@@ -199,10 +205,12 @@ function SessionCreateDialog({
           </EntityDialogBody>
 
           <EntityDialogFooter
+            cancelDisabled={isSubmitting && !isAwaitingEnvironment}
             hint={
               <SessionDestinationRow
+                className="wrap-anywhere"
                 destination={destinationLabel}
-                disabled={isSubmitting}
+                disabled={launchPending}
                 profile={destinationAxes?.profile}
                 project={destinationAxes?.project}
                 root={sessionRoot}

@@ -234,8 +234,11 @@ describe("SessionCreateDialog", () => {
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
   });
 
-  it("Should freeze advanced launch inputs while an environment is being created", () => {
+  it("Should freeze launch choices and keep one Cancel while creating an environment", async () => {
+    const user = userEvent.setup();
+    const onCancelEnvironment = vi.fn();
     renderDialog({
+      onCancelEnvironment,
       environment: {
         value: { kind: "new", name: "hotfix-cors", previous: { kind: "root" } },
         worktrees: [],
@@ -256,7 +259,10 @@ describe("SessionCreateDialog", () => {
 
     expect(screen.getByTestId("session-create-environment")).toBeDisabled();
     expect(screen.getByTestId("session-create-name-input")).toBeDisabled();
+    expect(screen.getByTestId("session-create-agent-select")).toBeDisabled();
     expect(screen.queryByTestId("session-create-workspace-select")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onCancelEnvironment).toHaveBeenCalledTimes(1);
   });
 
   it("Should route Cancel to dismissal when no environment is being created", async () => {
@@ -366,6 +372,7 @@ describe("SessionCreateDialog", () => {
       "Starting your session…"
     );
     expect(screen.getByTestId("session-create-submit")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
     fireEvent.click(getDialogBackdrop());
     expect(onOpenChange).not.toHaveBeenCalled();
   });
@@ -393,6 +400,9 @@ describe("SessionCreateDialog", () => {
       "Server rejected the session"
     );
     expect(screen.getByTestId("session-create-dialog")).toBeInTheDocument();
+    expect(screen.getByRole("form", { name: "Start session" })).toHaveAccessibleDescription(
+      "Server rejected the session"
+    );
   });
 
   it("Should restore launcher focus only for a normal dismissal", async () => {

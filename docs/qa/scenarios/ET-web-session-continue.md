@@ -237,3 +237,10 @@ The deleted-root UI walk and restart persistence checks passed on 2026-10-21; se
 3. Switch agents without another prompt. Confirm that the switch succeeds.
 4. Retry the original prompt by source ID. Confirm that it returns the same turn and sends no new prompt.
 5. Repeat the retry with the other model set explicitly. Confirm an idempotency conflict.
+
+### Responsive feedback verification
+
+At 390 CSS pixels, select another agent in the composer. Read the entire switch note,
+then reach Cancel with the keyboard. Check that the original model picker returns and
+the draft survives. With the switch held or the remote catalog unavailable, confirm
+that the reason stays readable and the trailing action remains reachable.
