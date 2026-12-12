@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 import { TERMINAL_FIXTURES } from "@/systems/terminal/mocks/terminal-fixtures";
@@ -143,5 +143,16 @@ export const CloseRunningTerminals: Story = {
       return close;
     });
     return <TerminalCloseDialog controller={controller} />;
+  },
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    const dialog = within(await page.findByRole("dialog", { name: "Close 10 running terminals?" }));
+    await expect(
+      dialog.getByRole("heading", { name: "Close 10 running terminals?" })
+    ).toBeVisible();
+    await expect(dialog.getAllByRole("listitem")).toHaveLength(10);
+    await expect(dialog.getByRole("button", { name: "Terminate and close" })).toBeVisible();
+    await waitFor(() => expect(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus());
   },
 };
