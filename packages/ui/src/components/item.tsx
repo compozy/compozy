@@ -307,7 +307,7 @@ function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="item-content"
       className={cn(
-        "flex flex-1 flex-col gap-1 group-data-[size=xs]/item:gap-0 [&+[data-slot=item-content]]:flex-none",
+        "flex min-w-0 flex-1 flex-col gap-1 group-data-[size=xs]/item:gap-0 [&+[data-slot=item-content]]:flex-none",
         className
       )}
       {...props}
@@ -320,7 +320,8 @@ function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="item-title"
       className={cn(
-        "line-clamp-1 flex w-fit items-center gap-2 text-card-title leading-snug font-medium text-fg-strong underline-offset-4",
+        "w-fit max-w-full text-card-title leading-snug font-medium text-fg-strong underline-offset-4",
+        typeof props.children === "string" ? "truncate" : "flex items-center gap-2 wrap-anywhere",
         className
       )}
       {...props}
@@ -333,7 +334,7 @@ function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
     <p
       data-slot="item-description"
       className={cn(
-        "line-clamp-2 text-left text-small-body leading-normal font-normal text-muted-foreground group-data-[size=xs]/item:text-form-label [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-fg",
+        "line-clamp-2 text-left wrap-anywhere text-small-body leading-normal font-normal text-muted-foreground group-data-[size=xs]/item:text-form-label [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-fg",
         className
       )}
       {...props}
@@ -343,7 +344,11 @@ function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
 
 function ItemActions({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div data-slot="item-actions" className={cn("flex items-center gap-2", className)} {...props} />
+    <div
+      data-slot="item-actions"
+      className={cn("flex max-w-full flex-wrap items-center gap-2", className)}
+      {...props}
+    />
   );
 }
 
