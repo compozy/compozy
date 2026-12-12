@@ -9,7 +9,11 @@ import {
   SkeletonText,
 } from "@compozy/ui";
 
-import { MARKETPLACE_ENTRY_CARD_CLASS } from "./marketplace-classes";
+import {
+  MARKETPLACE_ENTRY_CARD_CLASS,
+  MARKETPLACE_ENTRY_IDENTITY_CLASS,
+  MARKETPLACE_ENTRY_TRAIL_CLASS,
+} from "./marketplace-classes";
 
 interface MarketplaceGridProps {
   children: ReactNode;
@@ -60,16 +64,18 @@ function MarketplaceGridPlaceholder({ count = 6, className }: MarketplaceGridSke
     <MarketplaceGrid className={className} data-testid="marketplace-grid-skeleton">
       {SKELETON_CARDS.slice(0, count).map(card => (
         <CatalogCardSkeleton className={MARKETPLACE_ENTRY_CARD_CLASS} key={card.id}>
-          <Skeleton className="size-(--size-provider-logo-well) rounded-md" />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <CatalogCard.Title>
-              <SkeletonText className={card.title} />
-            </CatalogCard.Title>
-            <CatalogCard.Description className="text-eyebrow leading-snug">
-              <SkeletonText className={card.description} />
-            </CatalogCard.Description>
+          <div className={MARKETPLACE_ENTRY_IDENTITY_CLASS}>
+            <Skeleton className="size-(--size-provider-logo-well) rounded-md" />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <CatalogCard.Title>
+                <SkeletonText className={card.title} />
+              </CatalogCard.Title>
+              <CatalogCard.Description className="text-eyebrow leading-snug">
+                <SkeletonText className={card.description} />
+              </CatalogCard.Description>
+            </div>
           </div>
-          <div className="flex justify-end" data-slot="marketplace-trail">
+          <div className={MARKETPLACE_ENTRY_TRAIL_CLASS} data-slot="marketplace-trail">
             <Skeleton className="h-button-sm w-16" />
           </div>
         </CatalogCardSkeleton>

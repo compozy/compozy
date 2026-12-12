@@ -87,11 +87,16 @@ export const installedUpdateExtensions: ExtensionEntry[] = [
     contents: { agents: 0, hooks: 0, loops: 0, mcp_servers: 0, skills: 2 },
   }),
   installedExtension(
-    installedListing(storyCatalog.grafana, {
-      installedVersion: "0.4.0",
+    installedListing(storyCatalog.github, {
+      installedVersion: "1.7.0",
       updateAvailable: true,
     }),
-    { contents: { agents: 0, hooks: 0, loops: 2, mcp_servers: 0, skills: 1 } }
+    {
+      contents: { agents: 0, hooks: 0, loops: 0, mcp_servers: 1, skills: 0 },
+      mcp_servers: [
+        storyGithubServer({ runtime_name: "github.github", status: "needs_authorization" }),
+      ],
+    }
   ),
   installedExtension(context7Installed),
 ];
