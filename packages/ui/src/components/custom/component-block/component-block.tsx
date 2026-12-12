@@ -18,6 +18,7 @@ import {
   BlockSourcesContext,
 } from "./block-context";
 import { BlockIcon } from "./block-icon";
+import { ComponentBlockBoundary } from "./component-block-boundary";
 import { BlockChildren, BlockNodeView } from "./component-block-node";
 import { childNodes, findDraft, findSources } from "./component-block-tree";
 import { BadgeNodeView } from "./nodes/badge-node";
@@ -145,7 +146,15 @@ function CardHeaderView({
   );
 }
 
-export function ComponentBlock({
+export function ComponentBlock(props: ComponentBlockProps) {
+  return (
+    <ComponentBlockBoundary className={props.className} resetKey={props.block}>
+      <ComponentBlockView {...props} />
+    </ComponentBlockBoundary>
+  );
+}
+
+function ComponentBlockView({
   block,
   provenance,
   live = LIVE_IDLE,

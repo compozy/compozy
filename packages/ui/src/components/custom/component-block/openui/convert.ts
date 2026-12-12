@@ -1,12 +1,13 @@
 /**
  * Maps a parsed OpenUI element tree onto `TranscriptBlock v1` nodes. Built-in props already use
- * the block prop names (the library route declares them). Runtime expressions (`$state`,
- * `Query` refs, `@` steps) are removed; a node that loses a required prop is dropped. Agents
+ * the block prop names (the library route declares them). The converter removes runtime
+ * expressions and validates built-in props before it creates a renderer node. Agents
  * write only `Link` and `Copy` actions. Extension nodes become slot nodes the fence fills in.
  */
 import { BLOCK_SLOT_TYPE } from "../block-context";
 import { isHttpsUrl } from "../block-utils";
 import type { ActionsNode, BlockAction, BlockNode, BlockNodeType } from "../types";
+import { validatedBuiltinProps } from "./builtin-props";
 import { elementsIn, isElementNode, type ElementNode } from "./parse";
 
 /** An extension node inside the converted tree. `ComponentBlock` renders the host's slot. */
@@ -105,12 +106,22 @@ function sanitize(value: unknown): unknown {
   if (typeof value !== "object") return value;
   if (isElementNode(value) || isAstNode(value)) return undefined;
   if (Array.isArray(value)) return sanitizeArray(value);
-  const record: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    const clean = sanitize(item);
-    if (clean !== undefined) record[key] = clean;
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) => {
+      const clean = sanitize(item);
+      return clean === undefined ? [] : [[key, clean]];
+    })
+  );
+}
+
+function sanitizeProp(name: string, key: string, value: unknown): unknown {
+  if (name === "Table" && key === "rows" && Array.isArray(value)) {
+    // Removing a slot from a positional row would move its later cells into other columns.
+    return value.map((row: unknown) =>
+      Array.isArray(row) ? row.map(cell => sanitize(cell) ?? null) : sanitize(row)
+    );
   }
-  return record;
+  return sanitize(value);
 }
 
 /** Sanitized props, or `null` when a required prop is gone. Schema defaults fill gaps. */
@@ -122,7 +133,7 @@ function sanitizedProps(
   const props: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(element.props)) {
     if (skip.has(key)) continue;
-    const clean = sanitize(value);
+    const clean = sanitizeProp(element.typeName, key, value);
     if (clean !== undefined) props[key] = clean;
   }
   const required = Array.isArray(definition?.required) ? (definition.required as string[]) : [];
@@ -176,21 +187,25 @@ class TreeConverter {
       const action = actionOf(element, this.actionIndex++);
       return action ? actionsNode([action]) : null;
     }
+    if (!Object.hasOwn(BUILTIN_TYPES, element.typeName)) return null;
     const type = BUILTIN_TYPES[element.typeName];
     if (!type) return null;
-    const definition = this.context.definition(element.typeName);
-    if (type === "card" || type === "stack") {
-      const props = sanitizedProps(element, definition, CHILDREN_KEY);
-      if (!props) return null;
-      return { type, props, children: this.children(element.props.children) } as BlockNode;
-    }
     if (type === "actions") {
       const items = this.actions(element.props.items);
       return items.length > 0 ? actionsNode(items) : null;
     }
-    const props = sanitizedProps(element, definition, NO_KEYS);
+    const container = type === "card" || type === "stack";
+    const clean = sanitizedProps(
+      element,
+      this.context.definition(element.typeName),
+      container ? CHILDREN_KEY : NO_KEYS
+    );
+    if (!clean) return null;
+    const props = validatedBuiltinProps(type, clean);
     if (!props) return null;
-    if (type === "image" && !isHttpsUrl(props.url)) return null;
+    if (container) {
+      return { type, props, children: this.children(element.props.children) } as BlockNode;
+    }
     return { type, props } as BlockNode;
   }
 

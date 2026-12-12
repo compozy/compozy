@@ -12,6 +12,26 @@ const (
 	schemaItemsKey   = "items"
 )
 
+const openUIStructuredArgs = `
+Structured arguments
+Use strings for labels and titles. A question mark marks an optional field.
+- Card.badge and Gallery item badges use {label, tone}.
+- Table accepts column labels and rows in column order. Example: Table(["Stage", "Done"], [["Review", true]]).
+- For keyed tables, use columns [{key, label, kind?, align?, format?}] and rows [{cells: {columnKey: value}}].
+- Table.totals uses the same {cells} shape. Table.highlight is a zero-based row index.
+- Use strings, numbers, numeric arrays, or {text, tone?, image?, url?} for keyed cells.
+- Metadata.items and Draft.fields use [{label, value}] with string values.
+- Stat.spark uses an array of numbers. Progress.segments and Breakdown.items use [{label, value, tone?}] with numeric values.
+- Use values from 0 to 1 for Progress.value and its segments. Use null for indeterminate progress.
+- Chart.labels uses strings. Chart.series uses [{label, values, previous?, tone?}] with numbers or null in each data array.
+- Chart.limit uses {value, label} with a numeric value.
+- List.items uses [{title, subtitle?, lead?, trailing?, href?}]. A lead or trailing object has kind and value fields.
+- Timeline.entries uses [{title, time?, end?, detail?, state?, tag?, people?}]. People use [{name, image?}].
+- Gallery.items uses [{image, title, subtitle?, badge?, meta?, href?}]. Use an array of strings for meta.
+- Draft.variants uses [{id, label, body}]. Sources.items uses [{id, title, site, url, date?}].
+- Choice.options uses [{id, title, summary?, recommended?}]. Use a boolean for recommended.
+`
+
 type openUIBuiltin struct {
 	name      string
 	signature string

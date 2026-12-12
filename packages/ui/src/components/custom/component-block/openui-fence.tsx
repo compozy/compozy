@@ -15,6 +15,7 @@ import {
   BlockSourcesContext,
 } from "./block-context";
 import { ComponentBlock } from "./component-block";
+import { ComponentBlockBoundary } from "./component-block-boundary";
 import { BlockNodeView, NestedCardSection } from "./component-block-node";
 import {
   ComponentBlockLimitNotice,
@@ -143,7 +144,13 @@ function OpenUISlot({ state, results, host, nested, className }: SlotProps) {
         >
           {(actions, view) =>
             nested ? (
-              <NestedExtensionBlock actions={actions} block={view.block} provenance={provenance} />
+              <ComponentBlockBoundary resetKey={view.block}>
+                <NestedExtensionBlock
+                  actions={actions}
+                  block={view.block}
+                  provenance={provenance}
+                />
+              </ComponentBlockBoundary>
             ) : (
               <ComponentBlock
                 {...actions}
@@ -186,7 +193,31 @@ function fenceSlots(
   return content;
 }
 
-export function OpenUIFence({
+function FenceSource({ code, className }: Pick<OpenUIFenceProps, "code" | "className">) {
+  return (
+    <CodeBlock
+      caption="openui"
+      className={className}
+      code={code}
+      copyable
+      density="compact"
+      language="openui"
+    />
+  );
+}
+
+export function OpenUIFence(props: OpenUIFenceProps) {
+  return (
+    <ComponentBlockBoundary
+      fallback={<FenceSource className={props.className} code={props.code} />}
+      resetKey={props.code}
+    >
+      <OpenUIFenceView {...props} />
+    </ComponentBlockBoundary>
+  );
+}
+
+function OpenUIFenceView({
   code,
   host,
   fenceIndex = 0,
@@ -198,16 +229,7 @@ export function OpenUIFence({
     return <ComponentBlockLoading className={className} label="Loading component" />;
   }
   if (model.kind === "code") {
-    return (
-      <CodeBlock
-        caption="openui"
-        className={className}
-        code={code}
-        copyable
-        density="compact"
-        language="openui"
-      />
-    );
+    return <FenceSource className={className} code={code} />;
   }
   if (model.rootSlot) {
     return (

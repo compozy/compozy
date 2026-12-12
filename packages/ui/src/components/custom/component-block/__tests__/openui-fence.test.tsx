@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { StreamMarkdown } from "../../stream-markdown";
@@ -80,6 +80,51 @@ const BUILTINS: Record<string, { args: Signature; required: string[] }> = {
       ["series", "array"],
     ],
     required: ["kind", "labels", "series"],
+  },
+  Table: {
+    args: [
+      ["columns", "array"],
+      ["rows", "array"],
+      ["totals", "object"],
+      ["highlight", "number"],
+    ],
+    required: ["columns", "rows"],
+  },
+  Metadata: { args: [["items", "array"]], required: ["items"] },
+  Breakdown: { args: [["items", "array"]], required: ["items"] },
+  List: { args: [["items", "array"]], required: ["items"] },
+  Timeline: {
+    args: [
+      ["variant", "string"],
+      ["entries", "array"],
+    ],
+    required: ["variant", "entries"],
+  },
+  Gallery: { args: [["items", "array"]], required: ["items"] },
+  Draft: {
+    args: [
+      ["kind", "string"],
+      ["body", "string"],
+      ["fields", "array"],
+    ],
+    required: ["kind", "body"],
+  },
+  Sources: { args: [["items", "array"]], required: ["items"] },
+  Choice: {
+    args: [
+      ["question", "string"],
+      ["options", "array"],
+    ],
+    required: ["question", "options"],
+  },
+  Progress: {
+    args: [
+      ["value", ["number", "null"]],
+      ["label", "string"],
+      ["tone", "string"],
+      ["segments", "array"],
+    ],
+    required: ["value"],
   },
   Actions: { args: [["items", "array"]], required: ["items"] },
   Link: {
@@ -213,6 +258,44 @@ function renderedShape(container: HTMLElement) {
 }
 
 describe("OpenUIFence", () => {
+  it("renders positional table rows and keeps empty cells in their original columns", () => {
+    const code = [
+      'root = Card("Preparar fechamento comercial", [steps])',
+      'steps = Table(["Etapa", "Situação"], [["Identificar cliente", "Concluída"], ["Preparar contrato", "Aguardando revisão"], [null, true], [0, "Pendente"]])',
+    ].join("\n");
+    render(<OpenUIFence code={code} host={host()} />);
+
+    const table = within(screen.getByRole("table"));
+    expect(table.getByRole("columnheader", { name: "Etapa" })).toBeVisible();
+    expect(table.getByRole("columnheader", { name: "Situação" })).toBeVisible();
+    expect(table.getByRole("row", { name: "Identificar cliente Concluída" })).toBeVisible();
+    expect(table.getByRole("row", { name: "Preparar contrato Aguardando revisão" })).toBeVisible();
+    const blank = within(table.getByRole("row", { name: "true" })).getAllByRole("cell");
+    expect(blank[0]).toBeEmptyDOMElement();
+    expect(blank[1]).toHaveTextContent("true");
+    expect(table.getByRole("row", { name: "0 Pendente" })).toBeVisible();
+  });
+
+  it("shows fence source when host rendering fails and preserves surrounding prose", () => {
+    const ActionScope: NonNullable<OpenUIFenceHost["ActionScope"]> = () => {
+      throw new Error("Fixture render failed");
+    };
+    const code = 'root = Card("Sample card")';
+    const onCaughtError = vi.fn();
+    const { container } = render(
+      <StreamMarkdown openUI={host({ ActionScope })}>
+        {["Before the fence.", "", "```openui", code, "```", "", "After the fence."].join("\n")}
+      </StreamMarkdown>,
+      { onCaughtError }
+    );
+
+    expect(screen.getByText("Before the fence.")).toBeVisible();
+    expect(screen.getByText("After the fence.")).toBeVisible();
+    expect(onCaughtError).toHaveBeenCalled();
+    expect(container.querySelector("code")).toHaveTextContent(code);
+    expect(screen.queryByRole("heading", { name: "Sample card" })).not.toBeInTheDocument();
+  });
+
   it("UT-028: renders the root while streaming and settles on the full-text render", () => {
     const lines = [
       'root = Card("Release v0.9.4", [stats, note])',
@@ -515,10 +598,37 @@ describe("OpenUIFence", () => {
 });
 
 describe("convertOpenUITree", () => {
+  const lib = library();
+  const context: ConvertContext = {
+    isExtension: () => false,
+    definition: name => lib.schema.$defs?.[name] as ReturnType<ConvertContext["definition"]>,
+  };
+
+  it.each([
+    'Metadata([{label: "Count", value: {count: 2}}])',
+    'Table([{key: "state", label: "State"}], [{cells: "Done"}])',
+    'Chart("bar", ["Mon"], [{label: "Runs", values: 7}])',
+    'Breakdown([{label: {text: "North"}, value: 2}])',
+    'List([{title: "Review", trailing: {kind: "text", value: {text: "Pending"}}}])',
+    'Timeline("steps", [{title: "Review", people: [{name: ["Ada"]}]}])',
+    'Gallery([{image: "https://example.com/a.png", title: "Review", badge: {label: ["New"]}}])',
+    'Draft("email", "Ready", [{label: {text: "To"}, value: "Ada"}])',
+    'Sources([{id: "s", title: "Source", site: {name: "Example"}, url: "https://example.com"}])',
+    'Choice("Proceed?", [{id: "yes", title: {text: "Yes"}}])',
+    'Progress(0.4, null, null, [{label: {text: "Done"}, value: 0.4}])',
+  ])("drops malformed nested data in %s and keeps the valid sibling", call => {
+    const parsed = parseOpenUIFence(`root = Card("Summary", [${call}, Text("Kept")])`, lib, []);
+    const tree = convertOpenUITree(parsed.root as ElementNode, context);
+
+    expect(tree.root).toMatchObject({
+      type: "card",
+      children: [{ type: "text", props: { content: "Kept" } }],
+    });
+  });
+
   // Greptile P1 on PR #2219: chart values mark missing data with `null`, so a removed or `null`
   // entry must not move later values under the wrong label.
   it("keeps every position of a numeric array and drops null object keys and list entries", () => {
-    const lib = library();
     const code = [
       'root = Card("Runs", [Chart("bar", ["Mon", "Tue", "Wed", "Thu"], series)])',
       "series = [runs, builds, null]",
@@ -526,10 +636,6 @@ describe("convertOpenUITree", () => {
       'builds = {label: "Builds", values: [1, Text("x"), 3, 4]}',
       "$day = 20",
     ].join("\n");
-    const context: ConvertContext = {
-      isExtension: () => false,
-      definition: name => lib.schema.$defs?.[name] as ReturnType<ConvertContext["definition"]>,
-    };
     const parsed = parseOpenUIFence(code, lib, []);
     const tree = convertOpenUITree(parsed.root as ElementNode, context);
 

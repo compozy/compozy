@@ -57,6 +57,15 @@ export const OPENUI_LIBRARY: OpenUILibrary = {
         ],
         ["label", "value"]
       ),
+      Table: definition(
+        [
+          ["columns", "array"],
+          ["rows", "array"],
+          ["totals", "object"],
+          ["highlight", "number"],
+        ],
+        ["columns", "rows"]
+      ),
       Link: definition(
         [
           ["title", "string"],
@@ -77,6 +86,18 @@ export const RELEASE_FENCE = [
 ].join("\n");
 
 export const MALFORMED_FENCE = 'root = Card("Release v0.9.4", [Stat("Unit tests", "98%"';
+
+export const POSITIONAL_TABLE_FENCE = [
+  'root = Card("Preparar fechamento comercial", [steps])',
+  'steps = Table(["Etapa", "Situação"], [["Identificar cliente", "Concluída"], ["Preparar contrato", "Aguardando revisão"]])',
+].join("\n");
+
+export const RENDER_FAILURE_HOST: OpenUIFenceHost = {
+  library: OPENUI_LIBRARY,
+  ActionScope: () => {
+    throw new Error("Fixture render failed");
+  },
+};
 
 export const LINEAR_ISSUE_BLOCK: TranscriptBlock = {
   block: "v1",

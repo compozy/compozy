@@ -86,6 +86,30 @@ describe("ComponentBlock", () => {
     clipboard.restore();
   });
 
+  it("isolates a renderer failure and recovers when the block changes", () => {
+    const broken = {
+      type: "table",
+      props: { columns: [{ key: "name", label: "Name" }], rows: [{}] },
+    } as unknown as BlockNode;
+    const view = (block: TranscriptBlock) => (
+      <>
+        <ComponentBlock block={block} />
+        <ComponentBlock block={LINEAR_ISSUE} />
+      </>
+    );
+    const onCaughtError = vi.fn();
+    const { rerender } = render(view(cardBlock([broken])), { onCaughtError });
+
+    expect(onCaughtError).toHaveBeenCalled();
+    expect(screen.getByText("Could not show this component.")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible();
+
+    rerender(view(cardBlock([], "Updated block")));
+
+    expect(screen.getByRole("heading", { name: "Updated block" })).toBeVisible();
+    expect(screen.queryByText("Could not show this component.")).not.toBeInTheDocument();
+  });
+
   // UT-025
   it("Should render the card title, table, progress, actions, and footer of a tool block", () => {
     const { container } = render(<ComponentBlock block={LINEAR_ISSUE} />);

@@ -2,11 +2,14 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 
 import { OpenUIFence } from "../component-block/openui-fence";
+import { StreamMarkdown } from "../stream-markdown";
 import {
   INACTIVE_HOST,
   MALFORMED_FENCE,
   PENDING_HOST,
+  POSITIONAL_TABLE_FENCE,
   RELEASE_FENCE,
+  RENDER_FAILURE_HOST,
   SETTLED_HOST,
 } from "./openui-fence-fixtures";
 
@@ -62,4 +65,27 @@ export const ExtensionDisabled: Story = {
 
 export const ParseFailure: Story = {
   args: { code: MALFORMED_FENCE },
+};
+
+export const PositionalTable: Story = {
+  args: { code: POSITIONAL_TABLE_FENCE },
+};
+
+export const RenderFailure: Story = {
+  args: { host: RENDER_FAILURE_HOST, code: 'root = Card("Release summary")' },
+  render: ({ host, code }) => (
+    <div className="w-[640px] max-w-full">
+      <StreamMarkdown openUI={host}>
+        {[
+          "The release is ready for review.",
+          "",
+          "```openui",
+          code,
+          "```",
+          "",
+          "The change list is available in the pull request.",
+        ].join("\n")}
+      </StreamMarkdown>
+    </div>
+  ),
 };

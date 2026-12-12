@@ -181,6 +181,11 @@ test("tool cards and agent openui fences render, survive reload, and note a fail
       await expect(fence).toBeVisible({ timeout: 30_000 });
       await expect(fence.getByText("Merged PRs")).toBeVisible();
       await expect(fence.getByText("Open blockers")).toBeVisible();
+      const table = fence.getByRole("table");
+      await expect(table.getByRole("columnheader", { name: "Stage" })).toBeVisible();
+      await expect(table.getByRole("row", { name: "Review changes Done" })).toBeVisible();
+      await expect(table.getByRole("row", { name: "Prepare release Pending" })).toBeVisible();
+      await expect(window.getByText("Release summary ready.")).toBeVisible();
       await expect(fence.getByRole("heading", { name: "ENG-142 Fix login redirect" })).toBeVisible({
         timeout: 30_000,
       });

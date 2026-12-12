@@ -75,7 +75,19 @@ deltas with the delayed fixture renderer.
 5. In a linked computer's session, repeat the fence with the extension enabled on that computer.
    Confirm the rendered card belongs to that session and the resolve uses the link's
    `sessions:operate` scope.
+6. Ask the agent to emit the exact fence below between two paragraphs. Confirm both paragraphs
+   and the table remain visible after the turn ends and after you reopen the session.
 
+   ```openui
+   root = Card("Prepare the release", [steps])
+   steps = Table(["Stage", "Status"], [["Review changes", "Done"], ["Prepare release", "Pending"]])
+   ```
+
+7. Open the OpenUI Fence **Render Failure** story. Confirm the source is visible inside the fence
+   and the text before and after it stays visible.
+
+E2E-002 covers positional table rendering and transcript replay in the acpmock lab. The shared UI
+tests cover exceptions in the block renderer and in the fence host.
 
 ## Run actions from the issue card
 

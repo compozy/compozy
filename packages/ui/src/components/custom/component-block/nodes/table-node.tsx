@@ -28,6 +28,10 @@ function alignClass(column: TableColumn): string {
   return NUMERIC_KINDS.has(column.kind ?? "text") ? "text-right tabular-nums" : "text-left";
 }
 
+function cellAt(row: TableRowData, key: string): TableCellValue | undefined {
+  return Object.hasOwn(row.cells, key) ? row.cells[key] : undefined;
+}
+
 function cellText(cell: TableCellValue | undefined, column: TableColumn): string {
   if (cell === undefined) return "";
   if (Array.isArray(cell)) return cell.join(",");
@@ -48,7 +52,7 @@ function toTsv(
 ): string {
   const line = (row: TableRowData) =>
     columns
-      .map(column => cellText(row.cells[column.key], column).replace(/[\t\n\r]/gu, " "))
+      .map(column => cellText(cellAt(row, column.key), column).replace(/[\t\n\r]/gu, " "))
       .join("\t");
   const lines = [columns.map(column => column.label).join("\t")];
   for (const row of rows) lines.push(line(row));
@@ -60,7 +64,7 @@ function toTsv(
 function keyRows(columns: readonly TableColumn[], rows: readonly TableRowData[]) {
   const seen = new Map<string, number>();
   return rows.map((row, index) => {
-    const signature = columns.map(column => cellText(row.cells[column.key], column)).join("␟");
+    const signature = columns.map(column => cellText(cellAt(row, column.key), column)).join("␟");
     const count = seen.get(signature) ?? 0;
     seen.set(signature, count + 1);
     return { key: `${signature}#${count}`, row, index };
@@ -76,7 +80,7 @@ function columnMaxima(
     if (column.kind !== "bar") continue;
     let max = 0;
     for (const row of rows) {
-      const value = row.cells[column.key];
+      const value = cellAt(row, column.key);
       if (isFiniteNumber(value)) max = Math.max(max, value);
     }
     maxima[column.key] = max;
@@ -141,7 +145,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                     key={column.key}
                   >
                     <TableCellContent
-                      cell={row.cells[column.key]}
+                      cell={cellAt(row, column.key)}
                       column={column}
                       max={maxima[column.key]}
                     />
@@ -165,7 +169,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                   key={column.key}
                 >
                   <TableCellContent
-                    cell={totals.cells[column.key]}
+                    cell={cellAt(totals, column.key)}
                     column={column}
                     max={maxima[column.key]}
                   />
