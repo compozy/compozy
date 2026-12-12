@@ -51,6 +51,10 @@ parent with a running child, open a session window and switch it to Kanban (1600
    appears. Return HTTP 503 before the daemon applies the switch. The browser must send no
    close for B. A's URL and open drawer must survive a reload. Select another card and
    confirm that its drawer still closes.
+   Repeat in a split pane. Switch from A to B, focus the other pane and close B while the
+   switch is pending. Select A again before the reply. Try both a successful switch and
+   HTTP 503. The board must keep B's identity while showing B's route. Returning to A
+   must never save A's route under B's session. Reload and verify the selected session.
 6. Prompt a session that finishes while open: its card moves Working → Done, the drawer stays open
    and the highlight follows.
 7. Open the child session: its head starts with the parent's title; select it to open the parent.
@@ -69,7 +73,8 @@ delete focus landing, Open full session), `resizable-drawer.test.tsx` (container
 head, resolved return focus, keyboard resize), `use-session-window-sidebar.test.tsx` (card opens the
 drawer, owned-elsewhere session focuses its window in List, in-drawer navigation keeps the drawer, no
 rail reads), `routing-coordinator.test.ts` (repeated card selection, queued close and Back during
-a switch), `use-session-sidebar-state.test.ts` (per-window drawer width), `use-session-live-tail.test.tsx`
+a switch), `window-manager-runtime.test.ts` (session identity through queued drawer changes and
+an independent selection), `use-session-sidebar-state.test.ts` (per-window drawer width), `use-session-live-tail.test.tsx`
 (catalog reread only outside the drawer), `use-session-topbar-slot.test.tsx` (drawer head drops rail
 and view toggles), `session-deeplink-search.test.ts` (`drawer=open` survives the route), E2E-005
 (`web/e2e/__tests__/sessions-board.spec.ts`).

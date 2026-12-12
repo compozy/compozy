@@ -20,7 +20,7 @@ import type {
   WindowManagerSnapshot,
 } from "../lib/window-manager-types";
 import { DEFAULT_WINDOW_MANAGER_WORK_AREA } from "../lib/window-manager-view";
-import { windowManagerStore } from "../stores/window-manager-store";
+import { windowManagerStore, type WindowRouteIntent } from "../stores/window-manager-store";
 import { beginWindowManagerCommand } from "../stores/window-manager-store-commands";
 import {
   clearSwitchTransition,
@@ -183,7 +183,6 @@ export abstract class WindowManagerRuntimeCore {
     }
     this.snapshotRefresher.reset();
     this.focusTurns.reset();
-    this.routeDependencies.clear();
     this.binding = { ...binding };
     this.client = null;
     this.clientAttachmentToken = null;
@@ -195,7 +194,6 @@ export abstract class WindowManagerRuntimeCore {
   unbind(): void {
     this.snapshotRefresher.reset();
     this.focusTurns.reset();
-    this.routeDependencies.clear();
     this.binding = null;
     this.client = null;
     this.clientAttachmentToken = null;
@@ -345,30 +343,20 @@ export abstract class WindowManagerRuntimeCore {
   }
 
   private commandChain: Promise<unknown> = Promise.resolve();
-  private readonly routeDependencies = new Map<string, RouteDependency>();
 
-  // A route-only command uses the instance the operator saw. A later optimistic
-  // route can cover the re-key's projection while its command is still queued.
+  protected routeIntent(id: string): WindowRouteIntent | undefined {
+    const { binding, routeIntents } = windowManagerStore.getSnapshot().context;
+    if (!binding || !this.binding || !sameRuntimeBinding(binding, this.binding)) return;
+    return routeIntents[id];
+  }
+
+  // Capture the projected owner before a later navigation can replace the intent.
   private routeDependency(command: WindowManagerCommandInput): RouteDependency | undefined {
     if (command.commandId !== "window.navigate") return;
     const { window_id: id, route, instance_key: key } = command.payload;
-    if (route === undefined || key !== undefined) return;
-    if (typeof id !== "string") return;
-    const { binding, routeIntents } = windowManagerStore.getSnapshot().context;
-    if (!binding || !this.binding || !sameRuntimeBinding(binding, this.binding)) return;
-    const intent = routeIntents[id];
-    if (!intent) {
-      this.routeDependencies.delete(id);
-      return;
-    }
-    const instanceKey =
-      intent.instanceKey === undefined
-        ? this.routeDependencies.get(id)?.instanceKey
-        : intent.instanceKey;
-    if (instanceKey === undefined) return;
-    const dependency = { windowId: id, instanceKey };
-    this.routeDependencies.set(id, dependency);
-    return dependency;
+    if (route === undefined || key !== undefined || typeof id !== "string") return;
+    const instanceKey = this.routeIntent(id)?.instanceKey;
+    return instanceKey === undefined ? undefined : { windowId: id, instanceKey };
   }
 
   private startDispatch(command: WindowManagerCommandInput): Promise<boolean> | null {
@@ -391,12 +379,7 @@ export abstract class WindowManagerRuntimeCore {
     const run = () => this.runCommand(command, binding, deadline, ticket, dependency);
     const chained = this.commandChain.then(run, run);
     // Settled on a side branch, ahead of the next command and the completion, off their timing.
-    const settle = () => {
-      if (dependency && this.routeDependencies.get(dependency.windowId) === dependency) {
-        this.routeDependencies.delete(dependency.windowId);
-      }
-      this.focusTurns.settle(ticket);
-    };
+    const settle = () => this.focusTurns.settle(ticket);
     void chained.then(settle, settle);
     this.commandChain = chained;
     return chained;

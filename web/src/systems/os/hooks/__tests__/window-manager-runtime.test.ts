@@ -1638,7 +1638,10 @@ describe("WindowManagerRuntime", () => {
           route: card("b"),
         });
         const closing = runtime.navigateWindow(id, card("b", false), "replace", projection);
-        // An optimistic close replaces the projection that carried B's instance key.
+        expect(runtime.getState().windows[id]).toMatchObject({
+          instanceKey: "b",
+          route: card("b", projection === "confirmed"),
+        });
         const reopening = runtime.navigateWindow(id, card("b"), "replace", "confirmed");
         expect(closing.accepted && reopening.accepted).toBe(true);
         await expect(
@@ -1653,6 +1656,93 @@ describe("WindowManagerRuntime", () => {
         send.mockResolvedValueOnce(answer(8, "a", false));
         await expect(close("a").completion).resolves.toBe(true);
         expect(send.mock.calls[1]?.[4].payload).toEqual({ window_id: id, route: card("a", false) });
+      }
+    );
+
+    it.each([
+      { result: "applied", switched: true },
+      { result: "refused", switched: false },
+    ])(
+      "Should open A independently of an optimistic close while B is $result",
+      async ({ switched }) => {
+        const { runtime, send } = boardRuntime();
+        if (switched) {
+          send.mockResolvedValueOnce(answer(8, "b")).mockResolvedValueOnce(answer(9, "b", false));
+        } else {
+          send.mockRejectedValueOnce(new WindowManagerApiError("Switch refused", 503, null));
+        }
+        // By the time the original lookup reaches the daemon, A is available on
+        // another tab or still owns the board. Recovery must focus that instance.
+        const landing = switched ? "other" : id;
+        const a = testWindow(landing, "session", card("a"), { instanceKey: "a" });
+        const snapshot = withWindows(
+          switched ? [testWindow(id, "session", card("b", false), { instanceKey: "b" }), a] : [a],
+          { ...SNAPSHOT, revision: switched ? 10 : 8 }
+        );
+        vi.mocked(fetchWindowManagerSnapshot).mockResolvedValueOnce(snapshot);
+        send
+          .mockRejectedValueOnce(
+            new WindowManagerApiError("Window layout changed.", 409, {
+              error: "Window layout changed.",
+              code: "revision_conflict",
+              workspaceId: binding.workspaceId,
+              currentRevision: snapshot.revision,
+              conflicts: [],
+              diagnostics: [],
+            })
+          )
+          .mockResolvedValueOnce({
+            ...answer(snapshot.revision, "a"),
+            snapshot,
+            changes: { ...EMPTY_CHANGES, clientIds: [binding.clientId] },
+            client: {
+              ...client,
+              presentationRevision: 2,
+              focusedWindowId: landing,
+              focusOrder: [landing],
+            },
+          });
+
+        const switching = runtime.retargetWindow(id, "b", card("b"));
+        const closing = runtime.navigateWindow(id, card("b", false));
+        expect(runtime.getState().windows[id]).toMatchObject({
+          instanceKey: "b",
+          route: card("b", false),
+        });
+        const selecting = runtime.openOrFocus({
+          app: "session",
+          instanceKey: "a",
+          route: card("a"),
+        });
+        const requestedId = selecting.windowId;
+        expect(requestedId).not.toBe(id);
+        await expect(
+          Promise.all([switching.completion, closing.completion, selecting.completion])
+        ).resolves.toEqual([switched, switched, true]);
+        expect(send.mock.calls.map(call => [call[3], call[4].commandId, call[4].payload])).toEqual([
+          [7, "window.navigate", { window_id: id, instance_key: "b", route: card("b") }],
+          ...(switched ? [[8, "window.navigate", { window_id: id, route: card("b", false) }]] : []),
+          [
+            7,
+            "window.open",
+            {
+              window: {
+                id: requestedId,
+                app: "session",
+                instance_key: "a",
+                route: card("a"),
+                desktop_id: "desktop:one",
+              },
+            },
+          ],
+          [snapshot.revision, "window.focus", { window_id: landing, direction: "" }],
+        ]);
+        expect(selecting.windowId).toBe(landing);
+        expect(runtime.getState().focusedId).toBe(landing);
+        expect(runtime.getState().windows[landing]).toMatchObject({
+          instanceKey: "a",
+          route: card("a"),
+        });
       }
     );
 
@@ -1706,7 +1796,12 @@ describe("WindowManagerRuntime", () => {
       send.mockRejectedValue(new WindowManagerApiError("Switch refused", 503, null));
       const switching = runtime.retargetWindow(id, "b", card("b"));
       const clearing = runtime.retargetWindow(id, "", empty);
+      expect(runtime.getState().windows[id]).toMatchObject({ instanceKey: null, route: empty });
       const filter = runtime.navigateWindow(id, { ...empty, search: { q: "ops" } });
+      expect(runtime.getState().windows[id]).toMatchObject({
+        instanceKey: null,
+        route: { ...empty, search: { q: "ops" } },
+      });
       await expect(
         Promise.all([switching.completion, clearing.completion, filter.completion])
       ).resolves.toEqual([false, false, false]);
@@ -3440,12 +3535,18 @@ describe("WindowManagerRuntime in-window view transitions", () => {
   const listRoute = { pathname: "/agents", search: {} };
   const detailRoute = { pathname: "/agents/release", search: {} };
 
-  function stubViewTransition(reducedMotion = false) {
+  function stubViewTransition(
+    reducedMotion = false,
+    schedule: (update: () => void) => void = update => update()
+  ) {
     const start = vi.fn((arg: (() => void) | { update: () => void }) => {
-      if (typeof arg === "function") arg();
-      else arg.update();
-      const settled = Promise.resolve();
-      return { updateCallbackDone: settled, finished: settled, ready: settled };
+      const { promise, resolve } = createDeferred<void>();
+      schedule(() => {
+        if (typeof arg === "function") arg();
+        else arg.update();
+        resolve();
+      });
+      return { updateCallbackDone: promise, finished: promise, ready: promise };
     });
     Reflect.set(document, "startViewTransition", start);
     vi.stubGlobal(
@@ -3455,9 +3556,24 @@ describe("WindowManagerRuntime in-window view transitions", () => {
     return start;
   }
 
-  function focusedAgentsRuntime(options: { focused: boolean; navStack?: OsWindowRoute[] }) {
+  function holdTransitionFrames() {
+    const frames = createEventRecorder<() => void>();
+    stubViewTransition(false, frames.record);
+    return (index = 0) => {
+      const update = frames.events[index];
+      if (!update) throw new Error(`Missing transition frame ${index}`);
+      update();
+    };
+  }
+
+  function focusedAgentsRuntime(options: {
+    focused: boolean;
+    navStack?: OsWindowRoute[];
+    snapshot?: WindowManagerSnapshot;
+  }) {
     const queryClient = new QueryClient();
-    const base = snapshotWithAgentsRoute(options.navStack ? detailRoute : listRoute);
+    const base =
+      options.snapshot ?? snapshotWithAgentsRoute(options.navStack ? detailRoute : listRoute);
     const agents = base.windows["app:agents"];
     const snapshot =
       agents && options.navStack
@@ -3484,6 +3600,153 @@ describe("WindowManagerRuntime in-window view transitions", () => {
   afterEach(() => {
     Reflect.deleteProperty(document, "startViewTransition");
     vi.unstubAllGlobals();
+  });
+
+  it.each(["command settles", "runtime rebinds"] as const)(
+    "Should ignore a late drill after the %s",
+    async reason => {
+      const frame = holdTransitionFrames();
+      const runtime = focusedAgentsRuntime({ focused: true });
+      onTestFinished(() => runtime.stop());
+      vi.mocked(executeWindowManagerCommand).mockRejectedValueOnce(new Error("Drill refused"));
+      const drill = runtime.navigateWindow("app:agents", detailRoute, "push");
+      if (reason === "command settles") {
+        await drill.completion;
+      } else {
+        const client = runtime.getState().client;
+        runtime.unbind();
+        runtime.bind({
+          workspaceId: "workspace:test",
+          profileId: "marketing",
+          clientId: "client:web",
+        });
+        runtime.setClient(client);
+      }
+      frame();
+      expect(runtime.getState().windows["app:agents"]?.route).toEqual(listRoute);
+      await expect(drill.completion).resolves.toBe(false);
+    }
+  );
+
+  it.each([
+    { result: "applied", switched: true },
+    { result: "refused", switched: false },
+  ])("Should recheck the owner at paint after a switch was $result", async ({ switched }) => {
+    const frame = holdTransitionFrames();
+    const runtime = focusedAgentsRuntime({ focused: true });
+    onTestFinished(() => runtime.stop());
+    const id = "app:agents";
+    const reply = createDeferred<CommandAnswer>();
+    const send = vi.mocked(executeWindowManagerCommand).mockRejectedValue(new Error("Refused"));
+    if (switched) {
+      send.mockResolvedValueOnce({
+        snapshot: withWindows([testWindow(id, "agents", detailRoute, { instanceKey: "release" })], {
+          ...SNAPSHOT,
+          revision: 8,
+        }),
+        applied: true,
+        changes: { ...EMPTY_CHANGES, windowIds: [id] },
+        diagnostics: [],
+        client: null,
+        deprecations: [],
+        rebasedFrom: null,
+      });
+    } else {
+      send.mockRejectedValueOnce(new Error("Switch refused"));
+    }
+    send.mockReturnValueOnce(reply.promise);
+    const switching = runtime.retargetWindow(id, "release", detailRoute);
+    // The switch's projection clears while the drill is still waiting in the queue.
+    const pin = runtime.pinWindow(id, true);
+    const destination = { ...detailRoute, search: { view: "files" } };
+    const drill = runtime.navigateWindow(id, destination, "push");
+    const applied = await switching.completion;
+    frame();
+    const painted = runtime.getState().windows[id];
+    reply.reject(new Error("Pin refused"));
+    await expect(Promise.all([pin.completion, drill.completion])).resolves.toEqual([false, false]);
+    expect(applied).toBe(switched);
+    expect(painted).toMatchObject({
+      instanceKey: switched ? "release" : null,
+      route: switched ? destination : listRoute,
+    });
+    expect(send).toHaveBeenCalledTimes(switched ? 3 : 2);
+  });
+
+  it.each(["route", "instance"] as const)(
+    "Should keep a newer %s visible when a previous drill finally paints",
+    async change => {
+      const frame = holdTransitionFrames();
+      const runtime = focusedAgentsRuntime({ focused: true });
+      onTestFinished(() => runtime.stop());
+      vi.mocked(executeWindowManagerCommand).mockRejectedValue(new Error("Switch refused"));
+      const id = "app:agents";
+      const switching = runtime.retargetWindow(id, "release", detailRoute);
+      const drill = runtime.navigateWindow(
+        id,
+        { ...detailRoute, search: { view: "files" } },
+        "push"
+      );
+      const route =
+        change === "instance"
+          ? { pathname: "/agents/ops", search: {} }
+          : { ...detailRoute, search: { view: "settings" } };
+      const newer =
+        change === "instance"
+          ? runtime.retargetWindow(id, "ops", route)
+          : runtime.navigateWindow(id, route);
+      frame();
+      expect(runtime.getState().windows[id]).toMatchObject({
+        instanceKey: change === "instance" ? "ops" : "release",
+        route,
+      });
+      await expect(
+        Promise.all([switching.completion, drill.completion, newer.completion])
+      ).resolves.toEqual([false, false, false]);
+      expect(runtime.getState().windows[id]).toMatchObject({ instanceKey: null, route: listRoute });
+    }
+  );
+
+  it("Should show only the newest drill when two frames are pending", async () => {
+    const frame = holdTransitionFrames();
+    const runtime = focusedAgentsRuntime({ focused: true });
+    onTestFinished(() => runtime.stop());
+    vi.mocked(executeWindowManagerCommand).mockRejectedValue(new Error("Drill refused"));
+    const first = runtime.navigateWindow("app:agents", detailRoute, "push");
+    const latestRoute = { pathname: "/agents/ops", search: {} };
+    const second = runtime.navigateWindow("app:agents", latestRoute, "push");
+    frame(0);
+    expect(runtime.getState().windows["app:agents"]?.route).toEqual(listRoute);
+    frame(1);
+    expect(runtime.getState().windows["app:agents"]?.route).toEqual(latestRoute);
+    await expect(Promise.all([first.completion, second.completion])).resolves.toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it("Should keep independent drills in both panes across a focus change", async () => {
+    const frame = holdTransitionFrames();
+    const runtime = focusedAgentsRuntime({ focused: true, snapshot: snapshotWithSplitTab() });
+    onTestFinished(() => runtime.stop());
+    vi.mocked(executeWindowManagerCommand).mockRejectedValue(new Error("Drill refused"));
+    const first = runtime.navigateWindow("app:agents", detailRoute, "push");
+    runtime.setClient({
+      ...runtime.getState().client!,
+      presentationRevision: 2,
+      focusedWindowId: "app:loops",
+      focusOrder: ["app:loops", "app:agents"],
+    });
+    const loopRoute = { pathname: "/loops/review", search: {} };
+    const second = runtime.navigateWindow("app:loops", loopRoute, "push");
+    frame(1);
+    frame(0);
+    expect(runtime.getState().windows["app:agents"]?.route).toEqual(detailRoute);
+    expect(runtime.getState().windows["app:loops"]?.route).toEqual(loopRoute);
+    await expect(Promise.all([first.completion, second.completion])).resolves.toEqual([
+      false,
+      false,
+    ]);
   });
 
   it("Should animate a push inside the focused window as a drill-in", () => {
