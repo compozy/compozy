@@ -27,11 +27,11 @@ export function MCPFieldLabel({
 }) {
   return (
     <label
-      className="mb-1.5 flex items-center gap-2 text-form-label font-medium text-fg"
+      className="mb-1.5 flex flex-wrap items-center gap-2 text-form-label font-medium text-fg"
       htmlFor={htmlFor}
     >
       {children}
-      {hint ? <Eyebrow className="ml-auto text-muted-foreground">{hint}</Eyebrow> : null}
+      {hint ? <Eyebrow className="ms-auto text-muted-foreground">{hint}</Eyebrow> : null}
     </label>
   );
 }
@@ -94,7 +94,7 @@ export function MCPNameSection({
       {scopeChoice ? (
         <RadioCardGroup
           aria-label="Use it in"
-          className="grid-cols-2"
+          className="grid-cols-1 @sm/editor:grid-cols-2"
           data-testid="settings-mcp-servers-editor-scope"
           disabled={scopeChoice.disabled}
           onValueChange={value => scopeChoice.onChange?.(value)}
@@ -109,7 +109,7 @@ export function MCPNameSection({
               value: "workspace",
               icon: FolderOpen,
               title: `Only ${scopeChoice.projectName}`,
-              titleClassName: "min-w-0 flex-1 truncate",
+              titleClassName: "min-w-0 flex-1 wrap-anywhere whitespace-normal",
               "data-testid": "settings-mcp-servers-editor-scope-workspace",
             },
           ]}

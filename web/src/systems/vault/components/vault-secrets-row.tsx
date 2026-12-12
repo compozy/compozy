@@ -31,8 +31,10 @@ export function VaultSecretsRow({
     >
       {selectable ? (
         <ListingRow.Link
+          className="text-start @max-md/listing-row:col-span-full"
           render={
             <button
+              aria-description={secret.ref}
               aria-label={`Open ${title}`}
               data-testid={`vault-secrets-select-${secret.ref}`}
               onClick={() => onSelect(secret)}
@@ -46,14 +48,21 @@ export function VaultSecretsRow({
       ) : (
         <VaultSecretsRowBody secret={secret} />
       )}
-      <ListingRow.Trail>
+      <ListingRow.Trail className="min-w-0 empty:hidden @max-md/listing-row:col-span-full @max-md/listing-row:justify-end">
         {trimmedKind ? (
-          <Pill mono data-testid={`vault-secrets-kind-${secret.ref}`} size="sm" tone="neutral">
+          <Pill
+            className="h-auto min-h-(--height-pill-sm) max-w-[min(100%,10rem)] rounded-md py-0.5 whitespace-normal wrap-anywhere leading-tight"
+            mono
+            data-testid={`vault-secrets-kind-${secret.ref}`}
+            size="sm"
+            tone="neutral"
+          >
             {trimmedKind}
           </Pill>
         ) : null}
         {onDelete ? (
           <Button
+            aria-description={secret.ref}
             aria-label={`Delete ${title}`}
             data-testid={`vault-secrets-delete-${secret.ref}`}
             onClick={event => {
@@ -78,15 +87,19 @@ function VaultSecretsRowBody({ secret }: { secret: VaultSecret }) {
       <ListingRow.Icon>
         <KeyRound aria-hidden="true" className="size-4" />
       </ListingRow.Icon>
-      <ListingRow.Main>
+      <ListingRow.Main className="@max-md/listing-row:col-[2/-1]">
         <ListingRow.Name>
-          <ListingRow.Title>{vaultSecretTitle(secret.ref)}</ListingRow.Title>
+          <ListingRow.Title className="whitespace-normal wrap-anywhere">
+            {vaultSecretTitle(secret.ref)}
+          </ListingRow.Title>
         </ListingRow.Name>
         <ListingRow.Meta>
           <span>{vaultSecretLocation(secret.ref) || secret.namespace}</span>
           <ListingRow.MetaDot />
-          <span>updated</span>
-          <Time data-testid={`vault-secrets-updated-${secret.ref}`} iso={secret.updated_at} />
+          <span>
+            updated{" "}
+            <Time data-testid={`vault-secrets-updated-${secret.ref}`} iso={secret.updated_at} />
+          </span>
         </ListingRow.Meta>
       </ListingRow.Main>
     </>

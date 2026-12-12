@@ -57,7 +57,7 @@ export function MCPAllowPanel({
       onClose={onClose}
       footer={
         <>
-          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onClose}>
+          <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
             Not now
           </Button>
           <Button

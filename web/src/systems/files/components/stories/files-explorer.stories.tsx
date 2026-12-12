@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
 import { useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { CodeHighlightPoolProvider } from "@compozy/ui";
 import { createCodeHighlightWorker } from "@compozy/ui/lib/code-highlight-worker";
@@ -26,6 +26,7 @@ import {
   sessionFilesRootUnavailableHandlers,
 } from "../../mocks/files-handlers";
 import { FilesExplorer } from "../files-explorer";
+import { GoToFileBox } from "../go-to-file-box";
 
 const ROOT: FilesRootRef = { kind: "session", workspaceId: "ws_alpha", sessionId: "sess-files" };
 
@@ -185,4 +186,23 @@ export const NarrowSearchResults: Story = {
       </div>
     ),
   ],
+};
+
+export const RecentFiles: Story = {
+  render: () => (
+    <div className="relative h-56 w-80 max-w-full bg-canvas">
+      <GoToFileBox
+        root={ROOT}
+        recent={[
+          "web/src/components/customer-experience-internationalization.tsx",
+          "web/src/preview/customer-experience-internationalization.tsx",
+          "packages/ui/src/index.ts",
+          "web/src/index.ts",
+        ]}
+        onClose={fn()}
+        onOpenFile={fn()}
+        onRevealFolder={fn()}
+      />
+    </div>
+  ),
 };

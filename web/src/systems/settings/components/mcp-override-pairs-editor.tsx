@@ -47,13 +47,13 @@ export function MCPOverridePairsEditor({
           const rowError = errors?.[index];
           const errorId = rowError ? `${rowKeys.keys[index]}-error` : undefined;
           return (
-            <div key={rowKeys.keys[index]}>
-              <div className="flex items-center gap-2">
+            <div key={rowKeys.keys[index]} className="@container/pair">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @sm/pair:grid-cols-[10rem_minmax(0,1fr)_auto]">
                 <Input
                   aria-describedby={errorId}
                   aria-invalid={rowError ? true : undefined}
                   aria-label={`${label} ${noun} name ${index + 1}`}
-                  className="w-40 font-mono"
+                  className="col-span-2 w-full font-mono @sm/pair:col-span-1"
                   data-testid={`${testPrefix}-key-${index}`}
                   disabled={disabled}
                   onChange={event => {
@@ -95,7 +95,11 @@ export function MCPOverridePairsEditor({
                 </Button>
               </div>
               {rowError ? (
-                <p className="mt-1 text-caption text-destructive" id={errorId} role="alert">
+                <p
+                  className="mt-1 text-form-hint wrap-anywhere text-destructive"
+                  id={errorId}
+                  role="alert"
+                >
                   {rowError}
                 </p>
               ) : null}

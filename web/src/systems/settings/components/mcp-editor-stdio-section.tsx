@@ -128,11 +128,12 @@ function EnvEditor({
       <MCPFieldLabel hint="not secret">Other settings it reads</MCPFieldLabel>
       <div className="flex flex-col gap-1.5" data-testid="settings-mcp-servers-editor-env-list">
         {env.map((pair, index) => (
-          <div key={rowKeys.keys[index]}>
-            <div className="flex items-center gap-2">
+          <div key={rowKeys.keys[index]} className="@container/pair">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @sm/pair:grid-cols-[10rem_minmax(0,1fr)_auto]">
               <Input
-                className="w-40 font-mono"
+                className="col-span-2 w-full font-mono @sm/pair:col-span-1"
                 aria-label="Environment key"
+                aria-describedby={errors?.[index] ? `${rowKeys.keys[index]}-error` : undefined}
                 aria-invalid={Boolean(errors?.[index])}
                 value={pair.key}
                 placeholder="KEY"
@@ -146,6 +147,7 @@ function EnvEditor({
               <Input
                 className="flex-1 font-mono"
                 aria-label="Environment value"
+                aria-describedby={errors?.[index] ? `${rowKeys.keys[index]}-error` : undefined}
                 aria-invalid={Boolean(errors?.[index])}
                 value={pair.value}
                 placeholder={pair.existing && !pair.valueChanged ? "Configured value" : "value"}
@@ -171,7 +173,11 @@ function EnvEditor({
               </Button>
             </div>
             {errors?.[index] ? (
-              <p className="mt-1 text-caption text-destructive" role="alert">
+              <p
+                className="mt-1 text-form-hint wrap-anywhere text-destructive"
+                id={`${rowKeys.keys[index]}-error`}
+                role="alert"
+              >
                 {errors[index]}
               </p>
             ) : null}
