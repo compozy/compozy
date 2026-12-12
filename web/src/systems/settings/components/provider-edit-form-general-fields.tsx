@@ -71,7 +71,7 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
           label={
             <>
               Display name
-              <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />

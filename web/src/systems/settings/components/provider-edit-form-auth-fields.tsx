@@ -167,7 +167,7 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
           label={
             <>
               Status command
-              <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />
@@ -192,7 +192,7 @@ function ProviderNativeAuthFields({ draft, entry, onChange }: ProviderNativeAuth
             label={
               <>
                 Sign-in method
-                <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+                <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
               </>
             }
           />

@@ -152,7 +152,7 @@ function CommitBranch({ branch }: { branch?: string }) {
   if (!branch) return null;
   return (
     <span
-      className="mr-auto flex min-w-0 max-w-full items-center gap-1.5 [&_svg]:size-3 [&_svg]:text-muted-foreground"
+      className="me-auto flex min-w-0 max-w-full items-center gap-1.5 [&_svg]:size-3 [&_svg]:text-muted-foreground"
       data-slot="worktree-commit-branch"
     >
       <GitBranchIcon aria-hidden="true" />

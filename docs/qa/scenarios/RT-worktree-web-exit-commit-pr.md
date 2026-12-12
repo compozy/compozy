@@ -32,3 +32,4 @@ report's session matrix in a future QA cycle.
 
 1. Open Commit with long untracked paths and a bounded file list. Verify the paths wrap and the limit stays visible after collapsing Untracked additions with the keyboard.
 2. With a bound session, verify the agent action explains where to review the prompt. Use it and check that the prompt is staged without sending it or making a commit.
+3. Repeat in a right-to-left window. Check that the change summary and the untracked count sit at the trailing edge of their respective rows. Verify the branch stays separate from the footer actions.

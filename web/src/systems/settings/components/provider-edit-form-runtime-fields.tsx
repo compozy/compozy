@@ -82,7 +82,7 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
               {runtimeProviderRequired ? (
                 <RequiredMark />
               ) : (
-                <Eyebrow className="ml-1.5 text-subtle">pi</Eyebrow>
+                <Eyebrow className="ms-1.5 text-subtle">pi</Eyebrow>
               )}
             </>
           }
@@ -106,7 +106,7 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
           label={
             <>
               Transport
-              <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />
@@ -130,7 +130,7 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
           label={
             <>
               Base URL
-              <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />
@@ -153,7 +153,7 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
           label={
             <>
               Default model
-              <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />
@@ -177,7 +177,7 @@ export function ProviderRuntimeFields({ draft, onChange }: ProviderRuntimeFields
           label={
             <>
               Curated models
-              <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
+              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />
