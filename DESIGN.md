@@ -28,7 +28,7 @@ tokens:
       line: "#262626"
       line-soft: "#202020"
       line-strong: "#383838"
-      line-focus: "#3df2e0"
+      line-focus: "#777777"
       indicator: "#777777"
       knob: "#ececec"
       fg: "#ececec"
@@ -114,7 +114,7 @@ tokens:
       destructive-foreground: "var(--color-fg-strong)"
       border: "var(--color-line)"
       input: "var(--color-line)"
-      ring: "#3df2e0"
+      ring: "#777777"
       chart-1: "var(--color-brand)"
       chart-2: "var(--color-success)"
       chart-3: "var(--color-info)"
@@ -163,7 +163,7 @@ tokens:
       line: "#e6e6e9"
       line-soft: "#efeff1"
       line-strong: "#d6d6db"
-      line-focus: "#0a6f86"
+      line-focus: "#808080"
       indicator: "#888888"
       knob: "#ffffff"
       fg: "#1a1a1a"
@@ -228,7 +228,7 @@ tokens:
       avatar-human-2-bg: "rgba(170, 130, 140, 0.16)"
       avatar-human-2-fg: "#74525c"
       destructive-foreground: "#ffffff"
-      ring: "#0a6f86"
+      ring: "#808080"
     fonts:
       sans: 'var(--user-font-sans), "Figtree Variable", -apple-system, "BlinkMacSystemFont", "Segoe UI", sans-serif'
       mono: 'var(--user-font-mono), "Geist Mono Variable", "Geist Mono", "Symbols Nerd Font Mono", ui-monospace, "SFMono-Regular", "Menlo", monospace'
@@ -326,8 +326,8 @@ tokens:
       pop: "0 6px 24px -8px #0009, 0 0 0 1px var(--color-line), 0 1px 1px #00000080, 0 3px 4px #00000059, 0 1.5px 3px #0006"
       overlay: "0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--color-line)"
       highlight: "inset 0 1px 0 rgba(255, 255, 255, 0.035)"
-      focus-ring: "0 0 0 2px rgba(61, 242, 224, 1)"
-      focus-inset: "inset 0 0 0 2px rgba(61, 242, 224, 1)"
+      focus-ring: "0 0 0 2px rgba(119, 119, 119, 1)"
+      focus-inset: "inset 0 0 0 2px rgba(119, 119, 119, 1)"
       hairline: "0 0 0 1px var(--color-line-soft)"
       hairline-inset: "inset 0 0 0 1px var(--color-line-soft)"
       inset-strong: "inset 0 0 0 1px var(--color-line-strong)"
@@ -338,8 +338,8 @@ tokens:
       pop: "0 6px 24px -8px #0d121c2e, 0 0 0 1px var(--color-line), 0 1px 1px #0000000a, 0 3px 4px #1d1d1d05, 0 1.5px 3px #0000000a"
       overlay: "0 24px 48px -12px rgba(13, 18, 28, 0.18), 0 0 0 1px var(--color-line)"
       highlight: "inset 0 1px 0 rgba(255, 255, 255, 0.7)"
-      focus-ring: "0 0 0 2px rgba(10, 111, 134, 1)"
-      focus-inset: "inset 0 0 0 2px rgba(10, 111, 134, 1)"
+      focus-ring: "0 0 0 2px rgba(128, 128, 128, 1)"
+      focus-inset: "inset 0 0 0 2px rgba(128, 128, 128, 1)"
     sizes:
       height-button-xs: "22px"
       height-button-sm: "26px"
@@ -621,7 +621,7 @@ token or component at the source; do not locally override one callsite.
 | `--color-line`        | `#262626` | `#e6e6e9` |
 | `--color-line-soft`   | `#202020` | `#efeff1` |
 | `--color-line-strong` | `#383838` | `#d6d6db` |
-| `--color-line-focus`  | `#3df2e0` | `#0a6f86` |
+| `--color-line-focus`  | `#777777` | `#808080` |
 
 <!-- END:tokens:hairlines -->
 
@@ -1105,8 +1105,8 @@ keeps its hero mock's window radius and shadow in its own
 | `--shadow-pop`               | `0 6px 24px -8px #0009, 0 0 0 1px var(--color-line), 0 1px 1px #00000080, 0 3px 4px #00000059, 0 1.5px 3px #0006` | `0 6px 24px -8px #0d121c2e, 0 0 0 1px var(--color-line), 0 1px 1px #0000000a, 0 3px 4px #1d1d1d05, 0 1.5px 3px #0000000a` |
 | `--shadow-overlay`           | `0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--color-line)`                                              | `0 24px 48px -12px rgba(13, 18, 28, 0.18), 0 0 0 1px var(--color-line)`                                                   |
 | `--shadow-highlight`         | `inset 0 1px 0 rgba(255, 255, 255, 0.035)`                                                                        | `inset 0 1px 0 rgba(255, 255, 255, 0.7)`                                                                                  |
-| `--shadow-focus-ring`        | `0 0 0 2px rgba(61, 242, 224, 1)`                                                                                 | `0 0 0 2px rgba(10, 111, 134, 1)`                                                                                         |
-| `--shadow-focus-inset`       | `inset 0 0 0 2px rgba(61, 242, 224, 1)`                                                                           | `inset 0 0 0 2px rgba(10, 111, 134, 1)`                                                                                   |
+| `--shadow-focus-ring`        | `0 0 0 2px rgba(119, 119, 119, 1)`                                                                                | `0 0 0 2px rgba(128, 128, 128, 1)`                                                                                        |
+| `--shadow-focus-inset`       | `inset 0 0 0 2px rgba(119, 119, 119, 1)`                                                                          | `inset 0 0 0 2px rgba(128, 128, 128, 1)`                                                                                  |
 | `--shadow-hairline`          | `0 0 0 1px var(--color-line-soft)`                                                                                | `0 0 0 1px var(--color-line-soft)`                                                                                        |
 | `--shadow-hairline-inset`    | `inset 0 0 0 1px var(--color-line-soft)`                                                                          | `inset 0 0 0 1px var(--color-line-soft)`                                                                                  |
 | `--shadow-inset-strong`      | `inset 0 0 0 1px var(--color-line-strong)`                                                                        | `inset 0 0 0 1px var(--color-line-strong)`                                                                                |
