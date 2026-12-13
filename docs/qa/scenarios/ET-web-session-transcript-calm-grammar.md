@@ -23,7 +23,9 @@ overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-se
 2. Compare the incoming card and the completed group across the pause and the next call.
    Their top edges should stay still within one CSS pixel. The pause has no running label.
    Only the latest active tool group keeps room for the next call. Stop the turn and check
-   that the space disappears. Repeat with a text reply and with a mid-turn steer.
+   that the space and running label disappear. If the daemon forcibly closes the session,
+   the unfinished call should show as stopped even when the stop has its own turn ID.
+   Repeat with a text reply and with a mid-turn steer.
 3. Scroll up to read earlier messages. Have a peer and Swarm send updates while tools run.
    The viewport should stay put and Jump to latest should remain available. Repeat just inside
    the 40 px band after an upward gesture. Send an operator prompt to resume following.

@@ -8,6 +8,7 @@
 // no timestamps are fabricated — `endedAtMs` is the recording event's own.
 
 import { isAgentEventPayload } from "./message-parts";
+import { pendingToolTurnAtSessionStop } from "./session-thread-status";
 
 export type SessionTurnOutcomeKind = "interrupted" | "stopped";
 
@@ -29,6 +30,7 @@ export function emptyTurnOutcomes(): SessionTurnOutcomes {
 }
 
 interface ThreadMessageLike {
+  id?: string;
   role?: string;
   content?: unknown;
 }
@@ -104,9 +106,17 @@ function messageOutcomes(content: readonly unknown[]): readonly SessionTurnOutco
  */
 export function deriveTurnOutcomes(messages: readonly ThreadMessageLike[]): SessionTurnOutcomes {
   const outcomes = new Map<string, SessionTurnOutcome>();
-  for (const message of messages) {
+  for (const [index, message] of messages.entries()) {
     if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
     for (const outcome of messageOutcomes(message.content)) {
+      if (outcome.kind === "stopped") {
+        const turnId = pendingToolTurnAtSessionStop(messages, index);
+        // A session-wide stop can close an unanswered call, but never
+        // replace a more specific receipt already recorded for that turn.
+        if (turnId && turnId !== outcome.turnId && !outcomes.has(turnId)) {
+          outcomes.set(turnId, { ...outcome, turnId });
+        }
+      }
       const previous = outcomes.get(outcome.turnId);
       if (previous?.verified && !outcome.verified) continue;
       outcomes.set(outcome.turnId, { ...outcome });

@@ -119,6 +119,43 @@ describe("turn outcomes", () => {
     });
   });
 
+  it("Should apply a separate session stop to the pending tool turn and leave resumed calls live", () => {
+    const call = (turnId: string) => ({
+      role: "assistant",
+      id: `${turnId}-segment`,
+      content: [{ type: "tool-call", turnId, toolCallId: turnId, state: "input-available" }],
+    });
+    const stop = {
+      role: "assistant",
+      content: [
+        event({ type: "session.stop_escalated", turn_id: "stop" }),
+        event({
+          type: "session_stopped",
+          turn_id: "stop",
+          timestamp: "2026-09-06T10:01:00Z",
+          stop_reason: "user_canceled",
+        }),
+      ],
+    };
+    const prompt = { role: "user", content: [{ type: "text", text: "Inspect the checks" }] };
+    const outcomes = deriveTurnOutcomes([
+      call("older"),
+      prompt,
+      call("pending"),
+      stop,
+      call("resumed"),
+    ]);
+    expect(outcomes.get("pending")).toEqual({
+      turnId: "pending",
+      kind: "stopped",
+      endedAtMs: Date.parse("2026-09-06T10:01:00Z"),
+      verified: false,
+    });
+    expect(outcomes.has("older")).toBe(false);
+    expect(outcomes.has("resumed")).toBe(false);
+    expect(deriveTurnOutcomes([call("older"), prompt, stop]).has("older")).toBe(false);
+  });
+
   it("Should keep turns apart, read a session stop, and ignore status events", () => {
     const outcomes = deriveTurnOutcomes([
       {
