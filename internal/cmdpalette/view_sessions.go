@@ -297,8 +297,8 @@ func (s *Service) authorizeViewSession(
 	return session, nil
 }
 
-// invalidStreamProof reports a stream token that does not match the view. A remote device view also
-// requires the device that opened it, so a leaked stream URL does not reach it from another caller.
+// invalidStreamProof reports a stream token that does not match the view. A remote device stream also
+// requires the device that opened the view, so a leaked stream URL does not reach it from another caller.
 func invalidStreamProof(session *viewSession, token *SessionToken) bool {
 	if session.isTranscript() {
 		return false
@@ -306,7 +306,8 @@ func invalidStreamProof(session *viewSession, token *SessionToken) bool {
 	if token.StreamToken == "" || token.StreamToken != session.streamToken {
 		return true
 	}
-	return session.owner.Kind == ViewOwnerRemoteDevice && token.Owner != session.owner
+	remote := session.owner.Kind == ViewOwnerRemoteDevice || token.Owner.Kind == ViewOwnerRemoteDevice
+	return remote && token.Owner != session.owner
 }
 
 // authorizeRemoteDeviceView admits only the remote device that opened the view. A remote device
