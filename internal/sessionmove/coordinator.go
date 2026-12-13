@@ -329,6 +329,12 @@ func makeAdmission(flight *preflight, request contract.StartComputerMoveRequest)
 	}
 	prompt, origin := session.ResolveMoveContinuation(request.Message, proposalPrompt, flight.source.Name)
 	target := flight.target
+	// Only token-bearing moves need the capability assertion. Omitting it for root-only
+	// policies keeps the admission wire shape identical to older builds so a lost-reply
+	// retry hashes the same fingerprint on a newer controller and an older source.
+	targetAddDirTokensSupported := session.MovePolicyHasAdditionalDirTokens(
+		flight.inspection.Session.PermissionPolicy,
+	) && flight.addDirTokensSupported
 	var release *session.MoveReleaseRetained
 	if request.ReleaseRetained != nil {
 		release = &session.MoveReleaseRetained{
@@ -349,7 +355,7 @@ func makeAdmission(flight *preflight, request contract.StartComputerMoveRequest)
 		PolicyDigest:                target.PolicyDigest,
 		SetupAllowanceMS:            target.SetupAllowanceMS,
 		ReleaseRetained:             release,
-		TargetAddDirTokensSupported: flight.addDirTokensSupported,
+		TargetAddDirTokensSupported: targetAddDirTokensSupported,
 	}, nil
 }
 

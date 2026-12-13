@@ -1,6 +1,7 @@
 package sessionmove
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -191,5 +192,37 @@ func TestMoveTargetSupportsAddDirTokens(t *testing.T) {
 				t.Fatalf("moveTargetSupportsAddDirTokens(%v) = %v, want %v", tc.capabilities, got, tc.want)
 			}
 		})
+	}
+}
+
+// Root-only moves must keep the pre-feature admission wire shape: the capability
+// assertion is omitted entirely so an older source (which drops the unknown field)
+// and the controller compute the same request fingerprint across a lost-reply retry.
+func TestMakeAdmissionOmitsTokenAssertionForRootOnlyPolicy(t *testing.T) {
+	t.Parallel()
+
+	rootOnly := Inspection{MoveSourceInspection: session.MoveSourceInspection{
+		Session: session.MoveSessionSummary{
+			PermissionPolicy: store.SessionPermissionPolicy{WorkspacePaths: []string{"."}},
+		},
+	}}
+	flight := &preflight{
+		source:                session.MoveIdentity{MoveComputer: session.MoveComputer{Name: "src"}},
+		inspection:            rootOnly,
+		addDirTokensSupported: true, // target advertises /2; the policy simply has no tokens
+	}
+	admission, err := makeAdmission(flight, contract.StartComputerMoveRequest{})
+	if err != nil {
+		t.Fatalf("makeAdmission: %v", err)
+	}
+	if admission.TargetAddDirTokensSupported {
+		t.Fatal("root-only admission must not carry the token capability assertion")
+	}
+	raw, err := json.Marshal(admission)
+	if err != nil {
+		t.Fatalf("marshal admission: %v", err)
+	}
+	if strings.Contains(string(raw), "target_add_dir_tokens_supported") {
+		t.Fatalf("root-only admission JSON must omit the assertion, got %s", raw)
 	}
 }
