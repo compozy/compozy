@@ -23,6 +23,8 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 
 	"github.com/compozy/compozy/internal/api/contract"
+	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/remotehost"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -278,4 +280,41 @@ func TestAgentPermissionPolicyAuthoringBoundary(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Invariant: only a controller device that reaches this daemon through its remote bridge owns a
+// panel view without a client attachment. A local caller or a hosted browser never gets that owner.
+func TestRemoteDeviceViewOwner(t *testing.T) {
+	t.Parallel()
+	t.Run("Should map only a bridged controller device to the remote device owner", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct {
+			name      string
+			principal remotehost.Principal
+			remote    bool
+			want      cmdpalette.ViewSessionOwner
+			bridged   bool
+		}{
+			{name: "local caller", principal: remotehost.Principal{DeviceID: "device-a"}},
+			{
+				name:      "hosted browser",
+				principal: remotehost.Principal{DeviceID: "device-a", Browser: true},
+				remote:    true,
+			},
+			{name: "blank device", principal: remotehost.Principal{DeviceID: " "}, remote: true},
+			{
+				name:      "controller device",
+				principal: remotehost.Principal{DeviceID: "device-a"},
+				remote:    true,
+				want:      cmdpalette.RemoteDeviceViewOwner("device-a"),
+				bridged:   true,
+			},
+		}
+		for _, tc := range cases {
+			owner, bridged := remoteDeviceViewOwner(tc.principal, tc.remote)
+			if owner != tc.want || bridged != tc.bridged {
+				t.Fatalf("%s: owner = %+v, %v; want %+v, %v", tc.name, owner, bridged, tc.want, tc.bridged)
+			}
+		}
+	})
 }

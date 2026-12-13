@@ -688,7 +688,11 @@ describe("panel list [UT-044]", () => {
       expect(open).toHaveBeenCalledWith(
         expect.objectContaining({ computerId: "mac-studio", sessionId: "sess-work" }),
         FIXTURE_PANEL.id,
-        expect.objectContaining({ attachment_token: "" }),
+        // Pages of one controller share its device, so the host ID also names this page.
+        expect.objectContaining({
+          attachment_token: "",
+          host_id: expect.stringMatching(/^web-.+:/),
+        }),
         "",
         expect.any(AbortSignal)
       )

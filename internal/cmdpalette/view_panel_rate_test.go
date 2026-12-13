@@ -336,6 +336,26 @@ func testRemoteDevicePanelOwner(t *testing.T) {
 	if err != nil || other.Token.ViewSession == opened.Token.ViewSession {
 		t.Fatalf("other device open = %+v, %v; want its own view", other.Token, err)
 	}
+	secondHost := panel
+	secondHost.HostID = "controller-tab-b"
+	tab, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+		ProfileLens: testProfileLens, Workspace: "workspace-a", View: "swarm",
+		Capabilities: []string{ViewCapabilityResync}, Panel: &secondHost, Owner: device,
+	})
+	if err != nil || tab.Token.ViewSession == opened.Token.ViewSession {
+		t.Fatalf("second host of the device = %+v, %v; want its own view", tab.Token, err)
+	}
+	stream := opened.Token
+	stream.Owner = RemoteDeviceViewOwner("device-b")
+	if _, _, _, err := service.SubscribeSessionFrames(t.Context(), stream); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Fatalf("stream from another device = %v, want forbidden", err)
+	}
+	stream.Owner = device
+	_, _, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), stream)
+	if err != nil {
+		t.Fatalf("owner stream = %v", err)
+	}
+	unsubscribe()
 	event := ViewEvent{Handler: ViewEventVisibility, Args: []any{true}, Seq: 1, Revision: opened.FirstFrame.Revision}
 	owned := SessionToken{ViewSession: opened.Token.ViewSession, Owner: device}
 	for _, intruder := range []SessionToken{
@@ -358,7 +378,8 @@ func testRemoteDevicePanelOwner(t *testing.T) {
 		t.Fatalf("owner event = %v", err)
 	}
 	otherOwned := SessionToken{ViewSession: other.Token.ViewSession, Owner: RemoteDeviceViewOwner("device-b")}
-	for _, token := range []SessionToken{owned, otherOwned} {
+	tabOwned := SessionToken{ViewSession: tab.Token.ViewSession, Owner: device}
+	for _, token := range []SessionToken{owned, otherOwned, tabOwned} {
 		if err := service.CloseSession(t.Context(), token, "host_unmounted"); err != nil {
 			t.Fatalf("owner close = %v", err)
 		}

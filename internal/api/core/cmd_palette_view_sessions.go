@@ -60,12 +60,16 @@ func (h *BaseHandlers) StreamCmdPaletteViewSession(c *gin.Context) {
 	if !ok {
 		return
 	}
+	owner := cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient}
+	if device, bridged := bridgedViewOwner(c); bridged {
+		owner = device
+	}
 	replay, frames, cancel, err := service.SubscribeSessionFrames(
 		c.Request.Context(),
 		cmdpalette.SessionToken{
 			ViewSession: strings.TrimSpace(c.Param("session")),
 			StreamToken: strings.TrimSpace(c.Query("token")),
-			Owner:       cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
+			Owner:       owner,
 		},
 	)
 	if err != nil {
@@ -169,7 +173,12 @@ func viewSessionControlToken(c *gin.Context, viewSession string) cmdpalette.Sess
 // bridgedViewOwner returns the remote device owner of a request from a controller bridge. A hosted
 // browser registers its own client on this daemon, so it keeps the client attachment proof.
 func bridgedViewOwner(c *gin.Context) (cmdpalette.ViewSessionOwner, bool) {
-	principal, remote := remotehost.PrincipalFromContext(c.Request.Context())
+	return remoteDeviceViewOwner(remotehost.PrincipalFromContext(c.Request.Context()))
+}
+
+// remoteDeviceViewOwner maps an authenticated remote principal to its panel view owner. Only a
+// controller device qualifies: a local caller has no principal and a hosted browser has a client.
+func remoteDeviceViewOwner(principal remotehost.Principal, remote bool) (cmdpalette.ViewSessionOwner, bool) {
 	if !remote || principal.Browser || strings.TrimSpace(string(principal.DeviceID)) == "" {
 		return cmdpalette.ViewSessionOwner{}, false
 	}

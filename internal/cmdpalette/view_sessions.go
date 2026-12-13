@@ -102,7 +102,7 @@ func (s *Service) subscribeSessionFrames(
 		s.viewSessionMu.Unlock()
 		return ViewFrame{}, nil, nil, nil, err
 	}
-	if !session.isTranscript() && (token.StreamToken == "" || token.StreamToken != session.streamToken) {
+	if invalidStreamProof(session, token) {
 		s.viewSessionMu.Unlock()
 		return ViewFrame{}, nil, nil, nil, ErrViewSessionForbidden
 	}
@@ -184,7 +184,8 @@ func (s *Service) CloseClientSessions(
 	}
 	s.viewSessionMu.Lock()
 	closed := s.detachViewSessionsLocked(func(session *viewSession) bool {
-		return !session.isTranscript() && (profileLens.IsAggregate() || session.profileLens.ID == profileLens.ID) &&
+		return !session.isTranscript() && session.owner.Kind != ViewOwnerRemoteDevice &&
+			(profileLens.IsAggregate() || session.profileLens.ID == profileLens.ID) &&
 			session.workspace == workspace && session.client == client
 	}, "client_disconnected")
 	s.viewSessionMu.Unlock()
@@ -294,6 +295,18 @@ func (s *Service) authorizeViewSession(
 		return nil, ErrViewSessionGone
 	}
 	return session, nil
+}
+
+// invalidStreamProof reports a stream token that does not match the view. A remote device view also
+// requires the device that opened it, so a leaked stream URL does not reach it from another caller.
+func invalidStreamProof(session *viewSession, token *SessionToken) bool {
+	if session.isTranscript() {
+		return false
+	}
+	if token.StreamToken == "" || token.StreamToken != session.streamToken {
+		return true
+	}
+	return session.owner.Kind == ViewOwnerRemoteDevice && token.Owner != session.owner
 }
 
 // authorizeRemoteDeviceView admits only the remote device that opened the view. A remote device

@@ -1,6 +1,7 @@
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type RefObject } from "react";
 
+import { clientID } from "@/lib/api-client";
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { createStreamEventSource, type StreamEventSource } from "@/lib/ticketed-event-source";
 
@@ -127,7 +128,9 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   const attachmentToken = attachment.current?.token ?? "";
   const { workspaceId, sessionId, profile, computerId } = scope;
   const remote = isRemoteComputerId(computerId);
-  const hostId = useId();
+  const mountId = useId();
+  // Every page of one controller shares its remote device, so a remote host also names its page.
+  const hostId = remote ? `${clientID}:${mountId}` : mountId;
   const [store] = useState(createPanelSessionStore);
   const state = useSelector(store, snapshot => snapshot.context);
   const [session, setSession] = useState<ViewSessionIdentity | null>(null);
@@ -137,15 +140,18 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   const recoveryRequested = useRef(false);
   const eventRecoveryToken = useRef("");
   const recoverEvent = (error: unknown, identity: ViewSessionIdentity, proof: string) => {
+    // A local host recovers once per rejected token. A remote view has no token, so it recovers
+    // once per view session.
+    const refusal = remote ? identity.viewSession : proof;
     if (
       sessionRef.current !== identity ||
       !(error instanceof SessionPanelApiError) ||
       error.status !== 403 ||
       error.code !== "session_forbidden" ||
-      eventRecoveryToken.current === proof
+      eventRecoveryToken.current === refusal
     )
       return;
-    eventRecoveryToken.current = proof;
+    eventRecoveryToken.current = refusal;
     recover?.(proof);
     store.trigger.streamLost();
   };
