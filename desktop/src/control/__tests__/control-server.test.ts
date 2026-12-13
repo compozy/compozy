@@ -72,7 +72,7 @@ async function windowsPermissions(path: string, pipe = false) {
     {
       encoding: "utf8",
       env: { ...process.env, COMPOZY_PRIVATE_DIRECTORY: path },
-      timeout: 10_000,
+      timeout: 60_000,
       windowsHide: true,
     }
   );
@@ -86,7 +86,8 @@ async function windowsPermissions(path: string, pipe = false) {
 }
 
 // Invariant: the control channel accepts only the current owner token and keeps files, messages, and methods bounded.
-describe("control server", () => {
+// Windows tests start PowerShell; its cold start can use most of the default test budget.
+describe("control server", { timeout: 120_000 }, () => {
   it("Should rotate an owner-only token and authenticate a supported method", async () => {
     const home = await mkdtemp(join(tmpdir(), "compozy-control-"));
     const socketPath = join(home, "app.sock");

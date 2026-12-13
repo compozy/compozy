@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
+// A cold Windows PowerShell start loads .NET and is scanned by antivirus; it can exceed 10 s.
+const securityScriptTimeoutMs = 60_000;
 const protectedDirectories = new Map<string, { identity: string; pending: Promise<void> }>();
 
 /** chmod cannot protect tokens on Windows; new children must inherit a private DACL. */
@@ -72,7 +74,7 @@ async function executeSecurityScript(
     {
       env: { ...process.env, ...environment },
       windowsHide: true,
-      timeout: 10_000,
+      timeout: securityScriptTimeoutMs,
       maxBuffer: 64 * 1024,
     }
   );
