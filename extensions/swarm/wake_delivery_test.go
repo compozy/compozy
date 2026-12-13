@@ -1009,12 +1009,18 @@ func testHopLimitNoticeDeduplication(t *testing.T) {
 func testLegacyHopLimitEpisodeFolding(t *testing.T) {
 	t.Parallel()
 	c, id, host := messageFixture(t, "api", "docs", "ui")
-	refuseAPI := true
+	refuseAPI, interruptAPI := true, false
 	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-api" && interruptAPI {
+			return contracts.SessionPromptResult{}, errInterrupted
+		}
 		if p.SessionID == "sess-lead" || (p.SessionID == "sess-api" && !refuseAPI) {
 			return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
 		}
 		return contracts.SessionPromptResult{}, hostFailure(wakeRefusalHopLimit, "")
+	}
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return contracts.SessionPromptStatusResult{State: promptStateCanceled, TurnID: "turn-canceled"}, nil
 	}
 	at := time.Unix(500, 0)
 	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
@@ -1022,10 +1028,17 @@ func testLegacyHopLimitEpisodeFolding(t *testing.T) {
 	}, at); err != nil {
 		t.Fatal(err)
 	}
-	// A consumed queued row without a turn_id must not count as confirmed legacy recovery.
+	// Neither a consumed queued row without a turn_id nor a canceled turn with a turn_id confirms recovery.
 	applySQL(t, c.db, `INSERT INTO outbox (
 		swarm_id, target_name, first_unread_seq, reason, origin, state, disposition, idempotency_key
 	) VALUES (?, 'api', 1, 'mention', 'invocation', 'consumed', 'queued', 'legacy-canceled-queued')`, id)
+	interruptAPI = true
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api canceled-with-turn", requestID: "legacy-canceled-turn",
+	}, at.Add(5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	interruptAPI = false
 	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
 		kind: kindNote, body: "@docs legacy-ep1-suppressed", requestID: "legacy-ep1-suppressed",
 	}, at.Add(10*time.Second)); err != nil {
@@ -1189,10 +1202,6 @@ func testOlderWakeDoesNotClearNewerHopEpisode(t *testing.T) {
 	oldWakeID := number(t, c.db, "SELECT id FROM outbox WHERE swarm_id = ? AND target_name = 'api'", id)
 	applySQL(t, c.db, "UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND name = 'api'", id)
 	applySQL(t, c.db, "UPDATE outbox SET state = 'consumed' WHERE id = ?", oldWakeID)
-	olderWake, err := loadWake(t.Context(), c.db, int64(oldWakeID))
-	if err != nil {
-		t.Fatal(err)
-	}
 	apiErr = hostFailure(wakeRefusalHopLimit, "")
 	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
 		kind: kindNote, body: "@api ep1", requestID: "newer-ep1",
@@ -1200,6 +1209,11 @@ func testOlderWakeDoesNotClearNewerHopEpisode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, c.db, "UPDATE members SET operator_stopped = 1 WHERE swarm_id = ? AND name = 'api'", id)
+	olderWake, err := loadWake(t.Context(), c.db, int64(oldWakeID))
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := recordUnqueuedWake(t.Context(), c.db, olderWake, contracts.SessionPromptStatusResult{
@@ -1211,6 +1225,10 @@ func testOlderWakeDoesNotClearNewerHopEpisode(t *testing.T) {
 		"SELECT COUNT(*) FROM provider_notice_events WHERE swarm_id = ? AND event_key = ?",
 		id, hopLimitActiveKey); active != 1 {
 		t.Fatalf("older wake completion cleared newer hop-limit episode: active=%d", active)
+	}
+	if stopped := number(t, c.db,
+		"SELECT operator_stopped FROM members WHERE swarm_id = ? AND name = 'api'", id); stopped != 1 {
+		t.Fatalf("older wake completion cleared newer human-stop latch: operator_stopped=%d", stopped)
 	}
 	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
 		kind: kindNote, body: "@api still-blocked", requestID: "newer-ep1-suppressed",

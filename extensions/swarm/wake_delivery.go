@@ -196,6 +196,9 @@ func terminalStatusSettlement(w wake, status contracts.SessionPromptStatusResult
 	result := admissionSettlement(status)
 	result.state = wakeConsumed
 	result.hopRecovered = status.State == promptStateCompleted
+	if !result.hopRecovered {
+		result.reason = string(status.State)
+	}
 	if status.State == promptStateCompleted || status.State == promptStateFailed ||
 		status.State == promptStateCanceled && w.lastError == readCancelPending {
 		result.replayAfter = w.firstUnread

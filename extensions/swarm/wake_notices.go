@@ -351,7 +351,7 @@ func loadLegacyHopTimeline(ctx context.Context, tx *sql.Tx, id string, minID int
 		AND (
 			(notice_batched = 0 AND state = 'refused' AND last_error = ?)
 			OR state = 'admitted'
-			OR (state = 'consumed' AND COALESCE(turn_id, '') <> '')
+			OR (state = 'consumed' AND COALESCE(turn_id, '') <> '' AND COALESCE(last_error, '') = '')
 		)
 		ORDER BY id`, id, minID, wakeRefusalHopLimit)
 	if err != nil {
@@ -412,6 +412,9 @@ func applyFoldedHopLimitState(
 }
 
 func clearHopLimitNoticeOnRecovery(ctx context.Context, tx *sql.Tx, w wake) error {
+	if err := foldUnbatchedHopLimitWakes(ctx, tx, w.swarmID); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx,
 		`DELETE FROM provider_notice_events
 		WHERE swarm_id = ? AND event_key = ?

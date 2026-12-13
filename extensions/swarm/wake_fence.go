@@ -104,6 +104,9 @@ func recordUnqueuedWake(
 		result.state = wakeConsumed
 		result.queueID = ""
 		result.hopRecovered = current.State == promptStateCompleted
+		if !result.hopRecovered {
+			result.reason = string(current.State)
+		}
 		if _, err := settleWake(ctx, db, w, result); err != nil {
 			return err
 		}
