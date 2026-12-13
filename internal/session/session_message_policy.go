@@ -99,7 +99,7 @@ func (m *Manager) SessionMessageOrigin(
 		m.logger.WarnContext(ctx, "session.message.rejected", "reason", "hop_limit", "sender_session_id", sender)
 		return nil, ErrSessionMessageHopLimit
 	}
-	if err := m.checkSessionMessageBudget(ctx, sender, target, targetInfo); err != nil {
+	if err := m.checkSessionMessageBudgetForTarget(ctx, sender, target, targetInfo); err != nil {
 		return nil, err
 	}
 	origin := acp.PromptOriginMeta{
@@ -221,7 +221,13 @@ func coordinatedSubordinate(namespace string, coordinator, member *Info) bool {
 }
 
 // checkSessionMessageBudget refuses a send once the sender spent its budget for this target.
-func (m *Manager) checkSessionMessageBudget(ctx context.Context, sender, target string, targetInfo *Info) error {
+func (m *Manager) checkSessionMessageBudget(ctx context.Context, sender, target string) error {
+	return m.checkSessionMessageBudgetForTarget(ctx, sender, target, nil)
+}
+
+func (m *Manager) checkSessionMessageBudgetForTarget(
+	ctx context.Context, sender, target string, targetInfo *Info,
+) error {
 	cfg := m.messagingConfig()
 	ledger, ok := m.promptAdmissionStore.(store.SessionMessageLedger)
 	if !ok || cfg.RateLimitMessages == compozyconfig.SessionMessagingRateLimitDisabled {
