@@ -85,6 +85,7 @@ func (m *Manager) settleSteerCompletion(
 			resolved, err = m.resolveAcceptedSteer(ctx, session.ID, entryID, store.SteerDeliveryPendingInjection)
 			unresolved = err != nil
 			if err == nil && resolved.SupersededBy != "" {
+				session.settlePendingTurnHopResetLocked(resolved.TargetTurnID, resolved.EventID, delivery)
 				session.mu.Unlock()
 				return resolved, false, nil
 			}
@@ -102,9 +103,7 @@ func (m *Manager) settleSteerCompletion(
 		}
 		if err == nil && changed {
 			session.steerDelivery = settledDelivery
-			if delivery == store.SteerDeliveryInterruptFallback {
-				session.revertPendingTurnHopResetLocked(resolved.TargetTurnID, resolved.EventID)
-			}
+			session.settlePendingTurnHopResetLocked(resolved.TargetTurnID, resolved.EventID, delivery)
 		}
 		session.mu.Unlock()
 		if err == nil {

@@ -168,7 +168,7 @@ func (m *Manager) messageOriginBaseHop(
 	}
 	targetInfo, err := m.Status(ctx, targetID)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, fmt.Errorf("session: load target session %s status: %w", targetID, err)
 	}
 	if !coordinatedSubordinate(namespace, senderInfo, targetInfo) {
 		return turn.effectiveHop(), targetInfo, nil
@@ -188,7 +188,7 @@ func (m *Manager) messageOriginBaseHop(
 					hop = max(hop, senderHop)
 					continue
 				}
-				return 0, nil, err
+				return 0, nil, fmt.Errorf("session: load turn sender session %s status: %w", turnSenderID, err)
 			}
 		}
 		if coordinatedSubordinate(namespace, senderInfo, turnSenderInfo) {

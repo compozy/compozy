@@ -158,7 +158,11 @@ func (m *Manager) injectSteeringInput(
 				delivery = store.SteerDeliveryPendingInjection
 			}
 			if delivery != store.SteerDeliveryInterruptFallback && isOperatorPromptMeta(request.meta) {
-				session.resetTurnHop(entry.TargetTurnID, entry.EventID)
+				session.resetTurnHop(
+					entry.TargetTurnID,
+					entry.EventID,
+					delivery == store.SteerDeliveryPendingInjection,
+				)
 			}
 		} else if !errors.Is(steerErr, acp.ErrSteerTurnMismatch) {
 			m.sessionLogger(session).

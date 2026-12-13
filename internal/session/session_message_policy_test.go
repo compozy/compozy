@@ -271,9 +271,7 @@ func TestSessionMessageOriginHop(t *testing.T) {
 				}
 				t.Cleanup(func() {
 					if _, live := f.h.manager.Get(member.ID); live {
-						if err := f.h.manager.Stop(context.Background(), member.ID); err != nil {
-							t.Error(err)
-						}
+						reportSessionStop(t, f.h, member.ID)
 					}
 				})
 				annotate(member, "member", name)

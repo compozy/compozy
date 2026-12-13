@@ -771,83 +771,180 @@ func testWakeNoticeThrottle(t *testing.T) {
 
 func testHopLimitNoticeDeduplication(t *testing.T) {
 	t.Parallel()
-	c, id, host := messageFixture(t, "api", "docs", "other")
-	refuseAPI, refuseDocs := true, true
-	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
-		if (p.SessionID == "sess-api" && refuseAPI) || (p.SessionID == "sess-docs" && refuseDocs) {
-			return contracts.SessionPromptResult{}, hostFailure(wakeRefusalHopLimit, "")
-		}
-		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
-	}
-	at := time.Unix(500, 0)
-	for _, item := range []struct{ req, body string }{
-		{"hop-1", "@api first"},
-		{"hop-2", "@docs second"},
-	} {
-		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-			kind: kindNote, body: item.body, requestID: item.req,
-		}, at); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	leadNotices := func() []contracts.SessionsPromptParams {
-		var notices []contracts.SessionsPromptParams
-		for _, p := range host.prompts {
-			if p.SessionID == "sess-lead" {
-				notices = append(notices, p)
+	countHopNotices := func(prompts []contracts.SessionsPromptParams) int {
+		count := 0
+		for _, p := range prompts {
+			if p.SessionID == "sess-lead" && strings.Contains(p.Message, wakeRefusalHopLimit) {
+				count++
 			}
 		}
-		return notices
+		return count
 	}
-	notices := leadNotices()
-	if len(notices) != 1 || strings.Count(notices[0].Message, wakeRefusalHopLimit) != 1 ||
-		!strings.Contains(notices[0].Message, "operator") {
-		t.Fatalf("first hop-limit notice = %#v, want one actionable notice", notices)
-	}
-	// Further hop-limit refusals across later minutes and unrelated successes must not spam the lead.
-	for i, item := range []struct {
-		req, body string
-		offset    time.Duration
-	}{
-		{"hop-3", "@api third", 2 * time.Minute},
-		{"other-ok", "@other unaffected", 2*time.Minute + 10*time.Second},
-		{"hop-4", "@docs fourth", 3 * time.Minute},
-	} {
+	t.Run("Should suppress repeated notices and re-arm across intervening refusals", func(t *testing.T) {
+		t.Parallel()
+		c, id, host := messageFixture(t, "api", "docs", "other")
+		apiError, refuseDocs := wakeRefusalHopLimit, true
+		host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+			if p.SessionID == "sess-api" && apiError != "" {
+				return contracts.SessionPromptResult{}, hostFailure(apiError, "")
+			}
+			if p.SessionID == "sess-docs" && refuseDocs {
+				return contracts.SessionPromptResult{}, hostFailure(wakeRefusalHopLimit, "")
+			}
+			return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+		}
+		at := time.Unix(500, 0)
+		for _, item := range []struct{ req, body string }{
+			{"hop-1", "@api first"},
+			{"hop-2", "@docs second"},
+		} {
+			if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+				kind: kindNote, body: item.body, requestID: item.req,
+			}, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		var firstNotice contracts.SessionsPromptParams
+		for _, p := range host.prompts {
+			if p.SessionID == "sess-lead" {
+				firstNotice = p
+			}
+		}
+		if countHopNotices(host.prompts) != 1 || strings.Count(firstNotice.Message, wakeRefusalHopLimit) != 1 ||
+			!strings.Contains(firstNotice.Message, "operator") {
+			t.Fatalf("first hop-limit notice = %#v, want one actionable notice", host.prompts)
+		}
+		// Further hop-limit refusals across later minutes and unrelated successes must not spam the lead.
+		for i, item := range []struct {
+			req, body string
+			offset    time.Duration
+		}{
+			{"hop-3", "@api third", 2 * time.Minute},
+			{"other-ok", "@other unaffected", 2*time.Minute + 10*time.Second},
+			{"hop-4", "@docs fourth", 3 * time.Minute},
+		} {
+			if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+				kind: kindNote, body: item.body, requestID: item.req,
+			}, at.Add(item.offset)); err != nil {
+				t.Fatal(err)
+			}
+			if err := sendWakeNotice(t.Context(), c, id, at.Add(item.offset+time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if got := countHopNotices(host.prompts); got != 1 {
+				t.Fatalf("step %d created repeated hop-limit notices: %d", i, got)
+			}
+		}
+		// An intervening non-hop refusal on a refused target must not prevent recovery from re-arming.
+		apiError = "message_rate_limited"
 		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-			kind: kindNote, body: item.body, requestID: item.req,
-		}, at.Add(item.offset)); err != nil {
+			kind: kindNote, body: "@api rate-limited", requestID: "api-rate",
+		}, at.Add(5*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		if err := sendWakeNotice(t.Context(), c, id, at.Add(item.offset+time.Minute)); err != nil {
+		apiError = ""
+		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+			kind: kindNote, body: "@api recovered", requestID: "api-ok",
+		}, at.Add(6*time.Minute)); err != nil {
 			t.Fatal(err)
 		}
-		if got := leadNotices(); len(got) != 1 {
-			t.Fatalf("step %d created repeated hop-limit notices: %#v", i, got)
+		if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+			t.Fatal(err)
 		}
-	}
-	// Once a previously refused target succeeds, a later independent hop-limit refusal notifies once again.
-	refuseAPI = false
-	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-		kind: kindNote, body: "@api recovered", requestID: "api-ok",
-	}, at.Add(5*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
-		t.Fatal(err)
-	}
-	refuseAPI = true
-	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-		kind: kindNote, body: "@api new-episode", requestID: "hop-5",
-	}, at.Add(6*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if err := sendWakeNotice(t.Context(), c, id, at.Add(7*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if got := leadNotices(); len(got) != 2 {
-		t.Fatalf("post-recovery notices = %#v, want 2 total", got)
-	}
+		apiError = wakeRefusalHopLimit
+		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+			kind: kindNote, body: "@api new-episode", requestID: "hop-5",
+		}, at.Add(7*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if err := sendWakeNotice(t.Context(), c, id, at.Add(8*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if got := countHopNotices(host.prompts); got != 2 {
+			t.Fatalf("post-recovery hop notices = %d, want 2 total", got)
+		}
+	})
+	t.Run("Should preserve recovery before batching and during a failed notice send", func(t *testing.T) {
+		t.Parallel()
+		for _, failFirstNotice := range []bool{false, true} {
+			name := "before batching"
+			if failFirstNotice {
+				name = "during failed notice send"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				c, id, host := messageFixture(t, "api")
+				refuseAPI, failLead := true, false
+				host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+					if p.SessionID == "sess-api" && refuseAPI {
+						return contracts.SessionPromptResult{}, hostFailure(wakeRefusalHopLimit, "")
+					}
+					if p.SessionID == "sess-lead" && failLead {
+						return contracts.SessionPromptResult{}, errInterrupted
+					}
+					return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+				}
+				at := time.Unix(500, 0)
+				if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+					kind: kindNote, body: "@api ep1", requestID: "ep1",
+				}, at); err != nil {
+					t.Fatal(err)
+				}
+				recoverAt := at.Add(30 * time.Second)
+				deliverAt := at.Add(time.Minute)
+				if failFirstNotice {
+					failLead = true
+					if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); !errors.Is(err, errInterrupted) {
+						t.Fatalf("failed notice error = %v, want errInterrupted", err)
+					}
+					failLead = false
+					recoverAt = at.Add(90 * time.Second)
+					deliverAt = at.Add(2 * time.Minute)
+				}
+				refuseAPI = false
+				if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+					kind: kindNote, body: "@api recovered", requestID: "recover",
+				}, recoverAt); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+					t.Fatal(err)
+				}
+				if !failFirstNotice && countHopNotices(host.prompts) != 0 {
+					t.Fatalf("notice batched before recovery: %#v", host.prompts)
+				}
+				if failFirstNotice && number(t, c.db,
+					"SELECT COUNT(*) FROM provider_notice_batches WHERE swarm_id = ? AND sent = 0", id) != 1 {
+					t.Fatal("failed notice batch did not remain unsent across recovery")
+				}
+				if err := sendWakeNotice(t.Context(), c, id, deliverAt); err != nil {
+					t.Fatal(err)
+				}
+				refuseAPI = true
+				if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+					kind: kindNote, body: "@api ep2", requestID: "ep2",
+				}, deliverAt.Add(time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+				if err := sendWakeNotice(t.Context(), c, id, deliverAt.Add(2*time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+				wantSent := 2
+				if failFirstNotice {
+					// One failed send attempt + one successful retry for episode 1 + one send for episode 2.
+					wantSent = 3
+				}
+				if got := countHopNotices(host.prompts); got != wantSent {
+					t.Fatalf("hop notice sends = %d, want %d (prompts=%#v)", got, wantSent, host.prompts)
+				}
+				if batches := number(t, c.db,
+					"SELECT COUNT(*) FROM provider_notice_batches WHERE swarm_id = ? AND sent = 1", id); batches != 2 {
+					t.Fatalf("sent notice batches = %d, want 2", batches)
+				}
+			})
+		}
+	})
 }
