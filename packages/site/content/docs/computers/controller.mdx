@@ -19,6 +19,8 @@ The controller keeps the entry while the computer is offline. It prefers a direc
 
 If the hosted route fails its public TLS handshake and the controller has no working route, `compozy computer status <id> --json` can report `diagnosis.code` as `hosted_route_tls_failed`. Check the hosted route on the target with `compozy remote status --json`.
 
+A forwarded request returns `computer_offline` only when the controller has no open tunnel to the computer. If the tunnel stays open, the request returns `computer_response_timeout` when the computer does not answer in time. Other failures return `computer_request_failed`. A prompt can wait up to 5 minutes 15 seconds while the computer starts the agent.
+
 ## View sessions from linked computers
 
 List shows a section for each computer by default. Kanban shows a band for each computer.
