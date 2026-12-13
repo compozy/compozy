@@ -174,9 +174,20 @@ test("an inbound card stays still as a grouped run starts its next tool", async 
   await expect.poll(bottomGap).toBeLessThanOrEqual(1);
   await ui.chatView.hover();
   await appPage.mouse.wheel(0, -24);
-  await expect.poll(bottomGap).toBeGreaterThan(1);
-  expect(await bottomGap()).toBeLessThan(40);
-  const readingTop = await ui.chatView.evaluate(view => view.scrollTop);
+  // Chromium can deliver a wheel gesture over several frames. Take the
+  // baseline only after the reader has moved and two samples agree.
+  let readingTop = -1;
+  await expect
+    .poll(async () => {
+      const { top, gap } = await ui.chatView.evaluate(view => ({
+        top: view.scrollTop,
+        gap: view.scrollHeight - view.clientHeight - view.scrollTop,
+      }));
+      const settled = top === readingTop && gap > 1 && gap < 40;
+      readingTop = top;
+      return settled;
+    })
+    .toBe(true);
   await promptSession(scene, senderId, "request checks");
 
   const card = ui.chatView.getByRole("article", { name: `Message from ${senderTitle}` });
