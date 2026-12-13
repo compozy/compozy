@@ -10,6 +10,9 @@ import (
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
+// elicitationFieldArray is the JSON Schema type of a multi-select property.
+const elicitationFieldArray = "array"
+
 // elicitationQuestions renders a provider form as operator questions. Primitive
 // string fields and select fields are representable: oneOf selects answer with
 // one choice, items.anyOf selects answer with a set. A field this client cannot
@@ -86,10 +89,10 @@ func renderElicitationProperty(
 	codexForm bool,
 ) (elicitationQuestion, bool) {
 	kind := elicitationStringField(property, "type")
-	if kind != "string" && kind != "array" {
+	if kind != "string" && kind != elicitationFieldArray {
 		return elicitationQuestion{}, false
 	}
-	if kind == "array" && !elicitationHasAnyOf(property) {
+	if kind == elicitationFieldArray && !elicitationHasAnyOf(property) {
 		return elicitationQuestion{}, false
 	}
 	if _, constrained := property["enum"]; constrained && property["oneOf"] == nil {
@@ -331,7 +334,7 @@ func elicitationOptions(
 // a string property keeps the free-text path even when it carries an items.anyOf
 // the provider should not have declared.
 func elicitationOptionEntries(property map[string]any, kind string) ([]any, bool, error) {
-	if kind != "array" {
+	if kind != elicitationFieldArray {
 		raw, exists := property["oneOf"]
 		if !exists {
 			return nil, false, nil
