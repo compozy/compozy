@@ -6,18 +6,22 @@ persona: Dora
 journey: J-22
 expected: Native Claude Code and Gemini CLI providers (built-in overrides and named overlays) route cleanly through Google Vertex AI via `[providers.<id>.vertex]` with ADC or Gemini Express Mode API key, skip `claude auth status` and `claude.ai` usage polling, project isolated Vertex env vars without conflicting direct API keys, report actionable `needs_login` or `missing_credential` diagnostics with zero secret leakage, enrich/discover Vertex models with exact `@YYYYMMDD`/`@default` IDs preserved, and round-trip cleanly through CLI, native config tools, and Settings → Providers.
 entry_points: config.toml [providers.<id>.vertex]; compozy config set providers.<id>.vertex.*; compozy__config_set; compozy provider list|inspect|auth status|models list|models refresh; HTTP/UDS settings & provider routes; web Settings → Providers Vertex AI section
-qa_status: untested
-bug_ids:
-fix_status:
-retest_status:
-fix_commits:
-evidence:
-last_report:
+qa_status: blocked-verify
+bug_ids: BUG-20261213-gemini-vertex-model-start
+fix_status: fixed
+retest_status: pass
+fix_commits: 20478f564
+evidence: reports/2026-12-13-vertex-adc.md
+last_report: reports/2026-12-13-vertex-adc.md
 overlaps: MS-provider-detail-modal; MS-web-settings-providers-redesign; MS-live-model-release-refresh
 ---
 
 Verification charter for issue #2271 (Google Vertex AI backend support on native ACP `claude` and
 `gemini` providers). Run every leg in an isolated `COMPOZY_HOME` with disposable credentials only.
+
+The [live ADC run](../reports/2026-12-13-vertex-adc.md) confirmed both native providers with an
+explicit ADC file reference. The broader scenario still needs a separate Express Mode key and the
+remaining operator checks.
 
 ## Claude Code on Vertex AI (ADC + overlay coexisting with `claude`)
 
@@ -73,7 +77,7 @@ Verification charter for issue #2271 (Google Vertex AI backend support on native
    - missing `project` or `location` under `auth = "adc"`
    - `[providers.<id>.vertex]` on a `pi_acp` provider or non-`claude`/`gemini` family (for example `codex`)
 
-5. Start fresh Gemini ACP sessions for ADC and Express Mode using a clean Gemini home. Send a short prompt with each disposable credential. Repeat with a pre-existing Gemini consumer login. Verify the Gemini CLI loader selects Vertex in both cases and the personal settings file is unchanged. Check that a conflicting system-enforced login prevents startup. Verify two profiles and workspaces receive distinct Gemini homes and disposable catalog homes are removed.
+5. Start fresh Gemini ACP sessions for ADC and Express Mode using a clean Gemini home. Pin a specific advertised model and confirm the selected model in the completed turn. Send a short prompt with each disposable credential. Repeat with a pre-existing Gemini consumer login. Verify the Gemini CLI loader selects Vertex in both cases and the personal settings file is unchanged. Check that a conflicting system-enforced login prevents startup. Verify two profiles and workspaces receive distinct Gemini homes and disposable catalog homes are removed.
 6. Stop a session using project A, change the same provider to project B, and resume or fork. Verify that B does not receive A's ACP session ID. Try a failed catalog refresh in B and verify that A's model availability is absent.
 7. Give a non-default profile its own Vertex credential, with the global binding missing. Compare `provider inspect`, the remote status, discovery and startup in that profile. Confirm all four use the profile binding. Use a failed discovery to check that the bound value stays out of stored errors.
 
