@@ -29,8 +29,13 @@ func TestAutoTitleRoleIntegration(t *testing.T) {
 		t.Parallel()
 
 		const titleAgent = "auto-title-agent"
+		driver := acpmock.RequireDriver(t)
 		command := acpmock.BuildCommand(
-			acpmock.RequireDriver(t), mockFixturePath(t, "auto_title_fixture.json"), titleAgent, "", acpmock.ProviderClaude,
+			driver,
+			mockFixturePath(t, "auto_title_fixture.json"),
+			titleAgent,
+			"",
+			acpmock.ProviderClaude,
 		)
 		harness := startAutoTitleRoleHarness(t, func(cfg *compozyconfig.Config) {
 			cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
