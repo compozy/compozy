@@ -38,6 +38,11 @@ export interface SessionListBranchToggleProps {
   /** The branch region the toggle shows and folds. */
   branchId: string;
   testIdPrefix: string;
+  /** List rows place each control beside the metadata it describes. */
+  render?: (controls: {
+    activity?: React.ReactNode;
+    trailing?: React.ReactNode;
+  }) => React.ReactNode;
 }
 
 interface Indicator {
@@ -139,7 +144,7 @@ const INDICATOR =
   "inline-flex h-5 min-w-0 items-center gap-1 rounded-sm px-1 text-eyebrow text-fg-2 tabular-nums outline-none transition-colors duration-fast ease-out hover:bg-fg/10 hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none aria-expanded:bg-fg/10";
 
 /** Keep both buttons on the same branch state, even when they occupy different lines. */
-export function sessionListBranchControls(props: SessionListBranchToggleProps) {
+function sessionListBranchControls(props: SessionListBranchToggleProps) {
   const { session, segment, branchId, testIdPrefix, onChange } = props;
   const child = childIndicator(props);
   const subagent = subagentIndicator(session, props.subagentCounts);
@@ -198,9 +203,11 @@ export function sessionListBranchControls(props: SessionListBranchToggleProps) {
   };
 }
 
-/** Compact surfaces that provide a single trailing slot. */
+/** Compact surfaces keep both controls in one slot. */
 export function SessionListBranchToggle(props: SessionListBranchToggleProps) {
-  const { activity, trailing } = sessionListBranchControls(props);
+  const controls = sessionListBranchControls(props);
+  if (props.render) return props.render(controls);
+  const { activity, trailing } = controls;
   return (
     <>
       {activity}
@@ -244,28 +251,30 @@ function IndicatorBody({ indicator }: { indicator: Indicator }) {
           {indicator.text}
         </span>
         <span
-          className="flex min-w-0 items-center gap-1 overflow-hidden @[313px]/row:hidden"
+          className="flex h-4 min-w-0 flex-wrap items-center justify-end gap-1 overflow-hidden @max-[224px]/row:*:gap-0.5 @[313px]/row:hidden"
           aria-hidden="true"
         >
-          <Icon as={indicator.icon} className="text-subtle" />
-          {counts.total}
+          <span className="inline-flex shrink-0 items-center gap-1">
+            <Icon as={indicator.icon} className="text-subtle" />
+            {counts.total}
+          </span>
           {counts.needsYou > 0 ? (
-            <>
+            <span className="inline-flex shrink-0 items-center gap-1">
               <StateGlyph state="attention" size="sm" />
               {counts.needsYou}
-            </>
+            </span>
           ) : null}
           {counts.working > 0 ? (
-            <>
+            <span className="inline-flex shrink-0 items-center gap-1">
               <StateGlyph state="running" size="sm" />
               {counts.working}
-            </>
+            </span>
           ) : null}
           {counts.idle ? (
-            <>
+            <span className="inline-flex shrink-0 items-center gap-1">
               <StateGlyph state="idle" size="sm" />
               {counts.idle}
-            </>
+            </span>
           ) : null}
         </span>
         {indicator.glyph === "failed" ? <StateGlyph size="sm" state="failed" /> : null}

@@ -115,6 +115,44 @@ export function SessionRowTarget({
 }
 
 /** A row has no location line when its enclosing group already supplies all the context. */
+function SessionRowLocationDetails({
+  sessionId,
+  location,
+  computer,
+  activity,
+  attention,
+}: {
+  sessionId: string;
+  location?: SessionRowLocation;
+  computer?: SessionRowComputerInfo;
+  activity?: ReactNode;
+  attention: ReactNode;
+}) {
+  if (!location && !computer && !activity) return null;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      {location ? (
+        <SessionRowLocationLine
+          location={location}
+          sessionId={sessionId}
+          compact={Boolean(activity || attention)}
+        />
+      ) : null}
+      {computer ? (
+        <ComputerMetaLabel
+          className="max-w-1/2 overflow-hidden text-eyebrow"
+          iconKind={computer.iconKind}
+          name={computer.name}
+          offline={computer.offline}
+          platform={computer.platform}
+        />
+      ) : null}
+      {attention}
+      {activity ? <SessionRowTrailing>{activity}</SessionRowTrailing> : null}
+    </span>
+  );
+}
+
 export function SessionRowMetaLine({
   session,
   model,
@@ -146,24 +184,17 @@ export function SessionRowMetaLine({
       role={both ? "group" : undefined}
       aria-label={both ? "Child sessions and subagents" : undefined}
     >
-      {location || computer || activity ? (
-        <span className="flex min-w-0 items-center gap-2">
-          {location ? <SessionRowLocationLine location={location} sessionId={session.id} /> : null}
-          {computer ? (
-            <ComputerMetaLabel
-              className="max-w-1/2 overflow-hidden text-eyebrow"
-              iconKind={computer.iconKind}
-              name={computer.name}
-              offline={computer.offline}
-              platform={computer.platform}
-            />
-          ) : null}
-          {showAttention ? (
+      <SessionRowLocationDetails
+        sessionId={session.id}
+        location={location}
+        computer={computer}
+        activity={activity}
+        attention={
+          showAttention ? (
             <SessionListRowWho model="" session={session} meta={{ shown: meta.shown, notes: [] }} />
-          ) : null}
-          {activity ? <SessionRowTrailing>{activity}</SessionRowTrailing> : null}
-        </span>
-      ) : null}
+          ) : null
+        }
+      />
       <span className="flex min-w-0 items-center gap-2">
         <span className={SESSION_ROW_WHO_FRAME}>
           {owner ? (

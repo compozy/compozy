@@ -1,5 +1,5 @@
 import { Folder } from "@compozy/ui/icons";
-import { Icon } from "@compozy/ui";
+import { Icon, cn } from "@compozy/ui";
 
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 
@@ -23,7 +23,9 @@ const SEPARATOR = "px-1 text-faint";
 export function SessionRowLocationLine({
   location,
   sessionId,
+  compact,
 }: {
+  compact: boolean;
   location: SessionRowLocation;
   sessionId: string;
 }) {
@@ -36,7 +38,10 @@ export function SessionRowLocationLine({
     >
       <Icon as={Folder} className="shrink-0" />
       <span
-        className="flex min-w-0 flex-auto overflow-hidden"
+        className={cn(
+          "flex min-w-0 flex-auto overflow-hidden",
+          compact && "@max-[224px]/row:hidden"
+        )}
         data-slot="session-row-location-path"
       >
         {workspaceFolder ? (

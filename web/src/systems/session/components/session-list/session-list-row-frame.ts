@@ -13,7 +13,7 @@ export const SESSION_ROW_META_FRAME =
   "col-span-2 col-start-2 flex min-w-0 flex-col gap-1 text-eyebrow whitespace-nowrap text-subtle";
 
 export const SESSION_ROW_LOCATION_FRAME =
-  "me-auto flex min-w-3.5 items-center gap-1.5 overflow-hidden";
+  "me-auto flex min-w-3.5 shrink-[1000] items-center gap-1.5 overflow-hidden";
 
 export const SESSION_ROW_LATER_FRAME = "col-span-2 col-start-2";
 

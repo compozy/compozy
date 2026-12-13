@@ -23,7 +23,7 @@ const meta: Meta<typeof SessionSidebar> = {
     docs: {
       description: {
         component:
-          "Issue #919: a session row's branch — one indicator per kind of descendant (child sessions, subagents) and one chevron; with both kinds, independent controls share one expandable list.",
+          "Issue #919: a session row's branch — child sessions and subagents have separate controls that share one expandable list.",
       },
     },
   },

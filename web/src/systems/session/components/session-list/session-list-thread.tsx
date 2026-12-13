@@ -31,7 +31,7 @@ import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
 import type { SessionDescendantsEscalation } from "../../types";
 import { SessionListBranch } from "./session-list-branch";
 import { SessionListChildBranch } from "./session-list-child-branch";
-import { sessionListBranchControls, SessionListGroupSummary } from "./session-list-branch-toggle";
+import { SessionListBranchToggle, SessionListGroupSummary } from "./session-list-branch-toggle";
 import { SessionListRow, type SessionListRowProps } from "./session-list-row";
 import { SessionListSubagentBranch } from "./session-list-subagent-branch";
 import type { SessionSubagentFolds, SessionThreadFoldSet } from "../../lib/session-sidebar-scope";
@@ -435,25 +435,20 @@ function SessionListBranchRow({
 
   return (
     <>
-      {row(
-        sessionListBranchControls({
-          session,
-          childCount: childSessions.length,
-          childSignal:
-            segment !== "children" && childSessions.length > 0
-              ? childSessionSignalState(childSessions)
-              : null,
-          childSummary: summary || nested ? null : childSessionSummary(childSessions),
-          subagentCounts,
-          summary,
-          nested: nested && childSessions.length > 0,
-          segment,
-          onChange: next => onThreadBranchChange(rowKey, next),
-          branchId,
-          testIdPrefix,
-        }),
-        summary
-      )}
+      <SessionListBranchToggle
+        session={session}
+        childCount={childSessions.length}
+        childSignal={segment !== "children" ? childSessionSignalState(childSessions) : null}
+        childSummary={summary || nested ? null : childSessionSummary(childSessions)}
+        subagentCounts={subagentCounts}
+        summary={summary}
+        nested={nested && childSessions.length > 0}
+        segment={segment}
+        onChange={next => onThreadBranchChange(rowKey, next)}
+        branchId={branchId}
+        testIdPrefix={testIdPrefix}
+        render={controls => row(controls, summary)}
+      />
       <div id={branchId}>
         <SessionListBranch segment={segment} render={list} />
       </div>
