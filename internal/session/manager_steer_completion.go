@@ -102,6 +102,9 @@ func (m *Manager) settleSteerCompletion(
 		}
 		if err == nil && changed {
 			session.steerDelivery = settledDelivery
+			if delivery == store.SteerDeliveryInterruptFallback {
+				session.revertPendingTurnHopResetLocked(resolved.TargetTurnID, resolved.EventID)
+			}
 		}
 		session.mu.Unlock()
 		if err == nil {

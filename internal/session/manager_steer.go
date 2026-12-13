@@ -136,7 +136,7 @@ func (m *Manager) injectSteeringInput(
 				"entry_id", entry.ID, "error", err)
 			return store.SteerDeliveryInterruptFallback, nil, nil
 		}
-		session.raiseTurnHop(entry.TargetTurnID, promptMetaHop(request.meta))
+		session.raiseTurnHopMeta(entry.TargetTurnID, request.meta)
 		text := entry.Text
 		if providerText != "" {
 			text = providerText
@@ -156,6 +156,9 @@ func (m *Manager) injectSteeringInput(
 				delivery = store.SteerDeliveryInjected
 			case acp.SteerAttemptPendingInjection:
 				delivery = store.SteerDeliveryPendingInjection
+			}
+			if delivery != store.SteerDeliveryInterruptFallback && isOperatorPromptMeta(request.meta) {
+				session.resetTurnHop(entry.TargetTurnID, entry.EventID)
 			}
 		} else if !errors.Is(steerErr, acp.ErrSteerTurnMismatch) {
 			m.sessionLogger(session).

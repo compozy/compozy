@@ -239,6 +239,108 @@ func TestSessionMessageOriginHop(t *testing.T) {
 			t.Fatalf("malformed in_reply_to error = %v", err)
 		}
 	})
+	t.Run(
+		"Should keep coordinated group delivery across many rounds while bounding peer and external loops",
+		func(t *testing.T) {
+			t.Parallel()
+			f := newSessionMessageFixture(t, WithSessionMessagingConfig(compozyconfig.SessionMessagingConfig{
+				RateLimitMessages: compozyconfig.SessionMessagingRateLimitDisabled,
+			}))
+			annotate := func(sess *Session, kind, name string) {
+				t.Helper()
+				if err := f.db.CompareAndSetSessionAnnotation(t.Context(), store.SessionAnnotationUpdate{
+					SessionID:   sess.ID,
+					WorkspaceID: f.h.workspaceID,
+					ProfileID:   store.DefaultProfileID,
+					Namespace:   "swarm",
+					Annotation: &store.SessionAnnotation{
+						Namespace: "swarm", Key: "sw_rounds", Kind: kind, Name: name,
+					},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			createMember := func(parent *Session, name string) *Session {
+				t.Helper()
+				member, err := f.h.manager.Create(t.Context(), new(CreateOpts{
+					AgentName: "coder", Name: name, Workspace: f.h.workspaceID,
+					Lineage: &store.SessionLineage{ParentSessionID: parent.ID, Kind: store.LineageKindProvenance},
+				}))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if _, live := f.h.manager.Get(member.ID); live {
+						if err := f.h.manager.Stop(context.Background(), member.ID); err != nil {
+							t.Error(err)
+						}
+					}
+				})
+				annotate(member, "member", name)
+				return member
+			}
+			annotate(f.sender, "lead", "lead")
+			api := createMember(f.sender, "api")
+			ui := createMember(f.sender, "ui")
+			verifier := createMember(f.sender, "verifier")
+			members := []*Session{api, ui, verifier}
+
+			var inbound *acp.PromptOriginMeta
+			for round := range 20 {
+				target := members[round%len(members)]
+				var origin *acp.PromptOriginMeta
+				f.runTurn(t, fmt.Sprintf("swarm-round-%d", round), acp.PromptMeta{Origin: inbound}, func() {
+					var err error
+					origin, err = f.h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+						SenderSessionID: f.sender.ID, AgentName: "coder", TargetSessionID: target.ID,
+						CoordinatedNamespace: "swarm",
+					})
+					if err != nil {
+						t.Fatalf("round %d lead -> %s error = %v", round, target.Name, err)
+					}
+				})
+				if origin.Hop != 1 {
+					t.Fatalf("round %d lead -> %s hop = %d, want 1", round, target.Name, origin.Hop)
+				}
+				// Simulate a member -> verifier -> lead report arriving at hop 3 on the next round.
+				inbound = f.origin(members[(round+1)%len(members)], 3)
+			}
+
+			// Runaway member-to-member forwarding without the lead still stops at hop 9.
+			_, cancelMember := context.WithCancel(t.Context())
+			defer cancelMember()
+			if _, err := api.beginExclusivePromptSetupForRequest(
+				promptRequest{
+					turnID:     "member-hop8",
+					turnSource: TurnSourceUser,
+					meta:       acp.PromptMeta{Origin: f.origin(verifier, acp.MaxSessionMessageHops)},
+				},
+				cancelMember,
+			); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				api.finishPromptSetup()
+				clearPromptState(api, "member-hop8")
+			}()
+			if _, err := f.h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+				SenderSessionID: api.ID, AgentName: "coder", TargetSessionID: ui.ID,
+				CoordinatedNamespace: "swarm",
+			}); !errors.Is(err, ErrSessionMessageHopLimit) {
+				t.Fatalf("member-to-member hop 9 error = %v, want ErrSessionMessageHopLimit", err)
+			}
+
+			// An external hop-8 chain entering the lead cannot reset through a swarm wake.
+			f.runTurn(t, "external-hop8", acp.PromptMeta{Origin: f.origin(f.peer, acp.MaxSessionMessageHops)}, func() {
+				if _, err := f.h.manager.SessionMessageOrigin(t.Context(), MessageOriginRequest{
+					SenderSessionID: f.sender.ID, AgentName: "coder", TargetSessionID: api.ID,
+					CoordinatedNamespace: "swarm",
+				}); !errors.Is(err, ErrSessionMessageHopLimit) {
+					t.Fatalf("external hop 8 -> lead -> member error = %v, want ErrSessionMessageHopLimit", err)
+				}
+			})
+		},
+	)
 }
 
 // Invariant: each sender→target pair has a durable admission budget per window; an exhausted pair refuses

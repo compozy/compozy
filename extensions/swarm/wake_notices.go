@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	wakeNoticeInterval = time.Minute
-	maxWakeNoticeItems = 64
+	wakeNoticeInterval  = time.Minute
+	maxWakeNoticeItems  = 64
+	wakeRefusalHopLimit = "message_hop_limit"
+	hopLimitNoticeKey   = "hop_limit"
 )
 
 type wakeNotice struct {
@@ -87,7 +89,10 @@ func scheduleWakeNotice(ctx context.Context, tx *sql.Tx, id string, due int64) e
 		WHERE id = ? AND state = 'open' AND wake_notice_due_ms IS NULL AND (
 			EXISTS (SELECT 1 FROM provider_notice_events WHERE swarm_id = ? AND batched = 0) OR
 			EXISTS (SELECT 1 FROM outbox WHERE swarm_id = ? AND notice_batched = 0
-				AND reason IN ('mention','report') AND state IN ('lost','refused')))`, due, id, id, id)
+				AND reason IN ('mention','report') AND state IN ('lost','refused')
+				AND NOT (state = 'refused' AND COALESCE(last_error, '') = ?
+					AND EXISTS (SELECT 1 FROM provider_notice_events WHERE swarm_id = ? AND event_key = ?))))`,
+		due, id, id, id, wakeRefusalHopLimit, id, hopLimitNoticeKey)
 	return err
 }
 
@@ -110,11 +115,14 @@ func reserveWakeNotice(ctx context.Context, tx *sql.Tx, id, lead string, at int6
 }
 
 func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	if err := foldUnbatchedHopLimitWakes(ctx, tx, id); err != nil {
+		return nil, err
+	}
 	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message)
 		SELECT swarm_id, 'wake:' || id, 'Wake to ' || target_name || ': ' || COALESCE(last_error, state)
 		FROM outbox WHERE swarm_id = ? AND notice_batched = 0 AND reason IN ('mention','report')
-		AND state IN ('lost','refused')
-		ORDER BY id LIMIT ?`, id, maxWakeNoticeItems)
+		AND state IN ('lost','refused') AND NOT (state = 'refused' AND COALESCE(last_error, '') = ?)
+		ORDER BY id LIMIT ?`, id, wakeRefusalHopLimit, maxWakeNoticeItems)
 	if err != nil {
 		return nil, err
 	}
@@ -148,5 +156,54 @@ func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]string, er
 func queueProviderNotice(ctx context.Context, tx *sql.Tx, id, key, message string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message)
 		VALUES (?, ?, ?) ON CONFLICT (swarm_id, event_key) DO NOTHING`, id, key, message)
+	return err
+}
+
+func hopLimitNoticeMessage(target string) string {
+	return fmt.Sprintf(
+		"Wake to %s: %s (8-hop chain limit reached). Ask the operator to send a prompt or steer "+
+			"to reset the hop budget, or end the active turn before re-mentioning %s.",
+		target,
+		wakeRefusalHopLimit,
+		target,
+	)
+}
+
+func recordHopLimitNotice(ctx context.Context, tx *sql.Tx, w wake) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE outbox SET notice_batched = 1 WHERE id = ?", w.id); err != nil {
+		return err
+	}
+	return queueProviderNotice(ctx, tx, w.swarmID, hopLimitNoticeKey, hopLimitNoticeMessage(w.target))
+}
+
+func foldUnbatchedHopLimitWakes(ctx context.Context, tx *sql.Tx, id string) error {
+	var target string
+	err := tx.QueryRowContext(ctx, `SELECT target_name FROM outbox
+		WHERE swarm_id = ? AND notice_batched = 0 AND reason IN ('mention','report')
+		AND state = 'refused' AND last_error = ? ORDER BY id LIMIT 1`, id, wakeRefusalHopLimit).Scan(&target)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := queueProviderNotice(ctx, tx, id, hopLimitNoticeKey, hopLimitNoticeMessage(target)); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE outbox SET notice_batched = 1
+		WHERE swarm_id = ? AND notice_batched = 0 AND reason IN ('mention','report')
+		AND state = 'refused' AND last_error = ?`, id, wakeRefusalHopLimit)
+	return err
+}
+
+func clearHopLimitNoticeOnRecovery(ctx context.Context, tx *sql.Tx, w wake) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND event_key = ? AND batched = 1
+		AND NOT EXISTS (SELECT 1 FROM provider_notice_batches WHERE swarm_id = ? AND sent = 0)
+		AND (SELECT state || ':' || COALESCE(last_error, '')
+			FROM outbox
+			WHERE swarm_id = ? AND target_name = ? AND reason IN ('mention', 'report') AND id < ?
+			ORDER BY id DESC LIMIT 1) = ?`,
+		w.swarmID, hopLimitNoticeKey, w.swarmID, w.swarmID, w.target, w.id, wakeRefused+":"+wakeRefusalHopLimit)
 	return err
 }

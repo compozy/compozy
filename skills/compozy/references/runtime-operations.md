@@ -904,7 +904,11 @@ dropped and never interrupts. Promotion applies `input.pre_submit` and only inje
 runtime matches the live turn.
 A hop counts forwarding depth: answering the session that drives your current turn, or sending with
 `in_reply_to`, keeps the hop; a reply wake restores the hop you sent with; forwarding to another
-session adds one, and the ninth hop returns `message_hop_limit`. Each sender→target pair is also
+session adds one, and the ninth hop returns `message_hop_limit`. Operator input (a new prompt or a
+steer into the active turn) resets the turn's hop budget to 0 for messages sent afterwards. Inside
+an extension-owned coordinated group (such as Swarm), downward dispatches from a lead or parent to
+its members exclude hops contributed by those subordinates while still counting external hops and
+enforcing the rate budget. Each sender→target pair is also
 bounded by the rate budget; `message_rate_limited` names the limit, window and retry delay.
 `in_reply_to` never releases the sender's reply watch, so its completion wake still arrives.
 Queue list and session status include `queue: {entries, cap}`: `entries` counts every pending row
