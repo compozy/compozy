@@ -19,6 +19,7 @@ export {
 // Persisted parts are never changed by presentation grouping.
 
 import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
+import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
 import { CLARIFY_EVENT_TYPE } from "@/systems/session/lib/clarify-event";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import {
@@ -111,12 +112,8 @@ export interface DeriveSessionRowsOptions {
   expandedTurnIds?: ReadonlySet<string>;
   expandedChangedFilesIds?: ReadonlySet<string>;
   foldSettledTurns?: boolean;
-  /**
-   * When the daemon recorded each turn's end on an event projected into a later
-   * message (its quiesced receipt, the operator's cancel): the fold's duration
-   * reaches to it instead of stopping at the last call this message holds.
-   */
-  turnEndedAtMs?: ReadonlyMap<string, number>;
+  /** The end time and cause may arrive in a later message than the interrupted call. */
+  turnOutcomes?: SessionTurnOutcomes;
   /** Roster ids reported settled: only their cards fold; unconfirmed ones read as running (UT-W04). */
   settledSubagentIds?: ReadonlySet<string>;
 }
@@ -155,7 +152,7 @@ export function deriveSessionRows(
     cards.components
   );
   return options.foldSettledTurns
-    ? foldSettledTurns(rows, options, turnRecordedTimes(parts, options.turnEndedAtMs))
+    ? foldSettledTurns(rows, options, turnRecordedTimes(parts))
     : rows;
 }
 
@@ -164,8 +161,7 @@ export function deriveSessionRows(
 // turn's span — a fold reads "Worked for" over the turn's own recorded times,
 // never over the rows that happened to survive derivation.
 function turnRecordedTimes(
-  parts: readonly SessionTimelinePart[],
-  turnEndedAtMs: ReadonlyMap<string, number> | undefined
+  parts: readonly SessionTimelinePart[]
 ): ReadonlyMap<string, readonly number[]> {
   const times = new Map<string, number[]>();
   const record = (turnId: string, value: number) => {
@@ -177,9 +173,6 @@ function turnRecordedTimes(
     if (!part.turnId || !part.timestamp) continue;
     const value = Date.parse(part.timestamp);
     if (Number.isFinite(value)) record(part.turnId, value);
-  }
-  if (turnEndedAtMs) {
-    for (const [turnId, endedAt] of turnEndedAtMs) record(turnId, endedAt);
   }
   return times;
 }

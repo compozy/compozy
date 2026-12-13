@@ -59,9 +59,8 @@ function messageTimestampMs(message: { content?: unknown; metadata?: unknown }):
 }
 
 /**
- * A user turn another session sent (S1): the role stays `user` (scroll anchor,
- * status and estimates treat it as one); only the presentation is the
- * left-aligned card.
+ * An incoming session card retains its user role for status and estimates.
+ * Its origin distinguishes it from an operator send for scroll ownership.
  */
 export function SessionAgentMessage({ origin }: { origin: SessionMessageOrigin }) {
   const { message, sender, onOpen, steer, attachments } = useSessionAgentMessage(origin);

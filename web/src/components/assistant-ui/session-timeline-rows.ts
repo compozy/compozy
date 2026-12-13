@@ -12,7 +12,12 @@ import type {
 import type { SessionToolGroupSummary } from "./session-timeline-summary";
 
 /** Why a turn ended the way it did; the fold layer derives it from stop markers and failures. */
-export type SessionTurnFoldCause = "settled" | "stopped" | "steer_fallback" | "failed";
+export type SessionTurnFoldCause =
+  | "settled"
+  | "stopped"
+  | "session_stopped"
+  | "steer_fallback"
+  | "failed";
 
 export type SessionRow =
   | SessionTextRow

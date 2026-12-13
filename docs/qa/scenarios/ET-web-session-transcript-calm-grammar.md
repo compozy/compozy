@@ -16,6 +16,27 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-session-thread-full-bleed
 ---
 
+## Live tools after an incoming message
+
+1. Fill the transcript past the viewport and follow the end. Have a peer session send a
+   message. Let the receiver complete two reads, pause, then start another read in the same run.
+2. Compare the incoming card and the completed group across the pause and the next call.
+   Their top edges should stay still within one CSS pixel. The pause has no running label.
+   Only the latest active tool group keeps room for the next call. Stop the turn and check
+   that the space and running label disappear. If the daemon forcibly closes the session,
+   the unfinished call should show as stopped even when the stop has its own turn ID.
+   Check that a crash reads as a failure and a timeout does not say you stopped the turn.
+   Repeat with a text reply and with a mid-turn steer.
+3. Scroll up to read earlier messages. Have a peer and Swarm send updates while tools run.
+   The viewport should stay put and Jump to latest should remain available. Repeat just inside
+   the 40 px band after an upward gesture. Send an operator prompt to resume following.
+4. Deliver three consecutive messages from the same peer. Each arrival should replace
+   the latest card without an empty interval or a duplicate. Expand the group and check
+   that all three messages are in order.
+5. While reading history, open a native subagent whose invocation is on an older page.
+   As the drawer loads pages, the same message should stay at the same viewport offset.
+   If a page arrives after sending a prompt, the new turn should stay anchored to that prompt.
+
 ## Native approvals in tool groups
 
 1. Run two commands and two file reads in one turn. Interleave native approval receipts with

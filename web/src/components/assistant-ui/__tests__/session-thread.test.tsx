@@ -8,7 +8,7 @@ import {
   sessionPromptRuntimeStoreLogic,
   type SessionPromptRuntimeStore,
 } from "@/systems/session/stores/session-prompt-runtime-store";
-import { StrictMode, useEffect, useLayoutEffect, type ComponentProps } from "react";
+import { Profiler, StrictMode, useEffect, useLayoutEffect, type ComponentProps } from "react";
 import { useAui, type ThreadMessage } from "@assistant-ui/react";
 import { createAtom } from "@xstate/store";
 import type { Virtualizer } from "@tanstack/react-virtual";
@@ -49,7 +49,12 @@ import { MAX_RECORDING_MS } from "@/systems/session/lib/voice-dictation-support"
 import { MICROPHONE_STORAGE_KEY } from "@/systems/session/lib/voice-microphone";
 import { useThinkingGuardElapsed } from "../hooks/use-thinking-guard-elapsed";
 import { useSessionComposerState } from "../hooks/use-session-composer-state";
-import { threadScrollLogic, threadScrollMode } from "../hooks/thread-scroll-store";
+import {
+  anchoredPromptIndex,
+  threadScrollLogic,
+  threadScrollMode,
+} from "../hooks/thread-scroll-store";
+import { useThreadScrollController } from "../hooks/use-thread-scroll-controller";
 import { useThreadScrollResume } from "../hooks/use-thread-scroll-resume";
 
 import { SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
@@ -2679,6 +2684,59 @@ describe("SessionThread transcript states", () => {
     expect(screen.queryByTestId("session-stopped-row")).not.toBeInTheDocument();
   });
 
+  // A pending call and the daemon's session stop can be in separate turns.
+  // The open fold must attribute the stop without blaming the operator for a crash.
+  it.each([
+    ["user_canceled", "You stopped after 7s"],
+    ["owner_released", "Stopped after 7s"],
+    ["timeout", "Stopped after 7s"],
+    ["agent_crashed", "Failed after 7s"],
+    ["error", "Failed after 7s"],
+  ])("Should label a pending call closed by a separate %s event", async (reason, label) => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "turn-read",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-Read",
+            toolCallId: "pending-read",
+            state: "input-available",
+            input: { file_path: "third.md" },
+          },
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "tool_call",
+              turn_id: "turn-read",
+              tool_call_id: "pending-read",
+              timestamp: "2026-12-12T12:00:00Z",
+            },
+          },
+        ],
+      },
+      {
+        id: "turn-stop",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "session_stopped",
+              turn_id: "turn-stop",
+              stop_reason: reason,
+              timestamp: "2026-12-12T12:00:07Z",
+            },
+          },
+        ],
+      },
+    ];
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    expect((await screen.findByTestId("turn-fold-open-label")).textContent).toBe(label);
+    expect(screen.queryByTestId("live-tool")).not.toBeInTheDocument();
+  });
+
   // Invariant (US-009.EC-2): a stop the daemon answered nothing-in-flight reads
   // completed, faintly, and never canceled.
   it("Should read the completion note when the stop arrived after the turn finished", async () => {
@@ -5250,6 +5308,81 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  it("Should ignore a historical operator prompt after a gesture releases the page anchor", () => {
+    const store = threadScrollLogic.createStore();
+    const tail = { id: "tail", role: "assistant" };
+    store.trigger.messagesCommitted({ messages: [tail] });
+    store.trigger.historyPageRequested({ messageId: tail.id, offsetTop: 16, previousCount: 1 });
+    store.trigger.manualNavigationObserved({ awayFromEnd: true, direction: "up" });
+    store.trigger.messagesCommitted({ messages: [{ id: "older", role: "user" }, tail] });
+    expect(threadScrollMode(store.getSnapshot().context)).toBe("free-scrolling");
+    expect(store.getSnapshot().context.showScrollToBottom).toBe(true);
+  });
+
+  it("Should keep the history anchor for prepends and release it for a concurrent send", () => {
+    const store = threadScrollLogic.createStore();
+    const tail = { id: "tail", role: "assistant" };
+    store.trigger.messagesCommitted({ messages: [tail] });
+    store.trigger.manualNavigationObserved({ awayFromEnd: true, direction: "up" });
+    const anchor = { messageId: tail.id, offsetTop: 16, previousCount: 1 };
+    store.trigger.historyPageRequested(anchor);
+
+    const page = [{ id: "older", role: "user" }, tail];
+    store.trigger.messagesCommitted({ messages: page });
+    expect(store.getSnapshot().context.historyAnchor).toEqual(anchor);
+    expect(threadScrollMode(store.getSnapshot().context)).toBe("free-scrolling");
+
+    const sent = [
+      { id: "oldest", role: "user" },
+      ...page,
+      { id: "send", role: "user" },
+      { id: "response", role: "assistant" },
+    ];
+    store.trigger.messagesCommitted({ messages: sent });
+    const state = store.getSnapshot().context;
+    expect(state.historyAnchor).toBeNull();
+    expect(threadScrollMode(state)).toBe("anchoring-new-turn");
+    expect(anchoredPromptIndex(state, sent)).toBe(3);
+
+    const expanded = [{ id: "earlier", role: "assistant" }, ...sent];
+    store.trigger.messagesCommitted({ messages: expanded });
+    expect(anchoredPromptIndex(store.getSnapshot().context, expanded)).toBe(4);
+    const trimmed = sent.slice(2);
+    store.trigger.messagesCommitted({ messages: trimmed });
+    expect(anchoredPromptIndex(store.getSnapshot().context, trimmed)).toBe(1);
+  });
+
+  it.each([
+    { source: "another session", notice: interleavedExchangesTranscript[2]! },
+    { source: "Swarm", notice: swarmAndOperatorTranscript[0]! },
+  ])(
+    "Should keep the reader in history when $source sends a user-role message",
+    async ({ notice }) => {
+      const history = settlingTranscript("reading", 6);
+      const view = renderThreadState({ status: "success", messages: history });
+      const viewport = screen.getByTestId("chat-view");
+      const pill = screen.getByTestId("scroll-to-bottom-pill");
+      primeScrolledAwayViewport(viewport);
+      fireEvent.wheel(viewport, { deltaY: -120 });
+      fireEvent.scroll(viewport);
+      expect(pill).toBeEnabled();
+
+      const incoming = [...history, ...toReadonlyThreadMessages([notice])];
+      view.rerenderWith({ messages: incoming });
+      expect(await screen.findByRole("article")).toHaveTextContent(
+        /I found the setting|Updates for the lead/
+      );
+      expect(pill).toBeEnabled();
+      expect(viewport.scrollTop).toBe(300);
+
+      // A real send still takes ownership even when its text matches the notice.
+      view.rerenderWith({
+        messages: [...incoming, ...toReadonlyThreadMessages([swarmAndOperatorTranscript[3]!])],
+      });
+      await waitFor(() => expect(pill).toBeDisabled());
+    }
+  );
+
   // Invariant: a reader gesture that starts at the end keeps the viewport through
   // small deltas inside the 40px band (slow trackpads, the first key repeat, a
   // scrollbar drag); following re-arms only when the reader comes back down.
@@ -5386,6 +5519,78 @@ describe("SessionThread transcript states", () => {
       requestFrame.mockRestore();
     }
   });
+
+  function renderScrollController(messages: readonly ThreadMessage[]) {
+    const viewport = document.createElement("div");
+    const content = document.createElement("div");
+    viewport.append(content);
+    document.body.append(viewport);
+    onTestFinished(() => viewport.remove());
+    const viewportRef = { current: viewport };
+    const contentRef = { current: content };
+    const hook = renderHook(
+      (rows: readonly ThreadMessage[]) =>
+        useThreadScrollController(viewportRef, contentRef, rows, false),
+      { initialProps: messages }
+    );
+    return { hook, viewport };
+  }
+
+  it("Should keep the visible message in place when a drawer prepends history without a button anchor", () => {
+    const messages = settlingTranscript("reading", 40);
+    const { hook, viewport } = renderScrollController(messages);
+    primeScrolledAwayViewport(viewport);
+    fireEvent.keyDown(viewport, { key: "PageUp" });
+    fireEvent.scroll(viewport);
+    // jsdom does not apply scrollTo writes. Let the real virtualizer position
+    // the viewport while the test supplies the missing browser write.
+    viewport.scrollTo = (optionsOrX?: ScrollToOptions | number, y?: number) => {
+      const top = typeof optionsOrX === "number" ? y : optionsOrX?.top;
+      if (top !== undefined) viewport.scrollTop = top;
+    };
+    const visible = hook.result.current.virtualItems.find(
+      item => item.start <= viewport.scrollTop && item.end > viewport.scrollTop
+    );
+    if (!visible) throw new Error("Expected a visible reading row");
+    const { key, index, start } = visible;
+    const offset = start - viewport.scrollTop;
+    hook.rerender([...settlingTranscript("older", 10), ...messages]);
+    const retained = hook.result.current.virtualItems.find(item => item.key === key);
+    if (!retained) throw new Error("The reading row left the virtual window");
+    expect(retained.index).toBe(index + 10);
+    expect(retained.start - viewport.scrollTop).toBe(offset);
+    expect(threadScrollMode(hook.result.current.store.getSnapshot().context)).toBe(
+      "free-scrolling"
+    );
+  });
+
+  it.each([
+    { readerScrolls: false, expectedTop: 1_600 },
+    { readerScrolls: true, expectedTop: 1_400 },
+  ])(
+    "Should resume a final update after the disclosure hold only while following (reader scrolls: $readerScrolls)",
+    async ({ readerScrolls, expectedTop }) => {
+      const messages = settlingTranscript("disclosure", 2);
+      const { hook, viewport } = renderScrollController(messages);
+      const { store } = hook.result.current;
+      primeViewportAtEnd(viewport);
+      act(() => store.trigger.disclosureToggled({}));
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 2_100 });
+      hook.rerender([...messages, ...settlingTranscript("final", 2).slice(1)]);
+      expect(viewport.scrollTop).toBe(1_500);
+
+      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      await act(frame);
+      expect(viewport.scrollTop).toBe(1_500);
+      if (readerScrolls) {
+        fireEvent.wheel(viewport, { deltaY: -100 });
+        scrollViewportTo(viewport, 1_400);
+      }
+      await act(frame);
+      expect(store.getSnapshot().context.ownership.foldSettleFrames).toBe(0);
+      expect(viewport.scrollTop).toBe(expectedTop);
+    }
+  );
 
   it("Should preserve the anchor row position when expanding a work-group disclosure", async () => {
     const transcript = [
@@ -10914,6 +11119,38 @@ describe("SessionThread session messages", () => {
     } as SessionMessage;
   }
 
+  it("Should keep one incoming card mounted at every commit as the sender adds updates", async () => {
+    const client = clientWithPeers();
+    const updates = [
+      inboundMessage("msg-first", "Plan drafted."),
+      inboundMessage("msg-second", "Tests written."),
+      inboundMessage("msg-third", "PR opened."),
+    ];
+    // A final DOM assertion misses a commit with just the toggle before the
+    // readonly runtime publishes the next card.
+    const counts: number[] = [];
+    const recordCards = () => {
+      counts.push(screen.queryAllByTestId("session-message-card").length);
+    };
+    const thread = (count: number) => (
+      <Profiler id="inbound" onRender={recordCards}>
+        {threadStateElement(client, {
+          status: "success",
+          messages: toReadonlyThreadMessages(updates.slice(0, count)),
+        })}
+      </Profiler>
+    );
+    const view = render(thread(1));
+    expect(await screen.findByText("Plan drafted.")).toBeVisible();
+    counts.length = 0;
+    view.rerender(thread(2));
+    expect(await screen.findByText("Tests written.")).toBeVisible();
+    view.rerender(thread(3));
+    expect(await screen.findByText("PR opened.")).toBeVisible();
+    expect(counts.length).toBeGreaterThan(0);
+    expect(new Set(counts)).toEqual(new Set([1]));
+  });
+
   it("Should fold consecutive messages from one sender behind their latest card (#760)", async () => {
     const user = userEvent.setup();
     renderThreadState(
@@ -11806,9 +12043,15 @@ describe("useThreadScrollResume", () => {
     viewport.scrollTop = 600;
     fireEvent.scroll(viewport);
 
+    const messages = [
+      { id: "u1", role: "user" },
+      { id: "a1", role: "assistant" },
+      { id: "u2", role: "user" },
+      { id: "a2", role: "assistant" },
+    ];
     hideAndShow(() => {
-      store.trigger.messagesCommitted({ count: 2, lastUserId: "u1", lastUserIndex: 0 });
-      store.trigger.messagesCommitted({ count: 4, lastUserId: "u2", lastUserIndex: 2 });
+      store.trigger.messagesCommitted({ messages: messages.slice(0, 2) });
+      store.trigger.messagesCommitted({ messages });
       expect(threadScrollMode(store.getSnapshot().context)).toBe("anchoring-new-turn");
       placeTurn.current.mockImplementation(target => {
         target.scrollTop = 1_000;
