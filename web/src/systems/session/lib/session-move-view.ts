@@ -23,6 +23,12 @@ export interface SessionMovePermissionWarning {
   path?: string;
 }
 
+export type MoveChild = { id: string; title: string } & (
+  | { kind: "side"; parentId: string }
+  | { kind: "subagent"; subagentId: string }
+  | { kind: "session"; unverified: boolean }
+);
+
 /** One linked computer the session can move to, or a visible row that says why it cannot. */
 export interface SessionMoveTargetRow extends SessionMoveComputer {
   computerId: string;

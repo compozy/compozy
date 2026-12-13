@@ -262,7 +262,7 @@ func (s *MoveService) installMovedAttachments(
 		return nil
 	}
 	if s.env.Attachments == nil {
-		return moveError(movePolicyUnsupportedCode)
+		return &MoveError{Code: movePolicyUnsupportedCode, Cause: ErrMoveAttachmentsUnavailable}
 	}
 	names := make(map[string]string, len(copied.Attachments))
 	for _, item := range copied.Attachments {

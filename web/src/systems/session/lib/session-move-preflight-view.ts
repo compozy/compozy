@@ -274,11 +274,18 @@ export function preflightTargetProfile(
   return id === "" ? null : { id, name: profile?.name?.trim() || id };
 }
 
+// inspectTarget puts destination failures on a row. A missing or identical destination
+// can also fail during resolution, before the controller builds that row.
+function profileSourceRefusal(targeted: SessionMovePreflightResponse, targetId: string) {
+  const refusal = targeted.refusal;
+  if (!refusal || targeted.targets.length > 0 || refusal.computer === targetId) return null;
+  if (refusal.code === "move_same_computer" || refusal.code === "computer_not_found") return null;
+  return refusal;
+}
+
 /**
- * The all-computers preflight with one target replaced by its own preflight for a chosen profile
- * (C3). The writers, capture and monitors stay from the session-wide read. A targeted read that
- * answers a refusal with no target (HTTP 200, a source-level refusal) refuses the chosen profile:
- * the row keeps none of the old profile's facts, so the move cannot start with them.
+ * Keep the session-wide facts and replace only the reviewed profile's row (C3).
+ * A source refusal blocks the whole dialog and must also clear the old profile's facts.
  */
 export function withTargetPreflight(
   response: SessionMovePreflightResponse | undefined,
@@ -287,22 +294,26 @@ export function withTargetPreflight(
 ): SessionMovePreflightResponse | undefined {
   if (!response || !targeted || targetId === null) return response;
   const fresh = targeted.targets.find(target => target.computer_id === targetId);
+  const refusal = response.refusal ?? profileSourceRefusal(targeted, targetId);
+  const targets = response.targets.map(target => {
+    if (target.computer_id !== targetId) return target;
+    if (fresh) return fresh;
+    return {
+      computer_id: target.computer_id,
+      computer_name: target.computer_name,
+      status: target.status,
+      eligible: false,
+      refusal: targeted.refusal ?? {
+        code: "move_preflight_refused",
+        message: `Couldn't check ${target.computer_name || target.computer_id} for this profile.`,
+      },
+    };
+  });
   return {
     ...response,
-    targets: response.targets.map(target => {
-      if (target.computer_id !== targetId) return target;
-      if (fresh) return fresh;
-      return {
-        computer_id: target.computer_id,
-        computer_name: target.computer_name,
-        status: target.status,
-        eligible: false,
-        refusal: targeted.refusal ?? {
-          code: "move_preflight_refused",
-          message: `Couldn't check ${target.computer_name || target.computer_id} for this profile.`,
-        },
-      };
-    }),
+    targets,
+    refusal,
+    eligible: !refusal && targets.some(target => target.eligible),
   };
 }
 

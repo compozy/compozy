@@ -41,6 +41,7 @@ const moveFixtureTemplate = `{
   "agents":[{"name":"ssh-fixture-agent","provider":"acpmock","permissions":"approve-all",
   "tools":["compozy__session_computer_move_propose","compozy__terminal_exec"],
   "turns":[
+    {"name":"side","match":{"raw_user_text_contains":"<compozy_side_chat>"},"steps":[{"kind":"assistant","text":"side chat ready"}]},
     {"name":"echo","match":{"user_text":"echo"},"steps":[{"kind":"assistant","text":"echo from the source"}]},
     {"name":"hold","match":{"user_text":"hold"},"steps":[
       {"kind":"command_exec","command":"sh","args":["-c",{{hold_barrier}}]},

@@ -34,6 +34,7 @@ export function useSessionMoveRequestDock(input: {
     ? (moveId: string) => follow({ moveId, source: session, sourceComputer: computerId })
     : null;
   const dialog = useSessionMoveDialog({
+    preflightEnabled: true,
     source: session,
     sourceComputer: computerId,
     requestId: request.request_id,

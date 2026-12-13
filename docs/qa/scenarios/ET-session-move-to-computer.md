@@ -107,6 +107,10 @@ Walk:
 14. Profile isolation: move to devbox with **Profile on devbox** set to a non-default profile. The
     arrived session belongs to that profile, the devbox's other profiles show no new session, and the
     laptop copy stays in its own profile.
+    Repeat with another destination available. Start a child session after opening the dialog,
+    then select a different profile on devbox. Confirm the child controls appear. Stop the child
+    and retry. The selected profile should remain selected until you confirm the move.
+    If only that profile is unavailable, confirm the other computer remains selectable.
 15. Inherited conversation: fork or continue a laptop session with an attachment, add a message in
     the child, and move the child. On devbox, expand **Earlier conversation**. The inherited turns
     appear before the child's message, the attachment opens offline, and messages added to the
@@ -135,5 +139,41 @@ Walk:
       move**. The missing-project row lists each unavailable extra directory as a warning before
       submit; after the clone registers only the repository root, the move completes with just that
       root in the launch roots.
+
+19. Start from a depth-one clone with a local commit, a staged file with further unstaged edits,
+    an untracked file and an ignored file. With the boundary commit available on devbox, move
+    the session. Compare HEAD, the index and working files and confirm the ignored file stayed
+    behind. The source remains shallow. Repeat with an offline origin and a target missing the
+    base commit. Only that target is unavailable. Restore Git access and select **Try again**.
+    Verify the picker refreshes without starting a move or stopping a process. When every
+    destination is unavailable, verify each reason is visible before opening the picker.
+    Repeat with only an intermediate commit shared. Advance the source remote-tracking
+    branch after preflight and verify the negotiated commit still permits the move. Then switch
+    to a branch with a different, missing shallow base during a pending turn. Confirm the
+    source and its processes stay running and the transfer reports missing Git history.
+20. In a managed worktree, leave a side chat open with a stopped provider and a delegated
+    subagent idle after delivering its result. Open the dialog. Verify both names and that
+    opening the dialog changes neither child. Close the side chat, confirm, then stop the
+    subagent and confirm. The picker returns without a move starting. Repeat with a spawned
+    child and a grandchild whose stop failed verification. Send input during the preview and
+    verify it reaches the child. Interrupt a child list request and select **Try again**.
+    Confirm **Stop session** and **Retry stop** individually. Leave a terminal running from
+    the stopped child and verify it appears in the process review. Cancel and confirm it
+    stays running. Start again and confirm only reviewed processes stop. A separate session
+    bound to the same checkout still blocks the move. Once that session releases the
+    checkout, start a move. While exporting, try resuming and prompting a stopped child.
+    Both actions must fail before the child starts. Cancel the move and verify that the
+    child can resume. Stop it again and repeat the transfer. After moving, the stopped child's
+    binding keeps the source worktree. Repeat from a remote source and check the local
+    computer's side chats and subagents are unchanged.
+21. Register the same project through a symlink and its real path. Verify that the root
+    requires no extra-directory capability and never grants a different directory with the
+    alias's name on the target. Retry a refusal after correcting the settings. Confirm that
+    the destination and process list refresh before the move starts.
+22. Queue a message during a running turn. Open the move dialog and select **Try again**
+    while the queue is still blocked. Let the turn end. Confirm the message runs and the
+    dialog shows the destination picker without another click. No move should start.
+    Repeat with a queued message and close the dialog while blocked. Confirm the periodic
+    preview requests stop. Once the queue drains, reopen and confirm the picker is available.
 
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.

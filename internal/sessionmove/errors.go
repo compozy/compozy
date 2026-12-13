@@ -121,7 +121,64 @@ func Failure(err error) *Error {
 	return refusal("internal_error", "The computer could not process the move.")
 }
 
+func moveSourceMessage(code string) string {
+	switch code {
+	case "move_not_eligible":
+		return "Open the original top-level user session to move it to another computer."
+	case "move_profile_unavailable":
+		return "Choose an available profile on the destination and try again."
+	case "move_lfs_unpushed":
+		return "Push the Git LFS objects to the remote and try again."
+	case "move_capture_unstable":
+		return "Files changed during the move. Pause edits and running processes, then try again."
+	case "move_branch_race":
+		return "The branch changed during the move. Review the latest checkout and try again."
+	case "move_bundle_prerequisite_missing":
+		return "Fetch the missing commits on the destination and try again."
+	case "move_live_descendants":
+		return "Close open side chats and stop this session’s subagents or child sessions, then try again."
+	case "move_shallow_repository":
+		return "The computers don’t share enough Git history. " +
+			"Run git fetch --unshallow origin on the source, then try again."
+	case "move_worktree_shared":
+		return "Another session uses this worktree. Archive that session or change its worktree, then try again."
+	case "move_session_busy_interaction":
+		return "Answer this session’s pending question or permission request, then try again."
+	case "move_goal_active":
+		return "Finish or clear this session’s goal, then try again."
+	case "move_detached_head":
+		return "Create or switch to a branch in the source checkout, then try again."
+	case "move_no_origin":
+		return "Set an HTTPS or SSH origin for the project, then try again."
+	case "move_not_git":
+		return "Open a session in a Git project to move it to another computer."
+	case "move_queued_input":
+		return "Clear or send its queued messages first."
+	}
+	return ""
+}
+
+func movePolicyMessage(err error) string {
+	switch {
+	case errors.Is(err, session.ErrMovePolicyChanged):
+		return "Session permissions changed. Review the move again before continuing."
+	case errors.Is(err, session.ErrMoveAttachmentsUnavailable):
+		return "Attachment storage is unavailable on the destination. Restore storage there or choose another computer."
+	}
+	message := "The computers couldn’t match this session’s permissions. " +
+		"Update CompozyOS on both computers and try again."
+	if pathErr, ok := errors.AsType[*session.MovePolicyPathError](err); ok &&
+		strings.TrimSpace(pathErr.Path) != "" {
+		message = "Register the matching workspace directory on the target or remove the unavailable " +
+			"extra directory, then try again. Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
+	}
+	return message
+}
+
 func moveMessage(code string, err error) string {
+	if message := moveSourceMessage(code); message != "" {
+		return message
+	}
 	switch code {
 	case "move_committed":
 		return "The move is committed and cannot be canceled."
@@ -135,16 +192,8 @@ func moveMessage(code string, err error) string {
 		return "No computer knows this move."
 	case "move_conflict":
 		return "This move id was used with different data."
-	case "move_queued_input":
-		return "Clear or send its queued messages first."
 	case "move_policy_unsupported":
-		message := "The target computer can't apply this session's permission settings. " +
-			"Register the matching workspace directory there or remove the unavailable extra directory, then try again."
-		if pathErr, ok := errors.AsType[*session.MovePolicyPathError](err); ok &&
-			strings.TrimSpace(pathErr.Path) != "" {
-			message += " Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
-		}
-		return message
+		return movePolicyMessage(err)
 	case "move_unsupported_version":
 		return "Update the target computer to a version that can resolve this session's extra directories."
 	case "move_task_claim":
