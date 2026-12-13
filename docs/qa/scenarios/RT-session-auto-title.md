@@ -18,6 +18,13 @@ overlaps:
 
 The title must not expose evaluator language, raw ids, or an empty placeholder.
 
+Full access regression. Set `[permissions] mode = "approve-all"` and configure an enabled
+`[roles.auto_title]` with `agent = "general"`, `provider = "claude"`, and `acp_options = []`.
+Open an unnamed session and submit a real task. Confirm the sidebar and topbar replace
+"New session" with the same title and keep it after refresh. The input-only child launches
+with deny-all permissions and no unrestricted provider mode. The daemon integration suite
+covers the launch and persisted title under this configuration with a fixture-backed ACP process.
+
 Latency and retry (issue #1028): with `[roles.auto_title]` on a Claude route (for example
 `claude-haiku-5-5`), the hidden title child starts input-only, with no hosted MCP and no operator Claude Code
 tools, MCP servers, plugins, hooks, `CLAUDE.md`, or auto-memory. Its title turn finishes in a few seconds with

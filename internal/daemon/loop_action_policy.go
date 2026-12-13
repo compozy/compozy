@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/session"
@@ -80,6 +79,9 @@ func (g *loopSessionPolicyGate) applyResolved(
 		return loopSessionPolicyResolution{}, err
 	}
 	policy := sessionPolicyFromResolvedAgent(resolvedAgent)
+	if opts.RuntimeMode == session.RuntimeModeVerdictOnly {
+		policy.Runtime.Permissions = compozyconfig.PermissionModeDenyAll
+	}
 	applySessionPermissionPolicy(opts, policy)
 	if err := applyAllowedToolsNarrowing(opts, allowedTools); err != nil {
 		return loopSessionPolicyResolution{}, err
@@ -108,7 +110,7 @@ func (g *loopSessionPolicyGate) applyResolved(
 	if opts.Speed == "" {
 		opts.Speed = resolvedAgent.SpeedValue()
 	}
-	agentOptions := allowedLoopAgentACPOptions(
+	agentOptions := session.RestrictInheritedACPOptions(
 		opts.Provider,
 		opts.Permissions,
 		session.ACPOptionSelectionsFromConfig(resolvedAgent.ACPOptionsValue()),
@@ -134,19 +136,6 @@ func (g *loopSessionPolicyGate) applyResolved(
 		resolvedAgent.Toolsets = nil
 	}
 	return loopSessionPolicyResolution{workspace: resolved, agent: resolvedAgent}, nil
-}
-
-func allowedLoopAgentACPOptions(
-	provider string,
-	permissions compozyconfig.PermissionMode,
-	options []acp.SessionConfigOptionSelection,
-) []acp.SessionConfigOptionSelection {
-	if permissions == compozyconfig.PermissionModeApproveAll {
-		return options
-	}
-	return slices.DeleteFunc(options, func(option acp.SessionConfigOptionSelection) bool {
-		return compozyconfig.IsUnrestrictedACPOption(provider, option.ID, option.ValueID)
-	})
 }
 
 func loopActionTerminalTools() []string {

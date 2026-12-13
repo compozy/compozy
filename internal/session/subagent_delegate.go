@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,11 +27,8 @@ func (s *subagentService) delegationPermissions(
 	ctx context.Context,
 	parent *Info,
 	req SubagentRequest,
+	limit SubagentPermissionLimit,
 ) (compozyconfig.PermissionMode, store.SessionPermissionPolicy, error) {
-	limit, err := s.runtime.PermissionLimit(ctx, parent, req.Target)
-	if err != nil {
-		return "", store.SessionPermissionPolicy{}, err
-	}
 	effectiveParent := *parent
 	effectiveParent.Lineage = store.CloneSessionLineage(store.NormalizeSessionLineage(parent.ID, parent.Lineage))
 	if resolver, ok := s.runtime.(MCPAuthorityResolver); ok {
@@ -56,6 +54,29 @@ func (s *subagentService) delegationPermissions(
 		policy.MCPServers = nil
 	}
 	return mode, policy, nil
+}
+
+func (s *subagentService) resolveDelegationTarget(
+	ctx context.Context,
+	parent *Info,
+	req SubagentRequest,
+) (SubagentTarget, compozyconfig.PermissionMode, store.SessionPermissionPolicy, error) {
+	limit, err := s.runtime.PermissionLimit(ctx, parent, req.Target)
+	if err != nil {
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, err
+	}
+	mode, policy, err := s.delegationPermissions(ctx, parent, req, limit)
+	if err != nil {
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, err
+	}
+	target, err := s.runtime.Resolve(ctx, parent, req.Target)
+	if err != nil {
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, err
+	}
+	if req.Target.ACPOptions == nil {
+		target.ACPOptions = RestrictInheritedACPOptions(target.Provider, cmp.Or(mode, limit.Mode), target.ACPOptions)
+	}
+	return target, mode, policy, nil
 }
 
 func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Subagent, error) {
@@ -91,12 +112,7 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 		return Subagent{}, lookupErr
 	}
 	// A saved delegation replayed above outlives its target, so only new work resolves permissions.
-	mode, policy, err := s.delegationPermissions(ctx, snap.Info, req)
-	if err != nil {
-		unlock()
-		return Subagent{}, err
-	}
-	target, err := s.runtime.Resolve(ctx, snap.Info, req.Target)
+	target, mode, policy, err := s.resolveDelegationTarget(ctx, snap.Info, req)
 	if err != nil {
 		unlock()
 		return Subagent{}, err

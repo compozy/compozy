@@ -24,6 +24,46 @@ import (
 func TestAutoTitleRoleIntegration(t *testing.T) {
 	t.Parallel()
 
+	// The daemon-owned child must start with its restricted policy even when the role's provider supports full access.
+	t.Run("Should persist an automatic title with global approve-all permissions", func(t *testing.T) {
+		t.Parallel()
+
+		const titleAgent = "auto-title-agent"
+		command := acpmock.BuildCommand(
+			acpmock.RequireDriver(t), mockFixturePath(t, "auto_title_fixture.json"), titleAgent, "", acpmock.ProviderClaude,
+		)
+		harness := startAutoTitleRoleHarness(t, func(cfg *compozyconfig.Config) {
+			cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
+			cfg.Providers[acpmock.ProviderClaude] = acpmock.ProviderConfig(command)
+			cfg.Roles.AutoTitle.Enabled = true
+			cfg.Roles.AutoTitle.Agent = compozyconfig.DefaultAgentName
+			cfg.Roles.AutoTitle.Provider = acpmock.ProviderClaude
+			cfg.Roles.AutoTitle.Model = "primary-title-model"
+		})
+
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		parent := createFixtureBackedSession(t, ctx, harness, titleAgent, "")
+		if _, err := harness.PromptSession(ctx, parent.ID, "Implement checkout retry fencing"); err != nil {
+			t.Fatalf("PromptSession(auto-title) error = %v", err)
+		}
+		waitForRuntimeCondition(t, "automatic title under approve-all", 15*time.Second, func() bool {
+			current, err := harness.GetSession(ctx, parent.ID)
+			return err == nil && current.Name == "Checkout Retry Fencing"
+		})
+
+		for _, candidate := range readWorkspaceRoleSessions(t, ctx, harness) {
+			if candidate.Lineage != nil && candidate.Lineage.ParentSessionID == parent.ID &&
+				candidate.Lineage.SpawnRole == sessionpkg.SpawnRoleAutoTitle {
+				if candidate.Provider != acpmock.ProviderClaude {
+					t.Fatalf("title child provider = %q, want claude", candidate.Provider)
+				}
+				return
+			}
+		}
+		t.Fatal("no automatic title child recorded")
+	})
+
 	t.Run("Should apply auto-title role toggles without a daemon restart", func(t *testing.T) {
 		t.Parallel()
 		runAutoTitleRoleLiveToggleIntegration(t)

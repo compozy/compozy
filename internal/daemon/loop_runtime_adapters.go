@@ -12,7 +12,6 @@ import (
 	"github.com/compozy/compozy/internal/acp"
 	actorpkg "github.com/compozy/compozy/internal/actor"
 	"github.com/compozy/compozy/internal/admission"
-	compozyconfig "github.com/compozy/compozy/internal/config"
 	looppkg "github.com/compozy/compozy/internal/loop"
 	"github.com/compozy/compozy/internal/loop/gate"
 	"github.com/compozy/compozy/internal/session"
@@ -114,8 +113,6 @@ func (r *loopGateJudgeRunner) Judge(
 	if err := r.policyGate.apply(ctx, &opts, agent, nil); err != nil {
 		return gate.JudgeResponse{}, err
 	}
-	opts.RuntimeMode = session.RuntimeModeVerdictOnly
-	opts.Permissions = compozyconfig.PermissionModeDenyAll
 	judgeMeta := acp.PromptJudgeMeta{
 		Role:          acp.PromptJudgeRoleAgent,
 		Attempt:       req.Attempt,
@@ -176,6 +173,7 @@ func (r *loopGateJudgeRunner) judgeCreateOptions(
 		PromptOverlay:   contractOverlay,
 		ContractOverlay: contractOverlay,
 		Type:            session.SessionTypeSystem,
+		RuntimeMode:     session.RuntimeModeVerdictOnly,
 	}
 	if workspaceID := strings.TrimSpace(req.WorkspaceID); workspaceID != "" {
 		opts.Workspace = workspaceID

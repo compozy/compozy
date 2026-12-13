@@ -564,6 +564,60 @@ func TestSubagentDelegate(t *testing.T) {
 	})
 
 	t.Parallel()
+	t.Run("Should keep ACP mode selections consistent with narrowed delegation permissions", func(t *testing.T) {
+		t.Parallel()
+
+		fullAccess := acp.SessionConfigOptionSelection{ID: "mode", ValueID: "agent-full-access"}
+		thinking := acp.SessionConfigOptionSelection{ID: "thinking", ValueID: "high"}
+		for _, tc := range []struct {
+			name       string
+			requested  compozyconfig.PermissionMode
+			childLimit *SubagentPermissionLimit
+			explicit   []acp.SessionConfigOptionSelection
+			want       []acp.SessionConfigOptionSelection
+		}{
+			{
+				name:      "Should drop inherited full access when the request narrows permissions",
+				requested: compozyconfig.PermissionModeApproveReads,
+				want:      []acp.SessionConfigOptionSelection{thinking},
+			},
+			{
+				name:       "Should drop inherited full access when the child definition narrows permissions",
+				childLimit: &SubagentPermissionLimit{Mode: compozyconfig.PermissionModeDenyAll, ChildOwnsLevel: true},
+				want:       []acp.SessionConfigOptionSelection{thinking},
+			},
+			{
+				name: "Should retain inherited full access for an approve-all child",
+				want: []acp.SessionConfigOptionSelection{fullAccess, thinking},
+			},
+			{
+				name:      "Should preserve explicitly requested full access for validation at startup",
+				requested: compozyconfig.PermissionModeApproveReads,
+				explicit:  []acp.SessionConfigOptionSelection{fullAccess},
+				want:      []acp.SessionConfigOptionSelection{fullAccess},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				s, _, runtime := newSubagentTestService(t)
+				parent := runtime.snapshots["parent"].Info
+				parent.EffectivePermissions = string(compozyconfig.PermissionModeApproveAll)
+				parent.ACPOptions = []acp.SessionConfigOptionSelection{fullAccess, thinking}
+				runtime.permissionLimit = tc.childLimit
+
+				req := subagentTestRequest()
+				req.PermissionMode = tc.requested
+				req.Target.ACPOptions = tc.explicit
+				requireSubagent(t, s, req)
+				if len(runtime.spawned) != 1 {
+					t.Fatalf("spawn count = %d, want 1", len(runtime.spawned))
+				}
+				if got := runtime.spawned[0].ACPOptions; !slices.Equal(got, tc.want) {
+					t.Fatalf("spawn ACP options = %#v, want %#v", got, tc.want)
+				}
+			})
+		}
+	})
 	t.Run("Should replay without another child and reject changed task UT-016 UT-059", func(t *testing.T) {
 		t.Parallel()
 		s, _, runtime := newSubagentTestService(t)
