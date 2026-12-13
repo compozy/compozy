@@ -32,6 +32,13 @@ const claudeEntry: SettingsProviderEntry = {
     env_policy: "filtered",
     home_policy: "operator",
     state: "needs_login",
+    login: {
+      configured: true,
+      executable: "claude",
+      presence: "present",
+      recommended_action: "login",
+      source: "auth_login_command",
+    },
   },
   source_metadata: {
     available_targets: ["global-config"],
@@ -57,6 +64,11 @@ const geminiEntry: SettingsProviderEntry = {
     env_policy: "filtered",
     home_policy: "operator",
     state: "unknown",
+    login: {
+      configured: false,
+      presence: "unknown",
+      recommended_action: "inspect",
+    },
   },
   source_metadata: {
     available_targets: ["global-config"],

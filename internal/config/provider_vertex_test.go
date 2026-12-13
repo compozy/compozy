@@ -272,7 +272,7 @@ func TestProviderVertexToolConfigPaths(t *testing.T) {
 
 	for _, tc := range []struct {
 		path []string
-		kind ConfigValueKind
+		kind ValueKind
 	}{
 		{[]string{"providers", "claude", "vertex", "enabled"}, ConfigValueBool},
 		{[]string{"providers", "claude", "vertex", "project"}, ConfigValueString},
@@ -281,15 +281,19 @@ func TestProviderVertexToolConfigPaths(t *testing.T) {
 		{[]string{"providers", "claude", "vertex", "credentials_file_ref"}, ConfigValueString},
 		{[]string{"providers", "gemini", "vertex", "api_key_ref"}, ConfigValueString},
 	} {
-		policy, err := ClassifyToolConfigPath(tc.path)
-		if err != nil {
-			t.Fatalf("ClassifyToolConfigPath(%v) error = %v", tc.path, err)
-		}
-		if policy.Denial != ConfigPathAllowed {
-			t.Fatalf("ClassifyToolConfigPath(%v) denial = %v, want allowed", tc.path, policy.Denial)
-		}
-		if policy.Kind != tc.kind {
-			t.Fatalf("ClassifyToolConfigPath(%v) kind = %v, want %v", tc.path, policy.Kind, tc.kind)
-		}
+		t.Run("Should classify "+strings.Join(tc.path, "."), func(t *testing.T) {
+			t.Parallel()
+
+			policy, err := ClassifyToolConfigPath(tc.path)
+			if err != nil {
+				t.Fatalf("ClassifyToolConfigPath(%v) error = %v", tc.path, err)
+			}
+			if policy.Denial != ConfigPathAllowed {
+				t.Fatalf("ClassifyToolConfigPath(%v) denial = %v, want allowed", tc.path, policy.Denial)
+			}
+			if policy.Kind != tc.kind {
+				t.Fatalf("ClassifyToolConfigPath(%v) kind = %v, want %v", tc.path, policy.Kind, tc.kind)
+			}
+		})
 	}
 }
