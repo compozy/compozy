@@ -1153,7 +1153,7 @@ describe("SessionList subagents", () => {
   });
 
   it("Should count idle children separately from finished and failed children", () => {
-    renderList({
+    const list = renderList({
       sessions: [
         row("release", summary(1, 4)),
         ...(["idle", "running", "idle", "done", "failed"] as const).map((badge, index) =>
@@ -1169,6 +1169,18 @@ describe("SessionList subagents", () => {
       "aria-controls",
       children.getAttribute("aria-controls")
     );
+
+    list.update(
+      [
+        row("release", summary(1, 4)),
+        row("worker-0", { lineage: lineage("release"), badge: "idle" }),
+        row("worker-1", { lineage: lineage("release"), badge: "idle" }),
+      ],
+      { ...view, foldAll: "collapsed" }
+    );
+    const idle = screen.getByRole("button", { name: "2 child sessions" });
+    expect(idle).toHaveAccessibleDescription("2 sessions · 2 idle");
+    expect(idle).toHaveAttribute("title", "2 sessions · 2 idle");
   });
 
   // Invariant (#1846): Expand groups folds child session lists like Collapse all, opens no

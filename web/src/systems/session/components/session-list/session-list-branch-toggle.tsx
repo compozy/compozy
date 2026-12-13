@@ -108,12 +108,14 @@ function childIndicator({
     };
   }
   if (childSummary) {
+    const announceActivity =
+      segment !== "children" && (childSummary.needsYou > 0 || childSummary.working > 0);
     return {
       segment: "children",
       icon: CornerDownRight,
       text: childSummary.text,
       glyph: escalation(childSignal),
-      label: segment === "children" ? pluralize(childCount, "child session") : childSummary.text,
+      label: announceActivity ? childSummary.text : pluralize(childCount, "child session"),
       counts: { total: childCount, ...childSummary },
       words: true,
     };
