@@ -63,7 +63,11 @@ export function SessionListFilterButton({
           variant="quiet"
         >
           <Icon as={ListFilter} size="sm" />
-          {count > 0 ? <span className="text-micro font-medium tabular-nums">{count}</span> : null}
+          {count > 0 ? (
+            <span className="text-micro font-medium tabular-nums @max-[225px]/sessions:hidden">
+              {count}
+            </span>
+          ) : null}
         </Button>
       }
     />

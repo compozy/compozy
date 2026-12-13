@@ -1,17 +1,10 @@
 import { Bot, ChevronRight, CornerDownRight } from "@compozy/ui/icons";
 
-import {
-  Icon,
-  SEGMENT_PILL_TARGET,
-  SegmentPill,
-  StateGlyph,
-  cn,
-  type StateGlyphState,
-} from "@compozy/ui";
+import { Icon, StateGlyph, cn, type StateGlyphState } from "@compozy/ui";
 
 import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
-import type { ChildSessionSignalState, FoldedChildSummary } from "../../lib/session-hierarchy";
+import type { ChildSessionSignalState, ChildSessionSummary } from "../../lib/session-hierarchy";
 import { isSessionRunning } from "../../lib/session-running";
 import type { SessionSubagentCounts } from "../../lib/session-subagent-summary";
 import {
@@ -27,11 +20,8 @@ export interface SessionListBranchToggleProps {
   childCount: number;
   /** The most urgent child state while the child list is not showing; only escalations draw. */
   childSignal: ChildSessionSignalState | null;
-  /**
-   * A folded branch's live children in words ("3 sessions · 1 needs you"); null while the branch
-   * shows or when every child rests.
-   */
-  childSummary?: FoldedChildSummary | null;
+  /** Activity for the ordinary children in this branch. */
+  childSummary?: ChildSessionSummary | null;
   subagentCounts: SessionSubagentCounts | null;
   /**
    * An annotated group head's summary (US-018): the panel mark and "{n} members · {m} need you"
@@ -48,6 +38,11 @@ export interface SessionListBranchToggleProps {
   /** The branch region the toggle shows and folds. */
   branchId: string;
   testIdPrefix: string;
+  /** List rows place each control beside the metadata it describes. */
+  render?: (controls: {
+    activity?: React.ReactNode;
+    trailing?: React.ReactNode;
+  }) => React.ReactNode;
 }
 
 interface Indicator {
@@ -56,8 +51,12 @@ interface Indicator {
   text: string;
   glyph: StateGlyphState | null;
   label: string;
+  /** Activity beside a count-only button. The full summary is its accessible description. */
+  detail?: string;
   /** Words rather than a count: sans text that truncates. */
   words?: boolean;
+  panel?: boolean;
+  counts?: { total: number; needsYou: number; working: number; idle?: number };
 }
 
 /**
@@ -76,11 +75,12 @@ function childIndicator({
   childCount,
   childSignal,
   childSummary,
+  segment,
   summary,
   nested,
 }: Pick<
   SessionListBranchToggleProps,
-  "session" | "childCount" | "childSignal" | "childSummary" | "summary" | "nested"
+  "session" | "childCount" | "childSignal" | "childSummary" | "segment" | "summary" | "nested"
 >): Indicator | null {
   if (childCount <= 0) return null;
   if (summary) {
@@ -90,6 +90,12 @@ function childIndicator({
       text: summary.text,
       glyph: null,
       label: summary.text,
+      panel: true,
+      counts: {
+        total: summary.total,
+        needsYou: summary.needsYou,
+        working: session.annotated?.working ?? 0,
+      },
       words: true,
     };
   }
@@ -104,12 +110,16 @@ function childIndicator({
     };
   }
   if (childSummary) {
+    const announceActivity =
+      segment !== "children" && (childSummary.needsYou > 0 || childSummary.working > 0);
     return {
       segment: "children",
       icon: CornerDownRight,
       text: childSummary.text,
       glyph: escalation(childSignal),
-      label: childSummary.text,
+      label: announceActivity ? childSummary.text : pluralize(childCount, "child session"),
+      detail: announceActivity ? undefined : childSummary.activity,
+      counts: { total: childCount, ...childSummary },
       words: true,
     };
   }
@@ -137,159 +147,98 @@ function subagentIndicator(
   };
 }
 
-function segmentPillIndex(segment: SessionThreadSegment | null): number | null {
-  if (segment === null) return null;
-  return segment === "children" ? 0 : 1;
+const INDICATOR =
+  "inline-flex h-5 min-w-0 items-center gap-1 rounded-sm px-1 text-eyebrow text-fg-2 tabular-nums outline-none transition-colors duration-fast ease-out hover:bg-fg/10 hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none aria-expanded:bg-fg/10";
+
+// Three activity labels would leave only the first project letter at the default width.
+function countLayout({ counts }: Indicator) {
+  return counts?.needsYou && counts.working && counts.idle
+    ? { words: "@[384px]/row:inline", counters: "@[384px]/row:hidden" }
+    : { words: "@[313px]/row:inline", counters: "@[313px]/row:hidden" };
 }
 
-interface BranchToggleViewProps {
-  session: SessionPayload;
-  segment: SessionThreadSegment | null;
-  branchId: string;
-  testIdPrefix: string;
-  press: (clicked: SessionThreadSegment | "chevron") => void;
-}
-
-/** One kind of descendant: the indicator and the chevron are a single toggle. */
-function SingleBranchToggle({
-  indicator,
-  segment,
-  branchId,
-  press,
-  toggleTestId,
-}: Omit<BranchToggleViewProps, "session" | "testIdPrefix"> & {
-  indicator: Indicator;
-  toggleTestId: string;
-}) {
-  return (
-    <button
-      type="button"
-      className={cn(INDICATOR, "hover:bg-surface-2", indicator.words && "min-w-0")}
-      aria-expanded={segment !== null}
-      aria-controls={branchId}
-      aria-label={indicator.segment === "children" ? `Toggle ${indicator.label}` : indicator.label}
-      data-slot="session-branch-toggle"
-      data-segment={indicator.segment}
-      data-state={indicator.glyph ?? undefined}
-      data-testid={toggleTestId}
-      onClick={() => press("chevron")}
-    >
-      <IndicatorBody indicator={indicator} />
-      <Chevron open={segment !== null} />
-    </button>
-  );
-}
-
-/** Both kinds: segments a rubber pill travels between, plus one fold chevron. */
-function SegmentedBranchToggle({
-  indicators,
-  session,
-  segment,
-  branchId,
-  testIdPrefix,
-  press,
-  toggleTestId,
-}: BranchToggleViewProps & { indicators: readonly Indicator[]; toggleTestId: string }) {
-  return (
-    <span className="inline-flex items-center" data-slot="session-branch-toggle">
-      <span
-        role="group"
-        aria-label="Child sessions and subagents"
-        className="relative inline-flex items-center"
-      >
-        {indicators.map(indicator => (
-          <button
-            key={indicator.segment}
-            type="button"
-            {...{ [SEGMENT_PILL_TARGET]: "" }}
-            className={cn(INDICATOR, "relative z-10", segment === indicator.segment && "text-fg")}
-            aria-expanded={segment === indicator.segment}
-            aria-controls={branchId}
-            aria-label={indicator.label}
-            data-segment={indicator.segment}
-            data-state={indicator.glyph ?? undefined}
-            data-testid={`${testIdPrefix}-branch-${indicator.segment}-${session.id}`}
-            onClick={() => press(indicator.segment)}
-          >
-            <IndicatorBody indicator={indicator} />
-          </button>
-        ))}
-        {/* The row's own hover and selected plates are surface-2/selected: the pill steps above both. */}
-        <SegmentPill index={segmentPillIndex(segment)} className="bg-line-strong" />
-      </span>
+/** Keep both buttons on the same branch state, even when they occupy different lines. */
+function sessionListBranchControls(props: SessionListBranchToggleProps) {
+  const { session, segment, branchId, testIdPrefix, onChange } = props;
+  const child = childIndicator(props);
+  const subagent = subagentIndicator(session, props.subagentCounts);
+  const both = Boolean(child && subagent);
+  const toggleTestId = testIdPrefix + "-thread-toggle-" + session.id;
+  const press = (clicked: SessionThreadSegment | "chevron") =>
+    onChange(nextSessionThreadSegment(segment, clicked, child !== null));
+  function control(indicator: Indicator) {
+    const open = segment === indicator.segment;
+    const label =
+      !both && indicator.segment === "children" ? "Toggle " + indicator.label : indicator.label;
+    return (
       <button
         type="button"
-        className={cn(INDICATOR, "px-1 hover:bg-surface-2")}
-        aria-expanded={segment !== null}
+        className={INDICATOR}
+        aria-expanded={open}
         aria-controls={branchId}
-        aria-label="Toggle child sessions and subagents"
-        data-testid={toggleTestId}
-        onClick={() => press("chevron")}
+        aria-label={label}
+        title={indicator.counts ? indicator.text : indicator.label}
+        aria-description={indicator.detail ? indicator.text : undefined}
+        data-slot="session-branch-toggle"
+        data-segment={indicator.segment}
+        data-state={indicator.glyph ?? undefined}
+        data-testid={
+          both ? testIdPrefix + "-branch-" + indicator.segment + "-" + session.id : toggleTestId
+        }
+        onClick={() => press(indicator.segment)}
       >
-        <Chevron open={segment !== null} />
+        <IndicatorBody indicator={indicator} />
+        {!both || indicator.segment === "children" ? <Chevron open={open} /> : null}
       </button>
-    </span>
-  );
-}
-
-/**
- * The meta line's branch control: one discreet indicator per kind of
- * descendant (child sessions, subagents), with an escalation glyph only when one
- * needs you or failed, and one chevron for the fold. With
- * one kind the indicator and chevron are a single toggle; with both, the
- * indicators become segments a rubber pill travels between, and the selected
- * segment folds the branch when pressed again.
- */
-export function SessionListBranchToggle({
-  session,
-  childCount,
-  childSignal,
-  childSummary = null,
-  subagentCounts,
-  summary,
-  nested = false,
-  segment,
-  onChange,
-  branchId,
-  testIdPrefix,
-}: SessionListBranchToggleProps) {
-  const indicators = [
-    childIndicator({ session, childCount, childSignal, childSummary, summary, nested }),
-    subagentIndicator(session, subagentCounts),
-  ].filter((indicator): indicator is Indicator => indicator !== null);
-  const press = (clicked: SessionThreadSegment | "chevron") =>
-    onChange(nextSessionThreadSegment(segment, clicked, childCount > 0));
-  const toggleTestId = `${testIdPrefix}-thread-toggle-${session.id}`;
-  const only = indicators.length === 1 ? indicators[0] : undefined;
-  if (indicators.length === 0) return null;
-
-  if (only) {
-    return (
-      <SingleBranchToggle
-        branchId={branchId}
-        indicator={only}
-        press={press}
-        segment={segment}
-        toggleTestId={toggleTestId}
-      />
     );
   }
-
-  return (
-    <SegmentedBranchToggle
-      branchId={branchId}
-      indicators={indicators}
-      press={press}
-      segment={segment}
-      session={session}
-      testIdPrefix={testIdPrefix}
-      toggleTestId={toggleTestId}
-    />
-  );
+  return {
+    activity: child ? (
+      <>
+        {child.detail ? (
+          <span
+            aria-hidden="true"
+            className={cn("me-1 hidden truncate text-subtle", countLayout(child).words)}
+          >
+            {child.detail}
+          </span>
+        ) : null}
+        {control(child)}
+      </>
+    ) : undefined,
+    trailing: subagent ? (
+      <>
+        {control(subagent)}
+        {both ? (
+          <button
+            type="button"
+            className={cn(INDICATOR, "shrink-0 ps-0")}
+            aria-expanded={segment !== null}
+            aria-controls={branchId}
+            aria-label="Toggle child sessions and subagents"
+            data-testid={toggleTestId}
+            onClick={() => press("chevron")}
+          >
+            <Chevron open={segment !== null} />
+          </button>
+        ) : null}
+      </>
+    ) : undefined,
+  };
 }
 
-const INDICATOR =
-  "inline-flex h-5 shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-micro text-subtle tabular-nums outline-none transition-colors duration-fast ease-out hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none";
+/** Compact surfaces keep both controls in one slot. */
+export function SessionListBranchToggle(props: SessionListBranchToggleProps) {
+  const controls = sessionListBranchControls(props);
+  if (props.render) return props.render(controls);
+  const { activity, trailing } = controls;
+  return (
+    <>
+      {activity}
+      {trailing}
+    </>
+  );
+}
 
 /**
  * An annotated group head with no child rows on this page: the panel mark and its summary, read
@@ -306,21 +255,72 @@ export function SessionListGroupSummary({
 }) {
   return (
     <span
-      className={cn(INDICATOR, "min-w-0 font-sans hover:text-subtle")}
+      className="inline-flex min-w-0 items-center gap-1 text-eyebrow text-subtle"
+      title={summary.text}
       data-slot="session-group-summary"
       data-testid={`${testIdPrefix}-group-summary-${session.id}`}
     >
-      <Icon as={summary.icon} size="xs" aria-hidden="true" className="shrink-0 text-subtle" />
+      <Icon as={summary.icon} size="sm" aria-hidden="true" className="shrink-0 text-subtle" />
       <span className="truncate">{summary.text}</span>
     </span>
   );
 }
 
 function IndicatorBody({ indicator }: { indicator: Indicator }) {
+  const counts = indicator.counts;
+  if (counts && indicator.icon) {
+    const layout = countLayout(indicator);
+    return (
+      <>
+        {indicator.panel ? (
+          <Icon
+            as={indicator.icon}
+            size="sm"
+            aria-hidden="true"
+            className={cn("hidden shrink-0 text-subtle", layout.words)}
+          />
+        ) : null}
+        <span className={cn("hidden truncate", layout.words)} data-slot="session-group-summary">
+          {indicator.label}
+        </span>
+        <span
+          className={cn(
+            "flex h-4 min-w-0 flex-wrap items-center justify-end gap-1 overflow-hidden @max-[224px]/row:*:gap-0.5",
+            layout.counters
+          )}
+          aria-hidden="true"
+        >
+          <span className="inline-flex shrink-0 items-center gap-1">
+            <Icon as={indicator.icon} className="text-subtle" />
+            {counts.total}
+          </span>
+          {counts.needsYou > 0 ? (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              <StateGlyph state="attention" size="sm" />
+              {counts.needsYou}
+            </span>
+          ) : null}
+          {counts.working > 0 ? (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              <StateGlyph state="running" size="sm" />
+              {counts.working}
+            </span>
+          ) : null}
+          {counts.idle ? (
+            <span className="inline-flex shrink-0 items-center gap-1">
+              <StateGlyph state="idle" size="sm" />
+              {counts.idle}
+            </span>
+          ) : null}
+        </span>
+        {indicator.glyph === "failed" ? <StateGlyph size="sm" state="failed" /> : null}
+      </>
+    );
+  }
   return (
     <>
       {indicator.icon ? (
-        <Icon as={indicator.icon} size="xs" aria-hidden="true" className="shrink-0 text-subtle" />
+        <Icon as={indicator.icon} size="sm" aria-hidden="true" className="shrink-0 text-subtle" />
       ) : null}
       {indicator.words ? (
         <span className="truncate font-sans" data-slot="session-group-summary">

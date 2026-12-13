@@ -324,9 +324,8 @@ function renderList(
   };
 }
 
-// Invariant: a row names its agent by label in its accessible name and wears its face, while the
-// visible line leaves the name to the face's tooltip; a deleted agent falls back to the humanized
-// slug. Owner: SessionList row; canonical suite: this file.
+// Invariant: a row shows the catalog name beside its face when space permits.
+// The accessible name still identifies the agent when the label collapses.
 describe("SessionList agent identity", () => {
   const session = { ...sessions[0]!, agent_name: "code_implementer" };
 
@@ -339,7 +338,7 @@ describe("SessionList agent identity", () => {
     });
 
     expect(await screen.findByRole("button", { name: /Builder/ })).toBeInTheDocument();
-    expect(screen.queryByText("Builder")).not.toBeInTheDocument();
+    expect(screen.getByText("Builder")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByTestId(`session-agent-mark-${session.id}`)).toHaveAttribute(
       "data-slot",
       "agent-avatar"
@@ -1123,7 +1122,7 @@ describe("SessionList subagents", () => {
   });
 
   // Invariant (spec-cycle panel S5): a folded branch with live children names them in words,
-  // needs you over working; an open branch, or one whose children all rest, keeps its count.
+  // attention comes first. An open branch keeps its count and describes activity separately.
   it("Should summarize a folded branch's live children in words", () => {
     const children = [
       row("one", {}),
@@ -1142,14 +1141,49 @@ describe("SessionList subagents", () => {
       "aria-expanded",
       "false"
     );
-    expect(screen.getByRole("button", { name: "Toggle 2 sessions · 1 needs you" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Toggle 2 sessions · 1 needs you · 1 working" })
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Toggle 1 child session" })).toBeVisible();
 
     list.update(children, { ...view, foldAll: "collapsed", openThreadIds: ["one"] });
-    expect(screen.getByRole("button", { name: "Toggle 3 child sessions" })).toHaveAttribute(
-      "aria-expanded",
-      "true"
+    const expanded = screen.getByRole("button", { name: "Toggle 3 child sessions" });
+    expect(expanded).toHaveAttribute("aria-expanded", "true");
+    expect(expanded).toHaveTextContent("3 child sessions");
+    expect(expanded).toHaveAccessibleDescription("3 sessions · 2 working");
+  });
+
+  it("Should count idle children separately from finished and failed children", () => {
+    const list = renderList({
+      sessions: [
+        row("release", summary(1, 4)),
+        ...(["idle", "running", "idle", "done", "failed"] as const).map((badge, index) =>
+          row("worker-" + index, { lineage: lineage("release"), badge })
+        ),
+      ],
+      view: { ...view, foldAll: "collapsed" },
+    });
+    const group = screen.getByRole("group", { name: "Child sessions and subagents" });
+    const children = within(group).getByRole("button", { name: "5 sessions · 1 working · 2 idle" });
+    expect(children).toHaveAttribute("data-state", "failed");
+    expect(within(group).getByRole("button", { name: "1 of 4 subagents running" })).toHaveAttribute(
+      "aria-controls",
+      children.getAttribute("aria-controls")
     );
+
+    list.update(
+      [
+        row("release", summary(1, 4)),
+        row("worker-0", { lineage: lineage("release"), badge: "idle" }),
+        row("worker-1", { lineage: lineage("release"), badge: "idle" }),
+      ],
+      { ...view, foldAll: "collapsed" }
+    );
+    const idle = screen.getByRole("button", { name: "2 child sessions" });
+    expect(idle).toHaveTextContent("2 child sessions");
+    expect(screen.getByText("2 idle")).toBeInTheDocument();
+    expect(idle).toHaveAccessibleDescription("2 sessions · 2 idle");
+    expect(idle).toHaveAttribute("title", "2 sessions · 2 idle");
   });
 
   // Invariant (#1846): Expand groups folds child session lists like Collapse all, opens no
@@ -1375,18 +1409,21 @@ describe("SessionList subagents", () => {
       await user.keyboard("{Enter}");
       expect(await screen.findByTestId("session-row-archive-child-8")).toBeVisible();
 
-      update([
-        {
-          ...parent,
-          annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
-          annotated: { total: 8, needs_you: 0, waiting: 0, working: 0 },
-        },
-        ...items.slice(1),
-      ]);
+      const lead = {
+        ...parent,
+        annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
+        annotated: { total: 8, needs_you: 0, waiting: 0, working: 0 },
+      } satisfies SessionPayload;
+      update([lead, ...items.slice(1)]);
       expect(screen.getByTestId("session-sidebar-thread-toggle-parent")).toHaveAttribute(
         "aria-label",
         "Toggle 8 members · 2 need you"
       );
+      // Panel attention and the catalog's working count must both reach assistive technology.
+      update([{ ...lead, annotated: { ...lead.annotated, working: 3 } }, ...items.slice(1)]);
+      const toggle = screen.getByTestId("session-sidebar-thread-toggle-parent");
+      expect(toggle).toHaveAccessibleName("Toggle 8 members · 2 need you · 3 working");
+      expect(toggle).toHaveAttribute("title", "8 members · 2 need you · 3 working");
       expect(screen.getByTestId("session-row-archive-child-8")).toBeVisible();
       await user.keyboard("{Escape}");
       await waitFor(() => expect(trigger).toHaveFocus());
@@ -2315,9 +2352,9 @@ describe("SessionList subagents", () => {
     expect(drawerStore.getSnapshot().context.selected?.subagent.id).toBe("sub-1");
   });
 
-  // Issue #919: with both kinds, the indicators are segments of one control; the selected
+  // Both controls own one branch. The selected
   // segment folds the branch, the chevron reopens the first list, one list shows at a time.
-  it("Should switch between child sessions and subagents through the segmented control", async () => {
+  it("Should switch between child sessions and subagents through the two row controls", async () => {
     const user = userEvent.setup();
     const parent = row("parent", summary(1, 2));
     const child = row("plain", { lineage: lineage("parent") });
@@ -3459,7 +3496,7 @@ describe("SessionList Pinned", () => {
 // project folder › project › session folder, with only the segments that apply and the full path
 // in its tooltip and name (the separators live in the folder segments, never the project; the
 // truncation order is measured in a real browser by `session-pinned-location.spec.ts`); the regular
-// list keeps its rows as they were. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
+// list uses the same line for its scoped project badge. The Pinned toolbar toggle switches to a shelf of pins alone and back, counting pins, and
 // an empty shelf says how to pin. Owner: SessionList through its sidebar host.
 describe("SessionList Pinned location and shelf", () => {
   const PROJECT = primarySessionFixture.workspace_id ?? "";
@@ -3534,8 +3571,8 @@ describe("SessionList Pinned location and shelf", () => {
     vi.unstubAllGlobals();
   });
 
-  it("Should show a pinned row's path on its own line in Pinned only, with the path in its tooltip", async () => {
-    const regular = { ...sessions[0]!, folder_id: "sf-releases" };
+  it("Should give pinned and regular rows one location line and include the available path in each tooltip", async () => {
+    const regular = { ...sessions[0]!, workspace_id: PROJECT, folder_id: "sf-releases" };
     renderList({ sessions: [regular], view: allProjects({ pinned: pinnedRead([pinned]) }) });
 
     const line = await screen.findByTestId("session-row-location-pinned");
@@ -3549,10 +3586,13 @@ describe("SessionList Pinned location and shelf", () => {
     const target = screen.getByTestId("session-sidebar-session-pinned");
     expect(target.getAttribute("title")).toMatch(/^Clients › compozy › Releases\n/);
     expect(target).toHaveAccessibleName(/in Clients › compozy › Releases/);
-    // The project moved up to the location line; the regular row keeps its badge and no line.
-    expect(screen.queryByTestId("session-row-project-pinned")).not.toBeInTheDocument();
-    expect(screen.getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
-    expect(screen.queryByTestId(`session-row-location-${regular.id}`)).not.toBeInTheDocument();
+    expect(within(line).getByTestId("session-row-project-pinned")).toHaveTextContent("compozy");
+    const regularLine = screen.getByTestId(`session-row-location-${regular.id}`);
+    expect(segments(regularLine)).toEqual([["project", "compozy"]]);
+    expect(within(regularLine).getByTestId(`session-row-project-${regular.id}`)).toBeVisible();
+    const regularTarget = screen.getByTestId(`session-sidebar-session-${regular.id}`);
+    expect(regularTarget).toHaveAccessibleName(/in compozy/);
+    expect(regularTarget.getAttribute("title")).toMatch(/^compozy\n/);
   });
 
   it("Should omit the segments that do not apply and keep a remote pin's computer", async () => {
@@ -3563,9 +3603,8 @@ describe("SessionList Pinned location and shelf", () => {
       folder_id: undefined,
       computerId: "cmp_devbox",
     };
-    const { update } = renderList({
-      sessions: [],
-      view: allProjects({
+    const remoteView = (offline: boolean) =>
+      allProjects({
         pinned: pinnedRead([remote], {
           computerBySessionId: new Map([
             [
@@ -3575,17 +3614,25 @@ describe("SessionList Pinned location and shelf", () => {
                 name: "devbox",
                 platform: "linux_x86_64",
                 iconKind: "server",
-                offline: false,
+                offline,
               },
             ],
           ]),
         }),
-      }),
-    });
+      });
+    const { update } = renderList({ sessions: [], view: remoteView(false) });
     // Outside any project folder and session folder: the project alone, no separator.
     const line = await screen.findByTestId("session-row-location-remote");
     expect(segments(line)).toEqual([["project", "ws_elsewhere"]]);
     expect(within(screen.getByTestId("session-sidebar-pinned")).getByText("devbox")).toBeVisible();
+    const target = screen.getByTestId("session-sidebar-session-remote");
+    expect(target).toHaveAccessibleName(/on devbox/);
+    expect(target.getAttribute("title")).toContain("devbox");
+
+    update([], remoteView(true));
+    const offlineTarget = screen.getByTestId("session-sidebar-session-remote");
+    expect(offlineTarget).toHaveAccessibleName(/on devbox \(Offline\)/);
+    expect(offlineTarget.getAttribute("title")).toContain("devbox (Offline)");
 
     // A project's own list implies the project: the session folder alone, or no line.
     update([], { ...view, pinned: pinnedRead([pinned]) });
