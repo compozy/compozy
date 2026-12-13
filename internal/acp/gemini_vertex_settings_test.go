@@ -50,6 +50,7 @@ func TestGeminiVertexSettings(t *testing.T) {
 			}
 			opts := StartOpts{
 				ProviderName:      "gemini-cloud",
+				PreferredModel:    "gemini-3.5-flash-lite",
 				Cwd:               t.TempDir(),
 				ProviderStateRoot: t.TempDir(),
 				ProfileID:         "profile-a",
@@ -60,6 +61,7 @@ func TestGeminiVertexSettings(t *testing.T) {
 				},
 				Env: []string{
 					"HOME=" + home,
+					"GEMINI_MODEL=auto",
 					"COMPOZY_HOME=" + t.TempDir(),
 					geminiSystemSettingsEnv + "=" + systemPath,
 				},
@@ -70,6 +72,9 @@ func TestGeminiVertexSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 			lookup := subprocess.LookupEnvFunc(prepared.Env)
+			if model, _ := lookup("GEMINI_MODEL"); model != opts.PreferredModel {
+				t.Fatalf("Gemini launch model = %q, want %q", model, opts.PreferredModel)
+			}
 			privateHome, _ := lookup("GEMINI_CLI_HOME")
 			overlay := filepath.Join(privateHome, ".gemini", "settings.json")
 			if !strings.HasPrefix(privateHome, opts.ProviderStateRoot+string(os.PathSeparator)) {

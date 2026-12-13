@@ -154,6 +154,10 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 		return opts, cleanup, fmt.Errorf("acp: write private Gemini Vertex settings: %w", err)
 	}
 	opts.Env = setEnvValue(opts.Env, "GEMINI_CLI_HOME", home)
+	// Gemini's ACP model list is read-only. Select the transport ID before session/new.
+	if model := strings.TrimSpace(opts.PreferredModel); model != "" && !opts.Inspection {
+		opts.Env = setEnvValue(opts.Env, "GEMINI_MODEL", model)
+	}
 	// Gemini fills missing variables from workspace dotenv files, even after the parent filters its environment.
 	opts.Env = setEnvValue(opts.Env, "GEMINI_API_KEY", "")
 	if opts.ProviderConfig.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {

@@ -3321,6 +3321,44 @@ func configOptionIDs(options []SessionConfigOption) []string {
 	return ids
 }
 
+func TestGeminiVertexStartupModel(t *testing.T) {
+	t.Parallel()
+	const pin = "gemini-3.5-flash-lite"
+	for _, tc := range []struct {
+		name, current, resumeID string
+		wantRefusal             bool
+	}{
+		{"Should accept an explicitly confirmed launch model without a model write", pin, "", false},
+		{"Should reject an advertised model that Gemini did not select", "auto", "", true},
+		{"Should reject the picker fallback without a reported current model", "", "", true},
+		{"Should require explicit model confirmation on resume", "", "saved-session", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			models := &wireSessionModelState{
+				CurrentModelID:  tc.current,
+				AvailableModels: []wireSessionModelInfo{{ModelID: pin}, {ModelID: "auto"}},
+			}
+			proc := &AgentProcess{
+				conn: &acpsdk.Connection{},
+				caps: captureSessionSetupCaps(Caps{}, wireSessionSetupResponse{Models: models}),
+			}
+			opts := StartOpts{
+				ProviderName: "gemini-cloud", PreferredModel: pin, ResumeSessionID: tc.resumeID,
+				ProviderConfig: &compozyconfig.ProviderConfig{
+					RuntimeProvider: "gemini",
+					Vertex:          &compozyconfig.ProviderVertexConfig{Project: "project", Location: "global"},
+				},
+			}
+			applied, err := New().applyStartupSessionModel(t.Context(), proc, opts, models)
+			if applied || (tc.wantRefusal && !errors.Is(err, errModelConfigOptionReadOnly)) ||
+				(!tc.wantRefusal && err != nil) {
+				t.Fatalf("model write = %t, err = %v, want no write and refusal = %t", applied, err, tc.wantRefusal)
+			}
+		})
+	}
+}
+
 func TestHermesDiscoveryModelIsReadOnlyForModernACP(t *testing.T) {
 	t.Parallel()
 
