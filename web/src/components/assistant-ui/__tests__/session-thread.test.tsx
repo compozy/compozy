@@ -2684,6 +2684,59 @@ describe("SessionThread transcript states", () => {
     expect(screen.queryByTestId("session-stopped-row")).not.toBeInTheDocument();
   });
 
+  // A pending call and the daemon's session stop can be in separate turns.
+  // The open fold must attribute the stop without blaming the operator for a crash.
+  it.each([
+    ["user_canceled", "You stopped after 7s"],
+    ["owner_released", "Stopped after 7s"],
+    ["timeout", "Stopped after 7s"],
+    ["agent_crashed", "Failed after 7s"],
+    ["error", "Failed after 7s"],
+  ])("Should label a pending call closed by a separate %s event", async (reason, label) => {
+    const transcript: SessionMessage[] = [
+      {
+        id: "turn-read",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-Read",
+            toolCallId: "pending-read",
+            state: "input-available",
+            input: { file_path: "third.md" },
+          },
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "tool_call",
+              turn_id: "turn-read",
+              tool_call_id: "pending-read",
+              timestamp: "2026-12-12T12:00:00Z",
+            },
+          },
+        ],
+      },
+      {
+        id: "turn-stop",
+        role: "assistant",
+        parts: [
+          {
+            type: "data-compozy-event",
+            data: {
+              type: "session_stopped",
+              turn_id: "turn-stop",
+              stop_reason: reason,
+              timestamp: "2026-12-12T12:00:07Z",
+            },
+          },
+        ],
+      },
+    ];
+    renderThreadState({ status: "success", messages: toReadonlyThreadMessages(transcript) });
+
+    expect((await screen.findByTestId("turn-fold-open-label")).textContent).toBe(label);
+    expect(screen.queryByTestId("live-tool")).not.toBeInTheDocument();
+  });
+
   // Invariant (US-009.EC-2): a stop the daemon answered nothing-in-flight reads
   // completed, faintly, and never canceled.
   it("Should read the completion note when the stop arrived after the turn finished", async () => {

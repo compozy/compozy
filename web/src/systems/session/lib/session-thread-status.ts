@@ -111,6 +111,13 @@ const TURN_QUIESCED_EVENT = "session.turn_quiesced";
 const SESSION_STOPPED_EVENT = "session_stopped";
 const FAILED_STOP_REASONS = new Set(["error", "agent_crashed"]);
 
+/** Only a recorded cancellation attributes a session stop to the operator. */
+export function sessionStopCause(reason: string | undefined): "user" | "failure" | "other" {
+  const normalized = reason?.toLowerCase() ?? "";
+  if (FAILED_STOP_REASONS.has(normalized)) return "failure";
+  return INTERRUPT_STOP_REASONS.has(normalized) ? "user" : "other";
+}
+
 /** The session-level stop facts the status row reads beside the transcript. */
 export interface SessionStopFacts {
   state?: SessionPayload["state"];
@@ -339,7 +346,11 @@ export function lastSettledTurn(
       // The latest receipt for this turn wins on replay or reload.
       turnReceipt = turnReceiptAttribution(data, turnId) ?? turnReceipt;
     }
-    if (type === SESSION_STOPPED_EVENT && stopReason && FAILED_STOP_REASONS.has(stopReason)) {
+    if (
+      type === SESSION_STOPPED_EVENT &&
+      stopReason &&
+      sessionStopCause(stopReason) === "failure"
+    ) {
       failedByEvidence = true;
       failureCause = failureCause ?? stopReason.replaceAll("_", " ");
     }

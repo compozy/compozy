@@ -148,6 +148,7 @@ describe("turn outcomes", () => {
     expect(outcomes.get("pending")).toEqual({
       turnId: "pending",
       kind: "stopped",
+      sessionStop: "user",
       endedAtMs: Date.parse("2026-09-06T10:01:00Z"),
       verified: false,
     });

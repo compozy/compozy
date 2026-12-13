@@ -8,13 +8,14 @@
 // no timestamps are fabricated — `endedAtMs` is the recording event's own.
 
 import { isAgentEventPayload } from "./message-parts";
-import { pendingToolTurnAtSessionStop } from "./session-thread-status";
+import { pendingToolTurnAtSessionStop, sessionStopCause } from "./session-thread-status";
 
 export type SessionTurnOutcomeKind = "interrupted" | "stopped";
 
 export interface SessionTurnOutcome {
   turnId: string;
   kind: SessionTurnOutcomeKind;
+  sessionStop?: ReturnType<typeof sessionStopCause>;
   /** When the daemon recorded the end; `null` when the event carried no timestamp. */
   endedAtMs: number | null;
   /** The durable turn receipt said the stop was verified (turn scope). */
@@ -71,7 +72,13 @@ function outcomeOf(data: Record<string, unknown>): SessionTurnOutcome | null {
   const turnId = stringField(data, "turn_id");
   if (!turnId) return null;
   if (type === SESSION_STOPPED_EVENT) {
-    return { turnId, kind: "stopped", endedAtMs, verified: false };
+    return {
+      turnId,
+      kind: "stopped",
+      sessionStop: sessionStopCause(stringField(data, "stop_reason")),
+      endedAtMs,
+      verified: false,
+    };
   }
   const markerKind = data.marker?.kind;
   if (markerKind && INTERRUPT_MARKERS.has(markerKind)) {
