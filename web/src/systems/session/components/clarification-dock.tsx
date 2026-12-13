@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from "@compozy/ui/icons";
-import { useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import {
   Button,
@@ -118,11 +118,11 @@ function ClarificationFreeText({ dock }: { dock: ClarificationDockState }) {
 }
 
 /** Informational note for provider options the choice cap dropped. */
-function ClarificationTruncatedNotice({ count }: { count: number }) {
+function ClarificationTruncatedNotice({ count, id }: { count: number; id: string }) {
   if (count <= 0) return null;
   return (
     <p
-      id="clarification-dock-truncated"
+      id={id}
       data-testid="clarification-dock-truncated"
       className="mt-2 px-2 text-small-body text-muted-foreground"
     >
@@ -137,11 +137,13 @@ function ClarificationAnswers({
   freeTextOpen,
   onToggleFreeText,
   truncatedChoices,
+  truncatedNoticeId,
 }: {
   dock: ClarificationDockState;
   freeTextOpen: boolean;
   onToggleFreeText: () => void;
   truncatedChoices: number;
+  truncatedNoticeId: string;
 }) {
   if (!dock.hasChoices) return <ClarificationFreeText dock={dock} />;
 
@@ -164,7 +166,7 @@ function ClarificationAnswers({
             </ChoiceRow>
           ))}
         </ChoiceList>
-        <ClarificationTruncatedNotice count={truncatedChoices} />
+        <ClarificationTruncatedNotice count={truncatedChoices} id={truncatedNoticeId} />
         {dock.freeTextAllowed ? (
           <ChoiceFree id="clarification-dock-free" data-testid="clarification-dock-free">
             <ChoiceFreeTextarea
@@ -221,7 +223,7 @@ function ClarificationAnswers({
           </ChoiceRow>
         ) : null}
       </ChoiceList>
-      <ClarificationTruncatedNotice count={truncatedChoices} />
+      <ClarificationTruncatedNotice count={truncatedChoices} id={truncatedNoticeId} />
       {dock.freeTextAllowed && freeTextOpen ? <ClarificationFreeText dock={dock} /> : null}
     </>
   );
@@ -264,7 +266,11 @@ export function ClarificationDock({
   const [expanded, setExpanded] = useState(true);
   const [freeTextOpen, setFreeTextOpen] = useState(false);
   const hasMeta = Boolean(countLabel || deadlineHint);
-  const describedBy = truncatedChoices > 0 ? "clarification-dock-truncated" : undefined;
+  // Several docks can render at once, so the truncation notice needs an
+  // instance-specific id: a shared one would point a question at another
+  // question's option count.
+  const truncatedNoticeId = `${useId()}-truncated`;
+  const describedBy = truncatedChoices > 0 ? truncatedNoticeId : undefined;
 
   const toggleFreeText = () => setFreeTextOpen(open => !open);
 
@@ -323,6 +329,7 @@ export function ClarificationDock({
             freeTextOpen={freeTextOpen}
             onToggleFreeText={toggleFreeText}
             truncatedChoices={truncatedChoices}
+            truncatedNoticeId={truncatedNoticeId}
           />
         </CollapsibleContent>
       </Collapsible>

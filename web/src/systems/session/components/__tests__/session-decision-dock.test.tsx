@@ -32,6 +32,7 @@ import {
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
 import type { ClarificationPending, SessionInteractionRecord } from "../../types";
+import { ClarificationDock } from "../clarification-dock";
 import { SessionDecisionDock } from "../session-decision-dock";
 
 const WORKSPACE_ID = "ws_alpha";
@@ -806,6 +807,49 @@ describe("SessionDecisionDock", () => {
       "aria-describedby",
       warning.id
     );
+  });
+
+  // Invariant: the attention panel can dock several sessions at once, so a
+  // truncation notice needs an instance-specific id: a shared one would point a
+  // question at another question's option count.
+  it("Should give each dock its own truncation notice id", async () => {
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ClarificationDock
+          clarification={clarification({
+            request_id: "clarify-truncated-a",
+            multiple: true,
+            choices: ["One", "Two"],
+            truncated_choices: 3,
+          })}
+          sessionId={SESSION_ID}
+          workspaceId={WORKSPACE_ID}
+          countLabel={null}
+          onResolved={() => {}}
+        />
+        <ClarificationDock
+          clarification={clarification({
+            request_id: "clarify-truncated-b",
+            multiple: true,
+            choices: ["Three", "Four"],
+            truncated_choices: 5,
+          })}
+          sessionId={SESSION_ID}
+          workspaceId={WORKSPACE_ID}
+          countLabel={null}
+          onResolved={() => {}}
+        />
+      </QueryClientProvider>
+    );
+
+    const warnings = await screen.findAllByTestId("clarification-dock-truncated");
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0].id).not.toBe(warnings[1].id);
+    const titles = screen.getAllByTestId("clarification-dock-question");
+    expect(titles[0]).toHaveAttribute("aria-describedby", warnings[0].id);
+    expect(titles[1]).toHaveAttribute("aria-describedby", warnings[1].id);
   });
 
   it("Should send marked choices together with optional free text", async () => {
