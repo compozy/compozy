@@ -374,10 +374,9 @@ func testRemoteDevicePanelOwner(t *testing.T) {
 	if err := service.AdmitEvent(t.Context(), remoteOnLocal, event); !errors.Is(err, ErrViewSessionForbidden) {
 		t.Fatalf("remote device event on a client view = %v, want forbidden", err)
 	}
-	remoteStream := local
-	remoteStream.Owner = device
-	_, _, _, err = service.SubscribeSessionFrames(t.Context(), remoteStream)
-	if !errors.Is(err, ErrViewSessionForbidden) {
+	stream = local
+	stream.Owner = device
+	if _, _, _, err := service.SubscribeSessionFrames(t.Context(), stream); !errors.Is(err, ErrViewSessionForbidden) {
 		t.Fatalf("remote device stream on a client view = %v, want forbidden", err)
 	}
 	if err := service.AdmitEvent(t.Context(), owned, event); err != nil {
