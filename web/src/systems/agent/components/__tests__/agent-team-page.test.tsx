@@ -46,15 +46,17 @@ const members = buildAgentTeam({
 function renderPage(overrides: Partial<ComponentProps<typeof AgentTeamPage>> = {}) {
   const onCreate = vi.fn();
   const onOpen = vi.fn();
+  const onAdd = vi.fn();
+  const client = new QueryClient();
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <AgentTeamPage
         actions={{
           add: {
             capacity: { limit: 10, active: 2, reached: false },
-            onAdd: vi.fn(),
+            onAdd,
             onSignIn: vi.fn(),
-            places: [],
+            places: TEAM_WORKSPACES,
             signedOut: new Map(),
           },
           newSessionDisabled: false,
@@ -71,7 +73,7 @@ function renderPage(overrides: Partial<ComponentProps<typeof AgentTeamPage>> = {
       />
     </QueryClientProvider>
   );
-  return { onCreate, onOpen };
+  return { client, onAdd, onCreate, onOpen };
 }
 
 describe("AgentTeamPage", () => {
@@ -129,11 +131,29 @@ describe("AgentTeamPage", () => {
       expect(pulse).toBeVisible();
       expect(screen.queryByRole("img", { name: /^Other definition's activity/ })).toBeNull();
       if (view === "cards") {
-        // The compact card keeps the recap on hover too, not in a line of its own.
         expect(pulse).toHaveAttribute("title", "2 reports in 2 weeks");
+        expect(screen.getByText("2 reports")).toBeVisible();
+        expect(screen.getByText("0 reports")).toBeVisible();
       }
     }
   );
+
+  it("Should stop showing zero reports when an unassigned agent's activity read fails", async () => {
+    const member = { ...members.find(agentAlwaysOn)!, places: [] };
+    const { client, onAdd, onOpen } = renderPage({ members: [member] });
+    const card = within(screen.getByTestId(`agent-card-${member.name}`));
+    expect(await card.findByText("0 reports")).toBeVisible();
+
+    server.use(http.post("*/api/agents/activity", () => new HttpResponse(null, { status: 503 })));
+    await client.refetchQueries({ type: "active" });
+    await waitFor(() => expect(card.queryByText("0 reports")).toBeNull());
+
+    const user = userEvent.setup();
+    await user.click(card.getByRole("button", { name: `Add to project (${member.label})` }));
+    await user.click(await screen.findByRole("option", { name: "compozy" }));
+    expect(onAdd).toHaveBeenCalledWith(member.name, "ws-compozy");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
 
   it("Should read a user-level agent's pulse from the projects it works in [#1340]", async () => {
     const requests: { items: { name: string; workspaces: string[] }[] }[] = [];
