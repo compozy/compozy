@@ -61,6 +61,14 @@ func (s *LiveProviderSource) discoveryEnv(
 		}
 	}
 	env = providerenv.ApplyVertexEnv(s.providerID, provider, env)
+	env = providerenv.ApplyVertexADCEnv(provider, env, s.baseEnv, s.workingDir)
+	if provider.VertexEnabled() && provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
+		if path := firstEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS"); path != "" {
+			for _, registerValue := range register {
+				registerValue(path)
+			}
+		}
+	}
 	for _, slot := range provider.EffectiveLaunchCredentialSlots() {
 		env, err = s.injectProviderSecret(ctx, env, slot, register...)
 		if err != nil {

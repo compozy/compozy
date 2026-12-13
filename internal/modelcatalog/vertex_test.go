@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -335,6 +337,24 @@ func TestParseClaudeModelRowsVertex(t *testing.T) {
 func TestLiveProviderSourceVertexDiscoveryEnv(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should project the same ambient or gcloud ADC file into discovery as into a session", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := filepath.Join(dir, "application_default_credentials.json")
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Vertex: &compozyconfig.ProviderVertexConfig{Project: "example", Location: "global"}}
+		for _, env := range [][]string{{"CLOUDSDK_CONFIG=" + dir}, {"GOOGLE_APPLICATION_CREDENTIALS=" + path}} {
+			source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{BaseEnv: env, WorkingDir: dir})
+			registered := ""
+			child, err := source.discoveryEnv(t.Context(), provider, func(value string) { registered = value })
+			if err != nil || firstEnvValue(child, "GOOGLE_APPLICATION_CREDENTIALS") != path || registered != path {
+				t.Fatalf("discovery ADC path or redaction registration missing: %v", err)
+			}
+		}
+	})
+
 	t.Run("Should inject Claude Vertex env and credentials_file_ref under native_cli auth mode", func(t *testing.T) {
 		t.Parallel()
 
@@ -354,7 +374,6 @@ func TestLiveProviderSourceVertexDiscoveryEnv(t *testing.T) {
 		provider := compozyconfig.ProviderConfig{
 			Command:         "claude-acp",
 			RuntimeProvider: "claude",
-			AuthMode:        compozyconfig.ProviderAuthModeNativeCLI,
 			Vertex: &compozyconfig.ProviderVertexConfig{
 				Project:            "gcp-claude-proj",
 				Location:           "us-east5",
@@ -403,12 +422,11 @@ func TestLiveProviderSourceVertexDiscoveryEnv(t *testing.T) {
 		}
 	})
 
-	t.Run("Should inject Gemini Vertex Express GOOGLE_API_KEY under native_cli auth mode", func(t *testing.T) {
+	t.Run("Should inject the bound Gemini Vertex Express key", func(t *testing.T) {
 		t.Parallel()
 
 		provider := compozyconfig.ProviderConfig{
 			RuntimeProvider: "gemini",
-			AuthMode:        compozyconfig.ProviderAuthModeNativeCLI,
 			Vertex: &compozyconfig.ProviderVertexConfig{
 				Auth:      compozyconfig.ProviderVertexAuthAPIKey,
 				APIKeyRef: "vault:providers/gemini-vertex/api-key",
@@ -450,7 +468,7 @@ func TestLiveProviderSourceGeminiVertex(t *testing.T) {
 	for _, auth := range []compozyconfig.ProviderVertexAuth{compozyconfig.ProviderVertexAuthADC, compozyconfig.ProviderVertexAuthAPIKey} {
 		t.Run("Should discover Gemini Vertex advertised ACP models using "+string(auth), func(t *testing.T) {
 			t.Parallel()
-			provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Command: "gemini --experimental-acp", AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+			provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Command: "gemini --acp",
 				Vertex: &compozyconfig.ProviderVertexConfig{Project: "gcp-proj", Location: "us-central1", Auth: auth}}
 			targetEnv, ref, value := "GOOGLE_APPLICATION_CREDENTIALS", "env:ADC_FILE", "/bound/service-account.json"
 			if auth == compozyconfig.ProviderVertexAuthAPIKey {
@@ -507,7 +525,6 @@ func TestLiveProviderSourceGeminiVertex(t *testing.T) {
 		t.Parallel()
 
 		provider := compozyconfig.ProviderConfig{
-			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
 			Vertex: &compozyconfig.ProviderVertexConfig{
 				Project:  "gcp-proj",
 				Location: "us-central1",
