@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -115,6 +116,7 @@ func compatibleSpawnProviderRoute(parent, child compozyconfig.ResolvedAgent) boo
 		parent.AuthMode == child.AuthMode && parent.HomePolicy == child.HomePolicy &&
 		parent.EnvPolicy == child.EnvPolicy && parent.Harness == child.Harness &&
 		parent.RuntimeProvider == child.RuntimeProvider && parent.Transport == child.Transport &&
+		slices.Equal(parent.Vertex.IdentityParts(), child.Vertex.IdentityParts()) &&
 		parent.BaseURL == child.BaseURL && parent.AuthStatusCmd == child.AuthStatusCmd &&
 		parent.AuthLoginCmd == child.AuthLoginCmd && parent.AuthACPMethod == child.AuthACPMethod
 }

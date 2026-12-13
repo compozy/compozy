@@ -122,12 +122,23 @@ func MergeSessionEnv(base, override SessionEnv) SessionEnv {
 // LaunchFingerprint binds native session reuse to the command and declared references.
 // Routes without declarations retain their persisted pre-session_env identity.
 func (agent ResolvedAgent) LaunchFingerprint() string {
-	if len(agent.SessionEnv) == 0 {
+	if len(agent.SessionEnv) == 0 && !agent.Vertex.EffectiveEnabled() {
 		return CommandFingerprint(agent.Command)
 	}
 	var identity strings.Builder
 	identity.WriteString("session_env:v1:")
 	identity.WriteString(strconv.Quote(agent.Command))
+	if agent.Vertex.EffectiveEnabled() {
+		identity.WriteString("vertex:v1:")
+		family := agent.RuntimeProvider
+		if strings.TrimSpace(family) == "" {
+			family = agent.Provider
+		}
+		identity.WriteString(strconv.Quote(CanonicalProviderName(family)))
+		for _, part := range agent.Vertex.IdentityParts() {
+			identity.WriteString(strconv.Quote(part))
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(agent.SessionEnv)) {
 		binding := agent.SessionEnv[name]
 		identity.WriteString(strconv.Quote(name))

@@ -320,3 +320,47 @@ func TestVertexCredentialOwnership(t *testing.T) {
 		}
 	})
 }
+
+func TestVertexLaunchFingerprint(t *testing.T) {
+	t.Parallel()
+	t.Run("Should preserve direct identity and isolate every Vertex route declaration", func(t *testing.T) {
+		t.Parallel()
+		direct := ResolvedAgent{Command: "gemini --acp", Provider: "gemini"}
+		if direct.LaunchFingerprint() != CommandFingerprint(direct.Command) {
+			t.Fatal("direct identity changed")
+		}
+		baseline := direct
+		baseline.Vertex = &ProviderVertexConfig{Project: "project-a", Location: "global", CredentialsFileRef: "env:ADC_A"}
+		if baseline.LaunchFingerprint() == direct.LaunchFingerprint() {
+			t.Fatal("Vertex reused direct identity")
+		}
+		otherFamily := baseline
+		otherFamily.RuntimeProvider = "claude"
+		if otherFamily.LaunchFingerprint() == baseline.LaunchFingerprint() {
+			t.Fatal("Vertex family reused native identity")
+		}
+		for _, mutate := range []func(*ProviderVertexConfig){
+			func(v *ProviderVertexConfig) { v.Project = "project-b" },
+			func(v *ProviderVertexConfig) { v.Location = "us-east5" },
+			func(v *ProviderVertexConfig) { v.CredentialsFileRef = "env:ADC_B" },
+			func(v *ProviderVertexConfig) {
+				v.Auth = ProviderVertexAuthAPIKey
+				v.APIKeyRef = "env:KEY"
+				v.CredentialsFileRef = ""
+			},
+		} {
+			changed := baseline
+			changed.Vertex = baseline.Vertex.Clone()
+			mutate(changed.Vertex)
+			if baseline.LaunchFingerprint() == changed.LaunchFingerprint() {
+				t.Fatal("changed Vertex route reused native identity")
+			}
+		}
+		disabled := direct
+		disabled.Vertex = baseline.Vertex.Clone()
+		disabled.Vertex.Enabled = new(false)
+		if disabled.LaunchFingerprint() != direct.LaunchFingerprint() {
+			t.Fatal("disabled Vertex changed direct identity")
+		}
+	})
+}

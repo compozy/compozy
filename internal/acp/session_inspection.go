@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
 // SessionInspectionRequest describes a short-lived ACP session used only to read advertised options.
 type SessionInspectionRequest struct {
-	AgentName string
-	Command   string
-	Cwd       string
-	Env       []string
+	ProviderConfig *compozyconfig.ProviderConfig
+	AgentName      string
+	Command        string
+	Cwd            string
+	Env            []string
 	// TelemetryProvider labels the inspection's acp.process.spawn span without setting a provider name, which would
 	// also run the provider pre-start.
 	TelemetryProvider string
@@ -108,11 +111,12 @@ func inspectSession(
 	}
 	driver := New()
 	proc, err := driver.Start(withSpawnProvider(ctx, req.TelemetryProvider), StartOpts{
-		AgentName:  strings.TrimSpace(req.AgentName),
-		Command:    strings.TrimSpace(req.Command),
-		Cwd:        strings.TrimSpace(req.Cwd),
-		Env:        slices.Clone(req.Env),
-		Inspection: true,
+		ProviderConfig: inspectionProviderConfig(req),
+		AgentName:      strings.TrimSpace(req.AgentName),
+		Command:        strings.TrimSpace(req.Command),
+		Cwd:            strings.TrimSpace(req.Cwd),
+		Env:            slices.Clone(req.Env),
+		Inspection:     true,
 	})
 	if err != nil {
 		return fmt.Errorf("acp: inspect session config options: %w", err)
@@ -129,4 +133,13 @@ func inspectSession(
 	}()
 
 	return inspect(driver, proc)
+}
+
+func inspectionProviderConfig(req SessionInspectionRequest) *compozyconfig.ProviderConfig {
+	if req.ProviderConfig == nil {
+		return nil
+	}
+	provider := *req.ProviderConfig
+	provider.RuntimeProvider = provider.RuntimeProviderName(req.TelemetryProvider)
+	return &provider
 }

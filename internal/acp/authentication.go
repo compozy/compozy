@@ -187,12 +187,13 @@ func runAuthSession(ctx context.Context, params authSessionParams) (err error) {
 // launch policy without tools, MCP servers, or a hosted tool surface.
 func normalizeAuthStartOpts(req SessionInspectionRequest) (StartOpts, error) {
 	return normalizeStartOpts(StartOpts{
-		AgentName:  strings.TrimSpace(req.AgentName),
-		Command:    strings.TrimSpace(req.Command),
-		Cwd:        strings.TrimSpace(req.Cwd),
-		Env:        slices.Clone(req.Env),
-		Inspection: true,
-		ToolHost:   authRefusingToolHost{},
+		ProviderConfig: inspectionProviderConfig(req),
+		AgentName:      strings.TrimSpace(req.AgentName),
+		Command:        strings.TrimSpace(req.Command),
+		Cwd:            strings.TrimSpace(req.Cwd),
+		Env:            slices.Clone(req.Env),
+		Inspection:     true,
+		ToolHost:       authRefusingToolHost{},
 	})
 }
 

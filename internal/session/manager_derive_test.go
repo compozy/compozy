@@ -3851,6 +3851,8 @@ func TestForkNativeGate(t *testing.T) {
 		otherHome.HomePolicy = "isolated-elsewhere"
 		otherCommand := route
 		otherCommand.Command = route.Command + " --account 2"
+		vertexRoute := route
+		vertexRoute.Vertex = &compozyconfig.ProviderVertexConfig{Project: "test-project", Location: "global"}
 		for _, tc := range []struct {
 			name   string
 			agent  string
@@ -3863,6 +3865,7 @@ func TestForkNativeGate(t *testing.T) {
 			{name: "other agent", agent: "b", route: route, want: nativeForkReasonAgent},
 			{name: "other home policy", agent: "coder", route: otherHome, want: nativeForkReasonRoute},
 			{name: "other command", agent: "coder", route: otherCommand, want: nativeForkReasonRoute},
+			{name: "other backend", agent: "coder", route: vertexRoute, want: nativeForkReasonRoute},
 		} {
 			decision := nativeForkEligible(source, "", tc.agent, tc.route, tc.queued)
 			if decision.Eligible != (tc.want == "") || decision.Reason != tc.want {

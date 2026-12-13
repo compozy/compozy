@@ -34,7 +34,7 @@ func promptCacheControlForStartOpts(opts StartOpts) *promptCacheControl {
 	}
 
 	control := promptCacheControl{Type: promptCacheTypeEphemeral}
-	if promptCacheLongTTLEndpoint(baseURL) || (opts.ProviderConfig != nil && opts.ProviderConfig.VertexEnabled()) {
+	if promptCacheLongTTLEndpoint(baseURL) {
 		control.TTL = promptCacheLongTTL
 	}
 	return &control
