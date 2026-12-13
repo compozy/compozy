@@ -283,7 +283,8 @@ func (m *Manager) exportSubagentResultsBeforeDelete(ctx context.Context, info *I
 
 func subagentResultExports(rows []store.SessionSubagent) []subagentResultExport {
 	items := make([]subagentResultExport, 0, len(rows))
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.Result == nil && row.Error == nil {
 			continue
 		}
