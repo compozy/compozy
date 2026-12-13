@@ -160,6 +160,7 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
       const grew = event.count > context.previousCount;
       const startsNewTurn =
         context.previousCount > 0 &&
+        context.historyAnchor === null &&
         grew &&
         event.lastUserId !== null &&
         event.lastUserId !== context.lastUserId;

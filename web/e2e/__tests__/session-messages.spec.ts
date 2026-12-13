@@ -151,6 +151,53 @@ test("E2E-001: a session message renders as a left-aligned card from its sender,
   await expect(sessionWindow(appPage, senderId)).toBeVisible();
 });
 
+test("an inbound card stays still as a grouped run starts its next tool", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const scene = await prepare(appPage, runtime);
+  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
+  // Fill the scroller before opening it so the end pin actually moves with its content.
+  for (let turn = 0; turn < 6; turn += 1) {
+    await promptSession(scene, receiverId, "hello reviewer");
+  }
+  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const ui = sessionWindowSelectors(receiver.window, appPage);
+  await expect(ui.chatView.getByText("Ready to review.").last()).toBeVisible();
+  const senderId = await createSender(scene, receiverId);
+  await promptSession(scene, senderId, "request checks");
+
+  const card = ui.chatView.getByRole("article", { name: `Message from ${senderTitle}` });
+  const group = ui.chatView.getByTestId("work-summary-row");
+  const live = ui.chatView.getByTestId("live-tool");
+  await expect(group).toHaveAttribute("data-live", "true");
+  await expect(card).toBeInViewport();
+  await expect(live).toHaveCount(0);
+  const position = () =>
+    card.evaluate(element => {
+      const viewport = element.closest<HTMLElement>('[data-testid="chat-view"]')!;
+      return {
+        top: element.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+        scroll: viewport.scrollTop,
+        gap: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop,
+      };
+    });
+  const before = await position();
+  expect(before.scroll).toBeGreaterThan(0);
+  expect(Math.abs(before.gap)).toBeLessThanOrEqual(1);
+  await browserArtifacts.captureScreenshot("between-grouped-calls", appPage);
+
+  await expect(live).toBeVisible({ timeout: 15_000 });
+  await expect(group).toHaveAttribute("data-live", "true");
+  const after = await position();
+  expect(Math.abs(after.gap)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+  await browserArtifacts.captureScreenshot("next-grouped-call", appPage);
+  await ui.stopButton.click();
+  await expect(live).toHaveCount(0);
+});
+
 test("E2E-002: a queued message opens its sender, offers only Steer and Remove, and leaves the queue on removal", async ({
   appPage,
   runtime,

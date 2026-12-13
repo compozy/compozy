@@ -31,6 +31,26 @@
                     ]
                 },
                 {
+                    "name": "request-checks",
+                    "match": {
+                        "turn_source": "user",
+                        "user_text": "request checks"
+                    },
+                    "steps": [
+                        {
+                            "kind": "native_tool_call",
+                            "tool_id": "compozy__session_prompt",
+                            "tool_call_id": "request-checks",
+                            "raw_input": {
+                                "session_id": "__TARGET_SESSION_ID__",
+                                "message": "Please inspect the grouped checks.",
+                                "message_id": "msg-checks",
+                                "idempotency_key": "msg-checks-key"
+                            }
+                        }
+                    ]
+                },
+                {
                     "name": "queue-note",
                     "match": {
                         "turn_source": "user",
@@ -147,6 +167,48 @@
                         {
                             "kind": "assistant",
                             "text": "Per job. The retry budget caps attempts across a job's requests."
+                        }
+                    ]
+                },
+                {
+                    "name": "grouped-checks",
+                    "match": {
+                        "user_text_contains": "inspect the grouped checks"
+                    },
+                    "steps": [
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "check-first",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": { "file_path": "first.md" },
+                            "status": "completed",
+                            "content_text": "First check passed."
+                        },
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "check-second",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": { "file_path": "second.md" },
+                            "status": "completed",
+                            "content_text": "Second check passed."
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": { "action": "delay", "delay_ms": 4000 }
+                        },
+                        {
+                            "kind": "tool_call",
+                            "tool_call_id": "check-third",
+                            "title": "Read",
+                            "tool_kind": "read",
+                            "raw_input": { "file_path": "third.md" },
+                            "status": "in_progress"
+                        },
+                        {
+                            "kind": "driver_control",
+                            "driver_control": { "action": "block_until_cancel" }
                         }
                     ]
                 },

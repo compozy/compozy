@@ -1,3 +1,4 @@
+import { useAuiState } from "@assistant-ui/react";
 import { Target } from "@compozy/ui/icons";
 import { createContext, memo, use } from "react";
 import type { ReactNode } from "react";
@@ -378,12 +379,31 @@ function GoalPromptNotice({ goal }: { goal: GoalPromptMeta }) {
   );
 }
 
+// Completing the second call replaces two lines with one summary. While the
+// turn is still open, keep the live line's space so the entire pinned history
+// doesn't bounce by a line and a gap on every subsequent start and finish.
+// Only the newest segment can grow this way. Mixed work has its own busy label.
+function betweenGroupedCalls(rows: readonly SessionRow[]): boolean {
+  const marker = rows.at(-1);
+  const group = rows.at(-2);
+  return (
+    marker?.kind === "working" &&
+    group?.kind === "work" &&
+    group.turnId === marker.turnId &&
+    group.active &&
+    group.summary !== null &&
+    group.summary.parts.length > 0 &&
+    !rows.some(row => row.kind === "live-tool")
+  );
+}
+
 export function AssistantMessageTimeline({
   queueTraceCount = null,
 }: {
   queueTraceCount?: number | null;
 }) {
   const { goal, openUI, rows, timelineStore } = useAssistantMessageTimeline();
+  const isLast = useAuiState(state => state.message.isLast);
 
   return (
     <TimelineRowContext.Provider value={timelineStore}>
@@ -394,6 +414,9 @@ export function AssistantMessageTimeline({
             ? rows
             : rows.map(row => (row.kind === "data" ? { ...row, count: queueTraceCount } : row))
         )}
+        {isLast && betweenGroupedCalls(rows) ? (
+          <div aria-hidden="true" className="min-h-transcript-line" />
+        ) : null}
       </SessionOpenUIMessageContext>
     </TimelineRowContext.Provider>
   );

@@ -5250,6 +5250,37 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  it.each([
+    { source: "another session", notice: interleavedExchangesTranscript[2]! },
+    { source: "Swarm", notice: swarmAndOperatorTranscript[0]! },
+  ])(
+    "Should keep the reader in history when $source sends a user-role message",
+    async ({ notice }) => {
+      const history = settlingTranscript("reading", 6);
+      const view = renderThreadState({ status: "success", messages: history });
+      const viewport = screen.getByTestId("chat-view");
+      const pill = screen.getByTestId("scroll-to-bottom-pill");
+      primeScrolledAwayViewport(viewport);
+      fireEvent.wheel(viewport, { deltaY: -120 });
+      fireEvent.scroll(viewport);
+      expect(pill).toBeEnabled();
+
+      const incoming = [...history, ...toReadonlyThreadMessages([notice])];
+      view.rerenderWith({ messages: incoming });
+      expect(await screen.findByRole("article")).toHaveTextContent(
+        /I found the setting|Updates for the lead/
+      );
+      expect(pill).toBeEnabled();
+      expect(viewport.scrollTop).toBe(300);
+
+      // A real send still takes ownership even when its text matches the notice.
+      view.rerenderWith({
+        messages: [...incoming, ...toReadonlyThreadMessages([swarmAndOperatorTranscript[3]!])],
+      });
+      await waitFor(() => expect(pill).toBeDisabled());
+    }
+  );
+
   // Invariant: a reader gesture that starts at the end keeps the viewport through
   // small deltas inside the 40px band (slow trackpads, the first key repeat, a
   // scrollbar drag); following re-arms only when the reader comes back down.

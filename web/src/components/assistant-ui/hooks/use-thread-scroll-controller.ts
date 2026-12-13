@@ -10,6 +10,7 @@ import {
   NEW_TURN_ANCHOR_OFFSET_PX,
   shouldMaintainEnd,
 } from "../timeline-scroll-anchoring";
+import { isOperatorPrompt } from "@/systems/session/lib/session-message-payload";
 import { isRenderedElement } from "@/lib/scroll-owner";
 
 import { estimateMessageSize, VIRTUAL_MESSAGE_ESTIMATE } from "../timeline-row-estimates";
@@ -28,6 +29,7 @@ const COMPOSER_SHELL_SELECTOR = '[data-testid="composer-shell"]';
 interface ThreadScrollMessage {
   id?: string;
   role?: string;
+  metadata?: unknown;
 }
 
 export interface ThreadScrollControllerResult {
@@ -56,9 +58,12 @@ export interface ThreadScrollControllerResult {
   virtualTotalSize: number;
 }
 
-function findLastUserIndex(messages: readonly ThreadScrollMessage[]): number {
+// Agent cards and extension notices also use the user role. Only a prompt
+// sent by the operator takes the viewport back from the reader.
+function findLastOperatorIndex(messages: readonly ThreadScrollMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") return index;
+    const message = messages[index];
+    if (message?.role === "user" && isOperatorPrompt(message.metadata)) return index;
   }
   return -1;
 }
@@ -163,6 +168,7 @@ export function useThreadScrollController(
     messagesRef.current = messages;
   });
   const historyAnchor = useSelector(store, snapshot => snapshot.context.historyAnchor);
+  const following = useSelector(store, snapshot => shouldMaintainEnd(snapshot.context.ownership));
   const showScrollToBottom = useSelector(store, snapshot => snapshot.context.showScrollToBottom);
   const snapGeneration = useSelector(store, snapshot => snapshot.context.snapGeneration);
   const foldSettleFrames = useSelector(
@@ -195,7 +201,9 @@ export function useThreadScrollController(
     // React 19 rejects TanStack Virtual's default flushSync notification while
     // the virtualizer is already measuring from its layout effect.
     useFlushSync: false,
-    anchorTo: "end",
+    // End anchoring compensates even a resize below the reader within the
+    // re-arm band. Keep normal above-viewport compensation after a gesture.
+    anchorTo: following || historyAnchor ? "end" : "start",
     followOnAppend: false,
     scrollEndThreshold: FOLLOW_REARM_BAND_PX,
     scrollToFn: (offset, options, instance) => {
@@ -430,18 +438,18 @@ export function useThreadScrollController(
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || messageCount === 0) return;
-    const lastUserIndex = findLastUserIndex(messages);
+    const lastUserIndex = findLastOperatorIndex(messages);
     const lastUserId = lastUserIndex >= 0 ? (messages[lastUserIndex]?.id ?? null) : null;
     store.trigger.messagesCommitted({ count: messageCount, lastUserId, lastUserIndex });
     // Rows that arrive while the pane is hidden are booked; the resume on show places them.
     if (!isRenderedElement(viewport)) return;
-    const mode = threadScrollMode(store.getSnapshot().context);
-    if (mode === "anchoring-new-turn") {
+    const committed = store.getSnapshot().context;
+    if (threadScrollMode(committed) === "anchoring-new-turn") {
       placeTurn.current(viewport);
       return;
     }
 
-    if (mode === "following-end") {
+    if (shouldMaintainEnd(committed.ownership)) {
       virtualizer.scrollToEnd();
       store.trigger.programmaticScrollApplied({ scrollTop: viewport.scrollTop });
     }
