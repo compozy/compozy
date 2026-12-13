@@ -4,6 +4,7 @@ import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/tes
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
+import { SESSION_SIDEBAR_MIN_WIDTH } from "../../lib/session-sidebar-width";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { SessionSidebar } from "../session-sidebar";
 import {
@@ -14,6 +15,8 @@ import {
   PARITY_SESSIONS,
   SUBAGENT_BRANCH_HANDLERS,
 } from "./session-sidebar-branch-fixtures";
+import { MIXED_RUNTIMES } from "./session-sidebar-fixtures";
+import { MIXED_RUNTIME_CATALOG } from "./session-sidebar-runtime-fixtures";
 
 const meta: Meta<typeof SessionSidebar> = {
   title: "systems/session/components/SessionSidebar/Branches",
@@ -28,13 +31,13 @@ const meta: Meta<typeof SessionSidebar> = {
     },
   },
   decorators: [
-    Story => (
+    (Story, { parameters }) => (
       <CenteredSurface>
         <div className="flex h-[560px] w-full max-w-3xl overflow-hidden rounded-lg border border-line-strong bg-canvas">
-          <div className="w-66 shrink-0 border-r border-line">
+          <div className="w-66 shrink-0" style={{ width: parameters.sidebarWidth }}>
             <Story />
           </div>
-          <div className="flex-1" />
+          <div className="flex-1 border-l border-line" />
         </div>
       </CenteredSurface>
     ),
@@ -100,6 +103,27 @@ export const BranchIndicators: Story = {
     sessions: BRANCH_SESSIONS,
     collapsedThreadIds: ["sess-ship"],
     currentSessionId: "sess-docs",
+  },
+};
+
+/** A parent without subagents keeps its model below the child counts at minimum width. */
+export const NarrowChildSessions: Story = {
+  ...BranchIndicators,
+  tags: ["play-fn"],
+  parameters: {
+    sidebarWidth: SESSION_SIDEBAR_MIN_WIDTH,
+    msw: { handlers: MIXED_RUNTIME_CATALOG },
+  },
+  args: {
+    ...BranchIndicators.args,
+    sessions: MIXED_RUNTIMES,
+    collapsedThreadIds: ["sess-orch"],
+    currentSessionId: "sess-orch",
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTestId("session-sidebar-thread-toggle-sess-orch")).toBeVisible();
+    await expect(await canvas.findByText("Claude Opus 5.5")).toBeVisible();
   },
 };
 

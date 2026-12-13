@@ -194,7 +194,9 @@ export function SessionRowMetaLine({
           ) : null
         }
       />
-      <span className="col-span-2 flex min-w-0 items-center gap-2">
+      <span
+        className={cn("flex min-w-0 items-center gap-2", trailing ? "col-span-2" : "col-span-full")}
+      >
         <span className={SESSION_ROW_WHO_FRAME}>
           {owner ? (
             <span className="flex min-w-3.5 max-w-1/3 shrink-0 items-center gap-1.5">

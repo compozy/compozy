@@ -340,4 +340,5 @@ different child lists, each showing its own rows. Live walk pending.
 4. Check the child counts beside the path. Check the subagent counts beside the runtime.
 5. Switch between the two lists. Fold the active list and confirm that the parent stays selected.
 6. Resize the sidebar to 200, 297, 360 and 480 px. Check the counts and the full labels on hover.
-7. Open a child in the same project and profile. Check that neither label repeats.
+7. At 200 px, check a parent with children and no subagents. Its model stays visible below the child counts.
+8. Open a child in the same project and profile. Check that neither label repeats.
