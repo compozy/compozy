@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep dictated speech after edits and stop early when the model cannot load (#2283)
 - Keep failed tool row status glyph next to the text (#2282)
 - Give the Windows ACL PowerShell script enough time to cold start (#2284)
+- Restore automatic session titles under approve-all permissions (#2286)
+- Recover blocked session moves between computers (#2287)
 
 ### Features
 
