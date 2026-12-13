@@ -39,10 +39,10 @@ function PlaceChip({ place }: { place: AgentTeamPlace }) {
 /** Where it works: the busiest places by name, then a count, however many there are. */
 export function AgentPlaceChips({
   member,
-  className,
+  inCard = false,
 }: {
   member: AgentTeamMember;
-  className?: string;
+  inCard?: boolean;
 }) {
   const places = [...member.places].sort((left, right) => placeOrder(left) - placeOrder(right));
   if (places.length === 0) {
@@ -52,15 +52,17 @@ export function AgentPlaceChips({
       </span>
     );
   }
-  const rest = places.length - PLACES_SHOWN;
+  // Leave room for the count when more than two chips would stack in a narrow card.
+  const limit = inCard && places.length > 2 ? 1 : PLACES_SHOWN;
+  const rest = places.length - limit;
   return (
     <div
       className={cn(
         "flex min-w-0 flex-wrap items-center gap-1.5 @min-2xl/listing-row:max-w-60 @min-4xl/listing-row:max-w-96",
-        className
+        inCard && "relative z-1 justify-end"
       )}
     >
-      {places.slice(0, PLACES_SHOWN).map(place => (
+      {places.slice(0, limit).map(place => (
         <PlaceChip key={place.scope} place={place} />
       ))}
       {rest > 0 ? (

@@ -259,11 +259,33 @@ describe("agentPulse", () => {
   });
 
   it("Should sum the last two weeks", () => {
-    const pulse = agentPulse({
-      reports_by_day: [{ day: "2026-10-30", quiet: 4, told: 3, needed_you: 1 }],
-      cost_by_project: [],
-      busy_by_hour: [],
+    const pulse = agentPulse(
+      {
+        reports_by_day: [{ day: "2026-10-30", quiet: 4, told: 3, needed_you: 1 }],
+        cost_by_project: [],
+        busy_by_hour: [],
+      },
+      new Date(2026, 9, 30)
+    );
+    expect(pulse).toEqual({
+      values: [8],
+      reports: 4,
+      dailyReports: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4],
     });
-    expect(pulse).toEqual({ values: [8], reports: 4 });
+  });
+
+  it("Should keep calendar gaps and omit quiet checks from the card's daily reports", () => {
+    const pulse = agentPulse(
+      {
+        reports_by_day: [
+          { day: "2026-10-30", quiet: 1, told: 2, needed_you: 0 },
+          { day: "2026-11-01", quiet: 5, told: 0, needed_you: 0 },
+          { day: "2026-11-02", quiet: 0, told: 1, needed_you: 2 },
+        ],
+      },
+      new Date(2026, 10, 12)
+    );
+    expect(pulse?.dailyReports).toEqual([2, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(pulse?.reports).toBe(5);
   });
 });

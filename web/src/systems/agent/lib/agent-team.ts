@@ -1,4 +1,6 @@
 /** The Agents page's view model: one member per definition, each with the places it works. */
+import { differenceInCalendarDays, parseISO } from "date-fns";
+
 import type {
   AgentAvatarAppearance,
   AgentAvatarState,
@@ -353,16 +355,25 @@ export function agentUsageLine(
 
 export const PULSE_DAYS = 14;
 
-/** Daily report counts for the card's sparkline, with the recap beside it. */
+/** Rows show all activity. The card chart and count both exclude quiet checks. */
 export function agentPulse(
   activity:
     | (Pick<AgentActivityPayload, "reports_by_day"> & Partial<AgentActivityPayload>)
     | null
-    | undefined
+    | undefined,
+  today = new Date()
 ) {
   if (!activity) return null;
   const days = activity.reports_by_day.slice(-PULSE_DAYS);
   const values = days.map(day => day.quiet + day.told + day.needed_you);
-  const reports = days.reduce((total, day) => total + day.told + day.needed_you, 0);
-  return { values, reports };
+  // The daemon groups by local calendar date and omits days without events.
+  const dailyReports = Array.from({ length: PULSE_DAYS }, () => 0);
+  for (const day of days) {
+    const index = PULSE_DAYS - 1 - differenceInCalendarDays(today, parseISO(day.day));
+    if (index >= 0 && index < PULSE_DAYS) {
+      dailyReports[index] = day.told + day.needed_you;
+    }
+  }
+  const reports = dailyReports.reduce((total, count) => total + count, 0);
+  return { values, dailyReports, reports };
 }

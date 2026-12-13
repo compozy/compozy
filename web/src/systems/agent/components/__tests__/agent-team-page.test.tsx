@@ -4,6 +4,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { formatISO } from "date-fns";
 import { http, HttpResponse } from "msw";
 import { handlers as profileHandlers } from "@/systems/profiles/mocks";
 import { setupServer } from "msw/node";
@@ -91,7 +92,14 @@ describe("AgentTeamPage", () => {
             activities: input.items.map(item => ({
               reports_by_day: item.workspaces.includes("other-project")
                 ? []
-                : [{ day: "2026-11-01", quiet: 1, told: 2, needed_you: 0 }],
+                : [
+                    {
+                      day: formatISO(new Date(), { representation: "date" }),
+                      quiet: 1,
+                      told: 2,
+                      needed_you: 0,
+                    },
+                  ],
               busy_by_hour: [],
               cost_by_project: [],
             })),
@@ -164,7 +172,14 @@ describe("AgentTeamPage", () => {
         return HttpResponse.json({
           activities: input.items.map(item => ({
             reports_by_day: item.workspaces.includes("ws-compozy")
-              ? [{ day: "2026-11-01", quiet: 0, told: 3, needed_you: 0 }]
+              ? [
+                  {
+                    day: formatISO(new Date(), { representation: "date" }),
+                    quiet: 0,
+                    told: 3,
+                    needed_you: 0,
+                  },
+                ]
               : [],
             busy_by_hour: [],
             cost_by_project: [],

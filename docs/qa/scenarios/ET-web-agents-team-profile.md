@@ -29,6 +29,8 @@ Steps:
    stop at two lines. The full description is available on the agent page. Check that live status
    and pause reasons stay legible and the footer dividers align across each row, including cards
    with multiple projects. Compare a busy agent's activity chart with an empty 14-day period.
+   Check that bars use the same reports as the total, that gaps keep their calendar positions,
+   and that quiet checks add no reports. Hover a shortened project name to read the full name.
    Missing activity data must not appear as zero reports. On an unassigned agent, use Add to project
    to open the picker. On an on-demand agent, use the message button to start a session.
 2. Filter by Where it works, Model and Made by, and use the Needs you, Working and Paused tabs.

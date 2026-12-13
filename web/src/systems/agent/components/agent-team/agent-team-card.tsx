@@ -58,7 +58,6 @@ function CardName({
 
 // Each grid row shares a divider, including when another card has several projects.
 const CARD_CLASS = "relative row-span-2 grid grid-cols-1 grid-rows-subgrid gap-0 p-0";
-const EMPTY_ACTIVITY: readonly number[] = Array.from({ length: PULSE_DAYS }, () => 0);
 const FOOTER_CLASS =
   "mt-0 justify-between gap-x-3 gap-y-2 rounded-b-lg border-line bg-sunken/50 px-4 py-3";
 
@@ -68,7 +67,7 @@ function CardPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?:
 
   const reports = `${pulse.reports} ${pulse.reports === 1 ? "report" : "reports"}`;
   const recap = `${reports} in 2 weeks`;
-  const active = pulse.values.some(value => value > 0);
+  const active = pulse.reports > 0;
   return (
     <div className="flex max-w-full shrink-0 flex-col gap-1.5">
       <Sparkline
@@ -76,10 +75,10 @@ function CardPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?:
         ariaLabel={
           active ? `${member.label}'s activity over the last 2 weeks: ${recap}` : undefined
         }
-        className={cn("gap-0.5 *:max-w-2", active ? "relative z-1 *:bg-viz-line" : "*:min-h-1")}
+        className={cn("w-24 max-w-full gap-0.5", active ? "relative z-1" : "*:min-h-1")}
         height={active ? 24 : 4}
-        title={recap}
-        values={active ? pulse.values : EMPTY_ACTIVITY}
+        title={active ? recap : undefined}
+        values={pulse.dailyReports}
       />
       <span
         aria-hidden="true"
@@ -138,7 +137,7 @@ export function AgentAlwaysOnCard({
   return (
     <CatalogCard actionable className={CARD_CLASS} data-testid={`agent-card-${member.name}`}>
       <CardBody actions={actions} member={member} />
-      <CatalogCard.Actions className={FOOTER_CLASS}>
+      <CatalogCard.Actions className={cn(FOOTER_CLASS, "min-h-18")}>
         <CardPulse member={member} pulseRead={pulseRead} />
         <div
           className={cn(
@@ -146,7 +145,7 @@ export function AgentAlwaysOnCard({
             placed && "min-w-0 flex-1 basis-24 justify-end"
           )}
         >
-          {placed ? <AgentPlaceChips className="justify-end" member={member} /> : null}
+          {placed ? <AgentPlaceChips inCard member={member} /> : null}
           <AgentAddPlaceButton add={actions.add} inCard member={member} />
         </div>
       </CatalogCard.Actions>
