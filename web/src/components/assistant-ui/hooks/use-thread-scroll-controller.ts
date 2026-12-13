@@ -16,6 +16,7 @@ import { estimateMessageSize, VIRTUAL_MESSAGE_ESTIMATE } from "../timeline-row-e
 import { useOptionalThreadScrollStore, type ThreadScrollStore } from "./thread-scroll-context";
 import { firstVisibleRow, landMessageRow, lastVisibleRow } from "./thread-scroll-landing";
 import {
+  anchoredPromptIndex,
   threadScrollLogic,
   threadScrollMode,
   type ThreadScrollMessage,
@@ -155,6 +156,13 @@ export function useThreadScrollController(
     messagesRef.current = messages;
   });
   const historyAnchor = useSelector(store, snapshot => snapshot.context.historyAnchor);
+  // Find and the subagent drawer can prepend pages without a button click.
+  // Let the virtualizer preserve the same visible key for that commit only.
+  const previousFirstId = useSelector(store, snapshot => snapshot.context.firstMessageId);
+  const prepending =
+    previousFirstId !== null &&
+    messages[0]?.id !== previousFirstId &&
+    messages.some(message => message.id === previousFirstId);
   const following = useSelector(store, snapshot => shouldMaintainEnd(snapshot.context.ownership));
   const showScrollToBottom = useSelector(store, snapshot => snapshot.context.showScrollToBottom);
   const snapGeneration = useSelector(store, snapshot => snapshot.context.snapGeneration);
@@ -190,7 +198,7 @@ export function useThreadScrollController(
     useFlushSync: false,
     // End anchoring compensates even a resize below the reader within the
     // re-arm band. Keep normal above-viewport compensation after a gesture.
-    anchorTo: following || historyAnchor ? "end" : "start",
+    anchorTo: following || historyAnchor || prepending ? "end" : "start",
     followOnAppend: false,
     scrollEndThreshold: FOLLOW_REARM_BAND_PX,
     scrollToFn: (offset, options, instance) => {
@@ -202,6 +210,7 @@ export function useThreadScrollController(
       if (
         mode === "free-scrolling" &&
         scrollState.historyAnchor === null &&
+        !prepending &&
         options.adjustments == null
       ) {
         return;
@@ -226,7 +235,7 @@ export function useThreadScrollController(
   useLayoutEffect(() => {
     placeTurn.current = viewport => {
       const scrollState = store.getSnapshot().context;
-      const anchorIndex = scrollState.anchorIndex;
+      const anchorIndex = anchoredPromptIndex(scrollState, messages);
       if (threadScrollMode(scrollState) !== "anchoring-new-turn" || anchorIndex === null) {
         return false;
       }

@@ -196,7 +196,7 @@
                         },
                         {
                             "kind": "driver_control",
-                            "driver_control": { "action": "delay", "delay_ms": 4000 }
+                            "driver_control": { "action": "delay", "delay_ms": 8000 }
                         },
                         {
                             "kind": "tool_call",

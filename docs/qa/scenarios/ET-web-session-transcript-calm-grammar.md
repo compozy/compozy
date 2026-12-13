@@ -30,6 +30,9 @@ overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-se
 4. Deliver three consecutive messages from the same peer. Each arrival should replace
    the latest card without an empty interval or a duplicate. Expand the group and check
    that all three messages are in order.
+5. While reading history, open a native subagent whose invocation is on an older page.
+   As the drawer loads pages, the same message should stay at the same viewport offset.
+   If a page arrives after sending a prompt, the new turn should stay anchored to that prompt.
 
 ## Native approvals in tool groups
 

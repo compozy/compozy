@@ -25,24 +25,22 @@ export interface ThreadScrollMessage {
 
 // Only inspect the suffix after the previous tail. A page can prepend older
 // prompts in the same commit as a send. A replaced window has no known boundary.
-function appendedPromptIndex(
-  messages: readonly ThreadScrollMessage[],
-  lastMessageId: string | null
-) {
+function appendedPromptId(messages: readonly ThreadScrollMessage[], lastMessageId: string | null) {
   if (!lastMessageId) return null;
-  let promptIndex: number | null = null;
+  let promptId: string | null = null;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!;
-    if (message.id === lastMessageId) return promptIndex;
-    if (promptIndex === null && message.role === "user" && isOperatorPrompt(message.metadata)) {
-      promptIndex = index;
+    if (message.id === lastMessageId) return promptId;
+    if (promptId === null && message.role === "user" && isOperatorPrompt(message.metadata)) {
+      promptId = message.id ?? null;
     }
   }
   return null;
 }
 
 interface ThreadScrollState {
-  anchorIndex: number | null;
+  anchorMessageId: string | null;
+  firstMessageId: string | null;
   /** Measured overlap of the composer over the scroller (0 in the stacked layout), never assumed. */
   composerOverlayHeight: number;
   historyAnchor: ThreadHistoryAnchor | null;
@@ -59,6 +57,18 @@ interface ThreadScrollState {
   showScrollToBottom: boolean;
   /** Increments on every snap request so the controller applies each one exactly once. */
   snapGeneration: number;
+}
+
+/** A page can land or be released while a sent prompt still owns the viewport. */
+export function anchoredPromptIndex(
+  state: Pick<ThreadScrollState, "anchorMessageId">,
+  messages: readonly ThreadScrollMessage[]
+): number | null {
+  if (state.anchorMessageId === null) return null;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]?.id === state.anchorMessageId) return index;
+  }
+  return null;
 }
 
 type ThreadScrollEvents = {
@@ -90,7 +100,8 @@ export function threadScrollMode(state: Pick<ThreadScrollState, "ownership">): T
 
 export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrollEvents>({
   context: {
-    anchorIndex: null,
+    anchorMessageId: null,
+    firstMessageId: null,
     composerOverlayHeight: 0,
     historyAnchor: null,
     leavingEnd: false,
@@ -103,7 +114,7 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
   on: {
     anchorOutgrown: context => ({
       ...context,
-      anchorIndex: null,
+      anchorMessageId: null,
       ownership: scrollOwnershipTransition(context.ownership, { type: "anchor-outgrown" }),
     }),
     composerHeightObserved: (context, event) =>
@@ -128,7 +139,7 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
     }),
     scrollToEndRequested: context => ({
       ...context,
-      anchorIndex: null,
+      anchorMessageId: null,
       leavingEnd: false,
       ownership: scrollOwnershipTransition(context.ownership, { type: "jump-to-latest" }),
       showScrollToBottom: false,
@@ -141,7 +152,7 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
       });
       return {
         ...context,
-        anchorIndex: ownership.mode === "anchoring-new-turn" ? context.anchorIndex : null,
+        anchorMessageId: ownership.mode === "anchoring-new-turn" ? context.anchorMessageId : null,
         historyAnchor: null,
         leavingEnd: event.direction === "up",
         ownership,
@@ -161,7 +172,7 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
       if (event.atEnd && !(context.leavingEnd && context.ownership.mode === "free-scrolling")) {
         return {
           ...context,
-          anchorIndex: null,
+          anchorMessageId: null,
           leavingEnd: false,
           ownership: scrollOwnershipTransition(context.ownership, { type: "reached-end" }),
           programmaticScrollTop: null,
@@ -181,13 +192,17 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
       };
     },
     messagesCommitted: (context, event) => {
+      const firstMessageId = event.messages[0]?.id ?? null;
       const lastMessageId = event.messages.at(-1)?.id ?? null;
-      if (lastMessageId === context.lastMessageId) return context;
-      const anchorIndex = appendedPromptIndex(event.messages, context.lastMessageId);
-      if (anchorIndex === null) return { ...context, lastMessageId };
+      if (lastMessageId === context.lastMessageId && firstMessageId === context.firstMessageId) {
+        return context;
+      }
+      const anchorMessageId = appendedPromptId(event.messages, context.lastMessageId);
+      if (anchorMessageId === null) return { ...context, firstMessageId, lastMessageId };
       return {
         ...context,
-        anchorIndex,
+        anchorMessageId,
+        firstMessageId,
         historyAnchor: null,
         lastMessageId,
         leavingEnd: false,
@@ -197,7 +212,7 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
     },
     navigationJumpRequested: context => ({
       ...context,
-      anchorIndex: null,
+      anchorMessageId: null,
       leavingEnd: false,
       historyAnchor: null,
       ownership: scrollOwnershipTransition(context.ownership, {
@@ -223,7 +238,7 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
       });
       return {
         ...context,
-        anchorIndex: ownership.mode === "anchoring-new-turn" ? context.anchorIndex : null,
+        anchorMessageId: ownership.mode === "anchoring-new-turn" ? context.anchorMessageId : null,
         ownership,
         showScrollToBottom: ownership.mode === "following-end" ? false : context.showScrollToBottom,
         snapGeneration: ownership.snapToEnd ? context.snapGeneration + 1 : context.snapGeneration,

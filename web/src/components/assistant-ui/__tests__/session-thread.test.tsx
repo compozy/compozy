@@ -49,7 +49,11 @@ import { MAX_RECORDING_MS } from "@/systems/session/lib/voice-dictation-support"
 import { MICROPHONE_STORAGE_KEY } from "@/systems/session/lib/voice-microphone";
 import { useThinkingGuardElapsed } from "../hooks/use-thinking-guard-elapsed";
 import { useSessionComposerState } from "../hooks/use-session-composer-state";
-import { threadScrollLogic, threadScrollMode } from "../hooks/thread-scroll-store";
+import {
+  anchoredPromptIndex,
+  threadScrollLogic,
+  threadScrollMode,
+} from "../hooks/thread-scroll-store";
 import { useThreadScrollController } from "../hooks/use-thread-scroll-controller";
 import { useThreadScrollResume } from "../hooks/use-thread-scroll-resume";
 
@@ -5275,18 +5279,24 @@ describe("SessionThread transcript states", () => {
     expect(store.getSnapshot().context.historyAnchor).toEqual(anchor);
     expect(threadScrollMode(store.getSnapshot().context)).toBe("free-scrolling");
 
-    store.trigger.messagesCommitted({
-      messages: [
-        { id: "oldest", role: "user" },
-        ...page,
-        { id: "send", role: "user" },
-        { id: "response", role: "assistant" },
-      ],
-    });
+    const sent = [
+      { id: "oldest", role: "user" },
+      ...page,
+      { id: "send", role: "user" },
+      { id: "response", role: "assistant" },
+    ];
+    store.trigger.messagesCommitted({ messages: sent });
     const state = store.getSnapshot().context;
     expect(state.historyAnchor).toBeNull();
     expect(threadScrollMode(state)).toBe("anchoring-new-turn");
-    expect(state.anchorIndex).toBe(3);
+    expect(anchoredPromptIndex(state, sent)).toBe(3);
+
+    const expanded = [{ id: "earlier", role: "assistant" }, ...sent];
+    store.trigger.messagesCommitted({ messages: expanded });
+    expect(anchoredPromptIndex(store.getSnapshot().context, expanded)).toBe(4);
+    const trimmed = sent.slice(2);
+    store.trigger.messagesCommitted({ messages: trimmed });
+    expect(anchoredPromptIndex(store.getSnapshot().context, trimmed)).toBe(1);
   });
 
   it.each([
@@ -5457,25 +5467,58 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  function renderScrollController(messages: readonly ThreadMessage[]) {
+    const viewport = document.createElement("div");
+    const content = document.createElement("div");
+    viewport.append(content);
+    document.body.append(viewport);
+    onTestFinished(() => viewport.remove());
+    const viewportRef = { current: viewport };
+    const contentRef = { current: content };
+    const hook = renderHook(
+      (rows: readonly ThreadMessage[]) =>
+        useThreadScrollController(viewportRef, contentRef, rows, false),
+      { initialProps: messages }
+    );
+    return { hook, viewport };
+  }
+
+  it("Should keep the visible message in place when a drawer prepends history without a button anchor", () => {
+    const messages = settlingTranscript("reading", 40);
+    const { hook, viewport } = renderScrollController(messages);
+    primeScrolledAwayViewport(viewport);
+    fireEvent.keyDown(viewport, { key: "PageUp" });
+    fireEvent.scroll(viewport);
+    // jsdom does not apply scrollTo writes. Let the real virtualizer position
+    // the viewport while the test supplies the missing browser write.
+    viewport.scrollTo = (optionsOrX?: ScrollToOptions | number, y?: number) => {
+      const top = typeof optionsOrX === "number" ? y : optionsOrX?.top;
+      if (top !== undefined) viewport.scrollTop = top;
+    };
+    const visible = hook.result.current.virtualItems.find(
+      item => item.start <= viewport.scrollTop && item.end > viewport.scrollTop
+    );
+    if (!visible) throw new Error("Expected a visible reading row");
+    const { key, index, start } = visible;
+    const offset = start - viewport.scrollTop;
+    hook.rerender([...settlingTranscript("older", 10), ...messages]);
+    const retained = hook.result.current.virtualItems.find(item => item.key === key);
+    if (!retained) throw new Error("The reading row left the virtual window");
+    expect(retained.index).toBe(index + 10);
+    expect(retained.start - viewport.scrollTop).toBe(offset);
+    expect(threadScrollMode(hook.result.current.store.getSnapshot().context)).toBe(
+      "free-scrolling"
+    );
+  });
+
   it.each([
     { readerScrolls: false, expectedTop: 1_600 },
     { readerScrolls: true, expectedTop: 1_400 },
   ])(
     "Should resume a final update after the disclosure hold only while following (reader scrolls: $readerScrolls)",
     async ({ readerScrolls, expectedTop }) => {
-      const viewport = document.createElement("div");
-      const content = document.createElement("div");
-      viewport.append(content);
-      document.body.append(viewport);
-      onTestFinished(() => viewport.remove());
-      const viewportRef = { current: viewport };
-      const contentRef = { current: content };
       const messages = settlingTranscript("disclosure", 2);
-      const hook = renderHook(
-        (rows: readonly ThreadMessage[]) =>
-          useThreadScrollController(viewportRef, contentRef, rows, false),
-        { initialProps: messages }
-      );
+      const { hook, viewport } = renderScrollController(messages);
       const { store } = hook.result.current;
       primeViewportAtEnd(viewport);
       act(() => store.trigger.disclosureToggled({}));
