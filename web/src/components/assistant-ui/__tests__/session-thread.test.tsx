@@ -5250,6 +5250,17 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  it("Should ignore a historical operator prompt after a gesture releases the page anchor", () => {
+    const store = threadScrollLogic.createStore();
+    const tail = { id: "tail", role: "assistant" };
+    store.trigger.messagesCommitted({ messages: [tail] });
+    store.trigger.historyPageRequested({ messageId: tail.id, offsetTop: 16, previousCount: 1 });
+    store.trigger.manualNavigationObserved({ awayFromEnd: true, direction: "up" });
+    store.trigger.messagesCommitted({ messages: [{ id: "older", role: "user" }, tail] });
+    expect(threadScrollMode(store.getSnapshot().context)).toBe("free-scrolling");
+    expect(store.getSnapshot().context.showScrollToBottom).toBe(true);
+  });
+
   it("Should keep the history anchor for prepends and release it for a concurrent send", () => {
     const store = threadScrollLogic.createStore();
     const tail = { id: "tail", role: "assistant" };

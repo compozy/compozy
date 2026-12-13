@@ -166,12 +166,31 @@ test("an inbound card stays still as a grouped run starts its next tool", async 
   const ui = sessionWindowSelectors(receiver.window, appPage);
   await expect(ui.chatView.getByText("Ready to review.").last()).toBeVisible();
   const senderId = await createSender(scene, receiverId);
+
+  // A small upward gesture hands the viewport to the reader even inside the
+  // 40px band. Appending and measuring the incoming card must not move it.
+  const bottomGap = () =>
+    ui.chatView.evaluate(view => view.scrollHeight - view.clientHeight - view.scrollTop);
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await ui.chatView.hover();
+  await appPage.mouse.wheel(0, -24);
+  await expect.poll(bottomGap).toBeGreaterThan(1);
+  expect(await bottomGap()).toBeLessThan(40);
+  const readingTop = await ui.chatView.evaluate(view => view.scrollTop);
   await promptSession(scene, senderId, "request checks");
 
   const card = ui.chatView.getByRole("article", { name: `Message from ${senderTitle}` });
   const group = ui.chatView.getByTestId("work-summary-row");
   const live = ui.chatView.getByTestId("live-tool");
   await expect(group).toHaveAttribute("data-live", "true");
+  await expect(card).toBeAttached();
+  const afterDelivery = await ui.chatView.evaluate(view => view.scrollTop);
+  expect(Math.abs(afterDelivery - readingTop)).toBeLessThanOrEqual(1);
+
+  // Re-arm following for the settled-to-running transition.
+  await ui.chatView.hover();
+  await appPage.mouse.wheel(0, 2_000);
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
   await expect(card).toBeInViewport();
   await expect(live).toHaveCount(0);
   const position = () =>

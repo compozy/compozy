@@ -24,7 +24,8 @@ import {
 } from "./hooks/use-timeline-row-context";
 import { SessionAnswerText, SessionDataEventMarker } from "./session-message-parts";
 import { SessionChangedFilesRowView } from "./session-changed-files-row";
-import { SessionLiveToolRowView } from "./session-live-tool-row";
+import { SessionLiveToolRowView, SessionLiveToolSpace } from "./session-live-tool-row";
+import { betweenGroupedCalls } from "./session-timeline-work";
 import { SessionWorkEntryView } from "./session-work-entry";
 import { SessionToolGroupRow } from "./session-tool-group-row";
 import { isCompozyPermissionData } from "./session-timeline-permissions";
@@ -379,24 +380,6 @@ function GoalPromptNotice({ goal }: { goal: GoalPromptMeta }) {
   );
 }
 
-// Completing the second call replaces two lines with one summary. While the
-// turn is still open, keep the live line's space so the entire pinned history
-// doesn't bounce by a line and a gap on every subsequent start and finish.
-// Only the newest segment can grow this way. Mixed work has its own busy label.
-function betweenGroupedCalls(rows: readonly SessionRow[]): boolean {
-  const marker = rows.at(-1);
-  const group = rows.at(-2);
-  return (
-    marker?.kind === "working" &&
-    group?.kind === "work" &&
-    group.turnId === marker.turnId &&
-    group.active &&
-    group.summary !== null &&
-    group.summary.parts.length > 0 &&
-    !rows.some(row => row.kind === "live-tool")
-  );
-}
-
 export function AssistantMessageTimeline({
   queueTraceCount = null,
 }: {
@@ -414,9 +397,7 @@ export function AssistantMessageTimeline({
             ? rows
             : rows.map(row => (row.kind === "data" ? { ...row, count: queueTraceCount } : row))
         )}
-        {isLast && betweenGroupedCalls(rows) ? (
-          <div aria-hidden="true" className="min-h-transcript-line" />
-        ) : null}
+        {isLast && betweenGroupedCalls(rows) ? <SessionLiveToolSpace /> : null}
       </SessionOpenUIMessageContext>
     </TimelineRowContext.Provider>
   );
