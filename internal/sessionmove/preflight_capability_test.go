@@ -201,11 +201,12 @@ func TestMoveTargetSupportsAddDirTokens(t *testing.T) {
 func TestMakeAdmissionOmitsTokenAssertionForRootOnlyPolicy(t *testing.T) {
 	t.Parallel()
 
-	rootOnly := Inspection{MoveSourceInspection: session.MoveSourceInspection{
+	rootSource := session.MoveSourceInspection{
 		Session: session.MoveSessionSummary{
 			PermissionPolicy: store.SessionPermissionPolicy{WorkspacePaths: []string{"."}},
 		},
-	}}
+	}
+	rootOnly := Inspection{MoveSourceInspection: rootSource}
 	flight := &preflight{
 		source:                session.MoveIdentity{MoveComputer: session.MoveComputer{Name: "src"}},
 		inspection:            rootOnly,
