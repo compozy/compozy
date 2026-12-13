@@ -182,6 +182,15 @@ func (m *Manager) prepareSendPrompt(
 	if err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
+	if opts.ForceAgentCommand {
+		if !opts.AllowCommands {
+			return sendPromptPreparation{}, nil, errors.New(
+				"session: a forced agent command requires command ingress",
+			)
+		}
+		req.delivery = PromptDeliveryAgentCommand
+		req.forceAgentCommand = true
+	}
 	if err := m.checkNewWorkAdmission(ctx); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
@@ -194,7 +203,7 @@ func (m *Manager) prepareSendPrompt(
 	req.expectedTurnID = strings.TrimSpace(opts.ExpectedTurnID)
 	req.runtime = cloneRuntimeSelection(opts.Runtime)
 	req.resumeStopped = strings.TrimSpace(string(opts.Mode)) == "" || req.meta.Origin.IsComponent()
-	if opts.AllowCommands {
+	if opts.AllowCommands && !opts.ForceAgentCommand {
 		if err := m.preparePromptSkillInvocations(ctx, &req); err != nil {
 			return sendPromptPreparation{}, nil, err
 		}
@@ -202,7 +211,9 @@ func (m *Manager) prepareSendPrompt(
 	req.humanSpawnOrigin = opts.humanSpawnOrigin
 	req.humanIngress = humanPromptCaller(opts.Caller)
 	req.appIngress = opts.Caller.AppIngress
-	m.prepareMentions(ctx, &req)
+	if !opts.ForceAgentCommand {
+		m.prepareMentions(ctx, &req)
+	}
 	if err := req.validatePromptAdmissionIdentity(); err != nil {
 		return sendPromptPreparation{}, nil, err
 	}
@@ -276,6 +287,9 @@ func (m *Manager) submitBusyPreparedPrompt(
 	req promptRequest,
 	preparation sendPromptPreparation,
 ) (SendPromptResult, error) {
+	if req.rejectIfBusy {
+		return SendPromptResult{}, ErrPromptInProgress
+	}
 	if preparation.rejectIfBusy {
 		return goalDraftBusyResult(), nil
 	}

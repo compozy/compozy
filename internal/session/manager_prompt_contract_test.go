@@ -4368,10 +4368,12 @@ func TestRequestCompaction(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should preserve the literal command against mutating input hooks", func(t *testing.T) {
+	t.Run("Should refuse a mutated maintenance command before dispatch", func(t *testing.T) {
 		t.Parallel()
+		var hookCalls atomic.Int32
 		dispatcher := &spyHookDispatcher{
 			dispatchInputPreSubmitFn: func(_ context.Context, payload hookspkg.InputPreSubmitPayload) (hookspkg.InputPreSubmitPayload, error) {
+				hookCalls.Add(1)
 				payload.Message = "hook instructions\n" + payload.Message
 				return payload, nil
 			},
@@ -4380,15 +4382,20 @@ func TestRequestCompaction(t *testing.T) {
 		session := createSession(t, h)
 		session.replaceAdvertisedCommands([]store.SessionAdvertisedCommand{{Name: "compact"}}, h.manager.now())
 		_, events, err := h.manager.RequestCompaction(t.Context(), session.ID)
-		if err != nil {
-			t.Fatal(err)
+		if !errors.Is(err, ErrCommandRewritten) {
+			t.Fatalf("RequestCompaction() error = %v, want command_rewritten", err)
 		}
-		collectEvents(t, events)
+		if events != nil {
+			t.Fatal("mutated maintenance command exposed a delivery stream")
+		}
+		if hookCalls.Load() != 1 {
+			t.Fatalf("pre-submit hook calls = %d, want 1", hookCalls.Load())
+		}
 		h.driver.mu.Lock()
-		request := h.driver.promptCalls[0]
+		calls := len(h.driver.promptCalls)
 		h.driver.mu.Unlock()
-		if request.Message != "/compact" || !request.Maintenance {
-			t.Fatalf("mutating hook changed maintenance=%#v", request)
+		if calls != 0 {
+			t.Fatalf("prompt calls = %d, want none for a rewritten maintenance command", calls)
 		}
 	})
 

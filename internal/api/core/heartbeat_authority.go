@@ -285,4 +285,5 @@ const (
 	operatorCLIUserAgent = "compozy-cli"
 	operatorViaCLI       = "cli"
 	operatorViaWeb       = "web"
+	operatorViaHTTP      = "http"
 )
