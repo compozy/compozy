@@ -769,17 +769,18 @@ func testWakeNoticeThrottle(t *testing.T) {
 	}
 }
 
+func countHopNotices(prompts []contracts.SessionsPromptParams) int {
+	count := 0
+	for _, p := range prompts {
+		if p.SessionID == "sess-lead" && strings.Contains(p.Message, wakeRefusalHopLimit) {
+			count++
+		}
+	}
+	return count
+}
+
 func testHopLimitNoticeDeduplication(t *testing.T) {
 	t.Parallel()
-	countHopNotices := func(prompts []contracts.SessionsPromptParams) int {
-		count := 0
-		for _, p := range prompts {
-			if p.SessionID == "sess-lead" && strings.Contains(p.Message, wakeRefusalHopLimit) {
-				count++
-			}
-		}
-		return count
-	}
 	t.Run("Should suppress repeated notices and re-arm across intervening refusals", func(t *testing.T) {
 		t.Parallel()
 		c, id, host := messageFixture(t, "api", "docs", "other")
