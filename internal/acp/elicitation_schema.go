@@ -99,7 +99,7 @@ func renderElicitationProperty(
 	if err != nil {
 		return elicitationQuestion{}, false
 	}
-	if !elicitationChoicesRenderable(labels) {
+	if !elicitationChoicesRenderable(labels, multiple) {
 		return elicitationQuestion{}, false
 	}
 	rendered := elicitationQuestion{
@@ -261,22 +261,18 @@ func elicitationHasAnyOf(property map[string]any) bool {
 }
 
 // elicitationChoicesRenderable reports whether the rendered choices survive the
-// domain's own question validation. Duplicate labels are rejected there, so a
-// provider offering them would abort the whole form at ask time; the field is
-// unrenderable instead and the partial-form path drops it.
-func elicitationChoicesRenderable(labels []string) bool {
-	seen := make(map[string]struct{}, len(labels))
-	for _, label := range labels {
-		trimmed := strings.TrimSpace(label)
-		if trimmed == "" {
-			return false
-		}
-		if _, duplicate := seen[trimmed]; duplicate {
-			return false
-		}
-		seen[trimmed] = struct{}{}
-	}
-	return true
+// domain's own question validation. Duplicate labels and a multiple question
+// without options are rejected there, so a provider offering them would abort
+// the whole form at ask time; the field is unrenderable instead and the
+// partial-form path drops it.
+func elicitationChoicesRenderable(labels []string, multiple bool) bool {
+	// The question text is validated separately; only the choice shape matters here.
+	_, err := toolspkg.ClarifyQuestion{
+		Question: "choices",
+		Choices:  labels,
+		Multiple: multiple,
+	}.Normalize()
+	return err == nil
 }
 
 // elicitationOptions reads the ACP form select shape (oneOf const/title for a

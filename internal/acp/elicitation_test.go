@@ -1655,4 +1655,40 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 			t.Fatalf("response = %+v, want the typed answer", response)
 		}
 	})
+
+	t.Run("Should drop a multi-select field whose option list is empty", func(t *testing.T) {
+		t.Parallel()
+
+		schema := `{
+			"sessionId":"sess-direct",
+			"mode":"form",
+			"message":"Questions",
+			"requestedSchema":{"type":"object","properties":{
+				"q0":{"type":"array","title":"Region","items":{"anyOf":[]}},
+				"q1":{"type":"string","title":"Name","description":"What should I call it?"}
+			}}
+		}`
+		proc := newElicitationTestProcess(t)
+		var asked []toolspkg.ClarifyQuestion
+		proc.elicitationAsker = func(
+			_ context.Context,
+			question toolspkg.ClarifyQuestion,
+		) (toolspkg.ClarifyAnswer, error) {
+			asked = append(asked, question)
+			return toolspkg.ClarifyAnswer{Text: "ledger"}, nil
+		}
+		result, reqErr := proc.handleCreateElicitation(t.Context(), json.RawMessage(schema))
+		if reqErr != nil {
+			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
+		}
+		// A multiple question without options is rejected by the domain's own
+		// validation, so the field is dropped instead of aborting the form.
+		if len(asked) != 1 || asked[0].Question != "What should I call it?" {
+			t.Fatalf("asked = %#v, want only the supported field", asked)
+		}
+		response := result.(acpsdk.UnstableCreateElicitationResponse)
+		if response.Accept == nil || response.Accept.Content["q1"] != "ledger" {
+			t.Fatalf("response = %+v, want the supported answer", response)
+		}
+	})
 }

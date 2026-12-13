@@ -16,8 +16,9 @@
 - **ACP elicitation.** `items.anyOf` arrays render as multi-select and return the marked provider
   consts in the provider's declared order; the `_custom` companion still carries free text. The
   declared property type owns the dispatch, so a string property stays on the free-text path. A
-  field this client cannot render — including one whose rendered choices carry duplicate labels —
-  is dropped (logged as `elicitation.fields_dropped`) instead of declining the form; the form
+  field this client cannot render — including one whose rendered choices carry duplicate labels or
+  whose multi-select offers no option — is dropped (logged as `elicitation.fields_dropped`) instead
+  of declining the form; the form
   declines only when nothing is renderable, with the named cause in the ACP `decline._meta`
   (`reason`, `error`). Asker-generated declines carry the same named cause. Generic arrays,
   numeric/boolean fields, and enum fields without `oneOf` remain unsupported.
