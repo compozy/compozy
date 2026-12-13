@@ -7,7 +7,9 @@ import (
 )
 
 // CloneWithProviders stages routing and reprojects cached enrichment without mutating readers.
-func (s *ModelsDevSource) CloneWithProviders(providers map[string]compozyconfig.ProviderConfig) (*ModelsDevSource, bool) {
+func (s *ModelsDevSource) CloneWithProviders(
+	providers map[string]compozyconfig.ProviderConfig,
+) (*ModelsDevSource, bool) {
 	families, ids := modelsDevProviderRoutes(providers)
 	if maps.Equal(families, s.vertexFamilies) && maps.Equal(ids, s.providerIDs) {
 		return s, false
@@ -29,7 +31,8 @@ func (s *ModelsDevSource) filterFallbackRows(rows []ModelRow) []ModelRow {
 	}
 	result := make([]ModelRow, 0, len(rows))
 	for _, row := range rows {
-		if _, exists := s.providerIDs[row.ProviderID]; exists && s.previousFamilies[row.ProviderID] == s.vertexFamilies[row.ProviderID] {
+		if _, exists := s.providerIDs[row.ProviderID]; exists &&
+			s.previousFamilies[row.ProviderID] == s.vertexFamilies[row.ProviderID] {
 			result = append(result, row)
 		}
 	}

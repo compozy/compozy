@@ -275,7 +275,8 @@ func (m *Manager) rebindReleasedRuntime(
 		routePlan.attempt = snapshot.acceptedRoute.Attempt
 	}
 	routePlan.spec.fallbackAttempt = routePlan.attempt
-	if snapshot.acceptedRoute != nil && !acceptedRouteMatchesResolved(*snapshot.acceptedRoute, routePlan.runtime.agent) {
+	if snapshot.acceptedRoute != nil &&
+		!acceptedRouteMatchesResolved(*snapshot.acceptedRoute, routePlan.runtime.agent) {
 		routePlan.replayHistory = true
 	} else {
 		routePlan.reloadACPSessionID = snapshot.runtimeRelease.acpSessionID

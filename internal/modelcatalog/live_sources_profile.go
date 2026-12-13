@@ -13,14 +13,20 @@ type ProfileNameResolver interface {
 	ProfileName(context.Context, string) (string, error)
 }
 
-func (s *LiveProviderSource) providerForScope(ctx context.Context, scope CatalogExecutionContext) (compozyconfig.ProviderConfig, error) {
+func (s *LiveProviderSource) providerForScope(
+	ctx context.Context,
+	scope CatalogExecutionContext,
+) (compozyconfig.ProviderConfig, error) {
 	provider := s.providerSnapshot()
 	metadata, ok := s.secretResolver.(authproviders.VaultRefResolver)
-	if !ok || !provider.VertexEnabled() || scope.ProfileID == "" || len(provider.EffectiveLaunchCredentialSlots()) == 0 {
+	if !ok || !provider.VertexEnabled() || scope.ProfileID == "" ||
+		len(provider.EffectiveLaunchCredentialSlots()) == 0 {
 		return provider, nil
 	}
 	if s.profileNames == nil {
-		return compozyconfig.ProviderConfig{}, errors.New("model catalog: profile name resolver is required for scoped Vertex credentials")
+		return compozyconfig.ProviderConfig{}, errors.New(
+			"model catalog: profile name resolver is required for scoped Vertex credentials",
+		)
 	}
 	name, err := s.profileNames.ProfileName(ctx, scope.ProfileID)
 	if err != nil {
@@ -30,7 +36,10 @@ func (s *LiveProviderSource) providerForScope(ctx context.Context, scope Catalog
 }
 
 // ScopedCatalogExecutionFingerprint partitions Vertex observations by the actual profile binding.
-func (s *LiveProviderSource) ScopedCatalogExecutionFingerprint(ctx context.Context, scope CatalogExecutionContext) (string, error) {
+func (s *LiveProviderSource) ScopedCatalogExecutionFingerprint(
+	ctx context.Context,
+	scope CatalogExecutionContext,
+) (string, error) {
 	provider, err := s.providerForScope(ctx, scope)
 	if err != nil {
 		return "", err

@@ -181,7 +181,9 @@ func (s *LiveProviderSource) discoveryTarget(
 	}
 	if configuredEndpoint != "" {
 		if s.isGeminiVertexADC(provider) {
-			return liveDiscoveryTarget{}, permanentSourceFailure(errors.New("model catalog: Vertex ADC discovery requires the Gemini ACP command, not an HTTP endpoint"))
+			return liveDiscoveryTarget{}, permanentSourceFailure(
+				errors.New("model catalog: Vertex ADC discovery requires the Gemini ACP command, not an HTTP endpoint"),
+			)
 		}
 		if s.adapter.commandOnly {
 			return liveDiscoveryTarget{}, permanentSourceFailure(fmt.Errorf(
@@ -199,7 +201,11 @@ func (s *LiveProviderSource) discoveryTarget(
 		return liveDiscoveryTarget{kind: kind, command: configuredCommand, timeout: timeout}, nil
 	}
 	if provider.VertexRuntimeFamily(s.providerID) == string(liveAuthGemini) {
-		return liveDiscoveryTarget{kind: liveDiscoveryACP, command: strings.TrimSpace(provider.Command), timeout: timeout}, nil
+		return liveDiscoveryTarget{
+			kind:    liveDiscoveryACP,
+			command: strings.TrimSpace(provider.Command),
+			timeout: timeout,
+		}, nil
 	}
 	switch s.adapter.defaultKind {
 	case liveDiscoveryHTTP:

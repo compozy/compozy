@@ -36,7 +36,8 @@ func TestClassifyProviderVertexConfigPaths(t *testing.T) {
 			segments := strings.Split(tc.path, ".")
 			kind, redacted, err := classifyConfigMutationPath(segments)
 			if tc.wantErr {
-				if err == nil || !strings.Contains(err.Error(), tc.path) || !strings.Contains(err.Error(), "not supported by config set") {
+				if err == nil || !strings.Contains(err.Error(), tc.path) ||
+					!strings.Contains(err.Error(), "not supported by config set") {
 					t.Fatalf("classifyConfigMutationPath(%q) error = %v, want unsupported path", tc.path, err)
 				}
 				return

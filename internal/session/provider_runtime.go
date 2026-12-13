@@ -92,7 +92,13 @@ func (m *Manager) prepareProviderStartPolicies(
 	providerConfig := providerConfigFromResolvedAgent(resolved)
 	// Vertex references were pinned before session affinity was checked.
 	if !resolved.Vertex.EffectiveEnabled() {
-		providerConfig, err = authproviders.ProfileProviderConfig(ctx, resolved.Provider, resolved.ProfileName, providerConfig, providerSecretMetadataResolver{resolver: m.providerSecrets})
+		providerConfig, err = authproviders.ProfileProviderConfig(
+			ctx,
+			resolved.Provider,
+			resolved.ProfileName,
+			providerConfig,
+			providerSecretMetadataResolver{resolver: m.providerSecrets},
+		)
 		if err != nil {
 			return acp.StartOpts{}, providerSecretBindings{}, err
 		}
@@ -139,7 +145,12 @@ func (m *Manager) prepareProviderStartPolicies(
 }
 
 // setProviderStartEnv seeds logical session metadata and the independently validated native transport.
-func setProviderStartEnv(env []string, resolved compozyconfig.ResolvedAgent, provider compozyconfig.ProviderConfig, preferredModel string) []string {
+func setProviderStartEnv(
+	env []string,
+	resolved compozyconfig.ResolvedAgent,
+	provider compozyconfig.ProviderConfig,
+	preferredModel string,
+) []string {
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER", strings.TrimSpace(resolved.Provider))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_HARNESS", string(resolved.Harness))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_AUTH_MODE", string(resolved.AuthMode))

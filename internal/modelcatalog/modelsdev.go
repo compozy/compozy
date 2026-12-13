@@ -192,7 +192,10 @@ func (s *ModelsDevSource) cachedRows(
 	return filterRowsByProvider(rows, providerID), true
 }
 
-func (s *ModelsDevSource) fetchRows(ctx context.Context, now time.Time) (rows []ModelRow, payload modelsDevPayload, err error) {
+func (s *ModelsDevSource) fetchRows(
+	ctx context.Context,
+	now time.Time,
+) (rows []ModelRow, payload modelsDevPayload, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoint, http.NoBody)
 	if err != nil {
 		return nil, nil, fmt.Errorf("model catalog: create models.dev request: %w", err)
@@ -409,7 +412,9 @@ func firstFloat64(values ...*float64) *float64 {
 	return nil
 }
 
-func modelsDevProviderRoutes(providers map[string]compozyconfig.ProviderConfig) (map[string]string, map[string]struct{}) {
+func modelsDevProviderRoutes(
+	providers map[string]compozyconfig.ProviderConfig,
+) (map[string]string, map[string]struct{}) {
 	families := make(map[string]string)
 	known := make(map[string]struct{})
 	for id := range compozyconfig.BuiltinProviders() {

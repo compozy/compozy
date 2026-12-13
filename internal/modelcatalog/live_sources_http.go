@@ -95,7 +95,12 @@ func (s *LiveProviderSource) injectProviderSecret(
 			return env, nil
 		}
 		if errors.Is(err, vault.ErrMissingSecret) || errors.Is(err, vault.ErrSecretNotFound) {
-			return nil, fmt.Errorf("model catalog: authentication required: resolve provider credential %q for %q: %w", slot.Name, s.providerID, err)
+			return nil, fmt.Errorf(
+				"model catalog: authentication required: resolve provider credential %q for %q: %w",
+				slot.Name,
+				s.providerID,
+				err,
+			)
 		}
 		return nil, fmt.Errorf("model catalog: resolve provider credential %q for %q: %w", slot.Name, s.providerID, err)
 	}
@@ -176,7 +181,14 @@ func (s *LiveProviderSource) fetchHTTPPage(
 	return payload, nil
 }
 
-func (s *LiveProviderSource) listHTTP(ctx context.Context, provider compozyconfig.ProviderConfig, endpoint string, env []string, timeout time.Duration, now time.Time) ([]ModelRow, error) {
+func (s *LiveProviderSource) listHTTP(
+	ctx context.Context,
+	provider compozyconfig.ProviderConfig,
+	endpoint string,
+	env []string,
+	timeout time.Duration,
+	now time.Time,
+) ([]ModelRow, error) {
 	target, err := url.Parse(endpoint)
 	if err != nil {
 		return nil, fmt.Errorf("model catalog: parse discovery endpoint: %w", err)

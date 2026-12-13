@@ -122,7 +122,9 @@ func TestVertexADCSelection(t *testing.T) {
 		if err := os.WriteFile(path, []byte(`{}`), 0600); err != nil {
 			t.Fatal(err)
 		}
-		provider := compozyconfig.ProviderConfig{Vertex: &compozyconfig.ProviderVertexConfig{Project: "project", Location: "global"}}
+		provider := compozyconfig.ProviderConfig{
+			Vertex: &compozyconfig.ProviderVertexConfig{Project: "project", Location: "global"},
+		}
 		got := ApplyVertexADCEnv(provider, []string{"CLOUDSDK_CONFIG=" + dir}, nil, dir)
 		assertEnvEqual(t, got, "GOOGLE_APPLICATION_CREDENTIALS", path)
 		if !ReadableVertexFile(vertexADCFilename, dir) || ReadableVertexFile(dir, dir) {

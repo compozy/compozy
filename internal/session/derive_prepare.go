@@ -41,7 +41,14 @@ func (m *Manager) prepareDerive(
 	if err := validateDeriveTranscript(spec.fences, snapshot); err != nil {
 		return preparedDerive{}, err
 	}
-	pendingRoute, routeSelection, err := m.derivePendingRoute(ctx, workspace.ProfileName, &workspace.Config, agentName, agentDef, spec.route)
+	pendingRoute, routeSelection, err := m.derivePendingRoute(
+		ctx,
+		workspace.ProfileName,
+		&workspace.Config,
+		agentName,
+		agentDef,
+		spec.route,
+	)
 	if err != nil {
 		return preparedDerive{}, err
 	}

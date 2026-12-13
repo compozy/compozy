@@ -259,7 +259,8 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 				Enabled: new(true), Location: "us-east5", Auth: compozyconfig.ProviderVertexAuthADC,
 			}},
 		})
-		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "providers.claude.vertex.project is required") {
+		if !errors.Is(err, ErrValidation) ||
+			!strings.Contains(err.Error(), "providers.claude.vertex.project is required") {
 			t.Fatalf("PutCollectionItem error = %v, want Vertex project validation error", err)
 		}
 	})

@@ -174,7 +174,11 @@ func (s *service) DeleteCollectionItem(ctx context.Context, req CollectionItemDe
 	}
 }
 
-func (s *service) buildProviderItems(ctx context.Context, cfg *compozyconfig.Config, profileName string) ([]ProviderItem, error) {
+func (s *service) buildProviderItems(
+	ctx context.Context,
+	cfg *compozyconfig.Config,
+	profileName string,
+) ([]ProviderItem, error) {
 	builtins := compozyconfig.BuiltinProviders()
 	names := make([]string, 0, len(builtins)+len(cfg.Providers))
 	seen := make(map[string]struct{}, len(builtins)+len(cfg.Providers))
@@ -203,7 +207,12 @@ func (s *service) buildProviderItems(ctx context.Context, cfg *compozyconfig.Con
 
 // buildProviderItem projects one provider, so a single-provider read never depends on another
 // provider's credential or environment lookups.
-func (s *service) buildProviderItem(ctx context.Context, cfg *compozyconfig.Config, name string, profileName string) (ProviderItem, error) {
+func (s *service) buildProviderItem(
+	ctx context.Context,
+	cfg *compozyconfig.Config,
+	name string,
+	profileName string,
+) (ProviderItem, error) {
 	builtins := compozyconfig.BuiltinProviders()
 	resolved, err := cfg.ResolveProvider(name)
 	if err != nil {

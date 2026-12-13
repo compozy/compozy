@@ -110,7 +110,8 @@ func TestSettingsProviderVertexHandlers(t *testing.T) {
 		}
 
 		secrets := svc.LastPutCollectionRequest.ProviderSecrets
-		if len(secrets) != 1 || secrets[0].Value != secretCanary || strings.Contains(putVertex.Body.String(), secretCanary) {
+		if len(secrets) != 1 || secrets[0].Value != secretCanary ||
+			strings.Contains(putVertex.Body.String(), secretCanary) {
 			t.Fatal("Vertex secret must reach the write service and stay out of the response")
 		}
 

@@ -9,7 +9,11 @@ import (
 	"github.com/compozy/compozy/internal/fileutil"
 )
 
-func preserveGeminiUserRestrictions(sourceHome, home, cwd string, lookup func(string) (string, bool), settings map[string]any) error {
+func preserveGeminiUserRestrictions(
+	sourceHome, home, cwd string,
+	lookup func(string) (string, bool),
+	settings map[string]any,
+) error {
 	sourceDir := filepath.Join(sourceHome, ".gemini")
 	source, err := readGeminiSettings(filepath.Join(sourceDir, "settings.json"))
 	if err != nil {
@@ -72,42 +76,31 @@ func preserveGeminiUserRestrictions(sourceHome, home, cwd string, lookup func(st
 	if err != nil {
 		return err
 	}
-	if enforced, exists := auth["enforcedType"]; exists && enforced != nil && enforced != "" && enforced != "vertex-ai" {
+	if enforced, exists := auth["enforcedType"]; exists && enforced != nil && enforced != "" &&
+		enforced != "vertex-ai" {
 		return errors.New("acp: personal Gemini enforced authentication conflicts with Vertex")
 	}
-	security, err := geminiSettingsObject(settings, "security")
-	if err != nil {
-		return err
-	}
-	for _, key := range []string{"folderTrust", "environmentVariableRedaction", "enablePermanentToolApproval", "blockGitExtensions", "allowedExtensions", "toolSandboxing", "disableYoloMode", "disableAlwaysAllow", "enableConseca"} {
-		if value, exists := userSecurity[key]; exists {
-			security[key] = value
+	for _, section := range []struct {
+		name string
+		keys []string
+	}{
+		{"security", []string{"folderTrust", "environmentVariableRedaction", "enablePermanentToolApproval", "blockGitExtensions", "allowedExtensions", "toolSandboxing", "disableYoloMode", "disableAlwaysAllow", "enableConseca"}},
+		{"tools", []string{"core", "exclude", "confirmationRequired", "sandbox"}},
+		{"mcp", []string{"excluded", "allowed"}},
+		{"advanced", []string{"ignoreLocalEnv", "excludedEnvVars"}},
+	} {
+		original, err := geminiSettingsObject(source, section.name)
+		if err != nil {
+			return err
 		}
-	}
-	userTools, err := geminiSettingsObject(source, "tools")
-	if err != nil {
-		return err
-	}
-	tools, err := geminiSettingsObject(settings, "tools")
-	if err != nil {
-		return err
-	}
-	for _, key := range []string{"core", "exclude", "confirmationRequired", "sandbox"} {
-		if value, exists := userTools[key]; exists {
-			tools[key] = value
+		managed, err := geminiSettingsObject(settings, section.name)
+		if err != nil {
+			return err
 		}
-	}
-	userMCP, err := geminiSettingsObject(source, "mcp")
-	if err != nil {
-		return err
-	}
-	mcp, err := geminiSettingsObject(settings, "mcp")
-	if err != nil {
-		return err
-	}
-	for _, key := range []string{"excluded", "allowed"} {
-		if value, exists := userMCP[key]; exists {
-			mcp[key] = value
+		for _, key := range section.keys {
+			if value, exists := original[key]; exists {
+				managed[key] = value
+			}
 		}
 	}
 	general, err := geminiSettingsObject(source, "general")

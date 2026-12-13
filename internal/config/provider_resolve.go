@@ -425,7 +425,10 @@ func (c *Config) ResolveSessionAgentWithRuntime(
 		return ResolvedAgent{}, err
 	}
 	resolved.SessionEnv = MergeSessionEnv(resolved.SessionEnv, overrides.SessionEnv)
-	if err := validateVertexBindings(resolved.Provider, ProviderConfig{Vertex: resolved.Vertex, SessionEnv: resolved.SessionEnv}); err != nil {
+	if err := validateVertexBindings(
+		resolved.Provider,
+		ProviderConfig{Vertex: resolved.Vertex, SessionEnv: resolved.SessionEnv},
+	); err != nil {
 		return ResolvedAgent{}, err
 	}
 	return resolved, nil

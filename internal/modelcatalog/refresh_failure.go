@@ -94,7 +94,10 @@ func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
 }
 
 // DiscoveryPreflightForScope checks the same profile bindings used by discovery.
-func (s *LiveProviderSource) DiscoveryPreflightForScope(ctx context.Context, scope CatalogExecutionContext) (resultErr error) {
+func (s *LiveProviderSource) DiscoveryPreflightForScope(
+	ctx context.Context,
+	scope CatalogExecutionContext,
+) (resultErr error) {
 	secrets := &discoverySecrets{}
 	defer func() { resultErr = secrets.finish(nil, resultErr) }()
 	if s == nil {

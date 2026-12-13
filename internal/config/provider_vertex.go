@@ -323,14 +323,32 @@ func (c *ProviderVertexConfig) IdentityParts() []string {
 	if !c.EffectiveEnabled() {
 		return nil
 	}
-	return []string{"vertex:enabled", strings.TrimSpace(c.Project), strings.TrimSpace(c.Location), string(c.EffectiveAuth()), strings.TrimSpace(c.CredentialsFileRef), strings.TrimSpace(c.APIKeyRef)}
+	return []string{
+		"vertex:enabled",
+		strings.TrimSpace(c.Project),
+		strings.TrimSpace(c.Location),
+		string(c.EffectiveAuth()),
+		strings.TrimSpace(c.CredentialsFileRef),
+		strings.TrimSpace(c.APIKeyRef),
+	}
 }
 
 func validateVertexBindings(name string, provider ProviderConfig) error {
 	if !provider.VertexEnabled() {
 		return nil
 	}
-	reserved := map[string]bool{"GOOGLE_APPLICATION_CREDENTIALS": true, "GOOGLE_API_KEY": true, "GEMINI_API_KEY": true, "ANTHROPIC_API_KEY": true, "GOOGLE_GENAI_USE_VERTEXAI": true, "CLAUDE_CODE_USE_VERTEX": true, "GOOGLE_CLOUD_PROJECT": true, "GOOGLE_CLOUD_LOCATION": true, "ANTHROPIC_VERTEX_PROJECT_ID": true, "CLOUD_ML_REGION": true}
+	reserved := map[string]bool{
+		"GOOGLE_APPLICATION_CREDENTIALS": true,
+		"GOOGLE_API_KEY":                 true,
+		"GEMINI_API_KEY":                 true,
+		"ANTHROPIC_API_KEY":              true,
+		"GOOGLE_GENAI_USE_VERTEXAI":      true,
+		"CLAUDE_CODE_USE_VERTEX":         true,
+		"GOOGLE_CLOUD_PROJECT":           true,
+		"GOOGLE_CLOUD_LOCATION":          true,
+		"ANTHROPIC_VERTEX_PROJECT_ID":    true,
+		"CLOUD_ML_REGION":                true,
+	}
 	for key := range provider.SessionEnv {
 		if reserved[strings.ToUpper(key)] {
 			return fmt.Errorf("providers.%s.session_env.%s conflicts with Vertex routing", name, key)

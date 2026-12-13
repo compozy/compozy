@@ -119,7 +119,11 @@ func defaultVertexADCPath(env []string) string {
 // VertexADCFilePresent reports whether an Application Default Credentials JSON file is
 // present on disk using GOOGLE_APPLICATION_CREDENTIALS or the standard gcloud ADC path.
 func VertexADCFilePresent(env []string) bool {
-	if explicit, ok := subprocess.LookupEnv(env, "GOOGLE_APPLICATION_CREDENTIALS"); ok && strings.TrimSpace(explicit) != "" {
+	if explicit, ok := subprocess.LookupEnv(
+		env,
+		"GOOGLE_APPLICATION_CREDENTIALS",
+	); ok &&
+		strings.TrimSpace(explicit) != "" {
 		return readableRegularFile(strings.TrimSpace(explicit))
 	}
 	candidates := vertexADCCandidatePaths(env)
@@ -181,11 +185,13 @@ func ApplyVertexADCEnv(provider compozyconfig.ProviderConfig, env, ambient []str
 			}
 		}
 	}
-	if provider.Vertex.EffectiveAuth() != compozyconfig.ProviderVertexAuthADC || strings.TrimSpace(provider.Vertex.CredentialsFileRef) != "" {
+	if provider.Vertex.EffectiveAuth() != compozyconfig.ProviderVertexAuthADC ||
+		strings.TrimSpace(provider.Vertex.CredentialsFileRef) != "" {
 		return env
 	}
 	path, _ := subprocess.LookupEnv(env, "GOOGLE_APPLICATION_CREDENTIALS")
-	if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated || provider.EffectiveEnvPolicy() == compozyconfig.ProviderEnvPolicyIsolated {
+	if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated ||
+		provider.EffectiveEnvPolicy() == compozyconfig.ProviderEnvPolicyIsolated {
 		path = ""
 		env = unsetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS")
 	} else if path == "" {

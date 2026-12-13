@@ -106,7 +106,10 @@ func TestVertexAuthClassificationAndPreStart(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ClassifyDeclared error = %v", err)
 		}
-		if classification.State != ProviderAuthStateNeedsLogin || classification.Code != diagcontract.CodeProviderNotAuthenticated || classification.Kind != ProviderFailureNotAuthenticated || classification.Action != ProviderFailureActionLogin {
+		if classification.State != ProviderAuthStateNeedsLogin ||
+			classification.Code != diagcontract.CodeProviderNotAuthenticated ||
+			classification.Kind != ProviderFailureNotAuthenticated ||
+			classification.Action != ProviderFailureActionLogin {
 			t.Fatalf("State = %q, want %q", classification.State, ProviderAuthStateNeedsLogin)
 		}
 	})
@@ -134,7 +137,10 @@ func TestVertexAuthClassificationAndPreStart(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ClassifyDeclared missing error = %v", err)
 		}
-		if missing.State != ProviderAuthStateMissingCredential || missing.Code != diagcontract.CodeProviderCredentialUnresolved || missing.Kind != ProviderFailureCredentialUnresolved || missing.Action != ProviderFailureActionBindSecret {
+		if missing.State != ProviderAuthStateMissingCredential ||
+			missing.Code != diagcontract.CodeProviderCredentialUnresolved ||
+			missing.Kind != ProviderFailureCredentialUnresolved ||
+			missing.Action != ProviderFailureActionBindSecret {
 			t.Fatalf("missing State = %q, want %q", missing.State, ProviderAuthStateMissingCredential)
 		}
 
@@ -166,20 +172,36 @@ func TestVertexProfileAndRequiredBindings(t *testing.T) {
 	t.Run("Should classify the selected profile without changing the fallback", func(t *testing.T) {
 		t.Parallel()
 		ref := "vault:profiles/team/providers/gemini/vertex_api_key"
-		provider := compozyconfig.ProviderConfig{Command: "gemini", Vertex: &compozyconfig.ProviderVertexConfig{APIKeyRef: "vault:providers/gemini/key"}}
-		effective, err := ProfileProviderConfig(t.Context(), "gemini", "team", provider, profileCredentialMetadata{ref: true})
+		provider := compozyconfig.ProviderConfig{
+			Command: "gemini",
+			Vertex:  &compozyconfig.ProviderVertexConfig{APIKeyRef: "vault:providers/gemini/key"},
+		}
+		effective, err := ProfileProviderConfig(
+			t.Context(),
+			"gemini",
+			"team",
+			provider,
+			profileCredentialMetadata{ref: true},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if effective.Vertex.APIKeyRef != ref || provider.Vertex.APIKeyRef == ref {
 			t.Fatal("profile reference was not isolated")
 		}
-		env := &ProbeEnv{ProviderName: "gemini", Vault: profileCredentialMetadata{ref: true}, LookPath: func(string) (string, error) { return "/bin/gemini", nil }, ResolveCommand: func(context.Context, string, []string, string) (string, error) { return "/bin/gemini", nil }}
+		env := &ProbeEnv{
+			ProviderName:   "gemini",
+			Vault:          profileCredentialMetadata{ref: true},
+			LookPath:       func(string) (string, error) { return "/bin/gemini", nil },
+			ResolveCommand: func(context.Context, string, []string, string) (string, error) { return "/bin/gemini", nil },
+		}
 		got, err := ClassifyDeclared(t.Context(), effective, env)
 		if err != nil || got.State != ProviderAuthStateAuthenticated {
 			t.Fatalf("profile readiness = %#v, %v", got, err)
 		}
-		effective.CredentialSlots = []compozyconfig.ProviderCredentialSlot{{Name: "aux", TargetEnv: "AUX", SecretRef: "vault:providers/gemini/aux", Required: true}}
+		effective.CredentialSlots = []compozyconfig.ProviderCredentialSlot{
+			{Name: "aux", TargetEnv: "AUX", SecretRef: "vault:providers/gemini/aux", Required: true},
+		}
 		got, err = ClassifyDeclared(t.Context(), effective, env)
 		if err != nil || got.State != ProviderAuthStateMissingCredential {
 			t.Fatalf("aux readiness = %#v, %v", got, err)
@@ -191,8 +213,15 @@ func TestVertexNativeBridgeReadiness(t *testing.T) {
 	t.Parallel()
 	t.Run("Should require Claude behind the adapter", func(t *testing.T) {
 		t.Parallel()
-		provider := compozyconfig.ProviderConfig{Command: "npx -y @agentclientprotocol/claude-agent-acp@latest", Vertex: &compozyconfig.ProviderVertexConfig{Project: "project", Location: "global"}}
-		env := &ProbeEnv{ProviderName: "claude", ResolveCommand: func(context.Context, string, []string, string) (string, error) { return "/bin/npx", nil }, LookPath: func(string) (string, error) { return "", exec.ErrNotFound }}
+		provider := compozyconfig.ProviderConfig{
+			Command: "npx -y @agentclientprotocol/claude-agent-acp@latest",
+			Vertex:  &compozyconfig.ProviderVertexConfig{Project: "project", Location: "global"},
+		}
+		env := &ProbeEnv{
+			ProviderName:   "claude",
+			ResolveCommand: func(context.Context, string, []string, string) (string, error) { return "/bin/npx", nil },
+			LookPath:       func(string) (string, error) { return "", exec.ErrNotFound },
+		}
 		got, err := ClassifyDeclared(t.Context(), provider, env)
 		if err != nil || got.State != ProviderAuthStateMissingCLI {
 			t.Fatalf("bridge readiness = %#v, %v", got, err)

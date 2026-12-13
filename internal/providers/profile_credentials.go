@@ -47,7 +47,12 @@ func ProfileCredentialSlots(
 }
 
 // ProfileProviderConfig resolves all launch bindings against the selected profile.
-func ProfileProviderConfig(ctx context.Context, name, profile string, provider compozyconfig.ProviderConfig, metadata VaultRefResolver) (compozyconfig.ProviderConfig, error) {
+func ProfileProviderConfig(
+	ctx context.Context,
+	name, profile string,
+	provider compozyconfig.ProviderConfig,
+	metadata VaultRefResolver,
+) (compozyconfig.ProviderConfig, error) {
 	slots, err := ProfileCredentialSlots(ctx, name, profile, provider.EffectiveLaunchCredentialSlots(), metadata)
 	if err != nil {
 		return compozyconfig.ProviderConfig{}, err

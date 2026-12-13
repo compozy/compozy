@@ -1645,20 +1645,33 @@ func TestVertexProfileRouteAffinity(t *testing.T) {
 		const profileID = "01PROFILEMARKETING000000000"
 		const profileRef = "vault:profiles/marketing/providers/gemini/vertex_api_key"
 		const globalRef = "vault:providers/gemini/key"
-		secrets := &mutableProviderSecretResolver{values: map[string]string{profileRef: "profile-canary", globalRef: "global-canary"}}
-		h := newHarness(t, WithProviderSecretResolver(secrets), WithProfileNameResolver(profileNameResolverMap{store.DefaultProfileID: "default", profileID: "marketing"}))
+		secrets := &mutableProviderSecretResolver{
+			values: map[string]string{profileRef: "profile-canary", globalRef: "global-canary"},
+		}
+		h := newHarness(
+			t,
+			WithProviderSecretResolver(secrets),
+			WithProfileNameResolver(profileNameResolverMap{store.DefaultProfileID: "default", profileID: "marketing"}),
+		)
 		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		workspace.Config.Providers["gemini"] = compozyconfig.ProviderConfig{
-			Command: "test-acp-driver", Harness: compozyconfig.ProviderHarnessACP,
+			Command:  "test-acp-driver",
+			Harness:  compozyconfig.ProviderHarnessACP,
 			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
-			Vertex:   &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: globalRef},
+			Vertex: &compozyconfig.ProviderVertexConfig{
+				Auth:      compozyconfig.ProviderVertexAuthAPIKey,
+				APIKeyRef: globalRef,
+			},
 		}
 		workspace.Agents = []compozyconfig.AgentDef{{Name: "vertex-agent", Provider: "gemini", Prompt: "Review work."}}
 		h.resolver.upsert(&workspace)
-		created, err := h.manager.Create(t.Context(), new(CreateOpts{ProfileID: profileID, AgentName: "vertex-agent", Workspace: h.workspaceID}))
+		created, err := h.manager.Create(
+			t.Context(),
+			new(CreateOpts{ProfileID: profileID, AgentName: "vertex-agent", Workspace: h.workspaceID}),
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1692,7 +1705,12 @@ func TestVertexProfileRouteAffinity(t *testing.T) {
 		if compatibleSpawnProviderRoute(before, after) {
 			t.Fatal("spawn inherited a different credential source")
 		}
-		native := store.SessionNativeBootstrap{Provider: before.Provider, AuthMode: string(before.AuthMode), HomePolicy: string(before.HomePolicy), CommandFingerprint: before.LaunchFingerprint()}
+		native := store.SessionNativeBootstrap{
+			Provider:           before.Provider,
+			AuthMode:           string(before.AuthMode),
+			HomePolicy:         string(before.HomePolicy),
+			CommandFingerprint: before.LaunchFingerprint(),
+		}
 		if nativeBootstrapMatchesRoute(native, after) {
 			t.Fatal("fork reused a different credential source")
 		}
@@ -1707,7 +1725,15 @@ func TestVertexProfileRouteAffinity(t *testing.T) {
 		const globalRef = "vault:providers/gemini/key"
 		secrets := &mutableProviderSecretResolver{values: map[string]string{globalRef: "global-canary"}}
 		manager := &Manager{providerSecrets: secrets}
-		authored := compozyconfig.ResolvedAgent{Provider: "gemini", Command: "test-acp-driver", AuthMode: compozyconfig.ProviderAuthModeBoundSecret, Vertex: &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: globalRef}}
+		authored := compozyconfig.ResolvedAgent{
+			Provider: "gemini",
+			Command:  "test-acp-driver",
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			Vertex: &compozyconfig.ProviderVertexConfig{
+				Auth:      compozyconfig.ProviderVertexAuthAPIKey,
+				APIKeyRef: globalRef,
+			},
+		}
 		pinned, err := manager.resolveVertexRouteIdentity(t.Context(), "marketing", authored)
 		if err != nil {
 			t.Fatal(err)
@@ -1715,7 +1741,11 @@ func TestVertexProfileRouteAffinity(t *testing.T) {
 		secrets.mu.Lock()
 		secrets.values[profileRef] = "profile-canary"
 		secrets.mu.Unlock()
-		opts, bindings, err := manager.prepareProviderStartPolicies(t.Context(), pinned, acp.StartOpts{Command: pinned.Command})
+		opts, bindings, err := manager.prepareProviderStartPolicies(
+			t.Context(),
+			pinned,
+			acp.StartOpts{Command: pinned.Command},
+		)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -289,7 +289,14 @@ func (m *Manager) resolveForkChildRoute(
 		if resolveErr != nil || !acceptedRouteMatchesResolved(*record, resolved) {
 			continue
 		}
-		pending, selected, pendingErr := m.derivePendingRoute(ctx, workspace.ProfileName, &workspace.Config, agentDef.Name, agentDef, index+1)
+		pending, selected, pendingErr := m.derivePendingRoute(
+			ctx,
+			workspace.ProfileName,
+			&workspace.Config,
+			agentDef.Name,
+			agentDef,
+			index+1,
+		)
 		if pendingErr != nil {
 			return forkChildRoute{}, pendingErr
 		}

@@ -75,7 +75,15 @@ func (r *modelCatalogRuntime) stageModelCatalogGeneration(
 			if err := plan.SetSource(next); err != nil {
 				return stagedModelCatalogGeneration{}, err
 			}
-			statuses, refreshErr := plan.Refresh(ctx, next, modelcatalog.RefreshOptions{ExecutionContext: modelcatalog.GlobalCatalogExecutionContext(), Force: true, Now: now})
+			statuses, refreshErr := plan.Refresh(
+				ctx,
+				next,
+				modelcatalog.RefreshOptions{
+					ExecutionContext: modelcatalog.GlobalCatalogExecutionContext(),
+					Force:            true,
+					Now:              now,
+				},
+			)
 			if refreshErr != nil && (ctx.Err() != nil || len(statuses) == 0) {
 				return stagedModelCatalogGeneration{}, refreshErr
 			}
@@ -136,7 +144,8 @@ func refreshStagedLive(
 					err,
 				)
 			}
-			if previous := live.previous[providerID]; previous != nil && !live.sources[providerID].CanReuseHistory(previous) {
+			if previous := live.previous[providerID]; previous != nil &&
+				!live.sources[providerID].CanReuseHistory(previous) {
 				previousExecutionContext = modelcatalog.CatalogExecutionContext{}
 			}
 			statuses, refreshErr := plan.Refresh(ctx, live.sources[providerID], modelcatalog.RefreshOptions{

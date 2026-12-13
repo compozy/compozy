@@ -113,7 +113,12 @@ func classifyVertexDeclared(
 	}
 
 	// Default ADC mode without credentials_file_ref: check local gcloud ADC file.
-	adcEnv := providerenv.ApplyVertexADCEnv(provider, normalized.CommandEnv, normalized.CommandEnv, normalized.CommandDir)
+	adcEnv := providerenv.ApplyVertexADCEnv(
+		provider,
+		normalized.CommandEnv,
+		normalized.CommandEnv,
+		normalized.CommandDir,
+	)
 	if providerenv.VertexADCFilePresent(adcEnv) {
 		return Classification{
 			State:      ProviderAuthStateAuthenticated,

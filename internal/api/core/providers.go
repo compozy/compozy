@@ -59,7 +59,13 @@ func (h *BaseHandlers) GetProvider(c *gin.Context) {
 		h.respondProviderResolutionError(c, err, strings.TrimSpace(c.Param("provider_id")))
 		return
 	}
-	provider, err = authproviders.ProfileProviderConfig(c.Request.Context(), providerName, selection.ProfileName, provider, h.Vault)
+	provider, err = authproviders.ProfileProviderConfig(
+		c.Request.Context(),
+		providerName,
+		selection.ProfileName,
+		provider,
+		h.Vault,
+	)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
@@ -90,7 +96,13 @@ func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
 		h.respondProviderResolutionError(c, err, strings.TrimSpace(c.Param("provider_id")))
 		return
 	}
-	provider, err = authproviders.ProfileProviderConfig(c.Request.Context(), providerName, selection.ProfileName, provider, h.Vault)
+	provider, err = authproviders.ProfileProviderConfig(
+		c.Request.Context(),
+		providerName,
+		selection.ProfileName,
+		provider,
+		h.Vault,
+	)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return

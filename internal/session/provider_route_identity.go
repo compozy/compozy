@@ -9,12 +9,22 @@ import (
 )
 
 // Pin references before affinity checks; rotating values or default ADC accounts remain outside declaration identity.
-func (m *Manager) resolveVertexRouteIdentity(ctx context.Context, profile string, resolved compozyconfig.ResolvedAgent) (compozyconfig.ResolvedAgent, error) {
+func (m *Manager) resolveVertexRouteIdentity(
+	ctx context.Context,
+	profile string,
+	resolved compozyconfig.ResolvedAgent,
+) (compozyconfig.ResolvedAgent, error) {
 	resolved.ProfileName = strings.TrimSpace(profile)
 	if !resolved.Vertex.EffectiveEnabled() {
 		return resolved, nil
 	}
-	provider, err := authproviders.ProfileProviderConfig(ctx, resolved.Provider, resolved.ProfileName, providerConfigFromResolvedAgent(resolved), providerSecretMetadataResolver{resolver: m.providerSecrets})
+	provider, err := authproviders.ProfileProviderConfig(
+		ctx,
+		resolved.Provider,
+		resolved.ProfileName,
+		providerConfigFromResolvedAgent(resolved),
+		providerSecretMetadataResolver{resolver: m.providerSecrets},
+	)
 	if err != nil {
 		return compozyconfig.ResolvedAgent{}, err
 	}
@@ -23,8 +33,16 @@ func (m *Manager) resolveVertexRouteIdentity(ctx context.Context, profile string
 	return resolved, nil
 }
 
-func (m *Manager) resolveFallbackVertexIdentity(ctx context.Context, profile string, route FallbackRoute) (FallbackRoute, error) {
-	resolved, err := m.resolveVertexRouteIdentity(ctx, profile, compozyconfig.ResolvedAgent{Provider: route.Provider, Vertex: route.Vertex})
+func (m *Manager) resolveFallbackVertexIdentity(
+	ctx context.Context,
+	profile string,
+	route FallbackRoute,
+) (FallbackRoute, error) {
+	resolved, err := m.resolveVertexRouteIdentity(
+		ctx,
+		profile,
+		compozyconfig.ResolvedAgent{Provider: route.Provider, Vertex: route.Vertex},
+	)
 	if err != nil {
 		return FallbackRoute{}, err
 	}

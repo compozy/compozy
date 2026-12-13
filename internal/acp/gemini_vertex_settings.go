@@ -86,11 +86,23 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	if providerID == "" {
 		providerID = opts.AgentName
 	}
-	identity := append([]string{providerID, opts.ProfileID, opts.WorkspaceID, sourceHome, opts.Command, string(opts.ProviderConfig.EffectiveHomePolicy())}, opts.ProviderConfig.Vertex.IdentityParts()...)
+	identity := append(
+		[]string{
+			providerID,
+			opts.ProfileID,
+			opts.WorkspaceID,
+			sourceHome,
+			opts.Command,
+			string(opts.ProviderConfig.EffectiveHomePolicy()),
+		},
+		opts.ProviderConfig.Vertex.IdentityParts()...)
 	if opts.Inspection {
 		identity = append(identity, "inspection", rand.Text())
 	}
-	home, err := providerenv.PrepareGeminiVertexHome(paths, strings.TrimPrefix(compozyconfig.CommandFingerprint(strings.Join(identity, "\x00")), "sha256:"))
+	home, err := providerenv.PrepareGeminiVertexHome(
+		paths,
+		strings.TrimPrefix(compozyconfig.CommandFingerprint(strings.Join(identity, "\x00")), "sha256:"),
+	)
 	if err != nil {
 		return opts, cleanup, fmt.Errorf("acp: prepare private Gemini Vertex home: %w", err)
 	}
@@ -126,7 +138,11 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 		}
 	}
 	if sourceHome == "" || opts.ProviderConfig.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated {
-		if err := fileutil.AtomicWriteFile(filepath.Join(home, ".gemini", "trustedFolders.json"), []byte(`{}`), 0o600); err != nil {
+		if err := fileutil.AtomicWriteFile(
+			filepath.Join(home, ".gemini", "trustedFolders.json"),
+			[]byte(`{}`),
+			0o600,
+		); err != nil {
 			return opts, cleanup, err
 		}
 	}
@@ -138,6 +154,13 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 		return opts, cleanup, fmt.Errorf("acp: write private Gemini Vertex settings: %w", err)
 	}
 	opts.Env = setEnvValue(opts.Env, "GEMINI_CLI_HOME", home)
+	// Gemini fills missing variables from workspace dotenv files, even after the parent filters its environment.
+	opts.Env = setEnvValue(opts.Env, "GEMINI_API_KEY", "")
+	if opts.ProviderConfig.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
+		opts.Env = setEnvValue(opts.Env, "GOOGLE_API_KEY", "")
+	} else {
+		opts.Env = setEnvValue(opts.Env, "GOOGLE_APPLICATION_CREDENTIALS", "")
+	}
 	succeeded = true
 	return opts, cleanup, nil
 }
@@ -169,7 +192,11 @@ func checkGeminiVertexAuth(settings map[string]any, scope string) error {
 	}
 	for _, key := range []string{"selectedType", "enforcedType"} {
 		if value, exists := auth[key]; exists && value != nil && value != "" && value != "vertex-ai" {
-			return fmt.Errorf("acp: Gemini %s security.auth.%s conflicts with Vertex; configure vertex-ai in the owning settings", scope, key)
+			return fmt.Errorf(
+				"acp: Gemini %s security.auth.%s conflicts with Vertex; configure vertex-ai in the owning settings",
+				scope,
+				key,
+			)
 		}
 	}
 	return nil

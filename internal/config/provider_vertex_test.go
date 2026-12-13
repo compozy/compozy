@@ -306,16 +306,31 @@ func TestVertexCredentialOwnership(t *testing.T) {
 	for _, mode := range []ProviderAuthMode{ProviderAuthModeNativeCLI, ProviderAuthModeNone} {
 		t.Run("Should reject Vertex bindings with "+string(mode), func(t *testing.T) {
 			t.Parallel()
-			cfg := Config{Providers: map[string]ProviderConfig{"gemini": {AuthMode: mode, Vertex: &ProviderVertexConfig{APIKeyRef: "env:VERTEX_KEY"}}}}
-			if _, err := cfg.ResolveProvider("gemini"); err == nil || !strings.Contains(err.Error(), "credential_slots") {
+			cfg := Config{
+				Providers: map[string]ProviderConfig{
+					"gemini": {AuthMode: mode, Vertex: &ProviderVertexConfig{APIKeyRef: "env:VERTEX_KEY"}},
+				},
+			}
+			if _, err := cfg.ResolveProvider(
+				"gemini",
+			); err == nil ||
+				!strings.Contains(err.Error(), "credential_slots") {
 				t.Fatalf("ownership error = %v", err)
 			}
 		})
 	}
 	t.Run("Should reject conflicting provider session environment", func(t *testing.T) {
 		t.Parallel()
-		provider := ProviderConfig{RuntimeProvider: "gemini", Vertex: &ProviderVertexConfig{APIKeyRef: "env:VERTEX_KEY"}, SessionEnv: SessionEnv{"GOOGLE_API_KEY": {}}}
-		if err := validateProviderVertex("gemini", provider); err == nil || !strings.Contains(err.Error(), "session_env.GOOGLE_API_KEY") {
+		provider := ProviderConfig{
+			RuntimeProvider: "gemini",
+			Vertex:          &ProviderVertexConfig{APIKeyRef: "env:VERTEX_KEY"},
+			SessionEnv:      SessionEnv{"GOOGLE_API_KEY": {}},
+		}
+		if err := validateProviderVertex(
+			"gemini",
+			provider,
+		); err == nil ||
+			!strings.Contains(err.Error(), "session_env.GOOGLE_API_KEY") {
 			t.Fatalf("conflict error = %v", err)
 		}
 	})
@@ -330,7 +345,11 @@ func TestVertexLaunchFingerprint(t *testing.T) {
 			t.Fatal("direct identity changed")
 		}
 		baseline := direct
-		baseline.Vertex = &ProviderVertexConfig{Project: "project-a", Location: "global", CredentialsFileRef: "env:ADC_A"}
+		baseline.Vertex = &ProviderVertexConfig{
+			Project:            "project-a",
+			Location:           "global",
+			CredentialsFileRef: "env:ADC_A",
+		}
 		if baseline.LaunchFingerprint() == direct.LaunchFingerprint() {
 			t.Fatal("Vertex reused direct identity")
 		}

@@ -54,14 +54,14 @@ Verification charter for issue #2271 (Google Vertex AI backend support on native
    ambient `GOOGLE_API_KEY` and `GEMINI_API_KEY` in the daemon environment and a disposable gcloud
    ADC file (or `vertex.credentials_file_ref`). Confirm readiness reports `authenticated`, launch
    environment sets `GOOGLE_GENAI_USE_VERTEXAI=true`, `GOOGLE_CLOUD_PROJECT=demo-project`, and
-   `GOOGLE_CLOUD_LOCATION=global`, and both `GOOGLE_API_KEY` and `GEMINI_API_KEY` are unset.
+   `GOOGLE_CLOUD_LOCATION=global`, and neither API key has a value. Put a disposable direct API key in the workspace dotenv and confirm Gemini still uses ADC.
 2. Configure `[providers.gemini-express]` (`runtime_provider = "gemini"`,
    `command = "gemini --acp"`, `vertex.auth = "api_key"`,
    `vertex.api_key_ref = "vault:providers/gemini-express/vertex-api-key"`) with `project` and
    `location` omitted and an ambient `GOOGLE_APPLICATION_CREDENTIALS` and `GEMINI_API_KEY` in the
    daemon environment. Seed a disposable key in Vault. Confirm readiness reports `authenticated`,
    launch environment sets `GOOGLE_GENAI_USE_VERTEXAI=true`, injects the Vault value into
-   `GOOGLE_API_KEY`, and unsets `GOOGLE_APPLICATION_CREDENTIALS`, `GEMINI_API_KEY`,
+   `GOOGLE_API_KEY`, and clears `GOOGLE_APPLICATION_CREDENTIALS`, `GEMINI_API_KEY`,
    `GOOGLE_CLOUD_PROJECT`, and `GOOGLE_CLOUD_LOCATION`. Repeat with an `env:VERTEX_API_KEY` ref.
 3. Verify catalog behavior for both Gemini Vertex routes: `models.dev` maps `google-vertex`,
    Express Mode live discovery authenticates with `vertex.api_key_ref`, and ADC live discovery uses
