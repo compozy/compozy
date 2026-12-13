@@ -10,13 +10,16 @@ import {
   NEW_TURN_ANCHOR_OFFSET_PX,
   shouldMaintainEnd,
 } from "../timeline-scroll-anchoring";
-import { isOperatorPrompt } from "@/systems/session/lib/session-message-payload";
 import { isRenderedElement } from "@/lib/scroll-owner";
 
 import { estimateMessageSize, VIRTUAL_MESSAGE_ESTIMATE } from "../timeline-row-estimates";
 import { useOptionalThreadScrollStore, type ThreadScrollStore } from "./thread-scroll-context";
 import { firstVisibleRow, landMessageRow, lastVisibleRow } from "./thread-scroll-landing";
-import { threadScrollLogic, threadScrollMode } from "./thread-scroll-store";
+import {
+  threadScrollLogic,
+  threadScrollMode,
+  type ThreadScrollMessage,
+} from "./thread-scroll-store";
 import { pinToEnd, useThreadScrollGestures } from "./use-thread-scroll-gestures";
 import { observeRenderedElementOffset, useThreadScrollResume } from "./use-thread-scroll-resume";
 
@@ -25,12 +28,6 @@ const VIRTUAL_OVERSCAN = 6;
 const INITIAL_VIEWPORT_RECT = { width: 1_024, height: 640 };
 const LOAD_OLDER_CONTROL_KEY = "session-load-older-control";
 const COMPOSER_SHELL_SELECTOR = '[data-testid="composer-shell"]';
-
-interface ThreadScrollMessage {
-  id?: string;
-  role?: string;
-  metadata?: unknown;
-}
 
 export interface ThreadScrollControllerResult {
   captureHistoryAnchor: () => void;
@@ -56,16 +53,6 @@ export interface ThreadScrollControllerResult {
   store: ThreadScrollStore;
   virtualItems: VirtualItem[];
   virtualTotalSize: number;
-}
-
-// Agent cards and extension notices also use the user role. Only a prompt
-// sent by the operator takes the viewport back from the reader.
-function findLastOperatorIndex(messages: readonly ThreadScrollMessage[]): number {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === "user" && isOperatorPrompt(message.metadata)) return index;
-  }
-  return -1;
 }
 
 /**
@@ -438,9 +425,7 @@ export function useThreadScrollController(
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || messageCount === 0) return;
-    const lastUserIndex = findLastOperatorIndex(messages);
-    const lastUserId = lastUserIndex >= 0 ? (messages[lastUserIndex]?.id ?? null) : null;
-    store.trigger.messagesCommitted({ count: messageCount, lastUserId, lastUserIndex });
+    store.trigger.messagesCommitted({ messages });
     // Rows that arrive while the pane is hidden are booked; the resume on show places them.
     if (!isRenderedElement(viewport)) return;
     const committed = store.getSnapshot().context;

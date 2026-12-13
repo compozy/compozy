@@ -5250,6 +5250,33 @@ describe("SessionThread transcript states", () => {
     }
   });
 
+  it("Should keep the history anchor for prepends and release it for a concurrent send", () => {
+    const store = threadScrollLogic.createStore();
+    const tail = { id: "tail", role: "assistant" };
+    store.trigger.messagesCommitted({ messages: [tail] });
+    store.trigger.manualNavigationObserved({ awayFromEnd: true, direction: "up" });
+    const anchor = { messageId: tail.id, offsetTop: 16, previousCount: 1 };
+    store.trigger.historyPageRequested(anchor);
+
+    const page = [{ id: "older", role: "user" }, tail];
+    store.trigger.messagesCommitted({ messages: page });
+    expect(store.getSnapshot().context.historyAnchor).toEqual(anchor);
+    expect(threadScrollMode(store.getSnapshot().context)).toBe("free-scrolling");
+
+    store.trigger.messagesCommitted({
+      messages: [
+        { id: "oldest", role: "user" },
+        ...page,
+        { id: "send", role: "user" },
+        { id: "response", role: "assistant" },
+      ],
+    });
+    const state = store.getSnapshot().context;
+    expect(state.historyAnchor).toBeNull();
+    expect(threadScrollMode(state)).toBe("anchoring-new-turn");
+    expect(state.anchorIndex).toBe(3);
+  });
+
   it.each([
     { source: "another session", notice: interleavedExchangesTranscript[2]! },
     { source: "Swarm", notice: swarmAndOperatorTranscript[0]! },
@@ -11869,9 +11896,15 @@ describe("useThreadScrollResume", () => {
     viewport.scrollTop = 600;
     fireEvent.scroll(viewport);
 
+    const messages = [
+      { id: "u1", role: "user" },
+      { id: "a1", role: "assistant" },
+      { id: "u2", role: "user" },
+      { id: "a2", role: "assistant" },
+    ];
     hideAndShow(() => {
-      store.trigger.messagesCommitted({ count: 2, lastUserId: "u1", lastUserIndex: 0 });
-      store.trigger.messagesCommitted({ count: 4, lastUserId: "u2", lastUserIndex: 2 });
+      store.trigger.messagesCommitted({ messages: messages.slice(0, 2) });
+      store.trigger.messagesCommitted({ messages });
       expect(threadScrollMode(store.getSnapshot().context)).toBe("anchoring-new-turn");
       placeTurn.current.mockImplementation(target => {
         target.scrollTop = 1_000;

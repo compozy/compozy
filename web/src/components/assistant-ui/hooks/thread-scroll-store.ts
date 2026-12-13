@@ -1,5 +1,7 @@
 import { createStoreLogic } from "@xstate/store";
 
+import { isOperatorPrompt } from "@/systems/session/lib/session-message-payload";
+
 import {
   consumeSnapToEnd,
   INITIAL_SCROLL_OWNERSHIP,
@@ -15,6 +17,30 @@ export interface ThreadHistoryAnchor {
   previousCount: number;
 }
 
+export interface ThreadScrollMessage {
+  id?: string;
+  role?: string;
+  metadata?: unknown;
+}
+
+// Only inspect the suffix after the previous tail. A page can prepend older
+// prompts in the same commit as a send. A replaced window has no known boundary.
+function appendedPromptIndex(
+  messages: readonly ThreadScrollMessage[],
+  lastMessageId: string | null
+) {
+  if (!lastMessageId) return null;
+  let promptIndex: number | null = null;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.id === lastMessageId) return promptIndex;
+    if (promptIndex === null && message.role === "user" && isOperatorPrompt(message.metadata)) {
+      promptIndex = index;
+    }
+  }
+  return null;
+}
+
 interface ThreadScrollState {
   anchorIndex: number | null;
   /** Measured overlap of the composer over the scroller (0 in the stacked layout), never assumed. */
@@ -27,9 +53,8 @@ interface ThreadScrollState {
    * event runs, and layout compensation moves it with no reader at all.
    */
   leavingEnd: boolean;
-  lastUserId: string | null;
+  lastMessageId: string | null;
   ownership: ScrollOwnershipState;
-  previousCount: number;
   programmaticScrollTop: number | null;
   showScrollToBottom: boolean;
   /** Increments on every snap request so the controller applies each one exactly once. */
@@ -47,7 +72,7 @@ type ThreadScrollEvents = {
   historyPageRequested: ThreadHistoryAnchor;
   /** A wheel / touch / pointer / navigation-key gesture: the only input that detaches following. */
   manualNavigationObserved: { awayFromEnd: boolean; direction: "up" | "down" };
-  messagesCommitted: { count: number; lastUserId: string | null; lastUserIndex: number };
+  messagesCommitted: { messages: readonly ThreadScrollMessage[] };
   /** Find/trail jump: the reader takes the viewport before the landing scroll (free mode). */
   navigationJumpRequested: Record<never, never>;
   programmaticScrollApplied: { scrollTop: number };
@@ -69,9 +94,8 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
     composerOverlayHeight: 0,
     historyAnchor: null,
     leavingEnd: false,
-    lastUserId: null,
+    lastMessageId: null,
     ownership: INITIAL_SCROLL_OWNERSHIP,
-    previousCount: 0,
     programmaticScrollTop: null,
     showScrollToBottom: false,
     snapGeneration: 0,
@@ -157,22 +181,18 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
       };
     },
     messagesCommitted: (context, event) => {
-      const grew = event.count > context.previousCount;
-      const startsNewTurn =
-        context.previousCount > 0 &&
-        context.historyAnchor === null &&
-        grew &&
-        event.lastUserId !== null &&
-        event.lastUserId !== context.lastUserId;
+      const lastMessageId = event.messages.at(-1)?.id ?? null;
+      if (lastMessageId === context.lastMessageId) return context;
+      const anchorIndex = appendedPromptIndex(event.messages, context.lastMessageId);
+      if (anchorIndex === null) return { ...context, lastMessageId };
       return {
         ...context,
-        anchorIndex: startsNewTurn ? event.lastUserIndex : context.anchorIndex,
-        lastUserId: event.lastUserId,
-        ownership: startsNewTurn
-          ? scrollOwnershipTransition(context.ownership, { type: "new-turn" })
-          : context.ownership,
-        previousCount: event.count,
-        showScrollToBottom: startsNewTurn ? false : context.showScrollToBottom,
+        anchorIndex,
+        historyAnchor: null,
+        lastMessageId,
+        leavingEnd: false,
+        ownership: scrollOwnershipTransition(context.ownership, { type: "new-turn" }),
+        showScrollToBottom: false,
       };
     },
     navigationJumpRequested: context => ({
