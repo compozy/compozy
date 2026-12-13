@@ -153,23 +153,14 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 		KnownCommits: admission.KnownCommits,
 		BeforeSnapshotRefs: func(ctx context.Context, capture worktree.MoveCapture) error {
 			snapshot.Capture = capture
-			data, err := moveJSONText(snapshot)
-			if err != nil {
-				return err
-			}
-			row.SnapshotJSON = data
-			return s.update(ctx, row, false)
+			return s.persistMoveSnapshot(ctx, row, &snapshot)
 		},
 	})
 	if err != nil {
 		return err
 	}
 	snapshot.Capture = capture
-	row.SnapshotJSON, err = moveJSONText(snapshot)
-	if err != nil {
-		return err
-	}
-	if err := s.update(ctx, row, false); err != nil {
+	if err := s.persistMoveSnapshot(ctx, row, &snapshot); err != nil {
 		return err
 	}
 	parts, err := s.exportMoveTranscript(ctx, row)
@@ -182,16 +173,22 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	return err
 }
 
-func (s *MoveService) stopMoveSourceProvider(
+func (s *MoveService) persistMoveSnapshot(
 	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot,
 ) error {
-	snapshot.ProviderStopRequested = true
 	data, err := moveJSONText(snapshot)
 	if err != nil {
 		return err
 	}
 	row.SnapshotJSON = data
-	if err := s.update(ctx, row, false); err != nil {
+	return s.update(ctx, row, false)
+}
+
+func (s *MoveService) stopMoveSourceProvider(
+	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot,
+) error {
+	snapshot.ProviderStopRequested = true
+	if err := s.persistMoveSnapshot(ctx, row, snapshot); err != nil {
 		return err
 	}
 	return s.manager.StopWithCause(ctx, row.SessionID, CauseMove, "")
