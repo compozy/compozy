@@ -107,6 +107,10 @@ Walk:
 14. Profile isolation: move to devbox with **Profile on devbox** set to a non-default profile. The
     arrived session belongs to that profile, the devbox's other profiles show no new session, and the
     laptop copy stays in its own profile.
+    Repeat with another destination available. Start a child session after opening the dialog,
+    then select a different profile on devbox. Confirm the child controls appear. Stop the child
+    and retry. The selected profile should remain selected until you confirm the move.
+    If only that profile is unavailable, confirm the other computer remains selectable.
 15. Inherited conversation: fork or continue a laptop session with an attachment, add a message in
     the child, and move the child. On devbox, expand **Earlier conversation**. The inherited turns
     appear before the child's message, the attachment opens offline, and messages added to the

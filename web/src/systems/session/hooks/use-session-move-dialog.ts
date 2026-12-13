@@ -370,6 +370,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const chosenId =
     draft.choice ?? sessionMoveInitialTarget(baseRows, input.preferredTarget ?? null);
   const profile = useSessionMoveTargetProfile({
+    enabled: input.preflightEnabled,
     sourceComputer,
     sessionId: source.id,
     preflight: preflight.data,
@@ -389,7 +390,17 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   );
   useSessionMoveArrival(input, moveId);
   // W11: after a stale release preview, confirm waits until the fresh files and digest render.
-  const canStart = profile.ready && !profile.error && !preflight.isFetching && !preflight.isError;
+  const canStart =
+    profile.ready &&
+    !response?.refusal &&
+    !profile.error &&
+    !preflight.isFetching &&
+    !preflight.isError;
+  const refreshPreflight = () =>
+    Promise.all([
+      preflight.refetch({ cancelRefetch: false }),
+      profile.refetch({ cancelRefetch: false }),
+    ]);
   const actions = moveDialogActions({
     input,
     draft,
@@ -407,19 +418,13 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   return {
     phase: view.phase,
     loading: preflight.isPending,
-    refreshPreflight: () =>
-      Promise.all([
-        preflight.refetch({ cancelRefetch: false }),
-        profile.refetch({ cancelRefetch: false }),
-      ]),
-    isPreflightFetching: preflight.isFetching,
+    refreshPreflight,
+    isPreflightFetching: preflight.isFetching || profile.fetching,
     preflightUpdatedAt: preflight.dataUpdatedAt,
     retryPreflight:
-      preflight.isError || response?.refusal
-        ? () => void preflight.refetch({ cancelRefetch: false })
-        : profile.error
-          ? () => void profile.refetch({ cancelRefetch: false })
-          : undefined,
+      preflight.isError || response?.refusal || profile.error
+        ? () => void refreshPreflight()
+        : undefined,
     ...moveDialogFeedback(view, response, status, preflight.error, profile.error, run),
     source: computers.computer(sourceComputer, response?.source_name),
     targets: view.rows,

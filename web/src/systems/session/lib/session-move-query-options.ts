@@ -1,10 +1,11 @@
 import { computerQueryKey, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-import { hashKey, queryOptions, type QueryClient } from "@tanstack/react-query";
+import { hashKey, queryOptions, type QueryClient, type QueryState } from "@tanstack/react-query";
 
 import {
   fetchSessionMove,
   previewSessionMove,
   resolveSessionMoveChain,
+  type SessionMovePreflightResponse,
   type SessionMoveStatusResponse,
 } from "../adapters/session-move-api";
 import { fetchReleaseCheckoutPreview } from "../adapters/session-release-checkout-api";
@@ -50,6 +51,13 @@ export function isSessionMoveSettled(phase: string | null | undefined): boolean 
 /** How often the open dialog rereads the move while it runs (`session.move.progress` is ≥ 2 s). */
 export const SESSION_MOVE_STATUS_POLL_MS = 1_000;
 
+// Either preflight can observe a queued message. Stop refreshing once it drains.
+function queuedInputInterval(state: QueryState<SessionMovePreflightResponse>) {
+  return state.status === "success" && state.data?.refusal?.code === "move_queued_input"
+    ? 3_000
+    : false;
+}
+
 /**
  * The dialog's facts for one session (`POST /api/session-moves/preflight`). It changes nothing on
  * the source, so it reads like a query. Each open of the dialog reads it fresh.
@@ -73,12 +81,7 @@ export function sessionMovePreflightOptions(
     staleTime: 0,
     gcTime: 0,
     retry: false,
-    // The queue can drain while the dialog is open, including after an early retry.
-    // Stop rereading as soon as the source clears this temporary refusal.
-    refetchInterval: query =>
-      query.state.status === "success" && query.state.data?.refusal?.code === "move_queued_input"
-        ? 3_000
-        : false,
+    refetchInterval: query => queuedInputInterval(query.state),
     refetchOnWindowFocus: false,
   });
 }
@@ -108,6 +111,7 @@ export function sessionMoveTargetPreflightOptions(
     staleTime: 0,
     gcTime: 0,
     retry: false,
+    refetchInterval: query => queuedInputInterval(query.state),
     refetchOnWindowFocus: false,
   });
 }

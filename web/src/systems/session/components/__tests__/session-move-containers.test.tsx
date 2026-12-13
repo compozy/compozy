@@ -1076,6 +1076,32 @@ describe("W10, W11: the chosen profile's preflight gates the start", () => {
     );
   }
 
+  it("Should recover a child refusal on the chosen profile even when another computer is available", async () => {
+    const studio = { ...devbox(PERSONAL), computer_id: "cmp_studio", computer_name: "studio" };
+    const refusal = { code: "move_live_descendants", message: "Stop child sessions." };
+    let blocked = true;
+    answerPreflight(
+      () => preflight([devbox(PERSONAL), studio]),
+      () => (blocked ? { ...preflight([]), eligible: false, refusal } : preflight([devbox(WORK)]))
+    );
+    const { result } = renderDialog(newQueryClient());
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+    act(() => result.current.profile?.onChange(WORK.id));
+    await waitFor(() => expect(result.current.sessionRefusal).toEqual(refusal));
+    expect(result.current.model.canSubmit).toBe(false);
+    expect(result.current.retryPreflight).toBeDefined();
+    blocked = false;
+    act(() => result.current.retryPreflight?.());
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+    expect(result.current.sessionRefusal).toBeNull();
+    expect(result.current.profile?.value).toBe(WORK.id);
+    expect(startSessionMove).not.toHaveBeenCalled();
+    act(() => result.current.submit());
+    await waitFor(() =>
+      expect(startBody()?.target).toEqual({ computer: DEVBOX, profile: WORK.id })
+    );
+  });
+
   it("Should refuse the chosen profile on an HTTP 200 refusal and start it once it recovers", async () => {
     let reads = 0;
     answerPreflight(
