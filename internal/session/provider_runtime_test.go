@@ -1637,3 +1637,106 @@ func TestProviderEmptyEnvironmentLaunch(t *testing.T) {
 		)
 	}
 }
+
+func TestVertexProfileRouteAffinity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should replay a resumed session after its profile override disappears", func(t *testing.T) {
+		t.Parallel()
+		const profileID = "01PROFILEMARKETING000000000"
+		const profileRef = "vault:profiles/marketing/providers/gemini/vertex_api_key"
+		const globalRef = "vault:providers/gemini/key"
+		secrets := &mutableProviderSecretResolver{values: map[string]string{profileRef: "profile-canary", globalRef: "global-canary"}}
+		h := newHarness(t, WithProviderSecretResolver(secrets), WithProfileNameResolver(profileNameResolverMap{store.DefaultProfileID: "default", profileID: "marketing"}))
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace.Config.Providers["gemini"] = compozyconfig.ProviderConfig{
+			Command: "test-acp-driver", Harness: compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			Vertex:   &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: globalRef},
+		}
+		workspace.Agents = []compozyconfig.AgentDef{{Name: "vertex-agent", Provider: "gemini", Prompt: "Review work."}}
+		h.resolver.upsert(&workspace)
+		created, err := h.manager.Create(t.Context(), new(CreateOpts{ProfileID: profileID, AgentName: "vertex-agent", Workspace: h.workspaceID}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanupSessionStop(t, h, created.ID)
+		before := created.providerRoutingSnapshot()
+		if before.Vertex.APIKeyRef != profileRef || before.ProfileName != "marketing" {
+			t.Fatalf("effective route = %#v", before.Vertex)
+		}
+		if got := envValue(lastStartCall(h).Env, "GOOGLE_API_KEY"); got != "profile-canary" {
+			t.Fatalf("profile credential = %q", got)
+		}
+		if err := h.manager.Stop(t.Context(), created.ID); err != nil {
+			t.Fatal(err)
+		}
+		secrets.delete(profileRef)
+		resumed, err := h.manager.Resume(t.Context(), created.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cleanupSessionStop(t, h, resumed.ID)
+		after := resumed.providerRoutingSnapshot()
+		if after.Vertex.APIKeyRef != globalRef {
+			t.Fatalf("fallback ref = %q", after.Vertex.APIKeyRef)
+		}
+		if got := lastStartCall(h).ResumeSessionID; got != "" {
+			t.Fatalf("foreign native session reused: %q", got)
+		}
+		if got := envValue(lastStartCall(h).Env, "GOOGLE_API_KEY"); got != "global-canary" {
+			t.Fatalf("global credential = %q", got)
+		}
+		if compatibleSpawnProviderRoute(before, after) {
+			t.Fatal("spawn inherited a different credential source")
+		}
+		native := store.SessionNativeBootstrap{Provider: before.Provider, AuthMode: string(before.AuthMode), HomePolicy: string(before.HomePolicy), CommandFingerprint: before.LaunchFingerprint()}
+		if nativeBootstrapMatchesRoute(native, after) {
+			t.Fatal("fork reused a different credential source")
+		}
+		persisted := readMeta(t, resumed.MetaPath())
+		if persisted.AcceptedRoute == nil || persisted.AcceptedRoute.CommandFingerprint != after.LaunchFingerprint() {
+			t.Fatal("accepted record did not retain effective credential identity")
+		}
+	})
+	t.Run("Should pin a global reference before a profile override appears", func(t *testing.T) {
+		t.Parallel()
+		const profileRef = "vault:profiles/marketing/providers/gemini/vertex_api_key"
+		const globalRef = "vault:providers/gemini/key"
+		secrets := &mutableProviderSecretResolver{values: map[string]string{globalRef: "global-canary"}}
+		manager := &Manager{providerSecrets: secrets}
+		authored := compozyconfig.ResolvedAgent{Provider: "gemini", Command: "test-acp-driver", AuthMode: compozyconfig.ProviderAuthModeBoundSecret, Vertex: &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: globalRef}}
+		pinned, err := manager.resolveVertexRouteIdentity(t.Context(), "marketing", authored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secrets.mu.Lock()
+		secrets.values[profileRef] = "profile-canary"
+		secrets.mu.Unlock()
+		opts, bindings, err := manager.prepareProviderStartPolicies(t.Context(), pinned, acp.StartOpts{Command: pinned.Command})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { runProviderSecretRedactions(bindings.redactionCleanups) })
+		if got := envValue(opts.Env, "GOOGLE_API_KEY"); got != "global-canary" {
+			t.Fatalf("pinned launch changed account: %q", got)
+		}
+		next, err := manager.resolveVertexRouteIdentity(t.Context(), "marketing", authored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next.Vertex.APIKeyRef != profileRef || pinned.LaunchFingerprint() == next.LaunchFingerprint() {
+			t.Fatal("new profile override did not change route identity")
+		}
+		fallback := FallbackRoute{Provider: "gemini", Command: authored.Command, Vertex: authored.Vertex}
+		effective, err := manager.resolveFallbackVertexIdentity(t.Context(), "marketing", fallback)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fallbackRouteFingerprint(effective) == fallbackRouteFingerprint(fallback) {
+			t.Fatal("pending fallback ignored effective profile reference")
+		}
+	})
+}

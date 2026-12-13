@@ -160,7 +160,7 @@ func (m *Manager) previewNativeForkDecision(ctx context.Context, snapshot *deriv
 	if err != nil {
 		return nativeForkDecision{Reason: nativeForkReasonRouteUnknown}
 	}
-	fork, err := m.resolveForkChildRoute(&workspace, agentDef, &meta)
+	fork, err := m.resolveForkChildRoute(ctx, &workspace, agentDef, &meta)
 	if err != nil {
 		return nativeForkDecision{Reason: nativeForkReasonRouteUnknown}
 	}
@@ -249,6 +249,7 @@ func nativeForkErrorText(err error, command string) string {
 // An accepted route no longer declared compatibly is not inherited; the child resolves
 // its default route and the reason is logged.
 func (m *Manager) resolveForkChildRoute(
+	ctx context.Context,
 	workspace *workspacepkg.ResolvedWorkspace,
 	agentDef compozyconfig.AgentDef,
 	meta *store.SessionMeta,
@@ -260,6 +261,10 @@ func (m *Manager) resolveForkChildRoute(
 		Provider: strings.TrimSpace(meta.Provider), Model: strings.TrimSpace(meta.Model),
 		Reasoning: strings.TrimSpace(meta.ReasoningEffort),
 	})
+	if err != nil {
+		return forkChildRoute{}, err
+	}
+	primary, err = m.resolveVertexRouteIdentity(ctx, workspace.ProfileName, primary)
 	if err != nil {
 		return forkChildRoute{}, err
 	}
@@ -278,10 +283,13 @@ func (m *Manager) resolveForkChildRoute(
 				SessionEnv: route.SessionEnv,
 			},
 		)
+		if resolveErr == nil {
+			resolved, resolveErr = m.resolveVertexRouteIdentity(ctx, workspace.ProfileName, resolved)
+		}
 		if resolveErr != nil || !acceptedRouteMatchesResolved(*record, resolved) {
 			continue
 		}
-		pending, selected, pendingErr := derivePendingRoute(&workspace.Config, agentDef.Name, agentDef, index+1)
+		pending, selected, pendingErr := m.derivePendingRoute(ctx, workspace.ProfileName, &workspace.Config, agentDef.Name, agentDef, index+1)
 		if pendingErr != nil {
 			return forkChildRoute{}, pendingErr
 		}

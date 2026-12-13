@@ -18,6 +18,10 @@ func (m *Manager) resolveSpawnProviderCommand(
 	resolved compozyconfig.ResolvedAgent,
 	visited map[string]bool,
 ) (compozyconfig.ResolvedAgent, error) {
+	resolved, err := m.resolveVertexRouteIdentity(ctx, spec.workspace.ProfileName, resolved)
+	if err != nil {
+		return compozyconfig.ResolvedAgent{}, err
+	}
 	// Explicit command or environment declarations own account routing instead of inheriting it.
 	if normalizeSessionType(spec.sessionType) != SessionTypeSpawned || strings.TrimSpace(spec.command) != "" ||
 		strings.TrimSpace(agent.Command) != "" ||

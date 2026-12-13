@@ -88,9 +88,13 @@ func (m *Manager) prepareProviderStartPolicies(
 		return acp.StartOpts{}, providerSecretBindings{}, err
 	}
 	opts.Command = command
-	providerConfig, err := authproviders.ProfileProviderConfig(ctx, resolved.Provider, resolved.ProfileName, providerConfigFromResolvedAgent(resolved), providerSecretMetadataResolver{resolver: m.providerSecrets})
-	if err != nil {
-		return acp.StartOpts{}, providerSecretBindings{}, err
+	providerConfig := providerConfigFromResolvedAgent(resolved)
+	// Vertex references were pinned before session affinity was checked.
+	if !resolved.Vertex.EffectiveEnabled() {
+		providerConfig, err = authproviders.ProfileProviderConfig(ctx, resolved.Provider, resolved.ProfileName, providerConfig, providerSecretMetadataResolver{resolver: m.providerSecrets})
+		if err != nil {
+			return acp.StartOpts{}, providerSecretBindings{}, err
+		}
 	}
 	resolved.CredentialSlots = providerConfig.CredentialSlots
 	resolved.Vertex = providerConfig.Vertex

@@ -63,6 +63,10 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 	if err != nil {
 		return sessionStartRuntime{}, err
 	}
+	if spec.startAction == sessionStartActionResume && spec.acceptedRoute != nil &&
+		!acceptedRouteMatchesResolved(*spec.acceptedRoute, resolved) {
+		clearResumeNativeRoute(spec, acceptedRouteMissingReason)
+	}
 	resolved.ProfileName = strings.TrimSpace(spec.workspace.ProfileName)
 	if err := spec.validateRuntimeOverrides(); err != nil {
 		return sessionStartRuntime{}, fmt.Errorf("session: validate runtime overrides for %q: %w", spec.sessionID, err)
