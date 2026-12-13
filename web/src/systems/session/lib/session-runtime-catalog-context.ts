@@ -14,7 +14,6 @@ export interface SessionRuntimeCatalogEntry {
 
 export interface PreloadedAgentCatalogState {
   byKey: Readonly<Record<string, readonly AgentPayload[] | undefined>>;
-  selectedWorkspace: string | null;
   currentProfile: string;
 }
 
@@ -46,17 +45,13 @@ export function agentScopeKey(
   return `${computerId ?? LOCAL_COMPUTER_ID}\0${layer ?? ""}\0${profile}`;
 }
 
-export function resolveAgentLayer(
-  workspace: string | null | undefined,
-  selectedWorkspace: string | null
-): string | null {
-  const target = workspace === undefined ? selectedWorkspace : workspace;
-  return target === GLOBAL_SCOPE ? null : target || null;
+/** User sessions omit workspace_id. The last focused project never owns their agents. */
+export function resolveAgentLayer(workspace: string | null | undefined): string | null {
+  return workspace === GLOBAL_SCOPE ? null : workspace || null;
 }
 
 export function collectSessionCatalogRequirements(
   sessions: readonly SessionPayload[],
-  selectedWorkspace: string | null,
   currentProfile: string,
   includeAgentIdentity: boolean
 ): {
@@ -85,7 +80,7 @@ export function collectSessionCatalogRequirements(
     }
 
     if (includeAgentIdentity || needsDefaults) {
-      const layer = resolveAgentLayer(session.workspace_id, selectedWorkspace);
+      const layer = resolveAgentLayer(session.workspace_id);
       const profile = session.profile_name || currentProfile;
       agentScopes.add(agentScopeKey(computerId, layer, profile));
     }

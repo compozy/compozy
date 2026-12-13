@@ -52,6 +52,9 @@ Walk (task_11 plan — stack semantics across all four kinds):
 7. While a programmable view is on the stack, force a patch-revision gap and one acknowledged
    host effect, then reconnect — the host resyncs a full payload instead of applying the gap, the
    current generation wins, and the effect does not repeat.
+8. Open a programmable view from **User** and **All projects**. Verify the
+   view opens in each desktop and receives updates. Disable its extension
+   and verify both view sessions close.
 
 Expected evidence: screenshots of each kind under the shared chrome, the truncated breadcrumb, the
 unavailable frame, the destination empty state, a generation-gap resync, and an at-most-once
@@ -68,3 +71,10 @@ registered client tokens even before a command channel opens. It still rejects a
 foreign client and isolates view sessions across extension restarts. This is
 backend ownership evidence, not a new visual keyboard walkthrough. See
 [PR 691 CI remediation](../reports/2026-10-05-pr-691-ci.md).
+
+### Narrow extension views
+
+Open a list with item details at 360px, then widen the window. Verify the detail moves from below
+the list to its side. Select another item with the keyboard and reach its metadata and actions by
+touch. Check empty results, loading, long errors, form validation and the grid selection outline.
+Verify the footer wraps and the search field still takes focus after Backspace.

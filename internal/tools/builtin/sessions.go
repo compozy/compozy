@@ -273,6 +273,7 @@ func sessionInputPromoteDescriptor() toolspkg.Descriptor {
 
 const sessionListInputSchema = `{
  "type":"object",
+ "not":{"required":["agent","agents"]},
  "properties":{
  "board_column":{"type":"array","items":{"type":"string","enum":["needs_you","working","waiting","in_review","done"]}},
  "children":{"type":"string","enum":["include","exclude"]},
@@ -281,6 +282,21 @@ const sessionListInputSchema = `{
 		"state":{"type":"string","enum":["starting","active","stopping","stopped"]},
 		"type":{"type":"string","enum":["user","system","coordinator","spawned"]},
 		"agent":{"type":"string"},
+		"kind":{"type":"array","items":{"type":"string","enum":["root","child","subagent","always_on"]}},
+		"kind_match":{"type":"string","enum":["is","is_not"]},
+		"agents":{
+			"type":"array","items":{"type":"string","minLength":1},
+			"description":"Exact agent names; cannot be combined with agent."
+		},
+		"agents_match":{"type":"string","enum":["is","is_not"]},
+		"model":{
+			"type":"array",
+			"items":{"type":"string","pattern":"^[^/*]*[^/*\\s][^/*]*/(\\*|[^/*][^*]*[^*\\s]|[^/*\\s])\\s*$"},
+			"description":"Effective provider/model selectors; provider/* matches any model of that provider."
+		},
+		"model_match":{"type":"string","enum":["is","is_not"]},
+		"include_ancestors":{"type":"boolean"},
+		"ancestor_scope":{"type":"string","enum":["matching","thread"]},
 		"parent":{"type":"string"},
 		"root":{"type":"string"},
 		"q":{"type":"string"},
@@ -378,6 +394,7 @@ const sessionListOutputSchema = `{
  "tree_parent_session_id":{"type":"string"},
  "waiting_on":{"type":"string","enum":["sessions","monitor"]},
  "children":{"type":"object"}}}},
+		"ancestors":{"type":"array","items":{"type":"object"}},
 		"page":{
 			"type":"object",
 			"required":["has_more","total","limit"],

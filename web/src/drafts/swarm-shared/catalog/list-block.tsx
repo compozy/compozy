@@ -6,9 +6,8 @@
 import { AlertCircle, ChevronRight, ListChecks, RotateCcw } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Button, Empty, Eyebrow, Skeleton, cn } from "@compozy/ui";
+import { Button, Empty, Eyebrow, NumberTicker, Skeleton, cn } from "@compozy/ui";
 
-import { NumberTicker } from "../number-ticker";
 import type { CatalogAction, CatalogListGroup } from "./catalog-types";
 import { ListRow } from "./list-row";
 

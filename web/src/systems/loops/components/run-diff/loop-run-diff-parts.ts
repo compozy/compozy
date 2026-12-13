@@ -1,5 +1,5 @@
 /** The comparison column, shared by the loaded view and its skeleton. */
-export const DIFF_VIEW_CLASS = "flex min-w-0 flex-col gap-4";
+export const DIFF_VIEW_CLASS = "@container/comparison flex min-w-0 flex-col gap-4";
 
 /** A change group's card, shared with the skeleton so it is the same size and radius. */
 export const DIFF_GROUP_CLASS = "overflow-hidden rounded-lg bg-card shadow-card";

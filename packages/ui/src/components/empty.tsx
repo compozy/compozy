@@ -118,7 +118,7 @@ function Empty({
       data-framed={framed ? "true" : undefined}
       data-size={size === "compact" ? "compact" : undefined}
       className={cn(
-        "flex w-full flex-col items-center justify-center rounded-lg text-center",
+        "flex w-full min-w-0 flex-col items-center justify-center-safe rounded-lg text-center wrap-anywhere",
         scale.gap,
         framed && "min-h-40 border border-line px-6 py-8",
         isFill && "h-full min-h-0 flex-1",
@@ -134,7 +134,7 @@ function Empty({
       <span
         aria-hidden="true"
         data-slot="empty-icon"
-        className={cn("inline-flex items-center justify-center text-subtle", scale.well)}
+        className={cn("inline-flex shrink-0 items-center justify-center text-subtle", scale.well)}
       >
         {iconContent}
       </span>
@@ -142,38 +142,47 @@ function Empty({
         titleTag,
         {
           "data-slot": "empty-title",
-          className: cn("font-medium leading-snug text-fg", scale.title),
+          className: cn(
+            "max-w-full font-medium leading-snug text-balance text-fg [unicode-bidi:plaintext]",
+            scale.title
+          ),
         },
         title
       )}
       {description ? (
         <p
           data-slot="empty-description"
-          className={cn("max-w-md text-muted-foreground", scale.description)}
+          className={cn(
+            "max-w-md text-pretty text-muted-foreground [unicode-bidi:plaintext]",
+            scale.description
+          )}
         >
           {description}
         </p>
       ) : null}
       {hint ? (
-        <p data-slot="empty-hint" className="max-w-md text-small-body leading-relaxed text-subtle">
+        <p
+          data-slot="empty-hint"
+          className="max-w-md text-small-body leading-relaxed text-pretty text-subtle"
+        >
           {hint}
         </p>
       ) : null}
       {cause ? (
-        <details data-slot="empty-cause" className="group w-full max-w-md text-left">
+        <details data-slot="empty-cause" className="group/cause w-full max-w-md text-start">
           <summary
             data-slot="empty-cause-summary"
-            className="inline-flex cursor-pointer list-none items-center gap-1 rounded-sm text-small-body text-muted-foreground outline-none transition-colors duration-fast ease-out hover:text-fg focus-visible:shadow-focus-ring [&::-webkit-details-marker]:hidden"
+            className="mx-auto flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-sm px-1.5 text-small-body text-muted-foreground outline-none hover:bg-hover hover:text-fg focus-visible:shadow-focus-ring [&::-webkit-details-marker]:hidden"
           >
             <ChevronRightIcon
               aria-hidden="true"
-              className="size-3.5 shrink-0 transition-transform duration-fast ease-out group-open:rotate-90"
+              className="size-3.5 shrink-0 transition-transform duration-fast ease-out group-open/cause:rotate-90 motion-reduce:transition-none"
             />
             Details
           </summary>
           <div
             data-slot="empty-cause-detail"
-            className="mt-2 max-h-48 overflow-auto rounded-md border border-line bg-code-bg px-3 py-2 font-mono text-badge leading-relaxed whitespace-pre-wrap break-words text-subtle"
+            className="mt-2 max-h-48 overflow-auto rounded-md border border-line bg-code-bg px-3 py-2 font-mono text-badge leading-relaxed whitespace-pre-wrap wrap-anywhere text-muted-foreground"
           >
             {cause}
           </div>
@@ -182,7 +191,7 @@ function Empty({
       {action ? (
         <div
           data-slot="empty-action"
-          className="mt-1 flex flex-wrap items-center justify-center gap-2"
+          className="mt-1 flex max-w-full flex-wrap items-center justify-center gap-2"
         >
           {action}
         </div>
@@ -190,7 +199,7 @@ function Empty({
       {nextSteps ? (
         <div
           data-slot="empty-next-steps"
-          className="flex flex-wrap items-center justify-center gap-2"
+          className="flex max-w-full flex-wrap items-center justify-center gap-2"
         >
           {nextSteps}
         </div>

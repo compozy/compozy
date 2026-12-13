@@ -14,6 +14,7 @@ import (
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/resources"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
 )
 
@@ -539,6 +540,88 @@ func TestManagerResourceSourceCleanup(t *testing.T) {
 
 func TestManagerCrashLoopGenerationFencing(t *testing.T) {
 	t.Parallel()
+
+	t.Run(
+		"Should persist a crash disable across restart for an explicitly attached default profile",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			env := newRegistryTestEnv(t)
+			fixture := createManagerTestExtension(
+				t,
+				managerTestManifest("default-crash", managerManifestOptions{}),
+				nil,
+			)
+			scope := InstallationScope{ProfileID: store.DefaultProfileID}
+			if err := env.registry.Install(
+				fixture.manifest,
+				fixture.dir,
+				fixture.checksum,
+				WithInstallScope(scope),
+			); err != nil {
+				t.Fatal(err)
+			}
+			key := InstanceKey{Name: fixture.manifest.Name, ProfileID: store.DefaultProfileID}
+			newManager := func(registry *Registry, launcher *fakeLauncher) *Manager {
+				m := NewManager(
+					registry,
+					WithProfileNameResolver(fixedProfileNameResolver{store.DefaultProfileID: "default"}),
+				)
+				m.launch = launcher.launch
+				m.restartFailureThreshold = 1
+				if err := m.Start(ctx); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if err := m.Stop(testutil.Context(t)); err != nil {
+						t.Error(err)
+					}
+				})
+				return m
+			}
+			process := newFakeProcess(995)
+			first := &fakeLauncher{queue: []*fakeProcess{process}}
+			manager := newManager(env.registry, first)
+			if first.launchCount() != 1 {
+				t.Fatal("the explicit default attachment did not launch")
+			}
+			owner, ok := manager.lookupInstance(key)
+			if !ok {
+				t.Fatal("the explicit default attachment is missing")
+			}
+			if _, recovered := manager.recoverOwnedInstance(
+				key,
+				owner,
+				process,
+				errors.New("candidate crashed"),
+			); recovered {
+				t.Fatal("the runtime recovered past its crash threshold")
+			}
+			process.close(nil)
+			if err := manager.Stop(ctx); err != nil {
+				t.Fatal(err)
+			}
+			reopened := NewRegistry(env.db)
+			enabled, err := reopened.IsEnabledForProfile(key.Name, store.DefaultProfileID)
+			if err != nil || enabled {
+				t.Fatalf("crash disable did not survive a new registry: enabled=%t, %v", enabled, err)
+			}
+			second := &fakeLauncher{queue: []*fakeProcess{newFakeProcess(996)}}
+			restarted := newManager(reopened, second)
+			if second.launchCount() != 0 {
+				t.Fatal("the disabled default attachment restarted")
+			}
+			if err := reopened.Enable(key.Name); err != nil {
+				t.Fatal(err)
+			}
+			if err := restarted.RestartInstance(ctx, key); err != nil {
+				t.Fatal(err)
+			}
+			if second.launchCount() != 1 {
+				t.Fatal("reenabling the default attachment did not restart it")
+			}
+		},
+	)
 
 	t.Run(
 		"Should preserve a replacement generation when an older crash loop reaches the disable threshold",

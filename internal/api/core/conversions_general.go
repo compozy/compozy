@@ -40,6 +40,9 @@ func settingsGeneralConfigPayload(value settingspkg.GeneralSettings) contract.Se
 		payload.Desktop = &contract.SettingsDesktopPayload{EditorCommand: value.Desktop.EditorCommand}
 	}
 	payload.Timezone = value.Timezone
+	if value.Voice != nil {
+		payload.Voice = settingsVoicePayload(*value.Voice)
+	}
 	if value.FollowUpMode != nil {
 		payload.BusyInput = &contract.SettingsBusyInputPayload{DefaultMode: *value.FollowUpMode}
 	}

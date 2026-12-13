@@ -1,9 +1,8 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  stableWindowManagerClientId,
   type WindowManagerSettingsSection,
+  useWindowManagerDocumentClientId,
   windowManagerSettingsOptions,
 } from "@/systems/os";
 import { useProfileReadScope } from "@/systems/profiles";
@@ -29,10 +28,11 @@ export function useShortcutsSettingsData(): ShortcutsSettingsData {
   const workspace = useActiveWorkspace();
   const workspaceId = workspace.activeWorkspaceId ?? "";
   const profileName = useProfileReadScope().destination;
-  const [clientId] = useState(stableWindowManagerClientId);
-  const keyboard = useQuery(
-    windowManagerSettingsOptions(workspaceId === "" ? null : workspaceId, clientId, profileName)
-  );
+  const clientId = useWindowManagerDocumentClientId();
+  const keyboard = useQuery({
+    ...windowManagerSettingsOptions(workspaceId === "" ? null : workspaceId, clientId, profileName),
+    enabled: clientId !== undefined,
+  });
   const waitingForWorkspace = !workspace.hasHydrated || workspace.isLoading || workspace.pending;
   const firstError = [keyboard.error, workspace.error]
     .filter(entry => entry instanceof Error)

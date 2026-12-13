@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"log/slog"
 	"math"
+	"unicode/utf8"
 
 	sdk "github.com/compozy/compozy/sdk/go"
 )
@@ -33,17 +35,19 @@ type readResult struct {
 	ReadSeq  *int          `json:"read_seq,omitempty"`
 	More     bool          `json:"more"`
 	Limit    int           `json:"limit"`
+	Warnings []string      `json:"warnings,omitempty"`
 }
 
 type feedMessage struct {
-	Seq      int           `json:"seq"`
-	Time     string        `json:"time"`
-	Author   messageAuthor `json:"author"`
-	Kind     string        `json:"kind"`
-	Text     string        `json:"text"`
-	Mentions []string      `json:"mentions"`
-	Cites    []int         `json:"cites"`
-	Captures []capture     `json:"captures,omitempty"`
+	Seq       int           `json:"seq"`
+	Time      string        `json:"time"`
+	Author    messageAuthor `json:"author"`
+	Kind      string        `json:"kind"`
+	Text      string        `json:"text"`
+	Mentions  []string      `json:"mentions"`
+	Cites     []int         `json:"cites"`
+	Captures  []capture     `json:"captures,omitempty"`
+	Truncated bool          `json:"truncated,omitempty"`
 }
 
 type messageAuthor struct {
@@ -70,13 +74,19 @@ func read(ctx context.Context, c call, in readInput) (readResult, error) {
 	if err != nil {
 		return readResult{}, err
 	}
-	defer unlock()
 	var result readResult
 	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
 		result, err = readFeed(ctx, tx, a, in, true)
 		return err
 	})
+	unlock()
+	if err == nil && c.host != nil && len(result.Messages) > 0 {
+		if err := reconcileReadAdmission(ctx, c, a); err != nil {
+			// The read is already committed. Reconcile again from its durable cursor.
+			slog.WarnContext(ctx, "Could not settle a Swarm wake after reading", "swarm_id", a.swarmID, "error", err)
+		}
+	}
 	return result, err
 }
 
@@ -115,6 +125,9 @@ func readFeed(ctx context.Context, q feedQuery, a actor, in readInput, update bo
 	page := readResult{Messages: []feedMessage{}, Limit: defaultReadLimit}
 	if in.Limit != nil {
 		page.Limit = min(*in.Limit, maxReadLimit)
+		if *in.Limit > maxReadLimit {
+			page.Warnings = []string{"Read limit was reduced to 100. Larger limits will be rejected from v0.9.0."}
+		}
 	}
 	after := 0
 	if a.hasRoster() {
@@ -189,16 +202,50 @@ func collectReadPage(rows *sql.Rows, result *readResult) error {
 			size++ // comma between messages
 		}
 		if size+len(encoded) > maxReadBytes {
-			if len(result.Messages) == 0 {
-				return tooLarge("encoded message", "bytes", maxReadBytes, size+len(encoded))
+			if len(result.Messages) > 0 {
+				result.More = true
+				break
 			}
-			result.More = true
-			break
+			message, encoded, err = truncateFeedMessage(message, maxReadBytes-size)
+			if err != nil {
+				return err
+			}
 		}
 		size += len(encoded)
 		result.Messages = append(result.Messages, message)
 	}
 	return rows.Err()
+}
+
+func truncateFeedMessage(message feedMessage, limit int) (feedMessage, []byte, error) {
+	message.Truncated = true
+	// Limit historical metadata first. Preserve the message number so callers can page past it.
+	message.Captures = message.Captures[:min(maxCaptures, len(message.Captures))]
+	for i := range message.Captures {
+		message.Captures[i].Caption = feedExcerpt(message.Captures[i].Caption, maxCaptionBytes)
+		message.Captures[i].Series = feedExcerpt(message.Captures[i].Series, maxSeriesBytes)
+	}
+	message.Mentions = message.Mentions[:min(len(message.Mentions), 64)]
+	for i := range message.Mentions {
+		message.Mentions[i] = feedExcerpt(message.Mentions[i], maxSeriesBytes)
+	}
+	message.Cites = message.Cites[:min(len(message.Cites), 64)]
+	encoded, err := json.Marshal(message)
+	if err == nil && len(encoded) > limit {
+		message.Text = feedExcerpt(message.Text, 8*1024)
+		encoded, err = json.Marshal(message)
+	}
+	return message, encoded, err
+}
+
+func feedExcerpt(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	for !utf8.RuneStart(value[limit]) {
+		limit--
+	}
+	return value[:limit]
 }
 
 func readPageOverhead(result *readResult) (int, error) {

@@ -11,16 +11,17 @@ import (
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
 
-func loadSwarmChecks(ctx context.Context, db *swarmStore) (checks []swarmCheck, err error) {
-	rows, err := db.QueryContext(ctx, `SELECT id, lead_session_id, state, expected_annotation_key, created_at
-		FROM swarms WHERE state <> 'finished' ORDER BY rowid`)
+func loadSwarmChecks(ctx context.Context, db *swarmStore, id string) (checks []swarmCheck, err error) {
+	rows, err := db.QueryContext(ctx, `SELECT id, lead_session_id, state, expected_annotation_key, created_at, epoch
+		FROM swarms WHERE (? = '' OR id = ?) AND (state <> 'finished' OR EXISTS (
+			SELECT 1 FROM members WHERE swarm_id = swarms.id AND worktree_kept_reason IS NOT NULL)) ORDER BY rowid`, id, id)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var s swarmCheck
 		var created string
-		if err := rows.Scan(&s.id, &s.lead, &s.state, &s.expectedKey, &created); err != nil {
+		if err := rows.Scan(&s.id, &s.lead, &s.state, &s.expectedKey, &created, &s.epoch); err != nil {
 			return nil, errors.Join(err, rows.Close())
 		}
 		s.createdAt, err = time.Parse(time.RFC3339Nano, created)
@@ -33,6 +34,9 @@ func loadSwarmChecks(ctx context.Context, db *swarmStore) (checks []swarmCheck, 
 		return nil, err
 	}
 	for i := range checks {
+		if checks[i].state == stateFinished {
+			continue
+		}
 		checks[i].members, err = loadMemberChecks(ctx, db, checks[i].id)
 		if err != nil {
 			return nil, err
@@ -65,11 +69,11 @@ func loadMemberChecks(ctx context.Context, db *swarmStore, id string) (members [
 func (p *provider) recoverStart(
 	ctx context.Context, c call, s swarmCheck, row contracts.AnnotatedSessionSummary, now time.Time,
 ) error {
-	lock := p.intentLock("start\x00" + c.workspace + "\x00" + s.lead)
-	if !lock.TryLock() {
+	unlock, locked := p.intents.tryLock("start\x00" + c.workspace + "\x00" + s.lead)
+	if !locked {
 		return nil
 	}
-	defer lock.Unlock()
+	defer unlock()
 	var current string
 	err := c.db.QueryRowContext(ctx, "SELECT state FROM swarms WHERE id = ?", s.id).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && current != stateStarting) {
@@ -97,8 +101,12 @@ func (p *provider) recoverStart(
 			return err
 		}
 	}
+	baseline, err := readUsageBaseline(ctx, c, s.lead)
+	if err != nil {
+		return err
+	}
 	return c.db.write(ctx, func(tx *sql.Tx) error {
-		return openSwarm(ctx, tx, s.id, s.lead)
+		return openSwarm(ctx, tx, s.id, s.lead, baseline)
 	})
 }
 
@@ -110,11 +118,11 @@ func (p *provider) recoverAdd(
 	row, parent contracts.AnnotatedSessionSummary,
 	now time.Time,
 ) error {
-	lock := p.intentLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
-	if !lock.TryLock() {
+	unlock, locked := p.intents.tryLock("add\x00" + c.workspace + "\x00" + m.parentSession + "\x00" + m.requestID)
+	if !locked {
 		return nil
 	}
-	defer lock.Unlock()
+	defer unlock()
 	intent, err := findAdd(ctx, c.db, actor{swarmID: s.id, name: m.addedBy}, m.requestID)
 	if err != nil || intent.state != stateAdding {
 		return err
@@ -147,7 +155,7 @@ func recoverCreatedChild(ctx context.Context, c call, m *addIntent, row contract
 		if err := adoptChildCheckout(ctx, c, m, row); err != nil {
 			return err
 		}
-		if err := recordChild(ctx, c.db, m); err != nil {
+		if err := recordChild(ctx, c, m); err != nil {
 			return err
 		}
 	}
@@ -228,8 +236,8 @@ func removeExpiredAddCheckout(ctx context.Context, c call, m addIntent, parent s
 		return nil, errors.New("host did not confirm removal of the abandoned swarm worktree")
 	}
 	switch code {
-	case "worktree_dirty_requires_force", "worktree_unpushed_requires_force", "worktree_unmerged",
-		"worktree_safety_check_failed":
+	case worktreeDirty, worktreeUnpushed, worktreeUnmerged,
+		worktreeSafetyFailed:
 		return recoveredKeptCheckout(ctx, c, m.worktreeID, code)
 	default:
 		return nil, err

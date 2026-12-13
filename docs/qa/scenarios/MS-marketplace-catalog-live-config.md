@@ -5,7 +5,7 @@ title: Apply curated marketplace feed configuration live
 persona: Vera
 journey: J-extension-policy-admin
 expected: Valid marketplace.catalog base_url, ttl, and timeout values load and apply live from user config; profile and workspace overlays and scoped writes are rejected before persistence; invalid URLs or non-positive durations are rejected; a live user apply changes the source used by the next catalog refresh without restarting the daemon.
-entry_points: user config.toml; compozy config set marketplace.catalog.* --scope user; compozy__config_set scope=user; rejected profile and workspace config.toml/write attempts; marketplace.catalog.refresh event summaries; compozy.com/docs/configuration (config docs)
+entry_points: Settings → Marketplace; user config.toml; compozy config set marketplace.catalog.* --scope user; compozy__config_set scope=user; rejected profile and workspace config.toml/write attempts; marketplace.catalog.refresh event summaries; compozy.com/docs/configuration (config docs)
 qa_status: skipped
 bug_ids: BUG-20260715-marketplace-config-set-live; BUG-20260715-marketplace-native-config-policy; BUG-20260715-config-set-late-metadata
 fix_status: fixed
@@ -15,6 +15,14 @@ evidence: /Users/pedronauck/dev/qa-labs/compozy-marketplace-northstar-20260715-2
 last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: MS-033; ET-marketplace-kill-switch
 ---
+
+Settings → Marketplace follow-up (untested). With help closed, check that Feed URL identifies
+the extension list, Refresh every covers the catalog and its marketplaces, and Timeout explains
+the fallback to the previous list. Confirm each input announces its effect. Open each question
+mark by keyboard or touch and verify the matching configuration key. Timeout also gives a
+duration example. Clear Refresh every and reopen help. Both the scope and the inline error
+must remain visible and associated with the input. Saving stays blocked. Dismiss with Escape
+or an outside tap and confirm the draft is unchanged before restoring the original interval.
 
 Marketplace catalog task02 (2026-09-13): HTTP(S) and file roots read only v3/extensions.json and v3/marketplaces.json. Missing or malformed v3 fails without root fallback, retaining last-good data as stale when available. Configured base_url stays unchanged. Apply a live source change and confirm these rules without restarting. Final tasks09/10 own the walk; earlier evidence below is historical.
 
@@ -42,3 +50,7 @@ runtime apply fails.
 2026-10-05: Deferred from this QA cycle by the user's explicit scope reduction.
 Coverage remains outstanding; this skip is not a passing result. Resume from the dated
 report's session matrix in a future QA cycle.
+
+### Compact source controls
+
+Open a degraded source at 320px and read its full name, warning and diagnostic. Confirm the source toggle remains separate from the disclosure, and that both are reachable with touch and keyboard. Repeat with reduced motion and right-to-left reading order.

@@ -4,6 +4,7 @@
 //            Together + None honors the window sort (O1, O2) and selects the newest-tail
 //            connected computer for Load more (S10).
 // Owning layer: unit (systems/session/lib)
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
@@ -14,13 +15,14 @@ import {
 
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionPayload } from "../../types";
+import { sessionKeys } from "../query-keys";
+import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import { sessionRowKey } from "../session-row-ref";
 import {
   buildTogetherComputerMap,
   buildTogetherProfileGroups,
   buildTogetherProjectGroups,
   mergeTogetherFlatRows,
-  selectNextTogetherComputer,
 } from "../session-list-together";
 
 function makeSession(overrides: Partial<SessionPayload> & { id: string }): SessionPayload {
@@ -209,10 +211,10 @@ describe("Together layout helpers (T-F6)", () => {
     ];
 
     const complete = entries.map(entry => ({ ...entry, hasMore: false, nextCursor: null }));
-    const byAttention = mergeTogetherFlatRows(complete, "attention");
+    const { rows: byAttention } = mergeTogetherFlatRows(complete, "attention");
     expect(byAttention.map(row => row.computerId)).toEqual(["cmp_devbox", LOCAL_COMPUTER_ID]);
 
-    const byActivity = mergeTogetherFlatRows(complete, "last_activity");
+    const { rows: byActivity } = mergeTogetherFlatRows(complete, "last_activity");
     expect(byActivity.map(row => row.computerId)).toEqual([LOCAL_COMPUTER_ID, "cmp_devbox"]);
 
     const computerMap = buildTogetherComputerMap(entries);
@@ -223,16 +225,216 @@ describe("Together layout helpers (T-F6)", () => {
       false
     );
 
-    expect(selectNextTogetherComputer(entries)).toEqual({
+    const activity = mergeTogetherFlatRows(entries, "last_activity");
+    expect(activity.next).toEqual({
       computerId: LOCAL_COMPUTER_ID,
       computerName: "MacBook Pro",
       nextCursor: "cur_local",
     });
-    expect(mergeTogetherFlatRows(entries, "last_activity").map(row => row.computerId)).toEqual([
-      LOCAL_COMPUTER_ID,
-    ]);
-    expect(selectNextTogetherComputer(entries, "attention")?.computerId).toBe("cmp_devbox");
+    expect(activity.rows.map(row => row.computerId)).toEqual([LOCAL_COMPUTER_ID]);
+    const attention = mergeTogetherFlatRows(entries, "attention");
+    expect(attention.next?.computerId).toBe("cmp_devbox");
+    expect(attention.rows.map(row => row.computerId)).toEqual(["cmp_devbox"]);
   });
+
+  it("Should advance an empty page without hiding loaded rows or following stale cursors", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const offline = makeSource({ key: "cmp_off", name: "Offline", read: "offline" });
+    const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+    // A name equal to the session ID is untitled. Make ID order oppose title order.
+    const first = makeSession({ id: "sess_z", name: "Alpha" });
+    const cached = makeSession({ id: "sess_a", name: "Zulu" });
+    const localPage = { source: local, sessions: [first], hasMore: true, nextCursor: "local-2" };
+    const cachedPage = { source: offline, sessions: [cached], hasMore: true, nextCursor: "stale" };
+    const empty = { source: remote, sessions: [], hasMore: true, nextCursor: "remote-2" };
+
+    const page = mergeTogetherFlatRows([localPage, cachedPage, empty], "name");
+    expect(page.rows.map(row => [row.session.id, row.offline])).toEqual([
+      [first.id, false],
+      [cached.id, true],
+    ]);
+    expect(page.next).toEqual({
+      computerId: remote.key,
+      computerName: remote.name,
+      nextCursor: "remote-2",
+    });
+
+    const finished = mergeTogetherFlatRows(
+      [{ ...localPage, hasMore: false }, cachedPage, { ...empty, nextCursor: null }],
+      "name"
+    );
+    expect(finished.rows.map(row => row.session)).toEqual([first, cached]);
+    expect(finished.next).toBeNull();
+  });
+
+  it("Should sort a cached title before an untitled live row without advancing the offline cursor", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const offline = makeSource({ key: "cmp_off", name: "Offline", read: "offline" });
+    const untitled = makeSession({ id: "Alpha", name: "Alpha" });
+    const cached = makeSession({ id: "sess_b", name: "Bravo" });
+    const page = mergeTogetherFlatRows(
+      [
+        { source: local, sessions: [untitled], hasMore: true, nextCursor: "local-2" },
+        { source: offline, sessions: [cached], hasMore: true, nextCursor: "stale" },
+      ],
+      "name"
+    );
+
+    expect(page.rows.map(row => [row.session.id, row.offline])).toEqual([
+      [cached.id, true],
+      [untitled.id, false],
+    ]);
+    expect(page.next).toEqual({
+      computerId: local.key,
+      computerName: local.name,
+      nextCursor: "local-2",
+    });
+  });
+
+  it("Should merge by name and creation time and break ties by computer, then session id", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "MacBook Pro" });
+    const devbox = makeSource({ key: "cmp_devbox", name: "devbox" });
+    const same = { created_at: "2026-04-10T10:00:00.000Z", updated_at: "2026-04-10T12:00:00.000Z" };
+    const entries = [
+      {
+        source: local,
+        sessions: [
+          makeSession({ id: "b", name: "beta", ...same }),
+          makeSession({ id: "a", name: "Alpha", ...same }),
+          makeSession({ id: "c", name: "gamma", ...same, created_at: "2026-04-11T00:00:00.000Z" }),
+        ],
+        hasMore: false,
+        nextCursor: null,
+      },
+      {
+        source: devbox,
+        sessions: [makeSession({ id: "a", name: "ALPHA", ...same })],
+        hasMore: false,
+        nextCursor: null,
+      },
+    ];
+    const keys = (sort: Parameters<typeof mergeTogetherFlatRows>[1]) =>
+      mergeTogetherFlatRows(entries, sort).rows.map(row => `${row.computerId}/${row.session.id}`);
+
+    expect(keys("name")).toEqual([
+      "cmp_devbox/a",
+      `${LOCAL_COMPUTER_ID}/a`,
+      `${LOCAL_COMPUTER_ID}/b`,
+      `${LOCAL_COMPUTER_ID}/c`,
+    ]);
+    expect(keys("created")).toEqual([
+      `${LOCAL_COMPUTER_ID}/c`,
+      "cmp_devbox/a",
+      `${LOCAL_COMPUTER_ID}/a`,
+      `${LOCAL_COMPUTER_ID}/b`,
+    ]);
+  });
+
+  it("Should cut a name tie at the newest loaded tail and reveal deferred rows on continuation", () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+    const newer = makeSession({ id: "z", name: " Cafe ", updated_at: "2026-05-01T00:00:00Z" });
+    const older = makeSession({ id: "a", name: "CAFÉ", updated_at: "invalid" });
+    const tied = { ...newer };
+    const entries = [
+      { source: remote, sessions: [older], hasMore: true, nextCursor: "remote-page" },
+      { source: local, sessions: [newer, tied], hasMore: true, nextCursor: "local-page" },
+    ];
+
+    const page = mergeTogetherFlatRows(entries, "name");
+    expect(page.next?.nextCursor).toBe("local-page");
+    expect(page.rows.map(row => row.session)).toEqual([newer, tied]);
+
+    const later = makeSession({ id: "b", name: "Zulu" });
+    entries[1] = { ...entries[1]!, sessions: [newer, tied, later], hasMore: false };
+    expect(mergeTogetherFlatRows(entries, "name").rows.map(row => row.session)).toEqual([
+      newer,
+      tied,
+      older,
+    ]);
+  });
+
+  it.each(["created", "name", "last_activity", "manual", "attention"] as const)(
+    "Should keep loaded rows visible when the %s cursor advances through a tie",
+    sort => {
+      const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+      const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+      // Each daemon breaks equal timestamps by descending ID. The window uses ascending ID.
+      const sessions = ["z", "b", "a"].map(id => makeSession({ id, name: "Review" }));
+      const later = makeSession({
+        id: "later",
+        name: "Zulu",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      });
+      const page = (count: number) => {
+        const more = count < sessions.length;
+        const entries = [
+          { source: remote, sessions: [later], hasMore: false, nextCursor: null },
+          {
+            source: local,
+            sessions: sessions.slice(0, count),
+            hasMore: more,
+            nextCursor: more ? `page-${count}` : null,
+          },
+        ];
+        const { rows, next } = mergeTogetherFlatRows(entries, sort);
+        return { ids: rows.map(row => row.session.id), cursor: next?.nextCursor ?? null };
+      };
+      expect(page(1)).toEqual({ ids: ["z"], cursor: "page-1" });
+      expect(page(2)).toEqual({ ids: ["b", "z"], cursor: "page-2" });
+      expect(page(3)).toEqual({ ids: ["a", "b", "z", "later"], cursor: null });
+    }
+  );
+
+  it.each(["attention", "name", "last_activity", "manual"] as const)(
+    "Should retain visible rows and advance the right cursor when pages invert the %s display order",
+    sort => {
+      const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+      const remote = makeSource({ key: "cmp_remote", name: "Remote" });
+      // The daemon can put finished before running, Zulu before Álvaro, or a
+      // more recently active session before a more recently edited one.
+      const done = makeSession({
+        id: "done",
+        name: "Zulu",
+        badge: "done",
+        updated_at: "2026-04-10T09:00:00Z",
+      });
+      const running = makeSession({
+        id: "running",
+        name: "Álvaro",
+        badge: "running",
+        updated_at: "2026-04-10T12:00:00Z",
+      });
+      const peer = { ...running, id: "peer", name: "Middle", updated_at: "2026-04-10T10:00:00Z" };
+      const later = makeSession({ id: "later", name: "Zzz", updated_at: "2026-04-09T00:00:00Z" });
+      const exhausted = {
+        source: remote,
+        sessions: [peer, later],
+        hasMore: false,
+        nextCursor: null,
+      };
+      const first = { source: local, sessions: [done], hasMore: true, nextCursor: "page-2" };
+      const second = { ...first, sessions: [done, running], nextCursor: "page-3" };
+
+      expect(mergeTogetherFlatRows([first, exhausted], sort).rows.map(row => row.session)).toEqual([
+        peer,
+        done,
+      ]);
+      const advanced = mergeTogetherFlatRows([second, exhausted], sort);
+      expect(advanced.rows.map(row => row.session)).toEqual([running, peer, done]);
+      expect(advanced.next?.nextCursor).toBe("page-3");
+
+      // An unfinished peer still bounds the merged prefix, even with a mixed local page.
+      const pending = [
+        second,
+        { source: remote, sessions: [peer], hasMore: true, nextCursor: "peer-2" },
+      ];
+      const bounded = mergeTogetherFlatRows(pending, sort);
+      expect(bounded.rows.map(row => row.session)).toEqual([running, peer]);
+      expect(bounded.next?.nextCursor).toBe("peer-2");
+    }
+  );
 
   it("Should keep a remote parent behind the merge frontier as context for its visible child", () => {
     const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
@@ -259,26 +461,65 @@ describe("Together layout helpers (T-F6)", () => {
         nextCursor: "remote-cursor",
       },
     ];
-    expect(selectNextTogetherComputer(entries)?.nextCursor).toBe("remote-cursor");
-    expect(mergeTogetherFlatRows(entries, "last_activity").map(row => row.session)).toEqual([
-      parent,
-      child,
-    ]);
+    const page = mergeTogetherFlatRows(entries, "last_activity");
+    expect(page.next?.nextCursor).toBe("remote-cursor");
+    // An ancestor the remote page sent only to hold its child is a context row; the child is not.
+    const rows = page.rows.map(row => row.session);
+    expect(rows).toEqual([{ ...parent, listContext: true }, child]);
+    expect(rows[1]).not.toHaveProperty("listContext");
     const complete = entries.map(entry => ({ ...entry, hasMore: false, nextCursor: null }));
-    const merged = mergeTogetherFlatRows(complete, "last_activity");
-    expect(merged.map(row => [row.computerId, row.session.id])).toEqual([
-      [remote.key, parent.id],
-      [remote.key, child.id],
-      [local.key, parent.id],
+    const { rows: merged } = mergeTogetherFlatRows(complete, "last_activity");
+    expect(merged.map(row => [row.computerId, row.session.id, row.session.listContext])).toEqual([
+      [remote.key, parent.id, true],
+      [remote.key, child.id, undefined],
+      [local.key, parent.id, undefined],
     ]);
 
     const parentOnRemotePage = [
       entries[0]!,
       { ...entries[1]!, sessions: [child, parent], ancestors: [] },
     ];
-    expect(selectNextTogetherComputer(parentOnRemotePage)?.nextCursor).toBe("local-cursor");
-    expect(
-      mergeTogetherFlatRows(parentOnRemotePage, "last_activity").map(row => row.session)
-    ).toEqual([parent, child, entries[0]!.sessions[0]]);
+    const deferred = mergeTogetherFlatRows(parentOnRemotePage, "last_activity");
+    expect(deferred.next?.nextCursor).toBe("local-cursor");
+    expect(deferred.rows.map(row => row.session)).toEqual([parent, child, entries[0]!.sessions[0]]);
+  });
+
+  // Invariant: an offline computer's search match keeps the cached parent that holds it in its
+  // thread, as a context row. No detail read can reach the offline computer.
+  it("Should keep a cached parent as context for an offline computer's search match", () => {
+    const offline = makeSource({ key: "cmp_off", name: "Workstation", read: "offline" });
+    const parent = makeSession({ id: "parent", name: "Ship checkout", computerId: offline.key });
+    const match = makeSession({
+      id: "match",
+      name: "Audit the needle",
+      computerId: offline.key,
+      lineage: {
+        kind: "spawn",
+        spawn_role: "subagent",
+        parent_session_id: parent.id,
+      } as SessionPayload["lineage"],
+    });
+    const client = new QueryClient();
+    client.setQueryData(
+      sessionKeys.forComputer(offline.key).catalogPage({ all_workspaces: true }),
+      {
+        sessions: [parent, match],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 2 },
+      }
+    );
+
+    const read = readCachedOfflineThreadsForComputer(client, offline.key, {
+      all_workspaces: true,
+      q: "needle",
+    });
+    expect(read.sessions.map(session => session.id)).toEqual(["match"]);
+    const rows = mergeTogetherFlatRows(
+      [{ source: offline, ...read, hasMore: false, nextCursor: null }],
+      "last_activity"
+    ).rows.map(row => [row.session.id, row.session.listContext]);
+    expect(rows).toEqual([
+      ["parent", true],
+      ["match", undefined],
+    ]);
   });
 });

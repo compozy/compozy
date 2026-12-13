@@ -31,6 +31,9 @@ func (m *Manager) launchStartupRuntime(
 	grant EffectiveGrant,
 	transaction *extensionStartupTransaction,
 ) (launchedRuntime, *hostAPIResourceSession, error) {
+	if err := m.loadProfileRuntimeLifecycleToken(ctx, ext); err != nil {
+		return launchedRuntime{}, nil, err
+	}
 	launchCfg, runtime, healthInterval, cleanups, err := m.launchConfigFor(ctx, ext)
 	if err != nil {
 		return launchedRuntime{}, nil, err
@@ -92,6 +95,27 @@ func (m *Manager) launchStartupRuntime(
 		capabilityGrantID: capabilityGrantID,
 		redactionCleanups: ownership.redactionCleanups,
 	}, resourceSession, nil
+}
+
+func (m *Manager) loadProfileRuntimeLifecycleToken(ctx context.Context, ext *managedExtension) error {
+	key := ext.instanceKey()
+	if !key.IsGlobal() || !usesProfileLifecycleToken(key.ProfileID) || m.registry == nil {
+		return nil
+	}
+	m.mu.RLock()
+	current := ext.profileLifecycleToken
+	m.mu.RUnlock()
+	if current != "" {
+		return nil
+	}
+	token, err := m.registry.profileLifecycleToken(ctx, key.Name, key.ProfileID)
+	if err != nil {
+		return fmt.Errorf("extension: read profile lifecycle token: %w", err)
+	}
+	m.mu.Lock()
+	ext.profileLifecycleToken = token
+	m.mu.Unlock()
+	return nil
 }
 
 func (m *Manager) registerRuntimeHostMethods(

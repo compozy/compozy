@@ -31,7 +31,7 @@ export function OnboardingStepStrip({ step, maxStep, busy, onSelect }: Onboardin
     <nav
       aria-label="Setup progress"
       data-slot="onboarding-step-strip"
-      className="grid h-setup-steps flex-none grid-cols-2 border-b border-line"
+      className="grid min-h-setup-steps flex-none grid-cols-2 border-b border-line"
     >
       {STEPS.map(entry => {
         const state = stateFor(entry.step, step);
@@ -46,7 +46,7 @@ export function OnboardingStepStrip({ step, maxStep, busy, onSelect }: Onboardin
             disabled={busy || entry.step > maxStep}
             onClick={() => onSelect(entry.step)}
             className={cn(
-              "relative flex items-center gap-2.5 px-4 text-left text-small-body font-medium",
+              "relative flex items-center gap-2 px-3 py-1.5 text-start wrap-anywhere sm:gap-2.5 sm:px-4 text-small-body font-medium",
               "transition-colors duration-base focus-visible:shadow-focus-inset focus-visible:outline-none",
               "after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:transition-colors after:duration-shell-slow",
               reached ? "after:bg-fg" : "after:bg-line",

@@ -31,8 +31,8 @@ export const meta = definePrototype({
     { id: "success", label: "Success · You're on Pro, open or download CompozyOS" },
     { id: "already-pro", label: "Already Pro · Active plan and Manage billing" },
     { id: "checkout-cancelled", label: "Checkout cancelled · Nothing was charged" },
-    { id: "rate-limited", label: "Rate limited · Retry wait and status page link" },
-    { id: "cloud-unavailable", label: "Cloud unavailable · Try again and status link" },
+    { id: "rate-limited", label: "Rate limited · Retry wait" },
+    { id: "cloud-unavailable", label: "Cloud unavailable · Try again" },
     { id: "suspended", label: "Account suspended · Support contact, no checkout" },
   ],
 });
@@ -226,7 +226,6 @@ function InteractiveCloudPurchase({
         onManageBilling={() => toast.message("Opening Stripe Customer Portal…")}
         onOpenApp={() => toast.message("Opening CompozyOS…")}
         onOpenLegalLink={handleOpenPurchaseLegalLink}
-        onOpenStatus={() => toast.message("Opened status.compozy.com")}
         onOpenStripe={handleOpenStripe}
         onSelectProvider={handleSelectProvider}
         onSignOut={handleSignOut}

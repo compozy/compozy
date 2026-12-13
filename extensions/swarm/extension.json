@@ -23,6 +23,7 @@
             "sessions/runtime/set",
             "sessions/status",
             "sessions/stop",
+            "sessions/usage",
             "sessions/usage/summary",
             "view/patch",
             "worktrees/get",
@@ -65,8 +66,9 @@
                     "handler": "add",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Add a member with a brief and a working copy.",
+                "concurrency_safe": false,
+                "description": "Add a member or helper with a public brief and working copy, then admit its first prompt.",
+                "destructive": false,
                 "handler": "add",
                 "input_schema": {
                     "type": "object",
@@ -74,42 +76,54 @@
                     "required": ["name", "assignment", "brief", "workspace", "request_id"],
                     "properties": {
                         "name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Unique roster name for @mentions. Use 1 to 32 lowercase letters, digits, or hyphens, starting with a letter. Reserved names (all, lead, operator, everyone, system) and prior names stay unavailable."
                         },
                         "assignment": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Short one-line label for the member's task shown in status and the panel, 1 to 120 characters."
                         },
                         "brief": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 131072,
+                            "description": "Self-contained assignment instructions, up to 131,072 bytes. Swarm posts this brief publicly on the feed and sends it as the member's first prompt."
                         },
                         "group": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional group name from ext__swarm__plan so @group wakes this member and groups it in the panel."
                         },
                         "workspace": {
                             "type": "string",
-                            "enum": ["own", "shared"]
+                            "enum": ["own", "shared"],
+                            "description": "Working copy mode. Choose own for a separate Git working copy from the caller's current commit, which retire removes only after its HEAD merges into the landing checkout. Choose shared to use the caller's checkout directly."
                         },
                         "runtime": {
                             "type": "object",
                             "additionalProperties": false,
                             "required": ["provider"],
+                            "description": "Optional runtime override for this member. Omit to inherit the caller's effective runtime unless the operator asks for another or quota requires it.",
                             "properties": {
                                 "provider": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "description": "Provider name (for example claude, codex, or agy)."
                                 },
                                 "model": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "description": "Optional model identifier supported by the provider."
                                 },
                                 "reasoning_effort": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "description": "Optional reasoning effort level supported by the provider and model."
                                 }
                             }
                         },
                         "agent": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional agent definition name for the child session. Defaults to swarm-member."
                         },
                         "request_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Unique idempotency key for this member. Reuse the same value when you retry an interrupted call."
                         }
                     }
                 },
@@ -122,8 +136,9 @@
                     "handler": "done",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Report a finished assignment and wake the lead.",
+                "concurrency_safe": false,
+                "description": "Report a finished assignment with working copy branch stats and wake the lead. End your turn after you call this tool.",
+                "destructive": false,
                 "handler": "done",
                 "input_schema": {
                     "type": "object",
@@ -131,26 +146,33 @@
                     "required": ["summary", "request_id"],
                     "properties": {
                         "summary": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 32768,
+                            "description": "Concise completion report, up to 32,768 bytes, with outcome, changed paths, key signatures, commits, and check results."
                         },
                         "request_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Unique idempotency key for this completion report. Reuse the same value on retry."
                         },
                         "captures": {
                             "type": "array",
+                            "description": "Optional image captures attached to this message. More than eight will be rejected from v0.9.0. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
                                 "required": ["path", "caption", "series"],
                                 "properties": {
                                     "path": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "File path to a PNG, JPEG, WebP, or GIF image (up to 10 MiB). A member in an own working copy may pass paths in that working copy or the workspace root. The lead and operator must pass paths in the workspace root, or Swarm rejects them with outside_root."
                                     },
                                     "caption": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."
                                     },
                                     "series": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."
                                     }
                                 }
                             }
@@ -166,8 +188,9 @@
                     "handler": "finish",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Retire the swarm members and record a final summary.",
+                "concurrency_safe": false,
+                "description": "Close the swarm, retire remaining members, record the final summary, and leave the feed read-only.",
+                "destructive": true,
                 "handler": "finish",
                 "input_schema": {
                     "type": "object",
@@ -175,15 +198,18 @@
                     "required": ["summary"],
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "summary": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 32768,
+                            "description": "Final summary recorded in the feed and panel, up to 32,768 bytes."
                         }
                     }
                 },
                 "read_only": false,
-                "risk": "mutating",
+                "risk": "destructive",
                 "visibility": "model"
             },
             "limits": {
@@ -191,24 +217,32 @@
                     "handler": "limits",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Read or change the current swarm's limits.",
+                "concurrency_safe": false,
+                "description": "Read or change live-member, token-spend, or helper limits for this open or paused swarm.",
+                "destructive": false,
                 "handler": "limits",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "live_members": {
-                            "type": "integer"
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 64,
+                            "description": "New maximum live and adding members for this swarm, from 1 to 64 and at least the current occupied count."
                         },
                         "spend_tokens": {
-                            "type": ["integer", "null"]
+                            "type": ["integer", "null"],
+                            "minimum": 1,
+                            "description": "New token cap for this swarm as a positive integer, or null to clear the cap. Swarm pauses when known usage reaches this cap."
                         },
                         "helpers": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "Set true to let live members in this swarm add helpers, or false to disable helpers."
                         }
                     }
                 },
@@ -222,7 +256,8 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "List swarms in the current workspace and profile.",
+                "description": "List swarms in the current workspace and profile, newest first.",
+                "destructive": false,
                 "handler": "list",
                 "input_schema": {
                     "type": "object",
@@ -230,10 +265,22 @@
                     "properties": {
                         "state": {
                             "type": "string",
-                            "enum": ["open", "paused", "finished"]
+                            "enum": ["open", "paused", "finished"],
+                            "description": "Optional filter for one swarm state: open, paused, or finished."
                         },
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional swarm ID to return one specific swarm."
+                        },
+                        "limit": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100,
+                            "description": "Number of swarms per page. Defaults to 50."
+                        },
+                        "cursor": {
+                            "type": "string",
+                            "description": "Pass next_cursor from the previous page."
                         }
                     }
                 },
@@ -247,7 +294,8 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Read the Swarm panel for a session.",
+                "description": "Read the Swarm panel data tree for a lead or member session.",
+                "destructive": false,
                 "handler": "panel_read",
                 "input_schema": {
                     "type": "object",
@@ -255,22 +303,27 @@
                     "required": ["session_id"],
                     "properties": {
                         "session_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Lead or member session ID belonging to the swarm whose Swarm panel to read."
                         },
                         "tab": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional panel tab to read or page, such as overview, messages, members, activity, or progress."
                         },
                         "after": {
                             "type": "integer",
-                            "minimum": 0
+                            "minimum": 0,
+                            "description": "Optional nonnegative message sequence cursor for paging the messages tab."
                         },
                         "limit": {
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 200
+                            "maximum": 200,
+                            "description": "Optional page size for the messages tab, from 1 to 200 (defaults to 50)."
                         },
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional for the operator or the lead reading its own session to select an earlier swarm of session_id. Required for other callers outside the swarm."
                         }
                     }
                 },
@@ -283,15 +336,17 @@
                     "handler": "pause",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Hold swarm wakes and let running turns finish.",
+                "concurrency_safe": false,
+                "description": "Pause the swarm, hold new and queued swarm wakes, and let running turns finish.",
+                "destructive": false,
                 "handler": "pause",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         }
                     }
                 },
@@ -304,31 +359,38 @@
                     "handler": "plan",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Set the title, objective line, and groups of your swarm.",
+                "concurrency_safe": false,
+                "description": "Set the title, objective line, or assignment groups of your open swarm.",
+                "destructive": false,
                 "handler": "plan",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                         "title": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional short swarm title, up to 80 characters. An empty string resets to the default title from objective."
                         },
                         "objective_line": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional one-line objective summary shown in the Swarm panel, up to 160 characters."
                         },
                         "groups": {
                             "type": "array",
+                            "maxItems": 8,
+                            "description": "Optional replacement list of up to 8 assignment groups. Omitting a prior group clears that group from its members.",
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
                                 "required": ["name", "title"],
                                 "properties": {
                                     "name": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "Group mention name (@name). Use 1 to 32 lowercase letters, digits, or hyphens, starting with a letter. Reserved names (all, lead, operator, everyone, system) and member names stay unavailable."
                                     },
                                     "title": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "Human-readable group heading shown in the Swarm panel."
                                     }
                                 }
                             }
@@ -344,42 +406,52 @@
                     "handler": "post",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Post a message and wake the swarm members it addresses.",
+                "concurrency_safe": false,
+                "description": "Post a numbered message to the feed and wake each addressed member or group.",
+                "destructive": false,
                 "handler": "post",
                 "input_schema": {
                     "type": "object",
+                    "additionalProperties": true,
                     "required": ["text"],
                     "properties": {
                         "text": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 32768,
+                            "description": "Message body, up to 32,768 bytes. Use @name, @group, or @all (lead or operator only) to wake targets. Use @operator to flag the message for the operator. It wakes no session. Use #seq to cite earlier messages."
                         },
                         "kind": {
                             "type": "string",
-                            "enum": ["note", "blocked", "error"]
+                            "enum": ["note", "blocked", "error"],
+                            "description": "Message kind. Defaults to note (wakes explicit @mentions only). Both blocked and error from a member or helper also wake the lead automatically."
                         },
                         "request_id": {
                             "type": "string",
-                            "description": "Required unless called by an operator on a session."
+                            "description": "Unique idempotency key for this post. Reuse the same value on retry. Omit only when an operator calls this tool on a session."
                         },
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator posts without a selected participant session. Participants always post to their own swarm."
                         },
                         "captures": {
                             "type": "array",
+                            "description": "Optional image captures attached to this message. More than eight will be rejected from v0.9.0. Swarm copies each image and builds a thumbnail so later working copy removal keeps them.",
                             "items": {
                                 "type": "object",
                                 "additionalProperties": false,
                                 "required": ["path", "caption", "series"],
                                 "properties": {
                                     "path": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "File path to a PNG, JPEG, WebP, or GIF image (up to 10 MiB). A member in an own working copy may pass paths in that working copy or the workspace root. The lead and operator must pass paths in the workspace root, or Swarm rejects them with outside_root."
                                     },
                                     "caption": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "Short caption shown in the feed and Progress tab. Captions longer than 500 bytes will be rejected from v0.9.0."
                                     },
                                     "series": {
-                                        "type": "string"
+                                        "type": "string",
+                                        "description": "Groups captures of the same screen in the Progress tab. Names longer than 64 bytes will be rejected from v0.9.0."
                                     }
                                 }
                             }
@@ -395,8 +467,9 @@
                     "handler": "read",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Read swarm messages and advance your participant cursor.",
+                "concurrency_safe": false,
+                "description": "Read feed messages oldest first. Call without arguments to read unread messages and advance your participant cursor.",
+                "destructive": false,
                 "handler": "read",
                 "input_schema": {
                     "type": "object",
@@ -404,30 +477,38 @@
                     "properties": {
                         "after": {
                             "type": "integer",
-                            "minimum": 0
+                            "minimum": 0,
+                            "description": "Return messages with sequence numbers strictly greater than this value. Defaults to your read cursor, or 0 for nonparticipants."
                         },
                         "limit": {
                             "type": "integer",
-                            "minimum": 1
+                            "minimum": 1,
+                            "description": "Maximum messages to return in one page. Defaults to 20, caps at 100, and may return fewer to stay under 256 KiB."
                         },
                         "author": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional filter for one exact author roster name, such as lead, operator, or a member name."
                         },
                         "kind": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional filter for one feed message kind: brief, note, blocked, done, error, or system."
                         },
                         "mentions_me": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "Set true to return only messages that mention your roster name. Filtered reads leave your read cursor unchanged by default."
                         },
                         "seq": {
                             "type": "integer",
-                            "minimum": 1
+                            "minimum": 1,
+                            "description": "Read one exact message by sequence number, ignoring after, limit, and filters. Never moves your read cursor."
                         },
                         "advance": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "Override whether to move your read cursor to the last returned message. Defaults to true for unfiltered reads and false for filtered reads. Setting seq disables cursor updates."
                         },
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when calling from outside a participant session without a selected participant. The runtime infers it for participants. Outside reads never move any cursor."
                         }
                     }
                 },
@@ -440,15 +521,17 @@
                     "handler": "resume",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Open the swarm and deliver held wakes.",
+                "concurrency_safe": false,
+                "description": "Reopen a paused swarm and deliver its held wakes.",
+                "destructive": false,
                 "handler": "resume",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         }
                     }
                 },
@@ -461,8 +544,9 @@
                     "handler": "retire",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Stop and archive a member and safely remove its landed working copy.",
+                "concurrency_safe": false,
+                "description": "Permanently stop and archive a member and its helpers. Remove its own working copy only when clean and merged into the landing checkout.",
+                "destructive": true,
                 "handler": "retire",
                 "input_schema": {
                     "type": "object",
@@ -470,18 +554,22 @@
                     "required": ["name"],
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Roster name of the member or helper to retire. Cannot target lead (use ext__swarm__finish to close the swarm)."
                         },
                         "reason": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 32768,
+                            "description": "Optional short retirement reason recorded as a system message in the feed, up to 32,768 bytes."
                         }
                     }
                 },
                 "read_only": false,
-                "risk": "mutating",
+                "risk": "destructive",
                 "visibility": "model"
             },
             "set_runtime": {
@@ -489,8 +577,9 @@
                     "handler": "set_runtime",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Save the runtime for a member's next turn.",
+                "concurrency_safe": false,
+                "description": "Save a new runtime for a live member's next turn without retiring it.",
+                "destructive": false,
                 "handler": "set_runtime",
                 "input_schema": {
                     "type": "object",
@@ -498,24 +587,30 @@
                     "required": ["name", "runtime"],
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Roster name of the live member or helper whose next-turn runtime to change."
                         },
                         "runtime": {
                             "type": "object",
                             "additionalProperties": false,
                             "required": ["provider"],
+                            "description": "Runtime selection for the member's next turn. Pass a valid provider name.",
                             "properties": {
                                 "provider": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "description": "Provider name (for example claude, codex, or agy)."
                                 },
                                 "model": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "description": "Optional model identifier supported by the provider."
                                 },
                                 "reasoning_effort": {
-                                    "type": "string"
+                                    "type": "string",
+                                    "description": "Optional reasoning effort level supported by the provider and model."
                                 }
                             }
                         }
@@ -530,31 +625,49 @@
                     "handler": "settings",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Read or update defaults for new swarms.",
+                "concurrency_safe": false,
+                "description": "Operator only. Read or change defaults for future swarms in this workspace and profile.",
+                "destructive": false,
                 "handler": "settings",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                         "get": {
-                            "type": "boolean"
+                            "type": "boolean",
+                            "description": "Set true to read current defaults without changing them. Do not combine get with set."
                         },
                         "set": {
                             "type": "object",
                             "additionalProperties": false,
+                            "description": "New default values for future swarms. Existing swarms keep their current limits.",
                             "properties": {
                                 "default_live_members": {
-                                    "type": "integer"
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 64,
+                                    "description": "Default maximum live and adding members per swarm, from 1 to 64."
                                 },
                                 "default_spend_tokens": {
-                                    "type": ["integer", "null"]
+                                    "type": ["integer", "null"],
+                                    "minimum": 1,
+                                    "description": "Optional default token cap per swarm. Unset by default. Pass null to clear the cap."
                                 },
                                 "helpers": {
-                                    "type": "boolean"
+                                    "type": "boolean",
+                                    "description": "Set true to let members in future swarms add helpers by default."
                                 },
                                 "stall_minutes": {
-                                    "type": "integer"
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 60,
+                                    "description": "Quiet minutes before the lead receives a stall notice and a second interval marks status stalled, from 1 to 60."
+                                },
+                                "finished_retention_days": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 3650,
+                                    "description": "Days to keep finished swarms. Retention is off by default (0). Set a positive limit to enable expiry."
                                 }
                             }
                         }
@@ -569,8 +682,9 @@
                     "handler": "start",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Start a swarm from your session.",
+                "concurrency_safe": false,
+                "description": "Start a swarm from your session, or return the open or paused swarm your session already leads.",
+                "destructive": false,
                 "handler": "start",
                 "input_schema": {
                     "type": "object",
@@ -578,13 +692,17 @@
                     "required": ["objective", "request_id"],
                     "properties": {
                         "objective": {
-                            "type": "string"
+                            "type": "string",
+                            "maxLength": 8192,
+                            "description": "Operator objective for the swarm, up to 8,192 bytes. Preserve the operator's wording."
                         },
                         "title": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Optional short swarm title for the UI, up to 80 characters. Defaults to the first 60 characters of objective."
                         },
                         "request_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Unique idempotency key for this call. Reuse the same value when you retry an interrupted call."
                         }
                     }
                 },
@@ -598,14 +716,16 @@
                     "kind": "extension_host"
                 },
                 "concurrency_safe": true,
-                "description": "Read the swarm roster, state, usage, and limits.",
+                "description": "Read the swarm roster, member activity, assignment progress, wake counts, token usage, kept working copies, and limits.",
+                "destructive": false,
                 "handler": "status",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when calling from outside a participant session without a selected participant. The runtime infers it for participants."
                         }
                     }
                 },
@@ -618,20 +738,22 @@
                     "handler": "stop",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Pause the swarm and stop its running member turns.",
+                "concurrency_safe": false,
+                "description": "Pause the swarm, hold wakes, and stop all running member turns.",
+                "destructive": true,
                 "handler": "stop",
                 "input_schema": {
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         }
                     }
                 },
                 "read_only": false,
-                "risk": "mutating",
+                "risk": "destructive",
                 "visibility": "model"
             },
             "stop_member": {
@@ -639,8 +761,9 @@
                     "handler": "stop_member",
                     "kind": "extension_host"
                 },
-                "concurrency_safe": true,
-                "description": "Stop a member's current turn while keeping it in the swarm.",
+                "concurrency_safe": false,
+                "description": "Stop one live member's current turn while keeping it in the swarm.",
+                "destructive": false,
                 "handler": "stop_member",
                 "input_schema": {
                     "type": "object",
@@ -648,10 +771,12 @@
                     "required": ["name"],
                     "properties": {
                         "swarm_id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Required when an operator calls without a selected participant session. The runtime infers it from a participant session."
                         },
                         "name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Roster name of the live member or helper whose running turn to stop."
                         }
                     }
                 },

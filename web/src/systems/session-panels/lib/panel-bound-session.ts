@@ -1,4 +1,7 @@
-import { isSessionUnavailable } from "@/systems/session/adapters/session-api-errors";
+import {
+  isSessionUnavailable,
+  SessionApiError,
+} from "@/systems/session/adapters/session-api-errors";
 import { sessionBadgeOf, sessionBadgeSignal } from "@/systems/session/lib/session-badge";
 import type { SessionPayload } from "@/systems/session/types";
 
@@ -19,6 +22,14 @@ export interface PanelSessionRead {
   fetchStatus: "fetching" | "paused" | "idle";
 }
 
+/** Fetch rejects with TypeError on a network failure. Unknown errors fail closed. */
+export function transientSessionReadError(error: unknown): boolean {
+  return (
+    error instanceof TypeError ||
+    (error instanceof SessionApiError && error.status >= 500 && error.status < 600)
+  );
+}
+
 /**
  * A 404 or 410 means the session no longer exists. A session of another workspace, or a read
  * that the daemon refuses, is unavailable. A read that never starts is a session the operator
@@ -26,15 +37,18 @@ export interface PanelSessionRead {
  */
 export function panelBoundSession(
   read: PanelSessionRead,
-  workspaceId: string | undefined
+  workspaceId: string | undefined,
+  sessionId: string | undefined,
+  verified?: SessionPayload
 ): PanelBoundSession {
+  // Only a caller that witnessed a successful read for this binding may keep it.
+  if (read.error && !(verified && verified === read.data && transientSessionReadError(read.error)))
+    return isSessionUnavailable(read.error) ? { kind: "deleted" } : { kind: "unavailable" };
   if (read.data) {
-    return workspaceId && read.data.workspace_id === workspaceId
+    return workspaceId && read.data.workspace_id === workspaceId && read.data.id === sessionId
       ? { kind: "live", session: read.data }
       : { kind: "unavailable" };
   }
-  if (read.error)
-    return isSessionUnavailable(read.error) ? { kind: "deleted" } : { kind: "unavailable" };
   return read.fetchStatus === "idle" ? { kind: "deleted" } : { kind: "loading" };
 }
 

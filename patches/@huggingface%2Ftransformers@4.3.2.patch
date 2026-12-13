@@ -1,0 +1,64 @@
+diff --git a/dist/transformers.js b/dist/transformers.js
+index 1bbc9285760c990336c2f5dad30659c315e37656..35d88f0cf4eba07cddd70eb866ac63174c4bf9f2 100644
+--- a/dist/transformers.js
++++ b/dist/transformers.js
+@@ -13450,14 +13450,14 @@ async function createInferenceSession(buffer_or_path, session_options, session_c
+     logSeverityLevel,
+     ...session_options
+   });
+-  const session = await (apis.IS_WEB_ENV ? webInitChain = webInitChain.then(load) : load());
++  const session = await (apis.IS_WEB_ENV ? webInitChain = webInitChain.then(load, load) : load());
+   session.config = session_config;
+   return session;
+ }
+ var webInferenceChain = Promise.resolve();
+ async function runInferenceSession(session, ortFeed) {
+   const run = () => session.run(ortFeed);
+-  return apis.IS_WEB_ENV ? webInferenceChain = webInferenceChain.then(run) : run();
++  return apis.IS_WEB_ENV ? webInferenceChain = webInferenceChain.then(run, run) : run();
+ }
+ function isONNXTensor(x) {
+   return x instanceof ONNX.Tensor;
+diff --git a/dist/transformers.web.js b/dist/transformers.web.js
+index a86f15e936b5b03d960037ed3e82a175dd5a0ffb..7a0e835c765da9c52fd6fee0f6a766a05748ab6d 100644
+--- a/dist/transformers.web.js
++++ b/dist/transformers.web.js
+@@ -8708,14 +8708,14 @@ async function createInferenceSession(buffer_or_path, session_options, session_c
+     logSeverityLevel,
+     ...session_options
+   });
+-  const session = await (apis.IS_WEB_ENV ? webInitChain = webInitChain.then(load) : load());
++  const session = await (apis.IS_WEB_ENV ? webInitChain = webInitChain.then(load, load) : load());
+   session.config = session_config;
+   return session;
+ }
+ var webInferenceChain = Promise.resolve();
+ async function runInferenceSession(session, ortFeed) {
+   const run = () => session.run(ortFeed);
+-  return apis.IS_WEB_ENV ? webInferenceChain = webInferenceChain.then(run) : run();
++  return apis.IS_WEB_ENV ? webInferenceChain = webInferenceChain.then(run, run) : run();
+ }
+ function isONNXTensor(x) {
+   return x instanceof ONNX.Tensor;
+diff --git a/src/backends/onnx.js b/src/backends/onnx.js
+index 96aa757ed729d00f9341e2f576b78638b3cc6110..86f7864cd7110d7507ea2be23daa4841f631c040 100644
+--- a/src/backends/onnx.js
++++ b/src/backends/onnx.js
+@@ -296,7 +296,7 @@ export async function createInferenceSession(buffer_or_path, session_options, se
+             logSeverityLevel,
+             ...session_options,
+         });
+-    const session = await (apis.IS_WEB_ENV ? (webInitChain = webInitChain.then(load)) : load());
++    const session = await (apis.IS_WEB_ENV ? (webInitChain = webInitChain.then(load, load)) : load());
+     session.config = session_config;
+     return session;
+ }
+@@ -316,7 +316,7 @@ let webInferenceChain = Promise.resolve();
+  */
+ export async function runInferenceSession(session, ortFeed) {
+     const run = () => session.run(ortFeed);
+-    return apis.IS_WEB_ENV ? (webInferenceChain = webInferenceChain.then(run)) : run();
++    return apis.IS_WEB_ENV ? (webInferenceChain = webInferenceChain.then(run, run)) : run();
+ }
+ 
+ /**

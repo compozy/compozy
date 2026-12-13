@@ -69,12 +69,14 @@ export function SessionListSelectionBar({
         <TooltipContent>{allLabel}</TooltipContent>
       </Tooltip>
       <span
-        className="ml-1.5 whitespace-nowrap text-small-body font-medium text-fg tabular-nums"
+        className="ml-1.5 min-w-0 text-small-body font-medium text-fg tabular-nums"
         data-testid={`${testIdPrefix}-selection-count`}
       >
         {count} selected
         {hiddenByFilter > 0 ? (
-          <span className="ml-1 text-micro font-normal text-subtle">· {hiddenByFilter} hidden</span>
+          <span className="ml-1 inline-block whitespace-nowrap text-micro font-normal text-subtle">
+            · {hiddenByFilter} hidden
+          </span>
         ) : null}
       </span>
       <span className="min-w-0 flex-1" />

@@ -131,7 +131,7 @@ export const DEFAULT_I18N: FilterI18nConfig = {
 
 export interface FilterContextValue {
   variant: "solid" | "default";
-  size: "sm" | "default" | "lg";
+  size: "xs" | "sm" | "default" | "lg";
   radius: "default" | "full";
   i18n: FilterI18nConfig;
   className?: string;

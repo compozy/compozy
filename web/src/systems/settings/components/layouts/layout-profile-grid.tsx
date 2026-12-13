@@ -24,7 +24,7 @@ export function LayoutProfileGrid({ editor, document }: LayoutProfileGridProps) 
 
   return (
     <div className="flex flex-col gap-2.5" data-testid="layout-profile-grid">
-      <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(13rem,1fr))]">
+      <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
         {editor.profiles.map(record => (
           <LayoutProfileCard
             key={`${record.scope.kind}:${record.scope.id}:${record.id}`}

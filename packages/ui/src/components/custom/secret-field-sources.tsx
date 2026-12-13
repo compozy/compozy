@@ -98,11 +98,11 @@ function SecretFieldCreateForm({
         value={create.value}
       />
       {create.error ? (
-        <p className="text-small-body text-destructive" role="alert">
+        <p className="text-small-body wrap-anywhere text-destructive" role="alert">
           {create.error}
         </p>
       ) : null}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           data-testid={createTestId}
           className={DIALOG_TOUCH_TARGET_CLASS}
@@ -116,6 +116,7 @@ function SecretFieldCreateForm({
           {create.pending ? "Creating…" : "Create secret"}
         </Button>
         <Button
+          className={DIALOG_TOUCH_TARGET_CLASS}
           disabled={create.pending}
           onClick={() => create.onOpenChange(false)}
           size="sm"
@@ -203,10 +204,10 @@ function SecretFieldSourcePicker({
   const isEmpty = !binding.loading && !binding.error && binding.sources.length === 0;
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Eyebrow className="text-muted-foreground">Choose existing secret</Eyebrow>
         {binding.namespaceLabel ? (
-          <Pill className="ml-auto" mono size="xs">
+          <Pill className="ms-auto" mono size="xs">
             {binding.namespaceLabel}
           </Pill>
         ) : null}
@@ -219,10 +220,11 @@ function SecretFieldSourcePicker({
       {binding.sources.length > 0 ? (
         <SecretFieldSourceList binding={binding} fieldLabel={fieldLabel} />
       ) : null}
-      <div className="flex items-center gap-2">
-        <p className="mr-auto text-form-hint text-muted-foreground">Values stay hidden.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="me-auto text-form-hint text-muted-foreground">Values stay hidden.</p>
         {create ? (
           <Button
+            className={DIALOG_TOUCH_TARGET_CLASS}
             onClick={() => create.onOpenChange(true)}
             size="sm"
             type="button"

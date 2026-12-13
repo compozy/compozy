@@ -176,6 +176,10 @@ TTL.
 | ------------------ | ---- | ------------------------ | -------------------------- | ------------------------------------------------------------------------- |
 | `subagent.settled` | no   | `SubagentSettledPayload` | `SubagentObservationPatch` | When a subagent reaches a terminal status, after its record is committed. |
 
+The settled payload includes identity fields and optional `usage`. When the subagent record reports usage, `total_tokens` and `tool_uses` come from that record. Otherwise, the child session aggregate supplies `total_tokens` alone. Absent usage means not reported, never zero.
+
+Delegation accepts optional string `labels`, persisted in the audit log and echoed in `subagent.settled` and subagent status when nonempty. Keys and values are trimmed; labels allow at most 16 keys, 32 bytes per key, 256 bytes per value, and 2 KiB total. Empty keys and the reserved keys `subagent_id`, `parent_session_id`, `workspace_id`, `event`, `timestamp`, and `status` are rejected. The host does not interpret labels.
+
 `subagent.settled` is observe-only: a hook cannot change the status, the result, or the parent's
 wake. It fires once per subagent for both delegated and provider-native subagents. Its payload
 additively includes `isolation` and optional `worktree` facts (identity, branch, base, Git and PR

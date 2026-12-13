@@ -78,7 +78,7 @@ function HomeDashboardStory({
     <SessionCreateProvider store={STORY_SESSION_CREATE_STORE}>
       <div className="mx-auto w-full max-w-[1240px] px-9 pt-6 pb-20">
         <HomePageMeta today={new Date(STORY_NOW)} workspaceName="launch-hq" />
-        <div className="flex flex-col gap-6">
+        <div className={HOME_ZONE_STACK_CLASS}>
           <HomeAttentionZone
             actions={attentionActions}
             needsYou={needsYou}
@@ -151,6 +151,31 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const FullPage: Story = {};
+
+/** At the four-column threshold the token total and daily series must both stay readable. */
+export const LargeUsageTotal: Story = {
+  render: () => (
+    <div className="mx-auto w-full max-w-3xl">
+      <HomeKpiStrip
+        finishedToday={storyFinishedTodayForMode("quiet")}
+        overview={{
+          ...storyOverview,
+          usage: {
+            ...storyOverview.usage,
+            total_tokens: 1_234_567_890,
+            days: storyOverview.usage.days.map((day, index) => ({
+              ...day,
+              tokens: 26_652_263 + index * 1_000_000,
+            })),
+          },
+        }}
+        showEmptyNeedsYou
+        workingNowDetail={storyWorkingNowDetail(2, 1)}
+        workingNowTotal={3}
+      />
+    </div>
+  ),
+};
 
 export const QuietNeedsYou: Story = {
   args: { mode: "quiet" },

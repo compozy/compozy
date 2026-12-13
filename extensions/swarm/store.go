@@ -7,7 +7,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"io/fs"
 	"log/slog"
 	"net/url"
@@ -18,11 +17,11 @@ import (
 
 	"github.com/compozy/compozy/internal/config"
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite" // Register the SQLite driver for database/sql.
+	"modernc.org/sqlite"
 )
 
 const (
-	schemaHead   = 6
+	schemaHead   = 15
 	databaseName = "swarm.db"
 )
 
@@ -32,47 +31,59 @@ var errSchemaAhead = errors.New("swarm database schema_ahead")
 var migrations embed.FS
 
 type stores struct {
-	paths   config.HomePaths
-	profile string
-	mu      sync.Mutex
-	opened  map[string]*swarmStore
-	closed  bool
+	options  *runtimeOptions
+	paths    config.HomePaths
+	profile  string
+	mu       sync.Mutex
+	opening  swarmLocks
+	inFlight sync.WaitGroup
+	opened   map[string]*swarmStore
+	closed   bool
 }
 
 type swarmStore struct {
 	*sql.DB
-	readOnly bool
-	dir      string
-	gateSeed maphash.Seed
-	gates    [64]chan struct{}
+	options     *runtimeOptions
+	readOnly    bool
+	dir         string
+	gates       swarmLocks
+	controls    swarmLocks
+	retirements swarmLocks
+	assets      swarmLocks
+	hostBudget  hostRequestBudget
+	panelUsage  panelUsageCache
+	panelSearch panelSearchCache
 }
 
 // lockLifecycle fences host prompt admission against lifecycle transitions. Keep it
 // cancellable because a host stop can cancel a member waiting inside a tool call.
 func (s *swarmStore) lockLifecycle(ctx context.Context, id string) (func(), error) {
-	gate := s.gates[maphash.String(s.gateSeed, id)%uint64(len(s.gates))]
-	select {
-	case gate <- struct{}{}:
-		return func() { <-gate }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return s.gates.lock(ctx, id)
 }
 
 func (s *stores) open(ctx context.Context, workspace string) (*swarmStore, error) {
+	unlock, err := s.opening.lock(ctx, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed {
+		s.mu.Unlock()
 		return nil, sql.ErrConnDone
 	}
 	if db := s.opened[workspace]; db != nil {
+		s.mu.Unlock()
 		return db, nil
 	}
+	s.inFlight.Add(1)
+	s.mu.Unlock()
+	defer s.inFlight.Done()
 	dir, err := s.paths.ExtensionDataPath(Name, workspace, s.profile)
 	if err != nil {
 		return nil, err
 	}
-	db, err := openStore(ctx, dir)
+	db, err := openStore(ctx, dir, s.limits())
 	if err != nil {
 		return nil, err
 	}
@@ -80,23 +91,40 @@ func (s *stores) open(ctx context.Context, workspace string) (*swarmStore, error
 		if err := recoverWakeReservations(ctx, db); err != nil {
 			return nil, errors.Join(err, db.Close())
 		}
+		if err := sweepAbandonedCaptureFiles(ctx, db); err != nil {
+			slog.WarnContext(ctx, "Could not sweep abandoned Swarm capture files", "error", err)
+		}
 	}
-	s.opened[workspace] = db
+	s.mu.Lock()
+	closed := s.closed
+	if !closed {
+		if s.opened == nil {
+			s.opened = make(map[string]*swarmStore)
+		}
+		s.opened[workspace] = db
+	}
+	s.mu.Unlock()
+	if closed {
+		return nil, errors.Join(sql.ErrConnDone, db.Close())
+	}
 	return db, nil
 }
 
 func (s *stores) close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.closed = true
+	opened := s.opened
+	s.opened = nil
+	s.mu.Unlock()
+	s.inFlight.Wait()
 	var err error
-	for _, db := range s.opened {
+	for _, db := range opened {
 		err = errors.Join(err, db.Close())
 	}
 	return err
 }
 
-func openStore(ctx context.Context, dir string) (*swarmStore, error) {
+func openStore(ctx context.Context, dir string, options ...runtimeOptions) (*swarmStore, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create swarm data directory: %w", err)
 	}
@@ -114,11 +142,13 @@ func openStore(ctx context.Context, dir string) (*swarmStore, error) {
 			return nil, errors.Join(err, db.Close())
 		}
 	}
-	result := &swarmStore{DB: db, readOnly: readOnly, dir: dir, gateSeed: maphash.MakeSeed()}
-	for i := range result.gates {
-		result.gates[i] = make(chan struct{}, 1)
+	var policy runtimeOptions
+	if len(options) > 0 {
+		policy = options[0]
 	}
-	return result, nil
+	policy = policy.resolved()
+	return &swarmStore{DB: db, readOnly: readOnly, dir: dir, options: &policy,
+		hostBudget: hostRequestBudget{policy: policy.host}}, nil
 }
 
 func openSQLite(path string, readOnly bool) (*sql.DB, error) {
@@ -159,13 +189,13 @@ func inspectStore(ctx context.Context, path string) (readOnly bool, err error) {
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'schema_version'
 	)`).Scan(&versionTable); err != nil {
-		return false, fmt.Errorf("read swarm schema: %w", err)
+		return inspectStoreError(ctx, path, fmt.Errorf("read swarm schema: %w", err))
 	}
 	if versionTable {
 		var version int
 		err := db.QueryRowContext(ctx, "SELECT COALESCE(MAX(version_id), 0) FROM schema_version").Scan(&version)
 		if err != nil {
-			return false, fmt.Errorf("read swarm schema version: %w", err)
+			return inspectStoreError(ctx, path, fmt.Errorf("read swarm schema version: %w", err))
 		}
 		if version > schemaHead {
 			return false, fmt.Errorf("%w: found %d, supported %d", errSchemaAhead, version, schemaHead)
@@ -173,12 +203,46 @@ func inspectStore(ctx context.Context, path string) (readOnly bool, err error) {
 	}
 	var integrity string
 	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil {
-		return false, fmt.Errorf("check swarm database integrity: %w", err)
+		return inspectStoreError(ctx, path, fmt.Errorf("check swarm database integrity: %w", err))
 	}
-	if integrity != "ok" {
-		slog.WarnContext(ctx, "Swarm database opened read-only after integrity check failure", "path", path)
+	if integrity == "ok" {
+		// integrity_check excludes foreign keys, which protect roster and wake ownership.
+		var invalidReferences bool
+		err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)").
+			Scan(&invalidReferences)
+		if err != nil {
+			return inspectStoreError(ctx, path, fmt.Errorf("check swarm foreign keys: %w", err))
+		}
+		if !invalidReferences {
+			return false, nil
+		}
 	}
-	return integrity != "ok", nil
+	slog.WarnContext(ctx, "Swarm database opened read-only after integrity check failure", "path", path)
+	return true, nil
+}
+
+func inspectStoreError(ctx context.Context, path string, err error) (bool, error) {
+	// SQLite encodes the stable primary result code in the low byte.
+	const (
+		primaryCodeMask = 0xff
+		sqliteCorrupt   = 11 // SQLITE_CORRUPT
+		sqliteNotADB    = 26 // SQLITE_NOTADB
+	)
+	if cause, ok := errors.AsType[*sqlite.Error](err); ok {
+		switch cause.Code() & primaryCodeMask {
+		case sqliteCorrupt, sqliteNotADB:
+			slog.WarnContext(
+				ctx,
+				"Swarm database opened read-only after integrity check failure",
+				"path",
+				path,
+				"error",
+				err,
+			)
+			return true, nil
+		}
+	}
+	return false, err
 }
 
 func migrateStore(ctx context.Context, db *sql.DB) error {

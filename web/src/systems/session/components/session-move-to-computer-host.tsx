@@ -15,7 +15,7 @@ import { sessionMoveStatusOptions } from "../lib/session-move-query-options";
 import { sessionCanMoveToComputer } from "../lib/session-move-state";
 import { subscribeSessionMoveToComputer } from "../lib/session-move-to-computer-request";
 import type { SessionPayload } from "../types";
-import { SessionMoveAccessDialogView } from "./session-move-access-dialog-view";
+import { SessionMoveAccessDialog } from "./session-move-access-dialog";
 import { SessionMoveToComputerDialog } from "./session-move-to-computer-dialog";
 
 export interface SessionMoveToComputerHostProps {
@@ -54,12 +54,11 @@ export function SessionMoveToComputerHost({
       ) : null}
       <SessionMoveFollowContext value={setFollowed}>{children}</SessionMoveFollowContext>
       {target && target.access ? (
-        <SessionMoveAccessDialogView
+        <SessionMoveAccessDialog
           key={`access-${target.nonce}`}
-          onAction={host.accessAction}
+          onLinked={() => host.linked(target.nonce)}
           onOpenChange={setOpen}
           open={open}
-          pending={false}
           reason={target.access}
         />
       ) : null}

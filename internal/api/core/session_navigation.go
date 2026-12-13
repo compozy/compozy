@@ -44,7 +44,7 @@ func (h *BaseHandlers) SessionTranscriptSearch(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// SessionTranscriptOutline returns the full retained operator-message trail.
+// SessionTranscriptOutline returns the full retained sent-message trail.
 func (h *BaseHandlers) SessionTranscriptOutline(c *gin.Context) {
 	id, _, ok := h.routeSessionRead(c)
 	if !ok {

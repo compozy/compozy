@@ -8,7 +8,7 @@ Writes the Northstar Pay scenario into a CompozyOS home: six projects, a team of
 make demo-seed DEMO_HOME=/tmp/northstar DEMO_PORT=47931
 ```
 
-This seeds the home, sets the port, turns on Group by project, raises the always-on limit, and starts the daemon.
+This seeds the home, sets the port, turns on Group by project, sets the always-on limit to `DEMO_MAX_ACTIVE` (default `40`), and starts the daemon.
 
 To run the steps by hand, stop any daemon on that home first:
 
@@ -30,6 +30,7 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 
 | Project           | Session                                                | State                                              |
 | ----------------- | ------------------------------------------------------ | -------------------------------------------------- |
+| checkout-web      | Brazil Pix incident · canary decision                  | Swarm investigation with a pending risk question   |
 | payments-platform | Cut settlement reads over to ledger v2                 | Waiting on three running subagents with live cards |
 | payments-platform | Ship the Mexico partial-refund fix                     | Waiting, with two running child sessions           |
 | payments-platform | Investigate the rc-2026.11.3 settlement-replay failure | Working                                            |
@@ -40,8 +41,90 @@ Or run `make demo-live DEMO_HOME=/tmp/northstar`. Open the app on the home's por
 | risk-engine       | Rerun the October backtest by partition                | Working                                            |
 | platform-infra    | Rehearse the queue cutover again                       | Working                                            |
 
-Permission and clarify asks time out, so the driver sends them again when they end.
+Live mode holds clarification questions until the operator answers them. It restores the previous timeout on exit. The driver repeats expired permission requests.
 
-A restart archives the sessions the previous run created, and only those. `--live` refuses a home the seed did not write, and only one run can hold a home at a time. While it runs, the home's `config.toml` points Claude and Codex at the mock. Ctrl-C stops the daemon and restores the file.
+A live restart archives the sessions the previous run created, and only those. `--live` refuses a home the seed did not write, and only one run can hold a home at a time. While it runs, the home's `config.toml` points Claude and Codex at the mock. Ctrl-C stops the daemon and restores the file.
 
 Flags: `--compozy` (default `bin/compozy`), `--mock-driver` (default `bin/acpmock-driver`), `--web-dist` (default `web/dist`).
+
+## Record the Brazil Pix incident
+
+Northstar Pay suspended its Brazil canary after a timeout spike. Six specialists help the operator decide whether to reopen one route.
+The initial team covers traffic, ledger reconciliation, mobile checkout and risk. Replay and release engineering join after triage.
+
+The checkout project contains four synthetic CSV files under `evidence/` and six images under `captures/`.
+The mock reads the evidence through a session terminal. The replay member runs `bun evidence/replay-pix.mjs` against the cohort and ledger files. The bundled extension stores the roster, messages, mentions, decisions and captures.
+
+| Evidence                | Finding                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `route-windows.csv`     | At 09:15 BRT, Serra recorded 96 timeouts in 2,000 intents. Costa recorded four.                                 |
+| `ledger-exceptions.csv` | Three repeated webhooks added R$422.40 to the internal journal. Each bank receipt shows one debit.              |
+| `replay-cohorts.csv`    | The replay covers 8,000 intents and 8,080 callbacks. It includes duplicate callbacks and late acknowledgements. |
+| `rollout-gates.csv`     | The candidate routes 5% through Costa for 30 minutes. It keeps Serra at zero.                                   |
+
+1. Run `make demo-seed`, then `make demo-live` with the same `DEMO_HOME`.
+2. Open the Web app on `DEMO_PORT`. In **checkout-web**, select **Brazil Pix incident · canary decision**.
+3. Open **Members** to inspect the first four assignments. In **Messages**, select **ledger** to see the discrepancy.
+4. Open **Progress**. Inspect the route windows, the three bank receipts and the two mobile checkout captures.
+5. In **Overview**, answer the risk member's question about the replay cohort.
+6. In **Messages**, send `@lead Keep PX-2814 as the witness for the late-ack replay.` if you selected late acknowledgement.
+7. Send `Run the isolated replay.` in the lead transcript. The lead adds replay and release engineering.
+8. Inspect the handoffs in **Activity**. Select **replay** in **Messages** to read the three cohort results.
+9. In **Progress**, compare both route samples and inspect the release gate. Confirm the five thresholds and rollback owners.
+10. After all six assignments finish, send `Authorize Costa at 5%.` or `Hold both routes.` in the lead transcript.
+11. Open **Messages**. The final receipt records your decision. The finished swarm retains the feed and all six captures.
+
+For a new run, create a Checkout Engineer session in `checkout-web` while live mode runs. Send the following prompt.
+
+```text
+/swarm Investigate the Brazil Pix incident and decide whether to reopen the canary.
+```
+
+Both outcomes record a decision in the demo workspace. The fixture uses synthetic payment evidence and has no connection to a payment processor.
+
+## Record Remote Computers
+
+Start the lab from a macOS or Linux checkout with Go and Docker. Keep this terminal open during the walkthrough.
+
+```sh
+./scripts/demo-seed/remote-computers.sh > /tmp/sidecar-demo.json
+```
+
+The launcher creates a private Docker network with Postgres, a local Cloud service and two independent Linux daemons.
+**Laptop** and **Cloud VM** use separate homes and direct connections. Each has a clone of the Sidecar search app.
+Only **Cloud VM** has the **docs-indexer** project. Its indexer reads Markdown and writes a search catalog.
+The agent replies and Pro account are fixtures. The agents execute Node commands in the selected workspace.
+The launcher exposes the Laptop Web UI on a random loopback port. The Status panel reports the harness version, `0.8.0`.
+The Web UI uses the assets pinned in this checkout.
+
+### Run a project on Cloud VM
+
+1. Open the manifest's `controller.web_url`. In **Settings → Computers**, inspect **Cloud VM** and its direct route.
+2. Open **docs-indexer** on **Cloud VM**. Open **Rebuild the docs search index** and inspect the first three indexed guides.
+3. Send `Rebuild the docs index.` The agent starts a terminal on Cloud VM and waits for the incoming guide.
+4. Switch to **sidecar** on **Laptop**. In another terminal, publish the new guide on the VM.
+
+```sh
+manifest=/tmp/sidecar-demo.json
+container=$(jq -r .runtime_container "$manifest")
+indexer=$(jq -r .remote_project "$manifest")
+docker exec "$container" sh -c 'cd "$1" && cp incoming/terminal-sessions.md guides/.incoming && mv guides/.incoming guides/terminal-sessions.md' sh "$indexer"
+```
+
+5. Return to the remote session. Open `reports/index-summary.md` in **Files**. It lists four guides, including **Terminal sessions**.
+
+### Continue work from Laptop
+
+1. Open **Add prefix search to Sidecar** on **Laptop**. Inspect the `search.js` change in the session worktree. The daemon generates its name.
+2. Read the conversation. The command `node search.js term` returns **Terminal sessions**.
+3. Select **Move → Continue on another computer…**. Choose **Cloud VM** and continue after the preflight.
+4. Open the destination copy. The agent reruns the search and reports the result in the conversation.
+5. Inspect the source copy and its link to the destination.
+6. Press Ctrl-C in the launcher to remove the containers, network and temporary data.
+
+The manifest identifies the source session and worktree, destination project, remote indexer workspace and remote indexer session.
+The following command queries the Laptop CLI in the running container.
+
+```sh
+docker exec -e COMPOZY_HOME="$(jq -r .controller.home "$manifest")" "$container" /demo/bin/compozy computer list
+```

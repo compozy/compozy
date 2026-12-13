@@ -20,7 +20,7 @@ export function SettingsSkillSourceDiagnostics({
   testId,
 }: SettingsSkillSourceDiagnosticsProps) {
   return (
-    <Collapsible className="flex min-w-0 flex-col pl-5" data-testid={testId}>
+    <Collapsible className="flex min-w-0 flex-col ps-5" data-testid={testId}>
       <CollapsibleTrigger
         className={cn(
           "group/skill-root-diag flex w-full items-center gap-1.5 py-1 text-left",
@@ -33,13 +33,13 @@ export function SettingsSkillSourceDiagnostics({
           aria-hidden="true"
           className={cn(
             "size-3 shrink-0 -rotate-90 text-faint",
-            "transition-transform duration-base group-data-panel-open/skill-root-diag:rotate-0"
+            "transition-transform duration-base motion-reduce:transition-none in-[html[data-reduce-motion=true]]:transition-none group-data-panel-open/skill-root-diag:rotate-0"
           )}
         />
         {diagnostics.summary}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <dl className="flex flex-col gap-1 pt-0.5 pb-1.5 pl-4.5">
+        <dl className="flex flex-col gap-1 pt-0.5 pb-1.5 ps-4.5">
           {diagnostics.skipped.length > 0 ? (
             <DiagnosticRow label="skipped" testId={`${testId}-skipped`}>
               {diagnostics.skipped.map(skip => (
@@ -86,9 +86,9 @@ function DiagnosticRow({
   testId: string;
 }) {
   return (
-    <div className="flex min-w-0 items-baseline gap-2" data-testid={testId}>
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5" data-testid={testId}>
       <dt className="eyebrow w-20 shrink-0 text-faint">{label}</dt>
-      <dd className="flex min-w-0 flex-col gap-0.5 text-form-hint text-muted-foreground">
+      <dd className="flex min-w-0 grow basis-36 flex-col gap-0.5 text-form-hint wrap-anywhere text-muted-foreground">
         {children}
       </dd>
     </div>

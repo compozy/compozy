@@ -81,13 +81,20 @@ func panelTitlePatch(sessionID, from, to, value string) ViewFrame {
 
 func openRateLimitedPanel(t *testing.T, program *panelViewProgramStub) (*Service, SessionToken, SessionToken) {
 	t.Helper()
+	return openTestPanel(t, program, "workspace-a")
+}
+
+func openTestPanel(t *testing.T, program *panelViewProgramStub, partition WorkspaceID) (
+	*Service, SessionToken, SessionToken,
+) {
+	t.Helper()
 	service := testProgramViewService(t, testProgramViewClients("client-a"), program)
 	opened, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
-		ProfileLens: testProfileLens, Workspace: "workspace-a", Client: "client-a", AttachmentToken: "token-a",
+		ProfileLens: testProfileLens, Workspace: partition, Client: "client-a", AttachmentToken: "token-a",
 		View: "swarm", Capabilities: []string{ViewCapabilityResync},
 		Panel: &BoundPanelView{
 			Extension: "notes",
-			Session:   extensionprotocol.PanelSessionContext{ID: "sess-panel"},
+			Session:   extensionprotocol.PanelSessionContext{ID: "sess-panel", Workspace: "workspace-a"},
 			Accept: func(previous *extensionprotocol.Panel, frame ViewFrame) (*extensionprotocol.Panel, error) {
 				if frame.Patch != nil {
 					return ApplyPanelPatch(previous, *frame.Patch)
@@ -101,6 +108,193 @@ func openRateLimitedPanel(t *testing.T, program *panelViewProgramStub) (*Service
 	}
 	client := SessionToken{ViewSession: opened.Token.ViewSession, AttachmentToken: "token-a"}
 	return service, client, opened.Token
+}
+
+func testPanelViewWorkspaceInvalidation(t *testing.T) {
+	t.Helper()
+	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+	service, _, stream := openTestPanel(t, program, "global")
+	_, frames, cancel, err := service.SubscribeSessionFrames(t.Context(), stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	if err := service.InvalidateInstance(t.Context(), testProfileLens, "global", "notes", 0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, open := <-frames:
+		if !open {
+			t.Fatal("desktop partition invalidated a project provider view")
+		}
+	default:
+	}
+	if err := service.InvalidateInstance(t.Context(), testProfileLens, "workspace-a", "notes", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, open := <-frames; open {
+		t.Fatal("the provider invalidation left its view stream open")
+	}
+}
+
+func testPanelInstanceProfileInvalidation(t *testing.T) {
+	t.Helper()
+	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+	service, _, healthy := openTestPanel(t, program, "global")
+	other := ScopedProfileLens("01ARZ3NDEKTSV4RRFFQ69G5FAV", "work")
+	service.viewSessionMu.Lock()
+	healthyPanel := service.viewSessions[healthy.ViewSession].panel
+	service.viewSessionMu.Unlock()
+	failed, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+		ProfileLens: other, Workspace: "global", Client: "client-a", AttachmentToken: "token-a",
+		View: "swarm", Panel: healthyPanel,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), healthy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	if err := service.InvalidateInstance(t.Context(), other, "workspace-a", "notes", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := service.SubscribeSessionFrames(t.Context(), failed.Token); !errors.Is(err, ErrViewSessionGone) {
+		t.Fatalf("failed profile view is still live: %v", err)
+	}
+	_, _, second, err := service.SubscribeSessionFrames(t.Context(), healthy)
+	if err != nil {
+		t.Fatalf("healthy profile stream closed: %v", err)
+	}
+	defer second()
+}
+
+func testPanelViewIdle(t *testing.T) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+		service, _, stream := openTestPanel(t, program, "global")
+		_, _, cancel, err := service.SubscribeSessionFrames(t.Context(), stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(liveViewIdle)
+		synctest.Wait()
+		_, _, other, err := service.SubscribeSessionFrames(t.Context(), stream)
+		if err != nil {
+			t.Fatalf("active stream expired: %v", err)
+		}
+		other()
+		cancel()
+		time.Sleep(liveViewIdle)
+		synctest.Wait()
+		if _, _, _, err := service.SubscribeSessionFrames(t.Context(), stream); !errors.Is(err, ErrViewSessionGone) {
+			t.Fatalf("disconnected panel subscription: %v, want gone", err)
+		}
+		abandonedService, _, abandoned := openTestPanel(t, program, "global")
+		time.Sleep(liveViewIdle)
+		synctest.Wait()
+		// A successful open without any stream also needs the grace period.
+		_, _, _, err = abandonedService.SubscribeSessionFrames(t.Context(), abandoned)
+		if !errors.Is(err, ErrViewSessionGone) {
+			t.Fatalf("abandoned panel subscription: %v, want gone", err)
+		}
+	})
+}
+
+func testPanelReopenExtendsIdleAndResumesEvents(t *testing.T) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+		service, client, stream := openTestPanel(t, program, "global")
+		defer func() {
+			if err := service.CloseSession(context.WithoutCancel(t.Context()), client, "test_complete"); err != nil {
+				t.Errorf("close reopened view: %v", err)
+			}
+		}()
+		service.viewSessionMu.Lock()
+		view := service.viewSessions[client.ViewSession]
+		view.lastSeq = 7
+		request := ViewSessionOpenRequest{ProfileLens: testProfileLens, Workspace: "global", Client: "client-a",
+			AttachmentToken: "token-a", View: "swarm", Panel: view.panel}
+		service.viewSessionMu.Unlock()
+		time.Sleep(liveViewIdle - time.Second)
+		reopened, err := service.OpenSession(t.Context(), request)
+		if err != nil || reopened.Token.ViewSession != client.ViewSession || reopened.LastEventSeq != 7 {
+			t.Fatalf("replayed panel = %+v, %v", reopened, err)
+		}
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		_, _, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), stream)
+		if err != nil {
+			t.Fatalf("replayed panel expired before it subscribed: %v", err)
+		}
+		defer unsubscribe()
+		if err := service.AdmitEvent(t.Context(), client, ViewEvent{
+			Handler: ViewEventVisibility, Args: []any{true}, Seq: reopened.LastEventSeq + 1,
+			Revision: reopened.FirstFrame.Revision,
+		}); err != nil {
+			t.Fatalf("first event after reload = %v", err)
+		}
+	})
+}
+
+// Invariant: two mounted hosts for one panel can each start their event
+// sequence and closing one does not close the other host's transport.
+func testIndependentPanelHosts(t *testing.T) {
+	t.Helper()
+	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+	service, _, legacy := openTestPanel(t, program, "global")
+	panel := *service.viewSessions[legacy.ViewSession].panel
+	open := func(hostID string) (SessionToken, ViewSessionOpenResult) {
+		t.Helper()
+		bound := panel
+		bound.HostID = hostID
+		result, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+			ProfileLens: testProfileLens, Workspace: "global", Client: "client-a",
+			AttachmentToken: "token-a", View: "swarm", Capabilities: []string{ViewCapabilityResync}, Panel: &bound,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return SessionToken{ViewSession: result.Token.ViewSession, AttachmentToken: "token-a"}, result
+	}
+	first, left := open("split-left")
+	second, right := open("split-right")
+	defer func() {
+		if err := service.CloseSession(context.WithoutCancel(t.Context()), second, "test_complete"); err != nil {
+			t.Error(err)
+		}
+	}()
+	if first.ViewSession == second.ViewSession {
+		t.Fatal("two panel hosts replayed a shared view")
+	}
+	for _, host := range []struct {
+		token    *SessionToken
+		revision string
+	}{{&first, left.FirstFrame.Revision}, {&second, right.FirstFrame.Revision}} {
+		if err := service.AdmitEvent(t.Context(), *host.token, ViewEvent{
+			Handler: ViewEventVisibility, Args: []any{true}, Seq: 1, Revision: host.revision,
+		}); err != nil {
+			t.Fatalf("host could not send its first event: %v", err)
+		}
+	}
+	_, frames, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), right.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	if err := service.CloseSession(t.Context(), first, "host_unmounted"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case _, ok := <-frames:
+		if !ok {
+			t.Fatal("closing one panel host closed the other stream")
+		}
+	default:
+	}
 }
 
 func assertCanceledPanelFrame(

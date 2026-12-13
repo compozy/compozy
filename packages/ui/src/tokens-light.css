@@ -6,8 +6,8 @@
    `:root` qualifier outranks tokens.css's own unlayered `:root` block, which
    the CSS @import order places after this file.
    Values: brand-spec.md light column (aicss.dev "Approval Card" light set);
-   brand volt, the cyan focus colour and the needs-you amber step deeper for
-   light contrast (brand v1.2). */
+   brand volt and the needs-you amber step deeper for light contrast
+   (brand v1.2); the neutral grey focus colour steps to #808080 for 3:1. */
 
 [data-theme="light"]:root {
   color-scheme: light;
@@ -35,7 +35,7 @@
   --color-line: #e6e6e9;
   --color-line-soft: #efeff1;
   --color-line-strong: #d6d6db;
-  --color-line-focus: #0a6f86;
+  --color-line-focus: #808080;
   --color-indicator: #888888;
   --color-knob: #ffffff;
 
@@ -88,7 +88,7 @@
   --color-neutral-ink: #6b6b70;
   --color-neutral-tint: rgba(110, 110, 120, 0.07);
   --color-destructive-foreground: #ffffff;
-  --color-ring: #0a6f86;
+  --color-ring: #808080;
 
   /* Data-viz ink — black-alpha monochrome. */
   --color-viz-line: rgba(10, 13, 18, 0.45);
@@ -134,8 +134,8 @@
     0 3px 4px #1d1d1d05, 0 1.5px 3px #0000000a;
   --theme-shadow-overlay: 0 24px 48px -12px rgba(13, 18, 28, 0.18), 0 0 0 1px var(--color-line);
   --theme-shadow-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  --theme-shadow-focus-ring: 0 0 0 2px rgba(10, 111, 134, 1);
-  --theme-shadow-focus-inset: inset 0 0 0 2px rgba(10, 111, 134, 1);
+  --theme-shadow-focus-ring: 0 0 0 2px rgba(128, 128, 128, 1);
+  --theme-shadow-focus-inset: inset 0 0 0 2px rgba(128, 128, 128, 1);
 
   /* Workspaces strip "more to scroll" veil: a faint ink on light. */
   --workspaces-edge-veil: rgba(10, 13, 18, 0.06);

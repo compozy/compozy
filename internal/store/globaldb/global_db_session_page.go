@@ -23,10 +23,11 @@ const (
 	sessionCatalogSortAttention     = "attention"
 )
 
-const sessionCatalogVisibleMove = `NOT EXISTS (
- SELECT 1 FROM session_moves AS hidden_move
- WHERE hidden_move.session_id = sessions.id AND hidden_move.session_id <> ''
-   AND hidden_move.role = 'target' AND hidden_move.phase IN ('preparing','prepared'))`
+// The phase index can find all hidden targets once, independently of the
+// catalog rows. Exclude empty (unassigned) move IDs before the anti-join.
+const sessionCatalogVisibleMove = `(sessions.id IS NULL OR sessions.id NOT IN (
+ SELECT session_id FROM session_moves
+ WHERE session_id <> '' AND role = 'target' AND phase IN ('preparing','prepared')))`
 
 const sessionCatalogVerdictOnlyExpression = `(session_type = 'system' AND EXISTS (
  SELECT 1 FROM session_creation_profiles AS policy
@@ -95,6 +96,7 @@ func (g *SessionRepo) PageSessions(
 	}
 	singleQuery := query.SkipTotal &&
 		(query.Folder == "" || len(query.ExcludeIDs) == 0) &&
+		!needsCatalogOverlayMains(&query) &&
 		!sessionCatalogPinnedSort(query)
 	if singleQuery {
 		page.Sessions, err = querySessionCatalogRows(ctx, g.readDB, query, where, args)
@@ -113,11 +115,8 @@ func (g *SessionRepo) PageSessions(
 		joinCleanupError(&err, rollbackTx(tx, "session catalog page"))
 	}()
 
-	if query.Folder != "" && len(query.ExcludeIDs) != 0 {
-		page.FolderMemberIDs, err = readSessionCatalogFolderOverlay(ctx, tx, query)
-		if err != nil {
-			return store.SessionCatalogPage{}, err
-		}
+	if err := readSessionCatalogPageOverlay(ctx, tx, &query, &page); err != nil {
+		return store.SessionCatalogPage{}, err
 	}
 	if !query.SkipTotal {
 		if err := countSessionCatalogPage(ctx, tx, query, where, args, &page); err != nil {
@@ -140,6 +139,29 @@ func (g *SessionRepo) PageSessions(
 		return store.SessionCatalogPage{}, fmt.Errorf("store: commit session catalog page transaction: %w", err)
 	}
 	return page, nil
+}
+
+func readSessionCatalogPageOverlay(
+	ctx context.Context,
+	tx *sql.Tx,
+	query *store.SessionCatalogPageQuery,
+	page *store.SessionCatalogPage,
+) error {
+	if needsCatalogOverlayMains(query) {
+		mains, err := readCatalogOverlayMains(ctx, tx, query.ExcludeIDs)
+		if err != nil {
+			return err
+		}
+		page.OverlayMains = mains
+	}
+	if query.Folder != "" && len(query.ExcludeIDs) != 0 {
+		members, err := readSessionCatalogFolderOverlay(ctx, tx, *query)
+		if err != nil {
+			return err
+		}
+		page.FolderMemberIDs = members
+	}
+	return nil
 }
 
 func clearExpiredSessionAttaches(sessions []store.SessionInfo, now time.Time) {
@@ -172,17 +194,16 @@ func countSessionCatalogPage(
 		page.Total = len(page.PinnedRootIDs)
 		return nil
 	}
-	// The running and needs-you counts share the total's filters, so a folder's
-	// signal rows match its total.
+	// Stopped rows can need attention but never count as running. Skip their
+	// second badge evaluation while counting the same filtered population.
 	badgeExpr := sessionCatalogBadgeExpression
 	if len(query.Columns) > 0 {
 		badgeExpr = "board_badge"
 	}
 	countQuery := store.AppendWhere(
-		"SELECT COUNT(1), COALESCE(SUM(CASE WHEN "+badgeExpr+" = '"+
-			runtimeStatusRunning+"' THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN "+
-			badgeExpr+" IN ("+sessionCatalogNeedsYouBadges+") THEN 1 ELSE 0 END), 0) FROM "+
-			source,
+		"SELECT COUNT(*), COUNT(*) FILTER (WHERE state <> 'stopped' AND "+badgeExpr+" = '"+
+			runtimeStatusRunning+"'), COUNT(*) FILTER (WHERE "+badgeExpr+" IN ("+
+			sessionCatalogNeedsYouBadges+")) FROM "+source,
 		where,
 	)
 	// dynamic-sql: page filters and exclusion slices alter the count query structure.
@@ -215,15 +236,23 @@ func querySessionCatalogRows(
 	if err != nil {
 		return nil, err
 	}
-	selectQuery := strings.TrimSuffix(sessionInfoSelectQuery, "FROM sessions") + "FROM " + source
-	sqlQuery := store.AppendWhere(selectQuery, where)
-	args = append(sourceArgs, args...)
 	order, err := sessionCatalogOrderClause(query.Sort)
 	if err != nil {
 		return nil, err
 	}
-	sqlQuery += order
-	sqlQuery, args = store.AppendLimit(sqlQuery, args, query.Limit)
+	// Across archive and state boundaries the recency indexes cannot supply
+	// the full order. Rank rowids first so SQLite sorts no payload or queue data.
+	rankFirst := len(query.Columns) == 0 && query.Archive == store.SessionArchiveInclude && query.State == "" &&
+		(query.Sort == sessionCatalogSortRecent || query.Sort == sessionListSortActivity)
+	selectQuery := "SELECT rowid FROM sessions"
+	if !rankFirst {
+		selectQuery = strings.TrimSuffix(sessionInfoSelectQuery, "FROM sessions") + "FROM " + source
+	}
+	sqlQuery := store.AppendWhere(selectQuery, where) + order
+	sqlQuery, args = store.AppendLimit(sqlQuery, append(sourceArgs, args...), query.Limit)
+	if rankFirst {
+		sqlQuery = sessionInfoSelectQuery + " WHERE rowid IN (" + sqlQuery + ")" + order
+	}
 
 	// dynamic-sql: keyset direction, cursor predicates, filters, and limit alter the page query structure.
 	rows, err := exec.QueryContext(ctx, sqlQuery, args...)
@@ -237,8 +266,9 @@ func querySessionCatalogRows(
 	}()
 
 	sessions = make([]store.SessionInfo, 0, query.Limit)
+	var reader sessionInfoScanner
 	for rows.Next() {
-		sessionInfo, scanErr := scanSessionInfo(rows)
+		sessionInfo, scanErr := reader.scan(rows)
 		if scanErr != nil {
 			return nil, scanErr
 		}
@@ -312,7 +342,7 @@ func sessionCatalogPageFilters(
 	where, args = appendSessionAnnotationFilter(where, args, query.AnnotationFilter)
 	where, args = appendSessionExcludeRootFilter(where, args, query.ExcludeRootSessionID)
 	where, args = appendSessionCatalogFolderFilter(where, args, query)
-	where, args, err := appendSessionWorkspaceIDsFilter(where, args, query.WorkspaceIDs)
+	where, args, err := appendSessionCatalogListFacets(where, args, &query)
 	if err != nil {
 		return nil, nil, err
 	}

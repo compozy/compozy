@@ -3,7 +3,6 @@ import { AlertTriangle, CircleAlert, ExternalLink } from "@compozy/ui/icons";
 
 import {
   Alert,
-  AlertActions,
   AlertDescription,
   Button,
   Disclosure,
@@ -20,7 +19,6 @@ import type {
 } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { ACCOUNT_PRO_PLAN_OPTIONS } from "@/systems/computers/mocks/remote-computers-fixtures-lane-a";
 import {
-  CLOUD_STATUS_URL,
   SIGN_IN_PRIVACY_URL,
   SIGN_IN_TERMS_URL,
 } from "@/systems/computers/mocks/remote-computers-fixtures-sign-in";
@@ -132,7 +130,6 @@ interface CloudUpgradeReadyViewProps {
   onSignOut?: () => void;
   onIntervalChange: (next: UpgradeInterval) => void;
   onContinueToCheckout?: (interval: UpgradeInterval) => void;
-  onOpenStatus?: () => void;
   onOpenLegalLink?: (kind: CloudLegalLinkKind) => void;
 }
 
@@ -151,7 +148,6 @@ function CloudUpgradeReadyView({
   onSignOut,
   onIntervalChange,
   onContinueToCheckout,
-  onOpenStatus,
   onOpenLegalLink,
 }: CloudUpgradeReadyViewProps) {
   const isHostedFlow = Boolean(hostname);
@@ -191,23 +187,6 @@ function CloudUpgradeReadyView({
           <AlertDescription className="text-fg">
             Too many requests. Try again in {retryAfterSeconds} seconds.
           </AlertDescription>
-          <AlertActions className="justify-start pt-0.5">
-            <Button
-              onClick={() => {
-                if (onOpenStatus) {
-                  onOpenStatus();
-                } else if (typeof window !== "undefined") {
-                  window.open(CLOUD_STATUS_URL, "_blank", "noreferrer");
-                }
-              }}
-              size="xs"
-              type="button"
-              variant="secondary"
-            >
-              <span>Status</span>
-              <ExternalLink aria-hidden="true" className="size-3" />
-            </Button>
-          </AlertActions>
         </Alert>
       ) : null}
 
@@ -330,7 +309,6 @@ export interface CloudUpgradePageProps {
   onOpenApp?: () => void;
   onDownload?: () => void;
   onTryAgain?: () => void;
-  onOpenStatus?: () => void;
   onOpenLegalLink?: (kind: CloudLegalLinkKind) => void;
   className?: string;
 }
@@ -364,7 +342,6 @@ export function CloudUpgradePage({
   onOpenApp,
   onDownload,
   onTryAgain,
-  onOpenStatus,
   onOpenLegalLink,
   className,
 }: CloudUpgradePageProps) {
@@ -434,7 +411,7 @@ export function CloudUpgradePage({
       ) : null}
 
       {status === "cloud_unavailable" ? (
-        <CloudUpgradeUnavailableView onOpenStatus={onOpenStatus} onTryAgain={onTryAgain} />
+        <CloudUpgradeUnavailableView onTryAgain={onTryAgain} />
       ) : null}
 
       {status === "suspended" || status === "deleting" ? (
@@ -456,7 +433,6 @@ export function CloudUpgradePage({
           onContinueToCheckout={onContinueToCheckout}
           onIntervalChange={selectInterval}
           onOpenLegalLink={onOpenLegalLink}
-          onOpenStatus={onOpenStatus}
           onPromoOpenChange={setPromoOpen}
           onSelectProvider={onSelectProvider}
           onSignOut={onSignOut}

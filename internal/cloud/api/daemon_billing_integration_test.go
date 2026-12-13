@@ -52,17 +52,33 @@ func TestDaemonBilling(t *testing.T) {
 			owner := signInDaemonAccount(t, f, admin, progress, hostedFixtureEmail)
 			progress.cancel()
 			accountID, _ := assertEnrolledAccount(t, f, owner, ring)
-			purchaseWebSession(t, f, providerProfile{subject: hostedFixtureEmail, email: hostedFixtureEmail, verified: true})
+			purchaseWebSession(
+				t,
+				f,
+				providerProfile{subject: hostedFixtureEmail, email: hostedFixtureEmail, verified: true},
+			)
 			sub := proStripeSub(f.clock.Now(), "sub_lifecycle", accountID)
-			sub.Invoices = []remotetest.StripeInvoice{{
-				ID: "in_lifecycle", Reason: "subscription_cycle", Price: sub.Price, PaidAt: f.clock.Now().Add(-tc.paymentAge),
-			}}
+			sub.Invoices = []remotetest.StripeInvoice{
+				{
+					ID:     "in_lifecycle",
+					Reason: "subscription_cycle",
+					Price:  sub.Price,
+					PaidAt: f.clock.Now().Add(-tc.paymentAge),
+				},
+			}
 			stripe.Put(sub)
 			deliverStripeEvent(t, f, "evt_lifecycle_paid", stripeSubCreated, sub.ID)
 			const computer remoteproto.ComputerID = "cmp_lifecycle"
 			computerKey := f.db.SeedControlComputer(t, accountID, computer, f.clock.Now())
 			link := remotetest.AuthenticateControl(t, f.replica, computer, computerKey)
-			if initial := readLifecycleLease(t, f, link); !slices.Contains(initial.AllowedRoutes, remoteproto.RouteCloud) {
+			if initial := readLifecycleLease(
+				t,
+				f,
+				link,
+			); !slices.Contains(
+				initial.AllowedRoutes,
+				remoteproto.RouteCloud,
+			) {
 				t.Fatalf("the linked computer did not receive the Pro lease: %+v", initial)
 			}
 
@@ -99,7 +115,10 @@ func TestDaemonBilling(t *testing.T) {
 			})
 			cancels, refunds := stripe.DeletionCalls()
 			if len(cancels) < 3 || (len(refunds) == 1) != (tc.refund == "full") ||
-				!slices.Equal(stripe.RedactedCustomers(), []string{"cus_" + accountID}) || resend.ContactDeletes() != 1 {
+				!slices.Equal(
+					stripe.RedactedCustomers(),
+					[]string{"cus_" + accountID},
+				) || resend.ContactDeletes() != 1 {
 				t.Fatalf("deletion calls = %v, refunds = %v, redactions = %v, contact deletes = %d",
 					cancels, refunds, stripe.RedactedCustomers(), resend.ContactDeletes())
 			}
@@ -406,7 +425,12 @@ func readLifecycleLease(t *testing.T, f authFixture, link *websocket.Conn) remot
 		message := remotetest.ReadControlMessage(t, link, time.Until(deadline))
 		switch message.Type {
 		case remoteproto.ControlSnapshot:
-			remotetest.SendControl(t, link, remoteproto.ControlAck, remoteproto.SecurityAck{SecurityEpoch: message.SecurityEpoch})
+			remotetest.SendControl(
+				t,
+				link,
+				remoteproto.ControlAck,
+				remoteproto.SecurityAck{SecurityEpoch: message.SecurityEpoch},
+			)
 		case remoteproto.ControlLease:
 			var token string
 			if err := json.Unmarshal(message.Data, &token); err != nil {

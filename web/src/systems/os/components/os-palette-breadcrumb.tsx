@@ -41,9 +41,10 @@ export function OsPaletteBreadcrumb({ breadcrumb }: OsPaletteBreadcrumbProps) {
         </>
       ) : null}
       {breadcrumb.visible.map((label, index) => (
-        <span key={`${index}:${label}`} className="flex items-center gap-1.5">
+        <span key={`${index}:${label}`} className="flex min-w-0 items-center gap-1.5">
           <span
             data-slot="os-palette-crumb"
+            title={label}
             className={cn("truncate", index === last && "text-fg-strong")}
           >
             {label}

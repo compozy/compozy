@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash/maphash"
 	"io"
 	"os"
 	"sync"
@@ -31,13 +30,11 @@ type sessionHost interface {
 }
 
 type provider struct {
-	stores       *stores
-	locks        [64]sync.Mutex
-	seed         maphash.Seed
-	changes      chan sdk.SessionChangedNotification
-	panelChanges chan string
-	panelViews   sync.Map
-	panelBadges  map[string]contracts.PanelsBadgeParams
+	stores      *stores
+	intents     swarmLocks
+	background  backgroundWork
+	panelViews  sync.Map
+	panelBadges map[string]contracts.PanelsBadgeParams
 }
 
 type call struct {
@@ -72,6 +69,7 @@ func newProvider(p *provider, options ...sdk.Option) (*sdk.Extension, error) {
 			sdk.HostAPIMethodSessionsEvents,
 			sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge),
 			sdk.HostAPIMethod(contracts.HostAPIMethodViewPatch),
+			sdk.HostAPIMethodSessionsUsage,
 			sdk.HostAPIMethodSessionsUsageSummary,
 			sdk.HostAPIMethodSessionsChildrenCreate,
 			sdk.HostAPIMethodSessionsPrompt,
@@ -109,17 +107,23 @@ func Describe() (contracts.DescribePayload, error) {
 	return ext.Describe()
 }
 
-func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) (err error) {
+func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer) error {
+	return runProviderWithOptions(ctx, stdin, stdout, stderr, runtimeOptions{})
+}
+
+func runProviderWithOptions(
+	ctx context.Context, stdin io.Reader, stdout, stderr io.Writer, options runtimeOptions,
+) (err error) {
+	options = options.resolved()
 	root, profile := os.Getenv("COMPOZY_EXTENSION_DATA_ROOT"), os.Getenv("COMPOZY_EXTENSION_PROFILE_ID")
 	if root == "" || profile == "" {
 		return errors.New("swarm: daemon extension data root and profile are required")
 	}
 	p := &provider{
 		stores: &stores{
-			paths: config.HomePaths{ExtensionDataRoot: root}, profile: profile, opened: make(map[string]*swarmStore),
+			options: &options,
+			paths:   config.HomePaths{ExtensionDataRoot: root}, profile: profile, opened: make(map[string]*swarmStore),
 		},
-		seed: maphash.MakeSeed(), changes: make(chan sdk.SessionChangedNotification, 32),
-		panelChanges: make(chan string, 32),
 	}
 	defer func() { err = errors.Join(err, p.stores.close()) }()
 	ext, err := newProvider(p, sdk.WithStdio(stdin, stdout), sdk.WithStderr(stderr))
@@ -132,16 +136,6 @@ func RunProvider(ctx context.Context, stdin io.Reader, stdout, stderr io.Writer)
 	return ext.Run(ctx)
 }
 
-func (p *provider) lockIntent(key string) func() {
-	lock := p.intentLock(key)
-	lock.Lock()
-	return lock.Unlock
-}
-
-func (p *provider) intentLock(key string) *sync.Mutex {
-	return &p.locks[maphash.String(p.seed, key)%uint64(len(p.locks))]
-}
-
 func register[I, O any](
 	ext *sdk.Extension, p *provider, name, description string, schema json.RawMessage, readOnly bool,
 	handle func(context.Context, call, I) (O, error),
@@ -149,6 +143,10 @@ func register[I, O any](
 	risk := sdk.RiskMutating
 	if readOnly {
 		risk = sdk.RiskRead
+	}
+	switch name {
+	case "finish", "retire", "stop":
+		risk = sdk.RiskDestructive
 	}
 	opts := sdk.ToolOptions{
 		ID: sdk.ToolID("ext__swarm__" + name), Description: description,
@@ -164,7 +162,8 @@ func register[I, O any](
 			return sdk.EmptyResult(), fmt.Errorf("open swarm store: %w", err)
 		}
 		result, err := handle(ctx, call{
-			db: db, host: req.Host, workspace: workspace, workspaceRoot: req.TrustedWorkspace.Root,
+			db: db, host: pacedHost{sessionHost: req.Host, budget: &db.hostBudget},
+			workspace: workspace, workspaceRoot: req.TrustedWorkspace.Root,
 			invocation: req.InvocationID, caller: req.Caller, subject: req.SubjectSessionID, sessionID: req.SessionID,
 		}, req.Input)
 		if !readOnly {

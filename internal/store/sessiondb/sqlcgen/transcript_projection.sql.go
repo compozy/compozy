@@ -200,6 +200,32 @@ func (q *Queries) GetTranscriptToolEntryIdentity(ctx context.Context, toolKey st
 	return i, err
 }
 
+const getTranscriptWriteHead = `-- name: GetTranscriptWriteHead :one
+SELECT projection_version, generation, COALESCE(active_entry_key, '') AS active_entry_key,
+       CAST(COALESCE((SELECT MAX(sequence) FROM events), 0) AS INTEGER) AS last_sequence
+FROM transcript_projection_state
+WHERE singleton = 1
+`
+
+type GetTranscriptWriteHeadRow struct {
+	ProjectionVersion int64  `json:"projection_version"`
+	Generation        int64  `json:"generation"`
+	ActiveEntryKey    string `json:"active_entry_key"`
+	LastSequence      int64  `json:"last_sequence"`
+}
+
+func (q *Queries) GetTranscriptWriteHead(ctx context.Context) (GetTranscriptWriteHeadRow, error) {
+	row := q.db.QueryRowContext(ctx, getTranscriptWriteHead)
+	var i GetTranscriptWriteHeadRow
+	err := row.Scan(
+		&i.ProjectionVersion,
+		&i.Generation,
+		&i.ActiveEntryKey,
+		&i.LastSequence,
+	)
+	return i, err
+}
+
 const listEventsForTranscriptEntry = `-- name: ListEventsForTranscriptEntry :many
 SELECT id, sequence, turn_id, type, agent_name, content, archived, timestamp
 FROM events
@@ -953,6 +979,43 @@ func (q *Queries) ListTranscriptTextEventsForUpgrade(ctx context.Context, arg Li
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateTranscriptEntryContents = `-- name: UpdateTranscriptEntryContents :execrows
+UPDATE transcript_entries
+SET updated_sequence = ?1,
+    complete = ?2,
+    message_json = ?3,
+    event_type = ?4,
+    marker_json = ?5,
+    part_count = ?6
+WHERE entry_key = ?7
+`
+
+type UpdateTranscriptEntryContentsParams struct {
+	UpdatedSequence int64          `json:"updated_sequence"`
+	Complete        int64          `json:"complete"`
+	MessageJson     sql.NullString `json:"message_json"`
+	EventType       string         `json:"event_type"`
+	MarkerJson      sql.NullString `json:"marker_json"`
+	PartCount       int64          `json:"part_count"`
+	EntryKey        string         `json:"entry_key"`
+}
+
+func (q *Queries) UpdateTranscriptEntryContents(ctx context.Context, arg UpdateTranscriptEntryContentsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateTranscriptEntryContents,
+		arg.UpdatedSequence,
+		arg.Complete,
+		arg.MessageJson,
+		arg.EventType,
+		arg.MarkerJson,
+		arg.PartCount,
+		arg.EntryKey,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateTranscriptProjectionState = `-- name: UpdateTranscriptProjectionState :exec

@@ -9,6 +9,7 @@ CREATE TABLE token_usage_receipts (
     cost_status TEXT NOT NULL,
     created_at TEXT NOT NULL,
     ownership_unresolved INTEGER NOT NULL DEFAULT 0,
+    has_token_telemetry BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (session_id, turn_id)
 );
 

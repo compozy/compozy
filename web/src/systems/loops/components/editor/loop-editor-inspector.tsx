@@ -92,7 +92,7 @@ export function LoopEditorInspector({
   if (!node) {
     return (
       <section
-        className="flex h-full min-h-0 flex-col items-center justify-center bg-canvas px-6 py-10"
+        className="flex h-full min-h-0 flex-col items-center justify-center-safe overflow-y-auto bg-canvas px-6 py-6"
         data-testid="loop-editor-inspector-empty"
       >
         <Empty
@@ -114,7 +114,7 @@ export function LoopEditorInspector({
       <div className="sticky top-0 z-10 border-b border-line-soft bg-canvas px-4 py-3.5">
         <div className="flex items-center gap-2">
           <span
-            className="text-item-title font-medium text-fg-strong"
+            className="min-w-0 wrap-anywhere select-text text-item-title font-medium text-fg-strong"
             data-testid="loop-inspector-name"
           >
             {String(raw.id)}
@@ -123,10 +123,8 @@ export function LoopEditorInspector({
             {node.data.nodeClass ?? "node"}
           </Pill>
         </div>
-        <p className="mt-1.5 flex items-center gap-2 font-mono text-mono-id text-subtle">
-          <span>{node.data.kind || "—"}</span>
-          <span aria-hidden="true" className="size-0.5 rounded-full bg-faint" />
-          <span>id: {String(raw.id)}</span>
+        <p className="mt-1.5 wrap-anywhere font-mono text-mono-id text-subtle">
+          {node.data.kind || "—"}
         </p>
       </div>
       <div key={selectionKey} className="flex flex-col gap-3.5 px-4 py-4">

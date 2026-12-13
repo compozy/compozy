@@ -22,6 +22,8 @@ import type {
 export interface ProviderUsageDetailProps {
   target: ProviderUsageTarget;
   now: number;
+  /** A status message already shown immediately above these details. */
+  statusText?: string;
   className?: string;
 }
 
@@ -52,7 +54,7 @@ function UsageWindowLine({
       <li data-slot="provider-usage-window" data-known="false" className="flex flex-col gap-0.5">
         <span className="text-small-body font-medium text-fg">{window.label}</span>
         <span className="text-meta text-muted-foreground">
-          {joinParts(["Usage unknown", windowAmounts(window), reset])}
+          <bdi dir="ltr">{joinParts(["Usage unknown", windowAmounts(window), reset])}</bdi>
         </span>
       </li>
     );
@@ -65,15 +67,20 @@ function UsageWindowLine({
         value={clampPercent(window.used_percent)}
         tone={toneForSeverity(severity)}
         getAriaValueText={() => usage}
-        className={cn("gap-x-2 gap-y-1.5", stale && "[&_[data-slot=progress-track]]:opacity-50")}
+        className={cn(
+          "min-w-0 items-baseline gap-x-2 gap-y-1",
+          stale && "[&_[data-slot=progress-track]]:opacity-50"
+        )}
       >
         <ProgressLabel>{window.label}</ProgressLabel>
-        <span className="ml-auto text-meta text-muted-foreground tabular-nums">
-          {joinParts([
-            severity === "exhausted" ? `${usage} · limit reached` : usage,
-            windowAmounts(window),
-            reset,
-          ])}
+        <span className="min-w-0 text-meta text-muted-foreground tabular-nums @sm/usage-row:ms-auto">
+          <bdi dir="ltr">
+            {joinParts([
+              severity === "exhausted" ? `${usage} · limit reached` : usage,
+              windowAmounts(window),
+              reset,
+            ])}
+          </bdi>
         </span>
       </Progress>
     </li>
@@ -99,10 +106,10 @@ function balanceText(balance: ProviderUsageBalance): string {
 
 function FactRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3">
-      <dt className="shrink-0 text-meta text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 truncate text-right text-meta text-fg tabular-nums" title={value}>
-        {value}
+    <div className="flex min-w-0 items-baseline justify-between gap-3 wrap-anywhere">
+      <dt className="max-w-2/5 shrink-0 text-meta text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-end text-meta text-fg tabular-nums">
+        <bdi dir="auto">{value}</bdi>
       </dd>
     </div>
   );
@@ -147,7 +154,12 @@ function MoneyFacts({ target, now }: { target: ProviderUsageTarget; now: number 
  * summed), then who and where the numbers come from and when they were
  * measured, and the provider's error message when the row failed.
  */
-export function ProviderUsageDetail({ target, now, className }: ProviderUsageDetailProps) {
+export function ProviderUsageDetail({
+  target,
+  now,
+  statusText,
+  className,
+}: ProviderUsageDetailProps) {
   const hasData = showsUsageData(target);
   const stale = target.status === "stale";
   const errorMessage = target.status === "error" || stale ? target.error?.message.trim() : "";
@@ -162,7 +174,7 @@ export function ProviderUsageDetail({ target, now, className }: ProviderUsageDet
         </ul>
       ) : null}
       {hasData ? <MoneyFacts target={target} now={now} /> : null}
-      {errorMessage ? (
+      {errorMessage && errorMessage !== statusText ? (
         <p data-slot="provider-usage-error" className="text-meta text-pretty text-muted-foreground">
           {errorMessage}
         </p>

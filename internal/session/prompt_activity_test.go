@@ -1765,6 +1765,9 @@ func TestSupervisionReleasesIdleRuntime(t *testing.T) {
 		if !isProcessDone(released.handle) {
 			t.Fatal("session stop finished while the released process still ran")
 		}
+		if meta := readMeta(t, target.MetaPath()); meta.StopActor != stopActorHuman {
+			t.Fatalf("operator stop of released runtime recorded actor %q", meta.StopActor)
+		}
 	})
 	for _, tt := range []struct {
 		name  string

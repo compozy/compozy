@@ -4,7 +4,7 @@ import { useState } from "react";
 import { KindIcon, Tooltip, TooltipContent, providerKindIconRegistry } from "@compozy/ui";
 
 import { useDelayedHoverAnchor } from "../../hooks/use-delayed-hover-anchor";
-import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
+import type { SessionRuntimeLabel } from "../../types";
 
 export interface SessionListProviderMarkProps {
   sessionId: string;

@@ -69,7 +69,7 @@ export function MCPIssuePanel({
               type="button"
               size="sm"
               variant="ghost"
-              className="-ml-1.5 text-muted-foreground"
+              className="-ms-1.5 text-muted-foreground"
               onClick={onOpenSettings}
             >
               <Settings2 data-icon="inline-start" />
@@ -79,7 +79,7 @@ export function MCPIssuePanel({
           <Button
             type="button"
             size="sm"
-            className="ml-auto"
+            className="ms-auto"
             disabled={checking}
             onClick={onCheck}
             data-testid="mcp-issue-panel-check"

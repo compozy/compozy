@@ -486,6 +486,13 @@ func writeContentionJSON(t *testing.T, path string, value any) {
 	}
 }
 
+const (
+	workspaceProfileLive     = 20
+	workspaceProfileHistory  = 2000
+	workspaceProfileTotal    = workspaceProfileLive + workspaceProfileHistory
+	workspaceProfilePageSize = 50
+)
+
 // The real-daemon load suite measures workspace lookups with retained history and live hosted streams.
 // The paired CI job runs this workload against both binaries and counts the streams in each goroutine profile.
 func TestWorkspaceDaemonCPUProfile(t *testing.T) {
@@ -521,7 +528,7 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		}
 		seedWorkspaceProfileHistory(t, h, agent)
 		var callers []string
-		for i := range 20 {
+		for i := range workspaceProfileLive {
 			created, err := h.CreateSession(ctx, contract.CreateSessionRequest{
 				AgentName: agent, Name: fmt.Sprintf("Live %02d", i), WorkspacePath: h.WorkspaceRoot,
 			})
@@ -542,8 +549,8 @@ func TestWorkspaceDaemonCPUProfile(t *testing.T) {
 		if err := h.HTTPJSON(ctx, http.MethodGet, "/api/workspaces/"+h.WorkspaceID, nil, &detail); err != nil {
 			t.Fatal(err)
 		}
-		if got := len(detail.Sessions); got != 2020 {
-			t.Fatalf("full workspace detail contains %d sessions, want 2020", got)
+		if got := len(detail.Sessions); got != workspaceProfileTotal {
+			t.Fatalf("full workspace detail contains %d sessions, want %d", got, workspaceProfileTotal)
 		}
 		capture := func(ctx context.Context, kind, name string, args ...string) error {
 			command := append(
@@ -581,7 +588,13 @@ func measureWorkspaceProfileDetail(t *testing.T, h *RuntimeHarness, output strin
 	t.Helper()
 	ctx := t.Context()
 	const name = "empty-profile"
-	if err := h.HTTPJSON(ctx, http.MethodPost, "/api/profiles", contract.CreateProfileRequest{Name: name}, nil); err != nil {
+	if err := h.HTTPJSON(
+		ctx,
+		http.MethodPost,
+		"/api/profiles",
+		contract.CreateProfileRequest{Name: name},
+		nil,
+	); err != nil {
 		t.Fatal(err)
 	}
 	route := "/api/workspaces/" + h.WorkspaceID + "?profile=" + name
@@ -618,7 +631,7 @@ func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers 
 	}()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	latency := make([]float64, 0, 20)
+	latency := make([]float64, 0, len(callers))
 	for _, id := range callers {
 		select {
 		case <-done:
@@ -630,11 +643,27 @@ func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers 
 			env = map[string]string{agentidentity.EnvSessionID: id, agentidentity.EnvAgent: agent}
 		}
 		start := time.Now()
-		data, stderr, err := h.CLI.RunInDirWithEnv(ctx, "", env, "task", "list", "--workspace", h.WorkspaceID, "-o", "json")
-		if err != nil || !json.Valid([]byte(data)) {
-			t.Fatalf("workspace task list failed: %v: %s", err, stderr)
+		data, stderr, err := h.CLI.RunInDirWithEnv(
+			ctx,
+			"",
+			env,
+			"session",
+			"list",
+			"--workspace",
+			h.WorkspaceID,
+			"--all",
+			"--include-archived",
+			"--limit",
+			strconv.Itoa(workspaceProfilePageSize),
+			"-o",
+			"json",
+		)
+		elapsed := time.Since(start)
+		if err != nil {
+			t.Fatalf("workspace session list failed: %v: %s", err, stderr)
 		}
-		latency = append(latency, float64(time.Since(start))/float64(time.Millisecond))
+		requireWorkspaceProfilePage(t, data, h.WorkspaceID)
+		latency = append(latency, float64(elapsed)/float64(time.Millisecond))
 	}
 	select {
 	case <-done:
@@ -646,6 +675,29 @@ func measureWorkspaceCLI(t *testing.T, h *RuntimeHarness, agent string, callers 
 		t.Fatal(profileErr)
 	}
 	return latency
+}
+
+func requireWorkspaceProfilePage(t *testing.T, data, workspaceID string) {
+	t.Helper()
+	var page contract.SessionCatalogResponse
+	if err := json.Unmarshal([]byte(data), &page); err != nil {
+		t.Fatalf("decode workspace session list: %v", err)
+	}
+	if page.Page.Total == nil {
+		t.Fatal("workspace session list omitted the total")
+	}
+	if *page.Page.Total != workspaceProfileTotal || len(page.Sessions) != workspaceProfilePageSize ||
+		!page.Page.HasMore || page.Page.NextCursor == "" {
+		t.Fatalf("expected %d of %d sessions and a continuation, got %d of %d, has_more=%t, cursor=%q",
+			workspaceProfilePageSize, workspaceProfileTotal, len(page.Sessions),
+			*page.Page.Total, page.Page.HasMore, page.Page.NextCursor)
+	}
+	for i := range page.Sessions {
+		row := &page.Sessions[i]
+		if row.WorkspaceID != workspaceID {
+			t.Fatalf("session %q belongs to workspace %q, want %q", row.ID, row.WorkspaceID, workspaceID)
+		}
+	}
 }
 
 func requireWorkspaceProfileCatalog(t *testing.T, h *RuntimeHarness, id, server string) {
@@ -696,7 +748,7 @@ func seedWorkspaceProfileHistory(t *testing.T, h *RuntimeHarness, agent string) 
 		}
 	}()
 	created := time.Now().UTC().Add(-24 * time.Hour)
-	for i := range 2000 {
+	for i := range workspaceProfileHistory {
 		id := fmt.Sprintf("sess-history-%04d", i)
 		var lineage *store.SessionLineage
 		if depth := i % 4; depth != 0 {

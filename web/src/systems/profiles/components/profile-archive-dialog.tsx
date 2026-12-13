@@ -24,11 +24,11 @@ function PausedList({ automations }: { automations: readonly string[] }) {
       {automations.map(automation => (
         <div
           key={automation}
-          className="flex min-h-8 items-center gap-2 border-t border-line-soft px-3 text-small-body text-fg first:border-t-0"
+          className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-1 wrap-anywhere border-t border-line-soft px-3 text-small-body text-fg first:border-t-0"
         >
           <Clock aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           <span>{automation}</span>
-          <span className="ml-auto shrink-0 font-mono text-eyebrow text-subtle">pauses</span>
+          <span className="ms-auto shrink-0 font-mono text-mono-id text-subtle">pauses</span>
         </div>
       ))}
     </div>
@@ -43,7 +43,7 @@ function BlockerList({ blockers }: { blockers: readonly string[] }) {
     >
       {blockers.map(blocker => (
         <div
-          className="flex min-h-8 items-center gap-2 border-t border-line-soft px-3 text-small-body text-fg first:border-t-0"
+          className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-1 wrap-anywhere border-t border-line-soft px-3 text-small-body text-fg first:border-t-0"
           key={blocker}
         >
           <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />

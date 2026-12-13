@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/observe"
@@ -63,7 +64,56 @@ func (h *HostAPIHandler) handleSessionsUsageSummary(ctx context.Context, raw jso
 	if err != nil {
 		return nil, err
 	}
+	if len(params.Windows) > 0 {
+		return h.summarizeUsageWindows(ctx, rows, params.Windows)
+	}
 	return h.summarizeSessionUsage(ctx, rows)
+}
+
+func (h *HostAPIHandler) summarizeUsageWindows(
+	ctx context.Context, rows []store.SessionInfo, windows []extensioncontract.SessionUsageWindow,
+) (extensioncontract.SessionsUsageSummaryResult, error) {
+	result := extensioncontract.SessionsUsageSummaryResult{
+		Sessions: make([]extensioncontract.SessionUsageRow, 0, len(windows)), Complete: true,
+	}
+	if h.observer == nil {
+		return result, unavailableRPCError(errors.New("observer is not configured"))
+	}
+	eligible := make(map[string]string, len(rows))
+	for index := range rows {
+		eligible[rows[index].ID] = rows[index].WorkspaceID
+	}
+	seen := make(map[string]bool, len(windows))
+	for _, window := range windows {
+		from, fromErr := time.Parse(time.RFC3339Nano, window.From)
+		to, toErr := time.Parse(time.RFC3339Nano, window.To)
+		if fromErr != nil || toErr != nil || !from.Before(to) || window.SessionID == "" || seen[window.SessionID] {
+			return result, invalidParamsRPCError(
+				errors.New("each usage window requires a distinct session and ordered timestamps"),
+			)
+		}
+		seen[window.SessionID] = true
+		workspace, allowed := eligible[window.SessionID]
+		if !allowed {
+			result.Complete = false
+			continue
+		}
+		stats, err := h.observer.QueryTokenStats(ctx, store.TokenStatsQuery{
+			SessionID: window.SessionID, ProfileID: hostAPIProfileID(ctx), WorkspaceID: workspace, From: from, To: to,
+		})
+		if err != nil {
+			return result, fmt.Errorf("query usage window for session %q: %w", window.SessionID, err)
+		}
+		if len(stats) == 0 || stats[0].TotalTokens == nil {
+			result.Complete = false
+			continue
+		}
+		stat := stats[0]
+		result.Complete = result.Complete && stat.ReceiptCoverageComplete
+		result.Sessions = append(result.Sessions, extensioncontract.SessionUsageRow{SessionID: window.SessionID,
+			Usage: extensioncontract.SessionUsage{TotalTokens: stat.TotalTokens, TurnCount: stat.TurnCount}})
+	}
+	return result, nil
 }
 
 func (h *HostAPIHandler) summarizeSessionUsage(ctx context.Context, rows []store.SessionInfo) (

@@ -1,6 +1,6 @@
 import { chromium, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
-import { appWindow, openCommandPalette, windowID } from "../fixtures/os-navigation";
+import { appWindow, openCommandPalette, setGlobalScope, windowID } from "../fixtures/os-navigation";
 import {
   cliComputerStatus,
   cliOnboardingComplete,
@@ -377,6 +377,142 @@ test.describe("Account-linked computer", () => {
   });
 });
 
+test.describe("Together session list", () => {
+  // This lab already links two daemons with the same project. Its local checklist stays in place.
+  test.use({ scenario: "session-move", locale: "en-US" });
+
+  test("Load more follows each computer's cursor and keeps tied rows when a later page sorts first", async ({
+    page,
+    lab,
+  }) => {
+    const host = lab.computers[0];
+    const {
+      session_id: checklist,
+      session_title: title,
+      workspace_id: workspace,
+      target_project: project,
+    } = lab;
+    if (!host?.id || !checklist || !title || !workspace || !project) {
+      throw new Error("Together paging requires the linked project and its local checklist.");
+    }
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await setGlobalScope(page, true);
+    const remote = `/c/${host.id}/api`;
+    const projects = await page.request.get(`${remote}/workspaces`);
+    expect(projects.ok()).toBe(true);
+    const { workspaces } = (await projects.json()) as {
+      workspaces: { id: string; root_dir: string }[];
+    };
+    const target = workspaces.find(item => item.root_dir === project);
+    if (!target) throw new Error("The linked computer did not return the shared project.");
+
+    const localPath = "/api/sessions";
+    const remotePath = `${remote}/sessions`;
+    const create = async (path: string, workspaceId: string, name: string) => {
+      const response = await page.request.post(path, {
+        data: { workspace: workspaceId, agent_name: "ssh-fixture-agent", name },
+      });
+      expect(response.ok()).toBe(true);
+      const { session } = (await response.json()) as { session: { id: string } };
+      return session.id;
+    };
+    const localNova = await create(localPath, workspace, "Nova");
+    const remoteNova = await create(remotePath, target.id, "Nova");
+    const zulu = await create(remotePath, target.id, "Zulu");
+    const alvaro = await create(remotePath, target.id, "Álvaro");
+    const eclair = await create(remotePath, target.id, "Éclair");
+
+    await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+    await expect(page.getByTestId("os-global-scope-toggle")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    const sidebar = await sessionSidebar(appWindow(page, "session"));
+    await expect(sidebar.locator(`[data-computer-section="${host.id}"]`)).toBeVisible();
+    const choose = async (option: string) => {
+      await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+      await page.getByTestId(`session-sidebar-${option}`).click();
+      await page.keyboard.press("Escape");
+    };
+    await choose("computers-together");
+    await expect(sidebar.locator('[data-computer-layout="together"]')).toBeVisible();
+    await choose("group-by-none");
+    const flat = sidebar.getByTestId("session-sidebar-together-flat");
+    await expect(flat).toBeVisible();
+
+    // Shrink only the active Name pages. Both daemons still own the sort, cursor and response.
+    const namePage = (url: URL) =>
+      (url.pathname === localPath || url.pathname === remotePath) &&
+      url.searchParams.get("sort") === "name" &&
+      url.searchParams.get("pinned") === "exclude" &&
+      url.searchParams.get("all_workspaces") === "true";
+    await page.route(namePage, route => {
+      if (route.request().method() !== "GET") return route.continue();
+      const url = new URL(route.request().url());
+      url.searchParams.set("limit", "1");
+      return route.continue({ url: url.href });
+    });
+    const readPage = async (path: string, cursor: string | null, id: string) => {
+      const response = await page.waitForResponse(candidate => {
+        const url = new URL(candidate.url());
+        return (
+          candidate.request().method() === "GET" &&
+          namePage(url) &&
+          url.pathname === path &&
+          url.searchParams.get("cursor") === cursor
+        );
+      });
+      expect(response.ok()).toBe(true);
+      const result = (await response.json()) as {
+        sessions: { id: string }[];
+        page: { limit: number; has_more: boolean; next_cursor?: string };
+      };
+      expect(result.page.limit).toBe(1);
+      expect(result.sessions.map(session => session.id)).toEqual([id]);
+      expect(Boolean(result.page.next_cursor)).toBe(result.page.has_more);
+      return result.page.next_cursor ?? null;
+    };
+    const more = flat.getByTestId("session-sidebar-remote-load-more");
+    const advance = async (path: string, computer: string, cursor: string | null, id: string) => {
+      if (!cursor) throw new Error(`Missing cursor for ${computer}`);
+      await expect(more).toHaveAccessibleName(`Load more from ${computer}`);
+      const [next] = await Promise.all([readPage(path, cursor, id), more.click()]);
+      return next;
+    };
+    const [localCursor, remoteCursor] = await Promise.all([
+      readPage(localPath, null, checklist),
+      readPage(remotePath, null, remoteNova),
+      choose("sort-name"),
+    ]);
+    const rows = flat.locator('[data-slot="session-row-target"]');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveAttribute("data-session-id", checklist);
+    expect(await advance(localPath, "This computer", localCursor, localNova)).toBeNull();
+    const afterZulu = await advance(remotePath, host.name, remoteCursor, zulu);
+
+    // Equal titles use update times from separate daemons. Assert both identities without
+    // assuming a clock order. The daemon pages Zulu before Álvaro and Éclair by code point.
+    const expectRows = async (ids: string[], titles: string[]) => {
+      await expect(rows).toHaveCount(ids.length);
+      await expect(rows).toContainText(titles);
+      for (const id of ids) {
+        await expect(flat.locator(`[data-session-id="${id}"]`)).toHaveCount(1);
+      }
+    };
+    const loaded = [checklist, localNova, remoteNova, zulu];
+    const titles = [title, "Nova", "Nova", "Zulu"];
+    await expectRows(loaded, titles);
+    await expect(
+      flat.locator(`[data-computer-id="${host.id}"] [data-session-id="${remoteNova}"]`)
+    ).toBeVisible();
+    const afterAlvaro = await advance(remotePath, host.name, afterZulu, alvaro);
+    await expectRows([alvaro, ...loaded], ["Álvaro", ...titles]);
+    expect(await advance(remotePath, host.name, afterAlvaro, eclair)).toBeNull();
+    await expectRows([alvaro, eclair, ...loaded], ["Álvaro", "Éclair", ...titles]);
+    await expect(more).toHaveCount(0);
+  });
+});
+
 test.describe("Device revocation", () => {
   test.use({ scenario: "revoke-device" });
 
@@ -512,9 +648,10 @@ test.describe("Hosted browser", () => {
       ],
     });
     try {
+      const desktopViewport = { width: 1280, height: 800 };
       const hostedContext = await hostedBrowser.newContext({
         ignoreHTTPSErrors: true,
-        viewport: { width: 1280, height: 800 },
+        viewport: desktopViewport,
       });
       const hostedPage = await hostedContext.newPage();
 
@@ -546,17 +683,73 @@ test.describe("Hosted browser", () => {
       });
       expect(manifest).toEqual({ status: 200, display: "standalone" });
 
-      // Context 1: revoke the browser device in Settings -> Account -> Devices.
-      const accountSettings = await openSettings(page, "account");
-      const browserRow = accountSettings
-        .getByTestId("account-devices")
-        .locator('[data-device-id]:not([data-this-device="true"])')
-        .filter({ hasText: "Browser" })
-        .first();
-      await expect(browserRow).toBeVisible({ timeout: 15_000 });
-      const browserDeviceId = await browserRow.getAttribute("data-device-id");
+      const phone = hostedPage.getByTestId("hosted-phone-app");
+      const phoneRow = phone.getByTestId("phone-sessions-list").getByText(title, { exact: true });
+      const phoneViewport = { width: 390, height: 844 };
+
+      // Reopen the controller's account page for a fresh device list on each side of Retry.
+      const signedInBrowserRow = async () => {
+        const account = await openSettings(page, "account");
+        await expect(
+          account
+            .getByTestId("account-identity")
+            .getByText(`${lab.email} · Signed in with Google`, { exact: true })
+        ).toBeVisible();
+        const row = account
+          .getByTestId("account-devices")
+          .locator('[data-device-id]:not([data-this-device="true"])')
+          .filter({ has: page.getByText("Browser", { exact: true }) });
+        await expect(row).toHaveCount(1, { timeout: 15_000 });
+        await expect(row).toBeVisible({ timeout: 15_000 });
+        return row;
+      };
+      const beforeRetry = await signedInBrowserRow();
+      const browserDeviceId = await beforeRetry.getAttribute("data-device-id");
       if (!browserDeviceId) throw new Error("Browser device row did not expose data-device-id.");
 
+      await test.step("Retry a failed phone module load in the signed-in browser", async () => {
+        const isPhoneModule = (url: URL) =>
+          url.origin === `https://${hostname}` &&
+          /^\/assets\/hosted-phone-app-[^/]+\.js$/.test(url.pathname);
+        await hostedPage.route(isPhoneModule, route => route.abort("failed"), { times: 1 });
+        const [failed] = await Promise.all([
+          hostedPage.waitForEvent("requestfailed", request =>
+            isPhoneModule(new URL(request.url()))
+          ),
+          hostedPage.setViewportSize(phoneViewport),
+        ]);
+        await expect(
+          hostedPage.getByText("This screen didn't load. Reload to try again.", { exact: true })
+        ).toBeVisible();
+        await expect(hostedPage.getByTestId("root-shell")).toHaveCount(0);
+
+        const [moduleResponse] = await Promise.all([
+          hostedPage.waitForResponse(response => response.url() === failed.url()),
+          hostedPage.waitForEvent("domcontentloaded"),
+          hostedPage.getByRole("button", { name: "Retry", exact: true }).click(),
+        ]);
+        expect(moduleResponse.ok()).toBe(true);
+        await expect(phoneRow).toBeVisible();
+      });
+      const browserRow = await signedInBrowserRow();
+      await expect(browserRow).toHaveAttribute("data-device-id", browserDeviceId);
+
+      // Exercise a successful desktop resize in a fresh document with no resolved lazy import.
+      await hostedPage.setViewportSize(desktopViewport);
+      await hostedPage.reload({ waitUntil: "domcontentloaded" });
+      await expect(hostedPage.getByTestId("root-shell")).toBeVisible();
+      await hostedPage.setViewportSize(phoneViewport);
+      await expect(phoneRow).toBeVisible();
+      await expect(hostedPage.getByTestId("root-shell")).toHaveCount(0);
+      await hostedPage.reload({ waitUntil: "domcontentloaded" });
+      await phoneRow.click();
+      await expect(phone.getByTestId("phone-session-view")).toBeVisible();
+      await expect(phone.getByText("echo from testhost", { exact: true })).toBeVisible();
+      await hostedPage.setViewportSize(desktopViewport);
+      await expect(hostedPage.getByTestId("root-shell")).toBeVisible();
+      await expect(phone).toHaveCount(0);
+
+      // Revoke the browser identified before Retry.
       await browserRow.getByRole("button", { name: "Revoke" }).click();
       const revoked = page.waitForResponse(
         response =>
@@ -703,6 +896,76 @@ test.describe("Mandatory sign-in first run", () => {
 test.describe("Signed-in account and sign out", () => {
   test.use({ scenario: "sign-in-sign-out" });
 
+  test("Remote access links a signed-in computer and can be turned off and on", async ({
+    page,
+  }) => {
+    const initial = await page.request.get("/api/remote");
+    expect(initial.ok()).toBe(true);
+    expect((await initial.json()).computer_id).toBeFalsy();
+
+    const settings = await openSettings(page, "computers");
+    const toggle = settings.getByRole("switch", { name: "Remote access", exact: true });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(settings.getByTestId("remote-link-activation")).toHaveCount(0);
+    const linked = await page.request.get("/api/remote");
+    expect(linked.ok()).toBe(true);
+    const computerId = (await linked.json()).computer_id;
+    expect(computerId).toBeTruthy();
+
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    const restored = await page.request.get("/api/remote");
+    expect(restored.ok()).toBe(true);
+    expect(await restored.json()).toMatchObject({ computer_id: computerId, enabled: true });
+  });
+
+  test("Remote access resumes after the release sign-in gate blocks the link", async ({
+    page,
+    context,
+  }) => {
+    await installPurchaseTurnstile(context);
+    const settings = await openSettings(page, "computers");
+    const toggle = settings.getByRole("switch", { name: "Remote access", exact: true });
+    await expect(toggle).toBeEnabled();
+
+    // Change the real daemon's account state before it receives the first link request.
+    await page.route(
+      "**/api/remote/link",
+      async route => {
+        const logout = await context.request.post("/api/account/logout", { data: {} });
+        expect(logout.ok()).toBe(true);
+        await route.continue();
+      },
+      { times: 1 }
+    );
+    const refusal = page.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === "/api/remote/link" && response.status() === 401
+    );
+    await toggle.click();
+    expect(await (await refusal).json()).toMatchObject({ code: "sign_in_required" });
+    await expect(page).toHaveURL(/\/sign-in/);
+
+    const popup = context.waitForEvent("page");
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+    const verification = await popup;
+    await verification.getByRole("button", { name: "Continue with Google" }).click();
+    await expect(verification.getByRole("heading")).toHaveText(
+      "You're signed in. Return to CompozyOS."
+    );
+    await verification.close();
+
+    await expect(page).toHaveURL(/\/settings\/computers/, { timeout: 20_000 });
+    await expect(toggle).toBeChecked();
+    const linked = await page.request.get("/api/remote");
+    expect(linked.ok()).toBe(true);
+    expect(await linked.json()).toMatchObject({ computer_id: expect.any(String), enabled: true });
+  });
+
   test("E2E-001 Settings → Account shows identity and Free tier, and signing out returns to U0", async ({
     page,
   }) => {
@@ -720,6 +983,66 @@ test.describe("Signed-in account and sign out", () => {
     await expect(page).toHaveURL(/\/sign-in/, { timeout: 15_000 });
     await expect(page.getByRole("heading", { name: "Sign in to CompozyOS" })).toBeVisible();
     await expect(page.getByTestId("os-desktop")).toHaveCount(0);
+  });
+});
+
+test.describe("Remote access before sign-in", () => {
+  test.use({ scenario: "remote-link-signed-out" });
+
+  test("Remote access links after browser verification", async ({ page, context }) => {
+    await installPurchaseTurnstile(context);
+    const settings = await openSettings(page, "computers");
+    const toggle = settings.getByRole("switch", { name: "Remote access", exact: true });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+
+    const activation = settings.getByTestId("remote-link-activation");
+    const verify = activation.getByRole("link", { name: "Open verification page" });
+    const expectCancelledCode = async (url: string | null) => {
+      if (!url) throw new Error("The activation link is missing.");
+      await expect
+        .poll(async () => {
+          const response = await context.request.get(url);
+          return (
+            response.status() === 400 &&
+            (await response.text()).includes('data-error-code="access_denied"')
+          );
+        })
+        .toBe(true);
+    };
+
+    await expect(activation.getByRole("code")).not.toBeEmpty();
+    await expect(toggle).not.toBeChecked();
+    const cancelledURL = await verify.getAttribute("href");
+    await activation.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(activation).toHaveCount(0);
+    await expectCancelledCode(cancelledURL);
+    await expect(toggle).not.toBeChecked();
+
+    await toggle.click();
+    await expect(verify).toBeVisible();
+    const dismissedURL = await verify.getAttribute("href");
+    await settings.getByRole("button", { name: "Close window" }).click();
+    await expect(settings).toHaveCount(0);
+    await expectCancelledCode(dismissedURL);
+    await openSettings(page, "computers");
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+
+    const popup = context.waitForEvent("page");
+    await verify.click();
+    const verification = await popup;
+    await verification.getByRole("button", { name: "Continue with Google" }).click();
+    await expect(verification.getByRole("heading")).toHaveText(
+      "You're signed in. Return to CompozyOS."
+    );
+    await verification.close();
+
+    await expect(toggle).toBeChecked({ timeout: 20_000 });
+    await expect(activation).toHaveCount(0);
+    const linked = await page.request.get("/api/remote");
+    expect(linked.ok()).toBe(true);
+    expect(await linked.json()).toMatchObject({ computer_id: expect.any(String), enabled: true });
   });
 });
 

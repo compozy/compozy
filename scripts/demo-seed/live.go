@@ -109,7 +109,7 @@ func nestedTable(root map[string]any, keys ...string) map[string]any {
 // configureMockProviders routes the seeded agents' providers to the mock and returns the undo.
 func (r *liveRun) configureMockProviders() (func() error, error) {
 	fixturePath := filepath.Join(r.options.home, "demo-live-fixture.json")
-	fixture, err := mockFixture()
+	fixture, err := mockFixture(r.options.compozy)
 	if err != nil {
 		return nil, fmt.Errorf("demo seed: build live fixture: %w", err)
 	}
@@ -117,10 +117,12 @@ func (r *liveRun) configureMockProviders() (func() error, error) {
 	if err := os.WriteFile(fixturePath, fixture, 0o600); err != nil {
 		return nil, fmt.Errorf("demo seed: write live fixture: %w", err)
 	}
-	overrides := []liveOverride{}
+	overrides := []liveOverride{
+		{table: []string{"tools", "clarify"}, key: "timeout", injected: "0s"},
+	}
 	for provider, agent := range map[string]string{"claude": mockClaudeAgent, "codex": mockCodexAgent} {
 		overrides = append(overrides, liveOverride{
-			table: []string{"providers", provider}, key: "command",
+			table: []string{"providers", provider}, key: fieldCommand,
 			injected: mockProviderCommand(r.options.mockDriver, fixturePath, agent, provider),
 		})
 	}

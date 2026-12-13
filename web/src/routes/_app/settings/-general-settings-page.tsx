@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { WorkspaceManagement } from "@/systems/workspace";
 import { AGENT_PERMISSION_LEVELS } from "@/systems/agent";
 
@@ -44,6 +44,7 @@ import {
 import { SessionDefaultsGroup } from "./-general-session-defaults";
 import { generalUpdateNeedsAttention } from "./-general-update-attention";
 import { GeneralUpdateSection } from "./-general-update-section";
+import { VoiceDictationSection } from "./-general-voice-section";
 
 const PERMISSION_OPTIONS = AGENT_PERMISSION_LEVELS.map(level => ({
   value: level.value,
@@ -239,7 +240,11 @@ function IdleReleaseSelect({
   disabled,
   onChange,
   value,
-}: {
+  ...association
+}: Pick<
+  ComponentProps<typeof NativeSelect>,
+  "id" | "aria-labelledby" | "aria-describedby" | "aria-invalid"
+> & {
   disabled: boolean;
   onChange: (seconds: number) => void;
   value: string;
@@ -248,6 +253,7 @@ function IdleReleaseSelect({
   const preset = IDLE_RELEASE_PRESETS.find(option => option.seconds === seconds);
   return (
     <NativeSelect
+      {...association}
       aria-label="Pause idle agents after"
       data-testid="settings-page-general-idle-release-input"
       disabled={disabled}
@@ -426,7 +432,8 @@ export function GeneralSettingsPage() {
         />
         <SettingRow
           data-testid="settings-page-general-idle-release"
-          help="An agent idle this long is paused to free memory. The session stays open, and your next message picks up where it left off. Agents that can't resume keep running."
+          description="Your next message resumes the paused agent."
+          help="Pausing frees memory while the session stays open. Agents that can't resume keep running."
           label="Pause idle agents after"
           control={
             <IdleReleaseSelect
@@ -442,6 +449,8 @@ export function GeneralSettingsPage() {
           }
         />
       </SettingsGroup>
+
+      <VoiceDictationSection disabled={page.isSaving} draft={draft} setDraft={setDraft} />
 
       <TimezoneSection draft={draft} setDraft={setDraft} runtime={envelope.runtime} />
 

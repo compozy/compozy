@@ -2,11 +2,15 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within } from "storybook/test";
 
 import { OpenUIFence } from "../component-block/openui-fence";
+import { StreamMarkdown } from "../stream-markdown";
 import {
+  BAR_ALIGNMENT_FENCE,
   INACTIVE_HOST,
   MALFORMED_FENCE,
   PENDING_HOST,
+  POSITIONAL_TABLE_FENCE,
   RELEASE_FENCE,
+  RENDER_FAILURE_HOST,
   SETTLED_HOST,
 } from "./openui-fence-fixtures";
 
@@ -62,4 +66,41 @@ export const ExtensionDisabled: Story = {
 
 export const ParseFailure: Story = {
   args: { code: MALFORMED_FENCE },
+};
+
+export const PositionalTable: Story = {
+  args: { code: POSITIONAL_TABLE_FENCE },
+};
+
+export const BarAlignment: Story = {
+  args: { code: BAR_ALIGNMENT_FENCE },
+  render: args => (
+    <div className="flex w-[640px] max-w-full flex-col gap-4">
+      <section aria-label="Left-to-right table" dir="ltr">
+        <OpenUIFence {...args} />
+      </section>
+      <section aria-label="Right-to-left table" dir="rtl">
+        <OpenUIFence {...args} />
+      </section>
+    </div>
+  ),
+};
+
+export const RenderFailure: Story = {
+  args: { host: RENDER_FAILURE_HOST, code: 'root = Card("Release summary")' },
+  render: ({ host, code }) => (
+    <div className="w-[640px] max-w-full">
+      <StreamMarkdown openUI={host}>
+        {[
+          "The release is ready for review.",
+          "",
+          "```openui",
+          code,
+          "```",
+          "",
+          "The change list is available in the pull request.",
+        ].join("\n")}
+      </StreamMarkdown>
+    </div>
+  ),
 };

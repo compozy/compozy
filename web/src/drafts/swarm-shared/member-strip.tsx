@@ -10,12 +10,11 @@ import "./swarm.css";
 
 import { useReducedMotionConfig } from "motion/react";
 
-import { Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
+import { NumberTicker, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 
 import { AgentAvatar } from "../always-on-agents-shared/agent-avatar";
 import { memberHeaderBucket, type HeaderMemberBucket } from "./fixtures/selectors";
 import { SWARM_MEMBER_STATE_ORDER, swarmMemberSignal, type SwarmMember } from "./model";
-import { NumberTicker } from "./number-ticker";
 
 export interface MemberStripProps {
   members: readonly SwarmMember[];

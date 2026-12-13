@@ -8,10 +8,9 @@ import "../swarm.css";
 
 import type { CSSProperties } from "react";
 
-import { Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
+import { NumberTicker, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
 
 import { AgentAvatar } from "../../always-on-agents-shared/agent-avatar";
-import { NumberTicker } from "../number-ticker";
 import { useHorizontalScrollEdges } from "./hooks/use-horizontal-scroll-edges";
 
 export interface ProgressToolbarProps {

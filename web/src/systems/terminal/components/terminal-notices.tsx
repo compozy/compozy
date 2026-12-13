@@ -118,7 +118,7 @@ export function TerminalStreamNotice({
 export function TerminalGapSeam({ gap }: { gap: TerminalGapNotice }) {
   return (
     <div
-      className="my-1.5 flex items-center gap-2 font-mono text-micro whitespace-nowrap text-warning"
+      className="my-1.5 flex items-center gap-2 font-mono text-micro wrap-anywhere text-warning"
       data-testid="terminal-gap-seam"
       role="status"
     >

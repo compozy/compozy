@@ -21,6 +21,7 @@ import (
 	"github.com/compozy/compozy/internal/soul"
 	terminalpkg "github.com/compozy/compozy/internal/terminal"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/voice/localmodel"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
@@ -70,6 +71,7 @@ type daemonRuntimeState struct {
 	mcpStdioPool      *mcppkg.StdioSessionPool
 	providerUsage     *providerUsageRuntime
 	marketplace       *marketplaceRuntime
+	voiceModels       *localmodel.Store
 	skillsCancel      context.CancelFunc
 	skillsDone        chan struct{}
 	loopsCancel       context.CancelFunc

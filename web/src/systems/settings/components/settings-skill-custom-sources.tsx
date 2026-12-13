@@ -1,5 +1,5 @@
 import { FolderPlus } from "@compozy/ui/icons";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { Button, Input, MonoId } from "@compozy/ui";
 
@@ -19,8 +19,6 @@ interface SettingsSkillCustomSourcesProps {
 }
 
 const TEST_ID = "settings-page-skills-custom-sources";
-const INPUT_ID = `${TEST_ID}-path`;
-const ERROR_ID = `${TEST_ID}-error-message`;
 
 /**
  * Folders the operator registered by hand. Measured entries render as ordinary
@@ -36,6 +34,8 @@ export function SettingsSkillCustomSources({
   onRemove,
   validate,
 }: SettingsSkillCustomSourcesProps) {
+  const inputId = useId();
+  const errorId = `${inputId}-error`;
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<SkillSourceEntryError | null>(null);
   const measuredPaths = new Set(sources.map(source => source.path ?? ""));
@@ -73,16 +73,16 @@ export function SettingsSkillCustomSources({
         />
       ))}
       <div className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5">
-        <label className="mr-auto text-body text-fg" htmlFor={INPUT_ID}>
+        <label className="me-auto text-body text-fg" htmlFor={inputId}>
           Add your own folder
         </label>
         <Input
-          aria-describedby={error !== null ? ERROR_ID : undefined}
+          aria-describedby={error !== null ? errorId : undefined}
           aria-invalid={error !== null}
-          className="h-control-compact w-64 font-mono text-form-input"
+          className="h-control-compact w-64 max-w-full font-mono text-form-input"
           data-testid={`${TEST_ID}-input`}
           disabled={disabled}
-          id={INPUT_ID}
+          id={inputId}
           name="skill-source-path"
           onChange={event => {
             setDraft(event.target.value);
@@ -112,7 +112,7 @@ export function SettingsSkillCustomSources({
         <p
           className="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 text-form-hint text-destructive"
           data-testid={`${TEST_ID}-error`}
-          id={ERROR_ID}
+          id={errorId}
         >
           {error.message}
           <MonoId className="text-faint" preserveCase value={error.code} />
@@ -137,12 +137,14 @@ function PendingCustomRow({
 }) {
   return (
     <div
-      className="flex min-h-11 min-w-0 items-center gap-2 border-b border-line px-3 last:border-b-0"
+      className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-1.5 last:border-b-0"
       data-testid={`${TEST_ID}-pending-${entry}`}
     >
       <FolderPlus aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-      <span className="truncate font-mono text-eyebrow text-muted-foreground">{entry}</span>
-      <span aria-hidden="true" className="flex-1" />
+      <span className="min-w-0 grow basis-36 font-mono text-mono-id wrap-anywhere text-muted-foreground">
+        {entry}
+      </span>
+
       <span className="shrink-0 text-form-hint text-subtle">not scanned yet</span>
       <Button
         aria-label={`Remove ${entry}`}

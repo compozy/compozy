@@ -39,6 +39,9 @@ func (h *HostAPIHandler) handleWorktreesGet(ctx context.Context, raw json.RawMes
 	if err != nil {
 		return nil, err
 	}
+	if item.State == worktree.StateRemoved {
+		return nil, worktreeRPCError(worktree.ErrNotFound)
+	}
 	ahead, changed, remote, err := h.managedWorktrees.ExtensionFacts(ctx, item)
 	if err != nil {
 		return nil, worktreeRPCError(err)

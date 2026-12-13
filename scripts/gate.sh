@@ -88,7 +88,7 @@ is_ci_full_trigger() {
     go.mod | go.sum | bun.lock* | Makefile | turbo.json | mise.toml | .tool-versions | DESIGN.md | config.toml | .goreleaser.yml) return 0 ;;
     package.json | */package.json | patches/*.patch) return 0 ;;
     magefiles/* | scripts/*) return 0 ;;
-    tsconfig*.json | vitest.config.* | knip.json | electron-builder.yml | .bun-version | .golangci* | .oxlintrc* | .oxfmt* | oxfmt*) return 0 ;;
+    tsconfig*.json | vitest.config.* | knip.json | electron-builder.yml | .bun-version | vxc.yml | .oxlintrc* | .oxfmt* | oxfmt*) return 0 ;;
     *.sql | */atlas.sum | atlas* | sqlc*) return 0 ;;
     *openapi*) return 0 ;;
     internal/config/* | packages/ui/src/tokens.css) return 0 ;;
@@ -114,7 +114,7 @@ classify() {
 	if is_ci_full_trigger "$path"; then
 		CI_FULL_REASONS="${CI_FULL_REASONS}${path}"$'\n'
 		case "$path" in
-			go.mod | go.sum | config.toml | .golangci* | .goreleaser.yml) GO_SCOPES="${GO_SCOPES}./..."$'\n' ;;
+			go.mod | go.sum | config.toml | vxc.yml | .goreleaser.yml) GO_SCOPES="${GO_SCOPES}./..."$'\n' ;;
 			bun.lock* | turbo.json | tsconfig*.json | vitest.config.* | knip.json | electron-builder.yml | .bun-version | .oxlintrc* | .oxfmt* | oxfmt* | package.json | */package.json | patches/*.patch)
 				JS_ALL=1
 				;;

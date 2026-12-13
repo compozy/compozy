@@ -7,11 +7,10 @@
 import { AlertCircle, ImageIcon, RotateCcw } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Button, Eyebrow, Skeleton, toast } from "@compozy/ui";
+import { Button, Eyebrow, NumberTicker, Skeleton, toast } from "@compozy/ui";
 
 import { PanelMediaViewer } from "@/systems/session-panels";
 
-import { NumberTicker } from "../number-ticker";
 import { CatalogClockTime } from "./catalog-time";
 import type { CatalogMediaItem, CatalogMediaSeries } from "./catalog-types";
 

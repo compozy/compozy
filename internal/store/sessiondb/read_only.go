@@ -260,42 +260,44 @@ func closeReadOnlySessionDBAfterOpenError(db *sql.DB, openErr error) error {
 func (s *ReadOnlySessionDB) Query(
 	ctx context.Context,
 	query store.EventQuery,
-) (events []store.SessionEvent, err error) {
+) ([]store.SessionEvent, error) {
 	if s == nil || s.db == nil {
 		return nil, errors.New("store: read-only session database is required")
 	}
 	if ctx == nil {
 		return nil, errors.New("store: query read-only session database context is required")
 	}
-	sqlQuery, args, err := buildEventQuerySQL(sessionEventProjection(query), query)
+	plan, err := buildEventQuerySQL(sessionEventProjection(query), query)
 	if err != nil {
 		return nil, err
 	}
 
 	// dynamic-sql: buildEventQuerySQL composes the selected projection, optional filters, cursors, and limiting.
-	rows, err := s.db.QueryContext(ctx, sqlQuery, args...)
+	rows, err := s.db.QueryContext(ctx, plan.statement, plan.args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: query read-only session events: %w", err)
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			joinSessionCleanupError(&err, fmt.Errorf("store: close read-only session event rows: %w", closeErr))
-		}
-	}()
+	return scanSessionEvents(ctx, rows, plan.reverse, s.owner.SessionID, "read-only session event")
+}
 
-	events = make([]store.SessionEvent, 0)
-	for rows.Next() {
-		event, scanErr := s.scanSessionEvent(rows)
-		if scanErr != nil {
-			return nil, scanErr
-		}
-		events = append(events, event)
+// EventWindowSequences finds the sequence bounds for events in [since, until).
+// Both bounds are zero when the time window has no matching events.
+func (s *ReadOnlySessionDB) EventWindowSequences(
+	ctx context.Context, kind string, since, until time.Time,
+) (first, last int64, err error) {
+	if s == nil || s.db == nil {
+		return 0, 0, errors.New("store: read-only session database is required")
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate read-only session events: %w", err)
+	if ctx == nil {
+		return 0, 0, errors.New("store: query event window context is required")
 	}
-
-	return events, nil
+	bounds, err := sqlcgen.New(s.db).EventWindowSequences(ctx, sqlcgen.EventWindowSequencesParams{
+		EventType: kind, Since: store.FormatTimestamp(since), Until: store.FormatTimestamp(until),
+	})
+	if err != nil {
+		return 0, 0, fmt.Errorf("store: locate read-only event window sequences: %w", err)
+	}
+	return bounds.FirstSequence, bounds.LastSequence, nil
 }
 
 // MaxEventSequence returns the current highest per-session event sequence.
@@ -329,7 +331,7 @@ func (s *ReadOnlySessionDB) QueryEventMetadata(
 
 // History returns ordered session events grouped by turn id.
 func (s *ReadOnlySessionDB) History(ctx context.Context, query store.EventQuery) ([]store.TurnHistory, error) {
-	return queryTurnHistory(ctx, query, s.Query)
+	return queryTurnHistory(ctx, query, s.Query, s.olderHistoryTurns)
 }
 
 // Close closes the read-only database handle without checkpointing.
@@ -345,31 +347,4 @@ func (s *ReadOnlySessionDB) Close(ctx context.Context) error {
 	}
 	s.db = nil
 	return nil
-}
-
-func (s *ReadOnlySessionDB) scanSessionEvent(scanner rowScanner) (store.SessionEvent, error) {
-	var (
-		event     store.SessionEvent
-		timestamp string
-	)
-	if err := scanner.Scan(
-		&event.ID,
-		&event.Sequence,
-		&event.TurnID,
-		&event.Type,
-		&event.AgentName,
-		&event.Content,
-		&event.Archived,
-		&timestamp,
-	); err != nil {
-		return store.SessionEvent{}, fmt.Errorf("store: scan read-only session event: %w", err)
-	}
-
-	parsed, err := store.ParseTimestamp(timestamp)
-	if err != nil {
-		return store.SessionEvent{}, err
-	}
-	event.Timestamp = parsed
-	event.SessionID = s.owner.SessionID
-	return event, nil
 }

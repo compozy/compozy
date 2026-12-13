@@ -78,8 +78,9 @@ function HelpTip({
             className={cn(
               // 24px target (WCAG 2.2 SC 2.5.8) around a 14px glyph; the
               // negative block margin keeps it from inflating the label line.
-              "inline-flex size-6 -my-1 shrink-0 items-center justify-center rounded-full text-faint",
-              "transition-colors duration-base ease-out hover:text-muted-foreground",
+              "inline-flex size-6 -my-1 shrink-0 items-center justify-center rounded-full text-subtle",
+              "transition-colors duration-fast ease-out hover:bg-rail-hover hover:text-fg motion-reduce:transition-none",
+              "focus-visible:text-fg data-popup-open:bg-rail-selected data-popup-open:text-fg",
               "focus-visible:outline-none focus-visible:shadow-focus-ring",
               DIALOG_TOUCH_TARGET_SQUARE_CLASS,
               className
@@ -100,7 +101,10 @@ function HelpTip({
       >
         <CircleHelp aria-hidden="true" className="size-3.5" />
       </TooltipTrigger>
-      <TooltipContent className="max-w-72 items-start leading-normal" side={side}>
+      <TooltipContent
+        className="pointer-events-auto max-w-[min(--spacing(72),var(--available-width))] items-start px-3 py-2 text-form-label leading-normal font-normal text-pretty"
+        side={side}
+      >
         {children}
       </TooltipContent>
     </Tooltip>

@@ -14,6 +14,8 @@ import type { SessionListFilters, SessionPayload } from "../types";
 export function buildComputerPopulationFilters(options: {
   shelf: SessionListShelf;
   showAutomation: boolean;
+  /** The Filter's value facets as query parameters (`sessionListFacetParams`). */
+  filterParams?: SessionListFilters;
   search?: string;
   worktreeId?: string;
   excludePinned?: boolean;
@@ -25,6 +27,7 @@ export function buildComputerPopulationFilters(options: {
     ...sessionListShelfFilters(options.shelf, options.showAutomation),
     ...(options.excludePinned && options.shelf === "active" ? { pinned: "exclude" as const } : {}),
     ...(options.worktreeId ? { worktree: options.worktreeId } : {}),
+    ...options.filterParams,
   };
 }
 

@@ -25,7 +25,9 @@ export function ShortcutBindingKeys({
     return <span className={cn("font-mono text-micro text-faint", className)}>—</span>;
   }
   return (
-    <span className={cn("inline-flex flex-wrap items-center justify-end gap-1.5", className)}>
+    <span
+      className={cn("inline-flex max-w-full flex-wrap items-center justify-end gap-1.5", className)}
+    >
       {overridden ? (
         // An override keeps the keys' own ink; one quiet dot marks it.
         <span
@@ -35,7 +37,7 @@ export function ShortcutBindingKeys({
           role="img"
         />
       ) : null}
-      <KbdGroup>
+      <KbdGroup className="min-w-0 flex-wrap justify-end">
         {bindings.map((binding, index) => (
           <Fragment key={binding}>
             {index > 0 ? (
@@ -44,7 +46,10 @@ export function ShortcutBindingKeys({
                 /
               </span>
             ) : null}
-            <Kbd className={cn(compact && "px-1")} data-alternate={index > 0 ? "true" : undefined}>
+            <Kbd
+              className={cn("max-w-full wrap-anywhere", compact && "px-1")}
+              data-alternate={index > 0 ? "true" : undefined}
+            >
               {shortcutLabel(binding, primaryModifier)}
             </Kbd>
           </Fragment>

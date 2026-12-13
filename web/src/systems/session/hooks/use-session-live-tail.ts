@@ -4,14 +4,13 @@ import { useSelector, useStore } from "@xstate/store-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { flattenTranscriptMessages } from "../lib/session-transcript-query";
 import type { SessionTranscriptThreadStatus } from "../lib/session-transcript-thread-context-value";
 import {
   isLiveSessionState,
   sessionDetailOptions,
   sessionTranscriptOptions,
 } from "../lib/query-options";
-import { toReadonlyThreadMessages } from "../lib/session-thread-repository";
+import { threadMessagesForTranscript } from "../lib/session-thread-repository";
 import {
   rescheduleSessionStreamBackedReads,
   retainSessionStreamLiveness,
@@ -112,7 +111,6 @@ export function useSessionLiveTail({
       rescheduleSessionStreamBackedReads(queryClient, workspaceId, sessionId, computerId);
     };
   }, [computerId, queryClient, sessionId, streamLive, workspaceId]);
-  const transcriptMessages = flattenTranscriptMessages(transcriptQuery.data);
   const transcriptStatus: SessionTranscriptThreadStatus = transcriptQuery.isPending
     ? "pending"
     : transcriptQuery.isError
@@ -120,7 +118,7 @@ export function useSessionLiveTail({
       : "success";
 
   return {
-    messages: toReadonlyThreadMessages(transcriptMessages),
+    messages: threadMessagesForTranscript(transcriptQuery.data),
     status: transcriptStatus,
     isPending: transcriptQuery.isPending,
     isError: transcriptQuery.isError,

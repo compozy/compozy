@@ -162,7 +162,7 @@ CREATE TABLE loop_node_waits (
 	generation         INTEGER NOT NULL CHECK (generation >= 1),
 	node_id            TEXT NOT NULL,
 	item_index         INTEGER NOT NULL DEFAULT 0,
-	kind               TEXT NOT NULL CHECK (kind IN ('timer','event','approval_escalation','request')),
+	kind               TEXT NOT NULL CHECK (kind IN ('timer','event','approval_escalation','request','monitor')),
 	resume_at          TIMESTAMP,
 	next_escalation_at TIMESTAMP,
 	escalation_cursor  INTEGER NOT NULL DEFAULT 0,
@@ -175,6 +175,7 @@ CREATE TABLE loop_node_waits (
 	admission_failures INTEGER NOT NULL DEFAULT 0,
 	expect_json        TEXT CHECK (expect_json IS NULL OR json_valid(expect_json)),
 	ahead_payload_json TEXT CHECK (ahead_payload_json IS NULL OR json_valid(ahead_payload_json)),
+	monitor_spec_json  TEXT CHECK (monitor_spec_json IS NULL OR json_valid(monitor_spec_json)),
 	issued_epoch       INTEGER NOT NULL DEFAULT 0,
 	created_at         TIMESTAMP NOT NULL,
 	PRIMARY KEY (loop_run_id, generation, node_id, item_index)

@@ -61,6 +61,8 @@ func panelHeader(r statusResult, count int, history []contracts.PanelFilter) con
 
 func panelSwarmState(r statusResult) *contracts.PanelState {
 	switch {
+	case r.ReadOnly:
+		return &contracts.PanelState{Word: "Read-only", Tone: panelToneAttention}
 	case r.State == stateFinished:
 		return &contracts.PanelState{Word: panelLabelFinished, Tone: "success"}
 	case r.State == statePaused:
@@ -68,14 +70,18 @@ func panelSwarmState(r statusResult) *contracts.PanelState {
 		switch r.PauseCause {
 		case spendLimitCause:
 			word = "Paused · Spend limit reached"
-		case "operator_stopped":
+		case pauseOperatorStopped:
 			word = "Paused · Lead stopped"
+		case leadArchivedCause:
+			word = "Paused · Lead archived"
+		case leadUnavailableCause:
+			word = "Paused · Lead unavailable"
 		case "finish":
 			word = "Finishing"
 		}
 		return &contracts.PanelState{Word: word, Tone: "idle"}
 	case r.Stalled:
-		return &contracts.PanelState{Word: "Stalled", Tone: "attention"}
+		return &contracts.PanelState{Word: "Stalled", Tone: panelToneAttention}
 	default:
 		return &contracts.PanelState{Word: "Working", Tone: panelToneNeutral}
 	}
@@ -88,6 +94,9 @@ func panelUsage(r statusResult) contracts.PanelBlock {
 	}
 	if r.Usage.costCurrency != "" {
 		label += fmt.Sprintf(" · %s %.2f", r.Usage.costCurrency, r.Usage.cost)
+		if r.Usage.costEstimate {
+			label += " estimated"
+		}
 	}
 	if !r.Usage.Complete {
 		label += " · Partial"
@@ -131,7 +140,17 @@ func wakeDeliveryLabel(count int) string {
 }
 
 func withPanelControls(header *contracts.PanelBlock, r statusResult) {
+	if r.ReadOnly {
+		header.Subtitle = readOnlySwarmNotice
+		if r.SwarmID != "" && r.State != stateFinished {
+			header.Menu = []contracts.PanelAction{stopPanelAction(r)}
+		}
+		return
+	}
 	if r.finalSummary != "" {
+		stop := stopPanelAction(r)
+		stop.Label = "Stop sessions"
+		header.Menu = []contracts.PanelAction{stop}
 		return
 	}
 	toggle := "pause"

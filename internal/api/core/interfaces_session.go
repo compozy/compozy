@@ -52,6 +52,7 @@ type SessionManager interface {
 		ctx context.Context,
 		id string,
 		caller session.PromptCaller,
+		expectedQueuedIDs ...string,
 	) (session.ClearPendingInputsResult, error)
 	ReplacePendingInput(
 		ctx context.Context,

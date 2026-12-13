@@ -3,48 +3,60 @@ package sessionpanel
 import extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
 
 func walkPanel(tree *extensionprotocol.Panel, visit func(*extensionprotocol.PanelBlock) bool) {
-	if tree.Header != nil && !walkBlock(tree.Header, visit) {
+	panelWalker{visit: visit}.walk(tree)
+}
+
+type panelWalker struct {
+	visit                      func(*extensionprotocol.PanelBlock) bool
+	skipVisualizationFallbacks bool
+}
+
+func (w panelWalker) walk(tree *extensionprotocol.Panel) {
+	if tree.Header != nil && !w.block(tree.Header) {
 		return
 	}
-	if walkTabs(tree.Tabs, visit) {
-		walkBlocks(tree.Blocks, visit)
+	if w.tabs(tree.Tabs) {
+		w.blocks(tree.Blocks)
 	}
 }
 
-func walkTabs(tabs []extensionprotocol.PanelTab, visit func(*extensionprotocol.PanelBlock) bool) bool {
+func (w panelWalker) tabs(tabs []extensionprotocol.PanelTab) bool {
 	for _, tab := range tabs {
-		if !walkBlocks(tab.Blocks, visit) {
+		if !w.blocks(tab.Blocks) {
 			return false
 		}
 	}
 	return true
 }
 
-func walkBlocks(blocks []extensionprotocol.PanelBlock, visit func(*extensionprotocol.PanelBlock) bool) bool {
+func (w panelWalker) blocks(blocks []extensionprotocol.PanelBlock) bool {
 	for i := range blocks {
-		if !walkBlock(&blocks[i], visit) {
+		if !w.block(&blocks[i]) {
 			return false
 		}
 	}
 	return true
 }
 
-func walkBlock(block *extensionprotocol.PanelBlock, visit func(*extensionprotocol.PanelBlock) bool) bool {
-	if !visit(block) || !walkTabs(block.Tabs, visit) || !walkBlocks(block.Blocks, visit) ||
-		!walkBlocks(block.Primary, visit) || !walkBlocks(block.Secondary, visit) {
+func (w panelWalker) block(block *extensionprotocol.PanelBlock) bool {
+	if !w.visit(block) || !w.tabs(block.Tabs) || !w.blocks(block.Blocks) ||
+		!w.blocks(block.Primary) || !w.blocks(block.Secondary) {
 		return false
 	}
 	for _, group := range block.Groups {
-		if !walkRowDetails(group.Rows, visit) {
+		if !w.rowDetails(group.Rows) {
 			return false
 		}
 	}
-	return block.Fallback == nil || walkBlock(block.Fallback, visit)
+	if _, rich := panelVisualizations[block.Type]; w.skipVisualizationFallbacks && rich {
+		return true
+	}
+	return block.Fallback == nil || w.block(block.Fallback)
 }
 
-func walkRowDetails(rows []extensionprotocol.PanelRow, visit func(*extensionprotocol.PanelBlock) bool) bool {
+func (w panelWalker) rowDetails(rows []extensionprotocol.PanelRow) bool {
 	for _, row := range rows {
-		if !walkBlocks(row.Detail, visit) || !walkRowDetails(row.Children, visit) {
+		if !w.blocks(row.Detail) || !w.rowDetails(row.Children) {
 			return false
 		}
 	}

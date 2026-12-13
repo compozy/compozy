@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
@@ -280,7 +281,7 @@ func (m *Manager) recordPromptInputWithAuthoredText(
 	if err != nil {
 		return false, err
 	}
-	persistedEventID, err := promptInputEventID(eventID)
+	persistedEventID, err := promptEventID(eventID)
 	if err != nil {
 		return false, err
 	}
@@ -331,9 +332,76 @@ func recordPersistedSessionEvent(
 	if persistedRecorder, ok := recorder.(persistedSessionEventRecorder); ok {
 		return persistedRecorder.RecordPersisted(ctx, event)
 	}
+	if needsNativeEventSequence(event) {
+		return recordNativeEventWithSequence(ctx, recorder, event)
+	}
 	if err := recorder.Record(ctx, event); err != nil {
 		return store.SessionEvent{}, err
 	}
+	return event, nil
+}
+
+// Native calls, results, task observations and nested progress share the
+// resume fence. Only the Record fallback needs to inspect their identity.
+func needsNativeEventSequence(event store.SessionEvent) bool {
+	switch event.Type {
+	case acp.EventTypeNativeTask:
+		return true
+	case acp.EventTypeToolCall, acp.EventTypeToolResult, acp.EventTypeThought:
+		decoded, err := transcript.UnmarshalAgentEvent(event.Content)
+		if err != nil {
+			return false
+		}
+		if event.Type != acp.EventTypeToolResult && decoded.ParentToolCallID() != "" {
+			return true
+		}
+		name := decoded.ProviderToolName()
+		return event.Type != acp.EventTypeThought && decoded.ToolCallID != "" &&
+			(name == nativeSubagentAgentTool || name == nativeSubagentTaskTool)
+	default:
+		return false
+	}
+}
+
+// Assign the ID before Record so a concurrent append cannot move the fence.
+func recordNativeEventWithSequence(
+	ctx context.Context,
+	recorder EventRecorder,
+	event store.SessionEvent,
+) (store.SessionEvent, error) {
+	id, err := promptEventID(event.ID)
+	if err != nil {
+		return store.SessionEvent{}, err
+	}
+	event.ID = id
+	if err := recorder.Record(ctx, event); err != nil {
+		return store.SessionEvent{}, err
+	}
+	committed, err := readCommittedNativeEvent(ctx, recorder, event)
+	if err != nil {
+		// Record already committed. Dispatch without a fence and let replay recover the sequence.
+		slog.WarnContext(ctx, "session.native_event_metadata_unavailable", "event_id", id, "error", err)
+		event.Sequence = 0
+		return event, nil
+	}
+	return committed, nil
+}
+
+func readCommittedNativeEvent(
+	ctx context.Context, recorder EventRecorder, event store.SessionEvent,
+) (store.SessionEvent, error) {
+	id := event.ID
+	rows, err := recorder.QueryEventMetadata(ctx, store.EventQuery{ID: id, Limit: 1})
+	if err != nil {
+		return store.SessionEvent{}, fmt.Errorf("session: read committed native event sequence: %w", err)
+	}
+	if len(rows) != 1 || rows[0].ID != id || rows[0].Sequence <= 0 ||
+		rows[0].TurnID != event.TurnID || rows[0].Type != event.Type {
+		return store.SessionEvent{}, errors.New("session: missing or invalid committed native event metadata")
+	}
+	event.Sequence = rows[0].Sequence
+	event.Timestamp = rows[0].Timestamp
+	event.SessionID = rows[0].SessionID
 	return event, nil
 }
 

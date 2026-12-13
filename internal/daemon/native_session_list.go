@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/compozy/compozy/internal/workspaceaccess"
@@ -15,24 +16,32 @@ import (
 )
 
 type sessionListInput struct {
-	BoardColumn   []string `json:"board_column,omitempty"`
-	Children      string   `json:"children,omitempty"`
-	Workspace     string   `json:"workspace,omitempty"`
-	Worktree      string   `json:"worktree,omitempty"`
-	State         string   `json:"state,omitempty"`
-	Type          string   `json:"type,omitempty"`
-	Agent         string   `json:"agent,omitempty"`
-	Parent        string   `json:"parent,omitempty"`
-	Root          string   `json:"root,omitempty"`
-	Query         string   `json:"q,omitempty"`
-	Resumable     bool     `json:"resumable,omitzero"`
-	Archive       string   `json:"archive,omitempty"`
-	Later         string   `json:"later,omitempty"`
-	Pinned        string   `json:"pinned,omitempty"`
-	IncludeHealth bool     `json:"include_health,omitzero"`
-	Sort          string   `json:"sort,omitempty"`
-	Cursor        string   `json:"cursor,omitempty"`
-	Limit         int      `json:"limit,omitzero"`
+	BoardColumn      []string                `json:"board_column,omitempty"`
+	Children         string                  `json:"children,omitempty"`
+	Workspace        string                  `json:"workspace,omitempty"`
+	Worktree         string                  `json:"worktree,omitempty"`
+	State            string                  `json:"state,omitempty"`
+	Type             string                  `json:"type,omitempty"`
+	Agent            *string                 `json:"agent,omitempty"`
+	Kinds            []string                `json:"kind,omitempty"`
+	KindMatch        store.SessionFacetMatch `json:"kind_match,omitempty"`
+	Agents           []string                `json:"agents,omitempty"`
+	AgentsMatch      store.SessionFacetMatch `json:"agents_match,omitempty"`
+	Models           []string                `json:"model,omitempty"`
+	ModelMatch       store.SessionFacetMatch `json:"model_match,omitempty"`
+	IncludeAncestors bool                    `json:"include_ancestors,omitzero"`
+	AncestorScope    session.AncestorScope   `json:"ancestor_scope,omitempty"`
+	Parent           string                  `json:"parent,omitempty"`
+	Root             string                  `json:"root,omitempty"`
+	Query            string                  `json:"q,omitempty"`
+	Resumable        bool                    `json:"resumable,omitzero"`
+	Archive          string                  `json:"archive,omitempty"`
+	Later            string                  `json:"later,omitempty"`
+	Pinned           string                  `json:"pinned,omitempty"`
+	IncludeHealth    bool                    `json:"include_health,omitzero"`
+	Sort             string                  `json:"sort,omitempty"`
+	Cursor           string                  `json:"cursor,omitempty"`
+	Limit            int                     `json:"limit,omitzero"`
 }
 
 // sessionList returns the authorized session page with current profile labels and placements.
@@ -45,19 +54,12 @@ func (n *daemonNativeTools) sessionList(
 	if err := decodeNativeInput(req, &input); err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	workspaceRef := nativeCallerWorkspaceInput(input.Workspace, scope)
-	if workspaceRef == "" && scope.Operator {
-		workspaceRef = workspaceaccess.UserSelector
+	if input.Agent != nil && input.Agents != nil {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, errors.New("agent and agents cannot be combined"))
 	}
-	workspaceID := ""
-	if workspaceRef == workspaceaccess.UserSelector {
-		workspaceID = workspaceaccess.UserSelector
-	} else if workspaceRef != "" {
-		resolvedWorkspaceID, err := n.workspaceID(ctx, workspaceRef)
-		if err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-		workspaceID = resolvedWorkspaceID
+	workspaceID, err := n.sessionListWorkspaceID(ctx, input.Workspace, scope)
+	if err != nil {
+		return toolspkg.ToolResult{}, err
 	}
 	pager, ok := n.deps.Sessions.(core.SessionPageManager)
 	if !ok {
@@ -75,26 +77,39 @@ func (n *daemonNativeTools) sessionList(
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
 	}
-	page, err := pager.ListPage(ctx, session.ListQuery{
-		Columns:         columns,
-		HideChildren:    hideChildren,
-		ReadScope:       readScope,
-		WorkspaceID:     workspaceID,
-		WorktreeID:      strings.TrimSpace(input.Worktree),
-		State:           strings.TrimSpace(input.State),
-		SessionType:     session.Type(strings.TrimSpace(input.Type)),
-		AgentName:       strings.TrimSpace(input.Agent),
-		ParentSessionID: strings.TrimSpace(input.Parent),
-		RootSessionID:   strings.TrimSpace(input.Root),
-		Search:          strings.TrimSpace(input.Query),
-		Resumable:       input.Resumable,
-		Archive:         store.SessionArchiveFilter(strings.TrimSpace(input.Archive)),
-		Later:           store.SessionLaterFilter(strings.TrimSpace(input.Later)),
-		Pinned:          store.SessionPinnedFilter(strings.TrimSpace(input.Pinned)),
-		Sort:            strings.TrimSpace(input.Sort),
-		Cursor:          strings.TrimSpace(input.Cursor),
-		Limit:           input.Limit,
-	})
+	query := session.ListQuery{
+		Facets: &store.SessionListFacets{
+			Kinds: input.Kinds, KindMatch: input.KindMatch,
+			Agents: input.Agents, AgentsMatch: input.AgentsMatch,
+			Models: input.Models, ModelMatch: input.ModelMatch,
+		},
+		IncludeAncestors: input.IncludeAncestors,
+		AncestorScope:    input.AncestorScope,
+		Columns:          columns,
+		HideChildren:     hideChildren,
+		ReadScope:        readScope,
+		WorkspaceID:      workspaceID,
+		WorktreeID:       strings.TrimSpace(input.Worktree),
+		State:            strings.TrimSpace(input.State),
+		SessionType:      session.Type(strings.TrimSpace(input.Type)),
+		ParentSessionID:  strings.TrimSpace(input.Parent),
+		RootSessionID:    strings.TrimSpace(input.Root),
+		Search:           strings.TrimSpace(input.Query),
+		Resumable:        input.Resumable,
+		Archive:          store.SessionArchiveFilter(strings.TrimSpace(input.Archive)),
+		Later:            store.SessionLaterFilter(strings.TrimSpace(input.Later)),
+		Pinned:           store.SessionPinnedFilter(strings.TrimSpace(input.Pinned)),
+		Sort:             strings.TrimSpace(input.Sort),
+		Cursor:           strings.TrimSpace(input.Cursor),
+		Limit:            input.Limit,
+	}
+	if input.Agent != nil {
+		query.AgentName = strings.TrimSpace(*input.Agent)
+	}
+	if err := query.NormalizeFacets(); err != nil {
+		return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
+	}
+	page, err := pager.ListPage(ctx, query)
 	if err != nil {
 		if errors.Is(err, session.ErrListQueryInvalid) || errors.Is(err, session.ErrListCursorInvalid) {
 			return toolspkg.ToolResult{}, nativeInputError(req.ToolID, err)
@@ -104,37 +119,42 @@ func (n *daemonNativeTools) sessionList(
 	return n.sessionListPayload(ctx, req, input.IncludeHealth, page)
 }
 
+func (n *daemonNativeTools) sessionListWorkspaceID(
+	ctx context.Context,
+	workspace string,
+	scope toolspkg.Scope,
+) (string, error) {
+	ref := nativeCallerWorkspaceInput(workspace, scope)
+	if ref == "" && scope.Operator {
+		return workspaceaccess.UserSelector, nil
+	}
+	if ref == "" || ref == workspaceaccess.UserSelector {
+		return ref, nil
+	}
+	return n.workspaceID(ctx, ref)
+}
+
 func (n *daemonNativeTools) sessionListPayload(
 	ctx context.Context,
 	req toolspkg.CallRequest,
 	includeHealth bool,
 	page session.ListPage,
 ) (toolspkg.ToolResult, error) {
-	var err error
-	payload := core.SessionPayloadsFromInfos(page.Sessions)
-	if includeHealth {
-		pageReader, ok := n.deps.Sessions.(core.SessionHealthPageReader)
-		if !ok {
-			return toolspkg.ToolResult{}, nativeUnavailableError(
-				req.ToolID,
-				"session health page capability is unavailable",
-			)
-		}
-		payload, err = core.SessionPayloadsWithPageHealth(ctx, page.Sessions, pageReader)
-		if err != nil {
-			return toolspkg.ToolResult{}, err
-		}
-	}
-	if err := core.DecorateSessionPullRequests(ctx, n.deps.Sessions, page.Sessions, payload); err != nil {
-		return toolspkg.ToolResult{}, err
-	}
-	payload, err = core.SessionPayloadsWithProfileOwners(ctx, payload, n.deps.Profiles)
+	payload, err := n.sessionListRows(ctx, req, includeHealth, page.Sessions, page.Placements)
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	core.ApplySessionPlacements(payload, page.Placements)
+	var ancestors []contract.SessionPayload
+	for chunk := range slices.Chunk(page.Ancestors, session.MaxListLimit) {
+		rows, err := n.sessionListRows(ctx, req, includeHealth, chunk, page.Placements)
+		if err != nil {
+			return toolspkg.ToolResult{}, err
+		}
+		ancestors = append(ancestors, rows...)
+	}
 	response := contract.SessionCatalogResponse{
-		Sessions: payload,
+		Sessions:  payload,
+		Ancestors: ancestors,
 		Page: contract.SessionCatalogPagePayload{
 			NextCursor: page.NextCursor,
 			HasMore:    page.HasMore,
@@ -145,4 +165,37 @@ func (n *daemonNativeTools) sessionListPayload(
 		},
 	}
 	return sessionListViews.result(req.View, response)
+}
+
+func (n *daemonNativeTools) sessionListRows(
+	ctx context.Context,
+	req toolspkg.CallRequest,
+	includeHealth bool,
+	infos []*session.Info,
+	placements map[string]store.SessionPlacement,
+) ([]contract.SessionPayload, error) {
+	var err error
+	payload := core.SessionPayloadsFromInfos(infos)
+	if includeHealth {
+		pageReader, ok := n.deps.Sessions.(core.SessionHealthPageReader)
+		if !ok {
+			return nil, nativeUnavailableError(
+				req.ToolID,
+				"session health page capability is unavailable",
+			)
+		}
+		payload, err = core.SessionPayloadsWithPageHealth(ctx, infos, pageReader)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := core.DecorateSessionPullRequests(ctx, n.deps.Sessions, infos, payload); err != nil {
+		return nil, err
+	}
+	payload, err = core.SessionPayloadsWithProfileOwners(ctx, payload, n.deps.Profiles)
+	if err != nil {
+		return nil, err
+	}
+	core.ApplySessionPlacements(payload, placements)
+	return payload, nil
 }

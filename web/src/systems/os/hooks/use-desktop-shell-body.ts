@@ -8,6 +8,7 @@ import { adjacentShortcutItem } from "../lib/adjacent-shortcut-item";
 import { cycleSessionBoardDrawer } from "../lib/session-board-drawer-cycle";
 import {
   sessionListVisibleOrder,
+  sessionRowKey,
   sessionThreadFolds,
   useWorkspaceWorkingSessions,
   walkSessionList,
@@ -18,6 +19,10 @@ import { useSwitchProfile } from "@/systems/profiles";
 import { useWorktreeListings } from "@/systems/workspace";
 
 import { filesRouteProject } from "../lib/files-open-target";
+import {
+  sessionIdOfWindowInstanceKey,
+  sessionWindowRouteComputer,
+} from "../lib/session-window-identity";
 import { desktopShellBridge, type DesktopShellEventMap } from "../lib/desktop-shell-bridge";
 import type { OsAttentionSections, OsSessionAttentionRow } from "../lib/attention-model";
 import type { PresentAttentionToast } from "../lib/attention-toast-request";
@@ -163,6 +168,16 @@ function focusedSessionId(state: OsDesktopRuntimeStore) {
   return window?.app === "session" ? window.instanceKey : null;
 }
 
+/** The focused session window as the list keys its row: a remote window's key names its computer. */
+export function focusedSessionRowKey(state: OsDesktopRuntimeStore): string | undefined {
+  const focusedId = state.focusedId;
+  const window = focusedId === null ? undefined : state.windows[focusedId];
+  if (window?.app !== "session") return undefined;
+  const computerId = sessionWindowRouteComputer(window.route);
+  const sessionId = sessionIdOfWindowInstanceKey(window.instanceKey, computerId);
+  return sessionId === null ? undefined : sessionRowKey({ computerId, sessionId });
+}
+
 /** Composes the live runtime models consumed by the presentational desktop shell body. */
 export function useDesktopShellBody(model: DesktopShellModel, options: DesktopShellBodyOptions) {
   const firstRun = options.firstRun ?? false;
@@ -277,6 +292,9 @@ export function useDesktopShellBody(model: DesktopShellModel, options: DesktopSh
         collapsedThreadIds: sessionThreadFolds({
           ...sidebar,
           filtering: (listView.search ?? "").trim() !== "",
+          archive: listView.shelf === "archive",
+          contextOpen: listView.filtering,
+          currentRowKey: focusedSessionRowKey(state),
         }).collapsedThreads,
         collapsedFolderIds: sidebar.folderFolds,
       });

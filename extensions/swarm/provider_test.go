@@ -2,8 +2,9 @@ package swarm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"hash/maphash"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -151,7 +152,7 @@ func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params a
 			return err
 		}
 	}
-	if method == sdk.HostAPIMethodSessionsUsageSummary {
+	if method == sdk.HostAPIMethodSessionsUsageSummary || method == sdk.HostAPIMethodSessionsUsage {
 		return nil
 	}
 	if method == sdk.HostAPIMethodSessionsStatus {
@@ -173,6 +174,22 @@ func (h *testHost) Request(_ context.Context, method sdk.HostAPIMethod, params a
 
 func hostFailure(code, namespace string) error {
 	return sdk.NewRPCError(-32602, "host refused request", details{"code": code, "namespace": namespace})
+}
+
+func lifecycleTargetID(t *testing.T, args any) string {
+	t.Helper()
+	switch target := args.(type) {
+	case contracts.SessionArchiveParams:
+		if target.Processes != "terminate" {
+			t.Errorf("Swarm archive used process policy %q", target.Processes)
+		}
+		return target.SessionID
+	case contracts.SessionTargetParams:
+		return target.SessionID
+	default:
+		t.Errorf("unexpected session lifecycle target %T", args)
+		return ""
+	}
 }
 
 func newTestSwarm(t *testing.T) (*provider, call, *testHost) {
@@ -198,7 +215,7 @@ func newTestSwarm(t *testing.T) (*provider, call, *testHost) {
 }
 
 func freshProvider() *provider {
-	return &provider{seed: maphash.MakeSeed()}
+	return &provider{}
 }
 
 func startTestSwarm(t *testing.T, p *provider, c call) startResult {
@@ -245,6 +262,41 @@ func number(t *testing.T, q rowQuery, query string, args ...any) int {
 
 func TestStart(t *testing.T) {
 	t.Parallel()
+	t.Run("Should page current and finished swarms in creation order", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		first := startTestSwarm(t, p, c)
+		applySQL(t, c.db, "UPDATE swarms SET state = 'finished' WHERE id = ?", first.SwarmID)
+		second, err := p.start(t.Context(), c, startInput{RequestID: "next-page", Objective: "New swarm"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := list(t.Context(), c, listInput{Limit: 1})
+		if err != nil || len(page.Swarms) != 1 || page.Swarms[0].SwarmID != second.SwarmID || page.NextCursor == "" {
+			t.Fatalf("first page = %+v, %v", page, err)
+		}
+		last, err := list(t.Context(), c, listInput{Limit: 1, Cursor: page.NextCursor})
+		if err != nil || len(last.Swarms) != 1 || last.Swarms[0].SwarmID != first.SwarmID || last.NextCursor != "" {
+			t.Fatalf("last page = %+v, %v", last, err)
+		}
+	})
+	t.Run("Should cancel a waiting start without blocking another workspace", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		unlock, err := p.intents.lock(t.Context(), "start\x00"+c.workspace+"\x00"+c.caller.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer unlock()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err = p.start(ctx, c, startInput{RequestID: "canceled", Objective: "Canceled start"})
+		if !errors.Is(err, context.Canceled) || number(t, c.db, "SELECT COUNT(*) FROM swarms") != 0 {
+			t.Fatalf("canceled start = %v", err)
+		}
+		c.workspace = "another-workspace"
+		startTestSwarm(t, p, c)
+	})
 	t.Run("Should replay a start and keep previous finished swarms", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)
@@ -333,6 +385,62 @@ func testStartRepair(t *testing.T) {
 
 func TestPlanAndCallerRoles(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain accepted legacy post fields and publish accurate execution policy", func(t *testing.T) {
+		t.Parallel()
+		raw, err := fs.ReadFile(FS(), "extension.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		type publishedTool struct {
+			ReadOnly        bool `json:"read_only"`
+			ConcurrencySafe bool `json:"concurrency_safe"`
+			Destructive     bool `json:"destructive"`
+			InputSchema     struct {
+				AdditionalProperties *bool `json:"additionalProperties"`
+				Properties           map[string]struct {
+					MaxItems  int `json:"maxItems"`
+					MaxLength int `json:"maxLength"`
+				} `json:"properties"`
+			} `json:"input_schema"`
+		}
+		var manifest struct {
+			Resources struct {
+				Tools map[string]publishedTool `json:"tools"`
+			} `json:"resources"`
+		}
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			t.Fatal(err)
+		}
+		tools := manifest.Resources.Tools
+		post := tools["post"].InputSchema
+		if post.AdditionalProperties == nil || !*post.AdditionalProperties ||
+			post.Properties["captures"].MaxItems != 0 ||
+			post.Properties["text"].MaxLength != maxMessageBytes {
+			t.Fatalf("post contract = %+v", post)
+		}
+		for id, tool := range tools {
+			destructive := id == "stop" || id == "retire" || id == "finish"
+			if tool.Destructive != destructive || tool.ConcurrencySafe != tool.ReadOnly {
+				t.Errorf("%s execution policy = %+v", id, tool)
+			}
+		}
+		if !tools["status"].ReadOnly {
+			t.Fatal("status must be published as a read-only snapshot")
+		}
+	})
+
+	t.Run("Should read stored status without making a Host API call or changing rows", func(t *testing.T) {
+		t.Parallel()
+		p, c, _ := newTestSwarm(t)
+		id := startTestSwarm(t, p, c).SwarmID
+		before := number(t, c.db, "SELECT total_changes()")
+		c.host = nil
+		got, err := status(t.Context(), c, statusInput{})
+		if err != nil || got.SwarmID != id || got.State != stateOpen ||
+			number(t, c.db, "SELECT total_changes()") != before {
+			t.Fatalf("status changed the store: %+v, %v", got, err)
+		}
+	})
 	t.Run("Should validate group names and keep the last valid plan", func(t *testing.T) {
 		t.Parallel()
 		p, c, _ := newTestSwarm(t)

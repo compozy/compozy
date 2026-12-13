@@ -54,3 +54,22 @@ and one subagent.
 2. Compare its project count with the remote facets. Confirm the list splits the group by profile.
 3. Compare the footer total under **Separate** and **Together**, including sessions on unloaded pages.
 4. Make one read fail. Confirm **Not counted** names the computer and totals include only responding computers.
+
+## Filters and archived threads
+
+1. In All projects, seed at least two pages of sessions across projects with different agents and
+   models. Combine Type, Agent, Model, and Project filters and verify that a row matches every
+   filter. Select multiple values within a filter and check that either value qualifies.
+2. Reverse a filter with **Is not**. Select an **Any provider model** choice and verify that the
+   result includes models from that provider. Compare the filtered total with all matching rows
+   across pages. Add a search term and verify that both the total and subsequent pages narrow.
+3. Archive a child while its parent remains active. In the archive shelf, confirm that the parent's
+   context row shows **Not archived**, opening its thread reveals the child, and the archive count
+   includes the child only. Repeat with an Agent filter that matches the child and excludes the
+   parent. Verify that switching to a different project or profile hides the entire thread.
+
+4. In the toolbar, confirm that **Filter** sits after the fold menu, takes brand ink with a count
+   while filters apply, and that View options keeps only Sort by, Group by and Computers. Confirm
+   each applied filter shows as a small chip under the search field, followed by **Clear**. Pick
+   filters that match nothing and confirm the empty state offers **Clear filters**. Confirm
+   **Project** shows only in All projects on this computer.

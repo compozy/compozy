@@ -2,11 +2,11 @@
 
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { useMergedRefs } from "@base-ui/utils/useMergedRefs";
-import { AnimatePresence, m } from "motion/react";
+import { AnimatePresence, m, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 
 import { defaultDialogInitialFocus } from "../lib/dialog-initial-focus";
-import { MOTION_DURATION_BASE, MOTION_EASE_OUT } from "../lib/motion";
+import { MOTION_DURATION_BASE, MOTION_DURATION_FAST, MOTION_EASE_OUT } from "../lib/motion";
 import { cn } from "../lib/utils";
 import {
   PopoverMotionContext,
@@ -91,6 +91,7 @@ function PopoverContent({
   children,
   ...props
 }: PopoverContentProps) {
+  const reduced = useReducedMotionConfig();
   const { actionsRef, open } = usePopoverMotion();
   const popupRef = React.useRef<HTMLDivElement | null>(null);
   const mergedPopupRef = useMergedRefs(popupRef, ref);
@@ -126,14 +127,25 @@ function PopoverContent({
               initialFocus={resolvedInitialFocus}
               render={
                 <m.div
-                  initial={{ opacity: 0, scale: 0.95 }}
+                  initial={{ opacity: 0, scale: reduced ? 1 : 0.97 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.95 }}
-                  transition={{ duration: MOTION_DURATION_BASE, ease: MOTION_EASE_OUT }}
+                  exit={{
+                    opacity: 0,
+                    scale: reduced ? 1 : 0.98,
+                    transition: {
+                      duration: reduced ? 0 : MOTION_DURATION_FAST,
+                      ease: MOTION_EASE_OUT,
+                    },
+                  }}
+                  transition={{
+                    duration: reduced ? 0 : MOTION_DURATION_BASE,
+                    ease: MOTION_EASE_OUT,
+                  }}
                 />
               }
               className={cn(
-                "z-50 flex w-72 origin-(--transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-small-body text-fg shadow-pop outline-hidden",
+                "z-50 flex w-72 max-w-(--available-width) origin-(--transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-small-body text-fg shadow-pop outline-hidden",
+                "in-[html[data-reduce-motion=true]]:transform-none!",
                 className
               )}
               {...props}
@@ -151,7 +163,7 @@ function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="popover-header"
-      className={cn("flex flex-col gap-0.5 text-small-body", className)}
+      className={cn("flex min-w-0 flex-col gap-1 text-small-body wrap-anywhere", className)}
       {...props}
     />
   );
@@ -161,7 +173,7 @@ function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Props) {
   return (
     <PopoverPrimitive.Title
       data-slot="popover-title"
-      className={cn("text-item-title font-medium text-fg", className)}
+      className={cn("text-item-title font-medium text-fg-strong", className)}
       {...props}
     />
   );
@@ -171,7 +183,7 @@ function PopoverDescription({ className, ...props }: PopoverPrimitive.Descriptio
   return (
     <PopoverPrimitive.Description
       data-slot="popover-description"
-      className={cn("text-muted-foreground", className)}
+      className={cn("text-form-label leading-normal text-pretty text-muted-foreground", className)}
       {...props}
     />
   );

@@ -193,6 +193,41 @@ func TestMCPCallExecutor(t *testing.T) {
 		}
 	})
 
+	// Invariant: one tools/list page above the 1 MiB OAuth response cap still discovers every tool.
+	// Owner: outbound MCP discovery; canonical suite: TestMCPCallExecutor.
+	t.Run("Should discover a catalog whose tools/list response exceeds one MiB", func(t *testing.T) {
+		t.Parallel()
+
+		const toolCount = 300
+		peer := newFakeSDKServer(nil)
+		description := strings.Repeat("large catalog description ", 200)
+		for i := range toolCount {
+			peer.AddTool(&mcpsdk.Tool{
+				Name:        fmt.Sprintf("large_tool_%03d", i),
+				Description: description,
+				InputSchema: json.RawMessage(`{"type":"object"}`),
+			}, func(context.Context, *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
+				return &mcpsdk.CallToolResult{}, nil
+			})
+		}
+		remote := newTestMCPHTTPServer(peer)
+		t.Cleanup(remote.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{
+			Name:      "large",
+			Transport: compozyconfig.MCPServerTransportHTTP,
+			URL:       remote.URL,
+		})
+		discovery, err := executor.DiscoverTools(t.Context(), toolspkg.SourceRef{
+			Kind: toolspkg.SourceMCP, Owner: "large", RawServerName: "large",
+		})
+		if err != nil {
+			t.Fatalf("DiscoverTools() error = %v", err)
+		}
+		if got, want := discovery.ToolCount, toolCount+1; got != want {
+			t.Fatalf("tool count = %d, want %d", got, want)
+		}
+	})
+
 	for _, version := range []string{protocolVersionModern, protocolVersionLegacy} {
 		t.Run("Should discover encoded tools and preserve callable protocol names over "+version, func(t *testing.T) {
 			t.Parallel()

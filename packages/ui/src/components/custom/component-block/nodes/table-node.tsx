@@ -17,15 +17,25 @@ import type {
   TableNode,
   TableRow as TableRowData,
 } from "../types";
-import { TableCellContent } from "./table-cells";
+import { TableCellContent, type TableAlignment } from "./table-cells";
 
 const VISIBLE_ROWS = 8;
 const NUMERIC_KINDS = new Set(["number", "delta", "bar", "sparkline"]);
+const ALIGNMENT_CLASS: Record<TableAlignment, string> = {
+  left: "text-left",
+  center: "text-center",
+  right: "text-right tabular-nums",
+};
 
-function alignClass(column: TableColumn): string {
-  if (column.align === "end") return "text-right tabular-nums";
-  if (column.align === "start") return "text-left";
-  return NUMERIC_KINDS.has(column.kind ?? "text") ? "text-right tabular-nums" : "text-left";
+function columnAlignment(column: TableColumn): TableAlignment {
+  if (column.align === "end" || column.align === "right") return "right";
+  if (column.align === "start" || column.align === "left") return "left";
+  if (column.align === "center") return "center";
+  return NUMERIC_KINDS.has(column.kind ?? "text") ? "right" : "left";
+}
+
+function cellAt(row: TableRowData, key: string): TableCellValue | undefined {
+  return Object.hasOwn(row.cells, key) ? row.cells[key] : undefined;
 }
 
 function cellText(cell: TableCellValue | undefined, column: TableColumn): string {
@@ -48,7 +58,7 @@ function toTsv(
 ): string {
   const line = (row: TableRowData) =>
     columns
-      .map(column => cellText(row.cells[column.key], column).replace(/[\t\n\r]/gu, " "))
+      .map(column => cellText(cellAt(row, column.key), column).replace(/[\t\n\r]/gu, " "))
       .join("\t");
   const lines = [columns.map(column => column.label).join("\t")];
   for (const row of rows) lines.push(line(row));
@@ -60,7 +70,7 @@ function toTsv(
 function keyRows(columns: readonly TableColumn[], rows: readonly TableRowData[]) {
   const seen = new Map<string, number>();
   return rows.map((row, index) => {
-    const signature = columns.map(column => cellText(row.cells[column.key], column)).join("␟");
+    const signature = columns.map(column => cellText(cellAt(row, column.key), column)).join("␟");
     const count = seen.get(signature) ?? 0;
     seen.set(signature, count + 1);
     return { key: `${signature}#${count}`, row, index };
@@ -70,16 +80,16 @@ function keyRows(columns: readonly TableColumn[], rows: readonly TableRowData[])
 function columnMaxima(
   columns: readonly TableColumn[],
   rows: readonly TableRowData[]
-): Record<string, number> {
-  const maxima: Record<string, number> = {};
+): Map<string, number> {
+  const maxima = new Map<string, number>();
   for (const column of columns) {
     if (column.kind !== "bar") continue;
     let max = 0;
     for (const row of rows) {
-      const value = row.cells[column.key];
+      const value = cellAt(row, column.key);
       if (isFiniteNumber(value)) max = Math.max(max, value);
     }
-    maxima[column.key] = max;
+    maxima.set(column.key, max);
   }
   return maxima;
 }
@@ -105,7 +115,7 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                 className={cn(
                   "h-8 px-2.5 text-eyebrow font-medium text-subtle first:pl-4 last:pr-4",
                   colIndex === 0 && "sticky left-0 z-10 bg-card",
-                  alignClass(column)
+                  ALIGNMENT_CLASS[columnAlignment(column)]
                 )}
                 key={column.key}
               >
@@ -136,14 +146,15 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                             highlighted ? "bg-surface-2/55" : "bg-card"
                           )
                         : "text-fg-2",
-                      alignClass(column)
+                      ALIGNMENT_CLASS[columnAlignment(column)]
                     )}
                     key={column.key}
                   >
                     <TableCellContent
-                      cell={row.cells[column.key]}
+                      alignment={columnAlignment(column)}
+                      cell={cellAt(row, column.key)}
                       column={column}
-                      max={maxima[column.key]}
+                      max={maxima.get(column.key)}
                     />
                   </TableCell>
                 ))}
@@ -160,14 +171,15 @@ export function TableNodeView({ columns, rows, totals, highlight, overflow }: Ta
                   className={cn(
                     "h-9 px-2.5 py-2 text-small-body font-medium text-fg-strong first:pl-4 last:pr-4",
                     colIndex === 0 && "sticky left-0 z-10 bg-surface-2/35",
-                    alignClass(column)
+                    ALIGNMENT_CLASS[columnAlignment(column)]
                   )}
                   key={column.key}
                 >
                   <TableCellContent
-                    cell={totals.cells[column.key]}
+                    alignment={columnAlignment(column)}
+                    cell={cellAt(totals, column.key)}
                     column={column}
-                    max={maxima[column.key]}
+                    max={maxima.get(column.key)}
                   />
                 </TableCell>
               ))}

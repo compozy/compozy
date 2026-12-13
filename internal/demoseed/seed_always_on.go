@@ -67,9 +67,7 @@ func seedAlwaysOn(ctx context.Context, db *globaldb.GlobalDB, state *scenario) (
 	if err := writeWorkLog(state); err != nil {
 		return alwaysOnCounts{}, err
 	}
-	if err := writeSourceFeeds(state); err != nil {
-		return alwaysOnCounts{}, err
-	}
+
 	counts := alwaysOnCounts{}
 	for _, story := range scenarioInstances(state.clock) {
 		run, err := startInstance(ctx, db, state, story)

@@ -29,6 +29,9 @@ func evaluateWaitNode(
 	if err := renderWaitUntil(eval, node, output, outputs, &params); err != nil {
 		return GenerationOutput{}, nil, err
 	}
+	if err := renderMonitorWait(eval, node, output, outputs, &params); err != nil {
+		return GenerationOutput{}, nil, err
+	}
 	now := eval.now.UTC()
 	hasAmendment, retiredHit, err := resolveWaitEventAmendment(eval, node.ID, &params)
 	if err != nil {
@@ -139,16 +142,7 @@ func renderWaitUntil(
 	if params == nil || strings.TrimSpace(params.Until) == "" {
 		return nil
 	}
-	namespace, err := runtimeNamespaceWithHistory(
-		eval.run,
-		eval.generation,
-		eval.resolved.Definition.Graph,
-		eval.topology,
-		outputs,
-		eval.history,
-		node.ID,
-		output.ItemIndex,
-	)
+	namespace, err := waitRuntimeNamespace(eval, node, output, outputs)
 	if err != nil {
 		return err
 	}
@@ -372,6 +366,29 @@ func buildNodeWaitIntent(
 		intent.ResumeAt = &resumeAt
 	case params.Event != nil:
 		intent.Kind = NodeWaitKindEvent
+	case params.Monitor != nil:
+		if params.Expires == nil || strings.TrimSpace(params.Expires.After) == "" {
+			return NodeWaitIntent{}, fmt.Errorf(
+				"%w: wait node %q monitor requires expires.after", ErrValidation, node.ID,
+			)
+		}
+		kind := strings.TrimSpace(params.Monitor.Kind)
+		if !dsl.IsKnownMonitorKind(kind) {
+			return NodeWaitIntent{}, fmt.Errorf(
+				"%w: wait node %q monitor kind %q is invalid", ErrValidation, node.ID, params.Monitor.Kind,
+			)
+		}
+		// Persist the canonical kind the watcher map is keyed by, not the authored padding.
+		params.Monitor.Kind = kind
+		params.Monitor.States = trimMonitorStates(params.Monitor.States)
+		spec, err := json.Marshal(params.Monitor)
+		if err != nil {
+			return NodeWaitIntent{}, fmt.Errorf(
+				"loop: marshal wait monitor for %q: %w", node.ID, err,
+			)
+		}
+		intent.Kind = NodeWaitKindMonitor
+		intent.MonitorSpec = spec
 	default:
 		return NodeWaitIntent{}, fmt.Errorf("%w: wait node %q has no discriminator", ErrValidation, node.ID)
 	}

@@ -3,6 +3,8 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -195,6 +197,15 @@ func (n *daemonNativeTools) extensionLogs(
 	logs, err := n.extensionService().ExtensionLogs(
 		ctx, name, input.After, input.StreamEpoch, actor,
 	)
+	if errors.Is(err, extensionpkg.ErrExtensionNotDevLinked) {
+		const message = "No extension log stream is available in this workspace. " +
+			"Global and bundled logs require operator scope."
+		failure := toolspkg.NewToolError("extension_logs_scope_unavailable", req.ToolID, message,
+			fmt.Errorf("%w: %w", toolspkg.ErrToolConflict, err))
+		failure.HTTPStatus = http.StatusConflict
+		failure.PublicMessage = message
+		return toolspkg.ToolResult{}, failure
+	}
 	if err != nil {
 		return toolspkg.ToolResult{}, nativeExtensionToolError(req.ToolID, err)
 	}

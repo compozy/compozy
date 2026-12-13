@@ -1,9 +1,11 @@
 package sessiondb
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	hookspkg "github.com/compozy/compozy/internal/hooks"
 	"github.com/compozy/compozy/internal/store"
@@ -31,24 +33,61 @@ func (s *SessionDB) scanHookRunRecords(
 	return records, nil
 }
 
-func (s *SessionDB) scanSessionEvents(
-	rows *sql.Rows,
+// Reuse destinations for a single result set. Scanning into strings and
+// appending the event by value keeps every payload independent of Next.
+func scanSessionEvents(
+	ctx context.Context,
+	rows *sql.Rows, reverse bool, sessionID, label string,
 ) (events []store.SessionEvent, err error) {
 	defer func() {
 		if closeErr := rows.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("store: close session event rows: %w", closeErr))
+			joinSessionCleanupError(&err, fmt.Errorf("store: close %s rows: %w", label, closeErr))
 		}
 	}()
-	events = make([]store.SessionEvent, 0)
-	for rows.Next() {
-		event, scanErr := s.scanSessionEvent(rows)
-		if scanErr != nil {
-			return nil, scanErr
+	event := store.SessionEvent{SessionID: sessionID}
+	var timestamp string
+	return scanEventPage(ctx, rows, reverse, label+"s", &event, func() error {
+		if err := rows.Scan(&event.ID, &event.Sequence, &event.TurnID, &event.Type,
+			&event.AgentName, &event.Content, &event.Archived, &timestamp); err != nil {
+			return fmt.Errorf("store: scan %s: %w", label, err)
 		}
-		events = append(events, event)
+		parsed, err := store.ParseTimestamp(timestamp)
+		event.Timestamp = parsed
+		return err
+	})
+}
+
+func scanEventPage[T any](
+	ctx context.Context,
+	rows *sql.Rows, reverse bool, label string, event *T, scan func() error,
+) ([]T, error) {
+	// QueryContext keeps cancellation bound to rows.Next and rows.Err during iteration.
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate %s: %w", label, err)
 	}
-	if rowsErr := rows.Err(); rowsErr != nil {
-		return nil, fmt.Errorf("store: iterate session events: %w", rowsErr)
+	events := make([]T, 0)
+	var firstErr error
+	for rows.Next() {
+		if err := scan(); err != nil {
+			if !reverse {
+				return nil, err
+			}
+			// Older rows arrive last on a reverse scan and take precedence in public sequence order.
+			firstErr = err
+			continue
+		}
+		if firstErr == nil {
+			events = append(events, *event)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, errors.Join(firstErr, fmt.Errorf("store: iterate %s: %w", label, err))
+	}
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	if reverse {
+		slices.Reverse(events)
 	}
 	return events, nil
 }

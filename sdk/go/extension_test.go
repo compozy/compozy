@@ -1119,12 +1119,78 @@ func readDigestFixtures(t *testing.T) []digestFixture {
 	return fixtures
 }
 
+func TestSessionPanelCloseDuringOpen(t *testing.T) {
+	t.Parallel()
+	t.Run("Should clean up a view closed before the open callback registers it", func(t *testing.T) {
+		t.Parallel()
+		const viewSession = "opening-view"
+		transport := &recordingTransport{handlers: make(map[string]compozysdk.TransportHandler)}
+		ext := compozysdk.NewExtension(compozysdk.ExtensionDefinition{
+			Name: "panels", Version: "0.1.0",
+		}, compozysdk.WithTransport(transport))
+		invoke := func(ctx context.Context, method string, params any) (any, error) {
+			t.Helper()
+			wire, err := json.Marshal(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return transport.handlers[method](ctx, wire, compozysdk.JSONRPCRequestEnvelope{Method: method})
+		}
+
+		var registered bool
+		var closes int
+		err := ext.SessionPanel("activity", compozysdk.PanelHandlers{
+			Open: func(ctx context.Context, _ compozysdk.PanelOpenRequest) (compozysdk.Panel, error) {
+				if _, err := invoke(
+					ctx,
+					"view/close",
+					contracts.ViewCloseRequest{ViewSession: viewSession},
+				); err != nil {
+					return compozysdk.Panel{}, err
+				}
+				registered = true
+				return compozysdk.Panel{}, nil
+			},
+			Close: func(_ context.Context, id string) error {
+				if id != viewSession || !registered {
+					t.Errorf("close received view %q before registration", id)
+				}
+				registered = false
+				closes++
+				return nil
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		init := initializeParams("panels")
+		init["capabilities"].(map[string]any)["provides"] = []string{compozysdk.CapabilityProvideViewProvider}
+		init["runtime"].(map[string]any)["default_view_timeout_ms"] = 5000
+		if _, err := invoke(t.Context(), "initialize", init); err != nil {
+			t.Fatal(err)
+		}
+		_, err = invoke(t.Context(), "view/open", contracts.ViewOpenRequest{
+			View: "ext.panels.activity", ViewSession: viewSession,
+			Session: &contracts.PanelSessionContext{}, Host: &contracts.PanelHostCapabilities{},
+		})
+		if !errors.Is(err, context.Canceled) || registered || closes != 1 {
+			t.Fatalf("open error = %v, view registered = %t, close calls = %d", err, registered, closes)
+		}
+	})
+}
+
 type recordingTransport struct {
 	calls     int
 	rawResult json.RawMessage
+	handlers  map[string]compozysdk.TransportHandler
 }
 
-func (t *recordingTransport) Handle(string, compozysdk.TransportHandler) {}
+func (t *recordingTransport) Handle(method string, handler compozysdk.TransportHandler) {
+	if t.handlers != nil {
+		t.handlers[method] = handler
+	}
+}
 
 func (t *recordingTransport) Call(_ context.Context, _ string, _ any, result any) error {
 	t.calls++

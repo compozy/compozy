@@ -75,6 +75,23 @@ func (s *Service) Read(ctx context.Context, scope Scope, id string, query PanelR
 	return response, s.remember(key, revision, bindings)
 }
 
+// MeasureReadResponse measures the response envelope before optional host hydration.
+func MeasureReadResponse(panel string, treeJSON json.RawMessage, more bool) (int, error) {
+	var tree extensionprotocol.Panel
+	if err := json.Unmarshal(treeJSON, &tree); err != nil {
+		return 0, fmt.Errorf("decode panel tree: %w", err)
+	}
+	response := PanelReadResponse{
+		Panel: panel, Revision: "r_" + strings.Repeat("0", sha256.Size*2), Tree: &tree,
+		Text: renderText(&tree), More: more,
+	}
+	wire, err := json.Marshal(response)
+	if err != nil {
+		return 0, fmt.Errorf("encode panel read response: %w", err)
+	}
+	return len(wire), nil
+}
+
 func (s *Service) readSource(
 	ctx context.Context, scope Scope, item Contribution, query PanelReadQuery,
 ) (extensionprotocol.PanelSourceResult, error) {
@@ -156,7 +173,7 @@ func renderText(tree *extensionprotocol.Panel) string {
 			text.WriteString(value + "\n")
 		}
 	}
-	walkPanel(tree, func(block *extensionprotocol.PanelBlock) bool {
+	walker := panelWalker{skipVisualizationFallbacks: true, visit: func(block *extensionprotocol.PanelBlock) bool {
 		line(block.Title)
 		line(block.Subtitle)
 		if block.State != nil {
@@ -180,22 +197,28 @@ func renderText(tree *extensionprotocol.Panel) string {
 				}
 			})
 		}
-		for _, item := range block.Items {
-			line(item.Text)
-			line(strings.TrimSpace(item.Author + " " + renderSpans(item.Spans)))
-			for _, media := range item.Media {
-				line(media.Caption)
+		if block.Type != checksBlockType {
+			for _, item := range block.Items {
+				line(item.Text)
+				line(strings.TrimSpace(item.Author + " " + renderSpans(item.Spans)))
+				for _, media := range item.Media {
+					line(media.Caption)
+				}
 			}
 		}
 		renderUnavailableAttention(block.Attention, line)
 		return true
-	})
+	}}
+	walker.walk(tree)
 	return strings.TrimSpace(text.String())
 }
 
 func renderBlockLabels(block *extensionprotocol.PanelBlock, line func(string)) {
 	line(block.Hint)
 	line(block.Label)
+	if renderVisualization(block, line) {
+		return
+	}
 	line(renderSpans(block.Spans))
 	for _, metric := range block.Metrics {
 		var value string

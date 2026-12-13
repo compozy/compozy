@@ -155,6 +155,21 @@ func TestWaitEngineContract(t *testing.T) {
 		}
 	})
 
+	t.Run("Should match across hidden input markers and retained output lines", func(t *testing.T) {
+		t.Parallel()
+		ring := NewRing(512)
+		ring.Append([]byte("next\nresult: "))
+		scanner := newMatchScanner(regexp.MustCompile("result: hidden input · 4 characters ready"))
+		if scanner.matches(ring) {
+			t.Fatal("matched before the marker was written")
+		}
+		ring.AppendRedactedInput(4)
+		ring.Append([]byte(" ready\n"))
+		if !scanner.matches(ring) {
+			t.Fatal("match spanning three output segments was missed")
+		}
+	})
+
 	t.Run("Should rescan only from the last line start for line-local patterns", func(t *testing.T) {
 		t.Parallel()
 		if !lineLocalPattern(`ready-[0-9]+$`) || lineLocalPattern(`(?s)a.*b`) || lineLocalPattern(`a\sb`) ||

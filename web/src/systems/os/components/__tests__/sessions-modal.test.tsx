@@ -675,6 +675,14 @@ describe("OsSessionsModal", () => {
     fireEvent.click(remoteContinue);
     expect(requestContinue).toHaveBeenCalledTimes(2);
     expect(requestContinue).toHaveBeenLastCalledWith(rows[1]);
+
+    // Switching back must bind a fresh local submenu, including the local-only fork action.
+    fireEvent.click(screen.getByTestId("session-row-actions-session-user"));
+    fireEvent.click(screen.getByTestId("session-row-derive-session-user"));
+    fireEvent.click(await screen.findByTestId("session-row-fork-session-user"));
+    expect(requestFork).toHaveBeenCalledTimes(2);
+    expect(requestFork).toHaveBeenLastCalledWith(rows[0]);
+    expect(requestContinue).toHaveBeenCalledTimes(2);
   });
 
   it("Should resolve the menu title of a remote User row without the selected local project", async () => {

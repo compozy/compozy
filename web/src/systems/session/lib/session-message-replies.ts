@@ -2,14 +2,15 @@
 // (`in_reply_to`). This index correlates both ends inside one loaded
 // transcript, from the daemon's typed facts only:
 // - the sender's side holds the "Sent to" part whose `message_id` was answered;
-// - the target's side holds the received prompt, whose thread message id is
-//   that same message id.
+// - the target's side holds the received prompt, whose rendered id can have a
+//   suffix when another message reused its authored id.
 // Message ids are chosen per send, so the same id may go to several targets:
 // sent cards and answers are keyed by the peer session plus the message id.
 
 import { isRecord, stringField } from "./timeline-message-parts";
 import {
   SESSION_MESSAGE_PART_NAME,
+  sessionMessageMetadata,
   sessionMessageOrigin,
   sessionSentMessagePart,
 } from "./session-message-payload";
@@ -26,8 +27,8 @@ export interface SessionMessageReplyIndex {
   sentByMessageId: ReadonlyMap<string, string>;
   /** `sessionReplyKey(answering session, messageId)` for every answer in this transcript. */
   answered: ReadonlySet<string>;
-  /** Every thread message id; a received prompt's id is its message id. */
-  threadMessageIds: ReadonlySet<string>;
+  /** Rendered id of a prompt received from that peer, keyed by its authored id. */
+  receivedByMessageId: ReadonlyMap<string, string>;
 }
 
 const indexes = new WeakMap<object, SessionMessageReplyIndex>();
@@ -65,14 +66,20 @@ export function sessionMessageReplyIndex(
   if (cached) return cached;
   const sentByMessageId = new Map<string, string>();
   const answered = new Set<string>();
-  const threadMessageIds = new Set<string>();
+  const receivedByMessageId = new Map<string, string>();
   for (const message of messages) {
-    threadMessageIds.add(message.id);
     for (const key of sentMessageKeys(message)) sentByMessageId.set(key, message.id);
     const origin = message.role === "user" ? sessionMessageOrigin(message.metadata) : null;
-    if (origin?.inReplyTo) answered.add(sessionReplyKey(origin.sessionId, origin.inReplyTo));
+    if (!origin) continue;
+    const custom = sessionMessageMetadata(message.metadata);
+    const authoredId = custom ? stringField(custom, "message_id")?.trim() : undefined;
+    receivedByMessageId.set(
+      sessionReplyKey(origin.sessionId, authoredId || message.id),
+      message.id
+    );
+    if (origin.inReplyTo) answered.add(sessionReplyKey(origin.sessionId, origin.inReplyTo));
   }
-  const index = { sentByMessageId, answered, threadMessageIds };
+  const index = { sentByMessageId, answered, receivedByMessageId };
   indexes.set(messages, index);
   return index;
 }
@@ -85,11 +92,11 @@ export function sessionMessageReplyIndex(
 export function sessionReplyTargetMessageId(
   index: SessionMessageReplyIndex,
   inReplyTo: string | null | undefined,
-  peerSessionId: string
+  peerSessionId: string,
+  replyDirection: "incoming" | "outgoing"
 ): string | null {
   if (!inReplyTo) return null;
-  return (
-    index.sentByMessageId.get(sessionReplyKey(peerSessionId, inReplyTo)) ??
-    (index.threadMessageIds.has(inReplyTo) ? inReplyTo : null)
-  );
+  const originals =
+    replyDirection === "incoming" ? index.sentByMessageId : index.receivedByMessageId;
+  return originals.get(sessionReplyKey(peerSessionId, inReplyTo)) ?? null;
 }

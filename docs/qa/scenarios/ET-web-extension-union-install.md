@@ -139,3 +139,7 @@ to start after `acme-depa` committed showed "Internal Server Error · Installed 
 root consent dialog, because a local root always passes that consent. Reopening the dialog after a
 success reuses the old preview and gates (07, 08; BUG-20261122-source-install-stale-preview-after-success).
 GitHub and Git URL sources were not walked, because the lab had no offline release or repository.
+
+Inspect a preview with a long profile and dependency name in a narrow window. Read the destination,
+version, source, verification state, any blocking guidance and optional input labels without hover.
+Cancel the preview and check that nothing was installed.

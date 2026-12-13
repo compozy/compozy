@@ -34,6 +34,9 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 			run:  func() error { d.bootSessionMoves(state); d.bootMoveCoordinator(ctx, state, cleanup); return nil },
 		},
 		{name: "bootLoopRuntime", run: func() error { return d.bootLoopRuntime(ctx, state, cleanup) }},
+		{name: "bootMonitorWaits", run: func() error {
+			return startLoopMonitorWaits(ctx, state, cleanup, d.readyCh)
+		}},
 		{name: "bootSpawnReaper", run: func() error { return d.bootSpawnReaper(ctx, state, cleanup) }},
 		{name: "recoverBootProfileMoves", run: func() error { return recoverBootProfileMoves(ctx, state) }},
 		{name: "bootSubagents", run: func() error { return d.bootSubagents(ctx, state) }},
@@ -54,6 +57,7 @@ func (d *Daemon) bootComponents(ctx context.Context, state *bootState, cleanup *
 			d.bootMCPDeclarationWatcher(ctx, state, cleanup)
 			return nil
 		}},
+		{name: "bootVoiceModels", run: func() error { return d.bootVoiceModels(ctx, state, cleanup) }},
 		{name: "prepareServerDependencies", run: func() error { return d.prepareServerDependencies(ctx, state) }},
 		{name: "bootAppAccess", run: func() error { return d.bootAppAccess(ctx, state) }},
 		{name: "bootServers", run: func() error { return d.bootServers(ctx, state, cleanup) }},

@@ -1,4 +1,6 @@
-import { ChevronDown, ChevronRight, File } from "@compozy/ui/icons";
+import { useId } from "react";
+
+import { ChevronRight, File } from "@compozy/ui/icons";
 
 import { cn } from "@/lib/utils";
 
@@ -18,7 +20,6 @@ function FileRow({
   onToggle: () => void;
 }) {
   const { name, directory } = splitPath(file.path);
-  const Chevron = collapsed ? ChevronRight : ChevronDown;
   return (
     <button
       type="button"
@@ -27,13 +28,27 @@ function FileRow({
       onClick={onToggle}
       data-testid="files-search-file"
       data-path={file.path}
-      className="flex h-full w-full min-w-0 items-center gap-1.5 px-2 text-left text-xs hover:bg-hover"
+      title={file.path}
+      className="flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 px-2 text-start text-xs hover:bg-hover focus-visible:shadow-focus-inset"
     >
-      <Chevron aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+      <ChevronRight
+        aria-hidden
+        className={cn(
+          "size-3 shrink-0 text-muted-foreground app-motion-safe:transition-transform app-motion-safe:duration-fast app-motion-safe:ease-out",
+          !collapsed && "rotate-90"
+        )}
+      />
       <File aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="shrink-0 truncate font-medium text-fg">{name}</span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{directory}</span>
-      <span className="shrink-0 rounded-pill bg-surface-2 px-1.5 text-meta text-muted-foreground tabular-nums">
+      <bdi dir="ltr" className="min-w-0 truncate font-medium text-fg">
+        {name}
+      </bdi>
+      <bdi dir="ltr" className="min-w-0 flex-1 truncate text-muted-foreground">
+        {directory}
+      </bdi>
+      <span
+        dir="ltr"
+        className="shrink-0 rounded-pill bg-surface-2 px-1.5 text-meta text-muted-foreground tabular-nums"
+      >
         {file.truncated_matches ? "100+" : file.matches.length}
       </span>
     </button>
@@ -41,10 +56,12 @@ function FileRow({
 }
 
 function MatchRow({
+  id,
   match,
   selected,
   onOpen,
 }: {
+  id: string;
   match: FileSearchMatch;
   selected: boolean;
   onOpen: () => void;
@@ -52,6 +69,7 @@ function MatchRow({
   const excerpt = searchExcerpt(match);
   return (
     <div
+      id={id}
       role="option"
       aria-selected={selected}
       tabIndex={-1}
@@ -59,12 +77,20 @@ function MatchRow({
       data-testid="files-search-match"
       data-line={match.line}
       className={cn(
-        "flex h-full min-w-0 cursor-default items-center gap-2 pr-2 pl-7 font-mono text-xs text-fg-2 hover:bg-hover",
-        selected && "bg-selected text-fg hover:bg-selected"
+        "flex h-full min-w-0 cursor-pointer items-center gap-2 pe-2 ps-3 font-mono text-xs text-fg-2 hover:bg-hover",
+        selected &&
+          "bg-selected text-fg hover:bg-selected [&_mark]:bg-brand [&_mark]:text-brand-ink"
       )}
     >
-      <span className="w-8 shrink-0 text-right text-faint tabular-nums">{match.line}</span>
-      <span className="min-w-0 flex-1 truncate whitespace-pre">
+      <span
+        className={cn(
+          "min-w-8 shrink-0 text-end tabular-nums",
+          selected ? "font-medium text-brand-strong" : "text-muted-foreground"
+        )}
+      >
+        {match.line}
+      </span>
+      <span dir="ltr" className="min-w-0 flex-1 truncate whitespace-pre">
         {excerpt.leading ? <span className="text-faint">…</span> : null}
         <HighlightedText text={excerpt.text} ranges={excerpt.ranges} />
         {excerpt.trailing ? <span className="text-faint">…</span> : null}
@@ -89,11 +115,20 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
     files,
     onOpenMatch
   );
+  const id = useId();
+  const items = virtualizer.getVirtualItems();
+  // Only point at a mounted option. Collapsing a group can remove the selected row.
+  const active = items.find(item => {
+    const row = rows[item.index];
+    return row?.kind === "match" && row.key === selected;
+  });
   return (
     <div
       ref={scrollRef}
       role="listbox"
       aria-label="Search results"
+      aria-activedescendant={active ? `${id}-${active.index}` : undefined}
+      aria-busy={dimmed}
       tabIndex={0}
       onKeyDown={onKeyDown}
       data-testid="files-search-results"
@@ -103,7 +138,7 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
       )}
     >
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-        {virtualizer.getVirtualItems().map(item => {
+        {items.map(item => {
           const row = rows[item.index];
           if (!row) return null;
           return (
@@ -120,12 +155,13 @@ export function FilesSearchResults({ files, dimmed, onOpenMatch }: FilesSearchRe
                 />
               ) : row.kind === "match" ? (
                 <MatchRow
+                  id={`${id}-${item.index}`}
                   match={row.match}
                   selected={row.key === selected}
                   onOpen={() => open(row)}
                 />
               ) : (
-                <p className="flex h-full items-center pl-17 text-xs text-muted-foreground">
+                <p className="flex h-full items-center ps-13 text-xs text-muted-foreground">
                   100+ in this file
                 </p>
               )}

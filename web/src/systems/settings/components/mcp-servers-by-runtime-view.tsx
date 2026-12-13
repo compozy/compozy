@@ -272,7 +272,7 @@ function CompozyGroupHeading({ count, waiting }: { count: number; waiting: numbe
           <span className="text-small-body font-medium text-fg">CompozyOS</span>
           <Pill mono>{count}</Pill>
         </span>
-        <span className="truncate text-eyebrow text-subtle">
+        <span className="text-form-hint wrap-anywhere text-subtle">
           {waiting > 0
             ? `Changes apply on the next message · ${waiting} waiting for approval`
             : "Changes apply on the next message"}

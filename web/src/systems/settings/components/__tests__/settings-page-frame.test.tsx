@@ -29,6 +29,38 @@ describe("SettingsPageFrame", () => {
     );
   });
 
+  it("isolates each whole summary from the surrounding RTL layout", () => {
+    render(
+      <div dir="rtl">
+        <SettingsPageFrame
+          slug="hooks"
+          description="Changes apply immediately."
+          meta={[
+            {
+              key: "hooks",
+              content: (
+                <span>
+                  <strong>2</strong> of 2 hooks enabled · 3 retired
+                </span>
+              ),
+            },
+            { key: "workspace", content: "مشروع ٣" },
+          ]}
+        >
+          <div>content</div>
+        </SettingsPageFrame>
+      </div>
+    );
+
+    const band = screen.getByTestId("settings-page-hooks-subhead");
+    expect(band.closest("[dir]")).toHaveAttribute("dir", "rtl");
+    expect(Array.from(band.querySelectorAll("bdi"), run => run.textContent)).toEqual([
+      "Changes apply immediately.",
+      "2 of 2 hooks enabled · 3 retired",
+      "مشروع ٣",
+    ]);
+  });
+
   it("keeps the band for meta alone and drops the leading separator", () => {
     render(
       <SettingsPageFrame

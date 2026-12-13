@@ -82,7 +82,7 @@ func TestTerminalBrowserIdentityShouldBindAuthorizedClient(t *testing.T) {
 						)
 						req.Header.Set("Content-Type", "application/json")
 						req.Header.Set(terminalClientAttachmentHeader, token)
-						req.Header.Set(terminalClientWorkspaceHeader, source)
+						req.Header.Set(clientWorkspaceHeader, source)
 						response := httptest.NewRecorder()
 						router.ServeHTTP(response, req)
 						return response

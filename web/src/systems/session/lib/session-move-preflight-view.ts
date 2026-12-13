@@ -21,6 +21,7 @@ import type {
   SessionMoveProfileChoice,
   SessionMoveProfileOption,
   SessionMoveReleaseHold,
+  SessionMoveRequestStatus,
   SessionMoveTargetRow,
   SessionMoveWriter,
 } from "./session-move-view";
@@ -214,6 +215,49 @@ export function sessionMoveAccessReason(
   if (code === "move_requires_pro") return "upgrade";
   if (code === "move_requires_linked_computer") return "link";
   return null;
+}
+
+const ACCESS_ACTION = {
+  upgrade: { error: "Moving sessions needs Compozy Pro.", label: "Upgrade" },
+  link: {
+    error: "Link this computer to your account to move sessions.",
+    label: "Link this computer",
+  },
+} as const;
+
+export function sessionMoveRequestFeedback(
+  live: SessionMoveRequestStatus,
+  confirming: boolean,
+  feedback: {
+    accessReason: SessionMoveAccessReason | null;
+    sessionRefusal: SessionMovePreflightResponse["refusal"];
+    preflightError: string | null;
+    retryPreflight: (() => void) | undefined;
+    error: string | null;
+  },
+  onAccess: Record<SessionMoveAccessReason, () => void>
+) {
+  const { accessReason, sessionRefusal, preflightError, retryPreflight, error } = feedback;
+  let status = live;
+  if (accessReason || sessionRefusal || (live === "proposed" && preflightError)) {
+    status = "refused";
+  } else if (live === "proposed" && confirming) {
+    status = "confirming";
+  }
+  return {
+    status,
+    error:
+      preflightError ??
+      (accessReason ? ACCESS_ACTION[accessReason].error : null) ??
+      sessionRefusal?.message ??
+      error,
+    errorTone: accessReason ? ("brand" as const) : ("destructive" as const),
+    errorAction: accessReason
+      ? { label: ACCESS_ACTION[accessReason].label, onAction: onAccess[accessReason] }
+      : retryPreflight
+        ? { label: "Try again", onAction: retryPreflight }
+        : null,
+  };
 }
 
 /** The profile the reviewed preflight resolved for a target (`target.profile`), or null (C3). */

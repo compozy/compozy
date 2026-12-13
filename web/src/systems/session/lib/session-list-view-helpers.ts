@@ -12,6 +12,12 @@ import {
   type SessionListGroupBy,
 } from "./session-list-preferences";
 import { sessionListShelfFilters, type SessionListShelf } from "./session-list-shelf";
+import {
+  sessionListAncestorParams,
+  sessionListFacetParams,
+  sessionListFiltering,
+  type SessionListFilterState,
+} from "./session-list-filter";
 import type { SessionFoldSet } from "./session-sidebar-scope";
 import type { ProjectGroupTree } from "./workspace-folders";
 import type { SessionListFilters, SessionPayload } from "../types";
@@ -59,22 +65,28 @@ export function hiddenProjectGroupKeys(
   );
 }
 
+/**
+ * The list's catalog filters: the shelf's population and the Filter's facets, which the server
+ * applies before it counts and pages. The archive and a filtered list read every ancestor of
+ * their rows (`ancestor_scope=thread`), so a row nests under a parent outside the list.
+ */
 export function sessionListGroupFiltersFor(
   search: string,
   worktreeId: string | undefined,
   shelf: SessionListShelf,
-  showAutomation: boolean
+  filters: SessionListFilterState
 ): SessionListFilters {
   return {
     include_health: true,
-    ...(shelf === "active" ? { include_ancestors: true } : {}),
+    ...sessionListAncestorParams(shelf, sessionListFiltering(filters)),
     limit: SESSION_LIST_PAGE_SIZE,
     q: search,
     search_fields: "title_agent",
     subagents: sessionListSubagentsParam(search, shelf),
     worktree: worktreeId,
-    ...sessionListShelfFilters(shelf, showAutomation),
+    ...sessionListShelfFilters(shelf, filters.automation),
     ...sessionListPinnedExclusion(shelf),
+    ...sessionListFacetParams(filters),
   };
 }
 

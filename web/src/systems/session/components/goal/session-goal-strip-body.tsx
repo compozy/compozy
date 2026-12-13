@@ -32,8 +32,10 @@ function prefillCommand(affordance: GoalComposerAffordance): string {
 /** Displays one expanded Goal field, allowing long values to wrap within the strip. */
 function StripRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex gap-2.5 text-transcript-body leading-normal">
-      <span className="w-20 shrink-0 pt-px text-transcript-caption text-faint">{label}</span>
+    <div className="flex gap-2.5 text-transcript-body leading-normal @max-[20rem]/goal:flex-col @max-[20rem]/goal:gap-0.5">
+      <span className="w-20 shrink-0 pt-px text-transcript-caption text-subtle @max-[20rem]/goal:w-auto">
+        {label}
+      </span>
       <span className="min-w-0 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
         {children}
       </span>
@@ -96,7 +98,7 @@ function MovedSessionRow({ sessionId }: { sessionId: string }) {
         to="/session/$id"
         params={{ id: sessionId }}
         data-testid="goal-strip-active-session"
-        className="text-info transition-colors hover:underline hover:underline-offset-2"
+        className="rounded-xs text-info underline-offset-2 transition-colors hover:underline focus-visible:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
       >
         Active session
       </Link>
@@ -149,7 +151,11 @@ export function SessionGoalStripBody({
   // The Goal run lives with its session: a bound session window opens it bound the same way.
   const bindingSearch = useWindowBindingSearch();
   return (
-    <div id={id} data-testid="goal-strip-body" className="flex flex-col gap-1.5 px-1 pt-1.5 pb-0.5">
+    <div
+      id={id}
+      data-testid="goal-strip-body"
+      className="@container/goal flex flex-col gap-1.5 px-1 pt-1.5 pb-0.5"
+    >
       {/* The line truncates the objective; the body is where it reads in full. */}
       <StripRow label="Objective">{snapshot.objective}</StripRow>
       {snapshot.contract_summary ? (
@@ -161,7 +167,7 @@ export function SessionGoalStripBody({
           params={{ runId: snapshot.run_id }}
           search={bindingSearch}
           hash={`node-${snapshot.node_id}`}
-          className="text-info transition-colors hover:underline hover:underline-offset-2"
+          className="rounded-xs text-info underline-offset-2 transition-colors hover:underline focus-visible:underline focus-visible:shadow-focus-ring focus-visible:outline-none"
         >
           Open run
         </Link>{" "}

@@ -24,7 +24,7 @@ export class WindowActivations {
   private inFlight = 0;
   private generation = 0;
 
-  /** Whether an activation's focus is still in flight. */
+  /** Whether an activation in the current workspace is still in flight. */
   get settling(): boolean {
     return this.inFlight > 0;
   }
@@ -64,13 +64,11 @@ export class WindowActivations {
     return windowOpenEntry(start, state, currentRoute, newestIntent, outcome);
   }
 
-  /**
-   * Counts one activation or open out; whether it still belongs to the current workspace cycle.
-   * A caller that writes its own entry (a Session-window reuse landing) ends it here directly.
-   */
+  /** A late reply from an abandoned workspace cannot settle a newer activation. */
   finish(start: WindowActivationStart): boolean {
+    if (!this.isLive(start)) return false;
     this.inFlight -= 1;
-    return this.isLive(start);
+    return true;
   }
 
   /** Whether the activation began in the current workspace cycle (no switch abandoned it). */
@@ -78,9 +76,10 @@ export class WindowActivations {
     return start.generation === this.generation;
   }
 
-  /** A workspace switch began: no activation in flight writes into what follows. */
+  /** The new workspace can report focus immediately, even while old commands are pending. */
   abandon(): void {
     this.generation += 1;
+    this.inFlight = 0;
   }
 }
 

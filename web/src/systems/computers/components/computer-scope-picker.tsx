@@ -20,6 +20,7 @@ import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import type { ComputerFixture, LocalComputerFixture } from "../mocks/remote-computers-types";
 import { ComputerPlatformIcon } from "./computer-platform-icon";
 import { RunOnComputerItem } from "./run-on-picker-item";
+import { handlePickerButtonKeyDown } from "./run-on-picker-keys";
 
 export type ComputerScope = "all" | "local" | (string & {});
 
@@ -56,7 +57,7 @@ function ScopeSessionCount({ entry }: { entry: ComputerScopeCount | undefined })
           tone="attn"
         />
       ) : null}
-      <span className="font-mono text-micro text-faint tabular-nums">{entry.count}</span>
+      <span className="font-mono text-meta text-muted-foreground tabular-nums">{entry.count}</span>
     </span>
   );
 }
@@ -138,18 +139,22 @@ export function ComputerScopePicker({
         ? "This computer"
         : (computers.find(computer => computer.id === value)?.name ?? value);
 
+  const changeOpen = (next: boolean) => {
+    setOpen(next);
+    if (!next) setQuery("");
+  };
+
   const select = (next: ComputerScope) => {
     onChange(next);
-    setOpen(false);
-    setQuery("");
+    changeOpen(false);
   };
 
   return (
-    <CommandSelect onOpenChange={setOpen} open={open}>
+    <CommandSelect onOpenChange={changeOpen} open={open}>
       <CommandSelectTrigger
         aria-label={`Show sessions from: ${activeName}`}
         className={cn(
-          "h-7 w-auto max-w-56 min-w-0 gap-1.5 rounded-md border-line bg-surface-2/70 px-2.5 py-0 text-eyebrow hover:bg-surface-2 [&>svg:last-child]:hidden",
+          "group/computer-picker h-7 w-auto max-w-56 min-w-0 gap-1.5 rounded-md border-line bg-surface-2/70 px-2.5 py-0 text-eyebrow hover:bg-surface-2 [&>svg:last-child]:hidden",
           value !== "all" && "border-brand-dim"
         )}
         data-testid={`${testIdPrefix}-trigger`}
@@ -158,15 +163,19 @@ export function ComputerScopePicker({
         <span className="flex min-w-0 items-center gap-1.5">
           <TriggerLabel computers={computers} local={local} value={value} />
         </span>
-        <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-subtle" />
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3 shrink-0 text-subtle app-motion-safe:transition-transform duration-base ease-out group-aria-expanded/computer-picker:rotate-180"
+        />
       </CommandSelectTrigger>
       <CommandSelectShell
         align="start"
         className={cn(
-          "flex max-h-[min(30rem,calc(var(--available-height,24rem)-0.5rem))] w-80 flex-col overflow-hidden border border-line-strong bg-popover p-0 shadow-overlay",
+          "flex max-h-[min(30rem,calc(var(--available-height,24rem)-0.5rem))] w-80 min-w-0 max-w-[calc(100vw-2rem)] flex-col overflow-hidden border border-line-strong bg-popover p-0 shadow-overlay",
           defaultOpen && "opacity-100! animate-none! transition-none!"
         )}
         commandProps={{
+          label: "Search computers",
           className: "flex max-h-full min-h-0 flex-1 flex-col overflow-hidden bg-popover",
         }}
         inputPlaceholder="Search computers…"
@@ -177,7 +186,10 @@ export function ComputerScopePicker({
         }}
         side="bottom"
       >
-        <CommandList className="min-h-0 flex-1 overflow-y-auto bg-popover">
+        <CommandList
+          onKeyDown={handlePickerButtonKeyDown}
+          className="min-h-0 flex-1 overflow-y-auto bg-popover"
+        >
           <CommandEmpty>No matching computer.</CommandEmpty>
           <CommandSelectGroup>
             <CommandItem
@@ -212,9 +224,9 @@ export function ComputerScopePicker({
               />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-small-body font-medium text-fg">This computer</span>
-                <span className="flex items-center gap-1.5 truncate text-eyebrow text-subtle">
+                <span className="flex items-center gap-1.5 text-eyebrow text-muted-foreground">
                   <StatusDot size="sm" tone="success" />
-                  <span className="truncate">{local.name}</span>
+                  <span className="min-w-0 wrap-anywhere">{local.name}</span>
                 </span>
               </span>
               <ScopeSessionCount entry={countsByComputer.get(LOCAL_COMPUTER_ID)} />
@@ -243,8 +255,9 @@ export function ComputerScopePicker({
             <Button
               className="h-8 w-full justify-start gap-2 px-2.5 text-small-body font-normal text-muted-foreground hover:text-fg"
               data-testid={`${testIdPrefix}-manage`}
+              onKeyDown={handlePickerButtonKeyDown}
               onClick={() => {
-                setOpen(false);
+                changeOpen(false);
                 onManageComputers();
               }}
               size="sm"

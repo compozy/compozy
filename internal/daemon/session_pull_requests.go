@@ -9,6 +9,7 @@ import (
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/workspace"
 	"github.com/compozy/compozy/internal/worktree"
 )
 
@@ -273,8 +274,28 @@ func (a sessionPullRequestAdapter) RepositoryKeys(
 	scope store.ReadScope,
 	workspaceIDs []string,
 ) map[string]string {
-	result := make(map[string]string)
-	for id, root := range a.workspaceRoots(ctx, scope, workspaceIDs) {
+	return a.repositoryKeys(ctx, a.workspaceRoots(ctx, scope, workspaceIDs, false))
+}
+
+// CatalogRepositories takes one root snapshot per read. A failed origin
+// lookup cannot disable default-branch suppression for that workspace.
+func (a sessionPullRequestAdapter) CatalogRepositories(
+	ctx context.Context,
+	scope store.ReadScope,
+	workspaceIDs []string,
+) (map[string]string, map[string][]string) {
+	roots := a.workspaceRoots(ctx, scope, workspaceIDs, true)
+	keys := a.repositoryKeys(ctx, roots)
+	defaults := make(map[string][]string, len(roots))
+	for id, root := range roots {
+		defaults[id] = a.service.DefaultBranchNames(ctx, root)
+	}
+	return keys, defaults
+}
+
+func (a sessionPullRequestAdapter) repositoryKeys(ctx context.Context, roots map[string]string) map[string]string {
+	result := make(map[string]string, len(roots))
+	for id, root := range roots {
 		if key, err := a.linkRepository(ctx, id, root); err == nil {
 			result[id] = key
 		}
@@ -282,51 +303,50 @@ func (a sessionPullRequestAdapter) RepositoryKeys(
 	return result
 }
 
-func (a sessionPullRequestAdapter) DefaultBranchNames(
-	ctx context.Context,
-	scope store.ReadScope,
-	workspaceIDs []string,
-) map[string][]string {
-	result := make(map[string][]string)
-	for id, root := range a.workspaceRoots(ctx, scope, workspaceIDs) {
-		result[id] = a.service.DefaultBranchNames(ctx, root)
-	}
-	return result
-}
-
+// Catalog reads previously made two independent probes. Keep the second
+// attempt for transient errors, never for a confirmed missing root.
 func (a sessionPullRequestAdapter) workspaceRoots(
 	ctx context.Context,
 	scope store.ReadScope,
 	workspaceIDs []string,
+	retryTransient bool,
 ) map[string]string {
-	result := make(map[string]string)
 	if scope.Validate() != nil {
-		return result
+		return nil
 	}
 	if workspaceIDs == nil {
 		workspaces, err := a.resolver.ListWorktreeWorkspaces(ctx)
-		if err != nil {
-			return result
+		if err != nil && retryTransient && ctx.Err() == nil {
+			workspaces, err = a.resolver.ListWorktreeWorkspaces(ctx)
 		}
-		for _, workspace := range workspaces {
-			if workspace.ID != "" && workspace.ID != "@user" {
-				result[workspace.ID] = workspace.Root
+		if err != nil {
+			return nil
+		}
+		roots := make(map[string]string, len(workspaces))
+		for _, ws := range workspaces {
+			if ws.ID != "" && ws.ID != "@user" {
+				roots[ws.ID] = ws.Root
 			}
 		}
-		return result
+		return roots
 	}
+	roots := make(map[string]string, len(workspaceIDs))
 	for _, id := range workspaceIDs {
 		if id == "" || id == "@user" {
 			continue
 		}
-		if _, ok := result[id]; ok {
+		if _, ok := roots[id]; ok {
 			continue
 		}
-		if workspace, err := a.resolver.ResolveWorktreeWorkspace(ctx, id, ""); err == nil {
-			result[id] = workspace.Root
+		ws, err := a.resolver.ResolveWorktreeWorkspace(ctx, id, "")
+		if err != nil && retryTransient && ctx.Err() == nil && !errors.Is(err, workspace.ErrWorkspaceRootMissing) {
+			ws, err = a.resolver.ResolveWorktreeWorkspace(ctx, id, "")
+		}
+		if err == nil {
+			roots[id] = ws.Root
 		}
 	}
-	return result
+	return roots
 }
 
 func (a sessionPullRequestAdapter) DefaultBranches(

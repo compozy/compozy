@@ -4352,7 +4352,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the full retained operator-message trail with reply previews for a Global session */
+    /** Get the full retained sent-message trail with reply previews for a Global session */
     get: operations["getGlobalSessionTranscriptOutline"];
     put?: never;
     post?: never;
@@ -5551,6 +5551,76 @@ export interface paths {
     get: operations["getVaultSecretMetadata"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report whether composer dictation is configured */
+    get: operations["getVoiceStatus"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice/local-model": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Report the on-device dictation model download */
+    get: operations["getVoiceLocalModel"];
+    put?: never;
+    /** Start downloading the on-device dictation model, verified against pinned digests */
+    post: operations["downloadVoiceLocalModel"];
+    /** Stop the download and delete the on-device dictation model */
+    delete: operations["removeVoiceLocalModel"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice/local-model/files/{file}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Serve one verified file of the on-device dictation model */
+    get: operations["readVoiceLocalModelFile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/voice/transcriptions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Transcribe one recording through the configured speech-to-text endpoint */
+    post: operations["transcribeVoice"];
     delete?: never;
     options?: never;
     head?: never;
@@ -7970,7 +8040,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get the full retained operator-message trail with reply previews */
+    /** Get the full retained sent-message trail with reply previews */
     get: operations["getSessionTranscriptOutline"];
     put?: never;
     post?: never;
@@ -15947,11 +16017,19 @@ export interface components {
     OutlineEntry: {
       /** Format: date-time */
       at: string;
+      origin?: components["schemas"]["OutlineOrigin"] | null;
       preview: string;
       reply_preview: string;
       /** Format: int64 */
       sequence: number;
       turn_id: string;
+    };
+    OutlineOrigin: {
+      agent_name?: string;
+      kind: string;
+      provenance?: string;
+      session_id?: string;
+      title_at_send?: string;
     };
     OutlineResult: {
       entries: components["schemas"]["OutlineEntry"][];
@@ -16104,6 +16182,16 @@ export interface components {
     PanelActionResponse: {
       result: components["schemas"]["ToolResult"];
     };
+    PanelActor: {
+      done: number;
+      id: string;
+      name: string;
+      role?: string;
+      session_id?: string;
+      status: string;
+      step?: string;
+      total: number;
+    };
     PanelAttention: {
       pending?: components["schemas"]["PanelAttentionItem"][];
       unavailable_sessions?: number;
@@ -16120,20 +16208,36 @@ export interface components {
       open_once?: boolean;
       tone: string;
     };
+    /** @description Fields are selected by type. The stage_track, critical_path, budget_meter, dag, activity_log, lanes, branch_graph, conflict_matrix, findings, checks and run_transit types require a fallback to an existing v1 block. Timing on lanes uses epoch milliseconds. A budget_meter total omitted on the wire is zero. */
     PanelBlock: {
       action?: components["schemas"]["PanelAction"] | null;
       actions?: components["schemas"]["PanelAction"][];
+      actors?: components["schemas"]["PanelActor"][];
       after?: components["schemas"]["PanelMedia"] | null;
+      arcs?: components["schemas"]["PanelLaneArc"][];
       attention?: components["schemas"]["PanelAttention"] | null;
+      badge?: string;
       before?: components["schemas"]["PanelMedia"] | null;
       blocks?: components["schemas"]["PanelBlock"][];
+      branch?: string;
       collapsed?: boolean;
+      columns?: components["schemas"]["PanelNode"][];
+      commits?: components["schemas"]["PanelCommit"][];
+      complete?: boolean | null;
       confirm?: components["schemas"]["PanelConfirmation"] | null;
+      critical_only?: boolean;
       edges?: components["schemas"]["PanelEdge"][];
+      entries?: components["schemas"]["PanelLogEntry"][];
       fallback?: components["schemas"]["PanelBlock"];
       fields?: components["schemas"]["PanelField"][];
+      files?: components["schemas"]["PanelFileEdits"][];
       filters?: components["schemas"]["PanelFilter"][];
+      findings?: components["schemas"]["PanelFinding"][];
+      formatted_limit?: string;
+      formatted_total?: string;
+      from?: components["schemas"]["PanelStop"] | null;
       groups?: components["schemas"]["PanelRowGroup"][];
+      head?: string;
       hint?: string;
       id?: string;
       input?: {
@@ -16142,15 +16246,25 @@ export interface components {
       items?: components["schemas"]["PanelItem"][];
       label?: string;
       lanes?: components["schemas"]["PanelNode"][];
+      /** Format: double */
+      limit?: number | null;
+      link?: components["schemas"]["PanelLink"] | null;
+      live?: boolean;
+      loops?: components["schemas"]["PanelLoop"][];
       marks?: components["schemas"]["PanelMark"][];
       mentions?: string[];
       menu?: components["schemas"]["PanelAction"][];
+      meta?: string;
       metrics?: components["schemas"]["PanelMetric"][];
+      milestones?: components["schemas"]["PanelMilestone"][];
+      missing_sources?: string[];
       nodes?: components["schemas"]["PanelNode"][];
       placeholder?: string;
       /** Format: int64 */
       playhead?: number | null;
       primary?: components["schemas"]["PanelBlock"][];
+      /** Format: double */
+      progress?: number | null;
       rail?: boolean;
       range?: components["schemas"]["PanelRange"] | null;
       replay?: boolean;
@@ -16161,21 +16275,51 @@ export interface components {
       series?: components["schemas"]["PanelMediaSeries"][];
       sessions?: string[];
       spans?: components["schemas"]["PanelSpan"][];
+      stages?: components["schemas"]["PanelStage"][];
       state?: components["schemas"]["PanelState"] | null;
+      status?: string;
       submit?: components["schemas"]["PanelSubmit"] | null;
       subtitle?: string;
+      summary?: string;
+      table_fallback?: boolean;
       table_label?: string;
       tabs?: components["schemas"]["PanelTab"][];
       text?: string;
       title?: string;
+      to?: components["schemas"]["PanelStop"] | null;
       tone?: string;
       tool?: string;
       /** Format: double */
       total?: number;
+      /** Format: int64 */
+      total_duration_ms?: number | null;
       type?: string;
+      unit?: string;
       /** Format: int64 */
       unread_from?: number | null;
       window?: components["schemas"]["PanelWindow"] | null;
+    };
+    PanelCommit: {
+      added?: number | null;
+      /** Format: int64 */
+      at?: number | null;
+      author: string;
+      base_commit_id?: string;
+      body?: string;
+      conflict_count?: number | null;
+      conflict_summary?: string;
+      conflicts_with_id?: string;
+      files?: number | null;
+      id: string;
+      removed?: number | null;
+      sha?: string;
+      source_branch?: string;
+      source_sha?: string;
+      status: string;
+      tag?: string;
+      time_label?: string;
+      title: string;
+      trailer?: string;
     };
     PanelConfirmation: {
       action_label: string;
@@ -16192,6 +16336,7 @@ export interface components {
       title: string;
     };
     PanelEdge: {
+      critical?: boolean;
       from: string;
       to: string;
       /** Format: double */
@@ -16212,9 +16357,34 @@ export interface components {
       required?: boolean;
       type: string;
     };
+    PanelFileEdit: {
+      column_id: string;
+      lines: components["schemas"]["PanelRange"];
+      summary?: string;
+    };
+    PanelFileEdits: {
+      edits: components["schemas"]["PanelFileEdit"][];
+      path: string;
+      recorded?: boolean;
+      resolved_by?: string;
+    };
     PanelFilter: {
       id: string;
       label: string;
+    };
+    PanelFinding: {
+      actor_id: string;
+      disposition: string;
+      evidence?: string;
+      id: string;
+      location?: string;
+      overlap_key?: string;
+      ref?: string;
+      repair_status?: string;
+      severity: string;
+      summary?: string;
+      time_label?: string;
+      title: string;
     };
     PanelFocus: {
       /** Format: int64 */
@@ -16229,25 +16399,77 @@ export interface components {
     PanelItem: {
       actions?: components["schemas"]["PanelAction"][];
       author?: string;
+      detail?: string;
+      duration?: string;
+      /** Format: int64 */
+      duration_ms?: number | null;
+      excerpt?: string;
       id?: string;
       key?: string;
       kind?: string;
+      label?: string;
       media?: components["schemas"]["PanelMedia"][];
       /** Format: int64 */
       number?: number | null;
+      repair_note?: string;
       since?: string;
       spans?: components["schemas"]["PanelSpan"][];
+      /** Format: int64 */
+      start_ms?: number | null;
+      status?: string;
       text?: string;
       time?: string;
+    };
+    PanelLaneArc: {
+      /** Format: int64 */
+      at: number;
+      detail?: string;
+      from_lane: string;
+      id: string;
+      kind: string;
+      label?: string;
+      to_lane: string;
+    };
+    PanelLink: {
+      label: string;
+      url: string;
     };
     PanelListResponse: {
       panels: components["schemas"]["PanelDescriptor"][];
     };
+    PanelLogEntry: {
+      action: string;
+      actor?: string;
+      after?: string;
+      /** Format: int64 */
+      at?: number | null;
+      detail?: string;
+      group?: string;
+      id: string;
+      merges?: string[];
+      quote?: string;
+      status?: string;
+      subject?: string;
+      thread?: string;
+      time_label?: string;
+    };
+    PanelLoop: {
+      count: number;
+      failed?: boolean;
+      from: string;
+      id: string;
+      label?: string;
+      reasons?: string[];
+      to: string;
+    };
     PanelMark: {
       /** Format: int64 */
       at: number;
+      id?: string;
+      label?: string;
       lane: string;
       ref: string;
+      tone?: string;
     };
     PanelMedia: {
       asset: string;
@@ -16267,20 +16489,41 @@ export interface components {
       label: string;
       value: unknown;
     };
-    PanelNode: {
+    PanelMilestone: {
+      /** Format: int64 */
+      at: number;
+      code?: string;
       id: string;
+      label: string;
+      lane: string;
+    };
+    PanelNode: {
+      badge?: number | null;
+      critical?: boolean;
+      detail?: string;
+      group?: string;
+      id: string;
+      link?: components["schemas"]["PanelLink"] | null;
+      meta?: string;
+      owner?: string;
       session_id?: string;
+      short_label?: string;
+      status?: string;
+      subtitle?: string;
       title: string;
     };
     PanelOpenRequest: {
       attachment_token: string;
       blocks?: string[];
       capabilities?: string[];
+      host_id?: string;
       protocol_version?: number;
     };
     PanelOpenResponse: {
       capabilities: components["schemas"]["PanelHostCapabilities"];
       first_frame: components["schemas"]["ViewFrame"];
+      /** Format: int64 */
+      last_event_seq?: number;
       missing?: string[];
       revision: string;
       stream_token: string;
@@ -16326,18 +16569,30 @@ export interface components {
       worktree_id?: string;
     };
     PanelSegment: {
+      formatted?: string;
+      id?: string;
       label: string;
+      secondary?: string;
       tone: string;
       /** Format: double */
       value: number;
     };
     PanelSpan: {
+      deps?: string[];
+      detail?: string;
+      /** Format: int64 */
+      duration_ms?: number | null;
       /** Format: int64 */
       from?: number;
       id?: string;
+      label?: string;
       lane?: string;
       name?: string;
+      owner?: string;
       ref?: string;
+      rounds?: number | null;
+      short_label?: string;
+      status?: string;
       text?: string;
       /** Format: int64 */
       to?: number;
@@ -16345,9 +16600,23 @@ export interface components {
       type?: string;
       url?: string;
     };
+    PanelStage: {
+      detail?: string;
+      duration?: string;
+      id: string;
+      label: string;
+      meta?: string;
+      /** Format: double */
+      progress?: number | null;
+      status: string;
+    };
     PanelState: {
       tone: string;
       word: string;
+    };
+    PanelStop: {
+      code: string;
+      label?: string;
     };
     PanelSubmit: {
       action: components["schemas"]["PanelAction"];
@@ -16585,6 +16854,20 @@ export interface components {
           kind: "component";
           provenance: string;
           title_at_send?: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "extension";
+          provenance: string;
+        }
+      | {
+          hop: number;
+          /** @enum {string} */
+          kind: "operator";
+          /** @enum {string} */
+          session_id: "";
+          /** @enum {string} */
+          workspace_id: "";
         };
     PromptRuntimeSelectionPayload: {
       acp_options?: components["schemas"]["AgentACPOptionSelection"][];
@@ -17028,6 +17311,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -18473,6 +18757,7 @@ export interface components {
         | "hook_stopped"
         | "shutdown"
         | "session_move";
+      synthetic_kind?: string;
       task_id?: string;
       /** Format: date-time */
       timestamp: string;
@@ -18713,6 +18998,7 @@ export interface components {
         | "pending_boundary"
         | "after_turn"
         | "interrupt_fallback";
+      synthetic_kind?: string;
       target_turn_id?: string;
       text: string;
     };
@@ -19718,6 +20004,7 @@ export interface components {
       session_timeout: string;
       terminal: components["schemas"]["SettingsTerminalPayload"];
       timezone?: string | null;
+      voice?: components["schemas"]["SettingsVoicePayload"] | null;
     };
     SettingsGeneralResponse: {
       actions: components["schemas"]["SettingsGeneralActionsPayload"];
@@ -20956,6 +21243,14 @@ export interface components {
         | "failed"
         | "canceled";
     };
+    SettingsVoicePayload: {
+      endpoint: string;
+      language: string;
+      /** Format: int64 */
+      max_bytes: number;
+      model: string;
+      timeout: string;
+    };
     /**
      * @deprecated
      * @description Deprecated: accepted and ignored; remove before v0.8.0.
@@ -21479,6 +21774,9 @@ export interface components {
       error: string | null;
       hint?: string;
       isolation: string;
+      labels?: {
+        [key: string]: string;
+      };
       origin: string;
       parent_session_id: string;
       parent_turn_id: string;
@@ -22139,6 +22437,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22194,6 +22493,7 @@ export interface components {
         | "attention_requires_action"
         | "compaction_unsupported"
         | "daemon_starting"
+        | "extension_logs_scope_unavailable"
         | "generation_fenced"
         | "input_request_already_answered"
         | "input_request_limit_reached"
@@ -22326,6 +22626,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22417,6 +22718,7 @@ export interface components {
         | "attention_requires_action"
         | "compaction_unsupported"
         | "daemon_starting"
+        | "extension_logs_scope_unavailable"
         | "generation_fenced"
         | "input_request_already_answered"
         | "input_request_limit_reached"
@@ -22546,6 +22848,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22673,6 +22976,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -22815,6 +23119,7 @@ export interface components {
         | "schema_invalid"
         | "secret_metadata"
         | "session_denied"
+        | "session_required"
         | "skill_definition_invalid"
         | "skill_resource_not_found"
         | "slow_consumer"
@@ -23234,6 +23539,23 @@ export interface components {
       panel?: components["schemas"]["Panel"];
       sections?: components["schemas"]["Section"][];
       view: string;
+    };
+    VoiceLocalModelResponse: {
+      /** Format: int64 */
+      downloaded_bytes: number;
+      error?: string;
+      state: string;
+      /** Format: int64 */
+      total_bytes: number;
+    };
+    VoiceStatusResponse: {
+      enabled: boolean;
+      language?: string;
+      /** Format: int64 */
+      max_bytes: number;
+    };
+    VoiceTranscriptionResponse: {
+      text: string;
     };
     WebhookDeliveryPayload: {
       matched: number;
@@ -46715,10 +47037,14 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Project IDs or @user; repeatable, requires all_workspaces */
         workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
-        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
+        /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
+        ancestor_scope?: "matching" | "thread";
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -46731,12 +47057,24 @@ export interface operations {
         state?: "starting" | "active" | "stopping" | "stopped";
         /** @description Filter by exact session type */
         type?: "user" | "system" | "coordinator" | "spawned";
-        /** @description Filter by exact agent definition name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
         /** @description Filter by exact session annotation group key */
         annotation_key?: string;
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -47122,9 +47460,11 @@ export interface operations {
         all_workspaces?: boolean;
         /** @description Project IDs or @user; repeatable, requires all_workspaces */
         workspace_ids?: string[];
+        /** @description Project match mode; requires workspace_ids */
+        workspace_match?: "is" | "is_not";
         /** @description Filter by bound worktree id */
         worktree?: string;
-        /** @description Filter by exact agent name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
@@ -47152,6 +47492,18 @@ export interface operations {
         later?: "exclude" | "only" | "include";
         /** @description Visibility of pinned sessions and the subtrees their pins carry; included by default */
         pinned?: "exclude" | "only" | "include";
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Read one profile's rows by name */
         profile?: string;
         /** @description Read the owner-labeled all-profiles aggregate */
@@ -54470,6 +54822,245 @@ export interface operations {
       };
     };
   };
+  getVoiceStatus: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Dictation availability */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceStatusResponse"];
+        };
+      };
+    };
+  };
+  getVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Download state */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  downloadVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Download running or already complete */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  removeVoiceLocalModel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Model removed */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceLocalModelResponse"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  readVoiceLocalModelFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Manifest file name; its slashes are path segments */
+        file: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description File bytes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "*/*": string;
+        };
+      };
+      /** @description Not a model file */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Model not downloaded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  transcribeVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Multipart upload with one required binary file field */
+    requestBody: {
+      content: {
+        "multipart/form-data": {
+          /** Format: binary */
+          file: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Recognized text */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceTranscriptionResponse"];
+        };
+      };
+      /** @description Invalid or empty recording upload */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Recording exceeds session.voice.max_bytes */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Speech-to-text endpoint failed */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Dictation is not configured */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Speech-to-text endpoint timed out */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
   deliverGlobalWebhook: {
     parameters: {
       query?: {
@@ -60661,8 +61252,10 @@ export interface operations {
         workspace_ids?: string[];
         /** @description Include metadata-only health for returned sessions */
         include_health?: boolean;
-        /** @description Include matching ancestors outside the ranked page. The ancestors field does not change the total or cursor. Pinned order ignores this option. */
+        /** @description Include ancestors outside the ranked page without changing the total or cursor. Pinned order ignores this option with the default matching scope. */
         include_ancestors?: boolean;
+        /** @description With include_ancestors, matching applies the list filters; thread includes all authorized ancestors */
+        ancestor_scope?: "matching" | "thread";
         /** @description Omit the exact catalog count for a bounded cursor read */
         skip_total?: boolean;
         /** @description Exclude always-on main sessions from the page and its total */
@@ -60675,12 +61268,24 @@ export interface operations {
         state?: "starting" | "active" | "stopping" | "stopped";
         /** @description Filter by exact session type */
         type?: "user" | "system" | "coordinator" | "spawned";
-        /** @description Filter by exact agent definition name */
+        /** @description Filter by exact agent definition name; cannot be combined with agents */
         agent?: string;
         /** @description Filter by exact session annotation namespace */
         annotation_namespace?: string;
         /** @description Filter by exact session annotation group key */
         annotation_key?: string;
+        /** @description Repeatable session kinds; any selected value matches */
+        kind?: ("root" | "child" | "subagent" | "always_on")[];
+        /** @description Session kind match mode */
+        kind_match?: "is" | "is_not";
+        /** @description Repeatable exact agent definition names; cannot be combined with agent */
+        agents?: string[];
+        /** @description Agent match mode */
+        agents_match?: "is" | "is_not";
+        /** @description Repeatable effective provider/model selectors; provider/* matches any model of that provider */
+        model?: string[];
+        /** @description Model match mode */
+        model_match?: "is" | "is_not";
         /** @description Subagent session visibility (default include) */
         subagents?: "include" | "exclude" | "only";
         /** @description Managed child visibility */
@@ -64649,7 +65254,10 @@ export interface operations {
         /** @description Act as this profile by name */
         profile?: string;
       };
-      header?: never;
+      header?: {
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
+        "X-Compozy-Client-Workspace"?: string;
+      };
       path: {
         /** @description Workspace ID */
         workspace_id: string;
@@ -65584,6 +66192,8 @@ export interface operations {
   clearSessionInputs: {
     parameters: {
       query?: {
+        /** @description JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear. */
+        expected_queued_ids?: string;
         /** @description Act as this profile by name */
         profile?: string;
       };
@@ -65607,6 +66217,15 @@ export interface operations {
           "application/json": components["schemas"]["SessionInputClearResponse"];
         };
       };
+      /** @description Invalid queued IDs */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
       /** @description Forbidden */
       403: {
         headers: {
@@ -65618,6 +66237,15 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Queued IDs changed since confirmation */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -68458,7 +69086,7 @@ export interface operations {
       header?: {
         /** @description Registered browser client attachment token */
         "X-Compozy-Client-Token"?: string;
-        /** @description Browser client registration partition (project id, global, or user); defaults to the terminal workspace */
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
         "X-Compozy-Client-Workspace"?: string;
       };
       path: {
@@ -69361,7 +69989,7 @@ export interface operations {
       header?: {
         /** @description Registered browser client attachment token */
         "X-Compozy-Client-Token"?: string;
-        /** @description Browser client registration partition (project id, global, or user); defaults to the terminal workspace */
+        /** @description Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace. */
         "X-Compozy-Client-Workspace"?: string;
       };
       path: {

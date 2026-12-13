@@ -153,7 +153,8 @@ func TestSubagentDaemonIntegration(t *testing.T) {
 			}
 			if deletion == "wait recovery" {
 				if _, err := d.registry.(*globaldb.GlobalDB).DB().ExecContext(ctx,
-					`UPDATE session_subagents SET wake_policy = ? WHERE id = ?`, store.SubagentWakePolicySettledOnly, row.ID,
+					`UPDATE session_subagents SET wake_policy = ? WHERE id = ?`,
+					store.SubagentWakePolicySettledOnly.String(), row.ID,
 				); err != nil {
 					t.Fatal(err)
 				}
@@ -1333,7 +1334,7 @@ func TestSubagentWaitDaemonIntegration(t *testing.T) {
 				waitForRuntimeCondition(t, "late wake", 10*time.Second, func() bool {
 					current, err := d.SubagentService().Get(t.Context(), workspace, row.ID)
 					return err == nil && current.Status == "completed" && current.Delivery == "claimed" &&
-						current.WakePolicy == "always"
+						current.WakePolicy == store.SubagentWakePolicyAlways
 				})
 			}
 		})
@@ -1747,7 +1748,7 @@ func TestSubagentRecoveryDaemonIntegration(t *testing.T) {
 		missing.Delivery = "none"
 		missing.WakeMessageID = nil
 		missing.PendingTask = nil
-		if _, _, err := db.ReserveSubagent(t.Context(), missing); err != nil {
+		if _, _, err := db.ReserveSubagent(t.Context(), &missing); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := db.FinalizeSubagent(
@@ -1794,7 +1795,7 @@ func TestSubagentRecoveryDaemonIntegration(t *testing.T) {
 			Status: store.SubagentStatusRunning, WorkState: store.SubagentWorkStateWorking,
 			WakePolicy: store.SubagentWakePolicySettledOnly, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 		}
-		if _, _, err := db.ReserveSubagent(t.Context(), native); err != nil {
+		if _, _, err := db.ReserveSubagent(t.Context(), &native); err != nil {
 			t.Fatal(err)
 		}
 		for range 2 {
@@ -2001,7 +2002,7 @@ func TestSubagentFirstAdmissionRestartDaemonIntegration(t *testing.T) {
 			WakePolicy: store.SubagentWakePolicyAlways, Delivery: store.SubagentDeliveryNone,
 			CreatedAt: now, UpdatedAt: now,
 		}
-		if _, _, err := db.ReserveSubagent(t.Context(), row); err != nil {
+		if _, _, err := db.ReserveSubagent(t.Context(), &row); err != nil {
 			t.Fatal(err)
 		}
 		child, err := manager.Spawn(t.Context(), &session.SpawnOpts{
@@ -3454,7 +3455,7 @@ func TestIsolatedSubagentRecoveryIntegration(t *testing.T) {
 			}
 			row, _, err := db.ReserveSubagent(
 				t.Context(),
-				store.SessionSubagent{
+				&store.SessionSubagent{
 					ID:                 "sub-recovery",
 					WorkspaceID:        ws,
 					ParentSessionID:    parent.ID,

@@ -923,6 +923,24 @@ func TestEngineRedactionRecursesIntoProtectedCompositeEnvelopes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should recognize only immutable protected strings in a log binding", func(t *testing.T) {
+		t.Parallel()
+		id := slog.String(" SESSION_ID ", secret)
+		if !OnlyProtectedLogStrings([]slog.Attr{id, slog.String("cursor", "page")}) {
+			t.Fatal("normalized envelope strings should be protected")
+		}
+		for _, other := range []slog.Attr{
+			slog.String("path", secret),
+			slog.String("content", secret),
+			slog.Group("task_id", slog.String("claim_token", secret)),
+			slog.Any("run_id", []byte(secret)),
+		} {
+			if OnlyProtectedLogStrings([]slog.Attr{id, other}) {
+				t.Fatalf("accepted a mixed binding containing %s (%s)", other.Key, other.Value.Kind())
+			}
+		}
+	})
+
 	t.Run("Should redact sensitive log group children under a protected envelope key", func(t *testing.T) {
 		t.Parallel()
 

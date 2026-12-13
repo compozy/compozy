@@ -44,6 +44,8 @@ export {
   unlinkRemoteHost,
 } from "./adapters/remote-host-api";
 export { AddComputerDialog, type AddComputerDialogProps } from "./components/add-computer-dialog";
+export { RemoteLinkActivation } from "./components/remote-link-activation";
+export { useRemoteLink } from "./hooks/use-remote-link";
 export {
   BrowserSignInGate,
   type BrowserSignInGateKind,

@@ -19,9 +19,11 @@ const meta: Meta<typeof ListingRow> = {
     },
   },
   decorators: [
-    Story => (
-      <div className="w-[720px] overflow-hidden rounded-lg border border-line bg-canvas-soft">
-        <Story />
+    (Story, { parameters }) => (
+      <div className={parameters.narrow ? "w-80 max-w-full" : "w-full max-w-[720px]"}>
+        <div className="overflow-hidden rounded-lg border border-line bg-canvas-soft">
+          <Story />
+        </div>
       </div>
     ),
   ],
@@ -277,4 +279,9 @@ export const TrailAction: Story = {
       </ListingRow.Trail>
     </ListingRow>
   ),
+};
+
+export const NarrowPane: Story = {
+  parameters: { narrow: true },
+  render: () => <FullRow />,
 };

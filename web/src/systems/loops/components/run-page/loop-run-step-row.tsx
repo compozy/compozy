@@ -32,7 +32,7 @@ interface LoopStepFanOutBandProps extends Omit<ComponentProps<"div">, "children"
 function LoopStepFanOutBand({ band, className, ...props }: LoopStepFanOutBandProps) {
   return (
     <div
-      className={cn("mt-1.5 border-l border-line-soft pl-2.5", className)}
+      className={cn("mt-1.5 min-w-0 basis-full border-s border-line-soft ps-2.5", className)}
       data-testid="loop-run-step-fanout"
       {...props}
     >
@@ -58,11 +58,11 @@ function LoopStepFanOutBand({ band, className, ...props }: LoopStepFanOutBandPro
         <ul className="mt-1.5 flex flex-col gap-1">
           {band.branches.map(branch => (
             <li
-              className="flex items-center gap-2 text-form-hint"
+              className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-form-hint"
               data-branch={branch.label}
               key={branch.key}
             >
-              <span className="min-w-0 truncate text-subtle">
+              <span className="min-w-0 flex-[1_1_5rem] wrap-anywhere text-subtle">
                 {humanizeLoopNodeId(branch.label)}
               </span>
               {branch.attemptLabel ? (
@@ -70,8 +70,11 @@ function LoopStepFanOutBand({ band, className, ...props }: LoopStepFanOutBandPro
                   {branch.attemptLabel}
                 </span>
               ) : null}
-              <span className="ml-auto shrink-0">
-                <LoopNodeStateChip chip={branch.chip} />
+              <span className="ms-auto max-w-full">
+                <LoopNodeStateChip
+                  chip={branch.chip}
+                  className="max-w-full whitespace-normal wrap-anywhere"
+                />
               </span>
             </li>
           ))}
@@ -84,43 +87,47 @@ function LoopStepFanOutBand({ band, className, ...props }: LoopStepFanOutBandPro
 export function LoopRunStepRow({ step, className, ...props }: LoopRunStepRowProps) {
   return (
     <li
-      className={cn(STEP_ROW_CLASS, className)}
+      className={cn(STEP_ROW_CLASS, "flex-wrap gap-y-0.5", className)}
       data-node-class={step.nodeClass ?? undefined}
       data-node-id={step.nodeId}
       data-quiet={step.quiet ? "true" : undefined}
       data-testid={`loop-run-step-${step.nodeId}`}
       {...props}
     >
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
-          {/* The default register is read by people, not by `grep`: the
+      <div className="flex min-w-0 flex-[1_1_6rem] flex-wrap items-center gap-x-2 gap-y-0.5">
+        {/* The default register is read by people, not by `grep`: the
               authored id reaches the reader as words. `data-node-id` above and
               the test id keep the canonical spelling for everything that is not
               a reader (task_05 requirement 1, E2E-012). */}
-          <span className="min-w-0 truncate text-small-body font-medium text-fg-strong">
-            {humanizeLoopNodeId(step.nodeId)}
-          </span>
-          {step.attemptLabel ? (
-            // Attempts are metadata on the step. They never become steps.
-            <span className="shrink-0 font-mono text-mono-id text-faint">{step.attemptLabel}</span>
-          ) : null}
-        </div>
-        {step.fanOut ? <LoopStepFanOutBand band={step.fanOut} /> : null}
-        <LoopRunChildRuns childRuns={step.childRuns} />
+        <span className="min-w-0 wrap-anywhere text-small-body font-medium text-fg-strong">
+          {humanizeLoopNodeId(step.nodeId)}
+        </span>
+        {step.attemptLabel ? (
+          // Attempts are metadata on the step. They never become steps.
+          <span className="shrink-0 font-mono text-mono-id text-faint">{step.attemptLabel}</span>
+        ) : null}
       </div>
-      <span className="shrink-0">
+      <span className="ms-auto max-w-full">
         {step.fanOut ? (
           <span
-            className="inline-flex items-center gap-1.5"
+            className="inline-flex max-w-full items-center gap-1.5"
             data-testid={`loop-run-step-rollup-${step.nodeId}`}
           >
             <span className="font-mono text-mono-id text-subtle">{step.fanOut.countLabel}</span>
-            <LoopNodeStateChip chip={step.chip} />
+            <LoopNodeStateChip
+              chip={step.chip}
+              className="min-w-0 shrink whitespace-normal wrap-anywhere"
+            />
           </span>
         ) : (
-          <LoopNodeStateChip chip={step.chip} />
+          <LoopNodeStateChip
+            chip={step.chip}
+            className="min-w-0 shrink whitespace-normal wrap-anywhere"
+          />
         )}
       </span>
+      {step.fanOut ? <LoopStepFanOutBand band={step.fanOut} /> : null}
+      <LoopRunChildRuns childRuns={step.childRuns} className="min-w-0 basis-full" />
     </li>
   );
 }

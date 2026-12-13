@@ -28,34 +28,44 @@ compozy session list [flags]
 ### Options
 
 ```
-      --agent string       Filter by exact agent definition name
-      --all                Include every session state when --state is omitted
-      --all-profiles       Read across every profile and include owner labels
-      --all-workspaces     List sessions across every workspace
-      --archived           Show only archived sessions
-      --attention          Show only sessions that need operator attention
-      --badge strings      Filter by exact badge (repeat or comma-separate)
-      --column strings     Filter board columns (needs_you|working|waiting|in_review|done)
-      --cursor string      Continue from an opaque next_cursor
-  -h, --help               help for list
-      --hide-children      Exclude child sessions; forks and continuations stay
-      --include-archived   Include archived sessions
-      --include-health     Include metadata-only health for returned sessions
-      --include-later      Include sessions parked in Later
-      --later              Show only sessions parked in Later
-      --limit int          Sessions per page (1-100)
-      --parent string      Filter by exact parent session id
-      --pinned string      Pinned sessions and the subtrees they carry: only, exclude, or include (default)
-      --query string       Search session id, name, agent, or provider
-      --resumable          Show only sessions eligible for resume attach
-      --root string        Filter by exact root session id (includes the root itself)
-      --sort string        Sort by recent, created, name, last_activity, attention, navigator, manual, or pinned (with --pinned only)
-      --state string       Filter by state (starting|active|stopping|stopped)
-      --subagents string   Subagent session visibility (include|exclude|only) (default "include")
-      --summary            Show exact attention counts across workspaces
-      --type string        Filter by session type (user|system|coordinator|spawned)
-      --workspace string   Override workspace filter (ID, name, or path)
-      --worktree string    Filter by exact worktree ID
+      --agent string                Filter by exact agent definition name
+      --agents stringArray          Filter by exact agent definition name, repeatable
+      --agents-match string         Agent match mode (is|is_not)
+      --all                         Include every session state when --state is omitted
+      --all-profiles                Read across every profile and include owner labels
+      --all-workspaces              List sessions across every workspace
+      --ancestor-scope string       Ancestor visibility with --include-ancestors (matching|thread)
+      --archived                    Show only archived sessions
+      --attention                   Show only sessions that need operator attention
+      --badge strings               Filter by exact badge (repeat or comma-separate)
+      --column strings              Filter board columns (needs_you|working|waiting|in_review|done)
+      --cursor string               Continue from an opaque next_cursor
+  -h, --help                        help for list
+      --hide-children               Exclude child sessions; forks and continuations stay
+      --include-ancestors           Include thread ancestors outside the page
+      --include-archived            Include archived sessions
+      --include-health              Include metadata-only health for returned sessions
+      --include-later               Include sessions parked in Later
+      --kind stringArray            Filter by session kind (root|child|subagent|always_on), repeatable
+      --kind-match string           Session kind match mode (is|is_not)
+      --later                       Show only sessions parked in Later
+      --limit int                   Sessions per page (1-100)
+      --model stringArray           Filter by provider/model or provider/*, repeatable
+      --model-match string          Model match mode (is|is_not)
+      --parent string               Filter by exact parent session id
+      --pinned string               Pinned sessions and the subtrees they carry: only, exclude, or include (default)
+      --query string                Search session id, name, agent, or provider
+      --resumable                   Show only sessions eligible for resume attach
+      --root string                 Filter by exact root session id (includes the root itself)
+      --sort string                 Sort by recent, created, name, last_activity, attention, navigator, manual, or pinned (with --pinned only)
+      --state string                Filter by state (starting|active|stopping|stopped)
+      --subagents string            Subagent session visibility (include|exclude|only) (default "include")
+      --summary                     Show exact attention counts across workspaces
+      --type string                 Filter by session type (user|system|coordinator|spawned)
+      --workspace string            Override workspace filter (ID, name, or path)
+      --workspace-ids stringArray   Filter by project ID or @user with --all-workspaces, repeatable
+      --workspace-match string      Project match mode (is|is_not); requires --all-workspaces and --workspace-ids
+      --worktree string             Filter by exact worktree ID
 ```
 
 ### Options inherited from parent commands

@@ -215,6 +215,7 @@ func (c Catalog) prompt() string {
 	for _, builtin := range openUIBuiltins {
 		fmt.Fprintf(&text, "- %s(%s)\n", builtin.name, strings.Join(builtin.args(), ", "))
 	}
+	text.WriteString(openUIStructuredArgs)
 
 	lines := make([]string, 0, len(c))
 	escapeMarkup := strings.NewReplacer("<", "\\u003c", ">", "\\u003e")

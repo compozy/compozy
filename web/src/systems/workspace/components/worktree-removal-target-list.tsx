@@ -83,21 +83,21 @@ function WorktreeRemovalTargetRow({
     <li
       data-testid={`worktree-bulk-result-${result.target.key}`}
       data-status={result.status}
-      className="grid grid-cols-[16px_minmax(0,1fr)_auto] items-start gap-x-2.5 px-3 py-2.5"
+      className="grid grid-cols-[16px_minmax(0,1fr)] @md/targets:grid-cols-[16px_minmax(0,1fr)_auto] items-start gap-x-2.5 px-3 py-2.5"
     >
       <span className="flex h-5 items-center justify-center">
         <TargetStatusGlyph result={result} />
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-small-body font-medium text-fg">{target.name}</span>
+        <span className="wrap-anywhere text-small-body font-medium text-fg">{target.name}</span>
         {settled ? (
-          <span className="truncate text-micro text-subtle">{result.message}</span>
+          <span className="text-form-hint wrap-anywhere text-subtle">{result.message}</span>
         ) : (
-          <WorktreePath path={target.path} className="text-mono-id" />
+          <WorktreePath path={target.path} wrap />
         )}
         {/* The force step's detailed blockers already say why; the refusal sentence would repeat it. */}
         {failed && result.message && !(detailedRisk && result.refusal?.risk) ? (
-          <span role="alert" className="mt-1 text-form-hint text-muted-foreground">
+          <span role="alert" className="mt-1 text-form-hint wrap-anywhere text-destructive">
             {result.message}
           </span>
         ) : null}
@@ -111,10 +111,13 @@ function WorktreeRemovalTargetRow({
           />
         ) : null}
       </span>
-      <span className="flex h-5 items-center text-micro whitespace-nowrap text-subtle">
+      <span className="col-start-2 text-form-hint wrap-anywhere text-subtle empty:hidden @md/targets:col-start-3 @md/targets:max-w-36">
         {/* "Remove" is what the title already says; only a different action is named. */}
-        {result.status === "pending" && target.action !== "Remove" ? target.action : null}
-        {result.status === "pending" && showOwner && target.owner ? ` · ${target.owner}` : null}
+        {result.status === "pending"
+          ? [target.action !== "Remove" ? target.action : null, showOwner ? target.owner : null]
+              .filter(Boolean)
+              .join(" · ")
+          : null}
       </span>
     </li>
   );
@@ -141,7 +144,7 @@ export function WorktreeRemovalTargetList({
       aria-live="polite"
       data-slot="worktree-removal-targets"
       className={cn(
-        "max-h-72 divide-y divide-line-soft overflow-y-auto rounded-md border border-line",
+        "@container/targets max-h-72 divide-y divide-line-soft overflow-y-auto rounded-md border border-line",
         className
       )}
     >

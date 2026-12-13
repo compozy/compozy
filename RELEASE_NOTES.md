@@ -1,3 +1,165 @@
+## 0.8.7 - 2026-12-12
+
+### Bug Fixes
+
+- Discover remote MCP catalogs whose tools/list exceeds 1 MiB (#2254)
+- Preserve message authorship and queue delivery across sessions and subagents (#2258)
+- Report session-scoped tools as session_required (#2225)
+- Settle adapter-started async clarify resume turns (#2220)
+- Expose goal tools to the bound prompt projection (#2224)
+- Regenerate Go SDK client types split after voice dictation (#2264)
+- Keep native approval receipts inside session tool groups (#2265)
+- Keep transcripts visible when OpenUI blocks fail (#2263)
+
+### Features
+
+- Add native monitor waits to loop control (#2228)
+- Redesign the Swarm panel for live debugging (#2256)
+- Improve form feedback, navigation and responsive layouts across CompozyOS (#2257)
+- Expose subagent usage and task labels on the settled hook (#2131)
+- Add composer voice dictation, on this device or through a speech-to-text endpoint (#2215)
+
+### Performance Improvements
+
+- Reduce session catalog, workspace, tool and transcript processing costs (#2255)
+
+### Testing
+
+- Seed orphaned loop executions with the canonical store timestamp
+
+### Release Notes
+
+#### Features
+
+##### Composer voice dictation, on this device or through a speech-to-text endpoint
+
+The session composer gains a microphone button that works without setup where the browser supports WebGPU (current Chrome, Edge and the desktop app). The first click asks before downloading anything; once you agree, the daemon downloads Whisper large-v3 turbo and its WebAssembly runtime (about 590 MB, once), checks every file against a SHA-256 digest built into CompozyOS, and the browser runs the model on the GPU from then on. Audio never leaves the browser. An operator who runs a speech-to-text server can instead set `session.voice.endpoint` to an OpenAI-compatible `/v1/audio/transcriptions` endpoint (for example whisper.cpp on the same machine); the daemon then forwards each recording there. Either way the transcript lands in the draft for review, nothing is sent to the agent until the operator presses send, no provider tokens are used, and the recording is never stored. Settings > General > Voice dictation shows the downloaded model and removes it.
+
+While recording, every control sits in one outlined pill: discard on the left, a recording dot with a live level meter and the timer, pause, and a primary check that finishes and transcribes. Long dictation is cut into parts at natural pauses (under 30 seconds each) and every part is transcribed while you keep talking, so finishing waits only for the last part. Each part's text joins the draft as soon as it is transcribed; the part being recorded is never sent early, so text already in the draft is final and never changes. Pause holds the recording and resumes where it stopped. The recording dot names the microphone in use and opens a menu to switch to another one without stopping, which helps when the browser picked a webcam or laptop microphone instead of a headset; the choice is remembered in that browser. Enter finishes instead of sending, P pauses or resumes, and Esc or the discard button drops the recording with an Undo toast for 8 seconds. Recordings under a second are dropped without a request, parts that never hear speech are skipped, and an unplugged microphone transcribes what was already captured. At 30 minutes the recording pauses on its own, transcribes everything said up to there and waits for you to finish. Nothing you said is dropped when the speech-to-text service fails: the part keeps its audio, is tried again, and the dictation stays open with Retry, keep the text so far, or discard with Undo. The language is detected per recording unless `session.voice.language` pins one.
+
+To use a server instead of the on-device model, set `session.voice.endpoint` in Settings > General > Voice dictation or with `compozy config set` (plus the optional `model`, `language`, `timeout` and `max_bytes`) and restart the daemon. The web page's Content Security Policy now allows WebAssembly (`'wasm-unsafe-eval'`), which the on-device engine needs; `eval` stays blocked. The microphone works in the desktop app and in a browser on `localhost` or HTTPS. `session.voice.endpoint` is an operator-only trust root, so agents cannot redirect the audio; the other keys stay agent-mutable. Through a remote computer, the bridge waits for a transcription reply up to the 5 minute `session.voice.timeout` ceiling instead of its usual 6 seconds.
+
+QA: `docs/qa/scenarios/ET-session-composer-voice-dictation.md`.
+
+#### Fixes
+
+##### Identify extension notices and session messages in the queue and history
+
+Swarm notices now show their extension sender. The session outline keeps every retained sent message and adds optional `origin` metadata. Existing history keeps its recorded attribution.
+
+**Migration notes.** In v0.9.0, Host API `sessions/prompt` calls without an invocation receive an extension header and use the automated queue tier. Those rows wait behind operator and session input, respect instance pauses and cannot be edited or promoted. Pass the active `invocation_id` when forwarding the caller's own message. Prompts, queue operations and event reads enforce profile and workspace ownership.
+
+For an interrupted Swarm send with an older operator receipt, read `sessions/prompt/status` with the original key. Retrying as an extension would conflict. The v4 and unmarked v5 receipt compatibility paths retire in v0.10.0.
+
+Global database migration `00251` records the parent event that resumed a native subagent. On restart, the daemon checks tasks interrupted in the past 24 hours for a recorded resume that it had yet to process. Older results, pending progress and late launch receipts no longer replace the resumed task’s updates. The migration runs automatically and preserves existing rows. No manual steps are required.
+
+##### Session tools explain a missing caller session
+
+- Session-scoped monitor, notification, and agent memory tools now explain a missing caller session in their operator cause and recovery. Discovery reports their availability for the current session scope.
+- Compatibility transition: invocation keeps HTTP 400 and `tool_invalid_input` / `schema_invalid` in v0.8.7. In v0.8.8 these change to `tool_denied` / `session_required`; update clients to handle the replacement. Pass `--session` or invoke from a session.
+
+## 0.8.6 - 2026-12-11
+
+### Bug Fixes
+
+- Link the computer from Remote access and session moves (#2245)
+- Reopen Swarm panels across desktop partitions (#2247)
+- Load the spec cycle panel states JSON with an import attribute
+- Keep the bundled spec cycle floor that dev and test daemons satisfy
+- Label spec cycle path spans with their part codes
+
+### Features
+
+- Teach CompozyOS swarm leads and members how to coordinate (#2236)
+- Add a live Swarm walkthrough to the demo seed (#2235)
+- Filter the session list and keep archived threads nested (#2237)
+- Seed a laptop-to-VM remote development demo (#2248)
+- Add a live spec cycle panel to CompozyOS sessions (#2246)
+
+### Testing
+
+- Match the visualization panel E2E to the spec cycle producer tree
+
+## 0.8.5 - 2026-12-10
+
+### Bug Fixes
+
+- Replace session list pagination with accumulating load more (#2167)
+- Port the T3 Code Antigravity ACP fixes (#2168)
+- Show sign-in state for MCP servers that need OAuth (#2180)
+- Run SSH setup commands through /bin/sh and report failure causes (#2179)
+- Read Antigravity usage from the daily Code Assist backend (#2184)
+- List every daemon Vault namespace in the Web filter (#2174)
+- Ignore auth/status_update notifications without method-not-found (#2175)
+- Shape Windows .cmd launches through cmd.exe (#2187)
+- Enable runtime selection for User-scope sessions (#2183)
+- Preserve Windows batch launch arguments (#2189)
+- Remove empty strings from builtin tool enums (#2193)
+- Skip disabled providers in live model discovery (#2204)
+- Ask before a desktop Quit drops unsaved editor changes (#2206)
+- Keep sensitive words out of the MCP sign-in notice chunk name
+- Clear Go lint findings on main after the swarm and handoff merges
+- Add the operator header to extension prompts with operator origin
+- Scope the session annotation identity to the profile
+- Keep session describe tool grants an array when empty
+- Keep a live session's command catalog after its agent is unpublished
+- Record no turn for a queued swarm wake so pause can take it back
+- Format two files for golines after the lint fix
+- Pick a free worktree name when a session move returns home
+- Show the ignored-files note in the move dialog
+- Offer Continue on another computer in the palette for remote windows
+- Follow an agent-proposed move to the new computer
+- Name the default model in the move fallback note
+- Log why a moved pull request monitor was not recreated
+- Clear Go lint findings in the panel SDK
+- Keep a move-sealed session window open until it follows the move
+- Draw the move divider for a message that holds only the move marker
+- Serve tools granted by a prompt before the projection stream applies them
+- Serialize built-in OpenUI schemas with a stable key order
+- Share session move admission between session operations
+- Let session owner proofs find a prepared move target
+- Refuse a session move start when its writer list changed
+- Keep a repeated session move marker idempotent
+- Give native post-stop observers the stopped session's classification
+- Let v0.8.5 run transcript component extensions
+
+### Features
+
+- Run isolated verdict sessions for extensions (#2123)
+- Filter GitHub check-in issues by assignee (#2194)
+- Add bounded session reads and preserve message hook boundaries (#2195)
+- Show the open attention count on the CompozyOS desktop app icon (#2211)
+- Expose drain status and guard updates on idle (#2196)
+- Notify once when an MCP OAuth sign-in ends (#2197)
+- Switch agents in place, also on remote computers (#2216)
+- Add CompozyOS loop execution substrate and remove tasks (#2182)
+- Add transcript components to CompozyOS sessions (#2219)
+- Add the CompozyOS swarm extension and session panels (#2227)
+- Continue a session on another computer (#2217)
+
+### Refactoring
+
+- Port our own scripts off the TypeScript 6 compiler API (#2210)
+
+### Testing
+
+- Give extension Host API fixtures a valid supervision and runtime status
+- Align globaldb session fixtures with the new session columns
+- Finish an interrupted swarm start through a start retry
+- Confirm the fork of a moved copy with the dialog's Fork session button
+- Stop shadowing the column map in the side lineage migration helper
+- Check the session rebuild indexes at migration 00244
+- Find the forked child in the shown session window
+- Give the forked moved copy an earlier conversation to inherit
+- Wait for the moved pull request monitor and log the monitors seen
+- Give the delegated grant child a valid runtime status
+- Align session move fixtures with the runtime contracts
+- Stop the fake session notifier from blocking its publisher
+- Report the settled session move journal when a wait fails
+- Align two session move fixtures with the move contract
+- Wait for the monitor wake turn before the source writable check
+- Scroll the live sessions rail in the issue 1923 journey
+
 ## 0.8.4 - 2026-12-06
 
 ### Bug Fixes

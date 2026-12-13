@@ -1,9 +1,8 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
-  stableWindowManagerClientId,
   type WindowManagerConfig,
+  useWindowManagerDocumentClientId,
   windowManagerSettingsOptions,
 } from "@/systems/os";
 import { useProfileReadScope } from "@/systems/profiles";
@@ -47,8 +46,11 @@ export function useLayoutsSettingsData(): LayoutsSettingsData {
   // Layouts read and write one profile's desks, so this surface names the profile
   // it is editing rather than letting the daemon resolve `default` (US-026).
   const profileName = useProfileReadScope().destination;
-  const [clientId] = useState(stableWindowManagerClientId);
-  const settings = useQuery(windowManagerSettingsOptions(null, clientId, profileName));
+  const clientId = useWindowManagerDocumentClientId();
+  const settings = useQuery({
+    ...windowManagerSettingsOptions(null, clientId, profileName),
+    enabled: clientId !== undefined,
+  });
   const profiles = useQuery(windowManagerLayoutProfilesOptions(workspaceId, profileName));
   const layout = useQuery(windowManagerLayoutOptions(workspaceId, profileName));
   const waitingForWorkspace = !workspace.hasHydrated || workspace.isLoading || workspace.pending;

@@ -111,7 +111,7 @@ func (m *Manager) interruptedChildBadge(ctx context.Context, id string) (Badge, 
 }
 
 func (m *Manager) childCompletionReceipt(ctx context.Context, id string) ([]store.SessionEvent, error) {
-	rows, err := m.Events(ctx, id, store.EventQuery{Type: acp.EventTypeDone, Limit: 1,
+	rows, err := m.Events(ctx, id, store.EventQuery{Type: acp.EventTypeDone, TopLevelOnly: true, Limit: 1,
 		Archive: store.EventArchiveUnarchived})
 	if err != nil || len(rows) == 0 {
 		return nil, err
@@ -125,7 +125,7 @@ func (m *Manager) childCompletionReceipt(ctx context.Context, id string) ([]stor
 		return nil, nil
 	}
 	inputs, err := m.Events(ctx, id, store.EventQuery{Types: []string{acp.EventTypeUserMessage,
-		acp.EventTypeSyntheticReentry}, Limit: 1, Archive: store.EventArchiveUnarchived})
+		acp.EventTypeSyntheticReentry}, TopLevelOnly: true, Limit: 1, Archive: store.EventArchiveUnarchived})
 	if err != nil || len(inputs) == 0 || inputs[0].TurnID != rows[0].TurnID {
 		return nil, err
 	}

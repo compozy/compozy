@@ -33,7 +33,9 @@ export function LoopRunDiffInputs({ inputs }: LoopRunDiffInputsProps) {
               data-testid={`loop-diff-input-${row.key}`}
               key={row.key}
             >
-              <TableCell className="font-mono text-mono-id text-fg-strong">{row.key}</TableCell>
+              <TableCell className="whitespace-normal wrap-anywhere font-mono text-mono-id text-fg-strong">
+                {row.key}
+              </TableCell>
               <TableCell className="whitespace-normal">
                 <LoopRunDiffValue value={row.base} />
               </TableCell>

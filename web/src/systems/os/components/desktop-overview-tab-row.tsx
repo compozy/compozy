@@ -43,8 +43,8 @@ export function DesktopOverviewTabRow({
       aria-current={active ? "true" : undefined}
       aria-label={`Go to ${label}`}
       className={cn(
-        "flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1 text-left text-small-body outline-none select-none hover:bg-fg/7 focus-visible:shadow-focus-ring disabled:cursor-not-allowed",
-        active ? "text-fg" : "text-fg-2"
+        "flex h-7 w-full min-w-0 items-center gap-2 rounded-sm px-1 text-start text-small-body outline-none select-none hover:bg-fg/7 focus-visible:shadow-focus-ring disabled:cursor-not-allowed",
+        active ? "bg-selected font-medium text-fg" : "text-fg-2"
       )}
       data-slot="desktop-overview-tab"
       data-tab-id={tabId}

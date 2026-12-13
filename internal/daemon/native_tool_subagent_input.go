@@ -15,6 +15,13 @@ import (
 type nativeSubagentIDInput struct {
 	SubagentID string `json:"subagent_id"`
 }
+
+const (
+	subagentIDPayloadKey      = "subagent_id"
+	parentSessionIDPayloadKey = "parent_session_id"
+	subagentStatusPayloadKey  = "status"
+)
+
 type nativeSubagentCancelInput struct {
 	SubagentID string `json:"subagent_id"`
 	Reason     string `json:"reason"`
@@ -53,11 +60,16 @@ type nativeSubagentDelegateInput struct {
 	Skills          []string                    `json:"skills"`
 	MCPServers      []string                    `json:"mcp_servers"`
 	WorkspacePaths  []string                    `json:"workspace_paths"`
+	Labels          map[string]*string          `json:"labels"`
 }
 
 func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (session.SubagentRequest, error) {
 	if err := in.validate(); err != nil {
 		return session.SubagentRequest{}, err
+	}
+	labels := make(map[string]string, len(in.Labels))
+	for key, value := range in.Labels {
+		labels[strings.TrimSpace(key)] = strings.TrimSpace(*value)
 	}
 	title := in.Title
 	if title == "" {
@@ -96,6 +108,7 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 		BaseRef:         in.BaseRef,
 		Caller:          caller,
 		Task:            in.Task,
+		Labels:          labels,
 		Title:           title,
 		Role:            cmp.Or(in.Role, "general"),
 		Mode:            cmp.Or(in.Mode, session.SubagentModeAsync),
@@ -118,6 +131,9 @@ func (in nativeSubagentDelegateInput) request(caller session.SubagentCaller) (se
 func (in nativeSubagentDelegateInput) validate() error {
 	invalid := func(message string) error {
 		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
+	}
+	if err := validateSubagentLabels(in.Labels); err != nil {
+		return err
 	}
 	if strings.TrimSpace(in.Task) == "" {
 		return invalid("task is required.")
@@ -163,18 +179,66 @@ func (in nativeSubagentDelegateInput) validate() error {
 	) {
 		return invalid("target.runtime_policy must be inherit or pinned.")
 	}
-	if in.Target.RuntimePolicy == session.RuntimePolicyPinned {
-		if strings.TrimSpace(in.Target.Agent) == "" {
-			return invalid("target.agent is required when target.runtime_policy is pinned.")
+	return in.validatePinnedRuntimePolicy(invalid)
+}
+
+// validatePinnedRuntimePolicy checks the target fields that a pinned runtime
+// policy forbids. A pinned policy resolves the runtime from the agent catalog,
+// so an explicit provider, model, reasoning effort or speed would contradict it.
+func (in nativeSubagentDelegateInput) validatePinnedRuntimePolicy(
+	invalid func(message string) error,
+) error {
+	if in.Target.RuntimePolicy != session.RuntimePolicyPinned {
+		return nil
+	}
+	if strings.TrimSpace(in.Target.Agent) == "" {
+		return invalid("target.agent is required when target.runtime_policy is pinned.")
+	}
+	if strings.TrimSpace(in.Target.Provider) != "" ||
+		strings.TrimSpace(in.Target.Model) != "" ||
+		strings.TrimSpace(in.Target.ReasoningEffort) != "" ||
+		strings.TrimSpace(in.Target.Speed) != "" {
+		return invalid(
+			"target.runtime_policy pinned cannot be combined with explicit provider, model, reasoning_effort, or speed.",
+		)
+	}
+	return nil
+}
+
+func validateSubagentLabels(labels map[string]*string) error {
+	invalid := func(message string) error {
+		return &session.SubagentError{Code: "invalid_request", Message: message, Err: session.ErrSubagentInvalidRequest}
+	}
+	if len(labels) > 16 {
+		return invalid("labels exceeds 16 keys.")
+	}
+	total := 0
+	seen := make(map[string]bool, len(labels))
+	for key, value := range labels {
+		if value == nil {
+			return invalid("labels contains an invalid key or value.")
 		}
-		if strings.TrimSpace(in.Target.Provider) != "" ||
-			strings.TrimSpace(in.Target.Model) != "" ||
-			strings.TrimSpace(in.Target.ReasoningEffort) != "" ||
-			strings.TrimSpace(in.Target.Speed) != "" {
-			return invalid(
-				"target.runtime_policy pinned cannot be combined with explicit provider, model, reasoning_effort, or speed.",
-			)
+		key = strings.TrimSpace(key)
+		*value = strings.TrimSpace(*value)
+		if key == "" || len(key) > 32 || len(*value) > 256 || seen[key] ||
+			slices.Contains(
+				[]string{
+					subagentIDPayloadKey,
+					parentSessionIDPayloadKey,
+					"workspace_id",
+					"event",
+					"timestamp",
+					subagentStatusPayloadKey,
+				},
+				key,
+			) {
+			return invalid("labels contains an invalid key or value.")
 		}
+		seen[key] = true
+		total += len(key) + len(*value)
+	}
+	if total > 2048 {
+		return invalid("labels exceeds 2048 bytes.")
 	}
 	return nil
 }

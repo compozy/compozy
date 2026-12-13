@@ -25,6 +25,7 @@ type Scenario =
   | "free-upgrade"
   | "sign-in-first-run"
   | "sign-in-sign-out"
+  | "remote-link-signed-out"
   | "account-delete-pro"
   | "session-move";
 
@@ -32,6 +33,7 @@ const CONTROLLER_ONLY_SCENARIOS: ReadonlySet<Scenario> = new Set([
   "browser-purchase",
   "sign-in-first-run",
   "sign-in-sign-out",
+  "remote-link-signed-out",
   "account-delete-pro",
   "gateway-upgrade",
 ]);

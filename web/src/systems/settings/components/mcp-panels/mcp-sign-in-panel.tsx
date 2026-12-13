@@ -99,7 +99,7 @@ export function MCPSignInPanel({
             type="button"
             size="sm"
             variant="secondary"
-            className="ml-auto"
+            className="ms-auto"
             onClick={onClose}
             data-testid="mcp-sign-in-done"
           >
@@ -134,7 +134,7 @@ export function MCPSignInPanel({
         }
         footer={
           <>
-            <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onClose}>
+            <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
               Cancel
             </Button>
             <Button type="button" size="sm" onClick={onRetry} data-testid="mcp-sign-in-retry">
@@ -164,7 +164,7 @@ export function MCPSignInPanel({
         onClose={onClose}
         footer={
           <>
-            <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onClose}>
+            <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
               Not now
             </Button>
             <Button
@@ -225,7 +225,7 @@ export function MCPSignInPanel({
       footer={
         <>
           <CopyLink url={url} />
-          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={onClose}>
+          <Button type="button" size="sm" variant="ghost" className="ms-auto" onClick={onClose}>
             Cancel
           </Button>
         </>

@@ -15,6 +15,9 @@ func (m *Manager) projectSessionMoves(ctx context.Context, infos []*Info, hidePr
 	if err != nil {
 		return nil, err
 	}
+	if len(moves) == 0 && len(requests) == 0 {
+		return infos, nil
+	}
 	m.mu.RLock()
 	service := m.moveService
 	m.mu.RUnlock()

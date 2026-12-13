@@ -233,7 +233,7 @@ function CheckInsFile({ model, agentLabel }: { model: CheckInsEditorModel; agent
 function CheckInsSide({ agent, model, onAddToProject }: Omit<AgentCheckInsViewProps, "state">) {
   const { never, nowhere } = model;
   return (
-    <div className="sticky top-4 flex min-w-0 flex-col gap-4">
+    <div className="@4xl/editor:sticky @4xl/editor:top-4 flex min-w-0 flex-col gap-4">
       {never || nowhere ? (
         <NotStartedCard
           agent={agent}
@@ -256,7 +256,7 @@ export function AgentCheckInsView({ agent, state, model, onAddToProject }: Agent
   const label = agent.label || agent.name;
   const active = on && !paused;
   return (
-    <div className="flex flex-col gap-6 py-2">
+    <div className="@container/editor flex min-w-0 flex-col gap-6 py-2">
       <EditorHead
         agent={agent}
         state={pose(model, state)}
@@ -276,7 +276,7 @@ export function AgentCheckInsView({ agent, state, model, onAddToProject }: Agent
       {readOnly ? <ReadOnlyNotice agent={agent} /> : null}
       <CheckInAuthorityNotice model={model} />
       <CheckInsConflict label={label} model={model} />
-      <div className="grid grid-cols-[minmax(0,1fr)_23rem] items-start gap-5">
+      <div className="grid grid-cols-1 items-start gap-4 @4xl/editor:grid-cols-[minmax(0,1fr)_23rem] @4xl/editor:gap-5">
         <CheckInsFile agentLabel={label} model={model} />
         <CheckInsSide agent={agent} model={model} onAddToProject={onAddToProject} />
       </div>

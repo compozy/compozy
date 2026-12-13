@@ -8,15 +8,19 @@ import (
 	"time"
 
 	extensionprotocol "github.com/compozy/compozy/internal/extensionprotocol"
+	"github.com/compozy/compozy/internal/windowmanager"
 )
 
 // BoundPanelView supplies daemon-resolved context and validation to the shared transport.
 type BoundPanelView struct {
+	HostID    string
 	Extension string
 	Session   extensionprotocol.PanelSessionContext
 	Host      extensionprotocol.PanelHostCapabilities
 	Initial   func(context.Context) (*extensionprotocol.Panel, error)
 	Accept    func(previous *extensionprotocol.Panel, frame ViewFrame) (*extensionprotocol.Panel, error)
+	// Retain keeps a served action revision available while this is the view's current frame.
+	Retain func(revision string) (release func())
 }
 
 func ApplyPanelPatch(tree *extensionprotocol.Panel, patch ViewPatch) (*extensionprotocol.Panel, error) {
@@ -85,6 +89,12 @@ func (s *Service) acceptBoundPanelFrameLocked(session *viewSession, frame ViewFr
 	}
 	session.panelTree = tree
 	session.panelPreviousRevision, session.panelRevision = session.panelRevision, revision
+	if session.releasePanelRevision != nil {
+		session.releasePanelRevision()
+	}
+	if session.panel.Retain != nil {
+		session.releasePanelRevision = session.panel.Retain(revision)
+	}
 	session.lastPanelFrame = time.Now()
 	return nil
 }
@@ -151,6 +161,7 @@ func (s *Service) requestInitialViewFrame(
 }
 
 type panelOpenKey struct {
+	hostID    string
 	profile   ProfileLensID
 	workspace WorkspaceID
 	client    ClientID
@@ -162,6 +173,7 @@ func (s *Service) reservePanelOpen(
 	ctx context.Context, request ViewSessionOpenRequest,
 ) (ViewSessionOpenResult, func(), error) {
 	key := panelOpenKey{
+		request.Panel.HostID,
 		request.ProfileLens.ID,
 		request.Workspace,
 		request.Client,
@@ -172,6 +184,11 @@ func (s *Service) reservePanelOpen(
 		s.viewSessionMu.Lock()
 		if session := s.panelForClientLocked(key); session != nil {
 			s.setViewVisibilityLocked(session, true)
+			if session.idleTimer != nil {
+				session.idleTimer.Stop()
+				session.idleTimer = nil
+			}
+			s.armViewIdleLocked(session)
 			result := viewSessionOpenResult(session, panelReplayFrame(session))
 			s.viewSessionMu.Unlock()
 			return result, nil, nil
@@ -203,7 +220,8 @@ func (s *Service) reservePanelOpen(
 func (s *Service) panelForClientLocked(key panelOpenKey) *viewSession {
 	for _, session := range s.viewSessions {
 		if session.panel != nil && session.client == key.client && session.workspace == key.workspace &&
-			session.profileLens.ID == key.profile && session.panel.Session.ID == key.session && session.view == key.panel {
+			session.profileLens.ID == key.profile && session.panel.Session.ID == key.session &&
+			session.view == key.panel && session.panel.HostID == key.hostID {
 			return session
 		}
 	}
@@ -221,9 +239,10 @@ func panelReplayFrame(session *viewSession) ViewFrame {
 
 func viewSessionOpenResult(session *viewSession, frame ViewFrame) ViewSessionOpenResult {
 	result := ViewSessionOpenResult{
-		ProfileLens: session.profileLens,
-		Token:       SessionToken{ViewSession: session.id, StreamToken: session.streamToken},
-		FirstFrame:  panelClientFrame(session, cloneViewFrame(frame)),
+		ProfileLens:  session.profileLens,
+		Token:        SessionToken{ViewSession: session.id, StreamToken: session.streamToken},
+		FirstFrame:   panelClientFrame(session, cloneViewFrame(frame)),
+		LastEventSeq: session.lastSeq,
 	}
 	if session.panel != nil {
 		result.PanelHost = &session.panel.Host
@@ -257,6 +276,10 @@ func (session *viewSession) clientRevision() string {
 func (session *viewSession) providerWorkspace() WorkspaceID {
 	if session.panel != nil {
 		return WorkspaceID(session.panel.Session.Workspace)
+	}
+	if !session.isTranscript() &&
+		windowmanager.IsReservedDesktopPartition(windowmanager.WorkspaceID(session.workspace)) {
+		return ""
 	}
 	return session.workspace
 }

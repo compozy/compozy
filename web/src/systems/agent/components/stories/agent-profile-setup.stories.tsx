@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 
+import { Button } from "@compozy/ui";
+import { AgentProfileHero } from "../agent-profile/agent-profile-hero";
+import { AgentFindingsPanel, AgentRecentWork } from "../agent-profile/agent-profile-work";
 import type { UseAgentRuntimeEditorResult } from "../../hooks/use-agent-runtime-editor";
 import { AgentProfileSetup } from "../agent-profile/agent-profile-setup";
 
@@ -62,7 +65,7 @@ const meta: Meta<typeof AgentProfileSetup> = {
   },
   decorators: [
     Story => (
-      <div className="w-[22rem]">
+      <div className="w-[22rem] max-w-full">
         <Story />
       </div>
     ),
@@ -108,4 +111,56 @@ export const SaveFailed: Story = {
 
 export const ReadOnly: Story = {
   args: { readOnly: true, owner: "Acme kit", model: modelView({ overridden: true }) },
+};
+
+export const ProfileAndSessions: Story = {
+  render: args => (
+    <div className="flex min-w-0 flex-col gap-5">
+      <AgentProfileHero
+        action={
+          <Button size="sm" variant="secondary" onClick={fn()}>
+            Open session
+          </Button>
+        }
+        identity={{
+          name: "triage",
+          label: "Triage Lead",
+          description: "Reviews incoming issues and routes them to the right project.",
+          appearance: { avatar: "generated", seed: "triage" },
+          provider: "claude",
+          alwaysOn: true,
+          readOnly: false,
+        }}
+        line="Waiting for a decision"
+        onSave={fn()}
+        state="needs-you"
+      />
+      <AgentFindingsPanel
+        findings={[
+          {
+            id: "one",
+            title: "Review the release notes",
+            scope: "internationalization-preview",
+            when: "4m ago",
+            workspaceId: "preview",
+            waiting: true,
+          },
+        ]}
+        onOpen={fn()}
+      />
+      <AgentRecentWork
+        items={[
+          {
+            id: "release",
+            title: "customer-experience-internationalization",
+            detail: "Prepared the release notes",
+            when: "1h ago",
+            tone: "success",
+          },
+        ]}
+        onOpen={fn()}
+      />
+      <AgentProfileSetup {...args} />
+    </div>
+  ),
 };

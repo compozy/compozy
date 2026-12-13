@@ -19,3 +19,7 @@ overlaps: ""
 story: As a Loop operator, I can correct a bad output or re-execute from a healthy node, and I am never offered a verb the daemon would refuse.
 
 src: .compozy/tasks/graph-eng/task_08.md
+
+### Compact layout follow-up
+
+In a narrow pane, check the old and new values stack before the columns become too small. Open Rerun with long downstream node IDs and verify the exact affected steps are readable before confirmation.

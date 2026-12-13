@@ -3,7 +3,8 @@
 // forked sessions and continuations of top-level sessions are top-level, while a
 // continuation takes its predecessor's place under the catalog-resolved tree parent),
 // thread collection flattens descendants in list order, and collapsed-thread
-// signals surface the most urgent child state.
+// signals surface the most urgent child state. Only a subagent whose named parent has no
+// catalog title reads as orphaned: a parent outside the page keeps its title.
 // Owning layer: unit (systems/session/lib)
 import { describe, expect, it } from "vitest";
 
@@ -14,7 +15,9 @@ import {
   childSessionSignalState,
   collectThreadSessions,
   filterThreadSessions,
+  isOrphanedSubagentSession,
 } from "../session-hierarchy";
+import { sessionCatalogPageRows } from "../session-catalog-ancestors";
 import { subagentContextRequests, withSubagentContext } from "../session-subagent-context";
 import { sessionPermissionDefaults } from "@/systems/session/mocks/fixtures";
 
@@ -189,6 +192,32 @@ describe("buildSessionTree", () => {
   });
 });
 
+describe("isOrphanedSubagentSession", () => {
+  const subagent = (parent: string, parentTitle?: string): SessionPayload => {
+    const session = treeSession("sub", { parent });
+    return {
+      ...session,
+      lineage: { ...session.lineage!, spawn_role: "subagent" },
+      ...(parentTitle === undefined ? {} : { parent_title: parentTitle }),
+    };
+  };
+
+  it.each([
+    { case: "a parent with no title", session: subagent("gone", ""), orphaned: true },
+    { case: "a parent the catalog never titled", session: subagent("gone"), orphaned: true },
+    { case: "a titled parent off the page", session: subagent("p", "Plan"), orphaned: false },
+    { case: "a blank parent id", session: subagent("  ", ""), orphaned: false },
+    {
+      case: "a child, not a subagent",
+      session: treeSession("c", { parent: "x" }),
+      orphaned: false,
+    },
+    { case: "a root session", session: treeSession("root"), orphaned: false },
+  ])("Should read $case as orphaned: $orphaned", ({ session, orphaned }) => {
+    expect(isOrphanedSubagentSession(session)).toBe(orphaned);
+  });
+});
+
 describe("collectThreadSessions", () => {
   it("Should flatten deep descendants into their root thread in depth-first order", () => {
     const sessions = [
@@ -346,6 +375,44 @@ describe("subagent context", () => {
       "active",
     ]);
   });
+
+  // Invariant: the archive envelope sends an archived subagent in `sessions` and its active parent
+  // in `ancestors`. That parent's subagent list hides archived rows, so the child stays a row.
+  it("Should keep an archived subagent under a catalog context parent on the Archived shelf", () => {
+    const active = treeSession("active");
+    const archived = {
+      ...subagent("archived-sub", "active"),
+      archived_at: "2026-10-08T13:00:00Z",
+    };
+    const page = sessionCatalogPageRows({ sessions: [archived], ancestors: [active] });
+    const input = { sessions: page, searching: false, archiveShelf: true };
+
+    expect(subagentContextRequests({ ...input, loaded: new Map() })).toEqual([]);
+    const listed = withSubagentContext({ ...input, loaded: new Map() });
+    expect(ids(listed)).toEqual(["active", "archived-sub"]);
+    expect(listed[0]?.listContext).toBe(true);
+    expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["active"]);
+  });
+
+  // Invariant: a Filter's matched subagent stays a row under its matched parent. The parent's
+  // subagent list reads every subagent without the facets, so it cannot stand in for the match.
+  it.each([
+    { shelf: "the Archived shelf", archiveShelf: true },
+    { shelf: "the active list", archiveShelf: false },
+  ])(
+    "Should keep a filtered subagent match under its matched parent on $shelf",
+    ({ archiveShelf }) => {
+      const parent = { ...treeSession("parent"), archived_at: "2026-10-08T13:00:00Z" };
+      const match = { ...subagent("match", "parent"), archived_at: "2026-10-08T13:00:00Z" };
+      const page = sessionCatalogPageRows({ sessions: [parent, match], ancestors: [] });
+      const input = { sessions: page, searching: false, archiveShelf, filtering: true };
+
+      expect(subagentContextRequests({ ...input, loaded: new Map() })).toEqual([]);
+      const listed = withSubagentContext({ ...input, loaded: new Map() });
+      expect(ids(listed)).toEqual(["parent", "match"]);
+      expect(buildSessionTree(listed).roots.map(session => session.id)).toEqual(["parent"]);
+    }
+  );
 
   // Invariant: a subagent row whose own subagents are on the shelf stays a session row, since
   // only its branch shows them; the deepest row is the duplicate that leaves.

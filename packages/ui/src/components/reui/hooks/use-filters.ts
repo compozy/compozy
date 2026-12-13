@@ -3,7 +3,7 @@ import type React from "react";
 import { useEffect, useId, useReducer, useRef } from "react";
 
 import type { Filter, FilterFieldConfig, FilterFieldsConfig } from "../filter-types";
-import { createFilter, flattenFields, getFieldsMap } from "./filter-helpers";
+import { createFilter, fieldOpensSubmenu, flattenFields, getFieldsMap } from "./filter-helpers";
 import {
   DEFAULT_I18N,
   scheduleFilterDomSync,
@@ -47,7 +47,8 @@ function getSelectableFields<T>(
 ): FilterFieldConfig<T>[] {
   return flattenFields(fields).filter((field: FilterFieldConfig<T>) => {
     if (!field.key || field.type === "separator") return false;
-    if (allowMultiple) return true;
+    // A multi-select field stays listed when its submenu can edit its one chip in place.
+    if (allowMultiple || (field.type === "multiselect" && fieldOpensSubmenu(field))) return true;
     return !filters.some(filter => filter.field === field.key);
   });
 }

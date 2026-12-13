@@ -62,12 +62,15 @@ export function DetailPayload({
       </DetailPre>
       {overflowed ? (
         <div
-          className="flex min-w-0 items-center gap-1.5 px-0.5 text-transcript-caption text-subtle"
+          className="flex min-w-0 shrink-0 flex-wrap items-center gap-1.5 px-0.5 text-transcript-caption text-subtle"
           data-testid="detail-payload-truncation"
           data-expanded={expanded}
         >
           <Scissors aria-hidden="true" className="size-3 shrink-0 text-faint" />
-          <span className="min-w-0 truncate tabular-nums" data-testid="detail-payload-note">
+          <span
+            className="min-w-0 flex-[1_1_12rem] wrap-anywhere tabular-nums"
+            data-testid="detail-payload-note"
+          >
             {expanded
               ? `All ${model.totalLines.toLocaleString("en-US")} lines`
               : payloadTruncationNote(model)}
@@ -76,9 +79,10 @@ export function DetailPayload({
             </span>
             {formatPayloadSize(model.bytes)}
           </span>
-          <span className="flex-1" />
+
           <Button
             data-testid="detail-payload-show-all"
+            aria-expanded={expanded}
             onClick={() => setExpanded(value => !value)}
             size="xs"
             type="button"

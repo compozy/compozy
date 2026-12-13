@@ -31,7 +31,7 @@ export function LoopCatalogCard({
     <CatalogCard actionable data-loop={entry.name} data-testid={`loop-catalog-card-${entry.name}`}>
       <Link
         aria-label={`Open ${entry.name}`}
-        className="flex min-w-0 flex-col gap-3"
+        className="flex min-w-0 flex-1 flex-col gap-2 rounded-sm outline-none focus-visible:shadow-focus-inset"
         params={{ name: entry.name }}
         search={linkSearch}
         to="/loops/$name"
@@ -46,7 +46,7 @@ export function LoopCatalogCard({
               {project ? (
                 <WorkspaceBadge data-testid="loop-catalog-card-project" identity={project} />
               ) : null}
-              <span className="font-mono">{`v${entry.version}`}</span>
+              <span className="tabular-nums">{`v${entry.version}`}</span>
             </CatalogCard.Meta>
           </div>
         </div>
@@ -55,7 +55,7 @@ export function LoopCatalogCard({
             {entry.contract.goal}
           </CatalogCard.Description>
         ) : null}
-        <p className="flex flex-wrap items-center text-eyebrow text-faint">
+        <p className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-1 text-meta wrap-anywhere text-subtle">
           <LoopCatalogFacts entry={entry} separator="middot" />
         </p>
       </Link>

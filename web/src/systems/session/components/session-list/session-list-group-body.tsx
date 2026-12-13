@@ -1,6 +1,7 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { scopedCatalogFilters } from "../../hooks/use-session-catalog";
-import { readCachedOfflineRowsForComputer } from "../../lib/session-offline-catalog";
+import { withCatalogAncestors } from "../../lib/session-catalog-ancestors";
+import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-catalog";
 import { sessionListGroupFilters } from "../../lib/session-list-groups";
 import type { SessionThreadBranchChange } from "../../lib/session-thread-branch";
 import { use } from "react";
@@ -13,7 +14,7 @@ import { useActiveWorkspace } from "@/systems/workspace";
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
 import { useSessionCatalog } from "../../hooks/use-session-catalog";
 import type { SessionListPartitions } from "../../hooks/use-session-list-partitions";
-import { useSessionListGroupCatalog } from "../../hooks/use-session-list-group-catalog";
+import { useSessionListGroupThreads } from "../../hooks/use-session-list-group-catalog";
 import { useSessionFolders } from "../../hooks/use-session-folders";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { useSessionListFolderLayout } from "../../hooks/use-session-list-folder-layout";
@@ -26,8 +27,9 @@ import {
   sessionListGroupEmptyMessage,
   type SessionListGroupSpec,
 } from "../../lib/session-list-groups";
-import { buildSessionListThreads, threadVisibleOrder } from "../../lib/session-list-threads";
-import type { SessionListTarget } from "../../types";
+import { threadVisibleOrder, type SessionThreadModel } from "../../lib/session-list-threads";
+import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
+import type { SessionListTarget, SessionPayload } from "../../types";
 import { SessionFolderDialogs } from "./session-folder-dialogs";
 import { GroupLoadFailure, GroupNote } from "./session-list-group-note";
 import { SessionListSections } from "./session-list-sections";
@@ -36,6 +38,9 @@ import { SessionListThreadList } from "./session-list-thread-list";
 import type { SessionSelectionDrag } from "../../hooks/use-session-list-dnd";
 import type { SessionListPair } from "../../lib/session-list-groups";
 import type { SessionThreadFoldSet, SessionSubagentFolds } from "../../lib/session-sidebar-scope";
+import { sessionListFacetParams } from "../../lib/session-list-filter";
+
+const NO_ROWS: readonly SessionPayload[] = [];
 
 export interface GroupRowProps {
   view: SessionListViewModel;
@@ -95,17 +100,24 @@ function SessionListOfflineGroupBody({
 }: GroupRowProps & { group: SessionListGroupSpec }) {
   const queryClient = use(QueryClientContext);
   const computerId = group.computerId ?? view.computerId;
-  if (!computerId) return null;
-  const { scoped, emptyRemoteMatch } = scopedCatalogFilters(
-    group.scope,
-    sessionListGroupFilters(view, group),
-    group.lens,
-    computerId,
-    group.matchedWorkspaceIds
-  );
-  const rows = emptyRemoteMatch
-    ? []
-    : readCachedOfflineRowsForComputer(queryClient, computerId, scoped);
+  const scoped = computerId
+    ? scopedCatalogFilters(
+        group.scope,
+        sessionListGroupFilters(view, group),
+        group.lens,
+        computerId,
+        group.matchedWorkspaceIds
+      )
+    : null;
+  const rows =
+    !computerId || !scoped || scoped.emptyRemoteMatch
+      ? NO_ROWS
+      : offlineThreadRows(queryClient, computerId, scoped.scoped);
+  const { threads } = useSessionListContextThreads(rows, {
+    search: view.search ?? "",
+    shelf: view.shelf,
+    filtering: view.filtering,
+  });
   if (rows.length === 0) return null;
   return (
     <SessionListThreadList
@@ -113,7 +125,7 @@ function SessionListOfflineGroupBody({
       emptyMessage={null}
       ownerOf={view.aggregate ? view.ownerOf : undefined}
       readOnly
-      threads={buildSessionListThreads(rows, "")}
+      threads={threads}
     />
   );
 }
@@ -140,7 +152,8 @@ function SessionListGroupSplit({
     lens: group.lens,
     workspaces,
     shelf: view.shelf,
-    showAutomation: view.showAutomation,
+    showAutomation: view.listFilters.automation,
+    filterParams: sessionListFacetParams(view.listFilters),
     search: view.groupFilters.q,
     worktreeId: view.worktreeId,
     pinned: view.groupFilters.pinned,
@@ -208,13 +221,7 @@ function SessionListPairGroupBody({
     enabled: group.pair !== null && !readOnly,
     computerId,
   });
-  const { catalog, partitions } = useSessionListGroupCatalog(
-    group,
-    view,
-    folders,
-    view.search ?? ""
-  );
-  const threads = buildSessionListThreads(catalog.sessions, "");
+  const { catalog, partitions, threads } = useSessionListGroupThreads(group, view, folders);
   const layout = useSessionListFolderLayout(
     {
       layout: group.pair && !readOnly ? folders.layout : undefined,
@@ -275,7 +282,7 @@ function SessionListPairGroupContent({
 }: GroupRowProps & {
   group: SessionListGroupSpec;
   nested: boolean;
-  threads: ReturnType<typeof buildSessionListThreads>;
+  threads: SessionThreadModel[];
   folderLayout: ReturnType<typeof useSessionListFolderLayout>;
   catalog: GroupCatalog;
   partitions?: SessionListPartitions;
@@ -397,7 +404,7 @@ function GroupThreads({
   readOnly,
   ...props
 }: Omit<GroupRowProps, "onSelectSession"> & {
-  threads: ReturnType<typeof buildSessionListThreads>;
+  threads: SessionThreadModel[];
   emptyMessage: string;
   ownerOf: SessionListViewModel["ownerOf"] | undefined;
   onSelectSession: (session: SessionListTarget) => void;
@@ -460,4 +467,12 @@ function selectionDragForPair(
 ) {
   if (!drag) return undefined;
   return drag.pairKey === null || drag.pairKey === sessionListPairKey(pair) ? drag : undefined;
+}
+
+/** An offline computer's cached matches, each under the cached ancestors that hold it. */
+function offlineThreadRows(
+  ...args: Parameters<typeof readCachedOfflineThreadsForComputer>
+): readonly SessionPayload[] {
+  const { sessions, ancestors } = readCachedOfflineThreadsForComputer(...args);
+  return withCatalogAncestors(sessions, ancestors, row => row);
 }

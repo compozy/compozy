@@ -33,7 +33,7 @@ function EditorField({
 }) {
   const [value, setValue] = React.useState(initial);
   return (
-    <Field className="w-96" data-invalid={Boolean(error)}>
+    <Field className="w-96 max-w-[calc(100dvw-2rem)]" data-invalid={Boolean(error)}>
       <FieldLabel id="story-note-label">Reason</FieldLabel>
       <MarkdownEditor
         aria-invalid={Boolean(error)}

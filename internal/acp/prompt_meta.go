@@ -71,6 +71,7 @@ func (m PromptMeta) ToMap() (map[string]any, error) {
 	if normalized.IsZero() {
 		return nil, nil
 	}
+	normalized.Origin = normalized.Origin.DisplayOrigin()
 	encoded, err := json.Marshal(normalized)
 	if err != nil {
 		return nil, fmt.Errorf("acp: encode prompt metadata: %w", err)

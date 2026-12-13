@@ -194,7 +194,7 @@ function productDescription(product: SettingsProductUpdateView): ReactNode {
       {product.description}
       {product.recommendation ? (
         <code
-          className="mt-1 block w-fit font-mono whitespace-nowrap text-fg"
+          className="mt-1 block w-fit max-w-full font-mono wrap-anywhere whitespace-pre-wrap text-fg"
           data-testid="settings-page-general-update-recommendation"
         >
           {product.recommendation}

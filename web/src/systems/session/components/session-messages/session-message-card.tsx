@@ -17,9 +17,10 @@ import {
 } from "./session-message-party";
 
 /** How the message reached the turn; queue and direct delivery show no chip (Gap 3). */
-export type SessionMessageDelivery = "steered" | "interrupted" | "superseded";
+export type SessionMessageDelivery = "pending" | "steered" | "interrupted" | "superseded";
 
 const DELIVERY_CHIP: Record<SessionMessageDelivery, { label: string; icon: ReactNode }> = {
+  pending: { label: "Pending", icon: <CornerDownRight aria-hidden="true" /> },
   steered: { label: "Steered", icon: <CornerDownRight aria-hidden="true" /> },
   interrupted: { label: "Interrupted", icon: <Scissors aria-hidden="true" /> },
   superseded: { label: "Superseded", icon: <CornerDownRight aria-hidden="true" /> },
@@ -85,17 +86,19 @@ export function SessionMessageCard({
       header={
         <>
           <SessionMessagePartyLabel verb="From" party={sender} onOpen={onOpenSender} />
-          {chip ? (
-            <SessionMessageChip icon={chip.icon} subtle={superseded}>
-              {chip.label}
-            </SessionMessageChip>
-          ) : null}
-          {replyTo}
-          {replyRequested ? (
-            <SessionMessageChip icon={<Reply aria-hidden="true" />}>
-              Reply requested
-            </SessionMessageChip>
-          ) : null}
+          <span className="order-last flex w-full flex-wrap items-center gap-x-1.5 gap-y-1 empty:hidden @min-[18rem]/message-header:contents">
+            {chip ? (
+              <SessionMessageChip icon={chip.icon} subtle={superseded}>
+                {chip.label}
+              </SessionMessageChip>
+            ) : null}
+            {replyTo}
+            {replyRequested ? (
+              <SessionMessageChip icon={<Reply aria-hidden="true" />}>
+                Reply requested
+              </SessionMessageChip>
+            ) : null}
+          </span>
         </>
       }
       timestampMs={timestampMs}

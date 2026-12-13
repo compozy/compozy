@@ -23,7 +23,7 @@ import {
 import { ComputerChip } from "@/systems/computers/components/computer-chip";
 import type { ComputerFixture } from "@/systems/computers/mocks/remote-computers-fixtures";
 import { SessionPullRequestChip } from "@/systems/session/components/session-pull-request-chip";
-import type { SessionRuntimeLabel } from "@/systems/session/hooks/use-session-runtime-label";
+import type { SessionRuntimeLabel } from "@/systems/session/types";
 import type { SessionPullRequestFacts } from "@/systems/session/lib/session-pull-request";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 import { sessionRuntime } from "@/systems/session/mocks/runtime-fixture";

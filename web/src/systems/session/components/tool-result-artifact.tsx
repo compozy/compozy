@@ -39,7 +39,7 @@ function ArtifactAction({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "w-fit rounded-xs px-0.5 text-transcript-caption font-medium text-info transition-colors hover:underline hover:underline-offset-2 disabled:pointer-events-none disabled:opacity-60",
+        "min-h-6 w-fit rounded-xs px-0.5 focus-visible:shadow-focus-inset focus-visible:outline-none text-transcript-caption font-medium text-info transition-colors hover:underline hover:underline-offset-2 disabled:pointer-events-none disabled:opacity-60",
         className
       )}
     >
@@ -92,18 +92,21 @@ export function ToolResultArtifact({ result }: { result: ToolUseResult }) {
           />
         ) : null}
         {showFull ? (
-          <span className="font-mono text-badge text-faint tabular-nums">
+          <span className="font-mono text-badge text-subtle tabular-nums">
             {byteProgress(query.loadedBytes, query.totalBytes)}
           </span>
         ) : !opened && canOpen && typeof artifact?.bytes === "number" ? (
-          <span className="font-mono text-badge text-faint tabular-nums">
+          <span className="font-mono text-badge text-subtle tabular-nums">
             {BYTE_FORMATTER.format(artifact.bytes)} bytes retained
           </span>
         ) : null}
       </div>
 
       {opened && query.isError ? (
-        <div data-testid="artifact-error" className="text-transcript-caption text-destructive">
+        <div
+          data-testid="artifact-error"
+          className="wrap-anywhere text-transcript-caption text-destructive"
+        >
           {error?.message ?? "Couldn't load the retained result. Try again."}
           {error?.statusCode !== 404 ? (
             <ArtifactAction

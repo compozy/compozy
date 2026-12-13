@@ -34,7 +34,7 @@ func (s *SessionDB) TranscriptSearch(
 	return queryTranscriptSearch(ctx, s.readDB, query)
 }
 
-// TranscriptOutline reads the operator-message trail from the retained projection.
+// TranscriptOutline reads the sent-message trail from the retained projection.
 func (s *SessionDB) TranscriptOutline(ctx context.Context) (transcript.OutlineResult, error) {
 	if s == nil || s.db == nil {
 		return transcript.OutlineResult{}, errors.New("store: session database is required")
@@ -58,7 +58,7 @@ func (s *ReadOnlySessionDB) TranscriptSearch(
 	return queryTranscriptSearch(ctx, s.db, query)
 }
 
-// TranscriptOutline reads the operator-message trail without a live writer.
+// TranscriptOutline reads the sent-message trail without a live writer.
 func (s *ReadOnlySessionDB) TranscriptOutline(ctx context.Context) (transcript.OutlineResult, error) {
 	if s == nil || s.db == nil {
 		return transcript.OutlineResult{}, errors.New("store: read-only session database is required")
@@ -150,6 +150,7 @@ func navigationOutlineEntry(
 		return transcript.OutlineEntry{}, err
 	}
 	entry := transcript.OutlineEntry{
+		Origin:   message.OutlineOrigin(),
 		Sequence: row.StartSequence, TurnID: row.TurnID,
 		Preview: navigationPreview(transcript.UIMessageText(message), 160),
 	}

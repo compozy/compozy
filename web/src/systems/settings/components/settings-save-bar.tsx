@@ -148,46 +148,53 @@ function SettingsSaveBar({
 
   return (
     <div
-      className={cn("pointer-events-none sticky bottom-6 z-10 flex justify-center px-4", className)}
+      className={cn(
+        "pointer-events-none sticky bottom-3 z-10 flex min-w-0 justify-center @md:bottom-6 @md:px-4",
+        className
+      )}
     >
       <div
         aria-atomic="true"
         aria-live={isError ? "assertive" : "polite"}
-        className="pointer-events-auto flex w-full max-w-settings-save-bar items-center gap-3 rounded-lg bg-popover py-2.5 pr-3 pl-4 shadow-pop"
+        className="pointer-events-auto flex w-full max-w-settings-save-bar flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-popover py-2.5 pe-3 ps-4 shadow-pop"
         data-dirty={isDirty ? "true" : "false"}
         data-state={state.kind}
         data-testid={`settings-page-${slug}-save-bar`}
         role="status"
       >
-        <span className="flex min-w-0 flex-1 items-center gap-2.5 text-small-body text-fg">
+        <span className="flex min-w-0 grow basis-44 items-center gap-2.5 text-small-body text-fg">
           <SaveBarStatusIcon state={state} />
-          <span
-            className={cn(
-              "min-w-0 break-words",
-              state.kind === "error" && "text-destructive",
-              state.kind === "conflict" && "text-warning"
-            )}
-            data-testid={`settings-page-${slug}-save-message`}
-          >
-            {messageFor(state)}
-          </span>
-          {warnings.length > 0 ? (
+          <span className="flex min-w-0 flex-col gap-1 wrap-anywhere">
             <span
-              className="min-w-0 break-words text-form-hint text-warning"
-              data-testid={`settings-page-${slug}-save-warnings`}
+              className={cn(
+                "min-w-0",
+                state.kind === "error" && "text-destructive",
+                state.kind === "conflict" && "text-warning"
+              )}
+              data-testid={`settings-page-${slug}-save-message`}
             >
-              {warnings.join(" · ")}
+              {messageFor(state)}
             </span>
-          ) : null}
+            {warnings.length > 0 ? (
+              <span
+                className="text-form-hint text-warning"
+                data-testid={`settings-page-${slug}-save-warnings`}
+              >
+                {warnings.join(" · ")}
+              </span>
+            ) : null}
+          </span>
         </span>
-        <SaveBarActions
-          onReapply={onReapply}
-          onReload={onReload}
-          onReset={onReset}
-          onSave={onSave}
-          slug={slug}
-          state={state}
-        />
+        <div className="ms-auto flex min-w-0 flex-wrap justify-end gap-2">
+          <SaveBarActions
+            onReapply={onReapply}
+            onReload={onReload}
+            onReset={onReset}
+            onSave={onSave}
+            slug={slug}
+            state={state}
+          />
+        </div>
       </div>
     </div>
   );

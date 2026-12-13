@@ -52,17 +52,20 @@ export function AutomationOptions({
       ref={ref}
     >
       <CollapsibleTrigger
-        className="flex w-full items-center gap-2 py-2 text-left outline-none focus-visible:shadow-focus-ring"
+        className="flex w-full items-center gap-2 py-2 text-start outline-none focus-visible:shadow-focus-ring"
         data-testid="automation-options-toggle"
         type="button"
       >
         <ChevronRight
           aria-hidden="true"
-          className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-90")}
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground app-motion-safe:transition-transform",
+            open && "rotate-90"
+          )}
         />
         <span className="text-small-body font-semibold text-fg-strong">Options</span>
         <span
-          className="ml-auto truncate font-mono text-form-hint text-subtle"
+          className="ms-auto min-w-0 text-end wrap-anywhere font-mono text-form-hint text-subtle"
           data-testid="automation-options-summary"
         >
           {form.optionsSummary}

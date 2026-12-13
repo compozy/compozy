@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 import { sessionBadgeSignal } from "../lib/session-badge";
 import type { SessionWaitingOn } from "../lib/session-pull-request";
+import type { SessionDescendantsEscalation } from "../types";
 
 /**
  * The two rendered scales of the one badge dictionary
@@ -27,8 +28,6 @@ export interface SessionBadgeMarkProps extends Omit<React.ComponentProps<"span">
    */
   descendantsEscalation?: SessionDescendantsEscalation | null;
 }
-
-export type SessionDescendantsEscalation = "attention" | "failed";
 
 /**
  * Escalations a running descendant never covers: needs you, failed and stuck keep

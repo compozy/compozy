@@ -121,7 +121,12 @@ func AuthenticateControlLink(
 	return authenticateControlLink(t, ctx, base, remoteproto.CloudIssuer, id, key)
 }
 
-func AuthenticateControl(t *testing.T, replica *Replica, id remoteproto.ComputerID, key ed25519.PrivateKey) *websocket.Conn {
+func AuthenticateControl(
+	t *testing.T,
+	replica *Replica,
+	id remoteproto.ComputerID,
+	key ed25519.PrivateKey,
+) *websocket.Conn {
 	t.Helper()
 	return authenticateControlLink(t, t.Context(), replica.Server.URL, replica.App.Issuer, id, key)
 }

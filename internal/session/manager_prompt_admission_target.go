@@ -164,7 +164,9 @@ func mergePromptReplayRuntime(defaults, requested *RuntimeSelection) (*RuntimeSe
 }
 
 func (m *Manager) queueInstancePrompt(ctx context.Context, req promptRequest) (bool, error) {
-	if !req.meta.Origin.IsSessionMessage() && req.meta.Synthetic == nil {
+	// Background extension notices obey instance holds even without a sending session.
+	origin := req.meta.Origin
+	if req.meta.Synthetic == nil && !origin.IsSessionMessage() && !origin.IsExtension() {
 		return false, nil
 	}
 	reader, ok := m.promptAdmissionStore.(interface {

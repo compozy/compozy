@@ -20,17 +20,20 @@ const NO_MESSAGES: readonly never[] = [];
 export function SessionMessageReplyTo({
   inReplyTo,
   peerSessionId,
+  replyDirection,
 }: {
   inReplyTo: string;
   /** The other session of the exchange: the answering sender, or the target this session answered. */
   peerSessionId: string;
+  replyDirection: "incoming" | "outgoing";
 }) {
   const jump = use(SessionMessageJumpContext);
   const messages = use(SessionTranscriptMessagesContext) ?? NO_MESSAGES;
   const targetMessageId = sessionReplyTargetMessageId(
     sessionMessageReplyIndex(messages),
     inReplyTo,
-    peerSessionId
+    peerSessionId,
+    replyDirection
   );
   const chip = (
     <SessionMessageChip icon={<CornerUpLeft aria-hidden="true" />}>{LABEL}</SessionMessageChip>

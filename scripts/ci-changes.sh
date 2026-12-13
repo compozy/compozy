@@ -48,7 +48,7 @@ classify() {
       echo "backend web"
       return
       ;;
-    *.go | go.mod | go.sum | */go.mod | */go.sum | .golangci.yml | .goreleaser.yml | .goreleaser.*.tmpl | \
+    *.go | go.mod | go.sum | */go.mod | */go.sum | vxc.yml | .goreleaser.yml | .goreleaser.*.tmpl | \
       .pr-release | cliff.toml | RELEASE_BODY.md | RELEASE_NOTES.md | config.toml | \
       .github/* | .release-notes/* | cmd/* | extensions/* | internal/* | magefiles/* | skills/*)
       echo "backend"

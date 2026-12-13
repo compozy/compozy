@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
+import type { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import { type VariantProps } from "class-variance-authority";
 
 import { cn } from "../lib/utils";
-import { toggleVariants } from "./toggle-variants";
+import { Toggle } from "./toggle";
+import type { toggleVariants } from "./toggle-variants";
 
 type ToggleVariant = VariantProps<typeof toggleVariants>["variant"];
 type ToggleSize = VariantProps<typeof toggleVariants>["size"];
@@ -65,23 +66,21 @@ function ToggleGroupItem({
   const contextSpacing = React.use(ToggleGroupSpacingContext);
 
   return (
-    <TogglePrimitive
+    <Toggle
+      variant={contextVariant || variant}
+      size={contextSize || size}
       data-slot="toggle-group-item"
       data-variant={contextVariant || variant}
       data-size={contextSize || size}
       data-spacing={contextSpacing}
       className={cn(
         "shrink-0 group-data-[spacing=0]/toggle-group:px-2 focus:z-10 focus-visible:z-10 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-end]:pr-1.5 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-start]:pl-1.5 group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:border-l-0 group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:border-t-0 group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-l group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-t",
-        toggleVariants({
-          variant: contextVariant || variant,
-          size: contextSize || size,
-        }),
         className
       )}
       {...props}
     >
       {children}
-    </TogglePrimitive>
+    </Toggle>
   );
 }
 

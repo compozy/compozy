@@ -6,7 +6,7 @@ persona: Dora
 journey: J-22
 expected: In Settings → Providers, opening a provider presents a centered modal (width 720px token) on the shared entity-dialog shell — gear icon well, "Provider" eyebrow, the provider display name as title with its status and Default pills under it, Overview | Configure lane tabs mapping to inspect/edit, and a ruled footer with one primary action (Edit settings on inspect, Save provider / Create provider while editing). Overview opens on a status summary (state, sign-in, default model, and the next step when the provider is not ready) with the raw configuration in a closed "Technical details" fold. The inspect footer offers "Delete provider" / "Reset to default" only for providers that can be removed. Editing adds a Simple/Advanced toolbar (the config-source badge shows only in Advanced): Simple carries provider basics and auth ownership, Advanced appends runtime and models (harness, runtime provider, transport, base URL, default model, curated models, env and home policy). The provider name renders as locked identity on edit, never a disabled input. Clicking the overlay or pressing Esc dismisses it; Configure seeds the edit draft and Overview returns to inspect without saving.
 entry_points: web Settings window → Providers → row/card click
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status:
@@ -63,3 +63,11 @@ QA impact 2026-11-07 (issue #1326, provider enable toggle): The provider detail 
 `untested`; `RT-provider-enable-toggle` and the spec task_07 own the walk.
 
 QA 2026-11-07 (issue #1326): walked in an isolated lab — see `docs/qa/reports/2026-11-07-provider-enable-toggle.md`.
+
+## Responsive configuration and model sources
+
+1. Open Configure on a provider that uses native sign-in. With a wide dialog, compare the paired status and sign-in method fields. Narrow the window until they stack in the same reading order. The default method behavior stays visible.
+2. Edit a draft. Open **About sign-in method** by keyboard, then press Escape. Confirm the dialog stays open with the draft intact. Repeat with a tap and dismiss by tapping outside the tip.
+3. In Advanced, choose `pi_acp`. The runtime provider input becomes required and its visible description explains why. Switch back to `acp` and verify that requirement clears.
+4. Select **Key saved in CompozyOS**. Each slot has individually named help. Check that key sources, storage consequences, and missing credential warnings remain visible without opening help. Tab to both alternative sign-in modes and verify that the warning about clearing draft credentials is visible and announced before switching. Check that the launch command explains its effect even when filled in.
+5. In Overview, expand Technical details. Compare each model source with its last update, count, and state. An unsuccessful first refresh shows the time of the attempt. Check that a stale source shows one warning and a failed refresh leaves its recovery message visible. Refreshing disables the action until it completes.

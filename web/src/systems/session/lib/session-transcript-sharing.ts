@@ -1,5 +1,6 @@
 import { replaceEqualDeep } from "@tanstack/react-query";
 
+import { shareTranscriptOrder } from "./session-transcript-merge";
 import type { NormalizedSessionTranscriptEntry, SessionTranscriptPage } from "../types";
 import type { SessionTranscriptData } from "./session-transcript-query";
 
@@ -30,6 +31,7 @@ function sharePage(
   next: SessionTranscriptPage,
   entries: NormalizedSessionTranscriptEntry[]
 ): SessionTranscriptPage {
+  shareTranscriptOrder(next.entries, entries);
   if (previous === undefined) return { ...next, entries };
   const sharedEntries = sameItems(previous.entries, entries) ? previous.entries : entries;
   const previousFields = pageFields(previous);

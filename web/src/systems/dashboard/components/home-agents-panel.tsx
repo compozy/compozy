@@ -5,7 +5,11 @@ import { Button, cn, Empty, Panel, Section, SkeletonRegion } from "@compozy/ui";
 
 import type { HomeAgentRow } from "../hooks/use-home-agents";
 import { HomeAgentsHeader } from "./home-zone-parts";
-import { HOME_AGENTS_NAME_CLASS, HOME_AGENTS_ROW_CLASS } from "./home-zone-shape";
+import {
+  HOME_AGENTS_DETAIL,
+  HOME_AGENTS_NAME_CLASS,
+  HOME_AGENTS_ROW_CLASS,
+} from "./home-zone-shape";
 import { HomeAgentsPanelSkeleton } from "./home-zone-skeletons";
 import { AgentIdentityChip } from "@/systems/agent/components/agent-identity-mark";
 
@@ -56,7 +60,7 @@ export function HomeAgentsPanel({ rows, loading = false }: HomeAgentsPanelProps)
             title="No agents in this project"
           />
         ) : (
-          <div className="flex flex-1 flex-col">
+          <div className="@container/fleet flex flex-1 flex-col">
             <HomeAgentsHeader />
             <div className="flex flex-1 flex-col divide-y divide-line-soft">
               {rows.map(row => (
@@ -74,9 +78,9 @@ export function HomeAgentsPanel({ rows, loading = false }: HomeAgentsPanelProps)
                     <AgentIdentityChip name={row.name} size={20} />
                   </span>
                   <AgentCount value={row.active} />
-                  <AgentCount className="max-[760px]:hidden" value={row.sessions} />
+                  <AgentCount className={HOME_AGENTS_DETAIL} value={row.sessions} />
                   <AgentCount
-                    className="max-[760px]:hidden"
+                    className={HOME_AGENTS_DETAIL}
                     tone={row.failed > 0 ? "destructive" : undefined}
                     value={row.failed}
                   />
@@ -117,7 +121,7 @@ function AgentCount({
         ? "text-faint"
         : "text-muted-foreground";
   return (
-    <span className={cn("text-right text-small-body tabular-nums", color, className)} {...props}>
+    <span className={cn("text-end text-small-body tabular-nums", color, className)} {...props}>
       {value}
     </span>
   );

@@ -31,7 +31,8 @@ func generate(check bool) error {
 		tool := &definition.Tools[i]
 		tools[tool.Handler] = map[string]any{
 			"description": tool.Description, "handler": tool.Handler,
-			"read_only": tool.ReadOnly, "risk": tool.Risk, "concurrency_safe": true, "visibility": "model",
+			"read_only": tool.ReadOnly, "risk": tool.Risk, "concurrency_safe": tool.ReadOnly, "visibility": "model",
+			"destructive":  tool.Risk == "destructive",
 			"input_schema": tool.InputSchema,
 			"backend":      map[string]any{"kind": "extension_host", "handler": tool.Handler},
 		}

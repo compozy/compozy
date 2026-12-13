@@ -31,7 +31,7 @@ export function FindingRow({
       aria-label={`Open: ${finding.title}`}
       className={cn(
         HOME_RUN_ROW_CLASS,
-        "w-full text-left transition-colors duration-base hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
+        "w-full text-start wrap-anywhere transition-colors duration-base hover:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none"
       )}
       onClick={onOpen}
       type="button"
@@ -39,7 +39,7 @@ export function FindingRow({
       <span className="min-w-0">
         <span className={HOME_RUN_TITLE_CLASS}>{finding.title}</span>
         <span className={HOME_RUN_SUBTITLE_CLASS}>
-          <span className="truncate">
+          <span className="wrap-anywhere">
             {finding.scope} · {finding.when}
           </span>
         </span>
@@ -94,7 +94,7 @@ export function AgentRecentWork({
               time={item.when}
               title={
                 <button
-                  className="text-left outline-none hover:underline focus-visible:shadow-focus-ring"
+                  className="text-start wrap-anywhere outline-none hover:underline focus-visible:shadow-focus-ring"
                   data-testid={`agent-session-link-${item.id}`}
                   onClick={() => onOpen(item.id)}
                   type="button"

@@ -22,10 +22,14 @@ export function FileTreeNotes({ bridge }: { bridge: FileTreeBridge }) {
       data-testid="files-tree-notes"
     >
       {bridge.truncated.map(path => (
-        <li key={`truncated:${path}`}>{folderLabel(path)}: Showing 5,000 of many entries</li>
+        <li key={`truncated:${path}`}>
+          <bdi dir="ltr">{folderLabel(path)}</bdi>: Showing 5,000 of many entries
+        </li>
       ))}
       {bridge.empty.map(path => (
-        <li key={`empty:${path}`}>{path}: Empty folder</li>
+        <li key={`empty:${path}`}>
+          <bdi dir="ltr">{path}</bdi>: Empty folder
+        </li>
       ))}
       {bridge.failed.map(failure => (
         <li
@@ -34,7 +38,9 @@ export function FileTreeNotes({ bridge }: { bridge: FileTreeBridge }) {
           data-testid="files-tree-folder-error"
           title={failure.message}
         >
-          <span className="min-w-0 truncate">{failure.path}: Couldn't load this folder</span>
+          <span className="min-w-0 truncate">
+            <bdi dir="ltr">{failure.path}</bdi>: Couldn't load this folder
+          </span>
           <Button type="button" variant="link" size="xs" onClick={failure.retry}>
             Retry
           </Button>

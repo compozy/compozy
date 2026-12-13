@@ -68,7 +68,7 @@ func (n *daemonNativeTools) sessionOutline(
 	if err != nil {
 		return toolspkg.ToolResult{}, err
 	}
-	return structuredResult(result, fmt.Sprintf("%d operator messages", len(result.Entries)))
+	return structuredResult(result, fmt.Sprintf("%d sent messages", len(result.Entries)))
 }
 
 func (n *daemonNativeTools) sessionNavigationToolBindings(

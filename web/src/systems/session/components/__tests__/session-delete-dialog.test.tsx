@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { sessionRowKeyFor } from "../../lib/session-row-ref";
 import { primarySessionFixture } from "../../testing";
 import { withSessionProcessSummary } from "../../mocks/process-fixtures";
 import { SessionDeleteDialog } from "../session-delete-dialog";
@@ -196,6 +197,55 @@ describe("SessionDeleteDialog sets", () => {
       "Work 6: Couldn't delete: Locked 6",
     ]);
     expect(screen.getByTestId("delete-dialog-retry")).toHaveTextContent("Retry 2");
+  });
+
+  it("announces a shared failure once and keeps every scoped target and distinct reason", () => {
+    const onRetry = vi.fn();
+    const targets = [...sessions, { ...sessions[0]!, computerId: "remote" }];
+    render(
+      <SessionDeleteDialog
+        open
+        sessions={targets}
+        subagents={{
+          entries: [
+            {
+              key: "sub-key",
+              subagent: { id: "sub-1", title: "Audit" } as SubagentView,
+              scope: { workspaceId: "ws", sessionId: "other", profile: "default" },
+            },
+          ],
+          results: [{ id: "sub-key", status: "failed", error: "Locked" }],
+        }}
+        results={targets.map((session, index) => ({
+          id: sessionRowKeyFor(session),
+          status: "failed",
+          error: index === 6 ? "Locked elsewhere" : "Locked",
+        }))}
+        isDeleting={false}
+        onConfirm={vi.fn()}
+        onRetry={onRetry}
+        onOpenChange={vi.fn()}
+      />
+    );
+
+    const [preview, failures] = screen.getAllByRole("list");
+    expect(within(preview!).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(preview!).getByText("and 4 more")).toBeVisible();
+    expect(within(preview!).getAllByLabelText("Failed")).toHaveLength(5);
+    expect(screen.getAllByText("Couldn't delete: Locked")).toHaveLength(1);
+    expect(screen.getAllByRole("alert").map(alert => alert.textContent)).toEqual([
+      "Couldn't delete: Locked",
+      "Work 6: Couldn't delete: Locked elsewhere",
+    ]);
+    expect(
+      within(failures!)
+        .getAllByRole("listitem")
+        .map(row => row.textContent)
+    ).toEqual(["Work 0", "Work 1", "Work 2", "Work 3", "Work 4", "Work 5", "Work 0", "Audit"]);
+    const retry = screen.getByTestId("delete-dialog-retry");
+    expect(retry).toHaveTextContent("Retry 9");
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledOnce();
   });
 
   it("shows settled and in-flight results and prevents closing during deletion", () => {

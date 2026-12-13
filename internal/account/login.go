@@ -42,6 +42,7 @@ func (s *Service) StartLoginWithConsent(ctx context.Context, provider string, ma
 		return Login{}, context.Canceled
 	}
 	s.cancelAttemptLocked()
+	s.generation.signIn = nil
 	attemptCtx, cancel := context.WithCancel(s.ctx)
 	a := &loginAttempt{
 		id:             "att_" + uuid.New().String(),
@@ -388,8 +389,16 @@ func (s *Service) finishAttempt(a *loginAttempt, state, code string) {
 func (s *Service) endAttemptLocked(a *loginAttempt, state, code string) {
 	s.attempt = nil
 	a.cancel()
-	s.sendProgressLocked(SignInEvent{AttemptID: a.id, State: state, Code: code,
-		NewAccount: state == string(SignedIn) && a.newAccount})
+	event := SignInEvent{
+		AttemptID:  a.id,
+		State:      state,
+		Code:       code,
+		NewAccount: state == string(SignedIn) && a.newAccount,
+	}
+	if state == string(SignedIn) {
+		s.generation.signIn = &event
+	}
+	s.sendProgressLocked(event)
 }
 
 func temporary(err error) bool {

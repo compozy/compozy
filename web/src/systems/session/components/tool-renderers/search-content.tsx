@@ -29,7 +29,7 @@ export function SearchContent({ message }: { message: UIMessage }) {
   return (
     <div className="flex min-w-0 flex-col gap-1" data-testid="search-content">
       {pattern ? (
-        <div className="font-mono text-transcript-caption text-subtle">
+        <div className="wrap-anywhere font-mono text-transcript-caption text-subtle">
           {pattern}
           {scope ? <span className="ms-1.5 text-muted-foreground">in {scope}</span> : null}
         </div>

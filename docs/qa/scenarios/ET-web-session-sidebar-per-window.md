@@ -36,3 +36,9 @@ QA impact 2026-11-11 (#1487): the `session-sidebar-toggle` moved from the head's
 4. Switch each window to Kanban. Confirm that it uses its own layout and scope.
 5. Reload. Confirm both choices persist.
 6. Open a third window. Confirm that it starts at **All computers** and uses the daemon's layout default.
+
+QA impact 2026-12-10 (session list Filter): each window owns its Filter (Type, Agent, Model,
+Project, Automation runs) the same way it owns its folds. It survives a reload and never reaches
+another window. A window stored before the Filter keeps its "Show automation runs" choice as the
+"Automation runs" filter. Owner: `use-session-sidebar-state.test.ts`. Not walked; verify in the next
+QA cycle.

@@ -29,6 +29,24 @@ func (q *Queries) AdvanceDailyBudgetRecoveryCursor(ctx context.Context, arg Adva
 	return err
 }
 
+const confirmZeroTokenUsageReceipts = `-- name: ConfirmZeroTokenUsageReceipts :exec
+UPDATE token_usage_receipts SET has_token_telemetry = TRUE
+WHERE session_id = ?1 AND profile_id = ?2
+    AND turn_id IN (SELECT value FROM json_each(?3))
+    AND total_tokens = 0 AND has_token_telemetry = FALSE
+`
+
+type ConfirmZeroTokenUsageReceiptsParams struct {
+	SessionID string `json:"session_id"`
+	ProfileID string `json:"profile_id"`
+	TurnIds   any    `json:"turn_ids"`
+}
+
+func (q *Queries) ConfirmZeroTokenUsageReceipts(ctx context.Context, arg ConfirmZeroTokenUsageReceiptsParams) error {
+	_, err := q.db.ExecContext(ctx, confirmZeroTokenUsageReceipts, arg.SessionID, arg.ProfileID, arg.TurnIds)
+	return err
+}
+
 const countDailyBudgetSessionCatalogEntry = `-- name: CountDailyBudgetSessionCatalogEntry :one
 SELECT count(*) FROM sessions WHERE id = ?1
 `
@@ -130,11 +148,12 @@ func (q *Queries) GetTokenUsageReceiptSessionOwner(ctx context.Context, sessionI
 const insertTokenUsageReceipt = `-- name: InsertTokenUsageReceipt :execrows
 INSERT INTO token_usage_receipts (
     profile_id, session_id, turn_id, instance_id, day,
-    total_tokens, usd_amount, cost_status, created_at, ownership_unresolved
+    total_tokens, usd_amount, cost_status, created_at, ownership_unresolved, has_token_telemetry
 ) VALUES (
     ?1, ?2, ?3,
     ?4, ?5, ?6,
-    ?7, ?8, ?9, ?10
+    ?7, ?8, ?9, ?10,
+    ?11
 ) ON CONFLICT(session_id, turn_id) DO NOTHING
 `
 
@@ -149,6 +168,7 @@ type InsertTokenUsageReceiptParams struct {
 	CostStatus          string         `json:"cost_status"`
 	CreatedAt           string         `json:"created_at"`
 	OwnershipUnresolved int64          `json:"ownership_unresolved"`
+	HasTokenTelemetry   bool           `json:"has_token_telemetry"`
 }
 
 func (q *Queries) InsertTokenUsageReceipt(ctx context.Context, arg InsertTokenUsageReceiptParams) (int64, error) {
@@ -163,6 +183,7 @@ func (q *Queries) InsertTokenUsageReceipt(ctx context.Context, arg InsertTokenUs
 		arg.CostStatus,
 		arg.CreatedAt,
 		arg.OwnershipUnresolved,
+		arg.HasTokenTelemetry,
 	)
 	if err != nil {
 		return 0, err
@@ -273,6 +294,48 @@ func (q *Queries) ListDailyBudgetReconcileSessions(ctx context.Context, targetIn
 			&i.AncestryGap,
 			&i.InstanceCreatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionUsageReceiptsByTurn = `-- name: ListSessionUsageReceiptsByTurn :many
+SELECT r.turn_id, r.total_tokens, r.has_token_telemetry
+FROM json_each(?1) AS wanted
+CROSS JOIN token_usage_receipts r
+WHERE r.session_id = ?2 AND r.turn_id = wanted.value AND r.profile_id = ?3
+`
+
+type ListSessionUsageReceiptsByTurnParams struct {
+	TurnIds   any    `json:"turn_ids"`
+	SessionID string `json:"session_id"`
+	ProfileID string `json:"profile_id"`
+}
+
+type ListSessionUsageReceiptsByTurnRow struct {
+	TurnID            string `json:"turn_id"`
+	TotalTokens       int64  `json:"total_tokens"`
+	HasTokenTelemetry bool   `json:"has_token_telemetry"`
+}
+
+func (q *Queries) ListSessionUsageReceiptsByTurn(ctx context.Context, arg ListSessionUsageReceiptsByTurnParams) ([]ListSessionUsageReceiptsByTurnRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionUsageReceiptsByTurn, arg.TurnIds, arg.SessionID, arg.ProfileID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSessionUsageReceiptsByTurnRow{}
+	for rows.Next() {
+		var i ListSessionUsageReceiptsByTurnRow
+		if err := rows.Scan(&i.TurnID, &i.TotalTokens, &i.HasTokenTelemetry); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

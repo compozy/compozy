@@ -120,3 +120,11 @@ require `tool_invalid_input` / `schema_invalid` only for the second call. Add a 
 (`prefixItems` with `items: false`, as `z.toJSONSchema` emits it) and its draft-07 form (`items`
 array with `additionalItems: false`). Require a matching two-element tuple to pass and an extra
 element or a wrong positional type to fail.
+
+### Large tools/list responses
+
+In an isolated daemon, point a manual Streamable HTTP definition at a local fake whose single
+`tools/list` page is larger than 1 MiB, for example 300 tools with 5 KB descriptions. Require
+`compozy mcp check <name> -o json` to report a ready probe that counts every tool. Require the
+session MCP panel to show the server as ready with that tool count. Invoke one of its tools by ID.
+OAuth metadata and token responses keep their separate 1 MiB cap.

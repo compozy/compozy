@@ -11,8 +11,8 @@ bug_ids: BUG-20260808-goal-command-judge-unavailable
 fix_status: fixed
 retest_status: pass
 fix_commits: 9eaaf30
-evidence: docs/qa/evidence/2026-08-10-loop-convergence/run-detail-goal-diagnostics.png; /Users/pedronauck/dev/qa-labs/compozy-loop-convergence-20260810-034845-371840-lab/qa-artifacts/qa/evidence/run-proof.json; /Users/pedronauck/dev/qa-labs/compozy-loop-convergence-20260810-034845-371840-lab/qa-artifacts/qa/qa-audit-report.md; /Users/pedronauck/dev/qa-labs/compozy-loop-convergence-20260810-034845-371840-lab/qa-artifacts/qa/teardown.json
-last_report: docs/qa/reports/2026-08-10-loop-convergence.md
+evidence: docs/qa/evidence/2026-08-10-loop-convergence/run-detail-goal-diagnostics.png; /Users/pedronauck/dev/qa-labs/compozy-loop-convergence-20260810-034845-371840-lab/qa-artifacts/qa/evidence/run-proof.json; /Users/pedronauck/dev/qa-labs/compozy-loop-convergence-20260810-034845-371840-lab/qa-artifacts/qa/qa-audit-report.md; /Users/pedronauck/dev/qa-labs/compozy-loop-convergence-20260810-034845-371840-lab/qa-artifacts/qa/teardown.json; docs/qa/evidence/2026-12-10-goal-report-exposure/run-proof.json
+last_report: docs/qa/reports/2026-12-10-goal-report-exposure.md
 overlaps: LP-ratchet-climb-restore
 ---
 
@@ -86,3 +86,37 @@ The focused automated boundary checks are
 `TestExecutorShouldRecoverWithoutAnAdvertisedCompactionCommand` and
 `TestValidatePinnedRuntimeShouldRejectRuntimeDivergence`; the managed runtime integration suite
 owns durable binding creation/retry. These checks do not establish live-provider acceptance.
+
+### Callable Goal tools inside the bound prompt
+
+2026-12-09 impact: some providers reported `compozy__goal_report` as listed but not callable
+on the first Goal turn. The work-prompt claim now invalidates the projection after the durable claim
+and before provider submission; settlement and cancellation invalidate it again. `compozy__goal_get`
+remains visible until the Goal is cleared.
+
+Regression coverage checks the durable queued-to-prompting transition and the lifecycle invalidation
+ordering. A live provider walk with the `compozy__loops` toolset remains pending for this head.
+
+2026-12-10 provider rewalk (integrated candidate `2c5248d17`): a fresh isolated Codex
+`gpt-6.1-terra` Goal ran one work turn. The session searched for `compozy__goal_report` and
+`tool_info` reported it callable, but the provider said no callable reference was exposed and
+returned `blocked` without invoking it. The command judge returned success and the Run became
+`done`; that result does not establish report delivery. First-turn acceptance remains failed.
+
+2026-12-10 cause and fix: the provider rebind fingerprint hashed only the external advertised
+catalog, which excludes native builtins, so a callable `compozy__goal_report` never changed the
+reload decision and a caching provider kept its pre-claim tool list. The activation decision now
+fingerprints the callable native views (`AdvertisedCatalog.NativeDigest`) and requests a rebind
+only when that set changes, never on every turn.
+
+2026-12-10 provider-backed rewalk (head `99c4b1204`): a fresh isolated lab built from the head ran
+one Goal with an agent declaring `toolsets: ["compozy__loops"]`. Before the Goal prompt the daemon
+recorded `session.mcp_reload` with `reason: native_fingerprint` and `outcome: applied`. The first
+Goal turn logged the `compozy__goal_report` tool call before any other tool; the first attempt was
+rejected by the tool input schema for an extra `summary` field, the provider read the exposed
+schema and retried in the same turn, and the retry completed with a durable `evidence_ref`. Run
+`done` came from the command judge and is not used as proof. Codex was blocked by an exhausted
+workspace and Claude Code by an account hold, so the walk used the host-authenticated Antigravity
+CLI; both are external account blockers. Evidence:
+`docs/qa/evidence/2026-12-10-goal-report-exposure/run-proof.json`. First-turn report acceptance
+passes.

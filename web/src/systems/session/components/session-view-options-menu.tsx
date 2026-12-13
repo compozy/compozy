@@ -11,7 +11,7 @@ import {
   ListTree,
   Monitor,
   Rows3,
-  SlidersHorizontal,
+  Settings2,
   UserRound,
   Zap,
   type LucideIcon,
@@ -133,7 +133,7 @@ export interface SessionViewOptionsMenuProps {
   /** The board's "Hide child sessions" filter; absent where a surface has no such filter. */
   hideChildren?: boolean;
   onHideChildrenChange?: (hide: boolean) => void;
-  /** "Show automation runs" (#1355); absent where a surface has no such filter. */
+  /** The board's "Show automation runs" (#1355); the list moved it to its Filter menu. */
   showAutomation?: boolean;
   onShowAutomationChange?: (show: boolean) => void;
   /**
@@ -203,7 +203,7 @@ export function SessionViewOptionsMenu({
           />
         }
       >
-        <Icon as={SlidersHorizontal} size="sm" />
+        <Icon as={Settings2} size="sm" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">
         <ChoiceSection

@@ -1,0 +1,13 @@
+phase,window_brt,route,attempts,timeouts,p95_ms
+incident,09:00,Serra,2000,12,690
+incident,09:05,Serra,2000,26,860
+incident,09:10,Serra,2000,58,1610
+incident,09:15,Serra,2000,96,2410
+incident,09:00,Costa,2000,4,480
+incident,09:05,Costa,2000,6,500
+incident,09:10,Costa,2000,4,490
+incident,09:15,Costa,2000,4,480
+replay,10:00,Costa,2000,6,510
+replay,10:05,Costa,2000,4,490
+replay,10:10,Costa,2000,4,490
+replay,10:15,Costa,2000,4,480

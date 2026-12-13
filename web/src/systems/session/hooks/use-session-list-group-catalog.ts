@@ -12,6 +12,7 @@ import { useSessionSidebarState } from "./use-session-sidebar-state";
 
 import { useSessionCatalog } from "./use-session-catalog";
 import type { SessionListViewModel } from "./use-session-list-view";
+import { useSessionListContextThreads } from "./use-subagent-context-sessions";
 
 type GroupCatalog = ReturnType<typeof useSessionCatalog>;
 type CatalogScope = Omit<
@@ -37,6 +38,22 @@ export function useSessionListGroupCatalog(
   const listed = group.total > 0;
   const result = useSessionListContainerCatalog(group, view, folders, listed, search);
   return listed ? result : { catalog: settledEmptyCatalog(result.catalog), partitions: undefined };
+}
+
+/** A pair group's page and its threads, its subagents placed in their thread's context. */
+export function useSessionListGroupThreads(
+  group: CatalogScope & Pick<SessionListGroupSpec, "total">,
+  view: CatalogView & Pick<SessionListViewModel, "search" | "filtering">,
+  folders: SessionFoldersState
+) {
+  const search = view.search ?? "";
+  const { catalog, partitions } = useSessionListGroupCatalog(group, view, folders, search);
+  const { threads } = useSessionListContextThreads(catalog.sessions, {
+    search,
+    shelf: view.shelf,
+    filtering: view.filtering,
+  });
+  return { catalog, partitions, threads };
 }
 
 export function useSessionListContainerCatalog(

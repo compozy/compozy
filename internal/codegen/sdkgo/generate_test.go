@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +20,17 @@ import (
 
 func TestGenerate(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should retain the typed archive contract alongside the extended parameters", func(t *testing.T) {
+		t.Parallel()
+		var legacy contracts.HostAPIMethodContract[contracts.SessionTargetParams, contracts.SessionStatus]
+		var extended contracts.HostAPIMethodContract[contracts.SessionArchiveParams, contracts.SessionStatus]
+		legacy = contracts.HostAPISessionsArchiveContract
+		extended = contracts.HostAPISessionsArchiveWithProcessesContract
+		if legacy.Method != contracts.HostAPIMethodSessionsArchive || extended.Method != legacy.Method {
+			t.Fatalf("archive methods = %q, %q", legacy.Method, extended.Method)
+		}
+	})
 
 	t.Run("Should match contract counts and emit describe and conformance contracts", func(t *testing.T) {
 		t.Parallel()
@@ -139,6 +151,36 @@ func TestGenerateClient(t *testing.T) {
 			t.Fatalf("client operation contract changed:\n%s", first.Files["operations_001_gen.go"])
 		}
 	})
+
+	t.Run(
+		"Should select the origin marshaler by registered type even when another DTO uses its name",
+		func(t *testing.T) {
+			t.Parallel()
+			type PromptOriginMeta struct{ Other string }
+			type QueueOrigin struct{ Kind, Provenance, TitleAtSend string }
+			type QueueItem struct {
+				Origin *QueueOrigin
+				Other  *PromptOriginMeta
+			}
+			result, err := GenerateClient(nil, ClientOptions{
+				Types: []ClientType{{Name: "QueueItem", Value: QueueItem{}}},
+				PromptOrigin: ClientPromptOrigin{
+					Type:          reflect.TypeFor[QueueOrigin](),
+					ExtensionKind: "extension",
+					ComponentKind: "component",
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result.Files["queue_consumer.go"] = []byte(`package client
+import "encoding/json"
+var _ json.Marshaler = QueueOrigin{Kind: "extension", Provenance: "extension:swarm"}
+var _ = QueueItem{Origin: &QueueOrigin{}, Other: &PromptOriginMeta{Other: "unrelated"}}
+`)
+			assertClientCompiles(t, result)
+		},
+	)
 
 	t.Run("Should preserve source-compatible typed workspace config fields", func(t *testing.T) {
 		t.Parallel()

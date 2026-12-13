@@ -101,7 +101,7 @@ export function WindowManagerShortcutTable({
       ) : null}
 
       {recorder.error !== null ? (
-        <p className="px-4 py-2 text-form-hint text-destructive" role="alert">
+        <p className="px-4 py-2 text-form-hint wrap-anywhere text-destructive" role="alert">
           {recorder.error}
         </p>
       ) : null}
@@ -109,7 +109,7 @@ export function WindowManagerShortcutTable({
       {section.diagnostics.length > 0 ? (
         <div className="border-b border-line-soft px-4 py-2" role="status">
           {section.diagnostics.map(diagnostic => (
-            <p className="text-form-hint text-warning" key={diagnostic.commandId}>
+            <p className="text-form-hint wrap-anywhere text-warning" key={diagnostic.commandId}>
               {diagnostic.commandId}: {diagnostic.message}
             </p>
           ))}
@@ -135,7 +135,7 @@ export function WindowManagerShortcutTable({
               <TableHead>Effective binding</TableHead>
               <TableHead>Alias</TableHead>
               <TableHead>Source</TableHead>
-              <TableHead className="text-right">
+              <TableHead className="text-end">
                 <span className="sr-only">Reset to default</span>
               </TableHead>
             </TableRow>

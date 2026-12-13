@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useSelector, useStore } from "@xstate/store-react";
 
 import { createStreamEventSource } from "@/lib/ticketed-event-source";
-import { useActiveWorkspace } from "@/systems/workspace";
 
 import {
   admitCmdPaletteViewSessionEvent,
@@ -74,7 +73,7 @@ export function useCmdPaletteProgramView({
   query: string;
   viewId: string;
 }): CmdPaletteProgramViewModel {
-  const { runtimeWorkspaceId } = useActiveWorkspace();
+  const attachmentWorkspace = client?.workspaceId;
   const registry = usePaletteRegistry();
   const [programLogic] = useState(() =>
     createCmdPaletteViewProgramLogic({ query, catalogRevision: registry.catalogRevision })
@@ -100,7 +99,7 @@ export function useCmdPaletteProgramView({
   // string, which aborts the open, closes the session daemon-side, and reopens
   // under the new lens — teardown and re-scope in one move (ADR-016).
   const { destination, key: profileKey } = useProfileReadScope();
-  const fallbackKey = `${runtimeWorkspaceId ?? ""}\u0000${profileKey}\u0000${viewId}\u0000${attachmentToken}`;
+  const fallbackKey = `${attachmentWorkspace ?? ""}\u0000${profileKey}\u0000${viewId}\u0000${attachmentToken}`;
   const declarative = declarativeKey === fallbackKey;
 
   const synchronizeSearchText = useEffectEvent(() => {
@@ -125,11 +124,11 @@ export function useCmdPaletteProgramView({
   });
 
   useEffect(() => {
-    const workspace = runtimeWorkspaceId;
+    const workspace = attachmentWorkspace;
     store.trigger.openStarted({ preserve: store.getSnapshot().context.payload !== null });
     const epoch = store.getSnapshot().context.openEpoch;
     if (!workspace || attachmentToken === "") {
-      store.trigger.openFailed({ error: "This window isn't connected to the project yet." });
+      store.trigger.openFailed({ error: "This window isn't connected to the desktop yet." });
       return undefined;
     }
     const controller = new AbortController();
@@ -180,7 +179,7 @@ export function useCmdPaletteProgramView({
     attachmentToken,
     destination,
     fallbackKey,
-    runtimeWorkspaceId,
+    attachmentWorkspace,
     state.openEpoch,
     store,
     viewId,

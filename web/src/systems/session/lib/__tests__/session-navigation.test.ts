@@ -216,6 +216,32 @@ describe("trail derivations (UT-111)", () => {
     expect(trailTickLabel(entry(3, "\n Ship it\nwith tests"), 2)).toBe("Message 2: Ship it");
     expect(trailTickLabel(entry(3, "  "), 2)).toBe("Message 2");
   });
+
+  it("Should name an untitled peer and keep hashed extension identities out of tick labels", () => {
+    const ask = entry(12, "Check the budget");
+    expect(
+      trailTickLabel(
+        {
+          ...ask,
+          origin: {
+            kind: "session",
+            session_id: "sess_review",
+            agent_name: "Reviewer",
+          },
+        },
+        1
+      )
+    ).toBe("Message 1, From Reviewer: Check the budget");
+    expect(
+      trailTickLabel(
+        {
+          ...ask,
+          origin: { kind: "extension", provenance: `extension:sha256:${"a".repeat(64)}` },
+        },
+        2
+      )
+    ).toBe("Message 2, Automated message from Extension: Check the budget");
+  });
 });
 
 // Suite: navigation host derivations (task_08 host integration).

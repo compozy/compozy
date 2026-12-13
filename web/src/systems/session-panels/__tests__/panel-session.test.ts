@@ -60,6 +60,16 @@ describe("panel session store [UT-043]", () => {
     expect(context(store).resync).toBe("none");
   });
 
+  it("Should expose no handlers when a static frame sends null", () => {
+    const store = createPanelSessionStore();
+    const frame = fullFrame("r1");
+    store.trigger.opened({
+      frame: { ...frame, handlers: null as unknown as typeof frame.handlers },
+    });
+    expect(context(store).handlers).toEqual([]);
+    expect(context(store).snapshot?.revision).toBe("r1");
+  });
+
   it("Should apply append, prepend, replace_range and reset to a feed window", () => {
     const store = openStore();
 

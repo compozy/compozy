@@ -77,9 +77,7 @@ func (s *HostedService) sharedStreamProjection(
 			return s.checkedSharedProjection(ctx, record, response, fence, key.builtAt)
 		}
 		buildRecord := record.clone()
-		buildRecord.digestMemo = &hostedProjectionDigestMemo{
-			views: flight.previous.Tools, digest: flight.previous.Digest,
-		}
+		buildRecord.digestMemo = &hostedProjectionDigestMemo{previous: flight.previous}
 		response, err := buildHostedProjection(listingCtx, registry, buildRecord)
 		if err == nil {
 			err = ctx.Err()

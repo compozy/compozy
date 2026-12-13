@@ -62,7 +62,7 @@ export function CatalogEmptyDisclosureRow({
       <Collapsible>
         <div
           className={cn(
-            "grid grid-cols-1 items-center gap-3.5 px-4",
+            "grid grid-cols-1 items-center gap-x-3.5 gap-y-0 px-4",
             "hover:bg-surface-2",
             "@lg/catalog-row:grid-cols-[minmax(0,1fr)_auto]"
           )}
@@ -70,15 +70,14 @@ export function CatalogEmptyDisclosureRow({
           <CollapsibleTrigger
             className={cn(
               "group/collapsible-trigger grid w-full min-w-0",
-              "grid-cols-[12px_28px_minmax(0,1fr)] items-start gap-2.5 py-3 text-left",
+              "grid-cols-[12px_28px_minmax(0,1fr)] items-start gap-2.5 py-3 text-start",
               "rounded-sm focus-visible:outline-none focus-visible:shadow-focus-inset"
             )}
           >
             <ChevronRight
               aria-hidden="true"
               className={cn(
-                "mt-1 size-3 text-muted-foreground transition-transform duration-base ease-out",
-                "motion-reduce:transition-none",
+                "mt-1 size-3 text-muted-foreground app-motion-safe:transition-transform app-motion-safe:duration-base ease-out",
                 "group-data-panel-open/collapsible-trigger:rotate-90"
               )}
             />
@@ -92,34 +91,34 @@ export function CatalogEmptyDisclosureRow({
               {icon}
             </span>
             <span className="min-w-0">
-              <span className="flex min-w-0 flex-wrap items-center gap-2">
-                <b className="truncate text-card-title font-medium tracking-row-title text-fg-strong">
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <b className="wrap-anywhere text-card-title font-medium tracking-row-title text-fg-strong">
                   {title}
                 </b>
                 {pill ? (
                   <span className="flex min-w-0 max-w-full overflow-hidden">{pill}</span>
                 ) : null}
               </span>
-              <span className="mt-0.5 line-clamp-1 text-small-body text-muted-foreground">
+              <span className="mt-0.5 block wrap-anywhere text-small-body text-muted-foreground">
                 {description}
               </span>
             </span>
           </CollapsibleTrigger>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 pb-3 pl-16 @lg/catalog-row:pb-0 @lg/catalog-row:pl-0">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 pb-3 @xs/catalog-row:ps-13 @lg/catalog-row:pb-0 @lg/catalog-row:ps-0">
             {actions}
           </div>
         </div>
         <CollapsibleContent
           className={cn(
             "h-(--collapsible-panel-height) overflow-hidden",
-            "transition-[height] duration-slow ease-out motion-reduce:transition-none",
+            "app-motion-safe:transition-[height] app-motion-safe:duration-slow ease-out",
             "data-ending-style:h-0 data-starting-style:h-0"
           )}
         >
-          <div className="flex flex-col gap-2 px-4 pt-0.5 pb-4 @lg/catalog-row:pl-20">{detail}</div>
+          <div className="flex flex-col gap-2 px-4 pt-0.5 pb-4 @lg/catalog-row:ps-20">{detail}</div>
         </CollapsibleContent>
       </Collapsible>
-      {error ? <div className="px-4 pb-3 @lg/catalog-row:pl-20">{error}</div> : null}
+      {error ? <div className="px-4 pb-3 @lg/catalog-row:ps-20">{error}</div> : null}
     </li>
   );
 }

@@ -20,6 +20,7 @@ type hostAPIToolInvocations struct {
 type hostAPIToolInvocation struct {
 	instance         InstanceKey
 	sessionID        string
+	workspaceID      string
 	subjectSessionID string
 	callContext      context.Context
 }
@@ -48,6 +49,10 @@ func (h *HostAPIHandler) BeginExtensionToolCall(
 		sessionID = ""
 	}
 	id := uuid.NewV4().String()
+	var workspaceID string
+	if req.TrustedWorkspace != nil {
+		workspaceID = req.TrustedWorkspace.ID
+	}
 	callContext, cancel := context.WithCancel(ctx)
 	registry := &h.toolInvocations
 	registry.mu.Lock()
@@ -55,7 +60,8 @@ func (h *HostAPIHandler) BeginExtensionToolCall(
 		registry.invocations = make(map[string]hostAPIToolInvocation)
 	}
 	registry.invocations[id] = hostAPIToolInvocation{
-		instance: key, sessionID: sessionID, subjectSessionID: subjectSessionID, callContext: callContext,
+		instance: key, sessionID: sessionID, workspaceID: workspaceID,
+		subjectSessionID: subjectSessionID, callContext: callContext,
 	}
 	registry.mu.Unlock()
 

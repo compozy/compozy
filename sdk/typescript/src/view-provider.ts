@@ -176,7 +176,7 @@ function parseOpenRequest(params: unknown): ViewOpenRequest {
     return parseTranscriptOpenRequest(record, request);
   }
   request.workspace =
-    panel.session?.workspace ?? requiredString(VIEW_OPEN_METHOD, record, "workspace");
+    panel.session?.workspace ?? optionalString(VIEW_OPEN_METHOD, record, "workspace");
   request.client = requiredString(VIEW_OPEN_METHOD, record, "client");
   return request;
 }

@@ -86,7 +86,7 @@ var hostAPIMethodSpecsCore = []HostAPIMethodSpec{
 	},
 	{
 		Method: HostAPIMethod("sessions/archive"),
-		Params: NamedType{Name: "SessionTargetParams", Value: SessionTargetParams{}},
+		Params: NamedType{Name: "SessionArchiveParams", Value: SessionArchiveParams{}},
 		Result: NamedType{Name: "SessionStatus", Value: SessionStatus{}},
 	},
 	{

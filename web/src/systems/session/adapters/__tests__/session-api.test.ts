@@ -1194,6 +1194,24 @@ describe("session input queue operations", () => {
     });
   });
 
+  it("Should distinguish a missing queue entry from a missing session", async () => {
+    const request = { idempotency_key: "idem-1", message_id: "message-1", text: input.text };
+    for (const mutate of [
+      () => replaceSessionInput(WORKSPACE_ID, "sess-001", input.id, request),
+      () => promoteSessionInputToSteer(WORKSPACE_ID, "sess-001", input.id, request),
+      () => cancelQueuedSessionPrompt(WORKSPACE_ID, "sess-001", input.id),
+    ]) {
+      mockJsonResponse({ error: "queue entry not found" }, { status: 404 });
+      const result = mutate();
+      await expect(result).rejects.toMatchObject({ status: 404 });
+      await expect(result).rejects.not.toBeInstanceOf(SessionNotFoundError);
+    }
+    mockJsonResponse({ error: "session not found" }, { status: 404 });
+    await expect(fetchSessionInputs(WORKSPACE_ID, "sess-001")).rejects.toBeInstanceOf(
+      SessionNotFoundError
+    );
+  });
+
   it("promotes and cancels the exact queued entry", async () => {
     mockJsonResponse({
       prompt: {

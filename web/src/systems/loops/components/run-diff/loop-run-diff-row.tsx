@@ -34,7 +34,7 @@ function valueText(value: LoopDiffValueView): string {
 
 export function LoopRunDiffValue({ value }: LoopRunDiffValueProps) {
   return (
-    <span className="font-mono text-mono-id tabular-nums break-all text-subtle">
+    <span className="font-mono text-mono-id tabular-nums wrap-anywhere text-subtle">
       {valueText(value)}
     </span>
   );
@@ -48,7 +48,7 @@ function LoopRunDiffSummary({ row }: LoopRunDiffRowProps) {
     >
       {SIDES.map(side => (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1" key={side}>
-          <span className="font-mono text-mono-id text-faint">{SIDE_LABEL[side]}</span>
+          <span className="font-mono text-mono-id text-subtle">{SIDE_LABEL[side]}</span>
           <LoopRunDiffValue value={row[side]} />
         </div>
       ))}
@@ -61,17 +61,17 @@ function LoopRunDiffInline({ row }: { row: LoopDiffRowView }) {
   const against = valueText(row.against);
   if (base === against) {
     return (
-      <p className="mt-1 text-form-hint leading-relaxed break-words text-muted-foreground">
+      <p className="mt-1 text-form-hint leading-relaxed wrap-anywhere text-muted-foreground">
         {against}
       </p>
     );
   }
   return (
-    <p className="mt-1 text-form-hint leading-relaxed break-words text-muted-foreground">
+    <p className="mt-1 text-form-hint leading-relaxed wrap-anywhere text-muted-foreground">
       <span className={row.base.isAbsent ? "text-subtle" : "text-destructive line-through"}>
         {base}
       </span>
-      <ArrowRight aria-hidden="true" className="mx-1.5 inline size-3 align-[-1px] text-faint" />
+      <ArrowRight aria-hidden="true" className="mx-1.5 inline size-3 align-[-1px] text-subtle" />
       <span className="text-fg">{against}</span>
     </p>
   );
@@ -89,12 +89,12 @@ export function LoopRunDiffRow({ row }: LoopRunDiffRowProps) {
       data-change={row.change}
       data-testid={`loop-diff-row-${row.nodeId}`}
     >
-      <Glyph aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-faint" />
-      <div className="min-w-0 flex-1">
+      <Glyph aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-subtle" />
+      <div className="min-w-0 flex-1 wrap-anywhere">
         <p className="text-small-body font-medium text-fg-strong">{row.nodeId}</p>
         {summarized ? <LoopRunDiffSummary row={row} /> : <LoopRunDiffInline row={row} />}
         {micro ? (
-          <p className="mt-1 font-mono text-mono-id tabular-nums text-faint">{micro}</p>
+          <p className="mt-1 font-mono text-mono-id tabular-nums text-subtle">{micro}</p>
         ) : null}
       </div>
     </li>

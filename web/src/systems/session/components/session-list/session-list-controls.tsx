@@ -7,6 +7,8 @@ import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import type { SessionViewOptionsMenuProps } from "../session-view-options-menu";
 import { AlwaysOnCreateMenu } from "../always-on/always-on-create-menu";
 import { SessionListSelectionBar } from "./session-list-selection-bar";
+import { useSessionListViewFilter } from "../../hooks/use-session-list-view-filter";
+import { SessionListFilterButton } from "./session-list-filter";
 import { SessionListToolbar } from "./session-list-toolbar";
 
 /** The list's toolbar, or the selection bar while a bulk selection is open. */
@@ -37,6 +39,7 @@ export function SessionListControls({
   disableAlwaysOnCreate?: boolean;
   testIdPrefix: string;
 }) {
+  const filter = useSessionListViewFilter(view);
   const archiveStopped = useListArchiveStopped(view, {
     disabled: archiveStoppedDisabled,
     source: archiveStoppedSource,
@@ -57,8 +60,7 @@ export function SessionListControls({
         onGroupByChange={view.setGroupBy}
         showEmptyProjects={view.showEmptyProjects}
         onShowEmptyProjectsChange={view.setShowEmptyProjects}
-        showAutomation={view.showAutomation}
-        onShowAutomationChange={view.setShowAutomation}
+        filter={<SessionListFilterButton {...filter} testIdPrefix={testIdPrefix} />}
         foldAll={view.foldAll}
         onFoldAllChange={view.setFoldAll}
         onNewSession={onNewSession}

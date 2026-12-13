@@ -66,12 +66,25 @@ WHERE owner.id = sqlc.arg(session_id)
 -- name: InsertTokenUsageReceipt :execrows
 INSERT INTO token_usage_receipts (
     profile_id, session_id, turn_id, instance_id, day,
-    total_tokens, usd_amount, cost_status, created_at, ownership_unresolved
+    total_tokens, usd_amount, cost_status, created_at, ownership_unresolved, has_token_telemetry
 ) VALUES (
     sqlc.arg(profile_id), sqlc.arg(session_id), sqlc.arg(turn_id),
     sqlc.arg(instance_id), sqlc.arg(day), sqlc.arg(total_tokens),
-    sqlc.narg(usd_amount), sqlc.arg(cost_status), sqlc.arg(created_at), sqlc.arg(ownership_unresolved)
+    sqlc.narg(usd_amount), sqlc.arg(cost_status), sqlc.arg(created_at), sqlc.arg(ownership_unresolved),
+    sqlc.arg(has_token_telemetry)
 ) ON CONFLICT(session_id, turn_id) DO NOTHING;
+
+-- name: ListSessionUsageReceiptsByTurn :many
+SELECT r.turn_id, r.total_tokens, r.has_token_telemetry
+FROM json_each(sqlc.arg(turn_ids)) AS wanted
+CROSS JOIN token_usage_receipts r
+WHERE r.session_id = sqlc.arg(session_id) AND r.turn_id = wanted.value AND r.profile_id = sqlc.arg(profile_id);
+
+-- name: ConfirmZeroTokenUsageReceipts :exec
+UPDATE token_usage_receipts SET has_token_telemetry = TRUE
+WHERE session_id = sqlc.arg(session_id) AND profile_id = sqlc.arg(profile_id)
+    AND turn_id IN (SELECT value FROM json_each(sqlc.arg(turn_ids)))
+    AND total_tokens = 0 AND has_token_telemetry = FALSE;
 
 -- name: CountDailyBudgetSessionCatalogEntry :one
 SELECT count(*) FROM sessions WHERE id = sqlc.arg(session_id);

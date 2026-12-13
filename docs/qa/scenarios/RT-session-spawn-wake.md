@@ -16,6 +16,14 @@ last_report: docs/qa/reports/2026-08-24-eng-147-ttl-cleanup.md
 overlaps: RT-session-wait-state; RT-session-done-presence
 ---
 
+## Parent transcript and reply coverage
+
+Open a child update in the parent transcript, then reload. The child link and outcome must
+match the structured event, including older events with child identity and reason but no kind.
+Interrupt one child before delivery and check **Stopped early** for an early-stop notice.
+Repeat with a watched reply for the same child and turn. Confirm only one completion reaches
+the parent, while a later unrelated completion still arrives.
+
 Spawn children through CLI, HTTP/UDS, and the native tool with omitted, true, and false
 `notify_creator`. Exercise needs-input, failure, and stop while the parent is idle, prompting, and
 stopped. Confirm one wake per cause episode, correct child identity and badge metadata, queued

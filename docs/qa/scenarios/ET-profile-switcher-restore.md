@@ -135,3 +135,7 @@ legacy Last-Event-ID and a one-row replay limit while newer sequences have older
 confirm every remaining sequence arrives once, including across a full 200-row poll page.
 Handler and SQLite regressions run in CI. A patched-daemon CPU profile and this manual walk
 remain unverified because the operator prohibited local runtime validation for this dispatch.
+
+### Touch and keyboard access
+
+Open the profile menu using touch. Check the current profile marker and visible Edit identity control for manageable profiles, including names with identical prefixes. Editing must not switch profiles. Check keyboard access in a wide window and confirm the unavailable reason stays visible for disabled options.

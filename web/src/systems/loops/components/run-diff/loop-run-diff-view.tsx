@@ -116,7 +116,7 @@ export function LoopRunDiffView({ view, isLoading, error, pickers }: LoopRunDiff
           <Info aria-hidden="true" />
           <AlertTitle>No comparison was returned</AlertTitle>
           <AlertDescription>
-            <span className="font-mono text-mono-id break-words text-subtle">{error}</span>
+            <span className="font-mono text-mono-id wrap-anywhere text-subtle">{error}</span>
           </AlertDescription>
         </Alert>
       ) : null}

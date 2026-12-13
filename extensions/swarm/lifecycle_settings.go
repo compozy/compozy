@@ -34,6 +34,11 @@ func changeLimits(ctx context.Context, c call, in limitsInput) (limitsResult, er
 	if err != nil {
 		return limitsResult{}, err
 	}
+	release, err := c.db.controls.lock(ctx, a.swarmID)
+	if err != nil {
+		return limitsResult{}, err
+	}
+	defer release()
 	unlock, err := c.db.lockLifecycle(ctx, a.swarmID)
 	if err != nil {
 		return limitsResult{}, err

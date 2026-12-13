@@ -20,7 +20,7 @@ import { SessionListToolbar } from "@/systems/session/components/session-list/se
 import { SessionListTotals } from "@/systems/session/components/session-list/session-list-totals";
 import { SessionPanelToggle } from "@/systems/session/components/session-panel-toggle";
 import { SessionPrimaryAction } from "@/systems/session/components/session-primary-action";
-import type { SessionRuntimeLabel } from "@/systems/session/hooks/use-session-runtime-label";
+import type { SessionRuntimeLabel } from "@/systems/session/types";
 import { childSessionSignalState } from "@/systems/session/lib/session-hierarchy";
 import { SESSION_SIDEBAR_DEFAULT_WIDTH } from "@/systems/session/lib/session-sidebar-width";
 import { sessionSubagentCounts } from "@/systems/session/lib/session-subagent-summary";
@@ -314,11 +314,9 @@ export function SessionRail({
           onNewFolder={() => undefined}
           onNewSession={() => undefined}
           onShelfChange={() => undefined}
-          onShowAutomationChange={() => undefined}
           onShowEmptyProjectsChange={() => undefined}
           onSortChange={() => undefined}
           shelf="active"
-          showAutomation={false}
           showEmptyProjects={false}
           sort="created"
           testIdPrefix="draft-rail"

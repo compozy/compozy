@@ -107,7 +107,12 @@ func (s *snapshot) rank(query string, limit int) []Entry {
 	best := make([]rankedEntry, 0, min(limit, len(s.entries)))
 	for i := range s.entries {
 		item := &s.entries[i]
-		tier := matchTier(item, normalized, nameQuery)
+		// Once full, tiers worse than the heap root cannot enter the page.
+		maxTier := tierPathSubsequence
+		if len(best) == limit {
+			maxTier = best[0].tier
+		}
+		tier := matchTier(item, normalized, nameQuery, maxTier)
 		if tier == tierNoMatch {
 			continue
 		}
@@ -131,12 +136,17 @@ func (s *snapshot) rank(query string, limit int) []Entry {
 
 // compareRanked orders query matches by tier, then depth, then path length, then path.
 func compareRanked(a, b rankedEntry) int {
-	return cmp.Or(
-		cmp.Compare(a.tier, b.tier),
-		cmp.Compare(a.item.depth, b.item.depth),
-		cmp.Compare(len(a.item.entry.Path), len(b.item.entry.Path)),
-		cmp.Compare(a.item.entry.Path, b.item.entry.Path),
-	)
+	if a.tier != b.tier {
+		return cmp.Compare(a.tier, b.tier)
+	}
+	if a.item.depth != b.item.depth {
+		return cmp.Compare(a.item.depth, b.item.depth)
+	}
+	left, right := a.item.entry.Path, b.item.entry.Path
+	if len(left) != len(right) {
+		return cmp.Compare(len(left), len(right))
+	}
+	return cmp.Compare(left, right)
 }
 
 // siftUpWorst and siftDownWorst keep heap[0] the worst-ranked of the kept matches.
@@ -168,19 +178,19 @@ func siftDownWorst(heap []rankedEntry, parent int) {
 	}
 }
 
-func matchTier(item *indexedEntry, query string, nameQuery string) int {
+func matchTier(item *indexedEntry, query string, nameQuery string, maxTier int) int {
 	switch {
 	case nameQuery != "" && item.lowerName == nameQuery:
 		return tierExactName
-	case nameQuery != "" && strings.HasPrefix(item.lowerName, nameQuery):
+	case maxTier >= tierNamePrefix && nameQuery != "" && strings.HasPrefix(item.lowerName, nameQuery):
 		return tierNamePrefix
-	case nameQuery != "" && strings.Contains(item.lowerName, nameQuery):
+	case maxTier >= tierNameSubstring && nameQuery != "" && strings.Contains(item.lowerName, nameQuery):
 		return tierNameSubstring
-	case nameQuery != "" && isSubsequence(item.lowerName, nameQuery):
+	case maxTier >= tierNameSubsequence && nameQuery != "" && isSubsequence(item.lowerName, nameQuery):
 		return tierNameSubsequence
-	case strings.Contains(item.lowerPath, query):
+	case maxTier >= tierPathSubstring && strings.Contains(item.lowerPath, query):
 		return tierPathSubstring
-	case isSubsequence(item.lowerPath, query):
+	case maxTier >= tierPathSubsequence && isSubsequence(item.lowerPath, query):
 		return tierPathSubsequence
 	default:
 		return tierNoMatch
@@ -189,15 +199,13 @@ func matchTier(item *indexedEntry, query string, nameQuery string) int {
 
 // isSubsequence reports whether every rune of query appears in value in order.
 func isSubsequence(value string, query string) bool {
-	remaining := query
-	for _, r := range value {
-		if remaining == "" {
-			return true
+	for _, r := range query {
+		i := strings.IndexRune(value, r)
+		if i < 0 {
+			return false
 		}
-		head, size := utf8.DecodeRuneInString(remaining)
-		if r == head {
-			remaining = remaining[size:]
-		}
+		_, size := utf8.DecodeRuneInString(value[i:])
+		value = value[i+size:]
 	}
-	return remaining == ""
+	return true
 }

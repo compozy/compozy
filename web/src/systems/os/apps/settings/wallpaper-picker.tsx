@@ -55,7 +55,7 @@ export function WallpaperPicker({
       ref={groupRef}
       role="radiogroup"
       aria-label="Wallpaper"
-      className="grid w-full grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3"
+      className="grid w-full grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3"
       onKeyDown={handleKeyDown}
     >
       {WALLPAPERS.map(option => {

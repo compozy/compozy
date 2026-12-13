@@ -15,7 +15,7 @@ var _ store.SessionFailureSummaryReader = (*SessionRepo)(nil)
 // SessionStatusRows omits histories, runtime options and authority projections.
 func (g *SessionRepo) SessionStatusRows(
 	ctx context.Context, scope store.ReadScope,
-) (result []store.SessionInfo, err error) {
+) (result map[string]*store.SessionStatusRow, err error) {
 	defer func() {
 		if err != nil {
 			err = fmt.Errorf("store: read session status rows: %w", err)
@@ -36,11 +36,13 @@ func (g *SessionRepo) SessionStatusRows(
 		return nil, fmt.Errorf("store: query status rows: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
+	result = make(map[string]*store.SessionStatusRow)
+	var id string
+	var failureSeen sql.NullString
 	for rows.Next() {
-		var info store.SessionInfo
-		var attention store.SessionAttention
-		var failureSeen sql.NullString
-		if err := rows.Scan(&info.ID, &info.ProfileID, &info.WorkspaceID,
+		var info store.SessionStatusRow
+		attention := &info.Attention
+		if err := rows.Scan(&id, &info.ProfileID, &info.WorkspaceID,
 			&attention.PendingPermissionCount, &attention.PendingClarifyCount,
 			&attention.LastSettledRevision, &attention.LastSeenRevision,
 			&attention.EndedEarlyTurnID, &failureSeen); err != nil {
@@ -50,8 +52,7 @@ func (g *SessionRepo) SessionStatusRows(
 		if err != nil {
 			return nil, err
 		}
-		info.Attention = &attention
-		result = append(result, info)
+		result[id] = &info
 	}
 	return result, rows.Err()
 }

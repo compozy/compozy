@@ -3,6 +3,7 @@ package compozysdk
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/compozy/compozy/sdk/go/contracts"
@@ -133,6 +134,13 @@ func (e *Extension) openPanel(
 		return contracts.ViewFrame{}, err
 	}
 	state.mu.Lock()
+	if err := lifetime.Err(); err != nil {
+		state.mu.Unlock()
+		if handlers.Close != nil {
+			return contracts.ViewFrame{}, errors.Join(err, handlers.Close(context.WithoutCancel(ctx), req.ViewSession))
+		}
+		return contracts.ViewFrame{}, err
+	}
 	defer state.mu.Unlock()
 	state.revision = 1
 	frame := state.frame(state.revision, 0, 0)
@@ -168,7 +176,14 @@ func (e *Extension) closePanel(
 	ctx context.Context, _ *ExtensionContext, req contracts.ViewCloseRequest,
 ) (contracts.EmptyResult, error) {
 	state := e.removePanelSession(req.ViewSession)
-	if state != nil && state.handlers.Close != nil {
+	if state == nil || state.handlers.Close == nil {
+		return contracts.EmptyResult{}, nil
+	}
+	state.mu.Lock()
+	opened := state.revision != 0
+	state.mu.Unlock()
+	// An open in progress owns its cleanup once the callback returns.
+	if opened {
 		return contracts.EmptyResult{}, state.handlers.Close(ctx, req.ViewSession)
 	}
 	return contracts.EmptyResult{}, nil

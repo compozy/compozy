@@ -180,6 +180,34 @@ type SessionInputQueueEntry struct {
 	UpdatedAt                time.Time
 }
 
+// OriginMutationPermissions reports allowed edits and promotions independently of current
+// dispatch priority. Promotion of a peer or component preserves its content and identity.
+func (entry *SessionInputQueueEntry) OriginMutationPermissions() (edit, promote bool) {
+	if entry.OwnerKind != "" {
+		return false, false
+	}
+	if len(entry.Origin) == 0 {
+		return true, true
+	}
+	var origin struct {
+		Kind      string `json:"kind"`
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal(entry.Origin, &origin) != nil {
+		return false, false
+	}
+	switch origin.Kind {
+	case "operator":
+		return true, true
+	case sessionInputOriginKindSession:
+		return false, strings.TrimSpace(origin.SessionID) != ""
+	case SessionInputOriginKindComponent:
+		return false, true
+	default:
+		return false, false
+	}
+}
+
 // MatchesRequestedDelivery includes a steer that was accepted with after-turn fallback.
 func (entry *SessionInputQueueEntry) MatchesRequestedDelivery(delivery string) bool {
 	return entry.Delivery == delivery ||

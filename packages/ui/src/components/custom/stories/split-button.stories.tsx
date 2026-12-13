@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { GitCommitHorizontalIcon } from "../../../icons";
 import { DropdownMenuItem } from "../../dropdown-menu";
 import { SplitButton } from "../split-button";
 
@@ -54,6 +55,19 @@ export const Blocked: Story = {
 /** Hard-disabled: reserved for work already in flight, never for policy. */
 export const Disabled: Story = {
   args: { ...Default.args, disabled: true },
+};
+
+export const PendingInRtl: Story = {
+  args: {
+    ...Disabled.args,
+    label: "Committing…",
+    icon: <GitCommitHorizontalIcon aria-hidden="true" />,
+  },
+  render: args => (
+    <div dir="rtl">
+      <SplitButton {...args} />
+    </div>
+  ),
 };
 
 /**

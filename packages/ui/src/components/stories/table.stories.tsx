@@ -24,7 +24,7 @@ const meta: Meta<typeof Table> = {
   },
   decorators: [
     Story => (
-      <div className="w-[640px] bg-background p-4 text-foreground">
+      <div className="w-[640px] max-w-[100vw] bg-background p-4 text-foreground">
         <Story />
       </div>
     ),
@@ -114,6 +114,34 @@ export const Empty: Story = {
             No sessions yet.
           </TableCell>
         </TableRow>
+      </TableBody>
+    </Table>
+  ),
+};
+
+export const FocusedRecord: Story = {
+  render: () => (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Agent</TableHead>
+          <TableHead>Status</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map(row => (
+          <TableRow key={row.id}>
+            <TableCell>
+              <a
+                className="rounded-sm underline underline-offset-2 focus-visible:shadow-focus-ring"
+                href={`#${row.id}`}
+              >
+                {row.agent}
+              </a>
+            </TableCell>
+            <TableCell>{row.status}</TableCell>
+          </TableRow>
+        ))}
       </TableBody>
     </Table>
   ),

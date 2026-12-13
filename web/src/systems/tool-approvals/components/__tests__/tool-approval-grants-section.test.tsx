@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -98,7 +98,15 @@ describe("ToolApprovalGrantsSection", () => {
     expect(
       await screen.findByText("Reads in project ws_proto, profile p-target")
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId(`tool-approval-grant-revoke-${grant.id}`));
+    const revoke = screen.getByTestId(`tool-approval-grant-revoke-${grant.id}`);
+    expect(revoke).toHaveAccessibleDescription(
+      /Allowed.*Reads in project ws_proto, profile p-target/
+    );
+    fireEvent.click(revoke);
+    const confirmation = await screen.findByTestId(`${TEST_ID}-revoke`);
+    expect(confirmation).toHaveTextContent("User scope");
+    expect(confirmation).toHaveTextContent("Reads in project ws_proto, profile p-target");
+    expect(confirmation).not.toHaveTextContent("exact input");
     fireEvent.click(await screen.findByTestId(`${TEST_ID}-revoke-confirm`));
     await waitFor(() => expect(revokeScope).toBe("@user"));
     expect(revokedID).toBe(grant.id);
@@ -253,6 +261,34 @@ describe("ToolApprovalGrantsSection", () => {
 
     await waitFor(() => expect(screen.getByTestId(`${TEST_ID}-empty`)).toBeInTheDocument());
     expect(screen.getByTestId(`${TEST_ID}-set-open`)).toBeDisabled();
+  });
+
+  it("Should require an explicit decision when changing the rule scope by keyboard", async () => {
+    stubFetch([listHandler([])]);
+    renderSection();
+    await screen.findByTestId(`${TEST_ID}-empty`);
+    fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
+
+    const dialog = within(await screen.findByRole("dialog", { name: "Add a rule" }));
+    const one = dialog.getByRole("radio", { name: /^One agent/ });
+    const every = dialog.getByRole("radio", { name: /^Every agent/ });
+    expect(one).toHaveAttribute("aria-checked", "false");
+    expect(every).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(one);
+    expect(dialog.getByRole("textbox", { name: "Agent" })).toBeInTheDocument();
+    fireEvent.keyDown(one, { key: "ArrowRight" });
+
+    expect(every).toHaveFocus();
+    expect(every).toHaveAttribute("aria-checked", "true");
+    expect(dialog.queryByRole("textbox", { name: "Agent" })).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByRole("textbox", { name: "Tool" }), {
+      target: { value: "compozy__workspace_list" },
+    });
+    const submit = dialog.getByRole("button", { name: "Add rule" });
+    expect(submit).toBeDisabled();
+    fireEvent.keyDown(dialog.getByRole("radio", { name: /^Allow/ }), { key: "End" });
+    expect(dialog.getByRole("radio", { name: /^Block/ })).toHaveFocus();
+    expect(submit).toBeEnabled();
   });
 
   it("Should set an explicit agent-wide decision and render daemon truth", async () => {

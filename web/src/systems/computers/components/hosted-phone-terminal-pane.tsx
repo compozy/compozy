@@ -20,7 +20,7 @@ function HostedPhoneTerminalBody({ workspaceId, projectLabel }: HostedPhoneTermi
 
   if (workspaceId.trim() === "") {
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6">
         <Empty
           description="Open a session or create a project on this computer to use Terminal."
           icon={FolderOpen}
@@ -36,7 +36,7 @@ function HostedPhoneTerminalBody({ workspaceId, projectLabel }: HostedPhoneTermi
 
   if (terminal.error) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex flex-1 items-center-safe justify-center overflow-y-auto p-6">
         <Empty
           action={
             <Button
@@ -65,6 +65,8 @@ function HostedPhoneTerminalBody({ workspaceId, projectLabel }: HostedPhoneTermi
             return (
               <Button
                 key={item.id}
+                aria-pressed={active}
+                className="min-h-10 shrink-0"
                 onClick={() => terminal.setSelectedTerminalId(item.id)}
                 size="xs"
                 type="button"

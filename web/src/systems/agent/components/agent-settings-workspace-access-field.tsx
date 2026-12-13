@@ -41,7 +41,7 @@ export function AgentSettingsWorkspaceAccessField({
       </FieldLabel>
       <div
         aria-labelledby="agent-settings-workspace-access-label"
-        className="grid gap-2 sm:grid-cols-2"
+        className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-2"
         role="radiogroup"
       >
         {OPTIONS.map(option => (

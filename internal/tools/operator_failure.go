@@ -8,6 +8,12 @@ type OperatorFailure struct {
 	Recovery string `json:"recovery"`
 }
 
+// Session-required operator guidance stays static so it never echoes input or session IDs.
+const (
+	SessionRequiredCause    = "session_id is required"
+	SessionRequiredRecovery = "Pass a session with --session, or call this tool from a session."
+)
+
 // NewOperatorToolError builds a tool error with operator-safe cause and recovery text.
 func NewOperatorToolError(
 	code ErrorCode,

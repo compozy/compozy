@@ -135,3 +135,21 @@ export const Dense: Story = {
     onDelete: fn(),
   },
 };
+
+const sharedNames = ["production", "preview"].map((stage): VaultSecret => ({
+  ref: `vault:providers/customer-experience-${stage}/service_account_key`,
+  namespace: "providers",
+  kind: "service_account",
+  present: true,
+  created_at: "2026-04-17T17:30:00Z",
+  updated_at: "2026-04-17T17:42:00Z",
+}));
+export const NarrowRows: Story = {
+  args: { secrets: sharedNames, onSelect: fn(), onDelete: fn() },
+  render: args => (
+    <div className="w-80 max-w-full">
+      <VaultSecretsList {...args} />
+    </div>
+  ),
+};
+export const NarrowCards: Story = { ...NarrowRows, args: { ...NarrowRows.args, view: "cards" } };

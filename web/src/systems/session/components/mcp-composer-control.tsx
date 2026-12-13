@@ -64,18 +64,18 @@ function MCPComposerHeader({
   onManage?: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2 border-b border-line-soft py-2 pr-2 pl-3.5">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-soft py-2 pr-2 pl-3.5">
       <Plug aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
       <PopoverTitle className="shrink-0 text-small-body font-medium whitespace-nowrap text-fg-strong">
         MCP servers
       </PopoverTitle>
       {note === "stale" ? (
-        <span className="truncate text-meta text-faint">May be out of date</span>
+        <span className="order-last w-full pl-5 text-meta text-subtle">May be out of date</span>
       ) : null}
       {note === "pending" ? (
-        <span className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
+        <span className="order-last flex w-full min-w-0 items-center gap-1.5 pl-5 text-meta text-muted-foreground">
           <StatusDot tone="info" size="sm" />
-          <span className="truncate">Updates on your next message</span>
+          <span>Updates on your next message</span>
         </span>
       ) : null}
       {onManage ? (
@@ -185,7 +185,7 @@ export function MCPComposerControl({
       <PopoverContent
         side="top"
         align="start"
-        className="w-80 max-w-[calc(100vw-2rem)] gap-0 p-0"
+        className="max-h-[var(--available-height)] w-80 max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto p-0"
         data-testid="composer-mcp-popover"
       >
         <MCPComposerHeader note={note} onManage={onManage} />

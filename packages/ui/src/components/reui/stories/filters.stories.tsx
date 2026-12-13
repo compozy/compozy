@@ -1,9 +1,27 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { userEvent, within } from "storybook/test";
 
-import { AtSign, Bot, Briefcase, CircleDot, ListFilter, Pin } from "../../../icons";
+import {
+  AtSign,
+  Bot,
+  Briefcase,
+  Check,
+  CircleDot,
+  ListFilter,
+  ListTree,
+  Pin,
+  Sparkles,
+} from "../../../icons";
 import { Button } from "../../button";
-import { Filters, FiltersWithSearch, type Filter, type FilterFieldsConfig } from "../filters";
+import { Eyebrow } from "../../custom/eyebrow";
+import {
+  Filters,
+  FiltersWithSearch,
+  type CustomRendererProps,
+  type Filter,
+  type FilterFieldsConfig,
+} from "../filters";
 
 const TOGGLE_FIELDS: FilterFieldsConfig<boolean> = [
   {
@@ -165,4 +183,177 @@ function DefaultSizeFiltersDemo() {
 export const DefaultSizeSelectChip: Story = {
   name: "Select chip — default size",
   render: () => <DefaultSizeFiltersDemo />,
+};
+
+const MODEL_GROUPS = [
+  {
+    provider: "Claude Code",
+    models: [
+      { value: "claude/opus", label: "Opus" },
+      { value: "claude/sonnet", label: "Sonnet" },
+    ],
+  },
+  {
+    provider: "Codex",
+    models: [
+      { value: "codex/gpt", label: "GPT" },
+      { value: "codex/mini", label: "GPT mini" },
+    ],
+  },
+];
+
+/** A grouped multi-select picker: the kind of value list the default option list cannot draw. */
+function ModelPicker({ values, onChange }: CustomRendererProps<string>) {
+  const toggle = (value: string) =>
+    onChange(values.includes(value) ? values.filter(item => item !== value) : [...values, value]);
+  return (
+    <div className="flex w-56 flex-col gap-2 p-1.5">
+      {MODEL_GROUPS.map(group => (
+        <div className="flex flex-col gap-0.5" key={group.provider}>
+          <Eyebrow className="px-2">{group.provider}</Eyebrow>
+          {group.models.map(model => {
+            const picked = values.includes(model.value);
+            return (
+              <Button
+                aria-pressed={picked}
+                className="justify-between"
+                key={model.value}
+                onClick={() => toggle(model.value)}
+                size="sm"
+                type="button"
+                variant="quiet"
+              >
+                {model.label}
+                {picked ? <Check aria-hidden="true" className="size-3.5" /> : null}
+              </Button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const PICKER_FIELDS: FilterFieldsConfig<string> = [
+  {
+    key: "model",
+    label: "Model",
+    icon: <Sparkles aria-hidden="true" />,
+    type: "multiselect",
+    options: MODEL_GROUPS.flatMap(group => group.models),
+    optionsRenderer: props => <ModelPicker {...props} />,
+  },
+  {
+    key: "type",
+    label: "Type",
+    icon: <ListTree aria-hidden="true" />,
+    type: "select",
+    options: [
+      { value: "root", label: "Started by you" },
+      { value: "child", label: "Child session" },
+    ],
+  },
+];
+
+function PickerFiltersDemo({ initial = [] as Filter<string>[], size = "sm" as "xs" | "sm" }) {
+  const [filters, setFilters] = useState<Filter<string>[]>(initial);
+  return (
+    <div className="w-full max-w-2xl rounded-md border border-line p-3">
+      <Filters<string>
+        allowMultiple={false}
+        fields={PICKER_FIELDS}
+        filters={filters}
+        onChange={setFilters}
+        size={size}
+        trigger={TRIGGER}
+      />
+    </div>
+  );
+}
+
+const MODEL_CHIP: Filter<string> = {
+  id: "chip-model",
+  field: "model",
+  operator: "is_any_of",
+  values: ["claude/opus", "codex/gpt"],
+};
+
+/** `optionsRenderer` replaces the option list in the add menu: the field opens a custom picker. */
+export const CustomPickerInAddMenu: Story = {
+  name: "Custom picker — add menu",
+  tags: ["play-fn"],
+  render: () => <PickerFiltersDemo />,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Add filter" }));
+    await userEvent.hover(await body.findByRole("option", { name: "Model" }));
+    await body.findByRole("button", { name: "Opus" });
+  },
+};
+
+/** The same picker opens from the chip's value, and the chip names the options it picked. */
+export const CustomPickerInChip: Story = {
+  name: "Custom picker — chip popover",
+  tags: ["play-fn"],
+  render: () => <PickerFiltersDemo initial={[MODEL_CHIP]} />,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Model value" }));
+    await body.findByRole("button", { name: "Opus" });
+  },
+};
+
+/**
+ * `showMenu` and `showChips` split one filter state across two places: a toolbar button that
+ * only adds filters, and a chips row elsewhere that only shows and edits them.
+ */
+function SplitFiltersDemo() {
+  const [filters, setFilters] = useState<Filter<string>[]>([MODEL_CHIP]);
+  return (
+    <div className="flex w-full max-w-sm flex-col gap-2 rounded-md border border-line p-3">
+      <div className="flex items-center justify-between">
+        <Eyebrow>Sessions</Eyebrow>
+        <Filters<string>
+          allowMultiple={false}
+          fields={PICKER_FIELDS}
+          filters={filters}
+          onChange={setFilters}
+          showChips={false}
+          size="sm"
+          trigger={
+            <Button aria-label="Add filter" size="icon-sm" type="button" variant="quiet">
+              <ListFilter aria-hidden="true" />
+            </Button>
+          }
+        />
+      </div>
+      <Filters<string>
+        allowMultiple={false}
+        fields={PICKER_FIELDS}
+        filters={filters}
+        onChange={setFilters}
+        showMenu={false}
+        size="xs"
+      />
+    </div>
+  );
+}
+
+export const SplitMenuAndChips: Story = {
+  name: "Split menu and chips",
+  render: () => <SplitFiltersDemo />,
+};
+
+/** `size="xs"`: compact chips for dense rows, here a custom-picker chip beside a select chip. */
+export const ExtraSmallChips: Story = {
+  name: "Chips — xs size",
+  render: () => (
+    <PickerFiltersDemo
+      initial={[
+        { id: "chip-type", field: "type", operator: "is_not", values: ["child"] },
+        MODEL_CHIP,
+      ]}
+      size="xs"
+    />
+  ),
 };

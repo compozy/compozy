@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { HttpResponse } from "msw";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { storybookMswParameters } from "@/storybook/msw";
 import { compozyApiMock } from "@/storybook/openapi-msw";
@@ -184,7 +184,16 @@ export const LaterOpen: Story = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: "Collapse Done" }));
     await userEvent.click(canvas.getByTestId("sessions-board-later-toggle"));
-    await expect(canvas.getByTestId("sessions-board-later-body")).toBeVisible();
+    const shelf = canvas.getByTestId("sessions-board-later-body");
+    await expect(shelf).toBeVisible();
+    const scrolls = shelf.scrollWidth > shelf.clientWidth;
+    await waitFor(() => expect(shelf.tabIndex).toBe(scrolls ? 0 : -1));
+    await userEvent.tab();
+    if (scrolls) {
+      await expect(shelf).toHaveFocus();
+      await userEvent.tab();
+    }
+    await expect(within(shelf).getAllByRole("button")[0]).toHaveFocus();
     await expect(canvas.getByTestId("session-later-pending-l2")).toHaveAttribute(
       "title",
       "2 messages waiting"

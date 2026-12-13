@@ -11,7 +11,7 @@ import {
 
 import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
 import { getSessionDisplayTitle } from "../../lib/session-display-title";
-import type { ChildSessionSignalState } from "../../lib/session-hierarchy";
+import type { ChildSessionSignalState, FoldedChildSummary } from "../../lib/session-hierarchy";
 import { isSessionRunning } from "../../lib/session-running";
 import type { SessionSubagentCounts } from "../../lib/session-subagent-summary";
 import {
@@ -27,6 +27,11 @@ export interface SessionListBranchToggleProps {
   childCount: number;
   /** The most urgent child state while the child list is not showing; only escalations draw. */
   childSignal: ChildSessionSignalState | null;
+  /**
+   * A folded branch's live children in words ("3 sessions · 1 needs you"); null while the branch
+   * shows or when every child rests.
+   */
+  childSummary?: FoldedChildSummary | null;
   subagentCounts: SessionSubagentCounts | null;
   /**
    * An annotated group head's summary (US-018): the panel mark and "{n} members · {m} need you"
@@ -70,11 +75,12 @@ function childIndicator({
   session,
   childCount,
   childSignal,
+  childSummary,
   summary,
   nested,
 }: Pick<
   SessionListBranchToggleProps,
-  "session" | "childCount" | "childSignal" | "summary" | "nested"
+  "session" | "childCount" | "childSignal" | "childSummary" | "summary" | "nested"
 >): Indicator | null {
   if (childCount <= 0) return null;
   if (summary) {
@@ -94,6 +100,16 @@ function childIndicator({
       text: `+${childCount}`,
       glyph: null,
       label: `${pluralize(childCount, "nested session")} under ${getSessionDisplayTitle(session)}`,
+      words: true,
+    };
+  }
+  if (childSummary) {
+    return {
+      segment: "children",
+      icon: CornerDownRight,
+      text: childSummary.text,
+      glyph: escalation(childSignal),
+      label: childSummary.text,
       words: true,
     };
   }
@@ -228,6 +244,7 @@ export function SessionListBranchToggle({
   session,
   childCount,
   childSignal,
+  childSummary = null,
   subagentCounts,
   summary,
   nested = false,
@@ -237,7 +254,7 @@ export function SessionListBranchToggle({
   testIdPrefix,
 }: SessionListBranchToggleProps) {
   const indicators = [
-    childIndicator({ session, childCount, childSignal, summary, nested }),
+    childIndicator({ session, childCount, childSignal, childSummary, summary, nested }),
     subagentIndicator(session, subagentCounts),
   ].filter((indicator): indicator is Indicator => indicator !== null);
   const press = (clicked: SessionThreadSegment | "chevron") =>

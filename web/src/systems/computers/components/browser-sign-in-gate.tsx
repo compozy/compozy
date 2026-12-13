@@ -135,20 +135,22 @@ export function BrowserSignInGate({
       statement="Your computers, reachable from anywhere."
       visual="swarm"
     >
-      <div className="flex w-full max-w-[420px] flex-col items-center gap-5">
-        <div className="flex flex-col items-center">
-          <div className="inline-flex max-w-full items-center gap-1.5 rounded-pill border border-line bg-sunken px-2.5 py-1 text-eyebrow text-muted-foreground">
+      <div className="flex min-w-0 w-full max-w-[420px] flex-col items-center gap-5 wrap-anywhere">
+        <div className="flex max-w-full flex-col items-center">
+          <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg border border-line bg-sunken px-2.5 py-1 text-eyebrow text-muted-foreground">
             <ComputerPlatformIcon
               className="size-4 bg-transparent"
               iconKind={iconKind}
               platform={platform}
               size="sm"
             />
-            <span className="truncate font-medium text-fg">{computerName}</span>
+            <span className="wrap-anywhere font-medium text-fg">{computerName}</span>
             <span aria-hidden="true" className="text-faint">
               ·
             </span>
-            <span className="truncate font-mono text-mono-id text-subtle">{hostname}</span>
+            <span className="wrap-anywhere select-text font-mono text-mono-id text-subtle">
+              {hostname}
+            </span>
           </div>
         </div>
 
@@ -187,14 +189,14 @@ export function BrowserSignInGate({
           ) : null}
 
           {kind === "another_account" && signedInEmail ? (
-            <div className="flex items-center justify-between gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2.5 text-small-body">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2.5 text-small-body">
               <span className="text-subtle">Signed in as</span>
-              <span className="min-w-0 truncate font-medium text-fg">{signedInEmail}</span>
+              <span className="min-w-0 wrap-anywhere font-medium text-fg">{signedInEmail}</span>
             </div>
           ) : null}
 
           {kind === "needs_pro" && graceDaysLeft != null ? (
-            <div className="flex items-center justify-between gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2.5 text-eyebrow text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-soft bg-sunken px-3 py-2.5 text-eyebrow text-muted-foreground">
               <span>Hosted address reserved</span>
               <span className="font-medium text-fg tabular-nums">
                 {graceDaysLeft} {graceDaysLeft === 1 ? "day" : "days"} left

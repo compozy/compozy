@@ -50,7 +50,7 @@ export function LoopLinterDock({
         <ChevronDown
           aria-hidden="true"
           className={cn(
-            "ml-auto size-4 text-muted-foreground transition-transform",
+            "ms-auto size-4 shrink-0 text-muted-foreground app-motion-safe:transition-transform",
             collapsed && "-rotate-90"
           )}
         />
@@ -153,7 +153,7 @@ function IssueRow({
       ) : (
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
       )}
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 wrap-anywhere">
         <p className="text-small-body leading-snug text-fg">
           <span className="font-medium text-fg-strong">{issue.node_id || "Whole Loop"}</span> ·{" "}
           {issue.message}

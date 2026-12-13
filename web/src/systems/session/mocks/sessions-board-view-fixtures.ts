@@ -3,7 +3,7 @@
  * Kanban stories and gallery prototypes. Stories pass Storybook's `fn` as `handler` so their
  * actions log; prototypes keep the inert default.
  */
-import type { SessionRuntimeLabel } from "../hooks/use-session-runtime-label";
+import type { SessionRuntimeLabel } from "../types";
 import { sessionRuntimeProjection } from "../lib/session-runtime-projection";
 import type { SessionsBoardColumnView, SessionsBoardView } from "../hooks/use-sessions-board";
 import type { SessionBoardColumnId, SessionBoardPayload } from "../lib/session-board-contract";

@@ -11,4 +11,4 @@ export const PROVIDER_USAGE_HEADER_FRAME = "flex items-start gap-2 px-2 pt-1";
 export const PROVIDER_USAGE_HEADING_FRAME = "min-w-0 flex-1 justify-center self-stretch";
 
 export const PROVIDER_USAGE_FOOTER_FRAME =
-  "flex items-center justify-between gap-2 border-t border-line-soft px-1 pt-2";
+  "flex flex-wrap items-center justify-between gap-2 border-t border-line-soft px-1 pt-2";

@@ -9,18 +9,18 @@ import { ChevronDown, ChevronRight, Columns2 } from "@compozy/ui/icons";
 import {
   Button,
   MediaStrip,
-  type MediaStripItem,
-  type MediaStripItemState,
+  NumberTicker,
   Time,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
   cn,
+  type MediaStripItem,
+  type MediaStripItemState,
 } from "@compozy/ui";
 
 import { AgentAvatar } from "../../always-on-agents-shared/agent-avatar";
 import type { SwarmCapture, SwarmCaptureSeries } from "../model";
-import { NumberTicker } from "../number-ticker";
 import { FeedClockTime } from "../swarm-time";
 import { dayKeyForIso } from "../swarm-time-format";
 import { clampMediaStripIndex, formatMediaMonthDayClock } from "./media-strip-model";

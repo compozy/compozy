@@ -90,7 +90,7 @@ export function TodoContent({ message }: { message: UIMessage }) {
           <span className="mt-px grid size-4 shrink-0 place-items-center">
             <TodoGlyph state={item.state} />
           </span>
-          <span className="min-w-0">{item.content}</span>
+          <span className="min-w-0 wrap-anywhere">{item.content}</span>
         </div>
       ))}
     </div>

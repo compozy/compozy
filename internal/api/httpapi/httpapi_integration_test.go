@@ -2798,7 +2798,10 @@ func (d *integrationDriver) Crash(acpSessionID string, waitErr error) error {
 // the daemon-owned source-admission boundary with an empty admitted catalog.
 type integrationMCPAuthority struct{ manager *session.Manager }
 
-func (r integrationMCPAuthority) EffectiveMCPAuthority(ctx context.Context, id string) (store.SessionPermissionPolicy, error) {
+func (r integrationMCPAuthority) EffectiveMCPAuthority(
+	ctx context.Context,
+	id string,
+) (store.SessionPermissionPolicy, error) {
 	info := session.MCPAuthoritySession(ctx, id)
 	if info == nil {
 		var err error

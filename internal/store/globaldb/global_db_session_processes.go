@@ -99,3 +99,29 @@ func processObservationParams(o sessionprocess.Observation) (sqlcgen.UpsertSessi
 		Attribution:     o.Attribution, KernelToken: o.KernelToken,
 	}, nil
 }
+
+// MarkExtensionArchiveCaptureFailed retains uncertainty after a stop can remove
+// the runtime ancestor required to attribute descendant processes.
+func (g *SessionProcessRepo) MarkExtensionArchiveCaptureFailed(ctx context.Context, sessionID string) error {
+	return g.writeBackground(
+		ctx,
+		"persist process capture uncertainty",
+		func(ctx context.Context, tx *store.WriteTx) error {
+			if err := sqlcgen.New(tx).MarkExtensionArchiveCaptureFailed(ctx, sessionID); err != nil {
+				return fmt.Errorf("store: mark process capture uncertainty: %w", err)
+			}
+			return nil
+		},
+	)
+}
+
+func (g *SessionProcessRepo) ExtensionArchiveCaptureFailed(ctx context.Context, sessionID string) (bool, error) {
+	if err := g.checkReady(ctx, "read process capture uncertainty"); err != nil {
+		return false, err
+	}
+	failed, err := g.readQueries.ExtensionArchiveCaptureFailed(ctx, sessionID)
+	if err != nil {
+		return false, fmt.Errorf("store: read process capture uncertainty: %w", err)
+	}
+	return failed, nil
+}

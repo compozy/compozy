@@ -232,11 +232,53 @@ func TestMessageReferences(t *testing.T) {
 
 func TestReadAndDone(t *testing.T) {
 	t.Parallel()
+	t.Run("Should retain deprecated read and post arguments for the compatibility release", func(t *testing.T) {
+		t.Parallel()
+		c, _, _ := messageFixture(t)
+		var input postInput
+		if err := json.Unmarshal(
+			[]byte(`{"text":"Legacy note","request_id":"legacy","legacy_field":true}`),
+			&input,
+		); err != nil {
+			t.Fatal(err)
+		}
+		posted := requirePost(t, c, input)
+		if len(posted.Warnings) != 1 {
+			t.Fatalf("post did not report its deprecated argument: %+v", posted)
+		}
+		got, err := read(t.Context(), c, readInput{Limit: new(150)})
+		if err != nil || got.Limit != maxReadLimit || len(got.Warnings) != 1 {
+			t.Fatalf("compatibility page = %+v, %v", got, err)
+		}
+	})
 	t.Run("Should page, filter and keep a single-message lookup out of the cursor", testFeedRead)
 	t.Run("Should allow a named nonparticipant read without a cursor", testNonparticipantRead)
 	t.Run("Should include the wire envelope in the read budget [UT-018]", testReadWireLimit)
+	t.Run("Should return the sequence of an oversize historical message and continue paging", testReadOversizeMessage)
 	t.Run("Should replace the done report and reopen the assignment on a lead mention", testDoneReport)
 	t.Run("Should take done checkout facts from the Host API", testDoneWorktree)
+}
+
+func testReadOversizeMessage(t *testing.T) {
+	t.Parallel()
+	c, id, _ := messageFixture(t, "api")
+	applySQL(
+		t,
+		c.db,
+		`UPDATE messages SET text = ? WHERE swarm_id = ? AND seq = 1`,
+		strings.Repeat("界", maxReadBytes/2),
+		id,
+	)
+	second := requirePost(t, c, postInput{Text: "Following message", RequestID: "following"})
+	member := memberCall(c, "api")
+	page, err := read(t.Context(), member, readInput{Limit: new(1)})
+	if err != nil || len(page.Messages) != 1 || !page.Messages[0].Truncated || page.Messages[0].Seq != 1 || !page.More {
+		t.Fatalf("oversize history page = %#v, %v", page, err)
+	}
+	following, err := read(t.Context(), member, readInput{After: &page.Messages[0].Seq})
+	if err != nil || len(following.Messages) != 1 || following.Messages[0].Seq != second.Seq {
+		t.Fatalf("following page = %#v, %v", following, err)
+	}
 }
 
 func testFeedRead(t *testing.T) {
@@ -335,11 +377,16 @@ func testDoneReport(t *testing.T) {
 	wantCode(t, err, "forbidden")
 	api := memberCall(c, "api")
 	first, err := done(t.Context(), api, doneInput{Summary: "finished", RequestID: "first"})
-	if err != nil || first.Assignment != stateFinished || !slices.Equal(first.Woken, []string{roleLead}) {
+	if err != nil || first.Assignment != stateFinished || !slices.Equal(first.Woken, []string{roleLead}) ||
+		first.Next == "" {
 		t.Fatalf("done = %#v, %v", first, err)
 	}
+	replay, err := done(t.Context(), api, doneInput{Summary: "finished", RequestID: "first"})
+	if err != nil || replay.Seq != first.Seq || replay.Next != first.Next {
+		t.Fatalf("done replay = %#v, %v", replay, err)
+	}
 	second, err := done(t.Context(), api, doneInput{Summary: "revised", RequestID: "second"})
-	if err != nil || first.Seq == second.Seq ||
+	if err != nil || first.Seq == second.Seq || second.Next == "" ||
 		number(t, c.db, "SELECT done_summary_seq FROM members WHERE name = 'api'") != second.Seq {
 		t.Fatalf("revised done = %#v, %v", second, err)
 	}

@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/cmdpalette"
 	eventspkg "github.com/compozy/compozy/internal/events"
 	extensionpkg "github.com/compozy/compozy/internal/extension"
+	"github.com/compozy/compozy/internal/profile"
+	"github.com/compozy/compozy/internal/retry"
+	"github.com/compozy/compozy/internal/store"
 	workspacepkg "github.com/compozy/compozy/internal/workspace"
 )
 
@@ -17,16 +21,34 @@ type cmdPaletteCatalogNotifier interface {
 }
 
 type extensionPaletteNotifier struct {
-	catalog    func() cmdpalette.Registry
-	views      func() cmdpalette.ViewSessionService
-	workspaces func(context.Context) ([]workspacepkg.Workspace, error)
+	catalog      func() cmdpalette.Registry
+	views        func() cmdpalette.ViewSessionService
+	workspaces   func(context.Context) ([]workspacepkg.Workspace, error)
+	profileName  func(context.Context, string) (string, error)
+	profileRetry retry.Policy
 }
 
-func newExtensionPaletteNotifier(state *bootState) *extensionPaletteNotifier {
+func newExtensionPaletteNotifier(state *bootState, policies ...retry.Policy) *extensionPaletteNotifier {
 	if state == nil {
 		return nil
 	}
+	policy := retry.Policy{
+		MaxAttempts: 3,
+		Delay: func(retry.DelayInput) time.Duration {
+			return 50 * time.Millisecond
+		},
+	}
+	if len(policies) > 0 {
+		policy = policies[0]
+	}
 	return &extensionPaletteNotifier{
+		profileRetry: policy,
+		profileName: func(ctx context.Context, id string) (string, error) {
+			if state.profiles == nil {
+				return "", errors.New("daemon: extension palette profile resolver is unavailable")
+			}
+			return state.profiles.ProfileName(ctx, id)
+		},
 		catalog: func() cmdpalette.Registry { return state.cmdPalette },
 		views: func() cmdpalette.ViewSessionService {
 			service, ok := state.cmdPalette.(cmdpalette.ViewSessionService)
@@ -195,7 +217,53 @@ func (s extensionPaletteLifecycleEventSink) RecordExtensionLifecycleEvent(
 	if event.Type != eventspkg.ExtensionCrashLoopBackoff {
 		return nil
 	}
-	return s.notifier.NotifyExtensionChanged(ctx, event.WorkspaceID, event.ExtensionName)
+	profileID := strings.TrimSpace(event.ProfileID)
+	if profileID == "" {
+		profileID = store.DefaultProfileID
+	}
+	if s.notifier == nil {
+		return nil
+	}
+	return s.notifier.notifyExtensionCrash(ctx, event, cmdpalette.ProfileLensID(profileID))
+}
+
+func (n *extensionPaletteNotifier) notifyExtensionCrash(
+	ctx context.Context, event extensionpkg.LifecycleEvent, profileID cmdpalette.ProfileLensID,
+) error {
+	workspaces, err := n.targetWorkspaces(ctx, event.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	lens := cmdpalette.ScopedProfileLens(profileID, event.ProfileName)
+	viewWorkspaces := workspaces
+	if strings.TrimSpace(event.WorkspaceID) == "" {
+		viewWorkspaces = append(viewWorkspaces, "")
+	}
+	var invalidateErr error
+	invalidated := false
+	invalidate := func() {
+		invalidateErr = n.invalidateViewSessions(ctx, lens, viewWorkspaces, event.ExtensionName)
+		invalidated = true
+	}
+	if lens.Name == "" && n.profileName != nil {
+		lens.Name, err = retry.DoValue(ctx, n.profileRetry, func(err error) bool {
+			return !errors.Is(err, profile.ErrNotFound) && !errors.Is(err, profile.ErrArchived)
+		}, func(ctx context.Context) (string, error) {
+			name, err := n.profileName(ctx, string(profileID))
+			if err != nil && !invalidated {
+				// The profile ID can close its views even when name resolution fails.
+				invalidate()
+			}
+			return name, err
+		})
+	}
+	if !invalidated {
+		invalidate()
+	}
+	if err != nil {
+		return errors.Join(invalidateErr, fmt.Errorf("resolve profile for extension crash catalog: %w", err))
+	}
+	return errors.Join(invalidateErr, n.notifyCatalogs(ctx, lens, workspaces))
 }
 
 func extensionLifecycleChangesPalette(eventType string) bool {

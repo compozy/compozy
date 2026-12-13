@@ -30,7 +30,7 @@ function Stack({
   overflowCount?: number;
 }) {
   return (
-    <div className="flex w-90 flex-col gap-2.5">
+    <div className="flex w-90 max-w-full flex-col gap-2.5">
       {deliveries.map(delivery => (
         <AttentionToast delivery={delivery} key={delivery.key} onActivate={fn()} />
       ))}
@@ -65,7 +65,20 @@ export default meta;
 
 type Story = StoryObj<typeof Stack>;
 
-/** A provider ended an MCP sign-in: the toast opens the server's row in Settings › MCP servers. */
+export const LongSessionName: Story = {
+  args: {
+    deliveries: [
+      {
+        kind: "needs-you",
+        key: "long-session",
+        target: target({
+          title: "Review changes in integration-worker-europe-west-production-003",
+        }),
+      },
+    ],
+  },
+};
+
 export const McpSignInEnded: Story = {
   args: {
     deliveries: [

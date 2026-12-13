@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/compozy/compozy/extensions/swarm"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionpanel"
 	"github.com/compozy/compozy/internal/store"
@@ -26,6 +28,7 @@ import (
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/windowmanager"
 )
 
 const swarmIntegrationBrief = "Check invoices against the billing contract."
@@ -110,14 +113,13 @@ func assertSwarmPanel(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarne
 	if err := h.HTTPJSON(ctx, http.MethodGet, path+"?tab=overview", nil, &read); err != nil {
 		t.Fatal(err)
 	}
-	client := registerViewProgramClient(t, ctx, h, "swarm-panel-test")
+	partition := string(windowmanager.GlobalDesktopWorkspaceID)
+	client := registerViewProgramClientInWorkspace(ctx, t, h, partition, "swarm-panel-test")
 	var open sessionpanel.PanelOpenResponse
-	err := h.HTTPJSON(ctx, http.MethodPost, path+"/open", sessionpanel.PanelOpenRequest{
+	request := sessionpanel.PanelOpenRequest{
 		AttachmentToken: client.AttachmentToken, ProtocolVersion: 1, Capabilities: []string{"resync"},
-	}, &open)
-	if err != nil {
-		t.Fatal(err)
 	}
+	doViewProgramJSON(t, ctx, h, http.MethodPost, path+"/open", request, "", http.StatusCreated, &open, partition)
 	defer closeViewProgram(t, ctx, h, open.ViewSession, client.AttachmentToken)
 	if read.Tree == nil || read.Tree.Header == nil || open.FirstFrame.Payload == nil ||
 		open.FirstFrame.Payload.Panel == nil || open.FirstFrame.Payload.Panel.Header == nil {
@@ -208,14 +210,20 @@ func TestDaemonSwarmRetire(t *testing.T) {
 			t.Fatalf("member checkout = %#v, %v", child, err)
 		}
 		db := openSwarmIntegrationDB(t, h)
-		var path string
-		if err := db.QueryRowContext(ctx, "SELECT worktree_path FROM members WHERE session_id = ?", member).
-			Scan(&path); err != nil {
+		var path, branch string
+		if err := db.QueryRowContext(ctx, "SELECT worktree_path, branch FROM members WHERE session_id = ?", member).
+			Scan(&path, &branch); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("member checkout was not created: %v", err)
 		}
+		if branch == "" ||
+			strings.TrimSpace(runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch)) == "" {
+			t.Fatalf("expected a local branch for the new member: %q", branch)
+		}
+		pid := startSwarmMemberProcess(ctx, t, h, member)
+		owned := waitForSwarmMemberProcess(ctx, t, h, member, pid)
 		var result struct {
 			State    string `json:"state"`
 			Worktree struct {
@@ -227,10 +235,65 @@ func TestDaemonSwarmRetire(t *testing.T) {
 			t.Fatalf("retire result = %#v", result)
 		}
 		assertArchivedSwarmMember(t, ctx, h, member)
+		observed, err := procutil.InspectProcess(owned.PID)
+		if !errors.Is(err, procutil.ErrProcessIdentityGone) &&
+			(err != nil || (!observed.Zombie && observed.StartedAt.Equal(owned.StartedAt))) {
+			t.Fatalf("retired member still owns a live process: %+v, %v", observed, err)
+		}
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("retired member checkout at %s still present or cannot be read: %v", path, err)
 		}
+		if remaining := runWorktreeE2EGit(t, ctx, h.WorkspaceRoot, "branch", "--list", branch); remaining != "" {
+			t.Fatalf("landed Swarm branch is still present: %s", remaining)
+		}
 	})
+}
+
+// Model the long-lived process a member leaves behind. Use the same scope
+// markers the daemon passes to a provider process, then assert the real
+// scanner observes exactly this PID before trying to retire the member.
+func startSwarmMemberProcess(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, member string) int {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, "sleep", "180")
+	cmd.Env = append(os.Environ(), "COMPOZY_HOME="+h.HomePaths.HomeDir, "COMPOZY_SESSION_ID="+member,
+		"COMPOZY_PROFILE_ID="+store.DefaultProfileID, "COMPOZY_WORKSPACE_ID="+h.WorkspaceID)
+	procutil.ConfigureCommandProcessGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("stop Swarm member process fixture: %v", err)
+		}
+		if err := cmd.Wait(); err != nil {
+			if _, ok := errors.AsType[*exec.ExitError](err); !ok {
+				t.Errorf("wait for Swarm member process fixture: %v", err)
+			}
+		}
+	})
+	return cmd.Process.Pid
+}
+
+func waitForSwarmMemberProcess(
+	ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, member string, pid int,
+) contract.SessionProcessPayload {
+	t.Helper()
+	var owned contract.SessionProcessPayload
+	path := swarmSessionPath(h, member) + "/processes"
+	testutil.Eventually(t, "member process is attributed to the Swarm session", 20*time.Second, func() bool {
+		var listed contract.SessionProcessesResponse
+		if err := h.HTTPJSON(ctx, http.MethodGet, path, nil, &listed); err != nil {
+			return false
+		}
+		for _, item := range listed.Items {
+			if item.PID == pid {
+				owned = item
+				return true
+			}
+		}
+		return false
+	})
+	return owned
 }
 
 func startIntegrationSwarm(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness) (string, string) {

@@ -7,9 +7,16 @@
 import { AlertCircle, RotateCcw } from "@compozy/ui/icons";
 import { useState } from "react";
 
-import { Button, Skeleton, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
+import {
+  Button,
+  NumberTicker,
+  Skeleton,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from "@compozy/ui";
 
-import { NumberTicker } from "../number-ticker";
 import type { CatalogMetric } from "./catalog-types";
 
 export interface MetricGridBlockProps {

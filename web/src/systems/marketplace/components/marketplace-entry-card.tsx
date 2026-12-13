@@ -1,10 +1,14 @@
 import { Link, type LinkProps } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { CatalogCard, cn, Pill } from "@compozy/ui";
 
 import { MarketplaceEntryLogo, type MarketplaceEntryLogoEntry } from "./marketplace-entry-logo";
-import { MARKETPLACE_ENTRY_CARD_CLASS } from "./marketplace-classes";
+import {
+  MARKETPLACE_ENTRY_CARD_CLASS,
+  MARKETPLACE_ENTRY_IDENTITY_CLASS,
+  MARKETPLACE_ENTRY_TRAIL_CLASS,
+} from "./marketplace-classes";
 
 interface MarketplaceEntryCardProps {
   /** Identity the logo ladder and the name resolve from. */
@@ -13,7 +17,7 @@ interface MarketplaceEntryCardProps {
   title?: string;
   description?: string | null;
   query?: string;
-  /** Faint mono word after the name: "community · author", a marketplace name, a scope. */
+  /** Secondary metadata beside the name: "community · author", a marketplace name, a scope. */
   words?: readonly string[];
   /** Quiet 12px summary after the name ("1 MCP server · 2 skills"). */
   contents?: string | null;
@@ -31,12 +35,13 @@ interface MarketplaceEntryCardProps {
   "data-testid"?: string;
 }
 
-/**
- * One row-card for the catalog and the Installed view: logo 40 · name + one-line description ·
- * trail. It never says what an entry contains unless the Installed row passes `contents`, and it
- * never colors by taxonomy — tone lives in the trail only.
- */
-function MarketplaceEntryCard({
+type MarketplaceEntryLinkProps = Omit<
+  MarketplaceEntryCardProps,
+  "flashing" | "onFlashEnd" | "trail" | "className" | "data-testid"
+>;
+
+/** The same link owns the name, logo and descriptions so the whole target disables together. */
+function MarketplaceEntryLink({
   entry,
   title,
   description,
@@ -45,6 +50,68 @@ function MarketplaceEntryCard({
   contents,
   unverified = false,
   link,
+  pending,
+  compact,
+}: MarketplaceEntryLinkProps) {
+  const metadataId = useId();
+  const descriptionId = useId();
+  const hasMetadata = Boolean(contents || words.length || unverified);
+  const name = title ?? entry.name;
+  const text = compact ? "" : (description?.trim() ?? "");
+  const describedBy = [hasMetadata && metadataId, text && descriptionId].filter(Boolean).join(" ");
+  return (
+    <Link
+      {...link}
+      aria-label={`View ${name} details`}
+      aria-describedby={describedBy || undefined}
+      disabled={pending}
+      tabIndex={pending ? -1 : undefined}
+      className={cn(
+        MARKETPLACE_ENTRY_IDENTITY_CLASS,
+        "group/entry-link rounded-md outline-none focus-visible:shadow-focus-ring"
+      )}
+    >
+      <MarketplaceEntryLogo entry={entry} size="md" />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <CatalogCard.Title
+            className={cn(
+              "max-w-full whitespace-normal wrap-anywhere underline-offset-2",
+              !pending && "group-hover/entry-link:underline"
+            )}
+            title={name}
+          >
+            {highlightQuery(name, query)}
+          </CatalogCard.Title>
+          {hasMetadata ? (
+            <CatalogCard.Meta className="gap-y-0.5 font-normal" id={metadataId}>
+              {contents ? <span>{contents}</span> : null}
+              {words.map(word => (
+                <span key={word}>{word}</span>
+              ))}
+              {unverified ? (
+                <Pill form="hollow" size="xs" tone="warning">
+                  unverified
+                </Pill>
+              ) : null}
+            </CatalogCard.Meta>
+          ) : null}
+        </div>
+        {text ? (
+          <CatalogCard.Description
+            className="line-clamp-2 text-eyebrow leading-snug @min-[960px]:line-clamp-1"
+            id={descriptionId}
+            title={text}
+          >
+            {highlightQuery(text, query)}
+          </CatalogCard.Description>
+        ) : null}
+      </div>
+    </Link>
+  );
+}
+
+function MarketplaceEntryCard({
   pending = false,
   flashing = false,
   onFlashEnd,
@@ -52,9 +119,8 @@ function MarketplaceEntryCard({
   compact = false,
   className,
   "data-testid": testId,
+  ...details
 }: MarketplaceEntryCardProps) {
-  const name = title ?? entry.name;
-  const text = compact ? "" : (description?.trim() ?? "");
   return (
     <CatalogCard
       actionable={!pending}
@@ -70,57 +136,8 @@ function MarketplaceEntryCard({
         if (event.currentTarget === event.target) onFlashEnd?.();
       }}
     >
-      <Link
-        aria-hidden="true"
-        className="rounded-md focus-visible:outline-none"
-        tabIndex={-1}
-        {...link}
-      >
-        <MarketplaceEntryLogo entry={entry} size="md" />
-      </Link>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <CatalogCard.Title>
-            <Link
-              aria-disabled={pending || undefined}
-              aria-label={`View ${name} details`}
-              className="rounded-xs hover:underline hover:underline-offset-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
-              onClick={event => {
-                if (pending) event.preventDefault();
-              }}
-              tabIndex={pending ? -1 : undefined}
-              {...link}
-            >
-              {highlightQuery(name, query)}
-            </Link>
-          </CatalogCard.Title>
-          {contents ? (
-            <span className="shrink-0 text-eyebrow whitespace-nowrap text-subtle">{contents}</span>
-          ) : null}
-          {words.map(word => (
-            <span
-              className="shrink-0 font-mono text-mono-id whitespace-nowrap text-faint"
-              key={word}
-            >
-              {word}
-            </span>
-          ))}
-          {unverified ? (
-            <Pill form="hollow" size="xs" tone="warning">
-              unverified
-            </Pill>
-          ) : null}
-        </div>
-        {text ? (
-          <CatalogCard.Description
-            className="line-clamp-2 text-eyebrow leading-snug @min-[960px]:line-clamp-1"
-            title={text}
-          >
-            {highlightQuery(text, query)}
-          </CatalogCard.Description>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center justify-end gap-2" data-slot="marketplace-trail">
+      <MarketplaceEntryLink {...details} pending={pending} compact={compact} />
+      <div className={MARKETPLACE_ENTRY_TRAIL_CLASS} data-slot="marketplace-trail">
         {trail}
       </div>
     </CatalogCard>

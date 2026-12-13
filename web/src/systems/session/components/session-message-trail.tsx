@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent } from "react";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
+import { Eyebrow, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,7 @@ import {
   trailAnchorSequence,
   trailKeyTarget,
   trailLayout,
+  trailMessageSource,
   trailTickLabel,
   trailTickState,
   trailTickWidth,
@@ -46,7 +47,7 @@ const TICK_OPACITY: Record<"anchor" | "in-view" | "rest", string> = {
 
 /**
  * The message trail (S9): a 28px rail on the scroller's right edge with one
- * 2px tick per operator message from the outline (full history). Ticks rest
+ * 2px tick per sent message from the outline (full history). Ticks rest
  * faint, read stronger for messages in view, the reading anchor is wider and
  * `aria-current`, and width breathes toward the pointer like a dock — colour
  * never moves. Hover/focus shows what was asked and the final reply; click
@@ -158,6 +159,7 @@ function SessionTrailTick({
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 }) {
   const at = Date.parse(entry.at);
+  const source = trailMessageSource(entry);
   const time = Number.isFinite(at) ? formatMessageTimestamp(at) : "";
   const resolvedWidth = state === "anchor" ? Math.max(width, TRAIL_TICK_WIDTH_ANCHOR_PX) : width;
   return (
@@ -167,7 +169,7 @@ function SessionTrailTick({
           <button
             type="button"
             aria-current={state === "anchor" ? "location" : undefined}
-            aria-label={trailTickLabel(entry, ordinal)}
+            aria-label={trailTickLabel(entry, ordinal, source)}
             data-testid="session-trail-tick"
             data-trail-index={index}
             data-sequence={entry.sequence}
@@ -193,8 +195,8 @@ function SessionTrailTick({
         }
       />
       <TooltipContent side="left" className="w-64 max-w-64 whitespace-normal">
-        {/* The popup lays its children out in a row; the card is one column: ask, reply, time · n of N. */}
-        <div className="flex min-w-0 flex-col gap-1" data-testid="session-trail-card">
+        <div className="flex min-w-0 flex-col gap-1 wrap-anywhere" data-testid="session-trail-card">
+          {source ? <Eyebrow className="line-clamp-2 text-subtle">{source}</Eyebrow> : null}
           <div className="line-clamp-2 text-transcript-body font-medium text-fg">
             {entry.preview}
           </div>

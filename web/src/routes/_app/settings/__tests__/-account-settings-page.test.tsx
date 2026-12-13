@@ -152,6 +152,20 @@ describe("AccountSettingsPage", () => {
     expect(screen.queryByRole("button", { name: /Manage billing/i })).not.toBeInTheDocument();
   });
 
+  it("offers a retry in the Cloud outage banner", () => {
+    const retry = vi.fn();
+    state.view = makeView({
+      account: { ...ACCOUNT_PRESETS.pro, cloudUnreachable: true },
+      handleRetryCloud: retry,
+    });
+
+    render(<AccountSettingsPage />);
+    const banner = within(screen.getByTestId("account-cloud-unreachable"));
+    expect(banner.queryByRole("link")).not.toBeInTheDocument();
+    fireEvent.click(banner.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it("renders payment issue banner with Manage billing and downgraded plan-limited banner", () => {
     const manageBilling = vi.fn();
     state.view = makeView({

@@ -193,7 +193,7 @@ type GetGlobalSessionTranscriptOutlineParams struct {
 	AllProfiles *bool   `url:"all_profiles"`
 }
 
-// GetGlobalSessionTranscriptOutline Get the full retained operator-message trail with reply previews for a Global session
+// GetGlobalSessionTranscriptOutline Get the full retained sent-message trail with reply previews for a Global session
 func (c *Client) GetGlobalSessionTranscriptOutline(ctx context.Context, params GetGlobalSessionTranscriptOutlineParams) (*OutlineResult, error) {
 	path := "/api/sessions/{session_id}/transcript/outline"
 	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))

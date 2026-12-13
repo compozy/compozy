@@ -13,6 +13,8 @@ export interface ToastOptions {
   description?: ReactNode;
   duration?: number;
   action?: ToastAction;
+  /** Sonner reports close, swipe and programmatic dismissals, including delayed ones. */
+  onDismiss?: () => void;
   /** false keeps the attention overflow toast without a close button. */
   closeButton?: boolean;
   /** false keeps the attention overflow toast from swipe dismissal. */

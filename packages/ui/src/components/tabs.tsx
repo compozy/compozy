@@ -1,6 +1,7 @@
 "use client";
 
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
+import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -12,7 +13,10 @@ function Tabs({ className, orientation = "horizontal", ...props }: TabsPrimitive
       data-slot="tabs"
       data-orientation={orientation}
       orientation={orientation}
-      className={cn("group/tabs flex gap-2 data-horizontal:flex-col", className)}
+      className={cn(
+        "group/tabs flex min-w-0 gap-2 data-[orientation=horizontal]:flex-col",
+        className
+      )}
       {...props}
     />
   );
@@ -24,7 +28,7 @@ function TabsList({ activateOnFocus = true, className, ...props }: TabsPrimitive
       data-slot="tabs-list"
       activateOnFocus={activateOnFocus}
       className={cn(
-        "group/tabs-list inline-flex items-center gap-1 border-b border-line group-data-horizontal/tabs:h-tabs-list group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col group-data-vertical/tabs:border-b-0 group-data-vertical/tabs:border-r",
+        "group/tabs-list inline-flex min-w-0 items-center gap-1 border-b border-line data-[orientation=horizontal]:min-h-tabs-list data-[orientation=horizontal]:shrink-0 data-[orientation=horizontal]:overflow-x-auto data-[orientation=vertical]:h-fit data-[orientation=vertical]:flex-col data-[orientation=vertical]:border-b-0 data-[orientation=vertical]:border-e",
         className
       )}
       {...props}
@@ -59,13 +63,17 @@ function TabsTrigger({
   liveLabel,
   ...props
 }: TabsTriggerProps) {
+  const reduced = useReducedMotionConfig();
   return (
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex h-full items-center gap-1.5 px-2 text-body font-medium tracking-body whitespace-nowrap text-muted-foreground transition-colors duration-base ease-out hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "group/tab relative inline-flex min-h-8 shrink-0 items-center gap-1.5 px-2 text-body font-medium tracking-body whitespace-nowrap text-muted-foreground hover:text-fg focus-visible:outline-none focus-visible:shadow-focus-inset data-[orientation=horizontal]:self-stretch data-[orientation=vertical]:h-full disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[orientation=vertical]:w-full data-[orientation=vertical]:justify-start has-data-[icon=inline-end]:pe-1 has-data-[icon=inline-start]:ps-1 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         "data-active:bg-transparent data-active:text-fg-strong",
-        "after:absolute after:bg-fg-strong after:opacity-0 after:transition-opacity group-data-horizontal/tabs:after:right-0 group-data-horizontal/tabs:after:-bottom-px group-data-horizontal/tabs:after:left-0 group-data-horizontal/tabs:after:h-tab-underline group-data-vertical/tabs:after:inset-y-0 group-data-vertical/tabs:after:-right-1 group-data-vertical/tabs:after:w-px data-active:after:opacity-100",
+        "after:absolute after:bg-fg-strong after:opacity-0 data-[orientation=horizontal]:after:inset-x-0 data-[orientation=horizontal]:after:bottom-0 data-[orientation=horizontal]:after:h-tab-underline data-[orientation=vertical]:after:inset-y-0 data-[orientation=vertical]:after:-end-px data-[orientation=vertical]:after:w-(--height-tab-underline) data-active:after:opacity-100",
+        reduced
+          ? "transition-none after:transition-none"
+          : "transition-colors duration-base ease-out after:transition-[opacity,scale] after:duration-base after:ease-out motion-reduce:after:transition-none app-motion-safe:data-[orientation=horizontal]:not-data-active:after:scale-x-75 app-motion-safe:data-[orientation=vertical]:not-data-active:after:scale-y-75",
         className
       )}
       {...props}
@@ -77,7 +85,7 @@ function TabsTrigger({
         <span
           data-slot="tabs-trigger-count"
           data-pending={count === "pending" || undefined}
-          className="inline-flex items-center font-normal tabular-nums text-subtle"
+          className="inline-flex items-center text-meta font-normal tabular-nums text-subtle group-data-active/tab:text-fg-2"
         >
           {count === "pending" ? (
             <SkeletonText style={{ width: `${Math.max(1, pendingCountDigits)}ch` }} />

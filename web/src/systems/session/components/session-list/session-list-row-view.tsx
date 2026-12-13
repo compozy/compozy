@@ -10,12 +10,16 @@ import { useKeyboardFocusToken } from "../../hooks/use-keyboard-focus-token";
 import type { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { SessionDragHandlers, SessionRowDropEdge } from "../../hooks/use-session-list-dnd";
-import type { SessionRuntimeLabel } from "../../hooks/use-session-runtime-label";
+import type { SessionDescendantsEscalation, SessionRuntimeLabel } from "../../types";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import { sessionBadgeSignal } from "../../lib/session-badge";
 import { useSessionDisplayTitle } from "../../hooks/use-session-display-title";
-import { useSessionRowModelView } from "../../hooks/use-session-row-model-view";
 import { useSessionRowPlace } from "../../hooks/use-session-row-place";
+import { annotatedGroupSummary } from "../../lib/session-annotated-fold";
+import {
+  resolveSessionRowModelView,
+  type SessionRowModelView,
+} from "../../lib/session-row-model-view";
 import {
   lookupSessionComputer,
   SessionListComputerContext,
@@ -26,7 +30,6 @@ import { sessionWaitingOn } from "../../lib/session-pull-request";
 import { rowMeta } from "../../lib/session-row-meta";
 import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
-import type { SessionDescendantsEscalation } from "../session-badge-mark";
 import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
 import { SessionListProviderMark } from "./session-list-provider-mark";
@@ -67,6 +70,16 @@ export interface SessionListRowProps {
   testIdPrefix: string;
   /** A subagent session whose ancestry was deleted: it leads its thread, labelled. */
   orphanedSubagent?: boolean;
+  /**
+   * The row sits in the Archived list: "Archived" would repeat on every row, so only a row that is
+   * not archived says so.
+   */
+  archiveShelf?: boolean;
+  /**
+   * The row is only context: a parent outside the list's filter or shelf that holds rows inside it.
+   * It reads quieter than the rows it holds.
+   */
+  contextRow?: boolean;
   /** Controls rendered in the meta line's trailing cluster (the branch toggle). */
   trailing?: ReactNode;
   selection?: SessionRowSelection;
@@ -89,6 +102,8 @@ export interface SessionListRowViewProps extends SessionListRowProps {
   runtime: SessionRuntimeLabel;
   /** Session-entry intent preload on the row target. */
   preloadHandlers: ReturnType<typeof useSessionEntryPreload>;
+  /** Pre-resolved model labels and escalation from the container's live panel badge read. */
+  modelView?: SessionRowModelView;
   /** The row actions (`…` menu), revealed in line 1's end slot on hover or focus. */
   rowActions?: ReactNode;
   /** Wraps the row in its right-click menu. */
@@ -160,49 +175,66 @@ function SessionRowMarks({
  * row navigates, while the checkbox, branch toggle, and actions sit above it as siblings.
  */
 export function SessionListRowView(props: SessionListRowViewProps) {
-  const { session, showActions = true, wrapRow, selection, computerId } = props;
-  const effectiveComputerId = computerId ?? sessionComputerOf(session);
+  const { session, wrapRow } = props;
+  const effectiveComputerId = props.computerId ?? sessionComputerOf(session);
   const rowKey = sessionRowKey({ computerId: effectiveComputerId, sessionId: session.id });
-  const selected = selection?.selectedIds.has(rowKey) ?? false;
   const computer = lookupSessionComputer(
     useContext(SessionListComputerContext),
     session.id,
     effectiveComputerId
   );
-  const offline = computer?.offline === true;
-  const canAct = showActions && !offline && computer?.canOperate !== false;
+  const frame = sessionRowFrame(props, rowKey, computer);
   const row = (
     <SessionRowDragFrame
-      className={cn(
-        SESSION_ROW_FRAME,
-        "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
-        (selected || props.current) && "bg-selected",
-        offline && "opacity-70"
-      )}
+      className={frame.className}
       data-computer-id={rowDataComputerId(computer, effectiveComputerId)}
-      data-computer-offline={offline ? "true" : undefined}
+      data-computer-offline={frame.offline ? "true" : undefined}
       data-slot="session-list-row"
-      drag={canAct ? props.drag : undefined}
+      drag={frame.canAct ? props.drag : undefined}
       dropEdge={props.dropEdge ?? null}
       dragging={props.dragging ?? false}
       dropTestId={`${props.testIdPrefix}-drop-${props.dropEdge}-${session.id}`}
-      onContextMenu={() => {
-        if (canAct && selection?.mode && !selected) selection.selectOnly(rowKey);
-      }}
+      onContextMenu={frame.onContextMenu}
     >
       <SessionListRowBody
         {...props}
         session={withSessionComputer(session, effectiveComputerId)}
         computer={computer}
         rowKey={rowKey}
-        selected={selected}
-        selection={canAct ? selection : undefined}
-        showActions={canAct}
+        selected={frame.selected}
+        selection={frame.canAct ? props.selection : undefined}
+        showActions={frame.canAct}
       />
     </SessionRowDragFrame>
   );
-  if (!canAct || !wrapRow) return row;
+  if (!frame.canAct || !wrapRow) return row;
   return wrapRow(row);
+}
+
+/** What the row frame reads: selection, whether the row can act, and its look. */
+function sessionRowFrame(
+  props: SessionListRowViewProps,
+  rowKey: string,
+  computer: SessionRowComputerInfo | undefined
+) {
+  const { selection, showActions = true } = props;
+  const selected = selection?.selectedIds.has(rowKey) ?? false;
+  const offline = computer?.offline === true;
+  const canAct = showActions && !offline && computer?.canOperate !== false;
+  return {
+    selected,
+    offline,
+    canAct,
+    className: cn(
+      SESSION_ROW_FRAME,
+      "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
+      (selected || props.current) && "bg-selected",
+      (offline || props.contextRow) && "opacity-70"
+    ),
+    onContextMenu: () => {
+      if (canAct && selection?.mode && !selected) selection.selectOnly(rowKey);
+    },
+  };
 }
 
 interface SessionListRowBodyProps extends SessionListRowViewProps {
@@ -225,7 +257,10 @@ function SessionListRowBody({
   trailing,
   selection,
   orphanedSubagent = false,
+  archiveShelf = false,
+  contextRow = false,
   runtime,
+  modelView: containerModelView,
   preloadHandlers,
   rowActions,
   descendantsRunning,
@@ -233,7 +268,9 @@ function SessionListRowBody({
 }: SessionListRowBodyProps) {
   const title = useSessionDisplayTitle(session);
   const signal = sessionBadgeSignal(session.badge, sessionWaitingOn(session));
-  const modelView = useSessionRowModelView(session, runtime, descendantsEscalation);
+  const modelView =
+    containerModelView ??
+    resolveSessionRowModelView(runtime, descendantsEscalation, annotatedGroupSummary(session));
   const { keyboardFocus, focusHandlers } = useKeyboardFocusToken();
   const actionsVisible = showActions && !selection?.mode;
   const agent = useAgentIdentityView(session.agent_name, {
@@ -247,6 +284,7 @@ function SessionListRowBody({
     runtime,
     signal,
     orphanedSubagent,
+    archiveShelf,
   });
   const { location, badge } = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
@@ -288,8 +326,9 @@ function SessionListRowBody({
       <SessionRowMetaLine
         className={location ? "row-start-3" : undefined}
         session={session}
-        model={modelView.model}
-        nextModel={modelView.nextModel}
+        // A context row is there for what it holds: its model would push its note out.
+        model={contextRow ? "" : modelView.model}
+        nextModel={contextRow ? "" : modelView.nextModel}
         badge={badge}
         computer={computer}
         owner={owner}

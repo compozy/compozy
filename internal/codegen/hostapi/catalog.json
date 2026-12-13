@@ -204,8 +204,8 @@
         "wire": "sessions/archive",
         "family": "core",
         "params": {
-            "name": "SessionTargetParams",
-            "value": "SessionTargetParams{}"
+            "name": "SessionArchiveParams",
+            "value": "SessionArchiveParams{}"
         },
         "result": {
             "name": "SessionStatus",

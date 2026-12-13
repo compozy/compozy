@@ -176,10 +176,14 @@ func schemaRefForParameter(spec ParameterSpec) *openapi3.SchemaRef {
 			schema.Format = spec.Format
 		}
 	}
+	valueSchema := schema
+	if spec.Kind == specArrayKind {
+		valueSchema = schema.Items.Value
+	}
 	if len(spec.Enum) > 0 {
-		schema.Enum = make([]any, 0, len(spec.Enum))
+		valueSchema.Enum = make([]any, 0, len(spec.Enum))
 		for _, value := range spec.Enum {
-			schema.Enum = append(schema.Enum, value)
+			valueSchema.Enum = append(valueSchema.Enum, value)
 		}
 	}
 	if spec.Pattern != "" {

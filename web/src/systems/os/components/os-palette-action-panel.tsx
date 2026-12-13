@@ -50,7 +50,7 @@ function PaletteActionPanelItem({ action, onRun }: PaletteActionPanelItemProps) 
   const emoji = isEmojiIcon(action.icon);
   return (
     <CommandItem
-      className={cn(paletteRowClass, action.destructive && "text-destructive")}
+      className={cn(paletteRowClass, "h-auto py-1.5", action.destructive && "text-destructive")}
       data-palette-action={action.id}
       data-testid={`os-palette-action-${action.id}`}
       forceMount
@@ -69,7 +69,7 @@ function PaletteActionPanelItem({ action, onRun }: PaletteActionPanelItemProps) 
           registry={cmdPaletteIconRegistry}
         />
       )}
-      <span className="min-w-0 truncate leading-none">{action.title}</span>
+      <span className="min-w-0 wrap-anywhere leading-snug">{action.title}</span>
       {action.primary ? (
         <CommandShortcut aria-label="Runs on Enter">↩</CommandShortcut>
       ) : action.chords.length > 0 ? (
@@ -118,7 +118,7 @@ export function PaletteActionPanel({
       <PopoverContent
         align="start"
         aria-label={`Actions for ${model.title}`}
-        className="w-72 gap-0 p-1"
+        className="w-72 max-w-(--available-width) max-h-(--available-height) overflow-y-auto overscroll-contain gap-0 p-1"
         data-testid="os-palette-action-panel"
         side="bottom"
         {...(anchor ? { anchor } : {})}
@@ -157,7 +157,7 @@ export function PaletteActionPanel({
         {model.reason === "" ? null : (
           // The runtime's reason, verbatim and never folded into a label (BR-8).
           <p
-            className="border-t border-line-soft px-2.5 pt-2 pb-1 text-small-body text-subtle"
+            className="border-t border-line-soft px-2.5 pt-2 pb-1 text-small-body wrap-anywhere text-muted-foreground"
             data-testid="os-palette-action-reason"
           >
             {model.reason}

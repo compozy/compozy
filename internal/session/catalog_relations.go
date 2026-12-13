@@ -22,7 +22,7 @@ func (m *Manager) populateCatalogRelations(
 	query := store.SessionCatalogRelationsQuery{
 		ReadScope:      filter.ReadScope,
 		WorkspaceID:    filter.WorkspaceID,
-		WorkspaceIDs:   filter.WorkspaceIDs,
+		WorkspaceIDs:   filter.CatalogWorkspaceIDs(),
 		RepositoryKeys: repositoryKeys, DefaultBranches: defaultBranches,
 	}
 	for _, info := range page {
@@ -103,7 +103,7 @@ func catalogRelationScopeMatches(info *Info, filter ListQuery) bool {
 	return info != nil && filter.ReadScope.Matches(info.ProfileID) &&
 		(filter.WorkspaceID == "" || filter.WorkspaceID == info.WorkspaceID ||
 			filter.WorkspaceID == "@user" && info.WorkspaceID == "") &&
-		sessionMatchesWorkspaceIDs(info.WorkspaceID, filter.WorkspaceIDs)
+		sessionMatchesWorkspaceIDs(info.WorkspaceID, filter.CatalogWorkspaceIDs())
 }
 
 func overlayActiveCatalogRelations(

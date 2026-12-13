@@ -62,17 +62,19 @@ function PathRow({
   return (
     <CommandItem value={path} onSelect={onSelect} data-testid="go-to-file-row" data-path={path}>
       <Icon aria-hidden className="size-3.5 text-muted-foreground" />
-      <HighlightedText
-        text={parts.name}
-        ranges={parts.nameRanges}
-        className="shrink-0 truncate font-medium text-fg"
-      />
+      <span dir="ltr" className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <HighlightedText
+          text={parts.name}
+          ranges={parts.nameRanges}
+          className="min-w-0 wrap-anywhere font-medium text-fg"
+        />
+        <HighlightedText
+          text={parts.directory}
+          ranges={parts.directoryRanges}
+          className="min-w-0 wrap-anywhere text-xs text-muted-foreground empty:hidden"
+        />
+      </span>
       {sensitive ? <Lock aria-label="Sensitive" className="size-3 text-muted-foreground" /> : null}
-      <HighlightedText
-        text={parts.directory}
-        ranges={parts.directoryRanges}
-        className="min-w-0 truncate text-xs text-muted-foreground"
-      />
     </CommandItem>
   );
 }
@@ -142,18 +144,19 @@ export function GoToFileBox({
         shouldFilter={false}
         loop
         onKeyDown={onKeyDown}
-        className="absolute inset-x-0 top-2 mx-auto h-auto w-[min(36rem,calc(100%-1rem))] border border-line shadow-pop"
+        className="absolute inset-x-0 top-2 mx-auto h-auto max-h-[calc(100%-1rem)] w-[min(36rem,calc(100%-1rem))] border border-line shadow-pop"
       >
         <CommandInput
           autoFocus
           variant="quiet"
           aria-label="Go to file"
+          dir="ltr"
           placeholder="Go to file…"
           value={input}
           onValueChange={setInput}
           data-testid="go-to-file-input"
         />
-        <CommandList aria-busy={state.kind === "results" && state.refreshing}>
+        <CommandList className="min-h-0" aria-busy={state.kind === "results" && state.refreshing}>
           {state.kind === "recent" ? (
             recent.length > 0 ? (
               <CommandGroup heading="Recent">
@@ -184,7 +187,10 @@ export function GoToFileBox({
           {state.kind === "results" ? (
             <>
               <CommandEmpty data-testid="go-to-file-empty">
-                No files match <code className="font-mono">{query.name}</code>
+                No files match{" "}
+                <code dir="ltr" className="font-mono wrap-anywhere">
+                  {query.name}
+                </code>
               </CommandEmpty>
               {state.response.results.map(match => (
                 <PathRow

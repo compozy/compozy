@@ -44,7 +44,7 @@ export function ActivityPage({ onBack }: { onBack: () => void }) {
         <PillGroup items={FILTERS} onChange={page.setFilter} size="sm" value={page.filter} />
         <SearchInput
           aria-label="Search activity"
-          containerClassName="ml-auto w-64"
+          containerClassName="ms-auto w-64 max-w-full"
           onChange={page.setQuery}
           placeholder="Search activity…"
           value={page.query}

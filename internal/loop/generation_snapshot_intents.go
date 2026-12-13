@@ -230,7 +230,8 @@ func (i GenerationLifecycleEventIntent) validateNodeWaitStarted() error {
 	}
 	if i.NodeID != "" && i.ItemIndex >= 0 && i.Attempt >= 1 && i.IssuedEpoch >= 1 &&
 		(i.WaitKind == NodeWaitKindTimer || i.WaitKind == NodeWaitKindEvent ||
-			i.WaitKind == NodeWaitKindApprovalEscalation || i.WaitKind == NodeWaitKindRequest) {
+			i.WaitKind == NodeWaitKindApprovalEscalation || i.WaitKind == NodeWaitKindRequest ||
+			i.WaitKind == NodeWaitKindMonitor) {
 		return nil
 	}
 	return fmt.Errorf("%w: node_wait_started event has incomplete wait identity", ErrValidation)

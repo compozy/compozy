@@ -41,9 +41,9 @@ function inlineSaveMessage({
 }
 
 function inlineSaveMessageClass(error: string | null, warnings: string[]): string {
-  if (error) return "text-eyebrow text-destructive";
-  if (warnings.length > 0) return "text-eyebrow text-warning";
-  return "text-eyebrow text-muted-foreground";
+  if (error) return "text-form-hint wrap-anywhere text-destructive";
+  if (warnings.length > 0) return "text-form-hint wrap-anywhere text-warning";
+  return "text-form-hint wrap-anywhere text-muted-foreground";
 }
 
 function InlineSaveMessage({ testIdPrefix, ...state }: InlineSaveState & { testIdPrefix: string }) {

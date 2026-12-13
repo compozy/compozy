@@ -78,7 +78,7 @@ export function ComputerLoadMeter({ load, computerName, className }: ComputerLoa
           className="relative inline-flex h-1 w-9 shrink-0 overflow-hidden rounded-full bg-surface-2"
         >
           <span
-            className="h-full rounded-full bg-fg/75 transition-[width] duration-slow ease-out"
+            className="h-full rounded-full bg-fg/75 app-motion-safe:transition-[width] duration-slow ease-out"
             style={{ width: `${Math.max(6, peakPct)}%` }}
           />
         </span>
@@ -101,7 +101,7 @@ export function ComputerLoadMeter({ load, computerName, className }: ComputerLoa
             {() => `${formatGb(load.memAvailableBytes)} / ${formatGb(load.memTotalBytes)} GB free`}
           </ProgressValue>
         </Progress>
-        <div className="flex items-center justify-between border-t border-line-soft pt-1.5 text-badge text-faint tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-1 border-t border-line-soft pt-1.5 text-badge text-subtle tabular-nums">
           <span>Host capacity</span>
           <span>Sampled {load.sampledAgoLabel}</span>
         </div>

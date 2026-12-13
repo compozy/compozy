@@ -17,7 +17,6 @@ export interface ResolvedSignInNotice {
   kind: ExtendedSignInNoticeKind;
   message: string;
   retryable?: boolean;
-  showStatusLink?: boolean;
   showUnlinkAction?: boolean;
   showSupportLink?: boolean;
 }
@@ -89,7 +88,6 @@ export function noticeFromSignInError(input: {
         kind: "cloud_unreachable",
         message: "Can't reach CompozyOS. Check your connection.",
         retryable: true,
-        showStatusLink: true,
       };
     case "rate_limited":
       return {

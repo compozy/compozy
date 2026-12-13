@@ -94,7 +94,7 @@ function CharacterPane({
         <Dices aria-hidden="true" />
         Show me more
       </Button>
-      <fieldset className="flex items-center justify-between gap-1">
+      <fieldset className="flex flex-wrap items-center justify-between gap-1">
         <legend className="sr-only">Color</legend>
         <Button
           aria-pressed={color === undefined}
@@ -184,7 +184,10 @@ export function AgentAvatarChooser({
         >
           <AgentMark appearance={appearance} label={name || "New agent"} quietIdle size={FACE} />
         </PopoverTrigger>
-        <PopoverContent align="start" className="flex w-80 flex-col gap-4 p-3">
+        <PopoverContent
+          align="start"
+          className="flex w-80 max-w-(--available-width) flex-col gap-4 p-3"
+        >
           <PillGroup items={MODE_ITEMS} onChange={setMode} size="md" value={mode} />
           {mode === "generated" ? (
             <CharacterPane appearance={appearance} name={name} onChange={onChange} />

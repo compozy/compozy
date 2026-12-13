@@ -16,6 +16,7 @@
 - A tool descriptor's `remote_scope` is the scope required for a remote operator invocation. Send `workspace_id` to select a target workspace. The destination applies its operator policy. Supplying `session_id`, `agent_name`, `turn_id`, or `approval_token` returns `remote_caller_override_forbidden`.
 - The controller bridge accepts local operators. It returns `app_token_route_forbidden` for app tokens and `agent_scope_denied` for identified agent callers. The controller renews the device credential five minutes before expiry on the current tunnel.
 - Account, controller registry, agent-kernel, and computer link and unlink routes return `route_not_remote` through a tunnel. A second bridge hop returns `remote_bridge_not_transitive`.
+- A bridged request returns `computer_offline` only when the tunnel is closed. On an open tunnel, a timed-out request returns `computer_response_timeout` and another failure returns `computer_request_failed`. A prompt can wait up to 5 minutes 15 seconds while the target starts the agent runtime.
 - `compozy computer rename <name|id> <new-name>` renames an added computer on the account first and then here, through `PATCH /api/computers/{id}` with `name`. If Cloud refuses, the local name stays as it was. `compozy computer rename local <new-name>` renames this computer instead. Names are 1 to 128 bytes without control characters, and `local` is reserved.
 - `compozy computer remove <name|id>` removes the local entry. `--unlink` also frees the account slot. Use `compozy computer routes <name|id> remove <kind:address>` to remove a learned address.
 
@@ -112,7 +113,15 @@ Keep link tokens, grants, computer key proofs and private keys out of logs and t
 
 ## This computer
 
-Use `compozy remote link` to link this computer and turn on its remote access. Use the printed activation URL and user code if sign-in is needed. SSH setup pipes the single-use link token to `compozy remote link --token-stdin`.
+Use `compozy remote link` to link this computer and enable remote access.
+If sign-in is necessary, direct the operator to the activation URL and code from the command.
+SSH setup supplies the single-use link token to `compozy remote link --token-stdin`.
+
+In **Settings → Computers**, **Remote access** links an unlinked computer through the local daemon.
+If the app displays a verification code, the operator must complete sign-in in the browser.
+If the sign-in gate interrupts the link, sign in to the same account to resume it.
+The move dialog offers **Link this computer** and states that it enables remote access.
+After the link succeeds, the dialog runs preflight again. Select **Try again** if that read fails.
 
 Read status with `compozy remote status --json` or `compozy__remote_status`. The tool is local to this computer and has no remote scope. Rename this computer with `compozy computer rename local <new-name>` or `PATCH /api/remote` with `name`. The host renames itself on Cloud with its computer key, keeps the name across restarts, and serves it in its descriptor right away. It must be linked; otherwise the call returns `remote_not_linked`. `GET /api/remote` reports the effective `name`: the custom name, or the hostname before any rename. The hosted route address does not change. Use `compozy remote disable` to close the listeners and keep the account link, `compozy remote enable` to reopen them, and `compozy remote unlink` to remove the account link and directory entry. A linked host revalidates its account link daily, including when its remote listeners are off.
 

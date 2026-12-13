@@ -122,6 +122,7 @@ function MenubarHostedComputerControl() {
   if (!hosted) return null;
   return (
     <HostedComputerMenu
+      className="@max-[40rem]/bar:max-w-28"
       computer={hosted.computer}
       onSelectPeer={hosted.selectPeer}
       onSignOut={hosted.signOut}

@@ -26,9 +26,19 @@ type loopActionSessionBinder struct {
 	usageReporters   managedGoalUsageReporters
 	traces           *looppkg.RunTraces
 
+	// goalToolsChanged invalidates projections after Goal prompt availability transitions.
+	goalToolsChanged func()
+
 	policyGate *loopSessionPolicyGate
 	worktrees  loopActionWorktrees
 	now        func() time.Time
+}
+
+// notifyGoalToolsChanged advances the Goal tool projection after an availability transition.
+func (b *loopActionSessionBinder) notifyGoalToolsChanged() {
+	if b != nil && b.goalToolsChanged != nil {
+		b.goalToolsChanged()
+	}
 }
 
 type loopManagedSessionManager interface {

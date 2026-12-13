@@ -95,11 +95,96 @@ cat .compozy/tasks/billing-export/_run.md
 - S2 | sess-b2 | worktree s2 | source 8e22f70 | integrating
 ```
 
+In the web app, open the conductor session and select **Spec Cycle** in the session head. The
+panel shows the same run in six tabs. See [Watch the Spec Cycle panel](#watch-the-spec-cycle-panel).
+
 ### Step 5: Read the final report
 
 When the run ends, the conductor reports the integration head, how each slice ended, what was
 verified, and anything that still blocks delivery. Your project's own instructions decide what
 happens after that, such as opening a pull request. Without them, you get a verified branch.
+
+## Watch the Spec Cycle panel
+
+The **Spec Cycle** panel shows where the run is and whether it needs you. It is experimental.
+
+After the conductor owns the run, it calls `ext__spec_cycle__attach` with the absolute spec
+directory. The **Spec Cycle** toggle then shows in the conductor session head. Each
+`code_implementer` and `reviewer` session calls the same tool in its own session. Only the
+conductor session gets the panel.
+
+The panel is read-only. It has no control that changes the run. It has only links: open a session,
+open a tab, open the pull request. To answer the conductor, reply in the conductor chat.
+
+### What the panel shows
+
+The header shows the spec title, the current phase and how many parts are done. A part is one slice
+of `_slices.md`. The phases are **Spec**, **Plan**, **Build**, **Combine**, **Review** and
+**Ship**. When something needs you, the header adds a **Needs you** count.
+
+Each tab opens with one plain sentence about the run. A collapsed **Technical details** section at
+the end holds the spec folder, the integration branch and its head.
+
+| Tab         | What you see                                                              | Where the facts come from             |
+| ----------- | ------------------------------------------------------------------------- | ------------------------------------- |
+| Overview    | The six phases, what needs you, the path to finish and token usage.       | All sources below                     |
+| Parts       | The parts as a dependency graph, with a table view.                       | `_slices.md` and `_run.md`            |
+| Activity    | Each session on one time axis, and an activity log.                       | Session events of the conductor's run |
+| Integration | The parts that landed on the integration branch, in order.                | `git log` of the integration branch   |
+| Review      | Reviewer progress and findings by severity, with where reviewers agree.   | The reviewer findings files           |
+| Delivery    | Progress to merge, pull request checks, product journeys and bot reviews. | `_run.md` and the `gh` CLI            |
+
+The panel reads only these sources. From sessions it uses event types, times, state and token
+usage, never chat text. A part counts as done when a commit with its `Spec-Slice: <spec>/<slice ID>`
+trailer is on the integration branch. When Git history is unavailable, the `integrated` state in
+`_run.md` counts.
+
+### When the run needs you
+
+A **Needs your input** card shows only at the three stops where the conductor waits for you. Each
+card ends with "Reply in the chat to continue."
+
+1. **Plan.** The conductor wrote `_slices.md` for you and waits for your acceptance. The card lists
+   the proposed parts.
+2. **Blocked part.** A part stopped on a cause that only you can fix, such as missing access or a
+   product decision. The card names the part and the cause, and links to its session.
+3. **Merge.** The conductor verified the work and waits for you to merge. The card links to the
+   pull request, or names the local branch when there is no pull request.
+
+At each stop, the toggle badge shows the count with the needs-you mark. The panel itself does not
+open.
+
+The conductor handles overlapping changes, failed checks and must-fix findings without you. The
+panel shows these as **Handled by conductor** cards, with a link to the tab that has the details.
+
+### Without a forge
+
+The Delivery tab reads the pull request in `_run.md` with the `gh` CLI. It caches the result for
+one minute. When `gh` is not installed or cannot read the pull request, the tab shows no checks or
+bot reviews. The progress bar can show **Forge unavailable**. The rest of the panel works as
+usual.
+
+A run without a forge can still reach the merge stop. The conductor records a verified local branch
+as `- Delivery: local-ready | head <SHA>`. When that head is the integration head and every part
+landed, the card asks you to merge the local branch.
+
+### When a file is missing or malformed
+
+The panel shows what it can read. It lists the sources it could not read under **Technical
+details**, for example `Unavailable · Build plan, Run checkpoint`. A malformed line in `_run.md` or
+`_slices.md` only removes that fact.
+
+### Read the panel without the web app
+
+The panel ID is `ext.spec-cycle.spec-cycle`. Read it from the CLI, or with the
+`compozy__session_panel_read` native tool:
+
+```bash
+compozy session panel read sess-9c4d ext.spec-cycle.spec-cycle --tab overview -o json
+```
+
+The result has the block tree and a text rendering. Use `--tab` for one tab. On the Activity tab,
+the activity log returns 60 entries by default and at most 120.
 
 ## Deliver a spec from chat
 
@@ -147,6 +232,8 @@ gives you the session ID, and also prints the steps for `b`.
 | The conductor proposes a `_slices.md`     | The spec had no slices file              | Review the proposal and accept it so dispatch can start     |
 | It reports another active owner and stops | A conductor is already running this spec | Keep that session, or stop it before starting a replacement |
 | A not found error for `spec_conductor`    | `spec-cycle` is disabled                 | Enable the extension, then start the session again          |
+| No **Spec Cycle** toggle on the conductor | The conductor did not attach the spec    | Ask it in chat to call `ext__spec_cycle__attach`            |
+| `Unavailable · Run ownership changed`     | Another conductor took over the run      | Open the session that `_run.md` names as the owner          |
 
 ## Next steps
 

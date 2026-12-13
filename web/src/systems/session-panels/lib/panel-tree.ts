@@ -28,6 +28,29 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The rich visualization kinds (`_uiux.md` S5); each one carries a fallback to a v1 kind. */
+export const PANEL_VISUALIZATION_BLOCKS: ReadonlySet<string> = new Set([
+  "stage_track",
+  "critical_path",
+  "budget_meter",
+  "dag",
+  "activity_log",
+  "lanes",
+  "branch_graph",
+  "conflict_matrix",
+  "findings",
+  "checks",
+  "run_transit",
+]);
+
+/**
+ * True when a tab leads with rich visualizations: the host then gives it the story density of
+ * `_uiux.md` (wider padding, 28 px between sections). A plain tab keeps the compact rhythm.
+ */
+export function hasPanelVisualizations(blocks: readonly PanelBlock[] | undefined): boolean {
+  return (blocks ?? []).some(block => PANEL_VISUALIZATION_BLOCKS.has(block.type ?? ""));
+}
+
 /** Visits every block of the tree once: header, top-level blocks, tabs and nested blocks. */
 export function walkPanelBlocks(tree: PanelTree, visit: (block: PanelBlock) => void): void {
   const visitBlocks = (blocks: readonly PanelBlock[] | undefined) => {

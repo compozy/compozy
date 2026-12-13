@@ -7,6 +7,7 @@ import {
   allowedReceiptTranscript,
   completedGroupTranscript,
   giantPayloadTranscript,
+  nativeApprovalsTranscript,
   partialFailureTranscript,
   streamingProseTranscript,
 } from "../assistant-ui/stories/session-thread-story-quiet-transcripts";
@@ -92,6 +93,24 @@ export const AllowedReceiptInGroup: Story = {
       expect(canvas.getByTestId("permission-allowed-receipt")).toBeVisible();
       expect(canvas.getByTestId("permission-rejected-notice")).toBeVisible();
     });
+  },
+};
+
+/** Native approvals share one group without inflating its count or splitting the live tail. */
+export const NativeApprovals: Story = {
+  parameters: storybookMswParameters({ session: stabilityHandlers(nativeApprovalsTranscript) }),
+  render: () => (
+    <StabilityThreadHost
+      isSessionRunning
+      statusSession={runningSession({ currentTool: "Bash", turnId: LIVE_STORY_TURN })}
+    />
+  ),
+};
+
+export const NativeApprovalsExpanded: Story = {
+  ...NativeApprovals,
+  play: async ({ canvasElement }) => {
+    await openWorkGroup(canvasElement);
   },
 };
 

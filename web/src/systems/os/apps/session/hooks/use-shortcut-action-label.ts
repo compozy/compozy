@@ -30,20 +30,3 @@ export function useShortcutActionLabel(action: string): string | null {
     noShortcut
   );
 }
-
-const noToken = () => "";
-
-/** This window's client attachment token; empty outside the OS shell or before it attaches. */
-export function useClientAttachmentToken(): string {
-  const projection = use(OsShellContext)?.projection;
-  return useSyncExternalStore(
-    projection
-      ? onChange => {
-          const subscription = projection.subscribe(onChange);
-          return () => subscription.unsubscribe();
-        }
-      : noSubscription,
-    projection ? () => projection.get().clientAttachmentToken ?? "" : noToken,
-    noToken
-  );
-}

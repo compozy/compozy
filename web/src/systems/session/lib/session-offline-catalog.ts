@@ -3,7 +3,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ComputerId } from "@/lib/computer-scope";
 
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
-import { sessionCatalogPageRows } from "./session-catalog-ancestors";
+import { asListContext, sessionCatalogPageRows } from "./session-catalog-ancestors";
+import { sessionListParentId } from "./session-hierarchy";
 import { sessionKeys } from "./query-keys";
 import { matchesOfflineSessionQuery } from "./session-list-computer-filter";
 import { normalizeSessionListFilters } from "./session-list-query";
@@ -47,10 +48,24 @@ export function readCachedOfflineRowsForComputer(
   computerId: ComputerId,
   filters: SessionListFilters
 ): SessionPayload[] {
-  if (!queryClient) return [];
+  return readCachedOfflineThreadsForComputer(queryClient, computerId, filters).sessions;
+}
+
+/**
+ * The cached matches of an offline computer, with the cached ancestors that hold them in their
+ * threads. A search match keeps its parent without a detail read the offline computer cannot
+ * answer. Ancestors come back as context rows.
+ */
+export function readCachedOfflineThreadsForComputer(
+  queryClient: QueryClient | undefined,
+  computerId: ComputerId,
+  filters: SessionListFilters
+): { sessions: SessionPayload[]; ancestors: SessionPayload[] } {
+  if (!queryClient) return { sessions: [], ancestors: [] };
   const keys = sessionKeys.forComputer(computerId);
   const queries = queryClient.getQueriesData({ queryKey: keys.lists() });
   const byId = new Map<string, SessionPayload>();
+  const cachedById = new Map<string, SessionPayload>();
   const wanted = normalizeSessionListFilters(filters);
   const latest = [...queries].sort(
     ([left], [right]) =>
@@ -63,12 +78,33 @@ export function readCachedOfflineRowsForComputer(
       continue;
     if (!compatibleOfflinePopulation(cached as SessionListFilters, wanted)) continue;
     for (const session of extractCachedSessions(data)) {
+      if (!cachedById.has(session.id)) {
+        cachedById.set(session.id, withSessionComputer(session, computerId));
+      }
       if (!byId.has(session.id) && matchesOfflineSessionQuery(session, wanted.q ?? "")) {
         byId.set(session.id, withSessionComputer(session, computerId));
       }
     }
   }
-  return [...byId.values()];
+  const sessions = [...byId.values()];
+  return { sessions, ancestors: cachedAncestors(sessions, byId, cachedById) };
+}
+
+/** Cached ancestors of the matches that did not match themselves, as context rows. */
+function cachedAncestors(
+  sessions: readonly SessionPayload[],
+  matched: ReadonlyMap<string, SessionPayload>,
+  cached: ReadonlyMap<string, SessionPayload>
+): SessionPayload[] {
+  const ancestors = new Map<string, SessionPayload>();
+  for (const session of sessions) {
+    let parent = cached.get(sessionListParentId(session));
+    while (parent && !matched.has(parent.id) && !ancestors.has(parent.id)) {
+      ancestors.set(parent.id, asListContext(parent));
+      parent = cached.get(sessionListParentId(parent));
+    }
+  }
+  return [...ancestors.values()];
 }
 
 function compatibleOfflinePopulation(cached: SessionListFilters, wanted: SessionListFilters) {
@@ -88,6 +124,7 @@ function compatibleOfflinePopulation(cached: SessionListFilters, wanted: Session
     limit: _limit,
     include_health: _health,
     include_ancestors: _ancestors,
+    ancestor_scope: _ancestorScope,
     skip_total: _total,
     workspace_id: _workspace,
     workspace_ids: _workspaces,

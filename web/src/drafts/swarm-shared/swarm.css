@@ -44,10 +44,6 @@
   animation: swarm-digit-enter 420ms var(--ease-out) both;
 }
 
-.swarm-digit-mask {
-  mask-image: linear-gradient(transparent, black 14%, black 86%, transparent);
-}
-
 .swarm-edge-mask-x {
   mask-image: linear-gradient(
     to right,

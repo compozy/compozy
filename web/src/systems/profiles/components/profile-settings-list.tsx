@@ -20,9 +20,9 @@ export interface ProfileSettingsListProps {
   variant: "active" | "archived";
 }
 
-const LIST_CLASS = "overflow-hidden rounded-lg bg-card shadow-card";
+const LIST_CLASS = "@container/profiles overflow-hidden rounded-lg bg-card shadow-card";
 const ROW_CLASS =
-  "flex min-h-[var(--height-profile-row)] items-center gap-3 border-t border-line-soft px-3 first:border-t-0";
+  "flex min-h-[var(--height-profile-row)] flex-wrap items-center gap-x-3 gap-y-2 border-t border-line-soft px-3 py-2 first:border-t-0";
 const SKELETON_ROWS = ["first", "second", "third", "fourth"] as const;
 
 /** Profile rows whose controls mirror the daemon's lifecycle rules. */
@@ -54,7 +54,9 @@ export function ProfileSettingsList({
               current={profile.name === currentName}
               needsSetup={profile.needs_setup === true}
             />
-            <span className="truncate text-body font-medium text-fg">{profile.name}</span>
+            <span className="min-w-0 text-body font-medium wrap-anywhere text-fg">
+              {profile.name}
+            </span>
             {permanent ? (
               <Pill tone="neutral" size="xs">
                 Permanent
@@ -72,13 +74,14 @@ export function ProfileSettingsList({
                 Needs setup
               </Pill>
             ) : null}
-            <span className="ml-auto shrink-0 text-meta tabular-nums text-subtle">
+            <span className="ms-auto shrink-0 text-meta tabular-nums text-subtle">
               {workItemsLabel(profile.work_items ?? 0)}
             </span>
             {manageable ? (
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @max-xl/profiles:basis-full">
                 <Button
                   size="icon-sm"
+                  className="pointer-coarse:size-10"
                   variant="quiet"
                   aria-label={`Edit identity for ${profile.name}`}
                   onClick={() => onEditIdentity(profile.name)}
@@ -149,8 +152,8 @@ export function ProfileSettingsListSkeleton() {
         <div className={ROW_CLASS} key={row}>
           <Skeleton className="size-7 shrink-0 rounded-md" />
           <SkeletonText className="w-28 text-body font-medium" />
-          <SkeletonText className="ml-auto w-16 shrink-0 text-meta" />
-          <div className="flex shrink-0 items-center gap-1.5">
+          <SkeletonText className="ms-auto w-16 shrink-0 text-meta" />
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 @max-xl/profiles:basis-full">
             <Skeleton className="size-button-icon-sm rounded-pill" />
             <Skeleton className="h-button-sm w-16 rounded-pill" />
             <Skeleton className="h-button-sm w-16 rounded-pill" />

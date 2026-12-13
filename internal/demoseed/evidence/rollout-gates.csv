@@ -1,0 +1,6 @@
+gate,threshold,replay,owner,on_breach
+Costa timeout rate,below 1.0%,0.225%,traffic,halt intake
+Costa p95 latency,below 800 ms,510 ms worst window,traffic,halt intake
+Duplicate provider debits,zero,0,ledger,pause and reconcile
+Residual ledger drift,BRL 0.00,BRL 0.00,ledger,pause and reconcile
+Serra routing weight,zero,0%,release,disable rollout

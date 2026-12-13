@@ -105,7 +105,12 @@ export { RadioGroup, RadioGroupItem } from "../components/radio-group";
 export { Surface, type SurfaceProps, type SurfaceSize } from "../components/surface";
 export { Filters, FiltersWithSearch } from "../components/reui/filters";
 export { createFilter } from "../components/reui/hooks/filter-helpers";
-export type { Filter, FilterFieldConfig, FilterFieldsConfig } from "../components/reui/filters";
+export type {
+  Filter,
+  FilterFieldConfig,
+  FilterFieldsConfig,
+  FilterOption,
+} from "../components/reui/filters";
 export { Textarea, type TextareaProps, type TextareaVariant } from "../components/textarea";
 export { Toaster, type ToasterProps } from "../components/sonner";
 export {

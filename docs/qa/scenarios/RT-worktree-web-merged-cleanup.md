@@ -17,3 +17,5 @@ overlaps: RT-worktree-exit-merged-cleanup
 ---
 
 QA impact: Task 07 adds the merged/cleanup evidence row and its suppression rule.
+
+At 320 px in a right-to-left pane, read a stale merge result. Check that the timestamp is separate from the result, that the blocker starts with its count and ends with its period, and that cleanup stays unavailable.

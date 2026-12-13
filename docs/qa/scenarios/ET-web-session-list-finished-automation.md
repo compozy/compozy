@@ -4,8 +4,8 @@ area: ET
 title: Automation runs stay out of the session list and the board but stay reachable
 persona: Bruno
 journey:
-expected: A job or trigger session never appears on the list, the board, the dock launcher or the counts, in one project and in All projects, from the moment it is created through running, waiting, failing and finishing, and it never takes the selection. Pagination stays complete. It is not archived. The Automations run view, search, the session URL, `type=system`, `compozy session list` and `compozy__session_list` still reach it, and a run that needs the operator still raises its attention toast. Turning on "Show automation runs" in a window's View options lists every run with its counts, persists for that window across a reload and does not reach a new window. An operator-prompted run and its family stay visible. Loop and Task sessions never leave. Runs created before the upgrade follow the same rule with no backfill. `exclude_finished_automation` keeps hiding only settled runs.
-entry_points: GET /api/sessions?exclude_automation=true; GET /api/sessions/facets?exclude_automation=true; GET /api/sessions?exclude_finished_automation=true; SessionList; SessionsBoard; SessionViewOptionsMenu; dock Sessions launcher; Automations run view; compozy session list
+expected: A job or trigger session never appears on the list, the board, the dock launcher or the counts, in one project and in All projects, from the moment it is created through running, waiting, failing and finishing, and it never takes the selection. Pagination stays complete. It is not archived. The Automations run view, search, the session URL, `type=system`, `compozy session list` and `compozy__session_list` still reach it, and a run that needs the operator still raises its attention toast. Turning on the "Automation runs" filter in a window's Filter menu (the Kanban board keeps "Show automation runs" in its View options) lists every run with its counts, persists for that window across a reload and does not reach a new window. An operator-prompted run and its family stay visible. Loop and Task sessions never leave. Runs created before the upgrade follow the same rule with no backfill. `exclude_finished_automation` keeps hiding only settled runs.
+entry_points: GET /api/sessions?exclude_automation=true; GET /api/sessions/facets?exclude_automation=true; GET /api/sessions?exclude_finished_automation=true; SessionList; SessionListFilterButton; SessionsBoard; SessionViewOptionsMenu; dock Sessions launcher; Automations run view; compozy session list
 qa_status: passed
 bug_ids:
 fix_status:
@@ -30,7 +30,7 @@ Walk: in an isolated lab with a mock agent, create a scheduled job that runs eve
 ordinary session. Watch the list while the run starts, works and finishes: no row appears, the
 ordinary session keeps the selection, and the working count does not move. Compare the list, the
 board and `/api/sessions/facets` with and without `exclude_automation`. Open the run from its job's
-run history. Turn on "Show automation runs": the runs appear with their counts; reload and open a
+run history. Turn on the "Automation runs" filter: the runs appear with their counts; reload and open a
 new window. Prompt a run and check it stays. Click the dock's Sessions launcher right after a run
 starts: it opens the ordinary session. Repeat under All projects, in light and dark.
 
@@ -56,3 +56,11 @@ compiled `SessionSidebar/Origins` story with a Playwright clock advanced two hou
 `https://pub-6cb601c36b3b4de9bc57fae6b15686d0.r2.dev/issue-1388/102cc19b3/00-before-t2h.png` (three "New session" rows, times stuck at 3m/18m/42m); after,
 `https://pub-6cb601c36b3b4de9bc57fae6b15686d0.r2.dev/issue-1388/102cc19b3/02-origins-t2h.png` (`issue-triage`, `log-triage`, "New session", all at 2h). Not walked against
 a lab daemon.
+
+QA impact 2026-12-10 (session list Filter): the list's "Show automation runs" left View options and
+became the "Automation runs" toggle in the Filter menu. While it applies, the Filter button shows
+brand ink and a count, and an "Automation runs" chip sits under the search field. A window that had
+"Show automation runs" on before the upgrade opens with the filter on. The Kanban board keeps its
+View options toggle. Owners: `session-list.test.tsx` ("Should offer Automation runs in the Filter,
+not in View options") and `use-session-sidebar-state.test.ts` (the migration). Not walked; verify in
+the next QA cycle.

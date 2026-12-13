@@ -45,6 +45,7 @@ func (m *Manager) persistRecoveryCatalog(ctx context.Context, meta *store.Sessio
 	}
 	after := sessionInfoFromMeta(meta)
 	if before.State == after.State && before.StopReason == after.StopReason &&
+		before.StopActor == after.StopActor && before.StopSeq == after.StopSeq &&
 		before.StopDetail == after.StopDetail && before.StopEscalated == after.StopEscalated &&
 		before.StopVerificationFailed == after.StopVerificationFailed &&
 		before.ACPSessionID == after.ACPSessionID && sessionFailureEqual(before.Failure, after.Failure) &&

@@ -10,6 +10,7 @@ import { useState } from "react";
 import {
   Button,
   ConfirmDialog,
+  NumberTicker,
   Skeleton,
   StateGlyph,
   Tooltip,
@@ -19,7 +20,6 @@ import {
   toast,
 } from "@compozy/ui";
 
-import { NumberTicker } from "../number-ticker";
 import { MenuBlock } from "./action-block";
 import type { CatalogAction, CatalogMetric, CatalogTone } from "./catalog-types";
 

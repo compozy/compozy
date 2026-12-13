@@ -9,6 +9,7 @@ import type {
   SessionListSort,
 } from "../lib/session-list-preferences";
 import type { SessionListShelf } from "../lib/session-list-shelf";
+import type { SessionListFilterState } from "../lib/session-list-filter";
 import type { SessionWindowComputerScope } from "../lib/session-sidebar-scope";
 import type { ProjectGroupTree } from "../lib/workspace-folders";
 import type { SessionListFilters, SessionPayload } from "../types";
@@ -68,9 +69,15 @@ export interface SessionListViewModel {
   /** Project grouping also lists projects with no sessions in view (#1085); per window. */
   showEmptyProjects: boolean;
   setShowEmptyProjects: (show: boolean) => void;
-  /** "Show automation runs" (#1355): automation job and trigger sessions join the list. */
-  showAutomation: boolean;
-  setShowAutomation: (show: boolean) => void;
+  /**
+   * The list's Filter as it applies here (Project only where the list spans projects). Its
+   * Automation runs facet is the former "Show automation runs" (#1355).
+   */
+  listFilters: SessionListFilterState;
+  /** Stores the window's Filter, Project included where it does not apply here. */
+  setListFilters: (filters: SessionListFilterState) => void;
+  /** A value facet narrows the list: context threads open, and empty reads "no match". */
+  filtering: boolean;
   setShelf: (shelf: SessionListShelf) => void;
   /** Group-by groups from server facets; empty while flat. */
   groups: SessionListGroupSpec[];

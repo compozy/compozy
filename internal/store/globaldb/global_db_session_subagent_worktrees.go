@@ -8,7 +8,7 @@ import (
 	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
 )
 
-func (g *SessionRepo) AssociateSubagentWorktree(ctx context.Context, row store.SessionSubagent) error {
+func (g *SessionRepo) AssociateSubagentWorktree(ctx context.Context, row *store.SessionSubagent) error {
 	return g.withImmediateTransaction(ctx, "associate subagent worktree", func(exec globalSQLExecutor) error {
 		n, err := sqlcgen.New(exec).AssociateSubagentWorktree(ctx, sqlcgen.AssociateSubagentWorktreeParams{
 			ID:              row.ID,
@@ -27,7 +27,7 @@ func (g *SessionRepo) AssociateSubagentWorktree(ctx context.Context, row store.S
 }
 
 func (g *SessionRepo) RecordSubagentWorktreeFacts(
-	ctx context.Context, observed store.SessionSubagent,
+	ctx context.Context, observed *store.SessionSubagent,
 ) (out store.SessionSubagent, err error) {
 	err = g.withImmediateTransaction(
 		ctx,

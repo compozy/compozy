@@ -44,7 +44,11 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		content := []byte(strings.Repeat("dependency bytes", 512))
 		const files = 8192
 		for index := range files {
-			if err := os.WriteFile(filepath.Join(dependencies, fmt.Sprintf("file-%05d", index)), content, 0o600); err != nil {
+			if err := os.WriteFile(
+				filepath.Join(dependencies, fmt.Sprintf("file-%05d", index)),
+				content,
+				0o600,
+			); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -246,7 +250,11 @@ func TestWorktreeLifecycleIntegration(t *testing.T) {
 		}
 		f.service.renameCheckout = func(from, to string) error {
 			if from == item.Path {
-				if err := os.WriteFile(filepath.Join(from, "README.md"), []byte("late tracked change\n"), 0o600); err != nil {
+				if err := os.WriteFile(
+					filepath.Join(from, "README.md"),
+					[]byte("late tracked change\n"),
+					0o600,
+				); err != nil {
 					return err
 				}
 			}

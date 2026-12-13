@@ -6,7 +6,7 @@ persona: Théo
 journey: J-session-attachments
 expected: Pasting one supported image into the session composer shows a removable preview; sending succeeds, and a cold reload renders the same attachment from persisted event metadata and the scoped file route.
 entry_points: web session composer; session transcript reload
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260815-session-attachment-store-unavailable
 fix_status: fixed
 retest_status: pass
@@ -76,3 +76,5 @@ emptied, and the agent answered. Before: two image tiles loading
 (https://pub-6cb601c36b3b4de9bc57fae6b15686d0.r2.dev/issue-1798/425f620ed08a/03-after-file-01-pasted-loading.png) and the answered send
 (https://pub-6cb601c36b3b4de9bc57fae6b15686d0.r2.dev/issue-1798/425f620ed08a/04-after-file-03-after-send.png). An image send still needs a walk with an image-capable
 provider.
+
+On a touch device inspect the filename over a pasted image without hovering. With a keyboard, focus the image and verify the same name appears before opening the preview.

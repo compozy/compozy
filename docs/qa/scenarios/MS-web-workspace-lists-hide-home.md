@@ -45,3 +45,7 @@ the picker opened from both menu and command palette in all five active profiles
 Global and persisted after reload. HTTP before and UDS after returned the same full catalog.
 The real Home-registration refusal and retained draft are reused from this cycle's completed
 `MS-web-workspace-add-directory-browser` walk. No new registration or agent task was created.
+
+Check two project names with a shared long prefix in the project switcher. Both suffixes must be
+readable on touch. Select one with the keyboard and check the full destination in a narrow create
+dialog. Cancel and confirm the operator home is still absent.

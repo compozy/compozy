@@ -60,7 +60,7 @@ export function BaseRefSelector({
             type="button"
             variant="quiet"
             size="xs"
-            className="min-w-0 font-mono"
+            className="min-w-0 max-w-[65%] font-mono"
             aria-label={`Base ${value}`}
             data-testid="changes-base-selector"
           />
@@ -69,7 +69,7 @@ export function BaseRefSelector({
         <span className="min-w-0 truncate">{value}</span>
         <ChevronDown aria-hidden data-icon="inline-end" />
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 gap-0 p-0">
+      <PopoverContent align="start" className="w-64 max-w-[calc(100dvw-2rem)] gap-0 p-0">
         <Command shouldFilter={false} className="bg-transparent p-0 shadow-none">
           <CommandInput
             autoFocus
@@ -103,7 +103,9 @@ export function BaseRefSelector({
                     aria-hidden
                     className={ref.ref === value ? "size-3.5" : "size-3.5 opacity-0"}
                   />
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{ref.ref}</span>
+                  <span className="min-w-0 flex-1 wrap-anywhere font-mono text-xs whitespace-normal">
+                    {ref.ref}
+                  </span>
                   {ref.is_default ? (
                     <Pill size="xs" tone="neutral">
                       default

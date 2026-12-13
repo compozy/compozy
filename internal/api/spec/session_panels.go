@@ -28,7 +28,7 @@ func sessionPanelOperations() []OperationSpec {
 			"/{panel}/open",
 			"openSessionPanel",
 			"Open a live session panel",
-			nil,
+			[]ParameterSpec{clientWorkspaceHeaderParam()},
 			sessionpanel.PanelOpenRequest{},
 			sessionpanel.PanelOpenResponse{},
 			201,

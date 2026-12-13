@@ -2,9 +2,12 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
+
+var ErrSessionInputQueueChanged = errors.New("queued inputs changed since confirmation")
 
 // SessionInputClearError identifies the entry whose failed mutation rolled back a clear.
 type SessionInputClearError struct {
@@ -23,6 +26,8 @@ type SessionInputClearRequest struct {
 	ActorKind string
 	ActorID   string
 	Now       time.Time
+	// ExpectedQueuedIDs guards a confirmed clear. Nil retains unconditional clearing.
+	ExpectedQueuedIDs []string
 }
 
 type SessionInputClearResult struct {

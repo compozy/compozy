@@ -13,7 +13,7 @@ export function PaletteDetailView({
   if (detail === null) {
     return (
       <aside
-        className="w-64 shrink-0 p-4 text-small-body text-muted-foreground"
+        className="min-w-0 p-4 text-small-body text-muted-foreground"
         data-testid="palette-detail-empty"
       >
         Select an item to inspect it.
@@ -22,20 +22,20 @@ export function PaletteDetailView({
   }
   if (detail.is_loading) {
     return (
-      <aside className="w-64 shrink-0 p-4" data-testid="palette-detail-loading">
+      <aside className="min-w-0 p-4" data-testid="palette-detail-loading">
         <OsPaletteDetailSkeleton label="Loading details" />
       </aside>
     );
   }
   return (
     <aside
-      className="w-64 shrink-0 overflow-y-auto p-4"
+      className="min-w-0 p-4 wrap-anywhere"
       data-testid="palette-detail-pane"
       aria-label="Item details"
     >
       {detail.markdown ? <Markdown compact>{detail.markdown}</Markdown> : null}
       {detail.metadata && detail.metadata.length > 0 ? (
-        <MetadataList className="mt-4">
+        <MetadataList className="not-first:mt-4">
           {detail.metadata.map(field => (
             <MetadataList.Row key={field.label} label={field.label}>
               {field.value}
@@ -44,10 +44,11 @@ export function PaletteDetailView({
         </MetadataList>
       ) : null}
       {detail.actions && detail.actions.length > 0 ? (
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="not-first:mt-4 flex flex-wrap gap-2">
           {detail.actions.map(action => (
             <Button
               key={rowActionKey(action)}
+              className="h-auto min-h-control-compact max-w-full py-1 whitespace-normal wrap-anywhere"
               size="sm"
               variant={action.destructive ? "destructive" : "secondary"}
               onClick={() => onAction?.(action)}

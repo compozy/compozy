@@ -16,6 +16,8 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-worktree-cli-lifecycle
 ---
 
+In a right-to-left pane, inspect the single and batch confirmations without submitting. Check the path from its leading slash, the order of signed counts and punctuation in the risk and branch explanations. Repeat with a missing checkout.
+
 QA impact: Task 06 adds the `WorktreeRemoveDialog` set. The Phase C walk must confirm the refusal
 never becomes a confirm on its own, that the force step names the same numbers the refusal did, and
 that removal leaves the branch and the run history intact.
@@ -111,3 +113,9 @@ Issue #1464 evidence (2026-11-10): see
 rendered session-menu/lifecycle checks, real API/Git timings, deterministic partial-failure
 coverage, and the public screenshot-upload blocker. This does not replace unrelated journeys
 in this scenario.
+
+### Review full targets
+
+At 320px, compare two targets with the same path prefix. Check each owner, operation and risk count, including a long error in a partially failed batch. Verify the delete-branch checkbox announces its own hint. Reach Cancel, Retry failed and Force remove when available. Do not confirm removal during visual review.
+
+In MissingResolution at 320 × 480, scroll to the final choices in both reading directions. Read the entire dismissal consequence and the requirement that the same repository be found at the expected path. Leave both actions untouched.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	sdk "github.com/compozy/compozy/sdk/go"
@@ -40,6 +41,7 @@ type addResult struct {
 	Worktree    *contracts.SessionChildWorktreeInfo `json:"worktree,omitempty"`
 	Uncommitted int                                 `json:"uncommitted_in_caller"`
 	Grant       string                              `json:"grant"`
+	Next        string                              `json:"next,omitempty"`
 }
 
 type addIntent struct {
@@ -62,12 +64,15 @@ func (p *provider) add(ctx context.Context, c call, in addInput) (addResult, err
 	if err := requireRequestID(in.RequestID); err != nil {
 		return addResult{}, err
 	}
-	unlock := p.lockIntent("add\x00" + c.workspace + "\x00" + c.caller.SessionID + "\x00" + in.RequestID)
-	defer unlock()
 	ctx, cancel := context.WithTimeout(ctx, addTimeout)
 	defer cancel()
+	unlock, err := p.intents.lock(ctx, "add\x00"+c.workspace+"\x00"+c.caller.SessionID+"\x00"+in.RequestID)
+	if err != nil {
+		return addResult{}, fmt.Errorf("reserve Swarm add request: %w", err)
+	}
+	defer unlock()
 	var intent addIntent
-	err := c.db.write(ctx, func(tx *sql.Tx) error {
+	err = c.db.write(ctx, func(tx *sql.Tx) error {
 		var err error
 		intent, err = reserveAdd(ctx, tx, c.caller.SessionID, in)
 		return err
@@ -77,7 +82,7 @@ func (p *provider) add(ctx context.Context, c call, in addInput) (addResult, err
 	}
 	switch intent.state {
 	case stateLive:
-		return intent.addResult, nil
+		return intent.result(true), nil
 	case stateAddFailed:
 		return addResult{}, addFailure(intent.failureCode)
 	case stateRetired:
@@ -117,7 +122,45 @@ func runAdd(ctx context.Context, c call, m *addIntent) (addResult, error) {
 	if err != nil {
 		return addResult{}, repairFencedAdd(ctx, c, m, err)
 	}
-	return m.addResult, nil
+	return m.result(false), nil
+}
+
+func (m *addIntent) result(replay bool) addResult {
+	res := m.addResult
+	res.Next = addNextHint(m.actor, m.Name, m.BriefSeq, replay)
+	return res
+}
+
+func addNextHint(a actor, name string, briefSeq int, replay bool) string {
+	if a.role == roleMember {
+		if replay {
+			return fmt.Sprintf(
+				"Helper %s already exists from brief #%d. "+
+					"Call ext__swarm__read to check its existing reports before you wait for another. "+
+					"Land its work in your working copy. Retire %s before you call ext__swarm__done.",
+				name, briefSeq, name,
+			)
+		}
+		return fmt.Sprintf(
+			"Swarm recorded brief #%d and admitted the first prompt for helper %s. "+
+				"Tell @%s to mention @%s in every report. "+
+				"Its done, blocked, and error reports also wake the lead. "+
+				"Land its work in your working copy. Retire %s before you call ext__swarm__done.",
+			briefSeq, name, name, a.name, name,
+		)
+	}
+	if replay {
+		return fmt.Sprintf(
+			"Member %s already exists from brief #%d. "+
+				"Call ext__swarm__read to check its existing reports before you wait for another.",
+			name, briefSeq,
+		)
+	}
+	return fmt.Sprintf(
+		"Swarm recorded brief #%d and admitted the first prompt for %s. "+
+			"Add any other members, then end your turn and wait for its report. Do not poll.",
+		briefSeq, name,
+	)
 }
 
 func provisionChild(ctx context.Context, c call, m *addIntent) error {
@@ -148,7 +191,7 @@ func provisionChild(ctx context.Context, c call, m *addIntent) error {
 	}
 	m.SessionID, m.Worktree = result.SessionID, result.Worktree
 	m.Uncommitted, m.Grant = result.UncommittedInCaller, firstNonempty(result.Grant, "skipped")
-	return recordChild(ctx, c.db, m)
+	return recordChild(ctx, c, m)
 }
 
 func prepareChildRuntime(ctx context.Context, c call, m *addIntent) error {

@@ -19,6 +19,18 @@ export function isSubagentSession(session: SessionPayload): boolean {
 }
 
 /**
+ * A subagent session whose parent was deleted: it names a parent, and the catalog found no title
+ * for it. A parent that only sits outside the page still has its title.
+ */
+export function isOrphanedSubagentSession(session: SessionPayload): boolean {
+  return (
+    isSubagentSession(session) &&
+    (session.lineage?.parent_session_id?.trim() ?? "") !== "" &&
+    (session.parent_title ?? "") === ""
+  );
+}
+
+/**
  * A subagent session archives on its own only once settled: no turn runs in it and it is not
  * still starting. The daemon stops an idle child first, and refuses a working or starting one
  * (`subagent_archive_requires_settled`).
@@ -192,6 +204,35 @@ export function childSessionSignalState(
     if (signal === null || CHILD_SIGNAL_RANK[state] > CHILD_SIGNAL_RANK[signal]) signal = state;
   }
   return signal;
+}
+
+/** The folded summary of a child-session branch: the counts a closed branch must not hide. */
+export interface FoldedChildSummary {
+  needsYou: number;
+  working: number;
+  text: string;
+}
+
+/**
+ * The trailing summary of a folded branch with live children (`_uiux.md` S1 sessions rail):
+ * "{n} sessions · {m} need you", else "{n} sessions · {w} working". A branch whose children
+ * all rest has no summary and keeps its plain count.
+ */
+export function foldedChildSummary(children: readonly SessionPayload[]): FoldedChildSummary | null {
+  let needsYou = 0;
+  let working = 0;
+  for (const child of children) {
+    const { state } = sessionBadgeSignal(child.badge);
+    if (state === "attention") needsYou += 1;
+    else if (state === "running") working += 1;
+  }
+  if (needsYou === 0 && working === 0) return null;
+  const total = `${children.length} ${children.length === 1 ? "session" : "sessions"}`;
+  const tail =
+    needsYou > 0
+      ? `${needsYou} ${needsYou === 1 ? "needs you" : "need you"}`
+      : `${working} working`;
+  return { needsYou, working, text: `${total} · ${tail}` };
 }
 
 /**

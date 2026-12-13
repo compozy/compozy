@@ -18,6 +18,13 @@ import {
 } from "../block-utils";
 import type { BlockTone, TableCell, TableColumn } from "../types";
 
+export type TableAlignment = "left" | "center" | "right";
+const BAR_ALIGNMENT: Record<TableAlignment, string> = {
+  left: "[justify-content:left]",
+  center: "justify-center",
+  right: "[justify-content:right]",
+};
+
 function DeltaChip({ value, format }: { value: number; format?: string }) {
   const sign = value > 0 ? "+" : value < 0 ? "−" : "";
   const magnitude = withRealMinus(formatNumber(Math.abs(value), format ?? "number"));
@@ -38,10 +45,25 @@ function DeltaChip({ value, format }: { value: number; format?: string }) {
   );
 }
 
-function BarCell({ value, max, format }: { value: number; max: number; format?: string }) {
+function BarCell({
+  alignment,
+  value,
+  max,
+  format,
+}: {
+  alignment: TableAlignment;
+  value: number;
+  max: number;
+  format?: string;
+}) {
   const share = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
   return (
-    <span className="inline-flex w-full min-w-[84px] items-center justify-end gap-2 tabular-nums">
+    <span
+      className={cn(
+        "inline-flex w-full min-w-[84px] items-center gap-2 tabular-nums",
+        BAR_ALIGNMENT[alignment]
+      )}
+    >
       <span aria-hidden="true" className="h-1.5 w-14 overflow-hidden rounded-full bg-surface-2">
         <span
           className="block h-full rounded-full bg-viz-bar"
@@ -55,7 +77,7 @@ function BarCell({ value, max, format }: { value: number; max: number; format?: 
 
 function SparkCell({ values, label }: { values: readonly number[]; label: string }) {
   return (
-    <span className="ml-auto block w-20">
+    <span className="inline-block w-20 align-middle">
       <Chart
         ariaLabel={label}
         axis={false}
@@ -145,10 +167,22 @@ function TonedText({ text, tone }: { text: string; tone: BlockTone }) {
 
 type ObjectCell = Exclude<TableCell, string | number | number[]>;
 
-function NumberCell({ value, column, max }: { value: number; column: TableColumn; max: number }) {
+function NumberCell({
+  alignment,
+  value,
+  column,
+  max,
+}: {
+  alignment: TableAlignment;
+  value: number;
+  column: TableColumn;
+  max: number;
+}) {
   const kind = column.kind ?? "text";
   if (kind === "delta") return <DeltaChip format={column.format} value={value} />;
-  if (kind === "bar") return <BarCell format={column.format} max={max} value={value} />;
+  if (kind === "bar") {
+    return <BarCell alignment={alignment} format={column.format} max={max} value={value} />;
+  }
   if (kind === "date") return <span className="tabular-nums">{formatNumber(value, "date")}</span>;
   return <span className="tabular-nums">{formatNumber(value, column.format ?? "number")}</span>;
 }
@@ -173,10 +207,12 @@ function ObjectCellContent({ cell, column }: { cell: ObjectCell; column: TableCo
  * One table cell. `max` is the largest number in the column; `bar` cells scale against it.
  */
 export function TableCellContent({
+  alignment,
   cell,
   column,
   max = 0,
 }: {
+  alignment: TableAlignment;
   cell: TableCell | undefined;
   column: TableColumn;
   max?: number;
@@ -186,7 +222,9 @@ export function TableCellContent({
     const values = cell.filter(isFiniteNumber);
     return values.length > 0 ? <SparkCell label={column.label} values={values} /> : null;
   }
-  if (typeof cell === "number") return <NumberCell column={column} max={max} value={cell} />;
+  if (typeof cell === "number") {
+    return <NumberCell alignment={alignment} column={column} max={max} value={cell} />;
+  }
   if (typeof cell === "string") return <StringCell column={column} text={cell} />;
   return <ObjectCellContent cell={cell} column={column} />;
 }

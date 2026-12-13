@@ -80,6 +80,105 @@ func TestRecordTokenUsageReceiptsAreIdempotentAcrossReplays(t *testing.T) {
 			t.Fatal("replay in another profile was accepted")
 		}
 	})
+	t.Run("Should read scoped receipts by turn and confirm zero without crediting usage again", func(t *testing.T) {
+		t.Parallel()
+		db := openTestGlobalDB(t)
+		ctx := testutil.Context(t)
+		from := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+		to := from.Add(time.Hour)
+		const id = "session-historical-usage"
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO sessions (id, profile_id, scope, agent_name, workspace_id,
+			session_type, state, created_at, updated_at) VALUES (?, ?, 'global', 'writer', '', 'user', 'stopped', ?, ?)`,
+			id, store.DefaultProfileID, store.FormatTimestamp(from), store.FormatTimestamp(from)); err != nil {
+			t.Fatal(err)
+		}
+		for i, row := range []struct {
+			at    time.Time
+			count int64
+		}{
+			{from.Add(-time.Minute), 5}, {from, 10}, {to.Add(-2 * time.Minute), 0}, {to.Add(-time.Minute), 11}, {to, 20},
+		} {
+			if _, err := db.RecordTokenUsageOnce(ctx, store.TokenStatsUpdate{
+				SessionID: id, TurnID: fmt.Sprintf("history-%d", i), AgentName: "writer",
+				TotalTokens: &row.count, CostStatus: "unknown", CostSource: "none", UpdatedAt: row.at,
+			}, store.TokenUsageDailyUpdate{
+				ProfileID: store.DefaultProfileID, Day: store.LocalDay(row.at), AgentName: "writer",
+				TotalTokens: &row.count, CostStatus: "unknown", CostSource: "none", UpdatedAt: row.at,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.RecordTokenUsageOnce(ctx, store.TokenStatsUpdate{
+			SessionID: id,
+			TurnID:    "cost-only",
+			AgentName: "writer",
+			CostAmount: new(
+				0.01,
+			),
+			CostCurrency: new("USD"),
+			CostStatus:   "actual",
+			CostSource:   "agent_reported",
+			UpdatedAt:    to,
+		}, store.TokenUsageDailyUpdate{
+			ProfileID: store.DefaultProfileID,
+			Day:       store.LocalDay(to),
+			AgentName: "writer",
+			CostAmount: new(
+				0.01,
+			),
+			CostCurrency: new("USD"),
+			CostStatus:   "actual",
+			CostSource:   "agent_reported",
+			UpdatedAt:    to,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		selected := []string{"history-1", "history-2", "cost-only"}
+		read := func(ctx context.Context, profileID string) map[string]store.TokenUsageReceipt {
+			t.Helper()
+			receipts, err := db.ListSessionUsageReceipts(ctx, id, profileID, selected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			byID := make(map[string]store.TokenUsageReceipt, len(receipts))
+			for _, row := range receipts {
+				byID[row.TurnID] = row
+			}
+			return byID
+		}
+		if got := read(ctx, store.DefaultProfileID); len(got) != 3 || got["history-1"].TotalTokens != 10 ||
+			got["history-2"].TotalTokens != 0 || !got["history-2"].HasTokenTelemetry || got["cost-only"].HasTokenTelemetry {
+			t.Fatalf("scoped turn receipts = %+v", got)
+		}
+		if got := read(ctx, "other-profile"); len(got) != 0 {
+			t.Fatalf("another profile saw session receipts: %+v", got)
+		}
+		if _, err := db.db.ExecContext(ctx, `UPDATE token_usage_receipts SET has_token_telemetry = FALSE
+			WHERE session_id = ? AND turn_id = 'history-2'`, id); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := db.ConfirmZeroTokenUsageReceipts(
+				ctx,
+				id,
+				store.DefaultProfileID,
+				[]string{"history-2"},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := read(
+			ctx, store.DefaultProfileID,
+		); !got["history-2"].HasTokenTelemetry ||
+			got["cost-only"].HasTokenTelemetry {
+			t.Fatalf("confirmed receipt presence = %+v", got)
+		}
+		stats, err := db.ListTokenStats(ctx, store.TokenStatsQuery{SessionID: id})
+		if err != nil || len(stats) != 1 || stats[0].TurnCount != 6 ||
+			stats[0].TotalTokens == nil || *stats[0].TotalTokens != 46 {
+			t.Fatalf("zero confirmation changed credited usage: %+v, %v", stats, err)
+		}
+	})
 }
 
 func TestTokenUsageReceiptSurvivesDatabaseReopen(t *testing.T) {

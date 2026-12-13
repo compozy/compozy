@@ -6,10 +6,10 @@ func terminalClientIdentityHeaderParam() ParameterSpec {
 	return optionalHeaderParam("X-Compozy-Client-Token", "Registered browser client attachment token")
 }
 
-func terminalClientWorkspaceHeaderParam() ParameterSpec {
+func clientWorkspaceHeaderParam() ParameterSpec {
 	return optionalHeaderParam(
 		"X-Compozy-Client-Workspace",
-		"Browser client registration partition (project id, global, or user); defaults to the terminal workspace",
+		"Browser client registration partition (project ID, global, or user). Defaults to the route's data workspace.",
 	)
 }
 

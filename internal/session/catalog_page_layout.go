@@ -113,6 +113,7 @@ func (m *Manager) readCatalogPageRows(
 	if err != nil {
 		return store.SessionCatalogPage{}, nil, nil, fmt.Errorf("session: page durable catalog: %w", err)
 	}
+	query.catalogMains = durable.OverlayMains
 	belongs := catalogFolderMembership(query.Folder, durable.FolderMemberIDs)
 	var decorate func(*Info) bool
 	if query.Folder != "" {

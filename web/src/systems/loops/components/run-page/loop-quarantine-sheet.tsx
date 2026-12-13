@@ -299,7 +299,7 @@ function QuarantineSheetHeader({
         </span>
         <div className="min-w-0">
           <Eyebrow className="text-warning">Needs a decision</Eyebrow>
-          <SheetTitle className="mt-0.5 truncate" title={node.nodeId}>
+          <SheetTitle className="mt-0.5 wrap-anywhere" title={node.nodeId}>
             {node.label}
           </SheetTitle>
           <SheetDescription className="mt-1">{description}</SheetDescription>
@@ -332,7 +332,9 @@ function QuarantineFacts({
       {entry.inputRef ? (
         <div className="mt-2 rounded-md bg-sunken px-3 py-2.5">
           <Eyebrow className="text-muted-foreground">Input</Eyebrow>
-          <p className="mt-1 truncate font-mono text-mono-id text-fg">{entry.inputRef}</p>
+          <p className="mt-1 wrap-anywhere select-text font-mono text-mono-id text-fg">
+            {entry.inputRef}
+          </p>
         </div>
       ) : null}
     </LoopSection>
@@ -377,7 +379,7 @@ function QuarantineSheetFooter({
   const copy = entry.reason ? quarantineReasonCopy(entry.reason, 1, node.label) : null;
 
   return (
-    <SheetFooter className="flex-row items-center justify-between gap-3 border-t border-line px-5 py-3">
+    <SheetFooter className="flex-row flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
       <span className="text-small-body text-muted-foreground" data-testid="loop-quarantine-foot">
         {runEnded
           ? "This run has ended. The entry is kept as a record."
@@ -385,7 +387,7 @@ function QuarantineSheetFooter({
             ? "Update what this step waits for before retrying it."
             : "The run keeps working. Holding a step for a decision never stops it."}
       </span>
-      <span className="flex shrink-0 items-center gap-2">
+      <span className="ms-auto flex flex-wrap items-center justify-end gap-2">
         {node.quarantined && !runEnded ? (
           <>
             <Button

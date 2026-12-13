@@ -1,8 +1,8 @@
 # Repo-local tool pins matching the magefile constants (single source of truth:
-# magefiles/defaults.go golangciLintVersion / gotestsumVersion). Keeping the PATH
+# magefiles/defaults.go vxcVersion / gotestsumVersion). Keeping the PATH
 # binaries on the exact pinned versions lets mage's hasPinnedTool fast path hit
 # instead of falling back to `go run <tool>@<version>` from-source builds.
 [tools]
-golangci-lint = "2.15.0"
+"github:versatile-sh/vxc" = "0.4.0"
 gotestsum = "1.13.0"
 go = "1.27.3"

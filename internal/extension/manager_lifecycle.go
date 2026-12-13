@@ -1,6 +1,7 @@
 package extensionpkg
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -84,8 +85,74 @@ func (m *Manager) startLocked(ctx context.Context, targets []string, profileID s
 			m.startDevLinkOnBoot(ctx, links[i])
 		}
 	}
+	errs = append(errs, m.startProfileRuntimesOnBoot(ctx, targets, profileID))
 
 	return errors.Join(ctx.Err(), errors.Join(errs...))
+}
+
+func (m *Manager) startProfileRuntimesOnBoot(ctx context.Context, targets []string, profileID string) error {
+	if m.startupProfileRuntimes == nil {
+		return nil
+	}
+	keys, failures, result := m.startupProfileRuntimes(ctx)
+	if result != nil && len(targets) > 0 {
+		m.logger.WarnContext(
+			ctx,
+			"Could not discover extension profile runtimes",
+			"error",
+			safeExtensionFailure(result),
+		)
+		result = nil
+	}
+	for key, failure := range failures {
+		failure = m.effectiveProfileDiscoveryFailure(ctx, key, failure)
+		if failure == nil {
+			continue
+		}
+		if profileRuntimeSelected(targets, profileID, key.Name, cmp.Or(key.ProfileID, profileID)) {
+			result = errors.Join(
+				result,
+				fmt.Errorf("extension: discover profile runtime %q: %w", key.runtimeID(), failure),
+			)
+		} else {
+			m.logger.WarnContext(ctx, "Could not discover extension profile runtime", "instance", key.runtimeID(),
+				"error", safeExtensionFailure(failure))
+		}
+	}
+	for _, key := range keys {
+		enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, key.ProfileID)
+		if err == nil && enabled {
+			_, err = m.ensureProfileRuntime(ctx, key)
+		}
+		if err == nil {
+			continue
+		}
+		if profileRuntimeSelected(targets, profileID, key.Name, key.ProfileID) {
+			result = errors.Join(result, fmt.Errorf("extension: resume profile runtime %q: %w", key.runtimeID(), err))
+		} else {
+			m.logger.WarnContext(ctx, "Could not resume extension profile runtime", "instance", key.runtimeID(),
+				"error", safeExtensionFailure(err))
+		}
+	}
+	return result
+}
+
+func (m *Manager) effectiveProfileDiscoveryFailure(ctx context.Context, key InstanceKey, failure error) error {
+	if !key.IsProfileScoped() {
+		// Empty profile identifies a failure to enumerate the store, even
+		// when the default runtime is disabled.
+		return failure
+	}
+	enabled, err := m.registry.IsEnabledForProfileContext(ctx, key.Name, key.ProfileID)
+	if errors.Is(err, ErrExtensionNotFound) || err == nil && !enabled {
+		return nil
+	}
+	return errors.Join(failure, err)
+}
+
+func profileRuntimeSelected(targets []string, selectedProfile, extensionName, runtimeProfile string) bool {
+	return len(targets) == 0 ||
+		slices.Contains(targets, extensionName) && (selectedProfile == "" || selectedProfile == runtimeProfile)
 }
 
 func (m *Manager) prepareStart(ctx context.Context) error {

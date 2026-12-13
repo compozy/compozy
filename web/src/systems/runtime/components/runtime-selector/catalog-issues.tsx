@@ -73,7 +73,7 @@ export function RuntimeCatalogIssues({
         <Eyebrow id={titleId} className="px-0.5 text-muted-foreground">
           {CATALOG_ISSUES_LABEL}
         </Eyebrow>
-        <ul className="flex flex-col gap-2 px-0.5">
+        <ul className="flex min-w-0 flex-col gap-2 px-0.5 wrap-anywhere">
           {rows.map(row => (
             <li key={row.id} className="flex flex-col gap-0.5">
               {row.name ? (

@@ -4,6 +4,8 @@ import { useState } from "react";
 
 import type { PanelBlock, PanelRow } from "../../types";
 import { PanelListRow } from "./list-row";
+import { waitReports } from "../../lib/panel-wait-chain";
+import { WaitChain } from "./wait-chain";
 
 type PanelRowGroup = NonNullable<PanelBlock["groups"]>[number];
 
@@ -20,7 +22,11 @@ const PANEL_LIST_VIRTUAL_THRESHOLD = 40;
 
 /** A long group mounts only the rows near its viewport. */
 function VirtualRows({ rows, ...props }: ListRowsProps & { rows: readonly PanelRow[] }) {
-  const list = useVirtualList({ items: rows, getKey: row => row.id, estimateSize: () => 48 });
+  const list = useVirtualList({
+    items: rows,
+    getKey: row => row.id,
+    estimateSize: row => (row.session_id ? 84 : 48),
+  });
   return (
     <VirtualList
       className="max-h-[min(32rem,60vh)]"
@@ -34,7 +40,12 @@ function VirtualRows({ rows, ...props }: ListRowsProps & { rows: readonly PanelR
 function GroupRows({ rows, ...props }: ListRowsProps & { rows: readonly PanelRow[] }) {
   if (rows.length > PANEL_LIST_VIRTUAL_THRESHOLD) return <VirtualRows {...props} rows={rows} />;
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
+    <div
+      className={cn(
+        "flex min-w-0 flex-col gap-0.5",
+        props.onInspect && "divide-y divide-line-soft"
+      )}
+    >
       {rows.map(row => (
         <PanelListRow {...props} key={row.id} row={row} />
       ))}
@@ -57,9 +68,9 @@ function PanelListGroup({ group, ...props }: ListRowsProps & { group: PanelRowGr
       data-slot="panel-list-group"
     >
       {group.title && staticHeading ? (
-        <div className="flex h-7 items-center gap-1.5 px-1">
+        <div className="flex min-h-8 items-center gap-2 px-2">
           <Eyebrow className="text-muted-foreground">{group.title}</Eyebrow>
-          <span className="ml-auto text-micro text-subtle tabular-nums">
+          <span className="text-micro text-subtle tabular-nums">
             {group.count.toLocaleString()}
           </span>
         </div>
@@ -116,7 +127,8 @@ export function ListBlock({
       </div>
     );
   }
-  return (
+  const reports = onInspect ? null : waitReports(block);
+  const list = (
     <div className="flex min-w-0 flex-col gap-2" data-slot="panel-list-block">
       {groups.map(group => (
         <PanelListGroup
@@ -128,4 +140,5 @@ export function ListBlock({
       ))}
     </div>
   );
+  return reports ? <WaitChain reports={reports}>{list}</WaitChain> : list;
 }

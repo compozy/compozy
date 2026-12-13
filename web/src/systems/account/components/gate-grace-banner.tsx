@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { ExternalLink, LogIn, RefreshCw, ShieldAlert } from "@compozy/ui/icons";
+import { LogIn, RefreshCw, ShieldAlert } from "@compozy/ui/icons";
 
-import { ActionResultBanner, Button, buttonVariants, Empty } from "@compozy/ui";
+import { ActionResultBanner, Button, Empty } from "@compozy/ui";
 
 import { isHostedOriginCandidate } from "@/lib/hosted-browser-auth";
 
 import { fetchAccountStatus, type AccountGracePayload } from "../adapters/account-api";
-import { COMPOZY_STATUS_URL, formatGraceUntil } from "../lib/account-view";
+import { formatGraceUntil } from "../lib/account-view";
 import { accountKeys } from "../lib/query-keys";
 import { accountStatusOptions } from "../lib/query-options";
 import { isAccountGraceActive, sanitizeSignInRedirect } from "../lib/sign-in-gate";
@@ -49,27 +49,16 @@ export function GateGraceBannerView({
       <ActionResultBanner
         actions={
           isOffline ? (
-            <>
-              <Button
-                disabled={isRetrying}
-                onClick={onTryAgain}
-                size="sm"
-                type="button"
-                variant="neutral"
-              >
-                <RefreshCw aria-hidden="true" className={isRetrying ? "animate-spin" : undefined} />
-                Try again
-              </Button>
-              <a
-                className={buttonVariants({ size: "sm", variant: "ghost" })}
-                href={COMPOZY_STATUS_URL}
-                rel="noreferrer"
-                target="_blank"
-              >
-                Status
-                <ExternalLink aria-hidden="true" className="size-3" />
-              </a>
-            </>
+            <Button
+              disabled={isRetrying}
+              onClick={onTryAgain}
+              size="sm"
+              type="button"
+              variant="neutral"
+            >
+              <RefreshCw aria-hidden="true" className={isRetrying ? "animate-spin" : undefined} />
+              Try again
+            </Button>
           ) : (
             <Button onClick={onSignIn} size="sm" type="button" variant="neutral">
               <LogIn aria-hidden="true" />

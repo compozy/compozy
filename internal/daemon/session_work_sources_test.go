@@ -479,11 +479,13 @@ func TestSessionWorkSourcesMonitors(t *testing.T) {
 			time.Sleep(time.Second)
 			// The later until=any watch fires on a sibling while the child is running.
 			targets.infos["child"] = &session.Info{
-				ID: "child", State: session.StateActive,
+				ID: "child", WorkspaceID: "ws", ProfileID: store.DefaultProfileID, State: session.StateActive,
 				Liveness: &store.SessionLivenessMeta{Activity: &store.SessionActivityMeta{TurnID: "active-turn"}},
 			}
 			targets.infos["sibling"] = &session.Info{
 				ID:               "sibling",
+				WorkspaceID:      "ws",
+				ProfileID:        store.DefaultProfileID,
 				State:            session.StateActive,
 				EndedEarlyTurnID: "sibling-turn",
 			}

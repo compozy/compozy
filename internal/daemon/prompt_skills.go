@@ -132,7 +132,7 @@ func (a *skillsCatalogAugmenter) augment(
 
 	filtered := make([]*skillspkg.Skill, 0, len(skills))
 	for _, skill := range skills {
-		if skill != nil && (filter == nil || filter(skill)) {
+		if skill != nil && (filter == nil || filter(ctx, skill)) {
 			filtered = append(filtered, skill)
 		}
 	}

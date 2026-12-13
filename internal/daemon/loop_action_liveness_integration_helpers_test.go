@@ -255,7 +255,10 @@ func testLoopActionSettlementIntegration(
 	if !wantFailure && strings.Contains(suffix, "within-budget") {
 		if len(settled.ResultValue()) <= execution.MaxControlResultBytes ||
 			!looppkg.OutputPayloadRequiresRef(settled.ResultValue()) {
-			t.Fatalf("settled result = %d bytes, want payload above inline output threshold", len(settled.ResultValue()))
+			t.Fatalf(
+				"settled result = %d bytes, want payload above inline output threshold",
+				len(settled.ResultValue()),
+			)
 		}
 		wantRef := looppkg.OutputRefForPayload(settled.ResultValue())
 		if outputs[0].OutputRef != wantRef {
@@ -801,7 +804,11 @@ func testLoopActionClaimContention(t *testing.T) {
 	testLoopActionSettlementIntegration(t, "claim-contention", executor, execution.MaxControlResultBytes, false,
 		func(db *globaldb.GlobalDB, runtime *loopActionRuntime) {
 			executor.db = db
-			observed = &contendedLoopClaimManager{loopActionExecutionService: runtime.executions, db: db, ctx: t.Context()}
+			observed = &contendedLoopClaimManager{
+				loopActionExecutionService: runtime.executions,
+				db:                         db,
+				ctx:                        t.Context(),
+			}
 			runtime.executions = observed
 			runtime.persistenceAttemptTimeout = 100 * time.Millisecond
 		})

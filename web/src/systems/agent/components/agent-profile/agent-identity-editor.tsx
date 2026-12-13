@@ -98,7 +98,7 @@ function GeneratedPane({
           Shuffle
         </Button>
       </div>
-      <fieldset className="flex items-center gap-1.5">
+      <fieldset className="flex flex-wrap items-center gap-1.5">
         <legend className="sr-only">Color</legend>
         <Button
           aria-pressed={color === undefined}
@@ -205,12 +205,12 @@ export function AgentAvatarEditor({
         {avatar}
         <span
           aria-hidden="true"
-          className="absolute bottom-0 left-0 grid size-6 place-items-center rounded-full bg-elevated text-muted-foreground opacity-0 shadow-card transition-opacity duration-base group-hover/avatar:opacity-100 group-focus-visible/avatar:opacity-100 motion-reduce:transition-none"
+          className="absolute bottom-0 left-0 grid size-6 place-items-center rounded-full bg-elevated text-muted-foreground opacity-0 pointer-coarse:opacity-100 shadow-card transition-opacity duration-base group-hover/avatar:opacity-100 group-focus-visible/avatar:opacity-100 motion-reduce:transition-none"
         >
           <Pencil className="size-3" />
         </span>
       </PopoverTrigger>
-      <PopoverContent align="start" className="flex w-96 flex-col gap-3">
+      <PopoverContent align="start" className="flex w-96 max-w-(--available-width) flex-col gap-3">
         <PillGroup items={MODE_ITEMS} onChange={setMode} size="md" value={mode} />
         {mode === "generated" ? (
           <GeneratedPane
@@ -261,13 +261,13 @@ export function AgentInlineText({
   onSave,
 }: AgentInlineTextProps) {
   const [draft, setDraft] = useState<string | null>(null);
-  if (readOnly) return <p className={cn("min-w-0", textClassName)}>{value}</p>;
+  if (readOnly) return <p className={cn("min-w-0 wrap-anywhere", textClassName)}>{value}</p>;
   if (draft === null) {
     return (
       <button
         aria-label={`Edit ${label.toLowerCase()}: ${value || "empty"}`}
         className={cn(
-          "group/edit relative isolate flex max-w-full min-w-0 items-center gap-2 self-start text-left outline-none",
+          "group/edit relative isolate flex max-w-full min-w-0 items-center gap-2 self-start text-start outline-none",
           "before:absolute before:-inset-x-1.5 before:inset-y-0 before:-z-10 before:rounded-sm before:transition-colors before:duration-base hover:before:bg-hover focus-visible:before:shadow-focus-ring motion-reduce:before:transition-none",
           textClassName,
           !value && "text-subtle"
@@ -275,10 +275,10 @@ export function AgentInlineText({
         onClick={() => setDraft(value)}
         type="button"
       >
-        <span className="min-w-0">{value || placeholder}</span>
+        <span className="min-w-0 wrap-anywhere">{value || placeholder}</span>
         <Pencil
           aria-hidden="true"
-          className="size-3 shrink-0 text-subtle opacity-0 transition-opacity duration-base group-hover/edit:opacity-100 group-focus-visible/edit:opacity-100 motion-reduce:transition-none"
+          className="size-3 shrink-0 text-subtle opacity-0 pointer-coarse:opacity-100 transition-opacity duration-base group-hover/edit:opacity-100 group-focus-visible/edit:opacity-100 motion-reduce:transition-none"
         />
       </button>
     );

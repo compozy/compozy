@@ -18,3 +18,9 @@ qa_status: pending
 7. After migrating retired Gateway credentials, create a backup under the former Gateway directory and restart. Verify the backup is still present.
 
 Use IT-094, IT-095, IT-097, IT-101, and IT-102 for the related automated evidence.
+
+### Account recovery and identity
+
+Use synthetic accounts only. At 320 × 480 in Settings → Account, scroll Pending approvals to the top. Read the requesting device, destination computer and grouped fingerprint before the Deny and Approve buttons. Both buttons must fit below the identity without horizontal scrolling. Check that a device without permission shows the trust instructions and disabled decisions. While delivery is pending, read the confirmation status without a second decision prompt.
+
+Tab through Devices, New sign-ins and Account tokens. Check that long names wrap, that admin controls stay with their device and that the token name remains legible next to its usage details. At 320px with default text size, check that `COMPOZY_ACCOUNT_TOKEN` fits on one line in the empty and populated sections. Increase text size and check that wrapping keeps the whole name and the local-only restriction readable. Use placeholder metadata and never create or reveal a token. Verify the Email preference switch remains available. Repeat in a wide pane. Check the sign-in recovery message and offline and payment warnings in a short window.

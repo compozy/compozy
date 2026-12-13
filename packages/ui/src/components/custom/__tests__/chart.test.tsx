@@ -1,5 +1,5 @@
-import { fireEvent, render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Chart } from "../chart/chart";
 
@@ -47,5 +47,87 @@ describe("Chart", () => {
     const tooltip = container.querySelector('[data-slot="chart-tooltip"]');
     expect(tooltip).toHaveTextContent("Jul 17");
     expect(tooltip).toHaveTextContent("48K tokens");
+  });
+
+  describe("keyboard heatmap inspection", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    it("Should keep the same cell visible on resize and release its measurements on close and unmount", () => {
+      const observers = new Map<Element, () => void>();
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          private readonly targets = new Set<Element>();
+          private readonly notify: () => void;
+          constructor(notify: () => void) {
+            this.notify = notify;
+          }
+          observe(target: Element) {
+            this.targets.add(target);
+            observers.set(target, this.notify);
+          }
+          disconnect() {
+            for (const target of this.targets) observers.delete(target);
+            this.targets.clear();
+          }
+        }
+      );
+
+      const label = "integration-worker-europe-west-production-003";
+      const { unmount } = render(
+        <Chart
+          ariaLabel="Requests by worker"
+          kind="heatmap"
+          labels={["Monday", "Tuesday"]}
+          series={[{ label, values: [25, 17] }]}
+        />
+      );
+      const group = screen.getByRole("group", { name: /Requests by worker/ });
+      group.focus();
+      fireEvent.keyDown(group, { key: "ArrowLeft" });
+      const tooltip = screen.getByRole("status");
+      const root = group.closest<HTMLElement>('[data-slot="chart"]')!;
+      const plot = tooltip.parentElement!;
+      const bounds = vi
+        .spyOn(root, "getBoundingClientRect")
+        .mockReturnValue(new DOMRect(0, 0, 300, 60));
+      const matrix = vi
+        .spyOn(plot, "getBoundingClientRect")
+        .mockReturnValue(new DOMRect(100, 0, 200, 20));
+      const width = vi.spyOn(tooltip, "offsetWidth", "get").mockReturnValue(192);
+      fireEvent.keyDown(group, { key: "ArrowLeft" });
+      expect(tooltip).toHaveTextContent(label);
+      expect(tooltip).toHaveTextContent("Monday");
+      // The first column is centered one quarter of the way across the matrix.
+      // The tooltip starts 14 px after the cell and must end 4 px inside the chart.
+      const rightEdge = () => {
+        const rect = plot.getBoundingClientRect();
+        const shift = Number.parseFloat(tooltip.style.getPropertyValue("--chart-tip-nudge"));
+        return rect.left + rect.width / 4 + 14 + shift + tooltip.offsetWidth;
+      };
+      expect(rightEdge()).toBe(296);
+      bounds.mockReturnValue(new DOMRect(0, 0, 260, 60));
+      observers.get(root)?.();
+      expect(rightEdge()).toBe(256);
+      matrix.mockReturnValue(new DOMRect(100, 0, 160, 20));
+      observers.get(plot)?.();
+      expect(rightEdge()).toBe(256);
+      width.mockReturnValue(168);
+      observers.get(tooltip)?.();
+      expect(rightEdge()).toBe(256);
+      expect(group).toHaveFocus();
+      expect(tooltip).toHaveTextContent("Monday");
+
+      fireEvent.keyDown(group, { key: "Escape" });
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(observers.size).toBe(0);
+      fireEvent.keyDown(group, { key: "ArrowRight" });
+      expect(observers.size).toBe(3);
+      unmount();
+      expect(observers.size).toBe(0);
+    });
   });
 });

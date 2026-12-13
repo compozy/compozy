@@ -17,10 +17,7 @@ import {
 } from "../../adapters/window-manager-api";
 import type { WindowManagerRegisteredClientView } from "../../lib/window-manager-types";
 import { isDesktopShell } from "../../lib/desktop-shell-bridge";
-import {
-  WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY,
-  WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY,
-} from "../../lib/window-manager-client-identity";
+import { WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY } from "../../lib/window-manager-client-identity";
 import { useWindowManagerClient } from "../use-window-manager-client";
 
 vi.mock("../../adapters/window-manager-api", async importOriginal => ({
@@ -34,8 +31,6 @@ vi.mock("../../adapters/window-manager-api", async importOriginal => ({
 vi.mock("../../lib/desktop-shell-bridge", () => ({
   isDesktopShell: vi.fn(() => false),
 }));
-
-const STORAGE_KEY = WINDOW_MANAGER_CLIENT_ID_STORAGE_KEY;
 
 function client(presentationRevision = 1): WindowManagerRegisteredClientView {
   return {
@@ -65,9 +60,8 @@ function client(presentationRevision = 1): WindowManagerRegisteredClientView {
 }
 
 beforeEach(() => {
-  Reflect.deleteProperty(globalThis, WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY);
   window.sessionStorage.clear();
-  window.sessionStorage.setItem(STORAGE_KEY, "client:stable");
+  Reflect.set(globalThis, WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY, "client:stable");
   vi.mocked(isDesktopShell).mockReturnValue(false);
   // Matches the adapter's real shape: retiring a registration is awaited.
   vi.mocked(unregisterWindowManagerClient).mockResolvedValue(undefined);
@@ -75,10 +69,36 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
+  Reflect.deleteProperty(globalThis, WINDOW_MANAGER_CLIENT_ID_MEMORY_KEY);
 });
 
 describe("useWindowManagerClient", () => {
+  it("Should wait for the document lock before registering the client", async () => {
+    const ready = createDeferred<void>();
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: async (
+          _name: string,
+          _options: LockOptions,
+          claim: LockGrantedCallback<unknown>
+        ) => {
+          await ready.promise;
+          return claim({ name: "test", mode: "exclusive" });
+        },
+      },
+    });
+    vi.mocked(registerWindowManagerClient).mockResolvedValue(client());
+    const { result } = renderHook(() => useWindowManagerClient("workspace:test", "marketing"));
+
+    expect(registerWindowManagerClient).not.toHaveBeenCalled();
+    await act(async () => ready.resolve());
+    await waitFor(() => expect(result.current.client).toEqual(client()));
+    expect(registerWindowManagerClient).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event("pagehide"));
+  });
+
   it("Should register once with the stable ID and no active desktop hint", async () => {
     vi.mocked(registerWindowManagerClient).mockResolvedValue(client());
     const { result, rerender, unmount } = renderHook(

@@ -1,13 +1,14 @@
 // Suite: session-catalog-auto-fill
 // Invariant: bounded auto-fill advances until the thread target or safety cap without looping on
 // errors, stale placeholders, repeated cursors, or zero-progress pages; accumulated catalog pages
-// deduplicate rows and ancestors while preserving first-seen order and referential stability.
+// deduplicate rows and ancestors while preserving first-seen order and referential stability. An
+// ancestor read only to hold rows is marked as list context; a row listed on any page is not.
 // Owning layer: lib (systems/session/lib)
 import { describe, expect, it } from "vitest";
 
 import { primarySessionFixture } from "../../mocks/fixtures";
 import type { SessionPayload } from "../../types";
-import { sessionCatalogPagesRows } from "../session-catalog-ancestors";
+import { sessionCatalogPageRows, sessionCatalogPagesRows } from "../session-catalog-ancestors";
 import {
   advanceCatalogAutoFill,
   initialCatalogAutoFillState,
@@ -152,6 +153,38 @@ describe("sessionCatalogPagesRows", () => {
       "local:child-1",
       "local:child-2",
       "cmp_remote:root-a",
+    ]);
+  });
+
+  it("Should mark ancestor-only rows as context, never a row a page lists", () => {
+    const lineage = (parent: string) => ({
+      parent_session_id: parent,
+      root_session_id: parent,
+      spawn_depth: 1,
+      auto_stop_on_parent: false,
+      notify_creator: false,
+      spawn_budget: { max_children: 0, max_depth: 0, ttl_seconds: 0 },
+      permission_policy: { tools: [], skills: [], mcp_servers: [], workspace_paths: [] },
+    });
+    const root = makeSession({ id: "root", archived_at: null });
+    const child = makeSession({ id: "child", lineage: lineage("root") });
+    const later = makeSession({ id: "later", lineage: lineage("root") });
+
+    const single = sessionCatalogPageRows({ sessions: [child], ancestors: [root] });
+    expect(single.map(row => [row.id, row.listContext === true])).toEqual([
+      ["root", true],
+      ["child", false],
+    ]);
+
+    // The second page ranks the root itself: it is a listed row, not context.
+    const pages = [
+      { sessions: [child], ancestors: [root] },
+      { sessions: [root, later], ancestors: [] },
+    ];
+    expect(sessionCatalogPagesRows(pages).map(row => [row.id, row.listContext === true])).toEqual([
+      ["root", false],
+      ["child", false],
+      ["later", false],
     ]);
   });
 });

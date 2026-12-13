@@ -196,6 +196,22 @@ export const SessionRefusal: Story = {
   },
 };
 
+export const PreflightRetry: Story = {
+  args: {
+    targets: [],
+    selectedId: null,
+    capture: null,
+    profile: null,
+    writers: [],
+    primaryLabel: "Move",
+    sessionRefusal: {
+      message: "Couldn't check the computers: 503",
+      actionLabel: "Try again",
+      onAction: fn(),
+    },
+  },
+};
+
 /** A turn runs: the move waits for it. */
 export const RunningTurn: Story = {
   args: choose(MOVE_TARGET_DEVBOX_DEFAULT, { turnRunning: true }),

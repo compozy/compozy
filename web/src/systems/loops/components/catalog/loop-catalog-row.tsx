@@ -31,11 +31,7 @@ export function LoopCatalogRow({
 }: LoopCatalogRowProps) {
   const activity = loopMonthActivity(entry.aggregate_30d.runs, entry.success_rate_30d);
   return (
-    <ListingRow
-      className="max-sm:grid-cols-[var(--size-icon-well-row)_minmax(0,1fr)]"
-      data-testid="loop-catalog-row"
-      data-loop={entry.name}
-    >
+    <ListingRow data-testid="loop-catalog-row" data-loop={entry.name}>
       <ListingRow.Link
         render={
           <Link
@@ -68,11 +64,13 @@ export function LoopCatalogRow({
           </ListingRow.Meta>
         </ListingRow.Main>
       </ListingRow.Link>
-      <ListingRow.Trail className="col-span-2 justify-between gap-3 sm:col-auto sm:justify-self-auto">
-        {entry.last_run ? <LoopStatusMark status={entry.last_run.status} /> : null}
-        {/* max-content keeps "N runs this month" on one line beside its rate. */}
+      <ListingRow.Trail className="flex-wrap justify-end @max-2xl/catalog:col-span-full">
+        {entry.last_run ? (
+          <LoopStatusMark className="@max-2xl/catalog:me-auto" status={entry.last_run.status} />
+        ) : null}
+        {/* Keep status and Run together when the activity needs its own line. */}
         <ListingRow.Stat
-          className="hidden min-w-max xl:flex"
+          className="min-w-0 @max-sm/catalog:order-last @max-sm/catalog:basis-full @max-sm/catalog:flex-row @max-sm/catalog:items-baseline @max-sm/catalog:gap-2"
           data-testid="loop-catalog-row-activity"
         >
           <ListingRow.Stat.Value>{activity.rate}</ListingRow.Stat.Value>

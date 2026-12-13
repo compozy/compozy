@@ -10,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/api/core"
 	"github.com/compozy/compozy/internal/api/requestorigin"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/gin-gonic/gin"
 )
 
@@ -186,10 +187,18 @@ func errorMiddleware() gin.HandlerFunc {
 }
 
 func requestBodyLimitMiddleware(maxBytes int64) gin.HandlerFunc {
-	return requestBodyLimitMiddlewareWithUploadLimit(maxBytes, 0)
+	return requestBodyLimitMiddlewareWithUploadLimits(maxBytes, nil)
 }
 
-func requestBodyLimitMiddlewareWithUploadLimit(maxBytes int64, uploadMaxBytes int64) gin.HandlerFunc {
+// uploadRouteBodyLimits maps each POST upload route to its own body ceiling above the default.
+func uploadRouteBodyLimits(session config.SessionConfig) map[string]int64 {
+	return map[string]int64{
+		sessionAttachmentUploadRoutePath: core.SessionAttachmentRequestBodyLimit(session.Attachments.MaxFileBytes),
+		contract.VoiceTranscriptionPath:  core.VoiceTranscriptionRequestBodyLimit(session.Voice.MaxBytes),
+	}
+}
+
+func requestBodyLimitMiddlewareWithUploadLimits(maxBytes int64, uploadLimits map[string]int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if maxBytes <= 0 || c.Request == nil || c.Request.Body == nil || c.Request.Body == http.NoBody {
 			c.Next()
@@ -200,9 +209,8 @@ func requestBodyLimitMiddlewareWithUploadLimit(maxBytes int64, uploadMaxBytes in
 			return
 		}
 		limit := maxBytes
-		if c.Request.Method == http.MethodPost && c.FullPath() == sessionAttachmentUploadRoutePath &&
-			uploadMaxBytes > 0 {
-			limit = uploadMaxBytes
+		if uploadLimit := uploadLimits[c.FullPath()]; c.Request.Method == http.MethodPost && uploadLimit > 0 {
+			limit = uploadLimit
 		}
 		if c.Request.Method == http.MethodPost && c.FullPath() == "/api/session-moves/peer/:move_id/prepare" {
 			// Maximum configured bundle and transcript, plus the bounded multipart envelope.

@@ -34,6 +34,7 @@ type viewSession struct {
 	lastPanelFrame        time.Time
 	panelRevision         string
 	panelPreviousRevision string
+	releasePanelRevision  func()
 
 	owner            ViewSessionOwner
 	liveTokenHash    [32]byte
@@ -129,7 +130,7 @@ func (s *Service) subscribeSessionFrames(
 			if subscriber, exists := session.subscribers[id]; exists {
 				delete(session.subscribers, id)
 				close(subscriber.frames)
-				s.armLiveIdleLocked(session)
+				s.armViewIdleLocked(session)
 			}
 		}
 		s.viewSessionMu.Unlock()
@@ -228,7 +229,7 @@ func (s *Service) InvalidateInstance(
 	s.viewSessionMu.Lock()
 	invalidated := s.detachViewSessionsLocked(func(session *viewSession) bool {
 		if (!profileLens.IsAggregate() && session.profileLens.ID != profileLens.ID) ||
-			session.workspace != workspace || session.extension != extension {
+			session.providerWorkspace() != workspace || session.extension != extension {
 			return false
 		}
 		return generation == 0 || session.instanceGeneration != generation
@@ -337,6 +338,10 @@ func (s *Service) detachViewSessionLocked(session *viewSession, reason string) {
 	delete(s.viewSessions, session.id)
 	s.rememberLiveCloseLocked(session)
 	session.closeReason = reason
+	if session.releasePanelRevision != nil {
+		session.releasePanelRevision()
+		session.releasePanelRevision = nil
+	}
 	if session.idleTimer != nil {
 		session.idleTimer.Stop()
 		session.idleTimer = nil

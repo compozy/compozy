@@ -16,7 +16,7 @@
 // answer come only from the typed fields.
 
 import type { PromptOriginPayload, SessionInputPayload } from "../types";
-import { isRecord, stringField } from "./timeline-message-parts";
+import { isRecord, partTurnId, stringField } from "./timeline-message-parts";
 
 export const SESSION_MESSAGE_PART_NAME = "data-compozy-session-message";
 export const SESSION_PROMPT_TOOL_NAME = "compozy__session_prompt";
@@ -100,7 +100,7 @@ const REPLY_OUTCOMES: ReadonlySet<string> = new Set<SessionReplyOutcome>([
   "unknown",
 ]);
 
-function customMetadata(metadata: unknown): Record<string, unknown> | null {
+export function sessionMessageMetadata(metadata: unknown): Record<string, unknown> | null {
   if (!isRecord(metadata)) return null;
   return isRecord(metadata.custom) ? metadata.custom : metadata;
 }
@@ -115,12 +115,12 @@ export function sessionMessageOriginFromPayload(
   origin: PromptOriginPayload | null | undefined
 ): SessionMessageOrigin | null {
   if (!origin || origin.kind !== ORIGIN_KIND_SESSION) return null;
-  const sessionId = origin.session_id.trim();
+  const sessionId = origin.session_id?.trim();
   if (!sessionId) return null;
   const inReplyTo = trimmedOrNull(origin.in_reply_to);
   return {
     sessionId,
-    workspaceId: origin.workspace_id.trim(),
+    workspaceId: origin.workspace_id?.trim() ?? "",
     agentName: trimmedOrNull(origin.agent_name),
     titleAtSend: trimmedOrNull(origin.title_at_send),
     hop: Number.isFinite(origin.hop) ? origin.hop : 0,
@@ -151,7 +151,31 @@ function originPayloadFromRecord(value: unknown): PromptOriginPayload | null {
 
 /** The sender of a user message (S1); `null` for the operator's own prompts. */
 export function sessionMessageOrigin(metadata: unknown): SessionMessageOrigin | null {
-  return sessionMessageOriginFromPayload(originPayloadFromRecord(customMetadata(metadata)?.origin));
+  return sessionMessageOriginFromPayload(
+    originPayloadFromRecord(sessionMessageMetadata(metadata)?.origin)
+  );
+}
+
+/** Extension notices have no peer session. Never derive the source from the message or its id. */
+export function extensionMessageSource(metadata: unknown): string | null {
+  const origin = sessionMessageMetadata(metadata)?.origin;
+  if (!isRecord(origin) || origin.kind !== "extension") return null;
+  const provenance = stringField(origin, "provenance")?.trim();
+  const host = provenance?.startsWith("extension:")
+    ? provenance.slice("extension:".length).trim()
+    : "";
+  if (!host || host.startsWith("sha256:")) return "Extension";
+  return host === "swarm" ? "Swarm" : host;
+}
+
+/** Older prompts lack an origin. Operator-confirmed component actions also belong to the operator. */
+export function isOperatorPrompt(metadata: unknown): boolean {
+  const custom = sessionMessageMetadata(metadata);
+  if (isRecord(custom?.synthetic) || custom?.synthetic === true || custom?.synthetic_kind)
+    return false;
+  const origin = custom?.origin;
+  if (origin == null) return true;
+  return isRecord(origin) && (origin.kind === "operator" || origin.kind === ORIGIN_KIND_COMPONENT);
 }
 
 /** The component that sent an operator message through a `prompt_session` action. */
@@ -167,7 +191,7 @@ export interface ComponentMessageOrigin {
  * message. The daemon stamps it when the operator confirms a card's `prompt_session` action.
  */
 export function componentMessageOrigin(metadata: unknown): ComponentMessageOrigin | null {
-  const origin = customMetadata(metadata)?.origin;
+  const origin = sessionMessageMetadata(metadata)?.origin;
   if (!isRecord(origin) || origin.kind !== ORIGIN_KIND_COMPONENT) return null;
   const provenance = trimmedOrNull(stringField(origin, "provenance"));
   const titleAtSend = trimmedOrNull(stringField(origin, "title_at_send"));
@@ -215,7 +239,7 @@ function replySyntheticPayload(value: unknown): SessionReplySyntheticPayload | n
 
 /** The reply wake of a system message (S2); `null` for every other synthetic kind. */
 export function sessionReplyMeta(metadata: unknown): SessionReplyMeta | null {
-  const synthetic = replySyntheticPayload(customMetadata(metadata)?.synthetic);
+  const synthetic = replySyntheticPayload(sessionMessageMetadata(metadata)?.synthetic);
   if (!synthetic) return null;
   const watchId = trimmedOrNull(synthetic.wake_event_id);
   const targetSessionId = trimmedOrNull(synthetic.child_session_id);
@@ -273,7 +297,7 @@ export interface SessionMonitorWakeMeta {
 
 /** The monitor wake of a system message; `null` for every other synthetic kind. */
 export function sessionMonitorWakeMeta(metadata: unknown): SessionMonitorWakeMeta | null {
-  const synthetic = customMetadata(metadata)?.synthetic;
+  const synthetic = sessionMessageMetadata(metadata)?.synthetic;
   if (!isRecord(synthetic) || synthetic.kind !== SYNTHETIC_KIND_MONITOR) return null;
   const monitorId = trimmedOrNull(stringField(synthetic, "wake_event_id"));
   if (!monitorId) return null;
@@ -409,6 +433,11 @@ export function sessionReplyOutcomes(
   return outcomes;
 }
 
+/** Providers can reuse a call id in later turns. A legacy part falls back to its own message. */
+export function sessionSendKey(turnId: string | undefined, toolCallId: string): string {
+  return JSON.stringify([turnId, toolCallId]);
+}
+
 /** Which message draws a call's "Sent to" card, and the message the call sent. */
 export interface SessionSentCardOwner {
   messageId: string;
@@ -419,7 +448,7 @@ export interface SessionSentCardOwner {
 const sentCardOwnersByMessages = new WeakMap<object, ReadonlyMap<string, SessionSentCardOwner>>();
 
 /**
- * Each call's "Sent to" card owner, by tool call id. A call whose events straddle a transcript
+ * Each call's "Sent to" card owner, by turn and tool call id. A call whose events straddle a transcript
  * split (a queued prompt recorded mid-call) leaves a part in both messages; the later one
  * carries the result, so it alone draws the card, reading the arguments from whichever message
  * holds them. Cached per message list identity.
@@ -438,19 +467,23 @@ export function sessionSentCardOwners(
       if (part.type === "tool-call") {
         const toolCallId = stringField(part, "toolCallId");
         const text = sessionPromptMessageText(part.args);
-        if (toolCallId && text !== "") texts.set(toolCallId, text);
+        if (toolCallId && text !== "")
+          texts.set(sessionSendKey(partTurnId(part, message.id), toolCallId), text);
         continue;
       }
       // The thread carries a data part as `{ type: "data", name }` without the `data-` prefix.
       const name = part.type === "data" ? `data-${stringField(part, "name") ?? ""}` : part.type;
       const sent = sessionSentMessagePart(name, part.data);
       if (sent && sent.toolCallId !== "") {
-        owners.set(sent.toolCallId, { messageId: message.id, text: "" });
+        owners.set(sessionSendKey(partTurnId(part, message.id), sent.toolCallId), {
+          messageId: message.id,
+          text: "",
+        });
       }
     }
   }
-  for (const [toolCallId, owner] of owners) {
-    owners.set(toolCallId, { ...owner, text: texts.get(toolCallId) ?? "" });
+  for (const [key, owner] of owners) {
+    owners.set(key, { ...owner, text: texts.get(key) ?? "" });
   }
   sentCardOwnersByMessages.set(messages, owners);
   return owners;

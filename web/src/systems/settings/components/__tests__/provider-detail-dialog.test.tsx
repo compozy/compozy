@@ -198,6 +198,7 @@ describe("ProviderDetailDialog enabled switch", () => {
       "data-disabled"
     );
     expect(screen.getByTestId("provider-detail-enabled-locked")).toBeInTheDocument();
+    expect(within(dialog()).getByRole("button", { name: "Why Codex stays enabled" })).toBeEnabled();
   });
 
   it("Should show the live status in the header while Configure keeps its baseline", () => {
@@ -255,8 +256,17 @@ describe("ProviderDetailDialog", () => {
     expect(
       screen.getByTestId("settings-providers-editor-credential-slot-0-target-env-input")
     ).toBeVisible();
+    const warning = /clears credential slots and unsaved keys from this draft/i;
+    expect(screen.getByText(warning)).toBeVisible();
+    expect(
+      screen.getByTestId("settings-providers-editor-auth-mode-native_cli")
+    ).toHaveAccessibleDescription(warning);
+    expect(
+      screen.getByTestId("settings-providers-editor-auth-mode-none")
+    ).toHaveAccessibleDescription(warning);
     // Leaving the mode takes the slots with it — the daemon rejects them elsewhere.
     await user.click(screen.getByTestId("settings-providers-editor-auth-mode-native_cli"));
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
     expect(
       screen.queryByTestId("settings-providers-editor-credential-slot-0")
     ).not.toBeInTheDocument();
@@ -335,6 +345,11 @@ describe("ProviderDetailDialog", () => {
 
     const runtimeProvider = screen.getByTestId("settings-providers-editor-runtime-provider");
     expect(within(runtimeProvider).queryByText("required")).not.toBeInTheDocument();
+    const input = within(runtimeProvider).getByRole("textbox");
+    expect(input).not.toBeRequired();
+    expect(
+      within(runtimeProvider).getByRole("button", { name: "About runtime provider" })
+    ).toBeEnabled();
 
     await user.selectOptions(
       screen.getByTestId("settings-providers-editor-harness-input"),
@@ -342,6 +357,8 @@ describe("ProviderDetailDialog", () => {
     );
 
     expect(within(runtimeProvider).getByText("required")).toBeVisible();
+    expect(input).toBeRequired();
+    expect(input).toHaveAccessibleDescription("Required for pi_acp.");
   });
 
   it("Should open the edit form from the Configure tab without losing inspect", async () => {
@@ -569,6 +586,8 @@ describe("ProviderDetailDialog", () => {
     expect(method).toBeVisible();
     expect(method).toHaveValue("oauth-personal");
     expect(screen.getByLabelText(/Sign-in method/)).toBe(method);
+    expect(method).toHaveAccessibleDescription("Leave empty to use the built-in default.");
+    expect(screen.getByRole("button", { name: "About sign-in method" })).toBeEnabled();
 
     // Native auth mounts no secret, key, ref, or rotation controls.
     expect(

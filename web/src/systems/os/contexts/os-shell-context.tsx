@@ -8,6 +8,7 @@ export interface OsShellHandle {
   projection: WindowManagerProjectionAtom;
   manager: WindowManagerController;
   coordinator: RoutingCoordinator;
+  recoverClient?: (rejectedToken: string) => void;
 }
 
 export const OsShellContext = createContext<OsShellHandle | null>(null);

@@ -77,7 +77,10 @@ func (h *BaseHandlers) openSessionPanel(c *gin.Context) {
 		respondSessionPanel(c, 0, nil, panelRequestError(err.Error()))
 		return
 	}
-	result, err := h.SessionPanels.Open(c.Request.Context(), scope, c.Param("panel"), request.PanelOpenRequest)
+	attachmentWorkspace, _ := clientAttachmentWorkspace(c, scope.Workspace)
+	result, err := h.SessionPanels.Open(
+		c.Request.Context(), scope, c.Param("panel"), request.PanelOpenRequest, attachmentWorkspace,
+	)
 	respondSessionPanel(c, http.StatusCreated, result, err)
 }
 

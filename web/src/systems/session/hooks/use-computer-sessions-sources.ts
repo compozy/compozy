@@ -40,6 +40,7 @@ import {
 import type { fetchSessionFacets } from "../adapters/session-catalog-api";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { computerReadFilters } from "../lib/session-list-filter";
 import {
   buildComputerPopulationFilters,
   matchRemoteWorkspaceIds,
@@ -116,7 +117,8 @@ function buildRemoteFacetsQuerySpec(input: {
   basePopulation: SessionListFilters;
   enabled: boolean;
 }) {
-  const { computer, remoteWorkspaces, focusedRepoKey, scope, basePopulation, enabled } = input;
+  const { computer, remoteWorkspaces, focusedRepoKey, scope, enabled } = input;
+  const basePopulation = computerReadFilters(input.basePopulation, false);
   const matched =
     scope?.kind === "project" ? matchRemoteWorkspaceIds(focusedRepoKey, remoteWorkspaces) : null;
   const remoteFilters: SessionListFilters =
@@ -333,6 +335,8 @@ export function useComputerSessionsSources(options: {
   lens: ProfileScopeParams;
   shelf: SessionListShelf;
   showAutomation: boolean;
+  /** The Filter's value facets: every computer's counts cover only matches. */
+  filterParams?: SessionListFilters;
   search?: string;
   worktreeId?: string;
   population?: Pick<SessionListFilters, "children" | "subagents">;
@@ -343,7 +347,8 @@ export function useComputerSessionsSources(options: {
 }): ComputerSessionsSourcesResult {
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
-  const { scope, lens, shelf, showAutomation, search, worktreeId, population } = options;
+  const { scope, lens, shelf, showAutomation, filterParams, search, worktreeId, population } =
+    options;
   const includeProfiles = options.includeProfiles === true || options.includeResidents === true;
   const localProfiles = useProfilePerProfileScope();
   const enabled = (options.enabled ?? true) && contextClient !== undefined;
@@ -358,7 +363,7 @@ export function useComputerSessionsSources(options: {
   );
 
   const basePopulation: SessionListFilters = {
-    ...buildComputerPopulationFilters({ shelf, showAutomation, search, worktreeId }),
+    ...buildComputerPopulationFilters({ shelf, showAutomation, filterParams, search, worktreeId }),
     ...population,
   };
 

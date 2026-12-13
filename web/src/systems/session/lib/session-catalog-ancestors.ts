@@ -35,12 +35,17 @@ const EMPTY_CATALOG_ROWS: SessionPayload[] = [];
 const pageRows = new WeakMap<CatalogRows, SessionPayload[]>();
 const pagesRows = new WeakMap<readonly CatalogRows[], SessionPayload[]>();
 
+/** An ancestor row read only to hold rows of the list: the row view draws it as context. */
+export function asListContext(session: SessionPayload): SessionPayload {
+  return session.listContext ? session : { ...session, listContext: true };
+}
+
 export function sessionCatalogPageRows(page: CatalogRows | undefined): SessionPayload[] {
   if (!page) return EMPTY_CATALOG_ROWS;
   if (!page.ancestors?.length) return page.sessions;
   const cached = pageRows.get(page);
   if (cached) return cached;
-  const rows = withCatalogAncestors(page.sessions, page.ancestors, row => row);
+  const rows = withCatalogAncestors(page.sessions, page.ancestors.map(asListContext), row => row);
   pageRows.set(page, rows);
   return rows;
 }
@@ -57,6 +62,11 @@ export function sessionCatalogPagesRows(
   if (pages.length === 1) return sessionCatalogPageRows(pages[0]);
   const cached = pagesRows.get(pages);
   if (cached) return cached;
+  // A row listed on any page is no context row, even where an earlier page read it as an ancestor.
+  const listed = new Map<string, SessionPayload>();
+  for (const page of pages) {
+    for (const row of page.sessions) listed.set(sessionRowKeyFor(row), row);
+  }
   const rows: SessionPayload[] = [];
   const seen = new Set<string>();
   for (const page of pages) {
@@ -64,7 +74,7 @@ export function sessionCatalogPagesRows(
       const key = sessionRowKeyFor(row);
       if (seen.has(key)) continue;
       seen.add(key);
-      rows.push(row);
+      rows.push(row.listContext ? (listed.get(key) ?? row) : row);
     }
   }
   pagesRows.set(pages, rows);

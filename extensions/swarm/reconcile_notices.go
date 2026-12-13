@@ -19,7 +19,7 @@ type stallCheck struct {
 	notice  *string
 }
 
-func reconcileNotices(ctx context.Context, c call, id string, now time.Time) error {
+func reconcileNotices(ctx context.Context, c call, id string, now time.Time, canNotify bool) error {
 	err := c.db.write(ctx, func(tx *sql.Tx) error {
 		after, err := readStallCheck(ctx, tx, id)
 		if err != nil {
@@ -30,7 +30,7 @@ func reconcileNotices(ctx context.Context, c call, id string, now time.Time) err
 		}
 		return queueUnreadReportNotice(ctx, tx, id)
 	})
-	if err != nil {
+	if err != nil || !canNotify {
 		return err
 	}
 	return sendWakeNotice(ctx, c, id, now)

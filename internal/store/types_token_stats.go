@@ -10,20 +10,28 @@ import (
 
 // TokenStats is the aggregated usage record for a session in the global database.
 type TokenStats struct {
-	ID               string
-	SessionID        string
-	AgentName        string
-	CacheReadTokens  *int64
-	CacheWriteTokens *int64
-	InputTokens      *int64
-	OutputTokens     *int64
-	TotalTokens      *int64
-	TotalCost        *float64
-	CostCurrency     *string
-	CostStatus       string
-	CostSource       string
-	TurnCount        int64
-	UpdatedAt        time.Time
+	ReceiptCoverageComplete bool
+	ID                      string
+	SessionID               string
+	AgentName               string
+	CacheReadTokens         *int64
+	CacheWriteTokens        *int64
+	InputTokens             *int64
+	OutputTokens            *int64
+	TotalTokens             *int64
+	TotalCost               *float64
+	CostCurrency            *string
+	CostStatus              string
+	CostSource              string
+	TurnCount               int64
+	UpdatedAt               time.Time
+}
+
+// TokenUsageReceipt contains the token evidence recorded for a canonical turn.
+type TokenUsageReceipt struct {
+	TurnID            string
+	TotalTokens       int64
+	HasTokenTelemetry bool
 }
 
 // TokenStatsUpdate adds one or more turns of usage into a session aggregate.
@@ -104,12 +112,22 @@ func validTokenStatsMoney(amount *float64, currency *string) bool {
 
 // TokenStatsQuery filters token aggregation lookups.
 type TokenStatsQuery struct {
-	SessionID string
-	AgentName string
-	Limit     int
+	// The Observer uses the profile and half-open window to select durable completed turns.
+	ProfileID   string
+	WorkspaceID string
+	From        time.Time
+	To          time.Time
+	SessionID   string
+	AgentName   string
+	Limit       int
 }
 
 // Validate ensures the query uses sane bounds.
 func (q TokenStatsQuery) Validate() error {
+	if !q.From.IsZero() || !q.To.IsZero() {
+		if q.ProfileID == "" || q.SessionID == "" || q.From.IsZero() || !q.From.Before(q.To) {
+			return errors.New("session, profile and an ordered time window are required for usage receipts")
+		}
+	}
 	return requirePositiveLimit(q.Limit, "token stats limit")
 }

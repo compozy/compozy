@@ -5,9 +5,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
+  HelpTip,
   cn,
 } from "@compozy/ui";
 import {
@@ -97,17 +95,15 @@ function ChangeTotals({ totals }: { totals: SessionChangesSummary["totals"] }) {
   );
   if (!partial) return counts;
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span />}>
-        {counts}
-        <span className="sr-only">
-          (lower bound: large or binary untracked files aren't fully counted)
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-64">
+    <span className="inline-flex shrink-0 items-center gap-0.5">
+      {counts}
+      <span className="sr-only">
+        (lower bound: large or binary untracked files aren't fully counted)
+      </span>
+      <HelpTip label="About partial totals">
         Large or binary untracked files aren't fully counted, so these totals are a lower bound.
-      </TooltipContent>
-    </Tooltip>
+      </HelpTip>
+    </span>
   );
 }
 
@@ -146,7 +142,7 @@ export function SessionChangesHeader(props: SessionChangesHeaderProps) {
   const pullRequest = summary?.pull_request;
   return (
     <div
-      className="flex h-9 shrink-0 items-center gap-1.5 border-b border-line-soft px-2"
+      className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-line-soft px-2 py-1"
       data-testid="changes-header"
     >
       <ScopeMenu
@@ -156,7 +152,7 @@ export function SessionChangesHeader(props: SessionChangesHeaderProps) {
       />
       {summary ? <ChangeTotals totals={summary.totals} /> : null}
       {scope === "branch" && props.baseRef ? (
-        <span className="flex min-w-0 items-center gap-0.5 text-xs text-muted-foreground">
+        <span className="flex min-w-0 flex-[1_1_9rem] items-center gap-0.5 text-xs text-muted-foreground">
           <span className="min-w-0 truncate font-mono text-fg-2" data-testid="changes-head">
             {summary ? changesHeadLabel(summary.head) : ""}
           </span>
@@ -176,7 +172,7 @@ export function SessionChangesHeader(props: SessionChangesHeaderProps) {
           href={pullRequest.url}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-xs text-fg-2 hover:bg-surface-2"
+          className="inline-flex shrink-0 items-center gap-1 rounded-pill px-1.5 font-mono text-xs text-fg-2 hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
           data-testid="changes-pull-request"
         >
           <GitPullRequest aria-hidden className="size-3" />#{pullRequest.number}
@@ -189,7 +185,10 @@ export function SessionChangesHeader(props: SessionChangesHeaderProps) {
           disabled={props.refreshing}
           onClick={props.onRefresh}
         >
-          <RefreshCw aria-hidden className={cn("size-3.5", props.refreshing && "animate-spin")} />
+          <RefreshCw
+            aria-hidden
+            className={cn("size-3.5", props.refreshing && "app-motion-safe:animate-spin")}
+          />
         </ChangesIconAction>
         <ChangesIconAction
           label={props.diffMode === "split" ? "Unified diff" : "Split diff"}

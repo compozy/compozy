@@ -47,3 +47,7 @@ QA impact 2026-09-28 (normie pass): the BUILTIN/INHERIT pills are gone from the 
 QA impact 2026-10-07 (memory removal): the roster is now `coordinator` and `auto_title` only — the Dream, Checkpoint summary, Memory extractor, and Memory controller rows are gone, and no role carries a timeout input (the auto-title deadline is a 60s constant). `PATCH /api/settings/roles` rejects the removed role keys with the strict-JSON unknown-field error. Stale verdict reset to untested; historical evidence preserved; no QA session ran. The next QA cycle owns the two-panel render, Live save/reload, and the strict rejection of a removed role key.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): The `Coordinator` role row was removed from Settings → Roles, leaving `Auto title` as the sole active background role; `PATCH /api/settings/roles` rejects retired role keys while saved `[roles.coordinator]` blocks in `config.toml` stay tolerated and ignored without file rewrite. Status stays `untested`.
+
+### Narrow role routing
+
+At 320px and desktop width, check a role with an explicit model route and a warning. Read the entire route while collapsed and reach the independent switch. Open the role, use the Model help button via keyboard and touch, then inspect the fallback error and reach Clear override and the model picker. Under reduced motion the disclosure changes state without rotation animation.

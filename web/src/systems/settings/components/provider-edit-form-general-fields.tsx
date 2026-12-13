@@ -22,60 +22,65 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
 
   return (
     <FormSection data-testid="settings-providers-editor-basics" title="Provider basics">
-      {isCreate ? (
+      <div className={isCreate ? "grid gap-4 @lg/provider:grid-cols-2" : "grid gap-4"}>
+        {isCreate ? (
+          <ModalSettingsFieldRow
+            control={
+              <Input
+                autoFocus
+                aria-required="true"
+                className="w-full font-mono"
+                data-testid="settings-providers-editor-name-input"
+                onChange={event => onChange(current => ({ ...current, name: event.target.value }))}
+                placeholder="e.g. claude"
+                value={draft.name}
+              />
+            }
+            data-testid="settings-providers-editor-name"
+            description="Use a lowercase identifier."
+            help="Agent definitions and CLI flags refer to this provider by name."
+            helpLabel="About provider name"
+            label={
+              <>
+                Name
+                <RequiredMark />
+              </>
+            }
+          />
+        ) : (
+          <ImmutableIdentity
+            data-testid="settings-providers-editor-identity"
+            hint="To use another name, create a new provider."
+            rows={[{ label: "Provider", mono: true, value: draft.name }]}
+          />
+        )}
+
         <ModalSettingsFieldRow
           control={
             <Input
-              autoFocus
-              className="w-56 font-mono"
-              data-testid="settings-providers-editor-name-input"
-              onChange={event => onChange(current => ({ ...current, name: event.target.value }))}
-              placeholder="e.g. claude"
-              value={draft.name}
+              className="w-full"
+              data-testid="settings-providers-editor-display-name-input"
+              onChange={event =>
+                onChange(current => ({ ...current, display_name: event.target.value }))
+              }
+              placeholder="OpenRouter"
+              value={draft.display_name}
             />
           }
-          data-testid="settings-providers-editor-name"
-          help="Lower-case identifier used in agent frontmatter and CLI flags."
+          data-testid="settings-providers-editor-display-name"
           label={
             <>
-              Name
-              <RequiredMark />
+              Display name
+              <Eyebrow className="ms-1.5 text-subtle">optional</Eyebrow>
             </>
           }
         />
-      ) : (
-        <ImmutableIdentity
-          data-testid="settings-providers-editor-identity"
-          hint="Provider identity is immutable — create a new provider to rename it."
-          rows={[{ label: "Provider", mono: true, value: draft.name }]}
-        />
-      )}
-
+      </div>
       <ModalSettingsFieldRow
         control={
           <Input
-            className="w-56"
-            data-testid="settings-providers-editor-display-name-input"
-            onChange={event =>
-              onChange(current => ({ ...current, display_name: event.target.value }))
-            }
-            placeholder="OpenRouter"
-            value={draft.display_name}
-          />
-        }
-        data-testid="settings-providers-editor-display-name"
-        label={
-          <>
-            Display name
-            <Eyebrow className="ml-1.5 text-subtle">optional</Eyebrow>
-          </>
-        }
-      />
-
-      <ModalSettingsFieldRow
-        control={
-          <Input
-            className="w-72 font-mono"
+            className="w-full font-mono"
+            aria-required={isCreate}
             data-testid="settings-providers-editor-command-input"
             onChange={event =>
               onChange(current => ({
@@ -89,10 +94,10 @@ export function ProviderGeneralFields({ mode, draft, onChange }: ProviderGeneral
           />
         }
         data-testid="settings-providers-editor-command"
-        help={
+        description={
           isCreate
-            ? "The program CompozyOS starts to run this agent."
-            : "The program CompozyOS starts to run this agent. Leave empty to use the default."
+            ? "CompozyOS runs this command to start the provider."
+            : "CompozyOS runs this command at launch. Leave empty to use the default."
         }
         label={
           <>

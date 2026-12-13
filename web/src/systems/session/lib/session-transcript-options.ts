@@ -102,7 +102,7 @@ export function sessionTranscriptSearchOptions(
   });
 }
 
-/** The operator-message outline over full retained history — one row per sent message. */
+/** The full retained outline includes one row per sent message across all senders. */
 export function sessionTranscriptOutlineOptions(
   workspace: string,
   id: string,

@@ -129,3 +129,37 @@ Automated evidence: `TestInstanceActivity`, `TestAgentInstanceActivityReach`, an
 `agent-team-page.test.tsx`; interactive desktop CPU verification remains a separate release walk.
 
 qa-impact: 2026-11-13 #1653 unsaved agent edits on window commands. Instructions, Heartbeat, Memory, Permissions and the Tools panel keep unsaved edits that a command from outside the client or a project switch takes away, and an operator close asks first. Walk: Preconditions: an isolated lab from `eng-qa-bootstrap` running this build, two projects. With unsaved edits on an agent page, run `compozy window navigate --id <agents window> --pathname /agents`: the window shows the catalog with no question; open the same page again and the edits are there, unsaved. Repeat with `compozy window close --id <agents window>` and reopen the page. Switch to All projects (or the other project) and back: the edits are there, unsaved. Change the file through the CLI first, then Save the kept edits: the conflict choice shows (Keep mine / Use theirs), nothing is overwritten. With edits on Instructions, open `/agents/<name>/settings?section=instructions` in the same window: no question. Navigate the window to Memory: the question shows. Back from the page to the agent home, Keep editing: the address bar stays on the page and the next Back asks again.
+
+## Responsive inventory checks
+
+At a 512px Agents window width, press `/`, search for a teammate and switch between Rows and
+Cards. Keep the query and status filter in place. Tab through the search, filters, view buttons and
+row actions. Rows and Cards must keep their accessible names when only the icons fit. With several
+projects and a paused agent, confirm that the pause reason stays readable and that Add to a project
+or New session can be reached without opening the agent. At 512px, short usage cues and actions
+should sit beside the agent. Check a long usage cue and several projects at 320px. The controls
+can move below the agent, with all the usage text still readable. Check a populated activity chart
+at both widths and widen the window to confirm the charts line up without leaving an empty chart
+column for on-demand agents.
+
+In a 320px Agents split, use All profiles with a long acting profile name and a team with working,
+paused and waiting agents. Apply project and model filters. Check that the full profile name, status
+counts, applied filters and both view controls fit without horizontal scrolling. Use `/` to focus
+Search, then Tab to change a status or view and remove a filter. Confirm the other filter and
+query remain. Shorten the split to 320px high, tab to the last filter and back to search, and
+check that the results remain usable. Widen the window and clear filters. The toolbar should return
+to its usual single-line height when space permits. Confirm that focusing Search keeps that height
+and that another app's single-line toolbar is unchanged.
+
+Create two definitions with the same agent name in projects whose long names differ only at the
+end. In a narrow split, compare Cards and Rows on touch. Read each full project name without hover
+and open the intended definition. In right-to-left mode, check the alignment of the name, usage
+summary and actions.
+
+### Split profile and editors
+
+At 360px and again at 1024px, open a profile with long project names and recent work. Check that
+edit affordances are visible on touch. Open a finding and a recent session by keyboard, then return
+to the profile. Check the setup summaries and model retry state. Inspect Instructions, Heartbeat
+and Memory. Their secondary panels should stack at 360px and sit alongside the editor at 1024px.
+Check that every save or discard action is reachable with reduced motion enabled.

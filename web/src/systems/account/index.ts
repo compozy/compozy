@@ -132,7 +132,6 @@ export {
   accountDeleteProInfoFromView,
   COMPOZY_PRIVACY_URL,
   COMPOZY_REFUNDS_URL,
-  COMPOZY_STATUS_URL,
   COMPOZY_SUPPORT_MAILTO,
   COMPOZY_TERMS_URL,
   COMPOZY_WHY_SIGN_IN_URL,
@@ -163,6 +162,7 @@ export {
   accountStatusOptions,
   accountTokensOptions,
 } from "./lib/query-options";
+export { continueAfterSignIn } from "./lib/sign-in-continuation";
 export {
   formatRateLimitedMessage,
   isAccountGateBlocked,

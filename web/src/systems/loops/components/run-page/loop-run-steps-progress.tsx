@@ -129,10 +129,7 @@ export function LoopRunStepsProgress({
                 {showAll ? "Show fewer steps" : `${fold.hiddenCount} more steps`}
                 <ChevronDown
                   aria-hidden="true"
-                  className={cn(
-                    "transition-transform motion-reduce:transition-none",
-                    showAll && "rotate-180"
-                  )}
+                  className={cn("app-motion-safe:transition-transform", showAll && "rotate-180")}
                 />
               </Button>
               <span className="text-form-hint text-subtle" data-testid="loop-run-step-fold-summary">

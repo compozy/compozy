@@ -196,7 +196,7 @@ func (r *Registry) persistInstalledInfo(
 			ctx, query, info.Name, info.Version, sourceText, info.ManifestPath,
 			string(normalizeExtensionFormat(info.Format)), string(encoded.diagnostics),
 			store.FormatTimestamp(info.InstalledAt), string(encoded.capabilities), string(encoded.permissions),
-			info.Checksum, info.lifecycleToken,
+			info.Checksum, info.lifecycleToken, info.lifecycleToken,
 			nullableStringValue(info.RegistrySlug), nullableStringValue(info.RegistryName),
 			nullableStringValue(info.RemoteVersion), string(encoded.provenance),
 		)
@@ -247,7 +247,7 @@ func installedInfoPersistQuery(replaceExisting bool) string {
 		INSERT INTO extensions (
 ` + registryInsertColumns + `
 		)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 	if replaceExisting {
 		query += `
@@ -262,6 +262,7 @@ func installedInfoPersistQuery(replaceExisting bool) string {
 			permissions_json = excluded.permissions_json,
 			checksum = excluded.checksum,
 			lifecycle_token = excluded.lifecycle_token,
+			installation_token = excluded.installation_token,
 			registry_slug = excluded.registry_slug,
 			registry_name = excluded.registry_name,
 			remote_version = excluded.remote_version,

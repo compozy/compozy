@@ -1,11 +1,21 @@
 package httpapi
 
-import core "github.com/compozy/compozy/internal/api/core"
+import (
+	core "github.com/compozy/compozy/internal/api/core"
+	"github.com/compozy/compozy/internal/voice/localmodel"
+)
 
 // WithModelCatalogService injects the daemon-owned provider model catalog service.
 func WithModelCatalogService(service core.ModelCatalogService) Option {
 	return func(server *Server) {
 		server.modelCatalog = service
+	}
+}
+
+// WithVoiceModelStore injects the daemon-owned on-device dictation model store shared by every transport.
+func WithVoiceModelStore(store *localmodel.Store) Option {
+	return func(server *Server) {
+		server.voiceModels = store
 	}
 }
 

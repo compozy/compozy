@@ -18,7 +18,7 @@ export function AutomationRuleCardSkeleton({
   return (
     <div
       aria-hidden="true"
-      className={cn("overflow-hidden rounded-lg bg-card shadow-card", className)}
+      className={cn("@container/rule overflow-hidden rounded-lg bg-card shadow-card", className)}
       {...props}
     >
       <RuleRow label="Starts">
@@ -29,7 +29,7 @@ export function AutomationRuleCardSkeleton({
           </b>
         </span>
         <span className="mt-1.5 text-eyebrow leading-normal">
-          <SkeletonText className="w-64" />
+          <SkeletonText className="w-64 max-w-full" />
         </span>
         {kind === "job" ? (
           <ol className="mt-2.5 flex flex-col">

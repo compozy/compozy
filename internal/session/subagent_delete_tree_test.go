@@ -143,7 +143,7 @@ func registerSubagentDeleteTree(t *testing.T, h *profileMoveHarness, members ...
 			RequestFingerprint: target.ID, Title: target.Name,
 			Depth: target.Lineage.SpawnDepth, WakePolicy: store.SubagentWakePolicySettledOnly,
 		}
-		if _, _, err := h.db.ReserveSubagent(ctx, row); err != nil {
+		if _, _, err := h.db.ReserveSubagent(ctx, &row); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := h.db.LinkChild(ctx, row.ID, target.ID, target.UpdatedAt); err != nil {

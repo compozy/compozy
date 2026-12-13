@@ -18,8 +18,8 @@ export function OsPaletteViewNote({ children, placement = "note" }: OsPaletteVie
       data-slot="os-palette-view-note"
       className={cn(
         placement === "empty"
-          ? "px-3 py-6 text-center text-small-body text-muted-foreground"
-          : "px-3 py-1 text-eyebrow text-subtle"
+          ? "px-4 py-8 text-center text-pretty wrap-anywhere text-small-body text-muted-foreground"
+          : "px-3 py-1 wrap-anywhere text-eyebrow text-subtle"
       )}
     >
       {children}

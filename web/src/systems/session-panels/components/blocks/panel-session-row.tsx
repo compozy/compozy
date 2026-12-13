@@ -1,11 +1,15 @@
 import { cn, Pill, Skeleton, StateGlyph, Time } from "@compozy/ui";
-import { GitBranch, Lock } from "@compozy/ui/icons";
+import { Cpu, GitBranch, Lock } from "@compozy/ui/icons";
 
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
 // would close a cycle.
 import { SessionBadgeMark } from "@/systems/session/components/session-badge-mark";
 
-import { panelSessionFacts, type PanelBoundSession } from "../../lib/panel-bound-session";
+import {
+  panelSessionFacts,
+  type PanelBoundSession,
+  type PanelSessionFacts,
+} from "../../lib/panel-bound-session";
 import type { PanelRow } from "../../types";
 import { PanelClockTime } from "./panel-clock-time";
 
@@ -66,6 +70,63 @@ export function DeletedSessionRow({ row }: { row: PanelRow }) {
   );
 }
 
+/** The badge word and glyph come from the same workspace-bound session. */
+export function MemberSessionState({ facts, rowId }: { facts: PanelSessionFacts; rowId?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex min-w-0 items-center gap-1.5 text-meta font-medium text-muted-foreground",
+        {
+          "text-destructive": facts.failed,
+          "text-attn": facts.needsYou,
+          "text-brand-strong": facts.badge === "running",
+          "text-success": facts.badge === "done",
+        }
+      )}
+    >
+      <SessionBadgeMark badge={facts.badge} waitingOn={facts.waitingOn} />
+      <span
+        className="min-w-0 [overflow-wrap:anywhere]"
+        data-testid={rowId ? `panel-list-row-${rowId}-state` : undefined}
+      >
+        {facts.word}
+      </span>
+    </span>
+  );
+}
+
+function SessionRowActivity({ facts }: { facts: PanelSessionFacts }) {
+  return facts.needsYou ? (
+    <Time className="ms-auto text-micro text-muted-foreground" iso={facts.lastActivity} />
+  ) : (
+    <PanelClockTime className="ms-auto text-micro text-subtle" iso={facts.lastActivity} />
+  );
+}
+
+function SessionRowMetadata({ facts, tags }: { facts: PanelSessionFacts; tags: PanelRow["tags"] }) {
+  if (!facts.runtime && !facts.branch && !tags?.length) return null;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted-foreground">
+      {facts.runtime ? (
+        <span className="inline-flex min-w-0 items-center gap-1" title={facts.runtime}>
+          <Cpu aria-hidden="true" className="size-3 shrink-0" />
+          <span className="truncate">{facts.runtime}</span>
+        </span>
+      ) : null}
+      {facts.branch ? (
+        <span
+          className="inline-flex min-w-0 items-center gap-1 font-mono text-mono-id"
+          title={facts.branch}
+        >
+          <GitBranch aria-hidden="true" className="size-3 shrink-0" />
+          <span className="truncate">{facts.branch}</span>
+        </span>
+      ) : null}
+      <PanelRowTags tags={tags} />
+    </span>
+  );
+}
+
 /**
  * The text of a session-bound row (US-031): the program's title and subtitle with the live
  * state glyph and word, runtime, working copy and last activity that the host fills. The
@@ -74,67 +135,50 @@ export function DeletedSessionRow({ row }: { row: PanelRow }) {
 export function PanelSessionRowText({
   row,
   bound,
+  compact = false,
 }: {
   row: PanelRow;
+  compact?: boolean;
   bound: Extract<PanelBoundSession, { kind: "live" | "loading" }>;
 }) {
   const facts = bound.kind === "live" ? panelSessionFacts(bound.session) : null;
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-      <span className="flex min-w-0 flex-nowrap items-center gap-1.5">
+    <span className="flex min-w-0 flex-1 flex-col gap-1">
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
         <span
-          className="min-w-0 truncate text-small-body font-medium text-fg-strong"
+          className="min-w-0 max-w-full truncate text-item-title font-semibold text-fg-strong"
           title={row.title}
         >
           {row.title}
         </span>
         {facts ? (
-          <>
-            <SessionBadgeMark badge={facts.badge} waitingOn={facts.waitingOn} />
-            <span
-              className={cn(
-                "shrink-0 text-micro whitespace-nowrap",
-                facts.failed ? "text-destructive" : "text-muted-foreground"
-              )}
-              data-testid={`panel-list-row-${row.id}-state`}
-            >
-              {facts.word}
-            </span>
-          </>
+          <MemberSessionState facts={facts} rowId={row.id} />
         ) : (
           <Skeleton className="h-2.5 w-14" />
         )}
         {row.secondary_state ? (
           <span
-            className="min-w-0 truncate text-micro text-subtle"
+            className="inline-flex min-w-0 items-center gap-2 text-meta text-muted-foreground [overflow-wrap:anywhere]"
             data-testid={`panel-list-row-${row.id}-secondary`}
           >
-            · {row.secondary_state}
+            <span aria-hidden="true" className="h-3 w-px shrink-0 bg-line-strong" />
+            {row.secondary_state}
           </span>
         ) : null}
+        {facts ? <SessionRowActivity facts={facts} /> : null}
       </span>
       {row.subtitle ? (
-        <span className="truncate text-meta text-muted-foreground" title={row.subtitle}>
+        <span
+          className={cn(
+            "text-small-body text-fg [overflow-wrap:anywhere]",
+            compact ? "truncate text-muted-foreground" : "line-clamp-2 leading-relaxed"
+          )}
+          title={row.subtitle}
+        >
           {row.subtitle}
         </span>
       ) : null}
-      {facts ? (
-        <span className="flex min-w-0 flex-nowrap items-center gap-x-2 overflow-hidden text-micro text-subtle">
-          {facts.runtime ? <span className="shrink-0 truncate">{facts.runtime}</span> : null}
-          {facts.branch ? (
-            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-mono-id">
-              <GitBranch aria-hidden="true" className="size-3 shrink-0" />
-              <span className="truncate">{facts.branch}</span>
-            </span>
-          ) : null}
-          {facts.needsYou ? (
-            <Time className="shrink-0" iso={facts.lastActivity} />
-          ) : (
-            <PanelClockTime className="shrink-0" iso={facts.lastActivity} />
-          )}
-          <PanelRowTags tags={row.tags} />
-        </span>
-      ) : null}
+      {!compact && facts ? <SessionRowMetadata facts={facts} tags={row.tags} /> : null}
     </span>
   );
 }

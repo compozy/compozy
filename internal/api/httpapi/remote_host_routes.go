@@ -55,9 +55,9 @@ func NewRemoteOperatorHandler(browser bool, opts ...Option) http.Handler {
 
 func newRemoteOperatorRouter(handlers *Handlers, browser bool) *gin.Engine {
 	return buildRemoteRoutes(browser, func(routes *RemoteRoutes) {
-		routes.router.Use(requestBodyLimitMiddlewareWithUploadLimit(
+		routes.router.Use(requestBodyLimitMiddlewareWithUploadLimits(
 			maxAPIRequestBodyBytes,
-			core.SessionAttachmentRequestBodyLimit(handlers.Config.Session.Attachments.MaxFileBytes),
+			uploadRouteBodyLimits(handlers.Config.Session),
 		))
 		api := routes.router.Group("/api", handlers.WorkspaceReferenceGuard)
 		operator := operatorRouteGroups{router: api, remote: true}

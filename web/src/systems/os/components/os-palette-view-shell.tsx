@@ -107,15 +107,12 @@ export function OsPaletteViewShell({
     setSelected(value);
     content.onSelectionChange?.(value);
   };
+  const listClass = cn(paletteViewListClass, content.aside && "@max-lg/palette:max-h-[28dvh]");
   const list =
     content.rows.length > PALETTE_VIEW_VIRTUAL_THRESHOLD ? (
-      <OsPaletteVirtualRows
-        className={paletteViewListClass}
-        note={content.note}
-        rows={content.rows}
-      />
+      <OsPaletteVirtualRows className={listClass} note={content.note} rows={content.rows} />
     ) : (
-      <CommandList className={paletteViewListClass}>
+      <CommandList className={listClass}>
         {content.rows.length === 0
           ? content.empty
           : content.rows.map(row => (
@@ -146,7 +143,7 @@ export function OsPaletteViewShell({
         shouldFilter={false}
         value={selected}
         onValueChange={onSelectionChange}
-        className={paletteInputRailClass}
+        className={cn("@container/palette h-auto min-w-0", paletteInputRailClass)}
       >
         <div className={paletteHeadClass}>
           <OsPaletteBreadcrumb breadcrumb={breadcrumb} />
@@ -162,12 +159,27 @@ export function OsPaletteViewShell({
         </div>
         {content.header}
         {content.body === undefined ? (
-          <div className={cn("flex min-h-0", content.aside && "divide-x divide-line")}>
-            <div className="min-w-0 flex-1">{list}</div>
-            {content.aside}
+          <div
+            className={cn(
+              "flex min-h-0",
+              content.aside &&
+                "flex-col divide-y divide-line @lg/palette:flex-row @lg/palette:divide-x @lg/palette:divide-y-0"
+            )}
+          >
+            <div className={cn("min-w-0 flex-auto", content.aside && "@lg/palette:flex-1")}>
+              {list}
+            </div>
+            {content.aside ? (
+              <div className="min-w-0 max-h-[32dvh] overflow-y-auto overscroll-contain @lg/palette:max-h-[46dvh] @lg/palette:w-64 @lg/palette:shrink-0">
+                {content.aside}
+              </div>
+            ) : null}
           </div>
         ) : (
-          <div className={cn(paletteViewListClass, "overflow-auto")} data-palette-view-body>
+          <div
+            className={cn(paletteViewListClass, "overflow-auto wrap-anywhere")}
+            data-palette-view-body
+          >
             {content.body}
           </div>
         )}

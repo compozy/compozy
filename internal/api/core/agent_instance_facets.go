@@ -2,12 +2,15 @@ package core
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/compozy/compozy/internal/agentinstance"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,18 +27,10 @@ func (h *BaseHandlers) instanceFacets(
 	if h.AgentInstances == nil {
 		return instanceFacetData{}, nil
 	}
-	profiles := []string{query.ReadScope.ProfileID}
-	if query.ReadScope.AllProfiles {
-		owners, err := h.profileOwnerIdentities(c.Request.Context())
-		if err != nil {
-			return instanceFacetData{}, err
-		}
-		profiles = nil
-		for id := range owners {
-			profiles = append(profiles, id)
-		}
+	profiles, err := h.sessionFacetProfiles(c.Request.Context(), query.ReadScope)
+	if err != nil {
+		return instanceFacetData{}, err
 	}
-	slices.Sort(profiles)
 	actor, ok := h.instanceActor(c)
 	if !ok {
 		return instanceFacetData{}, agentinstance.ErrForbidden
@@ -49,14 +44,14 @@ func (h *BaseHandlers) instanceFacets(
 				return instanceFacetData{}, err
 			}
 			for _, row := range rows {
-				if !instanceMatchesSessionQuery(&row, query) {
+				if !instanceMatchesSessionWorkspace(&row, &query) {
 					continue
 				}
 				// Main IDs narrow the authorized session population. Instance attention requires list authority.
 				if query.ExcludeInstanceMain && row.MainSessionID != "" {
 					result.mainIDs = append(result.mainIDs, row.MainSessionID)
 				}
-				if !includeAttention {
+				if !includeAttention || !query.MatchesAgentFacet(row.AgentName) {
 					continue
 				}
 				if err := h.AgentInstances.Authority.Authorize(c.Request.Context(), actor, row, "list"); err != nil {
@@ -81,6 +76,17 @@ func (h *BaseHandlers) instanceFacets(
 		}
 	}
 	return result, nil
+}
+
+func (h *BaseHandlers) sessionFacetProfiles(ctx context.Context, scope store.ReadScope) ([]string, error) {
+	if !scope.AllProfiles {
+		return []string{scope.ProfileID}, nil
+	}
+	owners, err := h.profileOwnerIdentities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(owners)), nil
 }
 
 func addInstanceFacets(response *contract.SessionCatalogFacetsResponse, rows []contract.AgentInstancePayload) {
@@ -123,7 +129,7 @@ func addInstanceFacets(response *contract.SessionCatalogFacetsResponse, rows []c
 	)
 }
 
-func instanceMatchesSessionQuery(row *agentinstance.Instance, query session.ListQuery) bool {
+func instanceMatchesSessionWorkspace(row *agentinstance.Instance, query *session.ListQuery) bool {
 	workspace := query.WorkspaceID
 	if workspace == userScopeWorkspaceRef {
 		workspace = ""
@@ -131,13 +137,9 @@ func instanceMatchesSessionQuery(row *agentinstance.Instance, query session.List
 	if !query.AllWorkspaces && row.WorkspaceID != workspace {
 		return false
 	}
-	instanceWorkspace := row.WorkspaceID
 	// Apply the catalog's User selector to main exclusions while preserving unflagged instance facets.
-	if query.ExcludeInstanceMain && instanceWorkspace == "" {
-		instanceWorkspace = userScopeWorkspaceRef
+	if query.ExcludeInstanceMain || (query.Facets != nil && query.Facets.WorkspaceMatch == store.SessionFacetIsNot) {
+		return query.MatchesWorkspaceFacet(row.WorkspaceID)
 	}
-	if len(query.WorkspaceIDs) > 0 && !slices.Contains(query.WorkspaceIDs, instanceWorkspace) {
-		return false
-	}
-	return query.AgentName == "" || row.AgentName == query.AgentName
+	return len(query.WorkspaceIDs) == 0 || slices.Contains(query.WorkspaceIDs, row.WorkspaceID)
 }

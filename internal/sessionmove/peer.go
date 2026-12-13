@@ -124,7 +124,10 @@ func (p *Peer) Dispatch(
 	}
 	local := p.Identity()
 	if local.AccountID == "" || local.ComputerID == "" {
-		return nil, refusal("move_requires_linked_computer", "Link this computer to move sessions here.")
+		return nil, refusal(
+			"move_requires_linked_computer",
+			"This computer must be linked to your account to move sessions.",
+		)
 	}
 	if !grant.Local && grant.AccountID != local.AccountID {
 		return nil, refusal("move_scope_missing", "The controller belongs to another account.")

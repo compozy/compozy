@@ -31,7 +31,11 @@ import {
 import { foldSettledTurns } from "./session-timeline-fold";
 import type { SessionWorkGroupAnchor } from "./session-timeline-group-identity";
 import { markerClusterKey } from "./session-timeline-markers";
-import { attachApprovals, partitionAllowedPermissions } from "./session-timeline-permissions";
+import {
+  attachApprovals,
+  isGroupReceipt,
+  partitionAllowedPermissions,
+} from "./session-timeline-permissions";
 import {
   attachComponents,
   componentRow,
@@ -221,7 +225,7 @@ function deriveBaseRows(
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   const usedWorkGroupIds = new Set<string>();
-  const liveTailStartId = findLiveTailClusterStart(parts, options.activeTurnId);
+  const activeTail = activeTurnTail(parts, options.activeTurnId);
   let workCluster: SessionWorkEntry[] = [];
   let markerCluster: SessionTimelineDataPart[] = [];
   let markerKey: string | null = null;
@@ -231,7 +235,8 @@ function deriveBaseRows(
 
   const flushWorkCluster = () => {
     if (workCluster.length === 0) return;
-    rows.push(...workRowsFromCluster(workCluster, options, liveTailStartId, usedWorkGroupIds));
+    const atActiveTail = workCluster.at(-1) === activeTail;
+    rows.push(...workRowsFromCluster(workCluster, options, atActiveTail, usedWorkGroupIds));
     workCluster = [];
   };
 
@@ -249,7 +254,7 @@ function deriveBaseRows(
     if (part.kind === "data" && isProgressTick(part)) continue;
     const joinsProse = !separated;
     separated = false;
-    if (part.kind === "tool" || part.kind === "reasoning") {
+    if (part.kind === "tool" || part.kind === "reasoning" || isGroupReceipt(part)) {
       flushMarkerCluster();
       const previous = workCluster.at(-1);
       if (previous && previous.turnId !== part.turnId) {
@@ -381,7 +386,7 @@ function rowFromPart(
   }
 }
 
-function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDataRow {
+export function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDataRow {
   const first = parts[0]!;
   return {
     kind: "data",
@@ -394,42 +399,18 @@ function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDataRow {
   };
 }
 
-/**
- * Find the same-turn work run that can still receive activity, ignoring internal
- * progress ticks and the working indicator. Earlier settled segments may fold.
- */
-function findLiveTailClusterStart(
+/** The last visible part identifies the active cluster even when a receipt ends it. */
+function activeTurnTail(
   parts: readonly SessionTimelinePart[],
   activeTurnId: string | undefined
-): string | null {
-  let index = parts.length - 1;
-  while (index >= 0) {
+): SessionTimelinePart | undefined {
+  if (!activeTurnId) return undefined;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index]!;
-    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part))) {
-      index -= 1;
-      continue;
-    }
-    break;
+    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part))) continue;
+    return part.turnId === activeTurnId ? part : undefined;
   }
-  const last = index >= 0 ? parts[index] : undefined;
-  if (!last || (last.kind !== "tool" && last.kind !== "reasoning")) return null;
-  const cluster: SessionWorkEntry[] = [last];
-  for (let scan = index - 1; scan >= 0; scan -= 1) {
-    const previous = parts[scan]!;
-    if (previous.kind === "data" && isProgressTick(previous)) continue;
-    if (
-      (previous.kind !== "tool" && previous.kind !== "reasoning") ||
-      previous.turnId !== last.turnId
-    )
-      break;
-    cluster.unshift(previous);
-  }
-  const hasRunning = cluster.some(part =>
-    part.kind === "tool" ? part.status === "running" : isStreamingState(part.state)
-  );
-  const activeTurn =
-    activeTurnId !== undefined && activeTurnId !== "" && last.turnId === activeTurnId;
-  return hasRunning || activeTurn ? (cluster[0]?.id ?? null) : null;
+  return undefined;
 }
 
 /**

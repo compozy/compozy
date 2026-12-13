@@ -32,7 +32,9 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		origin := inlineGoalOriginForTest("goal-source")
 		registerGoalSessionIdentityForTest(t, db, new(goalSessionInfoForTest(origin.SessionID, workspaceID, now)),
 			store.SessionCreationIdentity{
-				CreationProfileRef: origin.CreationProfileRef, PolicySpecDigest: origin.PolicySpecDigest, CreationDigest: origin.CreationDigest,
+				CreationProfileRef: origin.CreationProfileRef,
+				PolicySpecDigest:   origin.PolicySpecDigest,
+				CreationDigest:     origin.CreationDigest,
 			})
 		if err := db.RegisterSession(ctx, new(goalSessionInfoForTest("goal-successor", workspaceID, now))); err != nil {
 			t.Fatal(err)
@@ -41,7 +43,8 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		if _, err := db.CreateInlineLoopRunForStart(ctx, first); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.DB().ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, ?)`, origin.SessionID, "goal-successor"); err != nil {
+		if _, err := db.DB().
+			ExecContext(ctx, `INSERT INTO session_replacements VALUES (?, ?)`, origin.SessionID, "goal-successor"); err != nil {
 			t.Fatal(err)
 		}
 		next := inlineGoalRunForTest(t, "goal-next", workspaceID, origin, now.Add(time.Second))
@@ -51,7 +54,10 @@ func TestGlobalDBInlineGoalStartAndReplaceIntegration(t *testing.T) {
 		}
 		assertReplaced := func(err error) {
 			t.Helper()
-			if replaced, ok := errors.AsType[*store.SessionReplacedError](err); !ok || replaced.SuccessorID != "goal-successor" {
+			if replaced, ok := errors.AsType[*store.SessionReplacedError](
+				err,
+			); !ok ||
+				replaced.SuccessorID != "goal-successor" {
 				t.Fatalf("Goal error = %v, want current successor", err)
 			}
 		}

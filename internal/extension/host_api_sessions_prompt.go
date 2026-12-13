@@ -107,22 +107,22 @@ var (
 func (h *HostAPIHandler) hostAPIPromptOrigin(
 	ctx context.Context, target *session.Info, params hostAPISessionPromptParams,
 ) (*acp.PromptOriginMeta, error) {
+	if err := requireHostAPIPromptProfile(ctx, target); err != nil {
+		return nil, err
+	}
 	if params.InvocationID == "" {
-		return nil, nil
+		// The host binds the manifest name separately from its profile/workspace grant ID.
+		return acp.ExtensionPromptOrigin(hostAPIExtensionNameFromContext(ctx)), nil
 	}
 	invocation, ok := h.activeToolInvocation(ctx, params.InvocationID)
 	if !ok {
 		return nil, errHostAPIInvocationNotFound
 	}
-	if err := requireHostAPIPromptProfile(ctx, target); err != nil {
-		return nil, err
-	}
 	if invocation.sessionID == "" {
+		if params.ExtensionNotice {
+			return acp.ExtensionPromptOrigin(invocation.instance.Name), nil
+		}
 		return &acp.PromptOriginMeta{Kind: acp.PromptOriginKindOperator}, nil
-	}
-	manager, ok := h.sessions.(HostAPIPromptOriginManager)
-	if !ok {
-		return nil, errors.New("extension: session manager does not support prompt origins")
 	}
 	sender, err := h.sessions.Status(ctx, invocation.sessionID)
 	if err != nil {
@@ -131,17 +131,39 @@ func (h *HostAPIHandler) hostAPIPromptOrigin(
 	if err := requireHostAPIPromptProfile(ctx, sender); err != nil {
 		return nil, err
 	}
+	manager, ok := h.sessions.(HostAPIPromptOriginManager)
+	if !ok {
+		return nil, errors.New("extension: session manager does not support prompt origins")
+	}
 	found, origin, err := manager.PromptAdmissionReplayOrigin(ctx, target.WorkspaceID, target.ID,
 		strings.TrimSpace(params.MessageID), strings.TrimSpace(params.IdempotencyKey))
 	if err != nil {
 		return nil, err
 	}
-	if found && origin != nil && origin.SessionID == sender.ID {
+	if found && hostAPIPromptReplayMatches(origin, sender.ID, invocation.instance.Name, params.ExtensionNotice) {
 		return origin, nil
 	}
-	return manager.SessionMessageOrigin(ctx, session.MessageOriginRequest{
+	// A tool-triggered notice still goes through the invoking session's delivery policy.
+	origin, err = manager.SessionMessageOrigin(ctx, session.MessageOriginRequest{
 		SenderSessionID: sender.ID, AgentName: sender.AgentName, TargetSessionID: target.ID,
 	})
+	if err != nil || !params.ExtensionNotice {
+		return origin, err
+	}
+	if !origin.IsSessionMessage() || origin.SessionID != sender.ID {
+		return nil, errors.New("extension: missing invocation sender origin")
+	}
+	notice := acp.ExtensionPromptOrigin(invocation.instance.Name)
+	notice.InvocationSessionID, notice.Hop = sender.ID, origin.Hop
+	return notice, nil
+}
+
+func hostAPIPromptReplayMatches(origin *acp.PromptOriginMeta, senderID, extensionName string, notice bool) bool {
+	if notice {
+		return origin.IsExtension() && origin.InvocationSessionID == senderID &&
+			origin.Provenance == acp.ExtensionPromptOrigin(extensionName).Provenance
+	}
+	return origin.IsSessionMessage() && origin.SessionID == senderID
 }
 
 func hostAPIPromptRPCError(err error) error {

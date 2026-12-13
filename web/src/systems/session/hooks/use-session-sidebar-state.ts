@@ -42,6 +42,10 @@ import {
   withScopeState,
 } from "../lib/session-sidebar-window-events";
 import type { SessionThreadSegment } from "../lib/session-thread-branch";
+import {
+  normalizedSessionListFilters,
+  type SessionListFilterState,
+} from "../lib/session-list-filter";
 import { normalizeSessionBoardDrawerWidth } from "../lib/session-board-drawer-width";
 import {
   normalizeSessionSidebarWidth,
@@ -98,12 +102,20 @@ export const sessionSidebarLogic = createStoreLogic({
         hideChildren: event.hideChildren,
       }));
     },
+    /** The board's "Show automation runs": the list's Automation runs facet. */
     showAutomationChanged: (context, event: { scopeId: string; show: boolean }) => {
-      // Like the board's filter, showing automation runs never seeds new windows.
+      // Like the board's filter, the Filter never seeds new windows.
       if (event.scopeId === SHELL_WORKTREE_SCOPE) return;
       return withScopeState(context, event.scopeId, state => ({
         ...state,
-        showAutomation: event.show,
+        filters: { ...state.filters, automation: event.show },
+      }));
+    },
+    filtersChanged: (context, event: { scopeId: string; filters: SessionListFilterState }) => {
+      if (event.scopeId === SHELL_WORKTREE_SCOPE) return;
+      return withScopeState(context, event.scopeId, state => ({
+        ...state,
+        filters: normalizedSessionListFilters(event.filters, undefined, { keepEmpty: true }),
       }));
     },
     boardColumnCollapsedChanged: (
@@ -375,7 +387,10 @@ export interface UseSessionSidebarStateResult {
   /** Project grouping lists projects with no sessions too (#1085); new windows inherit it. */
   showEmptyProjects: boolean;
   setShowEmptyProjects: (show: boolean) => void;
-  /** "Show automation runs" (#1355); per window, never inherited. */
+  /** The list's Filter; per window, never inherited. */
+  filters: SessionListFilterState;
+  setFilters: (filters: SessionListFilterState) => void;
+  /** The Filter's Automation runs facet, as the board's "Show automation runs" sets it (#1355). */
   showAutomation: boolean;
   setShowAutomation: (show: boolean) => void;
   /** The list's shelf (active, archive, or Later); per window, kept across selections, never persisted. */
@@ -436,7 +451,10 @@ export function useSessionSidebarState(): UseSessionSidebarStateResult {
     showEmptyProjects: state.showEmptyProjects,
     setShowEmptyProjects: (show: boolean) =>
       sessionSidebarStore.trigger.showEmptyProjectsChanged({ scopeId, show }),
-    showAutomation: state.showAutomation,
+    filters: state.filters,
+    setFilters: (filters: SessionListFilterState) =>
+      sessionSidebarStore.trigger.filtersChanged({ scopeId, filters }),
+    showAutomation: state.filters.automation,
     setShowAutomation: (show: boolean) =>
       sessionSidebarStore.trigger.showAutomationChanged({ scopeId, show }),
     shelf,

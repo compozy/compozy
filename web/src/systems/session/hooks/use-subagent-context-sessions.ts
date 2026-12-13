@@ -2,6 +2,8 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { SessionNotFoundError } from "../adapters/session-api-errors";
 import { sessionDetailOptions } from "../lib/query-options";
+import { buildSessionListThreads } from "../lib/session-list-threads";
+import type { SessionListShelf } from "../lib/session-list-shelf";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import {
   subagentContextRequests,
@@ -23,7 +25,8 @@ export function useSubagentContextSessions(
   sessions: readonly SessionPayload[],
   revealed: SessionPayload | null | undefined,
   searching: boolean,
-  archiveShelf = false
+  archiveShelf = false,
+  filtering = false
 ): readonly SessionPayload[] {
   const queryClient = useQueryClient();
   const loaded = new Map<string, SessionPayload>();
@@ -37,6 +40,7 @@ export function useSubagentContextSessions(
       revealed,
       searching,
       archiveShelf,
+      filtering,
     });
     let resolved = false;
     for (const request of pending) {
@@ -65,5 +69,38 @@ export function useSubagentContextSessions(
       sessionDetailOptions(request.workspaceId, request.sessionId, request.computerId)
     ),
   });
-  return withSubagentContext({ sessions, loaded, deleted, revealed, searching, archiveShelf });
+  return withSubagentContext({
+    sessions,
+    loaded,
+    deleted,
+    revealed,
+    searching,
+    archiveShelf,
+    filtering,
+  });
+}
+
+/**
+ * A list's threads with the subagent context nested in (S9). Every list path reads its rows
+ * through this: the flat list, each group, each computer and the merged computers list alike, so
+ * a matched or archived subagent nests under its parent wherever the list shows it.
+ */
+export function useSessionListContextThreads(
+  sessions: readonly SessionPayload[],
+  options: {
+    search: string;
+    shelf: SessionListShelf;
+    /** Facets narrow the list: its subagent rows are matches that stay rows. */
+    filtering?: boolean;
+    revealed?: SessionPayload | null;
+  }
+) {
+  const listed = useSubagentContextSessions(
+    sessions,
+    options.revealed ?? null,
+    options.search.trim() !== "",
+    options.shelf === "archive",
+    options.filtering === true
+  );
+  return { listed, threads: buildSessionListThreads(listed, "") };
 }

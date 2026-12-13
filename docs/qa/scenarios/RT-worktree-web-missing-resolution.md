@@ -53,3 +53,7 @@ the PR description.
 ## Console lifecycle regression (#873)
 
 Reorder the workspace list without changing its members: retain the catalog connection. Adding/removing a workspace still reconciles the subscription and rejects foreign frames. The hook suite covers these invariants; browser re-walk remains pending.
+
+### Compact resolution
+
+Open the missing-worktree prompt in a short window. Read the complete branch, directory and history notice. Check the label and hint on the optional branch checkbox by keyboard. Keep both resolution actions accessible without clipping.

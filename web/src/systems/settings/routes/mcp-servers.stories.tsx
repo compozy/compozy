@@ -94,6 +94,24 @@ export const Matrix: Story = {
   render: () => <StorybookWorkspaceSetup />,
 };
 
+/** The help action stays beside the search, including after the scope selector wraps. */
+export const ToolbarHelp: Story = {
+  ...Matrix,
+  tags: ["play-fn"],
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const search = await body.findByRole("searchbox", { name: "Search MCP servers" });
+    await userEvent.type(search, "github");
+    const help = body.getByRole("button", { name: "About MCP servers" });
+    await userEvent.click(help);
+    const hint = await body.findByText(/CompozyOS servers work in every session/i);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(hint).not.toBeInTheDocument());
+    await expect(search).toHaveValue("github");
+    await expect(help).toBeVisible();
+  },
+};
+
 /** Selecting a name picks that exact definition; the strip offers Delete for manual rows only. */
 export const SelectedManualRow: Story = {
   args: {},

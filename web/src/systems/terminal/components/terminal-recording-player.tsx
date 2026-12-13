@@ -79,13 +79,13 @@ export function TerminalRecordingPlayer({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="terminal-recording-player">
       {title ? (
-        <div className="flex min-h-9 min-w-0 flex-none items-center gap-2 border-line border-b bg-canvas px-4">
+        <div className="flex min-h-9 min-w-0 flex-none flex-wrap items-center gap-x-2 gap-y-1 py-1 border-line border-b bg-canvas px-4">
           <Play aria-hidden="true" className="size-3 flex-none text-subtle" />
           <span className="truncate font-medium text-eyebrow text-fg">{title}</span>
           <MonoId size="sm" value={recordingId} />
-          <div className="ml-auto flex flex-none items-center gap-2.5">
+          <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
             {recordedAtLabel || retentionNote ? (
-              <span className="font-mono text-eyebrow text-faint">
+              <span className="font-mono text-eyebrow wrap-anywhere text-subtle">
                 {recordedAtLabel}
                 {recordedAtLabel && retentionNote ? " · " : ""}
                 {retentionNote}
@@ -117,7 +117,7 @@ export function TerminalRecordingPlayer({
           screenReaderMode
         />
       </div>
-      <div className="flex min-h-11.5 flex-none items-center gap-3 border-line border-t bg-canvas px-3">
+      <div className="flex min-h-11.5 flex-none flex-wrap items-center gap-x-3 gap-y-1 py-1 border-line border-t bg-canvas px-3">
         <Button
           aria-label={playback.playing ? "Pause" : "Play"}
           data-testid="terminal-recording-toggle"
@@ -134,7 +134,7 @@ export function TerminalRecordingPlayer({
         </Button>
         <Slider
           aria-label="Playback position"
-          className="min-w-0 flex-1"
+          className="min-w-16 flex-1"
           data-testid="terminal-recording-scrubber"
           max={Math.max(playback.durationMs, 1)}
           min={0}

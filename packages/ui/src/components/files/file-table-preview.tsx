@@ -21,7 +21,7 @@ const SAMPLE_ROWS = 200;
 const CHAR_WIDTH = 7.5;
 const MIN_COLUMN = 64;
 const MAX_COLUMN = 320;
-const CELL = "truncate border-r border-b border-line-soft px-2 leading-7";
+const CELL = "truncate border-e border-b border-line-soft px-2 leading-7";
 
 /** Column widths from the header and a sample of rows, so scrolling never reflows the grid. */
 function columnWidths(header: readonly string[], rows: readonly string[][], count: number) {
@@ -75,13 +75,13 @@ function FileTablePreview({
             className="grid bg-canvas-soft font-medium text-muted-foreground"
             style={{ gridTemplateColumns: template }}
           >
-            <th aria-label="Row" className={cn(CELL, "text-right")} />
+            <th aria-label="Row" className={cn(CELL, "sticky start-0 bg-canvas-soft text-end")} />
             {columns.map(column => (
               <th
                 key={column}
                 scope="col"
                 title={table.header[column]}
-                className={cn(CELL, "text-left font-medium")}
+                className={cn(CELL, "text-start font-medium")}
               >
                 {table.header[column] ?? ""}
               </th>
@@ -96,7 +96,7 @@ function FileTablePreview({
                 key={item.key}
                 aria-rowindex={item.index + 2}
                 data-slot="file-table-preview-row"
-                className="absolute inset-x-0 grid text-fg"
+                className="absolute inset-x-0 grid bg-canvas text-fg hover:bg-sunken"
                 style={{
                   gridTemplateColumns: template,
                   height: ROW_HEIGHT,
@@ -105,7 +105,10 @@ function FileTablePreview({
               >
                 <th
                   scope="row"
-                  className={cn(CELL, "text-right font-normal text-muted-foreground tabular-nums")}
+                  className={cn(
+                    CELL,
+                    "sticky start-0 bg-inherit text-end font-normal text-muted-foreground tabular-nums"
+                  )}
                 >
                   {item.index + 1}
                 </th>

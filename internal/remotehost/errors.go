@@ -33,7 +33,12 @@ type Failure struct {
 func (e *Failure) Error() string { return e.Code }
 
 var (
-	ErrNotLinked   = &Failure{http.StatusConflict, "remote_not_linked", "Sign in to turn on remote access.", nil}
+	ErrNotLinked = &Failure{
+		http.StatusConflict,
+		"remote_not_linked",
+		"Link this computer to your account to use remote access.",
+		nil,
+	}
 	ErrEntitlement = &Failure{
 		http.StatusServiceUnavailable,
 		"remote_entitlement_unavailable",

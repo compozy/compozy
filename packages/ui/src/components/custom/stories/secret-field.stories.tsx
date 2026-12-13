@@ -33,7 +33,7 @@ const BADGES = (
 );
 
 function Frame({ children }: { children: React.ReactNode }) {
-  return <div className="w-(--width-modal-sm) max-w-full p-6">{children}</div>;
+  return <div className="w-(--width-modal-sm) max-w-[calc(100dvw-2rem)] p-6">{children}</div>;
 }
 
 export const Absent: Story = {

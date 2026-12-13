@@ -1,5 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { ListGroup } from "../custom/list-group";
+import { MetadataList } from "../custom/metadata-list";
+import { MetadataTile } from "../custom/metadata-tile";
+import { Metric } from "../custom/metric";
 import { Button } from "../button";
 import {
   Card,
@@ -24,7 +28,7 @@ const meta: Meta<typeof Card> = {
   },
   decorators: [
     Story => (
-      <div className="w-[420px] bg-background p-4 text-foreground">
+      <div className="w-[420px] max-w-[100vw] bg-background p-4 text-foreground">
         <Story />
       </div>
     ),
@@ -101,6 +105,51 @@ export const Selected: Story = {
           <p className="text-muted-foreground">Unselected cards stay fully neutral.</p>
         </CardContent>
       </Card>
+    </div>
+  ),
+};
+
+export const NarrowInventory: Story = {
+  render: () => (
+    <div className="flex w-64 max-w-full flex-col gap-3">
+      <Card>
+        <CardHeader>
+          <CardTitle>internationalization-platform</CardTitle>
+          <CardDescription>teams/customer-experience/workspace</CardDescription>
+          <CardAction>
+            <Button size="sm" variant="outline">
+              Open
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <MetadataList>
+            <MetadataList.Row label="Revision">a64a77b953763ffacb191cce18e05472</MetadataList.Row>
+            <MetadataList.Row label="Provider">Claude Code</MetadataList.Row>
+          </MetadataList>
+        </CardContent>
+      </Card>
+      <ListGroup
+        label="Recently updated projects"
+        count={12}
+        actions={
+          <Button size="sm" variant="ghost">
+            View all
+          </Button>
+        }
+      >
+        <MetadataTile
+          label="Branch"
+          value="feature/internationalization-settings"
+          detail="2 commits behind main"
+        />
+      </ListGroup>
+      <Metric
+        label="Tokens used"
+        value="1,250,320"
+        detail="of 2,000,000 tokens"
+        subtext="Includes all sessions from the last 30 days"
+      />
     </div>
   ),
 };

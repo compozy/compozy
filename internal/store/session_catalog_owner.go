@@ -99,13 +99,7 @@ func LookupSessionOwner(
 		if strings.TrimSpace(entry.ID) != target {
 			continue
 		}
-		owner := SessionOwner{
-			SessionID: target, ProfileID: strings.TrimSpace(entry.ProfileID),
-			WorkspaceID: strings.TrimSpace(entry.WorkspaceID),
-		}
-		if entry.Lineage != nil {
-			owner.PermissionPolicy = entry.Lineage.PermissionPolicy
-		}
+		owner := entry.catalogOwner(target)
 		if found && (owner.WorkspaceID != resolved.WorkspaceID || owner.ProfileID != resolved.ProfileID) {
 			return SessionOwner{}, fmt.Errorf("%w: %s", ErrSessionWorkspaceMismatch, target)
 		}
@@ -115,7 +109,44 @@ func LookupSessionOwner(
 	if !found {
 		return SessionOwner{}, fmt.Errorf("%w: %s", ErrSessionNotFound, target)
 	}
-	databaseWorkspaceID := resolved.WorkspaceID
+	return resolved.resolveDatabaseOwner(ctx, creations)
+}
+
+func (entry *SessionInfo) catalogOwner(target string) SessionOwner {
+	owner := SessionOwner{
+		SessionID: target, ProfileID: strings.TrimSpace(entry.ProfileID),
+		WorkspaceID: strings.TrimSpace(entry.WorkspaceID),
+	}
+	if entry.Lineage != nil {
+		owner.PermissionPolicy = entry.Lineage.PermissionPolicy
+	}
+	return owner
+}
+
+// BindCatalogMetadata uses a single row already selected by the durable
+// catalog. It applies the same creation witness and owner checks as a lookup.
+func (entry *SessionInfo) BindCatalogMetadata(
+	ctx context.Context, creations SessionCreationStore, meta *SessionMeta,
+) error {
+	if ctx == nil || meta == nil {
+		return errors.New("store: context and session metadata are required")
+	}
+	id := strings.TrimSpace(meta.ID)
+	if entry == nil || id == "" || strings.TrimSpace(entry.ID) != id {
+		return fmt.Errorf("%w: %s", ErrSessionNotFound, id)
+	}
+	owner, err := entry.catalogOwner(id).resolveDatabaseOwner(ctx, creations)
+	if err != nil {
+		return err
+	}
+	return owner.BindMetadata(meta)
+}
+
+func (o SessionOwner) resolveDatabaseOwner(
+	ctx context.Context, creations SessionCreationStore,
+) (SessionOwner, error) {
+	target := o.SessionID
+	databaseWorkspaceID := o.WorkspaceID
 	if databaseWorkspaceID == "" {
 		if creations == nil {
 			return SessionOwner{}, errors.New("store: Global session ownership requires the creation catalog")
@@ -128,18 +159,19 @@ func LookupSessionOwner(
 		if err != nil {
 			return SessionOwner{}, fmt.Errorf("store: read Global session creation profile: %w", err)
 		}
-		if profile.WorkspaceID == workspaceaccess.UserSelector && profile.ProfileID != resolved.ProfileID {
+		if profile.WorkspaceID == workspaceaccess.UserSelector && profile.ProfileID != o.ProfileID {
 			return SessionOwner{}, fmt.Errorf(
 				"%w: User creation profile does not match catalog profile",
 				ErrSessionWorkspaceMismatch,
 			)
 		}
 		databaseWorkspaceID = profile.WorkspaceID
-		resolved.CreationIdentity = &identity
+		o.CreationIdentity = &identity
 	}
-	resolved.DatabaseOwner, err = (SessionDBOwner{SessionID: target, WorkspaceID: databaseWorkspaceID}).Normalize()
+	dbOwner, err := (SessionDBOwner{SessionID: target, WorkspaceID: databaseWorkspaceID}).Normalize()
 	if err != nil {
 		return SessionOwner{}, fmt.Errorf("store: normalize catalog database owner for session %q: %w", target, err)
 	}
-	return resolved, nil
+	o.DatabaseOwner = dbOwner
+	return o, nil
 }

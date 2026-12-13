@@ -39,7 +39,9 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 	}}
 	local := c.peer.Identity()
 	if local.AccountID == "" || local.ComputerID == "" {
-		return result.refuse(refusal("move_requires_linked_computer", "Link this computer to move sessions here."))
+		return result.refuse(
+			refusal("move_requires_linked_computer", "Link this computer to move sessions between computers."),
+		)
 	}
 	if local.Plan != "pro" {
 		return result.refuse(refusal("move_requires_pro", "Continue on another computer is part of Compozy Pro."))

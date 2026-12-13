@@ -20,6 +20,7 @@ import (
 	"github.com/compozy/compozy/internal/skills"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 	"github.com/gin-gonic/gin"
 )
 
@@ -722,6 +723,116 @@ func TestAgentPayloadFromDef(t *testing.T) {
 			)
 		}
 	})
+}
+
+func TestPromptOriginPayloads(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep the extension hop only in the recovery record", func(t *testing.T) {
+		t.Parallel()
+		notice := acp.ExtensionPromptOrigin("swarm")
+		notice.InvocationSessionID, notice.Hop, notice.AfterTurnOnly = "resumer", acp.MaxSessionMessageHops, true
+		event := (acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "effective"}).WithPromptOrigin(notice)
+		content, err := transcript.MarshalPromptInputEvent(event, "authored")
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := store.SessionEvent{Type: event.Type, Content: content}
+		live := core.AgentEventPayloadFromEvent(event)
+		history := core.SessionEventPayloadFromEvent(row, nil)
+		want := contract.PromptOriginMeta{Kind: "extension", Provenance: "extension:swarm"}
+		if live.Origin == nil || *live.Origin != want || history.Origin == nil || *history.Origin != want {
+			t.Fatalf("live origin = %+v, history = %+v, want %+v", live.Origin, history.Origin, want)
+		}
+		var visible struct {
+			Origin       map[string]string `json:"origin"`
+			Text         string            `json:"text"`
+			AuthoredText string            `json:"authored_text"`
+		}
+		if err := json.Unmarshal(history.Content, &visible); err != nil {
+			t.Fatal(err)
+		}
+		if len(visible.Origin) != 2 || visible.Origin["kind"] != want.Kind ||
+			visible.Origin["provenance"] != want.Provenance || visible.Text != event.Text ||
+			visible.AuthoredText != "authored" {
+			t.Fatalf("public content = %s", history.Content)
+		}
+		replayed, err := transcript.UnmarshalAgentEvent(row.Content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := replayed.PromptOrigin(); !got.IsExtension() || got.Hop != notice.Hop ||
+			got.InvocationSessionID != "" {
+			t.Fatalf("stored origin = %+v", got)
+		}
+	})
+
+	t.Run("Should preserve peer routing and unrelated event content", func(t *testing.T) {
+		t.Parallel()
+		peer := &acp.PromptOriginMeta{Kind: "session", SessionID: "peer", WorkspaceID: "ws", Hop: 4, InReplyTo: "prior"}
+		event := (acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "reply"}).WithPromptOrigin(peer)
+		content, err := transcript.MarshalAgentEvent(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history := core.SessionEventPayloadFromEvent(store.SessionEvent{Type: event.Type, Content: content}, nil)
+		if string(history.Content) != content || history.Origin == nil || history.Origin.SessionID != peer.SessionID ||
+			history.Origin.Hop != peer.Hop || history.Origin.InReplyTo != peer.InReplyTo {
+			t.Fatalf("peer payload = %+v, content = %s", history.Origin, history.Content)
+		}
+		unrelated := store.SessionEvent{
+			Type:    acp.EventTypeToolResult,
+			Content: `{"origin":{"kind":"extension","hop":8}}`,
+		}
+		if got := core.SessionEventPayloadFromEvent(unrelated, nil); string(got.Content) != unrelated.Content {
+			t.Fatalf("unrelated event changed to %s", got.Content)
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		origin    *acp.PromptOriginMeta
+		synthetic *acp.PromptSyntheticMeta
+		kind      string
+	}{
+		{name: "Should keep operator text unattributed"},
+		{name: "Should retain Swarm provenance on identical text", origin: acp.ExtensionPromptOrigin("swarm")},
+		{name: "Should retain the monitor kind", synthetic: &acp.PromptSyntheticMeta{Kind: "monitor", Reason: "monitor_coalesced"}, kind: "monitor"},
+		{name: "Should distinguish a child wake without an explicit kind", synthetic: &acp.PromptSyntheticMeta{ChildSessionID: "child", Reason: "completed"}, kind: "session_child"},
+		{name: "Should distinguish subagent settlements", synthetic: &acp.PromptSyntheticMeta{Kind: "subagent_wake", Reason: "subagent_settled"}, kind: "subagent_wake"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			event := (acp.AgentEvent{Type: acp.EventTypeUserMessage, Text: "[swarm test] Updates for the lead", Synthetic: tc.synthetic}).WithPromptOrigin(
+				tc.origin,
+			)
+			if tc.synthetic != nil {
+				event.Type = acp.EventTypeSyntheticReentry
+			}
+			content, err := transcript.MarshalAgentEvent(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			live := core.AgentEventPayloadFromEvent(event)
+			history := core.SessionEventPayloadFromEvent(store.SessionEvent{Type: event.Type, Content: content}, nil)
+			if live.SyntheticKind != tc.kind || history.SyntheticKind != tc.kind {
+				t.Fatalf(
+					"live kind = %q, recorded kind = %q, want %q",
+					live.SyntheticKind,
+					history.SyntheticKind,
+					tc.kind,
+				)
+			}
+			for _, origin := range []*contract.PromptOriginMeta{live.Origin, history.Origin} {
+				if tc.origin == nil {
+					if origin != nil {
+						t.Fatalf("unexpected origin: %+v", origin)
+					}
+				} else if origin == nil || origin.Kind != "extension" || origin.Provenance != "extension:swarm" {
+					t.Fatalf("lost extension: %+v", origin)
+				}
+			}
+		})
+	}
 }
 
 func TestSessionEventPayloadFromEventIncludesStopDiagnostics(t *testing.T) {

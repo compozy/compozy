@@ -45,13 +45,16 @@ function SectionLabel({
           <Icon className="size-3" />
         </span>
       ) : null}
-      <h2 data-slot="section-label" className="truncate text-item-title font-medium text-fg-strong">
+      <h2
+        data-slot="section-label"
+        className="min-w-0 text-item-title wrap-anywhere font-medium text-fg-strong"
+      >
         {label}
       </h2>
       {hasCount ? (
         <span
           data-slot="section-count"
-          className="inline-flex items-center text-eyebrow font-normal tabular-nums text-subtle"
+          className="inline-flex shrink-0 items-center text-eyebrow font-normal tabular-nums text-subtle"
         >
           {count}
         </span>
@@ -72,11 +75,15 @@ function SectionRight({
     <div
       data-slot="section-right"
       className={cn(
-        "flex w-full items-center gap-2 self-start @md/section:w-auto @md/section:shrink-0",
+        "flex w-full min-w-0 flex-wrap items-center gap-2 self-start @md/section:w-auto",
         rightClassName
       )}
     >
-      {hasTabs ? <div data-slot="section-tabs">{tabs}</div> : null}
+      {hasTabs ? (
+        <div data-slot="section-tabs" className="min-w-0 max-w-full">
+          {tabs}
+        </div>
+      ) : null}
       {hasRight ? right : null}
     </div>
   );
@@ -117,10 +124,13 @@ function SectionHead({
         headClassName
       )}
     >
-      <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-1">
         {hasLabel ? <SectionLabel count={count} icon={icon} label={label} /> : null}
         {hasNote ? (
-          <div data-slot="section-note" className="max-w-152 text-small-body text-muted-foreground">
+          <div
+            data-slot="section-note"
+            className="max-w-152 text-form-label leading-normal wrap-anywhere text-pretty text-muted-foreground"
+          >
             {note}
           </div>
         ) : null}

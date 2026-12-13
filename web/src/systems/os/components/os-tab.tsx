@@ -265,9 +265,9 @@ function OsTabCloseButton({
       // The bar keeps one tab stop; the keyboard closes through the menu or shortcut.
       tabIndex={roving ? -1 : undefined}
       className={cn(
-        "ml-1 grid size-4.5 shrink-0 place-items-center rounded-xs text-subtle opacity-0 transition-opacity duration-fast",
+        "ms-1 grid size-4.5 shrink-0 place-items-center rounded-xs text-subtle opacity-0 transition-opacity duration-fast",
         "hover:bg-fg/10 hover:text-fg focus-visible:opacity-100 focus-visible:shadow-focus-ring focus-visible:outline-none",
-        "group-hover/tab:opacity-100",
+        "group-hover/tab:opacity-100 group-focus-within/tab:opacity-100 pointer-coarse:opacity-100",
         active && "opacity-100"
       )}
       data-slot="os-tab-close"
@@ -375,7 +375,7 @@ export function OsTab({
               data-lead-window-id={plate.lead.id}
               {...roving}
               className={cn(
-                "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[inherit] text-left outline-none",
+                "flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-[inherit] text-start outline-none focus-visible:shadow-focus-inset",
                 plate.iconOnly && "justify-center"
               )}
               onClick={onActivate}

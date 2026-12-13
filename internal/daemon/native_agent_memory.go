@@ -25,7 +25,7 @@ type nativeAgentMemoryInput struct {
 const agentMemoryDigestKey = "digest"
 
 func (n *daemonNativeTools) agentMemoryToolBindings() map[toolspkg.ToolID]nativeToolBinding {
-	available := n.dependencyAvailability(
+	available := n.sessionAwareAvailability(
 		func() bool { return n.deps.AgentMemory != nil && n.deps.AgentCatalog != nil && n.deps.Sessions != nil },
 	)
 	return map[toolspkg.ToolID]nativeToolBinding{
@@ -41,10 +41,11 @@ func (n *daemonNativeTools) agentMemoryCaller(
 	scope toolspkg.Scope,
 	id toolspkg.ToolID,
 ) (agentmemory.Key, string, error) {
-	if scope.SessionID == "" {
-		return agentmemory.Key{}, "", nativeRequiredInputError(id, "session_id")
+	sessionID, err := requiredCallerSession(id, scope)
+	if err != nil {
+		return agentmemory.Key{}, "", err
 	}
-	info, err := n.deps.Sessions.Status(ctx, scope.SessionID)
+	info, err := n.deps.Sessions.Status(ctx, sessionID)
 	if err != nil {
 		return agentmemory.Key{}, "", err
 	}

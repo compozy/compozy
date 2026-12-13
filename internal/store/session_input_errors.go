@@ -6,7 +6,11 @@ import (
 	"fmt"
 )
 
-var ErrSessionInputSelectionChanged = errors.New("store: selected session input is no longer the queue head")
+var (
+	ErrSessionInputSelectionChanged = errors.New("store: selected session input is no longer the queue head")
+	ErrSessionInputProtected        = errors.New("automated messages cannot be edited or steered")
+	ErrSessionInputHeld             = errors.New("this message is on hold and can only be removed until the hold ends")
+)
 
 type promptControlOnlyKey struct{}
 

@@ -42,7 +42,7 @@ export function PhoneComputerMenu({
   const panel = (
     <div
       className={cn(
-        "relative z-10 flex flex-col overflow-hidden bg-popover",
+        "relative z-10 flex flex-col overflow-hidden bg-popover wrap-anywhere",
         isPanel ? "w-full rounded-[inherit]" : "min-h-0 flex-1"
       )}
       data-presentation={presentation}
@@ -63,7 +63,13 @@ export function PhoneComputerMenu({
           )}
           <p className="text-eyebrow text-subtle">Hosted routes on your account</p>
         </div>
-        <Button aria-label="Close computer menu" onClick={onClose} size="icon-sm" variant="quiet">
+        <Button
+          aria-label="Close computer menu"
+          className="size-10 shrink-0"
+          onClick={onClose}
+          size="icon-sm"
+          variant="quiet"
+        >
           <X className="size-4" />
         </Button>
       </div>
@@ -71,7 +77,7 @@ export function PhoneComputerMenu({
       <div className="flex flex-col divide-y divide-line-soft overflow-y-auto px-2 py-2">
         {currentPeer ? (
           <button
-            className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-selected px-3 py-2.5 text-left transition-colors focus-visible:shadow-focus-ring focus-visible:outline-none"
+            className="flex min-h-14 w-full items-center gap-3 rounded-lg bg-selected px-3 py-2.5 text-start transition-colors focus-visible:shadow-focus-ring focus-visible:outline-none"
             onClick={onClose}
             type="button"
           >
@@ -82,14 +88,14 @@ export function PhoneComputerMenu({
             />
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex items-center gap-2">
-                <span className="truncate text-body font-medium text-fg-strong">
+                <span className="min-w-0 wrap-anywhere text-body font-medium text-fg-strong">
                   {currentPeer.name}
                 </span>
                 <Pill form="tint" size="xs" tone="neutral">
                   Current
                 </Pill>
               </div>
-              <span className="truncate font-mono text-mono-id text-subtle">
+              <span className="wrap-anywhere font-mono text-mono-id text-subtle">
                 {currentPeer.hostname}
               </span>
             </div>
@@ -103,7 +109,7 @@ export function PhoneComputerMenu({
             {otherPeers.map(peer => (
               <button
                 className={cn(
-                  "flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none",
+                  "flex min-h-14 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none",
                   !peer.online && "opacity-65"
                 )}
                 key={peer.id}
@@ -113,13 +119,15 @@ export function PhoneComputerMenu({
                 <ComputerPlatformIcon iconKind={peer.iconKind} platform={peer.platform} size="md" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-body font-medium text-fg">{peer.name}</span>
+                    <span className="min-w-0 wrap-anywhere text-body font-medium text-fg">
+                      {peer.name}
+                    </span>
                     <span className="inline-flex items-center gap-1 text-eyebrow text-subtle">
                       <StatusDot size="sm" tone={peer.online ? "success" : "faint"} />
                       {peer.online ? "Online" : "Offline"}
                     </span>
                   </div>
-                  <span className="truncate font-mono text-mono-id text-subtle">
+                  <span className="wrap-anywhere font-mono text-mono-id text-subtle">
                     {peer.hostname}
                   </span>
                 </div>
@@ -154,7 +162,7 @@ export function PhoneComputerMenu({
 
       <div className="border-t border-line-soft px-2 py-2">
         <button
-          className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-small-body font-medium text-fg transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
+          className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-small-body font-medium text-fg transition-colors hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
           data-testid="phone-computer-menu-sign-out"
           onClick={onSignOut}
           type="button"

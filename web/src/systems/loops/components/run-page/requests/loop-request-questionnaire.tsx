@@ -134,7 +134,7 @@ export function LoopRequestQuestionnaire({
       ) : null}
       {active !== undefined ? (
         <div
-          className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-base"
+          className="app-motion-safe:animate-in app-motion-safe:fade-in-0 app-motion-safe:duration-base"
           key={activeKey}
         >
           <LoopRequestCard

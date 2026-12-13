@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useSelector } from "@xstate/store-react";
 
 import { useStoreBinding } from "@/hooks/use-store-binding";
@@ -6,7 +6,6 @@ import { useDocumentVisible } from "@/hooks/use-document-visible";
 
 import { registerWindowManagerClient, WindowManagerApiError } from "../adapters/window-manager-api";
 import { isDesktopShell } from "../lib/desktop-shell-bridge";
-import { stableWindowManagerClientId } from "../lib/window-manager-client-identity";
 import type {
   WindowManagerClientView,
   WindowManagerRegisteredClientView,
@@ -16,6 +15,7 @@ import {
   windowManagerClientRegistrationLogic,
   windowManagerRetryDelay,
 } from "./window-manager-client-registration-store";
+import { useWindowManagerDocumentClientId } from "./use-window-manager-document-client-id";
 
 interface ClientScope {
   workspaceId: string;
@@ -70,9 +70,9 @@ export function useWindowManagerClient(
   profileId: string | null,
   onRegistered?: (clientId: string) => void
 ): WindowManagerClientRegistrationState {
-  const [clientId] = useState(stableWindowManagerClientId);
+  const clientId = useWindowManagerDocumentClientId() ?? "";
   const documentVisible = useDocumentVisible();
-  const scope = clientScope(workspaceId, profileId);
+  const scope = clientScope(clientId === "" ? null : workspaceId, profileId);
   // The registration belongs to one (workspace, profile) pair: switching either
   // rebinds the store, which re-registers this client against the desks it is
   // about to present. Registering is all this side does — the daemon's claim moves
@@ -81,7 +81,7 @@ export function useWindowManagerClient(
     windowManagerClientRegistrationLogic.createStore({
       clientId,
       documentVisible,
-      workspaceId,
+      workspaceId: scope?.workspaceId ?? null,
     })
   );
   const client = useSelector(store, snapshot => snapshot.context.client);
