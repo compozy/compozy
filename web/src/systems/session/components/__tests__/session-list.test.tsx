@@ -1149,6 +1149,7 @@ describe("SessionList subagents", () => {
     list.update(children, { ...view, foldAll: "collapsed", openThreadIds: ["one"] });
     const expanded = screen.getByRole("button", { name: "Toggle 3 child sessions" });
     expect(expanded).toHaveAttribute("aria-expanded", "true");
+    expect(expanded).toHaveTextContent("3 child sessions");
     expect(expanded).toHaveAccessibleDescription("3 sessions · 2 working");
   });
 
@@ -1179,6 +1180,8 @@ describe("SessionList subagents", () => {
       { ...view, foldAll: "collapsed" }
     );
     const idle = screen.getByRole("button", { name: "2 child sessions" });
+    expect(idle).toHaveTextContent("2 child sessions");
+    expect(screen.getByText("2 idle")).toBeInTheDocument();
     expect(idle).toHaveAccessibleDescription("2 sessions · 2 idle");
     expect(idle).toHaveAttribute("title", "2 sessions · 2 idle");
   });

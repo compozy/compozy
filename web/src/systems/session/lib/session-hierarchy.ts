@@ -208,6 +208,7 @@ export function childSessionSignalState(
 
 /** Counts and accessible text for the child branch. */
 export interface ChildSessionSummary {
+  activity: string;
   idle: number;
   needsYou: number;
   working: number;
@@ -228,15 +229,15 @@ export function childSessionSummary(
     else if (child.badge === "idle") idle += 1;
   }
   if (!needsYou && !working && !idle) return null;
-  const text = [
-    `${children.length} ${children.length === 1 ? "session" : "sessions"}`,
+  const activity = [
     needsYou && `${needsYou} ${needsYou === 1 ? "needs you" : "need you"}`,
     working && `${working} working`,
     idle && `${idle} idle`,
   ]
     .filter(Boolean)
     .join(" · ");
-  return { needsYou, working, idle, text };
+  const text = `${children.length} ${children.length === 1 ? "session" : "sessions"} · ${activity}`;
+  return { needsYou, working, idle, activity, text };
 }
 
 /**

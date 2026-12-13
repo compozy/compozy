@@ -51,6 +51,8 @@ interface Indicator {
   text: string;
   glyph: StateGlyphState | null;
   label: string;
+  /** Activity beside a count-only button. The full summary is its accessible description. */
+  detail?: string;
   /** Words rather than a count: sans text that truncates. */
   words?: boolean;
   panel?: boolean;
@@ -116,6 +118,7 @@ function childIndicator({
       text: childSummary.text,
       glyph: escalation(childSignal),
       label: announceActivity ? childSummary.text : pluralize(childCount, "child session"),
+      detail: announceActivity ? undefined : childSummary.activity,
       counts: { total: childCount, ...childSummary },
       words: true,
     };
@@ -168,9 +171,7 @@ function sessionListBranchControls(props: SessionListBranchToggleProps) {
         aria-controls={branchId}
         aria-label={label}
         title={indicator.counts ? indicator.text : indicator.label}
-        aria-description={
-          indicator.counts && indicator.label !== indicator.text ? indicator.text : undefined
-        }
+        aria-description={indicator.detail ? indicator.text : undefined}
         data-slot="session-branch-toggle"
         data-segment={indicator.segment}
         data-state={indicator.glyph ?? undefined}
@@ -185,7 +186,16 @@ function sessionListBranchControls(props: SessionListBranchToggleProps) {
     );
   }
   return {
-    activity: child ? control(child) : undefined,
+    activity: child ? (
+      <>
+        {child.detail ? (
+          <span aria-hidden="true" className="me-1 hidden truncate text-subtle @[313px]/row:inline">
+            {child.detail}
+          </span>
+        ) : null}
+        {control(child)}
+      </>
+    ) : undefined,
     trailing: subagent ? (
       <>
         {control(subagent)}
@@ -260,7 +270,7 @@ function IndicatorBody({ indicator }: { indicator: Indicator }) {
           />
         ) : null}
         <span className="hidden truncate @[313px]/row:inline" data-slot="session-group-summary">
-          {indicator.text}
+          {indicator.label}
         </span>
         <span
           className="flex h-4 min-w-0 flex-wrap items-center justify-end gap-1 overflow-hidden @max-[224px]/row:*:gap-0.5 @[313px]/row:hidden"
