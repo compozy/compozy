@@ -351,7 +351,7 @@ export function agentUsageLine(
   return `${state} · ${member.sessions} ${member.sessions === 1 ? "session" : "sessions"}`;
 }
 
-const PULSE_DAYS = 14;
+export const PULSE_DAYS = 14;
 
 /** Daily report counts for the card's sparkline, with the recap beside it. */
 export function agentPulse(
