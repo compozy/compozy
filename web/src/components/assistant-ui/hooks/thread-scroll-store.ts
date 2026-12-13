@@ -118,9 +118,9 @@ export const threadScrollLogic = createStoreLogic<ThreadScrollState, ThreadScrol
       const ownership = scrollOwnershipTransition(context.ownership, { type: "frame" });
       return ownership === context.ownership ? context : { ...context, ownership };
     },
-    historyPageRequested: (context, event) => ({
+    historyPageRequested: (context, { messageId, offsetTop, previousCount }) => ({
       ...context,
-      historyAnchor: event,
+      historyAnchor: { messageId, offsetTop, previousCount },
     }),
     historyAnchorApplied: context => ({
       ...context,
