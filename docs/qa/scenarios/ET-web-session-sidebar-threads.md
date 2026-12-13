@@ -346,3 +346,5 @@ different child lists, each showing its own rows. Live walk pending.
 10. At 360 px, use a parent with two idle children and subagents. Check the open and closed states.
     The button reads **2 child sessions** on screen and in the accessibility tree. **2 idle** appears beside it.
     The tooltip and accessible description include the idle count.
+11. In a project named **northstar**, use children that need attention, are working and are idle.
+    At 360 px, confirm that the project and all counts fit when folded and open. At 480 px, check the full activity text.

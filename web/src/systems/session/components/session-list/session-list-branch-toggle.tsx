@@ -150,6 +150,13 @@ function subagentIndicator(
 const INDICATOR =
   "inline-flex h-5 min-w-0 items-center gap-1 rounded-sm px-1 text-eyebrow text-fg-2 tabular-nums outline-none transition-colors duration-fast ease-out hover:bg-fg/10 hover:text-fg focus-visible:shadow-focus-ring motion-reduce:transition-none aria-expanded:bg-fg/10";
 
+// Three activity labels would leave only the first project letter at the default width.
+function countLayout({ counts }: Indicator) {
+  return counts?.needsYou && counts.working && counts.idle
+    ? { words: "@[384px]/row:inline", counters: "@[384px]/row:hidden" }
+    : { words: "@[313px]/row:inline", counters: "@[313px]/row:hidden" };
+}
+
 /** Keep both buttons on the same branch state, even when they occupy different lines. */
 function sessionListBranchControls(props: SessionListBranchToggleProps) {
   const { session, segment, branchId, testIdPrefix, onChange } = props;
@@ -189,7 +196,10 @@ function sessionListBranchControls(props: SessionListBranchToggleProps) {
     activity: child ? (
       <>
         {child.detail ? (
-          <span aria-hidden="true" className="me-1 hidden truncate text-subtle @[313px]/row:inline">
+          <span
+            aria-hidden="true"
+            className={cn("me-1 hidden truncate text-subtle", countLayout(child).words)}
+          >
             {child.detail}
           </span>
         ) : null}
@@ -259,6 +269,7 @@ export function SessionListGroupSummary({
 function IndicatorBody({ indicator }: { indicator: Indicator }) {
   const counts = indicator.counts;
   if (counts && indicator.icon) {
+    const layout = countLayout(indicator);
     return (
       <>
         {indicator.panel ? (
@@ -266,14 +277,17 @@ function IndicatorBody({ indicator }: { indicator: Indicator }) {
             as={indicator.icon}
             size="sm"
             aria-hidden="true"
-            className="hidden shrink-0 text-subtle @[313px]/row:inline"
+            className={cn("hidden shrink-0 text-subtle", layout.words)}
           />
         ) : null}
-        <span className="hidden truncate @[313px]/row:inline" data-slot="session-group-summary">
+        <span className={cn("hidden truncate", layout.words)} data-slot="session-group-summary">
           {indicator.label}
         </span>
         <span
-          className="flex h-4 min-w-0 flex-wrap items-center justify-end gap-1 overflow-hidden @max-[224px]/row:*:gap-0.5 @[313px]/row:hidden"
+          className={cn(
+            "flex h-4 min-w-0 flex-wrap items-center justify-end gap-1 overflow-hidden @max-[224px]/row:*:gap-0.5",
+            layout.counters
+          )}
           aria-hidden="true"
         >
           <span className="inline-flex shrink-0 items-center gap-1">
