@@ -3,6 +3,7 @@ package tools
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -280,7 +281,11 @@ func TestClarifyEventValidateMultiple(t *testing.T) {
 		t.Fatalf("Validate() error = %v", err)
 	}
 	event.Answer = &ClarifyAnswer{}
-	if err := event.Validate(); err == nil {
+	err := event.Validate()
+	if err == nil {
 		t.Fatal("Validate() error = nil, want an empty resolved answer declined")
+	}
+	if !strings.Contains(err.Error(), "resolved clarification event requires an answer") {
+		t.Fatalf("Validate() error = %v, want the empty-answer cause", err)
 	}
 }
