@@ -45,6 +45,11 @@ func (c *modelCatalogFailureCauses) clear(scope string) {
 	c.mu.Unlock()
 }
 
+type profileScopedDiscoveryPreflighter interface {
+	PreflightUsesProfileCredentials() bool
+	DiscoveryPreflightForScope(context.Context, modelcatalog.CatalogExecutionContext) error
+}
+
 type modelCatalogHoldKey struct {
 	target modelCatalogRefreshTarget
 	scope  modelcatalog.CatalogExecutionContext
@@ -73,13 +78,16 @@ func (s *modelCatalogHoldSweep) causeChanged(
 	if preflighter == nil {
 		return false
 	}
-	key := modelCatalogHoldKey{target: target, scope: scope}
+	key := modelCatalogHoldKey{target: target}
+	scoped, ok := preflighter.(profileScopedDiscoveryPreflighter)
+	scopedCredentials := ok && scoped.PreflightUsesProfileCredentials()
+	if scopedCredentials {
+		key.scope = scope
+	}
 	preflightErr, checked := s.results[key]
 	if !checked {
 		ctx, cancel := context.WithTimeout(s.runtime.ctx, s.runtime.timeout)
-		if scoped, ok := preflighter.(interface {
-			DiscoveryPreflightForScope(context.Context, modelcatalog.CatalogExecutionContext) error
-		}); ok {
+		if scopedCredentials {
 			preflightErr = scoped.DiscoveryPreflightForScope(ctx, scope)
 		} else {
 			preflightErr = preflighter.DiscoveryPreflight(ctx)

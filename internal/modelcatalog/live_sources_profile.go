@@ -13,6 +13,13 @@ type ProfileNameResolver interface {
 	ProfileName(context.Context, string) (string, error)
 }
 
+// PreflightUsesProfileCredentials reports whether a profile override can change this source's readiness.
+func (s *LiveProviderSource) PreflightUsesProfileCredentials() bool {
+	provider := s.providerSnapshot()
+	_, hasMetadata := s.secretResolver.(authproviders.VaultRefResolver)
+	return hasMetadata && provider.VertexEnabled() && len(provider.EffectiveLaunchCredentialSlots()) > 0
+}
+
 func (s *LiveProviderSource) providerForScope(
 	ctx context.Context,
 	scope CatalogExecutionContext,
