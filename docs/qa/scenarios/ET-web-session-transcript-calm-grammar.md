@@ -27,6 +27,9 @@ overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-se
 3. Scroll up to read earlier messages. Have a peer and Swarm send updates while tools run.
    The viewport should stay put and Jump to latest should remain available. Repeat just inside
    the 40 px band after an upward gesture. Send an operator prompt to resume following.
+4. Deliver three consecutive messages from the same peer. Each arrival should replace
+   the latest card without an empty interval or a duplicate. Expand the group and check
+   that all three messages are in order.
 
 ## Native approvals in tool groups
 

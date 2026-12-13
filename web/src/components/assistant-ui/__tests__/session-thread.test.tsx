@@ -8,7 +8,7 @@ import {
   sessionPromptRuntimeStoreLogic,
   type SessionPromptRuntimeStore,
 } from "@/systems/session/stores/session-prompt-runtime-store";
-import { StrictMode, useEffect, useLayoutEffect, type ComponentProps } from "react";
+import { Profiler, StrictMode, useEffect, useLayoutEffect, type ComponentProps } from "react";
 import { useAui, type ThreadMessage } from "@assistant-ui/react";
 import { createAtom } from "@xstate/store";
 import type { Virtualizer } from "@tanstack/react-virtual";
@@ -10944,6 +10944,38 @@ describe("SessionThread session messages", () => {
       parts: [{ type: "text", text }],
     } as SessionMessage;
   }
+
+  it("Should keep one incoming card mounted at every commit as the sender adds updates", async () => {
+    const client = clientWithPeers();
+    const updates = [
+      inboundMessage("msg-first", "Plan drafted."),
+      inboundMessage("msg-second", "Tests written."),
+      inboundMessage("msg-third", "PR opened."),
+    ];
+    // A final DOM assertion misses a commit with just the toggle before the
+    // readonly runtime publishes the next card.
+    const counts: number[] = [];
+    const recordCards = () => {
+      counts.push(screen.queryAllByTestId("session-message-card").length);
+    };
+    const thread = (count: number) => (
+      <Profiler id="inbound" onRender={recordCards}>
+        {threadStateElement(client, {
+          status: "success",
+          messages: toReadonlyThreadMessages(updates.slice(0, count)),
+        })}
+      </Profiler>
+    );
+    const view = render(thread(1));
+    expect(await screen.findByText("Plan drafted.")).toBeVisible();
+    counts.length = 0;
+    view.rerender(thread(2));
+    expect(await screen.findByText("Tests written.")).toBeVisible();
+    view.rerender(thread(3));
+    expect(await screen.findByText("PR opened.")).toBeVisible();
+    expect(counts.length).toBeGreaterThan(0);
+    expect(new Set(counts)).toEqual(new Set([1]));
+  });
 
   it("Should fold consecutive messages from one sender behind their latest card (#760)", async () => {
     const user = userEvent.setup();
