@@ -411,10 +411,21 @@ test.describe("Continue on another computer", () => {
       await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toHaveCount(0);
       const retry = dialog.getByRole("button", { name: "Try again" });
       await expect(retry).toBeEnabled();
+      // An early retry still sees the blocked queue. Once "echo" runs the open
+      // dialog must recover without another click or a move starting.
+      const reread = page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === "/api/session-moves/preflight" && response.ok()
+      );
+      await retry.click();
+      await reread;
+      await expect(retry).toBeEnabled();
       await release();
       const error = await queued;
       if (error) throw error;
-      await retry.click();
+      await expect(session.getByText("echo from the source", { exact: true })).toBeVisible({
+        timeout: MOVE_TIMEOUT,
+      });
       await chooseTarget(page, dialog, target);
       await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toBeEnabled();
       await page.keyboard.press("Escape");
@@ -462,6 +473,8 @@ test.describe("Continue on another computer", () => {
     const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
     if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for side chats.");
     const id = lab.session_id ?? "";
+    // Side chats require an existing conversation to inherit.
+    await cliSessionPrompt(lab, id, "echo", { timeout: TURN_TIMEOUT });
     await execFileAsync(binary, ["session", "side", "open", id, "echo", "--json"], {
       cwd: lab.controller.operator_home,
       env: cliEnv(lab),

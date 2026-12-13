@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -9,18 +10,21 @@ import (
 // A shallow boundary looks like a root to rev-list but still names parents in the commit object.
 func (g moveGit) moveShallowRoots(ctx context.Context, head string) ([]string, error) {
 	shallow, err := g.value(ctx, "rev-parse", "--is-shallow-repository")
-	if err != nil || shallow != "true" {
-		return nil, err
+	if err != nil {
+		return nil, fmt.Errorf("read shallow repository status: %w", err)
+	}
+	if shallow != "true" {
+		return nil, nil
 	}
 	roots, err := g.run(ctx, "rev-list", "--max-parents=0", head, "--")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list Git history roots: %w", err)
 	}
 	var boundaries []string
 	for oid := range strings.FieldsSeq(roots) {
 		raw, err := g.run(ctx, "cat-file", "commit", oid)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read Git root %s: %w", oid, err)
 		}
 		header, _, _ := strings.Cut(raw, "\n\n")
 		if strings.Contains(header, "\nparent ") {
@@ -35,7 +39,7 @@ func (g moveGit) moveShallowRoots(ctx context.Context, head string) ([]string, e
 func (g moveGit) moveHistory(ctx context.Context, head string, candidates []string) (MoveEstimate, error) {
 	roots, err := g.moveShallowRoots(ctx, head)
 	if err != nil {
-		return MoveEstimate{}, err
+		return MoveEstimate{}, fmt.Errorf("identify shallow boundaries: %w", err)
 	}
 	estimate := MoveEstimate{Head: head, ShallowRoots: roots}
 	if len(roots) > 0 {
@@ -43,7 +47,7 @@ func (g moveGit) moveHistory(ctx context.Context, head string, candidates []stri
 		candidates = append(candidates, roots...)
 		parents, err := g.run(ctx, "rev-list", "--parents", "--topo-order", "--reverse", head, "--")
 		if err != nil {
-			return MoveEstimate{}, err
+			return MoveEstimate{}, fmt.Errorf("list shallow commit parents: %w", err)
 		}
 		estimate.ShallowParents = shallowCandidateParents(parents, roots, candidates)
 	}
@@ -117,11 +121,11 @@ func (estimate *MoveEstimate) CheckHistory(known []string) error {
 func (s *Service) CheckMoveHistory(ctx context.Context, wt Worktree, known []string) error {
 	git, err := s.moveGit(wt.Path)
 	if err != nil {
-		return err
+		return fmt.Errorf("open move source repository: %w", err)
 	}
 	head, err := git.resolveMoveRef(ctx, "HEAD")
 	if err != nil {
-		return err
+		return fmt.Errorf("resolve move source HEAD: %w", err)
 	}
 	return git.checkMoveHistory(ctx, head, known)
 }
@@ -129,7 +133,7 @@ func (s *Service) CheckMoveHistory(ctx context.Context, wt Worktree, known []str
 func (g moveGit) checkMoveHistory(ctx context.Context, head string, known []string) error {
 	estimate, err := g.moveHistory(ctx, head, slices.Clone(known))
 	if err != nil {
-		return err
+		return fmt.Errorf("inspect negotiated history: %w", err)
 	}
 	return estimate.CheckHistory(known)
 }

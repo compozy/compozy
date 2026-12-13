@@ -126,7 +126,7 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 		return s.askMoveWriters(ctx, row, writers, current)
 	}
 	if err := s.worktrees.CheckMoveHistory(ctx, snapshot.Checkout, admission.KnownCommits); err != nil {
-		return err
+		return fmt.Errorf("recheck Git history before stopping the session: %w", err)
 	}
 	snapshot.WasActive = info.State == StateActive
 	if snapshot.WasActive {
@@ -178,10 +178,13 @@ func (s *MoveService) persistMoveSnapshot(
 ) error {
 	data, err := moveJSONText(snapshot)
 	if err != nil {
-		return err
+		return fmt.Errorf("encode move snapshot: %w", err)
 	}
 	row.SnapshotJSON = data
-	return s.update(ctx, row, false)
+	if err := s.update(ctx, row, false); err != nil {
+		return fmt.Errorf("persist move snapshot: %w", err)
+	}
+	return nil
 }
 
 func (s *MoveService) stopMoveSourceProvider(

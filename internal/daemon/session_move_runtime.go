@@ -26,7 +26,7 @@ func bindSessionMoveRuntime(state *bootState, env *session.MoveEnvironment, tree
 		}
 		children, err := tree.ListSessionDescendants(ctx, info.WorkspaceID, info.ID)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("list session move descendants: %w", err)
 		}
 		return sessionMoveWriters(info, children, snapshot.Processes), nil
 	}

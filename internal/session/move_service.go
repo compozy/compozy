@@ -103,7 +103,7 @@ type MoveWorktrees interface {
 	ValidateMoveOrigin(string) error
 	CloneOrigin(context.Context, string, string) (string, error)
 	CheckMoveHistory(context.Context, worktree.Worktree, []string) error
-	EstimateMove(context.Context, worktree.Worktree, int64) (worktree.MoveEstimate, error)
+	EstimateMove(context.Context, worktree.Worktree, int64, []string) (worktree.MoveEstimate, error)
 	CountMoveIgnored(context.Context, worktree.Worktree, []string) (*worktree.IgnoredMoveInventory, error)
 	CaptureForMove(context.Context, worktree.Worktree, worktree.CaptureOptions) (worktree.MoveCapture, error)
 	RebundleForMove(context.Context, worktree.Worktree, worktree.MoveCapture, []string) (worktree.MoveCapture, error)

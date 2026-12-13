@@ -73,6 +73,12 @@ export function sessionMovePreflightOptions(
     staleTime: 0,
     gcTime: 0,
     retry: false,
+    // The queue can drain while the dialog is open, including after an early retry.
+    // Stop rereading as soon as the source clears this temporary refusal.
+    refetchInterval: query =>
+      query.state.status === "success" && query.state.data?.refusal?.code === "move_queued_input"
+        ? 3_000
+        : false,
     refetchOnWindowFocus: false,
   });
 }

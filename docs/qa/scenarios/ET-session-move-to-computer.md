@@ -143,7 +143,8 @@ Walk:
     base commit. Only that target is unavailable. Restore Git access and select **Try again**.
     Verify the picker refreshes without starting a move or stopping a process. When every
     destination is unavailable, verify each reason is visible before opening the picker.
-    Repeat with only an intermediate commit shared. Verify the move succeeds. Then switch
+    Repeat with only an intermediate commit shared. Advance the source remote-tracking
+    branch after preflight and verify the negotiated commit still permits the move. Then switch
     to a branch with a different, missing shallow base during a pending turn. Confirm the
     source and its processes stay running and the transfer reports missing Git history.
 20. In a managed worktree, leave a side chat open with a stopped provider and a delegated
@@ -165,5 +166,8 @@ Walk:
     requires no extra-directory capability and never grants a different directory with the
     alias's name on the target. Retry a refusal after correcting the settings. Confirm that
     the destination and process list refresh before the move starts.
+22. Queue a message during a running turn. Open the move dialog and select **Try again**
+    while the queue is still blocked. Let the turn end. Confirm the message runs and the
+    dialog shows the destination picker without another click. No move should start.
 
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.

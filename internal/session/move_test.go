@@ -43,7 +43,12 @@ func (w moveTestWorktrees) CheckMoveHistory(context.Context, worktree.Worktree, 
 	return w.historyErr
 }
 
-func (w moveTestWorktrees) EstimateMove(context.Context, worktree.Worktree, int64) (worktree.MoveEstimate, error) {
+func (w moveTestWorktrees) EstimateMove(
+	context.Context,
+	worktree.Worktree,
+	int64,
+	[]string,
+) (worktree.MoveEstimate, error) {
 	return worktree.MoveEstimate{Branch: "topic"}, w.estimateErr
 }
 func (w moveTestWorktrees) MoveOrigin(context.Context, string) (string, error) {
@@ -949,7 +954,14 @@ func TestSessionMoveSharedWorktree(t *testing.T) {
 		t.Parallel()
 		h, source, service, input := newMoveTestSource(t)
 		ctx := t.Context()
-		child := registerMoveChild(t, h, service, source.ID, store.LineageKindSpawn, SessionTypeSpawned, StateStopped)
+		// Prompt reads persisted metadata before move admission. Exercise a real
+		// stopped child, including its metadata and the hierarchy catalog entry.
+		spawned, err := h.manager.Spawn(ctx, &SpawnOpts{
+			AgentName: "coder", ParentSessionID: source.ID, TTL: time.Minute, NotifyCreatorSet: true,
+		})
+		requireMoveOK(t, err)
+		child := spawned.ID
+		requireMoveOK(t, h.manager.Stop(ctx, child))
 		_, release, err := h.manager.GuardSessionMoveWrite(ctx, child)
 		requireMoveOK(t, err)
 		_, unlock, err := h.manager.lockMoveAdmission(ctx, source.ID, true)

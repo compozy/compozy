@@ -8,18 +8,13 @@ import { stopSession } from "../adapters/session-lifecycle-api";
 import { cancelSubagent, type SubagentPayload } from "../adapters/subagent-api";
 import { sessionKeys } from "../lib/query-keys";
 import { sessionDescendantsOptions } from "../lib/query-options";
+import type { MoveChild } from "../lib/session-move-view";
 import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
 import { canHostSideChats, openSideChats } from "../lib/session-side";
 import { isSessionSidesQuery, sessionSidesOptions } from "../lib/session-side-query-options";
 import { sessionStopAttention } from "../lib/session-stop-attention";
 import { sessionSubagentRosterPollOptions } from "../lib/subagent-query-options";
 import type { SessionPayload } from "../types";
-
-export type MoveChild = { id: string; title: string } & (
-  | { kind: "side"; parentId: string }
-  | { kind: "subagent"; subagentId: string }
-  | { kind: "session"; unverified: boolean }
-);
 
 function blockingSessions(
   parentId: string,

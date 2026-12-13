@@ -42,7 +42,7 @@ type MoveEstimate struct {
 	UnpushedCommits, Staged, Unstaged int
 }
 
-func (s *Service) EstimateMove(ctx context.Context, wt Worktree, limit int64) (MoveEstimate, error) {
+func (s *Service) EstimateMove(ctx context.Context, wt Worktree, limit int64, known []string) (MoveEstimate, error) {
 	git, err := s.moveSourceGit(ctx, wt)
 	if err != nil {
 		return MoveEstimate{}, err
@@ -57,9 +57,12 @@ func (s *Service) EstimateMove(ctx context.Context, wt Worktree, limit int64) (M
 		if err != nil {
 			return err
 		}
-		estimate, err = git.moveHistory(ctx, capture.Head, strings.Fields(refs))
+		// Remote-tracking tips may have advanced since preflight. Keep the commits
+		// negotiated with the destination on the paths we verify at admission.
+		candidates := append(strings.Fields(refs), known...)
+		estimate, err = git.moveHistory(ctx, capture.Head, candidates)
 		if err != nil {
-			return err
+			return fmt.Errorf("estimate move history: %w", err)
 		}
 		bytes, err := git.inspectUnpushedObjects(ctx, capture.WorktreeCommit)
 		if err != nil {

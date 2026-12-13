@@ -72,12 +72,12 @@ func (s *MoveService) Inspect(ctx context.Context, id, requestID string) (MoveSo
 		}
 		request = &row
 	}
-	inspection, _, err := s.inspect(ctx, id)
+	inspection, _, err := s.inspect(ctx, id, nil)
 	inspection.Request = request
 	return inspection, err
 }
 
-func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspection, *Info, error) {
+func (s *MoveService) inspect(ctx context.Context, id string, known []string) (MoveSourceInspection, *Info, error) {
 	info, err := s.manager.Status(ctx, id)
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
@@ -105,7 +105,7 @@ func (s *MoveService) inspect(ctx context.Context, id string) (MoveSourceInspect
 		}
 		checkout = *bound
 	}
-	estimate, err := s.worktrees.EstimateMove(ctx, checkout, s.options.MaxBundleBytes)
+	estimate, err := s.worktrees.EstimateMove(ctx, checkout, s.options.MaxBundleBytes, known)
 	if err != nil {
 		return MoveSourceInspection{}, nil, err
 	}
@@ -335,7 +335,7 @@ func (s *MoveService) newSourceMove(
 			return store.SessionMove{}, err
 		}
 	}
-	inspection, info, err := s.inspect(ctx, in.Source.SessionID)
+	inspection, info, err := s.inspect(ctx, in.Source.SessionID, in.Admission.KnownCommits)
 	if err != nil {
 		return store.SessionMove{}, err
 	}

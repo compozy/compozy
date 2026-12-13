@@ -306,7 +306,7 @@ func TestMoveSizeLimit(t *testing.T) {
 		f := newMoveFixture(t)
 		s := f.service(f.runner, config.DefaultWorktreesConfig())
 		f.write(f.source, "large", strings.Repeat("x", (1<<20)+1))
-		est, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 1<<20)
+		est, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 1<<20, nil)
 		tooLarge, ok := errors.AsType[*ErrMoveBundleTooLarge](err)
 		if !ok {
 			t.Fatalf("estimate error: %v", err)
@@ -358,7 +358,7 @@ func TestMoveRefusals(t *testing.T) {
 			f := newMoveFixture(t)
 			tc.setup(f)
 			s := f.service(f.runner, config.DefaultWorktreesConfig())
-			_, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 0)
+			_, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 0, nil)
 			switch want := tc.expected.(type) {
 			case *ErrMoveNestedRepoDirty:
 				got, ok := errors.AsType[*ErrMoveNestedRepoDirty](err)
@@ -476,7 +476,7 @@ func TestMoveShallowHistory(t *testing.T) {
 			"-m",
 			"private",
 		)
-		estimate, err := s.EstimateMove(t.Context(), Worktree{Path: source}, 0)
+		estimate, err := s.EstimateMove(t.Context(), Worktree{Path: source}, 0, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -485,6 +485,18 @@ func TestMoveShallowHistory(t *testing.T) {
 		}
 		if err := estimate.CheckHistory([]string{shared}); err != nil {
 			t.Fatal(err)
+		}
+		// Simulate a background fetch advancing origin/topic after negotiation.
+		f.git(source, "update-ref", "refs/remotes/origin/topic", estimate.Head)
+		admission, err := s.EstimateMove(t.Context(), Worktree{Path: source}, 0, []string{shared})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := admission.CheckHistory([]string{shared}); err != nil {
+			t.Fatalf("negotiated intermediate commit lost after ref update: %v", err)
+		}
+		if err := admission.CheckHistory(nil); !errors.Is(err, ErrMoveShallowRepository) {
+			t.Fatalf("uncovered shallow history accepted after ref update: %v", err)
 		}
 		capture := f.capture(s, source, shared)
 		checkMoveEqual(t, capture.Prerequisites, []string{shared})
@@ -535,7 +547,7 @@ func TestMoveShallowHistory(t *testing.T) {
 		f.write(shallow, "new", "untracked\n")
 		f.write(shallow, ".env", "ignored\n")
 		wt := Worktree{Path: shallow}
-		estimate, err := s.EstimateMove(t.Context(), wt, 0)
+		estimate, err := s.EstimateMove(t.Context(), wt, 0, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
