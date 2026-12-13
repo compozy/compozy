@@ -1,5 +1,5 @@
 import { useAui } from "@assistant-ui/react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useRef } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { dismissNotice, notifyUser } from "@/lib/user-feedback";
@@ -148,6 +148,7 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
   const levels = useAudioLevel(dictation.stream);
   const {
     phase,
+    currentPhase,
     cancel: cancelDictation,
     start: startDictation,
     stop,
@@ -160,55 +161,58 @@ export function useSessionVoiceButton(): SessionVoiceButtonState {
   } = dictation;
   const microphones = useMicrophones(phase === "recording" || phase === "paused", switchMicrophone);
 
-  const phaseRef = useRef(phase);
-  useLayoutEffect(() => {
-    phaseRef.current = phase;
-  }, [phase]);
   const { kind: engineKind, ready: engineReady, offer: offerModel, preload, transcribe } = engine;
-  /** The model cannot load: stop recording speech nothing can transcribe, keeping what was said. */
-  const stopForEngine = useCallback(() => {
-    // The draft is set and cleared with the dictation itself, before its phase is rendered.
-    if (draftRef.current === null) return false;
-    if (phaseRef.current === "idle" || phaseRef.current === "requesting") {
-      draftRef.current = null;
-      cancelDictation();
-    } else {
-      pause();
-    }
-    return true;
-  }, [cancelDictation, pause]);
+  /**
+   * Loads the model for the dictation that owns `draft`. When it cannot load, recording speech
+   * nothing can transcribe stops, keeping what was said; a later dictation is left alone.
+   */
+  const preloadFor = useCallback(
+    (draft: DictationDraft | null) =>
+      preload(() => {
+        if (draft === null || draftRef.current !== draft) return false;
+        // Read live: the microphone may have opened before its phase is rendered.
+        if (currentPhase() === "requesting") {
+          draftRef.current = null;
+          cancelDictation();
+        } else {
+          pause();
+        }
+        return true;
+      }),
+    [cancelDictation, currentPhase, pause, preload]
+  );
   const onDeviceRef = useRef(false);
   const resume = useCallback(() => {
-    if (onDeviceRef.current) preload(stopForEngine);
+    if (onDeviceRef.current) preloadFor(draftRef.current);
     resumeDictation();
-  }, [preload, resumeDictation, stopForEngine]);
+  }, [preloadFor, resumeDictation]);
   const start = useCallback(() => {
     // The model loaded after a failure that paused this dictation: go on where it stopped.
-    if (phaseRef.current === "paused") {
+    if (currentPhase() === "paused") {
       resume();
       return;
     }
-    if (phaseRef.current !== "idle") return;
+    if (currentPhase() !== "idle") return;
     // The on-device model is downloaded only after the operator agrees to it.
     if (engineKind === "local" && !engineReady) {
       offerModel();
       return;
     }
-    // Loading starts with the recording, so the first part rarely waits for it.
     onDeviceRef.current = engineKind === "local";
-    if (onDeviceRef.current) preload(stopForEngine);
     transcribeRef.current = transcribe;
     draftRef.current = newDraft(readDraft());
+    // Loading starts with the recording, so the first part rarely waits for it.
+    if (onDeviceRef.current) preloadFor(draftRef.current);
     startDictation();
   }, [
+    currentPhase,
     engineKind,
     engineReady,
     offerModel,
-    preload,
+    preloadFor,
     readDraft,
     resume,
     startDictation,
-    stopForEngine,
     transcribe,
   ]);
   useEffect(() => {

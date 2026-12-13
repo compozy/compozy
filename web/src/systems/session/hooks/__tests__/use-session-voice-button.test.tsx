@@ -192,6 +192,61 @@ describe("useSessionVoiceButton on this device", () => {
     expect(result.current.phase).toBe("idle");
   });
 
+  it("Should keep the recording when the model fails as the microphone opens", async () => {
+    let refuse: (cause: Error) => void = () => undefined;
+    let grant: (media: unknown) => void = () => undefined;
+    engine.prepare.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      })
+    );
+    navigator.mediaDevices.getUserMedia = () =>
+      new Promise(resolve => {
+        grant = media => resolve(media as MediaStream);
+      });
+    let markRecording: () => void = () => undefined;
+    const recording = new Promise<void>(resolve => {
+      markRecording = resolve;
+    });
+    vi.spyOn(FakeRecorder.prototype, "start").mockImplementation(function (this: FakeRecorder) {
+      this.state = "recording";
+      markRecording();
+    });
+    const { result } = await renderReady();
+    act(() => result.current.start());
+    // One batch: the recorder is running, but React has not rendered the recording phase yet.
+    await act(async () => {
+      grant({ getTracks: () => [{ label: "", stop: vi.fn(), onended: null }] });
+      await recording;
+      expect(result.current.phase).toBe("requesting");
+      refuse(new Error("GPU out of memory"));
+    });
+    expect(result.current.phase).toBe("paused");
+    expect(result.current.engine.step).toBe("failed");
+  });
+
+  it("Should leave a later endpoint dictation alone when an older load fails", async () => {
+    let refuse: (cause: Error) => void = () => undefined;
+    engine.prepare.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      })
+    );
+    const { client, result } = await renderReady();
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.phase).toBe("recording"));
+    act(() => result.current.cancel());
+    endpoint = true;
+    await act(() => client.invalidateQueries({ queryKey: voiceStatusOptions(undefined).queryKey }));
+    await waitFor(() => expect(result.current.engine.kind).toBe("server"));
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.phase).toBe("recording"));
+
+    await act(async () => refuse(new Error("GPU out of memory")));
+    expect(result.current.phase).toBe("recording");
+    expect(result.current.engine.step).toBe("closed");
+  });
+
   it("Should say nothing about a failed load once the dictation was discarded", async () => {
     let refuse: (cause: Error) => void = () => undefined;
     engine.prepare.mockReturnValueOnce(
