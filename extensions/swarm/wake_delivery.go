@@ -222,6 +222,7 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 		}
 		result = admissionSettlement(status)
 		result.state = wakeConsumed
+		result.hopRecovered = status.State == promptStateCompleted
 		if status.State == promptStateCompleted || status.State == promptStateFailed ||
 			status.State == promptStateCanceled && w.lastError == readCancelPending {
 			result.replayAfter = w.firstUnread

@@ -29,6 +29,7 @@ type wakeSettlement struct {
 	state, reason                string
 	disposition, turnID, queueID string
 	replayAfter                  int
+	hopRecovered                 bool
 }
 
 func reserveWake(
@@ -137,6 +138,9 @@ func settleWake(ctx context.Context, db *swarmStore, w wake, result wakeSettleme
 			_, err = tx.ExecContext(ctx,
 				"UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND outstanding_wake_id = ?",
 				w.swarmID, w.id)
+			if err == nil && result.state == wakeConsumed && result.hopRecovered {
+				err = clearHopLimitNoticeOnRecovery(ctx, tx, w)
+			}
 			if err == nil && result.state == wakeRefused && result.reason == wakeRefusalHopLimit {
 				err = recordHopLimitNotice(ctx, tx, w)
 			}

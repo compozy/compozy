@@ -93,6 +93,8 @@ func recordUnqueuedWake(
 		result.state = w.state
 		if w.state == promptSending {
 			result.state = promptAdmitted
+		} else if w.state == wakeConsumed {
+			result.hopRecovered = true
 		}
 		_, err := settleWake(ctx, db, w, result)
 		return err
@@ -100,6 +102,7 @@ func recordUnqueuedWake(
 		result := admissionSettlement(current)
 		result.state = wakeConsumed
 		result.queueID = ""
+		result.hopRecovered = current.State == promptStateCompleted
 		if _, err := settleWake(ctx, db, w, result); err != nil {
 			return err
 		}

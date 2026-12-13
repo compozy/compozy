@@ -202,41 +202,67 @@ func recordHopLimitNotice(ctx context.Context, tx *sql.Tx, w wake) error {
 	if opened == 0 {
 		return nil
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message, batched)
-		SELECT ?, ?, ?, 0 FROM swarms
-		WHERE id = ? AND NOT EXISTS (
-			SELECT 1 FROM provider_notice_events
-			WHERE swarm_id = ? AND batched = 0 AND substr(event_key, 1, ?) = ?
-		)`,
-		w.swarmID, hopLimitNoticeEventKey(w.id), hopLimitNoticeMessage(w.target),
-		w.swarmID, w.swarmID, len(hopLimitNoticeKeyPrefix), hopLimitNoticeKeyPrefix)
-	if err != nil {
+	if err := queueProviderNotice(
+		ctx, tx, w.swarmID, hopLimitNoticeEventKey(w.id), hopLimitNoticeMessage(w.target),
+	); err != nil {
 		return fmt.Errorf("swarm %s: queue hop-limit notice for wake %d: %w", w.swarmID, w.id, err)
 	}
 	return nil
 }
 
 func foldUnbatchedHopLimitWakes(ctx context.Context, tx *sql.Tx, id string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id, target_name FROM outbox
-		WHERE swarm_id = ? AND notice_batched = 0 AND reason IN ('mention','report')
-		AND state = 'refused' AND last_error = ? ORDER BY id`, id, wakeRefusalHopLimit)
+	rows, err := tx.QueryContext(ctx, `SELECT o.id, o.target_name, EXISTS (
+			SELECT 1 FROM outbox o2
+			WHERE o2.swarm_id = o.swarm_id
+				AND o2.target_name = o.target_name
+				AND o2.reason IN ('mention', 'report')
+				AND o2.id > o.id
+				AND (o2.state = 'admitted' OR (o2.state = 'consumed'
+					AND (COALESCE(o2.turn_id, '') <> '' OR o2.disposition = 'queued')))
+		)
+		FROM outbox o
+		WHERE o.swarm_id = ? AND o.notice_batched = 0 AND o.reason IN ('mention','report')
+		AND o.state = 'refused' AND o.last_error = ? ORDER BY o.id`, id, wakeRefusalHopLimit)
 	if err != nil {
 		return fmt.Errorf("swarm %s: query unbatched hop-limit wakes: %w", id, err)
 	}
-	var wakes []wake
+	type legacyHopWake struct {
+		wake      wake
+		recovered bool
+	}
+	var wakes []legacyHopWake
 	for rows.Next() {
-		w := wake{swarmID: id}
-		if err := rows.Scan(&w.id, &w.target); err != nil {
+		item := legacyHopWake{wake: wake{swarmID: id}}
+		if err := rows.Scan(&item.wake.id, &item.wake.target, &item.recovered); err != nil {
 			return fmt.Errorf("swarm %s: scan unbatched hop-limit wake: %w", id, errors.Join(err, rows.Close()))
 		}
-		wakes = append(wakes, w)
+		wakes = append(wakes, item)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return fmt.Errorf("swarm %s: read unbatched hop-limit wakes: %w", id, err)
 	}
-	for _, w := range wakes {
-		if err := recordHopLimitNotice(ctx, tx, w); err != nil {
-			return err
+	historicalQueued := false
+	for _, item := range wakes {
+		if !item.recovered {
+			if err := recordHopLimitNotice(ctx, tx, item.wake); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			"UPDATE outbox SET notice_batched = 1 WHERE id = ?",
+			item.wake.id,
+		); err != nil {
+			return fmt.Errorf("swarm %s: mark recovered hop-limit wake %d batched: %w", id, item.wake.id, err)
+		}
+		if !historicalQueued {
+			if err := queueProviderNotice(
+				ctx, tx, id, hopLimitNoticeEventKey(item.wake.id), hopLimitNoticeMessage(item.wake.target),
+			); err != nil {
+				return fmt.Errorf("swarm %s: queue historical hop-limit notice for wake %d: %w", id, item.wake.id, err)
+			}
+			historicalQueued = true
 		}
 	}
 	return nil
