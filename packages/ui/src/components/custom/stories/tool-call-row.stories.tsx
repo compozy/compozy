@@ -94,6 +94,43 @@ export const FailureWithError: Story = {
   },
 };
 
+// Geometry fixture for #2213: an absorbed failure carries the mono "failed"
+// word and a subtle ×, plus the same hover-revealed copy action and expand
+// chevron the session card passes. The × must sit directly after the word at
+// rest instead of being pushed right by the opacity-0 controls.
+export const AbsorbedFailureWithActions: Story = {
+  args: {
+    toolName: "Used",
+    preview: "Issue COMP-9999 was not found",
+    status: "absorbed",
+    stat: <span className="font-mono text-transcript-caption">failed</span>,
+    actions: (
+      <button
+        type="button"
+        aria-label="Copy tool details"
+        className="flex size-6 items-center justify-center rounded-xs text-subtle"
+      >
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <rect x="9" y="9" width="13" height="13" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+      </button>
+    ),
+  },
+  render: args => (
+    <ToolCallRow {...args}>
+      <ToolCallRow.Output source="Issue COMP-9999 was not found" format="markdown" />
+    </ToolCallRow>
+  ),
+};
+
 export const Expandable: Story = {
   args: {
     toolName: "Read",
