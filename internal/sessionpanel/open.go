@@ -33,12 +33,20 @@ type PanelOpenResponse struct {
 	Missing      []string                                `json:"missing,omitempty"`
 }
 
+// OpenOrigin names the host that opens a panel. A local host proves a client attachment in
+// AttachmentWorkspace. A controller computer that reaches this daemon through its remote bridge
+// has no client here, so RemoteDevice names the authenticated device instead.
+type OpenOrigin struct {
+	AttachmentWorkspace windowmanager.WorkspaceID
+	RemoteDevice        string
+}
+
 func (s *Service) Open(
 	ctx context.Context,
 	scope Scope,
 	panel string,
 	request PanelOpenRequest,
-	attachmentWorkspace windowmanager.WorkspaceID,
+	origin OpenOrigin,
 ) (PanelOpenResponse, error) {
 	key := panelKey{scope, panel}
 	info, item, err := s.resolve(ctx, key)
@@ -81,19 +89,27 @@ func (s *Service) Open(
 	if dataPartition == "" {
 		dataPartition = windowmanager.UserDesktopWorkspaceID
 	}
-	if attachmentWorkspace == "" {
-		attachmentWorkspace = dataPartition
+	open := cmdpalette.ViewSessionOpenRequest{
+		ProfileLens: scope.Profile, Workspace: cmdpalette.WorkspaceID(dataPartition),
+		View: panel, Panel: bound,
+		Capabilities: host.Capabilities, HiddenTimeout: cmdpalette.ViewSessionHiddenTimeout,
 	}
-	if attachmentWorkspace != dataPartition && attachmentWorkspace != windowmanager.GlobalDesktopWorkspaceID {
-		return PanelOpenResponse{}, openError(item.Extension, cmdpalette.ErrClientUnauthorized)
+	if origin.RemoteDevice != "" {
+		open.Owner = cmdpalette.RemoteDeviceViewOwner(origin.RemoteDevice)
+	} else {
+		attachmentWorkspace := origin.AttachmentWorkspace
+		if attachmentWorkspace == "" {
+			attachmentWorkspace = dataPartition
+		}
+		if attachmentWorkspace != dataPartition && attachmentWorkspace != windowmanager.GlobalDesktopWorkspaceID {
+			return PanelOpenResponse{}, openError(item.Extension, cmdpalette.ErrClientUnauthorized)
+		}
+		open.Workspace = cmdpalette.WorkspaceID(attachmentWorkspace)
+		open.AttachmentToken = request.AttachmentToken
 	}
 	openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	result, err := s.openView(openCtx, cmdpalette.ViewSessionOpenRequest{
-		ProfileLens: scope.Profile, Workspace: cmdpalette.WorkspaceID(attachmentWorkspace),
-		View: panel, AttachmentToken: request.AttachmentToken, Panel: bound,
-		Capabilities: host.Capabilities, HiddenTimeout: cmdpalette.ViewSessionHiddenTimeout,
-	})
+	result, err := s.openView(openCtx, open)
 	if err != nil {
 		return PanelOpenResponse{}, openError(item.Extension, err)
 	}

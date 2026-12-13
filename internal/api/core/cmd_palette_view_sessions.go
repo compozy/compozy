@@ -8,6 +8,7 @@ import (
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/cmdpalette"
+	"github.com/compozy/compozy/internal/remotehost"
 	"github.com/gin-gonic/gin"
 )
 
@@ -124,11 +125,7 @@ func (h *BaseHandlers) AdmitCmdPaletteViewSessionEvent(c *gin.Context) {
 		return
 	}
 	sessionID := strings.TrimSpace(c.Param("session"))
-	err := service.AdmitEvent(c.Request.Context(), cmdpalette.SessionToken{
-		ViewSession:     sessionID,
-		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),
-		Owner:           cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
-	}, cmdpalette.ViewEvent{
+	err := service.AdmitEvent(c.Request.Context(), viewSessionControlToken(c, sessionID), cmdpalette.ViewEvent{
 		ViewSession: sessionID,
 		Handler:     strings.TrimSpace(body.Handler), Args: body.Args,
 		Revision: strings.TrimSpace(body.Revision), Seq: body.Seq,
@@ -146,16 +143,37 @@ func (h *BaseHandlers) CloseCmdPaletteViewSession(c *gin.Context) {
 	if !ok {
 		return
 	}
-	err := service.CloseSession(c.Request.Context(), cmdpalette.SessionToken{
-		ViewSession:     strings.TrimSpace(c.Param("session")),
-		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),
-		Owner:           cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
-	}, "")
+	token := viewSessionControlToken(c, strings.TrimSpace(c.Param("session")))
+	err := service.CloseSession(c.Request.Context(), token, "")
 	if err != nil {
 		h.respondCmdPaletteViewSessionError(c, "", err)
 		return
 	}
 	c.JSON(http.StatusOK, contract.CmdPaletteViewSessionClosed{Closed: true})
+}
+
+// viewSessionControlToken proves the caller of a view session event or close. A request that a
+// controller computer sends through its remote bridge proves the remote device. Any other caller
+// proves its client attachment.
+func viewSessionControlToken(c *gin.Context, viewSession string) cmdpalette.SessionToken {
+	if owner, bridged := bridgedViewOwner(c); bridged {
+		return cmdpalette.SessionToken{ViewSession: viewSession, Owner: owner}
+	}
+	return cmdpalette.SessionToken{
+		ViewSession:     viewSession,
+		AttachmentToken: strings.TrimSpace(c.GetHeader(cmdPaletteClientAttachmentHeader)),
+		Owner:           cmdpalette.ViewSessionOwner{Kind: cmdpalette.ViewOwnerPaletteClient},
+	}
+}
+
+// bridgedViewOwner returns the remote device owner of a request from a controller bridge. A hosted
+// browser registers its own client on this daemon, so it keeps the client attachment proof.
+func bridgedViewOwner(c *gin.Context) (cmdpalette.ViewSessionOwner, bool) {
+	principal, remote := remotehost.PrincipalFromContext(c.Request.Context())
+	if !remote || principal.Browser || strings.TrimSpace(string(principal.DeviceID)) == "" {
+		return cmdpalette.ViewSessionOwner{}, false
+	}
+	return cmdpalette.RemoteDeviceViewOwner(string(principal.DeviceID)), true
 }
 
 func (h *BaseHandlers) respondCmdPaletteViewSessionError(

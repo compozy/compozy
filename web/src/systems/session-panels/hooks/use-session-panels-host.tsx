@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
 
+import type { ComputerId } from "@/lib/computer-scope";
 import { SessionPanelToggle } from "@/systems/session";
 
 import type { PanelScope } from "../adapters/session-panels-api";
@@ -18,7 +19,9 @@ export interface SessionPanelsHostInput {
   workspaceId: string;
   sessionId: string;
   profile?: string;
-  /** Panels need a local session with a project; other windows show none. */
+  /** A remote computer that runs the session; absent for a local session. */
+  computerId?: ComputerId;
+  /** Panels need a session with a project; other windows show none. */
   enabled: boolean;
   attachment: PanelAttachmentSource;
   /** The effective `session.panel.toggle` chord, for the toggle tooltips. */
@@ -47,6 +50,7 @@ export function useSessionPanelsHost(input: SessionPanelsHostInput): SessionPane
     workspaceId: input.workspaceId,
     sessionId: input.sessionId,
     profile: input.profile,
+    computerId: input.computerId,
   };
   const query = useQuery(sessionPanelsOptions(scope, input.enabled));
   const panels = (input.enabled ? query.data : undefined) ?? NO_PANELS;

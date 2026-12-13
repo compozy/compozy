@@ -165,6 +165,7 @@ type panelOpenKey struct {
 	profile   ProfileLensID
 	workspace WorkspaceID
 	client    ClientID
+	owner     ViewSessionOwner
 	session   string
 	panel     string
 }
@@ -177,6 +178,7 @@ func (s *Service) reservePanelOpen(
 		request.ProfileLens.ID,
 		request.Workspace,
 		request.Client,
+		request.Owner,
 		request.Panel.Session.ID,
 		request.View,
 	}
@@ -219,7 +221,8 @@ func (s *Service) reservePanelOpen(
 
 func (s *Service) panelForClientLocked(key panelOpenKey) *viewSession {
 	for _, session := range s.viewSessions {
-		if session.panel != nil && session.client == key.client && session.workspace == key.workspace &&
+		if session.panel != nil && session.client == key.client && session.owner == key.owner &&
+			session.workspace == key.workspace &&
 			session.profileLens.ID == key.profile && session.panel.Session.ID == key.session &&
 			session.view == key.panel && session.panel.HostID == key.hostID {
 			return session

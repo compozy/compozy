@@ -272,6 +272,13 @@ func (s *Service) authorizeViewSession(
 		}
 		return session, nil
 	}
+	if session.owner.Kind == ViewOwnerRemoteDevice || token.Owner.Kind == ViewOwnerRemoteDevice {
+		// A remote device proves its identity on every bridged request; it has no client attachment.
+		if extensionOnly || token.Owner != session.owner {
+			return nil, ErrViewSessionForbidden
+		}
+		return session, nil
+	}
 	if extensionOnly || s.clients == nil || strings.TrimSpace(token.AttachmentToken) == "" {
 		return nil, ErrViewSessionForbidden
 	}

@@ -551,6 +551,11 @@ The host draws the confirmation for an action with `confirm`. An action runs one
 denied tool shows the action as unavailable with the reason. After `action_stale`, the panel loads
 the current tree and the action shows "This changed. Try again."
 
+A session on a remote computer shows the panels of the extensions on that computer. The window
+reads and opens them through the computer bridge, and the extension runs on the remote computer.
+The remote daemon binds the open panel to the device that opened it, so only that device can send
+its events or close it.
+
 ### Feed events
 
 The web host draws a `feed` as a virtual list, oldest item first. It opens at the item of
