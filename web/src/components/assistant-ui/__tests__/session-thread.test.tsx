@@ -50,6 +50,7 @@ import { MICROPHONE_STORAGE_KEY } from "@/systems/session/lib/voice-microphone";
 import { useThinkingGuardElapsed } from "../hooks/use-thinking-guard-elapsed";
 import { useSessionComposerState } from "../hooks/use-session-composer-state";
 import { threadScrollLogic, threadScrollMode } from "../hooks/thread-scroll-store";
+import { useThreadScrollController } from "../hooks/use-thread-scroll-controller";
 import { useThreadScrollResume } from "../hooks/use-thread-scroll-resume";
 
 import { SCROLL_RESTORE_EVENT } from "@/lib/scroll-owner";
@@ -5455,6 +5456,45 @@ describe("SessionThread transcript states", () => {
       requestFrame.mockRestore();
     }
   });
+
+  it.each([
+    { readerScrolls: false, expectedTop: 1_600 },
+    { readerScrolls: true, expectedTop: 1_400 },
+  ])(
+    "Should resume a final update after the disclosure hold only while following (reader scrolls: $readerScrolls)",
+    async ({ readerScrolls, expectedTop }) => {
+      const viewport = document.createElement("div");
+      const content = document.createElement("div");
+      viewport.append(content);
+      document.body.append(viewport);
+      onTestFinished(() => viewport.remove());
+      const viewportRef = { current: viewport };
+      const contentRef = { current: content };
+      const messages = settlingTranscript("disclosure", 2);
+      const hook = renderHook(
+        (rows: readonly ThreadMessage[]) =>
+          useThreadScrollController(viewportRef, contentRef, rows, false),
+        { initialProps: messages }
+      );
+      const { store } = hook.result.current;
+      primeViewportAtEnd(viewport);
+      act(() => store.trigger.disclosureToggled({}));
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, value: 2_100 });
+      hook.rerender([...messages, ...settlingTranscript("final", 2).slice(1)]);
+      expect(viewport.scrollTop).toBe(1_500);
+
+      const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      await act(frame);
+      expect(viewport.scrollTop).toBe(1_500);
+      if (readerScrolls) {
+        fireEvent.wheel(viewport, { deltaY: -100 });
+        scrollViewportTo(viewport, 1_400);
+      }
+      await act(frame);
+      expect(store.getSnapshot().context.ownership.foldSettleFrames).toBe(0);
+      expect(viewport.scrollTop).toBe(expectedTop);
+    }
+  );
 
   it("Should preserve the anchor row position when expanding a work-group disclosure", async () => {
     const transcript = [

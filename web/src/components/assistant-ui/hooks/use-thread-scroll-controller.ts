@@ -407,12 +407,23 @@ export function useThreadScrollController(
     return () => observer.disconnect();
   }, [store, viewportRef]);
 
-  // Two frames after a disclosure toggles, end-maintenance may resume.
+  // A reply can finish during a disclosure's two-frame hold. Replay only a
+  // skipped message pin, never a disclosure alone or a reader's own scroll.
+  const deferredEndPin = useRef(false);
   useEffect(() => {
     if (foldSettleFrames === 0) return undefined;
-    const frame = requestAnimationFrame(() => store.trigger.frameElapsed());
+    const frame = requestAnimationFrame(() => {
+      store.trigger.frameElapsed();
+      const { ownership } = store.getSnapshot().context;
+      if (ownership.foldSettleFrames > 0 || !deferredEndPin.current) return;
+      deferredEndPin.current = false;
+      const viewport = viewportRef.current;
+      if (viewport && isRenderedElement(viewport) && shouldMaintainEnd(ownership)) {
+        pinToEnd(viewport, store);
+      }
+    });
     return () => cancelAnimationFrame(frame);
-  }, [foldSettleFrames, store]);
+  }, [foldSettleFrames, store, viewportRef]);
 
   // A steer during streaming: instant return to the end, never animated.
   useLayoutEffect(() => {
@@ -437,6 +448,8 @@ export function useThreadScrollController(
     if (shouldMaintainEnd(committed.ownership)) {
       virtualizer.scrollToEnd();
       store.trigger.programmaticScrollApplied({ scrollTop: viewport.scrollTop });
+    } else if (threadScrollMode(committed) === "following-end") {
+      deferredEndPin.current = true;
     }
   }, [leadingItemCount, messageCount, messages, store, viewportRef, virtualizer]);
 
