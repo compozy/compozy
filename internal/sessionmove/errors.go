@@ -121,20 +121,8 @@ func Failure(err error) *Error {
 	return refusal("internal_error", "The computer could not process the move.")
 }
 
-func moveMessage(code string, err error) string {
+func moveSourceMessage(code string) string {
 	switch code {
-	case "move_committed":
-		return "The move is committed and cannot be canceled."
-	case "move_aborted":
-		return "The move was canceled."
-	case "move_request_not_found":
-		return "This move request doesn't exist."
-	case remoteproto.MoveCanceledByInputCode:
-		return "Move canceled because you sent a message."
-	case "move_not_found":
-		return "No computer knows this move."
-	case "move_conflict":
-		return "This move id was used with different data."
 	case "move_live_descendants":
 		return "Close open side chats and stop this session’s subagents or child sessions, then try again."
 	case "move_shallow_repository":
@@ -154,6 +142,27 @@ func moveMessage(code string, err error) string {
 		return "Open a session in a Git project to move it to another computer."
 	case "move_queued_input":
 		return "Clear or send its queued messages first."
+	}
+	return ""
+}
+
+func moveMessage(code string, err error) string {
+	if message := moveSourceMessage(code); message != "" {
+		return message
+	}
+	switch code {
+	case "move_committed":
+		return "The move is committed and cannot be canceled."
+	case "move_aborted":
+		return "The move was canceled."
+	case "move_request_not_found":
+		return "This move request doesn't exist."
+	case remoteproto.MoveCanceledByInputCode:
+		return "Move canceled because you sent a message."
+	case "move_not_found":
+		return "No computer knows this move."
+	case "move_conflict":
+		return "This move id was used with different data."
 	case "move_policy_unsupported":
 		message := "The computers couldn’t match this session’s permissions. " +
 			"Update CompozyOS on both computers and try again."

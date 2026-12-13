@@ -146,7 +146,10 @@ Walk:
     subagent idle after delivering its result. Open the dialog. Verify both names and that
     opening the dialog changes neither child. Close the side chat, confirm, then stop the
     subagent and confirm. The picker returns without a move starting. A separate session
-    bound to the same checkout still blocks the move. After moving, the stopped child's
+    bound to the same checkout still blocks the move. Once that session releases the
+    checkout, start a move. While exporting, try resuming and prompting a stopped child.
+    Both actions must fail before the child starts. Cancel the move and verify that the
+    child can resume. Stop it again and repeat the transfer. After moving, the stopped child's
     binding keeps the source worktree. Repeat from a remote source and check the local
     computer's side chats and subagents are unchanged.
 21. Register the same project through a symlink and its real path. Verify that the root

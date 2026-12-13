@@ -17,7 +17,7 @@ func (g moveGit) moveShallowRoots(ctx context.Context, head string) ([]string, e
 		return nil, err
 	}
 	var boundaries []string
-	for _, oid := range strings.Fields(roots) {
+	for oid := range strings.FieldsSeq(roots) {
 		raw, err := g.run(ctx, "cat-file", "commit", oid)
 		if err != nil {
 			return nil, err

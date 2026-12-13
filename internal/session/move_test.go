@@ -886,6 +886,42 @@ func TestSessionMoveKeyRetirement(t *testing.T) {
 
 func TestSessionMoveSharedWorktree(t *testing.T) {
 	t.Parallel()
+	t.Run("Should serialize child writes with freeze and release the child after abort", func(t *testing.T) {
+		t.Parallel()
+		h, source, service, input := newMoveTestSource(t)
+		ctx := t.Context()
+		child := registerMoveChild(t, h, service, source.ID, store.LineageKindSpawn, SessionTypeSpawned, StateStopped)
+		_, release, err := h.manager.GuardSessionMoveWrite(ctx, child)
+		requireMoveOK(t, err)
+		_, unlock, err := h.manager.lockMoveAdmission(ctx, source.ID, true)
+		release()
+		if err == nil {
+			unlock()
+			t.Fatal("source could freeze during an admitted child write")
+		}
+		requireMoveError(t, err, ErrPromptInProgress)
+
+		service.worktrees = moveTestWorktrees{capture: fixtureMoveCapture}
+		_, err = service.Admit(ctx, input)
+		requireMoveOK(t, err)
+		completedMoveSource(t, service, store.MoveExporting)
+		_, err = h.manager.Resume(ctx, child)
+		requireMoveError(t, err, ErrSessionMoveInProgress)
+		_, err = h.manager.Prompt(ctx, child, "resume work")
+		requireMoveError(t, err, ErrSessionMoveInProgress)
+		_, release, err = h.manager.GuardSessionMoveWriter(ctx, child)
+		if err == nil {
+			release()
+			t.Fatal("child could launch a writer during export")
+		}
+		requireMoveError(t, err, ErrSessionMoveInProgress)
+
+		_, err = service.Decide(ctx, input.MoveID, MoveDecisionInput{Decision: moveDecisionAbort})
+		requireMoveOK(t, err)
+		_, release, err = h.manager.GuardSessionMoveWrite(ctx, child)
+		requireMoveOK(t, err)
+		release()
+	})
 	t.Run("Should allow a stopped spawned child but still detect unrelated worktree users", func(t *testing.T) {
 		t.Parallel()
 		h, source, service, _ := newMoveTestSource(t)
@@ -1126,18 +1162,20 @@ func registerMoveChild(
 	lineageKind store.LineageKind,
 	kind Type,
 	state State,
-) {
+) string {
 	t.Helper()
+	const childID = "sess-2222222222222222"
 	db := s.journal.(*globaldb.GlobalDB)
 	lineage := &store.SessionLineage{ParentSessionID: parent, RootSessionID: parent, SpawnDepth: 1, Kind: lineageKind}
 	if lineageKind == store.LineageKindSide {
 		lineage.OriginAgentName = "coder"
 	}
 	requireMoveOK(t, db.RegisterSession(t.Context(), &store.SessionInfo{
-		ID: "sess-2222222222222222", ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
+		ID: childID, ProfileID: store.DefaultProfileID, WorkspaceID: h.workspaceID,
 		AgentName: "coder", Provider: "claude", SessionType: string(kind), Lineage: lineage,
 		State: string(state), RuntimeStatus: store.SessionRuntimeUnbound,
 	}))
+	return childID
 }
 
 func assertMoveRefusal(
