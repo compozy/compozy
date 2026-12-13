@@ -202,6 +202,13 @@ func (s *sourceRefreshSnapshot) RetainContextPartitions() bool {
 	return sourceRetainsContextPartitions(s.Source)
 }
 
+func (s *sourceRefreshSnapshot) filterFallbackRows(rows []ModelRow) []ModelRow {
+	if filter, ok := s.Source.(interface{ filterFallbackRows([]ModelRow) []ModelRow }); ok {
+		return filter.filterFallbackRows(rows)
+	}
+	return rows
+}
+
 func (s *sourceRefreshSnapshot) ListModels(ctx context.Context, opts ListOptions) ([]ModelRow, error) {
 	s.once.Do(func() {
 		globalOpts := opts

@@ -51,6 +51,9 @@ func (s *CatalogService) recordEmptySourceFailure(
 				listErr,
 			)
 		}
+		if filter, ok := source.(interface{ filterFallbackRows([]ModelRow) []ModelRow }); ok {
+			previous = filter.filterFallbackRows(previous)
+		}
 		staleRows := markRowsStale(previous, redacted)
 		status := sourceStatus(source, provider, now, len(staleRows), true, redacted, RefreshStateFailed)
 		previousStatus, err := s.carryPriorFailureState(ctx, provider, historyExecutionContext, &status, permanent)

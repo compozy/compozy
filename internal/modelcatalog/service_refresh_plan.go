@@ -46,13 +46,19 @@ func (p *RefreshPlan) Refresh(
 	if source == nil {
 		return nil, errors.New("model catalog: refresh plan source is required")
 	}
-	contexts, err := resolveSourceExecutionContexts([]Source{source}, opts.ExecutionContext)
+	contexts, err := resolveSourceExecutionContexts(ctx, []Source{source}, opts.ExecutionContext)
 	if err != nil {
 		return nil, err
 	}
 	opts.SourceID = source.ID()
 	opts.SourceContexts = contexts
-	staging := &CatalogService{store: p.store}
+	staging, err := NewService(p.store, []Source{source}, MergeOptions{})
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(opts.ProviderID) == "" {
+		return staging.refreshAllProviders(ctx, []Source{source}, opts, defaultNow(opts.Now))
+	}
 	return staging.refreshSources(ctx, []Source{source}, opts, defaultNow(opts.Now))
 }
 
@@ -118,6 +124,35 @@ func (p *RefreshPlan) SetLiveSources(live []*LiveProviderSource) error {
 			}
 		}
 	}
+	return nil
+}
+
+// SetSource stages a non-live source alongside the same durable generation.
+func (p *RefreshPlan) SetSource(source Source) error {
+	if p == nil || p.owner == nil || source == nil {
+		return errors.New("model catalog: source and refresh plan are required")
+	}
+	registry := p.owner
+	if p.sources != nil {
+		registry = p.sources
+	}
+	sources := slices.Clone(registry.sourcesSnapshot())
+	replaced := false
+	for i, existing := range sources {
+		if existing.ID() == source.ID() {
+			sources[i] = source
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		sources = append(sources, source)
+	}
+	staged, err := NewService(p.owner.store, sources, MergeOptions{})
+	if err != nil {
+		return err
+	}
+	p.sources = staged
 	return nil
 }
 

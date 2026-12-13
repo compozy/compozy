@@ -1,15 +1,21 @@
 package modelcatalog
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/vault"
 )
 
 func TestModelsDevSourceVertex(t *testing.T) {
@@ -441,80 +447,40 @@ func TestLiveProviderSourceVertexDiscoveryEnv(t *testing.T) {
 func TestLiveProviderSourceGeminiVertex(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should target Vertex Express default endpoint and parse publisher model paths", func(t *testing.T) {
-		t.Parallel()
-
-		var requestedPath string
-		var gotAPIKey string
-		server := liveJSONServer(t, func(r *http.Request) string {
-			requestedPath = r.URL.Path
-			gotAPIKey = r.Header.Get("x-goog-api-key")
-			return `{"publisherModels":[` +
-				`{"name":"publishers/google/models/gemini-2.5-pro","displayName":"Gemini 2.5 Pro",` +
-				`"inputTokenLimit":1048576,"outputTokenLimit":65536,` +
-				`"supportedGenerationMethods":["generateContent"]},` +
-				`{"name":"projects/gcp-proj/locations/us-central1/publishers/google/models/gemini-2.5-flash"}` +
-				`]}`
+	for _, auth := range []compozyconfig.ProviderVertexAuth{compozyconfig.ProviderVertexAuthADC, compozyconfig.ProviderVertexAuthAPIKey} {
+		t.Run("Should discover Gemini Vertex advertised ACP models using "+string(auth), func(t *testing.T) {
+			t.Parallel()
+			provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Command: "gemini --experimental-acp", AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
+				Vertex: &compozyconfig.ProviderVertexConfig{Project: "gcp-proj", Location: "us-central1", Auth: auth}}
+			targetEnv, ref, value := "GOOGLE_APPLICATION_CREDENTIALS", "env:ADC_FILE", "/bound/service-account.json"
+			if auth == compozyconfig.ProviderVertexAuthAPIKey {
+				targetEnv, ref, value = "GOOGLE_API_KEY", "env:EXPRESS_KEY", "express-secret"
+				provider.Vertex.APIKeyRef = ref
+			} else {
+				provider.Vertex.CredentialsFileRef = ref
+			}
+			probe := &fakeACPModelProbe{options: []acp.SessionConfigOption{{ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect, ReadOnly: true, CurrentValueID: "gemini-2.5-pro", Values: []acp.SessionConfigOptionValue{{Value: "gemini-2.5-pro", Label: "Gemini Pro"}, {Value: "gemini-2.5-flash", Label: "Gemini Flash"}}}}}
+			source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{BaseEnv: []string{"PATH=/bin", "GEMINI_API_KEY=consumer-key"}, SecretResolver: mapSecretResolver{ref: value}, ACPProbe: probe})
+			target, err := source.discoveryTarget(provider)
+			if err != nil || target.kind != liveDiscoveryACP || target.command != provider.Command || target.endpoint != "" {
+				t.Fatalf("target = %#v, %v", target, err)
+			}
+			rows, err := source.ListModels(t.Context(), ListOptions{Now: testTime(0)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := rowModelIDs(rows); !slices.Equal(got, []string{"gemini-2.5-flash", "gemini-2.5-pro"}) {
+				t.Fatalf("models = %v", got)
+			}
+			request := probe.singleRequest(t)
+			if firstEnvValue(request.Env, targetEnv) != value || firstEnvValue(request.Env, "GEMINI_API_KEY") != "" || firstEnvValue(request.Env, "GOOGLE_GENAI_USE_VERTEXAI") != "true" {
+				t.Fatalf("Vertex launch environment was not projected")
+			}
+			if request.ProviderConfig == nil || request.ProviderConfig.VertexRuntimeFamily(request.ProviderID) != "gemini" {
+				t.Fatal("ACP inspection lost Vertex configuration")
+			}
 		})
-
-		provider := compozyconfig.ProviderConfig{
-			RuntimeProvider: "gemini",
-			AuthMode:        compozyconfig.ProviderAuthModeNativeCLI,
-			Vertex: &compozyconfig.ProviderVertexConfig{
-				Auth:      compozyconfig.ProviderVertexAuthAPIKey,
-				APIKeyRef: "env:GOOGLE_API_KEY",
-			},
-		}
-		defaultSource := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{
-			BaseEnv:        []string{"PATH=/bin"},
-			SecretResolver: mapSecretResolver{"env:GOOGLE_API_KEY": "express-secret"},
-		})
-		target, err := defaultSource.discoveryTarget(provider)
-		if err != nil {
-			t.Fatalf("discoveryTarget() error = %v", err)
-		}
-		if target.kind != liveDiscoveryHTTP {
-			t.Fatalf("target.kind = %q, want %q", target.kind, liveDiscoveryHTTP)
-		}
-		if target.endpoint != geminiVertexExpressDefaultEndpoint {
-			t.Fatalf("target.endpoint = %q, want %q", target.endpoint, geminiVertexExpressDefaultEndpoint)
-		}
-
-		// Point BaseURL at the test server to verify default endpoint path, auth header, and payload parsing.
-		provider.BaseURL = server.URL
-		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{
-			BaseEnv:        []string{"PATH=/bin", "GEMINI_API_KEY=must-not-be-used"},
-			SecretResolver: mapSecretResolver{"env:GOOGLE_API_KEY": "express-secret"},
-		})
-
-		rows, err := source.ListModels(
-			testutil.Context(t),
-			ListOptions{ProviderID: "gemini-vertex", Now: testTime(0)},
-		)
-		if err != nil {
-			t.Fatalf("ListModels() error = %v", err)
-		}
-		if requestedPath != "/v1beta1/publishers/google/models" {
-			t.Fatalf("requested path = %q, want /v1beta1/publishers/google/models", requestedPath)
-		}
-		if gotAPIKey != "express-secret" {
-			t.Fatalf("x-goog-api-key = %q, want express-secret", gotAPIKey)
-		}
-		if got, want := rowModelIDs(rows), []string{"gemini-2.5-flash", "gemini-2.5-pro"}; !slices.Equal(got, want) {
-			t.Fatalf("rowModelIDs = %v, want %v", got, want)
-		}
-		pro := requireModelRow(t, rows, "gemini-2.5-pro")
-		if pro.DisplayName != "Gemini 2.5 Pro" {
-			t.Fatalf("pro.DisplayName = %q, want Gemini 2.5 Pro", pro.DisplayName)
-		}
-		if pro.MaxInputTokens == nil || *pro.MaxInputTokens != 1048576 {
-			t.Fatalf("pro.MaxInputTokens = %v, want 1048576", pro.MaxInputTokens)
-		}
-		flash := requireModelRow(t, rows, "gemini-2.5-flash")
-		if flash.DisplayName != "gemini-2.5-flash" {
-			t.Fatalf("flash.DisplayName = %q, want gemini-2.5-flash", flash.DisplayName)
-		}
-	})
+	}
 
 	t.Run("Should preserve provider/model IDs while stripping Vertex publisher prefixes", func(t *testing.T) {
 		t.Parallel()
@@ -537,76 +503,7 @@ func TestLiveProviderSourceGeminiVertex(t *testing.T) {
 		}
 	})
 
-	t.Run("Should disable Gemini Vertex ADC live HTTP discovery and fall back to models.dev", func(t *testing.T) {
-		t.Parallel()
-
-		provider := compozyconfig.ProviderConfig{
-			AuthMode: compozyconfig.ProviderAuthModeNativeCLI,
-			Vertex: &compozyconfig.ProviderVertexConfig{
-				Project:  "gcp-proj",
-				Location: "us-central1",
-				Auth:     compozyconfig.ProviderVertexAuthADC,
-			},
-		}
-		liveSource := newLiveSourceForTest(t, "gemini", provider, &LiveProviderSourcesConfig{
-			BaseEnv: []string{"PATH=/bin"},
-		})
-
-		if _, err := liveSource.discoveryTarget(provider); !errors.Is(err, ErrSourceDisabled) {
-			t.Fatalf("discoveryTarget(gemini ADC) error = %v, want ErrSourceDisabled", err)
-		}
-		if err := liveSource.DiscoveryPreflight(testutil.Context(t)); !errors.Is(err, ErrSourceDisabled) {
-			t.Fatalf("DiscoveryPreflight(gemini ADC) error = %v, want ErrSourceDisabled", err)
-		}
-		if _, err := liveSource.ListModels(
-			testutil.Context(t),
-			ListOptions{ProviderID: "gemini", Now: testTime(0)},
-		); !errors.Is(err, ErrSourceDisabled) {
-			t.Fatalf("ListModels(gemini ADC) error = %v, want ErrSourceDisabled", err)
-		}
-
-		server := modelsDevServer(t, http.StatusOK, `{
-			"google-vertex": {
-				"id": "google-vertex",
-				"models": {
-					"gemini-2.5-pro": {"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro"}
-				}
-			}
-		}`)
-		modelsDev := newModelsDevVertexTestSource(t, server.URL, map[string]compozyconfig.ProviderConfig{
-			"gemini": provider,
-		})
-		service := newTestService(t, newMemoryStore(), []Source{liveSource, modelsDev})
-
-		statuses, err := service.Refresh(
-			testutil.Context(t),
-			RefreshOptions{ProviderID: "gemini", Force: true, Now: testTime(0)},
-		)
-		if err != nil {
-			t.Fatalf("Refresh(gemini ADC) error = %v", err)
-		}
-		liveStatus := requireStatus(t, statuses, SourceKindProviderLiveID("gemini"))
-		if liveStatus.RefreshState != RefreshStateDisabled {
-			t.Fatalf("live RefreshState = %q, want %q", liveStatus.RefreshState, RefreshStateDisabled)
-		}
-		if strings.TrimSpace(liveStatus.LastError) != "" {
-			t.Fatalf("live LastError = %q, want empty", liveStatus.LastError)
-		}
-
-		models, err := service.ListModels(
-			testutil.Context(t),
-			ListOptions{ProviderID: "gemini", Now: testTime(0)},
-		)
-		if err != nil {
-			t.Fatalf("ListModels(gemini ADC service) error = %v", err)
-		}
-		model := requireSingleModel(t, models)
-		if model.ProviderID != "gemini" || model.ModelID != "gemini-2.5-pro" {
-			t.Fatalf("model = %#v, want gemini/gemini-2.5-pro", model)
-		}
-	})
-
-	t.Run("Should allow custom discovery endpoint on Gemini Vertex ADC", func(t *testing.T) {
+	t.Run("Should reject API-key HTTP discovery on Gemini Vertex ADC", func(t *testing.T) {
 		t.Parallel()
 
 		provider := compozyconfig.ProviderConfig{
@@ -625,12 +522,9 @@ func TestLiveProviderSourceGeminiVertex(t *testing.T) {
 		source := newLiveSourceForTest(t, "gemini", provider, &LiveProviderSourcesConfig{
 			BaseEnv: []string{"PATH=/bin"},
 		})
-		target, err := source.discoveryTarget(provider)
-		if err != nil {
-			t.Fatalf("discoveryTarget(custom endpoint) error = %v", err)
-		}
-		if target.kind != liveDiscoveryHTTP || target.endpoint != "https://models.internal.example/v1/models" {
-			t.Fatalf("target = %#v, want custom HTTP endpoint", target)
+		_, err := source.discoveryTarget(provider)
+		if err == nil || !strings.Contains(err.Error(), "requires the Gemini ACP command") {
+			t.Fatalf("error = %v", err)
 		}
 	})
 
@@ -682,4 +576,225 @@ func newModelsDevVertexTestSource(
 		t.Fatalf("NewModelsDevSource() error = %v", err)
 	}
 	return source
+}
+
+// Invariants: catalog credentials follow the requesting profile and diagnostics outlive redaction leases.
+func TestVertexDiscoveryCredentials(t *testing.T) {
+	t.Parallel()
+	for _, profile := range []string{"default", "research"} {
+		t.Run("Should use the effective Vertex credential for "+profile, func(t *testing.T) {
+			t.Parallel()
+			ref := "vault:providers/gemini-vertex/vertex_api_key"
+			profileRef := "vault:profiles/research/providers/gemini-vertex/vertex_api_key"
+			resolver := catalogProfileSecrets{mapSecretResolver{ref: "user-express-secret", profileRef: "profile-express-secret"}}
+			provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Command: "gemini --experimental-acp", Vertex: &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: ref}}
+			probe := &fakeACPModelProbe{options: []acp.SessionConfigOption{{ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect, Values: []acp.SessionConfigOptionValue{{Value: "gemini-2.5-pro"}}}}}
+			source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{BaseEnv: []string{"PATH=/bin"}, SecretResolver: resolver, ACPProbe: probe, ProfileNames: catalogProfileNames{"opaque-default": "default", "opaque-research": "research"}})
+			_, err := source.ListModels(t.Context(), ListOptions{ExecutionContext: CatalogExecutionContext{Scope: ExecutionScopeProfile, ProfileID: "opaque-" + profile}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "user-express-secret"
+			if profile == "research" {
+				want = "profile-express-secret"
+			}
+			if got := firstEnvValue(probe.singleRequest(t).Env, "GOOGLE_API_KEY"); got != want {
+				t.Fatalf("credential = %q, want selected profile", got)
+			}
+		})
+	}
+	t.Run("Should redact a resolved ADC path after discovery releases its registration", func(t *testing.T) {
+		t.Parallel()
+		secret := "/private/tenant-unique-credential-file.json"
+		provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Vertex: &compozyconfig.ProviderVertexConfig{Project: "proj", Location: "global", CredentialsFileRef: "env:ADC"}, Models: compozyconfig.ProviderModelsConfig{Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Command: "catalog-command"}}}
+		executor := &fakeDiscoveryExecutor{result: DiscoveryCommandResult{ExitCode: 1, Stderr: "cannot open " + secret}}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{"env:ADC": secret}, CommandExecutor: executor})
+		_, err := source.ListModels(t.Context(), ListOptions{})
+		if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "[REDACTED]") {
+			t.Fatalf("diagnostic = %v", err)
+		}
+	})
+	t.Run("Should persist missing bound credentials as auth required", func(t *testing.T) {
+		t.Parallel()
+		provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Vertex: &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: "env:MISSING"}}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{}})
+		service := newTestService(t, newMemoryStore(), []Source{source})
+		statuses, err := service.Refresh(t.Context(), RefreshOptions{Force: true, Now: testTime(0)})
+		if err == nil || !errors.Is(err, vault.ErrMissingSecret) {
+			t.Fatalf("refresh error = %v", err)
+		}
+		if got := requireStatus(t, statuses, source.ID()).FailureReason(); got != "auth_required" {
+			t.Fatalf("reason = %q", got)
+		}
+	})
+}
+
+type catalogProfileSecrets struct{ mapSecretResolver }
+
+func (s catalogProfileSecrets) GetMetadata(_ context.Context, ref string) (vault.Metadata, error) {
+	_, ok := s.mapSecretResolver[ref]
+	return vault.Metadata{Present: ok}, nil
+}
+
+func TestVertexHTTPPagination(t *testing.T) {
+	t.Parallel()
+	for _, failure := range []bool{false, true} {
+		t.Run(fmt.Sprintf("Should publish only complete publisher model pages with failure %t", failure), func(t *testing.T) {
+			t.Parallel()
+			server := liveJSONServer(t, func(r *http.Request) string {
+				if r.Header.Get("x-goog-api-key") != "express-secret" {
+					t.Error("page missing credential")
+				}
+				if r.URL.Query().Get("pageToken") == "next" {
+					if failure {
+						return `{"publisherModels":invalid}`
+					}
+					return `{"publisherModels":[{"name":"publishers/google/models/gemini-flash"}]}`
+				}
+				return `{"publisherModels":[{"name":"publishers/google/models/gemini-pro"}],"nextPageToken":"next"}`
+			})
+			provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Vertex: &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: "env:KEY"}, Models: compozyconfig.ProviderModelsConfig{Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: server.URL}}}
+			source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{"env:KEY": "express-secret"}})
+			rows, err := source.ListModels(t.Context(), ListOptions{Now: testTime(0)})
+			if failure {
+				if err == nil || len(rows) != 0 {
+					t.Fatalf("partial rows published: %v, %v", rows, err)
+				}
+				return
+			}
+			if err != nil || !slices.Equal(rowModelIDs(rows), []string{"gemini-flash", "gemini-pro"}) {
+				t.Fatalf("rows = %v, %v", rowModelIDs(rows), err)
+			}
+		})
+	}
+}
+
+func TestModelsDevVertexReload(t *testing.T) {
+	t.Parallel()
+	t.Run("Should reproject cached enrichment and preserve the previous generation", func(t *testing.T) {
+		t.Parallel()
+		server := modelsDevServer(t, http.StatusOK, `{"google":{"models":{"direct":{"id":"direct"}}},"google-vertex":{"models":{"vertex":{"id":"vertex"}}}}`)
+		source := newModelsDevVertexTestSource(t, server.URL, nil)
+		if _, err := source.ListModels(t.Context(), ListOptions{Refresh: true, Now: testTime(0)}); err != nil {
+			t.Fatal(err)
+		}
+		next, changed := source.CloneWithProviders(map[string]compozyconfig.ProviderConfig{"gemini": {Vertex: &compozyconfig.ProviderVertexConfig{Project: "proj", Location: "global"}}, "google-vertex": {Command: "custom"}})
+		if !changed {
+			t.Fatal("routing change was ignored")
+		}
+		rows, err := next.ListModels(t.Context(), ListOptions{ProviderID: "gemini", Now: testTime(0).Add(time.Minute)})
+		if err != nil || !slices.Equal(rowModelIDs(rows), []string{"vertex"}) {
+			t.Fatalf("new rows = %v, %v", rowModelIDs(rows), err)
+		}
+		rows, err = source.ListModels(t.Context(), ListOptions{ProviderID: "gemini", Now: testTime(0).Add(time.Minute)})
+		if err != nil || !slices.Equal(rowModelIDs(rows), []string{"direct"}) {
+			t.Fatalf("previous rows = %v, %v", rowModelIDs(rows), err)
+		}
+		rows, err = next.ListModels(t.Context(), ListOptions{ProviderID: "google-vertex", Now: testTime(0).Add(time.Minute)})
+		if err != nil || !slices.Equal(rowModelIDs(rows), []string{"vertex"}) {
+			t.Fatalf("exact-name custom rows = %v, %v", rowModelIDs(rows), err)
+		}
+	})
+}
+
+func TestLiveCatalogFingerprintCompatibility(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain the pre Vertex persisted context fingerprint for a direct provider", func(t *testing.T) {
+		t.Parallel()
+		source := newLiveSourceForTest(t, "openai", compozyconfig.ProviderConfig{}, &LiveProviderSourcesConfig{WorkingDir: "/catalog"})
+		got, err := source.CatalogExecutionFingerprint()
+		const previousFingerprint = "a8d494fe34bb24a14528901de23088ded5d984dfaca5c809a32426e262843e4f"
+		if err != nil || got != previousFingerprint {
+			t.Fatalf("fingerprint = %q, %v; prior snapshots would be unreachable", got, err)
+		}
+	})
+}
+
+type catalogProfileNames map[string]string
+
+func (n catalogProfileNames) ProfileName(_ context.Context, id string) (string, error) {
+	name, ok := n[id]
+	if !ok {
+		return "", fmt.Errorf("unknown profile %q", id)
+	}
+	return name, nil
+}
+
+func TestVertexProfileCatalogIdentity(t *testing.T) {
+	t.Parallel()
+	t.Run("Should partition cached observations when a named profile override appears or disappears", func(t *testing.T) {
+		t.Parallel()
+		provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Command: "synthetic-acp", Vertex: &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: "vault:providers/gemini-vertex/vertex_api_key"}}
+		secrets := mapSecretResolver{"vault:providers/gemini-vertex/vertex_api_key": "user-key-value"}
+		probe := &fakeACPModelProbe{options: []acp.SessionConfigOption{{ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect, Values: []acp.SessionConfigOptionValue{{Value: "user-account-model"}}}}}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{SecretResolver: catalogProfileSecrets{secrets}, ProfileNames: catalogProfileNames{"opaque-owner": "research"}, ACPProbe: probe})
+		scope := CatalogExecutionContext{Scope: ExecutionScopeWorkspace, ProfileID: "opaque-owner", WorkspaceID: "workspace-1"}
+		store := newMemoryStore()
+		service := newTestService(t, store, []Source{source})
+		if _, err := service.Refresh(t.Context(), RefreshOptions{ExecutionContext: scope, Force: true, Now: testTime(0)}); err != nil {
+			t.Fatal(err)
+		}
+		before, err := source.ScopedCatalogExecutionFingerprint(t.Context(), scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := "vault:profiles/research/providers/gemini-vertex/vertex_api_key"
+		secrets[ref] = "profile-key-value"
+		after, err := source.ScopedCatalogExecutionFingerprint(t.Context(), scope)
+		if err != nil || after == before {
+			t.Fatalf("profile override did not change fingerprint: %q, %v", after, err)
+		}
+		probe.err = errors.New("profile account offline")
+		if _, err := service.Refresh(t.Context(), RefreshOptions{ExecutionContext: scope, Force: true, Now: testTime(1)}); err == nil {
+			t.Fatal("expected failed discovery")
+		}
+		rows, err := service.ListModels(t.Context(), ListOptions{ExecutionContext: scope, IncludeAll: true, IncludeStale: true, SkipRefreshIfEmpty: true, Now: testTime(1)})
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("wrong account snapshot = %#v, %v", rows, err)
+		}
+		delete(secrets, ref)
+		restored, err := source.ScopedCatalogExecutionFingerprint(t.Context(), scope)
+		if err != nil || restored != before {
+			t.Fatalf("fallback identity = %q, %v", restored, err)
+		}
+		rows, err = service.ListModels(t.Context(), ListOptions{ExecutionContext: scope, IncludeAll: true, IncludeStale: true, SkipRefreshIfEmpty: true, Now: testTime(1)})
+		if err != nil || len(rows) != 1 || rows[0].ModelID != "user-account-model" {
+			t.Fatalf("original partition lost: %#v, %v", rows, err)
+		}
+	})
+}
+
+func TestVertexDiscoveryHTTPBoundary(t *testing.T) {
+	t.Parallel()
+	t.Run("Should refuse cross origin redirects before forwarding the Vertex API key", func(t *testing.T) {
+		t.Parallel()
+		var received atomic.Bool
+		destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { received.Store(true); w.WriteHeader(http.StatusOK) }))
+		t.Cleanup(destination.Close)
+		redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, destination.URL, http.StatusFound) }))
+		t.Cleanup(redirect.Close)
+		provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Vertex: &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: "env:KEY"}, Models: compozyconfig.ProviderModelsConfig{Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: redirect.URL}}}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{"env:KEY": "express-secret"}})
+		rows, err := source.ListModels(t.Context(), ListOptions{})
+		if err == nil || !strings.Contains(err.Error(), "cross-origin") || received.Load() || len(rows) != 0 {
+			t.Fatalf("redirect boundary failed: %v, destination reached=%t", err, received.Load())
+		}
+	})
+	t.Run("Should bound the entire paginated Vertex payload", func(t *testing.T) {
+		t.Parallel()
+		padding := strings.Repeat("x", maxLiveDiscoveryPayloadSize/2)
+		server := liveJSONServer(t, func(r *http.Request) string {
+			suffix := ""
+			if r.URL.Query().Get("pageToken") == "" {
+				suffix = `,"nextPageToken":"next"`
+			}
+			return `{"publisherModels":[{"name":"publishers/google/models/gemini-pro"}],"padding":"` + padding + `"` + suffix + `}`
+		})
+		provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Vertex: &compozyconfig.ProviderVertexConfig{Auth: compozyconfig.ProviderVertexAuthAPIKey, APIKeyRef: "env:KEY"}, Models: compozyconfig.ProviderModelsConfig{Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Endpoint: server.URL}}}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{"env:KEY": "express-secret"}})
+		rows, err := source.ListModels(t.Context(), ListOptions{})
+		if err == nil || !strings.Contains(err.Error(), "exceeds size limit") || len(rows) != 0 {
+			t.Fatalf("oversized pages published: %v, %v", rows, err)
+		}
+	})
 }

@@ -30,6 +30,7 @@ type modelCatalogRuntime struct {
 	now                func() time.Time
 	timeout            time.Duration
 	configSource       *modelcatalog.ProviderConfigSource
+	modelsDevSource    *modelcatalog.ModelsDevSource
 	liveSources        map[string]*modelcatalog.LiveProviderSource
 	liveSourcesMu      sync.RWMutex
 	liveSourceFactory  func(map[string]compozyconfig.ProviderConfig) ([]modelcatalog.Source, error)
@@ -409,6 +410,8 @@ func (d *Daemon) bootModelCatalog(ctx context.Context, state *bootState, cleanup
 			if typed.ID() == modelcatalog.SourceIDConfig {
 				runtime.configSource = typed
 			}
+		case *modelcatalog.ModelsDevSource:
+			runtime.modelsDevSource = typed
 		case *modelcatalog.LiveProviderSource:
 			if runtime.liveSources == nil {
 				runtime.liveSources = make(map[string]*modelcatalog.LiveProviderSource)

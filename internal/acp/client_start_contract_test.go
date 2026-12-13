@@ -1127,6 +1127,29 @@ func TestInspectSessionConfigOptionsDoesNotMutateTheACPNewSession(t *testing.T) 
 // Owning layer and canonical suite: ACP session lifecycle contract.
 func TestInspectSessionModels(t *testing.T) {
 	t.Parallel()
+	t.Run("Should inspect legacy Gemini session model advertisements without model mutation or prompts", func(t *testing.T) {
+		t.Parallel()
+		capture := filepath.Join(t.TempDir(), "legacy-models.jsonl")
+		inspection, err := InspectSessionModels(t.Context(), SessionInspectionRequest{
+			AgentName: "gemini", Command: helperCommand(t), Cwd: t.TempDir(),
+			Env: helperEnvWithCapture("auth_raw_legacy_models", "", capture),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		model, ok := ModelConfigOption(inspection.Options)
+		if !ok || !model.ReadOnly || len(model.Values) != 2 || model.Values[1].Value != "gemini-2.5-flash" {
+			t.Fatalf("advertised option = %#v", model)
+		}
+		if len(inspection.Models) != 1 {
+			t.Fatalf("snapshots = %v, want current model only", inspection.Models)
+		}
+		for _, method := range []string{"session/prompt", "session/set_model", "session/set_config_option"} {
+			if captureMethodExists(t, capture, method) {
+				t.Fatalf("inspection sent %s", method)
+			}
+		}
+	})
 	t.Run("Should isolate model-specific options and models without effort", func(t *testing.T) {
 		t.Parallel()
 		captureFile := filepath.Join(t.TempDir(), "model-inspection.jsonl")

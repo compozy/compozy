@@ -12,6 +12,8 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 )
 
+const earliestClaudeReleaseDate = 20000101
+
 type claudeModelCandidate struct {
 	id          string
 	displayName string
@@ -195,7 +197,7 @@ func claudeLabelIdentifiesCandidate(label string, candidate claudeModelCandidate
 	}
 	candidateVersion := candidate.version
 	// A dated exact release can match its advertised version, but never another minor version.
-	if len(candidateVersion) > 0 && candidateVersion[len(candidateVersion)-1] >= 20000101 {
+	if len(candidateVersion) > 0 && candidateVersion[len(candidateVersion)-1] >= earliestClaudeReleaseDate {
 		candidateVersion = candidateVersion[:len(candidateVersion)-1]
 	}
 	return slices.Equal(version, candidateVersion)
@@ -234,7 +236,7 @@ func claudeModelVersion(value string) []int {
 			version = append(version, number)
 		}
 	}
-	if len(prefixVersion) > 0 && (len(version) == 0 || (len(version) == 1 && version[0] >= 20000101)) {
+	if len(prefixVersion) > 0 && (len(version) == 0 || (len(version) == 1 && version[0] >= earliestClaudeReleaseDate)) {
 		return append(prefixVersion, version...)
 	}
 	return version

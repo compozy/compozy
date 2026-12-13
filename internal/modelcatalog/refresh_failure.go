@@ -90,18 +90,28 @@ func (s SourceStatus) HeldCauseUnchanged(preflightErr error) bool {
 
 // DiscoveryPreflight checks the effective discovery prerequisites without starting it or writing state.
 func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
+	return s.DiscoveryPreflightForScope(ctx, CatalogExecutionContext{})
+}
+
+// DiscoveryPreflightForScope checks the same profile bindings used by discovery.
+func (s *LiveProviderSource) DiscoveryPreflightForScope(ctx context.Context, scope CatalogExecutionContext) (resultErr error) {
+	secrets := &discoverySecrets{}
+	defer func() { resultErr = secrets.finish(nil, resultErr) }()
 	if s == nil {
 		return errors.New("model catalog: live provider source is required")
 	}
 	if ctx == nil {
 		return errors.New("model catalog: live provider context is required")
 	}
-	provider := s.providerSnapshot()
+	provider, err := s.providerForScope(ctx, scope)
+	if err != nil {
+		return err
+	}
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		return err
 	}
-	env, err := s.discoveryEnv(ctx, provider)
+	env, err := s.discoveryEnv(ctx, provider, secrets.register)
 	if err != nil {
 		return err
 	}

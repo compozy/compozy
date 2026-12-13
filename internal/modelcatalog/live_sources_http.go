@@ -2,6 +2,7 @@ package modelcatalog
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +34,7 @@ func defaultEndpointPath(endpoint string) string {
 func (s *LiveProviderSource) discoveryEnv(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
+	register ...func(string),
 ) ([]string, error) {
 	env := slices.Clone(s.baseEnv)
 	switch provider.EffectiveEnvPolicy() {
@@ -59,17 +61,8 @@ func (s *LiveProviderSource) discoveryEnv(
 		}
 	}
 	env = providerenv.ApplyVertexEnv(s.providerID, provider, env)
-	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeBoundSecret {
-		for _, slot := range provider.EffectiveCredentialSlots() {
-			next, err := s.injectProviderSecret(ctx, env, slot)
-			if err != nil {
-				return nil, err
-			}
-			env = next
-		}
-	}
-	if vertexSlot, ok := provider.VertexCredentialSlot(); ok {
-		env, err = s.injectProviderSecret(ctx, env, vertexSlot)
+	for _, slot := range provider.EffectiveLaunchCredentialSlots() {
+		env, err = s.injectProviderSecret(ctx, env, slot, register...)
 		if err != nil {
 			return nil, err
 		}
@@ -81,6 +74,7 @@ func (s *LiveProviderSource) injectProviderSecret(
 	ctx context.Context,
 	env []string,
 	slot compozyconfig.ProviderCredentialSlot,
+	register ...func(string),
 ) ([]string, error) {
 	targetEnv := strings.TrimSpace(slot.TargetEnv)
 	secretRef := vault.NormalizeRef(slot.SecretRef)
@@ -92,19 +86,24 @@ func (s *LiveProviderSource) injectProviderSecret(
 		if !slot.Required && (errors.Is(err, vault.ErrMissingSecret) || errors.Is(err, vault.ErrSecretNotFound)) {
 			return env, nil
 		}
+		if errors.Is(err, vault.ErrMissingSecret) || errors.Is(err, vault.ErrSecretNotFound) {
+			return nil, fmt.Errorf("model catalog: authentication required: resolve provider credential %q for %q: %w", slot.Name, s.providerID, err)
+		}
 		return nil, fmt.Errorf("model catalog: resolve provider credential %q for %q: %w", slot.Name, s.providerID, err)
+	}
+	for _, registerValue := range register {
+		registerValue(value)
 	}
 	return providerenv.SetEnvValue(env, targetEnv, value), nil
 }
 
-func (s *LiveProviderSource) listHTTP(
+func (s *LiveProviderSource) fetchHTTPPage(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
 	endpoint string,
 	env []string,
 	timeout time.Duration,
-	now time.Time,
-) (rows []ModelRow, err error) {
+) (payload []byte, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
 	if err != nil {
 		return nil, fmt.Errorf("model catalog: create live discovery request for %q: %w", s.providerID, err)
@@ -118,6 +117,23 @@ func (s *LiveProviderSource) listHTTP(
 	client := s.httpClient
 	if client == nil {
 		client = &http.Client{Timeout: timeout}
+	}
+	if provider.VertexEnabled() {
+		clientCopy := *client
+		checkRedirect := client.CheckRedirect
+		clientCopy.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			if next.URL.Scheme != req.URL.Scheme || next.URL.Host != req.URL.Host {
+				return errors.New("model catalog: refusing cross-origin Vertex discovery redirect")
+			}
+			if checkRedirect != nil {
+				return checkRedirect(next, via)
+			}
+			if len(via) >= 10 {
+				return errors.New("model catalog: too many Vertex discovery redirects")
+			}
+			return nil
+		}
+		client = &clientCopy
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -142,15 +158,62 @@ func (s *LiveProviderSource) listHTTP(
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("model catalog: live discovery for %q returned HTTP %d", s.providerID, resp.StatusCode)
 	}
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxLiveDiscoveryPayloadSize))
+	payload, err = io.ReadAll(io.LimitReader(resp.Body, maxLiveDiscoveryPayloadSize+1))
 	if err != nil {
 		return nil, fmt.Errorf("model catalog: read live discovery response for %q: %w", s.providerID, err)
 	}
-	rows, err = parseLiveModelPayload(s.providerID, payload, now)
-	if err != nil {
-		return nil, err
+	if len(payload) > maxLiveDiscoveryPayloadSize {
+		return nil, errors.New("model catalog: live discovery response exceeds size limit")
 	}
-	return rows, nil
+	return payload, nil
+}
+
+func (s *LiveProviderSource) listHTTP(ctx context.Context, provider compozyconfig.ProviderConfig, endpoint string, env []string, timeout time.Duration, now time.Time) ([]ModelRow, error) {
+	target, err := url.Parse(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("model catalog: parse discovery endpoint: %w", err)
+	}
+	var rows []ModelRow
+	totalBytes := 0
+	seen := make(map[string]bool)
+	for {
+		payload, err := s.fetchHTTPPage(ctx, provider, target.String(), env, timeout)
+		if err != nil {
+			return nil, err
+		}
+		totalBytes += len(payload)
+		if totalBytes > maxLiveDiscoveryPayloadSize {
+			return nil, errors.New("model catalog: paginated discovery exceeds size limit")
+		}
+		page, err := parseLiveModelPayload(s.providerID, payload, now)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, page...)
+		if !provider.VertexEnabled() {
+			return rows, nil
+		}
+		var pagination struct {
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if strings.HasPrefix(strings.TrimSpace(string(payload)), "{") {
+			if err := json.Unmarshal(payload, &pagination); err != nil {
+				return nil, fmt.Errorf("model catalog: decode discovery pagination: %w", err)
+			}
+		}
+		token := pagination.NextPageToken
+		if token == "" {
+			sortModelRowsByID(rows)
+			return rows, nil
+		}
+		if seen[token] {
+			return nil, errors.New("model catalog: repeated discovery page token")
+		}
+		seen[token] = true
+		query := target.Query()
+		query.Set("pageToken", token)
+		target.RawQuery = query.Encode()
+	}
 }
 
 // requireRequestCredential fails permanently when an auth-required endpoint has no credential.

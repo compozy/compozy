@@ -107,6 +107,7 @@ var _ DiscoveryCommandExecutor = ExecDiscoveryCommandExecutor{}
 
 // LiveProviderSourcesConfig configures built-in provider live discovery sources.
 type LiveProviderSourcesConfig struct {
+	ProfileNames    ProfileNameResolver
 	Providers       map[string]compozyconfig.ProviderConfig
 	HomePaths       compozyconfig.HomePaths
 	BaseEnv         []string
@@ -205,6 +206,7 @@ func NewLiveProviderSource(
 		workingDir = resolvedDir
 	}
 	return &LiveProviderSource{
+		profileNames:    cfg.ProfileNames,
 		providerID:      trimmedProviderID,
 		provider:        compozyconfig.CloneProviderConfig(provider),
 		adapter:         adapter,
@@ -229,6 +231,7 @@ func SourceKindProviderLiveID(providerID string) string {
 
 // LiveProviderSource performs provider model discovery for one provider.
 type LiveProviderSource struct {
+	profileNames    ProfileNameResolver
 	providerID      string
 	adapter         liveProviderAdapter
 	sourceID        string
@@ -269,7 +272,7 @@ func (s *LiveProviderSource) DiscoveryTimeout() time.Duration {
 
 // BootstrapOnList reports whether the source should discover once before its first catalog projection.
 func (s *LiveProviderSource) BootstrapOnList() bool {
-	return s.adapter.bootstrapOnList
+	return s.adapter.bootstrapOnList || s.providerSnapshot().VertexRuntimeFamily(s.providerID) == string(liveAuthGemini)
 }
 
 // ID returns the provider_live source id.
@@ -294,7 +297,7 @@ func (s *LiveProviderSource) ProviderIDs() []string {
 
 // RetainContextPartitions keeps invocation-local history for adapters that forbid stale transfer.
 func (s *LiveProviderSource) RetainContextPartitions() bool {
-	return s.adapter.retainContextPartitions
+	return s.adapter.retainContextPartitions || s.providerSnapshot().VertexEnabled()
 }
 
 // ReplaceProvider atomically applies the provider config used by subsequent discovery calls.
@@ -317,6 +320,7 @@ func (s *LiveProviderSource) CloneWithProvider(
 	next := compozyconfig.CloneProviderConfig(provider)
 	changed := s.discoveryConfigChanged(s.providerSnapshot(), next)
 	clone, err := NewLiveProviderSource(s.providerID, next, &LiveProviderSourcesConfig{
+		ProfileNames:    s.profileNames,
 		HomePaths:       s.homePaths,
 		BaseEnv:         s.baseEnv,
 		SecretResolver:  s.secretResolver,
@@ -370,19 +374,33 @@ func (s *LiveProviderSource) providerSnapshot() compozyconfig.ProviderConfig {
 
 // ListModels discovers live provider models. ACP-capable native providers use
 // the model options advertised by the same bridge command used for launch.
-func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) ([]ModelRow, error) {
+func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (rows []ModelRow, resultErr error) {
+	secrets := &discoverySecrets{}
+	defer func() { resultErr = secrets.finish(rows, resultErr) }()
 	if ctx == nil {
 		return nil, fmt.Errorf("model catalog: live provider context is required")
 	}
 	if requested := strings.TrimSpace(opts.ProviderID); requested != "" && requested != s.providerID {
 		return nil, nil
 	}
-	provider := s.providerSnapshot()
+	provider, err := s.providerForScope(ctx, opts.ExecutionContext)
+	if err != nil {
+		return nil, err
+	}
+	if provider.VertexEnabled() && opts.ExecutionContext.CommandFingerprint != "" {
+		fingerprint, err := s.executionFingerprint(provider)
+		if err != nil {
+			return nil, err
+		}
+		if fingerprint != opts.ExecutionContext.CommandFingerprint {
+			return nil, errors.New("model catalog: profile credential binding changed during refresh; retry discovery")
+		}
+	}
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		return nil, err
 	}
-	env, err := s.discoveryEnv(ctx, provider)
+	env, err := s.discoveryEnv(ctx, provider, secrets.register)
 	if err != nil {
 		return nil, err
 	}

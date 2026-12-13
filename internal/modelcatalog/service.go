@@ -102,7 +102,7 @@ func (s *CatalogService) ListModels(ctx context.Context, opts ListOptions) ([]Mo
 	opts.ExecutionContext = s.requestExecutionContext(opts.ExecutionContext)
 	listOpts := opts
 	listOpts.Now = now
-	sourceContexts, err := resolveReadSourceExecutionContexts(s.sourcesSnapshot(), listOpts.ExecutionContext)
+	sourceContexts, err := resolveReadSourceExecutionContexts(ctx, s.sourcesSnapshot(), listOpts.ExecutionContext)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +179,7 @@ func (s *CatalogService) Refresh(ctx context.Context, opts RefreshOptions) ([]So
 	if err != nil {
 		return nil, err
 	}
-	sourceContexts, err := resolveSourceExecutionContexts(sources, opts.ExecutionContext)
+	sourceContexts, err := resolveSourceExecutionContexts(ctx, sources, opts.ExecutionContext)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (s *CatalogService) ListSourceStatus(ctx context.Context, opts StatusOption
 		return nil, fmt.Errorf("model catalog status context is required")
 	}
 	opts.ExecutionContext = s.requestExecutionContext(opts.ExecutionContext)
-	sourceContexts, err := resolveReadSourceExecutionContexts(s.sourcesSnapshot(), opts.ExecutionContext)
+	sourceContexts, err := resolveReadSourceExecutionContexts(ctx, s.sourcesSnapshot(), opts.ExecutionContext)
 	if err != nil {
 		return nil, err
 	}

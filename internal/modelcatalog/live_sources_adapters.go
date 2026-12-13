@@ -23,8 +23,6 @@ const (
 	cursorModelsCommand                    = "cursor-agent models"
 )
 
-const geminiVertexExpressDefaultEndpoint = "https://aiplatform.googleapis.com/v1beta1/publishers/google/models"
-
 type liveAuthScheme string
 
 const (
@@ -182,6 +180,9 @@ func (s *LiveProviderSource) discoveryTarget(
 		return liveDiscoveryTarget{}, permanentSourceFailure(err)
 	}
 	if configuredEndpoint != "" {
+		if s.isGeminiVertexADC(provider) {
+			return liveDiscoveryTarget{}, permanentSourceFailure(errors.New("model catalog: Vertex ADC discovery requires the Gemini ACP command, not an HTTP endpoint"))
+		}
 		if s.adapter.commandOnly {
 			return liveDiscoveryTarget{}, permanentSourceFailure(fmt.Errorf(
 				"model catalog: provider %q requires a model discovery command, not an endpoint",
@@ -197,11 +198,11 @@ func (s *LiveProviderSource) discoveryTarget(
 		}
 		return liveDiscoveryTarget{kind: kind, command: configuredCommand, timeout: timeout}, nil
 	}
+	if provider.VertexRuntimeFamily(s.providerID) == string(liveAuthGemini) {
+		return liveDiscoveryTarget{kind: liveDiscoveryACP, command: strings.TrimSpace(provider.Command), timeout: timeout}, nil
+	}
 	switch s.adapter.defaultKind {
 	case liveDiscoveryHTTP:
-		if s.isGeminiVertexADC(provider) {
-			return liveDiscoveryTarget{}, ErrSourceDisabled
-		}
 		return liveDiscoveryTarget{
 			kind:     liveDiscoveryHTTP,
 			endpoint: s.defaultEndpoint(provider),
@@ -251,9 +252,6 @@ func (s *LiveProviderSource) discoveryTimeout(raw string) (time.Duration, error)
 
 func (s *LiveProviderSource) defaultEndpoint(provider compozyconfig.ProviderConfig) string {
 	defaultURL := s.adapter.defaultEndpoint
-	if s.isGeminiVertexAPIKey(provider) {
-		defaultURL = geminiVertexExpressDefaultEndpoint
-	}
 	baseURL := strings.TrimSpace(provider.BaseURL)
 	if baseURL == "" {
 		return defaultURL
@@ -283,7 +281,10 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 	if s == nil {
 		return "", fmt.Errorf("model catalog: live provider source is required")
 	}
-	provider := s.providerSnapshot()
+	return s.executionFingerprint(s.providerSnapshot())
+}
+
+func (s *LiveProviderSource) executionFingerprint(provider compozyconfig.ProviderConfig) (string, error) {
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		target = s.discoveryFingerprintTarget(provider, err)
@@ -298,19 +299,12 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 	if target.kind == liveDiscoveryACP && s.usesNativeCodexDiscovery(provider) {
 		command += "\x1fnative-model/list-v1"
 	}
-	credentialShape := make([]string, 0, len(provider.EffectiveCredentialSlots())+1)
-	for _, slot := range provider.EffectiveCredentialSlots() {
+	credentialShape := make([]string, 0, len(provider.EffectiveLaunchCredentialSlots()))
+	for _, slot := range provider.EffectiveLaunchCredentialSlots() {
 		credentialShape = append(credentialShape, strings.Join([]string{
 			strings.TrimSpace(slot.Name),
 			strings.TrimSpace(slot.TargetEnv),
 			fmt.Sprintf("%t", slot.Required),
-		}, "\x1f"))
-	}
-	if vertexSlot, ok := provider.VertexCredentialSlot(); ok {
-		credentialShape = append(credentialShape, strings.Join([]string{
-			strings.TrimSpace(vertexSlot.Name),
-			strings.TrimSpace(vertexSlot.TargetEnv),
-			fmt.Sprintf("%t", vertexSlot.Required),
 		}, "\x1f"))
 	}
 	modelMappings := ""
@@ -340,7 +334,7 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 			invocationIdentity = "unresolved-opencode-discovery"
 		}
 	}
-	return CatalogExecutionFingerprint(
+	parts := []string{
 		providerIdentity,
 		string(target.kind),
 		strings.TrimSpace(target.endpoint),
@@ -355,23 +349,27 @@ func (s *LiveProviderSource) CatalogExecutionFingerprint() (string, error) {
 		origin,
 		assignments,
 		invocationIdentity,
-		liveVertexFingerprint(provider),
-	), nil
+	}
+	if provider.VertexEnabled() {
+		parts = append(parts, liveVertexFingerprint(provider))
+	}
+	return CatalogExecutionFingerprint(parts...), nil
 }
 
 func liveVertexFingerprint(provider compozyconfig.ProviderConfig) string {
 	if !provider.VertexEnabled() {
 		return ""
 	}
-	vertex := provider.Vertex
-	return strings.Join([]string{
-		"vertex:enabled",
-		strings.TrimSpace(vertex.Project),
-		strings.TrimSpace(vertex.Location),
-		string(vertex.EffectiveAuth()),
-		strings.TrimSpace(vertex.CredentialsFileRef),
-		strings.TrimSpace(vertex.APIKeyRef),
-	}, "\x1f")
+	return strings.Join(provider.Vertex.IdentityParts(), "\x1f")
+}
+
+// CanReuseHistory permits stale transfer only inside the same backend and credential identity.
+func (s *LiveProviderSource) CanReuseHistory(previous *LiveProviderSource) bool {
+	current, prior := s.providerSnapshot(), previous.providerSnapshot()
+	if !current.VertexEnabled() && !prior.VertexEnabled() {
+		return true
+	}
+	return liveVertexFingerprint(current) == liveVertexFingerprint(prior)
 }
 
 func providerModelMappingFingerprint(models compozyconfig.ProviderModelsConfig) string {
