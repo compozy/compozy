@@ -298,6 +298,27 @@ function MoveWritersDetails({
   );
 }
 
+function movePrimaryAction(
+  props: SessionMoveToComputerDialogViewProps,
+  target: SessionMoveTargetRow | null
+) {
+  const primary = { label: props.primaryLabel, submit: props.onSubmit };
+  if (props.phase !== "choose") return { ...primary, blocked: false };
+
+  const allRefused = props.targets.length > 0 && props.targets.every(row => row.refusal !== null);
+  if (props.onRetryPreflight && (props.sessionRefusal || allRefused)) {
+    return {
+      label: "Try again",
+      submit: props.onRetryPreflight,
+      blocked: props.refreshing === true,
+    };
+  }
+  return {
+    ...primary,
+    blocked: props.sessionRefusal != null || target?.refusal !== null || props.canSubmit === false,
+  };
+}
+
 /**
  * The Continue on another computer dialog: calm from → to hero with a searchable computer picker
  * that scales to 10+ devices, warnings and release previews directly below the destination, a
@@ -311,27 +332,10 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
     if (pending && !next) return;
     onOpenChange(next);
   };
-  const blocked =
-    phase === "choose" &&
-    (props.sessionRefusal != null ||
-      target === null ||
-      target.refusal !== null ||
-      props.canSubmit === false);
-  const retry =
-    phase === "choose" &&
-    (props.sessionRefusal ||
-      (props.targets.length > 0 && props.targets.every(row => row.refusal !== null)))
-      ? props.onRetryPreflight
-      : undefined;
+  const primary = movePrimaryAction(props, target);
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending) return;
-    if (retry) {
-      if (!props.refreshing) retry();
-      return;
-    }
-    if (blocked) return;
-    props.onSubmit();
+    if (!pending && !primary.blocked) primary.submit();
   };
 
   return (
@@ -359,8 +363,7 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
             ) : null}
           </EntityDialogBody>
           <MoveDialogFooter
-            blocked={retry ? props.refreshing === true : blocked}
-            retry={Boolean(retry)}
+            primary={primary}
             onClose={() => handleOpenChange(false)}
             props={props}
           />
@@ -413,13 +416,11 @@ function MoveDialogPhaseContent({
 
 function MoveDialogFooter({
   props,
-  blocked,
-  retry,
+  primary,
   onClose,
 }: {
   props: SessionMoveToComputerDialogViewProps;
-  blocked: boolean;
-  retry: boolean;
+  primary: ReturnType<typeof movePrimaryAction>;
   onClose: () => void;
 }) {
   const { phase, pending = false } = props;
@@ -444,8 +445,8 @@ function MoveDialogFooter({
       }
       isSaving={pending}
       onCancel={phase === "writers-changed" && props.onCancelMove ? props.onCancelMove : onClose}
-      primaryDisabled={blocked || pending}
-      primaryLabel={retry ? "Try again" : props.primaryLabel}
+      primaryDisabled={primary.blocked || pending}
+      primaryLabel={primary.label}
       primaryTestId="session-move-submit"
       primaryType="submit"
     />

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { ComputerId } from "@/lib/computer-scope";
+import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import { archiveSession } from "../adapters/session-archive-api";
 import { cancelSubagent } from "../adapters/subagent-api";
@@ -18,7 +19,8 @@ export function useSessionMoveChildren(
   computerId: ComputerId,
   refresh: () => Promise<unknown>
 ) {
-  const { workspace_id: workspace, id, profile_name: profile } = source;
+  const { id, profile_name: profile } = source;
+  const workspace = workspaceSelectorForScope(ownerDataScope(source.workspace_id));
   const client = useQueryClient();
   const sides = useQuery({
     ...sessionSidesOptions(workspace, id, { computerId }),
