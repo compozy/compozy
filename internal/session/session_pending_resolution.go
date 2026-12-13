@@ -274,9 +274,11 @@ func (m *Manager) ResolveOrphanedClarification(
 }
 
 // answerForStoredResolution returns the answer a caller observes for a resolved
-// clarification. A stored resolution is display text, so a multiple question
-// recovers its winning set from the persisted indices; without them the labels
-// are the only evidence left.
+// clarification. It is the fallback for rows stored before the durable payload
+// carried the winning indices: a stored resolution is display text, so a
+// multiple question recovers its winning set from the labels, and a single
+// choice recovers its index. A row written by the current code keeps the
+// structured winner instead, so the caller never observes a rebuilt answer.
 func answerForStoredResolution(
 	question toolspkg.ClarifyQuestion,
 	resolution string,

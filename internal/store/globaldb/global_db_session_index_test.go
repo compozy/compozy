@@ -3356,6 +3356,64 @@ func TestInteractionResolutionCouplesQueueAndIsIdempotent(t *testing.T) {
 		t.Parallel()
 		assertInteractionResolutionQueuesOnce(t, store.PendingInteractionKindClarify, false)
 	})
+	t.Run("Should persist the winning answer set with the resolution", func(t *testing.T) {
+		t.Parallel()
+		assertPendingInteractionPersistsWinningAnswer(t)
+	})
+}
+
+// assertPendingInteractionPersistsWinningAnswer proves the winning answer's
+// structured set survives the durable payload. The resolution stays display
+// text; the indices and the companion note are what a competing answer reads
+// back, so they must round-trip through the stored payload.
+func assertPendingInteractionPersistsWinningAnswer(t *testing.T) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	globalDB := openTestGlobalDB(t)
+	sessionID := registerAttentionSession(t, globalDB, store.SessionAttention{})
+	now := time.Date(2026, 8, 15, 18, 9, 0, 0, time.UTC)
+	if _, err := globalDB.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "int-winner", SessionID: sessionID,
+		Kind: store.PendingInteractionKindClarify, ProviderRequestID: "request-winner",
+		Title: "Which checks?", CreatedAt: now,
+		Payload: store.PendingInteractionPayload{
+			Choices:  []string{"Lint", "Unit", "E2E"},
+			Multiple: true,
+		},
+	}); err != nil {
+		t.Fatalf("CreatePendingInteraction() error = %v", err)
+	}
+	if _, err := globalDB.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+		InteractionID: "int-winner", Status: store.PendingInteractionStatusResolved,
+		Resolution: "E2E, Lint", ResolvedBy: "operator:test", At: now.Add(time.Second),
+		AnswerIndices: []int{2, 0}, AnswerText: "and the docs",
+	}); err != nil {
+		t.Fatalf("TransitionPendingInteraction(resolved) error = %v", err)
+	}
+	listed, err := globalDB.ListPendingInteractions(
+		ctx,
+		sessionID,
+		[]string{store.PendingInteractionStatusResolved},
+	)
+	if err != nil {
+		t.Fatalf("ListPendingInteractions() error = %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("listed interactions = %d, want 1", len(listed))
+	}
+	payload := listed[0].Payload
+	if !slices.Equal(payload.AnswerIndices, []int{2, 0}) {
+		t.Fatalf("stored answer indices = %#v, want the winning set", payload.AnswerIndices)
+	}
+	if payload.AnswerText != "and the docs" {
+		t.Fatalf("stored answer text = %q, want the companion note", payload.AnswerText)
+	}
+	if !payload.Multiple {
+		t.Fatalf("stored payload = %#v, want the multiple flag preserved", payload)
+	}
+	if !slices.Equal(payload.Choices, []string{"Lint", "Unit", "E2E"}) {
+		t.Fatalf("stored choices = %#v, want the question's choices preserved", payload.Choices)
+	}
 }
 
 func assertInteractionResolutionQueuesOnce(t *testing.T, kind string, orphaned bool) {

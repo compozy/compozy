@@ -1516,6 +1516,59 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 		}
 	})
 
+	t.Run("Should keep a single-mark winning set for a competing orphaned multi-select answer", func(t *testing.T) {
+		t.Parallel()
+
+		h, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t,
+			store.PendingInteractionKindClarify,
+			store.PendingInteractionPayload{
+				Choices:  []string{"Lint", "Unit", "E2E"},
+				Multiple: true,
+			},
+		)
+		creator := createSession(t, h)
+		registerManagerInputQueueSession(t, catalog, h, creator)
+		ctx := WithActingSession(testutil.Context(t), creator.ID)
+		scope := toolspkg.Scope{
+			WorkspaceID: h.workspaceID,
+			SessionID:   sessionID,
+			AgentName:   "coder",
+			Operator:    true,
+		}
+		result, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{2}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(choice set) error = %v", err)
+		}
+		if result.Outcome != store.PendingInteractionOutcomeResolvedAfterRestart ||
+			result.Choice != nil || !slices.Equal(result.ChoiceIndices, []int{2}) ||
+			result.ResolvedAnswer != "E2E" {
+			t.Fatalf("ResolveOrphanedClarification(choice set) = %#v", result)
+		}
+
+		competing, err := restarted.ResolveOrphanedClarification(
+			ctx,
+			scope,
+			"request-orphan",
+			toolspkg.ClarifyAnswerRequest{ChoiceIndices: []int{0, 1}},
+		)
+		if err != nil {
+			t.Fatalf("ResolveOrphanedClarification(competing set) error = %v", err)
+		}
+		// A one-mark winner is still a set: the competing caller observes the
+		// marked index, not a single choice or a plain text answer.
+		if competing.Outcome != store.PendingInteractionOutcomeAlreadyResolved ||
+			competing.Choice != nil || !slices.Equal(competing.ChoiceIndices, []int{2}) ||
+			competing.Text != "" || competing.ResolvedAnswer != "E2E" {
+			t.Fatalf("ResolveOrphanedClarification(competing set) = %#v, want the winning set", competing)
+		}
+	})
+
 	for _, tc := range []struct {
 		name, status string
 	}{
