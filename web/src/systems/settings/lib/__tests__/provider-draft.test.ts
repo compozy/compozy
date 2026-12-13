@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SettingsProviderEntry } from "../../types";
 import {
   emptyProviderDraft,
+  removeProviderCredentialSlot,
   providerDraftFromEntry,
   providerDraftIsValid,
   providerDraftToRequest,
@@ -232,6 +233,21 @@ describe("providerDraft Google Vertex AI", () => {
       location: "us-east5",
       credentials_file_ref: "vault:providers/claude/vertex_credentials_file",
     });
+  });
+
+  it("infers Vertex-only credential ownership and returns to local ADC after removing the last additional slot", () => {
+    const entry = vertexProviderEntry("gemini", {
+      auth_mode: "bound_secret",
+      vertex: { project: "example", location: "global" },
+      credential_slots: [{ name: "aux", target_env: "AUX", secret_ref: "env:AUX", required: true }],
+    });
+    const draft = removeProviderCredentialSlot(providerDraftFromEntry(entry), 0);
+    expect(draft.auth_mode).toBe("native_cli");
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: [] })).toBe(true);
+    expect(providerDraftToRequest(draft).settings).not.toHaveProperty("auth_mode");
+    const bound = updateProviderVertexField(draft, "vertex_credentials_file_ref", "env:ADC");
+    expect(bound.auth_mode).toBe("bound_secret");
+    expect(providerDraftToRequest(bound).settings).not.toHaveProperty("auth_mode");
   });
 
   it("sends only the active auth mode ref when switching Gemini from ADC to Express Mode", () => {

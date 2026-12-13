@@ -136,11 +136,11 @@ export function addProviderCredentialSlot(draft: ProviderDraft): ProviderDraft {
     ...draft.credential_slots,
     newCredentialSlot(draft.credential_slots.length, false),
   ];
-  return {
+  return withVertexAuthOwner({
     ...draft,
     credential_slots: slots,
     credential_secret_values: slots.map((_, index) => draft.credential_secret_values[index] ?? ""),
-  };
+  });
 }
 
 export function updateProviderCredentialSlot(
@@ -156,13 +156,13 @@ export function updateProviderCredentialSlot(
 }
 
 export function removeProviderCredentialSlot(draft: ProviderDraft, index: number): ProviderDraft {
-  return {
+  return withVertexAuthOwner({
     ...draft,
     credential_slots: draft.credential_slots.filter((_, position) => position !== index),
     credential_secret_values: draft.credential_secret_values.filter(
       (_, position) => position !== index
     ),
-  };
+  });
 }
 
 export function setProviderCredentialSecretValue(
@@ -185,14 +185,20 @@ type ProviderVertexTextField =
   | "vertex_credentials_file_ref"
   | "vertex_api_key_ref";
 
+function activeVertexRef(draft: ProviderDraft): string {
+  if (!draft.vertex_enabled) return "";
+  return (
+    draft.vertex_auth === "api_key" ? draft.vertex_api_key_ref : draft.vertex_credentials_file_ref
+  ).trim();
+}
+
 // A Vertex reference is itself a bound credential; it does not need a second slot.
 function withVertexAuthOwner(draft: ProviderDraft): ProviderDraft {
   if (!draft.vertex_enabled || draft.auth_mode === "none") return draft;
-  const ref =
-    draft.vertex_auth === "api_key" ? draft.vertex_api_key_ref : draft.vertex_credentials_file_ref;
   return {
     ...draft,
-    auth_mode: ref.trim() || draft.credential_slots.length ? "bound_secret" : "native_cli",
+    auth_mode:
+      activeVertexRef(draft) || draft.credential_slots.length ? "bound_secret" : "native_cli",
   };
 }
 
@@ -256,7 +262,10 @@ export function providerDraftToRequest(
   assignTrimmed(settings, "runtime_provider", draft.runtime_provider);
   assignTrimmed(settings, "transport", draft.transport);
   assignTrimmed(settings, "base_url", draft.base_url);
-  assignTrimmed(settings, "auth_mode", draft.auth_mode);
+  // Let the daemon infer ownership of a Vertex-only binding so CLI toggles can restore native auth.
+  if (!draft.vertex_enabled || draft.credential_slots.length) {
+    assignTrimmed(settings, "auth_mode", draft.auth_mode);
+  }
   assignTrimmed(settings, "env_policy", draft.env_policy);
   assignTrimmed(settings, "home_policy", draft.home_policy);
   assignTrimmed(settings, "auth_status_command", draft.auth_status_command);
@@ -297,7 +306,7 @@ export function providerDraftIsValid(
   if (
     draft.auth_mode === "bound_secret" &&
     draft.credential_slots.length === 0 &&
-    !draft.vertex_enabled
+    !activeVertexRef(draft)
   )
     return false;
   if (!providerVertexDraftIsValid(draft)) return false;

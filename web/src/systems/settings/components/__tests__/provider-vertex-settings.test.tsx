@@ -161,7 +161,6 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(onSubmitted).toHaveBeenCalledWith(
       expect.objectContaining({
         settings: expect.objectContaining({
-          auth_mode: "bound_secret",
           vertex: {
             enabled: true,
             auth: "adc",
@@ -200,7 +199,6 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(onSubmitted).toHaveBeenCalledWith(
       expect.objectContaining({
         settings: expect.objectContaining({
-          auth_mode: "bound_secret",
           vertex: {
             enabled: true,
             auth: "api_key",

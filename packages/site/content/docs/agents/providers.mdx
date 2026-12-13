@@ -706,7 +706,10 @@ the resolved key and credential path are sensitive.
 Leave the provider's `auth_mode` unset to infer ownership. Local ADC uses `native_cli`; an explicit
 Vertex credential reference uses `bound_secret`. A separate credential slot for that same Google
 variable is unnecessary. If the provider already sets `auth_mode = "native_cli"` explicitly,
-remove that setting or select `bound_secret` when adding a credential reference.
+remove that setting when adding a credential reference. Settings keeps Vertex-only ownership inferred
+so disabling the route from either the CLI or the editor restores native sign-in. If you authored
+`auth_mode = "bound_secret"` explicitly and the only credential is the Vertex reference, unset
+`providers.<id>.auth_mode` before disabling Vertex.
 
 `compozy provider auth status <provider> --remote` checks the local executable and required
 credential bindings. For the standard Claude bridge, both the launcher and the Claude executable
