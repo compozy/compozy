@@ -2,8 +2,13 @@ import type { ReactNode } from "react";
 
 import { Eyebrow, MetadataList, MetadataListRow, MonoId, Pill, type PillTone } from "@compozy/ui";
 
-import { providerAuthStateLabel } from "../lib/provider-copy";
+import { providerAuthStateLabel, providerVertexAuthLabel } from "../lib/provider-copy";
 import { providerShowsLogin } from "../lib/provider-state";
+import {
+  effectiveProviderVertexAuth,
+  hasProviderVertexConfig,
+  isProviderVertexEnabled,
+} from "../lib/provider-vertex";
 import type { SettingsProviderEntry } from "../types";
 import { ProviderLoginDescriptorView } from "./provider-login-descriptor";
 import { ProviderModelCatalogStatus } from "./provider-model-catalog-status";
@@ -47,6 +52,7 @@ function ProviderTechnicalDetails({
       <RuntimeSection provider={provider} />
       <CuratedModelsSection provider={provider} />
       <AuthenticationSection provider={provider} showLogin={showLogin} />
+      <VertexSection provider={provider} />
       <CredentialsSection provider={provider} />
       <SessionEnvironmentSection provider={provider} />
 
@@ -156,6 +162,54 @@ function AuthenticationSection({
       {showLogin && authStatus?.login ? (
         <MetadataListRow label="Login app">
           <ProviderLoginDescriptorView login={authStatus.login} testId="inspect-login-descriptor" />
+        </MetadataListRow>
+      ) : null}
+    </InspectSection>
+  );
+}
+
+function VertexSection({ provider }: { provider: SettingsProviderEntry }) {
+  const vertex = provider.settings.vertex;
+  if (!hasProviderVertexConfig(vertex)) return null;
+
+  const enabled = isProviderVertexEnabled(vertex);
+  const auth = effectiveProviderVertexAuth(vertex);
+  const project = vertex.project?.trim() ?? "";
+  const location = vertex.location?.trim() ?? "";
+  const credentialsFileRef = vertex.credentials_file_ref?.trim() ?? "";
+  const apiKeyRef = vertex.api_key_ref?.trim() ?? "";
+
+  return (
+    <InspectSection id="vertex" label="Google Vertex AI">
+      <MetadataListRow label="Status" valueProps={{ "data-testid": "inspect-vertex-enabled" }}>
+        <Pill form="plain" tone={enabled ? "success" : "neutral"}>
+          <Pill.Dot />
+          {enabled ? "Enabled" : "Disabled"}
+        </Pill>
+      </MetadataListRow>
+      <MetadataListRow label="Auth" valueProps={{ "data-testid": "inspect-vertex-auth" }}>
+        <span className="text-fg">{providerVertexAuthLabel(auth)}</span>
+      </MetadataListRow>
+      <MetadataListRow label="Project" valueProps={{ "data-testid": "inspect-vertex-project" }}>
+        {project ? <MonoId preserveCase value={project} /> : "—"}
+      </MetadataListRow>
+      <MetadataListRow label="Location" valueProps={{ "data-testid": "inspect-vertex-location" }}>
+        {location ? <MonoId preserveCase value={location} /> : "—"}
+      </MetadataListRow>
+      {credentialsFileRef ? (
+        <MetadataListRow
+          label="Credentials file ref"
+          valueProps={{ "data-testid": "inspect-vertex-credentials-file-ref" }}
+        >
+          <MonoId preserveCase value={credentialsFileRef} />
+        </MetadataListRow>
+      ) : null}
+      {apiKeyRef ? (
+        <MetadataListRow
+          label="API key ref"
+          valueProps={{ "data-testid": "inspect-vertex-api-key-ref" }}
+        >
+          <MonoId preserveCase value={apiKeyRef} />
         </MetadataListRow>
       ) : null}
     </InspectSection>

@@ -4,9 +4,14 @@ import type { SettingsProviderEntry } from "../../types";
 import {
   emptyProviderDraft,
   providerDraftFromEntry,
+  providerDraftIsValid,
   providerDraftToRequest,
+  updateProviderVertexField,
   withProviderAuthMode,
+  withProviderVertexAuth,
+  withProviderVertexEnabled,
 } from "../provider-draft";
+import { providerVertexFamily, validateProviderVertexDraft } from "../provider-vertex";
 
 function nativeACPEntry(overrides: Record<string, unknown> = {}): SettingsProviderEntry {
   return {
@@ -146,5 +151,202 @@ describe("providerDraft command authorship", () => {
       command_dirty: true,
     };
     expect(providerDraftToRequest(draft).settings).not.toHaveProperty("command");
+  });
+});
+
+function vertexProviderEntry(
+  name: string,
+  settingsOverrides: Record<string, unknown> = {}
+): SettingsProviderEntry {
+  return {
+    ...nativeACPEntry({
+      command: `${name} acp`,
+      display_name: name,
+      auth_acp_method: undefined,
+      ...settingsOverrides,
+    }),
+    name,
+  } as SettingsProviderEntry;
+}
+
+describe("providerDraft Google Vertex AI", () => {
+  it("loads Vertex ADC settings and omits vertex when untouched on save", () => {
+    const entry = vertexProviderEntry("claude", {
+      vertex: {
+        enabled: true,
+        auth: "adc",
+        project: "acme-vertex-prod",
+        location: "us-east5",
+        credentials_file_ref: "env:GOOGLE_APPLICATION_CREDENTIALS",
+      },
+    });
+    const draft = providerDraftFromEntry(entry);
+
+    expect(draft.vertex_enabled).toBe(true);
+    expect(draft.vertex_auth).toBe("adc");
+    expect(draft.vertex_project).toBe("acme-vertex-prod");
+    expect(draft.vertex_location).toBe("us-east5");
+    expect(draft.vertex_credentials_file_ref).toBe("env:GOOGLE_APPLICATION_CREDENTIALS");
+    expect(draft.vertex_dirty).toBe(false);
+
+    const request = providerDraftToRequest({ ...draft, display_name: "Claude Vertex" });
+    expect("vertex" in (request.settings ?? {})).toBe(false);
+  });
+
+  it("loads Vertex Express Mode settings and infers implicit enabled/auth", () => {
+    const entry = vertexProviderEntry("gemini", {
+      vertex: {
+        api_key_ref: "vault:providers/gemini/vertex_api_key",
+      },
+    });
+    const draft = providerDraftFromEntry(entry);
+
+    expect(draft.vertex_enabled).toBe(true);
+    expect(draft.vertex_auth).toBe("api_key");
+    expect(draft.vertex_api_key_ref).toBe("vault:providers/gemini/vertex_api_key");
+    expect(draft.vertex_dirty).toBe(false);
+  });
+
+  it("submits enabled: false while preserving saved fields when Vertex is toggled off", () => {
+    const entry = vertexProviderEntry("claude", {
+      vertex: {
+        enabled: true,
+        auth: "adc",
+        project: "acme-vertex-prod",
+        location: "us-east5",
+        credentials_file_ref: "vault:providers/claude/vertex_credentials_file",
+      },
+    });
+    const disabled = withProviderVertexEnabled(providerDraftFromEntry(entry), false);
+    const request = providerDraftToRequest(disabled);
+
+    expect(request.settings?.vertex).toEqual({
+      enabled: false,
+      auth: "adc",
+      project: "acme-vertex-prod",
+      location: "us-east5",
+      credentials_file_ref: "vault:providers/claude/vertex_credentials_file",
+    });
+  });
+
+  it("sends only the active auth mode ref when switching Gemini from ADC to Express Mode", () => {
+    const entry = vertexProviderEntry("gemini", {
+      vertex: {
+        enabled: true,
+        auth: "adc",
+        project: "acme-vertex-prod",
+        location: "global",
+        credentials_file_ref: "env:GOOGLE_APPLICATION_CREDENTIALS",
+      },
+    });
+    let draft = providerDraftFromEntry(entry);
+    draft = withProviderVertexAuth(draft, "api_key");
+    draft = updateProviderVertexField(
+      draft,
+      "vertex_api_key_ref",
+      "vault:providers/gemini/api-key"
+    );
+
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["gemini"] })).toBe(true);
+    expect(providerDraftToRequest(draft).settings?.vertex).toEqual({
+      enabled: true,
+      auth: "api_key",
+      project: "acme-vertex-prod",
+      location: "global",
+      api_key_ref: "vault:providers/gemini/api-key",
+    });
+  });
+
+  it("validates ADC required fields, identifiers, and optional credentials_file_ref", () => {
+    let draft = withProviderVertexEnabled(
+      providerDraftFromEntry(vertexProviderEntry("claude")),
+      true
+    );
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["claude"] })).toBe(false);
+    expect(validateProviderVertexDraft(draft)).toMatchObject({
+      project: expect.stringMatching(/required/i),
+      location: expect.stringMatching(/required/i),
+    });
+
+    draft = updateProviderVertexField(draft, "vertex_project", "bad project");
+    draft = updateProviderVertexField(draft, "vertex_location", "us-east5");
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["claude"] })).toBe(false);
+    expect(validateProviderVertexDraft(draft).project).toMatch(/spaces/i);
+
+    draft = updateProviderVertexField(draft, "vertex_project", "acme-vertex-prod");
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["claude"] })).toBe(true);
+
+    draft = updateProviderVertexField(
+      draft,
+      "vertex_credentials_file_ref",
+      "/tmp/service-account.json"
+    );
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["claude"] })).toBe(false);
+
+    draft = updateProviderVertexField(
+      draft,
+      "vertex_credentials_file_ref",
+      "env:GOOGLE_APPLICATION_CREDENTIALS"
+    );
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["claude"] })).toBe(true);
+  });
+
+  it("validates Gemini Express Mode api_key_ref with optional project and location", () => {
+    let draft = withProviderVertexEnabled(
+      providerDraftFromEntry(vertexProviderEntry("gemini")),
+      true
+    );
+    draft = withProviderVertexAuth(draft, "api_key");
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["gemini"] })).toBe(false);
+
+    draft = updateProviderVertexField(draft, "vertex_api_key_ref", "AIza-plaintext-key");
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["gemini"] })).toBe(false);
+
+    draft = updateProviderVertexField(draft, "vertex_api_key_ref", "vault:other/gemini/api-key");
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["gemini"] })).toBe(false);
+
+    draft = updateProviderVertexField(draft, "vertex_api_key_ref", "vault:providers/gemini");
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["gemini"] })).toBe(false);
+
+    draft = updateProviderVertexField(draft, "vertex_api_key_ref", "env:GOOGLE_API_KEY");
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["gemini"] })).toBe(true);
+
+    draft = updateProviderVertexField(
+      draft,
+      "vertex_api_key_ref",
+      "vault:providers/gemini/api-key"
+    );
+    expect(providerDraftIsValid(draft, { mode: "edit", existingNames: ["gemini"] })).toBe(true);
+  });
+
+  it("rejects Express Mode api_key on Claude and supports custom Claude/Gemini ACP overlays", () => {
+    const claudeApiKey = {
+      ...withProviderVertexEnabled(providerDraftFromEntry(vertexProviderEntry("claude")), true),
+      vertex_auth: "api_key" as const,
+      vertex_api_key_ref: "env:GOOGLE_API_KEY",
+    };
+    expect(providerDraftIsValid(claudeApiKey, { mode: "edit", existingNames: ["claude"] })).toBe(
+      false
+    );
+    expect(validateProviderVertexDraft(claudeApiKey).auth).toMatch(/Claude.*ADC/i);
+
+    const customOverlay = {
+      ...emptyProviderDraft(),
+      name: "claude-enterprise",
+      command: "claude-acp",
+      harness: "acp",
+      runtime_provider: "claude",
+      vertex_enabled: true,
+      vertex_auth: "adc" as const,
+      vertex_project: "acme-prod",
+      vertex_location: "us-east5",
+      vertex_dirty: true,
+    };
+    expect(providerVertexFamily(customOverlay)).toBe("claude");
+    expect(providerDraftIsValid(customOverlay, { mode: "create", existingNames: [] })).toBe(true);
+
+    const piOverlay = { ...customOverlay, harness: "pi_acp" };
+    expect(providerVertexFamily(piOverlay)).toBeNull();
+    expect(providerDraftIsValid(piOverlay, { mode: "create", existingNames: [] })).toBe(false);
   });
 });

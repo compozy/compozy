@@ -2,11 +2,19 @@ import type {
   ProviderAuthMode,
   ProviderCredentialSlotDraft,
   ProviderDraft,
+  ProviderVertexAuth,
   SettingsProviderCredentialSlotRequest,
   SettingsProviderEntry,
   SettingsProviderModelRequest,
   SettingsProviderRequest,
 } from "../types";
+import {
+  effectiveProviderVertexAuth,
+  isProviderVertexEnabled,
+  providerVertexDraftIsValid,
+  providerVertexFamily,
+  providerVertexPayloadFromDraft,
+} from "./provider-vertex";
 
 let slotKeySeed = 0;
 
@@ -46,6 +54,13 @@ export function emptyProviderDraft(): ProviderDraft {
     auth_acp_method: "",
     credential_slots: [],
     credential_secret_values: [],
+    vertex_enabled: false,
+    vertex_auth: "adc",
+    vertex_project: "",
+    vertex_location: "",
+    vertex_credentials_file_ref: "",
+    vertex_api_key_ref: "",
+    vertex_dirty: false,
   };
 }
 
@@ -55,6 +70,7 @@ export function providerDraftFromEntry(entry: SettingsProviderEntry): ProviderDr
     key: nextCredentialSlotKey(),
   }));
   const authMode = entry.settings.auth_mode;
+  const vertex = entry.settings.vertex;
   return {
     name: entry.name,
     command: entry.settings.command ?? "",
@@ -75,6 +91,13 @@ export function providerDraftFromEntry(entry: SettingsProviderEntry): ProviderDr
     credential_slots: slots,
     // Presence comes from `entry.credentials`; plaintext never rides a read path.
     credential_secret_values: slots.map(() => ""),
+    vertex_enabled: isProviderVertexEnabled(vertex),
+    vertex_auth: effectiveProviderVertexAuth(vertex),
+    vertex_project: vertex?.project?.trim() ?? "",
+    vertex_location: vertex?.location?.trim() ?? "",
+    vertex_credentials_file_ref: vertex?.credentials_file_ref?.trim() ?? "",
+    vertex_api_key_ref: vertex?.api_key_ref?.trim() ?? "",
+    vertex_dirty: false,
   };
 }
 
@@ -156,6 +179,48 @@ export function providerCredentialSecretValue(draft: ProviderDraft, index: numbe
   return draft.credential_secret_values[index] ?? "";
 }
 
+type ProviderVertexTextField =
+  | "vertex_project"
+  | "vertex_location"
+  | "vertex_credentials_file_ref"
+  | "vertex_api_key_ref";
+
+export function withProviderVertexEnabled(draft: ProviderDraft, enabled: boolean): ProviderDraft {
+  const family = providerVertexFamily(draft);
+  const vertexAuth =
+    enabled && family === "claude" && draft.vertex_auth === "api_key" ? "adc" : draft.vertex_auth;
+  return {
+    ...draft,
+    vertex_enabled: enabled,
+    vertex_auth: vertexAuth,
+    vertex_dirty: true,
+  };
+}
+
+export function withProviderVertexAuth(
+  draft: ProviderDraft,
+  auth: ProviderVertexAuth
+): ProviderDraft {
+  if (draft.vertex_auth === auth) return draft;
+  return {
+    ...draft,
+    vertex_auth: auth,
+    vertex_dirty: true,
+  };
+}
+
+export function updateProviderVertexField(
+  draft: ProviderDraft,
+  field: ProviderVertexTextField,
+  value: string
+): ProviderDraft {
+  return {
+    ...draft,
+    [field]: value,
+    vertex_dirty: true,
+  };
+}
+
 export function providerDraftToRequest(
   draft: ProviderDraft,
   baselineMethod = ""
@@ -181,6 +246,9 @@ export function providerDraftToRequest(
   assignTrimmed(settings, "home_policy", draft.home_policy);
   assignTrimmed(settings, "auth_status_command", draft.auth_status_command);
   assignACPMethod(settings, draft, baselineMethod);
+
+  const vertex = providerVertexPayloadFromDraft(draft);
+  if (vertex) settings.vertex = vertex;
 
   const credentialSlots = requestCredentialSlots(draft);
   if (credentialSlots.length > 0) settings.credential_slots = credentialSlots;
@@ -212,6 +280,7 @@ export function providerDraftIsValid(
   }
   if (draft.harness === "pi_acp" && !draft.runtime_provider.trim()) return false;
   if (draft.auth_mode === "bound_secret" && draft.credential_slots.length === 0) return false;
+  if (!providerVertexDraftIsValid(draft)) return false;
   return draft.credential_slots.every((slot, index) => {
     if (draft.auth_mode !== "bound_secret") return true;
     if (!isCompleteSlot(slot)) return false;
