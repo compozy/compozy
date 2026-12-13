@@ -10025,6 +10025,44 @@ describe("SessionThread composer dictation in parts", () => {
     );
   });
 
+  it("Should keep showing finished parts after an edit, without repeating any", async () => {
+    const { user } = await startDictation(["um", "dois", "três", "quatro"]);
+    const text = () => requireComposerAui().composer.getState().text;
+    speakFor(29_000);
+    await waitFor(() => expect(text()).toBe("Por favor, um"));
+    act(() => requireComposerAui().composer.setText("Por favor, UM"));
+
+    speakFor(29_000);
+    await waitFor(() => expect(text()).toBe("Por favor, UM dois"));
+    speakFor(29_000);
+    await waitFor(() => expect(text()).toBe("Por favor, UM dois três"));
+    act(() => requireComposerAui().composer.setText("Por favor, UM dois três!"));
+
+    speakFor(3_000);
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await waitFor(() => expect(text()).toBe("Por favor, UM dois três! quatro"));
+  });
+
+  it("Should bring all dictated speech back with Undo after the draft was edited", async () => {
+    const info = vi.spyOn(toast, "info").mockReturnValue("toast");
+    const { user } = await startDictation(["parte um", "parte dois"]);
+    const text = () => requireComposerAui().composer.getState().text;
+    speakFor(29_000);
+    await waitFor(() => expect(text()).toBe("Por favor, parte um"));
+    await user.click(screen.getByTestId("composer-voice-cancel"));
+    expect(text()).toBe("Por favor,");
+    act(() => requireComposerAui().composer.setText("Por favor, x"));
+
+    const [, options] = info.mock.calls.at(-1) ?? [];
+    act(() => (options as { action: { onClick: () => void } }).action.onClick());
+    expect(text()).toBe("Por favor, x parte um");
+
+    await user.click(await screen.findByTestId("composer-voice-resume"));
+    speakFor(3_000);
+    await user.click(screen.getByTestId("composer-voice-done"));
+    await waitFor(() => expect(text()).toBe("Por favor, x parte um parte dois"));
+  });
+
   it("Should transcribe a long dictation in parts without rewriting text already shown", async () => {
     const { fetchMock, user } = await startDictation(["parte um", "parte dois"]);
     const firstPart = recorder;
