@@ -1,6 +1,8 @@
 import { useSelector } from "@xstate/store-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type RefObject } from "react";
 
+import { clientID } from "@/lib/api-client";
+import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { createStreamEventSource, type StreamEventSource } from "@/lib/ticketed-event-source";
 
 import {
@@ -37,6 +39,10 @@ interface PanelAttachment {
   token: string;
 }
 
+/**
+ * The local client attachment that proves a panel host. A remote computer's session needs none: the
+ * remote daemon binds its panels to the bridged device.
+ */
 export interface PanelAttachmentSource {
   current: PanelAttachment | null;
   unavailableMessage?: string;
@@ -71,6 +77,7 @@ interface PanelEventTarget {
   seqRef: RefObject<number>;
   recoverEvent: (error: unknown, identity: ViewSessionIdentity, proof: string) => void;
   attachmentToken: string;
+  computerId?: ComputerId;
 }
 
 /**
@@ -78,7 +85,7 @@ interface PanelEventTarget {
  * frame did not declare is dropped. A failed `resync` moves the store to its backoff wait.
  */
 function postPanelEvent(
-  { store, sessionRef, seqRef, attachmentToken, recoverEvent }: PanelEventTarget,
+  { store, sessionRef, seqRef, attachmentToken, computerId, recoverEvent }: PanelEventTarget,
   handler: string,
   args: readonly unknown[]
 ): Promise<boolean> {
@@ -94,7 +101,13 @@ function postPanelEvent(
     revision: current.snapshot.revision,
     seq: seqRef.current,
   };
-  return sendPanelViewEvent(identity.viewSession, attachmentToken, event).then(
+  return sendPanelViewEvent(
+    identity.viewSession,
+    attachmentToken,
+    event,
+    undefined,
+    computerId
+  ).then(
     () => true,
     error => {
       recoverEvent(error, identity, attachmentToken);
@@ -113,8 +126,11 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   const { readCurrent, recover, unavailableMessage } = attachment;
   const attachmentWorkspace = attachment.current?.workspace ?? "";
   const attachmentToken = attachment.current?.token ?? "";
-  const { workspaceId, sessionId, profile } = scope;
-  const hostId = useId();
+  const { workspaceId, sessionId, profile, computerId } = scope;
+  const remote = isRemoteComputerId(computerId);
+  const mountId = useId();
+  // Every page of one controller shares its remote device, so a remote host also names its page.
+  const hostId = remote ? `${clientID}:${mountId}` : mountId;
   const [store] = useState(createPanelSessionStore);
   const state = useSelector(store, snapshot => snapshot.context);
   const [session, setSession] = useState<ViewSessionIdentity | null>(null);
@@ -124,15 +140,18 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   const recoveryRequested = useRef(false);
   const eventRecoveryToken = useRef("");
   const recoverEvent = (error: unknown, identity: ViewSessionIdentity, proof: string) => {
+    // A local host recovers once per rejected token. A remote view has no token, so it recovers
+    // once per view session.
+    const refusal = remote ? identity.viewSession : proof;
     if (
       sessionRef.current !== identity ||
       !(error instanceof SessionPanelApiError) ||
       error.status !== 403 ||
       error.code !== "session_forbidden" ||
-      eventRecoveryToken.current === proof
+      eventRecoveryToken.current === refusal
     )
       return;
-    eventRecoveryToken.current = proof;
+    eventRecoveryToken.current = refusal;
     recover?.(proof);
     store.trigger.streamLost();
   };
@@ -140,7 +159,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
 
   useEffect(() => {
     const epoch = store.getSnapshot().context.openEpoch;
-    if (attachmentToken === "") {
+    if (!remote && attachmentToken === "") {
       store.trigger.openFailed({
         failure: {
           code: unavailableMessage ? "profile_switch_required" : "not_connected",
@@ -155,17 +174,17 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     const close = (viewSession: string) => {
       const latest = readCurrent?.();
       const proof = latest?.workspace === attachmentWorkspace ? latest.token : attachmentToken;
-      return closePanelViewSession(viewSession, proof, AbortSignal.timeout(5000)).catch(
+      return closePanelViewSession(viewSession, proof, AbortSignal.timeout(5000), computerId).catch(
         () => undefined
       );
     };
-    const key = JSON.stringify([attachmentWorkspace, workspaceId, sessionId, panelId]);
+    const key = JSON.stringify([computerId, attachmentWorkspace, workspaceId, sessionId, panelId]);
     const previousClose = pendingCloses.get(key);
     const open = async () => {
       await previousClose;
       controller.signal.throwIfAborted();
       return openSessionPanel(
-        { workspaceId, sessionId, profile },
+        { workspaceId, sessionId, profile, computerId },
         panelId,
         {
           attachment_token: attachmentToken,
@@ -226,11 +245,13 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
     attachmentToken,
     attachmentWorkspace,
     blockList,
+    computerId,
     hostId,
     panelId,
     profile,
     readCurrent,
     recover,
+    remote,
     sessionId,
     workspaceId,
     unavailableMessage,
@@ -241,7 +262,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
   useEffect(() => {
     if (!session) return undefined;
     const source = (eventSourceFactory ?? createStreamEventSource)(
-      panelViewStreamURL(session.viewSession, session.streamToken)
+      panelViewStreamURL(session.viewSession, session.streamToken, computerId)
     );
     const identity = session;
     const live = () =>
@@ -269,7 +290,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
       source.removeEventListener(PANEL_FRAME_EVENT, onFrame);
       source.close();
     };
-  }, [eventSourceFactory, session, store]);
+  }, [computerId, eventSourceFactory, session, store]);
 
   // A dropped stream reopens the view session on a short backoff; the tree stays drawn.
   const requestReopen = useEffectEvent(() => store.trigger.reopenRequested());
@@ -284,7 +305,11 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
 
   const onEventRefusal = useEffectEvent(recoverEvent);
   const trySendEvent = (handler: string, args: readonly unknown[] = []) =>
-    postPanelEvent({ store, sessionRef, seqRef, attachmentToken, recoverEvent }, handler, args);
+    postPanelEvent(
+      { store, sessionRef, seqRef, attachmentToken, computerId, recoverEvent },
+      handler,
+      args
+    );
   const sendEvent = (handler: string, args: readonly unknown[] = []): void => {
     void trySendEvent(handler, args);
   };
@@ -299,12 +324,13 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
         sessionRef,
         seqRef,
         attachmentToken,
+        computerId,
         recoverEvent: (error, identity, proof) => onEventRefusal(error, identity, proof),
       },
       "resync",
       []
     );
-  }, [attachmentToken, session, state.resync, store]);
+  }, [attachmentToken, computerId, session, state.resync, store]);
 
   // A failed ask waits on a short backoff before the next one; after the last attempt the panel
   // waits for a new gap, a reload or a reconnect (F1-10).
@@ -329,6 +355,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
           sessionRef,
           seqRef,
           attachmentToken,
+          computerId,
           recoverEvent: (error, identity, proof) => onEventRefusal(error, identity, proof),
         },
         "visibility",
@@ -336,7 +363,7 @@ export function usePanelConnection(input: UsePanelConnectionInput): UsePanelConn
       );
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [attachmentToken, session, store]);
+  }, [attachmentToken, computerId, session, store]);
 
   return {
     store,

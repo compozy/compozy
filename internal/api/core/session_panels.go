@@ -77,9 +77,14 @@ func (h *BaseHandlers) openSessionPanel(c *gin.Context) {
 		respondSessionPanel(c, 0, nil, panelRequestError(err.Error()))
 		return
 	}
-	attachmentWorkspace, _ := clientAttachmentWorkspace(c, scope.Workspace)
+	origin := sessionpanel.OpenOrigin{}
+	if owner, bridged := bridgedViewOwner(c); bridged {
+		origin.RemoteDevice = owner.DeviceID
+	} else {
+		origin.AttachmentWorkspace, _ = clientAttachmentWorkspace(c, scope.Workspace)
+	}
 	result, err := h.SessionPanels.Open(
-		c.Request.Context(), scope, c.Param("panel"), request.PanelOpenRequest, attachmentWorkspace,
+		c.Request.Context(), scope, c.Param("panel"), request.PanelOpenRequest, origin,
 	)
 	respondSessionPanel(c, http.StatusCreated, result, err)
 }

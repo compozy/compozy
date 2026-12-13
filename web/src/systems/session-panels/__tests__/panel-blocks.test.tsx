@@ -603,7 +603,13 @@ function HostProbe() {
   );
 }
 
-function WindowPanelsProbe({ showPanel = false }: { showPanel?: boolean }) {
+function WindowPanelsProbe({
+  showPanel = false,
+  computerId = LOCAL_COMPUTER_ID,
+}: {
+  showPanel?: boolean;
+  computerId?: string;
+}) {
   const host = useSessionWindowPanels({
     session: {
       ...primarySessionFixture,
@@ -612,7 +618,7 @@ function WindowPanelsProbe({ showPanel = false }: { showPanel?: boolean }) {
       profile_name: "work",
     },
     workspaceId: "ws-alpha",
-    computerId: LOCAL_COMPUTER_ID,
+    computerId,
   });
   return (
     <>
@@ -641,6 +647,95 @@ describe("panel list [UT-044]", () => {
     expect(scope).toEqual({ workspaceId: "ws-alpha", sessionId: "sess-work", profile: "work" });
     expect(extensionAssetUrl(scope!, "release-checks", "cap-2.png")).toBe(
       "/api/workspaces/ws-alpha/extensions/release-checks/assets/cap-2.png?profile=work"
+    );
+  });
+
+  it("Should list a remote computer's panels and assets through its bridge", async () => {
+    const list = vi.mocked(listSessionPanels);
+    const open = vi.mocked(openSessionPanel);
+    list.mockResolvedValueOnce({ panels: [FIXTURE_PANEL] });
+    open.mockClear();
+    open.mockImplementationOnce(() => new Promise(() => undefined));
+    sessionRightRegionStore.trigger.opened({
+      sessionId: "sess-work",
+      kind: "extension",
+      panel: FIXTURE_PANEL.id,
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // No desktop shell: the remote daemon binds the panel to this device, not a client attachment.
+    render(
+      <UIProvider>
+        <QueryClientProvider client={client}>
+          <DeskProfileContext.Provider value="destination-profile">
+            <WindowPanelsProbe computerId="mac-studio" showPanel />
+          </DeskProfileContext.Provider>
+        </QueryClientProvider>
+      </UIProvider>
+    );
+
+    await waitFor(() => expect(screen.getByTestId("panel-count")).toHaveTextContent("1"));
+    const scope = list.mock.calls.at(-1)?.[0];
+    expect(scope).toEqual({
+      workspaceId: "ws-alpha",
+      sessionId: "sess-work",
+      profile: "work",
+      computerId: "mac-studio",
+    });
+    expect(extensionAssetUrl(scope!, "release-checks", "cap-2.png")).toBe(
+      "/c/mac-studio/api/workspaces/ws-alpha/extensions/release-checks/assets/cap-2.png?profile=work"
+    );
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith(
+        expect.objectContaining({ computerId: "mac-studio", sessionId: "sess-work" }),
+        FIXTURE_PANEL.id,
+        // Pages of one controller share its device, so the host ID also names this page.
+        expect.objectContaining({
+          attachment_token: "",
+          host_id: expect.stringMatching(/^web-.+:/),
+        }),
+        "",
+        expect.any(AbortSignal)
+      )
+    );
+    expect(screen.queryByText("Switch to the work profile to open this panel.")).toBeNull();
+  });
+
+  it("Should send a remote panel's events and close through the computer bridge", async () => {
+    const send = vi.mocked(sendPanelViewEvent);
+    const close = vi.mocked(closePanelViewSession);
+    send.mockClear();
+    close.mockClear();
+    mockPanelOpen(blockEventFrame("r1"));
+    const { result, unmount } = renderHook(() =>
+      usePanelHostView({
+        scope: { workspaceId: "ws-1", sessionId: "sess-1", computerId: "mac-studio" },
+        descriptor: { ...FIXTURE_PANEL, extension: "swarm" },
+        attachment: { current: null },
+        eventSourceFactory: quietEventSource,
+        blocks: SUPPORTED_PANEL_BLOCKS,
+        renderBlocks: () => null,
+        onSelectTab: vi.fn(),
+      })
+    );
+    await waitFor(() => expect(result.current.connection.viewSession).toBe(FIXTURE_VIEW_SESSION));
+    act(() => result.current.connection.sendEvent("search", [{ block: "log", query: "api" }]));
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "",
+        expect.objectContaining({ handler: "search" }),
+        undefined,
+        "mac-studio"
+      )
+    );
+    unmount();
+    await waitFor(() =>
+      expect(close).toHaveBeenCalledWith(
+        FIXTURE_VIEW_SESSION,
+        "",
+        expect.any(AbortSignal),
+        "mac-studio"
+      )
     );
   });
 
@@ -1035,7 +1130,9 @@ describe("panel assignment overview", () => {
       expect(send).toHaveBeenCalledWith(
         FIXTURE_VIEW_SESSION,
         "attach",
-        expect.objectContaining({ handler: "tab.select", args: [id] })
+        expect.objectContaining({ handler: "tab.select", args: [id] }),
+        undefined,
+        undefined
       )
     );
     expect(send.mock.calls.filter(([, , event]) => event.handler === "tab.select")).toHaveLength(1);
@@ -1080,7 +1177,12 @@ describe("panel presentation hints [UT-044]", () => {
     current = { token: "new-proof", workspace: "global" };
     host.replaceAttachment({ current, readCurrent });
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
-    expect(close).toHaveBeenCalledWith(FIXTURE_VIEW_SESSION, "new-proof", expect.any(AbortSignal));
+    expect(close).toHaveBeenCalledWith(
+      FIXTURE_VIEW_SESSION,
+      "new-proof",
+      expect.any(AbortSignal),
+      undefined
+    );
     expect(close.mock.invocationCallOrder[0]).toBeLessThan(open.mock.invocationCallOrder[1]!);
     expect(open).toHaveBeenLastCalledWith(
       expect.objectContaining({ workspaceId: "ws-1" }),
@@ -1123,7 +1225,9 @@ describe("panel presentation hints [UT-044]", () => {
       expect(send).toHaveBeenCalledWith(
         FIXTURE_VIEW_SESSION,
         "attach",
-        expect.objectContaining({ handler: "tab.select", args: ["log"], seq: 13 })
+        expect.objectContaining({ handler: "tab.select", args: ["log"], seq: 13 }),
+        undefined,
+        undefined
       )
     );
   });
@@ -1165,7 +1269,9 @@ describe("panel presentation hints [UT-044]", () => {
       expect(send).toHaveBeenCalledWith(
         FIXTURE_VIEW_SESSION,
         "attach",
-        expect.objectContaining({ handler: "tab.select", args: ["log"] })
+        expect.objectContaining({ handler: "tab.select", args: ["log"] }),
+        undefined,
+        undefined
       )
     );
     try {
