@@ -63,15 +63,24 @@ func (s *subagentService) resolveDelegationTarget(
 ) (SubagentTarget, compozyconfig.PermissionMode, store.SessionPermissionPolicy, error) {
 	limit, err := s.runtime.PermissionLimit(ctx, parent, req.Target)
 	if err != nil {
-		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, err
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, fmt.Errorf(
+			"session: resolve subagent permission limit: %w",
+			err,
+		)
 	}
 	mode, policy, err := s.delegationPermissions(ctx, parent, req, limit)
 	if err != nil {
-		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, err
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, fmt.Errorf(
+			"session: resolve subagent delegation policy: %w",
+			err,
+		)
 	}
 	target, err := s.runtime.Resolve(ctx, parent, req.Target)
 	if err != nil {
-		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, err
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, fmt.Errorf(
+			"session: resolve subagent target: %w",
+			err,
+		)
 	}
 	if req.Target.ACPOptions == nil {
 		target.ACPOptions = RestrictInheritedACPOptions(target.Provider, cmp.Or(mode, limit.Mode), target.ACPOptions)

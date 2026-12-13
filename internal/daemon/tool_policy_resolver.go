@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -344,18 +345,20 @@ func (r *nativeToolPolicyResolver) applyAgentToolPolicy(
 	if err != nil {
 		return err
 	}
-	resolvedAgent, err := cfg.ResolveAgent(agent)
-	if err != nil {
-		return fmt.Errorf("daemon: resolve agent tool policy %q: %w", agentName, err)
-	}
-	policy, err := resolvedAgentToolPolicy(resolvedAgent)
+	// Spawn authority can be evaluated before the session has a provider.
+	agent = cfg.ApplyAgentOverride(agent)
+	policy, err := agentToolPolicy(agent)
 	if err != nil {
 		return err
 	}
-	inputs.Agent = policy
-	if strings.TrimSpace(resolvedAgent.Permissions) != "" {
-		inputs.SystemPermissionMode = nativeToolPermissionMode(compozyconfig.PermissionMode(resolvedAgent.Permissions))
+	permissions := cmp.Or(compozyconfig.PermissionMode(strings.TrimSpace(agent.Permissions)), cfg.Permissions.Mode)
+	if permissions != "" {
+		if err := permissions.Validate("agent.permissions"); err != nil {
+			return fmt.Errorf("daemon: resolve agent tool policy %q: %w", agentName, err)
+		}
+		inputs.SystemPermissionMode = nativeToolPermissionMode(permissions)
 	}
+	inputs.Agent = policy
 	return nil
 }
 
@@ -379,33 +382,33 @@ func (r *nativeToolPolicyResolver) resolveAgent(
 	return agent, nil
 }
 
-func resolvedAgentToolPolicy(resolved compozyconfig.ResolvedAgent) (toolspkg.AgentToolPolicy, error) {
-	tools, err := toolspkg.ParseToolPatterns(resolved.Tools)
+func agentToolPolicy(agent compozyconfig.AgentDef) (toolspkg.AgentToolPolicy, error) {
+	tools, err := toolspkg.ParseToolPatterns(agent.Tools)
 	if err != nil {
-		return toolspkg.AgentToolPolicy{}, fmt.Errorf("daemon: agent %q tools: %w", resolved.Name, err)
+		return toolspkg.AgentToolPolicy{}, fmt.Errorf("daemon: agent %q tools: %w", agent.Name, err)
 	}
-	denyTools, err := toolspkg.ParseToolPatterns(resolved.DenyTools)
+	denyTools, err := toolspkg.ParseToolPatterns(agent.DenyTools)
 	if err != nil {
-		return toolspkg.AgentToolPolicy{}, fmt.Errorf("daemon: agent %q deny_tools: %w", resolved.Name, err)
+		return toolspkg.AgentToolPolicy{}, fmt.Errorf("daemon: agent %q deny_tools: %w", agent.Name, err)
 	}
-	toolsets, err := parseAgentToolsets(resolved)
+	toolsets, err := parseAgentToolsets(agent)
 	if err != nil {
 		return toolspkg.AgentToolPolicy{}, err
 	}
 	return toolspkg.AgentToolPolicy{
-		Enforced:  resolved.ToolPolicyEnforced,
+		Enforced:  len(agent.Tools) > 0 || len(agent.Toolsets) > 0,
 		Tools:     tools,
 		Toolsets:  toolsets,
 		DenyTools: denyTools,
 	}, nil
 }
 
-func parseAgentToolsets(resolved compozyconfig.ResolvedAgent) ([]toolspkg.ToolsetID, error) {
-	toolsets := make([]toolspkg.ToolsetID, 0, len(resolved.Toolsets))
-	for i, raw := range resolved.Toolsets {
+func parseAgentToolsets(agent compozyconfig.AgentDef) ([]toolspkg.ToolsetID, error) {
+	toolsets := make([]toolspkg.ToolsetID, 0, len(agent.Toolsets))
+	for i, raw := range agent.Toolsets {
 		id := toolspkg.ToolsetID(strings.TrimSpace(raw))
 		if err := id.Validate(); err != nil {
-			return nil, fmt.Errorf("daemon: agent %q toolsets[%d]: %w", resolved.Name, i, err)
+			return nil, fmt.Errorf("daemon: agent %q toolsets[%d]: %w", agent.Name, i, err)
 		}
 		toolsets = append(toolsets, id)
 	}
