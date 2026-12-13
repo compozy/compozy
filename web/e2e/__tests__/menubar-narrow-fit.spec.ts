@@ -1,8 +1,10 @@
 // Suite: OS menubar narrow-viewport fit (#2214)
 // Invariant: at 390 px the default bar neither overflows the document nor compresses the
 // desktop indicator strip; with long project/worktree names and seven desktops the names
-// stack and truncate, the active indicator stays revealed, every trailing control remains
-// inside the viewport, and the trigger's accessible name keeps both full names.
+// stack (the worktree line sits below the project line) and truncate, the active indicator
+// stays revealed, every trailing control - including the command control, which must stay
+// visible with a nonzero box - remains inside the viewport, and the trigger's accessible
+// name keeps both full names.
 // Boundary IN: Storybook dev server, the OsMenuBar stories, real Chromium layout.
 // Boundary OUT: daemon/API behaviour and the app shell routes (owned by os-shell.spec).
 import { expect, test, type Page } from "@playwright/test";
@@ -25,6 +27,14 @@ const LONG_WORKTREE = "feature/customer-support-workflows";
 // runners; the first story load pays that cost.
 test.setTimeout(300_000);
 
+interface NameStackMetrics {
+  projectHeight: number;
+  worktreeHeight: number;
+  // True only when both name boxes have a nonzero height and the worktree line begins at or
+  // below the project line's bottom edge. A single collapsed/truncated row fails this.
+  stacked: boolean;
+}
+
 interface BarMetrics {
   docScrollWidth: number;
   rowClientWidth: number;
@@ -33,6 +43,9 @@ interface BarMetrics {
   indicatorsScrollWidth: number;
   activeIndicatorVisible: boolean;
   commandRight: number;
+  commandWidth: number;
+  commandVisible: boolean;
+  names: NameStackMetrics;
 }
 
 async function measureBar(page: Page): Promise<BarMetrics> {
@@ -43,6 +56,13 @@ async function measureBar(page: Page): Promise<BarMetrics> {
     const indicators = document.querySelector<HTMLElement>('[data-slot="desktop-indicators"]');
     const active = indicators?.querySelector<HTMLElement>('[aria-current="page"]');
     const command = document.querySelector<HTMLElement>('[data-slot="os-menubar-command"]');
+    const worktreeName = document.querySelector<HTMLElement>('[data-slot="os-menubar-worktree"]');
+    // The project name is the first sibling inside the shared flex stack that also holds the
+    // worktree line; deriving it from the worktree node avoids assumptions about trigger wrappers.
+    const projectName =
+      worktreeName?.parentElement?.firstElementChild instanceof HTMLElement
+        ? (worktreeName.parentElement.firstElementChild as HTMLElement)
+        : null;
     const strip = indicators?.getBoundingClientRect();
     const activeBox = active?.getBoundingClientRect();
     const activeIndicatorVisible =
@@ -50,6 +70,25 @@ async function measureBar(page: Page): Promise<BarMetrics> {
       activeBox !== undefined &&
       activeBox.left >= strip.left - 1 &&
       activeBox.right <= strip.right + 1;
+    const commandBox = command?.getBoundingClientRect();
+    const projectBox = projectName?.getBoundingClientRect();
+    const worktreeBox = worktreeName?.getBoundingClientRect();
+    const commandWidth = commandBox ? Math.round(commandBox.width) : 0;
+    const commandVisible =
+      command !== null &&
+      commandBox !== undefined &&
+      commandBox.width > 0 &&
+      commandBox.height > 0 &&
+      getComputedStyle(command).display !== "none" &&
+      getComputedStyle(command).visibility !== "hidden";
+    const projectHeight = projectBox ? Math.round(projectBox.height) : 0;
+    const worktreeHeight = worktreeBox ? Math.round(worktreeBox.height) : 0;
+    const namesStacked =
+      projectBox !== undefined &&
+      worktreeBox !== undefined &&
+      projectBox.height > 0 &&
+      worktreeBox.height > 0 &&
+      worktreeBox.top >= projectBox.bottom - 1;
     return {
       docScrollWidth: doc.scrollWidth,
       rowClientWidth: row?.clientWidth ?? 0,
@@ -57,7 +96,10 @@ async function measureBar(page: Page): Promise<BarMetrics> {
       indicatorsClientWidth: indicators?.clientWidth ?? 0,
       indicatorsScrollWidth: indicators?.scrollWidth ?? 0,
       activeIndicatorVisible,
-      commandRight: command ? Math.round(command.getBoundingClientRect().right) : 0,
+      commandRight: commandBox ? Math.round(commandBox.right) : 0,
+      commandWidth,
+      commandVisible,
+      names: { projectHeight, worktreeHeight, stacked: namesStacked },
     };
   });
 }
@@ -93,6 +135,10 @@ test.describe("OS menubar narrow fit", () => {
     // compressed into the bar's own overflow scroller.
     expect(metrics.indicatorsScrollWidth).toBeLessThanOrEqual(metrics.indicatorsClientWidth + 1);
     expect(metrics.activeIndicatorVisible).toBe(true);
+    // The command/palette control must actually be rendered with a nonzero box; a missing or
+    // display:none control yields commandRight 0 and would otherwise pass the bound check.
+    expect(metrics.commandVisible).toBe(true);
+    expect(metrics.commandWidth).toBeGreaterThan(0);
     expect(metrics.commandRight).toBeLessThanOrEqual(390);
   });
 
@@ -125,7 +171,14 @@ test.describe("OS menubar narrow fit", () => {
       expect(metrics.docScrollWidth).toBeLessThanOrEqual(width);
       expect(metrics.rowScrollWidth).toBeLessThanOrEqual(metrics.rowClientWidth + 1);
       expect(metrics.activeIndicatorVisible).toBe(true);
+      expect(metrics.commandVisible).toBe(true);
+      expect(metrics.commandWidth).toBeGreaterThan(0);
       expect(metrics.commandRight).toBeLessThanOrEqual(width);
+      // The two names must occupy stacked lines at every narrow width, not collapse into one
+      // truncated row whose text/accessible-name assertions would still pass.
+      expect(metrics.names.projectHeight).toBeGreaterThan(0);
+      expect(metrics.names.worktreeHeight).toBeGreaterThan(0);
+      expect(metrics.names.stacked).toBe(true);
     }
   });
 });
