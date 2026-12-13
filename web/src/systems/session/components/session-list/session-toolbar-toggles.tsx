@@ -113,6 +113,7 @@ function ToolbarToggle({
         />
         <TooltipContent align="start" side="bottom">
           {on ? copy.tooltipOn : copy.tooltipOff}
+          {shownCount ? " · " + shownCount : null}
         </TooltipContent>
       </Tooltip>
       <span aria-live="polite" className="sr-only">

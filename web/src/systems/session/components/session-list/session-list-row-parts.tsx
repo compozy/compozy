@@ -26,7 +26,7 @@ import type { SessionDescendantsEscalation } from "../../types";
 import { SessionUnrestrictedBadge } from "../session-unrestricted-badge";
 import {
   SESSION_ROW_END_SLOT_FRAME,
-  SESSION_ROW_META_FRAME,
+  SESSION_ROW_DETAILS_FRAME,
   SESSION_ROW_TARGET_FRAME,
   SESSION_ROW_TRAILING_FRAME,
   SESSION_ROW_WHO_FRAME,
@@ -119,23 +119,23 @@ function SessionRowLocationDetails({
   sessionId,
   location,
   computer,
-  activity,
+  hasActivity,
   attention,
 }: {
   sessionId: string;
   location?: SessionRowLocation;
   computer?: SessionRowComputerInfo;
-  activity?: ReactNode;
+  hasActivity: boolean;
   attention: ReactNode;
 }) {
-  if (!location && !computer && !activity) return null;
+  if (!location && !computer && !hasActivity) return null;
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className={cn("flex min-w-0 items-center gap-2", !hasActivity && "col-span-full")}>
       {location ? (
         <SessionRowLocationLine
           location={location}
           sessionId={sessionId}
-          compact={Boolean(activity || attention)}
+          compact={hasActivity || Boolean(attention)}
         />
       ) : null}
       {computer ? (
@@ -148,7 +148,6 @@ function SessionRowLocationDetails({
         />
       ) : null}
       {attention}
-      {activity ? <SessionRowTrailing>{activity}</SessionRowTrailing> : null}
     </span>
   );
 }
@@ -176,26 +175,26 @@ export function SessionRowMetaLine({
   activity?: ReactNode;
   trailing?: ReactNode;
 }) {
-  const both = Boolean(activity && trailing);
   const showAttention = meta.shown.length > 0 && !activity && !computer && Boolean(location);
   return (
     <span
-      className={SESSION_ROW_META_FRAME}
-      role={both ? "group" : undefined}
-      aria-label={both ? "Child sessions and subagents" : undefined}
+      className={cn(
+        SESSION_ROW_DETAILS_FRAME,
+        "grid grid-cols-[minmax(1rem,1fr)_auto_auto] items-center"
+      )}
     >
       <SessionRowLocationDetails
         sessionId={session.id}
         location={location}
         computer={computer}
-        activity={activity}
+        hasActivity={Boolean(activity)}
         attention={
           showAttention ? (
             <SessionListRowWho model="" session={session} meta={{ shown: meta.shown, notes: [] }} />
           ) : null
         }
       />
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="col-span-2 flex min-w-0 items-center gap-2">
         <span className={SESSION_ROW_WHO_FRAME}>
           {owner ? (
             <span className="flex min-w-3.5 max-w-1/3 shrink-0 items-center gap-1.5">
@@ -216,8 +215,8 @@ export function SessionRowMetaLine({
         {sessionIsUnrestricted(session) ? (
           <SessionUnrestrictedBadge data-testid={`session-row-unrestricted-${session.id}`} />
         ) : null}
-        {trailing ? <SessionRowTrailing>{trailing}</SessionRowTrailing> : null}
       </span>
+      <SessionRowControls activity={activity} trailing={trailing} />
     </span>
   );
 }
@@ -250,10 +249,39 @@ export function SessionRowEndSlot({
   );
 }
 
-/** The meta line's trailing cluster, lifted above the row target; none without controls. */
-export function SessionRowTrailing({ children }: { children: ReactNode }) {
-  if (children === undefined) return null;
-  return <span className={SESSION_ROW_TRAILING_FRAME}>{children}</span>;
+/** Only the controls share a branch. Each aligns with its own metadata line. */
+function SessionRowControls({
+  activity,
+  trailing,
+}: {
+  activity?: ReactNode;
+  trailing?: ReactNode;
+}) {
+  if (!activity && !trailing) return null;
+  const both = Boolean(activity && trailing);
+  return (
+    <span
+      className="contents"
+      role={both ? "group" : undefined}
+      aria-label={both ? "Child sessions and subagents" : undefined}
+    >
+      {activity ? (
+        <span
+          className={cn(
+            SESSION_ROW_TRAILING_FRAME,
+            "col-start-2 col-end-4 row-start-1 max-w-none ps-2"
+          )}
+        >
+          {activity}
+        </span>
+      ) : null}
+      {trailing ? (
+        <span className={cn(SESSION_ROW_TRAILING_FRAME, "col-start-3 max-w-none ps-2")}>
+          {trailing}
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 /** Line 1's status mark; running work below lifts it (#1926), the row's own subagents by default. */

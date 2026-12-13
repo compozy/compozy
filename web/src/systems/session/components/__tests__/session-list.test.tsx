@@ -1394,18 +1394,21 @@ describe("SessionList subagents", () => {
       await user.keyboard("{Enter}");
       expect(await screen.findByTestId("session-row-archive-child-8")).toBeVisible();
 
-      update([
-        {
-          ...parent,
-          annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
-          annotated: { total: 8, needs_you: 0, waiting: 0, working: 0 },
-        },
-        ...items.slice(1),
-      ]);
+      const lead = {
+        ...parent,
+        annotation: { namespace: "swarm", key: "sw_1", kind: "lead", name: "lead", fold: false },
+        annotated: { total: 8, needs_you: 0, waiting: 0, working: 0 },
+      } satisfies SessionPayload;
+      update([lead, ...items.slice(1)]);
       expect(screen.getByTestId("session-sidebar-thread-toggle-parent")).toHaveAttribute(
         "aria-label",
         "Toggle 8 members · 2 need you"
       );
+      // Panel attention and the catalog's working count must both reach assistive technology.
+      update([{ ...lead, annotated: { ...lead.annotated, working: 3 } }, ...items.slice(1)]);
+      const toggle = screen.getByTestId("session-sidebar-thread-toggle-parent");
+      expect(toggle).toHaveAccessibleName("Toggle 8 members · 2 need you · 3 working");
+      expect(toggle).toHaveAttribute("title", "8 members · 2 need you · 3 working");
       expect(screen.getByTestId("session-row-archive-child-8")).toBeVisible();
       await user.keyboard("{Escape}");
       await waitFor(() => expect(trigger).toHaveFocus());

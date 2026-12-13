@@ -53,6 +53,7 @@ interface Indicator {
   label: string;
   /** Words rather than a count: sans text that truncates. */
   words?: boolean;
+  panel?: boolean;
   counts?: { total: number; needsYou: number; working: number; idle?: number };
 }
 
@@ -87,6 +88,7 @@ function childIndicator({
       text: summary.text,
       glyph: null,
       label: summary.text,
+      panel: true,
       counts: {
         total: summary.total,
         needsYou: summary.needsYou,
@@ -247,6 +249,14 @@ function IndicatorBody({ indicator }: { indicator: Indicator }) {
   if (counts && indicator.icon) {
     return (
       <>
+        {indicator.panel ? (
+          <Icon
+            as={indicator.icon}
+            size="sm"
+            aria-hidden="true"
+            className="hidden shrink-0 text-subtle @[313px]/row:inline"
+          />
+        ) : null}
         <span className="hidden truncate @[313px]/row:inline" data-slot="session-group-summary">
           {indicator.text}
         </span>

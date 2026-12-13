@@ -25,14 +25,19 @@ interface SegmentBox {
   cut: boolean;
 }
 
-type LineGeometry = Record<"workspaceFolder" | "project" | "sessionFolder", SegmentBox>;
+type LineGeometry = Record<"workspaceFolder" | "project" | "sessionFolder", SegmentBox> & {
+  width: number;
+};
 
 test.setTimeout(180_000);
 
 /** Narrows the line to `width` px and reads each segment's width and whether its text is cut. */
 async function measureAt(line: Locator, width: number): Promise<LineGeometry> {
   return line.evaluate((element, px) => {
-    (element as HTMLElement).style.width = `${px}px`;
+    // Isolate segment truncation from the space the parent allocates to activity.
+    const style = (element as HTMLElement).style;
+    style.flex = "none";
+    style.width = String(px) + "px";
     const box = (segment: string, textSelector?: string) => {
       const node = element.querySelector<HTMLElement>(`[data-segment="${segment}"]`)!;
       const text = textSelector ? node.querySelector<HTMLElement>(textSelector)! : node;
@@ -42,6 +47,7 @@ async function measureAt(line: Locator, width: number): Promise<LineGeometry> {
       };
     };
     return {
+      width: element.getBoundingClientRect().width,
       workspaceFolder: box("workspace-folder"),
       project: box("project", ".truncate"),
       sessionFolder: box("session-folder"),
@@ -64,9 +70,10 @@ test("a pinned row's location line cuts the project folder, then the session fol
     await expect(line.locator("[data-segment]")).toHaveCount(3, { timeout: 30_000 });
 
     const seen = { workspaceCut: false, sessionCut: false, projectCut: false };
-    for (const width of [480, 360, 300, 240, 200, 160, 120, 90, 60, 40]) {
+    for (const width of [640, 560, 480, 420, 360, 300, 240, 200, 160, 120, 90, 60, 40]) {
       const geometry = await measureAt(line, width);
       const context = `at ${width}px: ${JSON.stringify(geometry)}`;
+      expect(geometry.width, context).toBeCloseTo(width, 0);
       if (geometry.project.cut) {
         expect(geometry.workspaceFolder.width, context).toBeLessThan(1);
         expect(geometry.sessionFolder.width, context).toBeLessThan(1);

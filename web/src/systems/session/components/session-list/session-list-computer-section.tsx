@@ -78,8 +78,7 @@ function computerDetail(source: ComputerSessionsSource) {
       <bdi
         className={cn(
           "min-w-0 flex-1 truncate text-eyebrow",
-          offline && "@max-[224px]/computer:sr-only",
-          source.read === "ok" && "@max-[224px]/computer:hidden",
+          (offline || source.read === "ok") && "@max-[224px]/computer:sr-only",
           source.read === "incompatible" ? "text-warning" : quiet ? "text-faint" : "text-subtle"
         )}
       >

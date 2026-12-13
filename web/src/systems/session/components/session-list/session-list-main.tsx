@@ -69,7 +69,7 @@ export function SessionListMain({
     // The Pinned shelf lists the pins alone, on every computer in scope (#2136).
     return (
       <div
-        className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2"
+        className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto scroll-pt-10 px-2"
         data-session-list-scroll
       >
         {pinnedSection}

@@ -93,6 +93,7 @@ export const ComputerStates: Story = {
       return box.top + box.height / 2;
     };
     await expect(toggle).toHaveAttribute("title", "build-server · " + SSH_DETAIL);
+    await expect(toggle).toHaveAccessibleName(/build-server.*via SSH/);
     await expect(ssh.scrollHeight).toBeLessThanOrEqual(ssh.clientHeight);
     await expect(ssh.scrollWidth).toBeGreaterThan(ssh.clientWidth);
     await expect(Math.abs(center(canvas.getByText("build-server")) - center(ssh))).toBeLessThan(1);

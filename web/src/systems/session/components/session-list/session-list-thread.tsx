@@ -29,6 +29,7 @@ import type { SessionListTarget, SessionPayload } from "../../types";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
 import type { SessionDescendantsEscalation } from "../../types";
+import { SESSION_BRANCH_FRAME, SESSION_BRANCH_NODE_FRAME } from "./session-list-row-frame";
 import { SessionListBranch } from "./session-list-branch";
 import { SessionListChildBranch } from "./session-list-child-branch";
 import { SessionListBranchToggle, SessionListGroupSummary } from "./session-list-branch-toggle";
@@ -195,7 +196,7 @@ function SessionListThreadView({
         const childKey = sessionRowKeyFor(child);
         const below = branches?.nested.get(childKey) ?? [];
         return (
-          <TreeBranchNode key={childKey}>
+          <TreeBranchNode className={SESSION_BRANCH_NODE_FRAME} key={childKey}>
             <SessionListBranchRow
               shownRowKeys={shownRowKeys}
               selection={selection}
@@ -217,7 +218,10 @@ function SessionListThreadView({
                 })
               }
               childRow={nestedChild => (
-                <TreeBranchNode key={sessionRowKeyFor(nestedChild)}>
+                <TreeBranchNode
+                  className={SESSION_BRANCH_NODE_FRAME}
+                  key={sessionRowKeyFor(nestedChild)}
+                >
                   <SessionListBranchRow
                     shownRowKeys={shownRowKeys}
                     selection={selection}
@@ -246,9 +250,9 @@ function SessionListThreadView({
       {branch}
       {/* The viewed subagent sits outside the fold: folding the branch never hides it. */}
       {revealed.length > 0 ? (
-        <TreeBranch>
+        <TreeBranch className={SESSION_BRANCH_FRAME}>
           {revealed.map(child => (
-            <TreeBranchNode key={sessionRowKeyFor(child)}>
+            <TreeBranchNode className={SESSION_BRANCH_NODE_FRAME} key={sessionRowKeyFor(child)}>
               <SessionListBranchRow
                 shownRowKeys={shownRowKeys}
                 selection={selection}
@@ -415,7 +419,7 @@ function SessionListBranchRow({
         testIdPrefix={testIdPrefix}
       />
     ) : (
-      <TreeBranch>
+      <TreeBranch className={SESSION_BRANCH_FRAME}>
         <SessionListSubagentBranch
           workspaceId={session.workspace_id ?? ""}
           workspace={session.workspace_id}

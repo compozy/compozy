@@ -10,9 +10,11 @@ import {
 import { SESSION_LIST_BAR_CLASS } from "../../lib/session-list-bar-class";
 import { SESSION_SIDEBAR_MIN_WIDTH } from "../../lib/session-sidebar-width";
 import {
+  SESSION_BRANCH_FRAME,
+  SESSION_BRANCH_NODE_FRAME,
   SESSION_ROW_END_SLOT_FRAME,
   SESSION_ROW_FRAME,
-  SESSION_ROW_META_FRAME,
+  SESSION_ROW_DETAILS_FRAME,
   SESSION_ROW_LOCATION_FRAME,
   SESSION_ROW_TARGET_FRAME,
   SESSION_ROW_TRAILING_FRAME,
@@ -38,7 +40,15 @@ function pick<T>(widths: readonly T[], position: number): T {
 }
 
 /** A placeholder for a title, location and runtime. A branch shares the location line. */
-function SessionRowSkeleton({ position, branch = false }: { position: number; branch?: boolean }) {
+function SessionRowSkeleton({
+  position,
+  branch = false,
+  showLocation = false,
+}: {
+  position: number;
+  branch?: boolean;
+  showLocation?: boolean;
+}) {
   return (
     <div aria-hidden="true" data-slot="session-list-row-skeleton" className={SESSION_ROW_FRAME}>
       <span className={SESSION_ROW_TARGET_FRAME}>
@@ -52,18 +62,22 @@ function SessionRowSkeleton({ position, branch = false }: { position: number; br
           <SkeletonText className="w-6" />
         </span>
       </span>
-      <span className={SESSION_ROW_META_FRAME}>
-        <span className="flex items-center gap-2">
-          <span className={SESSION_ROW_LOCATION_FRAME}>
-            <Skeleton className="size-3.5 shrink-0 rounded-xs" />
-            <SkeletonText className={pick(AGENT_WIDTHS, position + 1)} />
+      <span className={cn(SESSION_ROW_DETAILS_FRAME, "flex flex-col")}>
+        {showLocation || branch ? (
+          <span className="flex items-center gap-2">
+            {showLocation ? (
+              <span className={SESSION_ROW_LOCATION_FRAME}>
+                <Skeleton className="size-3.5 shrink-0 rounded-xs" />
+                <SkeletonText className={pick(AGENT_WIDTHS, position + 1)} />
+              </span>
+            ) : null}
+            {branch ? (
+              <span className={SESSION_ROW_TRAILING_FRAME}>
+                <Skeleton className="h-5 w-10 rounded-pill" />
+              </span>
+            ) : null}
           </span>
-          {branch ? (
-            <span className={SESSION_ROW_TRAILING_FRAME}>
-              <Skeleton className="h-5 w-10 rounded-pill" />
-            </span>
-          ) : null}
-        </span>
+        ) : null}
         <span className="flex min-w-0">
           <span className={SESSION_ROW_WHO_FRAME}>
             <Skeleton className="size-3 shrink-0 rounded-xs" />
@@ -76,9 +90,17 @@ function SessionRowSkeleton({ position, branch = false }: { position: number; br
 }
 
 /** `count` placeholder rows. Siblings, so put them where the live rows go. */
-function SessionRowsSkeleton({ count = 3, offset = 0 }: { count?: number; offset?: number }) {
+function SessionRowsSkeleton({
+  count = 3,
+  offset = 0,
+  showLocation,
+}: {
+  count?: number;
+  offset?: number;
+  showLocation?: boolean;
+}) {
   return ROW_POSITIONS.slice(offset, offset + count).map(position => (
-    <SessionRowSkeleton key={position} position={position} />
+    <SessionRowSkeleton key={position} position={position} showLocation={showLocation} />
   ));
 }
 
@@ -86,34 +108,43 @@ function SessionRowsSkeleton({ count = 3, offset = 0 }: { count?: number; offset
  * The flat list while its first page loads: a root, a root with two child sessions hanging off
  * its rail by the live tree elbows, then more roots, enough to fill the rail.
  */
-function SessionThreadsSkeleton() {
+function SessionThreadsSkeleton({ showLocation }: { showLocation?: boolean }) {
   return (
     <>
-      <SessionRowsSkeleton count={2} />
-      <SessionRowSkeleton position={2} branch />
+      <SessionRowsSkeleton count={2} showLocation={showLocation} />
+      <SessionRowSkeleton position={2} branch showLocation={showLocation} />
       {/* The live elbows are borders, not blocks: the rail rides one reveal so they do not appear alone. */}
-      <TreeBranch aria-hidden="true" className="animate-skeleton-reveal">
-        <TreeBranchNode>
+      <TreeBranch
+        aria-hidden="true"
+        className={cn(SESSION_BRANCH_FRAME, "animate-skeleton-reveal")}
+      >
+        <TreeBranchNode className={SESSION_BRANCH_NODE_FRAME}>
           <SessionRowSkeleton position={3} />
         </TreeBranchNode>
-        <TreeBranchNode>
+        <TreeBranchNode className={SESSION_BRANCH_NODE_FRAME}>
           <SessionRowSkeleton position={4} />
         </TreeBranchNode>
       </TreeBranch>
-      <SessionRowsSkeleton count={6} offset={5} />
+      <SessionRowsSkeleton count={6} offset={5} showLocation={showLocation} />
     </>
   );
 }
 
 /** The list body while the catalog loads: the one status region, in the body's own frame. */
-export function SessionListSkeleton({ className }: { className?: string }) {
+export function SessionListSkeleton({
+  className,
+  showLocation,
+}: {
+  className?: string;
+  showLocation?: boolean;
+}) {
   return (
     <SkeletonRegion
       label="Loading sessions"
       data-testid="session-list-skeleton"
       className={cn(SESSION_LIST_BODY_FRAME, className)}
     >
-      <SessionThreadsSkeleton />
+      <SessionThreadsSkeleton showLocation={showLocation} />
     </SkeletonRegion>
   );
 }
@@ -142,7 +173,7 @@ export function SessionGroupRowsSkeleton() {
     <SkeletonRegion
       label="Loading sessions"
       data-testid="session-list-group-skeleton"
-      className="flex flex-col gap-0.5 pl-2.5"
+      className="flex flex-col gap-1 pl-2.5"
     >
       <SessionRowsSkeleton count={3} />
     </SkeletonRegion>
@@ -158,11 +189,11 @@ export function SessionGroupsSkeleton() {
       className="flex flex-col gap-1"
     >
       <SessionGroupHeaderSkeleton position={0} />
-      <div className="flex flex-col gap-0.5 pl-2.5">
+      <div className="flex flex-col gap-1 pl-2.5">
         <SessionRowsSkeleton count={3} />
       </div>
       <SessionGroupHeaderSkeleton position={2} />
-      <div className="flex flex-col gap-0.5 pl-2.5">
+      <div className="flex flex-col gap-1 pl-2.5">
         <SessionRowsSkeleton count={2} offset={3} />
       </div>
     </SkeletonRegion>
@@ -172,7 +203,7 @@ export function SessionGroupsSkeleton() {
 /** A subagent row on its parent's rail at rest: the live row's frame with a status mark, title and trail. */
 function SessionSubagentRowSkeleton({ position }: { position: number }) {
   return (
-    <TreeBranchNode aria-hidden="true">
+    <TreeBranchNode aria-hidden="true" className={SESSION_BRANCH_NODE_FRAME}>
       <div className={SUBAGENT_ROW_FRAME}>
         <span className="flex justify-center">
           <Skeleton className="size-2 rounded-full" />

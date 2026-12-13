@@ -138,9 +138,10 @@ function annotatedSummaryText(rollup: NonNullable<SessionPayload["annotated"]>):
       : rollup.total === 1
         ? "1 member"
         : `${rollup.total} members`;
+  const parts = [base];
   if (rollup.needs_you > 0) {
-    return `${base} · ${rollup.needs_you} ${rollup.needs_you === 1 ? "needs you" : "need you"}`;
+    parts.push(`${rollup.needs_you} ${rollup.needs_you === 1 ? "needs you" : "need you"}`);
   }
-  if (rollup.working > 0) return `${base} · ${rollup.working} working`;
-  return base;
+  if (rollup.working > 0) parts.push(`${rollup.working} working`);
+  return parts.join(" · ");
 }

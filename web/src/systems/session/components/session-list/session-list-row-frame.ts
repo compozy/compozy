@@ -8,9 +8,15 @@ export const SESSION_ROW_TARGET_FRAME =
 export const SESSION_ROW_END_SLOT_FRAME =
   "col-start-3 row-start-1 grid min-w-6 items-center justify-items-end *:col-start-1 *:row-start-1";
 
-/** Location and runtime each have their own space for controls. Omit absent lines. */
-export const SESSION_ROW_META_FRAME =
-  "col-span-2 col-start-2 flex min-w-0 flex-col gap-1 text-eyebrow whitespace-nowrap text-subtle";
+const META = "col-span-2 col-start-2 min-w-0 text-eyebrow whitespace-nowrap text-subtle";
+
+/** Single-line summaries and detailed sessions share the title inset. */
+export const SESSION_ROW_META_FRAME = META + " flex items-center gap-2";
+export const SESSION_ROW_DETAILS_FRAME = META + " gap-y-1";
+
+/** The rail continues a 16 px mark centered 18 px below the row top. */
+export const SESSION_BRANCH_FRAME = "pl-5.5";
+export const SESSION_BRANCH_NODE_FRAME = "[--branch-arm:1.125rem]";
 
 export const SESSION_ROW_LOCATION_FRAME =
   "me-auto flex min-w-3.5 shrink-[1000] items-center gap-1.5 overflow-hidden";
