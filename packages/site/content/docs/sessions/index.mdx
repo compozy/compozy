@@ -570,6 +570,15 @@ Only your own top-level user sessions can move. Subagent, spawned, side chat, al
 automation sessions cannot. A browser that reaches the computer through a hosted route can see a
 move's status, but it cannot start, confirm, or cancel a move.
 
+If a side chat or subagent blocks the move, select **Close side chat** or **Stop subagent**
+and confirm for each one. The dialog checks again after each action. You can also stop a
+child session separately and select **Try again**. Review the destination before starting
+the move. A stopped subagent can keep its worktree on the source computer.
+
+A shallow clone can move when the other computer has the branch tip or the commits where
+the source history stops. If Git cannot find that shared history, fetch the missing history
+on the source with `git fetch --unshallow origin` and select **Try again**.
+
 ### What moves and what stays
 
 | Moves                                                                  | Does not move                                                                  |
@@ -659,7 +668,8 @@ Common refusals:
 | `move_target_runs_no_agents`    | The target does not run agents. Turn on **Run agents here** there.  |
 | `move_session_busy_interaction` | Answer the pending question first.                                  |
 | `move_queued_input`             | Clear or send the session's queued messages first.                  |
-| `move_live_descendants`         | Finish or stop the session's subagents first.                       |
+| `move_live_descendants`         | Close side chats and stop subagents or child sessions.              |
+| `move_shallow_repository`       | Fetch the missing Git history on the source computer.               |
 | `move_project_not_found`        | The target does not have the project. Use **Add project and move**. |
 | `move_policy_unsupported`       | The target cannot apply a workspace permission setting.             |
 | `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.        |

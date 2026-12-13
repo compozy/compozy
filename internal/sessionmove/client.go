@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/computers"
@@ -120,6 +121,14 @@ func (c client) request(
 			Computer:        reply.Computer,
 			Scope:           reply.Scope,
 		},
+	}
+	// Older peers sent the refusal code as a lower-case phrase instead of recovery guidance.
+	switch failure.Code {
+	case "move_policy_unsupported", "move_live_descendants", "move_shallow_repository":
+		if failure.Message == "" || failure.Message == failure.Code ||
+			failure.Message == strings.ReplaceAll(strings.TrimPrefix(failure.Code, "move_"), "_", " ") {
+			failure.Message = moveMessage(failure.Code, failure)
+		}
 	}
 	if failure.Code == "remote_scope_denied" {
 		failure.Code, failure.Computer, failure.Scope = "move_scope_missing", computer, reply.Details["scope"]

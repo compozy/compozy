@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -416,13 +417,23 @@ func sourceMovePermissionPolicy(info *Info, workspaceRoot string) store.SessionP
 			continue
 		}
 		clean := filepath.Clean(path)
-		if clean == root {
+		if clean == root || sameMoveDirectory(clean, root) {
 			policy.WorkspacePaths[i] = moveWorkspaceRoot
 			continue
 		}
 		policy.WorkspacePaths[i] = moveAdditionalDirToken(filepath.Base(clean))
 	}
 	return store.NormalizeSessionPermissionPolicy(policy)
+}
+
+// A workspace registration and its stored grant may use different paths through a symlink.
+func sameMoveDirectory(path, root string) bool {
+	first, err := os.Stat(path)
+	if err != nil || !first.IsDir() {
+		return false
+	}
+	second, err := os.Stat(root)
+	return err == nil && os.SameFile(first, second)
 }
 
 // MovePermissionWarning describes a non-blocking permission grant that could not

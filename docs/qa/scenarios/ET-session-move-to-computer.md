@@ -136,4 +136,22 @@ Walk:
       submit; after the clone registers only the repository root, the move completes with just that
       root in the launch roots.
 
+19. Start from a depth-one clone with a local commit, a staged file with further unstaged edits,
+    an untracked file and an ignored file. With the boundary commit available on devbox, move
+    the session. Compare HEAD, the index and working files and confirm the ignored file stayed
+    behind. The source remains shallow. Repeat with an offline origin and a target missing the
+    base commit. Only that target is unavailable. Restore Git access and select **Try again**.
+    Verify the picker refreshes without starting a move or stopping a process.
+20. In a managed worktree, leave a side chat open with a stopped provider and a delegated
+    subagent idle after delivering its result. Open the dialog. Verify both names and that
+    opening the dialog changes neither child. Close the side chat, confirm, then stop the
+    subagent and confirm. The picker returns without a move starting. A separate session
+    bound to the same checkout still blocks the move. After moving, the stopped child's
+    binding keeps the source worktree. Repeat from a remote source and check the local
+    computer's side chats and subagents are unchanged.
+21. Register the same project through a symlink and its real path. Verify that the root
+    requires no extra-directory capability and never grants a different directory with the
+    alias's name on the target. Retry a refusal after correcting the settings. Confirm that
+    the destination and process list refresh before the move starts.
+
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.

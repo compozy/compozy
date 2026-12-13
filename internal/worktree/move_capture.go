@@ -38,6 +38,7 @@ type MoveEstimate struct {
 	Branch, Head                      string
 	Bytes                             int64
 	Candidates                        []string
+	ShallowRoots                      []string `json:",omitempty"`
 	UnpushedCommits, Staged, Unstaged int
 }
 
@@ -56,14 +57,23 @@ func (s *Service) EstimateMove(ctx context.Context, wt Worktree, limit int64) (M
 		if err != nil {
 			return err
 		}
+		roots, err := git.moveShallowRoots(ctx, capture.Head)
+		if err != nil {
+			return err
+		}
 		candidates := strings.Fields(refs)
+		if len(roots) != 0 {
+			candidates = append(candidates, capture.Head)
+			candidates = append(candidates, roots...)
+		}
 		slices.Sort(candidates)
 		bytes, err := git.inspectUnpushedObjects(ctx, capture.WorktreeCommit)
 		if err != nil {
 			return err
 		}
 		estimate = MoveEstimate{
-			Branch: capture.Branch, Head: capture.Head, Bytes: bytes, Candidates: slices.Compact(candidates),
+			Branch: capture.Branch, Head: capture.Head, Bytes: bytes,
+			Candidates: slices.Compact(candidates), ShallowRoots: roots,
 			UnpushedCommits: capture.UnpushedCommits, Staged: capture.Staged, Unstaged: capture.Unstaged,
 		}
 		return checkMoveBundleSize(bytes, limit, true)
@@ -80,13 +90,6 @@ func (s *Service) moveSourceGit(ctx context.Context, wt Worktree) (moveGit, erro
 		return moveGit{}, ErrMoveNotGit
 	} else if err != nil {
 		return moveGit{}, err
-	}
-	shallow, err := git.value(ctx, "rev-parse", "--is-shallow-repository")
-	if err != nil {
-		return moveGit{}, err
-	}
-	if shallow == "true" {
-		return moveGit{}, ErrMoveShallowRepository
 	}
 	if _, err := git.moveHeadBranch(ctx); gitExitedWithCode(err, 1) {
 		return moveGit{}, ErrMoveDetachedHead

@@ -403,13 +403,18 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   return {
     phase: view.phase,
     loading: preflight.isPending,
-    refreshPreflight: preflight.refetch,
+    refreshPreflight: () =>
+      Promise.all([
+        preflight.refetch({ cancelRefetch: false }),
+        profile.refetch({ cancelRefetch: false }),
+      ]),
     isPreflightFetching: preflight.isFetching,
-    retryPreflight: preflight.isError
-      ? () => void preflight.refetch({ cancelRefetch: false })
-      : profile.error
-        ? () => void profile.refetch({ cancelRefetch: false })
-        : undefined,
+    retryPreflight:
+      preflight.isError || response?.refusal
+        ? () => void preflight.refetch({ cancelRefetch: false })
+        : profile.error
+          ? () => void profile.refetch({ cancelRefetch: false })
+          : undefined,
     ...moveDialogFeedback(view, response, status, preflight.error, profile.error, run),
     source: computers.computer(sourceComputer, response?.source_name),
     targets: view.rows,

@@ -202,7 +202,8 @@ func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) er
 	if info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 || info.PendingPermission {
 		return moveError("move_session_busy_interaction")
 	}
-	if err := s.checkMoveDescendants(ctx, info); err != nil {
+	stopped, err := s.checkMoveDescendants(ctx, info)
+	if err != nil {
 		return err
 	}
 	goal, err := s.env.HasActiveGoal(ctx, info)
@@ -219,45 +220,59 @@ func (s *MoveService) checkSourceEligibility(ctx context.Context, info *Info) er
 	if active {
 		return moveError("move_task_claim")
 	}
-	return s.checkMoveCheckoutExclusive(ctx, info)
+	return s.checkMoveCheckoutExclusive(ctx, info, stopped)
 }
 
-func (s *MoveService) checkMoveCheckoutExclusive(ctx context.Context, info *Info) error {
+func (s *MoveService) checkMoveCheckoutExclusive(
+	ctx context.Context, info *Info, stopped map[string]bool,
+) error {
 	if info.WorktreeID == "" {
 		return nil
 	}
 	bound, err := s.manager.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
 		WorkspaceID: info.WorkspaceID, WorktreeID: info.WorktreeID, Archive: store.SessionArchiveExclude,
-		ReadScope: store.ReadScope{AllProfiles: true}, Limit: 2,
+		// Read past the source and all stopped helpers to catch an unrelated binding.
+		ReadScope: store.ReadScope{AllProfiles: true}, Limit: len(stopped) + 2,
 	})
 	if err != nil {
 		return err
 	}
 	for i := range bound {
-		if bound[i].ID != info.ID {
+		if bound[i].ID == info.ID {
+			continue
+		}
+		if !stopped[bound[i].ID] || bound[i].State != string(StateStopped) || bound[i].StopVerificationFailed {
 			return moveError("move_worktree_shared")
 		}
 	}
 	return nil
 }
 
-func (s *MoveService) checkMoveDescendants(ctx context.Context, info *Info) error {
+func (s *MoveService) checkMoveDescendants(ctx context.Context, info *Info) (map[string]bool, error) {
 	tree, ok := s.manager.sessionCatalog.(store.SessionTreeStore)
 	if !ok {
-		return errors.New("session: move requires session hierarchy")
+		return nil, errors.New("session: move requires session hierarchy")
 	}
 	descendants, err := tree.ListSessionDescendants(ctx, info.WorkspaceID, info.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	stopped := make(map[string]bool)
 	for i := range descendants {
 		child := &descendants[i]
-		if child.ArchivedAt == nil && (child.State != string(StateStopped) ||
-			(child.Lineage != nil && child.Lineage.Kind == store.LineageKindSide)) {
-			return moveError("move_live_descendants")
+		if child.ArchivedAt != nil {
+			continue
+		}
+		if child.State != string(StateStopped) || child.StopVerificationFailed ||
+			(child.Lineage != nil && child.Lineage.Kind == store.LineageKindSide) {
+			return nil, moveError("move_live_descendants")
+		}
+		// Cleanup still keeps the checkout while the stopped child has a binding.
+		if child.SessionType == string(SessionTypeSpawned) && child.WorktreeID == info.WorktreeID {
+			stopped[child.ID] = true
 		}
 	}
-	return nil
+	return stopped, nil
 }
 
 func (s *MoveService) Admit(ctx context.Context, in MoveAdmitInput) (store.SessionMove, error) {

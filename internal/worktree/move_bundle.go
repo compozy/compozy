@@ -22,6 +22,14 @@ func (g moveGit) buildMoveBundle(
 	if !filepath.IsAbs(c.BundlePath) {
 		return MoveCapture{}, errors.New("worktree: move bundle path must be absolute")
 	}
+	roots, err := g.moveShallowRoots(ctx, c.Head)
+	if err != nil {
+		return MoveCapture{}, err
+	}
+	estimate := MoveEstimate{Head: c.Head, ShallowRoots: roots}
+	if err := estimate.CheckHistory(known); err != nil {
+		return MoveCapture{}, err
+	}
 	parent := filepath.Dir(c.BundlePath)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return MoveCapture{}, err

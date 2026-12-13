@@ -1,7 +1,9 @@
 package session
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -128,4 +130,26 @@ func TestTargetMovePermissionPolicyDropsAmbiguousAdditionalDir(t *testing.T) {
 	if len(warnings) != 1 || warnings[0].Path != "repo" {
 		t.Fatalf("expected one ambiguity warning, got %#v", warnings)
 	}
+}
+
+func TestMoveWorkspaceRootAlias(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep a symlinked root portable without granting an unrelated directory", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("creating directory symlinks requires Windows privileges")
+		}
+		root := t.TempDir()
+		alias := filepath.Join(t.TempDir(), "project")
+		requireMoveOK(t, os.Symlink(root, alias))
+		info := policyInfoWithPaths("sess-alias", alias, root)
+		policy := sourceMovePermissionPolicy(info, root)
+		if !slices.Equal(policy.WorkspacePaths, []string{moveWorkspaceRoot}) {
+			t.Fatalf("root aliases encoded as %v", policy.WorkspacePaths)
+		}
+		resolved, warnings := resolveTargetMovePermissionPolicy(policy, "/dest", []string{"/other/project"})
+		if len(warnings) != 0 || !slices.Equal(resolved.WorkspacePaths, []string{"/dest"}) {
+			t.Fatalf("unexpected resolved permissions %v, warnings %v", resolved.WorkspacePaths, warnings)
+		}
+	})
 }

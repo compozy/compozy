@@ -71,6 +71,9 @@ export interface SessionMoveToComputerDialogViewProps {
   canSubmit?: boolean;
   /** Replaces the list with one reason (`_dx.md` §Errors). */
   sessionRefusal?: SessionMoveRefusal | null;
+  refusalDetails?: ReactNode;
+  onRetryPreflight?: () => void;
+  refreshing?: boolean;
   /** Shown with the empty state when no other computer is linked. */
   onOpenComputers?: () => void;
   profile?: SessionMoveProfileChoice | null;
@@ -148,7 +151,13 @@ function ChooseBody(
   props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }
 ) {
   const { target, targets, loading, sessionRefusal, onOpenComputers } = props;
-  if (sessionRefusal) return <RefusalBody refusal={sessionRefusal} />;
+  if (sessionRefusal)
+    return (
+      <>
+        <RefusalBody refusal={sessionRefusal} />
+        {props.refusalDetails}
+      </>
+    );
   if (!loading && targets.length === 0) {
     return (
       <Empty
@@ -308,9 +317,20 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
       target === null ||
       target.refusal !== null ||
       props.canSubmit === false);
+  const retry =
+    phase === "choose" &&
+    (props.sessionRefusal ||
+      (props.targets.length > 0 && props.targets.every(row => row.refusal !== null)))
+      ? props.onRetryPreflight
+      : undefined;
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (blocked || pending) return;
+    if (pending) return;
+    if (retry) {
+      if (!props.refreshing) retry();
+      return;
+    }
+    if (blocked) return;
     props.onSubmit();
   };
 
@@ -339,7 +359,8 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
             ) : null}
           </EntityDialogBody>
           <MoveDialogFooter
-            blocked={blocked}
+            blocked={retry ? props.refreshing === true : blocked}
+            retry={Boolean(retry)}
             onClose={() => handleOpenChange(false)}
             props={props}
           />
@@ -393,10 +414,12 @@ function MoveDialogPhaseContent({
 function MoveDialogFooter({
   props,
   blocked,
+  retry,
   onClose,
 }: {
   props: SessionMoveToComputerDialogViewProps;
   blocked: boolean;
+  retry: boolean;
   onClose: () => void;
 }) {
   const { phase, pending = false } = props;
@@ -422,7 +445,7 @@ function MoveDialogFooter({
       isSaving={pending}
       onCancel={phase === "writers-changed" && props.onCancelMove ? props.onCancelMove : onClose}
       primaryDisabled={blocked || pending}
-      primaryLabel={props.primaryLabel}
+      primaryLabel={retry ? "Try again" : props.primaryLabel}
       primaryTestId="session-move-submit"
       primaryType="submit"
     />

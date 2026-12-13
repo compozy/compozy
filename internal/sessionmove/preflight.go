@@ -182,6 +182,9 @@ func (c *Coordinator) inspectTarget(
 	if err == nil {
 		check, err = c.checkPeerMoveTarget(ctx, id, flight, target, profile)
 	}
+	if err == nil && !check.MissingProject {
+		err = flight.inspection.Git.CheckHistory(check.Prerequisites.KnownCommits)
+	}
 	if err != nil {
 		failure := Failure(err)
 		if failure.Code == moveTargetUnavailableCode {

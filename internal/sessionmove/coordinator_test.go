@@ -26,6 +26,7 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 const testMoveID = "mv_01JF8Q2Z7K4T00000000000001"
@@ -441,6 +442,80 @@ func TestMoveCoordinatorRetriesMissingPrerequisite(t *testing.T) {
 		}
 		if row.Phase != store.MoveMoved || export.Attempt != 2 || !export.SelfContained || payloadAttempt != "2" {
 			t.Fatalf("retry: phase %s, export %+v, payload attempt %q", row.Phase, export, payloadAttempt)
+		}
+	})
+}
+
+func TestMovePreflightRecovery(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		code, hint string
+	}{
+		{"move_policy_unsupported", "permissions"},
+		{"move_live_descendants", "side chats"},
+		{"move_shallow_repository", "git fetch"},
+	} {
+		t.Run("Should explain a legacy source refusal for "+tc.code, func(t *testing.T) {
+			t.Parallel()
+			bridge := &testBridge{dispatch: func(_ remoteproto.ComputerID, req *http.Request) (any, int) {
+				if strings.HasSuffix(req.URL.Path, "/identity") {
+					return contract.RuntimeIdentityPayload{
+						Capabilities: []string{remoteproto.SessionMoveProtocol},
+					}, http.StatusOK
+				}
+				phrase := strings.ReplaceAll(strings.TrimPrefix(tc.code, "move_"), "_", " ")
+				return ErrorResponse{Code: tc.code, Error: phrase}, http.StatusConflict
+			}}
+			c, _ := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
+			response, err := c.Preflight(t.Context(), contract.StartComputerMoveRequest{
+				Source: contract.ComputerMoveSourceInput{Computer: "cmp_A", SessionID: "sess_source"},
+			})
+			if err != nil || response.Eligible || response.Refusal == nil ||
+				response.Refusal.Code != tc.code || !strings.Contains(response.Refusal.Message, tc.hint) {
+				t.Fatalf("preflight = %+v, %v", response, err)
+			}
+		})
+	}
+	t.Run("Should block only the destination missing shallow history", func(t *testing.T) {
+		t.Parallel()
+		bridge := &testBridge{dispatch: func(computer remoteproto.ComputerID, req *http.Request) (any, int) {
+			switch {
+			case strings.HasSuffix(req.URL.Path, "/identity"):
+				return contract.RuntimeIdentityPayload{
+					Capabilities: []string{remoteproto.SessionMoveProtocol},
+				}, http.StatusOK
+			case strings.HasSuffix(req.URL.Path, "/inspect"):
+				var inspection Inspection
+				inspection.Git = worktree.MoveEstimate{
+					Head:         "local",
+					ShallowRoots: []string{"base"},
+					Candidates:   []string{"base"},
+				}
+				return inspection, http.StatusOK
+			case strings.HasSuffix(req.URL.Path, "/check-target"):
+				var target session.MoveTargetInspection
+				if computer == "cmp_B" {
+					target.Prerequisites.KnownCommits = []string{"base"}
+				}
+				return target, http.StatusOK
+			default:
+				return ErrorResponse{Code: "move_target_unavailable"}, http.StatusServiceUnavailable
+			}
+		}}
+		c, _ := moveCoordinatorFixture(t, linkedFixtureIdentity(), bridge)
+		request := contract.StartComputerMoveRequest{
+			Source: contract.ComputerMoveSourceInput{Computer: "cmp_A", SessionID: "sess_source"},
+			Target: contract.ComputerMoveTargetInput{Computer: "cmp_B"},
+		}
+		response, err := c.Preflight(t.Context(), request)
+		if err != nil || !response.Eligible {
+			t.Fatalf("shared boundary preflight = %+v, %v", response, err)
+		}
+		request.Source.Computer, request.Target.Computer = "cmp_B", "cmp_A"
+		response, err = c.Preflight(t.Context(), request)
+		if err != nil || response.Eligible || len(response.Targets) != 1 ||
+			response.Targets[0].Refusal == nil || response.Targets[0].Refusal.Code != "move_shallow_repository" {
+			t.Fatalf("missing boundary preflight = %+v, %v", response, err)
 		}
 	})
 }

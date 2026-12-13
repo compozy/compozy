@@ -135,14 +135,32 @@ func moveMessage(code string, err error) string {
 		return "No computer knows this move."
 	case "move_conflict":
 		return "This move id was used with different data."
+	case "move_live_descendants":
+		return "Close open side chats and stop this session’s subagents or child sessions, then try again."
+	case "move_shallow_repository":
+		return "The computers don’t share enough Git history. " +
+			"Run git fetch --unshallow origin on the source, then try again."
+	case "move_worktree_shared":
+		return "Another session uses this worktree. Archive that session or change its worktree, then try again."
+	case "move_session_busy_interaction":
+		return "Answer this session’s pending question or permission request, then try again."
+	case "move_goal_active":
+		return "Finish or clear this session’s goal, then try again."
+	case "move_detached_head":
+		return "Create or switch to a branch in the source checkout, then try again."
+	case "move_no_origin":
+		return "Set an HTTPS or SSH origin for the project, then try again."
+	case "move_not_git":
+		return "Open a session in a Git project to move it to another computer."
 	case "move_queued_input":
 		return "Clear or send its queued messages first."
 	case "move_policy_unsupported":
-		message := "The target computer can't apply this session's permission settings. " +
-			"Register the matching workspace directory there or remove the unavailable extra directory, then try again."
+		message := "The computers couldn’t match this session’s permissions. " +
+			"Update CompozyOS on both computers and try again."
 		if pathErr, ok := errors.AsType[*session.MovePolicyPathError](err); ok &&
 			strings.TrimSpace(pathErr.Path) != "" {
-			message += " Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
+			message = "Register the matching workspace directory on the target or remove the unavailable " +
+				"extra directory, then try again. Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
 		}
 		return message
 	case "move_unsupported_version":

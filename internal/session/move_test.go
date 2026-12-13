@@ -886,6 +886,46 @@ func TestSessionMoveKeyRetirement(t *testing.T) {
 
 func TestSessionMoveSharedWorktree(t *testing.T) {
 	t.Parallel()
+	t.Run("Should allow a stopped spawned child but still detect unrelated worktree users", func(t *testing.T) {
+		t.Parallel()
+		h, source, service, _ := newMoveTestSource(t)
+		db := service.journal.(*globaldb.GlobalDB)
+		now := h.manager.now()
+		ctx := t.Context()
+		requireMoveOK(t, db.Worktrees.Insert(ctx, worktree.Worktree{
+			ID: "wt_family", WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID, Name: "Family",
+			Path: h.workspace, Branch: "topic", State: worktree.StateReady, Origin: worktree.OriginManual,
+			SetupState: worktree.SetupNone, CreatedAt: now, UpdatedAt: now,
+		}))
+		info, err := h.manager.Status(ctx, source.ID)
+		requireMoveOK(t, err)
+		info.WorktreeID = "wt_family"
+		child := store.SessionInfo{
+			ID:            "sess-2222222222222222",
+			ProfileID:     store.DefaultProfileID,
+			WorkspaceID:   h.workspaceID,
+			AgentName:     "coder",
+			Provider:      "claude",
+			WorktreeID:    info.WorktreeID,
+			SessionType:   string(SessionTypeSpawned),
+			State:         string(StateStopped),
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			Lineage: &store.SessionLineage{
+				ParentSessionID: source.ID,
+				RootSessionID:   source.ID,
+				SpawnDepth:      1,
+				Kind:            store.LineageKindSpawn,
+			},
+		}
+		requireMoveOK(t, db.RegisterSession(ctx, &child))
+		requireMoveOK(t, service.checkSourceEligibility(ctx, info))
+		keep, err := db.HasOtherMoveCheckoutBinding(ctx, h.workspaceID, info.WorktreeID, source.ID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, true, keep)
+		child.ID, child.SessionType, child.Lineage = "sess-3333333333333333", string(SessionTypeUser), nil
+		requireMoveOK(t, db.RegisterSession(ctx, &child))
+		requireMoveEqual(t, "move_worktree_shared", MoveErrorCode(service.checkSourceEligibility(ctx, info)))
+	})
 	t.Run("Should refuse a managed checkout bound to another session", func(t *testing.T) {
 		t.Parallel()
 		h, source, service, _ := newMoveTestSource(t)
