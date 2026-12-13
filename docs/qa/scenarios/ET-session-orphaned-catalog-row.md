@@ -37,11 +37,12 @@ Verdict per step:
 
 The walk's own strict evidence auditor passed with 0 blockers and 0 warnings. The delivery gate
 is PR #2223's CI: on the walked head `c7bea3fc3` every required check passed, but on the head that
-carries this report the `Go (format, lint)` check fails on the PR's own code with
+carries this report the `Go (format, lint)` check failed on the PR's own code with
 `internal/session/orphaned_sweep.go:286:2: rangeValCopy: each iteration copies 512 bytes`. The same
 line is present at the previously-green head and the QA commit changed no file under `internal/`,
-so the earlier green run was served by a warm `vxlint` cache entry. The product code is not changed
-here: the finding is reported and the PR stays open on it.
+so the earlier green run was served by a warm `vxlint` cache entry. The product code was not changed
+by this walk; the finding was reported and the branch closed it with `340e424f0`
+(*fix: index the subagent rows instead of copying them*).
 
 The daemon-level sweep, idempotency, corruption tolerance, and cascade export remain covered by
 `internal/session/orphaned_sweep_test.go`, `internal/daemon/boot_orphan_sessions_test.go`, and
