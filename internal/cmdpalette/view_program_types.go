@@ -29,12 +29,22 @@ type ViewOwnerKind string
 const (
 	ViewOwnerPaletteClient   ViewOwnerKind = "palette_client"
 	ViewOwnerTranscriptBlock ViewOwnerKind = "transcript_block"
+	// ViewOwnerRemoteDevice owns a session panel view that a controller computer opens through its
+	// remote bridge. The controller has no client attachment on this daemon, so the authenticated
+	// remote device is the owner.
+	ViewOwnerRemoteDevice ViewOwnerKind = "remote_device"
 )
 
 type ViewSessionOwner struct {
 	Kind      ViewOwnerKind
 	SessionID string
 	BlockID   string
+	DeviceID  string
+}
+
+// RemoteDeviceViewOwner returns the owner of a panel view that a remote device opens.
+func RemoteDeviceViewOwner(deviceID string) ViewSessionOwner {
+	return ViewSessionOwner{Kind: ViewOwnerRemoteDevice, DeviceID: deviceID}
 }
 
 // ViewOpenRequest is the extension-facing view/open request.

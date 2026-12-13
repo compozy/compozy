@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import {
   profileScopeParams,
   resetProfileViews,
@@ -727,7 +728,12 @@ describe("Swarm member inspection", () => {
     expect(client.getQueryState(queryKey)?.error).toBe(error);
   }
 
-  function mountInspector(children: ReactNode, initial: PanelTab = members, swarmId = "run-1") {
+  function mountInspector(
+    children: ReactNode,
+    initial: PanelTab = members,
+    swarmId = "run-1",
+    computerId = "local"
+  ) {
     const sendEvent = vi.fn();
     const trySendEvent = vi
       .fn<NonNullable<PanelBlockHost["trySendEvent"]>>()
@@ -745,26 +751,29 @@ describe("Swarm member inspection", () => {
         return id === "messages" ? jump : undefined;
       },
     };
+    const panelScope = computerId === "local" ? scope : { ...scope, computerId };
     const view = (tabs: PanelTab[], viewSession: string | undefined, currentSwarm = swarmId) => (
       <QueryClientProvider client={client}>
-        <UIProvider reducedMotion="never" skipAnimations>
-          <PanelBlockHostContext value={blockHost}>
-            <div
-              onKeyDown={event => {
-                if (event.key === "Escape") escape();
-              }}
-            >
-              <MemberInspectorHost
-                scope={scope}
-                swarmId={currentSwarm}
-                viewSession={viewSession}
-                tabs={tabs}
+        <ComputerScopeContext value={computerId}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <PanelBlockHostContext value={blockHost}>
+              <div
+                onKeyDown={event => {
+                  if (event.key === "Escape") escape();
+                }}
               >
-                {children}
-              </MemberInspectorHost>
-            </div>
-          </PanelBlockHostContext>
-        </UIProvider>
+                <MemberInspectorHost
+                  scope={panelScope}
+                  swarmId={currentSwarm}
+                  viewSession={viewSession}
+                  tabs={tabs}
+                >
+                  {children}
+                </MemberInspectorHost>
+              </div>
+            </PanelBlockHostContext>
+          </UIProvider>
+        </ComputerScopeContext>
       </QueryClientProvider>
     );
     const result = render(view([initial], "view-1"));
@@ -1597,6 +1606,34 @@ describe("Swarm member inspection", () => {
       expect(io.transcript).not.toHaveBeenCalled();
     }
   );
+
+  it("Should read a remote member's details and activity on its own computer", async () => {
+    const user = userEvent.setup();
+    act(() => setProfileView({ kind: "profile", profile: "work" }));
+    try {
+      mountInspector(sessionLink(), members, "run-1", "mac-studio");
+      await user.click(screen.getByRole("button", { name: "Open api" }));
+      expect(await screen.findByText("Review the trace")).toBeInTheDocument();
+      expect(await screen.findByRole("region", { name: "Recent activity" })).toBeVisible();
+      expect(io.verify).toHaveBeenCalledWith(
+        "sess-api",
+        { profile: scope.profile },
+        expect.any(AbortSignal),
+        "mac-studio"
+      );
+      await waitFor(() =>
+        expect(io.transcript).toHaveBeenCalledWith(
+          WORKSPACE,
+          "sess-api",
+          { limit: 24 },
+          expect.any(AbortSignal),
+          "mac-studio"
+        )
+      );
+    } finally {
+      act(() => resetProfileViews());
+    }
+  });
 
   it("Should revalidate on re-entry before using cached member data after a transient failure", async () => {
     const user = userEvent.setup();
