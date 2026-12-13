@@ -15,7 +15,7 @@ import {
   PARITY_SESSIONS,
   SUBAGENT_BRANCH_HANDLERS,
 } from "./session-sidebar-branch-fixtures";
-import { MIXED_RUNTIMES } from "./session-sidebar-fixtures";
+import { MIXED_RUNTIMES, sidebarSession, withSubagents } from "./session-sidebar-fixtures";
 import { MIXED_RUNTIME_CATALOG } from "./session-sidebar-runtime-fixtures";
 
 const meta: Meta<typeof SessionSidebar> = {
@@ -124,6 +124,36 @@ export const NarrowChildSessions: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByTestId("session-sidebar-thread-toggle-sess-orch")).toBeVisible();
     await expect(await canvas.findByText("Claude Opus 5.5")).toBeVisible();
+  },
+};
+
+/** A larger subagent count on the next line must not reduce the space for the project. */
+export const IndependentBranchWidths: Story = {
+  ...BranchIndicators,
+  tags: ["play-fn"],
+  parameters: { ...BranchIndicators.parameters, sidebarWidth: 260 },
+  args: {
+    ...BranchIndicators.args,
+    view: sessionListViewFixture({
+      allProjects: true,
+      badgeOf: () => ({ kind: "project", name: "northstar-infrastructure" }),
+    }),
+    sessions: [
+      sidebarSession("docs", "Update the guide", "writer", "running"),
+      sidebarSession("intro", "Check the introduction", "writer", "done", "docs"),
+      withSubagents(sidebarSession("release", "Prepare release notes", "writer", "running"), 9, 24),
+      sidebarSession("review", "Review changes", "writer", "done", "release"),
+    ],
+    currentSessionId: "release",
+    collapsedThreadIds: ["docs", "release"],
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByTestId("session-sidebar-branch-subagents-release")).toBeVisible();
+    const plain = canvas.getByTestId("session-row-location-docs");
+    const withAgents = canvas.getByTestId("session-row-location-release");
+    await expect(plain).toBeVisible();
+    await expect(withAgents.clientWidth).toBe(plain.clientWidth);
   },
 };
 

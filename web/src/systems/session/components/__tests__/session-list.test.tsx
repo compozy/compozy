@@ -3611,6 +3611,9 @@ describe("SessionList Pinned location and shelf", () => {
     const line = await screen.findByTestId("session-row-location-remote");
     expect(segments(line)).toEqual([["project", "ws_elsewhere"]]);
     expect(within(screen.getByTestId("session-sidebar-pinned")).getByText("devbox")).toBeVisible();
+    const target = screen.getByTestId("session-sidebar-session-remote");
+    expect(target).toHaveAccessibleName(/on devbox/);
+    expect(target.getAttribute("title")).toContain("devbox");
 
     // A project's own list implies the project: the session folder alone, or no line.
     update([], { ...view, pinned: pinnedRead([pinned]) });

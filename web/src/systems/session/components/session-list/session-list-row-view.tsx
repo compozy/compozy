@@ -294,6 +294,7 @@ function SessionListRowBody({
         title={title}
         meta={meta}
         location={location}
+        computer={computer}
         emphasized={signal.attention === "needs-you" || current}
         current={current}
         selected={selected}
