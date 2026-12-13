@@ -292,7 +292,7 @@ func (s *service) providerItemByName(ctx context.Context, providerID string) (Pr
 	if !providerDeclared(&cfg, providerID) {
 		return ProviderItem{}, notFoundError(fmt.Errorf("settings: provider %q not found", providerID))
 	}
-	return s.buildProviderItem(ctx, &cfg, providerID)
+	return s.buildProviderItem(ctx, &cfg, providerID, "")
 }
 
 func cloneEnabled(value *bool) *bool {

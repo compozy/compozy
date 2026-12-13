@@ -4,6 +4,7 @@ package providerauth
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	pathpkg "path"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/providerexec"
 )
 
 const (
@@ -47,6 +49,9 @@ func NativeCLIStatusForProvider(
 // NativeCLICommand returns the command string and source used for native CLI auth diagnostics.
 func NativeCLICommand(provider compozyconfig.ProviderConfig) (string, string) {
 	if provider.VertexEnabled() {
+		if strategy := providerexec.StrategyFor(provider); strategy.Kind == providerexec.StrategyNativeCLIBridge {
+			return strategy.NativeCLI.Command, NativeCLISourceCommand
+		}
 		return strings.TrimSpace(provider.Command), NativeCLISourceCommand
 	}
 	if command := strings.TrimSpace(provider.AuthStatusCmd); command != "" {
@@ -164,6 +169,8 @@ func providerCommandEnv(
 	if err != nil {
 		return nil, err
 	}
+	cwd, _ := os.Getwd()
+	env = providerenv.ApplyVertexADCEnv(provider, env, environ, cwd)
 	if provider.EffectiveHarness() != compozyconfig.ProviderHarnessPiACP ||
 		provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {
 		return env, nil

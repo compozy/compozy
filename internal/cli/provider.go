@@ -338,6 +338,9 @@ func providerAuthLoginTarget(
 	if err != nil {
 		return providerAuthLoginTargetRecord{}, err
 	}
+	if provider.VertexEnabled() {
+		return providerAuthLoginTargetRecord{}, fmt.Errorf("cli: provider %q uses Vertex AI; configure vertex.api_key_ref for Express Mode or run gcloud auth application-default login for ADC", providerName)
+	}
 	loginCommand := strings.TrimSpace(provider.AuthLoginCmd)
 	if loginCommand == "" {
 		if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNativeCLI &&

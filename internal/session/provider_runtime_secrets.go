@@ -115,19 +115,9 @@ func (m *Manager) injectProviderSecrets(
 		env:                env,
 		injectedTargetEnvs: make(map[string]struct{}),
 	}
-	slots := resolved.CredentialSlots
-	if vertexSlot, ok := resolved.Vertex.CredentialSlot(); ok {
-		vertexSlots, err := authproviders.ProfileCredentialSlots(
-			ctx,
-			resolved.Provider,
-			resolved.ProfileName,
-			[]compozyconfig.ProviderCredentialSlot{vertexSlot},
-			providerSecretMetadataResolver{resolver: m.providerSecrets},
-		)
-		if err != nil {
-			return providerSecretBindings{}, err
-		}
-		slots = append(append([]compozyconfig.ProviderCredentialSlot(nil), slots...), vertexSlots...)
+	slots := providerConfigFromResolvedAgent(resolved).EffectiveLaunchCredentialSlots()
+	if resolved.AuthMode == compozyconfig.ProviderAuthModeNone && len(slots) > 0 {
+		return providerSecretBindings{}, errors.New("session: no-auth provider cannot bind credentials")
 	}
 	for _, slot := range slots {
 		updated, targetEnv, cleanup, err := m.injectProviderSecret(

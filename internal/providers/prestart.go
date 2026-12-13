@@ -33,6 +33,16 @@ func runPreStart(
 	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNone {
 		return PreStartReport{}
 	}
+	if provider.VertexEnabled() {
+		classification, err := ClassifyDeclared(ctx, provider, &normalized)
+		if err != nil {
+			return preStartErrorReport(&normalized, err)
+		}
+		if classification.Code != "" {
+			return PreStartReport{Item: new(DiagnosticItem(normalized.ProviderName, classification))}
+		}
+		return PreStartReport{}
+	}
 	launchCLI, err := LaunchCommandStatus(ctx, provider, &normalized)
 	if err != nil {
 		return preStartErrorReport(&normalized, err)
@@ -53,9 +63,6 @@ func runPreStart(
 	}
 	if classification.Code != "" && classification.State != ProviderAuthStateUnknown {
 		return PreStartReport{Item: new(DiagnosticItem(normalized.ProviderName, classification))}
-	}
-	if provider.VertexEnabled() {
-		return PreStartReport{}
 	}
 	if strings.TrimSpace(provider.AuthStatusCmd) == "" {
 		return PreStartReport{}

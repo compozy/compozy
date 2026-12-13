@@ -126,13 +126,12 @@ func (m *Manager) automaticProviderCandidateReadiness(
 		provider.Command = cleanedCommand
 	}
 	vault := providerSecretMetadataResolver{resolver: m.providerSecrets}
-	slots, slotErr := providers.ProfileCredentialSlots(
-		ctx, name, start.profileName, provider.CredentialSlots, vault,
+	provider, slotErr := providers.ProfileProviderConfig(
+		ctx, name, start.profileName, provider, vault,
 	)
 	if slotErr != nil {
 		return automaticProviderNotReady
 	}
-	provider.CredentialSlots = slots
 	commandEnv, envErr := providerauth.DiagnosticCommandEnv(m.homePaths, name, provider, baseEnv)
 	if envErr != nil {
 		return automaticProviderNotReady
@@ -227,8 +226,8 @@ func (m *Manager) prepareAutomaticProbeSecrets(
 ) ([]string, func(), error) {
 	noop := func() {}
 	if provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeBoundSecret ||
-		strings.TrimSpace(provider.AuthStatusCmd) == "" ||
-		len(provider.CredentialSlots) == 0 ||
+		(strings.TrimSpace(provider.AuthStatusCmd) == "" && !provider.VertexEnabled()) ||
+		len(provider.EffectiveLaunchCredentialSlots()) == 0 ||
 		m.providerSecrets == nil {
 		return commandEnv, noop, nil
 	}
@@ -237,6 +236,7 @@ func (m *Manager) prepareAutomaticProbeSecrets(
 		ProfileName:     profileName,
 		AuthMode:        provider.EffectiveAuthMode(),
 		CredentialSlots: provider.CredentialSlots,
+		Vertex:          provider.Vertex.Clone(),
 	}
 	bindings, err := m.injectProviderSecrets(ctx, resolved, commandEnv)
 	if err != nil {

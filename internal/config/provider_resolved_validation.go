@@ -72,8 +72,8 @@ func validateResolvedProvider(name string, provider ProviderConfig) error {
 
 func validateProviderAuthSlots(name string, provider ProviderConfig) ([]ProviderCredentialSlot, error) {
 	authMode := provider.EffectiveAuthMode()
-	slots := provider.EffectiveCredentialSlots()
-	if builtinNativeAuthProvider(name) && provider.AuthMode == "" && len(slots) > 0 {
+	slots := provider.EffectiveLaunchCredentialSlots()
+	if builtinNativeAuthProvider(name) && provider.AuthMode == "" && len(provider.EffectiveCredentialSlots()) > 0 {
 		return nil, fmt.Errorf(
 			"providers.%s.auth_mode must be %q before credential_slots can override native CLI authentication",
 			name,

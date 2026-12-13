@@ -14,7 +14,7 @@ type AuthStatusProbe struct {
 	Classification Classification
 	Result         ProviderAuthCommandResult
 	StartedAt      time.Time
-	Ran            bool // false when the command could not be prepared; not a live verdict then
+	Ran            bool // true only when a command ran; declared Vertex readiness is not a live verdict
 }
 
 // RunAuthStatusProbe prepares, runs, and classifies auth_status_command without recording a verdict.
@@ -30,7 +30,7 @@ func RunAuthStatusProbe(
 		if err != nil {
 			return AuthStatusProbe{}, err
 		}
-		return AuthStatusProbe{Classification: classification, StartedAt: startedAt, Ran: true}, nil
+		return AuthStatusProbe{Classification: classification, StartedAt: startedAt}, nil
 	}
 	commandSpec, err := PrepareAuthStatusCommand(ctx, provider, env)
 	if err != nil {

@@ -411,10 +411,7 @@ func CredentialStatuses(
 	env *ProbeEnv,
 ) ([]CredentialStatus, error) {
 	normalized := env.Normalize()
-	slots := provider.EffectiveCredentialSlots()
-	if vertexSlot, ok := provider.VertexCredentialSlot(); ok {
-		slots = append(slots, vertexSlot)
-	}
+	slots := provider.EffectiveLaunchCredentialSlots()
 	if len(slots) == 0 {
 		return nil, nil
 	}

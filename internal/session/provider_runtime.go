@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -87,18 +88,13 @@ func (m *Manager) prepareProviderStartPolicies(
 		return acp.StartOpts{}, providerSecretBindings{}, err
 	}
 	opts.Command = command
-	profileSlots, err := authproviders.ProfileCredentialSlots(
-		ctx,
-		resolved.Provider,
-		resolved.ProfileName,
-		resolved.CredentialSlots,
-		providerSecretMetadataResolver{resolver: m.providerSecrets},
-	)
+	providerConfig, err := authproviders.ProfileProviderConfig(ctx, resolved.Provider, resolved.ProfileName, providerConfigFromResolvedAgent(resolved), providerSecretMetadataResolver{resolver: m.providerSecrets})
 	if err != nil {
 		return acp.StartOpts{}, providerSecretBindings{}, err
 	}
-	resolved.CredentialSlots = profileSlots
-	opts.Env = setProviderStartEnv(opts.Env, resolved, opts.PreferredModel)
+	resolved.CredentialSlots = providerConfig.CredentialSlots
+	resolved.Vertex = providerConfig.Vertex
+	opts.Env = setProviderStartEnv(opts.Env, resolved, providerConfig, opts.PreferredModel)
 
 	if resolved.HomePolicy == compozyconfig.ProviderHomePolicyIsolated {
 		opts.Env, err = providerenv.ApplyHomePolicy(
@@ -126,26 +122,26 @@ func (m *Manager) prepareProviderStartPolicies(
 			)
 		}
 	}
+	opts.Env = providerenv.ApplyVertexADCEnv(providerConfig, opts.Env, os.Environ(), opts.Cwd)
 	secretBindings, err := m.injectProviderSecrets(ctx, resolved, opts.Env)
 	if err != nil {
 		return acp.StartOpts{}, providerSecretBindings{}, err
 	}
 	opts.Env = secretBindings.env
 	opts.ProviderName = strings.TrimSpace(resolved.Provider)
-	providerConfig := providerConfigFromResolvedAgent(resolved)
 	opts.ProviderConfig = &providerConfig
 	return opts, secretBindings, nil
 }
 
 // setProviderStartEnv seeds logical session metadata and the independently validated native transport.
-func setProviderStartEnv(env []string, resolved compozyconfig.ResolvedAgent, preferredModel string) []string {
+func setProviderStartEnv(env []string, resolved compozyconfig.ResolvedAgent, provider compozyconfig.ProviderConfig, preferredModel string) []string {
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER", strings.TrimSpace(resolved.Provider))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_HARNESS", string(resolved.Harness))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_AUTH_MODE", string(resolved.AuthMode))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_ENV_POLICY", string(resolved.EnvPolicy))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_HOME_POLICY", string(resolved.HomePolicy))
 	env = setSessionStartEnvValue(env, "COMPOZY_MODEL", strings.TrimSpace(resolved.Model))
-	env = providerenv.ApplyVertexEnv(resolved.Provider, providerConfigFromResolvedAgent(resolved), env)
+	env = providerenv.ApplyVertexEnv(resolved.Provider, provider, env)
 	return setProviderModelEnv(env, resolved, preferredModel)
 }
 

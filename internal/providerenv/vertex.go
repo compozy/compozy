@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/subprocess"
 )
 
 const (
@@ -15,8 +16,8 @@ const (
 	vertexGeminiKey   = "gemini"
 )
 
-// UnsetEnvValue removes all entries matching key from env.
-func UnsetEnvValue(env []string, key string) []string {
+// unsetEnvValue removes all entries matching key from env.
+func unsetEnvValue(env []string, key string) []string {
 	if len(env) == 0 {
 		return env
 	}
@@ -51,6 +52,7 @@ func ApplyVertexEnv(
 	switch family {
 	case vertexClaudeKey:
 		env = SetEnvValue(env, "CLAUDE_CODE_USE_VERTEX", "1")
+		env = SetEnvValue(env, "ENABLE_PROMPT_CACHING_1H", "1")
 		if project := strings.TrimSpace(vertex.Project); project != "" {
 			env = SetEnvValue(env, "ANTHROPIC_VERTEX_PROJECT_ID", project)
 		}
@@ -58,7 +60,7 @@ func ApplyVertexEnv(
 			env = SetEnvValue(env, "CLOUD_ML_REGION", location)
 		}
 		// Prevent an ambient Anthropic direct API key from interfering with Vertex routing.
-		env = UnsetEnvValue(env, "ANTHROPIC_API_KEY")
+		env = unsetEnvValue(env, "ANTHROPIC_API_KEY")
 		return env
 	case vertexGeminiKey:
 		env = SetEnvValue(env, "GOOGLE_GENAI_USE_VERTEXAI", "true")
@@ -71,20 +73,20 @@ func ApplyVertexEnv(
 				env = SetEnvValue(env, "GOOGLE_CLOUD_LOCATION", location)
 			}
 			// Clear API keys so the Google Gen AI SDK does not override ADC with Express Mode.
-			env = UnsetEnvValue(env, "GOOGLE_API_KEY")
-			env = UnsetEnvValue(env, "GEMINI_API_KEY")
+			env = unsetEnvValue(env, "GOOGLE_API_KEY")
+			env = unsetEnvValue(env, "GEMINI_API_KEY")
 		case compozyconfig.ProviderVertexAuthAPIKey:
-			env = UnsetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS")
-			env = UnsetEnvValue(env, "GEMINI_API_KEY")
+			env = unsetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS")
+			env = unsetEnvValue(env, "GEMINI_API_KEY")
 			if project := strings.TrimSpace(vertex.Project); project != "" {
 				env = SetEnvValue(env, "GOOGLE_CLOUD_PROJECT", project)
 			} else {
-				env = UnsetEnvValue(env, "GOOGLE_CLOUD_PROJECT")
+				env = unsetEnvValue(env, "GOOGLE_CLOUD_PROJECT")
 			}
 			if location := strings.TrimSpace(vertex.Location); location != "" {
 				env = SetEnvValue(env, "GOOGLE_CLOUD_LOCATION", location)
 			} else {
-				env = UnsetEnvValue(env, "GOOGLE_CLOUD_LOCATION")
+				env = unsetEnvValue(env, "GOOGLE_CLOUD_LOCATION")
 			}
 		}
 		return env
@@ -93,22 +95,22 @@ func ApplyVertexEnv(
 	}
 }
 
-// DefaultVertexADCPath returns the default gcloud Application Default Credentials file path
+// defaultVertexADCPath returns the default gcloud Application Default Credentials file path
 // derived from env without performing filesystem I/O.
-func DefaultVertexADCPath(env []string) string {
-	if configDir, ok := lookupEnvSlice(env, "CLOUDSDK_CONFIG"); ok && strings.TrimSpace(configDir) != "" {
+func defaultVertexADCPath(env []string) string {
+	if configDir, ok := subprocess.LookupEnv(env, "CLOUDSDK_CONFIG"); ok && strings.TrimSpace(configDir) != "" {
 		return filepath.Join(strings.TrimSpace(configDir), vertexADCFilename)
 	}
 	if runtime.GOOS == "windows" {
-		if appData, ok := lookupEnvSlice(env, "APPDATA"); ok && strings.TrimSpace(appData) != "" {
+		if appData, ok := subprocess.LookupEnv(env, "APPDATA"); ok && strings.TrimSpace(appData) != "" {
 			return filepath.Join(strings.TrimSpace(appData), "gcloud", vertexADCFilename)
 		}
 		return ""
 	}
-	if xdg, ok := lookupEnvSlice(env, "XDG_CONFIG_HOME"); ok && strings.TrimSpace(xdg) != "" {
+	if xdg, ok := subprocess.LookupEnv(env, "XDG_CONFIG_HOME"); ok && strings.TrimSpace(xdg) != "" {
 		return filepath.Join(strings.TrimSpace(xdg), "gcloud", vertexADCFilename)
 	}
-	if home, ok := lookupEnvSlice(env, "HOME"); ok && strings.TrimSpace(home) != "" {
+	if home, ok := subprocess.LookupEnv(env, "HOME"); ok && strings.TrimSpace(home) != "" {
 		return filepath.Join(strings.TrimSpace(home), ".config", "gcloud", vertexADCFilename)
 	}
 	return ""
@@ -117,7 +119,7 @@ func DefaultVertexADCPath(env []string) string {
 // VertexADCFilePresent reports whether an Application Default Credentials JSON file is
 // present on disk using GOOGLE_APPLICATION_CREDENTIALS or the standard gcloud ADC path.
 func VertexADCFilePresent(env []string) bool {
-	if explicit, ok := lookupEnvSlice(env, "GOOGLE_APPLICATION_CREDENTIALS"); ok && strings.TrimSpace(explicit) != "" {
+	if explicit, ok := subprocess.LookupEnv(env, "GOOGLE_APPLICATION_CREDENTIALS"); ok && strings.TrimSpace(explicit) != "" {
 		return readableRegularFile(strings.TrimSpace(explicit))
 	}
 	candidates := vertexADCCandidatePaths(env)
@@ -131,11 +133,11 @@ func VertexADCFilePresent(env []string) bool {
 
 func vertexADCCandidatePaths(env []string) []string {
 	candidates := make([]string, 0, 2)
-	if primary := DefaultVertexADCPath(env); primary != "" {
+	if primary := defaultVertexADCPath(env); primary != "" {
 		candidates = append(candidates, primary)
 	}
 	if runtime.GOOS != "windows" {
-		if home, ok := lookupEnvSlice(env, "HOME"); ok && strings.TrimSpace(home) != "" {
+		if home, ok := subprocess.LookupEnv(env, "HOME"); ok && strings.TrimSpace(home) != "" {
 			fallback := filepath.Join(strings.TrimSpace(home), ".config", "gcloud", vertexADCFilename)
 			if len(candidates) == 0 || candidates[0] != fallback {
 				candidates = append(candidates, fallback)
@@ -145,23 +147,50 @@ func vertexADCCandidatePaths(env []string) []string {
 	return candidates
 }
 
-func readableRegularFile(path string) bool {
+// ReadableVertexFile checks the exact child-relative ADC file without opening special files.
+func ReadableVertexFile(path, cwd string) bool {
+	if !filepath.IsAbs(path) && cwd != "" {
+		path = filepath.Join(cwd, path)
+	}
 	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	return file.Close() == nil
 }
 
-func lookupEnvSlice(env []string, key string) (string, bool) {
-	found := ""
-	ok := false
-	for _, entry := range env {
-		name, value, cut := strings.Cut(entry, "=")
-		if !cut {
-			continue
-		}
-		if name == key || (runtime.GOOS == "windows" && strings.EqualFold(name, key)) {
-			found = value
-			ok = true
+func readableRegularFile(path string) bool { return ReadableVertexFile(path, "") }
+
+// ApplyVertexADCEnv selects the same default credential file for diagnostics and the SDK.
+// Ambient explicit credentials are allowed only with operator-home, inherited environment policy.
+func ApplyVertexADCEnv(provider compozyconfig.ProviderConfig, env, ambient []string, cwd string) []string {
+	if !provider.VertexEnabled() || provider.Vertex.EffectiveAuth() != compozyconfig.ProviderVertexAuthADC || strings.TrimSpace(provider.Vertex.CredentialsFileRef) != "" {
+		return env
+	}
+	path, _ := subprocess.LookupEnv(env, "GOOGLE_APPLICATION_CREDENTIALS")
+	if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated || provider.EffectiveEnvPolicy() == compozyconfig.ProviderEnvPolicyIsolated {
+		path = ""
+		env = unsetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS")
+	} else if path == "" {
+		path, _ = subprocess.LookupEnv(ambient, "GOOGLE_APPLICATION_CREDENTIALS")
+	}
+	if path == "" {
+		for _, candidate := range vertexADCCandidatePaths(env) {
+			if ReadableVertexFile(candidate, cwd) {
+				path = candidate
+				break
+			}
 		}
 	}
-	return found, ok
+	if path != "" {
+		if !filepath.IsAbs(path) && cwd != "" {
+			path = filepath.Join(cwd, path)
+		}
+		env = SetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS", path)
+	}
+	return env
 }

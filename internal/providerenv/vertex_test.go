@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/subprocess"
 )
 
 func TestApplyVertexEnv(t *testing.T) {
@@ -95,7 +96,7 @@ func TestApplyVertexEnv(t *testing.T) {
 
 func assertEnvEqual(t *testing.T, env []string, key, want string) {
 	t.Helper()
-	got, ok := lookupEnvSlice(env, key)
+	got, ok := subprocess.LookupEnv(env, key)
 	if !ok {
 		t.Fatalf("env %s missing, want %q", key, want)
 	}
@@ -106,7 +107,30 @@ func assertEnvEqual(t *testing.T, env []string, key, want string) {
 
 func assertEnvAbsent(t *testing.T, env []string, key string) {
 	t.Helper()
-	if got, ok := lookupEnvSlice(env, key); ok {
+	if got, ok := subprocess.LookupEnv(env, key); ok {
 		t.Fatalf("env %s = %q, want absent", key, got)
 	}
+}
+
+func TestVertexADCSelection(t *testing.T) {
+	t.Parallel()
+	t.Run("Should project custom ADC and reject directories", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := filepath.Join(dir, vertexADCFilename)
+		if err := os.WriteFile(path, []byte(`{}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+		provider := compozyconfig.ProviderConfig{Vertex: &compozyconfig.ProviderVertexConfig{Project: "project", Location: "global"}}
+		got := ApplyVertexADCEnv(provider, []string{"CLOUDSDK_CONFIG=" + dir}, nil, dir)
+		assertEnvEqual(t, got, "GOOGLE_APPLICATION_CREDENTIALS", path)
+		if !ReadableVertexFile(vertexADCFilename, dir) || ReadableVertexFile(dir, dir) {
+			t.Fatal("file readiness must use child cwd and regular files")
+		}
+		got = ApplyVertexADCEnv(provider, nil, []string{"GOOGLE_APPLICATION_CREDENTIALS=" + vertexADCFilename}, dir)
+		assertEnvEqual(t, got, "GOOGLE_APPLICATION_CREDENTIALS", path)
+		provider.HomePolicy = compozyconfig.ProviderHomePolicyIsolated
+		got = ApplyVertexADCEnv(provider, nil, []string{"GOOGLE_APPLICATION_CREDENTIALS=" + path}, dir)
+		assertEnvAbsent(t, got, "GOOGLE_APPLICATION_CREDENTIALS")
+	})
 }

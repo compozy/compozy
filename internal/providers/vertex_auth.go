@@ -3,12 +3,13 @@ package providers
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	diagcontract "github.com/compozy/compozy/internal/diagnosticcontract"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/providerexec"
+	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/vault"
 )
 
@@ -32,6 +33,28 @@ func classifyVertexDeclared(
 		return missingCLIClassification(normalized.ProviderName, launchCLI), nil
 	}
 
+	if providerexec.StrategyFor(provider).Kind == providerexec.StrategyNativeCLIBridge {
+		nativeCLI, err := NativeCLIStatus(ctx, provider, &normalized)
+		if err != nil {
+			return Classification{}, err
+		}
+		if nativeCLI != nil && nativeCLI.Error != "" {
+			return unknownClassification(errors.New(nativeCLI.Error)), nil
+		}
+		if nativeCLI != nil && !nativeCLI.Present {
+			return missingCLIClassification(normalized.ProviderName, nativeCLI), nil
+		}
+	}
+	ordinary := provider
+	ordinary.Vertex = nil
+	statuses, err := CredentialStatuses(ctx, ordinary, &normalized)
+	if err != nil {
+		return Classification{}, err
+	}
+	if missing, ok := firstMissingRequiredCredential(statuses); ok {
+		return missingCredentialClassification(missing), nil
+	}
+
 	vertex := provider.Vertex
 	if slot, hasSlot := provider.VertexCredentialSlot(); hasSlot {
 		status, err := credentialStatus(ctx, slot, &normalized)
@@ -39,7 +62,7 @@ func classifyVertexDeclared(
 			return Classification{}, err
 		}
 		if !status.Present && vault.IsEnvRef(status.SecretRef) {
-			if value, ok := lookupEnvValue(
+			if value, ok := subprocess.LookupEnv(
 				normalized.CommandEnv,
 				slot.TargetEnv,
 			); ok &&
@@ -52,12 +75,13 @@ func classifyVertexDeclared(
 		}
 		if vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthAPIKey {
 			return Classification{
-				State:   ProviderAuthStateAuthenticated,
-				Message: "Vertex AI Express Mode API key is configured.",
+				State:      ProviderAuthStateAuthenticated,
+				Unverified: true,
+				Message:    "Vertex AI Express Mode API key is configured.",
 			}, nil
 		}
-		// When credentials_file_ref points to an env var, verify the referenced file exists.
-		if vault.IsEnvRef(status.SecretRef) {
+		// Validate resolved file values when available; Vault metadata reads remain secret-free.
+		if vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
 			filePath := ""
 			if envName, nameErr := vault.EnvNameFromRef(status.SecretRef); nameErr == nil {
 				if value, ok := normalized.LookupEnv(envName); ok {
@@ -65,13 +89,12 @@ func classifyVertexDeclared(
 				}
 			}
 			if filePath == "" {
-				if value, ok := lookupEnvValue(normalized.CommandEnv, slot.TargetEnv); ok {
+				if value, ok := subprocess.LookupEnv(normalized.CommandEnv, slot.TargetEnv); ok {
 					filePath = strings.TrimSpace(value)
 				}
 			}
 			if filePath != "" {
-				info, statErr := os.Stat(filePath)
-				if statErr != nil || info.IsDir() {
+				if !providerenv.ReadableVertexFile(filePath, normalized.CommandDir) {
 					return Classification{
 						State:   ProviderAuthStateMissingCredential,
 						Code:    diagcontract.CodeProviderCredentialUnresolved,
@@ -83,16 +106,19 @@ func classifyVertexDeclared(
 			}
 		}
 		return Classification{
-			State:   ProviderAuthStateAuthenticated,
-			Message: "Vertex AI service account credentials reference is configured.",
+			State:      ProviderAuthStateAuthenticated,
+			Unverified: true,
+			Message:    "Vertex AI service account credentials reference is configured.",
 		}, nil
 	}
 
 	// Default ADC mode without credentials_file_ref: check local gcloud ADC file.
-	if providerenv.VertexADCFilePresent(normalized.CommandEnv) {
+	adcEnv := providerenv.ApplyVertexADCEnv(provider, normalized.CommandEnv, normalized.CommandEnv, normalized.CommandDir)
+	if providerenv.VertexADCFilePresent(adcEnv) {
 		return Classification{
-			State:   ProviderAuthStateAuthenticated,
-			Message: "Google Cloud Application Default Credentials are available for Vertex AI.",
+			State:      ProviderAuthStateAuthenticated,
+			Unverified: true,
+			Message:    "Google Cloud Application Default Credentials are available for Vertex AI.",
 		}, nil
 	}
 	return Classification{
@@ -106,29 +132,5 @@ func classifyVertexDeclared(
 }
 
 func vertexFingerprintParts(provider compozyconfig.ProviderConfig) []string {
-	if !provider.VertexEnabled() {
-		return nil
-	}
-	vertex := provider.Vertex
-	return []string{
-		"vertex:enabled",
-		strings.TrimSpace(vertex.Project),
-		strings.TrimSpace(vertex.Location),
-		string(vertex.EffectiveAuth()),
-		strings.TrimSpace(vertex.CredentialsFileRef),
-		strings.TrimSpace(vertex.APIKeyRef),
-	}
-}
-
-func lookupEnvValue(env []string, key string) (string, bool) {
-	found := ""
-	ok := false
-	for _, entry := range env {
-		name, value, cut := strings.Cut(entry, "=")
-		if cut && name == key {
-			found = value
-			ok = true
-		}
-	}
-	return found, ok
+	return provider.Vertex.IdentityParts()
 }

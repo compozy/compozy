@@ -50,13 +50,12 @@ func buildProviderAuthStatus(
 		return providerAuthStatusRecord{}, err
 	}
 	pinProviderNativeCLIResolution(&probeEnv, options.nativeCLI)
-	profileSlots, err := authproviders.ProfileCredentialSlots(
-		ctx, providerName, options.profileName, provider.EffectiveCredentialSlots(), probeEnv.Vault,
+	provider, err = authproviders.ProfileProviderConfig(
+		ctx, providerName, options.profileName, provider, probeEnv.Vault,
 	)
 	if err != nil {
 		return providerAuthStatusRecord{}, err
 	}
-	provider.CredentialSlots = profileSlots
 	credentials, err := providerCredentialStatuses(ctx, provider, &probeEnv)
 	if err != nil {
 		return providerAuthStatusRecord{}, err

@@ -75,11 +75,7 @@ func (c *ProviderVertexConfig) EffectiveEnabled() bool {
 	if c.Enabled != nil {
 		return *c.Enabled
 	}
-	return strings.TrimSpace(c.Project) != "" ||
-		strings.TrimSpace(c.Location) != "" ||
-		c.Auth != "" ||
-		strings.TrimSpace(c.CredentialsFileRef) != "" ||
-		strings.TrimSpace(c.APIKeyRef) != ""
+	return !c.IsZero()
 }
 
 // EffectiveAuth returns the resolved Vertex authentication strategy.
@@ -99,7 +95,12 @@ func (c *ProviderVertexConfig) EffectiveAuth() ProviderVertexAuth {
 
 // Clone returns a deep copy of the Vertex configuration, or nil when receiver is nil.
 func (c *ProviderVertexConfig) Clone() *ProviderVertexConfig {
-	return cloneProviderVertex(c)
+	if c == nil {
+		return nil
+	}
+	cloned := *c
+	cloned.Enabled = cloneBoolRef(c.Enabled)
+	return &cloned
 }
 
 // VertexEnabled reports whether the provider routes requests through Google Vertex AI.
@@ -167,25 +168,11 @@ func (c *ProviderVertexConfig) CredentialSlot() (ProviderCredentialSlot, bool) {
 	}
 }
 
-func cloneProviderVertex(src *ProviderVertexConfig) *ProviderVertexConfig {
-	if src == nil {
-		return nil
-	}
-	return &ProviderVertexConfig{
-		Enabled:            cloneBoolRef(src.Enabled),
-		Project:            src.Project,
-		Location:           src.Location,
-		Auth:               src.Auth,
-		CredentialsFileRef: src.CredentialsFileRef,
-		APIKeyRef:          src.APIKeyRef,
-	}
-}
-
 func mergeProviderVertex(base *ProviderVertexConfig, override *ProviderVertexConfig) *ProviderVertexConfig {
 	if override == nil {
-		return cloneProviderVertex(base)
+		return base.Clone()
 	}
-	merged := cloneProviderVertex(base)
+	merged := base.Clone()
 	if merged == nil {
 		merged = &ProviderVertexConfig{}
 	}
@@ -265,6 +252,12 @@ func validateProviderVertex(name string, provider ProviderConfig) error {
 	if provider.EffectiveHarness() != ProviderHarnessACP {
 		return fmt.Errorf("%s requires harness = %q", basePath, ProviderHarnessACP)
 	}
+	if provider.EffectiveAuthMode() == ProviderAuthModeNone {
+		return fmt.Errorf("%s cannot be enabled when auth_mode is none", basePath)
+	}
+	if err := validateVertexBindings(name, provider); err != nil {
+		return err
+	}
 	family := CanonicalProviderName(provider.RuntimeProviderName(name))
 	if family != providerClaudeKey && family != providerGeminiKey {
 		return fmt.Errorf("%s is supported only for claude and gemini providers", basePath)
@@ -311,6 +304,42 @@ func validateVertexIdentifier(value string, path string) error {
 	for _, r := range trimmed {
 		if r <= 0x20 || r == 0x7f {
 			return fmt.Errorf("%s must not contain whitespace or control characters", path)
+		}
+	}
+	return nil
+}
+
+// EffectiveLaunchCredentialSlots returns all declared launch bindings in stable order.
+func (p ProviderConfig) EffectiveLaunchCredentialSlots() []ProviderCredentialSlot {
+	slots := p.EffectiveCredentialSlots()
+	if slot, ok := p.VertexCredentialSlot(); ok {
+		slots = append(slots, slot)
+	}
+	return slots
+}
+
+// IdentityParts returns the ordered non-secret identity of an active Vertex route.
+func (c *ProviderVertexConfig) IdentityParts() []string {
+	if !c.EffectiveEnabled() {
+		return nil
+	}
+	return []string{"vertex:enabled", strings.TrimSpace(c.Project), strings.TrimSpace(c.Location), string(c.EffectiveAuth()), strings.TrimSpace(c.CredentialsFileRef), strings.TrimSpace(c.APIKeyRef)}
+}
+
+func validateVertexBindings(name string, provider ProviderConfig) error {
+	if !provider.VertexEnabled() {
+		return nil
+	}
+	reserved := map[string]bool{"GOOGLE_APPLICATION_CREDENTIALS": true, "GOOGLE_API_KEY": true, "GEMINI_API_KEY": true, "ANTHROPIC_API_KEY": true, "GOOGLE_GENAI_USE_VERTEXAI": true, "CLAUDE_CODE_USE_VERTEX": true, "GOOGLE_CLOUD_PROJECT": true, "GOOGLE_CLOUD_LOCATION": true, "ANTHROPIC_VERTEX_PROJECT_ID": true, "CLOUD_ML_REGION": true}
+	for key := range provider.SessionEnv {
+		if reserved[strings.ToUpper(key)] {
+			return fmt.Errorf("providers.%s.session_env.%s conflicts with Vertex routing", name, key)
+		}
+	}
+	vertexSlot, hasVertexSlot := provider.VertexCredentialSlot()
+	for _, slot := range provider.EffectiveCredentialSlots() {
+		if reserved[strings.ToUpper(slot.TargetEnv)] || (hasVertexSlot && slot.Name == vertexSlot.Name) {
+			return fmt.Errorf("providers.%s.credential_slots conflicts with Vertex binding %q", name, slot.Name)
 		}
 	}
 	return nil

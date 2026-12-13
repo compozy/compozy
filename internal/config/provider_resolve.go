@@ -121,6 +121,10 @@ func (c *Config) resolveAgentDefinition(agent AgentDef, applied agentOverrideFie
 	}
 	speed, speedSource := resolveAgentSpeedRuntime(provider, model, agent.SpeedValue())
 
+	provider.SessionEnv = MergeSessionEnv(provider.SessionEnv, agent.SessionEnv)
+	if err := validateVertexBindings(providerName, provider); err != nil {
+		return ResolvedAgent{}, err
+	}
 	resolved := resolvedAgentFromProvider(
 		agent,
 		providerName,
@@ -421,6 +425,9 @@ func (c *Config) ResolveSessionAgentWithRuntime(
 		return ResolvedAgent{}, err
 	}
 	resolved.SessionEnv = MergeSessionEnv(resolved.SessionEnv, overrides.SessionEnv)
+	if err := validateVertexBindings(resolved.Provider, ProviderConfig{Vertex: resolved.Vertex, SessionEnv: resolved.SessionEnv}); err != nil {
+		return ResolvedAgent{}, err
+	}
 	return resolved, nil
 }
 

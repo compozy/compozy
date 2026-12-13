@@ -95,6 +95,9 @@ func TestProviderVertexResolution(t *testing.T) {
 		if got := resolved.Vertex.EffectiveAuth(); got != ProviderVertexAuthAPIKey {
 			t.Fatalf("EffectiveAuth() = %q, want %q", got, ProviderVertexAuthAPIKey)
 		}
+		if resolved.EffectiveAuthMode() != ProviderAuthModeBoundSecret {
+			t.Fatal("Vertex reference must infer bound_secret")
+		}
 		slot, ok := resolved.VertexCredentialSlot()
 		if !ok {
 			t.Fatal("VertexCredentialSlot() = false, want true")
@@ -249,7 +252,7 @@ func TestProviderVertexValidationErrors(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run("Should reject "+tc.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := Config{
 				Providers: map[string]ProviderConfig{
@@ -296,4 +299,24 @@ func TestProviderVertexToolConfigPaths(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestVertexCredentialOwnership(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []ProviderAuthMode{ProviderAuthModeNativeCLI, ProviderAuthModeNone} {
+		t.Run("Should reject Vertex bindings with "+string(mode), func(t *testing.T) {
+			t.Parallel()
+			cfg := Config{Providers: map[string]ProviderConfig{"gemini": {AuthMode: mode, Vertex: &ProviderVertexConfig{APIKeyRef: "env:VERTEX_KEY"}}}}
+			if _, err := cfg.ResolveProvider("gemini"); err == nil || !strings.Contains(err.Error(), "credential_slots") {
+				t.Fatalf("ownership error = %v", err)
+			}
+		})
+	}
+	t.Run("Should reject conflicting provider session environment", func(t *testing.T) {
+		t.Parallel()
+		provider := ProviderConfig{RuntimeProvider: "gemini", Vertex: &ProviderVertexConfig{APIKeyRef: "env:VERTEX_KEY"}, SessionEnv: SessionEnv{"GOOGLE_API_KEY": {}}}
+		if err := validateProviderVertex("gemini", provider); err == nil || !strings.Contains(err.Error(), "session_env.GOOGLE_API_KEY") {
+			t.Fatalf("conflict error = %v", err)
+		}
+	})
 }

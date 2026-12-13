@@ -45,3 +45,22 @@ func ProfileCredentialSlots(
 	}
 	return resolved, nil
 }
+
+// ProfileProviderConfig resolves all launch bindings against the selected profile.
+func ProfileProviderConfig(ctx context.Context, name, profile string, provider compozyconfig.ProviderConfig, metadata VaultRefResolver) (compozyconfig.ProviderConfig, error) {
+	slots, err := ProfileCredentialSlots(ctx, name, profile, provider.EffectiveLaunchCredentialSlots(), metadata)
+	if err != nil {
+		return compozyconfig.ProviderConfig{}, err
+	}
+	count := len(provider.EffectiveCredentialSlots())
+	provider.CredentialSlots = slots[:count]
+	provider.Vertex = provider.Vertex.Clone()
+	if len(slots) > count {
+		if provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthAPIKey {
+			provider.Vertex.APIKeyRef = slots[count].SecretRef
+		} else {
+			provider.Vertex.CredentialsFileRef = slots[count].SecretRef
+		}
+	}
+	return provider, nil
+}
