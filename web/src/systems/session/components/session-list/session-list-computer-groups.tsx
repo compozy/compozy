@@ -186,7 +186,7 @@ export function SessionListTogetherFlatBody({
   if (initialLoading && merged.length === 0) return <SessionListSkeleton />;
 
   return (
-    <div className="flex flex-col gap-0.5" data-testid={`${rows.testIdPrefix}-together-flat`}>
+    <div className="flex flex-col gap-1" data-testid={`${rows.testIdPrefix}-together-flat`}>
       <SessionListComputerContext value={computerMap}>
         <SessionListBadgeContext value={badgeOf}>
           <SessionListThreadList

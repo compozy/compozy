@@ -34,7 +34,6 @@ import { SessionLaterDetails } from "../session-later-details";
 import { SessionListAgentMark } from "./session-list-agent-mark";
 import { SessionListProviderMark } from "./session-list-provider-mark";
 import { SessionRowDragFrame } from "./session-list-row-drag-frame";
-import { SessionRowLocationLine } from "./session-list-row-location";
 import {
   SESSION_ROW_FRAME,
   SESSION_ROW_LATER_FRAME,
@@ -46,7 +45,6 @@ import {
   SessionRowEndSlot,
   SessionRowMetaLine,
   SessionRowTarget,
-  SessionRowTrailing,
 } from "./session-list-row-parts";
 
 export interface SessionListRowProps {
@@ -80,7 +78,8 @@ export interface SessionListRowProps {
    * It reads quieter than the rows it holds.
    */
   contextRow?: boolean;
-  /** Controls rendered in the meta line's trailing cluster (the branch toggle). */
+  /** Child sessions share the location line. Subagents share the runtime line. */
+  activity?: ReactNode;
   trailing?: ReactNode;
   selection?: SessionRowSelection;
   /** Folder moves and manual-order verbs for a root row in the workspace list. */
@@ -148,12 +147,17 @@ function SessionRowMarks({
   return (
     <>
       {session.agent_name ? (
-        <SessionListAgentMark
-          appearance={agent.appearance}
-          label={agent.label}
-          onClick={onActivate}
-          sessionId={session.id}
-        />
+        <span className="flex min-w-4 shrink-[1000] items-center gap-1">
+          <SessionListAgentMark
+            appearance={agent.appearance}
+            label={agent.label}
+            onClick={onActivate}
+            sessionId={session.id}
+          />
+          <span aria-hidden="true" className="hidden truncate @[313px]/row:inline">
+            {agent.label}
+          </span>
+        </span>
       ) : null}
       <SessionListProviderMark
         sessionId={session.id}
@@ -166,14 +170,7 @@ function SessionRowMarks({
   );
 }
 
-/**
- * Two-line session row. Line 1 belongs to the title: only the end slot shares it,
- * holding the compact time at rest and the row actions on hover or focus. Line 2
- * carries where and who runs it (project, owner, the agent's face, the provider
- * mark) and one phrase: the model, or the needs-you words that replace it, then the
- * trailing cluster. The title button's `::after` stretches over the row so the whole
- * row navigates, while the checkbox, branch toggle, and actions sit above it as siblings.
- */
+/** The title target covers the row. Branch controls, selection and menus stay independent. */
 export function SessionListRowView(props: SessionListRowViewProps) {
   const { session, wrapRow } = props;
   const effectiveComputerId = props.computerId ?? sessionComputerOf(session);
@@ -228,7 +225,7 @@ function sessionRowFrame(
     className: cn(
       SESSION_ROW_FRAME,
       "group/session-row transition-colors hover:bg-surface-2 has-[[data-slot=session-row-target]:focus-visible]:shadow-focus-ring",
-      (selected || props.current) && "bg-selected",
+      (selected || props.current) && "bg-selected hover:bg-selected",
       (offline || props.contextRow) && "opacity-70"
     ),
     onContextMenu: () => {
@@ -254,6 +251,7 @@ function SessionListRowBody({
   onSelect,
   showActions = true,
   testIdPrefix,
+  activity,
   trailing,
   selection,
   orphanedSubagent = false,
@@ -286,7 +284,7 @@ function SessionListRowBody({
     orphanedSubagent,
     archiveShelf,
   });
-  const { location, badge } = useSessionRowPlace(session, inheritsProject);
+  const location = useSessionRowPlace(session, inheritsProject);
   const activate = (event: React.MouseEvent<HTMLElement>) =>
     activateSessionRow(event, rowKey, selection, onSelect);
   return (
@@ -322,14 +320,13 @@ function SessionListRowBody({
         />
       ) : null}
       <SessionRowEndSlot session={session} actions={actionsVisible ? (rowActions ?? null) : null} />
-      {location ? <SessionRowLocationLine location={location} sessionId={session.id} /> : null}
       <SessionRowMetaLine
-        className={location ? "row-start-3" : undefined}
+        location={location}
+        activity={activity}
         session={session}
         // A context row is there for what it holds: its model would push its note out.
         model={contextRow ? "" : modelView.model}
         nextModel={contextRow ? "" : modelView.nextModel}
-        badge={badge}
         computer={computer}
         owner={owner}
         meta={meta}
@@ -342,12 +339,9 @@ function SessionListRowBody({
             session={session}
           />
         }
-        trailing={<SessionRowTrailing>{trailing}</SessionRowTrailing>}
+        trailing={trailing}
       />
-      <SessionLaterDetails
-        className={cn(SESSION_ROW_LATER_FRAME, location && "row-start-4")}
-        session={session}
-      />
+      <SessionLaterDetails className={SESSION_ROW_LATER_FRAME} session={session} />
     </>
   );
 }

@@ -82,8 +82,8 @@ export interface SessionListSingleBodyProps {
 
 function singleBodyScrollClass(embedded: boolean): string {
   return embedded
-    ? "flex flex-col gap-0.5"
-    : "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2.5 pt-0.5";
+    ? "flex flex-col gap-1"
+    : "flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2";
 }
 
 function SessionListGroupedBody(props: SessionListSingleBodyProps) {
@@ -270,10 +270,8 @@ export function SessionListMultiComputerBody({
   return (
     <div
       className={cn(
-        "flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5 pt-0.5 pb-2",
-        separate
-          ? "gap-2 [&>section+section]:border-t [&>section+section]:border-line-soft [&>section+section]:pt-2"
-          : "gap-1"
+        "flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2",
+        separate ? "[&>section+section]:border-t [&>section+section]:border-line" : "gap-1"
       )}
       data-computer-layout={scopedSource ? "scoped" : computersLayout}
       data-group-by={view.groupBy}

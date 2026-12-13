@@ -11,7 +11,7 @@ const FOLDER_SEGMENT = "min-w-0 flex-[0_1_auto] truncate";
 const SEPARATOR = "px-1 text-faint";
 
 /**
- * A Pinned row's location line above its who-line (#2136): project folder › project › session
+ * The row's location line above its runtime: project folder › project › session
  * folder. The project keeps its room longest, in a strict order: the project and its session
  * folder never shrink as a group (capped at the line), so the project folder gives up all its
  * room first; inside the group the project never shrinks (capped at the line), so the session
@@ -34,8 +34,11 @@ export function SessionRowLocationLine({
       className={SESSION_ROW_LOCATION_FRAME}
       data-testid={`session-row-location-${sessionId}`}
     >
-      <Icon as={Folder} size="xs" className="shrink-0 text-faint" />
-      <span className="flex min-w-0 flex-1 overflow-hidden" data-slot="session-row-location-path">
+      <Icon as={Folder} className="shrink-0" />
+      <span
+        className="flex min-w-0 flex-auto overflow-hidden"
+        data-slot="session-row-location-path"
+      >
         {workspaceFolder ? (
           <span className={FOLDER_SEGMENT} data-segment="workspace-folder">
             {workspaceFolder}
@@ -46,7 +49,8 @@ export function SessionRowLocationLine({
           {project ? (
             <WorkspaceBadge
               identity={project}
-              className="max-w-full shrink-0"
+              className="max-w-full shrink-0 text-eyebrow text-inherit"
+              data-testid={`session-row-project-${sessionId}`}
               data-segment="project"
             />
           ) : null}

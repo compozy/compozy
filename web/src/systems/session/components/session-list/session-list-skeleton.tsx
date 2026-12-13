@@ -13,6 +13,7 @@ import {
   SESSION_ROW_END_SLOT_FRAME,
   SESSION_ROW_FRAME,
   SESSION_ROW_META_FRAME,
+  SESSION_ROW_LOCATION_FRAME,
   SESSION_ROW_TARGET_FRAME,
   SESSION_ROW_TRAILING_FRAME,
   SESSION_ROW_WHO_FRAME,
@@ -25,8 +26,7 @@ import {
 // of them wraps the area in the one `SkeletonRegion` that carries the loading semantics.
 
 /** The scrolling body of the rail, without its scroll: placeholders end where the rail does. */
-const SESSION_LIST_BODY_FRAME =
-  "flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden px-2.5 pt-0.5";
+const SESSION_LIST_BODY_FRAME = "flex min-h-0 flex-1 flex-col gap-1 overflow-hidden px-2";
 
 const TITLE_WIDTHS = ["w-40", "w-28", "w-36", "w-48", "w-32"] as const;
 const AGENT_WIDTHS = ["w-16", "w-20", "w-12", "w-24"] as const;
@@ -37,34 +37,39 @@ function pick<T>(widths: readonly T[], position: number): T {
   return widths[position % widths.length];
 }
 
-/**
- * One placeholder session row: status mark, title and time on line 1, provider and agent on
- * line 2. `branch` adds the branch toggle's place at the end of line 2, as a thread's root has.
- */
+/** A placeholder for a title, location and runtime. A branch shares the location line. */
 function SessionRowSkeleton({ position, branch = false }: { position: number; branch?: boolean }) {
   return (
     <div aria-hidden="true" data-slot="session-list-row-skeleton" className={SESSION_ROW_FRAME}>
       <span className={SESSION_ROW_TARGET_FRAME}>
-        <span className="grid size-3 shrink-0 place-items-center">
+        <span className="grid size-4 shrink-0 place-items-center">
           <Skeleton className="size-2.5 rounded-full" />
         </span>
         <SkeletonText className={pick(TITLE_WIDTHS, position)} />
       </span>
       <span className={SESSION_ROW_END_SLOT_FRAME}>
-        <span className="font-mono text-micro">
+        <span className="text-eyebrow">
           <SkeletonText className="w-6" />
         </span>
       </span>
       <span className={SESSION_ROW_META_FRAME}>
-        <span className={SESSION_ROW_WHO_FRAME}>
-          <Skeleton className="size-3 shrink-0 rounded-xs" />
-          <SkeletonText className={pick(AGENT_WIDTHS, position)} />
-        </span>
-        {branch ? (
-          <span className={SESSION_ROW_TRAILING_FRAME}>
-            <Skeleton className="h-5 w-10 rounded-pill" />
+        <span className="flex items-center gap-2">
+          <span className={SESSION_ROW_LOCATION_FRAME}>
+            <Skeleton className="size-3.5 shrink-0 rounded-xs" />
+            <SkeletonText className={pick(AGENT_WIDTHS, position + 1)} />
           </span>
-        ) : null}
+          {branch ? (
+            <span className={SESSION_ROW_TRAILING_FRAME}>
+              <Skeleton className="h-5 w-10 rounded-pill" />
+            </span>
+          ) : null}
+        </span>
+        <span className="flex min-w-0">
+          <span className={SESSION_ROW_WHO_FRAME}>
+            <Skeleton className="size-3 shrink-0 rounded-xs" />
+            <SkeletonText className={pick(AGENT_WIDTHS, position)} />
+          </span>
+        </span>
       </span>
     </div>
   );
@@ -122,7 +127,7 @@ function SessionGroupHeaderSkeleton({ position }: { position: number }) {
         <span className="flex min-w-0 flex-1 items-center text-small-body">
           <SkeletonText className={pick(TITLE_WIDTHS, position + 1)} />
         </span>
-        <span className="font-mono text-micro">
+        <span className="text-eyebrow">
           <SkeletonText className="w-4" />
         </span>
       </div>
@@ -173,7 +178,7 @@ function SessionSubagentRowSkeleton({ position }: { position: number }) {
           <Skeleton className="size-2 rounded-full" />
         </span>
         <SkeletonText className={pick(TITLE_WIDTHS, position)} />
-        <span className="font-mono text-micro">
+        <span className="text-eyebrow">
           <SkeletonText className="w-6" />
         </span>
       </div>

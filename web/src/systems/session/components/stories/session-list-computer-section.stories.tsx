@@ -19,6 +19,8 @@ import {
 import { SessionListComputerSection } from "../session-list/session-list-computer-section";
 import { SessionListTotals } from "../session-list/session-list-totals";
 
+const SSH_DETAIL =
+  "via SSH example@build-server-with-a-long-name.integration.cluster.example.com:22";
 const EMPTY_SET = new Set<string>();
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -83,11 +85,29 @@ export const ComputerStates: Story = {
       await expect(label.scrollWidth).toBeLessThanOrEqual(label.clientWidth);
       await expect(label.scrollHeight).toBeLessThanOrEqual(label.clientHeight);
     }
+    const ssh = canvas.getByText(SSH_DETAIL);
+    const toggle = canvas.getByTestId("story-computer-cmp_ssh-toggle");
+    const create = canvas.getByTestId("story-computer-cmp_ssh-new");
+    const center = (element: HTMLElement) => {
+      const box = element.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    await expect(toggle).toHaveAttribute("title", "build-server · " + SSH_DETAIL);
+    await expect(ssh.scrollHeight).toBeLessThanOrEqual(ssh.clientHeight);
+    await expect(ssh.scrollWidth).toBeGreaterThan(ssh.clientWidth);
+    await expect(Math.abs(center(canvas.getByText("build-server")) - center(ssh))).toBeLessThan(1);
+    await expect(Math.abs(center(toggle) - center(create))).toBeLessThan(1);
     await expect(canvas.getByRole("button", { name: "Retry" })).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Reconnect" })).toBeVisible();
   },
   render: () => {
     const sources: ComputerSessionsSource[] = [
+      sourceFixture({
+        key: "cmp_ssh",
+        name: "build-server",
+        detail: SSH_DETAIL,
+        computer: makeComputerFixture({ id: "cmp_ssh", name: "build-server", status: "connected" }),
+      }),
       sourceFixture({
         key: "cmp_connecting",
         name: "hetzner",

@@ -23,7 +23,7 @@ const meta: Meta<typeof SessionSidebar> = {
     docs: {
       description: {
         component:
-          "Issue #919: a session row's branch — one indicator per kind of descendant (child sessions, subagents) and one chevron; with both kinds, a segmented control whose pill travels with the sliding list.",
+          "Issue #919: a session row's branch — one indicator per kind of descendant (child sessions, subagents) and one chevron; with both kinds, independent controls share one expandable list.",
       },
     },
   },
@@ -70,8 +70,7 @@ function BranchingSidebar(args: ComponentProps<typeof SessionSidebar>) {
 
 /**
  * Issue #919 branch shapes: child sessions only (one indicator and chevron),
- * subagents only (folded: nothing is read), both (a segmented control with the
- * rubber pill), and many subagents. Click an indicator to unfold its list.
+ * subagents only (folded: nothing is read), both on separate lines, and many subagents. Click an indicator to unfold its list.
  */
 export const BranchIndicators: Story = {
   parameters: { msw: { handlers: SUBAGENT_BRANCH_HANDLERS } },
@@ -133,11 +132,7 @@ export const ManySubagents: Story = {
   },
 };
 
-/**
- * Both kinds: the segmented control. Choosing subagents slides the list left
- * as the pill stretches right; choosing child sessions slides back; pressing
- * the selected segment folds the branch.
- */
+/** The children and subagent controls switch the same branch. */
 export const SegmentedSwitch: Story = {
   ...BranchIndicators,
   tags: ["play-fn"],

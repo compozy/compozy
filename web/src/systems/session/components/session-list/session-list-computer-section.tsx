@@ -63,32 +63,29 @@ function defaultComputerFolded(source: ComputerSessionsSource): boolean {
   return false;
 }
 
-function ComputerSectionIdentity({ source }: { source: ComputerSessionsSource }) {
-  const quiet =
-    source.read === "offline" || source.read === "offline_empty" || source.read === "needs_pro";
+function computerDetail(source: ComputerSessionsSource) {
+  if (!source.detail || source.detail === source.name) return null;
+  const offline = source.read === "offline" || source.read === "offline_empty";
+  const quiet = offline || source.read === "needs_pro";
   return (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
-      <ComputerPlatformIcon
-        className="size-3.5 shrink-0"
-        iconKind={source.computer.iconKind}
-        platform={source.computer.platform}
-        size="sm"
-        tone="muted"
-      />
-      <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-start">
-        <bdi className="min-w-0 text-small-body font-medium wrap-anywhere text-fg">
-          {source.name}
-        </bdi>
-        <bdi
-          className={cn(
-            "min-w-0 text-eyebrow wrap-anywhere",
-            source.read === "incompatible" ? "text-warning" : quiet ? "text-faint" : "text-subtle"
-          )}
-        >
-          {source.detail}
-        </bdi>
-      </span>
-    </span>
+    <>
+      {offline ? (
+        <WifiOff
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-subtle @[224px]/computer:hidden"
+        />
+      ) : null}
+      <bdi
+        className={cn(
+          "min-w-0 flex-1 truncate text-eyebrow",
+          offline && "@max-[224px]/computer:sr-only",
+          source.read === "ok" && "@max-[224px]/computer:hidden",
+          source.read === "incompatible" ? "text-warning" : quiet ? "text-faint" : "text-subtle"
+        )}
+      >
+        {source.detail}
+      </bdi>
+    </>
   );
 }
 
@@ -114,7 +111,9 @@ function ComputerSectionAction({
   if (source.read === "offline" || source.read === "offline_empty") {
     return (
       <Button
-        className="ms-auto h-6 shrink-0 px-2 text-badge"
+        className="size-6 shrink-0 p-0 @[320px]/computer:w-auto @[320px]/computer:px-2"
+        aria-label="Reconnect"
+        title="Reconnect"
         disabled={reconnecting}
         onClick={() => {
           if (!isRemoteComputerId(source.key)) return;
@@ -134,7 +133,7 @@ function ComputerSectionAction({
           aria-hidden="true"
           className={cn("size-3", reconnecting && "app-motion-safe:animate-spin")}
         />
-        Reconnect
+        <span className="hidden @[320px]/computer:inline">Reconnect</span>
       </Button>
     );
   }
@@ -142,7 +141,7 @@ function ComputerSectionAction({
   const canCreateProjectFolder = groupBy === "project" && onNewProjectFolder !== undefined;
   return (
     <SessionListCreateMenu
-      className="ms-auto text-subtle"
+      className="size-6 text-subtle"
       folderLabel="New project folder"
       label={{
         session: `New session on ${source.name}`,
@@ -226,7 +225,7 @@ export function SessionListComputerSection({
   return (
     <section
       className={cn(
-        "flex flex-col gap-0.5 rounded-md",
+        "@container/computer flex min-w-0 shrink-0 flex-col",
         refused && "cursor-not-allowed bg-surface-2/60"
       )}
       data-collapsed={collapsed ? "true" : undefined}
@@ -245,17 +244,31 @@ export function SessionListComputerSection({
       }}
       onDrop={() => setHoverRefused(false)}
     >
-      <div className="sticky top-0 z-10 flex min-h-8 min-w-0 flex-wrap items-center gap-1 rounded-sm bg-sunken">
-        <div className="flex min-w-0 grow basis-40">
-          <SessionListGroupToggle
-            collapsed={collapsed}
-            count={searchState.headerCount}
-            identity={<ComputerSectionIdentity source={source} />}
-            leading={{ needsYou: source.needsYou, working: source.working, slot: "session-group" }}
-            onToggle={toggle}
-            testId={`${testId}-toggle`}
-          />
-        </div>
+      <div className="sticky top-0 z-10 grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(1.5rem,auto)] items-center gap-1 bg-sunken py-1 pe-1">
+        <SessionListGroupToggle
+          collapsed={collapsed}
+          count={searchState.headerCount}
+          sectionIcon={
+            <ComputerPlatformIcon
+              iconKind={source.computer.iconKind}
+              platform={source.computer.platform}
+            />
+          }
+          identity={
+            <bdi className="min-w-0 truncate text-item-title font-semibold text-fg">
+              {source.name}
+            </bdi>
+          }
+          title={
+            source.detail && source.detail !== source.name
+              ? [source.name, source.detail].join(" · ")
+              : source.name
+          }
+          detail={computerDetail(source)}
+          leading={{ needsYou: source.needsYou, working: source.working, slot: "session-group" }}
+          onToggle={toggle}
+          testId={`${testId}-toggle`}
+        />
         <ComputerSectionAction
           groupBy={groupBy}
           onNewProjectFolder={
@@ -282,7 +295,7 @@ export function SessionListComputerSection({
         </SessionListComputerNote>
       ) : null}
       {collapsed ? null : (
-        <div className="ps-2.5">
+        <div className="min-w-0 pb-2">
           <SessionListComputerBody
             collapsedThreads={collapsedThreads}
             currentSessionId={currentSessionId}

@@ -7,8 +7,7 @@ import { cn } from "@/lib/utils";
 import { ComputerMetaLabel } from "@/systems/computers/components/computer-chip";
 import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag";
 import type { ProfileOwner } from "@/systems/profiles/lib/profile-scope";
-import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
-import type { WorkspaceBadgeIdentity } from "@/systems/workspace/lib/workspace-badge-identity";
+import { SessionRowLocationLine } from "./session-list-row-location";
 
 import type { useKeyboardFocusToken } from "../../hooks/use-keyboard-focus-token";
 import type { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
@@ -53,7 +52,7 @@ export function SessionRowTarget({
   session: SessionPayload;
   title: string;
   meta: RowMeta;
-  /** A Pinned row's location (#2136): its full path leads the tooltip and joins the name. */
+  /** The row's location: its full path leads the tooltip and joins the name. */
   location?: SessionRowLocation;
   emphasized: boolean;
   current: boolean;
@@ -75,7 +74,7 @@ export function SessionRowTarget({
       className={cn(
         SESSION_ROW_TARGET_FRAME,
         "outline-none after:absolute after:inset-0 after:rounded-md",
-        emphasized && "font-medium"
+        emphasized && "font-semibold"
       )}
       data-slot="session-row-target"
       data-sidebar-stop="session"
@@ -115,60 +114,79 @@ export function SessionRowTarget({
   );
 }
 
-/**
- * Line 2: where and who (project badge, owner, agent face, provider mark), its
- * phrase, and the trailing cluster. The project name gives way before the phrase.
- */
+/** A row has no location line when its enclosing group already supplies all the context. */
 export function SessionRowMetaLine({
   session,
   model,
   nextModel,
-  badge,
+  location,
   computer,
   owner,
   meta,
   mark,
+  activity,
   trailing,
-  className,
 }: {
   session: SessionPayload;
   model: string;
   nextModel: string;
-  badge: WorkspaceBadgeIdentity | undefined;
+  location?: SessionRowLocation;
   computer: SessionRowComputerInfo | undefined;
   owner: ProfileOwner | undefined;
   meta: RowMeta;
   mark: ReactNode;
-  trailing: ReactNode;
-  /** Moves the line down a row under a Pinned row's location line. */
-  className?: string;
+  activity?: ReactNode;
+  trailing?: ReactNode;
 }) {
+  const both = Boolean(activity && trailing);
+  const showAttention = meta.shown.length > 0 && !activity && !computer && Boolean(location);
   return (
-    <span className={cn(SESSION_ROW_META_FRAME, className)}>
-      <span className={SESSION_ROW_WHO_FRAME}>
-        {badge ? (
-          <WorkspaceBadge
-            identity={badge}
-            className="max-w-40 shrink-[1000]"
-            data-testid={`session-row-project-${session.id}`}
+    <span
+      className={SESSION_ROW_META_FRAME}
+      role={both ? "group" : undefined}
+      aria-label={both ? "Child sessions and subagents" : undefined}
+    >
+      {location || computer || activity ? (
+        <span className="flex min-w-0 items-center gap-2">
+          {location ? <SessionRowLocationLine location={location} sessionId={session.id} /> : null}
+          {computer ? (
+            <ComputerMetaLabel
+              className="max-w-1/2 overflow-hidden text-eyebrow"
+              iconKind={computer.iconKind}
+              name={computer.name}
+              offline={computer.offline}
+              platform={computer.platform}
+            />
+          ) : null}
+          {showAttention ? (
+            <SessionListRowWho model="" session={session} meta={{ shown: meta.shown, notes: [] }} />
+          ) : null}
+          {activity ? <SessionRowTrailing>{activity}</SessionRowTrailing> : null}
+        </span>
+      ) : null}
+      <span className="flex min-w-0 items-center gap-2">
+        <span className={SESSION_ROW_WHO_FRAME}>
+          {owner ? (
+            <span className="flex min-w-3.5 max-w-1/3 shrink-0 items-center gap-1.5">
+              <ProfileOwnerTag compact size="xs" owner={owner} className="shrink-0" />
+              <span aria-hidden="true" className="hidden truncate @[248px]/row:inline">
+                {owner.name}
+              </span>
+            </span>
+          ) : null}
+          {mark}
+          <SessionListRowWho
+            model={model}
+            nextModel={nextModel}
+            session={session}
+            meta={showAttention ? { shown: [], notes: meta.notes } : meta}
           />
-        ) : null}
-        {computer ? (
-          <ComputerMetaLabel
-            iconKind={computer.iconKind}
-            name={computer.name}
-            offline={computer.offline}
-            platform={computer.platform}
-          />
-        ) : null}
-        {owner ? <ProfileOwnerTag compact size="xs" owner={owner} /> : null}
-        {mark}
-        <SessionListRowWho model={model} nextModel={nextModel} session={session} meta={meta} />
+        </span>
         {sessionIsUnrestricted(session) ? (
           <SessionUnrestrictedBadge data-testid={`session-row-unrestricted-${session.id}`} />
         ) : null}
+        {trailing ? <SessionRowTrailing>{trailing}</SessionRowTrailing> : null}
       </span>
-      {trailing}
     </span>
   );
 }
@@ -187,7 +205,7 @@ export function SessionRowEndSlot({
         iso={session.updated_at}
         mode="compact"
         className={cn(
-          "font-mono text-micro text-subtle transition-opacity duration-fast motion-reduce:transition-none",
+          "text-eyebrow text-subtle tabular-nums transition-opacity duration-fast motion-reduce:transition-none",
           actions !== null &&
             "group-focus-within/session-row:opacity-0 group-hover/session-row:opacity-0 group-has-data-popup-open/session-row:opacity-0 pointer-coarse:opacity-100!"
         )}
@@ -226,7 +244,7 @@ export function SessionRowBadgeMark({
       waitingOn={sessionWaitingOn(session)}
       descendantsRunning={descendantsRunning}
       descendantsEscalation={descendantsEscalation}
-      className={badgeMarkClass(selection)}
+      className={cn("size-4", badgeMarkClass(selection))}
     />
   );
 }
@@ -255,7 +273,7 @@ export function SessionRowCheckbox({
       aria-label={`Select ${title}`}
       checked={selected}
       className={cn(
-        "absolute top-2 left-1 z-10 transition-opacity duration-fast motion-reduce:transition-none after:inset-0",
+        "absolute top-2.5 start-2 z-10 transition-opacity duration-fast motion-reduce:transition-none after:inset-0",
         selection.mode
           ? "opacity-100"
           : "pointer-events-none opacity-0 group-hover/session-row:pointer-events-auto group-hover/session-row:opacity-100 group-focus-within/session-row:pointer-events-auto group-focus-within/session-row:opacity-100"
