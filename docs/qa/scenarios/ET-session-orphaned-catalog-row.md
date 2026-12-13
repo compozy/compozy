@@ -35,8 +35,13 @@ Verdict per step:
 | 5 — instance main row stays listed, doctor reports `instance_main`, rotate before removing | **Pass** | The row stays listed as `orphaned`; the doctor reports `reason: "instance_main"`; `compozy session remove` (exit 65) and the DELETE route (HTTP 409) refuse it while the instance owns it; after the instance is rotated the removal exits 0 and the doctor probe returns to `ok`. |
 | web detail view — the rendered panel shows `orphaned` plus `session_directory_missing` | **Blocked (needs human verify)** | This host has no browser driver (`browser-use` and `agent-browser` are both absent from `PATH`; the lab manifest records `BROWSER_MODE=blocked` with `BROWSER_BLOCKER="Neither browser-use nor agent-browser CLI is available"`). The API legs behind that view were walked and pass (step 3). |
 
-The walk's own strict evidence auditor passed with 0 blockers and 0 warnings; the delivery gate
-is PR #2223's CI on the walked head, green on every required check.
+The walk's own strict evidence auditor passed with 0 blockers and 0 warnings. The delivery gate
+is PR #2223's CI: on the walked head `c7bea3fc3` every required check passed, but on the head that
+carries this report the `Go (format, lint)` check fails on the PR's own code with
+`internal/session/orphaned_sweep.go:286:2: rangeValCopy: each iteration copies 512 bytes`. The same
+line is present at the previously-green head and the QA commit changed no file under `internal/`,
+so the earlier green run was served by a warm `vxlint` cache entry. The product code is not changed
+here: the finding is reported and the PR stays open on it.
 
 The daemon-level sweep, idempotency, corruption tolerance, and cascade export remain covered by
 `internal/session/orphaned_sweep_test.go`, `internal/daemon/boot_orphan_sessions_test.go`, and
