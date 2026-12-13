@@ -73,7 +73,7 @@ Verification charter for issue #2271 (Google Vertex AI backend support on native
    - missing `project` or `location` under `auth = "adc"`
    - `[providers.<id>.vertex]` on a `pi_acp` provider or non-`claude`/`gemini` family (for example `codex`)
 
-5. Start fresh Gemini ACP sessions for ADC and Express Mode using a clean Gemini home. Send a short prompt with each disposable credential. Repeat with a pre-existing Gemini consumer login. Verify the process uses Vertex and the saved user selection survives both runs.
+5. Start fresh Gemini ACP sessions for ADC and Express Mode using a clean Gemini home. Send a short prompt with each disposable credential. Repeat with a pre-existing Gemini consumer login. Verify the Gemini CLI loader selects Vertex in both cases and the personal settings file is unchanged. Check that a conflicting system-enforced login prevents startup. Verify two profiles and workspaces receive distinct Gemini homes and disposable catalog homes are removed.
 6. Stop a session using project A, change the same provider to project B, and resume or fork. Verify that B does not receive A's ACP session ID. Try a failed catalog refresh in B and verify that A's model availability is absent.
 7. Give a non-default profile its own Vertex credential, with the global binding missing. Compare `provider inspect`, the remote status, discovery and startup in that profile. Confirm all four use the profile binding. Use a failed discovery to check that the bound value stays out of stored errors.
 

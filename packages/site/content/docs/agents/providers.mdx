@@ -716,9 +716,15 @@ credential bindings. For the standard Claude bridge, both the launcher and the C
 must be installed. This check does not contact Google. Confirm project permissions and model access
 by opening a session and sending a prompt. The Vertex route skips consumer subscription usage polling.
 
-Gemini uses a process-specific authentication selection for new and resumed ACP sessions, including
-catalog inspection. The operator's saved Gemini login is preserved. A conflicting system-managed
-authentication policy must be resolved by the administrator. Claude on Vertex requests the one-hour
+Gemini uses a private CLI home for each Vertex provider, Compozy profile, workspace and declared
+route. It selects Vertex there and keeps native session history in that home. Catalog inspection
+uses a disposable home. The original Gemini login, OAuth files, extensions, MCP credentials and
+dotenv files stay in the original home. The operator-home policy carries supported personal
+restrictions and trust settings into the Vertex home. The isolated-home policy reads its own
+settings. Gemini continues to load its original system and workspace policy files; resolve any
+conflicting enforced authentication setting with the administrator.
+
+Claude on Vertex requests the one-hour
 prompt cache through Claude Code; explicit Claude TTL settings take precedence.
 
 #### Enable Vertex with the CLI

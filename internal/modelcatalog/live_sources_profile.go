@@ -16,7 +16,7 @@ type ProfileNameResolver interface {
 func (s *LiveProviderSource) providerForScope(ctx context.Context, scope CatalogExecutionContext) (compozyconfig.ProviderConfig, error) {
 	provider := s.providerSnapshot()
 	metadata, ok := s.secretResolver.(authproviders.VaultRefResolver)
-	if !ok || !provider.VertexEnabled() || scope.ProfileID == "" {
+	if !ok || !provider.VertexEnabled() || scope.ProfileID == "" || len(provider.EffectiveLaunchCredentialSlots()) == 0 {
 		return provider, nil
 	}
 	if s.profileNames == nil {
