@@ -10680,15 +10680,15 @@ func TestDaemonNativeRuntimePolicyResolver(t *testing.T) {
 		})
 	}
 	// Invariant: effective inherited authority applies agent restrictions before delegation; owner: daemon policy projection.
-	t.Run("Should exclude agent denied tools and refresh native root tools", func(t *testing.T) {
+	t.Run("Should enforce agent tool denials without a configured provider", func(t *testing.T) {
 		t.Parallel()
 		cfg := testConfig(t, testHomePaths(t))
+		cfg.Defaults.Provider = ""
 		cfg.Tools.Policy.ExternalDefault = "enabled"
 		cfg.Permissions.Mode = compozyconfig.PermissionModeApproveAll
 		agent := &nativeToolPolicyAgentResolverStub{
 			agent: compozyconfig.AgentDef{
 				Name:      "restricted",
-				Provider:  "opencode",
 				Prompt:    "Restricted test agent",
 				DenyTools: []string{"compozy__session_stop", "ext__demo__blocked"},
 			},

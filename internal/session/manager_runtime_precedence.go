@@ -34,9 +34,7 @@ func (s *sessionStartSpec) applyResolvedRuntimeDefaults(
 	if compozyconfig.ExcludesInheritedUnrestrictedACPOptions(
 		resolved.Provider, permissions, authoredOptions, dropInheritedUnrestricted,
 	) {
-		agentOptions = slices.DeleteFunc(agentOptions, func(option acp.SessionConfigOptionSelection) bool {
-			return compozyconfig.IsUnrestrictedACPOption(resolved.Provider, option.ID, option.ValueID)
-		})
+		agentOptions = RestrictInheritedACPOptions(resolved.Provider, permissions, agentOptions)
 	}
 	merged, err := MergeRuntimeACPOptions(agentOptions, s.acpOptions)
 	if err != nil {
@@ -66,6 +64,20 @@ func (s *sessionStartSpec) excludeInheritedUnrestrictedOptions(
 			!slices.ContainsFunc(requested, func(selection acp.SessionConfigOptionSelection) bool {
 				return selection.ID == option.ID
 			})
+	})
+}
+
+// RestrictInheritedACPOptions keeps inherited ACP options allowed by the session's permission mode.
+func RestrictInheritedACPOptions(
+	provider string,
+	permissions compozyconfig.PermissionMode,
+	options []acp.SessionConfigOptionSelection,
+) []acp.SessionConfigOptionSelection {
+	if permissions == compozyconfig.PermissionModeApproveAll {
+		return options
+	}
+	return slices.DeleteFunc(slices.Clone(options), func(option acp.SessionConfigOptionSelection) bool {
+		return compozyconfig.IsUnrestrictedACPOption(provider, option.ID, option.ValueID)
 	})
 }
 
