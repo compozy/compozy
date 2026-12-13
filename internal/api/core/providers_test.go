@@ -42,7 +42,7 @@ func TestProviderAuthHandlers(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if response.Code != http.StatusOK || body.Probe != nil || ran {
+		if response.Code != http.StatusOK || body.Probe != nil || body.AuthStatus.LastProbeAt != nil || ran {
 			t.Fatalf("declared probe = %d %s, ran=%v", response.Code, response.Body.String(), ran)
 		}
 	})

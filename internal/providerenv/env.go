@@ -329,10 +329,6 @@ func isolatedProviderHome(homePaths compozyconfig.HomePaths, providerName string
 func setProviderHomeEnvValues(providerName string, providerHome string, env []string) []string {
 	env = SetEnvValue(env, "PROVIDER_HOME", providerHome)
 	env = SetEnvValue(env, "HOME", providerHome)
-	env = SetEnvValue(env, "USERPROFILE", providerHome)
-	env = SetEnvValue(env, "APPDATA", filepath.Join(providerHome, "AppData", "Roaming"))
-	env = SetEnvValue(env, "LOCALAPPDATA", filepath.Join(providerHome, "AppData", "Local"))
-	env = unsetEnvValue(env, "CLOUDSDK_CONFIG")
 	env = SetEnvValue(env, "XDG_CONFIG_HOME", filepath.Join(providerHome, ".config"))
 	env = SetEnvValue(env, "XDG_DATA_HOME", filepath.Join(providerHome, ".local", "share"))
 	env = SetEnvValue(env, "XDG_CACHE_HOME", filepath.Join(providerHome, ".cache"))

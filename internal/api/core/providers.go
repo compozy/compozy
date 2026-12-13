@@ -118,7 +118,7 @@ func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
 	}
-	if declared.State == authproviders.ProviderAuthStateMissingCLI {
+	if provider.VertexEnabled() || declared.State == authproviders.ProviderAuthStateMissingCLI {
 		h.respondProviderAuthStatus(c, providerName, provider, declared, &env)
 		return
 	}
@@ -283,8 +283,13 @@ func (h *BaseHandlers) respondProviderAuthStatus(
 	classification authproviders.Classification,
 	env *authproviders.ProbeEnv,
 ) {
+	checkedAt := h.nowUTC()
+	if provider.VertexEnabled() {
+		// Local credential presence cannot timestamp a successful Google authentication.
+		checkedAt = time.Time{}
+	}
 	authStatus, err := providerAuthStatusPayload(
-		c.Request.Context(), provider, classification, env, h.nowUTC(),
+		c.Request.Context(), provider, classification, env, checkedAt,
 	)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)

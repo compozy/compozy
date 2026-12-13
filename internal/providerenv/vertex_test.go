@@ -26,6 +26,7 @@ func TestApplyVertexEnv(t *testing.T) {
 		got := ApplyVertexEnv("claude-vertex", provider, base)
 
 		assertEnvEqual(t, got, "CLAUDE_CODE_USE_VERTEX", "1")
+		assertEnvEqual(t, got, "ENABLE_PROMPT_CACHING_1H", "1")
 		assertEnvEqual(t, got, "ANTHROPIC_VERTEX_PROJECT_ID", "gcp-proj-1")
 		assertEnvEqual(t, got, "CLOUD_ML_REGION", "us-east5")
 		assertEnvAbsent(t, got, "ANTHROPIC_API_KEY")

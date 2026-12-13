@@ -168,7 +168,20 @@ func readableRegularFile(path string) bool { return ReadableVertexFile(path, "")
 // ApplyVertexADCEnv selects the same default credential file for diagnostics and the SDK.
 // Ambient explicit credentials are allowed only with operator-home, inherited environment policy.
 func ApplyVertexADCEnv(provider compozyconfig.ProviderConfig, env, ambient []string, cwd string) []string {
-	if !provider.VertexEnabled() || provider.Vertex.EffectiveAuth() != compozyconfig.ProviderVertexAuthADC || strings.TrimSpace(provider.Vertex.CredentialsFileRef) != "" {
+	if !provider.VertexEnabled() {
+		return env
+	}
+	if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated {
+		env = unsetEnvValue(env, "CLOUDSDK_CONFIG")
+		if runtime.GOOS == "windows" {
+			if home, ok := subprocess.LookupEnv(env, "HOME"); ok && home != "" {
+				env = SetEnvValue(env, "APPDATA", filepath.Join(home, "AppData", "Roaming"))
+			} else {
+				env = unsetEnvValue(env, "APPDATA")
+			}
+		}
+	}
+	if provider.Vertex.EffectiveAuth() != compozyconfig.ProviderVertexAuthADC || strings.TrimSpace(provider.Vertex.CredentialsFileRef) != "" {
 		return env
 	}
 	path, _ := subprocess.LookupEnv(env, "GOOGLE_APPLICATION_CREDENTIALS")
