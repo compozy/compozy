@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -10,13 +11,16 @@ import (
 	"runtime"
 	"strings"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/fileutil"
+	"github.com/compozy/compozy/internal/providerenv"
 	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/tailscale/hujson"
 )
 
 const geminiSystemSettingsEnv = "GEMINI_CLI_SYSTEM_SETTINGS_PATH"
 
-// Gemini reloads settings for every ACP session; a read-only system overlay avoids changing the saved user login.
+// User-owned files cannot supply Gemini system policy; use a separate persistent user home instead.
 func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	cleanup := func() {}
 	if opts.ProviderConfig == nil || opts.ProviderConfig.VertexRuntimeFamily(opts.ProviderName) != "gemini" {
@@ -24,23 +28,87 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	}
 	lookup := subprocess.LookupEnvFunc(opts.Env)
 	systemPath, _ := lookup(geminiSystemSettingsEnv)
-	if strings.TrimSpace(systemPath) == "" {
+	if systemPath == "" {
 		systemPath = geminiDefaultSystemSettingsPath()
 	}
 	if !filepath.IsAbs(systemPath) {
 		systemPath = filepath.Join(opts.Cwd, systemPath)
 	}
-	settings := map[string]any{}
-	data, err := os.ReadFile(systemPath)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return opts, cleanup, errors.New("acp: cannot read Gemini system settings for Vertex")
-	}
-	if err == nil {
-		data, err = hujson.Standardize(data)
-		if err != nil || json.Unmarshal(data, &settings) != nil || settings == nil {
-			return opts, cleanup, errors.New("acp: invalid Gemini system settings; cannot select Vertex safely")
+	for _, source := range []struct{ path, scope string }{
+		{systemPath, "system"}, {filepath.Join(opts.Cwd, ".gemini", "settings.json"), "workspace"},
+	} {
+		settings, err := readGeminiSettings(source.path)
+		if err != nil {
+			return opts, cleanup, err
+		}
+		if err := checkGeminiVertexAuth(settings, source.scope); err != nil {
+			return opts, cleanup, err
 		}
 	}
+	defaultsPath, _ := lookup("GEMINI_CLI_SYSTEM_DEFAULTS_PATH")
+	if defaultsPath == "" {
+		defaultsPath = filepath.Join(filepath.Dir(systemPath), "system-defaults.json")
+	}
+	if !filepath.IsAbs(defaultsPath) {
+		defaultsPath = filepath.Join(opts.Cwd, defaultsPath)
+	}
+	defaults, err := readGeminiSettings(defaultsPath)
+	if err != nil {
+		return opts, cleanup, err
+	}
+	defaultsSecurity, err := geminiSettingsObject(defaults, "security")
+	if err != nil {
+		return opts, cleanup, err
+	}
+	defaultsAuth, err := geminiSettingsObject(defaultsSecurity, "auth")
+	if err != nil {
+		return opts, cleanup, err
+	}
+	delete(defaultsAuth, "selectedType")
+	if err := checkGeminiVertexAuth(defaults, "system defaults"); err != nil {
+		return opts, cleanup, err
+	}
+	sourceHome, _ := lookup("GEMINI_CLI_HOME")
+	if sourceHome == "" {
+		sourceHome, _ = lookup("HOME")
+	}
+	if sourceHome == "" {
+		sourceHome, _ = lookup("USERPROFILE")
+	}
+	if strings.TrimSpace(opts.ProviderStateRoot) == "" {
+		return opts, cleanup, errors.New("acp: Gemini Vertex requires a trusted provider state root")
+	}
+	paths, err := compozyconfig.ResolveHomePathsFrom(opts.ProviderStateRoot)
+	if err != nil {
+		return opts, cleanup, err
+	}
+	providerID := opts.ProviderName
+	if providerID == "" {
+		providerID = opts.AgentName
+	}
+	identity := append([]string{providerID, opts.ProfileID, opts.WorkspaceID, sourceHome, opts.Command, string(opts.ProviderConfig.EffectiveHomePolicy())}, opts.ProviderConfig.Vertex.IdentityParts()...)
+	if opts.Inspection {
+		identity = append(identity, "inspection", rand.Text())
+	}
+	home, err := providerenv.PrepareGeminiVertexHome(paths, strings.TrimPrefix(compozyconfig.CommandFingerprint(strings.Join(identity, "\x00")), "sha256:"))
+	if err != nil {
+		return opts, cleanup, fmt.Errorf("acp: prepare private Gemini Vertex home: %w", err)
+	}
+	if opts.Inspection {
+		cleanup = func() {
+			if err := os.RemoveAll(home); err != nil {
+				slog.Default().Warn("acp: remove Gemini inspection home", "error", err)
+			}
+		}
+	}
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			cleanup()
+		}
+	}()
+	target := filepath.Join(home, ".gemini", "settings.json")
+	settings := map[string]any{}
 	security, err := geminiSettingsObject(settings, "security")
 	if err != nil {
 		return opts, cleanup, err
@@ -49,44 +117,69 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	if err != nil {
 		return opts, cleanup, err
 	}
-	for _, key := range []string{"selectedType", "enforcedType"} {
-		if value, exists := auth[key]; exists && value != "" && value != nil && value != "vertex-ai" {
-			return opts, cleanup, fmt.Errorf("acp: Gemini system security.auth.%s conflicts with Vertex; ask the administrator to allow vertex-ai", key)
-		}
-	}
 	auth["selectedType"] = "vertex-ai"
-	data, err = json.Marshal(settings)
-	if err != nil {
-		return opts, cleanup, errors.New("acp: cannot encode Gemini Vertex settings")
-	}
-	dir, err := os.MkdirTemp("", "compozy-gemini-vertex-*")
-	if err != nil {
-		return opts, cleanup, fmt.Errorf("acp: create Gemini Vertex settings: %w", err)
-	}
-	cleanup = func() {
-		if err := os.RemoveAll(dir); err != nil {
-			// Report cleanup failure without logging settings contents.
-			slog.Default().Warn("acp: remove Gemini Vertex settings", "error", err)
+	auth["enforcedType"] = "vertex-ai"
+	// Import restrictions only; MCP credentials, dotenv, login state and extensions stay in their original home.
+	if sourceHome != "" && opts.ProviderConfig.EffectiveHomePolicy() != compozyconfig.ProviderHomePolicyIsolated {
+		if err := preserveGeminiUserRestrictions(sourceHome, home, opts.Cwd, lookup, settings); err != nil {
+			return opts, cleanup, err
 		}
 	}
-	path := filepath.Join(dir, "settings.json")
-	if err := os.WriteFile(path, data, 0o400); err != nil {
-		cleanup()
-		return opts, func() {}, fmt.Errorf("acp: write Gemini Vertex settings: %w", err)
+	if sourceHome == "" || opts.ProviderConfig.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated {
+		if err := fileutil.AtomicWriteFile(filepath.Join(home, ".gemini", "trustedFolders.json"), []byte(`{}`), 0o600); err != nil {
+			return opts, cleanup, err
+		}
 	}
-	opts.Env = setEnvValue(opts.Env, geminiSystemSettingsEnv, path)
-	// Changing the system file path must not change the default-policy directory.
-	if value, _ := lookup("GEMINI_CLI_SYSTEM_DEFAULTS_PATH"); value == "" {
-		opts.Env = setEnvValue(opts.Env, "GEMINI_CLI_SYSTEM_DEFAULTS_PATH", filepath.Join(filepath.Dir(systemPath), "system-defaults.json"))
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return opts, cleanup, errors.New("acp: encode private Gemini settings")
 	}
+	if err := fileutil.AtomicWriteFile(target, data, 0o600); err != nil {
+		return opts, cleanup, fmt.Errorf("acp: write private Gemini Vertex settings: %w", err)
+	}
+	opts.Env = setEnvValue(opts.Env, "GEMINI_CLI_HOME", home)
+	succeeded = true
 	return opts, cleanup, nil
+}
+
+func readGeminiSettings(path string) (map[string]any, error) {
+	settings := map[string]any{}
+	data, _, err := fileutil.ReadRegularFile(path, 4<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return settings, nil
+	}
+	if err != nil {
+		return nil, errors.New("acp: cannot safely read Gemini settings")
+	}
+	data, err = hujson.Standardize(data)
+	if err != nil || json.Unmarshal(data, &settings) != nil || settings == nil {
+		return nil, errors.New("acp: invalid Gemini settings")
+	}
+	return settings, nil
+}
+
+func checkGeminiVertexAuth(settings map[string]any, scope string) error {
+	security, err := geminiSettingsObject(settings, "security")
+	if err != nil {
+		return err
+	}
+	auth, err := geminiSettingsObject(security, "auth")
+	if err != nil {
+		return err
+	}
+	for _, key := range []string{"selectedType", "enforcedType"} {
+		if value, exists := auth[key]; exists && value != nil && value != "" && value != "vertex-ai" {
+			return fmt.Errorf("acp: Gemini %s security.auth.%s conflicts with Vertex; configure vertex-ai in the owning settings", scope, key)
+		}
+	}
+	return nil
 }
 
 func geminiSettingsObject(parent map[string]any, key string) (map[string]any, error) {
 	if value, exists := parent[key]; exists {
 		object, ok := value.(map[string]any)
 		if !ok {
-			return nil, errors.New("acp: invalid Gemini system authentication settings")
+			return nil, errors.New("acp: invalid Gemini settings object")
 		}
 		return object, nil
 	}

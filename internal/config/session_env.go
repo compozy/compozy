@@ -129,10 +129,14 @@ func (agent ResolvedAgent) LaunchFingerprint() string {
 	identity.WriteString("session_env:v1:")
 	identity.WriteString(strconv.Quote(agent.Command))
 	if agent.Vertex.EffectiveEnabled() {
-		identity.WriteString("vertex:v1:")
 		family := agent.RuntimeProvider
 		if strings.TrimSpace(family) == "" {
 			family = agent.Provider
+		}
+		if CanonicalProviderName(family) == "gemini" {
+			identity.WriteString("vertex:v2:")
+		} else {
+			identity.WriteString("vertex:v1:")
 		}
 		identity.WriteString(strconv.Quote(CanonicalProviderName(family)))
 		for _, part := range agent.Vertex.IdentityParts() {

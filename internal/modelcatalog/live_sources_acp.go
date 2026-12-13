@@ -22,12 +22,13 @@ type ACPModelProbe interface {
 
 // ACPModelProbeRequest captures one provider ACP discovery invocation.
 type ACPModelProbeRequest struct {
-	ProviderID     string
-	ProviderConfig *compozyconfig.ProviderConfig
-	Command        string
-	Cwd            string
-	Env            []string
-	Timeout        time.Duration
+	ProviderStateRoot string
+	ProviderID        string
+	ProviderConfig    *compozyconfig.ProviderConfig
+	Command           string
+	Cwd               string
+	Env               []string
+	Timeout           time.Duration
 }
 
 // SessionACPModelProbe reads advertised model options through ACP.
@@ -42,11 +43,12 @@ func (SessionACPModelProbe) InspectModels(
 ) (acp.SessionModelInspection, error) {
 	providerID := strings.TrimSpace(req.ProviderID)
 	inspection, err := acp.InspectSessionModels(ctx, acp.SessionInspectionRequest{
-		AgentName:      providerID,
-		ProviderConfig: req.ProviderConfig,
-		Command:        strings.TrimSpace(req.Command),
-		Cwd:            strings.TrimSpace(req.Cwd),
-		Env:            slices.Clone(req.Env),
+		AgentName:         providerID,
+		ProviderConfig:    req.ProviderConfig,
+		ProviderStateRoot: req.ProviderStateRoot,
+		Command:           strings.TrimSpace(req.Command),
+		Cwd:               strings.TrimSpace(req.Cwd),
+		Env:               slices.Clone(req.Env),
 
 		TelemetryProvider: providerID,
 	})
@@ -80,12 +82,13 @@ func (s *LiveProviderSource) listACP(
 		return s.listCodex(ctx, env, timeout, now)
 	}
 	inspection, err := s.acpProbe.InspectModels(ctx, ACPModelProbeRequest{
-		ProviderID:     s.providerID,
-		ProviderConfig: &provider,
-		Command:        strings.TrimSpace(provider.Command),
-		Cwd:            cwd,
-		Env:            slices.Clone(env),
-		Timeout:        timeout,
+		ProviderID:        s.providerID,
+		ProviderConfig:    &provider,
+		ProviderStateRoot: s.homePaths.HomeDir,
+		Command:           strings.TrimSpace(provider.Command),
+		Cwd:               cwd,
+		Env:               slices.Clone(env),
+		Timeout:           timeout,
 	})
 	if err != nil {
 		return nil, err

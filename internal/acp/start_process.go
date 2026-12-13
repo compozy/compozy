@@ -33,6 +33,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 	if err != nil {
 		return nil, err
 	}
+
 	settingsTransferred := false
 	defer func() {
 		if !settingsTransferred {

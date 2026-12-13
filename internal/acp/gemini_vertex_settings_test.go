@@ -23,13 +23,18 @@ func TestGeminiVertexSettings(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
 			userPath := filepath.Join(home, ".gemini", "settings.json")
-			userSettings := []byte(`{"security":{"auth":{"selectedType":"oauth-personal"}}}`)
+			userSettings := []byte(`{"security":{"auth":{"selectedType":"oauth-personal"}},"tools":{"exclude":["run_shell_command"]},"mcpServers":{"private":{"env":{"TOKEN":"secret-canary"}}}}`)
 			if signedIn {
 				if err := os.MkdirAll(filepath.Dir(userPath), 0o700); err != nil {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(userPath, userSettings, 0o600); err != nil {
 					t.Fatal(err)
+				}
+				for _, name := range []string{"oauth_creds.json", "google_accounts.json", ".env"} {
+					if err := os.WriteFile(filepath.Join(home, ".gemini", name), []byte("account-canary"), 0o600); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			systemPath := filepath.Join(t.TempDir(), "settings.json")
@@ -38,17 +43,44 @@ func TestGeminiVertexSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 			opts := StartOpts{
-				ProviderName: "gemini-cloud", Cwd: home,
+				ProviderName: "gemini-cloud", Cwd: t.TempDir(), ProviderStateRoot: t.TempDir(), ProfileID: "profile-a", WorkspaceID: "workspace-a",
 				ProviderConfig: &compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Vertex: &compozyconfig.ProviderVertexConfig{Project: "test-project", Location: "global"}},
-				Env:            []string{"HOME=" + home, geminiSystemSettingsEnv + "=" + systemPath},
+				Env:            []string{"HOME=" + home, "COMPOZY_HOME=" + t.TempDir(), geminiSystemSettingsEnv + "=" + systemPath},
 			}
 			prepared, cleanup, err := prepareGeminiVertexSettings(opts)
+			t.Cleanup(cleanup)
 			if err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(cleanup)
 			lookup := subprocess.LookupEnvFunc(prepared.Env)
-			overlay, _ := lookup(geminiSystemSettingsEnv)
+			privateHome, _ := lookup("GEMINI_CLI_HOME")
+			overlay := filepath.Join(privateHome, ".gemini", "settings.json")
+			if !strings.HasPrefix(privateHome, opts.ProviderStateRoot+string(os.PathSeparator)) {
+				t.Fatal("home escaped trusted root")
+			}
+			other := opts
+			other.ProfileID = "profile-b"
+			changed, changedCleanup, err := prepareGeminiVertexSettings(other)
+			t.Cleanup(changedCleanup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if value, _ := subprocess.LookupEnvFunc(changed.Env)("GEMINI_CLI_HOME"); value == privateHome {
+				t.Fatal("profiles shared state")
+			}
+			other = opts
+			other.WorkspaceID = "workspace-b"
+			changed, changedCleanup, err = prepareGeminiVertexSettings(other)
+			t.Cleanup(changedCleanup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if value, _ := subprocess.LookupEnvFunc(changed.Env)("GEMINI_CLI_HOME"); value == privateHome {
+				t.Fatal("workspaces shared state")
+			}
+			if system, _ := lookup(geminiSystemSettingsEnv); system != systemPath {
+				t.Fatal("system path changed")
+			}
 			data, err := os.ReadFile(overlay)
 			if err != nil {
 				t.Fatal(err)
@@ -58,10 +90,10 @@ func TestGeminiVertexSettings(t *testing.T) {
 				t.Fatal(err)
 			}
 			auth := settings["security"].(map[string]any)["auth"].(map[string]any)
-			if auth["selectedType"] != "vertex-ai" || settings["tools"] == nil {
+			if auth["selectedType"] != "vertex-ai" {
 				t.Fatalf("overlay = %#v", settings)
 			}
-			if defaults, _ := lookup("GEMINI_CLI_SYSTEM_DEFAULTS_PATH"); defaults != filepath.Join(filepath.Dir(systemPath), "system-defaults.json") {
+			if defaults, _ := lookup("GEMINI_CLI_SYSTEM_DEFAULTS_PATH"); defaults != "" {
 				t.Fatalf("defaults = %q", defaults)
 			}
 			original, err := os.ReadFile(systemPath)
@@ -76,9 +108,37 @@ func TestGeminiVertexSettings(t *testing.T) {
 			} else if !os.IsNotExist(err) {
 				t.Fatalf("clean home changed: %v", err)
 			}
-			cleanup()
-			if _, err := os.Stat(overlay); !os.IsNotExist(err) {
-				t.Fatalf("overlay cleanup: %v", err)
+			if strings.Contains(string(data), "secret-canary") || settings["mcpServers"] != nil {
+				t.Fatal("copied personal MCP credentials")
+			}
+			if signedIn && settings["tools"] == nil {
+				t.Fatal("lost user tool exclusions")
+			}
+			marker := filepath.Join(privateHome, ".gemini", "history-marker")
+			if err := os.WriteFile(marker, []byte("native-session"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			again, againCleanup, err := prepareGeminiVertexSettings(opts)
+			t.Cleanup(againCleanup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if next, _ := subprocess.LookupEnvFunc(again.Env)("GEMINI_CLI_HOME"); next != privateHome {
+				t.Fatal("native home changed")
+			}
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatal("native history removed")
+			}
+			for _, name := range []string{"oauth_creds.json", "google_accounts.json", ".env"} {
+				if _, err := os.Stat(filepath.Join(privateHome, ".gemini", name)); !os.IsNotExist(err) {
+					t.Fatalf("unexpected account state %s", name)
+				}
+				if signedIn {
+					data, err := os.ReadFile(filepath.Join(home, ".gemini", name))
+					if err != nil || string(data) != "account-canary" {
+						t.Fatal("operator account was modified")
+					}
+				}
 			}
 		})
 	}
@@ -94,6 +154,155 @@ func TestGeminiVertexSettings(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "conflicts") || strings.Contains(err.Error(), "secret-canary") {
 				t.Fatalf("policy error = %v", err)
 			}
+		}
+	})
+}
+
+func TestGeminiVertexHomeIsolation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should isolate and remove disposable inspection state", func(t *testing.T) {
+		t.Parallel()
+		opts := StartOpts{ProviderName: "gemini", Cwd: t.TempDir(), ProviderStateRoot: t.TempDir(), Inspection: true,
+			ProviderConfig: &compozyconfig.ProviderConfig{Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)}},
+			Env:            []string{"HOME=" + t.TempDir(), geminiSystemSettingsEnv + "=" + filepath.Join(t.TempDir(), "absent.json")},
+		}
+		first, cleanup, err := prepareGeminiVertexSettings(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(cleanup)
+		second, cleanupSecond, err := prepareGeminiVertexSettings(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(cleanupSecond)
+		firstHome, _ := subprocess.LookupEnvFunc(first.Env)("GEMINI_CLI_HOME")
+		secondHome, _ := subprocess.LookupEnvFunc(second.Env)("GEMINI_CLI_HOME")
+		if firstHome == secondHome {
+			t.Fatal("inspections share state")
+		}
+		cleanup()
+		if _, err := os.Stat(firstHome); !os.IsNotExist(err) {
+			t.Fatalf("inspection state survived: %v", err)
+		}
+	})
+	t.Run("Should retain policy paths in their original tier and skip personal files under isolated home policy", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		if err := os.Mkdir(filepath.Join(home, ".gemini"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, ".gemini", "settings.json"), []byte(`{"policyPaths":["private-policy.toml"]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		provider := compozyconfig.ProviderConfig{Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)}}
+		opts := StartOpts{ProviderName: "gemini", ProviderConfig: &provider, Cwd: t.TempDir(), ProviderStateRoot: t.TempDir(), Env: []string{"HOME=" + home, geminiSystemSettingsEnv + "=" + filepath.Join(t.TempDir(), "absent.json")}}
+		prepared, cleanup, err := prepareGeminiVertexSettings(opts)
+		t.Cleanup(cleanup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		privateHome, _ := subprocess.LookupEnvFunc(prepared.Env)("GEMINI_CLI_HOME")
+		settings, err := readGeminiSettings(filepath.Join(privateHome, ".gemini", "settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths, ok := settings["policyPaths"].([]any)
+		if !ok || len(paths) != 1 || paths[0] != filepath.Join(opts.Cwd, "private-policy.toml") {
+			t.Fatalf("policy paths = %#v", settings["policyPaths"])
+		}
+		if settings["adminPolicyPaths"] != nil {
+			t.Fatal("user policy promoted to admin tier")
+		}
+		provider.HomePolicy = compozyconfig.ProviderHomePolicyIsolated
+		prepared, cleanup, err = prepareGeminiVertexSettings(opts)
+		t.Cleanup(cleanup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		privateHome, _ = subprocess.LookupEnvFunc(prepared.Env)("GEMINI_CLI_HOME")
+		settings, err = readGeminiSettings(filepath.Join(privateHome, ".gemini", "settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if settings["policyPaths"] != nil {
+			t.Fatal("isolated home imported personal policies")
+		}
+
+	})
+	t.Run("Should reject a symlinked personal settings file", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		if err := os.Mkdir(filepath.Join(home, ".gemini"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(target, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(home, ".gemini", "settings.json")); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
+		_, cleanup, err := prepareGeminiVertexSettings(StartOpts{ProviderName: "gemini", ProviderStateRoot: t.TempDir(), Cwd: t.TempDir(), ProviderConfig: &compozyconfig.ProviderConfig{Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)}}, Env: []string{"HOME=" + home, geminiSystemSettingsEnv + "=" + filepath.Join(t.TempDir(), "absent.json")}})
+		cleanup()
+		if err == nil {
+			t.Fatal("followed personal settings symlink")
+		}
+	})
+}
+
+func TestGeminiVertexRestrictionRevocation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should synchronize revoked trust and settings without retaining permissive copies", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		source := filepath.Join(home, ".gemini")
+		if err := os.Mkdir(source, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		user := filepath.Join(source, "settings.json")
+		if err := os.WriteFile(user, []byte(`{"security":{"folderTrust":{"enabled":false}},"policyPaths":["~/personal.toml"],"adminPolicyPaths":["~/admin.toml"]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		trust := filepath.Join(source, "trustedFolders.json")
+		if err := os.WriteFile(trust, []byte(`{"/old-workspace":"TRUST_FOLDER"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		opts := StartOpts{ProviderName: "gemini", ProviderStateRoot: t.TempDir(), Cwd: t.TempDir(), ProviderConfig: &compozyconfig.ProviderConfig{Vertex: &compozyconfig.ProviderVertexConfig{Enabled: new(true)}}, Env: []string{"HOME=" + home, geminiSystemSettingsEnv + "=" + filepath.Join(t.TempDir(), "absent.json")}}
+		prepared, cleanup, err := prepareGeminiVertexSettings(opts)
+		t.Cleanup(cleanup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		privateHome, _ := subprocess.LookupEnvFunc(prepared.Env)("GEMINI_CLI_HOME")
+		settings, err := readGeminiSettings(filepath.Join(privateHome, ".gemini", "settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if settings["policyPaths"].([]any)[0] != filepath.Join(home, "personal.toml") || settings["adminPolicyPaths"].([]any)[0] != filepath.Join(home, "admin.toml") {
+			t.Fatal("home-relative policy paths changed tier or base")
+		}
+		if err := os.Remove(trust); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(user, []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, cleanup, err = prepareGeminiVertexSettings(opts)
+		t.Cleanup(cleanup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings, err = readGeminiSettings(filepath.Join(privateHome, ".gemini", "settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if settings["security"].(map[string]any)["folderTrust"] != nil || settings["policyPaths"] != nil || settings["adminPolicyPaths"] != nil {
+			t.Fatal("revoked source settings survived")
+		}
+		data, err := os.ReadFile(filepath.Join(privateHome, ".gemini", "trustedFolders.json"))
+		if err != nil || string(data) != "{}" {
+			t.Fatalf("revoked folder trust survived: %s %v", data, err)
 		}
 	})
 }

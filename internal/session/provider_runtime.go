@@ -59,6 +59,7 @@ func (m *Manager) prepareProviderForStart(
 	resolved compozyconfig.ResolvedAgent,
 	opts acp.StartOpts,
 ) (acp.StartOpts, error) {
+	opts.ProviderStateRoot = m.homePaths.HomeDir
 	opts, secretBindings, err := m.prepareProviderStartPolicies(ctx, resolved, opts)
 	if err != nil {
 		return acp.StartOpts{}, err
