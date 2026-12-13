@@ -6,7 +6,7 @@ import {
 } from "../hooks/use-session-move-dialog";
 import type { SessionPayload } from "../types";
 import { SessionMoveAccessDialog } from "./session-move-access-dialog";
-import { SessionMoveChildren } from "./session-move-children";
+import { SessionMoveChildren } from "@/systems/session/components/session-move-children";
 import { SessionMoveReleaseBlock } from "./session-move-release-block";
 import { SessionMoveToComputerDialogView } from "./session-move-to-computer-dialog-view";
 

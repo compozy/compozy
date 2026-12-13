@@ -17,7 +17,10 @@ import {
   type SessionMoveTargetRow,
   sessionMoveProfileName,
 } from "../lib/session-move-view";
-import { SessionMoveTargetPicker, UnavailableMoveTarget } from "./session-move-target-picker";
+import {
+  SessionMoveTargetPicker,
+  UnavailableMoveTarget,
+} from "@/systems/session/components/session-move-target-picker";
 
 function TargetSkeleton() {
   return (

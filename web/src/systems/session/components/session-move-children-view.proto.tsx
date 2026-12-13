@@ -1,7 +1,7 @@
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import { MOVE_BLOCKING_CHILDREN } from "../mocks/session-move-fixtures";
-import { SessionMoveChildrenView } from "./session-move-children-view";
+import { MOVE_BLOCKING_CHILDREN } from "@/systems/session/mocks/session-move-fixtures";
+import { SessionMoveChildrenView } from "@/systems/session/components/session-move-children-view";
 
 export const meta = definePrototype({
   title: "Resolve child sessions before moving",

@@ -1,7 +1,7 @@
 import { Button } from "@compozy/ui";
 import { useState } from "react";
 
-import type { MoveChild } from "../lib/session-move-view";
+import type { MoveChild } from "@/systems/session/lib/session-move-view";
 
 function childAction(child: MoveChild) {
   switch (child.kind) {

@@ -1,8 +1,8 @@
 import type { ComputerId } from "@/lib/computer-scope";
 
-import { useSessionMoveChildren } from "../hooks/use-session-move-children";
-import type { SessionPayload } from "../types";
-import { SessionMoveChildrenView } from "./session-move-children-view";
+import { useSessionMoveChildren } from "@/systems/session/hooks/use-session-move-children";
+import type { SessionPayload } from "@/systems/session/types";
+import { SessionMoveChildrenView } from "@/systems/session/components/session-move-children-view";
 
 export function SessionMoveChildren({
   source,

@@ -3,18 +3,21 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import type { ComputerId } from "@/lib/computer-scope";
 import { ownerDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
-import { archiveSession } from "../adapters/session-archive-api";
-import { stopSession } from "../adapters/session-lifecycle-api";
-import { cancelSubagent, type SubagentPayload } from "../adapters/subagent-api";
-import { sessionKeys } from "../lib/query-keys";
-import { sessionDescendantsOptions } from "../lib/query-options";
-import type { MoveChild } from "../lib/session-move-view";
-import { invalidateWorkspaceSessionCatalog } from "../lib/session-query-invalidation";
-import { canHostSideChats, openSideChats } from "../lib/session-side";
-import { isSessionSidesQuery, sessionSidesOptions } from "../lib/session-side-query-options";
-import { sessionStopAttention } from "../lib/session-stop-attention";
-import { sessionSubagentRosterPollOptions } from "../lib/subagent-query-options";
-import type { SessionPayload } from "../types";
+import { archiveSession } from "@/systems/session/adapters/session-archive-api";
+import { stopSession } from "@/systems/session/adapters/session-lifecycle-api";
+import { cancelSubagent, type SubagentPayload } from "@/systems/session/adapters/subagent-api";
+import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { sessionDescendantsOptions } from "@/systems/session/lib/query-options";
+import type { MoveChild } from "@/systems/session/lib/session-move-view";
+import { invalidateWorkspaceSessionCatalog } from "@/systems/session/lib/session-query-invalidation";
+import { canHostSideChats, openSideChats } from "@/systems/session/lib/session-side";
+import {
+  isSessionSidesQuery,
+  sessionSidesOptions,
+} from "@/systems/session/lib/session-side-query-options";
+import { sessionStopAttention } from "@/systems/session/lib/session-stop-attention";
+import { sessionSubagentRosterPollOptions } from "@/systems/session/lib/subagent-query-options";
+import type { SessionPayload } from "@/systems/session/types";
 
 function blockingSessions(
   parentId: string,

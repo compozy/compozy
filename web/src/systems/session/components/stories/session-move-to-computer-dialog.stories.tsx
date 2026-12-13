@@ -31,7 +31,7 @@ import {
   MOVE_WRITERS_CHANGED,
   MOVE_WRITERS_WITH_TERMINAL,
 } from "../../mocks/session-move-fixtures";
-import { SessionMoveChildrenView } from "../session-move-children-view";
+import { SessionMoveChildrenView } from "@/systems/session/components/session-move-children-view";
 import { SessionMoveReleaseBlock } from "../session-move-release-block";
 import { SessionMoveToComputerDialogView } from "../session-move-to-computer-dialog-view";
 

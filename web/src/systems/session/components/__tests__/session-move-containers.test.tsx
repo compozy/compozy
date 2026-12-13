@@ -44,7 +44,7 @@ import {
   entriesSessionMoveEvents,
 } from "../../lib/session-move-events";
 import { sessionMoveKeys } from "../../lib/session-move-query-options";
-import { sideChatStoppedFixture } from "../../mocks/side-chat-fixtures";
+import { sideChatStoppedFixture } from "@/systems/session/mocks/side-chat-fixtures";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { computerMoveFixture, MOVE_WRITERS_PAYLOAD } from "../../mocks/session-move-fixtures";
 import type { SessionPayload } from "../../types";
