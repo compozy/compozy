@@ -992,137 +992,234 @@ func testHopLimitNoticeDeduplication(t *testing.T) {
 		}
 	})
 	t.Run(
-		"Should preserve legacy pre-upgrade notice without blocking later episodes after recovery",
-		func(t *testing.T) {
-			t.Parallel()
-			c, id, host := messageFixture(t, "api", "docs")
-			refuseAPI, refuseDocs := true, true
-			host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
-				if (p.SessionID == "sess-api" && refuseAPI) || (p.SessionID == "sess-docs" && refuseDocs) {
-					return contracts.SessionPromptResult{}, hostFailure(wakeRefusalHopLimit, "")
-				}
-				return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
-			}
-			at := time.Unix(500, 0)
-			if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-				kind: kindNote, body: "@api legacy", requestID: "legacy-ep1",
-			}, at); err != nil {
-				t.Fatal(err)
-			}
-			// Simulate a pre-upgrade row left unbatched without episode markers.
-			applySQL(t, c.db, "DELETE FROM provider_notice_events WHERE swarm_id = ?", id)
-			applySQL(t, c.db, "UPDATE outbox SET notice_batched = 0 WHERE swarm_id = ?", id)
-			refuseAPI = false
-			if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-				kind: kindNote, body: "@api recovered", requestID: "legacy-recover",
-			}, at.Add(30*time.Second)); err != nil {
-				t.Fatal(err)
-			}
-			if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
-				t.Fatal(err)
-			}
-			if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-				kind: kindNote, body: "@docs new-ep", requestID: "legacy-ep2",
-			}, at.Add(2*time.Minute)); err != nil {
-				t.Fatal(err)
-			}
-			if err := sendWakeNotice(t.Context(), c, id, at.Add(3*time.Minute)); err != nil {
-				t.Fatal(err)
-			}
-			var body string
-			for _, p := range host.prompts {
-				if p.SessionID == "sess-lead" {
-					body += p.Message + "\n"
-				}
-			}
-			if countHopNotices(host.prompts) != 2 ||
-				!strings.Contains(body, "Wake to api: "+wakeRefusalHopLimit) ||
-				!strings.Contains(body, "Wake to docs: "+wakeRefusalHopLimit) {
-				t.Fatalf(
-					"legacy recovery notices = %q (count=%d), want api and docs",
-					body,
-					countHopNotices(host.prompts),
-				)
-			}
-		},
+		"Should fold legacy unbatched hop-limit notices in swarm order without duplicating staged wakes",
+		testLegacyHopLimitEpisodeFolding,
 	)
-	t.Run("Should re-arm hop-limit notices on reconciled completion but not canceled wakes", func(t *testing.T) {
-		t.Parallel()
-		c, id, host := messageFixture(t, "api")
-		apiErr := hostFailure(wakeRefusalHopLimit, "")
-		var statusResult contracts.SessionPromptStatusResult
-		var statusErr error
-		host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
-			if p.SessionID == "sess-api" && apiErr != nil {
-				return contracts.SessionPromptResult{}, apiErr
-			}
+	t.Run(
+		"Should re-arm hop-limit notices on reconciled completion but not canceled wakes",
+		testReconciledHopLimitRecovery,
+	)
+	t.Run(
+		"Should ignore older wake completion when clearing a newer hop-limit episode",
+		testOlderWakeDoesNotClearNewerHopEpisode,
+	)
+}
+
+func testLegacyHopLimitEpisodeFolding(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs", "ui")
+	refuseAPI := true
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-lead" || (p.SessionID == "sess-api" && !refuseAPI) {
 			return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
 		}
-		host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
-			return statusResult, statusErr
+		return contracts.SessionPromptResult{}, hostFailure(wakeRefusalHopLimit, "")
+	}
+	at := time.Unix(500, 0)
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api legacy-ep1", requestID: "legacy-ep1",
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	// A consumed queued row without a turn_id must not count as confirmed legacy recovery.
+	applySQL(t, c.db, `INSERT INTO outbox (
+		swarm_id, target_name, first_unread_seq, reason, origin, state, disposition, idempotency_key
+	) VALUES (?, 'api', 1, 'mention', 'invocation', 'consumed', 'queued', 'legacy-canceled-queued')`, id)
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@docs legacy-ep1-suppressed", requestID: "legacy-ep1-suppressed",
+	}, at.Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	refuseAPI = false
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api legacy-recover", requestID: "legacy-recover",
+	}, at.Add(20*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@ui legacy-ep2", requestID: "legacy-ep2",
+	}, at.Add(30*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate pre-upgrade unbatched refusals with pre-staged pending wake:<id> notice rows.
+	applySQL(t, c.db, "DELETE FROM provider_notice_events WHERE swarm_id = ?", id)
+	applySQL(t, c.db, "UPDATE outbox SET notice_batched = 0 WHERE swarm_id = ? AND state = 'refused'", id)
+	applySQL(t, c.db, `INSERT INTO provider_notice_events (swarm_id, event_key, message, batched)
+		SELECT swarm_id, 'wake:' || id, 'Wake to ' || target_name || ': ' || last_error, 0
+		FROM outbox WHERE swarm_id = ? AND state = 'refused'`, id)
+	if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	// Episode 2 (@ui) remains open after folding, so another refusal stays suppressed.
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@docs after-fold", requestID: "legacy-after-fold",
+	}, at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(t.Context(), c, id, at.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	var body string
+	for _, p := range host.prompts {
+		if p.SessionID == "sess-lead" {
+			body += p.Message + "\n"
 		}
-		at := time.Unix(500, 0)
-		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-			kind: kindNote, body: "@api ep1", requestID: "reconcile-ep1",
-		}, at); err != nil {
-			t.Fatal(err)
+	}
+	if countHopNotices(host.prompts) != 1 ||
+		strings.Count(body, "Wake to api: "+wakeRefusalHopLimit) != 1 ||
+		strings.Count(body, "Wake to ui: "+wakeRefusalHopLimit) != 1 ||
+		strings.Contains(body, "Wake to docs:") ||
+		strings.Count(body, "8-hop chain limit reached") != 2 {
+		t.Fatalf("folded legacy notices = %q (batches=%d), want single upgraded api+ui notices",
+			body, countHopNotices(host.prompts))
+	}
+}
+
+func testReconciledHopLimitRecovery(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	apiErr := hostFailure(wakeRefusalHopLimit, "")
+	var statusResult contracts.SessionPromptStatusResult
+	var statusErr error
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-api" && apiErr != nil {
+			return contracts.SessionPromptResult{}, apiErr
 		}
-		if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
-			t.Fatal(err)
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	host.onPromptStatus = func(contracts.SessionPromptStatusParams) (contracts.SessionPromptStatusResult, error) {
+		return statusResult, statusErr
+	}
+	at := time.Unix(500, 0)
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api ep1", requestID: "reconcile-ep1",
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if countHopNotices(host.prompts) != 1 {
+		t.Fatalf("initial hop notice count = %d, want 1", countHopNotices(host.prompts))
+	}
+	// First-lookup canceled status in recoverWakeAttempt must settle as consumed without re-arming.
+	apiErr, statusErr = errInterrupted, nil
+	statusResult = contracts.SessionPromptStatusResult{State: promptStateCanceled}
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api first-cancel", requestID: "reconcile-first-cancel",
+	}, at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE swarm_id = ? AND state = 'admitted'", id); got != 0 {
+		t.Fatalf("first-lookup canceled wake settled as admitted: %d", got)
+	}
+	// Deferred canceled reconciliation via refreshWakeStatuses must also leave the episode active.
+	apiErr, statusErr = errInterrupted, errInterrupted
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api uncertain-cancel", requestID: "reconcile-cancel",
+	}, at.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	statusErr, statusResult = nil, contracts.SessionPromptStatusResult{State: promptStateCanceled}
+	if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
+		t.Fatal(err)
+	}
+	apiErr = hostFailure(wakeRefusalHopLimit, "")
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api still-blocked", requestID: "reconcile-still",
+	}, at.Add(4*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(t.Context(), c, id, at.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if countHopNotices(host.prompts) != 1 {
+		t.Fatalf("canceled reconciliation unexpectedly re-armed notice: %d", countHopNotices(host.prompts))
+	}
+	// Reconciled completion of a newer wake must re-arm the hop-limit notice.
+	apiErr, statusErr = errInterrupted, errInterrupted
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api uncertain-complete", requestID: "reconcile-complete",
+	}, at.Add(6*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	statusErr, statusResult = nil, contracts.SessionPromptStatusResult{
+		State: promptStateCompleted, TurnID: "turn-done",
+	}
+	if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	apiErr = hostFailure(wakeRefusalHopLimit, "")
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api ep2", requestID: "reconcile-ep2",
+	}, at.Add(7*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(t.Context(), c, id, at.Add(8*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if countHopNotices(host.prompts) != 2 {
+		t.Fatalf("completed reconciliation did not re-arm notice: got %d, want 2", countHopNotices(host.prompts))
+	}
+}
+
+func testOlderWakeDoesNotClearNewerHopEpisode(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	var apiErr error
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-api" {
+			if apiErr != nil {
+				return contracts.SessionPromptResult{}, apiErr
+			}
+			return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "old-q"}, nil
 		}
-		if countHopNotices(host.prompts) != 1 {
-			t.Fatalf("initial hop notice count = %d, want 1", countHopNotices(host.prompts))
-		}
-		// A wake that reconciles as canceled must not re-arm the hop-limit notice.
-		apiErr, statusErr = errInterrupted, errInterrupted
-		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-			kind: kindNote, body: "@api uncertain-cancel", requestID: "reconcile-cancel",
-		}, at.Add(2*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		statusErr, statusResult = nil, contracts.SessionPromptStatusResult{State: promptStateCanceled}
-		if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
-			t.Fatal(err)
-		}
-		apiErr = hostFailure(wakeRefusalHopLimit, "")
-		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-			kind: kindNote, body: "@api still-blocked", requestID: "reconcile-still",
-		}, at.Add(3*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		if err := sendWakeNotice(t.Context(), c, id, at.Add(4*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		if countHopNotices(host.prompts) != 1 {
-			t.Fatalf("canceled reconciliation unexpectedly re-armed notice: %d", countHopNotices(host.prompts))
-		}
-		// A wake that reconciles as completed must re-arm the hop-limit notice.
-		apiErr, statusErr = errInterrupted, errInterrupted
-		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-			kind: kindNote, body: "@api uncertain-complete", requestID: "reconcile-complete",
-		}, at.Add(5*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		statusErr, statusResult = nil, contracts.SessionPromptStatusResult{
-			State: promptStateCompleted, TurnID: "turn-done",
-		}
-		if err := refreshWakeStatuses(t.Context(), c, id, "sess-api"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := read(t.Context(), memberCall(c, "api"), readInput{}); err != nil {
-			t.Fatal(err)
-		}
-		apiErr = hostFailure(wakeRefusalHopLimit, "")
-		if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
-			kind: kindNote, body: "@api ep2", requestID: "reconcile-ep2",
-		}, at.Add(6*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		if err := sendWakeNotice(t.Context(), c, id, at.Add(7*time.Minute)); err != nil {
-			t.Fatal(err)
-		}
-		if countHopNotices(host.prompts) != 2 {
-			t.Fatalf("completed reconciliation did not re-arm notice: got %d, want 2", countHopNotices(host.prompts))
-		}
-	})
+		return contracts.SessionPromptResult{Disposition: "started", TurnID: "turn"}, nil
+	}
+	at := time.Unix(500, 0)
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api pre-refusal", requestID: "older-wake",
+	}, at); err != nil {
+		t.Fatal(err)
+	}
+	oldWakeID := number(t, c.db, "SELECT id FROM outbox WHERE swarm_id = ? AND target_name = 'api'", id)
+	applySQL(t, c.db, "UPDATE members SET outstanding_wake_id = NULL WHERE swarm_id = ? AND name = 'api'", id)
+	applySQL(t, c.db, "UPDATE outbox SET state = 'consumed' WHERE id = ?", oldWakeID)
+	olderWake, err := loadWake(t.Context(), c.db, int64(oldWakeID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiErr = hostFailure(wakeRefusalHopLimit, "")
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api ep1", requestID: "newer-ep1",
+	}, at.Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(t.Context(), c, id, at.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := recordUnqueuedWake(t.Context(), c.db, olderWake, contracts.SessionPromptStatusResult{
+		State: promptStateCompleted, TurnID: "old-turn",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if active := number(t, c.db,
+		"SELECT COUNT(*) FROM provider_notice_events WHERE swarm_id = ? AND event_key = ?",
+		id, hopLimitActiveKey); active != 1 {
+		t.Fatalf("older wake completion cleared newer hop-limit episode: active=%d", active)
+	}
+	if _, _, err := sendMessage(t.Context(), c, "", messageDraft{
+		kind: kindNote, body: "@api still-blocked", requestID: "newer-ep1-suppressed",
+	}, at.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(t.Context(), c, id, at.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if countHopNotices(host.prompts) != 1 {
+		t.Fatalf("older wake completion re-armed hop-limit notice: got %d, want 1", countHopNotices(host.prompts))
+	}
 }

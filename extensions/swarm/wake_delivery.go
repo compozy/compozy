@@ -148,6 +148,9 @@ func recoverWakeAttempt(ctx context.Context, c call, w wake, invocationExpired b
 	if err != nil {
 		return wakeSettlement{state: promptSending, reason: wakeUncertain}, err
 	}
+	if terminalWakeStatus(status.State) {
+		return terminalStatusSettlement(w, status), nil
+	}
 	if status.State != promptStateUnknown {
 		return admissionSettlement(status), nil
 	}
@@ -189,6 +192,17 @@ func admissionSettlement(status contracts.SessionPromptStatusResult) wakeSettlem
 		turnID: status.TurnID, queueID: status.QueueEntryID}
 }
 
+func terminalStatusSettlement(w wake, status contracts.SessionPromptStatusResult) wakeSettlement {
+	result := admissionSettlement(status)
+	result.state = wakeConsumed
+	result.hopRecovered = status.State == promptStateCompleted
+	if status.State == promptStateCompleted || status.State == promptStateFailed ||
+		status.State == promptStateCanceled && w.lastError == readCancelPending {
+		result.replayAfter = w.firstUnread
+	}
+	return result
+}
+
 // refreshWakeStatuses also serves session-change handling once the provider subscribes to those notices.
 func refreshWakeStatuses(ctx context.Context, c call, swarmID, sessionID string) error {
 	if c.db.readOnly || c.host == nil {
@@ -220,13 +234,7 @@ func refreshWakeStatus(ctx context.Context, c call, w wake) error {
 			// Pause owns this cancellation and may still need to return the wake to held.
 			return nil
 		}
-		result = admissionSettlement(status)
-		result.state = wakeConsumed
-		result.hopRecovered = status.State == promptStateCompleted
-		if status.State == promptStateCompleted || status.State == promptStateFailed ||
-			status.State == promptStateCanceled && w.lastError == readCancelPending {
-			result.replayAfter = w.firstUnread
-		}
+		result = terminalStatusSettlement(w, status)
 	case status.State == promptStateUnknown:
 		if w.state != promptSending || w.lastError != wakeUncertain {
 			return nil
