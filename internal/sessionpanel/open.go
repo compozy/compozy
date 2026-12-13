@@ -85,27 +85,12 @@ func (s *Service) Open(
 			return result.Tree, err
 		}
 	}
-	dataPartition := windowmanager.WorkspaceID(scope.Workspace)
-	if dataPartition == "" {
-		dataPartition = windowmanager.UserDesktopWorkspaceID
-	}
 	open := cmdpalette.ViewSessionOpenRequest{
-		ProfileLens: scope.Profile, Workspace: cmdpalette.WorkspaceID(dataPartition),
-		View: panel, Panel: bound,
+		ProfileLens: scope.Profile, View: panel, Panel: bound,
 		Capabilities: host.Capabilities, HiddenTimeout: cmdpalette.ViewSessionHiddenTimeout,
 	}
-	if origin.RemoteDevice != "" {
-		open.Owner = cmdpalette.RemoteDeviceViewOwner(origin.RemoteDevice)
-	} else {
-		attachmentWorkspace := origin.AttachmentWorkspace
-		if attachmentWorkspace == "" {
-			attachmentWorkspace = dataPartition
-		}
-		if attachmentWorkspace != dataPartition && attachmentWorkspace != windowmanager.GlobalDesktopWorkspaceID {
-			return PanelOpenResponse{}, openError(item.Extension, cmdpalette.ErrClientUnauthorized)
-		}
-		open.Workspace = cmdpalette.WorkspaceID(attachmentWorkspace)
-		open.AttachmentToken = request.AttachmentToken
+	if err := origin.bind(&open, scope, request.AttachmentToken); err != nil {
+		return PanelOpenResponse{}, openError(item.Extension, err)
 	}
 	openCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -130,6 +115,30 @@ func (s *Service) Open(
 		}
 	}
 	return response, nil
+}
+
+// bind sets the view owner and partition. A remote device opens in the session data workspace. A
+// local host proves its attachment in that workspace or in the global desktop.
+func (origin OpenOrigin) bind(open *cmdpalette.ViewSessionOpenRequest, scope Scope, attachmentToken string) error {
+	dataPartition := windowmanager.WorkspaceID(scope.Workspace)
+	if dataPartition == "" {
+		dataPartition = windowmanager.UserDesktopWorkspaceID
+	}
+	open.Workspace = cmdpalette.WorkspaceID(dataPartition)
+	if origin.RemoteDevice != "" {
+		open.Owner = cmdpalette.RemoteDeviceViewOwner(origin.RemoteDevice)
+		return nil
+	}
+	attachmentWorkspace := origin.AttachmentWorkspace
+	if attachmentWorkspace == "" {
+		attachmentWorkspace = dataPartition
+	}
+	if attachmentWorkspace != dataPartition && attachmentWorkspace != windowmanager.GlobalDesktopWorkspaceID {
+		return cmdpalette.ErrClientUnauthorized
+	}
+	open.Workspace = cmdpalette.WorkspaceID(attachmentWorkspace)
+	open.AttachmentToken = attachmentToken
+	return nil
 }
 
 func openError(extension string, err error) error {
