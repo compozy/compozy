@@ -57,13 +57,7 @@ export function isProviderVertexEnabled(
   if (vertex.enabled !== undefined && vertex.enabled !== null) {
     return vertex.enabled;
   }
-  return Boolean(
-    vertex.project?.trim() ||
-    vertex.location?.trim() ||
-    vertex.auth?.trim() ||
-    vertex.credentials_file_ref?.trim() ||
-    vertex.api_key_ref?.trim()
-  );
+  return hasProviderVertexConfig(vertex);
 }
 
 /**
@@ -118,7 +112,9 @@ export function validateProviderVertexDraft(draft: ProviderDraft): ProviderVerte
 
   const errors: ProviderVertexValidationErrors = {};
   const family = providerVertexFamily(draft);
-  if (!family) {
+  if (draft.auth_mode === "none") {
+    errors.unsupported = "Choose an authentication mode before enabling Vertex AI.";
+  } else if (!family) {
     const harness = draft.harness.trim() || "acp";
     errors.unsupported =
       harness !== "acp"

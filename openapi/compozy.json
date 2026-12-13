@@ -41864,6 +41864,10 @@
             "type": "string"
           },
           "auth": {
+            "enum": [
+              "adc",
+              "api_key"
+            ],
             "type": "string"
           },
           "credentials_file_ref": {

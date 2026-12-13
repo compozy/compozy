@@ -61,6 +61,15 @@ export function ProviderAuthFields({ mode, draft, entry, onChange }: ProviderAut
   const warningId = useId();
   const warning = authChangeWarning(draft);
 
+  if (draft.vertex_enabled) {
+    if (!draft.credential_slots.length) return null;
+    return (
+      <FormSection title="Additional credentials">
+        <ProviderCredentialFields draft={draft} entry={entry} mode={mode} onChange={onChange} />
+      </FormSection>
+    );
+  }
+
   return (
     <FormSection
       data-testid="settings-providers-editor-auth"

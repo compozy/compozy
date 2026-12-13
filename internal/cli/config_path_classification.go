@@ -10,7 +10,6 @@ import (
 const (
 	providerAuthLoginCommandKey = "auth_login_command"
 	cliTimeoutKey               = "timeout"
-	configVertexKey             = "vertex"
 )
 
 func classifyConfigMutationPath(path []string) (configSetValueKind, bool, error) {
@@ -90,14 +89,12 @@ func classifyAgentMutableConfigPath(path []string) (configSetValueKind, bool, bo
 }
 
 // isProviderBoolMutationPath matches providers.<id>.session_mcp, providers.<id>.enabled,
-// providers.<id>.vertex.enabled and providers.<id>.models.discovery.enabled.
+// and providers.<id>.models.discovery.enabled.
 func isProviderBoolMutationPath(path []string) bool {
 	if len(path) == 3 && path[0] == configProvidersKey {
 		return path[2] == configSessionMCPKey || path[2] == configEnabledKey
 	}
-	if len(path) == 4 && path[0] == configProvidersKey && path[2] == configVertexKey {
-		return path[3] == configEnabledKey
-	}
+
 	return len(path) == 5 &&
 		path[0] == configProvidersKey &&
 		path[2] == configModelsKey &&
@@ -143,12 +140,7 @@ func isProviderMutationPath(path []string) bool {
 			return true
 		}
 	}
-	if len(path) == 4 && path[0] == configProvidersKey && path[2] == configVertexKey {
-		switch path[3] {
-		case "project", "location", providerAuthKey, "credentials_file_ref", "api_key_ref":
-			return true
-		}
-	}
+
 	if len(path) == 5 &&
 		path[0] == configProvidersKey &&
 		path[2] == configModelsKey &&

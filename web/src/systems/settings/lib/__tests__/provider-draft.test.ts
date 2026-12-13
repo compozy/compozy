@@ -13,12 +13,15 @@ import {
 } from "../provider-draft";
 import { providerVertexFamily, validateProviderVertexDraft } from "../provider-vertex";
 
-function nativeACPEntry(overrides: Record<string, unknown> = {}): SettingsProviderEntry {
+function nativeACPEntry(
+  overrides: Partial<SettingsProviderEntry["settings"]> = {}
+): SettingsProviderEntry {
   return {
     name: "agy",
     default: false,
     command_available: true,
     settings: {
+      enabled: true,
       command: "agy acp",
       display_name: "Google Antigravity",
       harness: "acp",
@@ -45,7 +48,7 @@ function nativeACPEntry(overrides: Record<string, unknown> = {}): SettingsProvid
       available_targets: ["global-config"],
       effective_source: { kind: "builtin-provider", scope: "user" },
     },
-  } as SettingsProviderEntry;
+  };
 }
 
 // UT-025 (web half): the switch owns `enabled`; a full-edit save never carries it, so a dialog
@@ -156,7 +159,7 @@ describe("providerDraft command authorship", () => {
 
 function vertexProviderEntry(
   name: string,
-  settingsOverrides: Record<string, unknown> = {}
+  settingsOverrides: Partial<SettingsProviderEntry["settings"]> = {}
 ): SettingsProviderEntry {
   return {
     ...nativeACPEntry({
@@ -166,7 +169,7 @@ function vertexProviderEntry(
       ...settingsOverrides,
     }),
     name,
-  } as SettingsProviderEntry;
+  };
 }
 
 describe("providerDraft Google Vertex AI", () => {
@@ -209,6 +212,7 @@ describe("providerDraft Google Vertex AI", () => {
 
   it("submits enabled: false while preserving saved fields when Vertex is toggled off", () => {
     const entry = vertexProviderEntry("claude", {
+      auth_mode: "bound_secret",
       vertex: {
         enabled: true,
         auth: "adc",
@@ -220,6 +224,7 @@ describe("providerDraft Google Vertex AI", () => {
     const disabled = withProviderVertexEnabled(providerDraftFromEntry(entry), false);
     const request = providerDraftToRequest(disabled);
 
+    expect(request.settings?.auth_mode).toBe("native_cli");
     expect(request.settings?.vertex).toEqual({
       enabled: false,
       auth: "adc",

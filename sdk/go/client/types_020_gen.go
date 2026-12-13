@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ReleaseCheckoutDifference is a daemon API value.
+type ReleaseCheckoutDifference struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
 // ReleaseCheckoutIgnored is a daemon API value.
 type ReleaseCheckoutIgnored struct {
 	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
@@ -440,9 +446,3 @@ type ResultPage struct {
 
 // ResultTrust is a daemon API value.
 type ResultTrust string
-
-// ResultViewContract is a daemon API value.
-type ResultViewContract struct {
-	Schema json.RawMessage `json:"schema"`
-	Digest string          `json:"digest,omitempty"`
-}

@@ -1,18 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { ProviderDraft, SettingsProviderEntry } from "@/systems/settings";
-import {
-  emptyProviderDraft,
-  providerDraftFromEntry,
-  providerDraftIsValid,
-  providerDraftToRequest,
-} from "@/systems/settings/lib/provider-draft";
-
-import { ProviderDetailDialog } from "../provider-detail-dialog";
+import type { SettingsProviderEntry } from "@/systems/settings";
+import { vertexGeminiFixture } from "@/systems/settings/mocks/vertex-provider-fixture";
+import { renderDialog } from "./provider-detail-dialog-harness";
 
 const claudeEntry: SettingsProviderEntry = {
   name: "claude",
@@ -95,65 +87,6 @@ const codexEntry: SettingsProviderEntry = {
   },
 };
 
-interface HarnessProps {
-  mode: "inspect" | "edit" | "create";
-  entry?: SettingsProviderEntry | null;
-  initialDraft?: ProviderDraft;
-  onSubmitted?: (body: ReturnType<typeof providerDraftToRequest>) => void;
-}
-
-function Harness({
-  mode: initialMode,
-  entry = null,
-  initialDraft,
-  onSubmitted = vi.fn(),
-}: HarnessProps) {
-  const [mode, setMode] = useState(initialMode);
-  const [draft, setDraft] = useState<ProviderDraft>(
-    () => initialDraft ?? (entry ? providerDraftFromEntry(entry) : emptyProviderDraft())
-  );
-  const canSave =
-    mode === "inspect"
-      ? true
-      : providerDraftIsValid(draft, {
-          mode,
-          existingNames: entry ? [entry.name] : [],
-        });
-
-  return (
-    <ProviderDetailDialog
-      canSave={canSave}
-      draft={mode === "inspect" ? null : draft}
-      entry={entry}
-      error={null}
-      isDeleting={false}
-      isSaving={false}
-      mode={mode}
-      onCancelEdit={() => setMode(current => (current === "edit" ? "inspect" : current))}
-      onDraftChange={updater => setDraft(current => updater(current))}
-      onOpenChange={vi.fn()}
-      onRefreshCatalog={vi.fn()}
-      onRequestDelete={vi.fn()}
-      onSave={() => onSubmitted(providerDraftToRequest(draft))}
-      onSwitchToEdit={() => {
-        if (mode !== "inspect" || !entry) return;
-        setDraft(providerDraftFromEntry(entry));
-        setMode("edit");
-      }}
-      open
-      warnings={undefined}
-    />
-  );
-}
-
-function renderDialog(props: HarnessProps) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-  );
-  return render(<Harness {...props} />, { wrapper });
-}
-
 describe("ProviderDetailDialog Google Vertex AI settings", () => {
   it("Should hide Vertex AI controls for unsupported providers and pi_acp overlays", () => {
     const { unmount } = renderDialog({ mode: "edit", entry: codexEntry });
@@ -188,6 +121,12 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     await user.click(toggle);
 
     expect(toggle).toBeChecked();
+    expect(
+      screen.queryByTestId("settings-providers-editor-auth-status-command-input")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("settings-providers-editor-auth-mode-none")
+    ).not.toBeInTheDocument();
     expect(screen.getByTestId("settings-providers-editor-vertex-auth-adc")).toHaveAttribute(
       "aria-checked",
       "true"
@@ -222,6 +161,7 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(onSubmitted).toHaveBeenCalledWith(
       expect.objectContaining({
         settings: expect.objectContaining({
+          auth_mode: "bound_secret",
           vertex: {
             enabled: true,
             auth: "adc",
@@ -260,6 +200,7 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(onSubmitted).toHaveBeenCalledWith(
       expect.objectContaining({
         settings: expect.objectContaining({
+          auth_mode: "bound_secret",
           vertex: {
             enabled: true,
             auth: "api_key",
@@ -312,18 +253,7 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(screen.queryByTestId("inspect-vertex-enabled")).not.toBeInTheDocument();
     unmount();
 
-    const vertexGemini: SettingsProviderEntry = {
-      ...geminiEntry,
-      settings: {
-        ...geminiEntry.settings,
-        vertex: {
-          enabled: true,
-          auth: "api_key",
-          api_key_ref: "env:GOOGLE_API_KEY",
-        },
-      },
-    };
-    renderDialog({ mode: "inspect", entry: vertexGemini });
+    renderDialog({ mode: "inspect", entry: vertexGeminiFixture });
 
     expect(screen.getByTestId("provider-detail-summary")).toHaveTextContent(
       "Google Vertex AI (Express Mode API key)"

@@ -30,14 +30,14 @@ func TestClassifyProviderVertexConfigPaths(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.path, func(t *testing.T) {
+		t.Run("Should classify CLI mutation "+tc.path, func(t *testing.T) {
 			t.Parallel()
 
 			segments := strings.Split(tc.path, ".")
 			kind, redacted, err := classifyConfigMutationPath(segments)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("classifyConfigMutationPath(%q) error = nil, want error", tc.path)
+				if err == nil || !strings.Contains(err.Error(), tc.path) || !strings.Contains(err.Error(), "not supported by config set") {
+					t.Fatalf("classifyConfigMutationPath(%q) error = %v, want unsupported path", tc.path, err)
 				}
 				return
 			}
@@ -60,40 +60,43 @@ func TestClassifyProviderVertexConfigPaths(t *testing.T) {
 func TestConfigSetProviderVertexRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
-	steps := [][]string{
-		{"config", "set", "providers.claude.vertex.enabled", "false", "--scope", "user", "-o", "json"},
-		{"config", "set", "providers.claude.vertex.project", "acme-vertex-prod", "--scope", "user", "-o", "json"},
-		{"config", "set", "providers.claude.vertex.location", "us-east5", "--scope", "user", "-o", "json"},
-		{"config", "set", "providers.claude.vertex.auth", "adc", "--scope", "user", "-o", "json"},
-		{
-			"config", "set", "providers.claude.vertex.credentials_file_ref",
-			"env:GOOGLE_APPLICATION_CREDENTIALS", "--scope", "user", "-o", "json",
-		},
-		{"config", "set", "providers.claude.vertex.enabled", "true", "--scope", "user", "-o", "json"},
-	}
-	for _, args := range steps {
-		if _, _, err := executeRootCommand(t, deps, args...); err != nil {
-			t.Fatalf("compozy %s error = %v", strings.Join(args, " "), err)
+	t.Run("Should round-trip Vertex settings through user-scoped CLI writes", func(t *testing.T) {
+		t.Parallel()
+		deps := newDefaultProfileWorkspaceTestDeps(t, &stubClient{})
+		steps := [][]string{
+			{"config", "set", "providers.claude.vertex.enabled", "false", "--scope", "user", "-o", "json"},
+			{"config", "set", "providers.claude.vertex.project", "acme-vertex-prod", "--scope", "user", "-o", "json"},
+			{"config", "set", "providers.claude.vertex.location", "us-east5", "--scope", "user", "-o", "json"},
+			{"config", "set", "providers.claude.vertex.auth", "adc", "--scope", "user", "-o", "json"},
+			{
+				"config", "set", "providers.claude.vertex.credentials_file_ref",
+				"env:GOOGLE_APPLICATION_CREDENTIALS", "--scope", "user", "-o", "json",
+			},
+			{"config", "set", "providers.claude.vertex.enabled", "true", "--scope", "user", "-o", "json"},
 		}
-	}
+		for _, args := range steps {
+			if _, _, err := executeRootCommand(t, deps, args...); err != nil {
+				t.Fatalf("compozy %s error = %v", strings.Join(args, " "), err)
+			}
+		}
 
-	home, err := deps.resolveHome()
-	if err != nil {
-		t.Fatalf("resolveHome() error = %v", err)
-	}
-	cfg, err := compozyconfig.LoadGlobalConfig(home)
-	if err != nil {
-		t.Fatalf("LoadGlobalConfig() error = %v", err)
-	}
-	vertex := cfg.Providers["claude"].Vertex
-	if vertex == nil || !vertex.EffectiveEnabled() ||
-		vertex.Project != "acme-vertex-prod" ||
-		vertex.Location != "us-east5" ||
-		vertex.Auth != compozyconfig.ProviderVertexAuthADC ||
-		vertex.CredentialsFileRef != "env:GOOGLE_APPLICATION_CREDENTIALS" {
-		t.Fatalf("loaded providers.claude.vertex = %#v", vertex)
-	}
+		home, err := deps.resolveHome()
+		if err != nil {
+			t.Fatalf("resolveHome() error = %v", err)
+		}
+		cfg, err := compozyconfig.LoadGlobalConfig(home)
+		if err != nil {
+			t.Fatalf("LoadGlobalConfig() error = %v", err)
+		}
+		vertex := cfg.Providers["claude"].Vertex
+		if vertex == nil || !vertex.EffectiveEnabled() ||
+			vertex.Project != "acme-vertex-prod" ||
+			vertex.Location != "us-east5" ||
+			vertex.Auth != compozyconfig.ProviderVertexAuthADC ||
+			vertex.CredentialsFileRef != "env:GOOGLE_APPLICATION_CREDENTIALS" {
+			t.Fatalf("loaded providers.claude.vertex = %#v", vertex)
+		}
+	})
 }
 
 func TestProviderInspectVertexOutput(t *testing.T) {

@@ -11515,7 +11515,7 @@ export type SettingsProviderUsageUpdateRequest = {
 
 export type SettingsProviderVertexPayload = {
   api_key_ref?: string;
-  auth?: string;
+  auth?: "adc" | "api_key";
   credentials_file_ref?: string;
   enabled?: boolean | null;
   location?: string;

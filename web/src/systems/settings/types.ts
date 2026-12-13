@@ -68,7 +68,7 @@ export type SettingsProviderModelRequest = NonNullable<
 export type ProviderAuthMode = "native_cli" | "bound_secret" | "none";
 
 /** How a Google Vertex AI backend authenticates (`internal/config/provider_vertex.go`). */
-export type ProviderVertexAuth = "adc" | "api_key";
+export type ProviderVertexAuth = NonNullable<SettingsProviderVertexPayload["auth"]>;
 
 export type ProviderCredentialSlotDraft = SettingsProviderCredentialSlotRequest & {
   /**

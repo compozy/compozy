@@ -185,16 +185,31 @@ type ProviderVertexTextField =
   | "vertex_credentials_file_ref"
   | "vertex_api_key_ref";
 
+// A Vertex reference is itself a bound credential; it does not need a second slot.
+function withVertexAuthOwner(draft: ProviderDraft): ProviderDraft {
+  if (!draft.vertex_enabled || draft.auth_mode === "none") return draft;
+  const ref =
+    draft.vertex_auth === "api_key" ? draft.vertex_api_key_ref : draft.vertex_credentials_file_ref;
+  return {
+    ...draft,
+    auth_mode: ref.trim() || draft.credential_slots.length ? "bound_secret" : "native_cli",
+  };
+}
+
 export function withProviderVertexEnabled(draft: ProviderDraft, enabled: boolean): ProviderDraft {
   const family = providerVertexFamily(draft);
   const vertexAuth =
     enabled && family === "claude" && draft.vertex_auth === "api_key" ? "adc" : draft.vertex_auth;
-  return {
+  return withVertexAuthOwner({
     ...draft,
     vertex_enabled: enabled,
+    auth_mode:
+      !enabled && draft.auth_mode === "bound_secret" && !draft.credential_slots.length
+        ? "native_cli"
+        : draft.auth_mode,
     vertex_auth: vertexAuth,
     vertex_dirty: true,
-  };
+  });
 }
 
 export function withProviderVertexAuth(
@@ -202,11 +217,11 @@ export function withProviderVertexAuth(
   auth: ProviderVertexAuth
 ): ProviderDraft {
   if (draft.vertex_auth === auth) return draft;
-  return {
+  return withVertexAuthOwner({
     ...draft,
     vertex_auth: auth,
     vertex_dirty: true,
-  };
+  });
 }
 
 export function updateProviderVertexField(
@@ -214,11 +229,11 @@ export function updateProviderVertexField(
   field: ProviderVertexTextField,
   value: string
 ): ProviderDraft {
-  return {
+  return withVertexAuthOwner({
     ...draft,
     [field]: value,
     vertex_dirty: true,
-  };
+  });
 }
 
 export function providerDraftToRequest(
@@ -279,7 +294,12 @@ export function providerDraftIsValid(
     if (existingNames.some(existing => existing.toLowerCase() === name.toLowerCase())) return false;
   }
   if (draft.harness === "pi_acp" && !draft.runtime_provider.trim()) return false;
-  if (draft.auth_mode === "bound_secret" && draft.credential_slots.length === 0) return false;
+  if (
+    draft.auth_mode === "bound_secret" &&
+    draft.credential_slots.length === 0 &&
+    !draft.vertex_enabled
+  )
+    return false;
   if (!providerVertexDraftIsValid(draft)) return false;
   return draft.credential_slots.every((slot, index) => {
     if (draft.auth_mode !== "bound_secret") return true;

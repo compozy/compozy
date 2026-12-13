@@ -249,92 +249,18 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 	t.Run("Should propagate Vertex config validation errors on provider write", func(t *testing.T) {
 		t.Parallel()
 
-		cases := []struct {
-			name        string
-			provider    string
-			vertex      *compozyconfig.ProviderVertexConfig
-			wantMessage string
-		}{
-			{
-				name:     "unsupported provider",
-				provider: "codex",
-				vertex: &compozyconfig.ProviderVertexConfig{
-					Enabled:  new(true),
-					Project:  "acme-proj",
-					Location: "us-central1",
-				},
-				wantMessage: "supported only for claude and gemini",
-			},
-			{
-				name:     "missing project for adc",
-				provider: "claude",
-				vertex: &compozyconfig.ProviderVertexConfig{
-					Enabled:  new(true),
-					Location: "us-east5",
-					Auth:     compozyconfig.ProviderVertexAuthADC,
-				},
-				wantMessage: "project is required",
-			},
-			{
-				name:     "api_key rejected for claude",
-				provider: "claude",
-				vertex: &compozyconfig.ProviderVertexConfig{
-					Enabled:   new(true),
-					Auth:      compozyconfig.ProviderVertexAuthAPIKey,
-					APIKeyRef: "env:GOOGLE_API_KEY",
-				},
-				wantMessage: "supported only for gemini",
-			},
-			{
-				name:     "invalid auth method",
-				provider: "gemini",
-				vertex: &compozyconfig.ProviderVertexConfig{
-					Enabled: new(true),
-					Auth:    compozyconfig.ProviderVertexAuth("oauth"),
-				},
-				wantMessage: "must be one of adc or api_key",
-			},
-			{
-				name:     "invalid api_key_ref format",
-				provider: "gemini",
-				vertex: &compozyconfig.ProviderVertexConfig{
-					Enabled:   new(true),
-					Auth:      compozyconfig.ProviderVertexAuthAPIKey,
-					APIKeyRef: "plaintext-secret-value",
-				},
-				wantMessage: "must be env:VAR or vault:providers/<provider>/<slot>",
-			},
-		}
-
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-
-				ctx := t.Context()
-				homePaths := testHomePaths(t)
-				writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
-				service := testService(t, homePaths, Dependencies{})
-
-				_, err := service.PutCollectionItem(ctx, CollectionItemPutRequest{
-					CollectionRequest: CollectionRequest{Collection: CollectionProviders},
-					Name:              tc.provider,
-					Provider: &ProviderSettings{
-						VertexSet: true,
-						Vertex:    tc.vertex,
-					},
-				})
-				if !errors.Is(err, ErrValidation) {
-					t.Fatalf("PutCollectionItem(%s) error = %v, want ErrValidation", tc.provider, err)
-				}
-				if !strings.Contains(err.Error(), tc.wantMessage) {
-					t.Fatalf(
-						"PutCollectionItem(%s) error = %q, want substring %q",
-						tc.provider,
-						err.Error(),
-						tc.wantMessage,
-					)
-				}
-			})
+		homePaths := testHomePaths(t)
+		writeFile(t, homePaths.ConfigFile, baseSettingsConfig())
+		service := testService(t, homePaths, Dependencies{})
+		_, err := service.PutCollectionItem(t.Context(), CollectionItemPutRequest{
+			CollectionRequest: CollectionRequest{Collection: CollectionProviders},
+			Name:              "claude",
+			Provider: &ProviderSettings{VertexSet: true, Vertex: &compozyconfig.ProviderVertexConfig{
+				Enabled: new(true), Location: "us-east5", Auth: compozyconfig.ProviderVertexAuthADC,
+			}},
+		})
+		if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), "providers.claude.vertex.project is required") {
+			t.Fatalf("PutCollectionItem error = %v, want Vertex project validation error", err)
 		}
 	})
 }

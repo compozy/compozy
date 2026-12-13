@@ -292,6 +292,9 @@ type ProviderUsageWindow struct {
 	ResetText       string               `json:"reset_text"`
 }
 
+// ProviderVertexAuth is a daemon API value.
+type ProviderVertexAuth string
+
 // PullRequestState is a daemon API value.
 type PullRequestState string
 
@@ -440,10 +443,4 @@ type Ref struct {
 // RejectPolicy is a daemon API value.
 type RejectPolicy struct {
 	Route NodeID `json:"route"`
-}
-
-// ReleaseCheckoutDifference is a daemon API value.
-type ReleaseCheckoutDifference struct {
-	Path   string `json:"path"`
-	Change string `json:"change"`
 }

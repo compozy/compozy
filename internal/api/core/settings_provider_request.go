@@ -130,7 +130,7 @@ func providerVertexFromPayload(
 		Enabled:            cloneBoolPtr(payload.Enabled),
 		Project:            strings.TrimSpace(payload.Project),
 		Location:           strings.TrimSpace(payload.Location),
-		Auth:               compozyconfig.ProviderVertexAuth(strings.TrimSpace(payload.Auth)),
+		Auth:               compozyconfig.ProviderVertexAuth(strings.TrimSpace(string(payload.Auth))),
 		CredentialsFileRef: strings.TrimSpace(payload.CredentialsFileRef),
 		APIKeyRef:          strings.TrimSpace(payload.APIKeyRef),
 	}

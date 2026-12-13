@@ -4,11 +4,10 @@ import { KeyRound, ShieldCheck } from "@compozy/ui/icons";
 import {
   Alert,
   AlertDescription,
-  cn,
   Eyebrow,
   FormSection,
   Input,
-  RadioCard,
+  RadioCardGroup,
   RequiredMark,
   Switch,
 } from "@compozy/ui";
@@ -85,15 +84,18 @@ export function ProviderVertexFields({ draft, onChange }: ProviderVertexFieldsPr
             Use Google Vertex AI
           </p>
           <p className="text-form-hint text-muted-foreground" id={toggleDescriptionId}>
-            {family
-              ? "Disabling keeps your saved Vertex AI settings so you can turn it back on later."
-              : "Turn off Google Vertex AI or switch back to an eligible acp provider."}
+            {draft.auth_mode === "none"
+              ? "Choose an authentication mode before enabling Vertex AI."
+              : family
+                ? "Disabling keeps your saved Vertex AI settings so you can turn it back on later."
+                : "Turn off Google Vertex AI or switch back to an eligible acp provider."}
           </p>
         </div>
         <Switch
           aria-describedby={toggleDescriptionId}
           aria-labelledby={toggleLabelId}
           checked={draft.vertex_enabled}
+          disabled={draft.auth_mode === "none" && !draft.vertex_enabled}
           data-testid="settings-providers-editor-vertex-enabled"
           onCheckedChange={checked =>
             onChange(current => withProviderVertexEnabled(current, checked))
@@ -134,34 +136,21 @@ function VertexEnabledFields({ draft, errors, family, onChange }: VertexEnabledF
     <>
       <ModalSettingsFieldRow
         control={
-          <div
-            className="grid w-full gap-2 @lg/provider:grid-cols-2"
+          <RadioCardGroup
+            aria-label="Vertex authentication"
+            className="w-full @lg/provider:grid-cols-2"
             data-testid="settings-providers-editor-vertex-auth"
-            role="radiogroup"
-          >
-            {VERTEX_AUTH_CARDS.map(card => {
-              const disabled = isClaude && card.value === "api_key";
-              return (
-                <RadioCard
-                  className={cn(disabled && "cursor-not-allowed opacity-55")}
-                  data-testid={card.testId}
-                  description={
-                    disabled ? (card.claudeDescription ?? card.description) : card.description
-                  }
-                  disabled={disabled}
-                  icon={card.icon}
-                  key={card.value}
-                  onSelect={() => {
-                    if (disabled) return;
-                    onChange(current => withProviderVertexAuth(current, card.value));
-                  }}
-                  selected={draft.vertex_auth === card.value}
-                  title={card.title}
-                  titleClassName="text-pretty wrap-anywhere"
-                />
-              );
-            })}
-          </div>
+            value={draft.vertex_auth}
+            onValueChange={auth => onChange(current => withProviderVertexAuth(current, auth))}
+            options={VERTEX_AUTH_CARDS.map(card => ({
+              value: card.value,
+              title: card.title,
+              description: (isClaude && card.claudeDescription) || card.description,
+              disabled: isClaude && card.value === "api_key",
+              icon: card.icon,
+              "data-testid": card.testId,
+            }))}
+          />
         }
         data-testid="settings-providers-editor-vertex-auth-field"
         description={

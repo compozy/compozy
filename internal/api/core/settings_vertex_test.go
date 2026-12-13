@@ -79,13 +79,16 @@ func TestSettingsProviderVertexHandlers(t *testing.T) {
 		svc := &stubSettingsService{}
 		fixture := newSettingsHandlerFixture(t, "api-core-http", svc, nil)
 
-		// 1. Explicit vertex payload
+		const secretCanary = "vertex-write-only-secret-canary"
 		putVertex := performRequest(
 			t,
 			fixture.Engine,
 			http.MethodPut,
 			"/api/settings/providers/gemini",
 			mustJSON(t, contract.PutSettingsProviderRequest{
+				Secrets: []contract.SettingsProviderSecretWritePayload{{
+					Name: "vertex_api_key", SecretRef: "vault:providers/gemini/vertex_api_key", Value: secretCanary,
+				}},
 				Settings: contract.SettingsProviderWritePayload{
 					Vertex: &contract.SettingsProviderVertexPayload{
 						Enabled:   new(true),
@@ -106,7 +109,12 @@ func TestSettingsProviderVertexHandlers(t *testing.T) {
 			t.Fatalf("parsed vertex provider = %#v", got)
 		}
 
-		// 2. Omitted vertex leaves VertexSet=false so settings service preserves existing block
+		secrets := svc.LastPutCollectionRequest.ProviderSecrets
+		if len(secrets) != 1 || secrets[0].Value != secretCanary || strings.Contains(putVertex.Body.String(), secretCanary) {
+			t.Fatal("Vertex secret must reach the write service and stay out of the response")
+		}
+
+		// Omitted vertex leaves VertexSet=false so settings service preserves existing block
 		putOmit := performRequest(
 			t,
 			fixture.Engine,
@@ -126,7 +134,7 @@ func TestSettingsProviderVertexHandlers(t *testing.T) {
 			t.Fatalf("omitted vertex provider = %#v, want VertexSet=false Vertex=nil", got)
 		}
 
-		// 3. Explicit empty vertex object clears Vertex (VertexSet=true, Vertex=nil)
+		// Explicit empty vertex object clears Vertex (VertexSet=true, Vertex=nil)
 		putClear := performRequest(
 			t,
 			fixture.Engine,
@@ -141,8 +149,6 @@ func TestSettingsProviderVertexHandlers(t *testing.T) {
 		if got == nil || !got.VertexSet || got.Vertex != nil {
 			t.Fatalf("cleared vertex provider = %#v, want VertexSet=true Vertex=nil", got)
 		}
-		if strings.Contains(putVertex.Body.String(), "plaintext") {
-			t.Fatalf("unexpected secret content in response: %s", putVertex.Body.String())
-		}
+
 	})
 }

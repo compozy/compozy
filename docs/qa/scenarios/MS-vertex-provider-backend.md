@@ -36,9 +36,8 @@ Verification charter for issue #2271 (Google Vertex AI backend support on native
 3. Inspect the launch environment projected for `claude-vertex` (using a command fixture or runtime
    trace). Confirm `CLAUDE_CODE_USE_VERTEX=1`, `ANTHROPIC_VERTEX_PROJECT_ID=demo-project`, and
    `CLOUD_ML_REGION=us-east5` are present, and `ANTHROPIC_API_KEY` is unset.
-4. Confirm prompt-cache metadata for `claude-vertex` enables the `1h` ephemeral TTL without setting
-   `base_url`.
-5. Query provider usage (`compozy provider usage -o json` / `/api/provider-usage`). Confirm
+4. Confirm that the Claude executable receives `ENABLE_PROMPT_CACHING_1H=1` with default cache settings. Repeat with an explicit five-minute override and verify that the operator setting wins.
+5. Query provider usage (`compozy provider usage list -o json` / `/api/provider-usage`). Confirm
    `claude-vertex` skips `claude.ai` subscription polling and reports `no_collector`
    (`Usage collection is not supported for Vertex AI routes`) while standard `claude` retains its
    own collector route.
@@ -74,6 +73,10 @@ Verification charter for issue #2271 (Google Vertex AI backend support on native
    - missing `project` or `location` under `auth = "adc"`
    - `[providers.<id>.vertex]` on a `pi_acp` provider or non-`claude`/`gemini` family (for example `codex`)
 
+5. Start fresh Gemini ACP sessions for ADC and Express Mode using a clean Gemini home. Send a short prompt with each disposable credential. Repeat with a pre-existing Gemini consumer login. Verify the process uses Vertex and the saved user selection survives both runs.
+6. Stop a session using project A, change the same provider to project B, and resume or fork. Verify that B does not receive A's ACP session ID. Try a failed catalog refresh in B and verify that A's model availability is absent.
+7. Give a non-default profile its own Vertex credential, with the global binding missing. Compare `provider inspect`, the remote status, discovery and startup in that profile. Confirm all four use the profile binding. Use a failed discovery to check that the bound value stays out of stored errors.
+
 ## Missing ADC / missing Vault key diagnostics and secret redaction
 
 1. Point `claude-vertex` (with no `credentials_file_ref`) at an isolated environment containing no
@@ -89,8 +92,7 @@ Verification charter for issue #2271 (Google Vertex AI backend support on native
    `bind_secret`.
 3. Configure `gemini-express` with `vertex.api_key_ref = "vault:providers/gemini-express/vertex-api-key"`
    without storing the secret in Vault. Confirm readiness reports `missing_credential` /
-   `bind_secret`, and model catalog refresh records `auth_required` without crashing or clearing
-   existing curated rows.
+   `bind_secret`, and model catalog refresh returns a redacted diagnostic for the missing binding. Verify configured curated rows remain available.
 4. Seed a unique disposable sentinel string as the Vault value for `gemini-express` (and separately
    in `env:` for `credentials_file_ref`). Inspect `compozy config show`, `compozy config get providers.gemini-express.vertex -o json`,
    `compozy provider inspect gemini-express -o json`, `compozy provider auth status gemini-express --remote -o json`,

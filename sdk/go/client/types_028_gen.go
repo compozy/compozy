@@ -116,12 +116,12 @@ type SettingsProviderUsageUpdateRequest struct {
 
 // SettingsProviderVertexPayload is a daemon API value.
 type SettingsProviderVertexPayload struct {
-	Enabled            *bool  `json:"enabled,omitempty"`
-	Project            string `json:"project,omitempty"`
-	Location           string `json:"location,omitempty"`
-	Auth               string `json:"auth,omitempty"`
-	CredentialsFileRef string `json:"credentials_file_ref,omitempty"`
-	APIKeyRef          string `json:"api_key_ref,omitempty"`
+	Enabled            *bool              `json:"enabled,omitempty"`
+	Project            string             `json:"project,omitempty"`
+	Location           string             `json:"location,omitempty"`
+	Auth               ProviderVertexAuth `json:"auth,omitempty"`
+	CredentialsFileRef string             `json:"credentials_file_ref,omitempty"`
+	APIKeyRef          string             `json:"api_key_ref,omitempty"`
 }
 
 // SettingsProviderWritePayload is a daemon API value.

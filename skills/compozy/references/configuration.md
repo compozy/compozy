@@ -87,6 +87,13 @@ Clearing a custom value under `acp` removes the local override so the built-in d
 
 ### Declared Session Environment
 
+For Claude Code or Gemini CLI ACP providers, configure Google Vertex AI in `[providers.<id>.vertex]`.
+Use `project`, `location` and `auth = "adc"` for ADC. Bind a service-account file path with
+`credentials_file_ref`. Gemini also accepts `auth = "api_key"` with `api_key_ref` for Express Mode.
+Use `env:` or `vault:` references. For individual `compozy__config_set` mutations, set
+`vertex.enabled = false`, write the required fields, then set it to `true`. Provider auth status
+reports local readiness; confirm access to a model by starting a session.
+
 `[providers.<id>.session_env]` explicitly passes named environment variables to launched agents,
 including `native_cli` providers. Each value is an `env:NAME` or `vault:path` reference, or a table
 `{ ref = "env:NAME", required = false }`. Shorthand references are required by default. Literals

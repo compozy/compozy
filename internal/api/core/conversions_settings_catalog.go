@@ -139,7 +139,7 @@ func settingsProviderVertexPayload(
 		Enabled:            cloneBoolPtr(value.Enabled),
 		Project:            strings.TrimSpace(value.Project),
 		Location:           strings.TrimSpace(value.Location),
-		Auth:               strings.TrimSpace(string(value.Auth)),
+		Auth:               value.Auth,
 		CredentialsFileRef: strings.TrimSpace(value.CredentialsFileRef),
 		APIKeyRef:          strings.TrimSpace(value.APIKeyRef),
 	}

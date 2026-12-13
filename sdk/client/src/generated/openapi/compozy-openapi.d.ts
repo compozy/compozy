@@ -20699,7 +20699,8 @@ export interface components {
     };
     SettingsProviderVertexPayload: {
       api_key_ref?: string;
-      auth?: string;
+      /** @enum {string} */
+      auth?: "adc" | "api_key";
       credentials_file_ref?: string;
       enabled?: boolean | null;
       location?: string;

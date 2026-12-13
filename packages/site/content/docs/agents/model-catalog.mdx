@@ -126,24 +126,14 @@ instead of the direct vendor catalog:
 As with all `models.dev` sources, those rows enrich display names, context windows, and pricing
 metadata without asserting account-level availability.
 
-Live discovery respects the route's Vertex backend and authentication mode:
+Live discovery opens a short-lived session with the configured ACP CLI. Claude preserves the exact
+model IDs advertised by the bridge, including `@YYYYMMDD` and `@default` suffixes. Gemini reads
+the models advertised by `gemini --acp` for both ADC and Express Mode. The provider CLI owns this
+list. Whether the project can invoke a listed model depends on the account's permissions.
 
-- **Claude on Vertex:** runs short-lived ACP session inspection with the route's Vertex environment
-  and Application Default Credentials (skipping `claude auth status` and `claude.ai` OAuth). Exact
-  Vertex Anthropic model IDs — including `@YYYYMMDD` pinned snapshots and `@default` identifiers
-  (for example `claude-sonnet-4-5@20250929` or `claude-opus-4-6@default`) — are preserved verbatim
-  as canonical model IDs without stripping or rewriting the `@` suffix. A Vertex overlay keeps its
-  own live catalog and never borrows rows from a non-Vertex `claude` route.
-- **Gemini on Vertex (Express Mode vs ADC):**
-  - With `vertex.auth = "api_key"` (Vertex AI Express Mode), live discovery authenticates with the
-    bound `vertex.api_key_ref` (`GOOGLE_API_KEY`) against Vertex AI instead of a direct
-    `GEMINI_API_KEY`.
-  - With `vertex.auth = "adc"`, live discovery uses the route's Vertex project, location, and
-    Application Default Credentials (`vertex.credentials_file_ref` or local gcloud ADC) and clears
-    ambient `GOOGLE_API_KEY` and `GEMINI_API_KEY` so direct keys never override ADC.
-  - When required ADC or bound Vertex credentials are missing, `provider_live:<id>` records
-    `auth_required` with redacted diagnostics and retains previously cached or curated rows as stale
-    fallback.
+Refresh with `compozy provider models refresh <provider>`. Check
+`compozy provider models status <provider> -o json` for failures. A failed refresh can retain stale rows from the same route.
+Switching project, region or credential reference invalidates the old route's live results.
 
 ## Automatic model updates
 

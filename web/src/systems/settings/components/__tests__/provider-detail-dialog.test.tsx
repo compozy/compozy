@@ -1,16 +1,14 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { ProviderDetailDialog } from "../provider-detail-dialog";
+import { ProviderDialogHarness, renderDialog } from "./provider-detail-dialog-harness";
 import {
   emptyProviderDraft,
   providerDraftFromEntry,
   withProviderAuthMode,
 } from "@/systems/settings/lib/provider-draft";
-import type { ProviderDraft, SettingsProviderEntry } from "@/systems/settings";
+import type { SettingsProviderEntry } from "@/systems/settings";
 
 const nativeProvider: SettingsProviderEntry = {
   name: "codex",
@@ -122,62 +120,6 @@ const nativeACPProvider: SettingsProviderEntry = {
     effective_source: { kind: "builtin-provider", scope: "user" },
   },
 };
-
-interface HarnessProps {
-  mode: "inspect" | "edit" | "create";
-  entry?: SettingsProviderEntry | null;
-  liveEntry?: SettingsProviderEntry | null;
-  initialDraft?: ProviderDraft;
-  onSave?: () => void;
-}
-
-/**
- * Mirrors the page hook's inspector state machine so tab and footer entry
- * points are exercised through the transition they actually drive.
- */
-function Harness({
-  mode: initialMode,
-  entry = null,
-  liveEntry,
-  initialDraft,
-  onSave = vi.fn(),
-}: HarnessProps) {
-  const [mode, setMode] = useState(initialMode);
-  const [draft, setDraft] = useState<ProviderDraft>(initialDraft ?? emptyProviderDraft());
-  return (
-    <ProviderDetailDialog
-      canSave
-      draft={mode === "inspect" ? null : draft}
-      entry={entry}
-      error={null}
-      isDeleting={false}
-      isSaving={false}
-      liveEntry={liveEntry}
-      mode={mode}
-      onCancelEdit={() => setMode(current => (current === "edit" ? "inspect" : current))}
-      onDraftChange={updater => setDraft(current => updater(current))}
-      onOpenChange={vi.fn()}
-      onRefreshCatalog={vi.fn()}
-      onRequestDelete={vi.fn()}
-      onSave={onSave}
-      onSwitchToEdit={() => {
-        if (mode !== "inspect" || !entry) return;
-        setDraft(providerDraftFromEntry(entry));
-        setMode("edit");
-      }}
-      open
-      warnings={undefined}
-    />
-  );
-}
-
-function renderDialog(props: HarnessProps) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-  );
-  return render(<Harness {...props} />, { wrapper });
-}
 
 function dialog() {
   return screen.getByTestId("provider-detail-dialog");
@@ -553,7 +495,7 @@ describe("ProviderDetailDialog", () => {
 
     // The page keeps this dialog mounted between openings.
     rerender(
-      <Harness
+      <ProviderDialogHarness
         entry={boundSecretProvider}
         initialDraft={providerDraftFromEntry(boundSecretProvider)}
         mode="edit"
