@@ -334,6 +334,31 @@ describe("UT-062: move dialog view model", () => {
     });
   });
 
+  it("Should map unmatched additional-directory warnings onto the target row", () => {
+    const response: SessionMovePreflightResponse = {
+      eligible: true,
+      refusal: null,
+      writers: [],
+      monitors: [],
+      targets: [
+        {
+          computer_id: "cmp_devbox",
+          computer_name: "devbox",
+          status: "connected",
+          eligible: true,
+          warnings: [{ code: "move_additional_dir_unavailable", path: "repo" }],
+        },
+      ],
+    };
+    const [row] = sessionMoveTargetRows(response, () => ({
+      platform: "linux_x86_64",
+      iconKind: "server",
+    }));
+    expect(row?.permissionWarnings).toEqual([
+      { code: "move_additional_dir_unavailable", path: "repo" },
+    ]);
+  });
+
   it("Should add the derived branch and runtime fallback notes for the chosen computer", () => {
     const derived = sessionMoveDialogModel({
       targets: [MOVE_TARGET_DEVBOX_DERIVED],

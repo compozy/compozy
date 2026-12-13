@@ -120,6 +120,9 @@ func (d *Daemon) sessionMoveTargetResolver(
 				return worktree.Workspace{}, "", &session.MoveError{Code: "move_profile_unavailable", Cause: err}
 			}
 			ws, err := workspaces.ResolveWorktreeWorkspace(ctx, candidate.ID, profileID)
+			if err == nil {
+				ws.AdditionalDirs = append([]string(nil), candidate.AdditionalDirs...)
+			}
 			return ws, profileID, err
 		}
 		return worktree.Workspace{}, "", &session.MoveError{Code: "move_project_not_found"}

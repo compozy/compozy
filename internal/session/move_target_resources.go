@@ -80,8 +80,16 @@ func (s *MoveService) materializeMoveTarget(
 	if err := fileutil.AtomicWriteFile(filepath.Join(dir, movedTranscriptFile), data, 0o600); err != nil {
 		return MovePreparedReceipt{}, err
 	}
-	if err := s.registerPreparedSession(ctx, row, manifest, copied, item); err != nil {
+	permissionWarnings, err := s.registerPreparedSession(ctx, row, manifest, copied, item, ws.AdditionalDirs)
+	if err != nil {
 		return MovePreparedReceipt{}, err
+	}
+	if len(permissionWarnings) > 0 {
+		// The prepare-time resolution is authoritative for the stored policy and
+		// launch roots. Record the drift in logs; the signed receipt shape is kept
+		// unchanged so an older coordinator relaying it cannot break its digest.
+		s.manager.logger.Warn("session move prepared with unavailable additional directories",
+			"move_id", row.MoveID, "warnings", permissionWarnings)
 	}
 	if err := os.RemoveAll(stage); err != nil {
 		return MovePreparedReceipt{}, err
@@ -143,9 +151,12 @@ func (s *MoveService) registerPreparedSession(
 	manifest *MoveManifest,
 	copied movedTranscript,
 	checkout worktree.Worktree,
-) error {
+	additionalDirs []string,
+) ([]MovePermissionWarning, error) {
 	runtime := manifest.Session.Runtime
-	policy := targetMovePermissionPolicy(manifest.Session.PermissionPolicy, manifest.Target.WorkspacePath)
+	policy, permissionWarnings := resolveTargetMovePermissionPolicy(
+		manifest.Session.PermissionPolicy, manifest.Target.WorkspacePath, additionalDirs,
+	)
 	meta := store.SessionMeta{
 		ID:              row.SessionID,
 		ProfileID:       row.ProfileID,
@@ -177,11 +188,11 @@ func (s *MoveService) registerPreparedSession(
 	}
 	resolved, err := resolveStoredSessionWorkspace(ctx, &meta, s.manager.workspace, s.manager.profileNames)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	meta.ImportedContext, err = s.manager.importMoveReplay(copied, manifest, s.manager.deriveBudget(&resolved))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	meta.Derivation = &store.SessionDerivation{
 		Kind: store.LineageKindMove, SourceSessionID: manifest.Source.SessionID,
@@ -196,22 +207,25 @@ func (s *MoveService) registerPreparedSession(
 		store.SessionMetaFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)),
 		&meta,
 	); err != nil {
-		return err
+		return nil, err
 	}
 	recorder, err := s.manager.openStore(ctx, store.SessionDBOwner{
 		SessionID: row.SessionID, WorkspaceID: row.WorkspaceID,
 	}, store.SessionDBFile(filepath.Join(s.manager.homePaths.SessionsDir, row.SessionID)))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := recorder.Close(ctx); err != nil {
-		return err
+		return nil, err
 	}
 	info := sessionCatalogInfoFromRuntime(sessionInfoFromMeta(&meta))
 	if err := s.manager.sessionCatalog.RegisterSession(ctx, &info); err != nil {
-		return err
+		return nil, err
 	}
-	return s.manager.placeMovedSession(ctx, &meta, manifest.Session.Folder)
+	if err := s.manager.placeMovedSession(ctx, &meta, manifest.Session.Folder); err != nil {
+		return nil, err
+	}
+	return permissionWarnings, nil
 }
 
 func (s *MoveService) writeMoveTargetResources(

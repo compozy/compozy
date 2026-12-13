@@ -7489,6 +7489,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWarning"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -7910,6 +7916,20 @@
         },
         "required": [
           "computer"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveWarning": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },
@@ -23607,6 +23627,9 @@
           "target": {
             "$ref": "#/components/schemas/MoveTarget"
           },
+          "target_add_dir_tokens_supported": {
+            "type": "boolean"
+          },
           "target_branch": {
             "type": "string"
           }
@@ -23872,6 +23895,21 @@
         ],
         "type": "object"
       },
+      "MovePermissionWarning": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "path"
+        ],
+        "type": "object"
+      },
       "MovePreparedReceipt": {
         "properties": {
           "attempt": {
@@ -24070,6 +24108,12 @@
         "properties": {
           "missing_project": {
             "type": "boolean"
+          },
+          "permission_warnings": {
+            "items": {
+              "$ref": "#/components/schemas/MovePermissionWarning"
+            },
+            "type": "array"
           },
           "release_preview": {
             "oneOf": [
