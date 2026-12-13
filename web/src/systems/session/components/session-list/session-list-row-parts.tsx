@@ -189,6 +189,23 @@ export function SessionRowMetaLine({
   const showAttention = meta.shown.length > 0 && !activity && !computer && Boolean(location);
   return (
     <span className={cn(SESSION_ROW_DETAILS_FRAME, DETAIL_LINE)}>
+      <SessionRowControls hasActivity={Boolean(activity)} trailing={trailing}>
+        <SessionRowLocationDetails
+          sessionId={session.id}
+          location={location}
+          computer={computer}
+          activity={activity}
+          attention={
+            showAttention ? (
+              <SessionListRowWho
+                model=""
+                session={session}
+                meta={{ shown: meta.shown, notes: [] }}
+              />
+            ) : null
+          }
+        />
+      </SessionRowControls>
       <span className="flex min-w-0 items-center gap-2">
         <span className={SESSION_ROW_WHO_FRAME}>
           {owner ? (
@@ -211,23 +228,6 @@ export function SessionRowMetaLine({
           <SessionUnrestrictedBadge data-testid={`session-row-unrestricted-${session.id}`} />
         ) : null}
       </span>
-      <SessionRowControls hasActivity={Boolean(activity)} trailing={trailing}>
-        <SessionRowLocationDetails
-          sessionId={session.id}
-          location={location}
-          computer={computer}
-          activity={activity}
-          attention={
-            showAttention ? (
-              <SessionListRowWho
-                model=""
-                session={session}
-                meta={{ shown: meta.shown, notes: [] }}
-              />
-            ) : null
-          }
-        />
-      </SessionRowControls>
     </span>
   );
 }
@@ -260,7 +260,7 @@ export function SessionRowEndSlot({
   );
 }
 
-/** Only the two buttons and their shared chevron form an accessible group. */
+/** Keep the controls together in the DOM. Place the subagent count after the runtime in the grid. */
 function SessionRowControls({
   children,
   hasActivity,
@@ -278,7 +278,7 @@ function SessionRowControls({
       aria-label={both ? "Child sessions and subagents" : undefined}
     >
       {children}
-      {trailing ? <span className={DETAIL_CONTROL}>{trailing}</span> : null}
+      {trailing ? <span className={cn(DETAIL_CONTROL, "order-last")}>{trailing}</span> : null}
     </span>
   );
 }

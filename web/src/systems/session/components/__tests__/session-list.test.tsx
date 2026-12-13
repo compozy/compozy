@@ -3588,9 +3588,8 @@ describe("SessionList Pinned location and shelf", () => {
       folder_id: undefined,
       computerId: "cmp_devbox",
     };
-    const { update } = renderList({
-      sessions: [],
-      view: allProjects({
+    const remoteView = (offline: boolean) =>
+      allProjects({
         pinned: pinnedRead([remote], {
           computerBySessionId: new Map([
             [
@@ -3600,13 +3599,13 @@ describe("SessionList Pinned location and shelf", () => {
                 name: "devbox",
                 platform: "linux_x86_64",
                 iconKind: "server",
-                offline: false,
+                offline,
               },
             ],
           ]),
         }),
-      }),
-    });
+      });
+    const { update } = renderList({ sessions: [], view: remoteView(false) });
     // Outside any project folder and session folder: the project alone, no separator.
     const line = await screen.findByTestId("session-row-location-remote");
     expect(segments(line)).toEqual([["project", "ws_elsewhere"]]);
@@ -3614,6 +3613,11 @@ describe("SessionList Pinned location and shelf", () => {
     const target = screen.getByTestId("session-sidebar-session-remote");
     expect(target).toHaveAccessibleName(/on devbox/);
     expect(target.getAttribute("title")).toContain("devbox");
+
+    update([], remoteView(true));
+    const offlineTarget = screen.getByTestId("session-sidebar-session-remote");
+    expect(offlineTarget).toHaveAccessibleName(/on devbox \(Offline\)/);
+    expect(offlineTarget.getAttribute("title")).toContain("devbox (Offline)");
 
     // A project's own list implies the project: the session folder alone, or no line.
     update([], { ...view, pinned: pinnedRead([pinned]) });
