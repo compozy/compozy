@@ -162,8 +162,12 @@ func (m *Manager) guardAncestorMove(ctx context.Context, id string, releaseChild
 	releaseRoot, err := m.acquireMoveAdmission(ctx, moveAdmissionPrefix+root, false, true)
 	if err != nil {
 		releaseChild()
+		// An exclusive probe can still refuse the move. Preserve the transient
+		// admission error so queued input retries when no move was recorded.
 		if errors.Is(err, ErrPromptInProgress) {
-			return nil, ErrSessionMoveInProgress
+			if moveErr := m.checkAncestorMove(ctx, root); moveErr != nil {
+				return nil, moveErr
+			}
 		}
 		return nil, err
 	}
@@ -171,18 +175,23 @@ func (m *Manager) guardAncestorMove(ctx context.Context, id string, releaseChild
 		releaseRoot()
 		releaseChild()
 	}
-	move, err := m.sessionMove(ctx, root)
-	if err == nil && move.Role == store.MoveRoleSource {
-		switch move.Phase {
-		case store.MovePending, store.MoveFreezing, store.MoveExporting, store.MoveCommitted:
-			err = ErrSessionMoveInProgress
-		}
-	}
-	if err != nil {
+	if err := m.checkAncestorMove(ctx, root); err != nil {
 		release()
 		return nil, err
 	}
 	return release, nil
+}
+
+func (m *Manager) checkAncestorMove(ctx context.Context, root string) error {
+	move, err := m.sessionMove(ctx, root)
+	if err != nil || move.Role != store.MoveRoleSource {
+		return err
+	}
+	switch move.Phase {
+	case store.MovePending, store.MoveFreezing, store.MoveExporting, store.MoveCommitted:
+		return ErrSessionMoveInProgress
+	}
+	return nil
 }
 
 func moveInProgress(move *store.SessionMove) error {

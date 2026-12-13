@@ -19,6 +19,7 @@ import (
 )
 
 type moveRuntimeStore interface {
+	store.SessionTreeStore
 	session.MoveJournal
 	goal.SessionProjectionReader
 	ListExecutionsBySession(context.Context, string) ([]execution.Execution, error)
@@ -91,7 +92,7 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 		manager.SetMoveDecisionCrypto(nil, remoteproto.VerifyMoveDecision)
 	}
 	d.bindSessionMoveProject(state, &env)
-	bindSessionMoveRuntime(state, &env)
+	bindSessionMoveRuntime(state, &env, journal)
 	state.sessionMoves = session.NewMoveService(manager, journal, state.worktrees, state.cfg.Session.Move, env)
 }
 

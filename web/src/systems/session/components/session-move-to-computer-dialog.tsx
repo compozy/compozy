@@ -128,6 +128,7 @@ function MoveDialogContent({
       refusalDetails={
         dialog.sessionRefusal?.code === "move_live_descendants" ? (
           <SessionMoveChildren
+            key={dialog.preflightUpdatedAt}
             source={source}
             computerId={sourceComputer}
             refresh={dialog.refreshPreflight}

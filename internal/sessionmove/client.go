@@ -122,14 +122,7 @@ func (c client) request(
 			Scope:           reply.Scope,
 		},
 	}
-	// Older peers sent the refusal code as a lower-case phrase instead of recovery guidance.
-	switch failure.Code {
-	case "move_policy_unsupported", "move_live_descendants", "move_shallow_repository":
-		if failure.Message == "" || failure.Message == failure.Code ||
-			failure.Message == strings.ReplaceAll(strings.TrimPrefix(failure.Code, "move_"), "_", " ") {
-			failure.Message = moveMessage(failure.Code, failure)
-		}
-	}
+	normalizePeerRefusal(failure)
 	if failure.Code == "remote_scope_denied" {
 		failure.Code, failure.Computer, failure.Scope = "move_scope_missing", computer, reply.Details["scope"]
 	}
@@ -137,6 +130,18 @@ func (c client) request(
 		failure.Code, failure.Message = moveTargetUnavailableCode, "The computer returned an unexpected response."
 	}
 	return nil, failure
+}
+
+// Older peers sometimes sent a lower-case rendering of the code. Preserve any
+// diagnostic or specific recovery guidance from a newer peer.
+func normalizePeerRefusal(failure *Error) {
+	if failure.Code != "move_policy_unsupported" && moveSourceMessage(failure.Code) == "" {
+		return
+	}
+	if failure.Message == "" || failure.Message == failure.Code ||
+		failure.Message == strings.ReplaceAll(strings.TrimPrefix(failure.Code, "move_"), "_", " ") {
+		failure.Message = moveMessage(failure.Code, failure)
+	}
 }
 
 type ErrorResponse struct {

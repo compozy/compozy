@@ -17,7 +17,7 @@ import {
   type SessionMoveTargetRow,
   sessionMoveProfileName,
 } from "../lib/session-move-view";
-import { SessionMoveTargetPicker } from "./session-move-target-picker";
+import { SessionMoveTargetPicker, UnavailableMoveTarget } from "./session-move-target-picker";
 
 function TargetSkeleton() {
   return (
@@ -141,11 +141,19 @@ export function SessionMoveDestinationHero(props: SessionMoveDestinationHeroProp
               targets={targets}
             />
           </div>
-          <DestinationDetails
-            loading={props.targetLoading}
-            target={target}
-            unavailableCount={unavailableCount}
-          />
+          {targets.length > 0 && unavailableCount === targets.length ? (
+            <div role="alert">
+              {targets.map(row => (
+                <UnavailableMoveTarget key={row.computerId} target={row} />
+              ))}
+            </div>
+          ) : (
+            <DestinationDetails
+              loading={props.targetLoading}
+              target={target}
+              unavailableCount={unavailableCount}
+            />
+          )}
         </div>
       )}
       {target && props.profile ? <ProfileRow profile={props.profile} target={target.name} /> : null}

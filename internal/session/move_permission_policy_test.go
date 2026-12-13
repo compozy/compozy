@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,7 +29,8 @@ func TestSourceMovePermissionPolicyEncodesAdditionalDirs(t *testing.T) {
 	additional := filepath.Clean("/Users/alice/Dev/projects/repo")
 
 	info := policyInfoWithPaths("sess-1", root, additional)
-	policy := sourceMovePermissionPolicy(info, root)
+	policy, err := sourceMovePermissionPolicy(t.Context(), info, root)
+	requireMoveOK(t, err)
 
 	got := policy.WorkspacePaths
 	wantRoot := moveWorkspaceRoot
@@ -58,7 +60,8 @@ func TestSourceMovePermissionPolicyToleratesStaleRemovedAddDirs(t *testing.T) {
 	stale := filepath.Clean("/home/bob/work/old-extra")
 
 	info := policyInfoWithPaths("sess-2", root, stale)
-	policy := sourceMovePermissionPolicy(info, root)
+	policy, err := sourceMovePermissionPolicy(t.Context(), info, root)
+	requireMoveOK(t, err)
 	if !slices.Contains(policy.WorkspacePaths, moveAdditionalDirToken(filepath.Base(stale))) {
 		t.Errorf("stale add_dir should still be encoded for target-side matching: %v", policy.WorkspacePaths)
 	}
@@ -69,7 +72,8 @@ func TestSourceMovePermissionPolicyKeepsNonAbsoluteAtoms(t *testing.T) {
 
 	root := filepath.Clean("/srv/app")
 	info := policyInfoWithPaths("sess-3", root, moveWorkspaceRoot)
-	policy := sourceMovePermissionPolicy(info, root)
+	policy, err := sourceMovePermissionPolicy(t.Context(), info, root)
+	requireMoveOK(t, err)
 	if !slices.Contains(policy.WorkspacePaths, moveWorkspaceRoot) {
 		t.Errorf("expected root marker in %v", policy.WorkspacePaths)
 	}
@@ -134,6 +138,14 @@ func TestTargetMovePermissionPolicyDropsAmbiguousAdditionalDir(t *testing.T) {
 
 func TestMoveWorkspaceRootAlias(t *testing.T) {
 	t.Parallel()
+	t.Run("Should stop resolving paths when the inspection is canceled", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, err := sourceMovePermissionPolicy(ctx, policyInfoWithPaths("sess-cancel", t.TempDir()), t.TempDir())
+		requireMoveError(t, err, context.Canceled)
+	})
+
 	t.Run("Should keep a symlinked root portable without granting an unrelated directory", func(t *testing.T) {
 		t.Parallel()
 		if runtime.GOOS == "windows" {
@@ -143,7 +155,8 @@ func TestMoveWorkspaceRootAlias(t *testing.T) {
 		alias := filepath.Join(t.TempDir(), "project")
 		requireMoveOK(t, os.Symlink(root, alias))
 		info := policyInfoWithPaths("sess-alias", alias, root)
-		policy := sourceMovePermissionPolicy(info, root)
+		policy, err := sourceMovePermissionPolicy(t.Context(), info, root)
+		requireMoveOK(t, err)
 		if !slices.Equal(policy.WorkspacePaths, []string{moveWorkspaceRoot}) {
 			t.Fatalf("root aliases encoded as %v", policy.WorkspacePaths)
 		}

@@ -289,6 +289,13 @@ describe("Recovering from move refusals", () => {
       "fetch",
       vi.fn(async (request: Request) => {
         const url = new URL(request.url);
+        if (url.pathname.endsWith("/descendants"))
+          return Response.json({
+            sessions:
+              actions.length === 2
+                ? []
+                : [{ ...source, id: agent.child_session_id, type: "spawned" }],
+          });
         if (url.pathname.endsWith("/sides"))
           return Response.json({ sides: actions.length ? [] : [side] });
         if (url.pathname.endsWith("/subagents"))
@@ -349,6 +356,7 @@ describe("Recovering from move refusals", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Stop subagent" })).toBeEnabled()
     );
+    expect(screen.queryByRole("button", { name: "Stop session" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Stop subagent" }));
     expect(actions).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Confirm stop" }));
@@ -358,6 +366,92 @@ describe("Recovering from move refusals", () => {
     );
     expect(actions[1]?.searchParams.get("profile")).toBe(source.profile_name);
     expect(previewSessionMove).toHaveBeenCalledTimes(3);
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
+  it("Should stop a spawned child and retry an unverified grandchild without moving automatically", async () => {
+    const user = userEvent.setup();
+    const stops: URL[] = [];
+    let treeReads = 0;
+    const child = { ...source, id: "sess-spawn", name: "Build", type: "spawned" };
+    const grandchild = {
+      ...child,
+      id: "sess-nested",
+      name: "Worker",
+      lineage: { kind: "spawn", parent_session_id: child.id },
+      state: "stopping",
+      attention: "stop_verification_failed",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/descendants")) {
+          if (++treeReads === 1) return Response.json({ error: "offline" }, { status: 503 });
+          return Response.json({
+            sessions: [
+              { ...child, state: stops.length ? "stopped" : "active" },
+              ...(stops.length === 2 ? [] : [grandchild]),
+              {
+                ...child,
+                id: "sess-archived",
+                name: "Archived",
+                archived_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+          });
+        }
+        if (url.pathname.endsWith("/sides")) return Response.json({ sides: [] });
+        if (url.pathname.endsWith("/subagents")) return Response.json({ subagents: [] });
+        if (request.method === "POST" && url.pathname.endsWith("/stop")) {
+          expect(await request.json()).toEqual({ wait: true });
+          stops.push(url);
+          return Response.json({ verified: true, state: "stopped" });
+        }
+        throw new Error("offline in this suite");
+      })
+    );
+    answerPreflight(() =>
+      stops.length === 2
+        ? preflight([devbox(PERSONAL)])
+        : {
+            ...preflight([]),
+            eligible: false,
+            refusal: {
+              code: "move_live_descendants",
+              message: "Stop child sessions.",
+            },
+          }
+    );
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      { wrapper: providers(newQueryClient()) }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    expect(await screen.findByText("Couldn’t load all child sessions. Try again.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Stop session" })).toBeEnabled());
+    expect(screen.queryByText("Archived")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Stop session" }));
+    expect(stops).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Confirm stop" }));
+    await waitFor(() => expect(screen.queryByText(child.name)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry stop" })).toBeEnabled());
+    expect(screen.getByText("Couldn’t verify that this session stopped.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry stop" }));
+    expect(stops).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Confirm stop" }));
+    expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
+    expect(stops.map(url => url.pathname)).toEqual(
+      [child, grandchild].map(
+        row => `/api/workspaces/${source.workspace_id}/sessions/${row.id}/stop`
+      )
+    );
+    expect(stops.map(url => url.searchParams.get("profile"))).toEqual([
+      source.profile_name,
+      source.profile_name,
+    ]);
     expect(startSessionMove).not.toHaveBeenCalled();
   });
 });

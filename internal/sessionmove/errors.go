@@ -123,6 +123,18 @@ func Failure(err error) *Error {
 
 func moveSourceMessage(code string) string {
 	switch code {
+	case "move_not_eligible":
+		return "Open the original top-level user session to move it to another computer."
+	case "move_profile_unavailable":
+		return "Choose an available profile on the destination and try again."
+	case "move_lfs_unpushed":
+		return "Push the Git LFS objects to the remote and try again."
+	case "move_capture_unstable":
+		return "Files changed during the move. Pause edits and running processes, then try again."
+	case "move_branch_race":
+		return "The branch changed during the move. Review the latest checkout and try again."
+	case "move_bundle_prerequisite_missing":
+		return "Fetch the missing commits on the destination and try again."
 	case "move_live_descendants":
 		return "Close open side chats and stop this session’s subagents or child sessions, then try again."
 	case "move_shallow_repository":
@@ -146,6 +158,23 @@ func moveSourceMessage(code string) string {
 	return ""
 }
 
+func movePolicyMessage(err error) string {
+	switch {
+	case errors.Is(err, session.ErrMovePolicyChanged):
+		return "Session permissions changed. Review the move again before continuing."
+	case errors.Is(err, session.ErrMoveAttachmentsUnavailable):
+		return "Attachment storage is unavailable on the destination. Restore storage there or choose another computer."
+	}
+	message := "The computers couldn’t match this session’s permissions. " +
+		"Update CompozyOS on both computers and try again."
+	if pathErr, ok := errors.AsType[*session.MovePolicyPathError](err); ok &&
+		strings.TrimSpace(pathErr.Path) != "" {
+		message = "Register the matching workspace directory on the target or remove the unavailable " +
+			"extra directory, then try again. Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
+	}
+	return message
+}
+
 func moveMessage(code string, err error) string {
 	if message := moveSourceMessage(code); message != "" {
 		return message
@@ -164,14 +193,7 @@ func moveMessage(code string, err error) string {
 	case "move_conflict":
 		return "This move id was used with different data."
 	case "move_policy_unsupported":
-		message := "The computers couldn’t match this session’s permissions. " +
-			"Update CompozyOS on both computers and try again."
-		if pathErr, ok := errors.AsType[*session.MovePolicyPathError](err); ok &&
-			strings.TrimSpace(pathErr.Path) != "" {
-			message = "Register the matching workspace directory on the target or remove the unavailable " +
-				"extra directory, then try again. Blocking directory: " + diagnostics.RedactAndBound(pathErr.Path, 256)
-		}
-		return message
+		return movePolicyMessage(err)
 	case "move_unsupported_version":
 		return "Update the target computer to a version that can resolve this session's extra directories."
 	case "move_task_claim":

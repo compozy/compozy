@@ -184,6 +184,10 @@ func (c *Coordinator) inspectTarget(
 	}
 	if err == nil && !check.MissingProject {
 		err = flight.inspection.Git.CheckHistory(check.Prerequisites.KnownCommits)
+		if err != nil && check.Prerequisites.Fetch == "failed" {
+			err = refusal("move_shallow_repository",
+				"The destination couldn’t fetch the missing commits. Check its access to origin and try again.")
+		}
 	}
 	if err != nil {
 		failure := Failure(err)

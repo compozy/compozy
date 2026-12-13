@@ -8,7 +8,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -42,13 +41,15 @@ const (
 const maxMoveAttempts = 3
 
 var (
-	ErrMoveConflict             = store.ErrSessionMoveConflict
-	ErrMoveNotFound             = errors.New("move_not_found")
-	ErrMoveCommitted            = errors.New("move_committed")
-	ErrMoveAborted              = errors.New("move_aborted")
-	ErrMoveSourceKeyUnavailable = errors.New("move_source_key_unavailable")
-	ErrMoveSourceKeyInvalid     = errors.New("move_source_key_invalid")
-	ErrMovePrepareInterrupted   = errors.New("move_prepare_interrupted")
+	ErrMovePolicyChanged          = errors.New("session permissions changed after review")
+	ErrMoveAttachmentsUnavailable = errors.New("destination attachment storage is unavailable")
+	ErrMoveConflict               = store.ErrSessionMoveConflict
+	ErrMoveNotFound               = errors.New("move_not_found")
+	ErrMoveCommitted              = errors.New("move_committed")
+	ErrMoveAborted                = errors.New("move_aborted")
+	ErrMoveSourceKeyUnavailable   = errors.New("move_source_key_unavailable")
+	ErrMoveSourceKeyInvalid       = errors.New("move_source_key_invalid")
+	ErrMovePrepareInterrupted     = errors.New("move_prepare_interrupted")
 )
 
 type MoveError struct {
@@ -101,6 +102,7 @@ type MoveWorktrees interface {
 	MoveOrigin(context.Context, string) (string, error)
 	ValidateMoveOrigin(string) error
 	CloneOrigin(context.Context, string, string) (string, error)
+	CheckMoveHistory(context.Context, worktree.Worktree, []string) error
 	EstimateMove(context.Context, worktree.Worktree, int64) (worktree.MoveEstimate, error)
 	CountMoveIgnored(context.Context, worktree.Worktree, []string) (*worktree.IgnoredMoveInventory, error)
 	CaptureForMove(context.Context, worktree.Worktree, worktree.CaptureOptions) (worktree.MoveCapture, error)
@@ -132,12 +134,14 @@ type MoveGrant struct {
 }
 
 type MoveWriter struct {
-	PID       int       `json:"pid,omitempty"`
-	StartedAt time.Time `json:"started_at,omitzero"`
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	Command   string    `json:"command,omitempty"`
+	// Only the freshly inspected process owner may be used to terminate a writer.
+	OwnerSessionID string    `json:"-"`
+	PID            int       `json:"pid,omitempty"`
+	StartedAt      time.Time `json:"started_at,omitzero"`
+	ID             string    `json:"id"`
+	Kind           string    `json:"kind"`
+	Name           string    `json:"name"`
+	Command        string    `json:"command,omitempty"`
 }
 
 // ApprovalID binds a reviewed writer to the process incarnation that was listed.
@@ -403,38 +407,6 @@ func MovePolicyDigest(session MoveSessionSummary) (string, error) {
 }
 
 const moveWorkspaceRoot = "."
-
-func sourceMovePermissionPolicy(info *Info, workspaceRoot string) store.SessionPermissionPolicy {
-	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
-	// The workspace root is generated when a normal session starts. Its equivalent on the
-	// destination is the matched workspace root. Other absolute grants are extra registered
-	// directories (add_dirs): they cannot be represented by their source-machine path, so
-	// encode their base name as a portable token. The target either resolves the token against
-	// its own additional dirs or drops the grant with a warning; never refuse the whole move.
-	root := filepath.Clean(workspaceRoot)
-	for i, path := range policy.WorkspacePaths {
-		if !filepath.IsAbs(path) {
-			continue
-		}
-		clean := filepath.Clean(path)
-		if clean == root || sameMoveDirectory(clean, root) {
-			policy.WorkspacePaths[i] = moveWorkspaceRoot
-			continue
-		}
-		policy.WorkspacePaths[i] = moveAdditionalDirToken(filepath.Base(clean))
-	}
-	return store.NormalizeSessionPermissionPolicy(policy)
-}
-
-// A workspace registration and its stored grant may use different paths through a symlink.
-func sameMoveDirectory(path, root string) bool {
-	first, err := os.Stat(path)
-	if err != nil || !first.IsDir() {
-		return false
-	}
-	second, err := os.Stat(root)
-	return err == nil && os.SameFile(first, second)
-}
 
 // MovePermissionWarning describes a non-blocking permission grant that could not
 // be represented on the destination. The move continues without that grant.

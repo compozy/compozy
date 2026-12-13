@@ -12,9 +12,10 @@ import (
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/sessionprocess"
+	"github.com/compozy/compozy/internal/store"
 )
 
-func bindSessionMoveRuntime(state *bootState, env *session.MoveEnvironment) {
+func bindSessionMoveRuntime(state *bootState, env *session.MoveEnvironment, tree store.SessionTreeStore) {
 	env.ListWriters = func(ctx context.Context, info *session.Info) ([]session.MoveWriter, error) {
 		snapshot, err := state.sessionProcesses.Refresh(ctx)
 		if err != nil {
@@ -23,26 +24,24 @@ func bindSessionMoveRuntime(state *bootState, env *session.MoveEnvironment) {
 		if !snapshot.Supported {
 			return nil, errors.New("session move writer ownership is unavailable")
 		}
-		var writers []session.MoveWriter
-		for _, process := range snapshot.Processes {
-			if process.Owner.SessionID != info.ID || !ownsMoveWriter(info, process.Owner) {
-				continue
-			}
-			kind, id := "process", strconv.Itoa(process.PID)
-			if process.TerminalID != "" {
-				kind, id = "terminal", process.TerminalID
-			}
-			writers = append(writers, session.MoveWriter{
-				ID: id, Kind: kind, Name: process.Argv0, Command: diagnostics.RedactAndBound(process.Command, 2048),
-				PID: process.PID, StartedAt: process.StartedAt,
-			})
+		children, err := tree.ListSessionDescendants(ctx, info.WorkspaceID, info.ID)
+		if err != nil {
+			return nil, err
 		}
-		return writers, nil
+		return sessionMoveWriters(info, children, snapshot.Processes), nil
 	}
 	env.StopWriter = func(ctx context.Context, info *session.Info, writer session.MoveWriter) error {
+		if writer.OwnerSessionID == "" {
+			return errors.New("session move writer has no verified owner")
+		}
 		identity := sessionprocess.Identity{PID: writer.PID, StartedAt: writer.StartedAt}
-		results, err := state.sessionProcesses.Terminate(ctx, info.ID, []sessionprocess.Identity{identity},
-			sessionprocess.Captured, func(owner sessionprocess.Owner) bool { return ownsMoveWriter(info, owner) })
+		results, err := state.sessionProcesses.Terminate(
+			ctx,
+			writer.OwnerSessionID,
+			[]sessionprocess.Identity{identity},
+			sessionprocess.Captured,
+			func(owner sessionprocess.Owner) bool { return ownsMoveWriter(info, owner) },
+		)
 		if err != nil {
 			return err
 		}
@@ -85,4 +84,42 @@ func bindSessionMoveRuntime(state *bootState, env *session.MoveEnvironment) {
 
 func ownsMoveWriter(info *session.Info, owner sessionprocess.Owner) bool {
 	return owner.ProfileID == info.ProfileID && owner.WorkspaceID == info.WorkspaceID
+}
+
+// Stopping or archiving a child can leave a terminal running. Include it only
+// when it belongs to this hierarchy, owner scope and checkout.
+func sessionMoveWriters(
+	info *session.Info,
+	children []store.SessionInfo,
+	processes []sessionprocess.Process,
+) []session.MoveWriter {
+	owners := map[string]bool{info.ID: true}
+	for i := range children {
+		child := &children[i]
+		if child.WorktreeID == info.WorktreeID && child.ProfileID == info.ProfileID &&
+			child.WorkspaceID == info.WorkspaceID {
+			owners[child.ID] = true
+		}
+	}
+	var writers []session.MoveWriter
+	for _, process := range processes {
+		owner := process.Owner
+		if !owners[owner.SessionID] || !ownsMoveWriter(info, owner) {
+			continue
+		}
+		kind, id := "process", strconv.Itoa(process.PID)
+		if process.TerminalID != "" {
+			kind, id = "terminal", process.TerminalID
+		}
+		name := process.Argv0
+		if owner.SessionID != info.ID {
+			name = "Child session · " + name
+		}
+		writers = append(writers, session.MoveWriter{
+			OwnerSessionID: owner.SessionID, ID: id, Kind: kind, Name: name,
+			Command: diagnostics.RedactAndBound(process.Command, 2048),
+			PID:     process.PID, StartedAt: process.StartedAt,
+		})
+	}
+	return writers
 }

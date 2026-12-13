@@ -570,14 +570,16 @@ Only your own top-level user sessions can move. Subagent, spawned, side chat, al
 automation sessions cannot. A browser that reaches the computer through a hosted route can see a
 move's status, but it cannot start, confirm, or cancel a move.
 
-If a side chat or subagent blocks the move, select **Close side chat** or **Stop subagent**
-and confirm for each one. The dialog checks again after each action. You can also stop a
-child session separately and select **Try again**. Review the destination before starting
-the move. A stopped subagent can keep its worktree on the source computer.
+If child sessions block the move, the dialog lists them, including nested sessions.
+Choose **Close side chat**, **Stop subagent**, or **Stop session** and confirm each action.
+If the source couldn’t verify a stop, select **Retry stop**. The dialog checks again after
+each action. Review any remaining processes, including terminals left running by stopped
+children, before starting the move. Stopped children keep their worktree on the source.
 
-A shallow clone can move when the other computer has the branch tip or the commits where
-the source history stops. If Git cannot find that shared history, fetch the missing history
-on the source with `git fetch --unshallow origin` and select **Try again**.
+A shallow clone can move when the computers share a commit on every branch of history
+that Git truncated. If the destination couldn’t fetch the missing commits, check its access
+to the remote. If the computers still lack shared history, run `git fetch --unshallow origin`
+on the source. Select **Try again** to refresh the list without starting a move.
 
 ### What moves and what stays
 

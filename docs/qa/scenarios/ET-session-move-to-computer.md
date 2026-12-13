@@ -141,11 +141,20 @@ Walk:
     the session. Compare HEAD, the index and working files and confirm the ignored file stayed
     behind. The source remains shallow. Repeat with an offline origin and a target missing the
     base commit. Only that target is unavailable. Restore Git access and select **Try again**.
-    Verify the picker refreshes without starting a move or stopping a process.
+    Verify the picker refreshes without starting a move or stopping a process. When every
+    destination is unavailable, verify each reason is visible before opening the picker.
+    Repeat with only an intermediate commit shared. Verify the move succeeds. Then switch
+    to a branch with a different, missing shallow base during a pending turn. Confirm the
+    source and its processes stay running and the transfer reports missing Git history.
 20. In a managed worktree, leave a side chat open with a stopped provider and a delegated
     subagent idle after delivering its result. Open the dialog. Verify both names and that
     opening the dialog changes neither child. Close the side chat, confirm, then stop the
-    subagent and confirm. The picker returns without a move starting. A separate session
+    subagent and confirm. The picker returns without a move starting. Repeat with a spawned
+    child and a grandchild whose stop failed verification. Send input during the preview and
+    verify it reaches the child. Interrupt a child list request and select **Try again**.
+    Confirm **Stop session** and **Retry stop** individually. Leave a terminal running from
+    the stopped child and verify it appears in the process review. Cancel and confirm it
+    stays running. Start again and confirm only reviewed processes stop. A separate session
     bound to the same checkout still blocks the move. Once that session releases the
     checkout, start a move. While exporting, try resuming and prompting a stopped child.
     Both actions must fail before the child starts. Cancel the move and verify that the

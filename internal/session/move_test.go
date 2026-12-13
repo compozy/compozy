@@ -33,9 +33,14 @@ const moveTestID = "mv_00000000000000000000000001"
 
 type moveTestWorktrees struct {
 	estimateErr error
+	historyErr  error
 	rebundle    func(worktree.MoveCapture, []string) (worktree.MoveCapture, error)
 	MoveWorktrees
 	capture func(context.Context, worktree.CaptureOptions) (worktree.MoveCapture, error)
+}
+
+func (w moveTestWorktrees) CheckMoveHistory(context.Context, worktree.Worktree, []string) error {
+	return w.historyErr
 }
 
 func (w moveTestWorktrees) EstimateMove(context.Context, worktree.Worktree, int64) (worktree.MoveEstimate, error) {
@@ -227,6 +232,31 @@ func TestSessionMoveSource(t *testing.T) {
 			requireMoveError(t, err, ErrMoveConflict)
 		},
 	)
+
+	t.Run("Should abort before capture if a child terminal leaves another process running", func(t *testing.T) {
+		t.Parallel()
+		_, _, service, input := newMoveTestSource(t)
+		terminal := MoveWriter{Kind: "terminal", ID: "term-1", OwnerSessionID: "child", PID: 17}
+		input.Admission.ConfirmedWriters = []MoveWriter{terminal}
+		var stopped atomic.Bool
+		service.env.ListWriters = func(context.Context, *Info) ([]MoveWriter, error) {
+			if stopped.Load() {
+				return []MoveWriter{{Kind: "process", ID: "19", OwnerSessionID: "child", PID: 19}}, nil
+			}
+			return []MoveWriter{terminal}, nil
+		}
+		service.env.StopWriter = func(_ context.Context, _ *Info, writer MoveWriter) error {
+			if writer != terminal || stopped.Swap(true) {
+				return errors.New("unexpected writer stop")
+			}
+			return nil
+		}
+		_, err := service.Admit(t.Context(), input)
+		requireMoveOK(t, err)
+		row := completedMoveSource(t, service, store.MoveAborted)
+		requireMoveEqual(t, moveWritersChangedCode, row.ErrorCode)
+		requireMoveEqual(t, "resumed", row.RuntimeResume)
+	})
 
 	t.Run("Should record stopped writers and resume after an oversized bundle", func(t *testing.T) {
 		t.Parallel()
@@ -886,6 +916,35 @@ func TestSessionMoveKeyRetirement(t *testing.T) {
 
 func TestSessionMoveSharedWorktree(t *testing.T) {
 	t.Parallel()
+	t.Run("Should admit child input during a preview and retry an undecided move", func(t *testing.T) {
+		t.Parallel()
+		h, source, service, _ := newMoveTestSource(t)
+		ctx := t.Context()
+		child := registerMoveChild(t, h, service, source.ID, store.LineageKindSpawn, SessionTypeSpawned, StateStopped)
+		service.env.HasActiveGoal = func(context.Context, *Info) (bool, error) {
+			_, release, err := h.manager.guardMove(ctx, child, moveQueuedTurn)
+			if err != nil {
+				return false, err
+			}
+			release()
+			return false, nil
+		}
+		_, err := service.Inspect(ctx, source.ID, "")
+		requireMoveOK(t, err)
+
+		_, unlock, err := h.manager.lockMoveAdmission(ctx, source.ID, true)
+		requireMoveOK(t, err)
+		_, release, err := h.manager.guardMove(ctx, child, moveQueuedTurn)
+		unlock()
+		if err == nil {
+			release()
+			t.Fatal("child input overlapped exclusive source admission")
+		}
+		requireMoveError(t, err, ErrPromptInProgress)
+		_, release, err = h.manager.guardMove(ctx, child, moveQueuedTurn)
+		requireMoveOK(t, err)
+		release()
+	})
 	t.Run("Should serialize child writes with freeze and release the child after abort", func(t *testing.T) {
 		t.Parallel()
 		h, source, service, input := newMoveTestSource(t)

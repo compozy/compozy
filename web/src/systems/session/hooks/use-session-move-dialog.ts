@@ -409,6 +409,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
         profile.refetch({ cancelRefetch: false }),
       ]),
     isPreflightFetching: preflight.isFetching,
+    preflightUpdatedAt: preflight.dataUpdatedAt,
     retryPreflight:
       preflight.isError || response?.refusal
         ? () => void preflight.refetch({ cancelRefetch: false })

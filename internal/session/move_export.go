@@ -125,6 +125,9 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	if !moveWritersCovered(current, writers.Confirmed) {
 		return s.askMoveWriters(ctx, row, writers, current)
 	}
+	if err := s.worktrees.CheckMoveHistory(ctx, snapshot.Checkout, admission.KnownCommits); err != nil {
+		return err
+	}
 	snapshot.WasActive = info.State == StateActive
 	if snapshot.WasActive {
 		if err := s.stopMoveSourceProvider(ctx, row, &snapshot); err != nil {
@@ -213,6 +216,19 @@ func (s *MoveService) stopMoveWriters(
 			return err
 		}
 	}
+	// A child terminal could have started another process before it exited.
+	// Never capture over an unreviewed writer or stop it without consent.
+	if slices.ContainsFunc(current, func(w MoveWriter) bool {
+		return w.OwnerSessionID != "" && w.OwnerSessionID != info.ID
+	}) {
+		remaining, err := s.env.ListWriters(ctx, info)
+		if err != nil {
+			return &MoveError{Code: moveWriterStopFailedCode, Cause: err}
+		}
+		if len(remaining) != 0 {
+			return &ErrMoveWritersChanged{Current: remaining, Revision: row.WritersRevision}
+		}
+	}
 	return nil
 }
 
@@ -243,6 +259,9 @@ func moveFailureCode(err error) string {
 	}
 	if _, ok := errors.AsType[*worktree.ErrMoveBundleTooLarge](err); ok {
 		return "move_bundle_too_large"
+	}
+	if errors.Is(err, worktree.ErrMoveShallowRepository) {
+		return worktree.ErrMoveShallowRepository.Error()
 	}
 	if errors.Is(err, worktree.ErrMoveCaptureUnstable) {
 		return "move_capture_unstable"

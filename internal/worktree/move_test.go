@@ -453,6 +453,62 @@ func TestMoveBranchUpdate(t *testing.T) {
 
 func TestMoveShallowHistory(t *testing.T) {
 	t.Parallel()
+	t.Run("Should move through a shared intermediate commit without the shallow root", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		f.git(f.source, "commit", "--allow-empty", "-m", "boundary")
+		f.git(f.source, "commit", "--allow-empty", "-m", "shared")
+		shared := f.git(f.source, "rev-parse", "HEAD")
+		source := filepath.Join(f.root, "shallow-source")
+		target := filepath.Join(f.root, "shallow-target")
+		f.git(f.root, "clone", "--no-local", "--depth=2", f.source, source)
+		f.git(f.root, "clone", "--no-local", "--depth=1", f.source, target)
+		f.git(source, "remote", "set-url", "origin", "https://example.invalid/project.git")
+		f.git(
+			source,
+			"-c",
+			"user.name=Move",
+			"-c",
+			"user.email=move@example.test",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"private",
+		)
+		estimate, err := s.EstimateMove(t.Context(), Worktree{Path: source}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(estimate.ShallowRoots) != 1 || !slices.Contains(estimate.Candidates, shared) {
+			t.Fatalf("missing intermediate candidate or boundary: %+v", estimate)
+		}
+		if err := estimate.CheckHistory([]string{shared}); err != nil {
+			t.Fatal(err)
+		}
+		capture := f.capture(s, source, shared)
+		checkMoveEqual(t, capture.Prerequisites, []string{shared})
+		f.git(target, "bundle", "verify", capture.BundlePath)
+		f.git(target, "bundle", "unbundle", capture.BundlePath)
+		checkMoveEqual(t, f.git(target, "cat-file", "-t", estimate.Head), "commit")
+	})
+	t.Run("Should require coverage on both paths of a shallow merge", func(t *testing.T) {
+		t.Parallel()
+		roots := []string{"base"}
+		candidates := []string{"left", "right", "head", "base"}
+		edges := shallowCandidateParents(
+			"base\nleft base\nother left\nright base\nhead other right\n",
+			roots,
+			candidates,
+		)
+		estimate := MoveEstimate{Head: "head", ShallowRoots: roots, ShallowParents: edges}
+		if err := estimate.CheckHistory([]string{"left"}); !errors.Is(err, ErrMoveShallowRepository) {
+			t.Fatalf("uncovered second parent: %v", err)
+		}
+		if err := estimate.CheckHistory([]string{"left", "right"}); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("Should move a shallow branch only with a shared history boundary", func(t *testing.T) {
 		t.Parallel()
 		f := newMoveFixture(t)

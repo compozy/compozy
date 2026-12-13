@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -38,7 +37,8 @@ type MoveEstimate struct {
 	Branch, Head                      string
 	Bytes                             int64
 	Candidates                        []string
-	ShallowRoots                      []string `json:",omitempty"`
+	ShallowRoots                      []string            `json:",omitempty"`
+	ShallowParents                    map[string][]string `json:",omitempty"`
 	UnpushedCommits, Staged, Unstaged int
 }
 
@@ -57,25 +57,17 @@ func (s *Service) EstimateMove(ctx context.Context, wt Worktree, limit int64) (M
 		if err != nil {
 			return err
 		}
-		roots, err := git.moveShallowRoots(ctx, capture.Head)
+		estimate, err = git.moveHistory(ctx, capture.Head, strings.Fields(refs))
 		if err != nil {
 			return err
 		}
-		candidates := strings.Fields(refs)
-		if len(roots) != 0 {
-			candidates = append(candidates, capture.Head)
-			candidates = append(candidates, roots...)
-		}
-		slices.Sort(candidates)
 		bytes, err := git.inspectUnpushedObjects(ctx, capture.WorktreeCommit)
 		if err != nil {
 			return err
 		}
-		estimate = MoveEstimate{
-			Branch: capture.Branch, Head: capture.Head, Bytes: bytes,
-			Candidates: slices.Compact(candidates), ShallowRoots: roots,
-			UnpushedCommits: capture.UnpushedCommits, Staged: capture.Staged, Unstaged: capture.Unstaged,
-		}
+		estimate.Branch, estimate.Bytes = capture.Branch, bytes
+		estimate.UnpushedCommits = capture.UnpushedCommits
+		estimate.Staged, estimate.Unstaged = capture.Staged, capture.Unstaged
 		return checkMoveBundleSize(bytes, limit, true)
 	})
 	return estimate, err

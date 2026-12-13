@@ -57,7 +57,9 @@ type moveWriters struct {
 }
 
 func (s *MoveService) Inspect(ctx context.Context, id, requestID string) (MoveSourceInspection, error) {
-	ctx, release, err := s.manager.lockMoveAdmission(ctx, id, false)
+	// A preview only reads the source. Share admission with normal operations,
+	// including child prompts. Admit takes exclusive ownership and inspects again.
+	ctx, release, err := s.manager.admitMove(ctx, id, false, false)
 	if err != nil {
 		return MoveSourceInspection{}, err
 	}
@@ -175,7 +177,10 @@ func (m *Manager) moveSessionSummary(
 	if err != nil {
 		return MoveSessionSummary{}, err
 	}
-	policy := sourceMovePermissionPolicy(info, workspaceRoot)
+	policy, err := sourceMovePermissionPolicy(ctx, info, workspaceRoot)
+	if err != nil {
+		return MoveSessionSummary{}, err
+	}
 	return MoveSessionSummary{
 		Title:            info.Name,
 		AgentName:        info.AgentName,

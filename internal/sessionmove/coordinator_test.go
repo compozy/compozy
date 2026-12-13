@@ -453,6 +453,8 @@ func TestMovePreflightRecovery(t *testing.T) {
 	}{
 		{"move_policy_unsupported", "permissions"},
 		{"move_live_descendants", "side chats"},
+		{"move_worktree_shared", "Archive"},
+		{"move_capture_unstable", "Pause edits"},
 		{"move_shallow_repository", "git fetch"},
 	} {
 		t.Run("Should explain a legacy source refusal for "+tc.code, func(t *testing.T) {
@@ -496,6 +498,8 @@ func TestMovePreflightRecovery(t *testing.T) {
 				var target session.MoveTargetInspection
 				if computer == "cmp_B" {
 					target.Prerequisites.KnownCommits = []string{"base"}
+				} else {
+					target.Prerequisites.Fetch = "failed"
 				}
 				return target, http.StatusOK
 			default:
@@ -514,7 +518,8 @@ func TestMovePreflightRecovery(t *testing.T) {
 		request.Source.Computer, request.Target.Computer = "cmp_B", "cmp_A"
 		response, err = c.Preflight(t.Context(), request)
 		if err != nil || response.Eligible || len(response.Targets) != 1 ||
-			response.Targets[0].Refusal == nil || response.Targets[0].Refusal.Code != "move_shallow_repository" {
+			response.Targets[0].Refusal == nil || response.Targets[0].Refusal.Code != "move_shallow_repository" ||
+			!strings.Contains(response.Targets[0].Refusal.Message, "access to origin") {
 			t.Fatalf("missing boundary preflight = %+v, %v", response, err)
 		}
 	})

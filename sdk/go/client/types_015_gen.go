@@ -313,7 +313,8 @@ type MoveEstimate struct {
 	Head            string
 	Bytes           int64
 	Candidates      []string
-	ShallowRoots    []string `json:",omitempty"`
+	ShallowRoots    []string            `json:",omitempty"`
+	ShallowParents  map[string][]string `json:",omitempty"`
 	UnpushedCommits int
 	Staged          int
 	Unstaged        int

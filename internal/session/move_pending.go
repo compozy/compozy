@@ -284,7 +284,7 @@ func checkMoveAdmissionInspection(inspection *MoveSourceInspection, admission *M
 		return err
 	}
 	if policyDigest != admission.PolicyDigest {
-		return moveError(movePolicyUnsupportedCode)
+		return &MoveError{Code: movePolicyUnsupportedCode, Cause: ErrMovePolicyChanged}
 	}
 	// The coordinator is not guaranteed to be the upgraded build: an older coordinator
 	// relays the token-bearing policy without the session_move/2 assertion. The source is

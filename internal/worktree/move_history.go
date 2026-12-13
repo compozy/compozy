@@ -30,15 +30,106 @@ func (g moveGit) moveShallowRoots(ctx context.Context, head string) ([]string, e
 	return boundaries, nil
 }
 
-// A bundle cannot reconstruct missing parents. Exclude the shared tip or every truncated root.
+// Only send edges between negotiable commits. Skipping intermediate commits
+// keeps the inspection small while retaining every path through a merge.
+func (g moveGit) moveHistory(ctx context.Context, head string, candidates []string) (MoveEstimate, error) {
+	roots, err := g.moveShallowRoots(ctx, head)
+	if err != nil {
+		return MoveEstimate{}, err
+	}
+	estimate := MoveEstimate{Head: head, ShallowRoots: roots}
+	if len(roots) > 0 {
+		candidates = append(slices.Clone(candidates), head)
+		candidates = append(candidates, roots...)
+		parents, err := g.run(ctx, "rev-list", "--parents", "--topo-order", "--reverse", head, "--")
+		if err != nil {
+			return MoveEstimate{}, err
+		}
+		estimate.ShallowParents = shallowCandidateParents(parents, roots, candidates)
+	}
+	slices.Sort(candidates)
+	estimate.Candidates = slices.Compact(candidates)
+	return estimate, nil
+}
+
+func shallowCandidateParents(history string, roots, candidates []string) map[string][]string {
+	keep := make(map[string]bool, len(candidates))
+	for _, id := range candidates {
+		keep[id] = true
+	}
+	nearest := make(map[string][]string)
+	for _, id := range roots {
+		nearest[id] = []string{id}
+	}
+	edges := make(map[string][]string)
+	for line := range strings.Lines(history) {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		id := fields[0]
+		var parents []string
+		for _, parent := range fields[1:] {
+			parents = append(parents, nearest[parent]...)
+		}
+		if len(parents) == 0 {
+			continue
+		}
+		slices.Sort(parents)
+		nearest[id] = slices.Compact(parents)
+		if keep[id] {
+			edges[id] = nearest[id]
+			nearest[id] = []string{id}
+		}
+	}
+	return edges
+}
+
+// CheckHistory requires a shared commit on every path to a truncated root.
 func (estimate *MoveEstimate) CheckHistory(known []string) error {
 	if len(estimate.ShallowRoots) == 0 || slices.Contains(known, estimate.Head) {
 		return nil
 	}
-	for _, root := range estimate.ShallowRoots {
-		if !slices.Contains(known, root) {
+	pending := slices.Clone(estimate.ShallowRoots)
+	if len(estimate.ShallowParents[estimate.Head]) > 0 {
+		pending = []string{estimate.Head}
+	}
+	covered := make(map[string]bool, len(known))
+	for _, id := range known {
+		covered[id] = true
+	}
+	for len(pending) > 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if covered[id] {
+			continue
+		}
+		if len(estimate.ShallowParents[id]) == 0 {
 			return ErrMoveShallowRepository
 		}
+		covered[id] = true
+		pending = append(pending, estimate.ShallowParents[id]...)
 	}
 	return nil
+}
+
+// CheckMoveHistory rechecks HEAD after a pending turn, before stopping any writers.
+func (s *Service) CheckMoveHistory(ctx context.Context, wt Worktree, known []string) error {
+	git, err := s.moveGit(wt.Path)
+	if err != nil {
+		return err
+	}
+	head, err := git.resolveMoveRef(ctx, "HEAD")
+	if err != nil {
+		return err
+	}
+	return git.checkMoveHistory(ctx, head, known)
+}
+
+func (g moveGit) checkMoveHistory(ctx context.Context, head string, known []string) error {
+	estimate, err := g.moveHistory(ctx, head, slices.Clone(known))
+	if err != nil {
+		return err
+	}
+	return estimate.CheckHistory(known)
 }
