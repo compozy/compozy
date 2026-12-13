@@ -245,6 +245,42 @@ function linkActivationResponse() {
 }
 
 describe("Recovering from move refusals", () => {
+  it("Should stop checking queued input on close and read fresh facts on reopen", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const user = userEvent.setup({ advanceTimers: delay => vi.advanceTimersByTime(delay) });
+    vi.mocked(previewSessionMove).mockResolvedValue({
+      ...preflight([]),
+      eligible: false,
+      refusal: { code: "move_queued_input", message: "Clear or send its queued messages first." },
+    });
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      { wrapper: providers(newQueryClient()) }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeEnabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_100);
+    });
+    expect(previewSessionMove).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_100);
+    });
+    expect(previewSessionMove).toHaveBeenCalledTimes(2);
+
+    vi.mocked(previewSessionMove).mockResolvedValue(preflight([devbox(PERSONAL)]));
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
+
   it("Should retry a refused preflight without starting the move", async () => {
     const user = userEvent.setup();
     vi.mocked(previewSessionMove)
@@ -991,7 +1027,13 @@ describe("UT-068: the open dialog reviews newly reported writers", () => {
     answerPreflight(() => preflight([]));
     vi.mocked(fetchSessionMove).mockResolvedValue(pending);
     const { result } = renderHook(
-      () => useSessionMoveDialog({ source: session, sourceComputer: "local", onClose: vi.fn() }),
+      () =>
+        useSessionMoveDialog({
+          preflightEnabled: true,
+          source: session,
+          sourceComputer: "local",
+          onClose: vi.fn(),
+        }),
       { wrapper: providers(client) }
     );
     await waitFor(() => expect(result.current.progress).not.toBeNull());
@@ -1023,7 +1065,13 @@ describe("UT-068: the open dialog reviews newly reported writers", () => {
 describe("W10, W11: the chosen profile's preflight gates the start", () => {
   function renderDialog(client: QueryClient) {
     return renderHook(
-      () => useSessionMoveDialog({ source, sourceComputer: "local", onClose: vi.fn() }),
+      () =>
+        useSessionMoveDialog({
+          preflightEnabled: true,
+          source,
+          sourceComputer: "local",
+          onClose: vi.fn(),
+        }),
       { wrapper: providers(client) }
     );
   }

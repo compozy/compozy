@@ -32,6 +32,7 @@ export function SessionMoveToComputerDialog({
   onOpenComputers,
 }: SessionMoveToComputerDialogProps) {
   const dialog = useSessionMoveDialog({
+    preflightEnabled: open,
     source,
     sourceComputer,
     onClose: () => onOpenChange(false),

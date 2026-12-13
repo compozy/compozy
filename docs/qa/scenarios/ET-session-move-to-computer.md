@@ -169,5 +169,7 @@ Walk:
 22. Queue a message during a running turn. Open the move dialog and select **Try again**
     while the queue is still blocked. Let the turn end. Confirm the message runs and the
     dialog shows the destination picker without another click. No move should start.
+    Repeat with a queued message and close the dialog while blocked. Confirm the periodic
+    preview requests stop. Once the queue drains, reopen and confirm the picker is available.
 
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.
