@@ -5,12 +5,14 @@ import { Button, Tooltip, TooltipContent, TooltipTrigger } from "@compozy/ui";
 export interface AgentFleetNewSessionButtonProps {
   agentName: string;
   disabled?: boolean;
+  inCard?: boolean;
   onNewSession: (agentName: string) => void;
 }
 
 function AgentFleetNewSessionButton({
   agentName,
   disabled = false,
+  inCard = false,
   onNewSession,
 }: AgentFleetNewSessionButtonProps) {
   return (
@@ -19,6 +21,7 @@ function AgentFleetNewSessionButton({
         render={
           <Button
             aria-label={`New session with ${agentName}`}
+            className={inCard ? "relative z-1" : undefined}
             data-testid={`agent-fleet-new-session-${agentName}`}
             disabled={disabled}
             onClick={event => {
@@ -28,7 +31,7 @@ function AgentFleetNewSessionButton({
             }}
             size="icon-sm"
             type="button"
-            variant="quiet"
+            variant={inCard ? "secondary" : "quiet"}
           >
             <MessageSquare aria-hidden="true" />
           </Button>
