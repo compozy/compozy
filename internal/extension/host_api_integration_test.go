@@ -576,6 +576,69 @@ func TestHostAPIIntegrationPromptInvocationOrigin(t *testing.T) {
 		assertHostPromptState(t, env, params, session.PromptAdmissionUnknown, "", "")
 	})
 
+	t.Run("Should keep coordinated group lead prompts at hop one while refusing peer hop nine", func(t *testing.T) {
+		t.Parallel()
+		env := newPromptAdmissionHostAPIEnv(t)
+		lead, memberA, memberB := env.createSession(t), env.createSession(t), env.createSession(t)
+		annotate := func(id, kind, name string) {
+			t.Helper()
+			if err := env.registry.CompareAndSetSessionAnnotation(t.Context(), storepkg.SessionAnnotationUpdate{
+				SessionID: id, WorkspaceID: env.workspaceID, ProfileID: storepkg.DefaultProfileID,
+				Namespace: promptTestExtension,
+				Annotation: &storepkg.SessionAnnotation{
+					Namespace: promptTestExtension, Key: "sw_host", Kind: kind, Name: name,
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		annotate(lead.ID, "lead", "lead")
+		annotate(memberA.ID, "member", "api")
+		annotate(memberB.ID, "member", "ui")
+		started := holdHostAPIPrompts(env)
+		if _, err := env.sessions.SendPrompt(t.Context(), lead.ID, session.SendPromptOpts{
+			Message: "member report", MessageID: "member-hop8", IdempotencyKey: "member-hop8",
+			Origin: &acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindSession, SessionID: memberA.ID, WorkspaceID: env.workspaceID,
+				Hop: acp.MaxSessionMessageHops,
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		heldLead := testutil.Receive(t, "lead hop-8 turn", 5*time.Second, started)
+		defer completeHeldHostPrompt(heldLead)
+		leadInv, finishLead := beginPromptHostInvocation(t, env, lead.ID)
+		defer finishLead()
+		leadParams := promptHostAPIParams(memberB.ID, env.workspaceID, "lead-to-ui")
+		leadParams.InvocationID = leadInv
+		leadParams.Wait = extensioncontract.PromptWaitAdmission
+		submitHostPrompt(t, env, leadParams)
+		heldB := testutil.Receive(t, "memberB wake", 5*time.Second, started)
+		defer completeHeldHostPrompt(heldB)
+		if heldB.request.Meta.Origin == nil || heldB.request.Meta.Origin.SessionID != lead.ID ||
+			heldB.request.Meta.Origin.Hop != 1 {
+			t.Fatalf("coordinated lead -> member origin = %+v, want hop 1 from lead", heldB.request.Meta.Origin)
+		}
+		// Peer memberA at hop 8 cannot forward to memberB through the same extension.
+		if _, err := env.sessions.SendPrompt(t.Context(), memberA.ID, session.SendPromptOpts{
+			Message: "peer hop 8", MessageID: "peer-hop8", IdempotencyKey: "peer-hop8",
+			Origin: &acp.PromptOriginMeta{
+				Kind: acp.PromptOriginKindSession, SessionID: lead.ID, WorkspaceID: env.workspaceID,
+				Hop: acp.MaxSessionMessageHops,
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		heldA := testutil.Receive(t, "memberA hop-8 turn", 5*time.Second, started)
+		defer completeHeldHostPrompt(heldA)
+		memberInv, finishMember := beginPromptHostInvocation(t, env, memberA.ID)
+		defer finishMember()
+		peerParams := promptHostAPIParams(memberB.ID, env.workspaceID, "peer-hop9")
+		peerParams.InvocationID = memberInv
+		_, err := env.call(t, promptTestExtension, "sessions/prompt", peerParams)
+		assertPromptHostError(t, err, HostAPIInvalidParamsCode, "message_hop_limit")
+	})
+
 	t.Run("Should stamp operator origin for an active invocation without a session", func(t *testing.T) {
 		t.Parallel()
 		env := newPromptAdmissionHostAPIEnv(t)

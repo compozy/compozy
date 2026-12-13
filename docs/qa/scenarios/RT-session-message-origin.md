@@ -54,7 +54,9 @@ the trailing QA pair. Do not infer a real-provider pass from fixture evidence.
 6. Replace an agent-authored queue entry: 409 `input_agent_authored` and unchanged text. Promote it
    to steer successfully (step 13). Cancel the same entry successfully. Reply-watch effects are owned by the reply scenario.
 7. Send to A from A: `invalid_request`, no admission. Build a chain to hop 8, including steers during
-   a turn: the next send returns `message_hop_limit`. An operator turn starts at hop 0 again.
+   a turn: the next send returns `message_hop_limit`. Operator input — either a new prompt or an
+   operator steer injected into the active turn — resets the hop budget to 0 for messages sent
+   afterwards.
 8. Upgrade a database containing v4 receipts and queue rows. Values survive and `origin_json` starts
    NULL. Replaying the original request returns the original result without fabricated attribution.
 
