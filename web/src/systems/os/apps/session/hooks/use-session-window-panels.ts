@@ -13,6 +13,9 @@ import { useShortcutActionLabel } from "./use-shortcut-action-label";
 
 const emptyDesktop = createAtom<OsDesktopRuntimeStore | null>(null);
 
+/** A remote computer's daemon proves the bridged device, so its panels need no client attachment. */
+const REMOTE_PANEL_ATTACHMENT = { current: null };
+
 function readPanelAttachment(state: OsDesktopRuntimeStore | null | undefined) {
   const workspace = state?.client?.workspaceId;
   const token = state?.clientAttachmentToken;
@@ -21,9 +24,10 @@ function readPanelAttachment(state: OsDesktopRuntimeStore | null | undefined) {
 
 /**
  * One session window's extension panels (ADR-011): the head toggles, the `session.panel.toggle`
- * targets and the open panel's content. Panels need a local session in a project; a remote
- * computer's session shows none. The panel routes and the asset URLs name the session's owner
- * profile: the asset route has no session, so without it the daemon reads the default profile.
+ * targets and the open panel's content. Panels need a session in a project. A remote computer's
+ * panels go through the controller bridge, and the remote daemon binds them to this device instead
+ * of a client attachment. The panel routes and the asset URLs name the session's owner profile:
+ * the asset route has no session, so without it the daemon reads the default profile.
  */
 export function useSessionWindowPanels({
   session,
@@ -36,8 +40,13 @@ export function useSessionWindowPanels({
 }) {
   const shell = use(OsShellContext);
   const desktopProfile = use(DeskProfileContext);
+  const remote = isRemoteComputerId(computerId);
+  // A remote session's profile lives on its own computer; the local desktop profile does not gate it.
   const differentProfile =
-    desktopProfile !== null && !!session.profile_name && desktopProfile !== session.profile_name;
+    !remote &&
+    desktopProfile !== null &&
+    !!session.profile_name &&
+    desktopProfile !== session.profile_name;
   const attachment = useAtom(
     shell?.projection ?? emptyDesktop,
     readPanelAttachment,
@@ -58,17 +67,20 @@ export function useSessionWindowPanels({
     workspaceId,
     sessionId: session.id,
     profile: session.profile_name || undefined,
-    enabled: workspaceId !== "" && !isRemoteComputerId(computerId),
-    attachment: {
-      current: differentProfile ? null : attachment,
-      unavailableMessage: differentProfile
-        ? session.profile_name
-          ? `Switch to the ${session.profile_name} profile to open this panel.`
-          : "Switch to the session's profile to open this panel."
-        : undefined,
-      readCurrent: getCurrentAttachment,
-      recover: recoverAttachment,
-    },
+    computerId: remote ? computerId : undefined,
+    enabled: workspaceId !== "",
+    attachment: remote
+      ? REMOTE_PANEL_ATTACHMENT
+      : {
+          current: differentProfile ? null : attachment,
+          unavailableMessage: differentProfile
+            ? session.profile_name
+              ? `Switch to the ${session.profile_name} profile to open this panel.`
+              : "Switch to the session's profile to open this panel."
+            : undefined,
+          readCurrent: getCurrentAttachment,
+          recover: recoverAttachment,
+        },
     shortcut: shortcut ?? undefined,
   });
 }

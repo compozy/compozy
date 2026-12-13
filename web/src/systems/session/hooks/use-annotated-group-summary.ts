@@ -1,7 +1,6 @@
 import { createContext, use } from "react";
 import { useQueries } from "@tanstack/react-query";
 
-import { isRemoteComputerId } from "@/lib/computer-scope";
 // Deep imports: the session-panels barrel reaches the panel blocks, which read sessions through
 // this system, so a barrel edge here would close a cycle.
 import { panelIcon } from "@/systems/session-panels/lib/panel-icon";
@@ -15,7 +14,10 @@ export const AnnotatedGroupSummaryContext = createContext<
   ReadonlyMap<string, AnnotatedGroupSummary>
 >(new Map());
 
-/** Only mounted local group heads need panel polling. Adding one never replaces the row tree. */
+/**
+ * Only mounted group heads need panel polling, on the computer that runs each head. Adding one
+ * never replaces the row tree.
+ */
 export function useAnnotatedGroupSummaries(sessions: readonly SessionPayload[]) {
   const heads: SessionPayload[] = [];
   const queries: ReturnType<typeof sessionPanelsOptions>[] = [];
@@ -25,8 +27,7 @@ export function useAnnotatedGroupSummaries(sessions: readonly SessionPayload[]) 
       session.annotation.fold ||
       !session.annotated ||
       !session.workspace_id ||
-      session.archived_at ||
-      isRemoteComputerId(session.computerId)
+      session.archived_at
     )
       continue;
     heads.push(session);
@@ -35,6 +36,7 @@ export function useAnnotatedGroupSummaries(sessions: readonly SessionPayload[]) 
         workspaceId: session.workspace_id,
         sessionId: session.id,
         profile: session.profile_name,
+        computerId: session.computerId,
       })
     );
   }

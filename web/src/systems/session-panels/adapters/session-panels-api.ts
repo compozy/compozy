@@ -1,4 +1,10 @@
-import { apiClient, apiRequestFailed, requireResponseData } from "@/lib/api-client";
+import {
+  apiClientFor,
+  apiRequestFailed,
+  computerApiPath,
+  requireResponseData,
+} from "@/lib/api-client";
+import type { ComputerId } from "@/lib/computer-scope";
 // Deep import: the session barrel reaches this system through the window, so a barrel edge here
 // would close a cycle.
 import { sessionWorkspacePath } from "@/systems/session/adapters/session-workspace-path";
@@ -66,6 +72,11 @@ export interface PanelScope {
   sessionId: string;
   /** Absent: the daemon acts in the session owner's profile. */
   profile?: string;
+  /**
+   * The computer that runs the session. A remote computer's panels go through the local
+   * controller's `/c/{computer_id}` bridge, and the remote daemon binds them to this device.
+   */
+  computerId?: ComputerId;
 }
 
 function profileQuery(scope: PanelScope) {
@@ -84,7 +95,7 @@ export async function listSessionPanels(
   scope: PanelScope,
   signal?: AbortSignal
 ): Promise<PanelListResponse> {
-  const { data, error, response } = await apiClient.GET(
+  const { data, error, response } = await apiClientFor(scope.computerId).GET(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/panels",
     { params: { path: panelPath(scope), query: profileQuery(scope) }, signal }
   );
@@ -93,7 +104,10 @@ export async function listSessionPanels(
   return requireResponseData(data, response, fallback);
 }
 
-/** Opens a program view session for one panel with the session as daemon-stamped context. */
+/**
+ * Opens a program view session for one panel with the session as daemon-stamped context. A remote
+ * computer has no client attachment for this host, so an empty attachment workspace sends no header.
+ */
 export async function openSessionPanel(
   scope: PanelScope,
   panel: string,
@@ -101,13 +115,15 @@ export async function openSessionPanel(
   attachmentWorkspace: string,
   signal?: AbortSignal
 ): Promise<PanelOpenResponse> {
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(scope.computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/open",
     {
       params: {
         path: { ...panelPath(scope), panel },
         query: profileQuery(scope),
-        header: { "X-Compozy-Client-Workspace": attachmentWorkspace },
+        header: attachmentWorkspace
+          ? { "X-Compozy-Client-Workspace": attachmentWorkspace }
+          : undefined,
       },
       body,
       signal,
@@ -125,7 +141,7 @@ export async function invokeSessionPanelAction(
   body: PanelActionRequest,
   signal?: AbortSignal
 ): Promise<PanelActionResponse> {
-  const { data, error, response } = await apiClient.POST(
+  const { data, error, response } = await apiClientFor(scope.computerId).POST(
     "/api/workspaces/{workspace_id}/sessions/{session_id}/panels/{panel}/actions",
     {
       params: { path: { ...panelPath(scope), panel }, query: profileQuery(scope) },
@@ -145,14 +161,18 @@ export interface PanelViewEvent {
   seq: number;
 }
 
-/** Sends one program event or control event (`resync`, `visibility`) to the panel's view session. */
+/**
+ * Sends one program event or control event (`resync`, `visibility`) to the panel's view session. A
+ * remote computer's daemon proves the bridged device, so its attachment token stays empty.
+ */
 export async function sendPanelViewEvent(
   viewSession: string,
   attachmentToken: string,
   event: PanelViewEvent,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<void> {
-  const { error, response } = await apiClient.POST(
+  const { error, response } = await apiClientFor(computerId).POST(
     "/api/cmd-palette/view-sessions/{session}/events",
     {
       params: {
@@ -177,20 +197,34 @@ export async function sendPanelViewEvent(
 export async function closePanelViewSession(
   viewSession: string,
   attachmentToken: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  computerId?: ComputerId
 ): Promise<void> {
-  const { error, response } = await apiClient.DELETE("/api/cmd-palette/view-sessions/{session}", {
-    params: { path: { session: viewSession }, header: { [CLIENT_TOKEN_HEADER]: attachmentToken } },
-    signal,
-  });
+  const { error, response } = await apiClientFor(computerId).DELETE(
+    "/api/cmd-palette/view-sessions/{session}",
+    {
+      params: {
+        path: { session: viewSession },
+        header: { [CLIENT_TOKEN_HEADER]: attachmentToken },
+      },
+      signal,
+    }
+  );
   if (apiRequestFailed(response, error)) {
     throw sessionPanelError(response, error, "Couldn't close the panel session.");
   }
 }
 
 /** The SSE stream of one panel view session (the existing view-session stream route). */
-export function panelViewStreamURL(viewSession: string, streamToken: string): string {
-  return `/api/cmd-palette/view-sessions/${encodeURIComponent(viewSession)}/stream?token=${encodeURIComponent(streamToken)}`;
+export function panelViewStreamURL(
+  viewSession: string,
+  streamToken: string,
+  computerId?: ComputerId
+): string {
+  return computerApiPath(
+    computerId,
+    `/api/cmd-palette/view-sessions/${encodeURIComponent(viewSession)}/stream?token=${encodeURIComponent(streamToken)}`
+  );
 }
 
 /** The SSE event name that carries a view frame. */
@@ -201,8 +235,8 @@ const LOCAL_ASSET_ID = /^[^/\\:%?#]+$/;
 
 /**
  * The same-origin URL of a registered extension asset (`GET …/extensions/{extension}/assets/{asset}`),
- * in the panel's workspace and profile. Any other reference, such as a remote URL, gets no URL:
- * the host never loads a third-party image for a panel (US-034).
+ * in the panel's computer, workspace and profile. Any other reference, such as a remote URL, gets no
+ * URL: the host never loads a third-party image for a panel (US-034).
  */
 export function extensionAssetUrl(
   scope: PanelScope,
@@ -224,5 +258,5 @@ export function extensionAssetUrl(
   // A retry is a new URL, so the browser asks the daemon again after a failed load.
   if (attempt > 0) query.set("attempt", String(attempt));
   const search = query.toString();
-  return search ? `${path}?${search}` : path;
+  return computerApiPath(scope.computerId, search ? `${path}?${search}` : path);
 }

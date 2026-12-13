@@ -217,10 +217,7 @@ function SessionComposerEditor() {
         />
       ) : null}
       <SessionComposerDropRoot disabled={!meta.canPrompt || !meta.attachments}>
-        <InputGroup
-          variant="composer"
-          className="has-[[contenteditable=true]:focus-visible]:shadow-focus-ring"
-        >
+        <InputGroup variant="composer">
           <ComposerPrimitive.Root
             className="flex min-w-0 flex-col gap-transcript-inline-gap"
             data-slot="session-composer"

@@ -13,7 +13,7 @@
   --primary-ink: #0a0a0a;
   --live: #3df2e0;
   --selection: rgba(31, 135, 252, 0.1);
-  --focus-ring: 0 0 0 2px rgba(61, 242, 224, 1);
+  --focus-ring: 0 0 0 2px rgba(119, 119, 119, 1);
   --success: #34d399;
   --warning: #f5b14c;
   --danger: #f87171;
@@ -37,7 +37,7 @@
     --primary-ink: #ffffff;
     --live: #2448e6;
     --selection: rgba(36, 72, 230, 0.08);
-    --focus-ring: 0 0 0 2px rgba(10, 111, 134, 1);
+    --focus-ring: 0 0 0 2px rgba(128, 128, 128, 1);
     --success: #0a7650;
     --warning: #9a5b00;
     --danger: #c81e1e;
