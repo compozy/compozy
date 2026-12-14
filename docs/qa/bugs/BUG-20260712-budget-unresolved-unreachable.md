@@ -91,8 +91,8 @@ reason describe a state the product actually produces, with a named action that 
   is never rewritten, so the daily spend guardrail is unchanged: the reconcile path still reads the
   persisted receipt through `GetTokenUsageReceiptProfile`, and the admission path still reads
   `GetTokenUsageReceiptSessionOwner`. Only the sweep's retention read changed.
-- **Fix commit:** `65cfcffd6` — *fix: derive the budget retention verdict from the current ancestry* — and
-  `ec16c630e` — *fix: name the real blocker in the orphaned session doctor messages*.
+- **Fix commit:** `2152be713` — *fix: derive the budget retention verdict from the current ancestry* — and
+  `0988ee175` — *fix: name the real blocker in the orphaned session doctor messages*.
 - **Regression test:** `internal/store/globaldb/global_db_unresolved_ownership_derivation_test.go`
   — `TestSessionHasUnresolvedTokenOwnershipDerivesFromAncestry` covers an ancestry that broke after
   the receipt was written (detected as unresolved while the persisted flag stays `0`), a session

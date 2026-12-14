@@ -10,7 +10,7 @@ qa_status: fail
 bug_ids: [BUG-20260712-budget-unresolved-unreachable]
 fix_status: fixed-pending-commit
 retest_status: pending
-fix_commits: 42046cfc3; 65cfcffd6; ec16c630e
+fix_commits: 42046cfc3; 2152be713; 0988ee175
 evidence: docs/qa/reports/2026-12-12-pr-2223-orphaned-session-catalog-row.md
 last_report: docs/qa/reports/2026-12-12-pr-2223-orphaned-session-catalog-row.md
 overlaps: RT-session-clarification-roundtrip; ET-session-move-to-profile
