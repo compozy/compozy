@@ -238,8 +238,8 @@ func (d *moveTestDirectory) override(id remoteproto.ComputerID, key *remoteproto
 	d.keys[id] = key
 }
 
-// The Cloud rollout is external. The fixture augments the authenticated account
-// list with the exact public link keys already owned by that account.
+// The fixture serves the real Cloud account list. It changes only the computers
+// that a scenario overrides, to simulate a missing or rotated signing key.
 func (d *moveTestDirectory) handler(app *cloud.App) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet || req.URL.Path != "/v1/computers" {
@@ -275,16 +275,12 @@ func (d *moveTestDirectory) handler(app *cloud.App) http.Handler {
 			d.mu.RLock()
 			key, overridden := d.keys[computer.ID]
 			d.mu.RUnlock()
-			if overridden && key == nil {
+			if !overridden {
+				computers = append(computers, computer)
 				continue
 			}
-			if !overridden {
-				pc, err := app.Store.ControlComputer(req.Context(), computer.ID)
-				if err != nil {
-					http.Error(w, "load account computer", http.StatusInternalServerError)
-					return
-				}
-				key = &pc.Key
+			if key == nil {
+				continue
 			}
 			kid, err := key.Thumbprint()
 			if err != nil {

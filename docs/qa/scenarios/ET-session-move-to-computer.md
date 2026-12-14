@@ -18,12 +18,11 @@ overlaps: RT-computers-operator; ET-session-move-to-profile; ET-web-session-fork
 
 Preconditions:
 
-- **External dependency (blocks the walk):** the Compozy Cloud release that publishes
-  `signing_jwk` and `signing_kid` for every linked computer in the account computer list. Without
-  it, every preflight refuses with `move_source_key_unavailable`. Record the Cloud release in the
-  report before you start. Until it ships, this scenario stays `untested`; the multi-daemon
-  integration suite (IT-001–IT-016) and the web E2E (E2E-001–E2E-006) cover the logic with a Cloud
-  stub, and their results do not claim this walk.
+- **Cloud release:** the Compozy Cloud deployment must publish `signing_jwk` and `signing_kid` for
+  every linked computer in the account computer list. Without them, every preflight refuses with
+  `move_source_key_unavailable`. Record the deployed `cloud-v*` tag in the report before you start.
+  The multi-daemon integration suite (IT-001–IT-016) reads these fields from the real Cloud
+  handler. The web E2E (E2E-001–E2E-006) uses a Cloud stub. Neither result claims this walk.
 - Two real computers on one Compozy Pro account. Use a signed-in laptop as the controller.
   Start with the laptop unlinked and add a linked Linux devbox over SSH. Both run the release under test and report
   `session_move/1` and, for extra-directory token moves, `session_move/2` in `GET /api/status/identity` `capabilities`.
