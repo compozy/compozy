@@ -123,6 +123,21 @@ func assertEnvAbsent(t *testing.T, env []string, key string) {
 }
 
 func TestVertexADCSelection(t *testing.T) {
+	t.Run("Should honor an empty final directory assignment", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		env := []string{"HOME=" + home, "CLOUDSDK_CONFIG=previous", "APPDATA=" + home}
+		provider := compozyconfig.ProviderConfig{Command: "CLOUDSDK_CONFIG=stale CLOUDSDK_CONFIG= gemini --acp",
+			Vertex: &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"}}
+		got := ApplyVertexADCEnv(t.Context(), provider, env, nil, home)
+		assertEnvEqual(t, got, "CLOUDSDK_CONFIG", "")
+		assertEnvEqual(
+			t,
+			got,
+			"GOOGLE_APPLICATION_CREDENTIALS",
+			defaultVertexADCPath([]string{"HOME=" + home, "APPDATA=" + home}),
+		)
+	})
 	t.Parallel()
 	t.Run("Should refuse a missing declared ADC file instead of using the operator account", func(t *testing.T) {
 		t.Parallel()

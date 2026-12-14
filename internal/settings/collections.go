@@ -241,6 +241,7 @@ func (s *service) buildProviderItem(
 		credentials,
 		s.providerAuthCommandResolver,
 		s.providerAuthVerdicts,
+		s.providerSecrets,
 		s.lookupEnv,
 	)
 	if err != nil {
@@ -290,6 +291,7 @@ func providerAuthStatus(
 	credentials []ProviderCredentialStatus,
 	resolver authproviders.ProviderAuthCommandResolver,
 	verdicts *authproviders.AuthVerdicts,
+	metadata authproviders.VaultRefResolver,
 	lookupEnv func(string) (string, bool),
 ) (ProviderAuthStatus, error) {
 	status := ProviderAuthStatus{
@@ -314,6 +316,9 @@ func providerAuthStatus(
 		status.Message = classification.Message
 		status.Login = authproviders.DescribeProviderLogin(provider, nil, classification)
 		return status, nil
+	}
+	if metadata != nil && len(provider.VertexADCDeclarations()) > 0 {
+		probeEnv.Vault = metadata
 	}
 	declared, err := authproviders.ClassifyDeclared(ctx, provider, probeEnv)
 	if err != nil {
@@ -350,15 +355,32 @@ func providerAuthStatusProbeEnv(
 	resolver authproviders.ProviderAuthCommandResolver,
 	lookupEnv func(string) (string, bool),
 ) (*authproviders.ProbeEnv, error) {
-	commandEnv, err := providerauth.DiagnosticCommandEnv(ctx, homePaths, providerName, provider, os.Environ())
+	commandDir := ""
+	if provider.VertexEnabled() {
+		commandDir = providerauth.ProbeCommandDir()
+	}
+	commandEnv, err := providerauth.DiagnosticCommandEnv(
+		ctx,
+		homePaths,
+		providerName,
+		provider,
+		commandDir,
+		os.Environ(),
+	)
 	if err != nil {
 		return nil, err
 	}
 	return &authproviders.ProbeEnv{
 		ProviderName:   strings.TrimSpace(providerName),
 		CommandEnv:     commandEnv,
+		CommandDir:     commandDir,
 		ResolveCommand: resolver,
 		LookupEnv: func(key string) (string, bool) {
+			for _, binding := range provider.VertexADCDeclarations() {
+				if binding.Ref == "env:"+key && lookupEnv != nil {
+					return lookupEnv(key)
+				}
+			}
 			for _, credential := range credentials {
 				if credential.Source != settingsCredentialSourceEnv || !credential.Present {
 					continue

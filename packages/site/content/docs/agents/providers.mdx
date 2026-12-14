@@ -703,8 +703,10 @@ For a service-account file, bind its **path** with `credentials_file_ref`. For G
 bind the API key with `api_key_ref`. The CLI and Settings show the reference and its presence;
 the resolved key and credential path are sensitive.
 
-Use `session_env.CLOUDSDK_CONFIG` to select a gcloud directory for a session with an operator
-home. CompozyOS resolves that directory before selecting the ADC file. With an isolated home,
+Use `session_env.CLOUDSDK_CONFIG` to select a gcloud directory for a provider with an operator
+home. Model discovery and session launch resolve that directory before selecting the ADC file.
+Local readiness checks the selected file for an environment reference. For a Vault reference,
+readiness reports only whether the binding exists. With an isolated home,
 CompozyOS uses the managed provider directory. A leading command assignment that overrides
 a reserved Vertex variable such as `GOOGLE_APPLICATION_CREDENTIALS` fails validation.
 

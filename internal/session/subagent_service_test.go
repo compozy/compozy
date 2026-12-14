@@ -3101,14 +3101,14 @@ func TestSubagentProviderAvailability(t *testing.T) {
 		{"available", true, "Model catalog unavailable; the agent default model will be used."},
 	} {
 		t.Run("Should report "+tc.name, func(t *testing.T) {
-			option, err := runtime.providerOption(t.Context(), &cfg, tc.name)
+			option, err := runtime.providerOption(t.Context(), &cfg, tc.name, "")
 			if err != nil || option.CanDelegate != tc.available || len(option.Constraints) != 1 ||
 				option.Constraints[0] != tc.constraint {
 				t.Fatal(option, err)
 			}
 		})
 	}
-	_, err := runtime.providerOption(t.Context(), &cfg, "nope")
+	_, err := runtime.providerOption(t.Context(), &cfg, "nope", "")
 	typed, ok := errors.AsType[*SubagentError](err)
 	if !ok || typed.Code != "provider_unavailable" {
 		t.Fatal(err)

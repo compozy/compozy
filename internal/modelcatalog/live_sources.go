@@ -400,7 +400,7 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 	if err != nil {
 		return nil, err
 	}
-	env, err := s.discoveryEnv(ctx, provider, secrets.register)
+	env, err := s.discoveryEnv(ctx, provider, opts.ExecutionContext, secrets.register)
 	if err != nil {
 		return nil, err
 	}

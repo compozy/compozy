@@ -65,14 +65,14 @@ func providerAuthProbeEnv(
 	provider compozyconfig.ProviderConfig,
 	deps commandDeps,
 ) (authproviders.ProbeEnv, error) {
-	commandEnv, err := providerauth.CommandEnv(ctx, homePaths, providerName, provider, os.Environ())
-	if err != nil {
-		return authproviders.ProbeEnv{}, err
-	}
 	// The disposable ACP probe launches the provider server through session
 	// base validation: carry the operator working directory so the request
 	// reaches the server instead of failing with cwd-required.
 	commandDir, err := currentWorkingDirectory(deps)
+	if err != nil {
+		return authproviders.ProbeEnv{}, err
+	}
+	commandEnv, err := providerauth.CommandEnv(ctx, homePaths, providerName, provider, commandDir, os.Environ())
 	if err != nil {
 		return authproviders.ProbeEnv{}, err
 	}

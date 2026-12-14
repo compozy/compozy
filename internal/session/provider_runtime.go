@@ -182,13 +182,14 @@ func providerProbeEnvForStart(
 	cwd string,
 ) authproviders.ProbeEnv {
 	probe := authproviders.ProbeEnv{
-		ProviderName:  strings.TrimSpace(resolved.Provider),
-		HomePaths:     m.homePaths,
-		PreStartScope: providerPreStartScopeForSession(session, env),
-		LookupEnv:     providerLookupEnv(env),
-		Vault:         providerSecretMetadataResolver{resolver: m.providerSecrets},
-		CommandEnv:    slices.Clone(env),
-		CommandDir:    cwd,
+		VertexEnvPrepared: true,
+		ProviderName:      strings.TrimSpace(resolved.Provider),
+		HomePaths:         m.homePaths,
+		PreStartScope:     providerPreStartScopeForSession(session, env),
+		LookupEnv:         providerLookupEnv(env),
+		Vault:             providerSecretMetadataResolver{resolver: m.providerSecrets},
+		CommandEnv:        slices.Clone(env),
+		CommandDir:        cwd,
 	}
 	if session != nil {
 		info := session.Info()

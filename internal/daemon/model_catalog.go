@@ -37,6 +37,7 @@ type modelCatalogRuntime struct {
 	dynamicSources     map[string]modelcatalog.Source
 	executionContextMu sync.RWMutex
 	executionContexts  map[string]modelcatalog.CatalogExecutionContext
+	profileNames       modelcatalog.ProfileNameResolver
 	// generationGate keeps source snapshots and persisted rows in one public generation.
 	generationGate lifecycleRWGate
 
@@ -419,6 +420,7 @@ func (d *Daemon) bootModelCatalog(ctx context.Context, state *bootState, cleanup
 			runtime.liveSources[typed.ProviderIDs()[0]] = typed
 		}
 	}
+	runtime.profileNames = bootProfileNameResolver{state: state}
 	runtime.liveSourceFactory = func(providers map[string]compozyconfig.ProviderConfig) ([]modelcatalog.Source, error) {
 		return d.modelCatalogLiveSources(state, providers, modelcatalog.DefaultLiveDiscoveryTimeout)
 	}

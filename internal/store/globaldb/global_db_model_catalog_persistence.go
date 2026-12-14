@@ -156,6 +156,7 @@ func scanModelCatalogSourceStatus(scanner interface{ Scan(dest ...any) error }) 
 		&status.LastError,
 		&status.RowCount,
 		&staleRaw,
+		&status.EnrichmentRoute,
 	); err != nil {
 		return modelcatalog.SourceStatus{}, fmt.Errorf("store: scan model catalog source status: %w", err)
 	}

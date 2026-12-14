@@ -132,7 +132,7 @@ func (m *Manager) automaticProviderCandidateReadiness(
 	if slotErr != nil {
 		return automaticProviderNotReady
 	}
-	commandEnv, envErr := providerauth.DiagnosticCommandEnv(ctx, m.homePaths, name, provider, baseEnv)
+	commandEnv, envErr := providerauth.DiagnosticCommandEnv(ctx, m.homePaths, name, provider, start.cwd, baseEnv)
 	if envErr != nil {
 		return automaticProviderNotReady
 	}
@@ -206,15 +206,16 @@ func (m *Manager) prepareAutomaticProbeEnvs(
 	}
 
 	probeEnv := &providers.ProbeEnv{
-		ProviderName:   name,
-		HomePaths:      m.homePaths,
-		LookupEnv:      os.LookupEnv,
-		Vault:          vault,
-		CommandEnv:     commandEnv,
-		CommandDir:     start.cwd,
-		LookPath:       providerLookPath(commandEnv, start.cwd),
-		ResolveCommand: providers.DefaultProviderAuthCommandResolver,
-		RunCommand:     providers.DefaultProviderAuthCommandRunner,
+		VertexEnvPrepared: true,
+		ProviderName:      name,
+		HomePaths:         m.homePaths,
+		LookupEnv:         os.LookupEnv,
+		Vault:             vault,
+		CommandEnv:        commandEnv,
+		CommandDir:        start.cwd,
+		LookPath:          providerLookPath(commandEnv, start.cwd),
+		ResolveCommand:    providers.DefaultProviderAuthCommandResolver,
+		RunCommand:        providers.DefaultProviderAuthCommandRunner,
 	}
 	launchProbeEnv := *probeEnv
 	launchProbeEnv.CommandEnv = launchEnv

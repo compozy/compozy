@@ -86,7 +86,7 @@ remaining operator checks.
 
 ## ADC account selection and launch overrides
 
-1. Provide different disposable ADC files in the default and team gcloud directories. Set `session_env.CLOUDSDK_CONFIG` to the team directory through a reference. Repeat with a leading `CLOUDSDK_CONFIG` command assignment. Verify that the team file wins and a startup error mentioning its path is redacted.
+1. Provide different disposable ADC files in the default and team gcloud directories. Set `session_env.CLOUDSDK_CONFIG` to the team directory through an environment reference. Repeat with a leading `CLOUDSDK_CONFIG` command assignment. Verify that the team file wins in provider status, model discovery and session launch. Remove the team file and verify that none of those paths falls back to the default account. Check that a startup error mentioning the credential path is redacted.
 2. Try a leading `GOOGLE_APPLICATION_CREDENTIALS` assignment on the provider, agent and fallback commands with an explicit Vertex file binding. Each must fail before launch and name only the conflicting variable.
 3. Confirm that an installed Vertex provider with local ADC appears in subagent capabilities. In Automatic mode, put a provider with verified access after it. Confirm that the verified provider wins.
 4. Remove the last additional credential in the Vertex editor. Save and reopen the provider. Confirm the Vertex binding is intact and the auxiliary slot is absent.

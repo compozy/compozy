@@ -62,3 +62,11 @@ func (s *CatalogService) compatibleEnrichment(rows []ModelRow) []ModelRow {
 	}
 	return rows
 }
+
+func compatibleEnrichmentStatus(source Source, status SourceStatus) bool {
+	if snapshot, ok := source.(*sourceRefreshSnapshot); ok {
+		source = snapshot.Source
+	}
+	dev, ok := source.(*ModelsDevSource)
+	return !ok || status.RowCount == 0 || dev.vertexFamilies[status.ProviderID] == status.EnrichmentRoute
+}

@@ -133,41 +133,54 @@ func prepareGeminiVertexSettings(ctx context.Context, opts StartOpts) (StartOpts
 			cleanup()
 		}
 	}()
-	target := filepath.Join(home, ".gemini", "settings.json")
-	settings := map[string]any{}
-	security, err := geminiSettingsObject(settings, "security")
-	if err != nil {
-		return opts, cleanup, err
-	}
-	auth, err := geminiSettingsObject(security, "auth")
-	if err != nil {
-		return opts, cleanup, err
-	}
-	auth["selectedType"] = "vertex-ai"
-	auth["enforcedType"] = "vertex-ai"
-	// Import restrictions only; MCP credentials, dotenv, login state and extensions stay in their original home.
-	if sourceHome != "" {
-		if err := preserveGeminiUserRestrictions(ctx, sourceHome, home, opts.Cwd, lookup, settings, limit); err != nil {
-			return opts, cleanup, err
+	if err := withGeminiSettingsLock(ctx, home, func() error {
+		target := filepath.Join(home, ".gemini", "settings.json")
+		settings := map[string]any{}
+		security, err := geminiSettingsObject(settings, "security")
+		if err != nil {
+			return err
 		}
-	} else {
-		if err := fileutil.AtomicWriteFile(
-			filepath.Join(home, ".gemini", "trustedFolders.json"),
-			[]byte(`{}`),
-			0o600,
-		); err != nil {
-			return opts, cleanup, err
+		auth, err := geminiSettingsObject(security, "auth")
+		if err != nil {
+			return err
 		}
-	}
-	data, err := json.Marshal(settings)
-	if err != nil {
-		return opts, cleanup, errors.New("acp: encode private Gemini settings")
-	}
-	if err := ctx.Err(); err != nil {
+		auth["selectedType"] = "vertex-ai"
+		auth["enforcedType"] = "vertex-ai"
+		// Import restrictions only; MCP credentials, dotenv, login state and extensions stay in their original home.
+		if sourceHome != "" {
+			if err := preserveGeminiUserRestrictions(
+				ctx,
+				sourceHome,
+				home,
+				opts.Cwd,
+				lookup,
+				settings,
+				limit,
+			); err != nil {
+				return err
+			}
+		} else {
+			if err := fileutil.AtomicWriteFile(
+				filepath.Join(home, ".gemini", "trustedFolders.json"),
+				[]byte(`{}`),
+				0o600,
+			); err != nil {
+				return err
+			}
+		}
+		data, err := json.Marshal(settings)
+		if err != nil {
+			return errors.New("acp: encode private Gemini settings")
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := fileutil.AtomicWriteFile(target, data, 0o600); err != nil {
+			return fmt.Errorf("acp: write private Gemini Vertex settings: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return opts, cleanup, err
-	}
-	if err := fileutil.AtomicWriteFile(target, data, 0o600); err != nil {
-		return opts, cleanup, fmt.Errorf("acp: write private Gemini Vertex settings: %w", err)
 	}
 	opts.Env = setEnvValue(opts.Env, "GEMINI_CLI_HOME", home)
 	// Gemini's ACP model list is read-only. Select the transport ID before session/new.

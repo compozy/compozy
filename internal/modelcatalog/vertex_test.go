@@ -356,7 +356,12 @@ func TestLiveProviderSourceVertexDiscoveryEnv(t *testing.T) {
 				&LiveProviderSourcesConfig{BaseEnv: env, WorkingDir: dir},
 			)
 			registered := ""
-			child, err := source.discoveryEnv(t.Context(), provider, func(value string) { registered = value })
+			child, err := source.discoveryEnv(
+				t.Context(),
+				provider,
+				CatalogExecutionContext{},
+				func(value string) { registered = value },
+			)
 			if err != nil || firstEnvValue(child, "GOOGLE_APPLICATION_CREDENTIALS") != path || registered != path {
 				t.Fatalf("discovery ADC path or redaction registration missing: %v", err)
 			}
@@ -451,7 +456,7 @@ func TestLiveProviderSourceVertexDiscoveryEnv(t *testing.T) {
 			},
 		})
 
-		env, err := source.discoveryEnv(testutil.Context(t), provider)
+		env, err := source.discoveryEnv(testutil.Context(t), provider, CatalogExecutionContext{})
 		if err != nil {
 			t.Fatalf("discoveryEnv() error = %v", err)
 		}
@@ -776,11 +781,11 @@ func TestVertexHTTPPagination(t *testing.T) {
 						if failure {
 							return `{"publisherModels":invalid}`
 						}
-						return `{"publisherModels":[],"nextPageToken":"more"}`
+						return `{"nextPageToken":"more"}`
 					case "more":
 						return `{"publisherModels":[{"name":"gemini-pro"},{"name":"gemini-flash"}],"nextPageToken":"end"}`
 					case "end":
-						return `{"publisherModels":[]}`
+						return `{}`
 					}
 					return `{"publisherModels":[{"name":"publishers/google/models/gemini-pro"}],"nextPageToken":"next"}`
 				})
@@ -828,6 +833,37 @@ func (s *failingVertexHistoryStore) ListRows(ctx context.Context, opts ListOptio
 
 func TestModelsDevVertexReload(t *testing.T) {
 	t.Parallel()
+	t.Run("Should replace still-fresh direct enrichment when a cold restart selects Vertex", func(t *testing.T) {
+		t.Parallel()
+		server := modelsDevServer(
+			t,
+			http.StatusOK,
+			`{"google":{"models":{"direct":{"id":"direct"}}},"google-vertex":{"models":{"vertex":{"id":"vertex"}}}}`,
+		)
+		store := newMemoryStore()
+		old := newTestService(t, store, []Source{newModelsDevVertexTestSource(t, server.URL, nil)})
+		if _, err := old.Refresh(
+			t.Context(),
+			RefreshOptions{ProviderID: "gemini", SourceID: SourceIDModelsDev, Force: true, Now: testTime(0)},
+		); err != nil {
+			t.Fatal(err)
+		}
+		enabled := map[string]compozyconfig.ProviderConfig{
+			"gemini": {Vertex: &compozyconfig.ProviderVertexConfig{Project: "test", Location: "global"}},
+		}
+		service := newTestService(t, store, []Source{newModelsDevVertexTestSource(t, server.URL, enabled)})
+		statuses, err := service.ListSourceStatus(t.Context(), StatusOptions{ProviderID: "gemini"})
+		if err != nil || len(statuses) != 1 || statuses[0].FreshAt(testTime(1)) {
+			t.Fatalf("old route still fresh: %v %v", statuses, err)
+		}
+		rows, err := service.ListModels(
+			t.Context(),
+			ListOptions{ProviderID: "gemini", SourceID: SourceIDModelsDev, Now: testTime(1), IncludeAll: true},
+		)
+		if err != nil || len(rows) != 1 || rows[0].ModelID != "vertex" {
+			t.Fatalf("refresh after restart: %v %v", rows, err)
+		}
+	})
 	t.Run("Should refuse an incomplete generation after a fallback read fails", func(t *testing.T) {
 		t.Parallel()
 		store := &failingVertexHistoryStore{newMemoryStore()}
@@ -846,7 +882,11 @@ func TestModelsDevVertexReload(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "history unavailable") || len(statuses) != 0 {
 			t.Fatalf("partial generation: %v, %v", statuses, err)
 		}
-		if err := service.CommitRefreshPlan(t.Context(), plan); err == nil || store.replaceCount != 0 {
+		if err := service.CommitRefreshPlan(
+			t.Context(),
+			plan,
+		); err == nil || !strings.Contains(err.Error(), "history unavailable") ||
+			store.replaceCount != 0 {
 			t.Fatalf("partial commit: %v", err)
 		}
 	})
@@ -954,6 +994,45 @@ func (n catalogProfileNames) ProfileName(_ context.Context, id string) (string, 
 
 func TestVertexProfileCatalogIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should scope discovery and cached models to the declared ADC directory", func(t *testing.T) {
+		t.Parallel()
+		team := t.TempDir()
+		path := filepath.Join(team, "application_default_credentials.json")
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		provider := compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini",
+			Command:         "gemini --acp",
+			Vertex:          &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+			SessionEnv: compozyconfig.SessionEnv{
+				"CLOUDSDK_CONFIG": {Ref: "env:TEAM_DIR", Required: true},
+				"UNRELATED":       {Ref: "env:UNRELATED", Required: true},
+			},
+		}
+		source := newLiveSourceForTest(t, "gemini-vertex", provider, &LiveProviderSourcesConfig{
+			BaseEnv:        []string{"CLOUDSDK_CONFIG=" + t.TempDir(), "GOOGLE_APPLICATION_CREDENTIALS=operator.json"},
+			SecretResolver: mapSecretResolver{"env:TEAM_DIR": team},
+		})
+		env, err := source.discoveryEnv(t.Context(), provider, CatalogExecutionContext{})
+		if err != nil || firstEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS") != path ||
+			firstEnvValue(env, "CLOUDSDK_CONFIG") != team {
+			t.Fatalf("team directory was not selected: %v", err)
+		}
+		before := liveVertexFingerprint(provider)
+		provider.SessionEnv["CLOUDSDK_CONFIG"] = compozyconfig.SessionEnvBinding{Ref: "env:OTHER_DIR", Required: true}
+		if liveVertexFingerprint(provider) == before {
+			t.Fatal("different ADC selectors reused an account partition")
+		}
+		if _, err := source.discoveryEnv(
+			t.Context(),
+			provider,
+			CatalogExecutionContext{},
+		); err == nil ||
+			!strings.Contains(err.Error(), "CLOUDSDK_CONFIG") {
+			t.Fatalf("missing declared directory: %v", err)
+		}
+	})
 	t.Run("Should isolate unavailable Vertex bindings when reading or refreshing other providers", func(t *testing.T) {
 		t.Parallel()
 		missing := newLiveSourceForTest(t, "gemini-vertex", compozyconfig.ProviderConfig{

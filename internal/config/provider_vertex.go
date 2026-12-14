@@ -342,6 +342,25 @@ func VertexADCSelector(key string) bool {
 	return false
 }
 
+// VertexADCDeclarations limits account selection to declared directories for local ADC.
+func (p ProviderConfig) VertexADCDeclarations() SessionEnv {
+	if !p.VertexEnabled() || p.Vertex.EffectiveAuth() != ProviderVertexAuthADC ||
+		strings.TrimSpace(p.Vertex.CredentialsFileRef) != "" || p.EffectiveHomePolicy() == ProviderHomePolicyIsolated {
+		return nil
+	}
+	var selectors SessionEnv
+	for name, binding := range p.SessionEnv {
+		if !VertexADCSelector(name) {
+			continue
+		}
+		if selectors == nil {
+			selectors = make(SessionEnv)
+		}
+		selectors[name] = binding
+	}
+	return selectors
+}
+
 func validateVertexBindings(name string, provider ProviderConfig) error {
 	if !provider.VertexEnabled() {
 		return nil

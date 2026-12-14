@@ -14,6 +14,26 @@ import (
 func TestProviderVertexSettingsLifecycle(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should report readiness only for the declared ADC account in Settings", func(t *testing.T) {
+		t.Parallel()
+		home := testHomePaths(t)
+		dir := t.TempDir()
+		provider := compozyconfig.ProviderConfig{
+			Command: "gemini --acp", Vertex: &compozyconfig.ProviderVertexConfig{Project: "team", Location: "global"},
+			SessionEnv: compozyconfig.SessionEnv{"CLOUDSDK_CONFIG": {Ref: "env:TEAM_DIR", Required: true}},
+		}
+		resolver := func(context.Context, string, []string, string) (string, error) { return "/bin/gemini", nil }
+		lookup := func(key string) (string, bool) { return dir, key == "TEAM_DIR" }
+		for _, want := range []string{"needs_login", "authenticated"} {
+			if want == "authenticated" {
+				writeFile(t, filepath.Join(dir, "application_default_credentials.json"), "{}")
+			}
+			status, err := providerAuthStatus(t.Context(), home, "gemini", provider, nil, resolver, nil, nil, lookup)
+			if err != nil || status.State != want {
+				t.Fatalf("readiness = %q, %v, want %q", status.State, err, want)
+			}
+		}
+	})
 	t.Run("Should round-trip Claude Vertex ADC settings and preserve when omitted", func(t *testing.T) {
 		t.Parallel()
 

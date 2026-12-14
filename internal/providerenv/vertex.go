@@ -247,11 +247,25 @@ func vertexADCSelectors(provider compozyconfig.ProviderConfig, env []string) ([]
 	if parsed, err := compozyconfig.ParseLaunchCommand(provider.Command); err == nil {
 		for _, assignment := range parsed.Environment {
 			key, value, _ := strings.Cut(assignment, "=")
-			if compozyconfig.VertexADCSelector(key) && strings.TrimSpace(value) != "" {
+			if _, declared := provider.SessionEnv[key]; declared {
+				continue
+			}
+			if compozyconfig.VertexADCSelector(key) {
 				env = SetEnvValue(env, key, value)
 				explicit = true
 			}
 		}
 	}
 	return env, explicit
+}
+
+// ProjectVertexADCSelectors removes inherited targets, including missing optional declarations.
+func ProjectVertexADCSelectors(env []string, declarations compozyconfig.SessionEnv, values map[string]string) []string {
+	for name := range declarations {
+		env = unsetEnvValue(env, name)
+		if value, ok := values[name]; ok {
+			env = subprocess.SetEnvValue(env, name, value)
+		}
+	}
+	return env
 }

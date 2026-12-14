@@ -4708,7 +4708,34 @@ func TestProviderUsageKeychainConsentRoutes(t *testing.T) {
 }
 
 // Invariant: backend changes publish enrichment and availability in one isolated generation.
+type vertexCatalogProfileNames map[string]error
+
+func (names vertexCatalogProfileNames) ProfileName(_ context.Context, id string) (string, error) {
+	return id, names[id]
+}
+
 func TestVertexModelCatalogGeneration(t *testing.T) {
+	t.Run("Should retire deleted profiles and propagate errors for active catalog owners", func(t *testing.T) {
+		t.Parallel()
+		names := vertexCatalogProfileNames{"gone": fmt.Errorf("lookup: %w", profilepkg.ErrNotFound)}
+		r := &modelCatalogRuntime{profileNames: names}
+		for _, id := range []string{"gone", "active"} {
+			r.rememberCatalogExecutionContext(
+				modelcatalog.CatalogExecutionContext{Scope: modelcatalog.ExecutionScopeProfile, ProfileID: id},
+			)
+		}
+		scopes, err := r.activeCatalogExecutionContexts(t.Context())
+		if err != nil || len(scopes) != 1 || scopes[0].ProfileID != "active" || len(r.catalogExecutionContexts()) != 1 {
+			t.Fatalf("active contexts = %v, %v", scopes, err)
+		}
+		names["active"] = errors.New("temporary profile failure")
+		if _, err := r.activeCatalogExecutionContexts(
+			t.Context(),
+		); !errors.Is(err, names["active"]) ||
+			len(r.catalogExecutionContexts()) != 1 {
+			t.Fatalf("active profile failure: %v", err)
+		}
+	})
 	t.Parallel()
 	t.Run("Should replace models dev routing and its persisted rows without a restart", func(t *testing.T) {
 		t.Parallel()

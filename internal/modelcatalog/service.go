@@ -244,6 +244,18 @@ func (s *CatalogService) ListSourceStatus(ctx context.Context, opts StatusOption
 	}
 	s.sourcesMu.RLock()
 	statuses = filterStatusesByProviderOwnership(statuses, s.sourceByID, opts.ProviderID)
+	for i, status := range statuses {
+		if !compatibleEnrichmentStatus(s.sourceByID[status.SourceID], status) {
+			statuses[i] = SourceStatus{
+				SourceID:     status.SourceID,
+				SourceKind:   status.SourceKind,
+				ProviderID:   status.ProviderID,
+				Priority:     status.Priority,
+				RefreshState: RefreshStateIdle,
+				Stale:        true,
+			}
+		}
+	}
 	s.sourcesMu.RUnlock()
 	for index := range statuses {
 		statuses[index].LastError = RedactString(statuses[index].LastError)
@@ -284,6 +296,9 @@ func (s *CatalogService) persistSourceRows(
 			providerRows[index] = normalizeSourceRow(source, providerRows[index], now, stale, lastError)
 		}
 		status := sourceStatus(source, provider, now, len(providerRows), stale, lastError, state)
+		if len(providerRows) > 0 {
+			status.EnrichmentRoute = providerRows[0].EnrichmentRoute
+		}
 		if stale {
 			if _, err := s.carryPriorFailureState(ctx, provider, executionContext, &status, false); err != nil {
 				return nil, err

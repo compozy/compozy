@@ -17,6 +17,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/vault"
 )
 
@@ -34,6 +35,7 @@ func defaultEndpointPath(endpoint string) string {
 func (s *LiveProviderSource) discoveryEnv(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
+	scope CatalogExecutionContext,
 	register ...func(string),
 ) ([]string, error) {
 	env := slices.Clone(s.baseEnv)
@@ -61,6 +63,31 @@ func (s *LiveProviderSource) discoveryEnv(
 		}
 	}
 	env = providerenv.ApplyVertexEnv(s.providerID, provider, env)
+	if declarations := provider.VertexADCDeclarations(); len(declarations) > 0 {
+		profile := ""
+		for _, binding := range declarations {
+			if strings.HasPrefix(binding.Ref, vault.ProfileSecretRefPrefix) {
+				if s.profileNames == nil || scope.ProfileID == "" {
+					return nil, errors.New("model catalog: profile required for Vertex credential directory")
+				}
+				profile, err = s.profileNames.ProfileName(ctx, scope.ProfileID)
+				if err != nil {
+					return nil, fmt.Errorf("model catalog: resolve Vertex directory profile: %w", err)
+				}
+				break
+			}
+		}
+		values, err := providers.ResolveSessionEnv(ctx, declarations, profile, s.secretResolver)
+		if err != nil {
+			return nil, fmt.Errorf("model catalog: resolve Vertex ADC directories: %w", err)
+		}
+		for _, value := range values {
+			for _, registerValue := range register {
+				registerValue(value)
+			}
+		}
+		env = providerenv.ProjectVertexADCSelectors(env, declarations, values)
+	}
 	env = providerenv.ApplyVertexADCEnv(ctx, provider, env, s.baseEnv, s.workingDir)
 	if provider.VertexEnabled() && provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
 		if path := firstEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS"); path != "" {
@@ -206,7 +233,7 @@ func (s *LiveProviderSource) listHTTP(
 		if totalBytes > maxLiveDiscoveryPayloadSize {
 			return nil, errors.New("model catalog: paginated discovery exceeds size limit")
 		}
-		page, err := parseLiveModelPayload(s.providerID, payload, now)
+		page, err := parseDiscoveryPage(s.providerID, provider.VertexEnabled(), payload, now)
 		if err != nil {
 			return nil, err
 		}
@@ -240,6 +267,22 @@ func (s *LiveProviderSource) listHTTP(
 		query.Set("pageToken", token)
 		target.RawQuery = query.Encode()
 	}
+}
+
+// Proto3 may omit the empty repeated field on an intermediate or terminal publisher page.
+func parseDiscoveryPage(provider string, vertex bool, payload []byte, now time.Time) ([]ModelRow, error) {
+	if vertex {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(payload, &fields); err == nil && fields != nil {
+			if len(fields) == 0 || (len(fields) == 1 && fields["nextPageToken"] != nil) {
+				return nil, nil
+			}
+			if value, ok := fields["publisherModels"]; ok && !strings.HasPrefix(strings.TrimSpace(string(value)), "[") {
+				return nil, errors.New("model catalog: invalid publisherModels list")
+			}
+		}
+	}
+	return parseLiveModelPayload(provider, payload, now)
 }
 
 // requireRequestCredential fails permanently when an auth-required endpoint has no credential.

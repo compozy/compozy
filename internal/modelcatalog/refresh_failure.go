@@ -114,7 +114,7 @@ func (s *LiveProviderSource) DiscoveryPreflightForScope(
 	if err != nil {
 		return err
 	}
-	env, err := s.discoveryEnv(ctx, provider, secrets.register)
+	env, err := s.discoveryEnv(ctx, provider, scope, secrets.register)
 	if err != nil {
 		return err
 	}

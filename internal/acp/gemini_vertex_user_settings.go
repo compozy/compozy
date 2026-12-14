@@ -7,6 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/compozy/compozy/internal/dirpublish"
 
 	"github.com/compozy/compozy/internal/fileutil"
 )
@@ -132,4 +135,31 @@ func preserveGeminiUserRestrictions(
 		return err
 	}
 	return fileutil.AtomicWriteFile(filepath.Join(home, ".gemini", "trustedFolders.json"), trust, 0o600)
+}
+
+// Hold the same route's publication lock from the first policy read through both atomic writes.
+func withGeminiSettingsLock(ctx context.Context, home string, write func() error) (err error) {
+	dir, err := fileutil.OpenDirectory(home)
+	if err != nil {
+		return fmt.Errorf("acp: open private Gemini home: %w", err)
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		lock, lockErr := dirpublish.AcquireLock(dir, ".gemini")
+		if lockErr == nil {
+			defer func() { err = errors.Join(err, lock.Close()) }()
+			return write()
+		}
+		if !errors.Is(lockErr, dirpublish.ErrBusy) {
+			return fmt.Errorf("acp: lock Gemini settings: %w", lockErr)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }

@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,56 @@ import (
 
 func TestVertexAuthClassificationAndPreStart(t *testing.T) {
 	t.Parallel()
+	t.Run("Should propagate cancellation instead of diagnosing missing ADC", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		provider := compozyconfig.ProviderConfig{
+			Command: "gemini --acp",
+			Vertex:  &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+		}
+		env := &ProbeEnv{
+			ProviderName: "gemini",
+			ResolveCommand: func(context.Context, string, []string, string) (string, error) {
+				cancel()
+				return "/bin/gemini", nil
+			},
+		}
+		if _, err := ClassifyDeclared(ctx, provider, env); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled readiness: %v", err)
+		}
+	})
+	t.Run("Should check the declared team ADC directory instead of the operator account", func(t *testing.T) {
+		t.Parallel()
+		team, operator := t.TempDir(), t.TempDir()
+		file := "application_default_credentials.json"
+		operatorPath := filepath.Join(operator, file)
+		if err := os.WriteFile(operatorPath, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		provider := compozyconfig.ProviderConfig{
+			Command: "gemini --acp", Vertex: &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+			SessionEnv: compozyconfig.SessionEnv{"CLOUDSDK_CONFIG": {Ref: "env:TEAM_DIR", Required: true}},
+		}
+		env := &ProbeEnv{
+			ProviderName:   "gemini",
+			CommandEnv:     []string{"GOOGLE_APPLICATION_CREDENTIALS=" + operatorPath, "CLOUDSDK_CONFIG=" + operator},
+			LookupEnv:      func(k string) (string, bool) { return team, k == "TEAM_DIR" },
+			ResolveCommand: func(context.Context, string, []string, string) (string, error) { return "/bin/gemini", nil },
+		}
+		status, err := ClassifyDeclared(t.Context(), provider, env)
+		if err != nil || status.State != ProviderAuthStateNeedsLogin {
+			t.Fatalf("missing team ADC: %v %v", status, err)
+		}
+		if err := os.WriteFile(filepath.Join(team, file), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env.CommandEnv = nil
+		status, err = ClassifyDeclared(t.Context(), provider, env)
+		if err != nil || status.State != ProviderAuthStateAuthenticated || !status.Unverified {
+			t.Fatalf("present team ADC: %v %v", status, err)
+		}
+	})
 
 	t.Run("Should authenticate Claude on Vertex via local ADC without running claude auth status", func(t *testing.T) {
 		t.Parallel()

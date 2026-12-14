@@ -38,15 +38,16 @@ func DefaultProviderAuthCommandResolver(
 
 // ProbeEnv supplies process, env, and vault access to provider auth probes.
 type ProbeEnv struct {
-	BypassCache    bool
-	ProviderName   string
-	HomePaths      compozyconfig.HomePaths
-	PreStartScope  PreStartScope
-	LookPath       func(string) (string, error)
-	LookupEnv      func(string) (string, bool)
-	Vault          VaultRefResolver
-	CommandEnv     []string
-	ResolveCommand ProviderAuthCommandResolver
+	BypassCache       bool
+	VertexEnvPrepared bool
+	ProviderName      string
+	HomePaths         compozyconfig.HomePaths
+	PreStartScope     PreStartScope
+	LookPath          func(string) (string, error)
+	LookupEnv         func(string) (string, bool)
+	Vault             VaultRefResolver
+	CommandEnv        []string
+	ResolveCommand    ProviderAuthCommandResolver
 	// CommandDir is the final working directory shared by local provider probes
 	// and the provider process they authorize.
 	CommandDir string

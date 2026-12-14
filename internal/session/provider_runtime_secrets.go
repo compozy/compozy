@@ -122,7 +122,7 @@ func (m *Manager) finalizeVertexEnvironment(
 		var err error
 		env, err = providerenv.ResolveHomeEnv(m.homePaths, name, provider.EffectiveHomePolicy(), env)
 		if err != nil {
-			return err
+			return fmt.Errorf("session: resolve Vertex provider home: %w", err)
 		}
 	}
 	implicitADC := provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC &&

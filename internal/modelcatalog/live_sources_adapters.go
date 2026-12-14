@@ -366,7 +366,11 @@ func liveVertexFingerprint(provider compozyconfig.ProviderConfig) string {
 	if !provider.VertexEnabled() {
 		return ""
 	}
-	return strings.Join(provider.Vertex.IdentityParts(), "\x1f")
+	parts := provider.Vertex.IdentityParts()
+	if selectors := provider.VertexADCDeclarations(); len(selectors) > 0 {
+		parts = append(parts, (compozyconfig.ResolvedAgent{SessionEnv: selectors}).LaunchFingerprint())
+	}
+	return strings.Join(parts, "\x1f")
 }
 
 // CanReuseHistory permits stale transfer only inside the same backend and credential identity.

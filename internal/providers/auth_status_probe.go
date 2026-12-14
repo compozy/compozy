@@ -65,15 +65,10 @@ func DaemonProbeEnv(
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (ProbeEnv, error) {
-	commandEnv, err := providerauth.CommandEnv(ctx, options.HomePaths, providerName, provider, os.Environ())
+	commandDir := providerauth.ProbeCommandDir()
+	commandEnv, err := providerauth.CommandEnv(ctx, options.HomePaths, providerName, provider, commandDir, os.Environ())
 	if err != nil {
 		return ProbeEnv{}, err
-	}
-	// ACP probes need a working directory even when the daemon's launch directory was removed.
-	commandDir, err := os.Getwd()
-	info, statErr := os.Stat(commandDir)
-	if err != nil || statErr != nil || !info.IsDir() {
-		commandDir = os.TempDir()
 	}
 	return ProbeEnv{
 		ProviderName:   providerName,

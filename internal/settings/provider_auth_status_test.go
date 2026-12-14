@@ -139,7 +139,14 @@ func TestProviderAuthStatusDiagnostics(t *testing.T) {
 		if local := list(); local.AuthStatus.State != "unknown" || !local.AuthStatus.CheckedAt.IsZero() {
 			t.Fatalf("AuthStatus for another auth home = %#v, want unverified", local.AuthStatus)
 		}
-		probeEnv, err := providerauth.DiagnosticCommandEnv(t.Context(), homePaths, "local", provider, os.Environ())
+		probeEnv, err := providerauth.DiagnosticCommandEnv(
+			t.Context(),
+			homePaths,
+			"local",
+			provider,
+			t.TempDir(),
+			os.Environ(),
+		)
 		if err != nil {
 			t.Fatalf("DiagnosticCommandEnv(local) error = %v", err)
 		}

@@ -95,6 +95,9 @@ func classifyVertexDeclared(
 			}
 			if filePath != "" {
 				if !providerenv.ReadableVertexFile(ctx, filePath, normalized.CommandDir) {
+					if err := ctx.Err(); err != nil {
+						return Classification{}, err
+					}
 					return Classification{
 						State:   ProviderAuthStateMissingCredential,
 						Code:    diagcontract.CodeProviderCredentialUnresolved,
@@ -112,6 +115,39 @@ func classifyVertexDeclared(
 		}, nil
 	}
 
+	if !normalized.VertexEnvPrepared {
+		declarations := provider.VertexADCDeclarations()
+		if len(declarations) > 0 {
+			statuses, err := SessionEnvStatuses(ctx, declarations, &normalized)
+			if err != nil {
+				return Classification{}, err
+			}
+			if missing, ok := firstMissingRequiredCredential(statuses); ok {
+				return missingCredentialClassification(missing), nil
+			}
+			values := make(map[string]string, len(declarations))
+			for _, status := range statuses {
+				if !status.Present {
+					continue
+				}
+				if vault.IsSecretRef(status.SecretRef) {
+					// Standalone probes have metadata access only. Never probe a different account as a substitute.
+					return Classification{State: ProviderAuthStateAuthenticated, Unverified: true,
+						Message: "Vertex AI credential directory reference is configured."}, nil
+				}
+				source, err := vault.EnvNameFromRef(status.SecretRef)
+				if err != nil {
+					return Classification{}, err
+				}
+				value, found := normalized.LookupEnv(source)
+				if !found || strings.TrimSpace(value) == "" {
+					return missingCredentialClassification(status), nil
+				}
+				values[status.TargetEnv] = value
+			}
+			normalized.CommandEnv = providerenv.ProjectVertexADCSelectors(normalized.CommandEnv, declarations, values)
+		}
+	}
 	// Default ADC mode without credentials_file_ref: check local gcloud ADC file.
 	adcEnv := providerenv.ApplyVertexADCEnv(ctx,
 		provider,
@@ -119,7 +155,11 @@ func classifyVertexDeclared(
 		normalized.CommandEnv,
 		normalized.CommandDir,
 	)
-	if providerenv.VertexADCFilePresent(ctx, adcEnv) {
+	present := providerenv.VertexADCFilePresent(ctx, adcEnv)
+	if err := ctx.Err(); err != nil {
+		return Classification{}, err
+	}
+	if present {
 		return Classification{
 			State:      ProviderAuthStateAuthenticated,
 			Unverified: true,

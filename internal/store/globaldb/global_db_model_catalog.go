@@ -170,7 +170,10 @@ func (g *ModelCatalogRepo) ListSourceStatus(
 			last_success_at,
 			last_error,
 			row_count,
-			stale
+			stale,
+			COALESCE((SELECT r.enrichment_route FROM model_catalog_rows AS r
+				WHERE r.context_id = model_catalog_sources.context_id AND r.source_id = model_catalog_sources.source_id
+					AND r.provider_id = model_catalog_sources.provider_id LIMIT 1), '')
 		FROM model_catalog_sources`
 	where, args, err := modelCatalogStatusFilterClauses(opts)
 	if err != nil {

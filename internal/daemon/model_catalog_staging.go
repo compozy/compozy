@@ -89,7 +89,11 @@ func (r *modelCatalogRuntime) stageModelCatalogGeneration(
 			}
 		}
 	}
-	if err := refreshStagedLive(ctx, plan, live, r.catalogExecutionContexts(), now); err != nil {
+	contexts, err := r.activeCatalogExecutionContexts(ctx)
+	if err != nil {
+		return stagedModelCatalogGeneration{}, err
+	}
+	if err := refreshStagedLive(ctx, plan, live, contexts, now); err != nil {
 		return stagedModelCatalogGeneration{}, err
 	}
 	return stagedModelCatalogGeneration{

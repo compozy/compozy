@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/providerenv"
@@ -397,6 +398,27 @@ func TestGeminiVertexHomeIsolation(t *testing.T) {
 }
 
 func TestGeminiVertexRestrictionRevocation(t *testing.T) {
+	t.Run("Should cancel a concurrent publication without restoring older trust", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		var wrote bool
+		err := withGeminiSettingsLock(t.Context(), home, func() error {
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			defer cancel()
+			return withGeminiSettingsLock(ctx, home, func() error { wrote = true; return nil })
+		})
+		if !errors.Is(err, context.DeadlineExceeded) || wrote {
+			t.Fatalf("second publication entered locked home: %v", err)
+		}
+		if err := withGeminiSettingsLock(
+			t.Context(),
+			home,
+			func() error { wrote = true; return nil },
+		); err != nil ||
+			!wrote {
+			t.Fatalf("home lock not released: %v", err)
+		}
+	})
 	t.Parallel()
 	t.Run("Should synchronize revoked trust and settings without retaining permissive copies", func(t *testing.T) {
 		t.Parallel()

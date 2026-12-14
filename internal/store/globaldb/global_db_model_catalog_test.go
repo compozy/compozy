@@ -298,6 +298,9 @@ func TestGlobalDBModelCatalogStore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prefix, path); err != nil {
+			t.Fatal(err)
+		}
 		if err := prefix.Close(); err != nil {
 			t.Fatal(err)
 		}
@@ -336,6 +339,10 @@ func TestGlobalDBModelCatalogStore(t *testing.T) {
 		rows, err = reopened.ListRows(ctx, opts)
 		if err != nil || len(rows) != 1 || rows[0].EnrichmentRoute != "gemini" {
 			t.Fatalf("reopen: %v %v", rows, err)
+		}
+		statuses, err := reopened.ListSourceStatus(ctx, modelcatalog.StatusOptions{ProviderID: "gemini"})
+		if err != nil || len(statuses) != 1 || statuses[0].EnrichmentRoute != "gemini" {
+			t.Fatalf("status route after reopen: %v %v", statuses, err)
 		}
 		version, err := store.Status(ctx, reopened.db, MigrationStream())
 		if err != nil {
