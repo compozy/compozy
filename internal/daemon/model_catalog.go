@@ -61,10 +61,6 @@ type modelCatalogRefreshResult struct {
 	err      error
 }
 
-type modelCatalogDefaultExecutionContextSetter interface {
-	SetDefaultExecutionContext(modelcatalog.CatalogExecutionContext) error
-}
-
 func newModelCatalogRuntime(
 	ctx context.Context,
 	service modelcatalog.Service,

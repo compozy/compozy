@@ -13,6 +13,10 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+type modelCatalogDefaultExecutionContextSetter interface {
+	SetDefaultExecutionContext(modelcatalog.CatalogExecutionContext) error
+}
+
 func (r *modelCatalogRuntime) resolveCatalogExecutionContext(
 	requested modelcatalog.CatalogExecutionContext,
 ) (modelcatalog.CatalogExecutionContext, error) {

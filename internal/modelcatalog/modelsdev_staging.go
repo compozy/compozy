@@ -70,3 +70,18 @@ func compatibleEnrichmentStatus(source Source, status SourceStatus) bool {
 	dev, ok := source.(*ModelsDevSource)
 	return !ok || status.RowCount == 0 || dev.vertexFamilies[status.ProviderID] == status.EnrichmentRoute
 }
+
+func invalidateMismatchedEnrichment(statuses []SourceStatus, sources map[string]Source) {
+	for i, status := range statuses {
+		if !compatibleEnrichmentStatus(sources[status.SourceID], status) {
+			statuses[i] = SourceStatus{
+				SourceID:     status.SourceID,
+				SourceKind:   status.SourceKind,
+				ProviderID:   status.ProviderID,
+				Priority:     status.Priority,
+				RefreshState: RefreshStateIdle,
+				Stale:        true,
+			}
+		}
+	}
+}

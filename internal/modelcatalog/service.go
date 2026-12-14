@@ -244,18 +244,7 @@ func (s *CatalogService) ListSourceStatus(ctx context.Context, opts StatusOption
 	}
 	s.sourcesMu.RLock()
 	statuses = filterStatusesByProviderOwnership(statuses, s.sourceByID, opts.ProviderID)
-	for i, status := range statuses {
-		if !compatibleEnrichmentStatus(s.sourceByID[status.SourceID], status) {
-			statuses[i] = SourceStatus{
-				SourceID:     status.SourceID,
-				SourceKind:   status.SourceKind,
-				ProviderID:   status.ProviderID,
-				Priority:     status.Priority,
-				RefreshState: RefreshStateIdle,
-				Stale:        true,
-			}
-		}
-	}
+	invalidateMismatchedEnrichment(statuses, s.sourceByID)
 	s.sourcesMu.RUnlock()
 	for index := range statuses {
 		statuses[index].LastError = RedactString(statuses[index].LastError)
