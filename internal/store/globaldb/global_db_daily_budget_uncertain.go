@@ -23,8 +23,11 @@ func (g *ObserveRepo) DailyBudgetSessionHasEnforcement(ctx context.Context, sess
 	return count != 0, err
 }
 
-// SessionHasUnresolvedTokenOwnership reports a receipt whose budget owner could not be
-// resolved. Such a row anchors pending reconciliation and must not be swept away.
+// SessionHasUnresolvedTokenOwnership reports a receipt whose budget owner cannot be
+// resolved from the session's CURRENT ancestry. Such a row anchors pending
+// reconciliation and must not be swept away. The verdict is derived on every read
+// rather than frozen on the receipt, so an ancestry that broke after the receipt
+// was written is retained.
 func (g *ObserveRepo) SessionHasUnresolvedTokenOwnership(ctx context.Context, sessionID string) (bool, error) {
 	if err := g.checkReady(ctx, "inspect unresolved session token ownership"); err != nil {
 		return false, err
