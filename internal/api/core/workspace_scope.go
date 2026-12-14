@@ -150,6 +150,23 @@ func SessionDirectoryMissingDiagnostics(sessionID string) []contract.DiagnosticI
 	}}
 }
 
+// decorateOrphanedSessionDiagnostics gives every catalog row whose session
+// directory is gone the same diagnostic the detail routes report. The list and
+// the detail must agree: a row that reads as `orphaned` in one surface and
+// carries no diagnostic in the other tells the operator two different stories
+// about the same session.
+func decorateOrphanedSessionDiagnostics(payloads []contract.SessionPayload) {
+	for index := range payloads {
+		if payloads[index].State != session.StateOrphaned {
+			continue
+		}
+		payloads[index].Diagnostics = append(
+			payloads[index].Diagnostics,
+			SessionDirectoryMissingDiagnostics(payloads[index].ID)...,
+		)
+	}
+}
+
 // MissingWorkspaceDiagnostics describes unavailable execution files without invalidating retained state.
 func MissingWorkspaceDiagnostics(workspaceID string) []contract.DiagnosticItem {
 	if workspaceID == "" {

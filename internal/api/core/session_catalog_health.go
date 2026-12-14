@@ -41,6 +41,7 @@ func (h *BaseHandlers) sessionPayloadsWithOptionalHealth(
 		return nil, err
 	}
 	h.decorateMissingSessionWorkspaces(ctx, payloads)
+	decorateOrphanedSessionDiagnostics(payloads)
 	h.decorateMonitorSummaries(payloads)
 	h.decorateProcessSummaries(payloads)
 	return h.decorateSessionOwners(ctx, payloads)
