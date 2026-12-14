@@ -9,7 +9,7 @@ import { useState } from "react";
 
 import { Button, Eyebrow, NumberTicker, Skeleton, toast } from "@compozy/ui";
 
-import { PanelMediaViewer } from "@/systems/session-panels";
+import { PanelMediaViewer } from "@/systems/session-panels/components/panel-media-viewer";
 
 import { CatalogClockTime } from "./catalog-time";
 import type { CatalogMediaItem, CatalogMediaSeries } from "./catalog-types";

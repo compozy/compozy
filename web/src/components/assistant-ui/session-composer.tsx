@@ -38,6 +38,7 @@ import {
 import { SessionAttachmentStrip } from "./session-attachment-strip";
 import { SessionComposerDropRoot } from "./session-attachment-drop-overlay";
 import { SessionComposerActionRow } from "./session-composer-action-row";
+import { SessionVoiceButton } from "./session-voice-button";
 import { SessionComposerFeedbackNote } from "./session-composer-feedback-note";
 import {
   useSessionComposerActionsContext,
@@ -373,6 +374,7 @@ function SessionComposerControls() {
       subagentControl={meta.subagentControl}
       monitorControl={meta.monitorControl}
       processControl={meta.processControl}
+      voiceControl={<SessionVoiceButton disabled={!meta.canPrompt} />}
       handleDisconnectedSend={
         state.transportDisconnected ? actions.handleDisconnectedSend : undefined
       }

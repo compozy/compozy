@@ -1,16 +1,18 @@
 import { useSelector } from "@xstate/store-react";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 
 import { SearchInput } from "@compozy/ui";
 
 import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { useComputers } from "@/systems/computers";
+import { useSettingsRuntimeCatalog } from "@/systems/settings";
 
 import { SessionMenuOpenContext } from "../../contexts/session-menu-open-context-value";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { useSessionListComputers } from "../../hooks/use-session-list-computers";
+import { SessionListModelCatalogContext } from "../../hooks/use-session-list-filter-sources";
 import { useSessionListFolderLayout } from "../../hooks/use-session-list-folder-layout";
 import { useSessionListSearch } from "../../hooks/use-session-list-local-state";
 import { useSessionListContent } from "../../hooks/use-session-list-reveal-current";
@@ -151,8 +153,16 @@ export function SessionList(props: SessionListProps) {
     snapshot => resolveSessionWindowOrder(snapshot.context.byScope, scopeId).computerScope
   );
   const needsComputers = (canRead && enabledComputers.length > 0) || windowComputerScope !== "all";
-  if (!needsComputers) return <SessionListCore {...props} multi={null} />;
-  return <SessionListWithComputers {...props} />;
+  const catalog = use(SessionListModelCatalogContext) ?? useSettingsRuntimeCatalog;
+  return (
+    <SessionListModelCatalogContext value={catalog}>
+      {needsComputers ? (
+        <SessionListWithComputers {...props} />
+      ) : (
+        <SessionListCore {...props} multi={null} />
+      )}
+    </SessionListModelCatalogContext>
+  );
 }
 
 function SessionListWithComputers(props: SessionListProps) {

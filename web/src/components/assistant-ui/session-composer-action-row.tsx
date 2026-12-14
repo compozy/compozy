@@ -14,7 +14,6 @@ import {
 
 import { SessionAttachButton } from "./session-attach-button";
 import { SessionComposerSendButton } from "./session-composer-send-button";
-import { SessionVoiceButton } from "./session-voice-button";
 import type { SessionComposerEnterHint } from "./hooks/use-session-composer-controller";
 
 interface SessionComposerActionRowProps {
@@ -37,6 +36,7 @@ interface SessionComposerActionRowProps {
   subagentControl?: ReactNode;
   monitorControl?: ReactNode;
   processControl?: ReactNode;
+  voiceControl?: ReactNode;
 }
 
 type SessionComposerActionState = {
@@ -159,13 +159,11 @@ export function SessionComposerActionRow({
   subagentControl,
   monitorControl,
   processControl,
+  voiceControl,
 }: SessionComposerActionRowProps) {
   const canPrompt = actionState.prompt === "enabled";
   const busyControls = actionState.controls.kind === "busy" ? actionState.controls : null;
   const attachControl = canPrompt && attachments ? <SessionAttachButton /> : null;
-  // Dictation follows the typing gate to start, but stays mounted so a session that stops
-  // accepting prompts mid-dictation cannot wipe what was recorded.
-  const voiceControl = <SessionVoiceButton disabled={!canPrompt} />;
 
   // Every control is 28 px tall (`tool-icon` squares, `tool` pills, the send disc).
   // Only the tools wrap. Reserve the trailing edge for Send, Stop or the wider
