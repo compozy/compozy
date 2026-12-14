@@ -21,6 +21,9 @@ with different project IDs. Give one remote computer a second project with a fol
 Start with one empty remote computer and a new window.
 
 1. Open List under **All computers**. Confirm **Separate** puts this computer first.
+   Use a long SSH address. Resize the sidebar from 480 to 200 px.
+   Keep the name, count and action on one line. Hover over the header to read the full address.
+   Confirm that the local header shows its name once. Check the alignment of **Pinned** and each computer.
 2. Under **Group by → Project**, open the remote section. Confirm project names appear instead of raw IDs.
 3. Confirm the project with sessions in two profiles splits by profile.
 4. Compare counts with the per-computer facets. Include sessions on a page you have yet to open.

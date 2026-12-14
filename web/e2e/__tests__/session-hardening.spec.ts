@@ -1435,9 +1435,11 @@ test.describe("session context E2E-001", () => {
     await expect(sidebar).toBeVisible();
     await expect(contextButton).toHaveAttribute("aria-pressed", "true");
     await expect(sidebar.locator('[data-testid^="session-inspector-tab-"]')).toHaveCount(0);
+    // The commands section joined the rail in #2241.
     await expect(sidebar.getByTestId("session-inspector").locator(":scope > section")).toHaveCount(
-      5
+      6
     );
+    await expect(sidebar.getByTestId("session-inspector-commands-section")).toBeVisible();
     // The same control closes the rail (#1487).
     await contextButton.click();
     await expect(sidebar).toHaveCount(0);
@@ -1612,7 +1614,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     await browserArtifacts.captureScreenshot("e2e-005-native-compaction", appPage);
   });
 
-  test("E2E-006: Compact now is absent without an advertised command and disabled while a turn streams", async ({
+  test("E2E-006: Compact now falls back to Send /compact anyway without an advertised command and is disabled while a turn streams", async ({
     appPage,
     runtime,
   }) => {
@@ -1620,7 +1622,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     const workspace = await prepareSessionRuntime(runtime, appPage);
     const compactNow = appPage.getByTestId("session-context-compact-now");
 
-    await test.step("an agent that advertises no command shows the meter without Compact now", async () => {
+    await test.step("an agent that advertises no command shows the meter with Send /compact anyway", async () => {
       const { session, sessionWin, ui } = await openSessionWindow(
         runtime,
         appPage,
@@ -1638,6 +1640,11 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
 
       await contextButton.click();
       await expect(appPage.getByTestId("session-context-meter")).toBeVisible();
+      // The agent never announced compaction, so the rail offers the unadvertised literal instead.
+      await expect(compactNow).toHaveText("Send /compact anyway");
+      await expect(compactNow).toBeEnabled();
+      // Close this rail so the next session's rail owns the only compaction control.
+      await contextButton.click();
       await expect(compactNow).toHaveCount(0);
     });
 
@@ -1651,6 +1658,7 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       await promptUntilCompactAdvertised(ui, runtime, workspace.id, session.id);
       const contextButton = sessionWin.getByTestId("composer-context-button");
       await contextButton.click();
+      await expect(compactNow).toHaveText("Compact now");
       await expect(compactNow).toBeEnabled();
 
       await startBlockingTurn(ui, runtime, workspace.id, session.id, compactionHoldPrompt);

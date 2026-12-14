@@ -19,6 +19,24 @@ import type {
   SessionWorkEntry,
 } from "./session-timeline.logic";
 
+// Completing the second call replaces two lines with one summary. While the
+// turn is still open, keep the live line's space so the entire pinned history
+// doesn't bounce by a line and a gap on every subsequent start and finish.
+// Only the newest segment can grow this way. Mixed work has its own busy label.
+export function betweenGroupedCalls(rows: readonly SessionRow[]): boolean {
+  const marker = rows.at(-1);
+  const group = rows.at(-2);
+  return (
+    marker?.kind === "working" &&
+    group?.kind === "work" &&
+    group.turnId === marker.turnId &&
+    group.active &&
+    group.summary !== null &&
+    group.summary.parts.length > 0 &&
+    rows.at(-3)?.kind !== "live-tool"
+  );
+}
+
 /** A narrative segment retains its identity while its calls settle. */
 export function liveToolRowId(turnId: string | undefined, anchorToolCallId: string): string {
   return `live:${turnId ?? "none"}:${anchorToolCallId}`;

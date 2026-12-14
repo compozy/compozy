@@ -111,6 +111,13 @@ const TURN_QUIESCED_EVENT = "session.turn_quiesced";
 const SESSION_STOPPED_EVENT = "session_stopped";
 const FAILED_STOP_REASONS = new Set(["error", "agent_crashed"]);
 
+/** Only a recorded cancellation attributes a session stop to the operator. */
+export function sessionStopCause(reason: string | undefined): "user" | "failure" | "other" {
+  const normalized = reason?.toLowerCase() ?? "";
+  if (FAILED_STOP_REASONS.has(normalized)) return "failure";
+  return INTERRUPT_STOP_REASONS.has(normalized) ? "user" : "other";
+}
+
 /** The session-level stop facts the status row reads beside the transcript. */
 export interface SessionStopFacts {
   state?: SessionPayload["state"];
@@ -231,8 +238,7 @@ function sessionStopAttribution(
 // its own. The turn is the union of every trailing assistant message after the
 // operator's prompt: the authored segments plus a trailing terminal-only group,
 // which records how that turn ended. The prompt's own instant bounds the span.
-function lastTurnParts(messages: readonly ThreadStatusMessage[]) {
-  let lastIndex = messages.length - 1;
+function lastTurnParts(messages: readonly ThreadStatusMessage[], lastIndex = messages.length - 1) {
   while (lastIndex >= 0 && isCompactionMessage(messages[lastIndex])) lastIndex -= 1;
   const last = messages[lastIndex];
   if (!last || last.role !== "assistant") return null;
@@ -264,6 +270,21 @@ function lastTurnParts(messages: readonly ThreadStatusMessage[]) {
     turnId: authored.turnId,
     sentAtMs,
   };
+}
+
+// A session stop may have its own turn id. Resolve the same authored turn
+// as the status row, bounded at the stop so later resumed work stays live.
+export function pendingToolTurnAtSessionStop(
+  messages: readonly ThreadStatusMessage[],
+  stopIndex: number
+): string | undefined {
+  const turn = lastTurnParts(messages, stopIndex);
+  if (!turn?.turnId) return undefined;
+  return turn.parts.some(
+    part => part.kind === "tool" && part.turnId === turn.turnId && part.status === "running"
+  )
+    ? turn.turnId
+    : undefined;
 }
 
 export function lastSettledTurn(
@@ -325,7 +346,11 @@ export function lastSettledTurn(
       // The latest receipt for this turn wins on replay or reload.
       turnReceipt = turnReceiptAttribution(data, turnId) ?? turnReceipt;
     }
-    if (type === SESSION_STOPPED_EVENT && stopReason && FAILED_STOP_REASONS.has(stopReason)) {
+    if (
+      type === SESSION_STOPPED_EVENT &&
+      stopReason &&
+      sessionStopCause(stopReason) === "failure"
+    ) {
       failedByEvidence = true;
       failureCause = failureCause ?? stopReason.replaceAll("_", " ");
     }

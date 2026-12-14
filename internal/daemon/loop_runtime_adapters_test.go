@@ -1156,7 +1156,7 @@ func TestLoopGateJudgeRunnerShouldApplyPolicyGate(t *testing.T) {
 
 		resolved := loopActionBinderWorkspace(t, []compozyconfig.AgentDef{{
 			Name:        "loop-judge",
-			Provider:    "mock",
+			Provider:    "claude",
 			Prompt:      "Judge the loop gate.",
 			Permissions: string(compozyconfig.PermissionModeApproveAll),
 		}})

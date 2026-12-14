@@ -54,6 +54,11 @@ overlaps: RT-sessions-by-computer-states; ET-web-sessions-by-computer-list; ET-w
     Verify the resolved name and selected checkmark. Focus **Upgrade** and press Enter.
     Confirm the upgrade action starts and the execution target stays unchanged.
 
+20. On the target, stop the agent runtime of an idle session. Make its next start take more than 6 seconds.
+    Send a prompt to that session from the controller. Confirm the controller accepts the prompt and the turn starts.
+    Drop one bridged response stream while the tunnel stays open. Confirm `computer_request_failed` and a connected computer.
+    Close the tunnel during a bridged request. Confirm `computer_offline`.
+
 Walk the Sessions view with E2E-003. Walk the terminal and provider views with E2E-004.
 The controller's protocol 1 floor includes the session catalog filters and the five board counts.
 Walk incompatible protocol ranges in `RT-sessions-by-computer-states`.

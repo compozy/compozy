@@ -43,6 +43,7 @@ func (m *Manager) resolveSessionRuntimeWithDefinition(
 	}
 	if strings.EqualFold(spec.runtimeMode, RuntimeModeVerdictOnly) {
 		agentDef = verdictOnlyAgentDef(agentDef)
+		spec.permissions = compozyconfig.PermissionModeDenyAll
 	}
 	resolved, err := m.resolveSessionAgentForStart(ctx, &runtimeConfig, spec, agentDef)
 	if err != nil {

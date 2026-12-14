@@ -97,6 +97,30 @@ describe.each(THEMES)("shared focus indicator token contract (BUG-20260714, %s t
   }
 });
 
+// Solid focus colours drawn as outlines (`outline-line-focus`, `outline-ring`), for
+// example the offset Switch outline, must clear the same floor as the shadow tokens.
+const FOCUS_COLOR_TOKENS = ["color-line-focus", "color-ring"] as const;
+
+describe.each(THEMES)("shared focus colour token contract (%s theme)", theme => {
+  const surfaces = [...SURFACE_TOKENS, "color-rail-hover", "color-rail-selected"].map(name => ({
+    name,
+    rgb: parseHex(readToken(name, theme)),
+  }));
+
+  for (const token of FOCUS_COLOR_TOKENS) {
+    it(`Should hold ≥${MIN_NON_TEXT_CONTRAST}:1 for --${token} against every surface`, () => {
+      const color = parseHex(readToken(token, theme));
+      for (const against of surfaces) {
+        const ratio = contrastRatio(color, against.rgb);
+        expect(
+          ratio,
+          `--${token} vs --${against.name} = ${ratio.toFixed(2)}:1`
+        ).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+      }
+    });
+  }
+});
+
 // Chrome plates (hovered / selected rail, topbar and deck items) only ever sit on
 // the rail, so a focused plate is audited against itself and the rail — not the
 // full pane ramp, which never borders it.

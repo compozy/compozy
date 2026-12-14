@@ -766,10 +766,15 @@ describe("Fable context surface corrections", () => {
 // (a failed native clone says the carried context was used, with the redacted error on hover),
 // and a bind-time `route_not_found` in the daemon's own words; roots show no Origin section.
 // Owning layer: the inspector Origin section. Canonical suite: this file.
+function renderOrigin(ui: Parameters<typeof render>[0]) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}
+
 describe("SessionInspector — origin", () => {
   it("Should state a failed native clone and the carried context it fell back to", () => {
     const child = continuedSessionFixture();
-    render(
+    renderOrigin(
       <SessionInspector
         session={{
           ...child,
@@ -791,7 +796,7 @@ describe("SessionInspector — origin", () => {
 
   it("Should show the replay seed and a fork's anchor", () => {
     const child = continuedSessionFixture();
-    render(
+    renderOrigin(
       <SessionInspector
         session={{
           ...child,
@@ -808,7 +813,7 @@ describe("SessionInspector — origin", () => {
 
   it("Should state a clone refused at fork time as failed, with the carried context", () => {
     const child = forkedSessionFixture();
-    render(
+    renderOrigin(
       <SessionInspector
         session={{
           ...child,
@@ -830,7 +835,7 @@ describe("SessionInspector — origin", () => {
   it("Should render a bind-time route_not_found with the daemon message", () => {
     const child = continuedSessionFixture();
     const failure = 'route_not_found: agent "claude" route 2 changed since it was chosen';
-    render(
+    renderOrigin(
       <SessionInspector
         session={{ ...child, runtime: { ...child.runtime, status: "unbound", failure } }}
       />
@@ -840,7 +845,7 @@ describe("SessionInspector — origin", () => {
   });
 
   it("Should show no Origin section for a root session", () => {
-    render(<SessionInspector session={deriveSourceSessionFixture} />);
+    renderOrigin(<SessionInspector session={deriveSourceSessionFixture} />);
 
     expect(screen.queryByTestId("session-inspector-origin")).not.toBeInTheDocument();
   });
@@ -1012,6 +1017,43 @@ describe("SessionInspector — Compact now", () => {
     const error = await screen.findByTestId("session-context-compact-error");
     expect(error).toHaveTextContent("Couldn't request compaction. Try again.");
     expect(error).not.toHaveTextContent("internal detail");
+  });
+
+  it("Should clear the fallback receipt before another attempt is refused", async () => {
+    const session = advertising();
+    vi.mocked(globalThis.fetch)
+      .mockResolvedValueOnce(
+        respond(202, {
+          session_id: session.id,
+          turn_id: "turn-1",
+          kind: "agent_command",
+          resolved_command: "compact",
+          advertised: false,
+          status: "accepted",
+        })
+      )
+      .mockResolvedValueOnce(
+        respond(409, {
+          code: "command_not_advertised",
+          error: "session: command is not advertised",
+        })
+      );
+    renderRail(session);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Send /compact anyway" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("session-context-compact-receipt")).toHaveTextContent(
+        "Sent (not advertised)"
+      )
+    );
+
+    await user.click(screen.getByRole("button", { name: "Send /compact anyway" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("session-context-compact-error")).toBeInTheDocument()
+    );
+    expect(screen.queryByTestId("session-context-compact-receipt")).not.toBeInTheDocument();
   });
 });
 

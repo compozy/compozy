@@ -79,6 +79,23 @@ describe("UT-062: move dialog view", () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
+  it("Should show why every destination refused the move before the picker opens", () => {
+    const onRetryPreflight = vi.fn();
+    const refusal = "The computers don’t share enough Git history.";
+    const { onSubmit } = renderDialog({
+      selectedId: null,
+      targets: [{ ...MOVE_TARGET_DEVBOX, refusal }, MOVE_TARGET_OFFLINE],
+      onRetryPreflight,
+    });
+    const reasons = within(screen.getByTestId("session-move-destination")).getByRole("alert");
+    expect(reasons).toHaveTextContent(MOVE_TARGET_DEVBOX.name);
+    expect(reasons).toHaveTextContent(refusal);
+    expect(reasons).toHaveTextContent("workstation is offline");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetryPreflight).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("Should not submit while an offline row is selected", () => {
     const { onSubmit } = renderDialog({
       selectedId: MOVE_TARGET_OFFLINE.computerId,

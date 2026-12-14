@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 	moveBundlePartName         = "bundle"
 	moveCheckoutRetained       = "retained"
 	movePolicyUnsupportedCode  = "move_policy_unsupported"
+	moveUnsupportedVersionCode = "move_unsupported_version"
 	moveProfileUnavailableCode = "move_profile_unavailable"
 	moveTimeoutCode            = "move_timeout"
 	moveDecisionCommit         = "commit"
@@ -39,13 +41,15 @@ const (
 const maxMoveAttempts = 3
 
 var (
-	ErrMoveConflict             = store.ErrSessionMoveConflict
-	ErrMoveNotFound             = errors.New("move_not_found")
-	ErrMoveCommitted            = errors.New("move_committed")
-	ErrMoveAborted              = errors.New("move_aborted")
-	ErrMoveSourceKeyUnavailable = errors.New("move_source_key_unavailable")
-	ErrMoveSourceKeyInvalid     = errors.New("move_source_key_invalid")
-	ErrMovePrepareInterrupted   = errors.New("move_prepare_interrupted")
+	ErrMovePolicyChanged          = errors.New("session permissions changed after review")
+	ErrMoveAttachmentsUnavailable = errors.New("destination attachment storage is unavailable")
+	ErrMoveConflict               = store.ErrSessionMoveConflict
+	ErrMoveNotFound               = errors.New("move_not_found")
+	ErrMoveCommitted              = errors.New("move_committed")
+	ErrMoveAborted                = errors.New("move_aborted")
+	ErrMoveSourceKeyUnavailable   = errors.New("move_source_key_unavailable")
+	ErrMoveSourceKeyInvalid       = errors.New("move_source_key_invalid")
+	ErrMovePrepareInterrupted     = errors.New("move_prepare_interrupted")
 )
 
 type MoveError struct {
@@ -98,7 +102,8 @@ type MoveWorktrees interface {
 	MoveOrigin(context.Context, string) (string, error)
 	ValidateMoveOrigin(string) error
 	CloneOrigin(context.Context, string, string) (string, error)
-	EstimateMove(context.Context, worktree.Worktree, int64) (worktree.MoveEstimate, error)
+	CheckMoveHistory(context.Context, worktree.Worktree, []string) error
+	EstimateMove(context.Context, worktree.Worktree, int64, []string) (worktree.MoveEstimate, error)
 	CountMoveIgnored(context.Context, worktree.Worktree, []string) (*worktree.IgnoredMoveInventory, error)
 	CaptureForMove(context.Context, worktree.Worktree, worktree.CaptureOptions) (worktree.MoveCapture, error)
 	RebundleForMove(context.Context, worktree.Worktree, worktree.MoveCapture, []string) (worktree.MoveCapture, error)
@@ -129,12 +134,14 @@ type MoveGrant struct {
 }
 
 type MoveWriter struct {
-	PID       int       `json:"pid,omitempty"`
-	StartedAt time.Time `json:"started_at,omitzero"`
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	Command   string    `json:"command,omitempty"`
+	// Only the freshly inspected process owner may be used to terminate a writer.
+	OwnerSessionID string    `json:"-"`
+	PID            int       `json:"pid,omitempty"`
+	StartedAt      time.Time `json:"started_at,omitzero"`
+	ID             string    `json:"id"`
+	Kind           string    `json:"kind"`
+	Name           string    `json:"name"`
+	Command        string    `json:"command,omitempty"`
 }
 
 // ApprovalID binds a reviewed writer to the process incarnation that was listed.
@@ -190,6 +197,11 @@ type MoveAdmission struct {
 	Runtime            MoveRuntime          `json:"runtime"`
 	PolicyDigest       string               `json:"policy_digest"`
 	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
+	// TargetAddDirTokensSupported records that the coordinating build confirmed the
+	// target advertises session_move/2 and can resolve add-dir tokens. An older
+	// coordinator omits it; the source then fails closed for token-bearing policies so
+	// the move cannot reach a target that would misread the tokens.
+	TargetAddDirTokensSupported bool `json:"target_add_dir_tokens_supported,omitempty"`
 }
 
 type MoveAdmitInput struct {
@@ -396,31 +408,57 @@ func MovePolicyDigest(session MoveSessionSummary) (string, error) {
 
 const moveWorkspaceRoot = "."
 
-func sourceMovePermissionPolicy(info *Info, workspaceRoot string) (store.SessionPermissionPolicy, error) {
-	policy := store.NormalizeSessionLineage(info.ID, info.Lineage).PermissionPolicy
-	// The workspace root is generated when a normal session starts. Its equivalent on the
-	// destination is the matched workspace root. Other absolute grants refer to source files.
-	for i, path := range policy.WorkspacePaths {
-		if !filepath.IsAbs(path) {
-			continue
-		}
-		if filepath.Clean(path) != filepath.Clean(workspaceRoot) {
-			return store.SessionPermissionPolicy{}, moveError(movePolicyUnsupportedCode)
-		}
-		policy.WorkspacePaths[i] = moveWorkspaceRoot
-	}
-	return store.NormalizeSessionPermissionPolicy(policy), nil
+// MovePermissionWarning describes a non-blocking permission grant that could not
+// be represented on the destination. The move continues without that grant.
+type MovePermissionWarning struct {
+	Code string `json:"code"`
+	Path string `json:"path"`
 }
 
-func targetMovePermissionPolicy(
+const moveAdditionalDirUnavailableCode = "move_additional_dir_unavailable"
+
+// targetMovePermissionPolicy resolves the portable source policy onto the
+// destination workspace. The root marker becomes the destination root. An
+// additional-dir token is matched against the destination's registered
+// additional dirs by base name; exactly one match is rewritten to that absolute
+// path. A missing or ambiguous match is dropped and reported as a warning rather
+// than refusing the move, so an unmatched grant is never authorized.
+func resolveTargetMovePermissionPolicy(
 	policy store.SessionPermissionPolicy,
 	workspaceRoot string,
-) store.SessionPermissionPolicy {
-	policy.WorkspacePaths = slices.Clone(policy.WorkspacePaths)
-	for i, path := range policy.WorkspacePaths {
-		if path == moveWorkspaceRoot {
-			policy.WorkspacePaths[i] = workspaceRoot
+	additionalDirs []string,
+) (store.SessionPermissionPolicy, []MovePermissionWarning) {
+	byBase := make(map[string][]string)
+	for _, dir := range additionalDirs {
+		if dir = strings.TrimSpace(dir); dir == "" {
+			continue
 		}
+		clean := filepath.Clean(dir)
+		byBase[filepath.Base(clean)] = append(byBase[filepath.Base(clean)], clean)
 	}
-	return policy
+
+	paths := slices.Clone(policy.WorkspacePaths)
+	resolved := make([]string, 0, len(paths))
+	var warnings []MovePermissionWarning
+	for _, path := range paths {
+		if path == moveWorkspaceRoot {
+			resolved = append(resolved, workspaceRoot)
+			continue
+		}
+		if base, ok := parseMoveAdditionalDirToken(path); ok {
+			matches := byBase[base]
+			if len(matches) == 1 {
+				resolved = append(resolved, matches[0])
+				continue
+			}
+			warnings = append(warnings, MovePermissionWarning{
+				Code: moveAdditionalDirUnavailableCode,
+				Path: base,
+			})
+			continue
+		}
+		resolved = append(resolved, path)
+	}
+	policy.WorkspacePaths = resolved
+	return policy, warnings
 }

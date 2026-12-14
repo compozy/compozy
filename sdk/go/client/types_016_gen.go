@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// MoveSessionToProfileRequest is a daemon API value.
+type MoveSessionToProfileRequest struct {
+	TargetProfile string `json:"target_profile"`
+}
+
 // MoveSessionToProfileResponse is a daemon API value.
 type MoveSessionToProfileResponse struct {
 	Session    SessionPayload `json:"session"`
@@ -26,16 +31,17 @@ type MoveTarget struct {
 
 // MoveTargetInspection is a daemon API value.
 type MoveTargetInspection struct {
-	ReleasePreview   *ReleasePreview `json:"release_preview,omitempty"`
-	Target           MoveTarget
-	TargetBranch     string
-	BranchState      string
-	ProfileName      string
-	Prerequisites    MovePrerequisites
-	SetupAllowanceMS int64
-	Runtime          MoveRuntime
-	PolicyDigest     string
-	MissingProject   bool `json:"missing_project,omitzero"`
+	ReleasePreview     *ReleasePreview `json:"release_preview,omitempty"`
+	Target             MoveTarget
+	TargetBranch       string
+	BranchState        string
+	ProfileName        string
+	Prerequisites      MovePrerequisites
+	SetupAllowanceMS   int64
+	Runtime            MoveRuntime
+	PolicyDigest       string
+	MissingProject     bool                    `json:"missing_project,omitzero"`
+	PermissionWarnings []MovePermissionWarning `json:"permission_warnings,omitempty"`
 }
 
 // MoveWorkspaceRequest is a daemon API value.

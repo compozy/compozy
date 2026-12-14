@@ -30,6 +30,31 @@ func (m *Manager) prepareSurfaceAction(
 	return release, nil
 }
 
+// prepareForcedAgentCommand admits a forced agent command. The forced path
+// delivers its arguments as literal text, so it never prepares skill
+// invocations or resolves mention tokens.
+func prepareForcedAgentCommand(req *promptRequest, opts SendPromptOpts) error {
+	if !opts.ForceAgentCommand {
+		return nil
+	}
+	if !opts.AllowCommands {
+		return errors.New("session: a forced agent command requires command ingress")
+	}
+	req.delivery = PromptDeliveryAgentCommand
+	req.forceAgentCommand = true
+	return nil
+}
+
+// preparePromptMentions resolves the authored message's mention tokens. A
+// surface action carries no authored text and a forced agent command delivers
+// its arguments literally, so neither resolves mentions.
+func preparePromptMentions(ctx context.Context, m *Manager, req *promptRequest, opts SendPromptOpts) {
+	if req.surfaceAction != nil || opts.ForceAgentCommand {
+		return
+	}
+	m.prepareMentions(ctx, req)
+}
+
 func validateCommandIngress(allowCommands bool, caller PromptCaller) error {
 	if !allowCommands {
 		return nil

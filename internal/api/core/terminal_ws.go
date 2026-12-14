@@ -206,7 +206,7 @@ func (h *BaseHandlers) terminalOriginAllowed(request *http.Request) bool {
 		return h.isUDSTransport() || remote && !principal.Browser && request.Host == remoteproto.TunnelHost
 	}
 	parsed, err := url.Parse(origin)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	if err != nil || (parsed.Scheme != operatorViaHTTP && parsed.Scheme != "https") {
 		return false
 	}
 	return strings.EqualFold(strings.TrimSpace(parsed.Host), strings.TrimSpace(request.Host))

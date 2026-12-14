@@ -13,7 +13,7 @@ import {
 } from "../../lib/session-annotated-fold";
 import {
   childSessionSignalState,
-  foldedChildSummary,
+  childSessionSummary,
   isOrphanedSubagentSession,
 } from "../../lib/session-hierarchy";
 import { subagentStaysOpen } from "../../lib/session-list-threads";
@@ -29,6 +29,7 @@ import type { SessionListTarget, SessionPayload } from "../../types";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import type { ProfileOwner, ProfileOwnerLabel } from "@/systems/profiles";
 import type { SessionDescendantsEscalation } from "../../types";
+import { SESSION_BRANCH_FRAME, SESSION_BRANCH_NODE_FRAME } from "./session-list-row-frame";
 import { SessionListBranch } from "./session-list-branch";
 import { SessionListChildBranch } from "./session-list-child-branch";
 import { SessionListBranchToggle, SessionListGroupSummary } from "./session-list-branch-toggle";
@@ -133,7 +134,7 @@ function SessionListThreadView({
     });
   const childRowView = (
     child: SessionPayload,
-    trailing: React.ReactNode,
+    controls: RowControls,
     group: AnnotatedGroupSummary | null,
     marks?: Pick<SessionListRowProps, "descendantsRunning" | "descendantsEscalation">
   ) => {
@@ -154,7 +155,7 @@ function SessionListThreadView({
         showActions={showActions}
         testIdPrefix={testIdPrefix}
         group={group}
-        trailing={trailing}
+        {...controls}
       />
     );
   };
@@ -170,7 +171,7 @@ function SessionListThreadView({
       currentSessionId={currentSessionId}
       onSelectSession={onSelectSession}
       testIdPrefix={testIdPrefix}
-      row={(trailing, group) => (
+      row={(controls, group) => (
         <SessionListRow
           {...layoutFor?.(session)}
           session={session}
@@ -188,14 +189,14 @@ function SessionListThreadView({
           showActions={showActions}
           testIdPrefix={testIdPrefix}
           group={group}
-          trailing={trailing}
+          {...controls}
         />
       )}
       childRow={child => {
         const childKey = sessionRowKeyFor(child);
         const below = branches?.nested.get(childKey) ?? [];
         return (
-          <TreeBranchNode key={childKey}>
+          <TreeBranchNode className={SESSION_BRANCH_NODE_FRAME} key={childKey}>
             <SessionListBranchRow
               shownRowKeys={shownRowKeys}
               selection={selection}
@@ -208,8 +209,8 @@ function SessionListThreadView({
               onSelectSession={onSelectSession}
               testIdPrefix={testIdPrefix}
               nested
-              row={(trailing, group) =>
-                childRowView(child, trailing, group, {
+              row={(controls, group) =>
+                childRowView(child, controls, group, {
                   descendantsRunning: hasRunningDescendant(child, below),
                   descendantsEscalation: nestedCollapsed(child, below)
                     ? branchEscalation(below)
@@ -217,7 +218,10 @@ function SessionListThreadView({
                 })
               }
               childRow={nestedChild => (
-                <TreeBranchNode key={sessionRowKeyFor(nestedChild)}>
+                <TreeBranchNode
+                  className={SESSION_BRANCH_NODE_FRAME}
+                  key={sessionRowKeyFor(nestedChild)}
+                >
                   <SessionListBranchRow
                     shownRowKeys={shownRowKeys}
                     selection={selection}
@@ -229,7 +233,7 @@ function SessionListThreadView({
                     currentSessionId={currentSessionId}
                     onSelectSession={onSelectSession}
                     testIdPrefix={testIdPrefix}
-                    row={(trailing, group) => childRowView(nestedChild, trailing, group)}
+                    row={(controls, group) => childRowView(nestedChild, controls, group)}
                   />
                 </TreeBranchNode>
               )}
@@ -246,9 +250,9 @@ function SessionListThreadView({
       {branch}
       {/* The viewed subagent sits outside the fold: folding the branch never hides it. */}
       {revealed.length > 0 ? (
-        <TreeBranch>
+        <TreeBranch className={SESSION_BRANCH_FRAME}>
           {revealed.map(child => (
-            <TreeBranchNode key={sessionRowKeyFor(child)}>
+            <TreeBranchNode className={SESSION_BRANCH_NODE_FRAME} key={sessionRowKeyFor(child)}>
               <SessionListBranchRow
                 shownRowKeys={shownRowKeys}
                 selection={selection}
@@ -260,7 +264,7 @@ function SessionListThreadView({
                 currentSessionId={currentSessionId}
                 onSelectSession={onSelectSession}
                 testIdPrefix={testIdPrefix}
-                row={(trailing, group) => (
+                row={(controls, group) => (
                   <SessionListRow
                     {...layoutFor?.(child)}
                     session={child}
@@ -273,7 +277,7 @@ function SessionListThreadView({
                     showActions={showActions}
                     testIdPrefix={testIdPrefix}
                     group={group}
-                    trailing={trailing}
+                    {...controls}
                   />
                 )}
               />
@@ -339,6 +343,8 @@ function sameOwner(a: ProfileOwner | undefined, b: ProfileOwner | undefined): bo
   );
 }
 
+type RowControls = Pick<SessionListRowProps, "activity" | "trailing">;
+
 /**
  * A session row with its branch toggle and the fold beneath it. A root row
  * may unfold child sessions or subagents; a child row only its subagents.
@@ -354,7 +360,7 @@ interface BranchRowProps {
   currentSessionId: string | undefined;
   onSelectSession: (session: SessionListTarget) => void;
   testIdPrefix: string;
-  row: (trailing: React.ReactNode, group: AnnotatedGroupSummary | null) => React.ReactNode;
+  row: (controls: RowControls, group: AnnotatedGroupSummary | null) => React.ReactNode;
   childRow?: (child: SessionPayload) => React.ReactNode;
   /** An annotated member's helpers: the toggle is the "+N" chip (US-018). */
   nested?: boolean;
@@ -390,9 +396,15 @@ function SessionListBranchRow({
   });
   if (childSessions.length === 0 && subagentCounts === null) {
     return row(
-      summary ? (
-        <SessionListGroupSummary session={session} summary={summary} testIdPrefix={testIdPrefix} />
-      ) : undefined,
+      {
+        activity: summary ? (
+          <SessionListGroupSummary
+            session={session}
+            summary={summary}
+            testIdPrefix={testIdPrefix}
+          />
+        ) : undefined,
+      },
       summary
     );
   }
@@ -407,7 +419,7 @@ function SessionListBranchRow({
         testIdPrefix={testIdPrefix}
       />
     ) : (
-      <TreeBranch>
+      <TreeBranch className={SESSION_BRANCH_FRAME}>
         <SessionListSubagentBranch
           workspaceId={session.workspace_id ?? ""}
           workspace={session.workspace_id}
@@ -427,26 +439,20 @@ function SessionListBranchRow({
 
   return (
     <>
-      {row(
-        <SessionListBranchToggle
-          session={session}
-          childCount={childSessions.length}
-          childSignal={
-            segment !== "children" && childSessions.length > 0
-              ? childSessionSignalState(childSessions)
-              : null
-          }
-          childSummary={segment !== "children" ? foldedChildSummary(childSessions) : null}
-          subagentCounts={subagentCounts}
-          summary={summary}
-          nested={nested && childSessions.length > 0}
-          segment={segment}
-          onChange={next => onThreadBranchChange(rowKey, next)}
-          branchId={branchId}
-          testIdPrefix={testIdPrefix}
-        />,
-        summary
-      )}
+      <SessionListBranchToggle
+        session={session}
+        childCount={childSessions.length}
+        childSignal={segment !== "children" ? childSessionSignalState(childSessions) : null}
+        childSummary={summary || nested ? null : childSessionSummary(childSessions)}
+        subagentCounts={subagentCounts}
+        summary={summary}
+        nested={nested && childSessions.length > 0}
+        segment={segment}
+        onChange={next => onThreadBranchChange(rowKey, next)}
+        branchId={branchId}
+        testIdPrefix={testIdPrefix}
+        render={controls => row(controls, summary)}
+      />
       <div id={branchId}>
         <SessionListBranch segment={segment} render={list} />
       </div>

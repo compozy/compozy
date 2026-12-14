@@ -327,7 +327,7 @@ type Session struct {
 	currentPromptMessage       string
 	currentPromptDelivery      PromptDelivery
 	currentPromptMeta          acp.PromptMeta
-	currentTurnHopFloor        int
+	currentTurnHop             turnHopState
 	currentSkillInvocations    []commandpkg.Invocation
 	currentPromptCancel        context.CancelFunc
 	currentPromptCancelTurn    string

@@ -334,7 +334,11 @@ session. Both retain Swarm attribution. The original authored post still names i
     Verify Resume completes without duplicating the queued wake. Verify a
     different member's stable refusal still reaches the lead. Stop an
     idle-released member as the operator and confirm another member's
-    mention leaves it stopped.
+    mention leaves it stopped. Run more than 8 lead-and-member exchange rounds
+    and verify lead → member wakes continue without hitting `message_hop_limit`.
+    When a `message_hop_limit` refusal does occur (for example from a peer chain
+    or an external hop-8 input), verify the lead receives one actionable notice
+    instead of repeated per-minute notices while the refusal persists.
 28. Open a session-owned terminal from a member, record its process and
     retire the member after landing its work. Verify the process stops
     before the checkout is removed and the merged Swarm branch disappears.

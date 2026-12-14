@@ -41,8 +41,11 @@ type PromptOpts struct {
 type PromptDelivery string
 
 const (
-	PromptDeliveryNormal       PromptDelivery = ""
-	PromptDeliveryMaintenance  PromptDelivery = "maintenance"
+	PromptDeliveryNormal      PromptDelivery = ""
+	PromptDeliveryMaintenance PromptDelivery = "maintenance"
+	// PromptDeliveryAgentCommand sends the host slash command as exact text.
+	// Like maintenance, it BypassesContext(): no system prompt or sections are
+	// delivered, including on the first turn.
 	PromptDeliveryAgentCommand PromptDelivery = "agent_command"
 )
 

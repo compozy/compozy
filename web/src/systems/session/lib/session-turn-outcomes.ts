@@ -8,12 +8,14 @@
 // no timestamps are fabricated — `endedAtMs` is the recording event's own.
 
 import { isAgentEventPayload } from "./message-parts";
+import { pendingToolTurnAtSessionStop, sessionStopCause } from "./session-thread-status";
 
 export type SessionTurnOutcomeKind = "interrupted" | "stopped";
 
 export interface SessionTurnOutcome {
   turnId: string;
   kind: SessionTurnOutcomeKind;
+  sessionStop?: ReturnType<typeof sessionStopCause>;
   /** When the daemon recorded the end; `null` when the event carried no timestamp. */
   endedAtMs: number | null;
   /** The durable turn receipt said the stop was verified (turn scope). */
@@ -29,6 +31,7 @@ export function emptyTurnOutcomes(): SessionTurnOutcomes {
 }
 
 interface ThreadMessageLike {
+  id?: string;
   role?: string;
   content?: unknown;
 }
@@ -69,7 +72,13 @@ function outcomeOf(data: Record<string, unknown>): SessionTurnOutcome | null {
   const turnId = stringField(data, "turn_id");
   if (!turnId) return null;
   if (type === SESSION_STOPPED_EVENT) {
-    return { turnId, kind: "stopped", endedAtMs, verified: false };
+    return {
+      turnId,
+      kind: "stopped",
+      sessionStop: sessionStopCause(stringField(data, "stop_reason")),
+      endedAtMs,
+      verified: false,
+    };
   }
   const markerKind = data.marker?.kind;
   if (markerKind && INTERRUPT_MARKERS.has(markerKind)) {
@@ -104,9 +113,17 @@ function messageOutcomes(content: readonly unknown[]): readonly SessionTurnOutco
  */
 export function deriveTurnOutcomes(messages: readonly ThreadMessageLike[]): SessionTurnOutcomes {
   const outcomes = new Map<string, SessionTurnOutcome>();
-  for (const message of messages) {
+  for (const [index, message] of messages.entries()) {
     if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
     for (const outcome of messageOutcomes(message.content)) {
+      if (outcome.kind === "stopped") {
+        const turnId = pendingToolTurnAtSessionStop(messages, index);
+        // A session-wide stop can close an unanswered call, but never
+        // replace a more specific receipt already recorded for that turn.
+        if (turnId && turnId !== outcome.turnId && !outcomes.has(turnId)) {
+          outcomes.set(turnId, { ...outcome, turnId });
+        }
+      }
       const previous = outcomes.get(outcome.turnId);
       if (previous?.verified && !outcome.verified) continue;
       outcomes.set(outcome.turnId, { ...outcome });

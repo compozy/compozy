@@ -28,7 +28,8 @@ func TestHTTPVoiceModelStoreInjection(t *testing.T) {
 		if err := os.WriteFile(marker, []byte(localmodel.ModelRevision+"\n"), 0o600); err != nil {
 			t.Fatalf("write ready marker: %v", err)
 		}
-		store := localmodel.NewStore(t.Context(), root)
+		// An empty manifest leaves the marker as the only thing a ready store needs.
+		store := localmodel.NewStore(t.Context(), root, localmodel.WithFiles(nil))
 		t.Cleanup(func() {
 			if err := store.Close(context.WithoutCancel(t.Context())); err != nil {
 				t.Errorf("close voice model store: %v", err)

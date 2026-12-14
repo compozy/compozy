@@ -34,7 +34,7 @@ func (s *SessionDB) TranscriptSearch(
 	return queryTranscriptSearch(ctx, s.readDB, query)
 }
 
-// TranscriptOutline reads the sent-message trail from the retained projection.
+// TranscriptOutline reads the operator-message trail from the retained projection.
 func (s *SessionDB) TranscriptOutline(ctx context.Context) (transcript.OutlineResult, error) {
 	if s == nil || s.db == nil {
 		return transcript.OutlineResult{}, errors.New("store: session database is required")
@@ -58,7 +58,7 @@ func (s *ReadOnlySessionDB) TranscriptSearch(
 	return queryTranscriptSearch(ctx, s.db, query)
 }
 
-// TranscriptOutline reads the sent-message trail without a live writer.
+// TranscriptOutline reads the operator-message trail without a live writer.
 func (s *ReadOnlySessionDB) TranscriptOutline(ctx context.Context) (transcript.OutlineResult, error) {
 	if s == nil || s.db == nil {
 		return transcript.OutlineResult{}, errors.New("store: read-only session database is required")
@@ -124,11 +124,13 @@ func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.Outline
 				return readErr
 			}
 			for _, row := range rows {
-				entry, mapErr := navigationOutlineEntry(ctx, queries, row)
+				entry, ok, mapErr := navigationOutlineEntry(ctx, queries, row)
 				if mapErr != nil {
 					return mapErr
 				}
-				result.Entries = append(result.Entries, entry)
+				if ok {
+					result.Entries = append(result.Entries, entry)
+				}
 				cursor = row.StartSequence
 			}
 			if len(rows) < 200 {
@@ -144,10 +146,13 @@ func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.Outline
 
 func navigationOutlineEntry(
 	ctx context.Context, queries *sqlcgen.Queries, row sqlcgen.ListTranscriptOutlineCandidatesRow,
-) (transcript.OutlineEntry, error) {
+) (transcript.OutlineEntry, bool, error) {
 	message, err := (projectedMessage{raw: row.MessageJson}).decode(ctx, queries)
 	if err != nil {
-		return transcript.OutlineEntry{}, err
+		return transcript.OutlineEntry{}, false, err
+	}
+	if !transcript.IsOperatorOutlineMessage(message) {
+		return transcript.OutlineEntry{}, false, nil
 	}
 	entry := transcript.OutlineEntry{
 		Origin:   message.OutlineOrigin(),
@@ -158,16 +163,16 @@ func navigationOutlineEntry(
 		stored := projectedMessage{row.ReplyEntryKey, row.ReplyJson, row.ReplyPartCount, row.ReplyComplete != 0}
 		reply, decodeErr := stored.decode(ctx, queries)
 		if decodeErr != nil {
-			return transcript.OutlineEntry{}, decodeErr
+			return transcript.OutlineEntry{}, false, decodeErr
 		}
 		entry.ReplyPreview = navigationPreview(transcript.UIMessageText(reply), 160)
 	}
 	entry.At, err = time.Parse(time.RFC3339Nano, row.At)
 	if err != nil {
-		return transcript.OutlineEntry{}, fmt.Errorf("%w: missing or invalid outline timestamp at %d: %v",
+		return transcript.OutlineEntry{}, false, fmt.Errorf("%w: missing or invalid outline timestamp at %d: %v",
 			transcript.ErrProjectionCorrupt, row.StartSequence, err)
 	}
-	return entry, nil
+	return entry, true, nil
 }
 
 func readTranscriptNavigation(ctx context.Context, db *sql.DB, read func(*sqlcgen.Queries) error) (err error) {

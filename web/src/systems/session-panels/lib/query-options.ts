@@ -1,6 +1,11 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
 
-import { isRemoteComputerId, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import {
+  computerQueryKey,
+  isRemoteComputerId,
+  normalizeComputerId,
+  type ComputerId,
+} from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
 // The session window imports the panel host, so use the session leaves here.
 import { fetchSessionTranscript } from "@/systems/session/adapters/session-transcript-api";
@@ -20,10 +25,22 @@ import type { PanelDescriptor } from "../types";
  */
 export const SESSION_PANELS_REFETCH_MS = 10_000;
 
+const SESSION_PANELS_KEY = ["session-panels"] as const;
+
+/** Local panel lists keep the plain key; a remote computer's lists carry its scope (ADR-004). */
 export const sessionPanelKeys = {
-  all: ["session-panels"] as const,
+  all: SESSION_PANELS_KEY,
+  forComputer: (computerId?: ComputerId) =>
+    isRemoteComputerId(computerId)
+      ? computerQueryKey(computerId, ...SESSION_PANELS_KEY)
+      : SESSION_PANELS_KEY,
   list: (scope: PanelScope) =>
-    [...sessionPanelKeys.all, scope.workspaceId, scope.sessionId, scope.profile ?? ""] as const,
+    [
+      ...sessionPanelKeys.forComputer(scope.computerId),
+      scope.workspaceId,
+      scope.sessionId,
+      scope.profile ?? "",
+    ] as const,
 };
 
 export function sessionPanelsOptions(scope: PanelScope, enabled = true) {

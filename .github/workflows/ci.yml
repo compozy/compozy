@@ -977,7 +977,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: session-lifecycle-evidence-shard-${{ matrix.shard }}
-          path: .tmp/playwright/test-results/*session-harden*/compozy-artifacts
+          path: |
+            .tmp/playwright/test-results/*session-harden*/compozy-artifacts
+            .tmp/playwright/test-results/*session-messages*/compozy-artifacts/browser_screenshots/*grouped-call*.png
           if-no-files-found: ignore
           retention-days: 7
 

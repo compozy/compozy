@@ -570,6 +570,20 @@ Only your own top-level user sessions can move. Subagent, spawned, side chat, al
 automation sessions cannot. A browser that reaches the computer through a hosted route can see a
 move's status, but it cannot start, confirm, or cancel a move.
 
+If messages are queued, leave the dialog open. It checks again while the queue drains.
+Once the messages have been sent, you can review the destination.
+
+If child sessions block the move, the dialog lists them, including nested sessions.
+Choose **Close side chat**, **Stop subagent**, or **Stop session** and confirm each action.
+If the source couldn’t verify a stop, select **Retry stop**. The dialog checks again after
+each action. Review any remaining processes, including terminals left running by stopped
+children, before starting the move. Stopped children keep their worktree on the source.
+
+A shallow clone can move when the computers share a commit on every branch of history
+that Git truncated. If the destination couldn’t fetch the missing commits, check its access
+to the remote. If the computers still lack shared history, run `git fetch --unshallow origin`
+on the source. Select **Try again** to refresh the list without starting a move.
+
 ### What moves and what stays
 
 | Moves                                                                  | Does not move                                                                  |
@@ -659,14 +673,21 @@ Common refusals:
 | `move_target_runs_no_agents`    | The target does not run agents. Turn on **Run agents here** there.  |
 | `move_session_busy_interaction` | Answer the pending question first.                                  |
 | `move_queued_input`             | Clear or send the session's queued messages first.                  |
-| `move_live_descendants`         | Finish or stop the session's subagents first.                       |
+| `move_live_descendants`         | Close side chats and stop subagents or child sessions.              |
+| `move_shallow_repository`       | Fetch the missing Git history on the source computer.               |
 | `move_project_not_found`        | The target does not have the project. Use **Add project and move**. |
+| `move_policy_unsupported`       | The target cannot apply a workspace permission setting.             |
 | `move_branch_diverged`          | The branch differs on the two computers. Reconcile it first.        |
 | `move_bundle_too_large`         | The changes are over `session.move.max_bundle_bytes`.               |
 | `move_source_key_unavailable`   | The target could not confirm the source's identity. Try again.      |
 | `move_committed`                | The move is committed and cannot be cancelled.                      |
 | `session_moved`                 | The session moved. Write to it on its new computer.                 |
 | `session_move_in_progress`      | The session is moving. Wait for the move to finish.                 |
+
+Extra directories registered with a project (`--add-dir`) are matched to the
+same directory on the target by name. When the target has no matching extra
+directory, the move still proceeds and a warning names the skipped directory;
+that grant is not applied on the target.
 
 ### Let the agent propose a move
 

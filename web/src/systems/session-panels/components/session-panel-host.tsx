@@ -2,6 +2,7 @@ import { cn, ConfirmDialog } from "@compozy/ui";
 import { useSelector } from "@xstate/store-react";
 import { use, type ReactNode } from "react";
 
+import { isRemoteComputerId } from "@/lib/computer-scope";
 import type { StreamEventSource } from "@/lib/ticketed-event-source";
 
 import type { PanelScope } from "../adapters/session-panels-api";
@@ -269,6 +270,8 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
   // Session activity is private to this panel. Matching another extension's tab IDs
   // or roster hint must never grant it access to the inspector.
   const scope = props.scope;
+  // A remote panel has no client attachment: the remote daemon binds its view to this device.
+  const remote = isRemoteComputerId(scope.computerId);
   return (
     <PanelBlockHostContext value={view.host}>
       {view.isSwarm ? (
@@ -276,7 +279,9 @@ export function SessionPanelHost({ onClose, ...props }: SessionPanelHostProps) {
           scope={scope}
           swarmId={tree.header?.id}
           viewSession={
-            state.phase === "open" && props.attachment.current ? connection.viewSession : undefined
+            state.phase === "open" && (remote || props.attachment.current)
+              ? connection.viewSession
+              : undefined
           }
           tabs={view.tabs}
         >

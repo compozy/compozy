@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,6 +46,8 @@ type MessageOriginRequest struct {
 	TargetSessionID  string
 	InReplyTo        string
 	NotifyOnComplete bool
+	// CoordinatedNamespace excludes subordinate turn hops in that extension's group.
+	CoordinatedNamespace string
 }
 
 // SessionMessageOrigin stamps the immutable sender origin for one agent-to-agent message.
@@ -84,15 +87,19 @@ func (m *Manager) SessionMessageOrigin(
 			return nil, err
 		}
 	}
-	hop := turn.hop + 1
+	baseHop, targetInfo, err := m.messageOriginBaseHop(ctx, req.CoordinatedNamespace, senderInfo, target, turn)
+	if err != nil {
+		return nil, err
+	}
+	hop := baseHop + 1
 	if answer {
-		hop = max(turn.hop, 1)
+		hop = max(baseHop, 1)
 	}
 	if hop > acp.MaxSessionMessageHops {
 		m.logger.WarnContext(ctx, "session.message.rejected", "reason", "hop_limit", "sender_session_id", sender)
 		return nil, ErrSessionMessageHopLimit
 	}
-	if err := m.checkSessionMessageBudget(ctx, sender, target); err != nil {
+	if err := m.checkSessionMessageBudgetForTarget(ctx, sender, target, targetInfo); err != nil {
 		return nil, err
 	}
 	origin := acp.PromptOriginMeta{
@@ -145,16 +152,93 @@ func (m *Manager) messagingConfig() compozyconfig.SessionMessagingConfig {
 	return m.messaging.Normalize()
 }
 
+// messageOriginBaseHop excludes subordinate hops in the calling extension's annotated group.
+func (m *Manager) messageOriginBaseHop(
+	ctx context.Context,
+	coordinatedNamespace string,
+	senderInfo *Info,
+	targetID string,
+	turn turnMessageContext,
+) (int, *Info, error) {
+	namespace := strings.TrimSpace(coordinatedNamespace)
+	if namespace == "" || len(turn.senderHops) == 0 ||
+		senderInfo == nil || senderInfo.Annotation == nil ||
+		senderInfo.Annotation.Namespace != namespace || senderInfo.Annotation.Key == "" {
+		return turn.effectiveHop(), nil, nil
+	}
+	targetInfo, err := m.Status(ctx, targetID)
+	if err != nil {
+		return 0, nil, fmt.Errorf("session: load target session %s status: %w", targetID, err)
+	}
+	if !coordinatedSubordinate(namespace, senderInfo, targetInfo) {
+		return turn.effectiveHop(), targetInfo, nil
+	}
+	hop := turn.hop
+	for turnSenderID, senderHop := range turn.senderHops {
+		if senderHop <= hop {
+			continue
+		}
+		var turnSenderInfo *Info
+		if turnSenderID == targetID {
+			turnSenderInfo = targetInfo
+		} else {
+			turnSenderInfo, err = m.Status(ctx, turnSenderID)
+			if err != nil {
+				if errors.Is(err, ErrSessionNotFound) {
+					hop = max(hop, senderHop)
+					continue
+				}
+				return 0, nil, fmt.Errorf("session: load turn sender session %s status: %w", turnSenderID, err)
+			}
+		}
+		if coordinatedSubordinate(namespace, senderInfo, turnSenderInfo) {
+			continue
+		}
+		hop = max(hop, senderHop)
+	}
+	return hop, targetInfo, nil
+}
+
+func coordinatedSubordinate(namespace string, coordinator, member *Info) bool {
+	if coordinator == nil || member == nil ||
+		coordinator.Annotation == nil || member.Annotation == nil {
+		return false
+	}
+	if cmp.Or(strings.TrimSpace(coordinator.ProfileID), store.DefaultProfileID) !=
+		cmp.Or(strings.TrimSpace(member.ProfileID), store.DefaultProfileID) ||
+		coordinator.WorkspaceID != member.WorkspaceID {
+		return false
+	}
+	if coordinator.Annotation.Namespace != namespace || member.Annotation.Namespace != namespace ||
+		coordinator.Annotation.Key == "" || coordinator.Annotation.Key != member.Annotation.Key ||
+		member.ID == coordinator.ID {
+		return false
+	}
+	if member.Lineage != nil && member.Lineage.ParentSessionID == coordinator.ID {
+		return true
+	}
+	return coordinator.Annotation.Kind == "lead" && member.Annotation.Kind != "lead"
+}
+
 // checkSessionMessageBudget refuses a send once the sender spent its budget for this target.
 func (m *Manager) checkSessionMessageBudget(ctx context.Context, sender, target string) error {
+	return m.checkSessionMessageBudgetForTarget(ctx, sender, target, nil)
+}
+
+func (m *Manager) checkSessionMessageBudgetForTarget(
+	ctx context.Context, sender, target string, targetInfo *Info,
+) error {
 	cfg := m.messagingConfig()
 	ledger, ok := m.promptAdmissionStore.(store.SessionMessageLedger)
 	if !ok || cfg.RateLimitMessages == compozyconfig.SessionMessagingRateLimitDisabled {
 		return nil
 	}
-	targetInfo, err := m.Status(ctx, target)
-	if err != nil {
-		return err
+	if targetInfo == nil {
+		var err error
+		targetInfo, err = m.Status(ctx, target)
+		if err != nil {
+			return err
+		}
 	}
 	now := m.now()
 	window, err := ledger.SessionMessageWindow(

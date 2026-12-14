@@ -142,7 +142,11 @@ function foldTurnGroup(
     return group;
   }
 
-  const duration = turnDurationMs(group, recordedTimes);
+  const endedAtMs = options.turnOutcomes?.get(turnId)?.endedAtMs;
+  const duration = turnDurationMs(
+    group,
+    endedAtMs == null ? recordedTimes : [...recordedTimes, endedAtMs]
+  );
   const counts = summarizeToolGroup(collectTurnToolParts(rowsInsideFold))?.label ?? null;
   const foldRow: SessionTurnFoldRow = {
     kind: "turn-fold",
@@ -152,7 +156,7 @@ function foldTurnGroup(
     durationMs: duration ?? 0,
     cause,
     counts,
-    open: cause === "stopped" || cause === "failed",
+    open: cause === "stopped" || cause === "session_stopped" || cause === "failed",
     // The fold's own sentence already carries the counts: inside it the settled
     // tool-only calls read as their ToolCallRows. Mixed work retains its ordered disclosure
     // (task_07 VC-05 open body).
@@ -238,6 +242,8 @@ function foldLabel(
   switch (cause) {
     case "stopped":
       return duration ? `You stopped after ${duration}` : "You stopped this response";
+    case "session_stopped":
+      return duration ? `Stopped after ${duration}` : "Session stopped";
     case "failed":
       return duration ? `Failed after ${duration}` : "Failed";
     case "steer_fallback":
@@ -260,7 +266,11 @@ function turnFoldCause(
 ): SessionTurnFoldCause {
   if (options.failedTurnIds?.has(turnId)) return "failed";
   if (options.supersededTurnIds?.has(turnId)) return "steer_fallback";
-  if (turnGroupIsInterrupted(group, turnId, options.interruptedTurnIds)) return "stopped";
+  if (turnGroupIsInterrupted(group, turnId, options.interruptedTurnIds)) {
+    const stop = options.turnOutcomes?.get(turnId)?.sessionStop;
+    if (stop === "failure") return "failed";
+    return stop === "other" ? "session_stopped" : "stopped";
+  }
   return "settled";
 }
 

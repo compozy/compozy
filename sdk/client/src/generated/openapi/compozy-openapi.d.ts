@@ -6987,6 +6987,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Invoke one advertised agent command in a session */
+    post: operations["invokeSessionCommand"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/workspaces/{workspace_id}/sessions/{session_id}/compact": {
     parameters: {
       query?: never;
@@ -11089,6 +11106,7 @@ export interface components {
       runtime?: components["schemas"]["ComputerMoveRuntime"] | null;
       setup_timeout?: string;
       status: string;
+      warnings?: components["schemas"]["ComputerMoveWarning"][];
     };
     ComputerMoveProfile: {
       id: string;
@@ -11190,6 +11208,10 @@ export interface components {
     ComputerMoveTargetInput: {
       computer: string;
       profile?: string;
+    };
+    ComputerMoveWarning: {
+      code: string;
+      path?: string;
     };
     ComputerMoveWorktreePayload: {
       disposition: string;
@@ -15715,6 +15737,7 @@ export interface components {
       /** Format: int64 */
       setup_allowance_ms: number;
       target: components["schemas"]["MoveTarget"];
+      target_add_dir_tokens_supported?: boolean;
       target_branch: string;
     };
     MoveComputer: {
@@ -15781,6 +15804,10 @@ export interface components {
       omitted_count?: number;
       sha256: string;
     };
+    MovePermissionWarning: {
+      code: string;
+      path: string;
+    };
     MovePreparedReceipt: {
       /** Format: int64 */
       attempt: number;
@@ -15839,6 +15866,7 @@ export interface components {
     };
     MoveTargetInspection: {
       missing_project?: boolean;
+      permission_warnings?: components["schemas"]["MovePermissionWarning"][];
       release_preview?: components["schemas"]["ReleasePreview"] | null;
     };
     MoveWorkspaceRequest: {
@@ -18428,6 +18456,22 @@ export interface components {
       total: number;
       waiting: number;
       working: number;
+    };
+    SessionCommandInvokeRequest: {
+      allow_unadvertised?: boolean;
+      args?: string;
+      expected_catalog_revision?: string;
+      idempotency_key?: string;
+      message_id?: string;
+    };
+    SessionCommandInvokeResponse: {
+      advertised: boolean;
+      kind: string;
+      replayed?: boolean;
+      resolved_command: string;
+      session_id: string;
+      status: string;
+      turn_id: string;
     };
     SessionCommandPayload: {
       available: boolean;
@@ -62735,6 +62779,104 @@ export interface operations {
       };
       /** @description Session not found */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Internal server error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Command catalog unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+    };
+  };
+  invokeSessionCommand: {
+    parameters: {
+      query?: {
+        /** @description Act as this profile by name */
+        profile?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Workspace id */
+        workspace_id: string;
+        /** @description Session id */
+        session_id: string;
+        /** @description Bare command name */
+        name: string;
+      };
+      cookie?: never;
+    };
+    /** @description JSON request body */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SessionCommandInvokeRequest"];
+      };
+    };
+    responses: {
+      /** @description Command accepted */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SessionCommandInvokeResponse"];
+        };
+      };
+      /** @description invalid_command, or session_not_promptable for a stopped session */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Operator human ingress required */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description Session not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description session_busy, command_not_advertised, catalog_revision_mismatch, command_unavailable, or command_rewritten */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorPayload"];
+        };
+      };
+      /** @description command_not_agent_scoped or command_agent_mismatch */
+      422: {
         headers: {
           [name: string]: unknown;
         };

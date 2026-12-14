@@ -112,7 +112,7 @@ export function SessionListFolder({
         <Icon as={Folder} size="sm" className="shrink-0 text-faint" />
         <span className="min-w-0 flex-1 truncate font-medium text-fg">{folder.name}</span>
         <span
-          className="shrink-0 font-mono text-micro text-faint tabular-nums"
+          className="shrink-0 text-eyebrow text-subtle tabular-nums"
           data-testid={`${testId}-count`}
         >
           {count}
@@ -235,10 +235,10 @@ function SessionListFolderBody({
   children: React.ReactNode;
 }) {
   if (holds === "projects") {
-    return <TreeBranch className="flex flex-col gap-0.5 pt-0.5">{children}</TreeBranch>;
+    return <TreeBranch className="flex flex-col gap-1 pt-0.5">{children}</TreeBranch>;
   }
   return (
-    <div className="flex flex-col gap-0.5 pt-0.5 pl-2.5">
+    <div className="flex flex-col gap-1 pt-0.5 pl-2.5">
       {children}
       {readOnly ? null : (
         <button

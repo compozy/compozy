@@ -276,12 +276,23 @@ func (s *MoveService) acceptMoveWriters(
 // checkMoveAdmissionInspection refuses a start whose policy or writer list no longer matches
 // the session. A changed writer list returns the current list before anything stops.
 func checkMoveAdmissionInspection(inspection *MoveSourceInspection, admission *MoveAdmission) error {
+	if err := inspection.Git.CheckHistory(admission.KnownCommits); err != nil {
+		return err
+	}
 	policyDigest, err := MovePolicyDigest(inspection.Session)
 	if err != nil {
 		return err
 	}
 	if policyDigest != admission.PolicyDigest {
-		return moveError(movePolicyUnsupportedCode)
+		return &MoveError{Code: movePolicyUnsupportedCode, Cause: ErrMovePolicyChanged}
+	}
+	// The coordinator is not guaranteed to be the upgraded build: an older coordinator
+	// relays the token-bearing policy without the session_move/2 assertion. The source is
+	// the component that minted the tokens, so it fail-closes here unless the admission
+	// carries an explicit target capability confirmation. Root-only moves stay on /1.
+	if MovePolicyHasAdditionalDirTokens(inspection.Session.PermissionPolicy) &&
+		!admission.TargetAddDirTokensSupported {
+		return moveError(moveUnsupportedVersionCode)
 	}
 	if !moveWritersCovered(inspection.Writers, admission.ConfirmedWriters) {
 		return &ErrMoveWritersChanged{Current: inspection.Writers}

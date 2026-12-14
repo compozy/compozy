@@ -46,7 +46,7 @@ export {
   unarchiveSession,
 } from "./session-archive-api";
 export { compactSession } from "./session-compaction-api";
-export { fetchSessionCommands } from "./session-command-api";
+export { fetchSessionCommands, invokeSessionCommand } from "./session-command-api";
 export { fetchSessionGoal, mutateSessionGoal } from "./session-goal-api";
 export {
   cancelQueuedSessionPrompt,

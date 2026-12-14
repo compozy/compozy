@@ -19,6 +19,7 @@ import (
 )
 
 type moveRuntimeStore interface {
+	store.SessionTreeStore
 	session.MoveJournal
 	goal.SessionProjectionReader
 	ListExecutionsBySession(context.Context, string) ([]execution.Execution, error)
@@ -91,7 +92,7 @@ func (d *Daemon) bootSessionMoves(state *bootState) {
 		manager.SetMoveDecisionCrypto(nil, remoteproto.VerifyMoveDecision)
 	}
 	d.bindSessionMoveProject(state, &env)
-	bindSessionMoveRuntime(state, &env)
+	bindSessionMoveRuntime(state, &env, journal)
 	state.sessionMoves = session.NewMoveService(manager, journal, state.worktrees, state.cfg.Session.Move, env)
 }
 
@@ -120,6 +121,9 @@ func (d *Daemon) sessionMoveTargetResolver(
 				return worktree.Workspace{}, "", &session.MoveError{Code: "move_profile_unavailable", Cause: err}
 			}
 			ws, err := workspaces.ResolveWorktreeWorkspace(ctx, candidate.ID, profileID)
+			if err == nil {
+				ws.AdditionalDirs = append([]string(nil), candidate.AdditionalDirs...)
+			}
 			return ws, profileID, err
 		}
 		return worktree.Workspace{}, "", &session.MoveError{Code: "move_project_not_found"}

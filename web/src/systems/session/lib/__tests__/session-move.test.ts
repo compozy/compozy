@@ -334,6 +334,31 @@ describe("UT-062: move dialog view model", () => {
     });
   });
 
+  it("Should map unmatched additional-directory warnings onto the target row", () => {
+    const response: SessionMovePreflightResponse = {
+      eligible: true,
+      refusal: null,
+      writers: [],
+      monitors: [],
+      targets: [
+        {
+          computer_id: "cmp_devbox",
+          computer_name: "devbox",
+          status: "connected",
+          eligible: true,
+          warnings: [{ code: "move_additional_dir_unavailable", path: "repo" }],
+        },
+      ],
+    };
+    const [row] = sessionMoveTargetRows(response, () => ({
+      platform: "linux_x86_64",
+      iconKind: "server",
+    }));
+    expect(row?.permissionWarnings).toEqual([
+      { code: "move_additional_dir_unavailable", path: "repo" },
+    ]);
+  });
+
   it("Should add the derived branch and runtime fallback notes for the chosen computer", () => {
     const derived = sessionMoveDialogModel({
       targets: [MOVE_TARGET_DEVBOX_DERIVED],
@@ -416,6 +441,42 @@ describe("UT-062: move dialog view model", () => {
     ).toEqual([{ id: "prof_personal", name: "Personal" }]);
   });
 
+  it("Should keep a refused destination local to its row while another computer remains available", () => {
+    const target = {
+      computer_id: "cmp_devbox",
+      computer_name: "devbox",
+      status: "connected",
+      eligible: true,
+    };
+    const other = { ...target, computer_id: "cmp_studio", computer_name: "studio" };
+    const base: SessionMovePreflightResponse = {
+      eligible: true,
+      refusal: null,
+      writers: [],
+      monitors: [],
+      targets: [target, other],
+    };
+    const unavailable = { code: "move_profile_unavailable", message: "Choose another profile." };
+    const missing = { code: "computer_not_found", message: "No linked computer named devbox." };
+    const refused = { ...target, eligible: false, refusal: unavailable };
+    for (const answer of [
+      { targets: [refused], refusal: null },
+      { targets: [], refusal: missing },
+    ]) {
+      const result = withTargetPreflight(
+        base,
+        { ...base, eligible: false, ...answer },
+        target.computer_id
+      );
+      expect(result?.refusal).toBeNull();
+      expect(result?.targets[0]).toMatchObject({
+        eligible: false,
+        refusal: answer.refusal ?? unavailable,
+      });
+      expect(result?.targets[1]).toEqual(other);
+    }
+  });
+
   // W10: a source-level refusal answers HTTP 200 with no target. It refuses the chosen profile and
   // never falls back to the first profile's facts; a later read that answers for it recovers.
   it("Should refuse the chosen profile on a targeted refusal and recover on a matching read", () => {
@@ -445,6 +506,8 @@ describe("UT-062: move dialog view model", () => {
       },
       "cmp_devbox"
     );
+    expect(refused?.eligible).toBe(false);
+    expect(refused?.refusal?.code).toBe("move_input_queued");
     const row = sessionMoveTargetRows(refused!, () => ({
       platform: "linux_x86_64",
       iconKind: "server",
