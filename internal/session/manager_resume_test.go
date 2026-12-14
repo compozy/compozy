@@ -2722,17 +2722,28 @@ func TestResumeAcceptedRouteAffinity(t *testing.T) {
 
 	for _, tc := range []struct {
 		name  string
-		chain func(*harness) []compozyconfig.RoleFallback
+		chain func(*testing.T, *harness) []compozyconfig.RoleFallback
 	}{
-		{name: "Should replay context on the primary route when the accepted route was removed", chain: func(h *harness) []compozyconfig.RoleFallback {
+		{name: "Should replay context on the primary route when the accepted route was removed", chain: func(t *testing.T, h *harness) []compozyconfig.RoleFallback {
 			return []compozyconfig.RoleFallback{codexRoute(h)}
 		}},
-		{name: "Should replay context on the primary route when the accepted route command changed", chain: func(h *harness) []compozyconfig.RoleFallback {
+		{name: "Should replay context on the primary route when the accepted route command changed", chain: func(t *testing.T, h *harness) []compozyconfig.RoleFallback {
 			edited := claudeSeatOneRoute(h)
 			edited.Command = "SEAT=9 claude --acp"
 			return []compozyconfig.RoleFallback{edited, codexRoute(h)}
 		}},
-		{name: "Should replay context when the accepted route session environment changed", chain: func(h *harness) []compozyconfig.RoleFallback {
+		{name: "Should replay context when the accepted provider switches to Vertex", chain: func(t *testing.T, h *harness) []compozyconfig.RoleFallback {
+			workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			provider := workspace.Config.Providers["claude"]
+			provider.Vertex = &compozyconfig.ProviderVertexConfig{Project: "test-project", Location: "global"}
+			workspace.Config.Providers["claude"] = provider
+			h.resolver.upsert(&workspace)
+			return []compozyconfig.RoleFallback{claudeSeatOneRoute(h), codexRoute(h)}
+		}},
+		{name: "Should replay context when the accepted route session environment changed", chain: func(t *testing.T, h *harness) []compozyconfig.RoleFallback {
 			edited := claudeSeatOneRoute(h)
 			edited.SessionEnv = compozyconfig.SessionEnv{
 				"GH_TOKEN": {Ref: "env:OTHER_ACCOUNT_TOKEN", Required: true},
@@ -2745,7 +2756,7 @@ func TestResumeAcceptedRouteAffinity(t *testing.T) {
 			logs := newCaptureLogHandler()
 			h := newHarness(t, WithLogger(slog.New(logs)))
 			created := createOnSeatOne(t, h)
-			setReviewerChain(t, h, tc.chain(h)...)
+			setReviewerChain(t, h, tc.chain(t, h)...)
 			refuseStartCommands(h, nil)
 			resumed, err := h.manager.Resume(testutil.Context(t), created.ID)
 			if err != nil {

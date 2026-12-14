@@ -58,6 +58,11 @@ func TestSettingsHelperFunctionsAndNilErrorWrappers(t *testing.T) {
 	}) {
 		t.Fatal("providerSettingsPayloadEmpty(empty models payload) = true, want false")
 	}
+	if providerSettingsPayloadEmpty(contract.SettingsProviderWritePayload{
+		Vertex: &contract.SettingsProviderVertexPayload{},
+	}) {
+		t.Fatal("providerSettingsPayloadEmpty(empty vertex payload) = true, want false")
+	}
 
 	fireLimit := automationFireLimitFromPayload(automationmodel.FireLimitConfig{Max: 5, Window: "1m"})
 	if fireLimit.Max != 5 || fireLimit.Window != "1m" {

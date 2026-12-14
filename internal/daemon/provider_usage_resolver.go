@@ -103,6 +103,9 @@ func (r *providerUsageResolver) targetsForProfile(
 		switch {
 		case cfg.IsProviderDisabled(id) || !cfg.ProviderUsage.ProviderEnabled(id):
 			target.Error = providerusage.NewUsageError(providerusage.ErrorCodeDisabled, id)
+		case provider.VertexEnabled():
+			target.Error = providerusage.NewUsageError(providerusage.ErrorCodeNoCollector, id)
+			target.Error.Message = "Usage collection is not supported for Vertex AI routes"
 		case r.collectors[target.CollectorID] == nil:
 			target.Error = providerusage.NewUsageError(providerusage.ErrorCodeNoCollector, id)
 		case !config.ProviderUsageAuthSupported(target.CollectorID, provider.EffectiveAuthMode()):

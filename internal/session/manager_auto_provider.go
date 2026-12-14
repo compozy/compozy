@@ -119,21 +119,20 @@ func (m *Manager) automaticProviderCandidateReadiness(
 	}
 	start.sessionEnv = compozyconfig.MergeSessionEnv(provider.SessionEnv, start.sessionEnv)
 	if strings.TrimSpace(provider.Command) != "" && len(start.sessionEnv) > 0 {
-		cleanedCommand, cmdErr := sessionEnvironmentCommand(provider.Command, start.sessionEnv)
+		cleanedCommand, cmdErr := start.sessionEnv.LaunchCommand(provider.Command)
 		if cmdErr != nil {
 			return automaticProviderNotReady
 		}
 		provider.Command = cleanedCommand
 	}
 	vault := providerSecretMetadataResolver{resolver: m.providerSecrets}
-	slots, slotErr := providers.ProfileCredentialSlots(
-		ctx, name, start.profileName, provider.CredentialSlots, vault,
+	provider, slotErr := providers.ProfileProviderConfig(
+		ctx, name, start.profileName, provider, vault,
 	)
 	if slotErr != nil {
 		return automaticProviderNotReady
 	}
-	provider.CredentialSlots = slots
-	commandEnv, envErr := providerauth.DiagnosticCommandEnv(m.homePaths, name, provider, baseEnv)
+	commandEnv, envErr := providerauth.DiagnosticCommandEnv(ctx, m.homePaths, name, provider, start.cwd, baseEnv)
 	if envErr != nil {
 		return automaticProviderNotReady
 	}
@@ -166,7 +165,7 @@ func (m *Manager) prepareAutomaticProbeEnvs(
 	commandEnv []string,
 ) (*providers.ProbeEnv, *providers.ProbeEnv, func(), error) {
 	cleanup := func() {}
-	if len(start.sessionEnv) > 0 {
+	if len(start.sessionEnv) > 0 || provider.VertexEnabled() {
 		resolvedForEnv := compozyconfig.ResolvedAgent{
 			Provider:    name,
 			ProfileName: start.profileName,
@@ -184,6 +183,11 @@ func (m *Manager) prepareAutomaticProbeEnvs(
 			return nil, nil, cleanup, err
 		}
 		cleanup = func() { runProviderSecretRedactions(sessionBindings.redactionCleanups) }
+		provider.SessionEnv = start.sessionEnv
+		if err := m.finalizeVertexEnvironment(ctx, &sessionBindings, name, provider, start.cwd); err != nil {
+			cleanup()
+			return nil, nil, func() {}, err
+		}
 		commandEnv = sessionBindings.env
 	}
 
@@ -202,15 +206,16 @@ func (m *Manager) prepareAutomaticProbeEnvs(
 	}
 
 	probeEnv := &providers.ProbeEnv{
-		ProviderName:   name,
-		HomePaths:      m.homePaths,
-		LookupEnv:      os.LookupEnv,
-		Vault:          vault,
-		CommandEnv:     commandEnv,
-		CommandDir:     start.cwd,
-		LookPath:       providerLookPath(commandEnv, start.cwd),
-		ResolveCommand: providers.DefaultProviderAuthCommandResolver,
-		RunCommand:     providers.DefaultProviderAuthCommandRunner,
+		VertexEnvPrepared: true,
+		ProviderName:      name,
+		HomePaths:         m.homePaths,
+		LookupEnv:         os.LookupEnv,
+		Vault:             vault,
+		CommandEnv:        commandEnv,
+		CommandDir:        start.cwd,
+		LookPath:          providerLookPath(commandEnv, start.cwd),
+		ResolveCommand:    providers.DefaultProviderAuthCommandResolver,
+		RunCommand:        providers.DefaultProviderAuthCommandRunner,
 	}
 	launchProbeEnv := *probeEnv
 	launchProbeEnv.CommandEnv = launchEnv
@@ -227,8 +232,8 @@ func (m *Manager) prepareAutomaticProbeSecrets(
 ) ([]string, func(), error) {
 	noop := func() {}
 	if provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeBoundSecret ||
-		strings.TrimSpace(provider.AuthStatusCmd) == "" ||
-		len(provider.CredentialSlots) == 0 ||
+		(strings.TrimSpace(provider.AuthStatusCmd) == "" && !provider.VertexEnabled()) ||
+		len(provider.EffectiveLaunchCredentialSlots()) == 0 ||
 		m.providerSecrets == nil {
 		return commandEnv, noop, nil
 	}
@@ -237,6 +242,7 @@ func (m *Manager) prepareAutomaticProbeSecrets(
 		ProfileName:     profileName,
 		AuthMode:        provider.EffectiveAuthMode(),
 		CredentialSlots: provider.CredentialSlots,
+		Vertex:          provider.Vertex.Clone(),
 	}
 	bindings, err := m.injectProviderSecrets(ctx, resolved, commandEnv)
 	if err != nil {
@@ -273,6 +279,9 @@ func (m *Manager) classifyAutomaticProviderCandidate(
 	}
 	if classification.Code != "" && classification.State != providers.ProviderAuthStateUnknown {
 		return automaticProviderNotReady
+	}
+	if provider.VertexEnabled() && classification.Unverified {
+		return automaticProviderUnverified
 	}
 	if strings.TrimSpace(provider.AuthStatusCmd) != "" {
 		probe := preStarter.PreStart(ctx, provider, probeEnv)

@@ -57,6 +57,8 @@ func parsePutSettingsProviderRequest(c *gin.Context) (settingspkg.CollectionItem
 		CredentialSlots:   providerCredentialSlotsFromPayload(body.Settings.CredentialSlots),
 		SessionEnv:        sessionEnvFromPayload(body.Settings.SessionEnv),
 		AutoCompactWindow: body.Settings.AutoCompactWindow,
+		Vertex:            providerVertexFromPayload(body.Settings.Vertex),
+		VertexSet:         body.Settings.Vertex != nil,
 	}
 	return settingspkg.CollectionItemPutRequest{
 		CollectionRequest:     req,
@@ -114,7 +116,28 @@ func providerSettingsPayloadEmpty(payload contract.SettingsProviderWritePayload)
 		payload.AuthLoginCmd == nil &&
 		payload.AuthACPMethod == nil &&
 		payload.AutoCompactWindow == nil &&
+		payload.Vertex == nil &&
 		len(payload.CredentialSlots) == 0 && payload.SessionEnv == nil
+}
+
+func providerVertexFromPayload(
+	payload *contract.SettingsProviderVertexPayload,
+) *compozyconfig.ProviderVertexConfig {
+	if payload == nil {
+		return nil
+	}
+	vertex := &compozyconfig.ProviderVertexConfig{
+		Enabled:            cloneBoolPtr(payload.Enabled),
+		Project:            strings.TrimSpace(payload.Project),
+		Location:           strings.TrimSpace(payload.Location),
+		Auth:               compozyconfig.ProviderVertexAuth(strings.TrimSpace(string(payload.Auth))),
+		CredentialsFileRef: strings.TrimSpace(payload.CredentialsFileRef),
+		APIKeyRef:          strings.TrimSpace(payload.APIKeyRef),
+	}
+	if vertex.IsZero() {
+		return nil
+	}
+	return vertex
 }
 
 func trimmedOptionalString(value *string) string {

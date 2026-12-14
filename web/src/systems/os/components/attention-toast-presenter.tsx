@@ -2,7 +2,8 @@ import { toast } from "@compozy/ui";
 
 import type { AttentionToastRequest } from "../lib/attention-toast-request";
 import { LayoutUpgradeMark } from "./attention-bell-row";
-import { AttentionToast, AttentionToastOverflowLedge, ToastFrame } from "./attention-toast";
+import { AttentionToast, AttentionToastOverflowLedge } from "./attention-toast";
+import { ToastFrame } from "./attention-toast-frame";
 
 const ATTENTION_TOAST_DURATION_MS = 8_000;
 

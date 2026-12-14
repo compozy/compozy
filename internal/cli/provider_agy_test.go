@@ -367,7 +367,7 @@ func TestProviderAGYProbeCarriesWorkingDirectory(t *testing.T) {
 		if err != nil {
 			t.Fatalf("resolveProviderAuthTarget(agy) error = %v", err)
 		}
-		probeEnv, err := providerAuthProbeEnv(runtime.HomePaths, providerName, provider, deps)
+		probeEnv, err := providerAuthProbeEnv(t.Context(), runtime.HomePaths, providerName, provider, deps)
 		if err != nil {
 			t.Fatalf("providerAuthProbeEnv() error = %v", err)
 		}

@@ -114,6 +114,27 @@ their account. The built-in discovery command is not inherited across account co
 An empty or failed live response remains visible in source status; it does not make static model
 IDs startable. Existing explicit `models.curated` entries still control the curated view.
 
+### Google Vertex AI routes
+
+When a native `claude` or `gemini` provider (built-in or named overlay) enables
+`[providers.<id>.vertex]`, CompozyOS maps `models.dev` enrichment to the matching Vertex catalog
+instead of the direct vendor catalog:
+
+- **Claude on Vertex:** maps `google-vertex-anthropic`.
+- **Gemini on Vertex:** maps `google-vertex`.
+
+As with all `models.dev` sources, those rows enrich display names, context windows, and pricing
+metadata without asserting account-level availability.
+
+Live discovery opens a short-lived session with the configured ACP CLI. Claude preserves the exact
+model IDs advertised by the bridge, including `@YYYYMMDD` and `@default` suffixes. Gemini reads
+the models advertised by `gemini --acp` for both ADC and Express Mode. The provider CLI owns this
+list. Whether the project can invoke a listed model depends on the account's permissions.
+
+Refresh with `compozy provider models refresh <provider>`. Check
+`compozy provider models status <provider> -o json` for failures. A failed refresh can retain stale rows from the same route.
+Switching project, region or credential reference invalidates the old route's live results.
+
 ## Automatic model updates
 
 Live provider catalogs have a five-minute freshness window. The daemon refreshes them periodically and

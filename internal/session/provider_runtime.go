@@ -58,6 +58,7 @@ func (m *Manager) prepareProviderForStart(
 	resolved compozyconfig.ResolvedAgent,
 	opts acp.StartOpts,
 ) (acp.StartOpts, error) {
+	opts.ProviderStateRoot = m.homePaths.HomeDir
 	opts, secretBindings, err := m.prepareProviderStartPolicies(ctx, resolved, opts)
 	if err != nil {
 		return acp.StartOpts{}, err
@@ -82,23 +83,28 @@ func (m *Manager) prepareProviderStartPolicies(
 	resolved compozyconfig.ResolvedAgent,
 	opts acp.StartOpts,
 ) (acp.StartOpts, providerSecretBindings, error) {
-	command, err := sessionEnvironmentCommand(opts.Command, resolved.SessionEnv)
+	command, err := resolved.SessionEnv.LaunchCommand(opts.Command)
 	if err != nil {
 		return acp.StartOpts{}, providerSecretBindings{}, err
 	}
 	opts.Command = command
-	profileSlots, err := authproviders.ProfileCredentialSlots(
-		ctx,
-		resolved.Provider,
-		resolved.ProfileName,
-		resolved.CredentialSlots,
-		providerSecretMetadataResolver{resolver: m.providerSecrets},
-	)
-	if err != nil {
-		return acp.StartOpts{}, providerSecretBindings{}, err
+	providerConfig := providerConfigFromResolvedAgent(resolved)
+	// Vertex references were pinned before session affinity was checked.
+	if !resolved.Vertex.EffectiveEnabled() {
+		providerConfig, err = authproviders.ProfileProviderConfig(
+			ctx,
+			resolved.Provider,
+			resolved.ProfileName,
+			providerConfig,
+			providerSecretMetadataResolver{resolver: m.providerSecrets},
+		)
+		if err != nil {
+			return acp.StartOpts{}, providerSecretBindings{}, err
+		}
 	}
-	resolved.CredentialSlots = profileSlots
-	opts.Env = setProviderStartEnv(opts.Env, resolved, opts.PreferredModel)
+	resolved.CredentialSlots = providerConfig.CredentialSlots
+	resolved.Vertex = providerConfig.Vertex
+	opts.Env = setProviderStartEnv(opts.Env, resolved, providerConfig, opts.PreferredModel)
 
 	if resolved.HomePolicy == compozyconfig.ProviderHomePolicyIsolated {
 		opts.Env, err = providerenv.ApplyHomePolicy(
@@ -130,21 +136,58 @@ func (m *Manager) prepareProviderStartPolicies(
 	if err != nil {
 		return acp.StartOpts{}, providerSecretBindings{}, err
 	}
+	if providerConfig.VertexEnabled() {
+		providerConfig.Command = opts.Command
+		providerConfig.SessionEnv = resolved.SessionEnv
+	}
 	opts.Env = secretBindings.env
 	opts.ProviderName = strings.TrimSpace(resolved.Provider)
-	providerConfig := providerConfigFromResolvedAgent(resolved)
 	opts.ProviderConfig = &providerConfig
 	return opts, secretBindings, nil
 }
 
+// Hooks can change the working directory and command after credentials are injected.
+func (m *Manager) finalizeVertexLaunch(ctx context.Context, session *Session, opts *acp.StartOpts) error {
+	if opts.ProviderConfig == nil || !opts.ProviderConfig.VertexEnabled() {
+		return nil
+	}
+	provider := *opts.ProviderConfig
+	if opts.Command != provider.Command {
+		command, err := provider.SessionEnv.LaunchCommand(opts.Command)
+		if err != nil {
+			return fmt.Errorf("session: parse post-hook Vertex command: %w", err)
+		}
+		if err := provider.ValidateVertexCommand(opts.ProviderName, command); err != nil {
+			return err
+		}
+		opts.Command = command
+		provider.Command = command
+	}
+	bindings := providerSecretBindings{env: opts.Env}
+	if err := m.finalizeVertexEnvironment(ctx, &bindings, opts.ProviderName, provider, opts.Cwd); err != nil {
+		runProviderSecretRedactions(bindings.redactionCleanups)
+		return err
+	}
+	opts.Env = bindings.env
+	opts.ProviderConfig = &provider
+	session.addProviderSecretRedactions(bindings.redactionCleanups)
+	return nil
+}
+
 // setProviderStartEnv seeds logical session metadata and the independently validated native transport.
-func setProviderStartEnv(env []string, resolved compozyconfig.ResolvedAgent, preferredModel string) []string {
+func setProviderStartEnv(
+	env []string,
+	resolved compozyconfig.ResolvedAgent,
+	provider compozyconfig.ProviderConfig,
+	preferredModel string,
+) []string {
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER", strings.TrimSpace(resolved.Provider))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_HARNESS", string(resolved.Harness))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_AUTH_MODE", string(resolved.AuthMode))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_ENV_POLICY", string(resolved.EnvPolicy))
 	env = setSessionStartEnvValue(env, "COMPOZY_PROVIDER_HOME_POLICY", string(resolved.HomePolicy))
 	env = setSessionStartEnvValue(env, "COMPOZY_MODEL", strings.TrimSpace(resolved.Model))
+	env = providerenv.ApplyVertexEnv(resolved.Provider, provider, env)
 	return setProviderModelEnv(env, resolved, preferredModel)
 }
 
@@ -157,13 +200,14 @@ func providerProbeEnvForStart(
 	cwd string,
 ) authproviders.ProbeEnv {
 	probe := authproviders.ProbeEnv{
-		ProviderName:  strings.TrimSpace(resolved.Provider),
-		HomePaths:     m.homePaths,
-		PreStartScope: providerPreStartScopeForSession(session, env),
-		LookupEnv:     providerLookupEnv(env),
-		Vault:         providerSecretMetadataResolver{resolver: m.providerSecrets},
-		CommandEnv:    slices.Clone(env),
-		CommandDir:    cwd,
+		VertexEnvPrepared: true,
+		ProviderName:      strings.TrimSpace(resolved.Provider),
+		HomePaths:         m.homePaths,
+		PreStartScope:     providerPreStartScopeForSession(session, env),
+		LookupEnv:         providerLookupEnv(env),
+		Vault:             providerSecretMetadataResolver{resolver: m.providerSecrets},
+		CommandEnv:        slices.Clone(env),
+		CommandDir:        cwd,
 	}
 	if session != nil {
 		info := session.Info()

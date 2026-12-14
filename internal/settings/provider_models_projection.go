@@ -57,6 +57,7 @@ func providerSettingsBaseFromConfig(name string, provider compozyconfig.Provider
 		CredentialSlots:   provider.EffectiveCredentialSlots(),
 		SessionEnv:        compozyconfig.MergeSessionEnv(nil, provider.SessionEnv),
 		AutoCompactWindow: provider.AutoCompactWindow,
+		Vertex:            provider.Vertex.Clone(),
 	}
 }
 

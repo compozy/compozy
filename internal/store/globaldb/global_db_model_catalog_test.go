@@ -276,6 +276,80 @@ func TestGlobalDBModelCatalogExecutionContextMigration(t *testing.T) {
 func TestGlobalDBModelCatalogStore(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should preserve direct enrichment on upgrade and Vertex provenance across reopen", func(t *testing.T) {
+		t.Parallel()
+		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
+		prefix, err := openGlobalMigrationPrefixDatabase(t, path, globalMigrationPrefixBefore(t, "00253_schema.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := testutil.Context(t)
+		scope := modelcatalog.GlobalCatalogExecutionContext()
+		id, err := scope.ID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, query := range []string{
+			"INSERT OR IGNORE INTO model_catalog_execution_contexts(context_id,scope) VALUES (?, 'global')",
+			"INSERT INTO model_catalog_sources(context_id,source_id,provider_id,source_kind,priority,refresh_state) VALUES (?, 'models_dev','gemini','models_dev',100,'succeeded')",
+			"INSERT INTO model_catalog_rows(context_id,source_id,provider_id,model_id,source_kind,priority) VALUES (?, 'models_dev','gemini','direct','models_dev',100)",
+		} {
+			if _, err := prefix.ExecContext(ctx, query, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := bindGlobalMigrationFixtureTelemetry(ctx, prefix, path); err != nil {
+			t.Fatal(err)
+		}
+		if err := prefix.Close(); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := openGlobalMigrationUpgrade(t, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts := modelcatalog.ListOptions{ProviderID: "gemini", IncludeAll: true}
+		rows, err := upgraded.ListRows(ctx, opts)
+		if err != nil || len(rows) != 1 || rows[0].ModelID != "direct" || rows[0].EnrichmentRoute != "" {
+			t.Fatalf("upgrade: %v %v", rows, err)
+		}
+		rows[0].EnrichmentRoute = "gemini"
+		rows[0].ModelID = "vertex"
+		status := modelcatalog.SourceStatus{
+			SourceID:     modelcatalog.SourceIDModelsDev,
+			ProviderID:   "gemini",
+			SourceKind:   modelcatalog.SourceKindModelsDev,
+			RefreshState: modelcatalog.RefreshStateSucceeded,
+		}
+		if err := upgraded.ReplaceSourceRows(
+			ctx,
+			scope,
+			modelcatalog.SourceIDModelsDev,
+			"gemini",
+			rows,
+			status,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := upgraded.Close(ctx); err != nil {
+			t.Fatal(err)
+		}
+		reopened := openGlobalDBForTest(t, path)
+		opts.SourceID = modelcatalog.SourceIDModelsDev
+		rows, err = reopened.ListRows(ctx, opts)
+		if err != nil || len(rows) != 1 || rows[0].EnrichmentRoute != "gemini" {
+			t.Fatalf("reopen: %v %v", rows, err)
+		}
+		statuses, err := reopened.ListSourceStatus(ctx, modelcatalog.StatusOptions{ProviderID: "gemini"})
+		if err != nil || len(statuses) != 1 || statuses[0].EnrichmentRoute != "gemini" {
+			t.Fatalf("status route after reopen: %v %v", statuses, err)
+		}
+		version, err := store.Status(ctx, reopened.db, MigrationStream())
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertCompleteMigrationStream(t, version, MigrationStream())
+	})
 	// Invariant: the binding-snapshot migration preserves released transport identity and intent.
 	t.Run("Should upgrade the previous binding schema without changing existing selections", func(t *testing.T) {
 		t.Parallel()

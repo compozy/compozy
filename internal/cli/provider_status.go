@@ -45,18 +45,17 @@ func buildProviderAuthStatus(
 	if err != nil {
 		return providerAuthStatusRecord{}, err
 	}
-	probeEnv, err := providerAuthProbeEnv(runtime.HomePaths, providerName, provider, deps)
+	probeEnv, err := providerAuthProbeEnv(ctx, runtime.HomePaths, providerName, provider, deps)
 	if err != nil {
 		return providerAuthStatusRecord{}, err
 	}
 	pinProviderNativeCLIResolution(&probeEnv, options.nativeCLI)
-	profileSlots, err := authproviders.ProfileCredentialSlots(
-		ctx, providerName, options.profileName, provider.EffectiveCredentialSlots(), probeEnv.Vault,
+	provider, err = authproviders.ProfileProviderConfig(
+		ctx, providerName, options.profileName, provider, probeEnv.Vault,
 	)
 	if err != nil {
 		return providerAuthStatusRecord{}, err
 	}
-	provider.CredentialSlots = profileSlots
 	credentials, err := providerCredentialStatuses(ctx, provider, &probeEnv)
 	if err != nil {
 		return providerAuthStatusRecord{}, err
@@ -83,6 +82,7 @@ func buildProviderAuthStatus(
 		StatusCommand: strings.TrimSpace(provider.AuthStatusCmd),
 		Login:         authproviders.DescribeProviderLogin(provider, nil, classification),
 		Credentials:   credentials,
+		Vertex:        providerVertexStatusFromConfig(provider.Vertex),
 	}
 	nativeReady, err := populateProviderNativeCLIStatus(ctx, &providerNativeCLIStatusInput{
 		record:       &record,
@@ -108,7 +108,7 @@ func probeProviderAuthStatus(
 	options providerAuthStatusOptions,
 ) (providerAuthStatusRecord, error) {
 	statusCommand := strings.TrimSpace(provider.AuthStatusCmd) != ""
-	if !options.probe || (!statusCommand && !authproviders.UsesACPProbe(provider)) {
+	if !options.probe || provider.VertexEnabled() || (!statusCommand && !authproviders.UsesACPProbe(provider)) {
 		return record, nil
 	}
 	// The daemon reports no ACP command, so only status-command verdicts can be matched to this config.

@@ -11,6 +11,7 @@ import {
   providerDraftFromEntry,
   withProviderAuthMode,
 } from "@/systems/settings/lib/provider-draft";
+import { vertexGeminiFixture } from "@/systems/settings/mocks/vertex-provider-fixture";
 import { settingsProviderFixtures } from "@/systems/settings/mocks";
 
 import { ProviderDetailDialog } from "../provider-detail-dialog";
@@ -188,6 +189,11 @@ type Story = StoryObj<typeof meta>;
 export const InspectClaudeDefault: Story = {
   args: {},
   render: () => <Harness initialState={{ mode: "inspect", entry: claude }} />,
+};
+
+export const InspectGeminiVertex: Story = {
+  args: {},
+  render: () => <Harness initialState={{ mode: "inspect", entry: vertexGeminiFixture }} />,
 };
 
 export const InspectUnconfigured: Story = {

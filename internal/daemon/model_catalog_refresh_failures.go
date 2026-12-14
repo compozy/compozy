@@ -45,34 +45,55 @@ func (c *modelCatalogFailureCauses) clear(scope string) {
 	c.mu.Unlock()
 }
 
+type profileScopedDiscoveryPreflighter interface {
+	PreflightUsesProfileCredentials() bool
+	DiscoveryPreflightForScope(context.Context, modelcatalog.CatalogExecutionContext) error
+}
+
+type modelCatalogHoldKey struct {
+	target modelCatalogRefreshTarget
+	scope  modelcatalog.CatalogExecutionContext
+}
+
 // modelCatalogHoldSweep memoizes preflight; persisted status decides whether recovery remains due.
 type modelCatalogHoldSweep struct {
 	runtime *modelCatalogRuntime
-	results map[modelCatalogRefreshTarget]error
+	results map[modelCatalogHoldKey]error
 }
 
 func (r *modelCatalogRuntime) newHoldSweep() *modelCatalogHoldSweep {
 	return &modelCatalogHoldSweep{
 		runtime: r,
-		results: make(map[modelCatalogRefreshTarget]error),
+		results: make(map[modelCatalogHoldKey]error),
 	}
 }
 
 // causeChanged leaves sources without a preflight parked until an explicit refresh.
 func (s *modelCatalogHoldSweep) causeChanged(
 	target modelCatalogRefreshTarget,
+	scope modelcatalog.CatalogExecutionContext,
 	held []modelcatalog.SourceStatus,
 ) bool {
 	preflighter := s.runtime.targetPreflighter(target)
 	if preflighter == nil {
 		return false
 	}
-	preflightErr, checked := s.results[target]
+	key := modelCatalogHoldKey{target: target}
+	scoped, ok := preflighter.(profileScopedDiscoveryPreflighter)
+	scopedCredentials := ok && scoped.PreflightUsesProfileCredentials()
+	if scopedCredentials {
+		key.scope = scope
+	}
+	preflightErr, checked := s.results[key]
 	if !checked {
 		ctx, cancel := context.WithTimeout(s.runtime.ctx, s.runtime.timeout)
-		preflightErr = preflighter.DiscoveryPreflight(ctx)
+		if scopedCredentials {
+			preflightErr = scoped.DiscoveryPreflightForScope(ctx, scope)
+		} else {
+			preflightErr = preflighter.DiscoveryPreflight(ctx)
+		}
 		cancel()
-		s.results[target] = preflightErr
+		s.results[key] = preflightErr
 	}
 	for _, status := range held {
 		if !status.HeldCauseUnchanged(preflightErr) {

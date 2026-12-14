@@ -87,6 +87,7 @@ func (d *Daemon) modelCatalogLiveSources(
 ) ([]modelcatalog.Source, error) {
 	return modelcatalog.NewLiveProviderSources(&modelcatalog.LiveProviderSourcesConfig{
 		Providers: providers, HomePaths: d.homePaths, BaseEnv: os.Environ(),
+		ProfileNames:   bootProfileNameResolver{state: state},
 		SecretResolver: d.modelCatalogSecretResolver(state), DefaultTimeout: timeout,
 	})
 }

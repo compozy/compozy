@@ -3560,6 +3560,56 @@ func (h *deriveHarness) childNative(t *testing.T, childID string) store.SessionN
 
 func TestForkNativeSeed(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should surface a Vertex fallback identity failure instead of forking on the primary account",
+		func(t *testing.T) {
+			t.Parallel()
+			lookupErr := errors.New("profile metadata unavailable")
+			h := newHarness(t, WithProviderSecretResolver(fakeProviderSecretResolver{errs: map[string]error{
+				"vault:profiles/research/providers/gemini/vertex_api_key": lookupErr,
+			}}))
+			workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			workspace.ProfileName = "research"
+			workspace.Config.Providers["gemini"] = compozyconfig.ProviderConfig{
+				Command: "test-acp-driver",
+				Vertex:  &compozyconfig.ProviderVertexConfig{APIKeyRef: "env:VERTEX_TEST_KEY"},
+			}
+			agent := compozyconfig.AgentDef{
+				Name:     "coder",
+				Prompt:   "Review work.",
+				Provider: "codex",
+				Model:    "primary",
+				FallbackChain: []compozyconfig.RoleFallback{
+					{Provider: "gemini", Model: "gemini-2.5-pro", Command: "gemini --acp"},
+				},
+			}
+			resolved, err := workspace.Config.ResolveSessionAgentWithRuntime(agent, compozyconfig.RuntimeOverrides{
+				Provider: "gemini", Model: "gemini-2.5-pro", Command: "gemini --acp",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			meta := &store.SessionMeta{
+				Provider:      "codex",
+				Model:         "primary",
+				AcceptedRoute: acceptedRouteRecord(1, resolved, "gemini-2.5-pro"),
+			}
+			if _, err := h.manager.resolveForkChildRoute(
+				t.Context(),
+				&workspace,
+				agent,
+				meta,
+			); !errors.Is(
+				err,
+				lookupErr,
+			) {
+				t.Fatalf("fallback identity failure = %v", err)
+			}
+		},
+	)
 
 	// The native clone loads in its bound checkout with the workspace roots resolved at launch.
 	t.Run("Should clone natively, keep the carried context, and load the clone at the first bind",
@@ -3851,6 +3901,8 @@ func TestForkNativeGate(t *testing.T) {
 		otherHome.HomePolicy = "isolated-elsewhere"
 		otherCommand := route
 		otherCommand.Command = route.Command + " --account 2"
+		vertexRoute := route
+		vertexRoute.Vertex = &compozyconfig.ProviderVertexConfig{Project: "test-project", Location: "global"}
 		for _, tc := range []struct {
 			name   string
 			agent  string
@@ -3863,6 +3915,7 @@ func TestForkNativeGate(t *testing.T) {
 			{name: "other agent", agent: "b", route: route, want: nativeForkReasonAgent},
 			{name: "other home policy", agent: "coder", route: otherHome, want: nativeForkReasonRoute},
 			{name: "other command", agent: "coder", route: otherCommand, want: nativeForkReasonRoute},
+			{name: "other backend", agent: "coder", route: vertexRoute, want: nativeForkReasonRoute},
 		} {
 			decision := nativeForkEligible(source, "", tc.agent, tc.route, tc.queued)
 			if decision.Eligible != (tc.want == "") || decision.Reason != tc.want {

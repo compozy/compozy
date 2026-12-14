@@ -56,7 +56,11 @@ export function ProviderCredentialFields({
           mode={mode}
           onChange={onChange}
           onEditingChange={editing => setRotating(current => ({ ...current, [index]: editing }))}
-          onRemove={draft.credential_slots.length > 1 ? () => removeSlot(index) : undefined}
+          onRemove={
+            draft.vertex_enabled || draft.credential_slots.length > 1
+              ? () => removeSlot(index)
+              : undefined
+          }
           presence={presence.get(slot.name.trim())}
           secretValue={providerCredentialSecretValue(draft, index)}
           slot={slot}

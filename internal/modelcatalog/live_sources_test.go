@@ -3652,7 +3652,7 @@ func TestLiveDiscoveryEnvironmentInheritance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			provider := compozyconfig.BuiltinProviders()["cursor"]
 			source := newLiveSourceForTest(t, "cursor", provider, &LiveProviderSourcesConfig{BaseEnv: tc.env})
-			env, err := source.discoveryEnv(t.Context(), provider)
+			env, err := source.discoveryEnv(t.Context(), provider, CatalogExecutionContext{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3725,7 +3725,7 @@ func TestLiveDiscoveryEnvironmentInheritance(t *testing.T) {
 			provider,
 			&LiveProviderSourcesConfig{BaseEnv: []string{}, WorkingDir: root},
 		)
-		env, err := source.discoveryEnv(t.Context(), provider)
+		env, err := source.discoveryEnv(t.Context(), provider, CatalogExecutionContext{})
 		if err != nil {
 			t.Fatal(err)
 		}

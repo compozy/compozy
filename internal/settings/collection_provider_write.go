@@ -90,9 +90,29 @@ func (s *service) putProvider(
 	modelCuration *ProviderModelCurationRequest,
 	secrets []ProviderSecretWrite,
 ) (MutationResult, error) {
+	if overlayWriteLockFromContext(ctx) != nil {
+		return s.putProviderLocked(ctx, name, settings, modelCuration, secrets)
+	}
+	var result MutationResult
+	err := compozyconfig.WithConfigOverlayLock(ctx, s.homePaths, func(lock *compozyconfig.OverlayWriteLock) error {
+		var writeErr error
+		result, writeErr = s.putProviderLocked(withOverlayWriteLock(ctx, lock), name, settings, modelCuration, secrets)
+		return writeErr
+	})
+	return result, err
+}
+
+func (s *service) putProviderLocked(
+	ctx context.Context,
+	name string,
+	settings ProviderSettings,
+	modelCuration *ProviderModelCurationRequest,
+	secrets []ProviderSecretWrite,
+) (MutationResult, error) {
 	// A newly supported window-only request edits one value, not the provider's
 	// authored launch policy. Keep full provider PUT replacement semantics intact.
-	windowOnly := settings.AutoCompactWindow != nil && !settings.ModelsSet && len(providerSettingsMap(settings)) == 1
+	windowOnly := settings.AutoCompactWindow != nil && !settings.ModelsSet && !settings.VertexSet &&
+		len(providerSettingsMap(settings)) == 1
 	reconciledSettings, err := s.reconcileProviderCuratedWrite(ctx, name, settings, modelCuration)
 	if err != nil {
 		return MutationResult{}, err
@@ -135,8 +155,8 @@ func (s *service) putProvider(
 		return mutationResultForCollection(CollectionProviders, ScopeUser, "", WriteTargetGlobalConfig), nil
 	}
 
-	if _, err := compozyconfig.EditConfigOverlay(
-		s.homePaths,
+	if _, err := s.editConfigOverlay(
+		ctx,
 		"",
 		target,
 		func(editor *compozyconfig.OverlayEditor) error {
@@ -179,6 +199,7 @@ func (s *service) preserveProviderOptionalFields(
 ) (ProviderSettings, error) {
 	if (settings.AuthLoginCmdSet || strings.TrimSpace(settings.AuthLoginCmd) != "") &&
 		(settings.AuthACPMethodSet || strings.TrimSpace(settings.AuthACPMethod) != "") &&
+		(settings.VertexSet || settings.Vertex != nil) &&
 		settings.RuntimeMCP != "" && settings.SteerCapability != "" &&
 		settings.SessionEnv != nil && settings.AutoCompactWindow != nil {
 		return settings, nil
@@ -208,6 +229,9 @@ func (s *service) preserveProviderOptionalFields(
 	}
 	if settings.SessionEnv == nil {
 		settings.SessionEnv = compozyconfig.MergeSessionEnv(nil, provider.SessionEnv)
+	}
+	if !settings.VertexSet && settings.Vertex == nil {
+		settings.Vertex = provider.Vertex.Clone()
 	}
 	return settings, nil
 }
@@ -284,7 +308,26 @@ func providerConfigFromSettings(settings ProviderSettings) compozyconfig.Provide
 		CredentialSlots:   providerCredentialSlotsFromSettings(settings.CredentialSlots),
 		SessionEnv:        compozyconfig.MergeSessionEnv(nil, settings.SessionEnv),
 		AutoCompactWindow: settings.AutoCompactWindow,
+		Vertex:            normalizeProviderVertexConfig(settings.Vertex),
 	}
+}
+
+func normalizeProviderVertexConfig(vertex *compozyconfig.ProviderVertexConfig) *compozyconfig.ProviderVertexConfig {
+	if vertex == nil {
+		return nil
+	}
+	normalized := &compozyconfig.ProviderVertexConfig{
+		Enabled:            cloneBoolPtr(vertex.Enabled),
+		Project:            strings.TrimSpace(vertex.Project),
+		Location:           strings.TrimSpace(vertex.Location),
+		Auth:               compozyconfig.ProviderVertexAuth(strings.TrimSpace(string(vertex.Auth))),
+		CredentialsFileRef: strings.TrimSpace(vertex.CredentialsFileRef),
+		APIKeyRef:          strings.TrimSpace(vertex.APIKeyRef),
+	}
+	if normalized.IsZero() {
+		return nil
+	}
+	return normalized
 }
 
 func providerCredentialSlotsFromSettings(

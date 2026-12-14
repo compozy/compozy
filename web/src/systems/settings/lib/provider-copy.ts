@@ -1,5 +1,6 @@
 import type { ProviderStateView } from "./provider-state";
-import type { SettingsProviderEntry } from "../types";
+import { effectiveProviderVertexAuth, isProviderVertexEnabled } from "./provider-vertex";
+import type { ProviderVertexAuth, SettingsProviderEntry } from "../types";
 
 function credentialReference(provider: SettingsProviderEntry): string {
   return (
@@ -9,8 +10,18 @@ function credentialReference(provider: SettingsProviderEntry): string {
   ).trim();
 }
 
+/** Plain-language label for a Vertex AI authentication mode. */
+export function providerVertexAuthLabel(auth: ProviderVertexAuth): string {
+  return auth === "api_key" ? "API key (Express Mode)" : "ADC (gcloud / Service Account)";
+}
+
 /** Plain-language sign-in summary derived from both auth mode and real credential source. */
 export function providerAuthSummary(provider: SettingsProviderEntry): string {
+  if (isProviderVertexEnabled(provider.settings.vertex)) {
+    return effectiveProviderVertexAuth(provider.settings.vertex) === "api_key"
+      ? "Google Vertex AI (Express Mode API key)"
+      : "Google Vertex AI (ADC)";
+  }
   const mode = provider.auth_status?.mode?.trim() || provider.settings.auth_mode?.trim();
   if (mode === "bound_secret") {
     const secretRef = credentialReference(provider);

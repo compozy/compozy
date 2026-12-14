@@ -9,7 +9,7 @@ import (
 )
 
 func fallbackRouteFingerprint(route FallbackRoute) string {
-	return (compozyconfig.ResolvedAgent{Command: route.Command, SessionEnv: route.SessionEnv}).LaunchFingerprint()
+	return (compozyconfig.ResolvedAgent{Command: route.Command, SessionEnv: route.SessionEnv, Vertex: route.Vertex, Provider: route.Provider, RuntimeProvider: route.RuntimeProvider}).LaunchFingerprint()
 }
 
 // acceptedRouteRecord describes the binding ACP accepted without its command text.

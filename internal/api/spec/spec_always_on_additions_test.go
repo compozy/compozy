@@ -97,6 +97,9 @@ var alwaysOnHardeningAdditions = []struct {
 	{"#/paths/~1api~1sessions~1catalog-stream", []string{"action", "kind", "resource"}},
 	// #2141: the attention bell can carry the repair target of an ended MCP OAuth grant.
 	{"#/components/schemas/AttentionNotificationPayload", []string{"mcp_auth"}},
+	// #2271: provider settings gain the optional Google Vertex AI backend configuration block.
+	{"#/components/schemas/SettingsProviderSettingsPayload", []string{"vertex"}},
+	{"#/components/schemas/SettingsProviderWritePayload", []string{"vertex"}},
 }
 
 // addAlwaysOnHardeningSchemas copies exactly the approved fields from the current document into

@@ -421,5 +421,15 @@ func providerMutableConfigPolicy(clean []string) (PathPolicy, bool) {
 			return policy, true
 		}
 	}
+	if len(clean) == 4 && clean[0] == providersConfigKey && clean[2] == "vertex" {
+		switch clean[3] {
+		case "enabled":
+			policy.Kind = ConfigValueBool
+			return policy, true
+		case "project", "location", "auth", "credentials_file_ref", "api_key_ref":
+			policy.Kind = ConfigValueString
+			return policy, true
+		}
+	}
 	return PathPolicy{}, false
 }

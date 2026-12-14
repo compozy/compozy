@@ -27,7 +27,7 @@ func (p ProviderConfig) EffectiveAuthMode() ProviderAuthMode {
 	if p.AuthMode != "" {
 		return p.AuthMode
 	}
-	if len(p.EffectiveCredentialSlots()) > 0 {
+	if len(p.EffectiveLaunchCredentialSlots()) > 0 {
 		return ProviderAuthModeBoundSecret
 	}
 	return ProviderAuthModeNativeCLI

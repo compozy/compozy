@@ -154,6 +154,7 @@ type providerOverlay struct {
 	SessionMCPTransport *MCPServerTransport         `toml:"session_mcp_transport"`
 	CredentialSlots     []providerCredentialOverlay `toml:"credential_slots"`
 	MCPServers          []mcpServerOverlay          `toml:"mcp_servers"`
+	Vertex              *providerVertexOverlay      `toml:"vertex"`
 }
 
 type providerModelsOverlay struct {

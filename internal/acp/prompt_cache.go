@@ -29,7 +29,7 @@ func promptCacheControlForStartOpts(opts StartOpts) *promptCacheControl {
 		runtimeProvider = strings.ToLower(strings.TrimSpace(opts.ProviderConfig.RuntimeProviderName(providerName)))
 		baseURL = strings.TrimSpace(opts.ProviderConfig.BaseURL)
 	}
-	if providerName != "claude" && runtimeProvider != promptCacheAnthropicRuntime {
+	if providerName != "claude" && runtimeProvider != "claude" && runtimeProvider != promptCacheAnthropicRuntime {
 		return nil
 	}
 

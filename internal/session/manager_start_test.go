@@ -1787,6 +1787,101 @@ func TestAutomaticProviderAuthStatusProbeHelper(t *testing.T) {
 // isolated home environment preparation fails instead of leaking unfiltered daemon env.
 func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
 	t.Run(
+		"Should use workspace ADC for delegation and fall back when an optional selector is absent",
+		func(t *testing.T) {
+			cwd := t.TempDir()
+			if err := os.WriteFile(filepath.Join(cwd, "team.json"), []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "team.json")
+			t.Setenv("OPTIONAL_TEAM_DIR", "")
+			h := newHarness(t)
+			cfg := runtimeMCPTestConfig(t)
+			cfg.Providers["gemini"] = compozyconfig.ProviderConfig{
+				Command: shellquote.Join(os.Args[0]),
+				Vertex:  &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+				SessionEnv: compozyconfig.SessionEnv{
+					"CLOUDSDK_CONFIG": {Ref: "env:OPTIONAL_TEAM_DIR", Required: false},
+				},
+			}
+			r := managerSubagentRuntime{m: h.manager}
+			option, err := r.providerOption(t.Context(), &cfg, "gemini", "default", cwd)
+			if err != nil || !option.CanDelegate {
+				t.Fatalf("workspace readiness: %v %v", option.Constraints, err)
+			}
+			option, err = r.providerOption(t.Context(), &cfg, "gemini", "default", t.TempDir())
+			if err != nil || option.CanDelegate {
+				t.Fatalf("foreign directory readiness: %v %v", option.Constraints, err)
+			}
+		},
+	)
+	t.Run("Should resolve relative ADC in the session working directory", func(t *testing.T) {
+		t.Parallel()
+		cwd := t.TempDir()
+		if err := os.WriteFile(filepath.Join(cwd, "team.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := newHarness(t)
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Providers["gemini"] = compozyconfig.ProviderConfig{
+			Command: shellquote.Join(
+				os.Args[0],
+			),
+			Vertex: &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+		}
+		got := h.manager.automaticProviderCandidateReadiness(t.Context(), providers.NewPreStarter(), &cfg, "gemini",
+			automaticProviderStartContext{cwd: cwd}, []string{"GOOGLE_APPLICATION_CREDENTIALS=team.json"})
+		if got != automaticProviderUnverified {
+			t.Fatalf("session-relative ADC readiness: %v", got)
+		}
+	})
+	t.Run("Should use the profile Vertex binding for subagent readiness", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, WithProviderSecretResolver(fakeProviderSecretResolver{values: map[string]string{
+			"vault:profiles/research/providers/gemini/vertex_api_key": "fixture-only",
+		}}))
+		cfg := runtimeMCPTestConfig(t)
+		cfg.Providers["gemini"] = compozyconfig.ProviderConfig{Command: shellquote.Join(os.Args[0]),
+			Vertex: &compozyconfig.ProviderVertexConfig{APIKeyRef: "vault:providers/gemini/missing"}}
+		r := managerSubagentRuntime{m: h.manager}
+		for _, name := range []string{"research", "default"} {
+			option, err := r.providerOption(t.Context(), &cfg, "gemini", name, "")
+			if err != nil || option.CanDelegate != (name == "research") {
+				t.Fatalf("profile %q readiness: %v %v", name, option.Constraints, err)
+			}
+		}
+	})
+	t.Run("Should keep local Vertex ADC presence unverified even with an auth status command", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(
+			filepath.Join(dir, "application_default_credentials.json"),
+			[]byte("{}"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CLOUDSDK_CONFIG", dir)
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+		h := newHarness(t)
+		for _, status := range []string{"", shellquote.Join(os.Args[0])} {
+			cfg := runtimeMCPTestConfig(t)
+			cfg.Providers["gemini"] = compozyconfig.ProviderConfig{
+				Command: shellquote.Join(os.Args[0]), AuthStatusCmd: status,
+				Vertex: &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+			}
+			got := h.manager.automaticProviderCandidateReadiness(t.Context(), providers.NewPreStarter(), &cfg, "gemini",
+				automaticProviderStartContext{cwd: h.workspace}, os.Environ())
+			if got != automaticProviderUnverified {
+				t.Fatalf("declared readiness = %v, want unverified", got)
+			}
+			r := managerSubagentRuntime{m: h.manager}
+			option, err := r.providerOption(t.Context(), &cfg, "gemini", "", "")
+			if err != nil || !option.CanDelegate {
+				t.Fatalf("subagent readiness = %v, %v", option.Constraints, err)
+			}
+		}
+	})
+	t.Run(
 		"Should enforce isolated env_policy on auth_status subprocesses during automatic probing",
 		func(t *testing.T) {
 			t.Setenv("CUSTOM_AUTO_DAEMON_SECRET", "daemon-secret-value")

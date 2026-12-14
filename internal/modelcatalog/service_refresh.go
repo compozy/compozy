@@ -130,6 +130,9 @@ func (s *CatalogService) refreshAllProviders(
 		}
 		if len(providers) == 0 {
 			sourceStatuses, err := s.refreshSources(ctx, []Source{source}, opts, now)
+			if _, staging := s.store.(*refreshPlanStore); staging && err != nil && len(sourceStatuses) == 0 {
+				return nil, fmt.Errorf("model catalog: incomplete staged replacement for %q: %w", source.ID(), err)
+			}
 			statuses = append(statuses, sourceStatuses...)
 			if err != nil {
 				if hasStaleFailureStatus(sourceStatuses) {
@@ -155,6 +158,9 @@ func (s *CatalogService) refreshAllProviders(
 			sourceStatuses, err := s.withRefreshFlight(ctx, providerID, scopeKey, func() ([]SourceStatus, error) {
 				return s.refreshSources(ctx, []Source{snapshot}, providerOpts, now)
 			})
+			if _, staging := s.store.(*refreshPlanStore); staging && err != nil && len(sourceStatuses) == 0 {
+				return nil, fmt.Errorf("model catalog: incomplete staged replacement for %q: %w", source.ID(), err)
+			}
 			statuses = append(statuses, sourceStatuses...)
 			if err != nil {
 				if hasStaleFailureStatus(sourceStatuses) {
@@ -200,6 +206,13 @@ func (s *sourceRefreshSnapshot) TTL() time.Duration {
 
 func (s *sourceRefreshSnapshot) RetainContextPartitions() bool {
 	return sourceRetainsContextPartitions(s.Source)
+}
+
+func (s *sourceRefreshSnapshot) filterFallbackRows(rows []ModelRow) []ModelRow {
+	if filter, ok := s.Source.(interface{ filterFallbackRows([]ModelRow) []ModelRow }); ok {
+		return filter.filterFallbackRows(rows)
+	}
+	return rows
 }
 
 func (s *sourceRefreshSnapshot) ListModels(ctx context.Context, opts ListOptions) ([]ModelRow, error) {

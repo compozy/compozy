@@ -59,6 +59,17 @@ func (h *BaseHandlers) GetProvider(c *gin.Context) {
 		h.respondProviderResolutionError(c, err, strings.TrimSpace(c.Param("provider_id")))
 		return
 	}
+	provider, err = authproviders.ProfileProviderConfig(
+		c.Request.Context(),
+		providerName,
+		selection.ProfileName,
+		provider,
+		h.Vault,
+	)
+	if err != nil {
+		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
+		return
+	}
 	payload, err := h.providerSummaryPayload(c.Request.Context(), &cfg, providerName, provider)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
@@ -85,6 +96,17 @@ func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
 		h.respondProviderResolutionError(c, err, strings.TrimSpace(c.Param("provider_id")))
 		return
 	}
+	provider, err = authproviders.ProfileProviderConfig(
+		c.Request.Context(),
+		providerName,
+		selection.ProfileName,
+		provider,
+		h.Vault,
+	)
+	if err != nil {
+		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
+		return
+	}
 	if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNone {
 		classification := authproviders.Classification{
 			State:   authproviders.ProviderAuthStateNone,
@@ -94,11 +116,11 @@ func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
 		return
 	}
 	statusCommand := strings.TrimSpace(provider.AuthStatusCmd)
-	if statusCommand == "" {
+	if statusCommand == "" && !provider.VertexEnabled() {
 		h.probeProviderAuthWithoutStatusCommand(c, selection.Scope, providerName, provider)
 		return
 	}
-	env, err := h.providerProbeEnv(providerName, provider)
+	env, err := h.providerProbeEnv(c.Request.Context(), providerName, provider)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
@@ -108,7 +130,7 @@ func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
 	}
-	if declared.State == authproviders.ProviderAuthStateMissingCLI {
+	if provider.VertexEnabled() || declared.State == authproviders.ProviderAuthStateMissingCLI {
 		h.respondProviderAuthStatus(c, providerName, provider, declared, &env)
 		return
 	}
@@ -171,7 +193,7 @@ func (h *BaseHandlers) probeProviderACPAuth(
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) {
-	env, err := h.providerProbeEnv(providerName, provider)
+	env, err := h.providerProbeEnv(c.Request.Context(), providerName, provider)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
@@ -273,8 +295,13 @@ func (h *BaseHandlers) respondProviderAuthStatus(
 	classification authproviders.Classification,
 	env *authproviders.ProbeEnv,
 ) {
+	checkedAt := h.nowUTC()
+	if provider.VertexEnabled() {
+		// Local credential presence cannot timestamp a successful Google authentication.
+		checkedAt = time.Time{}
+	}
 	authStatus, err := providerAuthStatusPayload(
-		c.Request.Context(), provider, classification, env, h.nowUTC(),
+		c.Request.Context(), provider, classification, env, checkedAt,
 	)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
@@ -302,6 +329,10 @@ func (h *BaseHandlers) providerListResponse(
 		if err != nil {
 			return contract.ProviderListResponse{}, fmt.Errorf("resolve provider %q: %w", providerName, err)
 		}
+		provider, err = authproviders.ProfileProviderConfig(ctx, providerName, selection.ProfileName, provider, h.Vault)
+		if err != nil {
+			return contract.ProviderListResponse{}, err
+		}
 		payload, err := h.providerSummaryPayload(ctx, &cfg, providerName, provider)
 		if err != nil {
 			return contract.ProviderListResponse{}, err
@@ -317,7 +348,7 @@ func (h *BaseHandlers) providerSummaryPayload(
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (contract.ProviderSummaryPayload, error) {
-	env, err := h.providerProbeEnv(providerName, provider)
+	env, err := h.providerProbeEnv(ctx, providerName, provider)
 	if err != nil {
 		return contract.ProviderSummaryPayload{}, err
 	}
@@ -350,10 +381,11 @@ func (h *BaseHandlers) providerSummaryPayload(
 }
 
 func (h *BaseHandlers) providerProbeEnv(
+	ctx context.Context,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (authproviders.ProbeEnv, error) {
-	return authproviders.DaemonProbeEnv(authproviders.DaemonProbeEnvOptions{
+	return authproviders.DaemonProbeEnv(ctx, authproviders.DaemonProbeEnvOptions{
 		HomePaths:      h.HomePaths,
 		Vault:          h.Vault,
 		ResolveCommand: h.ProviderAuthCommandResolver,

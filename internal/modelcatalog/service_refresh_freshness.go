@@ -79,7 +79,7 @@ func freshSourceStatuses(
 		return nil, false
 	}
 	for _, status := range owned {
-		if !status.FreshAt(now) {
+		if !status.FreshAt(now) || !compatibleEnrichmentStatus(source, status) {
 			return nil, false
 		}
 	}

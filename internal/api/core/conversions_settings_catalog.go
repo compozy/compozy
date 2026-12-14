@@ -125,6 +125,23 @@ func settingsProviderSettingsPayload(value settingspkg.ProviderSettings) contrac
 		AuthStatusCmd:     strings.TrimSpace(value.AuthStatusCmd),
 		AuthACPMethod:     strings.TrimSpace(value.AuthACPMethod),
 		CredentialSlots:   settingsProviderCredentialSlotPayloads(value.CredentialSlots),
+		Vertex:            settingsProviderVertexPayload(value.Vertex),
+	}
+}
+
+func settingsProviderVertexPayload(
+	value *compozyconfig.ProviderVertexConfig,
+) *contract.SettingsProviderVertexPayload {
+	if value == nil || value.IsZero() {
+		return nil
+	}
+	return &contract.SettingsProviderVertexPayload{
+		Enabled:            cloneBoolPtr(value.Enabled),
+		Project:            strings.TrimSpace(value.Project),
+		Location:           strings.TrimSpace(value.Location),
+		Auth:               value.Auth,
+		CredentialsFileRef: strings.TrimSpace(value.CredentialsFileRef),
+		APIKeyRef:          strings.TrimSpace(value.APIKeyRef),
 	}
 }
 

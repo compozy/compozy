@@ -1,7 +1,9 @@
-import type { components } from "@compozy/client";
+import type { components, SettingsProviderVertexPayload } from "@compozy/client";
 import type { LucideIcon } from "@compozy/ui/icons";
 
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
+
+export type { SettingsProviderVertexPayload };
 
 export type SettingsMarketplaceSection = OperationResponse<"getSettingsMarketplace", 200>;
 export type SettingsUpdateMarketplaceRequest = OperationRequestBody<"updateSettingsMarketplace">;
@@ -65,6 +67,9 @@ export type SettingsProviderModelRequest = NonNullable<
 /** Who owns launch-time provider authentication (`internal/config/provider.go`). */
 export type ProviderAuthMode = "native_cli" | "bound_secret" | "none";
 
+/** How a Google Vertex AI backend authenticates (`internal/config/provider_vertex.go`). */
+export type ProviderVertexAuth = NonNullable<SettingsProviderVertexPayload["auth"]>;
+
 export type ProviderCredentialSlotDraft = SettingsProviderCredentialSlotRequest & {
   /**
    * Stable row identity for the editor. Slot names are user-editable and may
@@ -108,6 +113,17 @@ export type ProviderDraft = {
   credential_slots: ProviderCredentialSlotDraft[];
   /** Write-only plaintext per slot, parallel to `credential_slots`. Never read back. */
   credential_secret_values: string[];
+  /** Google Vertex AI backend configuration (native Claude/Gemini ACP providers only). */
+  vertex_enabled: boolean;
+  vertex_auth: ProviderVertexAuth;
+  vertex_project: string;
+  vertex_location: string;
+  /** Secret reference (`env:VAR` or `vault:providers/<provider>/<slot>`); never plaintext. */
+  vertex_credentials_file_ref: string;
+  /** Secret reference (`env:VAR` or `vault:providers/<provider>/<slot>`); never plaintext. */
+  vertex_api_key_ref: string;
+  /** True once the operator edited any Vertex field; untouched saves omit `vertex`. */
+  vertex_dirty: boolean;
 };
 
 export type SettingsHookCollection = OperationResponse<"listSettingsHooks", 200>;

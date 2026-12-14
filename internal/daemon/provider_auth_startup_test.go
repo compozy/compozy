@@ -29,7 +29,7 @@ func newStartupProbeFixture(run providers.ProviderAuthCommandRunner, installed .
 	}
 	f.check = providerAuthStartup{
 		verdicts: f.verdicts,
-		envFor: func(name string, _ compozyconfig.ProviderConfig) (providers.ProbeEnv, error) {
+		envFor: func(_ context.Context, name string, _ compozyconfig.ProviderConfig) (providers.ProbeEnv, error) {
 			return providers.ProbeEnv{
 				ProviderName: name,
 				LookPath: func(command string) (string, error) {
@@ -243,7 +243,7 @@ func TestProviderAuthStartup(t *testing.T) {
 		}, "acme")
 		provider := nativeStatusProvider("acme")
 		f.runWith(t.Context(), startupConfig(map[string]compozyconfig.ProviderConfig{"acme": provider}))
-		env, err := f.check.envFor("acme", provider)
+		env, err := f.check.envFor(t.Context(), "acme", provider)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -375,7 +375,7 @@ func TestProviderAuthStartup(t *testing.T) {
 		live := &liveConfig{cfg: *startupConfig(map[string]compozyconfig.ProviderConfig{"acme": stale})}
 		f.check.config = live.read
 		envFor := f.check.envFor
-		f.check.envFor = func(name string, provider compozyconfig.ProviderConfig) (providers.ProbeEnv, error) {
+		f.check.envFor = func(ctx context.Context, name string, provider compozyconfig.ProviderConfig) (providers.ProbeEnv, error) {
 			// Apply only after acme captured its settings; other providers may read config concurrently.
 			if name == "acme" {
 				live.setProvider(name, applied)
@@ -387,7 +387,7 @@ func TestProviderAuthStartup(t *testing.T) {
 					time.Now(),
 				)
 			}
-			return envFor(name, provider)
+			return envFor(ctx, name, provider)
 		}
 		f.check.run(t.Context())
 		verdict, ok := f.verdicts.Lookup("acme", applied, nil)

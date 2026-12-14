@@ -25,6 +25,7 @@ type stagedModelCatalogGeneration struct {
 	providers      map[string]compozyconfig.ProviderConfig
 	reasoningApply map[string]bool
 	live           stagedLiveProviderConfigs
+	modelsDev      *modelcatalog.ModelsDevSource
 }
 
 func (r *modelCatalogRuntime) stageModelCatalogGeneration(
@@ -67,7 +68,32 @@ func (r *modelCatalogRuntime) stageModelCatalogGeneration(
 	if err := r.refreshStagedConfig(ctx, plan, configSource, providers, now); err != nil {
 		return stagedModelCatalogGeneration{}, err
 	}
-	if err := refreshStagedLive(ctx, plan, live, r.catalogExecutionContexts(), now); err != nil {
+	modelsDev := r.modelsDevSource
+	if modelsDev != nil {
+		if next, changed := modelsDev.CloneWithProviders(providers); changed {
+			modelsDev = next
+			if err := plan.SetSource(next); err != nil {
+				return stagedModelCatalogGeneration{}, err
+			}
+			statuses, refreshErr := plan.Refresh(
+				ctx,
+				next,
+				modelcatalog.RefreshOptions{
+					ExecutionContext: modelcatalog.GlobalCatalogExecutionContext(),
+					Force:            true,
+					Now:              now,
+				},
+			)
+			if refreshErr != nil && (ctx.Err() != nil || len(statuses) == 0) {
+				return stagedModelCatalogGeneration{}, refreshErr
+			}
+		}
+	}
+	contexts, err := r.activeCatalogExecutionContexts(ctx)
+	if err != nil {
+		return stagedModelCatalogGeneration{}, err
+	}
+	if err := refreshStagedLive(ctx, plan, live, contexts, now); err != nil {
 		return stagedModelCatalogGeneration{}, err
 	}
 	return stagedModelCatalogGeneration{
@@ -76,6 +102,7 @@ func (r *modelCatalogRuntime) stageModelCatalogGeneration(
 		providers:      providers,
 		reasoningApply: reasoningApply,
 		live:           live,
+		modelsDev:      modelsDev,
 	}, nil
 }
 
@@ -109,8 +136,13 @@ func refreshStagedLive(
 ) error {
 	for _, executionContext := range executionContexts {
 		for _, providerID := range live.changed {
+			previous := live.previous[providerID]
+			if previous != nil && !live.sources[providerID].CanReuseHistory(previous) {
+				previous = nil
+			}
 			previousExecutionContext, err := previousLiveExecutionContext(
-				live.previous[providerID],
+				ctx,
+				previous,
 				executionContext,
 			)
 			if err != nil {
@@ -146,7 +178,14 @@ func (r *modelCatalogRuntime) publishModelCatalogGeneration(generation stagedMod
 	if updater, ok := r.service.(modelCatalogMergeOptionsUpdater); ok {
 		updater.UpdateMergeOptions(modelcatalog.MergeOptions{ReasoningApply: generation.reasoningApply})
 	}
+	r.modelsDevSource = generation.modelsDev
 	r.liveSourcesMu.Lock()
+	if generation.modelsDev != nil {
+		if r.dynamicSources == nil {
+			r.dynamicSources = make(map[string]modelcatalog.Source)
+		}
+		r.dynamicSources[generation.modelsDev.ID()] = generation.modelsDev
+	}
 	for id, source := range r.dynamicSources {
 		if source.Kind() == modelcatalog.SourceKindProviderLive {
 			delete(r.dynamicSources, id)
@@ -242,13 +281,14 @@ func (r *modelCatalogRuntime) stageLiveProviderConfigs(
 }
 
 func previousLiveExecutionContext(
+	ctx context.Context,
 	source *modelcatalog.LiveProviderSource,
 	executionContext modelcatalog.CatalogExecutionContext,
 ) (modelcatalog.CatalogExecutionContext, error) {
 	if source == nil {
 		return modelcatalog.CatalogExecutionContext{}, nil
 	}
-	fingerprint, err := source.CatalogExecutionFingerprint()
+	fingerprint, err := source.ScopedCatalogExecutionFingerprint(ctx, executionContext)
 	if err != nil {
 		return modelcatalog.CatalogExecutionContext{}, err
 	}

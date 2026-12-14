@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	compozyconfig "github.com/compozy/compozy/internal/config"
+	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/subprocess"
 	shellquote "github.com/kballard/go-shellquote"
 )
@@ -60,14 +62,14 @@ func (s *LiveProviderSource) listCommand(
 	timeout time.Duration,
 	now time.Time,
 ) ([]ModelRow, error) {
-	bin, args, err := parseDiscoveryCommand(command)
+	parsed, env, err := discoveryLaunchCommand(command, env)
 	if err != nil {
 		return nil, err
 	}
 	result, err := s.commandExecutor.RunDiscoveryCommand(ctx, DiscoveryCommandRequest{
 		ProviderID: s.providerID,
-		Command:    bin,
-		Args:       args,
+		Command:    parsed.Executable,
+		Args:       parsed.Args,
 		Dir:        s.workingDir,
 		Env:        env,
 		Timeout:    timeout,
@@ -95,6 +97,21 @@ func (s *LiveProviderSource) listCommand(
 		return lineRows, nil
 	}
 	return nil, fmt.Errorf("model catalog: parse discovery command output for %q: %w", s.providerID, err)
+}
+
+// Match the ACP launcher's assignment order without forwarding internal handoff variables.
+func discoveryLaunchCommand(command string, env []string) (compozyconfig.LaunchCommand, []string, error) {
+	parsed, err := compozyconfig.ParseLaunchCommand(command)
+	if err != nil {
+		return parsed, nil, fmt.Errorf("model catalog: parse discovery command: %w", err)
+	}
+	for _, entry := range parsed.Environment {
+		key, value, _ := strings.Cut(entry, "=")
+		if !procutil.InternalHandoffEnvName(key) {
+			env = subprocess.SetEnvValue(env, key, value)
+		}
+	}
+	return parsed, env, nil
 }
 
 func parseDiscoveryCommand(command string) (string, []string, error) {

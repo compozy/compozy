@@ -59,7 +59,7 @@ func (s *service) ListCollection(ctx context.Context, req CollectionRequest) (Co
 
 	switch req.Collection {
 	case CollectionProviders:
-		items, buildErr := s.buildProviderItems(ctx, &cfg)
+		items, buildErr := s.buildProviderItems(ctx, &cfg, profileName)
 		if buildErr != nil {
 			return CollectionEnvelope{}, buildErr
 		}
@@ -174,7 +174,11 @@ func (s *service) DeleteCollectionItem(ctx context.Context, req CollectionItemDe
 	}
 }
 
-func (s *service) buildProviderItems(ctx context.Context, cfg *compozyconfig.Config) ([]ProviderItem, error) {
+func (s *service) buildProviderItems(
+	ctx context.Context,
+	cfg *compozyconfig.Config,
+	profileName string,
+) ([]ProviderItem, error) {
 	builtins := compozyconfig.BuiltinProviders()
 	names := make([]string, 0, len(builtins)+len(cfg.Providers))
 	seen := make(map[string]struct{}, len(builtins)+len(cfg.Providers))
@@ -192,7 +196,7 @@ func (s *service) buildProviderItems(ctx context.Context, cfg *compozyconfig.Con
 
 	items := make([]ProviderItem, 0, len(names))
 	for _, name := range names {
-		item, err := s.buildProviderItem(ctx, cfg, name)
+		item, err := s.buildProviderItem(ctx, cfg, name, profileName)
 		if err != nil {
 			return nil, err
 		}
@@ -203,7 +207,12 @@ func (s *service) buildProviderItems(ctx context.Context, cfg *compozyconfig.Con
 
 // buildProviderItem projects one provider, so a single-provider read never depends on another
 // provider's credential or environment lookups.
-func (s *service) buildProviderItem(ctx context.Context, cfg *compozyconfig.Config, name string) (ProviderItem, error) {
+func (s *service) buildProviderItem(
+	ctx context.Context,
+	cfg *compozyconfig.Config,
+	name string,
+	profileName string,
+) (ProviderItem, error) {
 	builtins := compozyconfig.BuiltinProviders()
 	resolved, err := cfg.ResolveProvider(name)
 	if err != nil {
@@ -213,6 +222,12 @@ func (s *service) buildProviderItem(ctx context.Context, cfg *compozyconfig.Conf
 	settings, err := s.providerSettingsFromConfig(ctx, name, resolved)
 	if err != nil {
 		return ProviderItem{}, err
+	}
+	if profileName != "" {
+		resolved, err = authproviders.ProfileProviderConfig(ctx, name, profileName, resolved, s.providerSecrets)
+		if err != nil {
+			return ProviderItem{}, err
+		}
 	}
 	credentials, err := s.providerCredentialStatuses(ctx, resolved)
 	if err != nil {
@@ -226,6 +241,8 @@ func (s *service) buildProviderItem(ctx context.Context, cfg *compozyconfig.Conf
 		credentials,
 		s.providerAuthCommandResolver,
 		s.providerAuthVerdicts,
+		s.providerSecrets,
+		s.lookupEnv,
 	)
 	if err != nil {
 		return ProviderItem{}, fmt.Errorf("settings: provider %q auth status: %w", name, err)
@@ -274,6 +291,8 @@ func providerAuthStatus(
 	credentials []ProviderCredentialStatus,
 	resolver authproviders.ProviderAuthCommandResolver,
 	verdicts *authproviders.AuthVerdicts,
+	metadata authproviders.VaultRefResolver,
+	lookupEnv func(string) (string, bool),
 ) (ProviderAuthStatus, error) {
 	status := ProviderAuthStatus{
 		Mode:       provider.EffectiveAuthMode(),
@@ -282,11 +301,13 @@ func providerAuthStatus(
 		StatusCmd:  strings.TrimSpace(provider.AuthStatusCmd),
 	}
 	probeEnv, err := providerAuthStatusProbeEnv(
+		ctx,
 		homePaths,
 		providerName,
 		provider,
 		credentials,
 		resolver,
+		lookupEnv,
 	)
 	if err != nil {
 		classification := authproviders.ClassifyError(err)
@@ -295,6 +316,9 @@ func providerAuthStatus(
 		status.Message = classification.Message
 		status.Login = authproviders.DescribeProviderLogin(provider, nil, classification)
 		return status, nil
+	}
+	if metadata != nil && len(provider.VertexADCDeclarations()) > 0 {
+		probeEnv.Vault = metadata
 	}
 	declared, err := authproviders.ClassifyDeclared(ctx, provider, probeEnv)
 	if err != nil {
@@ -323,27 +347,58 @@ func providerAuthStatus(
 }
 
 func providerAuthStatusProbeEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 	credentials []ProviderCredentialStatus,
 	resolver authproviders.ProviderAuthCommandResolver,
+	lookupEnv func(string) (string, bool),
 ) (*authproviders.ProbeEnv, error) {
-	commandEnv, err := providerauth.DiagnosticCommandEnv(homePaths, providerName, provider, os.Environ())
+	commandDir := ""
+	if provider.VertexEnabled() {
+		var dirErr error
+		commandDir, dirErr = providerauth.ProbeCommandDir(ctx)
+		if dirErr != nil {
+			return nil, dirErr
+		}
+	}
+	commandEnv, err := providerauth.DiagnosticCommandEnv(
+		ctx,
+		homePaths,
+		providerName,
+		provider,
+		commandDir,
+		os.Environ(),
+	)
 	if err != nil {
 		return nil, err
 	}
 	return &authproviders.ProbeEnv{
 		ProviderName:   strings.TrimSpace(providerName),
 		CommandEnv:     commandEnv,
+		CommandDir:     commandDir,
 		ResolveCommand: resolver,
 		LookupEnv: func(key string) (string, bool) {
+			for _, binding := range provider.VertexADCDeclarations() {
+				if source, refErr := vault.EnvNameFromRef(
+					binding.Ref,
+				); refErr == nil && source == key &&
+					lookupEnv != nil {
+					return lookupEnv(key)
+				}
+			}
 			for _, credential := range credentials {
 				if credential.Source != settingsCredentialSourceEnv || !credential.Present {
 					continue
 				}
 				envName, err := vault.EnvNameFromRef(credential.SecretRef)
 				if err == nil && envName == key {
+					if lookupEnv != nil {
+						if value, ok := lookupEnv(key); ok && strings.TrimSpace(value) != "" {
+							return value, true
+						}
+					}
 					return "present", true
 				}
 			}
@@ -373,7 +428,7 @@ func (s *service) providerCredentialStatuses(
 	ctx context.Context,
 	provider compozyconfig.ProviderConfig,
 ) ([]ProviderCredentialStatus, error) {
-	slots := provider.EffectiveCredentialSlots()
+	slots := provider.EffectiveLaunchCredentialSlots()
 	if len(slots) == 0 {
 		return nil, nil
 	}

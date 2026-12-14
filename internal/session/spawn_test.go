@@ -1311,6 +1311,7 @@ func TestSpawnProviderCommandPrecedence(t *testing.T) {
 		want             string
 		isolatedHome     bool
 		isolatedEnv      bool
+		vertexBackend    bool
 		foreignWorkspace bool
 		parentEnv        compozyconfig.SessionEnv
 		childEnv         compozyconfig.SessionEnv
@@ -1334,6 +1335,7 @@ func TestSpawnProviderCommandPrecedence(t *testing.T) {
 		{name: "Should preserve a named child with a different provider", childProvider: "codex", want: "test-acp-driver"},
 		{name: "Should keep isolated child home routing", childProvider: "claude", isolatedHome: true, want: "account-a"},
 		{name: "Should keep changed child environment routing", childProvider: "claude", isolatedEnv: true, want: "account-a"},
+		{name: "Should keep a changed child Vertex backend from inheriting the direct account", childProvider: "claude", vertexBackend: true, want: "account-a"},
 		{name: "Should keep an authorized foreign workspace routing", childProvider: "claude", foreignWorkspace: true, want: "account-a"},
 		// UT-034: an attempt command wins over inheritance and over the agent command.
 		{name: "Should launch an attempt command instead of inheriting", childProvider: "claude", attemptCommand: "SEAT=2 claude --acp", want: "SEAT=2 claude --acp"},
@@ -1380,6 +1382,9 @@ func TestSpawnProviderCommandPrecedence(t *testing.T) {
 			}
 			if tt.isolatedEnv {
 				provider.EnvPolicy = compozyconfig.ProviderEnvPolicyIsolated
+			}
+			if tt.vertexBackend {
+				provider.Vertex = &compozyconfig.ProviderVertexConfig{Project: "test-project", Location: "global"}
 			}
 			workspace.Config.Providers["claude"] = provider
 			if tt.foreignWorkspace {

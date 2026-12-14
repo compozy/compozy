@@ -2235,6 +2235,51 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 func TestRuntimeSelectionAppliesLive(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should rebind a read-only Gemini Vertex model at the next prompt", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t, WithProviderSecretResolver(fakeProviderSecretResolver{
+			values: map[string]string{"env:VERTEX_TEST_KEY": "fixture-only"},
+		}))
+		driver := &runtimeConfigRecordingDriver{fakeDriver: h.driver}
+		h.manager.driver = driver
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace.Config.Providers["gemini"] = compozyconfig.ProviderConfig{
+			Command: "test-acp-driver", Harness: compozyconfig.ProviderHarnessACP,
+			AuthMode: compozyconfig.ProviderAuthModeBoundSecret,
+			Vertex:   &compozyconfig.ProviderVertexConfig{APIKeyRef: "env:VERTEX_TEST_KEY"},
+		}
+		workspace.Agents = []compozyconfig.AgentDef{{
+			Name: "coder", Provider: "gemini", Model: "gemini-2.5-pro", Prompt: "Review work.",
+		}}
+		h.resolver.upsert(&workspace)
+		active := createSession(t, h)
+		cleanupSessionStop(t, h, active.ID)
+		snapshot := active.runtimeBindingSnapshot()
+		snapshot.process.setCaps(acp.Caps{ConfigOptions: []acp.SessionConfigOption{{
+			ID: "model", Category: "model", Kind: acp.SessionConfigOptionKindSelect,
+			CurrentValueID: snapshot.selection.Model, ReadOnly: true,
+		}}})
+		changed := snapshot.selection
+		changed.Model = "gemini-2.5-flash"
+		if _, err := h.manager.SetRuntimeSelection(t.Context(), active.ID, changed, 0); err != nil {
+			t.Fatal(err)
+		}
+		if active.processHandle() != snapshot.process || len(driver.configSnapshots()) != 0 {
+			t.Fatal("live apply tried to update a launch-only model")
+		}
+		bound, err := h.manager.ensurePromptRuntime(t.Context(), active, &changed, snapshot.process)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bound == snapshot.process || lastStartCall(h).PreferredModel != changed.Model ||
+			len(driver.configSnapshots()) != 0 {
+			t.Fatal("prompt did not replace the process with the requested launch model")
+		}
+	})
+
 	t.Run("Should apply a same-provider effort change to the idle process immediately", func(t *testing.T) {
 		t.Parallel()
 		h, driver, active := newLiveRuntimeHarness(t, runtimeProviderClaude, nil)

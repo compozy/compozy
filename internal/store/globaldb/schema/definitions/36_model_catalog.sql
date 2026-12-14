@@ -50,6 +50,7 @@ CREATE TABLE model_catalog_rows (
 			cost_cache_write_per_million REAL,
 			cost_reasoning_per_million   REAL,
 			last_error               TEXT NOT NULL DEFAULT '', deprecated INTEGER NOT NULL DEFAULT 0 CHECK (deprecated IN (0, 1)), hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)), featured INTEGER NOT NULL DEFAULT 0 CHECK (featured IN (0, 1)), release_date TEXT, explicitly_curated INTEGER NOT NULL DEFAULT 0 CHECK (explicitly_curated IN (0, 1)), deprecated_set INTEGER NOT NULL DEFAULT 0 CHECK (deprecated_set IN (0, 1)), hidden_set INTEGER NOT NULL DEFAULT 0 CHECK (hidden_set IN (0, 1)), featured_set INTEGER NOT NULL DEFAULT 0 CHECK (featured_set IN (0, 1)),
+			enrichment_route TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (context_id, source_id, provider_id, model_id),
 			FOREIGN KEY (context_id, source_id, provider_id)
 				REFERENCES model_catalog_sources(context_id, source_id, provider_id)

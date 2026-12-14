@@ -275,7 +275,12 @@ func (m *Manager) rebindReleasedRuntime(
 		routePlan.attempt = snapshot.acceptedRoute.Attempt
 	}
 	routePlan.spec.fallbackAttempt = routePlan.attempt
-	routePlan.reloadACPSessionID = snapshot.runtimeRelease.acpSessionID
+	if snapshot.acceptedRoute != nil &&
+		!acceptedRouteMatchesResolved(*snapshot.acceptedRoute, routePlan.runtime.agent) {
+		routePlan.replayHistory = true
+	} else {
+		routePlan.reloadACPSessionID = snapshot.runtimeRelease.acpSessionID
+	}
 	process, err := m.replacePromptRuntime(ctx, session, snapshot, routePlan)
 	plan.replayed = routePlan.replayed
 	return process, err

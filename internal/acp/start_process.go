@@ -29,6 +29,18 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		return nil, err
 	}
 
+	normalized, cleanupSettings, err := prepareGeminiVertexSettings(ctx, normalized)
+	if err != nil {
+		return nil, err
+	}
+
+	settingsTransferred := false
+	defer func() {
+		if !settingsTransferred {
+			cleanupSettings()
+		}
+	}()
+
 	policy.rules = append([]compozyconfig.PermissionRule(nil), normalized.PermissionRulesValue()...)
 	policy.nativeAgy = !normalized.Inspection && compozyconfig.IsNativeAgyACPCommand(startCommand(normalized))
 	launcher := d.launcherForStart(normalized)
@@ -92,6 +104,8 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		return nil, err
 	}
 
+	process.cleanupProviderSettings = cleanupSettings
+	settingsTransferred = true
 	go process.waitForExit(ctx, d.processRecordTimeout)
 
 	return process, nil

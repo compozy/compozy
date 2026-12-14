@@ -82,6 +82,7 @@ type SettingsProviderSettingsPayload struct {
 	AuthStatusCmd     string                                  `json:"auth_status_command,omitempty"`
 	AuthACPMethod     string                                  `json:"auth_acp_method,omitempty"`
 	CredentialSlots   []SettingsProviderCredentialSlotPayload `json:"credential_slots,omitempty"`
+	Vertex            *SettingsProviderVertexPayload          `json:"vertex,omitzero"`
 }
 
 // SettingsProviderUsagePayload is a daemon API value.
@@ -113,6 +114,16 @@ type SettingsProviderUsageUpdateRequest struct {
 	ExpectedRevision string                       `json:"expected_revision,omitempty"`
 }
 
+// SettingsProviderVertexPayload is a daemon API value.
+type SettingsProviderVertexPayload struct {
+	Enabled            *bool              `json:"enabled,omitempty"`
+	Project            string             `json:"project,omitempty"`
+	Location           string             `json:"location,omitempty"`
+	Auth               ProviderVertexAuth `json:"auth,omitempty"`
+	CredentialsFileRef string             `json:"credentials_file_ref,omitempty"`
+	APIKeyRef          string             `json:"api_key_ref,omitempty"`
+}
+
 // SettingsProviderWritePayload is a daemon API value.
 type SettingsProviderWritePayload struct {
 	SessionEnv        map[string]SessionEnvBindingPayload     `json:"session_env,omitzero"`
@@ -133,6 +144,7 @@ type SettingsProviderWritePayload struct {
 	AuthLoginCmd      *string                                 `json:"auth_login_command,omitzero"`
 	AuthACPMethod     *string                                 `json:"auth_acp_method,omitzero"`
 	CredentialSlots   []SettingsProviderCredentialSlotPayload `json:"credential_slots,omitempty"`
+	Vertex            *SettingsProviderVertexPayload          `json:"vertex,omitzero"`
 }
 
 // SettingsProvidersResponse is a daemon API value.
@@ -429,15 +441,3 @@ type SettingsTerminalPayload struct {
 	MaxPerDaemon           int    `json:"max_per_daemon"`
 	MaxSubscribers         int    `json:"max_subscribers"`
 }
-
-// SettingsTransportParityPayload is a daemon API value.
-type SettingsTransportParityPayload struct {
-	Known          bool `json:"known"`
-	SettingsHTTP   bool `json:"settings_http"`
-	SettingsUDS    bool `json:"settings_uds"`
-	ExtensionsHTTP bool `json:"extensions_http"`
-	ExtensionsUDS  bool `json:"extensions_uds"`
-}
-
-// SettingsUpdateActor is a daemon API value.
-type SettingsUpdateActor string

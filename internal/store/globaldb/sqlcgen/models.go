@@ -1921,6 +1921,7 @@ type ModelCatalogRow struct {
 	DeprecatedSet            int64           `json:"deprecated_set"`
 	HiddenSet                int64           `json:"hidden_set"`
 	FeaturedSet              int64           `json:"featured_set"`
+	EnrichmentRoute          string          `json:"enrichment_route"`
 }
 
 type ModelCatalogSource struct {

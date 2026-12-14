@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// ResultViewContract is a daemon API value.
+type ResultViewContract struct {
+	Schema json.RawMessage `json:"schema"`
+	Digest string          `json:"digest,omitempty"`
+}
+
 // ResultViews is a daemon API value.
 type ResultViews struct {
 	Compact ResultViewContract `json:"compact"`

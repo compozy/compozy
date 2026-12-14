@@ -2,8 +2,10 @@
 package providerauth
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	pathpkg "path"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"github.com/compozy/compozy/internal/diagnostics"
 	"github.com/compozy/compozy/internal/procutil"
 	"github.com/compozy/compozy/internal/providerenv"
+	"github.com/compozy/compozy/internal/providerexec"
 )
 
 const (
@@ -46,6 +49,12 @@ func NativeCLIStatusForProvider(
 
 // NativeCLICommand returns the command string and source used for native CLI auth diagnostics.
 func NativeCLICommand(provider compozyconfig.ProviderConfig) (string, string) {
+	if provider.VertexEnabled() {
+		if strategy := providerexec.StrategyFor(provider); strategy.Kind == providerexec.StrategyNativeCLIBridge {
+			return strategy.NativeCLI.Command, NativeCLISourceCommand
+		}
+		return strings.TrimSpace(provider.Command), NativeCLISourceCommand
+	}
 	if command := strings.TrimSpace(provider.AuthStatusCmd); command != "" {
 		return command, NativeCLISourceAuthStatus
 	}
@@ -112,30 +121,53 @@ func nativeCLIExecutableBase(executable string) string {
 	return pathpkg.Base(normalized)
 }
 
+// ProbeCommandDir keeps standalone probes usable after the daemon startup directory is removed.
+func ProbeCommandDir(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	cwd, err := os.Getwd()
+	if err == nil {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if info, statErr := os.Stat(cwd); statErr == nil && info.IsDir() {
+			return cwd, nil
+		}
+	}
+	return os.TempDir(), nil
+}
+
 // CommandEnv returns the provider-auth command environment used by CLI probes and settings diagnostics.
 func CommandEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
+	cwd string,
 	environ []string,
 ) ([]string, error) {
-	return providerCommandEnv(homePaths, providerName, provider, environ, true)
+	return providerCommandEnv(ctx, homePaths, providerName, provider, cwd, environ, true)
 }
 
 // DiagnosticCommandEnv returns the provider auth environment without creating provider state.
 func DiagnosticCommandEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
+	cwd string,
 	environ []string,
 ) ([]string, error) {
-	return providerCommandEnv(homePaths, providerName, provider, environ, false)
+	return providerCommandEnv(ctx, homePaths, providerName, provider, cwd, environ, false)
 }
 
 func providerCommandEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
+	cwd string,
 	environ []string,
 	createProviderState bool,
 ) ([]string, error) {
@@ -148,6 +180,7 @@ func providerCommandEnv(
 	env = providerenv.SetEnvValue(env, "COMPOZY_PROVIDER_AUTH_MODE", string(provider.EffectiveAuthMode()))
 	env = providerenv.SetEnvValue(env, "COMPOZY_PROVIDER_ENV_POLICY", string(provider.EffectiveEnvPolicy()))
 	env = providerenv.SetEnvValue(env, "COMPOZY_PROVIDER_HOME_POLICY", string(provider.EffectiveHomePolicy()))
+	env = providerenv.ApplyVertexEnv(providerName, provider, env)
 	var err error
 	if createProviderState {
 		env, err = providerenv.ApplyHomePolicy(homePaths, providerName, provider.EffectiveHomePolicy(), env)
@@ -159,6 +192,20 @@ func providerCommandEnv(
 	}
 	if err != nil {
 		return nil, err
+	}
+	if provider.VertexEnabled() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(cwd) == "" {
+			cwd, err = ProbeCommandDir(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		// Remove unresolved targets before choosing the ambient fallback. A resolved selector supersedes that pin.
+		env = providerenv.ProjectVertexADCSelectors(env, provider.VertexADCDeclarations(), nil)
+		env = providerenv.ApplyVertexADCEnv(ctx, provider, env, environ, cwd)
 	}
 	if provider.EffectiveHarness() != compozyconfig.ProviderHarnessPiACP ||
 		provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {

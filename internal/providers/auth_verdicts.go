@@ -239,7 +239,7 @@ func AuthenticationRouteFingerprint(providerName string, provider compozyconfig.
 var authVerdictHomeKeys = []string{
 	"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "PROVIDER_HOME",
 	"CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CODEX_HOME", "PROVIDER_CODEX_HOME",
-	"OPENCODE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "KIMI_CODE_HOME",
+	"OPENCODE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "KIMI_CODE_HOME", "CLOUDSDK_CONFIG",
 }
 
 // authVerdictFingerprint hashes the provider's sign-in identity and the auth home env it was
@@ -268,6 +268,7 @@ func authVerdictFingerprint(
 	} else {
 		parts = append(parts, "\x01", strings.TrimSpace(provider.Command))
 	}
+	parts = append(parts, vertexFingerprintParts(provider)...)
 	parts = append(parts, "\x02")
 	parts = append(parts, authVerdictHomeEnv(env, runtime.GOOS == "windows")...)
 	return sha256.Sum256([]byte(strings.Join(parts, "\x00")))

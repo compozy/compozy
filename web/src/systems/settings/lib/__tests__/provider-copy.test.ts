@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { settingsProviderFixtures } from "../../mocks/fixtures";
 import { providerAuthSummary } from "../provider-copy";
 
+const claudeProvider = settingsProviderFixtures[0]!;
 const envProvider = settingsProviderFixtures[2]!;
 
 describe("providerAuthSummary", () => {
@@ -23,6 +24,65 @@ describe("providerAuthSummary", () => {
   });
 
   it("surfaces unknown native login state", () => {
-    expect(providerAuthSummary(settingsProviderFixtures[0]!)).toBe("Local sign-in not verified");
+    expect(providerAuthSummary(claudeProvider)).toBe("Local sign-in not verified");
+  });
+
+  it("names Google Vertex AI ADC when Vertex is enabled with ADC", () => {
+    expect(
+      providerAuthSummary({
+        ...claudeProvider,
+        settings: {
+          ...claudeProvider.settings,
+          vertex: {
+            enabled: true,
+            auth: "adc",
+            project: "acme-vertex-prod",
+            location: "us-east5",
+          },
+        },
+        auth_status: {
+          ...claudeProvider.auth_status!,
+          state: "needs_login",
+        },
+      })
+    ).toBe("Google Vertex AI (ADC)");
+  });
+
+  it("names Google Vertex AI Express Mode API key when Vertex uses api_key auth", () => {
+    expect(
+      providerAuthSummary({
+        ...claudeProvider,
+        name: "gemini",
+        settings: {
+          ...claudeProvider.settings,
+          vertex: {
+            enabled: true,
+            auth: "api_key",
+            api_key_ref: "vault:providers/gemini/api-key",
+          },
+        },
+      })
+    ).toBe("Google Vertex AI (Express Mode API key)");
+  });
+
+  it("falls back to normal CLI auth summary when Vertex is explicitly disabled", () => {
+    expect(
+      providerAuthSummary({
+        ...claudeProvider,
+        settings: {
+          ...claudeProvider.settings,
+          vertex: {
+            enabled: false,
+            auth: "adc",
+            project: "acme-vertex-prod",
+            location: "us-east5",
+          },
+        },
+        auth_status: {
+          ...claudeProvider.auth_status!,
+          state: "needs_login",
+        },
+      })
+    ).toBe("Sign in with the local CLI");
   });
 });

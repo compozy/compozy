@@ -112,6 +112,9 @@ func ClassifyDeclared(
 			Message: ProviderAuthNoAuthRequiredMessage,
 		}, nil
 	}
+	if provider.VertexEnabled() {
+		return classifyVertexDeclared(ctx, provider, env)
+	}
 	if authMode == compozyconfig.ProviderAuthModeBoundSecret {
 		statuses, err := CredentialStatuses(ctx, provider, env)
 		if err != nil {

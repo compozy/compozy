@@ -45,6 +45,7 @@ func cloneProvider(src ProviderConfig) ProviderConfig {
 		SessionMCPTransport: src.SessionMCPTransport,
 		CredentialSlots:     cloneProviderCredentialSlots(src.CredentialSlots),
 		MCPServers:          cloneMCPServers(src.MCPServers),
+		Vertex:              src.Vertex.Clone(),
 	}
 }
 

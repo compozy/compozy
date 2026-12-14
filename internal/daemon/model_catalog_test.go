@@ -4706,3 +4706,230 @@ func TestProviderUsageKeychainConsentRoutes(t *testing.T) {
 		})
 	}
 }
+
+// Invariant: backend changes publish enrichment and availability in one isolated generation.
+type vertexCatalogProfileNames map[string]error
+
+func (names vertexCatalogProfileNames) ProfileName(_ context.Context, id string) (string, error) {
+	return id, names[id]
+}
+
+func TestVertexModelCatalogGeneration(t *testing.T) {
+	t.Run("Should retire deleted profiles and propagate errors for active catalog owners", func(t *testing.T) {
+		t.Parallel()
+		names := vertexCatalogProfileNames{"gone": fmt.Errorf("lookup: %w", profilepkg.ErrNotFound)}
+		r := &modelCatalogRuntime{profileNames: names}
+		for _, id := range []string{"gone", "active"} {
+			r.rememberCatalogExecutionContext(
+				modelcatalog.CatalogExecutionContext{Scope: modelcatalog.ExecutionScopeProfile, ProfileID: id},
+			)
+		}
+		scopes, err := r.activeCatalogExecutionContexts(t.Context())
+		if err != nil || len(scopes) != 1 || scopes[0].ProfileID != "active" || len(r.catalogExecutionContexts()) != 1 {
+			t.Fatalf("active contexts = %v, %v", scopes, err)
+		}
+		names["active"] = errors.New("temporary profile failure")
+		if _, err := r.activeCatalogExecutionContexts(
+			t.Context(),
+		); !errors.Is(err, names["active"]) ||
+			len(r.catalogExecutionContexts()) != 1 {
+			t.Fatalf("active profile failure: %v", err)
+		}
+	})
+	t.Parallel()
+	t.Run("Should replace models dev routing and its persisted rows without a restart", func(t *testing.T) {
+		t.Parallel()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if _, err := w.Write(
+				[]byte(
+					`{"google":{"models":{"direct":{"id":"direct"}}},"google-vertex":{"models":{"vertex":{"id":"vertex"}}}}`,
+				),
+			); err != nil {
+				t.Error(err)
+			}
+		}))
+		t.Cleanup(server.Close)
+		ctx := t.Context()
+		home := testHomePaths(t)
+		db, err := openDaemonTestGlobalDBAtPath(ctx, home.DatabaseFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		providers := map[string]compozyconfig.ProviderConfig{"gemini": {}}
+		configSource := modelcatalog.NewConfigSource(providers)
+		enrichment, err := modelcatalog.NewModelsDevSource(
+			providers,
+			compozyconfig.ModelsDevSourceConfig{Enabled: new(true), Endpoint: server.URL, Timeout: "1s"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		service, err := modelcatalog.NewService(
+			db,
+			[]modelcatalog.Source{configSource, enrichment},
+			modelcatalog.MergeOptions{},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtime, err := newModelCatalogRuntime(ctx, service, discardLogger(), nil, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := runtime.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		runtime.configSource, runtime.modelsDevSource = configSource, enrichment
+		if _, err := runtime.Refresh(
+			ctx,
+			modelcatalog.RefreshOptions{SourceID: modelcatalog.SourceIDModelsDev, Force: true},
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, enabled := range []bool{true, false} {
+			providers["gemini"] = compozyconfig.ProviderConfig{
+				Vertex: &compozyconfig.ProviderVertexConfig{Enabled: &enabled, Project: "proj", Location: "global"},
+			}
+			if err := runtime.ReconcileConfig(ctx, &compozyconfig.Config{Providers: providers}); err != nil {
+				t.Fatal(err)
+			}
+			models, err := service.ListModels(
+				ctx,
+				modelcatalog.ListOptions{
+					ProviderID:         "gemini",
+					SourceID:           modelcatalog.SourceIDModelsDev,
+					IncludeAll:         true,
+					SkipRefreshIfEmpty: true,
+				},
+			)
+			want := "direct"
+			if enabled {
+				want = "vertex"
+			}
+			if err != nil || len(models) != 1 || models[0].ModelID != want {
+				t.Fatalf("models = %#v, %v, want %s", models, err, want)
+			}
+		}
+	})
+	for _, transition := range []string{"backend", "project", "credential"} {
+		t.Run("Should not transfer old account availability after a failed "+transition+" change", func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			home := testHomePaths(t)
+			db, err := openDaemonTestGlobalDBAtPath(ctx, home.DatabaseFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			provider := compozyconfig.BuiltinProviders()["claude"]
+			provider.Command = "synthetic-acp"
+			provider.CommandIsBuiltin = false
+			if transition != "backend" {
+				provider.Vertex = &compozyconfig.ProviderVertexConfig{Project: "old-project", Location: "global"}
+			}
+			probe := &vertexCatalogProbe{}
+			live, err := modelcatalog.NewLiveProviderSource(
+				"claude",
+				provider,
+				&modelcatalog.LiveProviderSourcesConfig{HomePaths: home, ACPProbe: probe},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			configSource := modelcatalog.NewConfigSource(map[string]compozyconfig.ProviderConfig{"claude": provider})
+			service, err := modelcatalog.NewService(
+				db,
+				[]modelcatalog.Source{configSource, live},
+				modelcatalog.MergeOptions{},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runtime, err := newModelCatalogRuntime(ctx, service, discardLogger(), nil, 5*time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := runtime.Shutdown(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			runtime.configSource = configSource
+			runtime.liveSources = map[string]*modelcatalog.LiveProviderSource{"claude": live}
+			if _, err := runtime.Refresh(
+				ctx,
+				modelcatalog.RefreshOptions{ProviderID: "claude", SourceID: live.ID(), Force: true},
+			); err != nil {
+				t.Fatal(err)
+			}
+			probe.mu.Lock()
+			probe.fail = true
+			probe.mu.Unlock()
+			next := compozyconfig.CloneProviderConfig(provider)
+			next.Vertex = &compozyconfig.ProviderVertexConfig{Project: "new-project", Location: "global"}
+			if transition == "credential" {
+				next.Vertex.Project = "old-project"
+				next.Vertex.CredentialsFileRef = "env:MISSING_VERTEX_ADC"
+			}
+			if err := runtime.ReconcileConfig(
+				ctx,
+				&compozyconfig.Config{Providers: map[string]compozyconfig.ProviderConfig{"claude": next}},
+			); err != nil {
+				t.Fatal(err)
+			}
+			models, err := service.ListModels(
+				ctx,
+				modelcatalog.ListOptions{
+					ProviderID:         "claude",
+					SourceID:           live.ID(),
+					IncludeAll:         true,
+					IncludeStale:       true,
+					SkipRefreshIfEmpty: true,
+				},
+			)
+			if err != nil || len(models) != 0 {
+				t.Fatalf("old account rows leaked: %#v, %v", models, err)
+			}
+		})
+	}
+}
+
+type vertexCatalogProbe struct {
+	mu   sync.Mutex
+	fail bool
+}
+
+var _ modelcatalog.ACPModelProbe = (*vertexCatalogProbe)(nil)
+
+func (p *vertexCatalogProbe) InspectModels(
+	_ context.Context,
+	_ modelcatalog.ACPModelProbeRequest,
+) (acp.SessionModelInspection, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.fail {
+		return acp.SessionModelInspection{}, errors.New("probe offline")
+	}
+	return acp.SessionModelInspection{
+		Options: []acp.SessionConfigOption{
+			{
+				ID:       "model",
+				Category: "model",
+				Kind:     acp.SessionConfigOptionKindSelect,
+				Values:   []acp.SessionConfigOptionValue{{Value: "account-only-model", Label: "Account only model"}},
+			},
+		},
+	}, nil
+}

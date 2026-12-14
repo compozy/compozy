@@ -43,6 +43,9 @@ func (s *CatalogService) bootstrapSourcesOnList(
 			}
 			providers = []string{requestedProvider}
 		}
+		if _, resolved := opts.SourceContexts[source.ID()]; !resolved {
+			continue
+		}
 		executionContext, contextErr := sourceExecutionContext(opts.SourceContexts, source.ID())
 		if contextErr != nil {
 			return statuses, handled, contextErr

@@ -30,12 +30,14 @@ type modelCatalogRuntime struct {
 	now                func() time.Time
 	timeout            time.Duration
 	configSource       *modelcatalog.ProviderConfigSource
+	modelsDevSource    *modelcatalog.ModelsDevSource
 	liveSources        map[string]*modelcatalog.LiveProviderSource
 	liveSourcesMu      sync.RWMutex
 	liveSourceFactory  func(map[string]compozyconfig.ProviderConfig) ([]modelcatalog.Source, error)
 	dynamicSources     map[string]modelcatalog.Source
 	executionContextMu sync.RWMutex
 	executionContexts  map[string]modelcatalog.CatalogExecutionContext
+	profileNames       modelcatalog.ProfileNameResolver
 	// generationGate keeps source snapshots and persisted rows in one public generation.
 	generationGate lifecycleRWGate
 
@@ -57,10 +59,6 @@ var _ modelcatalog.Service = (*modelCatalogRuntime)(nil)
 type modelCatalogRefreshResult struct {
 	statuses []modelcatalog.SourceStatus
 	err      error
-}
-
-type modelCatalogDefaultExecutionContextSetter interface {
-	SetDefaultExecutionContext(modelcatalog.CatalogExecutionContext) error
 }
 
 func newModelCatalogRuntime(
@@ -409,6 +407,8 @@ func (d *Daemon) bootModelCatalog(ctx context.Context, state *bootState, cleanup
 			if typed.ID() == modelcatalog.SourceIDConfig {
 				runtime.configSource = typed
 			}
+		case *modelcatalog.ModelsDevSource:
+			runtime.modelsDevSource = typed
 		case *modelcatalog.LiveProviderSource:
 			if runtime.liveSources == nil {
 				runtime.liveSources = make(map[string]*modelcatalog.LiveProviderSource)
@@ -416,6 +416,7 @@ func (d *Daemon) bootModelCatalog(ctx context.Context, state *bootState, cleanup
 			runtime.liveSources[typed.ProviderIDs()[0]] = typed
 		}
 	}
+	runtime.profileNames = bootProfileNameResolver{state: state}
 	runtime.liveSourceFactory = func(providers map[string]compozyconfig.ProviderConfig) ([]modelcatalog.Source, error) {
 		return d.modelCatalogLiveSources(state, providers, modelcatalog.DefaultLiveDiscoveryTimeout)
 	}

@@ -41,13 +41,20 @@ func (m *Manager) prepareDerive(
 	if err := validateDeriveTranscript(spec.fences, snapshot); err != nil {
 		return preparedDerive{}, err
 	}
-	pendingRoute, routeSelection, err := derivePendingRoute(&workspace.Config, agentName, agentDef, spec.route)
+	pendingRoute, routeSelection, err := m.derivePendingRoute(
+		ctx,
+		workspace.ProfileName,
+		&workspace.Config,
+		agentName,
+		agentDef,
+		spec.route,
+	)
 	if err != nil {
 		return preparedDerive{}, err
 	}
 	var fork forkChildRoute
 	if spec.kind == store.LineageKindFork || spec.kind == store.LineageKindSide {
-		if fork, err = m.resolveForkChildRoute(&workspace, agentDef, meta); err != nil {
+		if fork, err = m.resolveForkChildRoute(ctx, &workspace, agentDef, meta); err != nil {
 			return preparedDerive{}, err
 		}
 		pendingRoute, routeSelection = fork.pending, fork.route
@@ -188,7 +195,9 @@ func applyDeriveRuntime(
 
 // derivePendingRoute resolves a 1-based declared route through the fallback-account
 // resolver; the chosen route is recorded on the child and applied at its first bind.
-func derivePendingRoute(
+func (m *Manager) derivePendingRoute(
+	ctx context.Context,
+	profile string,
 	cfg *compozyconfig.Config,
 	agentName string,
 	agentDef compozyconfig.AgentDef,
@@ -204,7 +213,10 @@ func derivePendingRoute(
 			"agent %q declares %d route(s); route %d does not exist", agentName, len(routes), index,
 		)
 	}
-	route := routes[index-1]
+	route, err := m.resolveFallbackVertexIdentity(ctx, profile, routes[index-1])
+	if err != nil {
+		return nil, nil, err
+	}
 	return &store.SessionPendingRoute{
 		Index: index, Provider: route.Provider, Model: route.Model,
 		ReasoningEffort: route.ReasoningEffort, Speed: route.Speed,

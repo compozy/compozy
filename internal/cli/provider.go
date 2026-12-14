@@ -51,8 +51,18 @@ type providerAuthStatusRecord struct {
 	StatusCommand string                                `json:"status_command,omitempty"`
 	Login         authproviders.ProviderLoginDescriptor `json:"login"`
 	Credentials   []providerCredentialStatusItem        `json:"credentials,omitempty"`
+	Vertex        *providerVertexStatusRecord           `json:"vertex,omitzero"`
 	Probe         *providerAuthCommandResult            `json:"probe,omitzero"`
 	ProbeSource   string                                `json:"probe_source,omitempty"`
+}
+
+type providerVertexStatusRecord struct {
+	Enabled            bool   `json:"enabled"`
+	Project            string `json:"project,omitempty"`
+	Location           string `json:"location,omitempty"`
+	Auth               string `json:"auth,omitempty"`
+	CredentialsFileRef string `json:"credentials_file_ref,omitempty"`
+	APIKeyRef          string `json:"api_key_ref,omitempty"`
 }
 
 type providerNativeCLIStatusRecord = providerauth.NativeCLIStatus
@@ -328,6 +338,12 @@ func providerAuthLoginTarget(
 	if err != nil {
 		return providerAuthLoginTargetRecord{}, err
 	}
+	if provider.VertexEnabled() {
+		return providerAuthLoginTargetRecord{}, fmt.Errorf(
+			"cli: provider %q uses Vertex AI; configure vertex.api_key_ref for Express Mode or run gcloud auth application-default login for ADC",
+			providerName,
+		)
+	}
 	loginCommand := strings.TrimSpace(provider.AuthLoginCmd)
 	if loginCommand == "" {
 		if provider.EffectiveAuthMode() == compozyconfig.ProviderAuthModeNativeCLI &&
@@ -397,7 +413,7 @@ func providerACPLoginTarget(
 ) (providerAuthLoginTargetRecord, error) {
 	method := strings.TrimSpace(provider.AuthACPMethod)
 	command := strings.TrimSpace(provider.Command)
-	probeEnv, err := providerAuthProbeEnv(runtime.HomePaths, providerName, provider, deps)
+	probeEnv, err := providerAuthProbeEnv(ctx, runtime.HomePaths, providerName, provider, deps)
 	if err != nil {
 		return providerAuthLoginTargetRecord{}, err
 	}

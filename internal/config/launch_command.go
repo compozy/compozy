@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	shellquote "github.com/kballard/go-shellquote"
@@ -75,4 +76,40 @@ func isEnvironmentNameStart(value byte) bool {
 
 func isEnvironmentNamePart(value byte) bool {
 	return isEnvironmentNameStart(value) || value >= '0' && value <= '9'
+}
+
+// Declares matches environment targets with the child platform's key semantics.
+func (env SessionEnv) Declares(name string) bool {
+	if _, ok := env[name]; ok {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		for key := range env {
+			if strings.EqualFold(key, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// LaunchCommand removes only assignments superseded by the declared environment.
+func (declarations SessionEnv) LaunchCommand(command string) (string, error) {
+	if len(declarations) == 0 {
+		return command, nil
+	}
+	parsed, err := ParseLaunchCommand(command)
+	if err != nil {
+		return "", fmt.Errorf("config: parse declared environment command: %w", err)
+	}
+	kept := make([]string, 0, len(parsed.Environment)+1+len(parsed.Args))
+	for _, assignment := range parsed.Environment {
+		name, _, _ := strings.Cut(assignment, "=")
+		if !declarations.Declares(name) {
+			kept = append(kept, assignment)
+		}
+	}
+	kept = append(kept, parsed.Executable)
+	kept = append(kept, parsed.Args...)
+	return shellquote.Join(kept...), nil
 }

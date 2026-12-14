@@ -121,6 +121,11 @@ func (c *Config) resolveAgentDefinition(agent AgentDef, applied agentOverrideFie
 	}
 	speed, speedSource := resolveAgentSpeedRuntime(provider, model, agent.SpeedValue())
 
+	provider.SessionEnv = MergeSessionEnv(provider.SessionEnv, agent.SessionEnv)
+	provider.Command = command
+	if err := validateVertexBindings(providerName, provider); err != nil {
+		return ResolvedAgent{}, fmt.Errorf("resolve agent Vertex bindings: %w", err)
+	}
 	resolved := resolvedAgentFromProvider(
 		agent,
 		providerName,
@@ -339,6 +344,7 @@ func resolvedAgentFromProvider(
 		CredentialSlots:       provider.EffectiveCredentialSlots(),
 		MCPServers:            mergeMCPServerLayers(mcpServers, provider.MCPServers, agent.MCPServers),
 		Reasoning:             provider.Models.Reasoning,
+		Vertex:                provider.Vertex.Clone(),
 		Prompt:                agent.Prompt,
 	}
 	resolved.setAutoCompactWindow(cmp.Or(agent.AutoCompactWindow, provider.AutoCompactWindow))
@@ -420,6 +426,15 @@ func (c *Config) ResolveSessionAgentWithRuntime(
 		return ResolvedAgent{}, err
 	}
 	resolved.SessionEnv = MergeSessionEnv(resolved.SessionEnv, overrides.SessionEnv)
+	if err := validateVertexBindings(
+		resolved.Provider,
+		ProviderConfig{
+			Vertex: resolved.Vertex, SessionEnv: resolved.SessionEnv,
+			Command: resolved.Command, HomePolicy: resolved.HomePolicy,
+		},
+	); err != nil {
+		return ResolvedAgent{}, fmt.Errorf("resolve runtime Vertex overrides: %w", err)
+	}
 	return resolved, nil
 }
 

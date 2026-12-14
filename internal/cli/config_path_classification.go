@@ -88,12 +88,13 @@ func classifyAgentMutableConfigPath(path []string) (configSetValueKind, bool, bo
 	return kind, policy.Redacted, true
 }
 
-// isProviderBoolMutationPath matches providers.<id>.session_mcp, providers.<id>.enabled and
-// providers.<id>.models.discovery.enabled.
+// isProviderBoolMutationPath matches providers.<id>.session_mcp, providers.<id>.enabled,
+// and providers.<id>.models.discovery.enabled.
 func isProviderBoolMutationPath(path []string) bool {
 	if len(path) == 3 && path[0] == configProvidersKey {
 		return path[2] == configSessionMCPKey || path[2] == configEnabledKey
 	}
+
 	return len(path) == 5 &&
 		path[0] == configProvidersKey &&
 		path[2] == configModelsKey &&
@@ -139,6 +140,7 @@ func isProviderMutationPath(path []string) bool {
 			return true
 		}
 	}
+
 	if len(path) == 5 &&
 		path[0] == configProvidersKey &&
 		path[2] == configModelsKey &&

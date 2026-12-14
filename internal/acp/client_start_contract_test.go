@@ -1127,6 +1127,32 @@ func TestInspectSessionConfigOptionsDoesNotMutateTheACPNewSession(t *testing.T) 
 // Owning layer and canonical suite: ACP session lifecycle contract.
 func TestInspectSessionModels(t *testing.T) {
 	t.Parallel()
+	t.Run(
+		"Should inspect legacy Gemini session model advertisements without model mutation or prompts",
+		func(t *testing.T) {
+			t.Parallel()
+			capture := filepath.Join(t.TempDir(), "legacy-models.jsonl")
+			inspection, err := InspectSessionModels(t.Context(), SessionInspectionRequest{
+				AgentName: "gemini", Command: helperCommand(t), Cwd: t.TempDir(),
+				Env: helperEnvWithCapture("auth_raw_legacy_models", "", capture),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			model, ok := ModelConfigOption(inspection.Options)
+			if !ok || !model.ReadOnly || len(model.Values) != 2 || model.Values[1].Value != "gemini-2.5-flash" {
+				t.Fatalf("advertised option = %#v", model)
+			}
+			if len(inspection.Models) != 1 {
+				t.Fatalf("snapshots = %v, want current model only", inspection.Models)
+			}
+			for _, method := range []string{"session/prompt", "session/set_model", "session/set_config_option"} {
+				if captureMethodExists(t, capture, method) {
+					t.Fatalf("inspection sent %s", method)
+				}
+			}
+		},
+	)
 	t.Run("Should isolate model-specific options and models without effort", func(t *testing.T) {
 		t.Parallel()
 		captureFile := filepath.Join(t.TempDir(), "model-inspection.jsonl")
@@ -3293,6 +3319,54 @@ func configOptionIDs(options []SessionConfigOption) []string {
 		ids = append(ids, option.ID)
 	}
 	return ids
+}
+
+func TestGeminiVertexStartupModel(t *testing.T) {
+	t.Parallel()
+	const pin = "gemini-3.5-flash-lite"
+	for _, tc := range []struct {
+		name, current, resumeID string
+		wantRefusal             bool
+	}{
+		{"Should accept an explicitly confirmed launch model without a model write", pin, "", false},
+		{"Should reject an advertised model that Gemini did not select", "auto", "", true},
+		{"Should reject the picker fallback without a reported current model", "", "", true},
+		{"Should require explicit model confirmation on resume", "", "saved-session", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			models := &wireSessionModelState{
+				CurrentModelID:  tc.current,
+				AvailableModels: []wireSessionModelInfo{{ModelID: pin}, {ModelID: "auto"}},
+			}
+			proc := &AgentProcess{
+				conn: &acpsdk.Connection{},
+				caps: captureSessionSetupCaps(Caps{}, wireSessionSetupResponse{Models: models}),
+			}
+			opts := StartOpts{
+				ProviderName: "gemini-cloud", PreferredModel: pin, ResumeSessionID: tc.resumeID,
+				ProviderConfig: &compozyconfig.ProviderConfig{
+					RuntimeProvider: "gemini",
+					Vertex:          &compozyconfig.ProviderVertexConfig{Project: "project", Location: "global"},
+				},
+			}
+			applied, err := New().applyStartupSessionModel(t.Context(), proc, opts, models)
+			if applied || (tc.wantRefusal && !errors.Is(err, errModelConfigOptionReadOnly)) ||
+				(!tc.wantRefusal && err != nil) {
+				t.Fatalf("model write = %t, err = %v, want no write and refusal = %t", applied, err, tc.wantRefusal)
+			}
+			proc.SessionID = "session"
+			err = New().ConfigureRuntime(t.Context(), proc, RuntimeConfig{Model: pin})
+			if tc.wantRefusal && !errors.Is(err, errModelConfigOptionReadOnly) || !tc.wantRefusal && err != nil {
+				t.Fatalf("runtime configuration did not honor launch confirmation: %v", err)
+			}
+			if err := New().ConfigureRuntime(t.Context(), proc, RuntimeConfig{Model: "auto"}); !errors.Is(
+				err, errModelConfigOptionReadOnly,
+			) {
+				t.Fatalf("different model must not bypass the read-only picker: %v", err)
+			}
+		})
+	}
 }
 
 func TestHermesDiscoveryModelIsReadOnlyForModernACP(t *testing.T) {

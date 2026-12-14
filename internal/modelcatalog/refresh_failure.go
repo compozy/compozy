@@ -90,24 +90,40 @@ func (s SourceStatus) HeldCauseUnchanged(preflightErr error) bool {
 
 // DiscoveryPreflight checks the effective discovery prerequisites without starting it or writing state.
 func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
+	return s.DiscoveryPreflightForScope(ctx, CatalogExecutionContext{})
+}
+
+// DiscoveryPreflightForScope checks the same profile bindings used by discovery.
+func (s *LiveProviderSource) DiscoveryPreflightForScope(
+	ctx context.Context,
+	scope CatalogExecutionContext,
+) (resultErr error) {
+	secrets := &discoverySecrets{}
+	defer func() { resultErr = secrets.finish(nil, resultErr) }()
 	if s == nil {
 		return errors.New("model catalog: live provider source is required")
 	}
 	if ctx == nil {
 		return errors.New("model catalog: live provider context is required")
 	}
-	provider := s.providerSnapshot()
+	provider, err := s.providerForScope(ctx, scope)
+	if err != nil {
+		return err
+	}
 	target, err := s.discoveryTarget(provider)
 	if err != nil {
 		return err
 	}
-	env, err := s.discoveryEnv(ctx, provider)
+	if provider.VertexEnabled() && target.command != "" {
+		provider.Command = target.command
+	}
+	env, err := s.discoveryEnv(ctx, provider, scope, secrets.register)
 	if err != nil {
 		return err
 	}
 	switch target.kind {
 	case liveDiscoveryHTTP:
-		return s.requireRequestCredential(env)
+		return s.requireRequestCredential(provider, env)
 	case liveDiscoveryCommand:
 		if isAutomaticOpenCodeDiscovery(s.providerID, provider) {
 			_, err := providerexec.ResolveOpenCodeCommand(provider, env, s.workingDir)
@@ -130,10 +146,10 @@ func (s *LiveProviderSource) DiscoveryPreflight(ctx context.Context) error {
 }
 
 func (s *LiveProviderSource) resolveDiscoveryExecutable(command string, env []string) error {
-	bin, _, err := parseDiscoveryCommand(command)
+	parsed, env, err := discoveryLaunchCommand(command, env)
 	if err != nil {
 		return err
 	}
-	_, err = subprocess.ResolveExecutable(bin, env, s.workingDir)
+	_, err = subprocess.ResolveExecutable(parsed.Executable, env, s.workingDir)
 	return err
 }
