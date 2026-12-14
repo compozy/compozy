@@ -169,6 +169,7 @@ func sessionStateValues() []string {
 		string(session.StateActive),
 		string(session.StateStopping),
 		string(session.StateStopped),
+		string(session.StateOrphaned),
 	}
 }
 

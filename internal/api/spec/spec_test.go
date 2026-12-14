@@ -833,6 +833,7 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 					"active",
 					"stopping",
 					"stopped",
+					"orphaned",
 				)
 				assertEnumValues(t, propertySchema(t, sessionSchema, "stop_reason"),
 					"completed",

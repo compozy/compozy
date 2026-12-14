@@ -2238,7 +2238,7 @@ export interface HeartbeatWakeEventPayload {
   expires_at: ISODateTime;
 }
 
-export type State = "starting" | "active" | "stopping" | "stopped";
+export type State = "starting" | "active" | "stopping" | "stopped" | "orphaned";
 
 export type SessionHealthState = "idle" | "prompting" | "stopped" | "detached";
 
