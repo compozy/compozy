@@ -127,10 +127,15 @@ Owner: branch `spec/orphaned-session`.
   whose directory is gone, with `state: "orphaned"` and diagnostic `session_directory_missing`
   instead of `404 session_not_found`. The health read behind that detail derives from the catalog
   row, so the route keeps answering `200` with `include_health=true`, which is what the web detail
-  always asks for. `DELETE /api/workspaces/{ws}/sessions/{id}` and `compozy session remove <id>`
-  accept that row. The legacy `compozy__session_stop` response without `wait` reports the target's
-  own terminal state, so an orphaned row reads as `orphaned` and not as `stopped`. No route, verb,
-  flag, DTO or tool ID changes.
+  always asks for. `GET /api/sessions/{id}/owner` also answers `200` for such a row: the owner
+  projection resolves from the durable catalog when the session directory is gone, so the web deep
+  link proves the session instead of redirecting to the agent page. The owner lookup stays
+  read-only and keeps the row's own profile, so a request that selects another profile still
+  answers `404`. The session list carries the same `session_directory_missing` diagnostic the
+  detail reports, so a row reads identically in both surfaces. `DELETE /api/workspaces/{ws}/sessions/{id}`
+  and `compozy session remove <id>` accept that row. The legacy `compozy__session_stop` response without
+  `wait` reports the target's own terminal state, so an orphaned row reads as `orphaned` and not as
+  `stopped`. No route, verb, flag, DTO or tool ID changes.
 - **State semantics.** `orphaned` becomes a declared session state (`internal/session`), catalog-only:
   metadata with `state: orphaned` is refused. A missing directory prevents filesystem-backed
   execution, and liveness consumers treat the catalog row as non-live. `DeleteSession`/`cascade`
