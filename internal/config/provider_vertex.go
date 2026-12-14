@@ -365,20 +365,45 @@ func validateVertexBindings(name string, provider ProviderConfig) error {
 	if !provider.VertexEnabled() {
 		return nil
 	}
-	reserved := map[string]bool{
-		"GOOGLE_APPLICATION_CREDENTIALS": true,
-		"GOOGLE_API_KEY":                 true,
-		"GEMINI_API_KEY":                 true,
-		"ANTHROPIC_API_KEY":              true,
-		"GOOGLE_GENAI_USE_VERTEXAI":      true,
-		"CLAUDE_CODE_USE_VERTEX":         true,
-		"GOOGLE_CLOUD_PROJECT":           true,
-		"GOOGLE_CLOUD_LOCATION":          true,
-		"ANTHROPIC_VERTEX_PROJECT_ID":    true,
-		"CLOUD_ML_REGION":                true,
+	if err := provider.ValidateVertexCommand(name, provider.Command); err != nil {
+		return err
 	}
-	if strings.TrimSpace(provider.Command) != "" {
-		parsed, err := ParseLaunchCommand(provider.Command)
+	if err := provider.ValidateVertexCommand(name, provider.Models.Discovery.Command); err != nil {
+		return fmt.Errorf("Vertex discovery: %w", err)
+	}
+
+	for key := range provider.SessionEnv {
+		if vertexReservedEnvironment(key) {
+			return fmt.Errorf("providers.%s.session_env.%s conflicts with Vertex routing", name, key)
+		}
+	}
+	vertexSlot, hasVertexSlot := provider.VertexCredentialSlot()
+	for _, slot := range provider.EffectiveCredentialSlots() {
+		if vertexReservedEnvironment(slot.TargetEnv) ||
+			(hasVertexSlot && strings.TrimSpace(slot.Name) == vertexSlot.Name) {
+			return fmt.Errorf("providers.%s.credential_slots conflicts with Vertex binding %q", name, slot.Name)
+		}
+	}
+	return nil
+}
+
+func vertexReservedEnvironment(key string) bool {
+	switch strings.ToUpper(strings.TrimSpace(key)) {
+	case "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY",
+		"GOOGLE_GENAI_USE_VERTEXAI", "CLAUDE_CODE_USE_VERTEX", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION",
+		"ANTHROPIC_VERTEX_PROJECT_ID", "CLOUD_ML_REGION":
+		return true
+	}
+	return false
+}
+
+// ValidateVertexCommand checks effective launch commands, including hook replacements.
+func (provider ProviderConfig) ValidateVertexCommand(name, command string) error {
+	if !provider.VertexEnabled() {
+		return nil
+	}
+	if strings.TrimSpace(command) != "" {
+		parsed, err := ParseLaunchCommand(command)
 		if err != nil {
 			return fmt.Errorf("providers.%s.command: %w", name, err)
 		}
@@ -386,21 +411,10 @@ func validateVertexBindings(name string, provider ProviderConfig) error {
 			key, _, _ := strings.Cut(assignment, "=")
 			upper := strings.ToUpper(key)
 			isolatedSelector := provider.EffectiveHomePolicy() == ProviderHomePolicyIsolated && VertexADCSelector(key)
-			if reserved[upper] || upper == "GEMINI_CLI_HOME" || upper == "GEMINI_MODEL" || isolatedSelector {
+			if vertexReservedEnvironment(upper) || upper == "GEMINI_CLI_HOME" || upper == "GEMINI_MODEL" ||
+				isolatedSelector {
 				return fmt.Errorf("providers.%s.command assignment %s conflicts with Vertex routing", name, key)
 			}
-		}
-	}
-	for key := range provider.SessionEnv {
-		if reserved[strings.ToUpper(key)] {
-			return fmt.Errorf("providers.%s.session_env.%s conflicts with Vertex routing", name, key)
-		}
-	}
-	vertexSlot, hasVertexSlot := provider.VertexCredentialSlot()
-	for _, slot := range provider.EffectiveCredentialSlots() {
-		if reserved[strings.ToUpper(strings.TrimSpace(slot.TargetEnv))] ||
-			(hasVertexSlot && strings.TrimSpace(slot.Name) == vertexSlot.Name) {
-			return fmt.Errorf("providers.%s.credential_slots conflicts with Vertex binding %q", name, slot.Name)
 		}
 	}
 	return nil

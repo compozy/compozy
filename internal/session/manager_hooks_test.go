@@ -3,6 +3,8 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -442,6 +444,60 @@ func TestInstanceCeilingManagedWorktree(t *testing.T) {
 			}
 			if h.driver.startCalls[0].Cwd != canonicalRoot {
 				t.Fatal(h.driver.startCalls[0].Cwd)
+			}
+		})
+	}
+}
+
+func TestVertexPreStartHookADC(t *testing.T) {
+	for _, absolute := range []bool{false, true} {
+		name := "Should resolve relative ADC from the final hook directory"
+		if absolute {
+			name = "Should preserve an absolute ADC path after the hook changes directory"
+		}
+		t.Run(name, func(t *testing.T) {
+			var finalDir string
+			dispatcher := &spyHookDispatcher{
+				dispatchAgentPreStartFn: func(_ context.Context, payload hookspkg.AgentPreStartPayload) (hookspkg.AgentPreStartPayload, error) {
+					payload.Cwd = finalDir
+					return payload, nil
+				},
+			}
+			h := newHarness(t, WithHookSet(fullHookSet(dispatcher)))
+			finalDir = filepath.Join(h.workspace, "team")
+			if err := os.MkdirAll(finalDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			physicalDir, err := filepath.EvalSymlinks(finalDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			requested := "team.json"
+			expected := filepath.Join(physicalDir, requested)
+			if absolute {
+				expected = filepath.Join(h.workspace, requested)
+				requested = expected
+			}
+			if err := os.WriteFile(expected, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", requested)
+			w, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.Config.Providers["gemini"] = compozyconfig.ProviderConfig{
+				Command: "test-acp-driver",
+				Vertex:  &compozyconfig.ProviderVertexConfig{Project: "team", Location: "global"},
+			}
+			w.Agents = []compozyconfig.AgentDef{{Name: "coder", Provider: "gemini", Prompt: "Review work."}}
+			h.resolver.upsert(&w)
+			active := createSession(t, h)
+			cleanupSessionStop(t, h, active.ID)
+			start := lastStartCall(h)
+			if start.Cwd != physicalDir || envValue(start.Env, "GOOGLE_APPLICATION_CREDENTIALS") != expected ||
+				start.ProviderAuthEnv == nil || envValue(start.ProviderAuthEnv.CommandEnv, "GOOGLE_APPLICATION_CREDENTIALS") != expected {
+				t.Fatal("probe and launch must use the credential selected for the final directory")
 			}
 		})
 	}

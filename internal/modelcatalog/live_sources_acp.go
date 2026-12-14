@@ -129,7 +129,11 @@ func nativeCLIACPEnv(
 	if strategy.Kind != providerexec.StrategyNativeCLIBridge {
 		return slices.Clone(env), nil
 	}
-	executable, err := providerexec.ResolveNativeCLI(strategy, env, cwd)
+	_, launchEnv, err := discoveryLaunchCommand(provider.Command, env)
+	if err != nil {
+		return nil, err
+	}
+	executable, err := providerexec.ResolveNativeCLI(strategy, launchEnv, cwd)
 	if err != nil {
 		return nil, fmt.Errorf("model catalog: %w", err)
 	}

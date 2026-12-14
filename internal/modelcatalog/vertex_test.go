@@ -18,6 +18,7 @@ import (
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/testutil"
 	"github.com/compozy/compozy/internal/vault"
+	shellquote "github.com/kballard/go-shellquote"
 )
 
 func TestModelsDevSourceVertex(t *testing.T) {
@@ -1007,6 +1008,32 @@ func (n catalogProfileNames) ProfileName(_ context.Context, id string) (string, 
 
 func TestVertexProfileCatalogIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preflight the executable using preserved command assignments", func(t *testing.T) {
+		t.Parallel()
+		path, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := shellquote.Join(
+			"HOME=/operator",
+			"KEEP=ok",
+			"PATH="+filepath.Dir(path),
+			filepath.Base(path),
+			"--acp",
+		)
+		team := t.TempDir()
+		provider := compozyconfig.ProviderConfig{RuntimeProvider: "gemini", Command: command,
+			Vertex:     &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+			SessionEnv: compozyconfig.SessionEnv{"HOME": {Ref: "env:TEAM_HOME", Required: true}},
+		}
+		source := newLiveSourceForTest(t, "gemini", provider, &LiveProviderSourcesConfig{
+			SecretResolver: mapSecretResolver{"env:TEAM_HOME": team},
+			BaseEnv:        []string{"PATH=" + t.TempDir()}, ACPProbe: &fakeACPModelProbe{},
+		})
+		if err := source.DiscoveryPreflight(t.Context()); err != nil {
+			t.Fatalf("assignment-prefixed preflight: %v", err)
+		}
+	})
 	t.Run("Should preserve only unclaimed command assignments during scoped discovery", func(t *testing.T) {
 		t.Parallel()
 		team := t.TempDir()

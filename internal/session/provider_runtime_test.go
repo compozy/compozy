@@ -701,12 +701,18 @@ func TestPrepareProviderForStartInjectsSecretsAndMaterializesPiRuntime(t *testin
 				t.Fatal(err)
 			}
 			defer runProviderSecretRedactions(bindings.redactionCleanups)
+			session := &Session{}
+			defer session.clearProviderSecretRedactions()
+			if err := manager.finalizeVertexLaunch(t.Context(), session, &opts); err != nil {
+				t.Fatal(err)
+			}
 			if envValue(opts.Env, "GOOGLE_APPLICATION_CREDENTIALS") != path {
 				t.Fatal("selected the wrong ADC file")
 			}
 			if strings.Contains(diagnostics.RedactAndBound("startup: "+path, 4096), path) {
 				t.Fatal("ADC file path was not redacted during launch")
 			}
+			session.clearProviderSecretRedactions()
 			runProviderSecretRedactions(bindings.redactionCleanups)
 			if !strings.Contains(diagnostics.RedactAndBound("startup: "+path, 4096), path) {
 				t.Fatal("ADC file redaction survived session cleanup")

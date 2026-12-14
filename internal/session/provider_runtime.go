@@ -140,20 +140,38 @@ func (m *Manager) prepareProviderStartPolicies(
 		providerConfig.Command = opts.Command
 		providerConfig.SessionEnv = resolved.SessionEnv
 	}
-	if err := m.finalizeVertexEnvironment(
-		ctx,
-		&secretBindings,
-		resolved.Provider,
-		providerConfig,
-		opts.Cwd,
-	); err != nil {
-		runProviderSecretRedactions(secretBindings.redactionCleanups)
-		return acp.StartOpts{}, providerSecretBindings{}, err
-	}
 	opts.Env = secretBindings.env
 	opts.ProviderName = strings.TrimSpace(resolved.Provider)
 	opts.ProviderConfig = &providerConfig
 	return opts, secretBindings, nil
+}
+
+// Hooks can change the working directory and command after credentials are injected.
+func (m *Manager) finalizeVertexLaunch(ctx context.Context, session *Session, opts *acp.StartOpts) error {
+	if opts.ProviderConfig == nil || !opts.ProviderConfig.VertexEnabled() {
+		return nil
+	}
+	provider := *opts.ProviderConfig
+	if opts.Command != provider.Command {
+		command, err := provider.SessionEnv.LaunchCommand(opts.Command)
+		if err != nil {
+			return fmt.Errorf("session: parse post-hook Vertex command: %w", err)
+		}
+		if err := provider.ValidateVertexCommand(opts.ProviderName, command); err != nil {
+			return err
+		}
+		opts.Command = command
+		provider.Command = command
+	}
+	bindings := providerSecretBindings{env: opts.Env}
+	if err := m.finalizeVertexEnvironment(ctx, &bindings, opts.ProviderName, provider, opts.Cwd); err != nil {
+		runProviderSecretRedactions(bindings.redactionCleanups)
+		return err
+	}
+	opts.Env = bindings.env
+	opts.ProviderConfig = &provider
+	session.addProviderSecretRedactions(bindings.redactionCleanups)
+	return nil
 }
 
 // setProviderStartEnv seeds logical session metadata and the independently validated native transport.

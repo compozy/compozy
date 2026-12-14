@@ -146,10 +146,10 @@ func (s *LiveProviderSource) DiscoveryPreflightForScope(
 }
 
 func (s *LiveProviderSource) resolveDiscoveryExecutable(command string, env []string) error {
-	bin, _, err := parseDiscoveryCommand(command)
+	parsed, env, err := discoveryLaunchCommand(command, env)
 	if err != nil {
 		return err
 	}
-	_, err = subprocess.ResolveExecutable(bin, env, s.workingDir)
+	_, err = subprocess.ResolveExecutable(parsed.Executable, env, s.workingDir)
 	return err
 }
