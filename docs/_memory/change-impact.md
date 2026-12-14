@@ -35,8 +35,14 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   malformed overlay cannot replace the cancellation with a parse error. Every cancellation
   checkpoint wraps the context error with the stage it stopped at (`load global config`,
   `load workspace profile config`, and the sibling layers), so the error names the canceled
-  stage while `errors.Is(err, context.Canceled)` still holds. No SQLite shape, secret,
-  or workspace-boundary change.
+  stage while `errors.Is(err, context.Canceled)` still holds. The remembered profile's config
+  layer survives an interrupted lifecycle operation: a profile a rename left reserved between
+  the database update and the filesystem move still owns its config layer, so the boot reads
+  that layer instead of refusing the profile and failing every restart. The boot settles such
+  an operation before the layer read, because the layer lives in the profile's directory and
+  an interrupted rename keeps it under the previous directory name. The reservation gate for
+  new work is unchanged: `Resolve` still rejects a reserved profile for session and agent
+  ownership. No SQLite shape, secret, or workspace-boundary change.
 - **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
   profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
   records the redaction, skills-isolation and cancellation additions; no route, flag or payload
@@ -57,6 +63,12 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   boundary on cancellation, refuses to read the workspace-profile overlay after the cancellation,
   never reports success for a canceled caller, and reports the canceled stage while keeping the
   cancellation matchable with `errors.Is`.
+- **Boot recovery (profile-runtime interrupted rename):** `internal/profile/remembered_profile_test.go`
+  proves the interrupted rename settles before the layer read, that a reserved profile keeps its
+  config layer while `Resolve` still refuses it for new work, and that a runtime-bound or failed
+  operation stays for the later recovery; `internal/daemon/boot_profile_layer_test.go` proves the
+  boot applies the layer after settling the interrupted rename, keeps the layer on a reserved
+  profile, and still fails the boot on a genuine resolution failure.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 

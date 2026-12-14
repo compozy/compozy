@@ -20,24 +20,53 @@ func (m *Manager) ListSelections(ctx context.Context) ([]Selection, error) {
 }
 
 // ActiveProfileName returns the installation-wide profile whose config layer is active.
+//
+// The answer is the remembered choice's name, not a work-ownership decision. A profile an
+// unfinished lifecycle operation still reserves cannot own new sessions or agents — that
+// gate stays in Resolve, which every work path goes through — but the profile still owns
+// its config layer, and the daemon has to read that layer to reconcile its runtime. A
+// reservation therefore never fails this read: the operation settles on its own schedule
+// and the layer applies as soon as the profile's directory carries it.
+//
 // The default profile owns no layer and an archived remembered choice falls back to it, so
 // both answer with an empty name. Callers that load config layers skip WithProfile then.
 func (m *Manager) ActiveProfileName(ctx context.Context) (string, error) {
 	if ctx == nil {
 		return "", errors.New("profile: active profile context is required")
 	}
-	resolved, err := m.Resolve(ctx, ResolveInput{Lens: Lens{Kind: SelectionLensGlobal}})
+	remembered, found, err := m.rememberedSelection(ctx, Lens{Kind: SelectionLensGlobal})
 	if err != nil {
 		return "", err
 	}
-	if resolved.Source == ResolutionSourceDefault || resolved.Profile.ID == defaultProfileID {
+	if !found || remembered.ID == defaultProfileID || remembered.State == StateArchived {
 		return "", nil
 	}
-	return strings.TrimSpace(resolved.Profile.Name), nil
+	return strings.TrimSpace(remembered.Name), nil
 }
 
 func (m *Manager) PutSelection(ctx context.Context, selection Selection) error {
 	return m.selections.Put(ctx, selection)
+}
+
+// rememberedSelection returns the profile the installation remembers for one lens.
+// It answers the same choice the resolution reads, without the availability check that
+// rejects a profile reserved by an unfinished lifecycle operation.
+func (m *Manager) rememberedSelection(ctx context.Context, lens Lens) (Profile, bool, error) {
+	selection, found, err := m.selections.Get(ctx, lens.Kind, lens.WorkspaceID)
+	if err != nil {
+		return Profile{}, false, err
+	}
+	if !found {
+		return Profile{}, false, nil
+	}
+	remembered, err := getProfileByID(ctx, m.store.ReadDB(), selection.ProfileID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return Profile{}, false, nil
+		}
+		return Profile{}, false, err
+	}
+	return remembered, true, nil
 }
 
 func (s *selectionStore) Get(

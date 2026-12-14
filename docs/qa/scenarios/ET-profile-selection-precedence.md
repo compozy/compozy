@@ -94,3 +94,14 @@ replace the cancellation with a parse error. The returned error names the cancel
 classification. This is an internal read-path contract with no observable CLI, HTTP or UDS
 payload change, so the walk of this addition is covered by automated coverage in
 `internal/config/config_load_test.go`; the live walk remains owned by the next QA cycle.
+
+QA impact 2026-12-14 (profile-runtime interrupted rename): a daemon interrupted between the
+database update and the filesystem move of a profile rename leaves the remembered profile
+reserved by an unfinished lifecycle operation. The daemon must still boot and still apply the
+remembered profile's config layer: the boot settles the interrupted operation before the layer
+read, because the layer lives in the profile's directory and an interrupted rename keeps it
+under the previous directory name. The reservation gate for new work is unchanged — a reserved
+profile still cannot own new sessions or agents — and a profile that is genuinely unresolvable
+still fails the boot instead of falling back to the global layer. Automated coverage lives in
+`internal/profile/remembered_profile_test.go` and `internal/daemon/boot_profile_layer_test.go`;
+the live walk of this addition remains owned by the next QA cycle.

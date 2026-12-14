@@ -109,6 +109,12 @@ func (d *Daemon) bootRegistryState(
 	if state.profiles != nil {
 		profileResolver = state.profiles
 	}
+	// The remembered profile's config layer is applied right below, so an operation a
+	// previous daemon left unfinished must settle before that read. The read needs the
+	// profile's directory under its final name; a rename a crash left between the
+	// database update and the filesystem move keeps the layer under the previous
+	// directory name, and the layer would then load from the wrong directory.
+	settleBootRememberedProfile(ctx, state)
 	if err := applyBootRuntimeProfile(ctx, d.homePaths, profileResolver, &state.cfg); err != nil {
 		return err
 	}
@@ -155,6 +161,12 @@ type activeBootProfileResolver interface {
 // then freezes process redaction from the effective snapshot. The order is the invariant: a
 // profile may set redact.enabled, and the process-wide snapshot must see the same value the
 // runtime reconciles, including across restarts.
+//
+// The resolver answers which profile owns the config layer, not whether that profile may
+// own new work: a profile an unfinished lifecycle operation still reserves keeps its
+// layer, and the operation settles on its own schedule. A resolver that fails for any
+// other reason still stops the boot, so a genuine lookup failure never becomes a silent
+// global layer.
 func applyBootRuntimeProfile(
 	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
