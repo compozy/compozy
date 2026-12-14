@@ -314,7 +314,13 @@ export { AgentProfileHome } from "./components/agent-profile/agent-profile-home"
 export { AgentWhereItWorks, AgentAddPlace } from "./components/agent-profile/agent-where-it-works";
 export { useAgentProfile, type UseAgentProfile } from "./hooks/use-agent-profile";
 export { AgentCreateScreen, type AgentCreateScreenProps } from "./components/agent-create-screen";
-export { AgentMark } from "./components/agent-mark";
+export {
+  AgentIdentityCatalogContext,
+  AgentIdentityScopeContext,
+  AgentMark,
+  humanizeAgentSlug,
+  useAgentIdentityView,
+} from "./identity-view";
 export {
   AgentIdentityChip,
   AgentIdentityLabel,
@@ -350,15 +356,11 @@ export {
 export type { AgentAddPlaceActions } from "./components/agent-team/agent-team-parts";
 export { AgentFleetSkeleton } from "./components/agent-fleet-skeleton";
 export { useAgentWindowScope } from "./hooks/use-agent-window-scope";
-export {
-  useAgentIdentityResolverView,
-  useAgentIdentityView,
-} from "./hooks/use-agent-identity-view";
+export { useAgentIdentityResolverView } from "./hooks/use-agent-identity-view";
 export type { AgentIdentityScope } from "./lib/agent-identity-context";
 export { AgentIdentityProvider } from "./components/agent-identity-provider";
 export {
   agentIdentityOf,
-  humanizeAgentSlug,
   resolveAgentIdentity,
   type AgentIdentity,
   type AgentIdentitySource,
@@ -417,11 +419,7 @@ export {
 export { blockedReason, toolCallLine } from "./lib/agent-check-in-tool-calls";
 export { markAgentInstanceSeen, type AgentInstanceRef } from "./adapters/agent-instance-api";
 
-export {
-  AgentIdentityCatalogContext,
-  AgentIdentityScopeContext,
-  noAgentCatalog,
-} from "./lib/agent-identity-context";
+export { noAgentCatalog } from "./lib/agent-identity-context";
 export { InlineCodeText } from "./components/inline-code-text";
 
 export { useMarkAgentInstanceSeen } from "./hooks/use-agent-instances";
