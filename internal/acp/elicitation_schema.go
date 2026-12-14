@@ -332,7 +332,9 @@ func elicitationContent(
 	}
 	content := make(map[string]any, len(answers))
 	for index, question := range questions {
-		answer := answers[index]
+		// The count check above proves the index is in range; the analyzer
+		// cannot carry that proof across the two slices.
+		answer := answers[index] //nolint:gosec // G602: len(questions) == len(answers) is checked above
 		if answer.Fallback {
 			return nil, errors.New("fallback answer cannot be accepted")
 		}

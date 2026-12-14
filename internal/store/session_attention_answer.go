@@ -89,10 +89,7 @@ func pendingInteractionAnswerBudget(payload PendingInteractionPayload) int {
 	}
 	overhead := len(probed) - len(base) - pendingInteractionAnswerEncodedSize(pendingInteractionAnswerProbe)
 	budget := PendingInteractionPayloadMaxBytes - len(base) - overhead
-	if budget > PendingInteractionAnswerTextMaxBytes {
-		budget = PendingInteractionAnswerTextMaxBytes
-	}
-	return budget
+	return min(budget, PendingInteractionAnswerTextMaxBytes)
 }
 
 // pendingInteractionAnswerEncodedSize reports the JSON-encoded size of an
