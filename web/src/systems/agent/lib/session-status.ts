@@ -10,7 +10,8 @@ export type AgentSessionStatusKind =
   | "failed"
   | "done"
   | "hung"
-  | "unhealthy";
+  | "unhealthy"
+  | "orphaned";
 
 export interface AgentSessionStatus {
   kind: AgentSessionStatusKind;
@@ -33,6 +34,11 @@ const STOPPING_STATUS: AgentSessionStatus = {
 const FAILED_STATUS: AgentSessionStatus = { kind: "failed", label: "Failed", glyph: "failed" };
 const DONE_STATUS: AgentSessionStatus = { kind: "done", label: "Done", glyph: "done" };
 const HUNG_STATUS: AgentSessionStatus = { kind: "hung", label: "Hung", glyph: "failed" };
+const ORPHANED_STATUS: AgentSessionStatus = {
+  kind: "orphaned",
+  label: "Orphaned",
+  glyph: "failed",
+};
 const UNHEALTHY_STATUS: AgentSessionStatus = {
   kind: "unhealthy",
   label: "Unhealthy",
@@ -66,6 +72,8 @@ export function getAgentSessionStatus(session: SessionPayload): AgentSessionStat
       return STARTING_STATUS;
     case "stopping":
       return STOPPING_STATUS;
+    case "orphaned":
+      return ORPHANED_STATUS;
     case "stopped":
       if (isAgentSessionFailure(session)) {
         return FAILED_STATUS;
