@@ -3105,7 +3105,8 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 			}
 			for i, expected := range want {
 				got := outline.Entries[i]
-				if got.TurnID != expected.turn || got.Preview != expected.preview || got.ReplyPreview != expected.reply {
+				if got.TurnID != expected.turn || got.Preview != expected.preview ||
+					got.ReplyPreview != expected.reply {
 					t.Fatalf("%s outline[%d] = %#v, want turn=%q preview=%q reply=%q",
 						label, i, got, expected.turn, expected.preview, expected.reply)
 				}

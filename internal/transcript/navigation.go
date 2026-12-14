@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/compozy/compozy/internal/acp"
-	"github.com/compozy/compozy/internal/redact"
 	"strings"
 	"time"
+
+	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/redact"
 )
 
 // SearchQuery selects literal, case-insensitive matches across retained history.
