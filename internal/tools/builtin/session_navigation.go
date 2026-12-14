@@ -18,7 +18,7 @@ func sessionSearchDescriptor() toolspkg.Descriptor {
 
 func sessionOutlineDescriptor() toolspkg.Descriptor {
 	descriptor := nativeDescriptor(toolspkg.ToolIDSessionOutline, "session_outline", "Session Outline",
-		"Read retained sent messages with sender when known, sequence, turn, timestamp and reply preview.",
+		"Read retained operator messages with sender when known, sequence, turn, timestamp and reply preview.",
 		sessionIDInputSchema, toolspkg.RiskRead, true, false, false,
 		[]toolspkg.ToolsetID{toolspkg.ToolsetIDSessions}, []string{sessionsSessionsKey, "outline"},
 		[]string{"session outline", "message trail"})

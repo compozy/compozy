@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -333,4 +334,113 @@ func TestAssemblePairsToolLifecycleWhenResultOmitsTurnID(t *testing.T) {
 		"Should pair a runtime tool result without a turn ID to its call",
 		testAssemblePairsToolLifecycleWhenResultOmitsTurnID,
 	)
+}
+
+func TestIsOperatorOutlineMessage(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		metadata string
+		want     bool
+	}{
+		{
+			name:     "Should include a message with absent metadata",
+			metadata: "",
+			want:     true,
+		},
+		{
+			name:     "Should include a message with null metadata",
+			metadata: "null",
+			want:     true,
+		},
+		{
+			name:     "Should include a message without origin or synthetic fields",
+			metadata: `{"turn_id":"t1"}`,
+			want:     true,
+		},
+		{
+			name:     "Should include a message with explicit null origin and synthetic",
+			metadata: `{"origin":null,"synthetic":null}`,
+			want:     true,
+		},
+		{
+			name:     "Should include a component-origin message",
+			metadata: `{"origin":{"kind":"component","provenance":"component:ext.card"}}`,
+			want:     true,
+		},
+		{
+			name:     "Should normalize a whitespace-padded component origin",
+			metadata: `{"origin":{"kind":" component ","provenance":"component:ext.card"}}`,
+			want:     true,
+		},
+		{
+			name:     "Should include an explicit operator-origin message",
+			metadata: `{"origin":{"kind":"operator"}}`,
+			want:     true,
+		},
+		{
+			name:     "Should normalize a whitespace-padded operator origin",
+			metadata: `{"origin":{"kind":" operator "}}`,
+			want:     true,
+		},
+		{
+			name:     "Should exclude a session-origin message",
+			metadata: `{"origin":{"kind":"session","session_id":"sess-1","hop":1}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude an extension-origin notice",
+			metadata: `{"origin":{"kind":"extension","provenance":"extension:swarm"}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude an unknown origin kind",
+			metadata: `{"origin":{"kind":"automation"}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude an empty origin object",
+			metadata: `{"origin":{}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude a component origin missing required provenance",
+			metadata: `{"origin":{"kind":"component"}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude a component origin with forbidden session fields",
+			metadata: `{"origin":{"kind":"component","provenance":"component:ext.card","session_id":"sess-peer"}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude an operator origin with forbidden session fields",
+			metadata: `{"origin":{"kind":"operator","session_id":"peer"}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude a non-object origin value",
+			metadata: `{"origin":"session"}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude a message carrying synthetic metadata",
+			metadata: `{"synthetic":{"kind":"monitor","reason":"monitor_exit"}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude a message with non-object metadata",
+			metadata: `["unexpected"]`,
+			want:     false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			msg := UIMessage{Role: UIRoleUser, Metadata: json.RawMessage(tc.metadata)}
+			if got := IsOperatorOutlineMessage(msg); got != tc.want {
+				t.Fatalf("IsOperatorOutlineMessage(%s) = %t, want %t", tc.metadata, got, tc.want)
+			}
+		})
+	}
 }
