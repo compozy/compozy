@@ -72,15 +72,18 @@ func orphanedSessionDiagnosticText(reason string) (string, string) {
 	switch reason {
 	case "budget_unresolved":
 		return "Orphaned session retained for budget reconciliation",
-			"The session folder is gone but a token receipt has unresolved ownership. " +
-				"Reconcile the budget ledger before removing the row."
+			"The session folder is gone and a token receipt it owns has no resolvable budget owner " +
+				"in the current session ancestry. The row is kept until that ownership resolves; " +
+				"removing it needs the receipt to be attributed to an instance first."
 	case "instance_main":
 		return "Orphaned instance main session retained",
 			"The session folder is gone but the row is the main session of a live agent instance. " +
 				"Rotate or archive the instance before removing it."
 	default:
 		return "Orphaned session cleanup pending",
-			fmt.Sprintf("The session folder is gone and the row could not be swept yet (%s). "+
-				"Retry the daemon boot or remove the session explicitly.", reason)
+			fmt.Sprintf("The session folder is gone and the row could not be removed yet (%s). "+
+				"This is a refusal, not a pending cleanup: the daemon boot sweep meets the same refusal, "+
+				"so retrying the boot does not release the row. The refusal message names the blocker; "+
+				"clear it, then remove the session explicitly.", reason)
 	}
 }
