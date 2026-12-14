@@ -125,7 +125,7 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(
       screen.queryByTestId("settings-providers-editor-auth-mode-none")
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /ADC/i })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: /^ADC\b/i })).toHaveAttribute("aria-checked", "true");
     const apiKeyOption = screen.getByRole("radio", { name: /API key .*Express Mode/i });
     expect(apiKeyOption).toBeDisabled();
     expect(vertexSection).toHaveTextContent("Claude on Google Vertex AI uses ADC.");
@@ -180,9 +180,17 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     };
     renderDialog({ mode: "edit", entry, onSubmitted });
     await user.click(screen.getByRole("button", { name: "Remove credential slot 1" }));
+    expect(screen.getByRole("switch", { name: "Use Google Vertex AI" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /API key .*Express Mode/i })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: /API key ref/i })).toHaveValue(
+      entry.settings.vertex?.api_key_ref
+    );
+
     await user.click(screen.getByTestId("provider-detail-save"));
-    const settings = onSubmitted.mock.calls[0]?.[0].settings;
-    expect(settings.vertex).toMatchObject({ enabled: true, auth: "api_key" });
+    expect(onSubmitted).toHaveBeenCalledTimes(1);
+    const settings = onSubmitted.mock.calls[0][0].settings;
+    // Omitting untouched Vertex fields preserves the server's current binding.
+    expect(settings).not.toHaveProperty("vertex");
     expect(settings).not.toHaveProperty("credential_slots");
     expect(settings).not.toHaveProperty("auth_mode");
   });
