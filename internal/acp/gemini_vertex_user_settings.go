@@ -138,7 +138,10 @@ func preserveGeminiUserRestrictions(
 }
 
 // Hold the same route's publication lock from the first policy read through both atomic writes.
-func withGeminiSettingsLock(ctx context.Context, home string, write func() error) (err error) {
+func withGeminiSettingsLock(ctx context.Context, home string, retry time.Duration, write func() error) (err error) {
+	if retry <= 0 {
+		retry = 10 * time.Millisecond
+	}
 	dir, err := fileutil.OpenDirectory(home)
 	if err != nil {
 		return fmt.Errorf("acp: open private Gemini home: %w", err)
@@ -159,7 +162,7 @@ func withGeminiSettingsLock(ctx context.Context, home string, write func() error
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(10 * time.Millisecond):
+		case <-time.After(retry):
 		}
 	}
 }

@@ -3,6 +3,7 @@ package providerenv
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -123,6 +124,23 @@ func assertEnvAbsent(t *testing.T, env []string, key string) {
 }
 
 func TestVertexADCSelection(t *testing.T) {
+	t.Run("Should match command declarations with platform environment semantics", func(t *testing.T) {
+		t.Parallel()
+		provider := compozyconfig.ProviderConfig{
+			Command:    "cloudsdk_config=other gemini --acp",
+			SessionEnv: compozyconfig.SessionEnv{"CLOUDSDK_CONFIG": {Ref: "env:TEAM", Required: true}},
+		}
+		env, _ := vertexADCSelectors(provider, []string{"CLOUDSDK_CONFIG=team"})
+		assertEnvEqual(t, env, "CLOUDSDK_CONFIG", "team")
+		command, err := provider.SessionEnv.LaunchCommand(provider.Command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := compozyconfig.ParseLaunchCommand(command)
+		if err != nil || (len(parsed.Environment) == 0) != (runtime.GOOS == "windows") {
+			t.Fatalf("command assignment casing mismatch: %v", err)
+		}
+	})
 	t.Run("Should honor an empty final directory assignment", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()

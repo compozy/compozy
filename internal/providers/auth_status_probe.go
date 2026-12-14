@@ -52,6 +52,7 @@ func RunAuthStatusProbe(
 
 // DaemonProbeEnvOptions carries the daemon-scoped dependencies of a provider sign-in probe.
 type DaemonProbeEnvOptions struct {
+	CommandDir     string
 	HomePaths      compozyconfig.HomePaths
 	Vault          VaultRefResolver
 	ResolveCommand ProviderAuthCommandResolver
@@ -65,7 +66,14 @@ func DaemonProbeEnv(
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (ProbeEnv, error) {
-	commandDir := providerauth.ProbeCommandDir()
+	commandDir := options.CommandDir
+	if commandDir == "" {
+		var err error
+		commandDir, err = providerauth.ProbeCommandDir(ctx)
+		if err != nil {
+			return ProbeEnv{}, err
+		}
+	}
 	commandEnv, err := providerauth.CommandEnv(ctx, options.HomePaths, providerName, provider, commandDir, os.Environ())
 	if err != nil {
 		return ProbeEnv{}, err

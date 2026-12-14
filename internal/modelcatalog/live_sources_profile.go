@@ -3,6 +3,9 @@ package modelcatalog
 import (
 	"context"
 	"errors"
+	"strings"
+
+	"github.com/compozy/compozy/internal/vault"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	authproviders "github.com/compozy/compozy/internal/providers"
@@ -16,6 +19,11 @@ type ProfileNameResolver interface {
 // PreflightUsesProfileCredentials reports whether a profile override can change this source's readiness.
 func (s *LiveProviderSource) PreflightUsesProfileCredentials() bool {
 	provider := s.providerSnapshot()
+	for _, binding := range provider.VertexADCDeclarations() {
+		if strings.HasPrefix(vault.NormalizeRef(binding.Ref), vault.ProfileSecretRefPrefix) {
+			return true
+		}
+	}
 	_, hasMetadata := s.secretResolver.(authproviders.VaultRefResolver)
 	return hasMetadata && provider.VertexEnabled() && len(provider.EffectiveLaunchCredentialSlots()) > 0
 }

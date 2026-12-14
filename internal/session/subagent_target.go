@@ -111,7 +111,13 @@ func (r managerSubagentRuntime) resolvePinned(
 	if strings.TrimSpace(resolved.Provider) == "" {
 		return SubagentTarget{}, runtimeUnpinnedError(requested.Agent)
 	}
-	option, err := r.validateSubagentProvider(ctx, &workspace.Config, resolved.Provider, workspace.ProfileName)
+	option, err := r.validateSubagentProvider(
+		ctx,
+		&workspace.Config,
+		resolved.Provider,
+		workspace.ProfileName,
+		workspace.RootDir,
+	)
 	if err != nil {
 		return SubagentTarget{}, err
 	}
@@ -147,7 +153,13 @@ func (r managerSubagentRuntime) resolveInherited(
 	if err != nil {
 		return SubagentTarget{}, err
 	}
-	option, err := r.validateSubagentProvider(ctx, &workspace.Config, resolved.Provider, workspace.ProfileName)
+	option, err := r.validateSubagentProvider(
+		ctx,
+		&workspace.Config,
+		resolved.Provider,
+		workspace.ProfileName,
+		workspace.RootDir,
+	)
 	if err != nil {
 		return SubagentTarget{}, err
 	}
@@ -172,7 +184,7 @@ func (r managerSubagentRuntime) validateSubagentProvider(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
 	provider string,
-	profileName string,
+	profileName, cwd string,
 ) (SubagentProviderOption, error) {
 	// Gate before probes and delegation reservation, so a disabled target is refused with
 	// provider_disabled instead of provider_unavailable or a settled failed child (BR-4).
@@ -183,7 +195,7 @@ func (r managerSubagentRuntime) validateSubagentProvider(
 			Err:     err,
 		}
 	}
-	option, err := r.providerOption(ctx, cfg, provider, profileName)
+	option, err := r.providerOption(ctx, cfg, provider, profileName, cwd)
 	if err != nil {
 		return SubagentProviderOption{}, err
 	}
@@ -306,7 +318,7 @@ func (r managerSubagentRuntime) Capabilities(
 		if workspace.Config.IsProviderDisabled(name) {
 			continue
 		}
-		option, err := r.providerOption(ctx, &workspace.Config, name, workspace.ProfileName)
+		option, err := r.providerOption(ctx, &workspace.Config, name, workspace.ProfileName, workspace.RootDir)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -354,7 +366,7 @@ func (r managerSubagentRuntime) providerOption(
 	ctx context.Context,
 	cfg *compozyconfig.Config,
 	name string,
-	profileName string,
+	profileName, cwd string,
 ) (SubagentProviderOption, error) {
 	option := SubagentProviderOption{
 		Provider:    name,
@@ -381,8 +393,9 @@ func (r managerSubagentRuntime) providerOption(
 			return option, fmt.Errorf("session: resolve subagent Vertex profile: %w", err)
 		}
 		env, err = providers.DaemonProbeEnv(probeCtx, providers.DaemonProbeEnvOptions{
-			HomePaths: r.m.homePaths,
-			Vault:     metadata,
+			HomePaths:  r.m.homePaths,
+			CommandDir: cwd,
+			Vault:      metadata,
 		}, name, provider)
 		if err != nil {
 			return option, fmt.Errorf("session: prepare subagent Vertex probe: %w", err)

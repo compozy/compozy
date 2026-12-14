@@ -66,7 +66,7 @@ func (s *LiveProviderSource) discoveryEnv(
 	if declarations := provider.VertexADCDeclarations(); len(declarations) > 0 {
 		profile := ""
 		for _, binding := range declarations {
-			if strings.HasPrefix(binding.Ref, vault.ProfileSecretRefPrefix) {
+			if strings.HasPrefix(vault.NormalizeRef(binding.Ref), vault.ProfileSecretRefPrefix) {
 				if s.profileNames == nil || scope.ProfileID == "" {
 					return nil, errors.New("model catalog: profile required for Vertex credential directory")
 				}

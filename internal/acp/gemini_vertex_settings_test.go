@@ -402,10 +402,10 @@ func TestGeminiVertexRestrictionRevocation(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		var wrote bool
-		err := withGeminiSettingsLock(t.Context(), home, func() error {
+		err := withGeminiSettingsLock(t.Context(), home, 0, func() error {
 			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 			defer cancel()
-			return withGeminiSettingsLock(ctx, home, func() error { wrote = true; return nil })
+			return withGeminiSettingsLock(ctx, home, time.Millisecond, func() error { wrote = true; return nil })
 		})
 		if !errors.Is(err, context.DeadlineExceeded) || wrote {
 			t.Fatalf("second publication entered locked home: %v", err)
@@ -413,6 +413,7 @@ func TestGeminiVertexRestrictionRevocation(t *testing.T) {
 		if err := withGeminiSettingsLock(
 			t.Context(),
 			home,
+			0,
 			func() error { wrote = true; return nil },
 		); err != nil ||
 			!wrote {

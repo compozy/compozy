@@ -133,7 +133,7 @@ func prepareGeminiVertexSettings(ctx context.Context, opts StartOpts) (StartOpts
 			cleanup()
 		}
 	}()
-	if err := withGeminiSettingsLock(ctx, home, func() error {
+	if err := withGeminiSettingsLock(ctx, home, opts.GeminiSettingsLockRetry, func() error {
 		target := filepath.Join(home, ".gemini", "settings.json")
 		settings := map[string]any{}
 		security, err := geminiSettingsObject(settings, "security")

@@ -114,6 +114,9 @@ func (s *LiveProviderSource) DiscoveryPreflightForScope(
 	if err != nil {
 		return err
 	}
+	if provider.VertexEnabled() && target.command != "" {
+		provider.Command = target.command
+	}
 	env, err := s.discoveryEnv(ctx, provider, scope, secrets.register)
 	if err != nil {
 		return err

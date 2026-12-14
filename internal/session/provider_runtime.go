@@ -83,7 +83,7 @@ func (m *Manager) prepareProviderStartPolicies(
 	resolved compozyconfig.ResolvedAgent,
 	opts acp.StartOpts,
 ) (acp.StartOpts, providerSecretBindings, error) {
-	command, err := sessionEnvironmentCommand(opts.Command, resolved.SessionEnv)
+	command, err := resolved.SessionEnv.LaunchCommand(opts.Command)
 	if err != nil {
 		return acp.StartOpts{}, providerSecretBindings{}, err
 	}

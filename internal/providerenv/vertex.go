@@ -247,7 +247,7 @@ func vertexADCSelectors(provider compozyconfig.ProviderConfig, env []string) ([]
 	if parsed, err := compozyconfig.ParseLaunchCommand(provider.Command); err == nil {
 		for _, assignment := range parsed.Environment {
 			key, value, _ := strings.Cut(assignment, "=")
-			if _, declared := provider.SessionEnv[key]; declared {
+			if provider.SessionEnv.Declares(key) {
 				continue
 			}
 			if compozyconfig.VertexADCSelector(key) {

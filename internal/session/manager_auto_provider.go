@@ -119,7 +119,7 @@ func (m *Manager) automaticProviderCandidateReadiness(
 	}
 	start.sessionEnv = compozyconfig.MergeSessionEnv(provider.SessionEnv, start.sessionEnv)
 	if strings.TrimSpace(provider.Command) != "" && len(start.sessionEnv) > 0 {
-		cleanedCommand, cmdErr := sessionEnvironmentCommand(provider.Command, start.sessionEnv)
+		cleanedCommand, cmdErr := start.sessionEnv.LaunchCommand(provider.Command)
 		if cmdErr != nil {
 			return automaticProviderNotReady
 		}

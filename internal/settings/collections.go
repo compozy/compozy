@@ -357,7 +357,11 @@ func providerAuthStatusProbeEnv(
 ) (*authproviders.ProbeEnv, error) {
 	commandDir := ""
 	if provider.VertexEnabled() {
-		commandDir = providerauth.ProbeCommandDir()
+		var dirErr error
+		commandDir, dirErr = providerauth.ProbeCommandDir(ctx)
+		if dirErr != nil {
+			return nil, dirErr
+		}
 	}
 	commandEnv, err := providerauth.DiagnosticCommandEnv(
 		ctx,
@@ -377,7 +381,10 @@ func providerAuthStatusProbeEnv(
 		ResolveCommand: resolver,
 		LookupEnv: func(key string) (string, bool) {
 			for _, binding := range provider.VertexADCDeclarations() {
-				if binding.Ref == "env:"+key && lookupEnv != nil {
+				if source, refErr := vault.EnvNameFromRef(
+					binding.Ref,
+				); refErr == nil && source == key &&
+					lookupEnv != nil {
 					return lookupEnv(key)
 				}
 			}

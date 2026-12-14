@@ -122,14 +122,20 @@ func nativeCLIExecutableBase(executable string) string {
 }
 
 // ProbeCommandDir keeps standalone probes usable after the daemon startup directory is removed.
-func ProbeCommandDir() string {
+func ProbeCommandDir(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	cwd, err := os.Getwd()
 	if err == nil {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		if info, statErr := os.Stat(cwd); statErr == nil && info.IsDir() {
-			return cwd
+			return cwd, nil
 		}
 	}
-	return os.TempDir()
+	return os.TempDir(), nil
 }
 
 // CommandEnv returns the provider-auth command environment used by CLI probes and settings diagnostics.
@@ -191,13 +197,15 @@ func providerCommandEnv(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// A declared directory must be resolved by the scoped probe before choosing a file.
-		if len(provider.VertexADCDeclarations()) == 0 {
-			if strings.TrimSpace(cwd) == "" {
-				cwd = ProbeCommandDir()
+		if strings.TrimSpace(cwd) == "" {
+			cwd, err = ProbeCommandDir(ctx)
+			if err != nil {
+				return nil, err
 			}
-			env = providerenv.ApplyVertexADCEnv(ctx, provider, env, environ, cwd)
 		}
+		// Remove unresolved targets before choosing the ambient fallback. A resolved selector supersedes that pin.
+		env = providerenv.ProjectVertexADCSelectors(env, provider.VertexADCDeclarations(), nil)
+		env = providerenv.ApplyVertexADCEnv(ctx, provider, env, environ, cwd)
 	}
 	if provider.EffectiveHarness() != compozyconfig.ProviderHarnessPiACP ||
 		provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {

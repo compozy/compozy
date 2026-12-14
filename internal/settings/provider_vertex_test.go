@@ -20,7 +20,7 @@ func TestProviderVertexSettingsLifecycle(t *testing.T) {
 		dir := t.TempDir()
 		provider := compozyconfig.ProviderConfig{
 			Command: "gemini --acp", Vertex: &compozyconfig.ProviderVertexConfig{Project: "team", Location: "global"},
-			SessionEnv: compozyconfig.SessionEnv{"CLOUDSDK_CONFIG": {Ref: "env:TEAM_DIR", Required: true}},
+			SessionEnv: compozyconfig.SessionEnv{"CLOUDSDK_CONFIG": {Ref: "env: TEAM_DIR", Required: true}},
 		}
 		resolver := func(context.Context, string, []string, string) (string, error) { return "/bin/gemini", nil }
 		lookup := func(key string) (string, bool) { return dir, key == "TEAM_DIR" }

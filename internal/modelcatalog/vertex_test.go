@@ -833,6 +833,19 @@ func (s *failingVertexHistoryStore) ListRows(ctx context.Context, opts ListOptio
 
 func TestModelsDevVertexReload(t *testing.T) {
 	t.Parallel()
+	t.Run("Should invalidate positive status for a removed direct provider", func(t *testing.T) {
+		t.Parallel()
+		status := SourceStatus{ProviderID: "google-vertex", RowCount: 1}
+		before := newModelsDevVertexTestSource(
+			t,
+			"https://example.invalid",
+			map[string]compozyconfig.ProviderConfig{"google-vertex": {Command: "custom"}},
+		)
+		after := newModelsDevVertexTestSource(t, "https://example.invalid", nil)
+		if !compatibleEnrichmentStatus(before, status) || compatibleEnrichmentStatus(after, status) {
+			t.Fatal("nonempty status ignored provider membership")
+		}
+	})
 	t.Run("Should replace still-fresh direct enrichment when a cold restart selects Vertex", func(t *testing.T) {
 		t.Parallel()
 		server := modelsDevServer(
@@ -994,6 +1007,45 @@ func (n catalogProfileNames) ProfileName(_ context.Context, id string) (string, 
 
 func TestVertexProfileCatalogIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should preserve only unclaimed command assignments during scoped discovery", func(t *testing.T) {
+		t.Parallel()
+		team := t.TempDir()
+		provider := compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini",
+			Command:         "HOME=/operator KEEP=ok gemini --acp",
+			Vertex:          &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+			SessionEnv: compozyconfig.SessionEnv{
+				"HOME": {Ref: "vault:profiles/research/providers/gemini/team_home", Required: true},
+			},
+		}
+		probe := &fakeACPModelProbe{
+			options: []acp.SessionConfigOption{
+				{
+					ID:       "model",
+					Category: "model",
+					Kind:     acp.SessionConfigOptionKindSelect,
+					Values:   []acp.SessionConfigOptionValue{{Value: "gemini-pro"}},
+				},
+			},
+		}
+		source := newLiveSourceForTest(t, "gemini", provider, &LiveProviderSourcesConfig{
+			SecretResolver: mapSecretResolver{"vault:profiles/research/providers/gemini/team_home": team},
+			ProfileNames:   catalogProfileNames{"owner": "research"}, ACPProbe: probe,
+		})
+		if !source.PreflightUsesProfileCredentials() {
+			t.Fatal("profile directory needs scoped preflight")
+		}
+		scope := CatalogExecutionContext{Scope: ExecutionScopeProfile, ProfileID: "owner"}
+		if _, err := source.ListModels(t.Context(), ListOptions{ExecutionContext: scope}); err != nil {
+			t.Fatal(err)
+		}
+		request := probe.singleRequest(t)
+		parsed, err := compozyconfig.ParseLaunchCommand(request.Command)
+		if err != nil || !slices.Equal(parsed.Environment, []string{"KEEP=ok"}) ||
+			firstEnvValue(request.Env, "HOME") != team {
+			t.Fatalf("discovery did not preserve selector precedence: %v", err)
+		}
+	})
 	t.Run("Should scope discovery and cached models to the declared ADC directory", func(t *testing.T) {
 		t.Parallel()
 		team := t.TempDir()

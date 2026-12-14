@@ -161,6 +161,17 @@ func (s *LiveProviderSource) discoveryTarget(
 ) (liveDiscoveryTarget, error) {
 	discovery := provider.Models.Discovery
 	configuredCommand := strings.TrimSpace(discovery.Command)
+	if selectors := provider.VertexADCDeclarations(); len(selectors) > 0 {
+		var err error
+		if configuredCommand != "" {
+			configuredCommand, err = selectors.LaunchCommand(configuredCommand)
+		} else if provider.Command != "" {
+			provider.Command, err = selectors.LaunchCommand(provider.Command)
+		}
+		if err != nil {
+			return liveDiscoveryTarget{}, fmt.Errorf("model catalog: prepare Vertex discovery command: %w", err)
+		}
+	}
 	configuredEndpoint := strings.TrimSpace(discovery.Endpoint)
 	hasConfiguredPath := configuredCommand != "" || configuredEndpoint != ""
 	if discovery.Enabled != nil && !*discovery.Enabled {

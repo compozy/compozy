@@ -400,6 +400,9 @@ func (s *LiveProviderSource) ListModels(ctx context.Context, opts ListOptions) (
 	if err != nil {
 		return nil, err
 	}
+	if provider.VertexEnabled() && target.command != "" {
+		provider.Command = target.command
+	}
 	env, err := s.discoveryEnv(ctx, provider, opts.ExecutionContext, secrets.register)
 	if err != nil {
 		return nil, err

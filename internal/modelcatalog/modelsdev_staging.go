@@ -68,7 +68,8 @@ func compatibleEnrichmentStatus(source Source, status SourceStatus) bool {
 		source = snapshot.Source
 	}
 	dev, ok := source.(*ModelsDevSource)
-	return !ok || status.RowCount == 0 || dev.vertexFamilies[status.ProviderID] == status.EnrichmentRoute
+	return !ok || status.RowCount == 0 ||
+		dev.compatibleRow(ModelRow{ProviderID: status.ProviderID, EnrichmentRoute: status.EnrichmentRoute})
 }
 
 func invalidateMismatchedEnrichment(statuses []SourceStatus, sources map[string]Source) {
