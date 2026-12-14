@@ -152,7 +152,7 @@ func openDaemonTestGlobalDBAt(t *testing.T, path string) *globaldb.GlobalDB {
 		t.Fatalf("OpenGlobalDB() error = %v", err)
 	}
 	t.Cleanup(func() {
-		// The test context is already cancelled when the cleanup runs, so the
+		// The test context is already canceled when the cleanup runs, so the
 		// close gets its own context like the other daemon cleanups do.
 		if err := database.Close(context.Background()); err != nil {
 			t.Errorf("GlobalDB.Close() error = %v", err)
