@@ -2,20 +2,20 @@ package session
 
 import (
 	"context"
-
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"runtime"
-
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/diagnostics"
-
+	"github.com/compozy/compozy/internal/providerenv"
 	authproviders "github.com/compozy/compozy/internal/providers"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/vault"
 	shellquote "github.com/kballard/go-shellquote"
 )
@@ -104,6 +104,36 @@ type providerSecretBindings struct {
 	env                []string
 	injectedTargetEnvs map[string]struct{}
 	redactionCleanups  []func()
+}
+
+// Resolve ADC only after session_env and home isolation have established the child directories.
+func (m *Manager) finalizeVertexEnvironment(
+	ctx context.Context,
+	bindings *providerSecretBindings,
+	name string,
+	provider compozyconfig.ProviderConfig,
+	cwd string,
+) error {
+	if !provider.VertexEnabled() {
+		return nil
+	}
+	env := bindings.env
+	if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated {
+		var err error
+		env, err = providerenv.ResolveHomeEnv(m.homePaths, name, provider.EffectiveHomePolicy(), env)
+		if err != nil {
+			return err
+		}
+	}
+	implicitADC := provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC &&
+		strings.TrimSpace(provider.Vertex.CredentialsFileRef) == ""
+	bindings.env = providerenv.ApplyVertexADCEnv(ctx, provider, env, os.Environ(), cwd)
+	if implicitADC {
+		if path, ok := subprocess.LookupEnv(bindings.env, "GOOGLE_APPLICATION_CREDENTIALS"); ok && path != "" {
+			bindings.redactionCleanups = append(bindings.redactionCleanups, diagnostics.RegisterRequiredSecret(path))
+		}
+	}
+	return nil
 }
 
 func (m *Manager) injectProviderSecrets(

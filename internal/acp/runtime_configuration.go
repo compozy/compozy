@@ -76,7 +76,11 @@ func (d *Driver) ConfigureRuntime(ctx context.Context, process *AgentProcess, co
 		return err
 	}
 	previousModel, _ := ModelConfigOption(options)
-	modelApplied, err := d.applySessionModel(ctx, process, normalized.Model, false)
+	model := normalized.Model
+	if previousModel.ReadOnly && process.confirmedVertexModel == model && previousModel.CurrentValueID == model {
+		model = ""
+	}
+	modelApplied, err := d.applySessionModel(ctx, process, model, false)
 	if err != nil {
 		return fmt.Errorf("acp: configure runtime model: %w", err)
 	}

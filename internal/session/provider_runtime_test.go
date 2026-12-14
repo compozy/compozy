@@ -668,6 +668,51 @@ func TestResolveProviderNativeCLIUsesFinalLaunchEnvironment(t *testing.T) {
 
 func TestPrepareProviderForStartInjectsSecretsAndMaterializesPiRuntime(t *testing.T) {
 	t.Parallel()
+	for _, selector := range []string{"session_env", "command", "ambient"} {
+		t.Run("Should select and redact the Vertex ADC path from "+selector, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "application_default_credentials.json")
+			if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			manager := &Manager{providerSecrets: fakeProviderSecretResolver{
+				values: map[string]string{"env:TEAM_GCLOUD_DIR": dir},
+			}}
+			resolved := compozyconfig.ResolvedAgent{
+				Provider: "gemini", Command: "gemini --acp",
+				Vertex: &compozyconfig.ProviderVertexConfig{Project: "team", Location: "global"},
+			}
+			env := []string{"GOOGLE_APPLICATION_CREDENTIALS=" + filepath.Join(t.TempDir(), "operator.json")}
+			switch selector {
+			case "session_env":
+				resolved.SessionEnv = compozyconfig.SessionEnv{
+					"CLOUDSDK_CONFIG": {Ref: "env:TEAM_GCLOUD_DIR", Required: true},
+				}
+			case "command":
+				resolved.Command = "CLOUDSDK_CONFIG='" + dir + "' gemini --acp"
+			case "ambient":
+				env = []string{"GOOGLE_APPLICATION_CREDENTIALS=" + path}
+			}
+			opts, bindings, err := manager.prepareProviderStartPolicies(t.Context(), resolved, acp.StartOpts{
+				Command: resolved.Command, Env: env, Cwd: t.TempDir(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer runProviderSecretRedactions(bindings.redactionCleanups)
+			if envValue(opts.Env, "GOOGLE_APPLICATION_CREDENTIALS") != path {
+				t.Fatal("selected the wrong ADC file")
+			}
+			if strings.Contains(diagnostics.RedactAndBound("startup: "+path, 4096), path) {
+				t.Fatal("ADC file path was not redacted during launch")
+			}
+			runProviderSecretRedactions(bindings.redactionCleanups)
+			if !strings.Contains(diagnostics.RedactAndBound("startup: "+path, 4096), path) {
+				t.Fatal("ADC file redaction survived session cleanup")
+			}
+		})
+	}
 	t.Run("Should remove missing optional targets using the platform environment casing", func(t *testing.T) {
 		t.Parallel()
 		manager := &Manager{providerSecrets: fakeProviderSecretResolver{}}

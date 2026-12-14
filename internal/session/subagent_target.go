@@ -371,8 +371,17 @@ func (r managerSubagentRuntime) providerOption(
 	option.DisplayName = provider.DisplayName
 	probeCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
 	defer cancel()
-	probe := providers.NewPreStarter().
-		PreStart(probeCtx, provider, &providers.ProbeEnv{ProviderName: name, HomePaths: r.m.homePaths})
+	env := providers.ProbeEnv{ProviderName: name, HomePaths: r.m.homePaths}
+	if provider.VertexEnabled() {
+		env, err = providers.DaemonProbeEnv(probeCtx, providers.DaemonProbeEnvOptions{
+			HomePaths: r.m.homePaths,
+			Vault:     providerSecretMetadataResolver{resolver: r.m.providerSecrets},
+		}, name, provider)
+		if err != nil {
+			return option, fmt.Errorf("session: prepare subagent Vertex probe: %w", err)
+		}
+	}
+	probe := providers.NewPreStarter().PreStart(probeCtx, provider, &env)
 	if probe.Item != nil {
 		option.CanDelegate = false
 		constraint := probe.Item.Message

@@ -3355,6 +3355,16 @@ func TestGeminiVertexStartupModel(t *testing.T) {
 				(!tc.wantRefusal && err != nil) {
 				t.Fatalf("model write = %t, err = %v, want no write and refusal = %t", applied, err, tc.wantRefusal)
 			}
+			proc.SessionID = "session"
+			err = New().ConfigureRuntime(t.Context(), proc, RuntimeConfig{Model: pin})
+			if tc.wantRefusal && !errors.Is(err, errModelConfigOptionReadOnly) || !tc.wantRefusal && err != nil {
+				t.Fatalf("runtime configuration did not honor launch confirmation: %v", err)
+			}
+			if err := New().ConfigureRuntime(t.Context(), proc, RuntimeConfig{Model: "auto"}); !errors.Is(
+				err, errModelConfigOptionReadOnly,
+			) {
+				t.Fatalf("different model must not bypass the read-only picker: %v", err)
+			}
 		})
 	}
 }

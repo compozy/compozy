@@ -54,7 +54,14 @@ export function ProviderDialogHarness({
       onOpenChange={vi.fn()}
       onRefreshCatalog={vi.fn()}
       onRequestDelete={vi.fn()}
-      onSave={() => onSubmitted(providerDraftToRequest(draft))}
+      onSave={() =>
+        onSubmitted(
+          providerDraftToRequest(
+            draft,
+            mode === "edit" ? (entry?.settings.auth_acp_method ?? "") : ""
+          )
+        )
+      }
       onSwitchToEdit={() => {
         if (mode !== "inspect" || !entry) return;
         setDraft(providerDraftFromEntry(entry));

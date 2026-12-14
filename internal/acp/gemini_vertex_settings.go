@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
@@ -18,13 +19,19 @@ import (
 	"github.com/tailscale/hujson"
 )
 
+const defaultGeminiSettingsMaxBytes = 4 << 20
+
 const geminiSystemSettingsEnv = "GEMINI_CLI_SYSTEM_SETTINGS_PATH"
 
 // User-owned files cannot supply Gemini system policy; use a separate persistent user home instead.
-func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
+func prepareGeminiVertexSettings(ctx context.Context, opts StartOpts) (StartOpts, func(), error) {
 	cleanup := func() {}
 	if opts.ProviderConfig == nil || opts.ProviderConfig.VertexRuntimeFamily(opts.ProviderName) != "gemini" {
 		return opts, cleanup, nil
+	}
+	limit := opts.GeminiSettingsMaxBytes
+	if limit <= 0 {
+		limit = defaultGeminiSettingsMaxBytes
 	}
 	lookup := subprocess.LookupEnvFunc(opts.Env)
 	systemPath, _ := lookup(geminiSystemSettingsEnv)
@@ -37,7 +44,7 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	for _, source := range []struct{ path, scope string }{
 		{systemPath, "system"}, {filepath.Join(opts.Cwd, ".gemini", "settings.json"), "workspace"},
 	} {
-		settings, err := readGeminiSettings(source.path)
+		settings, err := readGeminiSettings(ctx, source.path, limit)
 		if err != nil {
 			return opts, cleanup, err
 		}
@@ -52,7 +59,7 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	if !filepath.IsAbs(defaultsPath) {
 		defaultsPath = filepath.Join(opts.Cwd, defaultsPath)
 	}
-	defaults, err := readGeminiSettings(defaultsPath)
+	defaults, err := readGeminiSettings(ctx, defaultsPath, limit)
 	if err != nil {
 		return opts, cleanup, err
 	}
@@ -86,6 +93,12 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	if providerID == "" {
 		providerID = opts.AgentName
 	}
+	if opts.ProviderConfig.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated {
+		sourceHome, err = providerenv.IsolatedGeminiSourceHome(ctx, paths, providerID)
+		if err != nil {
+			return opts, cleanup, fmt.Errorf("acp: resolve isolated Gemini settings: %w", err)
+		}
+	}
 	identity := append(
 		[]string{
 			providerID,
@@ -100,6 +113,7 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 		identity = append(identity, "inspection", rand.Text())
 	}
 	home, err := providerenv.PrepareGeminiVertexHome(
+		ctx,
 		paths,
 		strings.TrimPrefix(compozyconfig.CommandFingerprint(strings.Join(identity, "\x00")), "sha256:"),
 	)
@@ -132,12 +146,11 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	auth["selectedType"] = "vertex-ai"
 	auth["enforcedType"] = "vertex-ai"
 	// Import restrictions only; MCP credentials, dotenv, login state and extensions stay in their original home.
-	if sourceHome != "" && opts.ProviderConfig.EffectiveHomePolicy() != compozyconfig.ProviderHomePolicyIsolated {
-		if err := preserveGeminiUserRestrictions(sourceHome, home, opts.Cwd, lookup, settings); err != nil {
+	if sourceHome != "" {
+		if err := preserveGeminiUserRestrictions(ctx, sourceHome, home, opts.Cwd, lookup, settings, limit); err != nil {
 			return opts, cleanup, err
 		}
-	}
-	if sourceHome == "" || opts.ProviderConfig.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated {
+	} else {
 		if err := fileutil.AtomicWriteFile(
 			filepath.Join(home, ".gemini", "trustedFolders.json"),
 			[]byte(`{}`),
@@ -149,6 +162,9 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	data, err := json.Marshal(settings)
 	if err != nil {
 		return opts, cleanup, errors.New("acp: encode private Gemini settings")
+	}
+	if err := ctx.Err(); err != nil {
+		return opts, cleanup, err
 	}
 	if err := fileutil.AtomicWriteFile(target, data, 0o600); err != nil {
 		return opts, cleanup, fmt.Errorf("acp: write private Gemini Vertex settings: %w", err)
@@ -169,14 +185,17 @@ func prepareGeminiVertexSettings(opts StartOpts) (StartOpts, func(), error) {
 	return opts, cleanup, nil
 }
 
-func readGeminiSettings(path string) (map[string]any, error) {
+func readGeminiSettings(ctx context.Context, path string, limit int64) (map[string]any, error) {
 	settings := map[string]any{}
-	data, _, err := fileutil.ReadRegularFile(path, 4<<20)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	data, _, err := fileutil.ReadRegularFile(path, limit)
 	if errors.Is(err, os.ErrNotExist) {
 		return settings, nil
 	}
 	if err != nil {
-		return nil, errors.New("acp: cannot safely read Gemini settings")
+		return nil, fmt.Errorf("acp: cannot safely read Gemini settings: %w", err)
 	}
 	data, err = hujson.Standardize(data)
 	if err != nil || json.Unmarshal(data, &settings) != nil || settings == nil {

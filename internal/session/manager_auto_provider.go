@@ -132,7 +132,7 @@ func (m *Manager) automaticProviderCandidateReadiness(
 	if slotErr != nil {
 		return automaticProviderNotReady
 	}
-	commandEnv, envErr := providerauth.DiagnosticCommandEnv(m.homePaths, name, provider, baseEnv)
+	commandEnv, envErr := providerauth.DiagnosticCommandEnv(ctx, m.homePaths, name, provider, baseEnv)
 	if envErr != nil {
 		return automaticProviderNotReady
 	}
@@ -165,7 +165,7 @@ func (m *Manager) prepareAutomaticProbeEnvs(
 	commandEnv []string,
 ) (*providers.ProbeEnv, *providers.ProbeEnv, func(), error) {
 	cleanup := func() {}
-	if len(start.sessionEnv) > 0 {
+	if len(start.sessionEnv) > 0 || provider.VertexEnabled() {
 		resolvedForEnv := compozyconfig.ResolvedAgent{
 			Provider:    name,
 			ProfileName: start.profileName,
@@ -183,6 +183,11 @@ func (m *Manager) prepareAutomaticProbeEnvs(
 			return nil, nil, cleanup, err
 		}
 		cleanup = func() { runProviderSecretRedactions(sessionBindings.redactionCleanups) }
+		provider.SessionEnv = start.sessionEnv
+		if err := m.finalizeVertexEnvironment(ctx, &sessionBindings, name, provider, start.cwd); err != nil {
+			cleanup()
+			return nil, nil, func() {}, err
+		}
 		commandEnv = sessionBindings.env
 	}
 
@@ -273,6 +278,9 @@ func (m *Manager) classifyAutomaticProviderCandidate(
 	}
 	if classification.Code != "" && classification.State != providers.ProviderAuthStateUnknown {
 		return automaticProviderNotReady
+	}
+	if provider.VertexEnabled() && classification.Unverified {
+		return automaticProviderUnverified
 	}
 	if strings.TrimSpace(provider.AuthStatusCmd) != "" {
 		probe := preStarter.PreStart(ctx, provider, probeEnv)

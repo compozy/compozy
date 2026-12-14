@@ -218,6 +218,7 @@ func (d *Driver) applyStartupSessionModel(
 			// The synthetic picker may default to the first entry. Require explicit confirmation from Gemini.
 			if models != nil && strings.TrimSpace(models.CurrentModelID) == preferred &&
 				option.CurrentValueID == preferred {
+				process.confirmedVertexModel = preferred
 				return false, nil
 			}
 		} else if opts.ResumeSessionID != "" && ok && strings.TrimSpace(option.CurrentValueID) == preferred {

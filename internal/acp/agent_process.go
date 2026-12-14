@@ -20,6 +20,7 @@ import (
 
 // AgentProcess represents one running ACP-backed agent subprocess.
 type AgentProcess struct {
+	confirmedVertexModel    string
 	cleanupProviderSettings func()
 	discardedProbe          *agyProbeFiles
 	modeProviderName        string

@@ -333,6 +333,15 @@ func (c *ProviderVertexConfig) IdentityParts() []string {
 	}
 }
 
+// VertexADCSelector reports directories that affect implicit ADC lookup in the child.
+func VertexADCSelector(key string) bool {
+	switch strings.ToUpper(key) {
+	case "CLOUDSDK_CONFIG", "XDG_CONFIG_HOME", "HOME", "APPDATA":
+		return true
+	}
+	return false
+}
+
 func validateVertexBindings(name string, provider ProviderConfig) error {
 	if !provider.VertexEnabled() {
 		return nil
@@ -349,6 +358,20 @@ func validateVertexBindings(name string, provider ProviderConfig) error {
 		"ANTHROPIC_VERTEX_PROJECT_ID":    true,
 		"CLOUD_ML_REGION":                true,
 	}
+	if strings.TrimSpace(provider.Command) != "" {
+		parsed, err := ParseLaunchCommand(provider.Command)
+		if err != nil {
+			return fmt.Errorf("providers.%s.command: %w", name, err)
+		}
+		for _, assignment := range parsed.Environment {
+			key, _, _ := strings.Cut(assignment, "=")
+			upper := strings.ToUpper(key)
+			isolatedSelector := provider.EffectiveHomePolicy() == ProviderHomePolicyIsolated && VertexADCSelector(key)
+			if reserved[upper] || upper == "GEMINI_CLI_HOME" || upper == "GEMINI_MODEL" || isolatedSelector {
+				return fmt.Errorf("providers.%s.command assignment %s conflicts with Vertex routing", name, key)
+			}
+		}
+	}
 	for key := range provider.SessionEnv {
 		if reserved[strings.ToUpper(key)] {
 			return fmt.Errorf("providers.%s.session_env.%s conflicts with Vertex routing", name, key)
@@ -356,7 +379,8 @@ func validateVertexBindings(name string, provider ProviderConfig) error {
 	}
 	vertexSlot, hasVertexSlot := provider.VertexCredentialSlot()
 	for _, slot := range provider.EffectiveCredentialSlots() {
-		if reserved[strings.ToUpper(slot.TargetEnv)] || (hasVertexSlot && slot.Name == vertexSlot.Name) {
+		if reserved[strings.ToUpper(strings.TrimSpace(slot.TargetEnv))] ||
+			(hasVertexSlot && strings.TrimSpace(slot.Name) == vertexSlot.Name) {
 			return fmt.Errorf("providers.%s.credential_slots conflicts with Vertex binding %q", name, slot.Name)
 		}
 	}

@@ -60,7 +60,7 @@ INSERT INTO model_catalog_rows (
   cost_input_per_million, cost_output_per_million, cost_cache_read_per_million,
   cost_cache_write_per_million, cost_reasoning_per_million, explicitly_curated,
   deprecated, hidden, featured, deprecated_set, hidden_set, featured_set,
-  release_date, last_error
+  release_date, last_error, enrichment_route
 ) VALUES (
   sqlc.arg(context_id), sqlc.arg(source_id), sqlc.arg(provider_id), sqlc.arg(model_id), sqlc.arg(source_kind),
   sqlc.arg(priority), sqlc.narg(available), sqlc.arg(stale), sqlc.arg(refreshed_at),
@@ -72,7 +72,7 @@ INSERT INTO model_catalog_rows (
   sqlc.narg(cost_reasoning_per_million),
   sqlc.arg(explicitly_curated), sqlc.arg(deprecated), sqlc.arg(hidden), sqlc.arg(featured),
   sqlc.arg(deprecated_set), sqlc.arg(hidden_set), sqlc.arg(featured_set),
-  sqlc.narg(release_date), sqlc.arg(last_error)
+  sqlc.narg(release_date), sqlc.arg(last_error), sqlc.arg(enrichment_route)
 );
 
 -- name: InsertModelCatalogReasoningEffort :exec

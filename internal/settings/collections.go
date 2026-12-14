@@ -299,6 +299,7 @@ func providerAuthStatus(
 		StatusCmd:  strings.TrimSpace(provider.AuthStatusCmd),
 	}
 	probeEnv, err := providerAuthStatusProbeEnv(
+		ctx,
 		homePaths,
 		providerName,
 		provider,
@@ -341,6 +342,7 @@ func providerAuthStatus(
 }
 
 func providerAuthStatusProbeEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
@@ -348,7 +350,7 @@ func providerAuthStatusProbeEnv(
 	resolver authproviders.ProviderAuthCommandResolver,
 	lookupEnv func(string) (string, bool),
 ) (*authproviders.ProbeEnv, error) {
-	commandEnv, err := providerauth.DiagnosticCommandEnv(homePaths, providerName, provider, os.Environ())
+	commandEnv, err := providerauth.DiagnosticCommandEnv(ctx, homePaths, providerName, provider, os.Environ())
 	if err != nil {
 		return nil, err
 	}

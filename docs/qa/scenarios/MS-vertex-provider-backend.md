@@ -81,6 +81,22 @@ remaining operator checks.
 6. Stop a session using project A, change the same provider to project B, and resume or fork. Verify that B does not receive A's ACP session ID. Try a failed catalog refresh in B and verify that A's model availability is absent.
 7. Give a non-default profile its own Vertex credential, with the global binding missing. Compare `provider inspect`, the remote status, discovery and startup in that profile. Confirm all four use the profile binding. Use a failed discovery to check that the bound value stays out of stored errors.
 
+8. With `home_policy = "isolated"`, set a tool exclusion and folder trust in the managed provider home. Point the inherited `GEMINI_CLI_HOME` at a different home. Verify the Vertex session honors the managed restrictions and trust without copying the other home's login or MCP settings.
+9. Change a control while keeping the confirmed Gemini model. Verify the process stays active without a model write. Select a different read-only model during a turn. Verify that turn finishes and the next prompt uses a replacement process with the new model and the previous conversation.
+
+## ADC account selection and launch overrides
+
+1. Provide different disposable ADC files in the default and team gcloud directories. Set `session_env.CLOUDSDK_CONFIG` to the team directory through a reference. Repeat with a leading `CLOUDSDK_CONFIG` command assignment. Verify that the team file wins and a startup error mentioning its path is redacted.
+2. Try a leading `GOOGLE_APPLICATION_CREDENTIALS` assignment on the provider, agent and fallback commands with an explicit Vertex file binding. Each must fail before launch and name only the conflicting variable.
+3. Confirm that an installed Vertex provider with local ADC appears in subagent capabilities. In Automatic mode, put a provider with verified access after it. Confirm that the verified provider wins.
+4. Remove the last additional credential in the Vertex editor. Save and reopen the provider. Confirm the Vertex binding is intact and the auxiliary slot is absent.
+
+## Catalog recovery
+
+1. Populate direct Gemini enrichment, stop the daemon and switch to Vertex. Restart with the enrichment service offline. Verify that direct rows are absent. Repeat with a previously cached Vertex route and verify that compatible rows remain available as stale data.
+2. Simulate a failed profile lookup for Gemini. List, inspect and refresh a different provider. Confirm its models remain available and no Gemini rows from another profile appear.
+3. Feed discovery a duplicated model ID, an empty page with a continuation token and an empty final page. Verify that each model appears once. Return invalid JSON on a later page and verify that partial results stay unpublished.
+
 ## Missing ADC / missing Vault key diagnostics and secret redaction
 
 1. Point `claude-vertex` (with no `credentials_file_ref`) at an isolated environment containing no

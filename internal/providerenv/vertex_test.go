@@ -32,6 +32,15 @@ func TestApplyVertexEnv(t *testing.T) {
 		assertEnvAbsent(t, got, "ANTHROPIC_API_KEY")
 	})
 
+	t.Run("Should keep an explicit Claude cache duration override", func(t *testing.T) {
+		t.Parallel()
+		provider := compozyconfig.ProviderConfig{
+			Vertex: &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+		}
+		got := ApplyVertexEnv("claude", provider, []string{"ENABLE_PROMPT_CACHING_1H=0"})
+		assertEnvEqual(t, got, "ENABLE_PROMPT_CACHING_1H", "0")
+	})
+
 	t.Run("Should inject Gemini Vertex ADC vars and clear conflicting API keys", func(t *testing.T) {
 		t.Parallel()
 
@@ -86,10 +95,10 @@ func TestApplyVertexEnv(t *testing.T) {
 		if err := os.WriteFile(adcPath, []byte(`{"type":"authorized_user"}`), 0o600); err != nil {
 			t.Fatalf("write ADC fixture: %v", err)
 		}
-		if !VertexADCFilePresent([]string{"CLOUDSDK_CONFIG=" + dir}) {
+		if !VertexADCFilePresent(t.Context(), []string{"CLOUDSDK_CONFIG=" + dir}) {
 			t.Fatal("VertexADCFilePresent() = false, want true")
 		}
-		if VertexADCFilePresent([]string{"CLOUDSDK_CONFIG=" + t.TempDir()}) {
+		if VertexADCFilePresent(t.Context(), []string{"CLOUDSDK_CONFIG=" + t.TempDir()}) {
 			t.Fatal("VertexADCFilePresent() = true, want false when ADC file is absent")
 		}
 	})
@@ -115,6 +124,27 @@ func assertEnvAbsent(t *testing.T, env []string, key string) {
 
 func TestVertexADCSelection(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse a missing declared ADC file instead of using the operator account", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		operator := filepath.Join(home, ".config", "gcloud")
+		if err := os.MkdirAll(operator, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(operator, vertexADCFilename), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		team := t.TempDir()
+		provider := compozyconfig.ProviderConfig{
+			Vertex:     &compozyconfig.ProviderVertexConfig{Project: "team", Location: "global"},
+			SessionEnv: compozyconfig.SessionEnv{"CLOUDSDK_CONFIG": {Ref: "env:TEAM_GCLOUD_DIR", Required: true}},
+		}
+		env := ApplyVertexADCEnv(t.Context(), provider, []string{"HOME=" + home, "CLOUDSDK_CONFIG=" + team}, nil, home)
+		assertEnvEqual(t, env, "GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(team, vertexADCFilename))
+		if VertexADCFilePresent(t.Context(), env) {
+			t.Fatal("missing team credential fell back to the operator account")
+		}
+	})
 	t.Run("Should project custom ADC and reject directories", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -125,15 +155,21 @@ func TestVertexADCSelection(t *testing.T) {
 		provider := compozyconfig.ProviderConfig{
 			Vertex: &compozyconfig.ProviderVertexConfig{Project: "project", Location: "global"},
 		}
-		got := ApplyVertexADCEnv(provider, []string{"CLOUDSDK_CONFIG=" + dir}, nil, dir)
+		got := ApplyVertexADCEnv(t.Context(), provider, []string{"CLOUDSDK_CONFIG=" + dir}, nil, dir)
 		assertEnvEqual(t, got, "GOOGLE_APPLICATION_CREDENTIALS", path)
-		if !ReadableVertexFile(vertexADCFilename, dir) || ReadableVertexFile(dir, dir) {
+		if !ReadableVertexFile(t.Context(), vertexADCFilename, dir) || ReadableVertexFile(t.Context(), dir, dir) {
 			t.Fatal("file readiness must use child cwd and regular files")
 		}
-		got = ApplyVertexADCEnv(provider, nil, []string{"GOOGLE_APPLICATION_CREDENTIALS=" + vertexADCFilename}, dir)
+		got = ApplyVertexADCEnv(
+			t.Context(),
+			provider,
+			nil,
+			[]string{"GOOGLE_APPLICATION_CREDENTIALS=" + vertexADCFilename},
+			dir,
+		)
 		assertEnvEqual(t, got, "GOOGLE_APPLICATION_CREDENTIALS", path)
 		provider.HomePolicy = compozyconfig.ProviderHomePolicyIsolated
-		got = ApplyVertexADCEnv(provider, nil, []string{"GOOGLE_APPLICATION_CREDENTIALS=" + path}, dir)
+		got = ApplyVertexADCEnv(t.Context(), provider, nil, []string{"GOOGLE_APPLICATION_CREDENTIALS=" + path}, dir)
 		assertEnvAbsent(t, got, "GOOGLE_APPLICATION_CREDENTIALS")
 	})
 }

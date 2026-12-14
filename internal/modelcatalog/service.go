@@ -102,7 +102,12 @@ func (s *CatalogService) ListModels(ctx context.Context, opts ListOptions) ([]Mo
 	opts.ExecutionContext = s.requestExecutionContext(opts.ExecutionContext)
 	listOpts := opts
 	listOpts.Now = now
-	sourceContexts, err := resolveReadSourceExecutionContexts(ctx, s.sourcesSnapshot(), listOpts.ExecutionContext)
+	sourceContexts, err := resolveReadSourceExecutionContexts(
+		ctx,
+		s.sourcesSnapshot(),
+		listOpts.ProviderID,
+		listOpts.ExecutionContext,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -114,13 +119,14 @@ func (s *CatalogService) ListModels(ctx context.Context, opts ListOptions) ([]Mo
 	if err != nil {
 		return nil, fmt.Errorf("model catalog: list stored rows: %w", err)
 	}
+	rows = s.compatibleEnrichment(rows)
 	needsRefresh := len(rows) == 0 && !bootstrapHandled
 	if strings.TrimSpace(listOpts.SourceID) != "" {
 		sourceRows, sourceErr := s.store.ListRows(ctx, listOpts)
 		if sourceErr != nil {
 			return nil, fmt.Errorf("model catalog: list stored source rows: %w", sourceErr)
 		}
-		needsRefresh = len(sourceRows) == 0 && !bootstrapHandled
+		needsRefresh = len(s.compatibleEnrichment(sourceRows)) == 0 && !bootstrapHandled
 	}
 
 	if opts.Refresh || (needsRefresh && !opts.SkipRefreshIfEmpty && len(s.sourcesSnapshot()) > 0) {
@@ -139,6 +145,7 @@ func (s *CatalogService) ListModels(ctx context.Context, opts ListOptions) ([]Mo
 		if err != nil {
 			return nil, fmt.Errorf("model catalog: list stored rows after refresh: %w", err)
 		}
+		rows = s.compatibleEnrichment(rows)
 	}
 	s.mergeMu.RLock()
 	mergeOptions := cloneMergeOptions(s.mergeOptions)
@@ -179,12 +186,13 @@ func (s *CatalogService) Refresh(ctx context.Context, opts RefreshOptions) ([]So
 	if err != nil {
 		return nil, err
 	}
-	sourceContexts, err := resolveSourceExecutionContexts(ctx, sources, opts.ExecutionContext)
+	providerKey := strings.TrimSpace(opts.ProviderID)
+	sources = relevantSources(sources, providerKey)
+	sourceContexts, err := resolveSourceExecutionContexts(ctx, sources, opts.ExecutionContext, false)
 	if err != nil {
 		return nil, err
 	}
 	opts.SourceContexts = sourceContexts
-	providerKey := strings.TrimSpace(opts.ProviderID)
 	scopeKey := refreshFlightScopeKey(providerKey, opts)
 	if providerKey != "" {
 		if statuses, joined, joinErr := s.joinExistingRefreshFlight(ctx, providerKey, scopeKey); joined {
@@ -219,7 +227,12 @@ func (s *CatalogService) ListSourceStatus(ctx context.Context, opts StatusOption
 		return nil, fmt.Errorf("model catalog status context is required")
 	}
 	opts.ExecutionContext = s.requestExecutionContext(opts.ExecutionContext)
-	sourceContexts, err := resolveReadSourceExecutionContexts(ctx, s.sourcesSnapshot(), opts.ExecutionContext)
+	sourceContexts, err := resolveReadSourceExecutionContexts(
+		ctx,
+		s.sourcesSnapshot(),
+		opts.ProviderID,
+		opts.ExecutionContext,
+	)
 	if err != nil {
 		return nil, err
 	}

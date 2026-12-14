@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -51,10 +52,23 @@ func sourceRetainsContextPartitions(source Source) bool {
 	return ok && policy.RetainContextPartitions()
 }
 
+// Live sources are provider-owned. Shared sources still need the stored ownership check.
+func relevantSources(sources []Source, providerID string) []Source {
+	providerID = strings.TrimSpace(providerID)
+	if providerID == "" {
+		return sources
+	}
+	return slices.DeleteFunc(slices.Clone(sources), func(source Source) bool {
+		live, ok := source.(*LiveProviderSource)
+		return ok && live.providerID != providerID
+	})
+}
+
 func resolveSourceExecutionContexts(
 	ctx context.Context,
 	sources []Source,
 	requested CatalogExecutionContext,
+	isolateBindings bool,
 ) (map[string]CatalogExecutionContext, error) {
 	if executionContextIsEmpty(requested) && sourcesUseGlobalExecutionContext(sources) {
 		requested = GlobalCatalogExecutionContext()
@@ -67,6 +81,12 @@ func resolveSourceExecutionContexts(
 	for _, source := range sources {
 		resolved, resolveErr := resolveSourceExecutionContext(ctx, source, requested)
 		if resolveErr != nil {
+			live, ok := source.(*LiveProviderSource)
+			if isolateBindings && ok && live.PreflightUsesProfileCredentials() && ctx.Err() == nil &&
+				requested.Scope != ExecutionScopeGlobal {
+				// No partition can be read safely while this profile binding is unresolved.
+				continue
+			}
 			return nil, resolveErr
 		}
 		contexts[source.ID()] = resolved
@@ -105,6 +125,7 @@ func sourceUsesGlobalExecutionContext(source Source) bool {
 func resolveReadSourceExecutionContexts(
 	ctx context.Context,
 	sources []Source,
+	providerID string,
 	requested CatalogExecutionContext,
 ) (map[string]CatalogExecutionContext, error) {
 	contexts := map[string]CatalogExecutionContext{
@@ -112,7 +133,12 @@ func resolveReadSourceExecutionContexts(
 		SourceIDConfig:    GlobalCatalogExecutionContext(),
 		SourceIDModelsDev: GlobalCatalogExecutionContext(),
 	}
-	resolved, err := resolveSourceExecutionContexts(ctx, sources, requested)
+	resolved, err := resolveSourceExecutionContexts(
+		ctx,
+		relevantSources(sources, providerID),
+		requested,
+		strings.TrimSpace(providerID) == "",
+	)
 	if err != nil {
 		return nil, err
 	}

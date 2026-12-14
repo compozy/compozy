@@ -132,9 +132,13 @@ func refreshStagedLive(
 ) error {
 	for _, executionContext := range executionContexts {
 		for _, providerID := range live.changed {
+			previous := live.previous[providerID]
+			if previous != nil && !live.sources[providerID].CanReuseHistory(previous) {
+				previous = nil
+			}
 			previousExecutionContext, err := previousLiveExecutionContext(
 				ctx,
-				live.previous[providerID],
+				previous,
 				executionContext,
 			)
 			if err != nil {
@@ -143,10 +147,6 @@ func refreshStagedLive(
 					providerID,
 					err,
 				)
-			}
-			if previous := live.previous[providerID]; previous != nil &&
-				!live.sources[providerID].CanReuseHistory(previous) {
-				previousExecutionContext = modelcatalog.CatalogExecutionContext{}
 			}
 			statuses, refreshErr := plan.Refresh(ctx, live.sources[providerID], modelcatalog.RefreshOptions{
 				ProviderID:               providerID,

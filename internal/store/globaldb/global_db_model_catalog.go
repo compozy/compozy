@@ -116,7 +116,8 @@ func listModelCatalogRows(
 			hidden_set,
 			featured_set,
 			release_date,
-			last_error
+			last_error,
+			enrichment_route
 		FROM model_catalog_rows`
 	where, args, err := modelCatalogRowFilterClauses(opts, "")
 	if err != nil {

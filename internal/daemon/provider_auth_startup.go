@@ -22,7 +22,7 @@ const (
 // whose needs_login verdict a verified usage collection contradicts.
 type providerAuthStartup struct {
 	verdicts *providers.AuthVerdicts
-	envFor   func(string, config.ProviderConfig) (providers.ProbeEnv, error)
+	envFor   func(context.Context, string, config.ProviderConfig) (providers.ProbeEnv, error)
 	logger   *slog.Logger
 	now      func() time.Time
 	// config reads the active configuration, so a provider edited during the check is not probed
@@ -47,8 +47,8 @@ func (d *Daemon) bootProviderAuthStartup(ctx context.Context, state *bootState, 
 	}
 	check := providerAuthStartup{
 		verdicts: d.providerAuthVerdicts,
-		envFor: func(name string, provider config.ProviderConfig) (providers.ProbeEnv, error) {
-			return providers.DaemonProbeEnv(options, name, provider)
+		envFor: func(ctx context.Context, name string, provider config.ProviderConfig) (providers.ProbeEnv, error) {
+			return providers.DaemonProbeEnv(ctx, options, name, provider)
 		},
 		logger: state.logger,
 		now:    func() time.Time { return d.now().UTC() },
@@ -168,7 +168,7 @@ func (p providerAuthStartup) probe(ctx context.Context, name string) bool {
 	if !ok {
 		return false
 	}
-	env, err := p.envFor(name, provider)
+	env, err := p.envFor(ctx, name, provider)
 	if err != nil {
 		p.logger.Warn("provider_auth.startup_probe", "provider", name, "error", err)
 		return false

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -283,10 +284,14 @@ func (m *Manager) resolveForkChildRoute(
 				SessionEnv: route.SessionEnv,
 			},
 		)
-		if resolveErr == nil {
-			resolved, resolveErr = m.resolveVertexRouteIdentity(ctx, workspace.ProfileName, resolved)
+		if resolveErr != nil {
+			continue
 		}
-		if resolveErr != nil || !acceptedRouteMatchesResolved(*record, resolved) {
+		resolved, resolveErr = m.resolveVertexRouteIdentity(ctx, workspace.ProfileName, resolved)
+		if resolveErr != nil {
+			return forkChildRoute{}, fmt.Errorf("session: resolve fork fallback %d identity: %w", index+1, resolveErr)
+		}
+		if !acceptedRouteMatchesResolved(*record, resolved) {
 			continue
 		}
 		pending, selected, pendingErr := m.derivePendingRoute(

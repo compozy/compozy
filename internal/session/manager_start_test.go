@@ -1759,6 +1759,36 @@ func TestAutomaticProviderAuthStatusProbeHelper(t *testing.T) {
 // Invariant: automatic provider probing respects provider env_policy and skips candidates whose
 // isolated home environment preparation fails instead of leaking unfiltered daemon env.
 func TestAutomaticProviderSelectionRespectsEnvAndHomePolicies(t *testing.T) {
+	t.Run("Should keep local Vertex ADC presence unverified even with an auth status command", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(
+			filepath.Join(dir, "application_default_credentials.json"),
+			[]byte("{}"),
+			0o600,
+		); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CLOUDSDK_CONFIG", dir)
+		t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+		h := newHarness(t)
+		for _, status := range []string{"", shellquote.Join(os.Args[0])} {
+			cfg := runtimeMCPTestConfig(t)
+			cfg.Providers["gemini"] = compozyconfig.ProviderConfig{
+				Command: shellquote.Join(os.Args[0]), AuthStatusCmd: status,
+				Vertex: &compozyconfig.ProviderVertexConfig{Project: "demo", Location: "global"},
+			}
+			got := h.manager.automaticProviderCandidateReadiness(t.Context(), providers.NewPreStarter(), &cfg, "gemini",
+				automaticProviderStartContext{cwd: h.workspace}, os.Environ())
+			if got != automaticProviderUnverified {
+				t.Fatalf("declared readiness = %v, want unverified", got)
+			}
+			r := managerSubagentRuntime{m: h.manager}
+			option, err := r.providerOption(t.Context(), &cfg, "gemini")
+			if err != nil || !option.CanDelegate {
+				t.Fatalf("subagent readiness = %v, %v", option.Constraints, err)
+			}
+		}
+	})
 	t.Run(
 		"Should enforce isolated env_policy on auth_status subprocesses during automatic probing",
 		func(t *testing.T) {

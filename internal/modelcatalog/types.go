@@ -125,6 +125,7 @@ type StatusOptions struct {
 
 // ModelRow is one provider/model record contributed by one catalog source.
 type ModelRow struct {
+	EnrichmentRoute          string
 	ProviderID               string
 	ModelID                  string
 	DisplayName              string

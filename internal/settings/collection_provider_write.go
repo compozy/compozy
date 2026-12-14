@@ -90,6 +90,25 @@ func (s *service) putProvider(
 	modelCuration *ProviderModelCurationRequest,
 	secrets []ProviderSecretWrite,
 ) (MutationResult, error) {
+	if overlayWriteLockFromContext(ctx) != nil {
+		return s.putProviderLocked(ctx, name, settings, modelCuration, secrets)
+	}
+	var result MutationResult
+	err := compozyconfig.WithConfigOverlayLock(ctx, s.homePaths, func(lock *compozyconfig.OverlayWriteLock) error {
+		var writeErr error
+		result, writeErr = s.putProviderLocked(withOverlayWriteLock(ctx, lock), name, settings, modelCuration, secrets)
+		return writeErr
+	})
+	return result, err
+}
+
+func (s *service) putProviderLocked(
+	ctx context.Context,
+	name string,
+	settings ProviderSettings,
+	modelCuration *ProviderModelCurationRequest,
+	secrets []ProviderSecretWrite,
+) (MutationResult, error) {
 	// A newly supported window-only request edits one value, not the provider's
 	// authored launch policy. Keep full provider PUT replacement semantics intact.
 	windowOnly := settings.AutoCompactWindow != nil && !settings.ModelsSet && !settings.VertexSet &&
@@ -136,8 +155,8 @@ func (s *service) putProvider(
 		return mutationResultForCollection(CollectionProviders, ScopeUser, "", WriteTargetGlobalConfig), nil
 	}
 
-	if _, err := compozyconfig.EditConfigOverlay(
-		s.homePaths,
+	if _, err := s.editConfigOverlay(
+		ctx,
 		"",
 		target,
 		func(editor *compozyconfig.OverlayEditor) error {

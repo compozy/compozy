@@ -75,7 +75,8 @@ func (m *Manager) ensurePromptRuntime(
 	if snapshot.process != nil &&
 		strings.TrimSpace(snapshot.selection.Provider) == strings.TrimSpace(plan.selection.Provider) {
 		runtimeProvider := firstTrimmedNonEmpty(plan.runtime.agent.RuntimeProvider, plan.runtime.agent.Provider)
-		if RuntimeStrategyForProvider(runtimeProvider) == acp.RuntimeApplicationSessionConfig {
+		if RuntimeStrategyForProvider(runtimeProvider) == acp.RuntimeApplicationSessionConfig &&
+			!requiresGeminiVertexRebind(&snapshot, plan) {
 			if configurator, ok := m.driver.(RuntimeConfigurator); ok {
 				return m.configureOrReplacePromptRuntime(ctx, session, configurator, &snapshot, plan)
 			}

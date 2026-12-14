@@ -29,7 +29,7 @@ func (d *Driver) launchAgentProcess(ctx context.Context, normalized StartOpts) (
 		return nil, err
 	}
 
-	normalized, cleanupSettings, err := prepareGeminiVertexSettings(normalized)
+	normalized, cleanupSettings, err := prepareGeminiVertexSettings(ctx, normalized)
 	if err != nil {
 		return nil, err
 	}

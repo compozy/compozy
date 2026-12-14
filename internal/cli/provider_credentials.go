@@ -59,12 +59,13 @@ func labelProviderCredentialSources(statuses []providerCredentialStatusItem, pro
 }
 
 func providerAuthProbeEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 	deps commandDeps,
 ) (authproviders.ProbeEnv, error) {
-	commandEnv, err := providerauth.CommandEnv(homePaths, providerName, provider, os.Environ())
+	commandEnv, err := providerauth.CommandEnv(ctx, homePaths, providerName, provider, os.Environ())
 	if err != nil {
 		return authproviders.ProbeEnv{}, err
 	}

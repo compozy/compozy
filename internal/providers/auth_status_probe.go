@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"time"
 
@@ -28,7 +29,7 @@ func RunAuthStatusProbe(
 		startedAt := now()
 		classification, err := classifyVertexDeclared(ctx, provider, env)
 		if err != nil {
-			return AuthStatusProbe{}, err
+			return AuthStatusProbe{}, fmt.Errorf("classify Vertex auth readiness: %w", err)
 		}
 		return AuthStatusProbe{Classification: classification, StartedAt: startedAt}, nil
 	}
@@ -59,11 +60,12 @@ type DaemonProbeEnvOptions struct {
 
 // DaemonProbeEnv builds the daemon-side environment for one provider's sign-in probe.
 func DaemonProbeEnv(
+	ctx context.Context,
 	options DaemonProbeEnvOptions,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (ProbeEnv, error) {
-	commandEnv, err := providerauth.CommandEnv(options.HomePaths, providerName, provider, os.Environ())
+	commandEnv, err := providerauth.CommandEnv(ctx, options.HomePaths, providerName, provider, os.Environ())
 	if err != nil {
 		return ProbeEnv{}, err
 	}

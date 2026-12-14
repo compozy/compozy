@@ -114,9 +114,7 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     const vertexSection = screen.getByTestId("settings-providers-editor-vertex");
     const toggle = within(vertexSection).getByRole("switch", { name: "Use Google Vertex AI" });
     expect(toggle).not.toBeChecked();
-    expect(
-      screen.queryByTestId("settings-providers-editor-vertex-project-input")
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /Project ID/i })).not.toBeInTheDocument();
 
     await user.click(toggle);
 
@@ -127,28 +125,17 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(
       screen.queryByTestId("settings-providers-editor-auth-mode-none")
     ).not.toBeInTheDocument();
-    expect(screen.getByTestId("settings-providers-editor-vertex-auth-adc")).toHaveAttribute(
-      "aria-checked",
-      "true"
-    );
-    const apiKeyOption = screen.getByTestId("settings-providers-editor-vertex-auth-api_key");
+    expect(screen.getByRole("radio", { name: /ADC/i })).toHaveAttribute("aria-checked", "true");
+    const apiKeyOption = screen.getByRole("radio", { name: /API key .*Express Mode/i });
     expect(apiKeyOption).toBeDisabled();
     expect(vertexSection).toHaveTextContent("Claude on Google Vertex AI uses ADC.");
     expect(screen.getByTestId("provider-detail-save")).toBeDisabled();
 
-    await user.type(
-      screen.getByTestId("settings-providers-editor-vertex-project-input"),
-      "acme-vertex-prod"
-    );
-    await user.type(
-      screen.getByTestId("settings-providers-editor-vertex-location-input"),
-      "us-east5"
-    );
+    await user.type(screen.getByRole("textbox", { name: /Project ID/i }), "acme-vertex-prod");
+    await user.type(screen.getByRole("textbox", { name: /Location \/ Region/i }), "us-east5");
     expect(screen.getByTestId("provider-detail-save")).toBeEnabled();
 
-    const credsRef = screen.getByTestId(
-      "settings-providers-editor-vertex-credentials-file-ref-input"
-    );
+    const credsRef = screen.getByRole("textbox", { name: /Credentials file ref/i });
     await user.type(credsRef, "/etc/secrets/key.json");
     expect(screen.getByTestId("provider-detail-save")).toBeDisabled();
     expect(vertexSection).toHaveTextContent(/env:VAR or vault:providers/i);
@@ -173,22 +160,56 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     );
   });
 
+  it("Should remove the final additional credential without disabling Vertex", async () => {
+    const user = userEvent.setup();
+    const onSubmitted = vi.fn();
+    const entry: SettingsProviderEntry = {
+      ...vertexGeminiFixture,
+      settings: {
+        ...vertexGeminiFixture.settings,
+        credential_slots: [
+          {
+            name: "aux",
+            target_env: "AUX",
+            secret_ref: "env:AUX",
+            kind: "api_key",
+            required: false,
+          },
+        ],
+      },
+    };
+    renderDialog({ mode: "edit", entry, onSubmitted });
+    await user.click(screen.getByRole("button", { name: "Remove credential slot 1" }));
+    await user.click(screen.getByTestId("provider-detail-save"));
+    const settings = onSubmitted.mock.calls[0]?.[0].settings;
+    expect(settings.vertex).toMatchObject({ enabled: true, auth: "api_key" });
+    expect(settings).not.toHaveProperty("credential_slots");
+    expect(settings).not.toHaveProperty("auth_mode");
+  });
+
   it("Should configure Gemini Express Mode with reference-only API key and optional project/location", async () => {
     const user = userEvent.setup();
     const onSubmitted = vi.fn();
-    renderDialog({ mode: "edit", entry: geminiEntry, onSubmitted });
+    renderDialog({
+      mode: "edit",
+      entry: {
+        ...geminiEntry,
+        settings: { ...geminiEntry.settings, auth_acp_method: "oauth-personal" },
+      },
+      onSubmitted,
+    });
 
     await user.click(screen.getByRole("switch", { name: "Use Google Vertex AI" }));
-    const apiKeyOption = screen.getByTestId("settings-providers-editor-vertex-auth-api_key");
+    const apiKeyOption = screen.getByRole("radio", { name: /API key .*Express Mode/i });
     expect(apiKeyOption).toBeEnabled();
 
     await user.click(apiKeyOption);
     expect(apiKeyOption).toHaveAttribute("aria-checked", "true");
     expect(
-      screen.queryByTestId("settings-providers-editor-vertex-credentials-file-ref-input")
+      screen.queryByRole("textbox", { name: /Credentials file ref/i })
     ).not.toBeInTheDocument();
 
-    const apiKeyRefInput = screen.getByTestId("settings-providers-editor-vertex-api-key-ref-input");
+    const apiKeyRefInput = screen.getByRole("textbox", { name: /API key ref/i });
     expect(apiKeyRefInput).toHaveAttribute("aria-required", "true");
     expect(screen.getByTestId("provider-detail-save")).toBeDisabled();
 
@@ -199,6 +220,7 @@ describe("ProviderDetailDialog Google Vertex AI settings", () => {
     expect(onSubmitted).toHaveBeenCalledWith(
       expect.objectContaining({
         settings: expect.objectContaining({
+          auth_acp_method: "",
           vertex: {
             enabled: true,
             auth: "api_key",

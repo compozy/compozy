@@ -100,7 +100,7 @@ func decodeLiveRawModels(payload []byte) ([]liveRawModel, error) {
 		if len(envelope.Models) > 0 {
 			return envelope.Models, nil
 		}
-		if len(envelope.PublisherModels) > 0 {
+		if envelope.PublisherModels != nil {
 			return envelope.PublisherModels, nil
 		}
 	}

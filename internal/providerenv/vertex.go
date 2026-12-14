@@ -1,6 +1,7 @@
 package providerenv
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -52,7 +53,9 @@ func ApplyVertexEnv(
 	switch family {
 	case vertexClaudeKey:
 		env = SetEnvValue(env, "CLAUDE_CODE_USE_VERTEX", "1")
-		env = SetEnvValue(env, "ENABLE_PROMPT_CACHING_1H", "1")
+		if _, present := subprocess.LookupEnv(env, "ENABLE_PROMPT_CACHING_1H"); !present {
+			env = SetEnvValue(env, "ENABLE_PROMPT_CACHING_1H", "1")
+		}
 		if project := strings.TrimSpace(vertex.Project); project != "" {
 			env = SetEnvValue(env, "ANTHROPIC_VERTEX_PROJECT_ID", project)
 		}
@@ -118,17 +121,17 @@ func defaultVertexADCPath(env []string) string {
 
 // VertexADCFilePresent reports whether an Application Default Credentials JSON file is
 // present on disk using GOOGLE_APPLICATION_CREDENTIALS or the standard gcloud ADC path.
-func VertexADCFilePresent(env []string) bool {
+func VertexADCFilePresent(ctx context.Context, env []string) bool {
 	if explicit, ok := subprocess.LookupEnv(
 		env,
 		"GOOGLE_APPLICATION_CREDENTIALS",
 	); ok &&
 		strings.TrimSpace(explicit) != "" {
-		return readableRegularFile(strings.TrimSpace(explicit))
+		return readableRegularFile(ctx, strings.TrimSpace(explicit))
 	}
 	candidates := vertexADCCandidatePaths(env)
 	for _, candidate := range candidates {
-		if readableRegularFile(candidate) {
+		if readableRegularFile(ctx, candidate) {
 			return true
 		}
 	}
@@ -152,12 +155,15 @@ func vertexADCCandidatePaths(env []string) []string {
 }
 
 // ReadableVertexFile checks the exact child-relative ADC file without opening special files.
-func ReadableVertexFile(path, cwd string) bool {
+func ReadableVertexFile(ctx context.Context, path, cwd string) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	if !filepath.IsAbs(path) && cwd != "" {
 		path = filepath.Join(cwd, path)
 	}
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
+	if ctx.Err() != nil || err != nil || !info.Mode().IsRegular() {
 		return false
 	}
 	file, err := os.Open(path)
@@ -167,11 +173,18 @@ func ReadableVertexFile(path, cwd string) bool {
 	return file.Close() == nil
 }
 
-func readableRegularFile(path string) bool { return ReadableVertexFile(path, "") }
+func readableRegularFile(ctx context.Context, path string) bool {
+	return ReadableVertexFile(ctx, path, "")
+}
 
 // ApplyVertexADCEnv selects the same default credential file for diagnostics and the SDK.
 // Ambient explicit credentials are allowed only with operator-home, inherited environment policy.
-func ApplyVertexADCEnv(provider compozyconfig.ProviderConfig, env, ambient []string, cwd string) []string {
+func ApplyVertexADCEnv(
+	ctx context.Context,
+	provider compozyconfig.ProviderConfig,
+	env, ambient []string,
+	cwd string,
+) []string {
 	if !provider.VertexEnabled() {
 		return env
 	}
@@ -189,8 +202,16 @@ func ApplyVertexADCEnv(provider compozyconfig.ProviderConfig, env, ambient []str
 		strings.TrimSpace(provider.Vertex.CredentialsFileRef) != "" {
 		return env
 	}
+	var selected bool
+	if provider.EffectiveHomePolicy() != compozyconfig.ProviderHomePolicyIsolated {
+		env, selected = vertexADCSelectors(provider, env)
+	}
 	path, _ := subprocess.LookupEnv(env, "GOOGLE_APPLICATION_CREDENTIALS")
-	if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated ||
+	if selected {
+		// Pin a declared directory even when its file is missing, so readiness cannot fall back to another account.
+		env = unsetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS")
+		path = defaultVertexADCPath(env)
+	} else if provider.EffectiveHomePolicy() == compozyconfig.ProviderHomePolicyIsolated ||
 		provider.EffectiveEnvPolicy() == compozyconfig.ProviderEnvPolicyIsolated {
 		path = ""
 		env = unsetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS")
@@ -199,7 +220,7 @@ func ApplyVertexADCEnv(provider compozyconfig.ProviderConfig, env, ambient []str
 	}
 	if path == "" {
 		for _, candidate := range vertexADCCandidatePaths(env) {
-			if ReadableVertexFile(candidate, cwd) {
+			if ReadableVertexFile(ctx, candidate, cwd) {
 				path = candidate
 				break
 			}
@@ -212,4 +233,25 @@ func ApplyVertexADCEnv(provider compozyconfig.ProviderConfig, env, ambient []str
 		env = SetEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS", path)
 	}
 	return env
+}
+
+// Project leading command selectors before the launcher applies the same assignments.
+func vertexADCSelectors(provider compozyconfig.ProviderConfig, env []string) ([]string, bool) {
+	explicit := false
+	for key := range provider.SessionEnv {
+		if value, ok := subprocess.LookupEnv(env, key); ok && strings.TrimSpace(value) != "" &&
+			compozyconfig.VertexADCSelector(key) {
+			explicit = true
+		}
+	}
+	if parsed, err := compozyconfig.ParseLaunchCommand(provider.Command); err == nil {
+		for _, assignment := range parsed.Environment {
+			key, value, _ := strings.Cut(assignment, "=")
+			if compozyconfig.VertexADCSelector(key) && strings.TrimSpace(value) != "" {
+				env = SetEnvValue(env, key, value)
+				explicit = true
+			}
+		}
+	}
+	return env, explicit
 }

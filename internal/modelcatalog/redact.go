@@ -10,7 +10,7 @@ func RedactString(value string) string {
 type discoverySecrets struct{ releases []func() }
 
 func (s *discoverySecrets) register(value string) {
-	s.releases = append(s.releases, redactpkg.RegisterDynamicSecret(value))
+	s.releases = append(s.releases, redactpkg.RegisterRequiredSecret(value))
 }
 
 func (s *discoverySecrets) finish(rows []ModelRow, err error) error {

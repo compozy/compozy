@@ -303,6 +303,51 @@ func TestProviderVertexToolConfigPaths(t *testing.T) {
 
 func TestVertexCredentialOwnership(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject whitespace around reserved credential targets", func(t *testing.T) {
+		t.Parallel()
+		provider := ProviderConfig{
+			Vertex: &ProviderVertexConfig{Project: "proj", Location: "global"},
+			CredentialSlots: []ProviderCredentialSlot{
+				{Name: "aux", TargetEnv: " GOOGLE_CLOUD_PROJECT ", SecretRef: "env:PROJECT"},
+			},
+		}
+		if err := validateVertexBindings(
+			"gemini",
+			provider,
+		); err == nil ||
+			!strings.Contains(err.Error(), "credential_slots") {
+			t.Fatalf("reserved credential slot: %v", err)
+		}
+		provider.CredentialSlots[0].TargetEnv = " AUX "
+		if err := validateVertexBindings("gemini", provider); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, source := range []string{"provider", "agent", "fallback"} {
+		t.Run("Should reject a leading Vertex credential assignment on the "+source+" command", func(t *testing.T) {
+			t.Parallel()
+			const command = "KEEP=1 GOOGLE_APPLICATION_CREDENTIALS='private path' gemini --acp"
+			provider := ProviderConfig{
+				Vertex: &ProviderVertexConfig{Project: "demo", Location: "global", CredentialsFileRef: "env:ADC"},
+			}
+			agent := AgentDef{Provider: "gemini", Name: "reviewer", Prompt: "Review work.", Model: "gemini-2.5-pro"}
+			var overrides RuntimeOverrides
+			switch source {
+			case "provider":
+				provider.Command = command
+			case "agent":
+				agent.Command = command
+			case "fallback":
+				overrides.Command = command
+			}
+			cfg := Config{Providers: map[string]ProviderConfig{"gemini": provider}}
+			_, err := cfg.ResolveSessionAgentWithRuntime(agent, overrides)
+			if err == nil || !strings.Contains(err.Error(), "GOOGLE_APPLICATION_CREDENTIALS") ||
+				strings.Contains(err.Error(), "private path") {
+				t.Fatalf("expected a value-free command conflict, got %v", err)
+			}
+		})
+	}
 	for _, mode := range []ProviderAuthMode{ProviderAuthModeNativeCLI, ProviderAuthModeNone} {
 		t.Run("Should reject Vertex bindings with "+string(mode), func(t *testing.T) {
 			t.Parallel()

@@ -413,7 +413,7 @@ func providerACPLoginTarget(
 ) (providerAuthLoginTargetRecord, error) {
 	method := strings.TrimSpace(provider.AuthACPMethod)
 	command := strings.TrimSpace(provider.Command)
-	probeEnv, err := providerAuthProbeEnv(runtime.HomePaths, providerName, provider, deps)
+	probeEnv, err := providerAuthProbeEnv(ctx, runtime.HomePaths, providerName, provider, deps)
 	if err != nil {
 		return providerAuthLoginTargetRecord{}, err
 	}

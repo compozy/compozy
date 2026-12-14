@@ -2,6 +2,7 @@
 package providerauth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -122,25 +123,28 @@ func nativeCLIExecutableBase(executable string) string {
 
 // CommandEnv returns the provider-auth command environment used by CLI probes and settings diagnostics.
 func CommandEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 	environ []string,
 ) ([]string, error) {
-	return providerCommandEnv(homePaths, providerName, provider, environ, true)
+	return providerCommandEnv(ctx, homePaths, providerName, provider, environ, true)
 }
 
 // DiagnosticCommandEnv returns the provider auth environment without creating provider state.
 func DiagnosticCommandEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 	environ []string,
 ) ([]string, error) {
-	return providerCommandEnv(homePaths, providerName, provider, environ, false)
+	return providerCommandEnv(ctx, homePaths, providerName, provider, environ, false)
 }
 
 func providerCommandEnv(
+	ctx context.Context,
 	homePaths compozyconfig.HomePaths,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
@@ -169,8 +173,16 @@ func providerCommandEnv(
 	if err != nil {
 		return nil, err
 	}
-	cwd, _ := os.Getwd()
-	env = providerenv.ApplyVertexADCEnv(provider, env, environ, cwd)
+	if provider.VertexEnabled() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("provider auth: resolve Vertex working directory: %w", err)
+		}
+		env = providerenv.ApplyVertexADCEnv(ctx, provider, env, environ, cwd)
+	}
 	if provider.EffectiveHarness() != compozyconfig.ProviderHarnessPiACP ||
 		provider.EffectiveAuthMode() != compozyconfig.ProviderAuthModeNativeCLI {
 		return env, nil

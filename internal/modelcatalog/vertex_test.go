@@ -690,32 +690,41 @@ func TestVertexDiscoveryCredentials(t *testing.T) {
 			}
 		})
 	}
-	t.Run("Should redact a resolved ADC path after discovery releases its registration", func(t *testing.T) {
-		t.Parallel()
-		secret := "/private/tenant-unique-credential-file.json"
-		provider := compozyconfig.ProviderConfig{
-			RuntimeProvider: "gemini",
-			Vertex: &compozyconfig.ProviderVertexConfig{
-				Project:            "proj",
-				Location:           "global",
-				CredentialsFileRef: "env:ADC",
+	for _, secret := range []string{"/private/tenant-unique-credential-file.json", "q7.json"} {
+		t.Run(
+			"Should redact a resolved ADC path after discovery releases its registration for "+filepath.Base(secret),
+			func(t *testing.T) {
+				t.Parallel()
+				provider := compozyconfig.ProviderConfig{
+					RuntimeProvider: "gemini",
+					Vertex: &compozyconfig.ProviderVertexConfig{
+						Project:            "proj",
+						Location:           "global",
+						CredentialsFileRef: "env:ADC",
+					},
+					Models: compozyconfig.ProviderModelsConfig{
+						Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Command: "catalog-command"},
+					},
+				}
+				executor := &fakeDiscoveryExecutor{
+					result: DiscoveryCommandResult{ExitCode: 1, Stderr: "cannot open " + secret},
+				}
+				source := newLiveSourceForTest(
+					t,
+					"gemini-vertex",
+					provider,
+					&LiveProviderSourcesConfig{
+						SecretResolver:  mapSecretResolver{"env:ADC": secret},
+						CommandExecutor: executor,
+					},
+				)
+				_, err := source.ListModels(t.Context(), ListOptions{})
+				if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "[REDACTED]") {
+					t.Fatalf("diagnostic = %v", err)
+				}
 			},
-			Models: compozyconfig.ProviderModelsConfig{
-				Discovery: compozyconfig.ProviderModelsDiscoveryConfig{Command: "catalog-command"},
-			},
-		}
-		executor := &fakeDiscoveryExecutor{result: DiscoveryCommandResult{ExitCode: 1, Stderr: "cannot open " + secret}}
-		source := newLiveSourceForTest(
-			t,
-			"gemini-vertex",
-			provider,
-			&LiveProviderSourcesConfig{SecretResolver: mapSecretResolver{"env:ADC": secret}, CommandExecutor: executor},
 		)
-		_, err := source.ListModels(t.Context(), ListOptions{})
-		if err == nil || strings.Contains(err.Error(), secret) || !strings.Contains(err.Error(), "[REDACTED]") {
-			t.Fatalf("diagnostic = %v", err)
-		}
-	})
+	}
 	t.Run("Should persist missing bound credentials as auth required", func(t *testing.T) {
 		t.Parallel()
 		provider := compozyconfig.ProviderConfig{
@@ -756,15 +765,22 @@ func TestVertexHTTPPagination(t *testing.T) {
 			fmt.Sprintf("Should publish only complete publisher model pages with failure %t", failure),
 			func(t *testing.T) {
 				t.Parallel()
+				var secondPage atomic.Bool
 				server := liveJSONServer(t, func(r *http.Request) string {
 					if r.Header.Get("x-goog-api-key") != "express-secret" {
 						t.Error("page missing credential")
 					}
-					if r.URL.Query().Get("pageToken") == "next" {
+					switch r.URL.Query().Get("pageToken") {
+					case "next":
+						secondPage.Store(true)
 						if failure {
 							return `{"publisherModels":invalid}`
 						}
-						return `{"publisherModels":[{"name":"publishers/google/models/gemini-flash"}]}`
+						return `{"publisherModels":[],"nextPageToken":"more"}`
+					case "more":
+						return `{"publisherModels":[{"name":"gemini-pro"},{"name":"gemini-flash"}],"nextPageToken":"end"}`
+					case "end":
+						return `{"publisherModels":[]}`
 					}
 					return `{"publisherModels":[{"name":"publishers/google/models/gemini-pro"}],"nextPageToken":"next"}`
 				})
@@ -786,7 +802,9 @@ func TestVertexHTTPPagination(t *testing.T) {
 				)
 				rows, err := source.ListModels(t.Context(), ListOptions{Now: testTime(0)})
 				if failure {
-					if err == nil || len(rows) != 0 {
+					if !secondPage.Load() || err == nil ||
+						!strings.Contains(err.Error(), "did not contain model rows") ||
+						len(rows) != 0 {
 						t.Fatalf("partial rows published: %v, %v", rows, err)
 					}
 					return
@@ -799,8 +817,75 @@ func TestVertexHTTPPagination(t *testing.T) {
 	}
 }
 
+type failingVertexHistoryStore struct{ *memoryStore }
+
+func (s *failingVertexHistoryStore) ListRows(ctx context.Context, opts ListOptions) ([]ModelRow, error) {
+	if opts.ProviderID == "gemini" && opts.SourceID == SourceIDModelsDev {
+		return nil, errors.New("history unavailable")
+	}
+	return s.memoryStore.ListRows(ctx, opts)
+}
+
 func TestModelsDevVertexReload(t *testing.T) {
 	t.Parallel()
+	t.Run("Should refuse an incomplete generation after a fallback read fails", func(t *testing.T) {
+		t.Parallel()
+		store := &failingVertexHistoryStore{newMemoryStore()}
+		source := &fakeSource{id: SourceIDModelsDev, kind: SourceKindModelsDev, priority: PriorityModelsDev,
+			providers: []string{"claude", "gemini"}, err: errors.New("offline")}
+		service := newTestService(t, store, []Source{source})
+		plan, err := service.NewRefreshPlan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		statuses, err := plan.Refresh(
+			t.Context(),
+			source,
+			RefreshOptions{ExecutionContext: GlobalCatalogExecutionContext(), Force: true},
+		)
+		if err == nil || !strings.Contains(err.Error(), "history unavailable") || len(statuses) != 0 {
+			t.Fatalf("partial generation: %v, %v", statuses, err)
+		}
+		if err := service.CommitRefreshPlan(t.Context(), plan); err == nil || store.replaceCount != 0 {
+			t.Fatalf("partial commit: %v", err)
+		}
+	})
+	t.Run(
+		"Should reject incompatible enrichment after a cold restart and preserve same-route history",
+		func(t *testing.T) {
+			t.Parallel()
+			server := modelsDevServer(
+				t,
+				http.StatusOK,
+				`{"google":{"models":{"direct":{"id":"direct"}}},"google-vertex":{"models":{"vertex":{"id":"vertex"}}}}`,
+			)
+			enabled := map[string]compozyconfig.ProviderConfig{
+				"gemini": {Vertex: &compozyconfig.ProviderVertexConfig{Project: "test", Location: "global"}},
+			}
+			for _, providers := range []map[string]compozyconfig.ProviderConfig{nil, enabled} {
+				source := newModelsDevVertexTestSource(t, server.URL, providers)
+				rows, err := source.ListModels(
+					t.Context(),
+					ListOptions{ProviderID: "gemini", Refresh: true, Now: testTime(0)},
+				)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("initial enrichment: %v %v", rows, err)
+				}
+				same := newModelsDevVertexTestSource(t, server.URL, providers)
+				if len(same.filterFallbackRows(rows)) != 1 {
+					t.Fatal("lost compatible persisted route")
+				}
+				other := enabled
+				if providers != nil {
+					other = nil
+				}
+				restarted := newModelsDevVertexTestSource(t, server.URL, other)
+				if len(restarted.filterFallbackRows(rows)) != 0 {
+					t.Fatal("retained stale enrichment from another backend")
+				}
+			}
+		},
+	)
 	t.Run("Should reproject cached enrichment and preserve the previous generation", func(t *testing.T) {
 		t.Parallel()
 		server := modelsDevServer(
@@ -869,6 +954,53 @@ func (n catalogProfileNames) ProfileName(_ context.Context, id string) (string, 
 
 func TestVertexProfileCatalogIdentity(t *testing.T) {
 	t.Parallel()
+	t.Run("Should isolate unavailable Vertex bindings when reading or refreshing other providers", func(t *testing.T) {
+		t.Parallel()
+		missing := newLiveSourceForTest(t, "gemini-vertex", compozyconfig.ProviderConfig{
+			RuntimeProvider: "gemini", Command: "synthetic-acp",
+			Vertex: &compozyconfig.ProviderVertexConfig{APIKeyRef: "vault:providers/gemini-vertex/vertex_api_key"},
+		}, &LiveProviderSourcesConfig{
+			SecretResolver: catalogProfileSecrets{mapSecretResolver{}}, ProfileNames: catalogProfileNames{},
+		})
+		openai := &fakeSource{
+			id:        SourceKindProviderLiveID("openai"),
+			kind:      SourceKindProviderLive,
+			priority:  PriorityProviderLive,
+			providers: []string{"openai"},
+			rows:      []ModelRow{{ProviderID: "openai", ModelID: "model-a", Available: new(true)}},
+		}
+		service := newTestService(t, newMemoryStore(), []Source{missing, openai})
+		scope := CatalogExecutionContext{Scope: ExecutionScopeProfile, ProfileID: "removed-profile"}
+		if _, err := service.Refresh(
+			t.Context(),
+			RefreshOptions{ExecutionContext: scope, ProviderID: "openai", Force: true},
+		); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"openai", ""} {
+			rows, err := service.ListModels(
+				t.Context(),
+				ListOptions{ExecutionContext: scope, ProviderID: id, IncludeAll: true},
+			)
+			if err != nil || len(rows) != 1 || rows[0].ProviderID != "openai" {
+				t.Fatalf("list %q: %v, %v", id, rows, err)
+			}
+			statuses, err := service.ListSourceStatus(
+				t.Context(),
+				StatusOptions{ExecutionContext: scope, ProviderID: id},
+			)
+			if err != nil || len(statuses) != 1 || statuses[0].ProviderID != "openai" {
+				t.Fatalf("status %q: %v, %v", id, statuses, err)
+			}
+		}
+		if _, err := service.ListModels(
+			t.Context(),
+			ListOptions{ExecutionContext: scope, ProviderID: "gemini-vertex"},
+		); err == nil ||
+			!strings.Contains(err.Error(), "unknown profile") {
+			t.Fatalf("unverified provider must fail closed: %v", err)
+		}
+	})
 	t.Run(
 		"Should partition cached observations when a named profile override appears or disappears",
 		func(t *testing.T) {

@@ -94,7 +94,7 @@ func classifyVertexDeclared(
 				}
 			}
 			if filePath != "" {
-				if !providerenv.ReadableVertexFile(filePath, normalized.CommandDir) {
+				if !providerenv.ReadableVertexFile(ctx, filePath, normalized.CommandDir) {
 					return Classification{
 						State:   ProviderAuthStateMissingCredential,
 						Code:    diagcontract.CodeProviderCredentialUnresolved,
@@ -113,13 +113,13 @@ func classifyVertexDeclared(
 	}
 
 	// Default ADC mode without credentials_file_ref: check local gcloud ADC file.
-	adcEnv := providerenv.ApplyVertexADCEnv(
+	adcEnv := providerenv.ApplyVertexADCEnv(ctx,
 		provider,
 		normalized.CommandEnv,
 		normalized.CommandEnv,
 		normalized.CommandDir,
 	)
-	if providerenv.VertexADCFilePresent(adcEnv) {
+	if providerenv.VertexADCFilePresent(ctx, adcEnv) {
 		return Classification{
 			State:      ProviderAuthStateAuthenticated,
 			Unverified: true,

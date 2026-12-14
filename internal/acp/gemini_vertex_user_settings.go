@@ -1,7 +1,9 @@
 package acp
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,12 +12,14 @@ import (
 )
 
 func preserveGeminiUserRestrictions(
+	ctx context.Context,
 	sourceHome, home, cwd string,
 	lookup func(string) (string, bool),
 	settings map[string]any,
+	limit int64,
 ) error {
 	sourceDir := filepath.Join(sourceHome, ".gemini")
-	source, err := readGeminiSettings(filepath.Join(sourceDir, "settings.json"))
+	source, err := readGeminiSettings(ctx, filepath.Join(sourceDir, "settings.json"), limit)
 	if err != nil {
 		return err
 	}
@@ -58,15 +62,18 @@ func preserveGeminiUserRestrictions(
 		settings[key] = normalized
 	}
 	policyPath := filepath.Join(sourceDir, "policies")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	policyDir, err := fileutil.OpenDirectory(policyPath)
 	if err == nil {
 		if err := policyDir.Close(); err != nil {
-			return errors.New("acp: cannot close personal Gemini policy directory")
+			return fmt.Errorf("acp: cannot close personal Gemini policy directory: %w", err)
 		}
 		paths, _ := settings["policyPaths"].([]any)
 		settings["policyPaths"] = append(paths, policyPath)
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return errors.New("acp: cannot safely inspect personal Gemini policies")
+		return fmt.Errorf("acp: cannot safely inspect personal Gemini policies: %w", err)
 	}
 	userSecurity, err := geminiSettingsObject(source, "security")
 	if err != nil {
@@ -110,13 +117,19 @@ func preserveGeminiUserRestrictions(
 	if mode, ok := general["defaultApprovalMode"].(string); ok && mode == "plan" {
 		settings["general"] = map[string]any{"defaultApprovalMode": "plan"}
 	}
-	trust, _, err := fileutil.ReadRegularFile(filepath.Join(sourceDir, "trustedFolders.json"), 4<<20)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	trust, _, err := fileutil.ReadRegularFile(filepath.Join(sourceDir, "trustedFolders.json"), limit)
 	if errors.Is(err, os.ErrNotExist) {
 		trust = []byte(`{}`)
 		err = nil
 	}
 	if err != nil {
-		return errors.New("acp: cannot safely read Gemini folder trust")
+		return fmt.Errorf("acp: cannot safely read Gemini folder trust: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	return fileutil.AtomicWriteFile(filepath.Join(home, ".gemini", "trustedFolders.json"), trust, 0o600)
 }

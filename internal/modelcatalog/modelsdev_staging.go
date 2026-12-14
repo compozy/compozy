@@ -15,7 +15,7 @@ func (s *ModelsDevSource) CloneWithProviders(
 		return s, false
 	}
 	next := &ModelsDevSource{endpoint: s.endpoint, enabled: s.enabled, ttl: s.ttl, timeout: s.timeout, client: s.client,
-		vertexFamilies: families, previousFamilies: s.vertexFamilies, providerIDs: ids, providerMap: s.providerMap}
+		vertexFamilies: families, providerIDs: ids, providerMap: s.providerMap}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.cache != nil && s.cache.payload != nil {
@@ -26,15 +26,39 @@ func (s *ModelsDevSource) CloneWithProviders(
 }
 
 func (s *ModelsDevSource) filterFallbackRows(rows []ModelRow) []ModelRow {
-	if s.previousFamilies == nil {
-		return rows
-	}
 	result := make([]ModelRow, 0, len(rows))
 	for _, row := range rows {
-		if _, exists := s.providerIDs[row.ProviderID]; exists &&
-			s.previousFamilies[row.ProviderID] == s.vertexFamilies[row.ProviderID] {
+		if s.compatibleRow(row) {
 			result = append(result, row)
 		}
 	}
 	return result
+}
+
+// The empty route identifies direct enrichment, including rows written before Vertex support.
+func (s *ModelsDevSource) compatibleRow(row ModelRow) bool {
+	_, exists := s.providerIDs[row.ProviderID]
+	return exists && row.EnrichmentRoute == s.vertexFamilies[row.ProviderID]
+}
+
+func (s *CatalogService) compatibleEnrichment(rows []ModelRow) []ModelRow {
+	s.sourcesMu.RLock()
+	dev, ok := s.sourceByID[SourceIDModelsDev].(*ModelsDevSource)
+	s.sourcesMu.RUnlock()
+	if !ok {
+		return rows
+	}
+	for i, row := range rows {
+		if row.SourceID == SourceIDModelsDev && !dev.compatibleRow(row) {
+			result := make([]ModelRow, i, len(rows)-1)
+			copy(result, rows[:i])
+			for _, other := range rows[i+1:] {
+				if other.SourceID != SourceIDModelsDev || dev.compatibleRow(other) {
+					result = append(result, other)
+				}
+			}
+			return result
+		}
+	}
+	return rows
 }

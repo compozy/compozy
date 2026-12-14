@@ -49,17 +49,16 @@ type modelsDevCache struct {
 
 // ModelsDevSource fetches catalog enrichment from models.dev.
 type ModelsDevSource struct {
-	endpoint         string
-	enabled          bool
-	ttl              time.Duration
-	timeout          time.Duration
-	client           *http.Client
-	vertexFamilies   map[string]string
-	previousFamilies map[string]string
-	providerIDs      map[string]struct{}
-	providerMap      map[string]string
-	mu               sync.Mutex
-	cache            *modelsDevCache
+	endpoint       string
+	enabled        bool
+	ttl            time.Duration
+	timeout        time.Duration
+	client         *http.Client
+	vertexFamilies map[string]string
+	providerIDs    map[string]struct{}
+	providerMap    map[string]string
+	mu             sync.Mutex
+	cache          *modelsDevCache
 }
 
 var _ Source = (*ModelsDevSource)(nil)
@@ -247,6 +246,7 @@ func (s *ModelsDevSource) parsePayload(payload modelsDevPayload, now time.Time) 
 					continue
 				}
 				seen[dedupeKey] = struct{}{}
+				row.EnrichmentRoute = s.vertexFamilies[providerID]
 				rows = append(rows, row)
 			}
 		}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -133,9 +132,22 @@ func (m *Manager) prepareProviderStartPolicies(
 			)
 		}
 	}
-	opts.Env = providerenv.ApplyVertexADCEnv(providerConfig, opts.Env, os.Environ(), opts.Cwd)
 	secretBindings, err := m.injectProviderSecrets(ctx, resolved, opts.Env)
 	if err != nil {
+		return acp.StartOpts{}, providerSecretBindings{}, err
+	}
+	if providerConfig.VertexEnabled() {
+		providerConfig.Command = opts.Command
+		providerConfig.SessionEnv = resolved.SessionEnv
+	}
+	if err := m.finalizeVertexEnvironment(
+		ctx,
+		&secretBindings,
+		resolved.Provider,
+		providerConfig,
+		opts.Cwd,
+	); err != nil {
+		runProviderSecretRedactions(secretBindings.redactionCleanups)
 		return acp.StartOpts{}, providerSecretBindings{}, err
 	}
 	opts.Env = secretBindings.env

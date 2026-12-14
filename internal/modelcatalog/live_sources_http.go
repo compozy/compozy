@@ -61,7 +61,7 @@ func (s *LiveProviderSource) discoveryEnv(
 		}
 	}
 	env = providerenv.ApplyVertexEnv(s.providerID, provider, env)
-	env = providerenv.ApplyVertexADCEnv(provider, env, s.baseEnv, s.workingDir)
+	env = providerenv.ApplyVertexADCEnv(ctx, provider, env, s.baseEnv, s.workingDir)
 	if provider.VertexEnabled() && provider.Vertex.EffectiveAuth() == compozyconfig.ProviderVertexAuthADC {
 		if path := firstEnvValue(env, "GOOGLE_APPLICATION_CREDENTIALS"); path != "" {
 			for _, registerValue := range register {
@@ -196,6 +196,7 @@ func (s *LiveProviderSource) listHTTP(
 	var rows []ModelRow
 	totalBytes := 0
 	seen := make(map[string]bool)
+	models := make(map[string]bool)
 	for {
 		payload, err := s.fetchHTTPPage(ctx, provider, target.String(), env, timeout)
 		if err != nil {
@@ -209,9 +210,14 @@ func (s *LiveProviderSource) listHTTP(
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, page...)
 		if !provider.VertexEnabled() {
-			return rows, nil
+			return page, nil
+		}
+		for _, row := range page {
+			if !models[row.ModelID] {
+				models[row.ModelID] = true
+				rows = append(rows, row)
+			}
 		}
 		var pagination struct {
 			NextPageToken string `json:"nextPageToken"`

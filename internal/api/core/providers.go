@@ -120,7 +120,7 @@ func (h *BaseHandlers) ProbeProviderAuth(c *gin.Context) {
 		h.probeProviderAuthWithoutStatusCommand(c, selection.Scope, providerName, provider)
 		return
 	}
-	env, err := h.providerProbeEnv(providerName, provider)
+	env, err := h.providerProbeEnv(c.Request.Context(), providerName, provider)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
@@ -193,7 +193,7 @@ func (h *BaseHandlers) probeProviderACPAuth(
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) {
-	env, err := h.providerProbeEnv(providerName, provider)
+	env, err := h.providerProbeEnv(c.Request.Context(), providerName, provider)
 	if err != nil {
 		RespondError(c, http.StatusInternalServerError, err, h.MaskInternalErrors)
 		return
@@ -348,7 +348,7 @@ func (h *BaseHandlers) providerSummaryPayload(
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (contract.ProviderSummaryPayload, error) {
-	env, err := h.providerProbeEnv(providerName, provider)
+	env, err := h.providerProbeEnv(ctx, providerName, provider)
 	if err != nil {
 		return contract.ProviderSummaryPayload{}, err
 	}
@@ -381,10 +381,11 @@ func (h *BaseHandlers) providerSummaryPayload(
 }
 
 func (h *BaseHandlers) providerProbeEnv(
+	ctx context.Context,
 	providerName string,
 	provider compozyconfig.ProviderConfig,
 ) (authproviders.ProbeEnv, error) {
-	return authproviders.DaemonProbeEnv(authproviders.DaemonProbeEnvOptions{
+	return authproviders.DaemonProbeEnv(ctx, authproviders.DaemonProbeEnvOptions{
 		HomePaths:      h.HomePaths,
 		Vault:          h.Vault,
 		ResolveCommand: h.ProviderAuthCommandResolver,

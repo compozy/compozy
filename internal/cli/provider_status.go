@@ -45,7 +45,7 @@ func buildProviderAuthStatus(
 	if err != nil {
 		return providerAuthStatusRecord{}, err
 	}
-	probeEnv, err := providerAuthProbeEnv(runtime.HomePaths, providerName, provider, deps)
+	probeEnv, err := providerAuthProbeEnv(ctx, runtime.HomePaths, providerName, provider, deps)
 	if err != nil {
 		return providerAuthStatusRecord{}, err
 	}

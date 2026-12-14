@@ -11,9 +11,10 @@ import (
 
 // RefreshPlan buffers source replacements until a whole catalog generation is ready.
 type RefreshPlan struct {
-	owner   *CatalogService
-	store   *refreshPlanStore
-	sources *CatalogService
+	owner      *CatalogService
+	store      *refreshPlanStore
+	sources    *CatalogService
+	incomplete error
 }
 
 // NewRefreshPlan creates an isolated, read-through refresh generation.
@@ -46,7 +47,7 @@ func (p *RefreshPlan) Refresh(
 	if source == nil {
 		return nil, errors.New("model catalog: refresh plan source is required")
 	}
-	contexts, err := resolveSourceExecutionContexts(ctx, []Source{source}, opts.ExecutionContext)
+	contexts, err := resolveSourceExecutionContexts(ctx, []Source{source}, opts.ExecutionContext, false)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +58,11 @@ func (p *RefreshPlan) Refresh(
 		return nil, err
 	}
 	if strings.TrimSpace(opts.ProviderID) == "" {
-		return staging.refreshAllProviders(ctx, []Source{source}, opts, defaultNow(opts.Now))
+		statuses, refreshErr := staging.refreshAllProviders(ctx, []Source{source}, opts, defaultNow(opts.Now))
+		if refreshErr != nil && len(statuses) == 0 {
+			p.incomplete = refreshErr
+		}
+		return statuses, refreshErr
 	}
 	return staging.refreshSources(ctx, []Source{source}, opts, defaultNow(opts.Now))
 }
@@ -69,6 +74,9 @@ func (s *CatalogService) CommitRefreshPlan(ctx context.Context, plan *RefreshPla
 	}
 	if plan == nil || plan.store == nil || plan.owner != s {
 		return errors.New("model catalog: refresh plan does not belong to service")
+	}
+	if plan.incomplete != nil {
+		return plan.incomplete
 	}
 	if err := s.store.ReplaceSourceRowsBatch(ctx, plan.store.snapshot()); err != nil {
 		return err

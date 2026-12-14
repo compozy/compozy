@@ -703,6 +703,11 @@ For a service-account file, bind its **path** with `credentials_file_ref`. For G
 bind the API key with `api_key_ref`. The CLI and Settings show the reference and its presence;
 the resolved key and credential path are sensitive.
 
+Use `session_env.CLOUDSDK_CONFIG` to select a gcloud directory for a session with an operator
+home. CompozyOS resolves that directory before selecting the ADC file. With an isolated home,
+CompozyOS uses the managed provider directory. A leading command assignment that overrides
+a reserved Vertex variable such as `GOOGLE_APPLICATION_CREDENTIALS` fails validation.
+
 Leave the provider's `auth_mode` unset to infer ownership. Local ADC uses `native_cli`; an explicit
 Vertex credential reference uses `bound_secret`. A separate credential slot for that same Google
 variable is unnecessary. If the provider already sets `auth_mode = "native_cli"` explicitly,
@@ -724,8 +729,11 @@ restrictions and trust settings into the Vertex home. The isolated-home policy r
 settings. Gemini continues to load its original system and workspace policy files; resolve any
 conflicting enforced authentication setting with the administrator.
 
-Claude on Vertex requests the one-hour
-prompt cache through Claude Code; explicit Claude TTL settings take precedence.
+When Gemini reports a read-only model list, selecting a different model starts a replacement
+process on the next prompt. The current turn finishes on its original model.
+
+Claude on Vertex requests the one-hour prompt cache by default. Set
+`ENABLE_PROMPT_CACHING_1H=0` to keep the five-minute duration.
 
 #### Enable Vertex with the CLI
 

@@ -248,7 +248,7 @@ INSERT INTO model_catalog_rows (
   cost_input_per_million, cost_output_per_million, cost_cache_read_per_million,
   cost_cache_write_per_million, cost_reasoning_per_million, explicitly_curated,
   deprecated, hidden, featured, deprecated_set, hidden_set, featured_set,
-  release_date, last_error
+  release_date, last_error, enrichment_route
 ) VALUES (
   ?1, ?2, ?3, ?4, ?5,
   ?6, ?7, ?8, ?9,
@@ -260,7 +260,7 @@ INSERT INTO model_catalog_rows (
   ?22,
   ?23, ?24, ?25, ?26,
   ?27, ?28, ?29,
-  ?30, ?31
+  ?30, ?31, ?32
 )
 `
 
@@ -296,6 +296,7 @@ type InsertModelCatalogRowParams struct {
 	FeaturedSet              int64           `json:"featured_set"`
 	ReleaseDate              sql.NullString  `json:"release_date"`
 	LastError                string          `json:"last_error"`
+	EnrichmentRoute          string          `json:"enrichment_route"`
 }
 
 func (q *Queries) InsertModelCatalogRow(ctx context.Context, arg InsertModelCatalogRowParams) error {
@@ -331,6 +332,7 @@ func (q *Queries) InsertModelCatalogRow(ctx context.Context, arg InsertModelCata
 		arg.FeaturedSet,
 		arg.ReleaseDate,
 		arg.LastError,
+		arg.EnrichmentRoute,
 	)
 	return err
 }

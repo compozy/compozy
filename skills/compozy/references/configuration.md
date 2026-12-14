@@ -93,6 +93,9 @@ Use `project`, `location` and `auth = "adc"` for ADC. Bind a service-account fil
 Use `env:` or `vault:` references. For individual `compozy__config_set` mutations, set
 `vertex.enabled = false`, write the required fields, then set it to `true`. Provider auth status
 reports local readiness; confirm access to a model by starting a session.
+For local ADC with an operator home, set `session_env.CLOUDSDK_CONFIG` to a reference for the
+gcloud directory. Keep reserved Vertex credentials and routing variables out of command prefixes.
+When Gemini exposes a read-only model list, a model change takes effect on the next prompt.
 
 `[providers.<id>.session_env]` explicitly passes named environment variables to launched agents,
 including `native_cli` providers. Each value is an `env:NAME` or `vault:path` reference, or a table

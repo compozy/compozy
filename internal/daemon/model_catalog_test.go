@@ -4774,12 +4774,6 @@ func TestVertexModelCatalogGeneration(t *testing.T) {
 			if err := runtime.ReconcileConfig(ctx, &compozyconfig.Config{Providers: providers}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := runtime.Refresh(
-				ctx,
-				modelcatalog.RefreshOptions{SourceID: modelcatalog.SourceIDModelsDev, Force: true},
-			); err != nil {
-				t.Fatal(err)
-			}
 			models, err := service.ListModels(
 				ctx,
 				modelcatalog.ListOptions{

@@ -1,4 +1,4 @@
-import type { SettingsProviderEntry } from "../types";
+import type { SettingsProviderEntry } from "@/systems/settings/types";
 
 export const vertexGeminiFixture: SettingsProviderEntry = {
   name: "gemini-vertex",
@@ -16,5 +16,25 @@ export const vertexGeminiFixture: SettingsProviderEntry = {
   source_metadata: {
     available_targets: ["global-config"],
     effective_source: { kind: "global-config", scope: "user" },
+  },
+};
+
+export const vertexAdcFixture: SettingsProviderEntry = {
+  ...vertexGeminiFixture,
+  settings: {
+    ...vertexGeminiFixture.settings,
+    auth_mode: "native_cli",
+    vertex: { enabled: true, auth: "adc", project: "demo-project", location: "global" },
+  },
+};
+
+export const vertexUnsupportedFixture: SettingsProviderEntry = {
+  ...vertexAdcFixture,
+  name: "codex",
+  settings: {
+    ...vertexAdcFixture.settings,
+    display_name: "Codex",
+    runtime_provider: "codex",
+    command: "codex-acp",
   },
 };
