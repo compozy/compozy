@@ -37,9 +37,9 @@ A retained row appears in `compozy doctor` with one of these reasons:
 
 | Reason | Meaning |
 | --- | --- |
-| `budget_unresolved` | A `token_usage_receipts` row still has `ownership_unresolved = 1`. Reconcile the daily budget ledger before removing it. |
+| `budget_unresolved` | The row owns a token receipt whose budget owner cannot be resolved from the session's **current** ancestry: the parent edge it needs is missing from both the session catalog and the retained deleted-lineage ledger, and the owning profile holds an agent instance. The check is re-derived on every read, so a receipt whose ancestry broke after the receipt was written is retained too. The row is kept until that ownership resolves. |
 | `instance_main` | The row is the main session of a live agent instance. Rotate or archive the instance first. |
-| `sweep_pending` | The boot sweep has not removed it yet (deletion failed); retry boot or remove explicitly. |
+| `sweep_pending` | The row could not be removed, and the daemon's boot sweep meets the same refusal. The refusal is not a pending cleanup: the actionable blocker is in the refusal text of `compozy session remove`, so clear it and then remove the row explicitly. |
 
 ## Remove
 
@@ -77,8 +77,13 @@ telemetry `event_summaries` remains the audit-log safety net for the missing his
   own profile.
 - `internal/api/core/session_owner_orphaned_test.go` covers the owner route (`200` for an orphaned
   row, `404` when the request selects another profile) and the list diagnostic.
+- `internal/store/globaldb/global_db_unresolved_ownership_derivation_test.go` covers the budget
+  retention read: an ancestry that broke after the receipt was written is detected as unresolved, a
+  session without a receipt is not retained, a resolvable ancestry is not retained, and a parent edge
+  the product's own delete preserves still resolves.
 - `internal/daemon/boot_orphan_sessions_test.go` covers the non-fatal sweep and corruption
   classification; `internal/daemon/daemon_integration_test.go` covers boot with a real corrupt
   `events.db`.
-- The operator walk for `ET-session-orphaned-catalog-row` has not been run; the gap is recorded in
-  `docs/qa/reports/2026-12-11-pr-2223-orphaned-session-catalog-row.md`.
+- The operator walk for `ET-session-orphaned-catalog-row` ran on 2026-12-12 and is recorded in
+  `docs/qa/reports/2026-12-12-pr-2223-orphaned-session-catalog-row.md`; the budget-retention step it
+  could not reach is tracked in `docs/qa/bugs/BUG-20260712-budget-unresolved-unreachable.md`.
