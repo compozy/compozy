@@ -9,6 +9,13 @@ import { deriveSourceSessionFixture } from "../../mocks/derive-fixtures";
 import type { SessionCommandsResponse, SessionPayload } from "../../types";
 import { SessionInspector } from "../session-inspector";
 
+// The inspector mounts the surfaces roster beside the command catalog. These
+// tests own the command catalog, so keep that background read out of fetch counts.
+vi.mock("../../adapters/session-surface-api", () => ({
+  fetchSessionSurfaces: vi.fn(async () => []),
+  clearSessionSurface: vi.fn(),
+}));
+
 const session: SessionPayload = {
   ...deriveSourceSessionFixture,
   workspace_id: "ws_alpha",
