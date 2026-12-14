@@ -14,6 +14,12 @@ directory under `~/.compozy/sessions/<id>/` is gone. The row survives while `met
   detail is derived from the catalog row, so the route keeps answering `200` with
   `include_health=true`. The row reads as `detached` health and is never wake-eligible: it has no
   process and no runtime.
+- `GET /api/sessions/{id}/owner` returns `200` for such a row. The owner projection resolves from
+  the durable catalog when the session directory is gone, so a deep link proves the session and
+  opens its detail instead of redirecting to the agent page. The lookup never writes the session.
+- The session list carries the same `session_directory_missing` diagnostic the detail reports, so a
+  row reads identically in both surfaces. Its badge stays `stopped`: `orphaned` is a lifecycle
+  state, not a badge token.
 - `compozy session remove <id>` and `DELETE /api/workspaces/{ws}/sessions/{id}` delete the
   row and its cascades.
 - Boot reconciliation marks missing directories `orphaned` (as before) and a following sweep
@@ -66,6 +72,11 @@ telemetry `event_summaries` remains the audit-log safety net for the missing his
   a concurrent child finalization, the canceled delete, and the health read of a residual row.
 - `internal/api/core/session_detail_orphaned_test.go` covers the `200` + diagnostic detail read,
   including with `include_health=true`.
+- `internal/session/manager_session_owner_test.go` covers the owner of an orphaned catalog row: it
+  resolves from the catalog, it never repairs the session, and a row of another profile keeps its
+  own profile.
+- `internal/api/core/session_owner_orphaned_test.go` covers the owner route (`200` for an orphaned
+  row, `404` when the request selects another profile) and the list diagnostic.
 - `internal/daemon/boot_orphan_sessions_test.go` covers the non-fatal sweep and corruption
   classification; `internal/daemon/daemon_integration_test.go` covers boot with a real corrupt
   `events.db`.
