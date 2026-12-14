@@ -11,6 +11,9 @@ func sessionStateValues() []string {
 		string(session.StateActive),
 		string(session.StateStopping),
 		string(session.StateStopped),
+		// A residual catalog row whose session directory is gone. It has no
+		// process and no runtime, so it can only be inspected or deleted.
+		string(session.StateOrphaned),
 	}
 }
 
