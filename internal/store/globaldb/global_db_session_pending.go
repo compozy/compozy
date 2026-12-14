@@ -249,6 +249,9 @@ WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
 // pendingInteractionPayloadJSON returns the stored payload with the winning
 // answer's indices recorded. A transition without indices or text keeps the
 // payload as it is, so a permission or an unrelated transition never rewrites it.
+// The winning companion is redacted and bounded before it reaches the payload,
+// so a credential typed into an answer never lands in the database in plain
+// text and an over-long companion never fails the write.
 func pendingInteractionPayloadJSON(
 	payload store.PendingInteractionPayload,
 	transition store.PendingInteractionTransition,
@@ -256,9 +259,11 @@ func pendingInteractionPayloadJSON(
 	if len(transition.AnswerIndices) == 0 && transition.AnswerText == "" {
 		return marshalPendingInteractionPayload(payload)
 	}
-	updated := payload
-	updated.AnswerIndices = append([]int(nil), transition.AnswerIndices...)
-	updated.AnswerText = transition.AnswerText
+	updated := store.PendingInteractionPayloadWithAnswer(
+		payload,
+		transition.AnswerIndices,
+		transition.AnswerText,
+	)
 	return marshalPendingInteractionPayload(updated)
 }
 

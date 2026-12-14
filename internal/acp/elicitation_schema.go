@@ -38,29 +38,45 @@ func elicitationQuestions(
 	codexForm := elicitationIsCodexForm(requestMeta, schema.Properties)
 	// Pre-index optional Codex user_note companions keyed by their parent questionId.
 	noteCompanions := elicitationNoteCompanions(schema.Properties, required)
-	consumed := make(map[string]struct{}, len(keys))
-	for _, noteKey := range noteCompanions {
-		consumed[noteKey] = struct{}{}
+	// A Codex companion is folded into its parent, so it renders on its own only
+	// when no rendered parent took it. The inverse index tells the release pass
+	// which companions belong to a parent.
+	companionParents := make(map[string]string, len(noteCompanions))
+	for parentKey, companionKey := range noteCompanions {
+		companionParents[companionKey] = parentKey
 	}
+	rendered, dropped, droppedKeys, folded := renderElicitationProperties(
+		keys,
+		schema.Properties,
+		message,
+		nativeAgy,
+		required,
+		noteCompanions,
+		companionParents,
+		codexForm,
+	)
+	// A companion whose parent dropped renders as its own free-text question,
+	// so the form still asks what its parent would have asked. The release pass
+	// runs after the render pass, so a companion key that sorts before its
+	// parent is still released. A companion that cannot render is dropped.
+	released, releasedDropped := releaseElicitationCompanions(
+		keys,
+		schema.Properties,
+		companionParents,
+		folded,
+		droppedKeys,
+		message,
+	)
+	dropped = append(dropped, releasedDropped...)
 	questions := make([]elicitationQuestion, 0, len(keys))
-	dropped := make([]string, 0)
 	for _, key := range keys {
-		if _, skip := consumed[key]; skip {
+		if question, ok := rendered[key]; ok {
+			questions = append(questions, question)
 			continue
 		}
-		property, ok := schema.Properties[key].(map[string]any)
-		if !ok {
-			dropped = append(dropped, key)
-			continue
+		if question, ok := released[key]; ok {
+			questions = append(questions, question)
 		}
-		rendered, renderable := renderElicitationProperty(
-			key, property, message, nativeAgy, schema.Properties, required, noteCompanions, consumed, codexForm,
-		)
-		if !renderable {
-			dropped = append(dropped, key)
-			continue
-		}
-		questions = append(questions, rendered)
 	}
 	if len(questions) == 0 {
 		return nil, dropped, fmt.Errorf("%w: form has no renderable properties", ErrElicitationUnsupported)
@@ -73,6 +89,52 @@ func elicitationQuestions(
 		questions[index].question.Question = elicitationQuestionText(questions[index], single, nativeAgy)
 	}
 	return questions, dropped, nil
+}
+
+// renderElicitationProperties renders every renderable property of the form.
+// It returns the rendered questions keyed by property, the properties this
+// client could not render, the same dropped set for lookup, and the companions
+// a rendered parent consumed.
+func renderElicitationProperties(
+	keys []string,
+	properties map[string]any,
+	message string,
+	nativeAgy bool,
+	required map[string]struct{},
+	noteCompanions map[string]string,
+	companionParents map[string]string,
+	codexForm bool,
+) (map[string]elicitationQuestion, []string, map[string]struct{}, map[string]struct{}) {
+	rendered := make(map[string]elicitationQuestion, len(keys))
+	dropped := make([]string, 0)
+	// droppedKeys holds the properties this client could not render.
+	droppedKeys := make(map[string]struct{}, len(keys))
+	// folded holds the companions a rendered parent consumed.
+	folded := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if _, isCompanion := companionParents[key]; isCompanion {
+			continue
+		}
+		if _, skip := folded[key]; skip {
+			continue
+		}
+		property, ok := properties[key].(map[string]any)
+		if !ok {
+			dropped = append(dropped, key)
+			droppedKeys[key] = struct{}{}
+			continue
+		}
+		question, renderable := renderElicitationProperty(
+			key, property, message, nativeAgy, properties, required, noteCompanions, folded, codexForm,
+		)
+		if !renderable {
+			dropped = append(dropped, key)
+			droppedKeys[key] = struct{}{}
+			continue
+		}
+		rendered[key] = question
+	}
+	return rendered, dropped, droppedKeys, folded
 }
 
 // renderElicitationProperty renders one schema property, or reports that this
@@ -150,108 +212,6 @@ func elicitationIsCodexForm(requestMeta map[string]any, properties map[string]an
 		}
 	}
 	return false
-}
-
-// elicitationNoteCompanions maps a parent select property key to its optional
-// Codex user_note property key (`_meta.codex.{questionId, role: "user_note"}`).
-func elicitationNoteCompanions(
-	properties map[string]any,
-	required map[string]struct{},
-) map[string]string {
-	companions := make(map[string]string)
-	for key, raw := range properties {
-		if _, isRequired := required[key]; isRequired {
-			continue
-		}
-		property, ok := raw.(map[string]any)
-		if !ok || !isPlainStringProperty(property) {
-			continue
-		}
-		meta, ok := property["_meta"].(map[string]any)
-		if !ok {
-			continue
-		}
-		codexMeta, ok := meta["codex"].(map[string]any)
-		if !ok || !strings.EqualFold(elicitationStringField(codexMeta, "role"), "user_note") {
-			continue
-		}
-		parentKey := elicitationStringField(codexMeta, "questionId")
-		if parentKey == "" || parentKey == key {
-			continue
-		}
-		parent, ok := properties[parentKey].(map[string]any)
-		if !ok || parent["oneOf"] == nil {
-			continue
-		}
-		companions[parentKey] = key
-	}
-	return companions
-}
-
-func isPlainStringProperty(property map[string]any) bool {
-	if elicitationStringField(property, "type") != "string" {
-		return false
-	}
-	_, hasOneOf := property["oneOf"]
-	_, hasEnum := property["enum"]
-	return !hasOneOf && !hasEnum
-}
-
-func pairElicitationCompanion(
-	rendered *elicitationQuestion,
-	properties map[string]any,
-	required map[string]struct{},
-	noteCompanions map[string]string,
-	consumed map[string]struct{},
-	codexForm bool,
-) {
-	if rendered.customKey != "" {
-		return
-	}
-	custom := rendered.key + elicitationCustomSuffix
-	if companion, ok := properties[custom].(map[string]any); ok && isPlainStringProperty(companion) {
-		rendered.customKey = custom
-		consumed[custom] = struct{}{}
-		return
-	}
-	noteKey := noteCompanions[rendered.key]
-	if noteKey == "" && codexForm {
-		candidate := rendered.key + elicitationNoteSuffix
-		if _, isRequired := required[candidate]; !isRequired {
-			if companion, ok := properties[candidate].(map[string]any); ok && isPlainStringProperty(companion) {
-				noteKey = candidate
-			}
-		}
-	}
-	if noteKey == "" {
-		return
-	}
-	noneIndex := -1
-	for index, value := range rendered.values {
-		if strings.EqualFold(strings.TrimSpace(value), elicitationCodexNoneOption) {
-			noneIndex = index
-			break
-		}
-	}
-	rendered.customKey = noteKey
-	rendered.noneOptionIndex = noneIndex
-	consumed[noteKey] = struct{}{}
-	if companion, ok := properties[noteKey].(map[string]any); ok {
-		rendered.notePrompt = firstNonEmpty(
-			elicitationStringField(companion, "description"),
-			elicitationStringField(companion, "title"),
-			"Additional answer or note",
-		)
-	}
-}
-
-func firstNonEmpty(candidates ...string) string {
-	for _, candidate := range candidates {
-		if candidate != "" {
-			return candidate
-		}
-	}
-	return ""
 }
 
 func elicitationHasAnyOf(property map[string]any) bool {

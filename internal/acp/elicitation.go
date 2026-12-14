@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 
 	acpsdk "github.com/coder/acp-go-sdk"
@@ -306,6 +307,8 @@ func (p *AgentProcess) logElicitationDeclined(ctx context.Context, reason string
 // sends the provider, and appends a choice note when present. The session
 // host stores it as the recovery message so a transport-failure restart can
 // restate the operator's answer instead of sending an empty prompt (#2220).
+// A marked choice set renders the selected provider values the provider
+// receives, so a resume that loses the transport still carries the selection.
 func asyncClarifyAnswerText(questions []elicitationQuestion, answers []toolspkg.ClarifyAnswer) string {
 	parts := make([]string, 0, len(answers))
 	for i, answer := range answers {
@@ -314,6 +317,8 @@ func asyncClarifyAnswerText(questions []elicitationQuestion, answers []toolspkg.
 		}
 		var value string
 		switch {
+		case i < len(questions) && len(answer.ChoiceIndices) > 0:
+			value = asyncClarifyChoiceSetText(questions[i], answer)
 		case answer.Choice != nil && i < len(questions) &&
 			*answer.Choice >= 0 && *answer.Choice < len(questions[i].values):
 			value = strings.TrimSpace(questions[i].values[*answer.Choice])
@@ -328,6 +333,26 @@ func asyncClarifyAnswerText(questions []elicitationQuestion, answers []toolspkg.
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// asyncClarifyChoiceSetText renders a marked choice set with the provider
+// values elicitationContent sends, in the provider's declared order, followed
+// by the companion note when the answer carries one.
+func asyncClarifyChoiceSetText(question elicitationQuestion, answer toolspkg.ClarifyAnswer) string {
+	indices := append([]int(nil), answer.ChoiceIndices...)
+	slices.Sort(indices)
+	values := make([]string, 0, len(indices))
+	for _, index := range indices {
+		if index < 0 || index >= len(question.values) {
+			continue
+		}
+		values = append(values, strings.TrimSpace(question.values[index]))
+	}
+	value := strings.Join(values, ", ")
+	if note := strings.TrimSpace(answer.Text); note != "" {
+		value = strings.TrimSpace(value + " " + note)
+	}
+	return value
 }
 
 // notifyAsyncElicitationResolved lets the session layer attach a run binding

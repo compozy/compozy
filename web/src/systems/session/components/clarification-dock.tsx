@@ -127,7 +127,7 @@ function ClarificationTruncatedNotice({ count, id }: { count: number; id: string
       data-testid="clarification-dock-truncated"
       className="mt-2 px-2 text-small-body text-muted-foreground"
     >
-      {count} more options weren’t shown.
+      {count === 1 ? "1 more option wasn’t shown." : `${count} more options weren’t shown.`}
     </p>
   );
 }

@@ -809,6 +809,23 @@ describe("SessionDecisionDock", () => {
     );
   });
 
+  // A single dropped option reads wrong in the plural: the notice has to agree
+  // with the count it reports.
+  it("Should warn in the singular when one option was omitted", async () => {
+    renderDock({
+      clarifications: [
+        clarification({
+          multiple: true,
+          choices: ["One", "Two", "Three"],
+          truncated_choices: 1,
+        }),
+      ],
+    });
+
+    const warning = await screen.findByTestId("clarification-dock-truncated");
+    expect(warning).toHaveTextContent("1 more option wasn’t shown.");
+  });
+
   // Invariant: the attention panel can dock several sessions at once, so a
   // truncation notice needs an instance-specific id: a shared one would point a
   // question at another question's option count.

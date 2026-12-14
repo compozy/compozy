@@ -25,6 +25,12 @@ const (
 	PendingInteractionPayloadMaxBytes    = 4096
 	PendingInteractionResolutionMaxBytes = 240
 	PendingInteractionChoiceMaxBytes     = 120
+	// PendingInteractionAnswerTextMaxBytes bounds the winning answer's free-text
+	// companion. It is the structured winner's own limit, not the display limit
+	// of the resolution: the companion travels with the winning choice set, so a
+	// reader must observe the answer the operator gave. The limit leaves room
+	// for the rest of the durable payload inside PendingInteractionPayloadMaxBytes.
+	PendingInteractionAnswerTextMaxBytes = 2048
 )
 
 const (
@@ -257,6 +263,9 @@ func (r PendingInteractionTransition) Normalize() PendingInteractionTransition {
 	r.Status = strings.TrimSpace(r.Status)
 	r.Resolution = diagnostics.RedactAndBound(r.Resolution, PendingInteractionResolutionMaxBytes)
 	r.ResolvedBy = diagnostics.RedactAndBound(strings.TrimSpace(r.ResolvedBy), PendingInteractionResolutionMaxBytes)
+	// The winning answer's companion reaches the payload the same way the
+	// resolution does: redacted and bounded before it can reach persistence.
+	r.AnswerText = BoundPendingInteractionAnswerText(r.AnswerText, PendingInteractionAnswerTextMaxBytes)
 	if !r.At.IsZero() {
 		r.At = r.At.UTC()
 	}
@@ -399,9 +408,11 @@ func normalizePendingInteractionPayload(payload PendingInteractionPayload) Pendi
 		ChoicesOnly:   payload.ChoicesOnly,
 		Multiple:      payload.Multiple,
 		AnswerIndices: make([]int, 0, len(payload.AnswerIndices)),
-		AnswerText:    diagnostics.RedactAndBound(payload.AnswerText, PendingInteractionResolutionMaxBytes),
-		ToolID:        diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:      diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
+		// The companion is the structured winner's text, not display text: it
+		// carries its own limit so a read never shortens the winning answer.
+		AnswerText: BoundPendingInteractionAnswerText(payload.AnswerText, PendingInteractionAnswerTextMaxBytes),
+		ToolID:     diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
+		ToolKind:   diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
 	}
 	for _, choice := range payload.Choices {
 		if normalized := diagnostics.RedactAndBound(choice, PendingInteractionChoiceMaxBytes); normalized != "" {
