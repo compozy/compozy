@@ -25,8 +25,8 @@ func TestSettleRememberedProfileCompletesInterruptedRename(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if _, err := manager.PutSelection(ctx, Selection{
-		Lens: Lens{Kind: SelectionLensGlobal}, ProfileID: created.ID,
+	if err := manager.PutSelection(ctx, Selection{
+		Lens: SelectionLensGlobal, ProfileID: created.ID,
 	}); err != nil {
 		t.Fatalf("PutSelection() error = %v", err)
 	}
@@ -77,8 +77,8 @@ func TestActiveProfileNameKeepsReservedProfileLayer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if _, err := manager.PutSelection(ctx, Selection{
-		Lens: Lens{Kind: SelectionLensGlobal}, ProfileID: created.ID,
+	if err := manager.PutSelection(ctx, Selection{
+		Lens: SelectionLensGlobal, ProfileID: created.ID,
 	}); err != nil {
 		t.Fatalf("PutSelection() error = %v", err)
 	}
@@ -122,8 +122,8 @@ func TestSettleRememberedProfileLeavesRuntimeBoundOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if _, err := manager.PutSelection(ctx, Selection{
-		Lens: Lens{Kind: SelectionLensGlobal}, ProfileID: created.ID,
+	if err := manager.PutSelection(ctx, Selection{
+		Lens: SelectionLensGlobal, ProfileID: created.ID,
 	}); err != nil {
 		t.Fatalf("PutSelection() error = %v", err)
 	}
@@ -157,8 +157,8 @@ func TestSettleRememberedProfileLeavesFailedOperations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if _, err := manager.PutSelection(ctx, Selection{
-		Lens: Lens{Kind: SelectionLensGlobal}, ProfileID: created.ID,
+	if err := manager.PutSelection(ctx, Selection{
+		Lens: SelectionLensGlobal, ProfileID: created.ID,
 	}); err != nil {
 		t.Fatalf("PutSelection() error = %v", err)
 	}

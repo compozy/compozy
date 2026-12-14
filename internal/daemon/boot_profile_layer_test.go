@@ -38,8 +38,8 @@ func TestBootAppliesProfileLayerAfterSettlingInterruptedRename(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if _, err := manager.PutSelection(t.Context(), profilepkg.Selection{
-		Lens: profilepkg.Lens{Kind: profilepkg.SelectionLensGlobal}, ProfileID: created.ID,
+	if err := manager.PutSelection(t.Context(), profilepkg.Selection{
+		Lens: profilepkg.SelectionLensGlobal, ProfileID: created.ID,
 	}); err != nil {
 		t.Fatalf("PutSelection() error = %v", err)
 	}
@@ -92,8 +92,8 @@ func TestBootAppliesProfileLayerWhileProfileIsReserved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if _, err := manager.PutSelection(t.Context(), profilepkg.Selection{
-		Lens: profilepkg.Lens{Kind: profilepkg.SelectionLensGlobal}, ProfileID: created.ID,
+	if err := manager.PutSelection(t.Context(), profilepkg.Selection{
+		Lens: profilepkg.SelectionLensGlobal, ProfileID: created.ID,
 	}); err != nil {
 		t.Fatalf("PutSelection() error = %v", err)
 	}

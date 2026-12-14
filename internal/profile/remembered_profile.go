@@ -67,7 +67,7 @@ func (m *Manager) pendingOperation(ctx context.Context, profileID string) (Lifec
 		return LifecycleOp{}, false, nil
 	}
 	if err != nil {
-		return LifecycleOp{}, fmt.Errorf("profile: read pending operation for %q: %w", profileID, err)
+		return LifecycleOp{}, false, fmt.Errorf("profile: read pending operation for %q: %w", profileID, err)
 	}
 	op, err := m.getOperation(ctx, opID)
 	if err != nil {
