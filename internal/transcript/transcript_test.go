@@ -369,8 +369,18 @@ func TestIsOperatorOutlineMessage(t *testing.T) {
 			want:     true,
 		},
 		{
+			name:     "Should normalize a whitespace-padded component origin",
+			metadata: `{"origin":{"kind":" component ","provenance":"component:ext.card"}}`,
+			want:     true,
+		},
+		{
 			name:     "Should include an explicit operator-origin message",
 			metadata: `{"origin":{"kind":"operator"}}`,
+			want:     true,
+		},
+		{
+			name:     "Should normalize a whitespace-padded operator origin",
+			metadata: `{"origin":{"kind":" operator "}}`,
 			want:     true,
 		},
 		{

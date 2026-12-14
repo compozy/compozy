@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/sessiondb/sqlcgen"
 	"github.com/compozy/compozy/internal/transcript"
@@ -119,10 +118,7 @@ func queryTranscriptOutline(ctx context.Context, db *sql.DB) (transcript.Outline
 		var cursor int64
 		for {
 			rows, readErr := queries.ListTranscriptOutlineCandidates(ctx, sqlcgen.ListTranscriptOutlineCandidatesParams{
-				AfterSequence:       cursor,
-				OperatorOriginKind:  acp.PromptOriginKindOperator,
-				ComponentOriginKind: acp.PromptOriginKindComponent,
-				RowLimit:            200,
+				AfterSequence: cursor, RowLimit: 200,
 			})
 			if readErr != nil {
 				return readErr

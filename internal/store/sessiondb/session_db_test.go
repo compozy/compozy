@@ -3063,6 +3063,14 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 				msg: `{"id":"u-meta","role":"user","metadata":["unexpected"],` +
 					`"parts":[{"type":"text","text":"non-object metadata"}]}`,
 			},
+			{
+				key:  "g0:s903",
+				seq:  903,
+				turn: "turn-normalized-component",
+				msg: `{"id":"u-norm-comp","role":"user","metadata":{"origin":{"kind":" component ",` +
+					`"provenance":"component:ext.fixture.card","title_at_send":"Fixture card"}},` +
+					`"parts":[{"type":"text","text":"Normalized component prompt"}]}`,
+			},
 		}
 		for _, row := range defensiveRows {
 			ts := at.Add(time.Duration(row.seq) * time.Second).Format(time.RFC3339Nano)
@@ -3083,8 +3091,8 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 
 		assertOutline := func(label string, outline transcript.OutlineResult) {
 			t.Helper()
-			if len(outline.Entries) != 4 {
-				t.Fatalf("%s outline length = %d, want 4: %#v", label, len(outline.Entries), outline.Entries)
+			if len(outline.Entries) != 5 {
+				t.Fatalf("%s outline length = %d, want 5: %#v", label, len(outline.Entries), outline.Entries)
 			}
 			want := []struct {
 				turn, preview, reply string
@@ -3093,6 +3101,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 				{"turn-operator-origin", "Explicit operator extension prompt", "Operator extension reply"},
 				{"turn-component-origin", "Confirmed component card prompt", "Component prompt reply"},
 				{"turn-op-2", "Second operator prompt", "Second operator reply"},
+				{"turn-normalized-component", "Normalized component prompt", ""},
 			}
 			for i, expected := range want {
 				got := outline.Entries[i]

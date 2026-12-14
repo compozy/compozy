@@ -186,24 +186,6 @@ LEFT JOIN transcript_entries AS r ON r.entry_key = (
     ORDER BY candidate.start_sequence DESC LIMIT 1
 )
 WHERE e.kind = 'user' AND e.message_json IS NOT NULL AND e.start_sequence > sqlc.arg(after_sequence)
-  AND (
-    NOT json_valid(e.message_json)
-    OR (
-      COALESCE(json_type(e.message_json, '$.metadata'), 'null') IN ('null', 'object')
-      AND COALESCE(json_type(e.message_json, '$.metadata.synthetic'), 'null') = 'null'
-      AND (
-        COALESCE(json_type(e.message_json, '$.metadata.origin'), 'null') = 'null'
-        OR (
-          json_type(e.message_json, '$.metadata.origin') = 'object'
-          AND json_type(e.message_json, '$.metadata.origin.kind') = 'text'
-          AND TRIM(json_extract(e.message_json, '$.metadata.origin.kind')) IN (
-            CAST(sqlc.arg(operator_origin_kind) AS TEXT),
-            CAST(sqlc.arg(component_origin_kind) AS TEXT)
-          )
-        )
-      )
-    )
-  )
 ORDER BY e.start_sequence ASC
 LIMIT sqlc.arg(row_limit);
 
