@@ -1,15 +1,15 @@
 package transcript
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
-	"time"
-
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/redact"
+	"strings"
+	"time"
 )
 
 // SearchQuery selects literal, case-insensitive matches across retained history.
@@ -96,7 +96,7 @@ func validOutlineOrigin(origin acp.PromptOriginMeta) bool {
 	return origin.Validate() == nil
 }
 
-// OutlineEntry is one sent message and its latest reply in the same turn.
+// OutlineEntry is one operator message and its latest reply in the same turn.
 type OutlineEntry struct {
 	Origin       *OutlineOrigin `json:"origin,omitempty"`
 	Sequence     int64          `json:"sequence"`
@@ -106,7 +106,7 @@ type OutlineEntry struct {
 	At           time.Time      `json:"at"`
 }
 
-// OutlineResult contains the lightweight sent-message trail over retained history.
+// OutlineResult contains the lightweight operator-message trail over retained history.
 type OutlineResult struct {
 	Entries []OutlineEntry `json:"entries"`
 }
@@ -115,4 +115,36 @@ type OutlineResult struct {
 type NavigationReader interface {
 	TranscriptSearch(context.Context, SearchQuery) (SearchResult, error)
 	TranscriptOutline(context.Context) (OutlineResult, error)
+}
+
+// IsOperatorOutlineMessage reports whether a projected user message is operator-authored.
+func IsOperatorOutlineMessage(message UIMessage) bool {
+	trimmed := bytes.TrimSpace(message.Metadata)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return true
+	}
+	var metadata struct {
+		Origin    json.RawMessage `json:"origin"`
+		Synthetic json.RawMessage `json:"synthetic"`
+	}
+	if err := json.Unmarshal(trimmed, &metadata); err != nil {
+		return false
+	}
+	if hasNonNullJSONValue(metadata.Synthetic) {
+		return false
+	}
+	if !hasNonNullJSONValue(metadata.Origin) {
+		return true
+	}
+	var origin acp.PromptOriginMeta
+	if err := json.Unmarshal(metadata.Origin, &origin); err != nil {
+		return false
+	}
+	normalized := origin.Normalize()
+	return normalized.IsComponent() || normalized.Kind == acp.PromptOriginKindOperator
+}
+
+func hasNonNullJSONValue(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null"))
 }

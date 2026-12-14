@@ -788,13 +788,33 @@ LEFT JOIN transcript_entries AS r ON r.entry_key = (
     ORDER BY candidate.start_sequence DESC LIMIT 1
 )
 WHERE e.kind = 'user' AND e.message_json IS NOT NULL AND e.start_sequence > ?1
+  AND (
+    NOT json_valid(e.message_json)
+    OR (
+      COALESCE(json_type(e.message_json, '$.metadata'), 'null') IN ('null', 'object')
+      AND COALESCE(json_type(e.message_json, '$.metadata.synthetic'), 'null') = 'null'
+      AND (
+        COALESCE(json_type(e.message_json, '$.metadata.origin'), 'null') = 'null'
+        OR (
+          json_type(e.message_json, '$.metadata.origin') = 'object'
+          AND json_type(e.message_json, '$.metadata.origin.kind') = 'text'
+          AND TRIM(json_extract(e.message_json, '$.metadata.origin.kind')) IN (
+            CAST(?2 AS TEXT),
+            CAST(?3 AS TEXT)
+          )
+        )
+      )
+    )
+  )
 ORDER BY e.start_sequence ASC
-LIMIT ?2
+LIMIT ?4
 `
 
 type ListTranscriptOutlineCandidatesParams struct {
-	AfterSequence int64 `json:"after_sequence"`
-	RowLimit      int64 `json:"row_limit"`
+	AfterSequence       int64  `json:"after_sequence"`
+	OperatorOriginKind  string `json:"operator_origin_kind"`
+	ComponentOriginKind string `json:"component_origin_kind"`
+	RowLimit            int64  `json:"row_limit"`
 }
 
 type ListTranscriptOutlineCandidatesRow struct {
@@ -809,7 +829,12 @@ type ListTranscriptOutlineCandidatesRow struct {
 }
 
 func (q *Queries) ListTranscriptOutlineCandidates(ctx context.Context, arg ListTranscriptOutlineCandidatesParams) ([]ListTranscriptOutlineCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTranscriptOutlineCandidates, arg.AfterSequence, arg.RowLimit)
+	rows, err := q.db.QueryContext(ctx, listTranscriptOutlineCandidates,
+		arg.AfterSequence,
+		arg.OperatorOriginKind,
+		arg.ComponentOriginKind,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
