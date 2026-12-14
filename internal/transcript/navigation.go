@@ -142,6 +142,9 @@ func IsOperatorOutlineMessage(message UIMessage) bool {
 		return false
 	}
 	normalized := origin.Normalize()
+	if normalized.Validate() != nil {
+		return false
+	}
 	return normalized.IsComponent() || normalized.Kind == acp.PromptOriginKindOperator
 }
 

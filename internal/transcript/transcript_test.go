@@ -404,6 +404,21 @@ func TestIsOperatorOutlineMessage(t *testing.T) {
 			want:     false,
 		},
 		{
+			name:     "Should exclude a component origin missing required provenance",
+			metadata: `{"origin":{"kind":"component"}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude a component origin with forbidden session fields",
+			metadata: `{"origin":{"kind":"component","provenance":"component:ext.card","session_id":"sess-peer"}}`,
+			want:     false,
+		},
+		{
+			name:     "Should exclude an operator origin with forbidden session fields",
+			metadata: `{"origin":{"kind":"operator","session_id":"peer"}}`,
+			want:     false,
+		},
+		{
 			name:     "Should exclude a non-object origin value",
 			metadata: `{"origin":"session"}`,
 			want:     false,
