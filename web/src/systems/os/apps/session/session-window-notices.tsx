@@ -6,6 +6,7 @@ import { SESSION_THREAD_CONTENT_INSET_DEFAULT } from "@/components/assistant-ui/
 import { computerRegistryKeys } from "@/systems/computers";
 import {
   type SessionPayload,
+  SessionDiagnosticsNotice,
   SessionResumeFailure,
   SessionRuntimeRecoveryNotice,
   SessionStopAttentionNotice,
@@ -26,6 +27,11 @@ type SessionWindowControls = ReturnType<typeof useSessionWindowController>["cont
  * failure, then a runtime that can only be forked. A turn that went quiet is
  * not a session-level notice: the working status line under the transcript
  * says so, and the composer and topbar Stop stay the action.
+ *
+ * The daemon's own findings about the session (a missing session folder, a
+ * missing workspace) sit beside those notices rather than in the chain: they
+ * are durable facts about what the session still offers, not a transient state,
+ * so they never displace a notice that names an action the operator can take.
  */
 type SessionWindowNoticeProps = {
   agentName: string;
@@ -43,6 +49,7 @@ export function SessionWindowNotice(props: SessionWindowNoticeProps) {
       inset={SESSION_THREAD_CONTENT_INSET_DEFAULT}
     >
       <SessionWindowNoticeContent {...props} />
+      <SessionDiagnosticsNotice className="mt-3" session={props.session} />
     </ThreadContentRail>
   );
 }

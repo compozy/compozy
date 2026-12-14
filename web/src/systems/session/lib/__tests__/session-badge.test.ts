@@ -14,6 +14,7 @@ import {
   SESSION_BADGE_SIGNAL,
   SESSION_BADGES,
   sessionAttentionClass,
+  sessionBadgeOf,
   sessionBadgeSignal,
   toSessionBadge,
   type SessionBadgeToken,
@@ -134,6 +135,20 @@ describe("session badge dictionary", () => {
     expect(toSessionBadge(null)).toBe("unknown");
     expect(toSessionBadge(undefined)).toBe("unknown");
     expect(sessionBadgeSignal("sleeping").label).toBe("unknown");
+  });
+
+  // Invariant: an orphaned row is a lifecycle state, not a badge token. The
+  // daemon collapses it into `stopped` on purpose (internal/session/badge.go —
+  // `CanonicalBadge` treats an orphaned row as terminal), so the web never
+  // invents an "orphaned" badge the host does not emit.
+  it("Should read an orphaned session as the stopped badge the daemon sends", () => {
+    // The daemon sends no badge only in a degraded read; the fallback still
+    // has to name the same token the daemon would have sent.
+    expect(sessionBadgeOf({ badge: null, state: "orphaned" } as never)).toBe("stopped");
+    expect(sessionBadgeOf({ badge: "stopped", state: "orphaned" } as never)).toBe("stopped");
+    // The vocabulary stays the shared one: no orphaned token exists.
+    expect(SESSION_BADGES).not.toContain("orphaned");
+    expect(sessionBadgeSignal("stopped").displayLabel).toBe("Stopped");
   });
 });
 

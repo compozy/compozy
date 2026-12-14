@@ -323,6 +323,10 @@ export {
   type SessionRuntimeRecoveryNoticeProps,
 } from "./components/session-runtime-recovery-notice";
 export {
+  SessionDiagnosticsNotice,
+  type SessionDiagnosticsNoticeProps,
+} from "./components/session-diagnostics-notice";
+export {
   SessionStopAttentionNotice,
   type SessionStopAttentionNoticeProps,
 } from "./components/session-stop-attention-notice";
