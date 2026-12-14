@@ -576,5 +576,6 @@
     "agent_elapsed_days": "{value} d",
     "agent_proposal_stale": "A skill mudou após a proposta. Rejeite a proposta e solicite outra.",
     "agent_proposal_invalid": "O CompozyOS não consegue instalar esta versão. Rejeite a proposta ou aguarde uma nova proposta do agente.",
-    "agent_proposal_unreadable": "Não foi possível ler o conteúdo instalado que serviu de base para a alteração. Rejeite a alteração e solicite outra proposta."
+    "agent_proposal_unreadable": "Não foi possível ler o conteúdo instalado que serviu de base para a alteração. Rejeite a alteração e solicite outra proposta.",
+    "agent_orphaned": "Órfã"
 }

@@ -7,7 +7,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { SessionPayload } from "../types";
+import type { SessionPayload } from "../../types";
 import { SessionDiagnosticsNotice } from "../session-diagnostics-notice";
 
 /** The finding the daemon sends for a session whose directory is gone. */
