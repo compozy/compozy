@@ -139,7 +139,18 @@ Owner: branch `spec/orphaned-session`.
 - **State semantics.** `orphaned` becomes a declared session state (`internal/session`), catalog-only:
   metadata with `state: orphaned` is refused. A missing directory prevents filesystem-backed
   execution, and liveness consumers treat the catalog row as non-live. `DeleteSession`/`cascade`
-  still owns removal.
+  still owns removal. The state joins the `SessionState` contract enum (`orphaned` alongside
+  `starting`, `active`, `stopping`, `stopped`), so the OpenAPI document, the generated clients and
+  the catalog's `state` filter name it; a filter that asked for `state=orphaned` used to be
+  documented as impossible and now resolves the rows it names. The badge vocabulary is unchanged:
+  the daemon collapses an orphaned row into `stopped` on purpose (`CanonicalBadge` treats it as
+  terminal), and the web reads that same token rather than inventing one of its own.
+- **Web.** The session detail panel shows the daemon's findings for the session above the
+  transcript, in the daemon's own words, so an orphaned row reads as "Session folder is missing"
+  instead of a bare "Stopped" badge. The findings are drawn by one shared primitive
+  (`DiagnosticsList` in `packages/ui`), which the marketplace's trust warnings now use as well:
+  both are the same daemon `DiagnosticItem` shape, so one surface owns the severity-to-tone
+  mapping instead of two copies of it.
 - **Boot and recovery.** A boot step sweeps residual `orphaned` rows whose session directory is
   absent. Rows that are an instance main or own a token receipt with
   `ownership_unresolved = 1` are retained and reported by `compozy doctor`. A confirmed

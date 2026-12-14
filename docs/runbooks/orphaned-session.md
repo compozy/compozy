@@ -20,6 +20,10 @@ directory under `~/.compozy/sessions/<id>/` is gone. The row survives while `met
 - The session list carries the same `session_directory_missing` diagnostic the detail reports, so a
   row reads identically in both surfaces. Its badge stays `stopped`: `orphaned` is a lifecycle
   state, not a badge token.
+- The web detail panel shows the daemon's findings for the session above the transcript, in the
+  daemon's own words — "Session folder is missing" ("The session record exists but its folder is
+  gone. You can inspect or remove the session."). The panel does not restate the diagnostic: the
+  daemon owns that text, and the panel draws it as delivered.
 - `compozy session remove <id>` and `DELETE /api/workspaces/{ws}/sessions/{id}` delete the
   row and its cascades.
 - Boot reconciliation marks missing directories `orphaned` (as before) and a following sweep
