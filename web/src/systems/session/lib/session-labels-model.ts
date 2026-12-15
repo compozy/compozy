@@ -463,6 +463,16 @@ export function formatSharedGroupTitle(
   return parts.join(" · ");
 }
 
+export function namedLabelGroupFacets(facets: readonly SharedLabelFacet[]): SharedLabelFacet[] {
+  return facets.filter(facet => facet.group !== null && facet.anchor !== null);
+}
+
+export function singleLabelGroupFacets(facets: readonly SharedLabelFacet[]): SharedLabelFacet[] {
+  return facets.filter(
+    facet => facet.group !== null && facet.group.mode === "single" && facet.anchor !== null
+  );
+}
+
 export function formatSharedChoiceTitle(choice: SharedLabelChoice, multiSource: boolean): string {
   const first = [...choice.bySource.values()][0];
   const parts = [choice.label.name];

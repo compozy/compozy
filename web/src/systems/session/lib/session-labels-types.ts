@@ -135,7 +135,7 @@ export interface SessionLabelSortKey {
 export interface SessionLabelBucket {
   label_id: string | null;
   total: number;
-  archived_label?: SessionLabelPayload;
+  archived_label?: SessionLabelPayload | null;
 }
 
 /** Wire query fields added to `GET /api/sessions` and `GET /api/sessions/facets`. */

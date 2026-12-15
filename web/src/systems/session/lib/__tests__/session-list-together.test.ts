@@ -19,6 +19,19 @@ import { sessionKeys } from "../query-keys";
 import { readCachedOfflineThreadsForComputer } from "../session-offline-catalog";
 import { sessionRowKey } from "../session-row-ref";
 import {
+  buildSharedLabelFacets,
+  compileLabelReadForSource,
+  matchesOfflineLabelPredicates,
+  projectSortOrderForSource,
+  sourceCatalogKey,
+} from "../session-labels-model";
+import type { SessionLabelSourceCatalog } from "../session-labels-types";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../session-labels-view-state";
+import {
+  mergeTogetherLabelThreads,
+  sumTogetherLabelBuckets,
+} from "../session-list-together-labels";
+import {
   buildTogetherComputerMap,
   buildTogetherProfileGroups,
   buildTogetherProjectGroups,
@@ -520,6 +533,395 @@ describe("Together layout helpers (T-F6)", () => {
     expect(rows).toEqual([
       ["parent", true],
       ["match", undefined],
+    ]);
+  });
+
+  // UT-008: One standalone Release choice resolves to distinct per-source IDs; missing positive
+  // yields impossible; missing negative removes nothing; unknown offline membership never satisfies
+  // No labels or exclusions.
+  it("Should resolve cross-computer label predicates per source and reject unknown offline membership (UT-008)", () => {
+    const localCatalog: SessionLabelSourceCatalog = {
+      computerId: "local",
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-rel",
+          name: "Release",
+          name_key: "release",
+          color: "#22C55E",
+          group_id: null,
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const omarchyCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      profileId: "default",
+      profileName: "default",
+      revision: "c7",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ol-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#F43F5E",
+          group_id: "og-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ol-low",
+          name: "Low",
+          name_key: "low",
+          color: "#94A3B8",
+          group_id: "og-prio",
+          position: 2,
+          archived: false,
+        },
+        {
+          id: "ol-rel",
+          name: "Release",
+          name_key: "release",
+          color: "#10B981",
+          group_id: null,
+          position: 0,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const releaseRef = { computerId: "local" as const, profileId: "default", id: "ll-rel" };
+    const lowRef = { computerId: "cmp_omarchy" as const, profileId: "default", id: "ol-low" };
+
+    // Shared Release resolves to each source's own ID.
+    const localRelease = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [releaseRef] },
+      facets,
+      source: localCatalog,
+      mode: "list",
+      useCommonSortOrder: true,
+    });
+    const omarchyRelease = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [releaseRef] },
+      facets,
+      source: omarchyCatalog,
+      mode: "list",
+      useCommonSortOrder: true,
+    });
+    expect(localRelease.params.label).toEqual(["ll-rel"]);
+    expect(omarchyRelease.params.label).toEqual(["ol-rel"]);
+
+    // Remote-only positive Low is impossible on local; remote-only exclusion removes nothing on local.
+    const localMissingPos = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, include: [lowRef] },
+      facets,
+      source: localCatalog,
+      mode: "list",
+      useCommonSortOrder: true,
+    });
+    expect(localMissingPos.impossible).toBe(true);
+
+    const localMissingNeg = compileLabelReadForSource({
+      view: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, exclude: [lowRef] },
+      facets,
+      source: localCatalog,
+      mode: "list",
+      useCommonSortOrder: true,
+    });
+    expect(localMissingNeg.impossible).toBe(false);
+    expect(localMissingNeg.params.exclude_label).toBeUndefined();
+
+    // Offline matching: unknown session_labels satisfies neither unlabeled nor exclude_label.
+    const unknownRoot = makeSession({ id: "s-unknown" });
+    const emptyLabeledRoot = makeSession({ id: "s-empty", session_labels: [] });
+    expect(matchesOfflineLabelPredicates(unknownRoot, { unlabeled: true }, localCatalog)).toBe(
+      false
+    );
+    expect(
+      matchesOfflineLabelPredicates(unknownRoot, { exclude_label: ["ll-urgent"] }, localCatalog)
+    ).toBe(false);
+    expect(matchesOfflineLabelPredicates(emptyLabeledRoot, { unlabeled: true }, localCatalog)).toBe(
+      true
+    );
+  });
+
+  // UT-009: Opposing-order two-computer fixture: project common order onto each source's exact IDs,
+  // merge whole root threads with tied dates and duplicate session IDs, bound frontier at blocking
+  // source, and sum exact per-bucket counts across responding sources.
+  it("Should project common sort order per source, merge whole threads by common rank with blocking frontier, and sum bucket counts (UT-009)", () => {
+    const localCatalog: SessionLabelSourceCatalog = {
+      computerId: "local",
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ll-normal",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "lg-prio",
+          position: 2,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+    const omarchyCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      profileId: "default",
+      profileName: "default",
+      revision: "c7",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        // Opposing order on omarchy: High (0) before Urgent (1), plus remote-only Low (2).
+        {
+          id: "ol-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "og-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ol-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "og-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ol-low",
+          name: "Low",
+          name_key: "low",
+          color: "#94A3B8",
+          group_id: "og-prio",
+          position: 2,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const prioFacet = facets.find(f => f.group?.name_key === "priority")!;
+    // Common order is Urgent -> High -> Normal -> Low; omarchy gets ONLY its own IDs in common order.
+    expect(projectSortOrderForSource(prioFacet, omarchyCatalog, "og-prio")).toEqual([
+      "ol-urgent",
+      "ol-high",
+      "ol-low",
+    ]);
+
+    const localSrc = makeSource({ key: "local", name: "This computer" });
+    const omarchySrc = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+    const sharedDate = "2026-12-10T10:00:00Z";
+
+    // Duplicate session ID "sess-dup" on both computers; local has Urgent + Normal (exhausted),
+    // omarchy has Urgent (page 1, hasMore=true) so frontier holds back Normal until omarchy advances!
+    const localUrgent = makeSession({
+      id: "sess-dup",
+      created_at: sharedDate,
+      label_root_id: "sess-dup",
+      label_sort_key: {
+        value_id: "ll-urgent",
+        archived: false,
+        position: 0,
+        root_id: "sess-dup",
+        created_at: sharedDate,
+      },
+    });
+    const localNormal = makeSession({
+      id: "sess-local-normal",
+      created_at: sharedDate,
+      label_root_id: "sess-local-normal",
+      label_sort_key: {
+        value_id: "ll-normal",
+        archived: false,
+        position: 2,
+        root_id: "sess-local-normal",
+        created_at: sharedDate,
+      },
+    });
+    const omarchyUrgent = makeSession({
+      id: "sess-dup",
+      computerId: "cmp_omarchy",
+      created_at: sharedDate,
+      label_root_id: "sess-dup",
+      label_sort_key: {
+        value_id: "ol-urgent",
+        archived: false,
+        position: 1,
+        root_id: "sess-dup",
+        created_at: sharedDate,
+      },
+    });
+
+    const sourceOrder = [
+      sourceCatalogKey("local", "default"),
+      sourceCatalogKey("cmp_omarchy", "default"),
+    ];
+    const paged = mergeTogetherLabelThreads(
+      [
+        {
+          source: localSrc,
+          sessions: [localUrgent, localNormal],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          source: omarchySrc,
+          sessions: [omarchyUrgent],
+          hasMore: true,
+          nextCursor: "cur-omarchy-2",
+        },
+      ],
+      { facet: prioFacet, sourceOrder }
+    );
+    // Frontier stops at cmp_omarchy's tail (cmp_omarchy:sess-dup < local:sess-dup by computerId),
+    // holding back local:sess-dup and localNormal until omarchy's cursor advances.
+    expect(paged.units.map(u => `${u.tuple.computerId}:${u.tuple.rootId}`)).toEqual([
+      "cmp_omarchy:sess-dup",
+    ]);
+    expect(paged.next).toEqual({
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      nextCursor: "cur-omarchy-2",
+    });
+
+    // Once omarchy finishes with Low, complete order is Urgent (both) -> Normal (local) -> Low (omarchy).
+    const omarchyLow = makeSession({
+      id: "sess-omarchy-low",
+      computerId: "cmp_omarchy",
+      created_at: sharedDate,
+      label_root_id: "sess-omarchy-low",
+      label_sort_key: {
+        value_id: "ol-low",
+        archived: false,
+        position: 2,
+        root_id: "sess-omarchy-low",
+        created_at: sharedDate,
+      },
+    });
+    const complete = mergeTogetherLabelThreads(
+      [
+        {
+          source: localSrc,
+          sessions: [localUrgent, localNormal],
+          hasMore: false,
+          nextCursor: null,
+        },
+        {
+          source: omarchySrc,
+          sessions: [omarchyUrgent, omarchyLow],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      { facet: prioFacet, sourceOrder }
+    );
+    expect(complete.units.map(u => `${u.tuple.computerId}:${u.tuple.rootId}`)).toEqual([
+      "cmp_omarchy:sess-dup",
+      "local:sess-dup",
+      "local:sess-local-normal",
+      "cmp_omarchy:sess-omarchy-low",
+    ]);
+    expect(complete.next).toBeNull();
+
+    // Bucket summation across responding sources (including a third source missing Priority -> added to none).
+    const summed = sumTogetherLabelBuckets({
+      facet: prioFacet,
+      sources: [
+        {
+          computerId: "local",
+          profileId: "default",
+          hasGroup: true,
+          buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-normal", total: 3 },
+            { label_id: null, total: 1 },
+          ],
+        },
+        {
+          computerId: "cmp_omarchy",
+          profileId: "default",
+          hasGroup: true,
+          buckets: [
+            { label_id: "ol-urgent", total: 4 },
+            { label_id: "ol-low", total: 5 },
+          ],
+        },
+        {
+          computerId: "cmp_mini",
+          profileId: "default",
+          hasGroup: false,
+          missingAxisTotal: 7,
+        },
+      ],
+    });
+    expect(summed.map(b => [b.name, b.total])).toEqual([
+      ["Urgent", 6],
+      ["High", 0],
+      ["Normal", 3],
+      ["Low", 5],
+      ["No Priority", 8],
     ]);
   });
 });
