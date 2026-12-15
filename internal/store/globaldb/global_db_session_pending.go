@@ -61,6 +61,7 @@ status, created_at, expires_at, resolution, resolved_by
 			exec,
 			normalized.SessionID,
 			normalized.Kind,
+			normalized.Payload.Mode,
 			1,
 			normalized.CreatedAt,
 		); updateErr != nil {
@@ -166,6 +167,7 @@ func transitionPendingInteraction(
 		exec,
 		interaction.SessionID,
 		interaction.Kind,
+		interaction.Payload.Mode,
 		delta,
 		normalized.At,
 	); err != nil {
@@ -213,14 +215,39 @@ func updatePendingInteraction(
 	exec globalSQLExecutor,
 	transition store.PendingInteractionTransition,
 ) error {
+	answerJSON := any(nil)
+	if transition.Answer != nil {
+		interaction, err := getPendingInteraction(ctx, exec, transition.InteractionID)
+		if err != nil {
+			return err
+		}
+		interaction.Payload.Answer = transition.Answer
+		combined, err := json.Marshal(interaction.Payload)
+		if err != nil {
+			return err
+		}
+		if len(combined) > store.PendingInteractionPayloadMaxBytes {
+			return fmt.Errorf("store: clarification payload exceeds size limit")
+		}
+		encoded, err := json.Marshal(transition.Answer)
+		if err != nil {
+			return err
+		}
+		if len(encoded) > store.PendingInteractionPayloadMaxBytes {
+			return fmt.Errorf("store: clarification answer exceeds payload limit")
+		}
+		answerJSON = string(encoded)
+	}
 	resolvedAt := any(nil)
 	if transition.Status != store.PendingInteractionStatusOrphaned {
 		resolvedAt = store.FormatTimestamp(transition.At)
 	}
 	// dynamic-sql: lifecycle status and resolution are mutated inside the canonical transaction.
 	result, err := exec.ExecContext(ctx, `UPDATE session_pending_interactions
-SET status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
+SET payload_json = CASE WHEN ? IS NULL THEN payload_json ELSE json_set(payload_json, '$.answer', json(?)) END,
+status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
 WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
+		answerJSON, answerJSON,
 		transition.Status,
 		resolvedAt,
 		transition.Resolution,
@@ -318,6 +345,7 @@ func bumpPendingInteractionProjection(
 	exec globalSQLExecutor,
 	sessionID string,
 	kind string,
+	mode string,
 	delta int,
 	at time.Time,
 ) error {
@@ -326,7 +354,9 @@ func bumpPendingInteractionProjection(
 	case store.PendingInteractionKindPermission:
 		permissionDelta = delta
 	case store.PendingInteractionKindClarify:
-		clarifyDelta = delta
+		if mode != "nonblocking" {
+			clarifyDelta = delta
+		}
 	default:
 		return fmt.Errorf("store: invalid pending interaction kind %q", kind)
 	}

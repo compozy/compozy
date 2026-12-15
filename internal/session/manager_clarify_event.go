@@ -67,7 +67,7 @@ func (m *Manager) publishClarifyEvent(
 	if ctx == nil {
 		return nil, errors.New("session: clarification event context is required")
 	}
-	if event.Status == toolspkg.ClarifyStatusResolved {
+	if event.Status == toolspkg.ClarifyStatusResolved || event.Status == toolspkg.ClarifyStatusCanceled {
 		event.ResolvedBy = resolvedByFromContext(ctx, pendingInteractionActorOperator)
 	}
 	if err := event.Validate(); err != nil {

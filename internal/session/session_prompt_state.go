@@ -112,7 +112,15 @@ func (s *Session) isPromptingLocked() bool {
 // turnAwaitsAgentLocked reports a turn in flight that waits on the agent, not on the
 // operator's answer to a pending permission or clarify request. The caller holds s.mu.
 func (s *Session) turnAwaitsAgentLocked() bool {
-	return s.isPromptingLocked() && len(s.PendingInteractions) == 0
+	if !s.isPromptingLocked() {
+		return false
+	}
+	for _, interaction := range s.PendingInteractions {
+		if interaction.Payload.Mode != "nonblocking" {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Session) isCurrentPromptAgentWaiting() bool {
