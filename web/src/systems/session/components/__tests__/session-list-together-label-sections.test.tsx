@@ -222,7 +222,7 @@ function makePage(
 }
 
 function makeSession(id: string, name: string) {
-  return { ...primarySessionFixture, id, name };
+  return { ...primarySessionFixture, id, name, label_root_id: id };
 }
 
 function renderMultiBody(options: {
@@ -320,6 +320,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         headRequests.push({ computerId: cid, filters: req });
         if (cid === LOCAL_COMPUTER_ID) {
           return makePage([localUrgent], {
+            label_catalog_revision: "c3",
             label_buckets: [
               { label_id: "ll-urgent", total: 2 },
               { label_id: "ll-high", total: 0 },
@@ -330,6 +331,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
           });
         }
         return makePage([remoteUrgent], {
+          label_catalog_revision: "c7",
           label_buckets: [
             { label_id: "ol-urgent", total: 1 },
             { label_id: "ol-high", total: 0 },
@@ -352,7 +354,16 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
           page: { has_more: true, limit: 1, total: 5, working: 0, needs_you: 0 },
         });
       }
-      return makePage(cid === LOCAL_COMPUTER_ID ? [localUrgent] : [remoteUrgent]);
+      if (cid === LOCAL_COMPUTER_ID) {
+        return makePage([localUrgent], {
+          label_catalog_revision: "c3",
+          label_buckets: [{ label_id: "ll-urgent", total: 2 }],
+        });
+      }
+      return makePage([remoteUrgent], {
+        label_catalog_revision: "c7",
+        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+      });
     });
 
     // Fold Normal, Low, Old Sev0, and No Priority so we verify folded headers keep exact server counts.
@@ -458,10 +469,12 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         if (computerId === "cmp_plain") {
           remoteHeads.push(req);
           return makePage([makeSession("s-p1", "Plain 1")], {
+            label_catalog_revision: "c1",
             page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
           });
         }
         return makePage([makeSession("s-u1", "Local Urgent")], {
+          label_catalog_revision: "c3",
           label_buckets: [
             { label_id: "ll-urgent", total: 1 },
             { label_id: null, total: 1 },
@@ -505,6 +518,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
 
     vi.mocked(fetchSessionCatalogPage).mockResolvedValue(
       makePage([], {
+        label_catalog_revision: "c3",
         label_buckets: [
           { label_id: "ll-urgent", total: 1 },
           { label_id: "ll-normal", total: 1 },
@@ -684,6 +698,7 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         if (!req.cursor) {
           return makePage([localUrgent1], {
             label_catalog_revision: "c3",
+            label_buckets: [{ label_id: "ll-urgent", total: 2 }],
             page: {
               has_more: true,
               next_cursor: "cur-lu-2",
@@ -696,18 +711,21 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         }
         return makePage([localUrgent2], {
           label_catalog_revision: "c3",
+          label_buckets: [{ label_id: "ll-urgent", total: 2 }],
           page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
         });
       }
       if (cid === "cmp_omarchy" && req.label_bucket === "ol-urgent") {
         return makePage([remoteUrgent1], {
           label_catalog_revision: "c7",
+          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
           page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
         });
       }
       if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "none") {
         return makePage([localNone1], {
           label_catalog_revision: "c3",
+          label_buckets: [{ label_id: null, total: 1 }],
           page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
         });
       }
@@ -912,15 +930,24 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
         sectionReadsAfterFailure.push({ computerId: cid, profile: req.profile });
       }
       if (cid === LOCAL_COMPUTER_ID) {
-        return makePage([localUrgent], { label_catalog_revision: "c3" });
+        return makePage([localUrgent], {
+          label_catalog_revision: "c3",
+          label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+        });
       }
       if (cid === "cmp_devbox") {
-        return makePage([devboxUrgent], { label_catalog_revision: "c5" });
+        return makePage([devboxUrgent], {
+          label_catalog_revision: "c5",
+          label_buckets: [{ label_id: "db-urgent", total: 1 }],
+        });
       }
       if (req.profile === "work") {
         return makePage([omarchyWorkPlain], { label_catalog_revision: "c9" });
       }
-      return makePage([omarchyDefaultUrgent], { label_catalog_revision: "c7" });
+      return makePage([omarchyDefaultUrgent], {
+        label_catalog_revision: "c7",
+        label_buckets: [{ label_id: "ol-urgent", total: 2 }],
+      });
     });
 
     const { client } = renderMultiBody({
@@ -1304,7 +1331,10 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
           page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
         });
       }
-      return makePage([omarchyUrgent], { label_catalog_revision: "c7" });
+      return makePage([omarchyUrgent], {
+        label_catalog_revision: "c7",
+        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+      });
     });
 
     renderMultiBody({
