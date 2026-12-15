@@ -340,7 +340,7 @@ func TestGoTestObservation(t *testing.T) {
 					Test:    "TestSlash/group/Should_classify_magefiles/main.go",
 					Elapsed: 10,
 				},
-				{Action: "pass", Package: goSplitTestPackage, Test: "TestSlash/group", Elapsed: 0},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestSlash/group", Elapsed: 10},
 				{Action: "pass", Package: goSplitTestPackage, Test: "TestSlash", Elapsed: 0},
 			} {
 				observed.recordEvent(event)
@@ -369,6 +369,71 @@ func TestGoTestObservation(t *testing.T) {
 			wantRoutes := 20.0 / goUnitTestParallelism
 			if got := observed.splitTests["TestRoutes"]; got != wantRoutes {
 				t.Fatalf("paused-sibling slash-prefix timing = %v, want %v", got, wantRoutes)
+			}
+		},
+	)
+
+	t.Run(
+		"Should preserve ambiguous concurrent slash-prefix parallel child timing in either completion order",
+		func(t *testing.T) {
+			t.Parallel()
+			for _, tc := range []struct {
+				name       string
+				finishTail []gotestsumEvent
+			}{
+				{
+					name: "sibling completes before child",
+					finishTail: []gotestsumEvent{
+						{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf", Elapsed: 8},
+						{
+							Action:  "pass",
+							Package: goSplitTestPackage,
+							Test:    "TestAmbiguous/group/leaf/child",
+							Elapsed: 12,
+						},
+						{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous/group", Elapsed: 4},
+					},
+				},
+				{
+					name: "child completes before sibling",
+					finishTail: []gotestsumEvent{
+						{
+							Action:  "pass",
+							Package: goSplitTestPackage,
+							Test:    "TestAmbiguous/group/leaf/child",
+							Elapsed: 12,
+						},
+						{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf", Elapsed: 8},
+						{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous/group", Elapsed: 0},
+					},
+				},
+			} {
+				observed := newGoTestObservation()
+				prefix := []gotestsumEvent{
+					{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous"},
+					{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
+					{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
+					{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
+					{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
+					{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf"},
+					{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group"},
+					{Action: "run", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
+					{Action: "pause", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
+					{Action: "cont", Package: goSplitTestPackage, Test: "TestAmbiguous/group/leaf/child"},
+				}
+				for _, event := range prefix {
+					observed.recordEvent(event)
+				}
+				for _, event := range tc.finishTail {
+					observed.recordEvent(event)
+				}
+				observed.recordEvent(
+					gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestAmbiguous", Elapsed: 0},
+				)
+				want := 20.0 / goUnitTestParallelism
+				if got := observed.splitTests["TestAmbiguous"]; got != want {
+					t.Fatalf("%s: ambiguous timing = %v, want %v", tc.name, got, want)
+				}
 			}
 		},
 	)
@@ -597,7 +662,7 @@ func TestIntegrationObservationIdentity(t *testing.T) {
 				Test:    "TestGateEvidenceBehavior/Should_select_lanes/Should_classify_sdk/go/main.go",
 				Elapsed: 8,
 			},
-			{Action: "pass", Package: pkg, Test: "TestGateEvidenceBehavior/Should_select_lanes", Elapsed: 0},
+			{Action: "pass", Package: pkg, Test: "TestGateEvidenceBehavior/Should_select_lanes", Elapsed: 4},
 			{Action: "pass", Package: pkg, Test: "TestGateEvidenceBehavior", Elapsed: 0},
 		} {
 			observed.recordEvent(event)
