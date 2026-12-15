@@ -44,9 +44,16 @@ type Sessions struct {
 	locallyRevoked     map[remoteproto.DeviceID]bool
 	retiredSigningKeys map[string]bool
 
-	mu        sync.RWMutex
-	admission admissionState
-	live      map[*liveRequest]struct{}
+	mu              sync.RWMutex
+	admission       admissionState
+	live            map[*liveRequest]struct{}
+	revokedSessions map[string]revokedSession
+	minCommitEpoch  uint64
+}
+
+type revokedSession struct {
+	reason    error
+	expiresAt time.Time
 }
 
 type sessionPolicy struct {
@@ -75,10 +82,11 @@ func NewSessions(
 	sessions := &Sessions{
 		store: store, identity: identity, verifier: verifier, proofs: remoteproto.NewDPoPVerifier(),
 		now: opts.Now, report: opts.Report, snapshotChanged: make(chan struct{}),
-		security:       remoteproto.NewSecurityState(identity.ComputerID, identity.AccountID),
-		policy:         sessionPolicy{opts.RequireApproval, slices.Clone(opts.MaxScopes)},
-		locallyRevoked: make(map[remoteproto.DeviceID]bool),
-		live:           make(map[*liveRequest]struct{}),
+		security:        remoteproto.NewSecurityState(identity.ComputerID, identity.AccountID),
+		policy:          sessionPolicy{opts.RequireApproval, slices.Clone(opts.MaxScopes)},
+		locallyRevoked:  make(map[remoteproto.DeviceID]bool),
+		live:            make(map[*liveRequest]struct{}),
+		revokedSessions: make(map[string]revokedSession),
 	}
 	if sessions.now == nil {
 		sessions.now = time.Now

@@ -892,4 +892,90 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 		remoteOK(t, err)
 		remoteErrorIs(t, f.commitSweep(detachedCtx), remotehost.ErrDeviceRevoked)
 	})
+
+	t.Run("Should keep a detached post-release commit rejected after scope drop and restoration", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		f.lease(t, 1)
+		mint, err := f.sessions.Mint(
+			t.Context(),
+			f.input(t, "dev_member", remoteproto.ScopeSessions, remoteproto.ScopeTerminal),
+		)
+		remoteOK(t, err)
+		principal, err := f.authenticate(t, "dev_member", mint)
+		remoteOK(t, err)
+		reqCtx, release, err := f.sessions.BeginRequest(t.Context(), principal, true)
+		remoteOK(t, err)
+		detachedCtx := context.WithoutCancel(reqCtx)
+		release()
+
+		remoteOK(t, f.commitSweep(detachedCtx))
+
+		changed, _, err := f.sessions.ApplyIncremental(t.Context(), remoteControlMsg(
+			t,
+			remoteproto.ControlScopesChanged,
+			f.snapshot.SecurityEpoch+1,
+			remoteproto.ScopesChanged{
+				DeviceID: "dev_member",
+				Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
+			},
+		))
+		remoteOK(t, err)
+		remoteEqual(t, true, changed)
+		remoteErrorIs(t, f.commitSweep(detachedCtx), remotehost.ErrDeviceRevoked)
+
+		changed, _, err = f.sessions.ApplyIncremental(t.Context(), remoteControlMsg(
+			t,
+			remoteproto.ControlScopesChanged,
+			f.snapshot.SecurityEpoch+2,
+			remoteproto.ScopesChanged{
+				DeviceID: "dev_member",
+				Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeTerminal},
+			},
+		))
+		remoteOK(t, err)
+		remoteEqual(t, true, changed)
+		remoteErrorIs(t, f.commitSweep(detachedCtx), remotehost.ErrDeviceRevoked)
+
+		f.snapshot.SecurityEpoch += 2
+		freshCtx := f.beginMutation(t, "dev_member", remoteproto.ScopeSessions, remoteproto.ScopeTerminal)
+		remoteOK(t, f.commitSweep(freshCtx))
+	})
+
+	t.Run("Should reject a detached post-release commit after session or bulk revocation", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		f.lease(t, 1)
+
+		adminMint, err := f.sessions.Mint(
+			t.Context(),
+			f.input(t, "dev_admin", remoteproto.ScopeAdmin, remoteproto.ScopeSessions),
+		)
+		remoteOK(t, err)
+		adminPrincipal, err := f.authenticate(t, "dev_admin", adminMint)
+		remoteOK(t, err)
+		adminReqCtx, releaseAdmin, err := f.sessions.BeginRequest(t.Context(), adminPrincipal, true)
+		remoteOK(t, err)
+		detachedAdmin := context.WithoutCancel(adminReqCtx)
+		releaseAdmin()
+
+		memberMint, err := f.sessions.Mint(
+			t.Context(),
+			f.input(t, "dev_member", remoteproto.ScopeSessions),
+		)
+		remoteOK(t, err)
+		memberPrincipal, err := f.authenticate(t, "dev_member", memberMint)
+		remoteOK(t, err)
+		memberReqCtx, releaseMember, err := f.sessions.BeginRequest(t.Context(), memberPrincipal, true)
+		remoteOK(t, err)
+		detachedMember := context.WithoutCancel(memberReqCtx)
+		releaseMember()
+
+		remoteOK(t, f.sessions.RevokeSession(t.Context(), memberMint.SessionID))
+		remoteErrorIs(t, f.commitSweep(detachedMember), remotehost.ErrDeviceRevoked)
+		remoteOK(t, f.commitSweep(detachedAdmin))
+
+		remoteOK(t, f.sessions.RevokeAll(t.Context(), ""))
+		remoteErrorIs(t, f.commitSweep(detachedAdmin), remotehost.ErrDeviceRevoked)
+	})
 }

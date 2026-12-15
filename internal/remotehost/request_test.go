@@ -102,10 +102,28 @@ func TestSessionsValidateCommit(t *testing.T) {
 			t.Fatalf("in-flight admission state = (blocked=%t, pending=%t), want (true, true)", blocked, hasPending)
 		}
 
+		adminStarted := make(chan struct{})
+		memberStarted := make(chan struct{})
 		adminErr := make(chan error, 1)
 		memberErr := make(chan error, 1)
-		wg.Go(func() { adminErr <- sessions.validateCommit(adminCtx) })
-		wg.Go(func() { memberErr <- sessions.validateCommit(memberCtx) })
+		wg.Go(func() {
+			close(adminStarted)
+			adminErr <- sessions.validateCommit(adminCtx)
+		})
+		wg.Go(func() {
+			close(memberStarted)
+			memberErr <- sessions.validateCommit(memberCtx)
+		})
+		<-adminStarted
+		<-memberStarted
+
+		select {
+		case err := <-adminErr:
+			t.Fatalf("validateCommit(admin) completed before reconciliation released s.serial: %v", err)
+		case err := <-memberErr:
+			t.Fatalf("validateCommit(member) completed before reconciliation released s.serial: %v", err)
+		case <-time.After(50 * time.Millisecond):
+		}
 
 		unblock()
 
@@ -151,8 +169,23 @@ func TestSessionsValidateCommit(t *testing.T) {
 			)
 			defer releaseMember()
 
+			entered := make(chan struct{})
+			releaseWrite := make(chan struct{})
+			var enterOnce, releaseOnce sync.Once
 			writeErr := errors.New("injected snapshot write failure")
-			storage.setBeforeWrite(func(context.Context) error { return writeErr })
+			unblock := func() {
+				storage.setBeforeWrite(nil)
+				releaseOnce.Do(func() { close(releaseWrite) })
+			}
+			storage.setBeforeWrite(func(ctx context.Context) error {
+				enterOnce.Do(func() { close(entered) })
+				select {
+				case <-releaseWrite:
+					return writeErr
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			})
 			data, err := json.Marshal(remoteproto.ScopesChanged{
 				DeviceID: "dev_member",
 				Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
@@ -160,20 +193,49 @@ func TestSessionsValidateCommit(t *testing.T) {
 			if err != nil {
 				t.Fatalf("marshal scopes delta: %v", err)
 			}
-			_, _, err = sessions.ApplyIncremental(t.Context(), remoteproto.ControlMessage{
-				Type:          remoteproto.ControlScopesChanged,
-				SecurityEpoch: snapshot.SecurityEpoch + 1,
-				Data:          data,
+			applyErr := make(chan error, 1)
+			var wg sync.WaitGroup
+			defer wg.Wait()
+			defer unblock()
+			wg.Go(func() {
+				_, _, err := sessions.ApplyIncremental(t.Context(), remoteproto.ControlMessage{
+					Type:          remoteproto.ControlScopesChanged,
+					SecurityEpoch: snapshot.SecurityEpoch + 1,
+					Data:          data,
+				})
+				applyErr <- err
 			})
-			if !errors.Is(err, writeErr) {
-				t.Fatalf("ApplyIncremental() error = %v, want %v", err, writeErr)
+
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("reconcileSnapshot did not pause before failing")
 			}
 
+			// Without s.serial in validateCommit, admin would observe pending != nil and succeed
+			// before the failing write clears pending.
+			adminStarted := make(chan struct{})
+			adminErr := make(chan error, 1)
+			wg.Go(func() {
+				close(adminStarted)
+				adminErr <- sessions.validateCommit(adminCtx)
+			})
+			<-adminStarted
+			select {
+			case err := <-adminErr:
+				t.Fatalf("validateCommit(admin) completed before failing reconciliation finished: %v", err)
+			case <-time.After(50 * time.Millisecond):
+			}
+
+			unblock()
+			if err := <-applyErr; !errors.Is(err, writeErr) {
+				t.Fatalf("ApplyIncremental() error = %v, want %v", err, writeErr)
+			}
+			if err := <-adminErr; !errors.Is(err, ErrSnapshotPending) {
+				t.Fatalf("validateCommit(admin) error = %v, want ErrSnapshotPending", err)
+			}
 			if err := sessions.validateCommit(memberCtx); !errors.Is(err, ErrDeviceRevoked) {
 				t.Fatalf("validateCommit(member) error = %v, want ErrDeviceRevoked", err)
-			}
-			if err := sessions.validateCommit(adminCtx); !errors.Is(err, ErrSnapshotPending) {
-				t.Fatalf("validateCommit(admin) error = %v, want ErrSnapshotPending", err)
 			}
 
 			storage.setBeforeWrite(nil)
@@ -242,6 +304,54 @@ func TestSessionsValidateCommit(t *testing.T) {
 		}
 		if err := sessions.validateCommit(detachedCtx); !errors.Is(err, ErrDeviceRevoked) {
 			t.Fatalf("validateCommit(detached locally revoked) error = %v, want ErrDeviceRevoked", err)
+		}
+
+		memberReqCtx, releaseMemberPost := beginValidateRequest(
+			t,
+			sessions,
+			storage,
+			now,
+			"dev_member",
+			snapshot.Devices[1].JKTs[0],
+			remoteproto.ScopeSessions,
+			remoteproto.ScopeTerminal,
+		)
+		detachedMemberCtx := context.WithoutCancel(memberReqCtx)
+		releaseMemberPost()
+
+		dropData, err := json.Marshal(remoteproto.ScopesChanged{
+			DeviceID: "dev_member",
+			Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
+		})
+		if err != nil {
+			t.Fatalf("marshal scope drop: %v", err)
+		}
+		if changed, req, err := sessions.ApplyIncremental(t.Context(), remoteproto.ControlMessage{
+			Type:          remoteproto.ControlScopesChanged,
+			SecurityEpoch: snapshot.SecurityEpoch + 1,
+			Data:          dropData,
+		}); err != nil || !changed || req != nil {
+			t.Fatalf("ApplyIncremental(drop) = (%t, %v, %v), want (true, nil, nil)", changed, req, err)
+		}
+		restoreData, err := json.Marshal(remoteproto.ScopesChanged{
+			DeviceID: "dev_member",
+			Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions, remoteproto.ScopeTerminal},
+		})
+		if err != nil {
+			t.Fatalf("marshal scope restore: %v", err)
+		}
+		if changed, req, err := sessions.ApplyIncremental(t.Context(), remoteproto.ControlMessage{
+			Type:          remoteproto.ControlScopesChanged,
+			SecurityEpoch: snapshot.SecurityEpoch + 2,
+			Data:          restoreData,
+		}); err != nil || !changed || req != nil {
+			t.Fatalf("ApplyIncremental(restore) = (%t, %v, %v), want (true, nil, nil)", changed, req, err)
+		}
+		if err := sessions.validateCommit(detachedMemberCtx); !errors.Is(err, ErrDeviceRevoked) {
+			t.Fatalf(
+				"validateCommit(detached after drop+restore) error = %v, want ErrDeviceRevoked",
+				err,
+			)
 		}
 	})
 }

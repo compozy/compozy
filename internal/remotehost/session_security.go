@@ -78,7 +78,13 @@ func (s *Sessions) reconcileSnapshot(ctx context.Context, next remoteproto.Secur
 	s.snapshotBlocked = true
 	if !next.Linked {
 		s.blockAndEndRequests(nil, func(Session) error { return ErrDeviceRevoked })
-		return s.store.WriteRemote(ctx, func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) })
+		err := s.store.WriteRemote(ctx, func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) })
+		if err == nil {
+			s.mu.Lock()
+			s.minCommitEpoch = max(s.minCommitEpoch, next.SecurityEpoch)
+			s.mu.Unlock()
+		}
+		return err
 	}
 	policy := s.policy
 	state := admissionState{snapshot: next, policy: policy}
@@ -218,17 +224,36 @@ func (s *Sessions) RevokeAll(ctx context.Context, reason string) error {
 	if reason == ErrEntitlement.Code {
 		err = ErrEntitlement
 	}
-	return s.revoke(ctx, err, func(Session) bool { return true })
+	s.serial.Lock()
+	defer s.serial.Unlock()
+	s.mu.Lock()
+	blocked := s.admission.blocked
+	s.admission.blocked = true
+	s.admission.pending = nil
+	closed := s.detachRequestsLocked(func(Session) error { return err })
+	s.mu.Unlock()
+	finishClosedRequests(closed)
+	defer func() {
+		s.mu.Lock()
+		s.admission.blocked = blocked
+		s.mu.Unlock()
+	}()
+	return s.revokeMatching(ctx, func(_ context.Context, _ Tx, _ Session) (error, error) {
+		return err, nil
+	}, nil)
 }
 
 func (s *Sessions) RevokeSession(ctx context.Context, id string) error {
-	return s.revoke(ctx, ErrDeviceRevoked, func(session Session) bool { return session.ID == id })
-}
-
-func (s *Sessions) revoke(ctx context.Context, reason error, match func(Session) bool) error {
 	s.serial.Lock()
 	defer s.serial.Unlock()
-	_, err := s.revokeLocked(ctx, reason, match)
+	now := s.now()
+	s.mu.Lock()
+	s.recordRevokedSessionLocked(id, revokedSession{
+		reason:    ErrDeviceRevoked,
+		expiresAt: now.Add(SessionTTL),
+	}, now)
+	s.mu.Unlock()
+	_, err := s.revokeLocked(ctx, ErrDeviceRevoked, func(session Session) bool { return session.ID == id })
 	return err
 }
 
@@ -253,10 +278,10 @@ func (s *Sessions) revokeMatching(
 	match func(context.Context, Tx, Session) (error, error),
 	finish func(context.Context, Tx) error,
 ) error {
-	var revoked map[string]error
+	var revoked map[string]revokedSession
 	now := s.now()
 	err := s.store.WriteRemote(ctx, func(ctx context.Context, tx Tx) error {
-		revoked = make(map[string]error)
+		revoked = make(map[string]revokedSession)
 		sessions, err := tx.ActiveSessions(ctx, now)
 		if err != nil {
 			return err
@@ -272,7 +297,7 @@ func (s *Sessions) revokeMatching(
 			if err := tx.RevokeSession(ctx, session.ID, now); err != nil {
 				return err
 			}
-			revoked[session.ID] = reason
+			revoked[session.ID] = revokedSession{reason: reason, expiresAt: session.ExpiresAt}
 		}
 		if finish != nil {
 			return finish(ctx, tx)
@@ -280,7 +305,7 @@ func (s *Sessions) revokeMatching(
 		return nil
 	})
 	if err == nil {
-		s.endRequests(func(session Session) error { return revoked[session.ID] })
+		s.recordRevokedAndEndRequests(revoked, now)
 	}
 	return err
 }

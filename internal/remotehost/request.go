@@ -121,12 +121,15 @@ func (s *Sessions) commitError(ctx context.Context) error {
 	if reason := live.closedReason(); reason != nil {
 		return reason
 	}
+	if revoked, ok := s.revokedSessions[live.session.ID]; ok {
+		return revoked.reason
+	}
 	if s.locallyRevoked[live.session.DeviceID] ||
 		s.retiredSigningKeys[live.session.SigningKeyID] ||
 		(live.session.SigningKeyID == "" && len(s.retiredSigningKeys) != 0) {
 		return ErrDeviceRevoked
 	}
-	if live.principal.epoch > s.admission.snapshot.SecurityEpoch {
+	if live.principal.epoch <= s.minCommitEpoch || live.principal.epoch > s.admission.snapshot.SecurityEpoch {
 		return ErrDeviceRevoked
 	}
 	return s.admission.checkCommit(live.session, s.now())
@@ -144,6 +147,48 @@ func (s *Sessions) endRequests(match func(Session) error) int {
 	s.mu.Unlock()
 	finishClosedRequests(closed)
 	return len(closed)
+}
+
+func (s *Sessions) pruneRevokedSessionsLocked(now time.Time) {
+	for id, entry := range s.revokedSessions {
+		if !entry.expiresAt.IsZero() && !now.Before(entry.expiresAt) {
+			delete(s.revokedSessions, id)
+		}
+	}
+}
+
+func (s *Sessions) recordRevokedSessionLocked(id string, entry revokedSession, now time.Time) {
+	if id == "" {
+		return
+	}
+	if s.revokedSessions == nil {
+		s.revokedSessions = make(map[string]revokedSession)
+	}
+	s.pruneRevokedSessionsLocked(now)
+	if entry.expiresAt.IsZero() || now.Before(entry.expiresAt) {
+		s.revokedSessions[id] = entry
+	}
+}
+
+func (s *Sessions) recordRevokedAndEndRequests(revoked map[string]revokedSession, now time.Time) {
+	if len(revoked) == 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.revokedSessions == nil {
+		s.revokedSessions = make(map[string]revokedSession, len(revoked))
+	}
+	s.pruneRevokedSessionsLocked(now)
+	for id, entry := range revoked {
+		if id != "" && (entry.expiresAt.IsZero() || now.Before(entry.expiresAt)) {
+			s.revokedSessions[id] = entry
+		}
+	}
+	closed := s.detachRequestsLocked(func(session Session) error {
+		return revoked[session.ID].reason
+	})
+	s.mu.Unlock()
+	finishClosedRequests(closed)
 }
 
 func (s *Sessions) blockAndEndRequests(pending *remoteproto.SecuritySnapshot, match func(Session) error) {
