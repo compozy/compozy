@@ -1,0 +1,341 @@
+// Suite: session questionnaire (composer dock and Questions panel)
+// Invariant: a pending clarification renders as a questionnaire whose choices and written answers
+// stay local drafts until the explicit send; the send carries every answer at once (legacy body for
+// a single question), cancel sends nothing but the cancel, and the dock and the Questions panel edit
+// the same drafts.
+// Owning layer: component (systems/session/components) over the real query, store and right region.
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../adapters/session-clarification-api", async importOriginal => ({
+  ...(await importOriginal<typeof import("../../adapters/session-clarification-api")>()),
+  fetchSessionClarifications: vi.fn(),
+  answerSessionClarification: vi.fn(),
+}));
+
+import {
+  sessionRightRegion,
+  sessionRightRegionStore,
+  useSessionRightRegion,
+} from "@/systems/session-panels/right-region";
+
+import { SessionApiError } from "../../adapters/session-api";
+import {
+  answerSessionClarification,
+  ClarificationNotAnswerableError,
+  fetchSessionClarifications,
+} from "../../adapters/session-clarification-api";
+import { SessionQuestionsPanelContext } from "../../lib/session-questions-panel-context";
+import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
+import {
+  exportGuidePending,
+  exportNotePending,
+  questionnairePendingFixture,
+  releasePathPending,
+} from "../../mocks/session-questionnaire-fixtures";
+import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-store";
+import type { ClarificationPending } from "../../types";
+import { SessionDecisionDock } from "../session-decision-dock";
+import { SessionQuestionnairePanel } from "../session-questionnaire";
+
+const WORKSPACE_ID = "ws_alpha";
+const SESSION_ID = "sess-questionnaire";
+
+const threeQuestions = questionnairePendingFixture({
+  requestId: "clarify-three",
+  questions: [
+    {
+      question: "Which format should be the default?",
+      choices: ["Markdown", "PDF"],
+      recommended: 0,
+    },
+    { question: "What should the note say?" },
+    { question: "Should we remember these choices?", choices: ["Yes", "No"], choices_only: true },
+  ],
+});
+
+function answered(body: unknown, requestId: string) {
+  return [WORKSPACE_ID, SESSION_ID, requestId, body, undefined, "local"];
+}
+
+/** The session window's right region, reduced to the Questions panel. */
+function QuestionsRegion() {
+  const region = useSessionRightRegion(SESSION_ID);
+  if (region.value.kind !== "questions") return null;
+  return <SessionQuestionnairePanel sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />;
+}
+
+function renderQuestionnaire(
+  clarifications: ClarificationPending[],
+  { questionsPanel = true }: { questionsPanel?: boolean } = {}
+) {
+  vi.mocked(fetchSessionClarifications).mockResolvedValue(clarifications);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <SessionQuestionsPanelContext value={questionsPanel}>
+        <SessionTranscriptThreadProvider
+          error={null}
+          messages={[]}
+          retry={vi.fn()}
+          status="success"
+        >
+          <SessionDecisionDock sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} />
+          {questionsPanel ? <QuestionsRegion /> : null}
+        </SessionTranscriptThreadProvider>
+      </SessionQuestionsPanelContext>
+    </QueryClientProvider>
+  );
+}
+
+function choice(index: number) {
+  return screen
+    .getAllByTestId("clarification-dock-choice")
+    .find(row => row.getAttribute("data-choice-index") === String(index))!;
+}
+
+describe("SessionQuestionnaire", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionQuestionnaireStore.trigger.reset();
+    sessionRightRegionStore.trigger.closed({ sessionId: SESSION_ID });
+    vi.mocked(answerSessionClarification).mockResolvedValue(
+      {} as Awaited<ReturnType<typeof answerSessionClarification>>
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("Should draft a choice on click or digit key and send it only on the explicit send", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([releasePathPending]);
+
+    expect(await screen.findByTestId("clarification-dock-question")).toHaveTextContent(
+      "Which release path should the payout migration use?"
+    );
+    expect(screen.getByTestId("clarification-dock-mode")).toHaveTextContent("Waiting for you");
+    expect(screen.getByTestId("clarification-dock-deadline").textContent).toMatch(/^times out /);
+    // Choice-only: no written answer.
+    expect(screen.queryByTestId("clarification-dock-text-input")).not.toBeInTheDocument();
+    expect(screen.getByTestId("clarification-dock-submit")).toBeDisabled();
+
+    await user.click(choice(0));
+    fireEvent.keyDown(document.body, { key: "3" });
+    expect(choice(2)).toHaveAttribute("aria-pressed", "true");
+    expect(choice(0)).toHaveAttribute("aria-pressed", "false");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /Send answer/ }));
+    await waitFor(() => {
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        ...answered({ choice_index: 2 }, "clarify-release-path")
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument();
+    });
+  });
+
+  it("Should send a written answer on Enter and keep Shift+Enter as a line break", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([exportNotePending]);
+
+    const input = await screen.findByTestId("clarification-dock-text-input");
+    await user.type(input, "  Check the decisions{Shift>}{Enter}{/Shift}before sharing  ");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+
+    await user.type(input, "{Enter}");
+    await waitFor(() => {
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        ...answered({ text: "Check the decisions\nbefore sharing" }, "clarify-export-note")
+      );
+    });
+  });
+
+  it("Should step through a questionnaire and send every answer in order at once", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([threeQuestions]);
+
+    expect(await screen.findByTestId("clarification-dock-progress")).toHaveTextContent("1 of 3");
+    expect(choice(0)).toHaveAttribute("data-recommended", "true");
+    await user.click(choice(1));
+    await user.click(screen.getByRole("button", { name: /^Next/ }));
+
+    expect(screen.getByTestId("clarification-dock-progress")).toHaveTextContent("2 of 3");
+    await user.click(screen.getByRole("button", { name: /Back/ }));
+    expect(choice(1)).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: /^Next/ }));
+
+    await user.type(screen.getByTestId("clarification-dock-text-input"), "Keep it short");
+    await user.click(screen.getByRole("button", { name: /^Next/ }));
+    expect(screen.getByTestId("clarification-dock-question")).toHaveTextContent(
+      "Should we remember these choices?"
+    );
+    expect(screen.getByRole("button", { name: /Send answers/ })).toBeDisabled();
+    await user.click(choice(0));
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: /Send answers/ }));
+    await waitFor(() => {
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        ...answered(
+          { answers: [{ choice_index: 1 }, { text: "Keep it short" }, { choice_index: 0 }] },
+          "clarify-three"
+        )
+      );
+    });
+  });
+
+  it("Should jump to the next unanswered question from the last one", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([threeQuestions]);
+
+    const steps = await screen.findAllByTestId("clarification-dock-step");
+    await user.click(steps[2]!);
+    await user.click(choice(1));
+    await user.click(screen.getByRole("button", { name: /Next unanswered/ }));
+
+    expect(screen.getByTestId("clarification-dock-progress")).toHaveTextContent("1 of 3");
+    expect(steps[2]).toHaveAttribute("data-answered", "true");
+  });
+
+  it("Should cancel without drafts at once and confirm before discarding drafts", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderQuestionnaire([threeQuestions]);
+
+    await user.click(await screen.findByTestId("clarification-dock-cancel"));
+    await waitFor(() => {
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        ...answered({ cancel: true }, "clarify-three")
+      );
+    });
+    unmount();
+
+    vi.clearAllMocks();
+    sessionQuestionnaireStore.trigger.reset();
+    renderQuestionnaire([threeQuestions]);
+    await screen.findByTestId("clarification-dock");
+    await user.click(choice(0));
+    await user.click(screen.getByTestId("clarification-dock-cancel"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Your draft answer will be discarded.");
+    await user.click(within(dialog).getByRole("button", { name: "Keep answering" }));
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+    expect(choice(0)).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByTestId("clarification-dock-cancel"));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Cancel questions",
+      })
+    );
+    await waitFor(() => {
+      expect(answerSessionClarification).toHaveBeenCalledWith(
+        ...answered({ cancel: true }, "clarify-three")
+      );
+    });
+  });
+
+  it("Should keep drafts with a retry after a failed send and hide a request that settled elsewhere", async () => {
+    const user = userEvent.setup();
+    vi.mocked(answerSessionClarification).mockRejectedValueOnce(
+      new SessionApiError("broker unavailable", 503, SESSION_ID)
+    );
+    renderQuestionnaire([releasePathPending]);
+
+    await user.click(await screen.findByTestId("clarification-dock-choice"));
+    await user.click(screen.getByRole("button", { name: /Send answer/ }));
+    expect(await screen.findByTestId("clarification-dock-error")).toHaveTextContent(
+      "Couldn't send your answer. Try again."
+    );
+    expect(choice(0)).toHaveAttribute("aria-pressed", "true");
+
+    vi.mocked(answerSessionClarification).mockRejectedValueOnce(
+      new ClarificationNotAnswerableError(SESSION_ID, "clarify-release-path")
+    );
+    await user.click(screen.getByRole("button", { name: /Send answer/ }));
+    await waitFor(() => {
+      expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument();
+    });
+  });
+
+  it("Should collapse to one line and expand again with the drafts kept", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([threeQuestions]);
+
+    await user.click(await screen.findByTestId("clarification-dock-choice"));
+    await user.click(screen.getByRole("button", { name: "Collapse questions" }));
+    expect(screen.getByTestId("clarification-dock")).toHaveAttribute("data-expanded", "false");
+    expect(screen.getByTestId("clarification-dock-summary")).toHaveTextContent("1 of 3 answered");
+    expect(screen.queryByTestId("clarification-dock-choices")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Show/ }));
+    expect(choice(0)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("Should collapse on Escape and leave digits typed in the composer alone", async () => {
+    renderQuestionnaire([threeQuestions]);
+    await screen.findByTestId("clarification-dock");
+    const composer = document.createElement("textarea");
+    document.body.append(composer);
+
+    fireEvent.keyDown(composer, { key: "2" });
+    expect(choice(1)).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.getByTestId("clarification-dock")).toHaveAttribute("data-expanded", "false");
+    composer.remove();
+  });
+
+  it("Should mark an optional questionnaire as optional", async () => {
+    renderQuestionnaire([exportGuidePending]);
+
+    expect(await screen.findByTestId("clarification-dock-mode")).toHaveTextContent("Optional");
+    expect(screen.getByTestId("clarification-dock")).toHaveAttribute("data-mode", "nonblocking");
+  });
+
+  it("Should open the Questions panel in one click and edit the same drafts there", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([threeQuestions]);
+
+    await user.click(await screen.findByTestId("clarification-dock-choice"));
+    await user.click(screen.getByTestId("clarification-dock-open-panel"));
+    expect(sessionRightRegion(SESSION_ID).kind).toBe("questions");
+
+    const panel = await screen.findByTestId("session-questions-panel");
+    // The dock hides while the panel shows the questionnaire.
+    expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument();
+    expect(screen.getByTestId("session-questions-panel-progress")).toHaveTextContent(
+      "1 of 3 answered"
+    );
+    const rows = within(panel).getAllByTestId("session-questions-panel-row");
+    expect(rows[0]).toHaveAttribute("data-answered", "true");
+
+    await user.click(within(rows[1]!).getByRole("button", { name: /What should the note say/ }));
+    await user.type(screen.getByTestId("clarification-dock-text-input"), "From the panel");
+    expect(screen.getByTestId("session-questions-panel-progress")).toHaveTextContent(
+      "2 of 3 answered"
+    );
+
+    await user.click(screen.getByRole("button", { name: "Close Questions panel" }));
+    expect(sessionRightRegion(SESSION_ID).kind).toBe("none");
+    expect(await screen.findByTestId("clarification-dock")).toBeInTheDocument();
+    const steps = screen.getAllByTestId("clarification-dock-step");
+    expect(steps.map(step => step.getAttribute("data-answered"))).toEqual([
+      "true",
+      "true",
+      "false",
+    ]);
+  });
+
+  it("Should keep the questionnaire in the dock where the host has no Questions panel", async () => {
+    renderQuestionnaire([threeQuestions], { questionsPanel: false });
+
+    await screen.findByTestId("clarification-dock");
+    expect(screen.queryByTestId("clarification-dock-open-panel")).not.toBeInTheDocument();
+  });
+});

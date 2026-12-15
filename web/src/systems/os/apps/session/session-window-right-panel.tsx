@@ -10,6 +10,8 @@ import {
 
 import {
   requestSessionComposerFocus,
+  SessionQuestionnairePanel,
+  SessionQuestionsPanelContext,
   SessionReviewPanel,
   useSessionContextActivity,
   type SessionContextActivitySource,
@@ -33,6 +35,8 @@ const SessionInspector = lazy(() =>
 const MAIN_PANEL_ID = "session-main";
 const REVIEW_PANEL_ID = "session-review";
 const EXTENSION_PANEL_ID = "session-extension-panel";
+const QUESTIONS_PANEL_ID = "session-questions-panel";
+const QUESTIONS_PANEL_SIZE = "36%";
 /** Below this measured window width an extension panel opens as a drawer (ADR-011 decision 3). */
 const SESSION_PANEL_DRAWER_BREAKPOINT = 900;
 const EXTENSION_PANEL_MIN_WIDTH = 420;
@@ -69,11 +73,13 @@ function SessionWindowExtensionSlot({
   panel,
   onClose,
   children,
+  testId = "session-extension-panel-slot",
 }: {
   sessionId: string;
   panel: string;
   onClose: () => void;
   children?: ReactNode;
+  testId?: string;
 }) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -85,7 +91,7 @@ function SessionWindowExtensionSlot({
     <div
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden"
       data-panel={panel}
-      data-testid="session-extension-panel-slot"
+      data-testid={testId}
       onKeyDown={onKeyDown}
       role="presentation"
     >
@@ -145,11 +151,13 @@ function ReviewPanelColumn({
 
 function ExtensionPanelColumn({
   extensionId,
+  panelId = EXTENSION_PANEL_ID,
   title,
   size,
   children,
 }: {
   extensionId: string;
+  panelId?: string;
   title: string | undefined;
   size: string;
   children: ReactNode;
@@ -159,7 +167,7 @@ function ExtensionPanelColumn({
       <ResizableHandle aria-label={title ? `Resize ${title} panel` : "Resize panel"} />
       <ResizablePanel
         key={extensionId}
-        id={EXTENSION_PANEL_ID}
+        id={panelId}
         defaultSize={size}
         minSize={EXTENSION_PANEL_MIN_WIDTH}
         maxSize="75%"
@@ -194,8 +202,9 @@ function InspectorDrawer({
 
 /**
  * The session window's right side: one surface at a time, from the session's right region
- * (ADR-011). Review and an extension panel share the resizable slot beside the session pane. The
- * Inspector renders on its own. The region store is the only place where they exclude each other.
+ * (ADR-011). Review, the Questions panel and an extension panel share the resizable slot beside
+ * the session pane. The Inspector renders on its own. The region store is the only place where
+ * they exclude each other.
  */
 export function SessionWindowRightRegion({
   sessionId,
@@ -221,11 +230,13 @@ export function SessionWindowRightRegion({
   const width = useMeasuredWidth(host);
   const extensionId = region.extensionPanel;
   const extension = extensionId ? extensionPanel : null;
+  const questionsOpen = region.value.kind === "questions";
   const narrow = width !== null && width < SESSION_PANEL_DRAWER_BREAKPOINT;
   // The first measurement runs before paint, so a narrow window never paints the inline form.
   const inlineExtension = extensionId !== null && !narrow;
-  const drawerExtension = extensionId !== null && narrow;
+  const drawerExtension = (extensionId !== null || questionsOpen) && narrow;
   const closeExtension = () => region.close("extension");
+  const closeQuestions = () => region.close("questions");
   const onLayoutChanged = (layout: Layout, meta: { isUserInteraction: boolean }) => {
     if (!meta.isUserInteraction) return;
     const percent = layout[inlineExtension ? EXTENSION_PANEL_ID : REVIEW_PANEL_ID];
@@ -238,6 +249,15 @@ export function SessionWindowRightRegion({
     <SessionWindowExtensionSlot sessionId={sessionId} panel={extensionId} onClose={closeExtension}>
       {extension?.content}
     </SessionWindowExtensionSlot>
+  ) : questionsOpen ? (
+    <SessionWindowExtensionSlot
+      onClose={closeQuestions}
+      panel="questions"
+      sessionId={sessionId}
+      testId="session-questions-panel-slot"
+    >
+      <SessionQuestionnairePanel sessionId={sessionId} workspaceId={workspaceId} />
+    </SessionWindowExtensionSlot>
   ) : null;
   return (
     <>
@@ -249,11 +269,13 @@ export function SessionWindowRightRegion({
           modal={false}
           open={drawerExtension}
           onOpenChange={next => {
-            if (!next) closeExtension();
+            if (next) return;
+            if (questionsOpen) closeQuestions();
+            else closeExtension();
           }}
           width={EXTENSION_PANEL_MIN_WIDTH}
           onWidthChange={() => undefined}
-          title={extension?.title ?? "Panel"}
+          title={questionsOpen ? "Questions" : (extension?.title ?? "Panel")}
           // The panel frame draws its own title row and close button.
           header={<></>}
           content={drawerExtension ? slot : null}
@@ -265,7 +287,10 @@ export function SessionWindowRightRegion({
             data-testid="session-window-split"
           >
             <ResizablePanel id={MAIN_PANEL_ID} minSize="25%" style={{ overflow: "hidden" }}>
-              <div className="flex h-full min-h-0 min-w-0 overflow-hidden">{children}</div>
+              <div className="flex h-full min-h-0 min-w-0 overflow-hidden">
+                {/* The session pane's question dock can hand off to the Questions panel here. */}
+                <SessionQuestionsPanelContext value>{children}</SessionQuestionsPanelContext>
+              </div>
             </ResizablePanel>
             <ReviewPanelColumn sessionId={sessionId} workspaceId={workspaceId} review={review} />
             {inlineExtension && extensionId ? (
@@ -273,6 +298,16 @@ export function SessionWindowRightRegion({
                 extensionId={extensionId}
                 size={extensionSizeFor(region, extensionId, extension)}
                 title={extension?.title}
+              >
+                {slot}
+              </ExtensionPanelColumn>
+            ) : null}
+            {questionsOpen && !narrow ? (
+              <ExtensionPanelColumn
+                extensionId="questions"
+                panelId={QUESTIONS_PANEL_ID}
+                size={QUESTIONS_PANEL_SIZE}
+                title="Questions"
               >
                 {slot}
               </ExtensionPanelColumn>

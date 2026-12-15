@@ -176,6 +176,24 @@ describe("right-region store upgrade [UT-040]", () => {
     expect(second.sessionRightRegion("sess-a").kind).toBe("inspector");
     expect(second.sessionRightRegion("sess-z").kind).toBe("none");
   });
+
+  // Invariant: the Questions panel follows a live questionnaire, so a reload never reopens it; the
+  // rest of the session's region value survives.
+  it("Should never restore an open Questions panel from storage", async () => {
+    const first = await import("../stores/right-region-store");
+    first.sessionRightRegionStore.trigger.resized({ sessionId: "sess-q", size: "41%" });
+    first.sessionRightRegionStore.trigger.opened({ sessionId: "sess-q", kind: "questions" });
+    expect(first.sessionRightRegion("sess-q").kind).toBe("questions");
+
+    vi.resetModules();
+    const second = await import("../stores/right-region-store");
+    const { rehydrateStore } = await import("@xstate/store/persist");
+    await rehydrateStore(second.sessionRightRegionStore);
+    expect(second.sessionRightRegion("sess-q")).toMatchObject({
+      kind: "none",
+      sizes: { review: "41%" },
+    });
+  });
 });
 
 describe("right-region exclusivity [UT-041]", () => {
@@ -183,6 +201,21 @@ describe("right-region exclusivity [UT-041]", () => {
 
   beforeEach(() => {
     sessionRightRegionStore.trigger.closed({ sessionId });
+  });
+
+  it("Should close Review when the Questions panel opens, and the reverse", () => {
+    const { result } = renderHook(() => ({
+      region: useSessionRightRegion(sessionId),
+      review: useSessionReviewPanelState(sessionId),
+    }));
+
+    act(() => result.current.review.toggle());
+    act(() => result.current.region.open("questions"));
+    expect(sessionRightRegion(sessionId).kind).toBe("questions");
+    expect(result.current.review.open).toBe(false);
+
+    act(() => result.current.review.toggle());
+    expect(sessionRightRegion(sessionId).kind).toBe("review");
   });
 
   it("Should close Review when the extension panel opens, and the reverse", () => {

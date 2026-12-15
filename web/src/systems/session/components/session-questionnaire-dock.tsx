@@ -1,0 +1,184 @@
+import { ChevronDown, ChevronUp, PanelRight } from "@compozy/ui/icons";
+
+import { Button, Dock, cn } from "@compozy/ui";
+
+import type { SessionQuestionnaireModel } from "../hooks/use-session-questionnaire-model";
+import {
+  QuestionnaireActions,
+  QuestionnaireCancelDialog,
+  QuestionnaireRequestStatus,
+  QuestionnaireStatus,
+  QuestionnaireSteps,
+} from "./session-questionnaire-parts";
+import { QuestionnaireQuestion } from "./session-questionnaire-question";
+
+export interface SessionQuestionnaireDockViewProps {
+  model: SessionQuestionnaireModel;
+  /** "1/N" when more decisions wait behind this one. */
+  countLabel?: string | null;
+}
+
+/** First non-blank line: the collapsed dock's one-line summary of a single question. */
+function firstLine(text: string): string {
+  return text.split("\n").find(line => line.trim().length > 0) ?? text;
+}
+
+function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps) {
+  const { current, total } = model;
+  return (
+    <Dock
+      aria-label="Questions"
+      className="@container flex-row items-center gap-2 px-3 py-2"
+      data-expanded="false"
+      data-questionnaire=""
+      data-testid="clarification-dock"
+      role="region"
+    >
+      <QuestionnaireRequestStatus model={model} />
+      <span
+        className="min-w-0 flex-1 truncate text-meta text-muted-foreground"
+        data-testid="clarification-dock-summary"
+      >
+        {total > 1 ? (
+          <>
+            <span aria-hidden="true" className="@sm:hidden">
+              {model.count}/{total}
+            </span>
+            <span className="sr-only @sm:not-sr-only">
+              {model.count} of {total} answered
+            </span>
+          </>
+        ) : (
+          firstLine(current.title)
+        )}
+      </span>
+      {countLabel ? (
+        <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
+      ) : null}
+      <Button
+        data-testid="clarification-dock-cancel"
+        disabled={model.submitting}
+        onClick={model.requestCancel}
+        size="sm"
+        variant="quiet"
+      >
+        Cancel
+      </Button>
+      <Button
+        aria-expanded={false}
+        data-testid="clarification-dock-toggle"
+        onClick={() => model.setCollapsed(false)}
+        size="sm"
+        variant="ghost"
+      >
+        Show
+        <ChevronUp aria-hidden="true" />
+      </Button>
+    </Dock>
+  );
+}
+
+/**
+ * The pending questionnaire above the composer: status, progress, one question at a time, and an
+ * explicit send. It collapses to one line and hands off to the Questions panel in one click. The
+ * panel and the dock edit the same drafts, so the dock hides while the panel is open.
+ */
+export function SessionQuestionnaireDockView({
+  model,
+  countLabel = null,
+}: SessionQuestionnaireDockViewProps) {
+  const { current, forward, index, total, view } = model;
+  if (view === "panel") return null;
+  return (
+    <>
+      {view === "collapsed" ? (
+        <CollapsedDock countLabel={countLabel} model={model} />
+      ) : (
+        <Dock
+          aria-label="Questions"
+          className="@container max-h-[min(60dvh,32rem)] min-h-0 gap-0 overflow-y-auto p-0"
+          data-expanded="true"
+          data-mode={model.mode}
+          data-questionnaire=""
+          data-testid="clarification-dock"
+          role="region"
+        >
+          <div className="shrink-0 px-4 pt-3">
+            <Dock.Head className="flex-nowrap gap-2">
+              <QuestionnaireRequestStatus model={model} />
+              {total > 1 ? (
+                <Dock.Count
+                  className="border-l border-line-strong pl-2 text-meta text-muted-foreground"
+                  data-testid="clarification-dock-progress"
+                >
+                  {index + 1} of {total}
+                </Dock.Count>
+              ) : null}
+              {countLabel ? (
+                <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
+              ) : null}
+              {model.deadlineHint ? (
+                <Dock.Deadline
+                  className="hidden text-subtle @md:inline"
+                  data-testid="clarification-dock-deadline"
+                >
+                  times out {model.deadlineHint}
+                </Dock.Deadline>
+              ) : null}
+              {model.canOpenPanel ? (
+                <Button
+                  aria-label={
+                    total > 1 ? "View all questions in side panel" : "Open question in side panel"
+                  }
+                  className="ml-auto shrink-0"
+                  data-testid="clarification-dock-open-panel"
+                  onClick={model.openPanel}
+                  size="sm"
+                  variant="quiet"
+                >
+                  <PanelRight aria-hidden="true" />
+                  <span className="hidden @xs:inline">
+                    {total > 1 ? "View all" : "Open in panel"}
+                  </span>
+                </Button>
+              ) : null}
+              <Button
+                aria-expanded
+                aria-label="Collapse questions"
+                className={cn(!model.canOpenPanel && "ml-auto")}
+                data-testid="clarification-dock-toggle"
+                onClick={() => model.setCollapsed(true)}
+                size="icon-sm"
+                variant="quiet"
+              >
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </Dock.Head>
+            <QuestionnaireSteps model={model} />
+          </div>
+          <div
+            className="min-h-18 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-3"
+            key={current.key}
+          >
+            <div
+              className={cn(
+                "animate-in duration-base fade-in motion-reduce:animate-none",
+                forward ? "slide-in-from-right-2" : "slide-in-from-left-2"
+              )}
+            >
+              <QuestionnaireQuestion model={model} />
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-col gap-1.5 border-t border-line px-4 py-2.5">
+            <QuestionnaireActions model={model} />
+            <QuestionnaireStatus model={model} />
+          </div>
+          <span aria-live="polite" className="sr-only">
+            {total > 1 ? `${index + 1} of ${total}. ${current.title}` : current.title}
+          </span>
+        </Dock>
+      )}
+      <QuestionnaireCancelDialog model={model} />
+    </>
+  );
+}

@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentEventPayload } from "../../types";
-import { formatClarifyDeadline, parseClarifyEvent } from "../clarify-event";
+import { clarifyAnsweredItems, formatClarifyDeadline, parseClarifyEvent } from "../clarify-event";
 
 function pendingPayload(deadline: string | null): AgentEventPayload {
   return {
@@ -44,6 +44,68 @@ describe("parseClarifyEvent", () => {
     const view = parseClarifyEvent(pendingPayload(7 as unknown as string));
 
     expect(view).toBeNull();
+  });
+});
+
+// Invariant: a questionnaire event keeps every question and answers each in order from the
+// durable record; a canceled one carries no answer, never an invented one.
+describe("clarifyAnsweredItems", () => {
+  const request = {
+    request_id: "req-batch",
+    question: "What should the export include?",
+    mode: "blocking",
+    questions: [
+      { question: "What should the export include?", choices: ["Conversation only", "Full"] },
+      { question: "What should the note say?" },
+    ],
+  };
+
+  it("lists every question of a resolved questionnaire with its answer", () => {
+    const view = parseClarifyEvent({
+      type: "clarify",
+      raw: {
+        status: "resolved",
+        request,
+        answer: {
+          choice: 0,
+          text: "",
+          fallback: false,
+          answers: [
+            { choice: 1, text: "" },
+            { choice: null, text: "  Check before sharing.  " },
+          ],
+        },
+      },
+    });
+
+    expect(view?.request.questions).toHaveLength(2);
+    expect(clarifyAnsweredItems(view!)).toEqual([
+      { question: "What should the export include?", answer: "Full" },
+      { question: "What should the note say?", answer: "Check before sharing." },
+    ]);
+  });
+
+  it("answers nothing for a canceled questionnaire", () => {
+    const view = parseClarifyEvent({
+      type: "clarify",
+      raw: { status: "canceled", request, answer: null },
+    });
+
+    expect(view?.answer).toBeNull();
+    expect(clarifyAnsweredItems(view!).map(item => item.answer)).toEqual([null, null]);
+  });
+
+  it("keeps a legacy single question as one row", () => {
+    const view = parseClarifyEvent({
+      type: "clarify",
+      raw: {
+        status: "resolved",
+        request: { request_id: "req-1", question: "Which env?", choices: ["staging", "prod"] },
+        answer: { choice: 1, text: "", fallback: false },
+      },
+    });
+
+    expect(clarifyAnsweredItems(view!)).toEqual([{ question: "Which env?", answer: "prod" }]);
   });
 });
 

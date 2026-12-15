@@ -375,4 +375,48 @@ describe("useClarificationComposerAnswer", () => {
     expect(stopping.current.pending).toBeNull();
     expect(stopping.current.answering(steer)).toBe(steer);
   });
+
+  // Invariant: only a blocking single question takes a composer send as its answer. A
+  // questionnaire needs every answer at once and an optional question leaves the agent working,
+  // so the send stays the operator's steer or queue.
+  it("Should route a composer send past a questionnaire and an optional question", async () => {
+    vi.mocked(answerSessionClarification).mockResolvedValue({
+      choice: null,
+      fallback: false,
+      text: "Europe",
+    });
+    const questionnaire = {
+      ...PENDING,
+      request_id: "req-batch",
+      questions: [
+        { question: "Ship the release?", choices: ["Ship it", "Hold"] },
+        { question: "Which region?", choices: [] },
+      ],
+    } as ClarificationPending;
+    const optional = { ...NEXT, mode: "nonblocking" } as ClarificationPending;
+    const blocking: ClarificationPending = { ...NEXT, request_id: "req-3" };
+    vi.mocked(fetchSessionClarifications).mockResolvedValue([questionnaire, optional, blocking]);
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () => useClarificationComposerAnswer({ sessionId: ID, workspaceId: WS }),
+      { wrapper }
+    );
+    await waitFor(() => {
+      expect(result.current.pending?.request_id).toBe("req-3");
+    });
+    const steer = vi.fn();
+
+    await result.current.answering(steer)?.(draft("Europe"));
+
+    expect(answerSessionClarification).toHaveBeenCalledTimes(1);
+    expect(answerSessionClarification).toHaveBeenCalledWith(
+      WS,
+      ID,
+      "req-3",
+      { text: "Europe" },
+      undefined,
+      "local"
+    );
+    expect(steer).not.toHaveBeenCalled();
+  });
 });

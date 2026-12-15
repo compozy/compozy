@@ -10,6 +10,7 @@
 import { isSubagentLive } from "../components/subagents/subagent-format";
 import type { SubagentView } from "../components/subagents/types";
 import type { SessionPayload } from "../types";
+import { interactionBlocksAgent } from "./session-pending-interactions";
 import { formatQuietDuration, formatQuietDurationWords } from "./session-quiet-warning";
 
 /** Live "Working for Xs" ladder: seconds under a minute, then `Xm Ys`, then `Xh Ym`. */
@@ -159,7 +160,9 @@ export function runningAgentCount(
 // running tool (or the parallel count) is owned by the live row in the
 // transcript, one line above; repeating it here said the same fact twice.
 function currentActivity(session: SessionWorkingStatusInput["session"]): string | null {
-  return session.pending_interactions.length > 0 ? "Waiting for your decision" : null;
+  return session.pending_interactions.some(interactionBlocksAgent)
+    ? "Waiting for your decision"
+    : null;
 }
 
 export function agentCountLabel(count: number): string {

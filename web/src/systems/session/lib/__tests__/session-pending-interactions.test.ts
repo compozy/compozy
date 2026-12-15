@@ -13,6 +13,7 @@ import type {
   SessionPendingInteraction,
 } from "../../types";
 import {
+  blockingQuestionPending,
   expiredInteractionsByRequest,
   interactionExpiredByRestart,
   pendingInteractionReason,
@@ -114,6 +115,28 @@ describe("pendingInteractionReason", () => {
 
   it("Should return null when nothing is pending", () => {
     expect(pendingInteractionReason(sessionWith([]))).toBeNull();
+  });
+});
+
+// Invariant: a question stops the agent unless it was asked as nonblocking; settled rows never
+// count. The status row hides "working" only while a blocking question waits.
+describe("blockingQuestionPending", () => {
+  it("Should report a waiting question as blocking unless the agent asked it as nonblocking", () => {
+    expect(blockingQuestionPending(sessionWith([interaction({ kind: "clarify" })]))).toBe(true);
+    expect(
+      blockingQuestionPending(
+        sessionWith([interaction({ kind: "clarify", mode: "blocking" } as never)])
+      )
+    ).toBe(true);
+    expect(
+      blockingQuestionPending(
+        sessionWith([interaction({ kind: "clarify", mode: "nonblocking" } as never)])
+      )
+    ).toBe(false);
+    expect(
+      blockingQuestionPending(sessionWith([interaction({ kind: "clarify", status: "resolved" })]))
+    ).toBe(false);
+    expect(blockingQuestionPending(sessionWith([interaction({ kind: "permission" })]))).toBe(false);
   });
 });
 

@@ -415,7 +415,13 @@ export {
   type PermissionReceiptProps,
 } from "./components/permission-data-part";
 export { PermissionDock, type PermissionDockProps } from "./components/permission-dock";
-export { ClarificationDock, type ClarificationDockProps } from "./components/clarification-dock";
+export { SessionQuestionsPanelContext } from "./lib/session-questions-panel-context";
+export {
+  SessionQuestionnaireDock,
+  SessionQuestionnairePanel,
+  type SessionQuestionnaireDockProps,
+  type SessionQuestionnairePanelProps,
+} from "./components/session-questionnaire";
 export {
   SessionDecisionDock,
   type SessionDecisionDockProps,

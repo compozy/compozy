@@ -2,12 +2,13 @@ import { useState } from "react";
 
 import { SessionApiError } from "../adapters/session-api";
 import { SessionBusyInputRefusalError } from "../lib/session-busy-input-refusal";
+import { questionnaireFromPending } from "../lib/session-questionnaire";
 import type {
   ClarificationPending,
   SessionBusyInputDraft,
   SessionBusyInputHandler,
 } from "../types";
-import { isClarificationTerminalGone } from "./use-clarification-dock";
+import { isClarificationTerminalGone } from "./use-session-questionnaire";
 import {
   useAnswerSessionClarification,
   useSessionClarifications,
@@ -24,6 +25,16 @@ export interface UseClarificationComposerAnswerOptions {
   sessionId: string;
   /** Absent for hosts without a workspace: nothing is read and sends pass through. */
   workspaceId?: string;
+}
+
+/**
+ * A blocking single question takes a composer send as its written answer. A questionnaire needs
+ * every answer at once, and an optional question leaves the agent working, so a send to either
+ * stays an ordinary steer or queue.
+ */
+function composerAnswerable(clarification: ClarificationPending): boolean {
+  const questionnaire = questionnaireFromPending(clarification);
+  return questionnaire.mode === "blocking" && !questionnaire.batch;
 }
 
 /** Re-reads after a settled question before the send stops chasing the agent's next one. */
@@ -81,12 +92,14 @@ export function useClarificationComposerAnswer({
     });
   // A failed re-read keeps the last known question: a send still takes the answer path, which
   // re-reads before it lets anything through, so a waiting question is never bypassed.
-  const pending: ClarificationPending | null = routable ? (clarifications.data?.[0] ?? null) : null;
+  const pending: ClarificationPending | null = routable
+    ? (clarifications.data?.find(composerAnswerable) ?? null)
+    : null;
 
   /** The live question after a re-read; `null` when none waits any more. */
   const rereadPending = async (): Promise<ClarificationPending | null> => {
     const reread = await clarifications.refetch({ throwOnError: true });
-    return reread.data?.[0] ?? null;
+    return reread.data?.find(composerAnswerable) ?? null;
   };
 
   /** Answers `requestId`; `false` when that question settled before the answer landed. */

@@ -151,6 +151,20 @@ describe("working status", () => {
         nowMs: NOW,
       })
     ).toMatchObject({ activity: "Waiting for your decision" });
+
+    // An optional question leaves the agent working: it is no decision the turn waits on.
+    const optional = session({
+      pending_interactions: [{ kind: "clarify", mode: "nonblocking", status: "pending" }] as never,
+    });
+    expect(
+      deriveWorkingStatus({
+        session: optional,
+        running: true,
+        thinking: false,
+        lastTurn: null,
+        nowMs: NOW,
+      })
+    ).toMatchObject({ kind: "working", activity: null });
   });
 
   it("Should stay working with the children count while spawned agents run", () => {

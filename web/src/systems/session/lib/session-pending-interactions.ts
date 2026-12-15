@@ -48,6 +48,29 @@ export function pendingInteractionPermission(ask: SessionPendingInteraction): Pe
   };
 }
 
+/**
+ * The ask stops the agent until the operator decides: every permission, and a question unless the
+ * agent asked it as `nonblocking` and keeps working meanwhile.
+ */
+export function interactionBlocksAgent(interaction: SessionPendingInteraction): boolean {
+  if (interaction.kind !== "clarify") return true;
+  return (
+    (interaction as SessionPendingInteraction & { mode?: string | null }).mode !== "nonblocking"
+  );
+}
+
+/** A blocking question waits: the agent is stopped on it, so nothing reads as working. */
+export function blockingQuestionPending(
+  session: Pick<SessionPayload, "pending_interactions">
+): boolean {
+  return (session.pending_interactions ?? []).some(
+    interaction =>
+      PENDING_STATUSES.has(interaction.status) &&
+      interaction.kind === "clarify" &&
+      interactionBlocksAgent(interaction)
+  );
+}
+
 function countOfKind(session: SessionPayload, kind: string): number {
   return pendingInteractions(session).filter(interaction => interaction.kind === kind).length;
 }

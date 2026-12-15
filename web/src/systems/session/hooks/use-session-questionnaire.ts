@@ -1,0 +1,102 @@
+import { useState } from "react";
+
+import { useSessionRightRegion } from "@/systems/session-panels/right-region";
+
+import { ClarificationNotAnswerableError, SessionApiError } from "../adapters/session-api";
+import { QUESTIONNAIRE_CANCEL_BODY, questionnaireFromPending } from "../lib/session-questionnaire";
+import { sessionQuestionnaireStore } from "../stores/session-questionnaire-store";
+import type { AnswerClarificationBody, ClarificationPending } from "../types";
+import { useAnswerSessionClarification } from "./use-session-clarifications";
+import { useSessionQuestionnaireModel } from "./use-session-questionnaire-model";
+
+/** The question already settled (answered elsewhere, timed out, canceled) or no longer exists. */
+export function isClarificationTerminalGone(error: unknown): boolean {
+  if (error instanceof ClarificationNotAnswerableError) return true;
+  return error instanceof SessionApiError && error.status === 404;
+}
+
+function retryableErrorMessage(
+  error: unknown,
+  kind: "answer" | "cancel" | null,
+  single: boolean
+): string | null {
+  if (error == null || isClarificationTerminalGone(error)) return null;
+  // Retryable causes span 400, 503 and the network, so the copy names no single cause. Controls
+  // stay enabled and the drafts stay, so a second press is the retry.
+  if (kind === "cancel") {
+    return single
+      ? "Couldn't cancel the question. Try again."
+      : "Couldn't cancel the questions. Try again.";
+  }
+  return single
+    ? "Couldn't send your answer. Try again."
+    : "Couldn't send your answers. Try again.";
+}
+
+export interface UseSessionQuestionnaireOptions {
+  clarification: ClarificationPending;
+  sessionId: string;
+  workspaceId: string;
+  /** Document shortcuts listen only on the focused session's own surface. */
+  enabled?: boolean;
+  /** The surface can open the session's Questions panel. */
+  panelAvailable?: boolean;
+  onResolved?: () => void;
+}
+
+/**
+ * Binds one pending clarification to its questionnaire model: the shared draft, the answer and
+ * cancel requests, and the session's Questions panel in the right region.
+ */
+export function useSessionQuestionnaire({
+  clarification,
+  sessionId,
+  workspaceId,
+  enabled = true,
+  panelAvailable = true,
+  onResolved,
+}: UseSessionQuestionnaireOptions) {
+  const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
+  const region = useSessionRightRegion(panelAvailable ? sessionId : "");
+  const [sending, setSending] = useState<"answer" | "cancel" | null>(null);
+  const questionnaire = questionnaireFromPending(clarification);
+  const requestId = questionnaire.requestId;
+  const panelOpen = panelAvailable && region.value.kind === "questions";
+
+  const settle = () => {
+    sessionQuestionnaireStore.trigger.settled({ requestId });
+    if (panelOpen) region.close("questions");
+    onResolved?.();
+  };
+
+  const send = (body: AnswerClarificationBody, kind: "answer" | "cancel") => {
+    if (answerMutation.isPending) return;
+    setSending(kind);
+    answerMutation.mutate(
+      { requestId, body },
+      {
+        onSuccess: settle,
+        onError: error => {
+          if (isClarificationTerminalGone(error)) settle();
+        },
+      }
+    );
+  };
+
+  return useSessionQuestionnaireModel({
+    questionnaire,
+    shortcuts: enabled,
+    panelOpen,
+    onOpenPanel: panelAvailable ? () => region.open("questions") : null,
+    onClosePanel: () => region.close("questions"),
+    onSubmit: body => send(body, "answer"),
+    onCancel: () => send(QUESTIONNAIRE_CANCEL_BODY, "cancel"),
+    submitting: answerMutation.isPending,
+    submittingKind: answerMutation.isPending ? sending : null,
+    errorMessage: retryableErrorMessage(
+      answerMutation.error,
+      sending,
+      questionnaire.questions.length === 1
+    ),
+  });
+}
