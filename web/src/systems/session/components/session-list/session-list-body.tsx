@@ -297,6 +297,16 @@ export function SessionListMultiComputerBody({
         mode: "list",
       })
     : null;
+  const footerFailedIds = new Set<string>();
+  const footerLoadingIds = new Set<string>();
+  const footerUncountedNames = new Set<string>();
+  if (together) {
+    for (const source of sources) {
+      if (source.read === "failed") footerFailedIds.add(source.key);
+      if (source.read === "connecting") footerLoadingIds.add(source.key);
+      if (source.read !== "ok") footerUncountedNames.add(source.name);
+    }
+  }
   return (
     <div
       className={cn(
@@ -309,7 +319,13 @@ export function SessionListMultiComputerBody({
     >
       {pinnedSection}
       {togetherLabelHealth ? (
-        <SessionLabelSourceNotices health={togetherLabelHealth} testIdPrefix={testIdPrefix} />
+        <SessionLabelSourceNotices
+          excludeFailedComputerIds={footerFailedIds}
+          excludeLoadingComputerIds={footerLoadingIds}
+          excludeUncountedNames={footerUncountedNames}
+          health={togetherLabelHealth}
+          testIdPrefix={testIdPrefix}
+        />
       ) : null}
       <SessionListGroupSelectionContext value={groupSelection}>
         {scopedSource ? (

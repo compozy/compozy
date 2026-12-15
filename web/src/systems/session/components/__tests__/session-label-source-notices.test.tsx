@@ -124,8 +124,13 @@ describe("SessionLabelSourceNotices & summarizeLabelSourceHealth", () => {
       mode: "list",
     });
 
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const refetchSpy = vi.spyOn(client, "refetchQueries").mockResolvedValue();
+
     const { rerender } = render(
-      <SessionLabelSourceNotices health={failedHealth} testIdPrefix="session-sidebar" />
+      <QueryClientProvider client={client}>
+        <SessionLabelSourceNotices health={failedHealth} testIdPrefix="session-sidebar" />
+      </QueryClientProvider>
     );
 
     const failedBox = screen.getByTestId("session-sidebar-label-source-failed-cmp_peer-work");
@@ -140,6 +145,8 @@ describe("SessionLabelSourceNotices & summarizeLabelSourceHealth", () => {
     await user.click(within(failedBox).getByRole("button", { name: "Retry" }));
     expect(retrySource).toHaveBeenCalledTimes(1);
     expect(retrySource).toHaveBeenCalledWith(sourceCatalogKey("cmp_peer", "work"));
+    // Source model retrySource is the single owner when provided; QueryClient fallback is not called.
+    expect(refetchSpy).not.toHaveBeenCalled();
 
     // After catalog refetch recovers, notice and uncounted banner disappear.
     const recoveredPeerWork = makeCatalog({
@@ -155,7 +162,11 @@ describe("SessionLabelSourceNotices & summarizeLabelSourceHealth", () => {
       labelView: sortView,
       mode: "list",
     });
-    rerender(<SessionLabelSourceNotices health={recoveredHealth} testIdPrefix="session-sidebar" />);
+    rerender(
+      <QueryClientProvider client={client}>
+        <SessionLabelSourceNotices health={recoveredHealth} testIdPrefix="session-sidebar" />
+      </QueryClientProvider>
+    );
     expect(screen.queryByTestId("session-sidebar-label-source-notices")).not.toBeInTheDocument();
   });
 
@@ -187,18 +198,92 @@ describe("SessionLabelSourceNotices & summarizeLabelSourceHealth", () => {
     ).toHaveTextContent(/Couldn’t load labels from omarchy/i);
     unmount();
 
-    // With QueryClient fallback: Retry refetches the exact (computer, profile) catalog query key.
+    // With QueryClient fallback: Retry refetches ONLY the exact (computer, profile, active) query key.
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const refetchSpy = vi.spyOn(client, "refetchQueries").mockResolvedValue();
-    render(
+    const { unmount: unmountNamed } = render(
       <QueryClientProvider client={client}>
         <SessionLabelSourceNotices health={health} testIdPrefix="session-sidebar" />
       </QueryClientProvider>
     );
     await user.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetchSpy).toHaveBeenCalledWith({
-      queryKey: sessionKeys.forComputer("cmp_peer").labelCatalogForProfile("work"),
+      queryKey: sessionKeys.forComputer("cmp_peer").labelCatalog("work", false),
+      exact: true,
     });
+    unmountNamed();
+
+    // Empty profileId must stay scoped to `labelCatalog("", false)` with exact: true (never all profiles).
+    refetchSpy.mockClear();
+    const emptyProfileHealth = summarizeLabelSourceHealth({
+      labelSources: makeSourcesModel([
+        makeCatalog({
+          computerId: "cmp_peer",
+          computerName: "omarchy",
+          profileId: "",
+          profileName: "default",
+          status: "error",
+          revision: "",
+        }),
+      ]),
+      labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: PRIORITY_REF },
+      mode: "list",
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <SessionLabelSourceNotices health={emptyProfileHealth} testIdPrefix="session-sidebar" />
+      </QueryClientProvider>
+    );
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetchSpy).toHaveBeenCalledWith({
+      queryKey: sessionKeys.forComputer("cmp_peer").labelCatalog("", false),
+      exact: true,
+    });
+  });
+
+  it("Should avoid duplicating sources already covered by computer-level footer notices or totals", () => {
+    const model = makeSourcesModel([
+      makeCatalog({
+        computerId: "cmp_off",
+        computerName: "offline-box",
+        status: "offline",
+        revision: "c1",
+      }),
+      makeCatalog({
+        computerId: "cmp_fail",
+        computerName: "failed-box",
+        status: "error",
+        revision: "",
+      }),
+      makeCatalog({
+        computerId: "cmp_cat_err",
+        computerName: "catalog-err-box",
+        status: "error",
+        revision: "",
+      }),
+    ]);
+    const health = summarizeLabelSourceHealth({
+      labelSources: model,
+      labelView: { ...DEFAULT_SESSION_LABEL_VIEW_STATE, groupBy: PRIORITY_REF },
+      mode: "list",
+    });
+    render(
+      <SessionLabelSourceNotices
+        excludeFailedComputerIds={new Set(["cmp_fail"])}
+        excludeUncountedNames={new Set(["offline-box", "failed-box"])}
+        health={health}
+        testIdPrefix="session-sidebar"
+      />
+    );
+    expect(
+      screen.queryByTestId("session-sidebar-label-source-failed-cmp_fail-default")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("session-sidebar-label-source-failed-cmp_cat_err-default")
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("session-sidebar-label-sources-uncounted")).toHaveTextContent(
+      "Partial counts · Not counted: catalog-err-box"
+    );
   });
 
   it("Should keep loading, denied (forbidden), unsupported, and offline states distinct", () => {

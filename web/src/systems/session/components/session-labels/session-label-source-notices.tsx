@@ -15,12 +15,16 @@ export interface SessionLabelSourceNoticesProps {
   health: LabelSourceHealthSummary;
   testIdPrefix: string;
   /**
-   * When true, renders a concise partial-count indicator listing every non-`ok` source.
-   * Useful on surfaces whose footer does not already include label-catalog failures in `Not counted`.
+   * When true, renders a concise partial-count indicator listing every non-`ok` source
+   * not already covered by `excludeUncountedNames`.
    */
   showUncountedSummary?: boolean;
-  /** Optional set of computer IDs whose failures are already rendered elsewhere (avoids duplicates). */
+  /** Optional computer IDs whose failures are already rendered elsewhere (avoids duplicates). */
   excludeFailedComputerIds?: ReadonlySet<string>;
+  /** Optional computer IDs whose loading skeletons are already rendered elsewhere. */
+  excludeLoadingComputerIds?: ReadonlySet<string>;
+  /** Optional computer names already listed in the footer's `Not counted` line. */
+  excludeUncountedNames?: ReadonlySet<string>;
 }
 
 function sourceTestIdSuffix(item: { computerId: string; profileId: string }): string {
@@ -37,20 +41,28 @@ export function SessionLabelSourceNotices({
   testIdPrefix,
   showUncountedSummary = true,
   excludeFailedComputerIds,
+  excludeLoadingComputerIds,
+  excludeUncountedNames,
 }: SessionLabelSourceNoticesProps) {
   const queryClient = useContext(QueryClientContext);
   if (!health.active) return null;
 
+  const loading = excludeLoadingComputerIds
+    ? health.loading.filter(item => !excludeLoadingComputerIds.has(item.computerId))
+    : health.loading;
   const failed = excludeFailedComputerIds
     ? health.failed.filter(item => !excludeFailedComputerIds.has(item.computerId))
     : health.failed;
+  const uncountedNames = excludeUncountedNames
+    ? health.uncountedNames.filter(name => !excludeUncountedNames.has(name))
+    : health.uncountedNames;
 
   const hasVisibleNotice =
-    health.loading.length > 0 ||
+    loading.length > 0 ||
     failed.length > 0 ||
     health.forbidden.length > 0 ||
     health.unsupported.length > 0 ||
-    (showUncountedSummary && health.uncountedNames.length > 0);
+    (showUncountedSummary && uncountedNames.length > 0);
 
   if (!hasVisibleNotice) return null;
 
@@ -58,11 +70,9 @@ export function SessionLabelSourceNotices({
     if (item.retry) return item.retry;
     if (!queryClient) return undefined;
     const keys = sessionKeys.forComputer(item.computerId);
-    const queryKey = item.profileId
-      ? keys.labelCatalogForProfile(item.profileId)
-      : keys.labelCatalogs();
+    const queryKey = keys.labelCatalog(item.profileId.trim(), false);
     return () => {
-      void queryClient.refetchQueries({ queryKey });
+      void queryClient.refetchQueries({ queryKey, exact: true });
     };
   };
 
@@ -73,7 +83,7 @@ export function SessionLabelSourceNotices({
       role="region"
       aria-label="Label source status"
     >
-      {health.loading.map(item => (
+      {loading.map(item => (
         <div
           key={`loading:${item.sourceKey}`}
           data-testid={`${testIdPrefix}-label-source-loading-${sourceTestIdSuffix(item)}`}
@@ -138,12 +148,12 @@ export function SessionLabelSourceNotices({
         </SessionListComputerNote>
       ))}
 
-      {showUncountedSummary && health.uncountedNames.length > 0 ? (
+      {showUncountedSummary && uncountedNames.length > 0 ? (
         <SessionListComputerNote
           icon={health.offline.length > 0 && !health.hasIssues ? WifiOff : TriangleAlert}
           testId={`${testIdPrefix}-label-sources-uncounted`}
         >
-          Partial counts · Not counted: {health.uncountedNames.join(", ")}
+          Partial counts · Not counted: {uncountedNames.join(", ")}
         </SessionListComputerNote>
       ) : null}
     </div>
