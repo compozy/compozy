@@ -72,7 +72,7 @@ func TestElicitationQuestionsKeepsTheFoldedCompanion(t *testing.T) {
 					"description": "Pick strategy",
 					"oneOf": []any{
 						map[string]any{"const": "Fast", "title": "Fast"},
-						map[string]any{"const": "Slow", "title": "Fast"},
+						map[string]any{"const": "Slow", "title": "Slow"},
 					},
 				},
 				"question_0_note": map[string]any{
