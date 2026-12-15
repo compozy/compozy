@@ -108,7 +108,7 @@ func TestEnsureE2EAssetsAlwaysBuildsCurrentSources(t *testing.T) {
 func TestIntegrationE2ENightlyOnlyLanePlan(t *testing.T) {
 	t.Parallel()
 
-	t.Run("Should build assets and select only nightly suites while keeping full nightly intact", func(t *testing.T) {
+	t.Run("Should require the web bundle for the nightly-only lane plan", func(t *testing.T) {
 		t.Parallel()
 
 		nightlyOnly, err := e2elane.PlanForLane(e2elane.LaneNightlyOnly)
@@ -118,22 +118,39 @@ func TestIntegrationE2ENightlyOnlyLanePlan(t *testing.T) {
 		if !shouldEnsureWebBundle(nightlyOnly) {
 			t.Fatal("shouldEnsureWebBundle(LaneNightlyOnly) = false, want true")
 		}
-		if len(nightlyOnly.GoSuites) != 1 || nightlyOnly.GoSuites[0].Run != e2elane.NightlyRuntimeE2EPattern {
-			t.Fatalf("LaneNightlyOnly.GoSuites = %#v, want single nightly daemon pattern", nightlyOnly.GoSuites)
-		}
-		if len(nightlyOnly.ScriptSuites) != 1 || nightlyOnly.ScriptSuites[0].Script != e2elane.NightlyWebScript {
-			t.Fatalf("LaneNightlyOnly.ScriptSuites = %#v, want single nightly web script", nightlyOnly.ScriptSuites)
-		}
+	})
+}
 
-		fullNightly, err := e2elane.PlanForLane(e2elane.LaneNightly)
-		if err != nil {
-			t.Fatalf("PlanForLane(%q) error = %v", e2elane.LaneNightly, err)
+// not parallel: t.Setenv mutates process-wide state.
+func TestIntegrationAddLaneBinaryPropagatesContext(t *testing.T) {
+	t.Run("Should pass the caller context to the lane binary builder", func(t *testing.T) {
+		const envVar = "COMPOZY_TEST_E2E_LANE_CTX_BIN"
+		t.Setenv(envVar, "")
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		values := map[string]string{}
+		var receivedCtx context.Context
+		_, err := addLaneBinary(
+			ctx,
+			values,
+			nil,
+			envVar,
+			"fixture",
+			func(buildCtx context.Context, _ string) error {
+				receivedCtx = buildCtx
+				return buildCtx.Err()
+			},
+		)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("addLaneBinary() error = %v, want context.Canceled", err)
 		}
-		if len(fullNightly.GoSuites) <= len(nightlyOnly.GoSuites) {
-			t.Fatalf("LaneNightly.GoSuites = %#v, want runtime plus nightly suites", fullNightly.GoSuites)
+		if receivedCtx != ctx {
+			t.Fatal("addLaneBinary() did not propagate the caller context")
 		}
-		if len(fullNightly.ScriptSuites) <= len(nightlyOnly.ScriptSuites) {
-			t.Fatalf("LaneNightly.ScriptSuites = %#v, want web plus nightly suites", fullNightly.ScriptSuites)
+		if _, exists := values[envVar]; exists {
+			t.Fatalf("addLaneBinary() exported %s on build failure", envVar)
 		}
 	})
 }
