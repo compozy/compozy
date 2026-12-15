@@ -379,3 +379,98 @@ func TestRuntimeHarnessPromptSessionHTTPAndApprovePermissionReportFailures(t *te
 		t.Fatalf("ApproveSessionPermission() error = %v, want 400 failure", err)
 	}
 }
+
+func TestRuntimeHarnessPromptSessionRejectsNonStreamResponses(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		statusCode  int
+		contentType string
+		body        string
+		wantSubstr  string
+	}{
+		{
+			name:        "Should reject 202 Accepted queued JSON instead of silently returning empty SSE",
+			statusCode:  http.StatusAccepted,
+			contentType: "application/json",
+			body:        `{"prompt":{"status":"queued","queue_entry_id":"q-1"}}`,
+			wantSubstr:  "status 202",
+		},
+		{
+			name:        "Should reject 200 OK non-SSE JSON instead of silently returning empty SSE",
+			statusCode:  http.StatusOK,
+			contentType: "application/json; charset=utf-8",
+			body:        `{"prompt":{"status":"accepted","replayed":true}}`,
+			wantSubstr:  "content-type",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/api/workspaces/ws-1/sessions/sess-1/prompt" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(tc.statusCode)
+				if _, err := fmt.Fprint(w, tc.body); err != nil {
+					t.Errorf("write prompt response error = %v", err)
+				}
+			}))
+			defer server.Close()
+
+			harness := &RuntimeHarness{
+				WorkspaceID: "ws-1",
+				UDSBaseURL:  server.URL,
+				UDSClient:   server.Client(),
+				HTTPBaseURL: server.URL,
+				HTTPClient:  server.Client(),
+			}
+			never := func(SSEEvent) bool { return false }
+
+			checks := []struct {
+				label string
+				call  func() ([]SSEEvent, error)
+			}{
+				{
+					label: "PromptSession",
+					call:  func() ([]SSEEvent, error) { return harness.PromptSession(t.Context(), "sess-1", "hi") },
+				},
+				{
+					label: "PromptSessionUntil",
+					call: func() ([]SSEEvent, error) {
+						return harness.PromptSessionUntil(t.Context(), "sess-1", "hi", never)
+					},
+				},
+				{
+					label: "PromptSessionHTTP",
+					call:  func() ([]SSEEvent, error) { return harness.PromptSessionHTTP(t.Context(), "sess-1", "hi") },
+				},
+				{
+					label: "PromptSessionHTTPUntil",
+					call: func() ([]SSEEvent, error) {
+						return harness.PromptSessionHTTPUntil(t.Context(), "sess-1", "hi", never)
+					},
+				},
+			}
+			for _, check := range checks {
+				stream, err := check.call()
+				if err == nil || !strings.Contains(err.Error(), tc.wantSubstr) ||
+					!strings.Contains(err.Error(), tc.body) {
+					t.Fatalf(
+						"%s() = (%#v, %v), want error containing %q and %q",
+						check.label,
+						stream,
+						err,
+						tc.wantSubstr,
+						tc.body,
+					)
+				}
+			}
+		})
+	}
+}
