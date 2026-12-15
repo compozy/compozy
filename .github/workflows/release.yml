@@ -648,7 +648,8 @@ jobs:
       (startsWith(github.event.pull_request.title, 'build: release ') ||
        startsWith(github.base_ref, 'release/v'))
     runs-on: ubuntu-latest
-    # The lane runs 316 specs on one worker: about 20 minutes of setup and 75 minutes of tests.
+    # Runs only the nightly-only Go and @nightly Playwright suites; ci.yml
+    # verifies e2e-runtime and sharded e2e-web on the same release PR head.
     timeout-minutes: 120
     # The Remote Computers specs start the in-process cloud test server, which needs Postgres.
     services:
@@ -707,7 +708,7 @@ jobs:
           CGO_ENABLED: 0
           GOTMPDIR: ${{ runner.temp }}/go-tmp
           COMPOZY_CLOUD_TEST_POSTGRES: postgresql://cloud_test@127.0.0.1:5432/cloud_test?sslmode=disable
-        run: make test-e2e-nightly
+        run: make test-e2e-nightly-only
 
       - uses: ./.github/actions/report-flakes
         if: always()

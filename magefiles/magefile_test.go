@@ -40,6 +40,22 @@ func TestShouldEnsureWebBundle(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "Should require the bundle for the nightly-only lane",
+			plan: e2elane.Plan{
+				GoSuites: []e2elane.GoSuite{{
+					Packages: []string{"./internal/daemon"},
+					Run:      e2elane.NightlyRuntimeE2EPattern,
+				}},
+				ScriptSuites: []e2elane.ScriptSuite{{
+					Dir:    e2elane.WebDir,
+					Script: e2elane.NightlyWebScript,
+				}},
+				RequiresDaemonServedBrowser: true,
+				IncludesCredentialedNightly: true,
+			},
+			want: true,
+		},
+		{
 			name: "Should skip the bundle for non-browser script suites alone",
 			plan: e2elane.Plan{
 				ScriptSuites: []e2elane.ScriptSuite{{Dir: "scripts", Script: "echo"}},
@@ -85,6 +101,39 @@ func TestEnsureE2EAssetsAlwaysBuildsCurrentSources(t *testing.T) {
 		}
 		if got, want := strings.Join(calls, ","), "codegen-check,extension-sdk-build,web-build"; got != want {
 			t.Fatalf("ensureE2EAssetsWith() calls = %q, want %q", got, want)
+		}
+	})
+}
+
+func TestIntegrationE2ENightlyOnlyLanePlan(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should build assets and select only nightly suites while keeping full nightly intact", func(t *testing.T) {
+		t.Parallel()
+
+		nightlyOnly, err := e2elane.PlanForLane(e2elane.LaneNightlyOnly)
+		if err != nil {
+			t.Fatalf("PlanForLane(%q) error = %v", e2elane.LaneNightlyOnly, err)
+		}
+		if !shouldEnsureWebBundle(nightlyOnly) {
+			t.Fatal("shouldEnsureWebBundle(LaneNightlyOnly) = false, want true")
+		}
+		if len(nightlyOnly.GoSuites) != 1 || nightlyOnly.GoSuites[0].Run != e2elane.NightlyRuntimeE2EPattern {
+			t.Fatalf("LaneNightlyOnly.GoSuites = %#v, want single nightly daemon pattern", nightlyOnly.GoSuites)
+		}
+		if len(nightlyOnly.ScriptSuites) != 1 || nightlyOnly.ScriptSuites[0].Script != e2elane.NightlyWebScript {
+			t.Fatalf("LaneNightlyOnly.ScriptSuites = %#v, want single nightly web script", nightlyOnly.ScriptSuites)
+		}
+
+		fullNightly, err := e2elane.PlanForLane(e2elane.LaneNightly)
+		if err != nil {
+			t.Fatalf("PlanForLane(%q) error = %v", e2elane.LaneNightly, err)
+		}
+		if len(fullNightly.GoSuites) <= len(nightlyOnly.GoSuites) {
+			t.Fatalf("LaneNightly.GoSuites = %#v, want runtime plus nightly suites", fullNightly.GoSuites)
+		}
+		if len(fullNightly.ScriptSuites) <= len(nightlyOnly.ScriptSuites) {
+			t.Fatalf("LaneNightly.ScriptSuites = %#v, want web plus nightly suites", fullNightly.ScriptSuites)
 		}
 	})
 }

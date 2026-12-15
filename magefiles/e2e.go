@@ -35,6 +35,12 @@ func TestE2ENightly() error {
 	return runE2ELane(e2elane.LaneNightly)
 }
 
+// TestE2ENightlyOnly runs only the credentialed nightly E2E suites without
+// replaying the runtime and browser suites already verified by CI.
+func TestE2ENightlyOnly() error {
+	return runE2ELane(e2elane.LaneNightlyOnly)
+}
+
 func ensureE2EAssets() error {
 	return ensureE2EAssetsWith(CodegenCheck, ExtensionSDKBuild, WebBuild)
 }
