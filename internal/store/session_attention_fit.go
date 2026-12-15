@@ -48,12 +48,22 @@ func fitPendingInteractionPayload(payload PendingInteractionPayload, target int,
 }
 
 // squeezePendingInteractionPayload gives up the payload's remaining room: the
-// display-only details go away and every choice label keeps its first rune
-// only. The question stays in the list and the marked indices keep their
-// meaning, so the answer the operator gave still reaches the durable mirror.
+// display-only details go away, the decision list goes away, and every choice
+// label keeps its first rune only. The question stays in the list and the
+// marked indices keep their meaning, so the answer the operator gave still
+// reaches the durable mirror.
 func squeezePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
 	trimmed := trimPendingInteractionChoices(payload, 0)
-	return trimPendingInteractionDetailBudget(trimmed, 0)
+	trimmed = trimPendingInteractionDetailBudget(trimmed, 0)
+	trimmed.Decisions = nil
+	// The permission's own fields describe the request the operator is
+	// approving. A clarification carries none of them, so they go away with
+	// the rest of the room.
+	trimmed.Action = ""
+	trimmed.Resource = ""
+	trimmed.ToolID = ""
+	trimmed.ToolKind = ""
+	return trimmed
 }
 
 // trimPendingInteractionDetails shortens the payload's display-only details:

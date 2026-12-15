@@ -219,6 +219,94 @@ func TestFitPendingInteractionPayloadShortensAQuestionnaire(t *testing.T) {
 	})
 }
 
+// No payload shape may drop the companion silently while the payload still
+// fits the durable limit. Every shape the payload carries is swept: the
+// companion either survives whole, survives with the marker, or the loss is
+// recorded.
+func TestPendingInteractionPayloadWithAnswerNeverDropsTheCompanionInAnyShape(t *testing.T) {
+	t.Parallel()
+
+	shapes := []struct {
+		name  string
+		build func(string) PendingInteractionPayload
+	}{
+		{name: "Should keep the companion beside the decisions", build: func(text string) PendingInteractionPayload {
+			return PendingInteractionPayload{Decisions: []string{text}}
+		}},
+		{name: "Should keep the companion beside the action", build: func(text string) PendingInteractionPayload {
+			return PendingInteractionPayload{Action: text}
+		}},
+		{name: "Should keep the companion beside the resource", build: func(text string) PendingInteractionPayload {
+			return PendingInteractionPayload{Resource: text}
+		}},
+		{name: "Should keep the companion beside the tool id", build: func(text string) PendingInteractionPayload {
+			return PendingInteractionPayload{ToolID: text}
+		}},
+		{name: "Should keep the companion beside the tool kind", build: func(text string) PendingInteractionPayload {
+			return PendingInteractionPayload{ToolKind: text}
+		}},
+		{
+			name: "Should keep the companion beside the choice descriptions",
+			build: func(text string) PendingInteractionPayload {
+				return PendingInteractionPayload{ChoiceDescriptions: []string{text}}
+			},
+		},
+		{name: "Should keep the companion beside the description", build: func(text string) PendingInteractionPayload {
+			return PendingInteractionPayload{Description: text}
+		}},
+		{name: "Should keep the companion beside the mode", build: func(text string) PendingInteractionPayload {
+			return PendingInteractionPayload{Mode: text}
+		}},
+		{
+			name: "Should keep the companion beside the question text",
+			build: func(text string) PendingInteractionPayload {
+				return PendingInteractionPayload{Questions: []PendingClarifyItem{{Question: text}}}
+			},
+		},
+		{
+			name: "Should keep the companion beside the question description",
+			build: func(text string) PendingInteractionPayload {
+				return PendingInteractionPayload{Questions: []PendingClarifyItem{{
+					Question: "Which checks?", Description: text,
+				}}}
+			},
+		},
+		{
+			name: "Should keep the companion beside the item's choice descriptions",
+			build: func(text string) PendingInteractionPayload {
+				return PendingInteractionPayload{Questions: []PendingClarifyItem{{
+					Question: "Which checks?", ChoiceDescriptions: []string{text},
+				}}}
+			},
+		},
+		{name: "Should keep the companion beside the choices", build: func(text string) PendingInteractionPayload {
+			return PendingInteractionPayload{Choices: []string{text}}
+		}},
+	}
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			t.Parallel()
+			for size := 1; size < PendingInteractionPayloadMaxBytes; size++ {
+				payload := shape.build(strings.Repeat("x", size))
+				updated := PendingInteractionPayloadWithAnswer(
+					payload,
+					[]int{0},
+					"the operator's note",
+					PendingInteractionPayloadMaxBytes,
+				)
+				if updated.AnswerText == "" && !updated.AnswerTextTruncated {
+					t.Fatalf(
+						"answer companion = %q with no loss recorded at %d bytes, want the marker or the loss flag",
+						updated.AnswerText,
+						size,
+					)
+				}
+				assertPayloadFitsLimit(t, updated, PendingInteractionPayloadMaxBytes)
+			}
+		})
+	}
+}
+
 // pendingInteractionQuestionnaireAtBudget returns a questionnaire payload whose
 // encoded size lands exactly on budget. The questionnaire shape carries its
 // labels inside its items, which is the shape the create path cannot shorten.

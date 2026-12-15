@@ -189,9 +189,23 @@ func PendingInteractionPayloadWithAnswer(
 	if pendingInteractionPayloadSize(squeezed, limit) <= limit {
 		return squeezed
 	}
-	// The loss record does not fit at all. The payload is kept as it is: a
-	// write that exceeds the durable limit loses the whole answer, which is
-	// worse than a mirror that carries no note.
+	// The loss record does not fit at all. The payload gives up the room it
+	// can still free, so the record fits: the operator's note never vanishes
+	// from the mirror without the reader being able to see it.
+	final := fitPendingInteractionPayload(
+		dropped,
+		limit-pendingInteractionLossOverhead(dropped, limit),
+		limit,
+	)
+	final = squeezePendingInteractionPayload(final)
+	final.AnswerText = ""
+	final.AnswerTextTruncated = strings.TrimSpace(answerText) != ""
+	if pendingInteractionPayloadSize(final, limit) <= limit {
+		return final
+	}
+	// The payload's own content leaves no room for the record either. The
+	// payload is kept as it is: a write that exceeds the durable limit loses
+	// the whole answer, which is worse than a mirror that carries no note.
 	return updated
 }
 
