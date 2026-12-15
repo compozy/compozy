@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 // existing Host API fake to inject complete and incomplete session snapshots.
 func TestReconcileSwarm(t *testing.T) {
 	t.Parallel()
+	t.Run("Should release only the lead stop on resume and keep the host stop guard", testResumeLeadWake)
 	t.Run("Should latch an operator stop and preserve the roster through lead archive and unarchive", testReconcileLead)
 	t.Run(
 		"Should preserve members until an operator confirms finish after the lead leaves the catalog",
@@ -506,6 +508,7 @@ func testReconcileStall(t *testing.T) {
 
 func TestReconcileProviderNotices(t *testing.T) {
 	t.Parallel()
+	t.Run("Should recheck the lead's unread reports before sending reminders", testUnreadReportNotice)
 	t.Run("Should batch failures, deduplicate events and prompt only an open swarm lead", testReconcileProviderNotices)
 }
 
@@ -862,5 +865,93 @@ func TestReconcileStoredWorkspacesSharesCatalogAndSkipsQuiescent(t *testing.T) {
 	p.reconcileStoredWorkspaces(ctx, host)
 	if listCalls != 3 {
 		t.Fatalf("post-TTL tick ListAnnotatedSessions calls = %d, want 3", listCalls)
+	}
+}
+
+func testResumeLeadWake(t *testing.T) {
+	t.Parallel()
+	p, c, id, host := reconciliationFixture(t)
+	addLiveReconcileMember(t, c, id)
+	lead := snapshot(id, "sess-lead", roleLead, roleLead, activityStopped)
+	lead.StoppedBy, lead.StopSeq = stopActorHuman, 3
+	api := snapshot(id, "sess-api", roleMember, "api", "idle")
+	setReconcileCatalog(t, host, lead, api)
+	at := time.Unix(500, 0)
+	requireReconciliation(t, p, c, at)
+	assertReconcileState(t, c.db, id, statePaused)
+	got := requirePost(t, memberCall(c, "api"), postInput{Text: "@lead ready", RequestID: "ready"})
+	if !slices.Equal(got.NotWoken, []wakeOutcome{{roleLead, statePaused}}) {
+		t.Fatalf("paused report = %+v", got)
+	}
+	lead.Activity = activityWorking
+	setReconcileCatalog(t, host, lead, api)
+	applySQL(t, c.db, "UPDATE members SET operator_stopped = 1 WHERE name = 'api'")
+	operator := c
+	operator.caller, operator.subject, operator.invocation = sdk.ToolCaller{Kind: callerHuman}, lead.ID, "operator"
+	if _, err := resume(t.Context(), operator, controlInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 1 || host.prompts[0].SessionID != lead.ID ||
+		!slices.Equal(host.prompts[0].RefuseIfStoppedBy, []string{stopActorHuman}) ||
+		number(t, c.db, "SELECT operator_stopped FROM members WHERE name = 'api'") != 1 ||
+		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'refused'") != 0 {
+		t.Fatalf("resumed lead notice = %+v", host.prompts)
+	}
+	requireReconciliation(t, p, c, at.Add(time.Second))
+	assertReconcileState(t, c.db, id, stateOpen)
+	lead.Activity, lead.StopSeq = activityStopped, 4
+	setReconcileCatalog(t, host, lead, api)
+	requireReconciliation(t, p, c, at.Add(2*time.Second))
+	assertReconcileState(t, c.db, id, statePaused)
+}
+
+func testUnreadReportNotice(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api")
+	ctx, at := t.Context(), time.Unix(500, 0)
+	applySQL(t, c.db, "UPDATE members SET activity = 'standing_by' WHERE name = 'lead'")
+	report := func(sender call, request string, offset time.Duration) int {
+		t.Helper()
+		now := at.Add(offset)
+		got, _, err := sendMessage(
+			ctx,
+			sender,
+			"",
+			messageDraft{kind: kindBlocked, body: "blocked", requestID: request},
+			now,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := refreshWakeStatuses(ctx, c, id, "sess-lead"); err != nil {
+			t.Fatal(err)
+		}
+		if err := reconcileNotices(ctx, c, id, now, true); err != nil {
+			t.Fatal(err)
+		}
+		return got.Seq
+	}
+	report(c, "own", 0)
+	if err := sendWakeNotice(ctx, c, id, at.Add(time.Minute)); err != nil || len(host.prompts) != 0 {
+		t.Fatalf("lead was reminded about its own report: %+v, %v", host.prompts, err)
+	}
+	api := memberCall(c, "api")
+	first := report(api, "first", 2*time.Minute)
+	if _, err := read(ctx, c, readInput{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := sendWakeNotice(ctx, c, id, at.Add(3*time.Minute)); err != nil || len(host.prompts) != 1 {
+		t.Fatalf("stale reminder after reading #%d: %+v, %v", first, host.prompts, err)
+	}
+	report(api, "second", 4*time.Minute)
+	last := report(api, "third", 4*time.Minute+time.Second)
+	report(c, "own-again", 4*time.Minute+2*time.Second)
+	if err := sendWakeNotice(ctx, c, id, at.Add(5*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(host.prompts) != 4 || strings.Count(host.prompts[3].Message, "Unread reports") != 1 ||
+		!strings.Contains(host.prompts[3].Message, fmt.Sprintf("through #%d", last)) ||
+		number(t, c.db, "SELECT read_seq FROM members WHERE name = 'lead'") != first {
+		t.Fatalf("mixed reports = %+v", host.prompts)
 	}
 }

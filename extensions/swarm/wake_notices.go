@@ -42,19 +42,24 @@ func sendWakeNotice(ctx context.Context, c call, id string, now time.Time) error
 	if err != nil || notice.firstID == 0 {
 		return err
 	}
-	key := fmt.Sprintf("swarm:%s:wake-notice:%d", id, notice.firstID)
+	key := noticeKey(id, notice.firstID)
 	noticeCtx, cancel := context.WithTimeout(ctx, wakeHostTimeout)
 	defer cancel()
-	_, err = c.host.PromptSession(noticeCtx, contracts.SessionsPromptParams{
+	result, err := c.host.PromptSession(noticeCtx, contracts.SessionsPromptParams{
 		WorkspaceID: c.workspace, SessionID: notice.session, Message: notice.message, IdempotencyKey: key,
 		MessageID: key, Wait: waitForAdmission, WhenBusy: whenBusyQueue, RefuseIfStoppedBy: []string{stopActorHuman},
 	})
 	if err != nil {
 		return err
 	}
-	_, err = c.db.ExecContext(noticeCtx, `UPDATE provider_notice_batches SET sent = 1
-		WHERE swarm_id = ? AND first_id = ?`, id, notice.firstID)
-	return err
+	settleCtx, settleCancel := context.WithTimeout(context.WithoutCancel(ctx), wakeHostTimeout)
+	defer settleCancel()
+	_, err = c.db.ExecContext(settleCtx, `UPDATE provider_notice_batches SET sent = 1, queue_entry_id = NULLIF(?, '')
+		WHERE swarm_id = ? AND first_id = ?`, result.QueueEntryID, id, notice.firstID)
+	if err != nil {
+		return fmt.Errorf("swarm %s: save queue receipt for notice %d: %w", id, notice.firstID, err)
+	}
+	return nil
 }
 
 func claimWakeNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time) (wakeNotice, error) {
@@ -106,20 +111,20 @@ func reserveWakeNotice(ctx context.Context, tx *sql.Tx, id, lead string, at int6
 	if err != nil || len(events) == 0 {
 		return wakeNotice{}, err
 	}
-	var body strings.Builder
-	fmt.Fprintf(&body, "[swarm %s] Updates for the lead:\n", id)
-	for _, event := range events {
-		fmt.Fprintf(&body, "- %s\n", event)
-	}
-	body.WriteString("Read the feed with ext__swarm__read.")
-	notice := wakeNotice{session: lead, message: body.String()}
+	notice := wakeNotice{session: lead, message: formatNoticeBatch(id, events)}
 	err = tx.QueryRowContext(ctx, `INSERT INTO provider_notice_batches (swarm_id, first_id, message, last_attempt_ms)
 		SELECT ?, COALESCE(MAX(first_id), 0) + 1, ?, ? FROM provider_notice_batches WHERE swarm_id = ?
 		RETURNING first_id`, id, notice.message, at, id).Scan(&notice.firstID)
-	return notice, err
+	if err != nil {
+		return wakeNotice{}, fmt.Errorf("swarm %s: reserve lead notice batch: %w", id, err)
+	}
+	return notice, nil
 }
 
-func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEvent, error) {
+	if err := queueUnreadReportNotice(ctx, tx, id); err != nil {
+		return nil, err
+	}
 	if err := foldUnbatchedHopLimitWakes(ctx, tx, id); err != nil {
 		return nil, err
 	}
@@ -129,33 +134,24 @@ func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]string, er
 		AND state IN ('lost','refused') AND NOT (state = 'refused' AND COALESCE(last_error, '') = ?)
 		ORDER BY id LIMIT ?`, id, wakeRefusalHopLimit, maxWakeNoticeItems)
 	if err != nil {
+		return nil, fmt.Errorf("swarm %s: stage wake failures for notice: %w", id, err)
+	}
+	events, err := pendingNoticeEvents(ctx, tx, id)
+	if err != nil || len(events) == 0 {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `UPDATE provider_notice_events SET batched = 1
-		WHERE rowid IN (SELECT rowid FROM provider_notice_events WHERE swarm_id = ? AND batched = 0
-			ORDER BY rowid LIMIT ?) RETURNING event_key, message`, id, maxWakeNoticeItems)
-	if err != nil {
-		return nil, err
+	if _, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
+		WHERE swarm_id = ? AND batched = 0 AND rowid <= ?`, id, events[len(events)-1].rowID); err != nil {
+		return nil, fmt.Errorf("swarm %s: mark notice events batched: %w", id, err)
 	}
-	var messages, keys []string
-	for rows.Next() {
-		var key, message string
-		if err := rows.Scan(&key, &message); err != nil {
-			return nil, errors.Join(err, rows.Close())
-		}
-		keys, messages = append(keys, key), append(messages, message)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nil, err
-	}
-	for _, key := range keys {
-		if wakeID, ok := strings.CutPrefix(key, wakeNoticeKeyPrefix); ok {
+	for _, event := range events {
+		if wakeID, ok := strings.CutPrefix(event.key, wakeNoticeKeyPrefix); ok {
 			if _, err := tx.ExecContext(ctx, markWakeNoticeBatchedSQL, wakeID); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("swarm %s: mark wake %s batched: %w", id, wakeID, err)
 			}
 		}
 	}
-	return messages, nil
+	return events, nil
 }
 
 func queueProviderNotice(ctx context.Context, tx *sql.Tx, id, key, message string) error {
@@ -174,11 +170,9 @@ func hopLimitTargetEventKey(target string) string {
 
 func hopLimitNoticeMessage(target string) string {
 	return fmt.Sprintf(
-		"Wake to %s: %s (8-hop chain limit reached). Ask the operator to send a prompt or steer "+
-			"to reset the hop budget, or end the active turn before re-mentioning %s.",
-		target,
-		wakeRefusalHopLimit,
-		target,
+		"Wake to %s: %s (8-hop chain limit reached). If action is still needed, ask the operator "+
+			"to send a prompt or steer to reset the hop budget.",
+		target, wakeRefusalHopLimit,
 	)
 }
 

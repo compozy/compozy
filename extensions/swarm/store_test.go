@@ -312,6 +312,11 @@ func testMessageStoreUpgrade(t *testing.T) {
 		VALUES ('old','lead','lead','live','sess-lead',1)`)
 	applySQL(t, old, `INSERT INTO messages(swarm_id,seq,author_name,author_kind,kind,text)
 		VALUES ('old',1,'system','system','system','Swarm started.')`)
+	if _, err := migrator.UpTo(t.Context(), 15); err != nil {
+		t.Fatal(err)
+	}
+	applySQL(t, old, `INSERT INTO provider_notice_batches (swarm_id, first_id, message, last_attempt_ms, sent)
+		VALUES ('old', 1, 'Admitted', 1, 1), ('old', 2, 'Retry', 2, 0)`)
 	closeStore(t, old)
 	upgraded, err := openStore(t.Context(), dir)
 	if err != nil {
@@ -322,6 +327,11 @@ func testMessageStoreUpgrade(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	if number(t, upgraded, `SELECT COUNT(*) FROM provider_notice_batches WHERE swarm_id = 'old'
+		AND queue_entry_id IS NULL AND ((first_id = 1 AND message = 'Admitted' AND sent = 1)
+			OR (first_id = 2 AND message = 'Retry' AND sent = 0))`) != 2 {
+		t.Fatal("upgrade changed notice identities or inferred an unknown queue receipt")
+	}
 	a := actor{role: roleLead, name: roleLead, swarmID: "old"}
 	page, err := readFeed(t.Context(), upgraded, a, readInput{Seq: new(1)}, false)
 	if err != nil || len(page.Messages) != 1 || page.Messages[0].Text != "Swarm started." || *page.ReadSeq != 1 {
