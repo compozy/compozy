@@ -71,11 +71,11 @@ func TestStdioBinary(t *testing.T) {
 		if err != nil {
 			t.Fatalf("client.Connect() error = %v", err)
 		}
-		t.Cleanup(func() {
+		defer func() {
 			if closeErr := session.Close(); closeErr != nil {
 				t.Errorf("session.Close() error = %v", closeErr)
 			}
-		})
+		}()
 
 		listed, err := session.ListTools(ctx, nil)
 		if err != nil {
