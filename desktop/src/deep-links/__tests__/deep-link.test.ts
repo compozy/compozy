@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
+  LINUX_MIME_REGISTRATION_TIMEOUT_MS,
   linuxDesktopEntry,
   linuxDesktopIconTarget,
   registerLinuxDesktop,
@@ -128,55 +129,63 @@ describe("Linux URI registration", () => {
 // Owner: desktop protocol registration. Canonical suite: deep-link.test.ts.
 describe.skipIf(process.platform === "win32")("stalled Linux MIME registration", () => {
   let directory: string | undefined;
-  let pidFile: string;
+  let childPID: number | undefined;
   let registration: PromiseSettledResult<void>;
   let childStopped = false;
 
-  // Arrange a real stalled process. The production deadline itself is five seconds.
+  // Arrange a real stalled process that ignores SIGTERM. Production defaults to 5,000ms;
+  // capture the child PID from the parent handle so scheduling jitter never races a PID file,
+  // and inject a shorter startup-tolerant deadline so SIGKILL enforcement runs without sleeping 5s.
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), "compozy-mime-"));
     const executable = join(directory, "xdg-mime");
-    pidFile = join(directory, "child.pid");
     await writeFile(
       executable,
-      `#!${process.execPath}
-require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-process.on("SIGTERM", () => {});
-setInterval(() => {}, 1000);
+      `#!/bin/sh
+trap '' TERM
+exec sleep 60
 `
     );
     await chmod(executable, 0o755);
     vi.stubEnv("PATH", directory + delimiter + (process.env.PATH ?? ""));
     [registration] = await Promise.allSettled([
-      registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", directory),
+      registerLinuxDesktop("/tmp/CompozyOS.AppImage", "1.2.3", directory, undefined, undefined, {
+        timeoutMs: 400,
+        onSpawn: pid => {
+          childPID = pid;
+        },
+      }),
     ]);
-  }, 15_000);
+  });
 
   afterAll(async () => {
     vi.unstubAllEnvs();
     if (!directory) return;
     try {
-      if (!childStopped) {
-        const childPID = Number(await readFile(pidFile, "utf8"));
+      if (!childStopped && childPID !== undefined) {
         process.kill(childPID, "SIGKILL");
       }
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "ESRCH") throw error;
+      if (code !== "ESRCH") throw error;
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   });
 
-  it("Should terminate a stalled MIME registration process", async () => {
+  it("Should terminate a stalled MIME registration process", () => {
+    expect(LINUX_MIME_REGISTRATION_TIMEOUT_MS).toBe(5_000);
     expect(registration).toMatchObject({
       status: "rejected",
       reason: { killed: true, signal: "SIGKILL" },
     });
-    const childPID = Number(await readFile(pidFile, "utf8"));
-    expect(() => process.kill(childPID, 0)).toThrowError(
-      expect.objectContaining({ code: "ESRCH" })
-    );
+    expect(childPID).toBeTypeOf("number");
+    expect(childPID).toBeGreaterThan(0);
+    if (typeof childPID !== "number") {
+      throw new Error("expected stalled MIME registration child PID");
+    }
+    const pid = childPID;
+    expect(() => process.kill(pid, 0)).toThrowError(expect.objectContaining({ code: "ESRCH" }));
     childStopped = true;
   });
 });

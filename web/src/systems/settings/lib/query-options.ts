@@ -327,7 +327,11 @@ export function settingsRuntimeMCPInventoryOptions(
   });
 }
 
-export function settingsRestartStatusOptions(operationId: string | null, enabled = true) {
+export function settingsRestartStatusOptions(
+  operationId: string | null,
+  enabled = true,
+  pollIntervalMs = RESTART_POLL_INTERVAL
+) {
   const active = Boolean(operationId) && enabled;
 
   return queryOptions({
@@ -338,7 +342,7 @@ export function settingsRestartStatusOptions(operationId: string | null, enabled
     refetchInterval: query =>
       isTerminalRestartStatus(query.state.data?.status) || isTerminalRestartError(query.state.error)
         ? false
-        : RESTART_POLL_INTERVAL,
+        : pollIntervalMs,
     refetchIntervalInBackground: true,
     // The daemon is local: browser connectivity must not pause polling a restart.
     networkMode: "always",

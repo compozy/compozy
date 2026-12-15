@@ -25,7 +25,11 @@ function selectRestartReadiness(status: StatusPayload) {
   };
 }
 
-export function useSettingsRestart() {
+export interface UseSettingsRestartOptions {
+  pollIntervalMs?: number;
+}
+
+export function useSettingsRestart(options: UseSettingsRestartOptions = {}) {
   const queryClient = useQueryClient();
   const operationId = useSettingsRestartState(state => state.operationId);
   const operationStartedAt = useSettingsRestartState(state => state.operationStartedAt);
@@ -48,7 +52,9 @@ export function useSettingsRestart() {
     },
   });
 
-  const statusQuery = useQuery(settingsRestartStatusOptions(operationId));
+  const statusQuery = useQuery(
+    settingsRestartStatusOptions(operationId, true, options.pollIntervalMs)
+  );
   const daemonStatusQuery = useQuery({ ...statusOptions(), select: selectRestartReadiness });
   const applyRecordsQuery = useQuery(settingsApplyRecordsOptions({ limit: 1 }));
   // A temporary daemon outage keeps polling until the operation ends or becomes inaccessible.
