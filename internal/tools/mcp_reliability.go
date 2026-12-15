@@ -83,7 +83,16 @@ func (p *MCPProvider) listSourceDescriptorsBorrowed(
 		}
 		return p.cachedSourceDescriptorsBorrowed(source), true, nil
 	}
-	return p.listSourceDescriptors(ctx, source, profileID, timeout)
+	result, err := p.listSourceDiscoveryMode(
+		ctx,
+		source,
+		profileID,
+		true,
+		func(ctx context.Context) ([]MCPToolDescriptor, error) {
+			return p.discoverSource(ctx, source, timeout)
+		},
+	)
+	return result.descriptors, result.complete, err
 }
 
 func (p *MCPProvider) listSourceDescriptors(
@@ -92,10 +101,11 @@ func (p *MCPProvider) listSourceDescriptors(
 	profileID string,
 	timeout time.Duration,
 ) ([]Descriptor, bool, error) {
-	result, err := p.listSourceDiscovery(
+	result, err := p.listSourceDiscoveryMode(
 		ctx,
 		source,
 		profileID,
+		false,
 		func(ctx context.Context) ([]MCPToolDescriptor, error) {
 			return p.discoverSource(ctx, source, timeout)
 		},
@@ -109,6 +119,20 @@ func (p *MCPProvider) listSourceDiscovery(
 	profileID string,
 	discover func(context.Context) ([]MCPToolDescriptor, error),
 ) (MCPSourceDiscovery, error) {
+	return p.listSourceDiscoveryMode(ctx, source, profileID, false, discover)
+}
+
+func (p *MCPProvider) listSourceDiscoveryMode(
+	ctx context.Context,
+	source SourceRef,
+	profileID string,
+	borrowed bool,
+	discover func(context.Context) ([]MCPToolDescriptor, error),
+) (MCPSourceDiscovery, error) {
+	cachedDescriptors := p.cachedSourceDescriptors
+	if borrowed {
+		cachedDescriptors = p.cachedSourceDescriptorsBorrowed
+	}
 	if p.consent != nil {
 		admitted, err := p.consent(ctx, source, profileID)
 		if err != nil {
@@ -119,7 +143,7 @@ func (p *MCPProvider) listSourceDiscovery(
 		}
 	}
 	if cachedMCPProjection(ctx) {
-		return MCPSourceDiscovery{descriptors: p.cachedSourceDescriptors(source), complete: true}, nil
+		return MCPSourceDiscovery{descriptors: cachedDescriptors(source), complete: true}, nil
 	}
 	key, tracked := mcpDeadEntityKey(source, profileID)
 	var reliabilityState *mcpReliabilityState
@@ -132,7 +156,7 @@ func (p *MCPProvider) listSourceDiscovery(
 		if !decision.Allowed {
 			if !p.canRecoverAuthFailure(ctx, source, decision.Reason) {
 				if p.catalog != nil {
-					return MCPSourceDiscovery{descriptors: p.cachedSourceDescriptors(source), complete: true}, nil
+					return MCPSourceDiscovery{descriptors: cachedDescriptors(source), complete: true}, nil
 				}
 				return MCPSourceDiscovery{descriptors: p.reliability.cached(key, reliabilityState), complete: true}, nil
 			}
@@ -145,16 +169,16 @@ func (p *MCPProvider) listSourceDiscovery(
 	defer p.discoveryMu.Unlock()
 	current := p.discoveryGenerations[source]
 	if current.check != generation.check || (!FreshMCPDiscovery(ctx) && current.list != generation.list) {
-		return MCPSourceDiscovery{descriptors: p.cachedSourceDescriptors(source), complete: true}, nil
+		return MCPSourceDiscovery{descriptors: cachedDescriptors(source), complete: true}, nil
 	}
 	if FreshMCPDiscovery(ctx) {
 		current.list++
 		p.discoveryGenerations[source] = current
 	}
 	if err != nil {
-		return p.discoveryFailed(ctx, source, key, tracked, reliabilityState, err)
+		return p.discoveryFailed(ctx, source, key, tracked, reliabilityState, borrowed, err)
 	}
-	return p.discoverySucceeded(ctx, source, key, tracked, reliabilityState, discovered)
+	return p.discoverySucceeded(ctx, source, key, tracked, reliabilityState, borrowed, discovered)
 }
 
 func (p *MCPProvider) canRecoverAuthFailure(ctx context.Context, source SourceRef, reason string) bool {
@@ -205,8 +229,13 @@ func (p *MCPProvider) discoveryFailed(
 	key store.DeadEntityKey,
 	tracked bool,
 	reliabilityState *mcpReliabilityState,
+	borrowed bool,
 	err error,
 ) (MCPSourceDiscovery, error) {
+	cachedDescriptors := p.cachedSourceDescriptors
+	if borrowed {
+		cachedDescriptors = p.cachedSourceDescriptorsBorrowed
+	}
 	// Abort aggregate discovery only when its caller stopped. A timeout or cancellation
 	// from one executor is a source failure and must not hide healthy MCP servers.
 	if contextError := contextErrFromError("", ctx.Err()); contextError != nil {
@@ -216,7 +245,7 @@ func (p *MCPProvider) discoveryFailed(
 		if deferred.Reason != "" {
 			p.recordDiscoveryReason(ctx, source, deferred.Reason)
 		}
-		return MCPSourceDiscovery{descriptors: p.cachedSourceDescriptors(source)}, nil
+		return MCPSourceDiscovery{descriptors: cachedDescriptors(source)}, nil
 	}
 	p.recordDiscoveryFailure(ctx, source, err)
 	if tracked && p.reliability != nil {
@@ -232,7 +261,7 @@ func (p *MCPProvider) discoveryFailed(
 			return MCPSourceDiscovery{descriptors: p.reliability.cached(key, reliabilityState)}, nil
 		}
 	}
-	return MCPSourceDiscovery{descriptors: p.cachedSourceDescriptors(source)}, nil
+	return MCPSourceDiscovery{descriptors: cachedDescriptors(source)}, nil
 }
 
 func (p *MCPProvider) recordDiscoveryFailure(ctx context.Context, source SourceRef, err error) {
@@ -258,11 +287,12 @@ func (p *MCPProvider) discoverySucceeded(
 	key store.DeadEntityKey,
 	tracked bool,
 	reliabilityState *mcpReliabilityState,
+	borrowed bool,
 	discovered []MCPToolDescriptor,
 ) (MCPSourceDiscovery, error) {
 	before, hadDiscovery := p.discovered.Load(source)
 	_, wasFailed := p.discoveryFailures.Load(source)
-	normalized, normalizationErr := p.normalizeDiscovery(source, discovered)
+	normalized, normalizationErr := p.normalizeDiscoveryMode(source, discovered, !borrowed)
 	if normalizationErr != nil {
 		// A server that publishes an unusable tool fails alone, with a recorded source status.
 		result, err := p.discoveryFailed(
@@ -271,6 +301,7 @@ func (p *MCPProvider) discoverySucceeded(
 			key,
 			tracked,
 			reliabilityState,
+			borrowed,
 			normalizationErr,
 		)
 		result.Rejection = normalizationErr
@@ -453,24 +484,4 @@ func mcpDeadEntityKey(source SourceRef, profileID string) (store.DeadEntityKey, 
 		EntityID:    firstNonEmpty(source.RawServerName, source.Owner),
 	}.Normalize()
 	return key, key.Validate() == nil
-}
-
-// MCPDiscoveryFailureClass maps structured MCP errors into reliability signals.
-func MCPDiscoveryFailureClass(err error) deadentity.FailureClass {
-	reason, ok := ReasonOf(err)
-	if !ok {
-		return deadentity.FailureTransient
-	}
-	switch reason {
-	case ReasonDependencyMissing,
-		ReasonMCPUnreachable,
-		ReasonMCPAuthUnconfigured,
-		ReasonMCPAuthRequired,
-		ReasonMCPAuthExpired,
-		ReasonMCPAuthInvalid,
-		ReasonSourceDisabled:
-		return deadentity.FailurePermanent
-	default:
-		return deadentity.FailureTransient
-	}
 }

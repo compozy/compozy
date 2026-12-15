@@ -277,7 +277,7 @@ func (p *MCPProvider) refreshCatalogSource(ctx context.Context, source SourceRef
 		}
 	}
 	ctx = context.WithValue(ctx, mcpOwnedDiscoveryKey{}, true)
-	if _, _, err := p.listSourceDescriptors(ctx, source, source.ProfileID, p.discoveryBudget); err != nil &&
+	if _, _, err := p.listSourceDescriptorsBorrowed(ctx, source, source.ProfileID, p.discoveryBudget); err != nil &&
 		ctx.Err() == nil {
 		p.recordDiscoveryFailure(ctx, source, err)
 	}

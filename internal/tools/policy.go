@@ -179,6 +179,14 @@ func newEffectivePolicyEvaluator(
 	normalizedUniverse []ToolID,
 ) (*EffectivePolicyEvaluator, error) {
 	inputs, _ = dropRetiredPolicyInputs(inputs, toolsets, normalizedUniverse)
+	return newEffectivePolicyEvaluatorFiltered(inputs, toolsets, normalizedUniverse)
+}
+
+func newEffectivePolicyEvaluatorFiltered(
+	inputs PolicyInputs,
+	toolsets ToolsetCatalog,
+	normalizedUniverse []ToolID,
+) (*EffectivePolicyEvaluator, error) {
 	if err := validatePolicyInputs(inputs); err != nil {
 		return nil, err
 	}
@@ -280,16 +288,12 @@ func expandOptionalPolicyAtoms(
 			expanded[id] = struct{}{}
 			continue
 		}
-		for _, id := range universe {
-			if pattern.Match(id) {
-				expanded[id] = struct{}{}
-			}
-		}
+		collectPatternMatches(pattern, universe, expanded)
 	}
 	if len(toolsetIDs) == 0 {
 		return expanded, nil
 	}
-	ids, err := toolsets.ExpandPatterns(nil, toolsetIDs, universe)
+	ids, err := toolsets.expandPatternsNormalized(nil, toolsetIDs, universe)
 	if err != nil {
 		return nil, err
 	}

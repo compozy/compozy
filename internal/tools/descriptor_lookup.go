@@ -10,6 +10,7 @@ import (
 type descriptorMetadataIndex struct {
 	mu          sync.RWMutex
 	byWorkspace map[string]map[ToolID]toolmeta.DescriptorMetadata
+	lastVersion map[string]uint64
 }
 
 var _ toolmeta.DescriptorLookup = (*RuntimeRegistry)(nil)
@@ -29,11 +30,20 @@ func (r *RuntimeRegistry) LookupToolMetadata(
 	return r.descriptorMetadata.lookup(workspaceID, id)
 }
 
-func (i *descriptorMetadataIndex) remember(workspaceID string, entries []*registryEntry) {
-	if i == nil {
+func (i *descriptorMetadataIndex) rememberIndex(workspaceID string, index *registryIndex) {
+	if i == nil || index == nil {
 		return
 	}
 	workspaceID = strings.TrimSpace(workspaceID)
+	if index.version != 0 {
+		i.mu.RLock()
+		current := i.lastVersion[workspaceID]
+		i.mu.RUnlock()
+		if current == index.version {
+			return
+		}
+	}
+	entries := index.entries
 	next := make(map[ToolID]toolmeta.DescriptorMetadata, len(entries))
 	for _, entry := range entries {
 		if entry == nil || !descriptorMetadataVisibleToWorkspace(entry.descriptor.Source, workspaceID) {
@@ -43,7 +53,7 @@ func (i *descriptorMetadataIndex) remember(workspaceID string, entries []*regist
 		presentation := descriptor.Presentation()
 		next[descriptor.ID] = toolmeta.DescriptorMetadata{
 			ID:           descriptor.ID.String(),
-			DisplayTitle: descriptor.Presentation().DisplayTitle,
+			DisplayTitle: presentation.DisplayTitle,
 			FriendlyVerb: presentation.FriendlyVerb,
 			Preview:      presentation.Preview,
 		}
@@ -52,7 +62,15 @@ func (i *descriptorMetadataIndex) remember(workspaceID string, entries []*regist
 	if i.byWorkspace == nil {
 		i.byWorkspace = make(map[string]map[ToolID]toolmeta.DescriptorMetadata)
 	}
+	if i.lastVersion == nil {
+		i.lastVersion = make(map[string]uint64)
+	}
 	i.byWorkspace[workspaceID] = next
+	if index.version != 0 {
+		i.lastVersion[workspaceID] = index.version
+	} else {
+		delete(i.lastVersion, workspaceID)
+	}
 	i.mu.Unlock()
 }
 
