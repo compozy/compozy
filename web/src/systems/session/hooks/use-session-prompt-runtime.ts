@@ -205,12 +205,11 @@ export function useSessionPromptRuntime(store: SessionPromptRuntimeStore) {
     profile,
     enabled: input.canPrompt && inventoryReady && catalogProviders.length > 0,
   });
+  // Keep the selector interactive while a runtime save is in flight: follow-up
+  // picks (such as adjusting reasoning immediately after selecting a model) queue
+  // in `queuedSelection` and persist sequentially against the updated revision.
   const canSelectRuntime =
-    input.canPrompt &&
-    !runtimeSelection.isPending &&
-    !workspaceLoading &&
-    inventoryReady &&
-    providers.length > 0;
+    input.canPrompt && !workspaceLoading && inventoryReady && providers.length > 0;
 
   const persistRuntimeSelection = (nextValue: RuntimeSelectorValue, nextSpeed: RuntimeSpeed) => {
     if (persistDraft) {

@@ -298,7 +298,9 @@ describe("useSessionPromptRuntime", () => {
       })
     );
 
-    const { result, unmount } = renderHook(() => useSessionPromptRuntime(store), { wrapper });
+    const { result, rerender, unmount } = renderHook(() => useSessionPromptRuntime(store), {
+      wrapper,
+    });
 
     await waitFor(() => expect(result.current.canSelectRuntime).toBe(true));
     expect(result.current.catalog.providers.map(entry => entry.id)).toEqual([
@@ -347,6 +349,11 @@ describe("useSessionPromptRuntime", () => {
     );
     const signal = runtimeSelectionMutation.mutate.mock.calls[0]?.[0].signal as AbortSignal;
     expect(signal.aborted).toBe(false);
+    // Keep runtime controls enabled while the previous save is still in flight so
+    // immediate follow-up changes (e.g. reasoning effort) queue instead of dropping.
+    runtimeSelectionMutation.isPending = true;
+    rerender();
+    expect(result.current.canSelectRuntime).toBe(true);
     act(() => {
       result.current.onRuntimeChange({
         provider: "codex",
@@ -358,6 +365,7 @@ describe("useSessionPromptRuntime", () => {
     expect(signal.aborted).toBe(false);
     const callbacks = runtimeSelectionMutation.mutate.mock.calls[0]![1];
     act(() => {
+      runtimeSelectionMutation.isPending = false;
       callbacks.onSuccess({
         runtime: {
           selection_revision: 1,
