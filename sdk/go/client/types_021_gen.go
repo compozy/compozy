@@ -159,6 +159,23 @@ type RolesResponse struct {
 	Roles []RoleStatus `json:"roles"`
 }
 
+// RootLabelChange is a daemon API value.
+type RootLabelChange struct {
+	ExpectedRevision string   `json:"expected_revision"`
+	CatalogRevision  string   `json:"catalog_revision"`
+	Add              []string `json:"add,omitzero"`
+	Remove           []string `json:"remove,omitzero"`
+	ClearGroup       string   `json:"clear_group,omitzero"`
+}
+
+// RootLabels is a daemon API value.
+type RootLabels struct {
+	RootID          string   `json:"root_id"`
+	Revision        string   `json:"revision"`
+	CatalogRevision string   `json:"catalog_revision"`
+	LabelIDs        []string `json:"label_ids"`
+}
+
 // RosterNode is a daemon API value.
 type RosterNode struct {
 	Generation        int               `json:"generation"`
@@ -426,20 +443,4 @@ type RuntimeMode struct {
 type RuntimeRestartPayload struct {
 	InstalledVersion     string `json:"installed_version,omitempty"`
 	ReplacementAvailable bool   `json:"replacement_available"`
-}
-
-// RuntimeRule is a daemon API value.
-type RuntimeRule struct {
-	Match   RuntimeMatch `json:"match"`
-	Runtime RuntimeSpec  `json:"runtime"`
-}
-
-// RuntimeSelectionPayload is a daemon API value.
-type RuntimeSelectionPayload struct {
-	Provider        string                    `json:"provider"`
-	Model           string                    `json:"model,omitempty"`
-	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
-	Speed           Speed                     `json:"speed,omitempty"`
-	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
-	SpeedResolution *Resolution               `json:"speed_resolution,omitempty"`
 }

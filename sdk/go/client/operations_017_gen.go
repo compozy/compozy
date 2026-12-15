@@ -11,6 +11,50 @@ import (
 	"strings"
 )
 
+// GetVoiceLocalModel Report the on-device dictation model download
+func (c *Client) GetVoiceLocalModel(ctx context.Context) (*VoiceLocalModelResponse, error) {
+	path := "/api/voice/local-model"
+	var out VoiceLocalModelResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetVoiceStatus Report whether composer dictation is configured
+func (c *Client) GetVoiceStatus(ctx context.Context) (*VoiceStatusResponse, error) {
+	path := "/api/voice"
+	var out VoiceStatusResponse
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// GetWindowManagerMigrationParams carries the path, query, and header parameters.
+type GetWindowManagerMigrationParams struct {
+	WorkspaceID string  `url:"workspace_id"`
+	Profile     *string `url:"profile"`
+}
+
+// GetWindowManagerMigration Read window layout migration status
+func (c *Client) GetWindowManagerMigration(ctx context.Context, params GetWindowManagerMigrationParams) (*MigrationStatus, error) {
+	path := "/api/workspaces/{workspace_id}/window-manager/migration"
+	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
+	query := url.Values{}
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out MigrationStatus
+	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // GetWindowManagerSnapshotParams carries the path, query, and header parameters.
 type GetWindowManagerSnapshotParams struct {
 	WorkspaceID string  `url:"workspace_id"`
@@ -397,46 +441,6 @@ func (c *Client) InvokeTool(ctx context.Context, params InvokeToolParams, body T
 	}
 	var out InvokeToolFrame
 	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// LinkRemote Link this computer from the local daemon
-func (c *Client) LinkRemote(ctx context.Context, body RemoteLinkRequest) (*RemoteLinkResponse, error) {
-	path := "/api/remote/link"
-	var out RemoteLinkResponse
-	if err := c.doContent(ctx, "POST", path, nil, body, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAccountApprovals List pending and recently decided approvals
-func (c *Client) ListAccountApprovals(ctx context.Context) (*AccountApprovalsResponse, error) {
-	path := "/api/account/approvals"
-	var out AccountApprovalsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAccountDevices List the account's devices
-func (c *Client) ListAccountDevices(ctx context.Context) (*AccountDevicesResponse, error) {
-	path := "/api/account/devices"
-	var out AccountDevicesResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListAccountTokens List account tokens
-func (c *Client) ListAccountTokens(ctx context.Context) (*AccountTokenList, error) {
-	path := "/api/account/tokens"
-	var out AccountTokenList
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
 		return nil, err
 	}
 	return &out, nil

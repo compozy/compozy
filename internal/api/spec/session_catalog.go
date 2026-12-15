@@ -17,7 +17,7 @@ const (
 )
 
 func sessionCatalogOperations() []OperationSpec {
-	return []OperationSpec{
+	return append(sessionLabelOperations(), []OperationSpec{
 		sessionCatalogListOperation(),
 		sessionCatalogFacetsOperation(),
 		sessionCatalogStreamOperation(),
@@ -27,7 +27,7 @@ func sessionCatalogOperations() []OperationSpec {
 		sessionInteractionsOperation(),
 		sessionPendingInteractionsOperation(),
 		sessionAttentionSummaryOperation(),
-	}
+	}...)
 }
 
 func sessionPromptCancelOperation() OperationSpec {
@@ -123,6 +123,7 @@ func sessionCatalogListParameters() []ParameterSpec {
 	}
 	params = append(params, sessionCatalogKindAgentModelParameters()...)
 	params = append(params, sessionCatalogRowParameters()...)
+	params = append(params, sessionLabelParameters()...)
 	return withProfileScope(params...)
 }
 
@@ -182,7 +183,17 @@ func sessionCatalogRowParameters() []ParameterSpec {
 			"sort",
 			"Stable session ordering; pinned (the operator's Pinned order, pages by pin with each pin's "+
 				"subtree) requires pinned=only",
-			[]string{"recent", "created", "name", "last_activity", "attention", "navigator", "manual", "pinned"},
+			[]string{
+				"recent",
+				"created",
+				"name",
+				"last_activity",
+				"attention",
+				"navigator",
+				"manual",
+				"pinned",
+				"label",
+			},
 		),
 		queryParam("cursor", "Opaque next_cursor from the previous page", false),
 		intQueryParam("limit", "Sessions per page (1-100)"),
@@ -408,7 +419,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 				"Visibility of pinned sessions and the subtrees their pins carry; included by default",
 				[]string{specExcludeKey, specOnlyKey, specIncludeKey},
 			),
-		}, sessionCatalogKindAgentModelParameters()...)...),
+		}, sessionFacetExtraParameters()...)...),
 		Responses: []ResponseSpec{
 			{
 				Status:      200,
@@ -417,6 +428,7 @@ func sessionCatalogFacetsOperation() OperationSpec {
 			},
 			{Status: 400, Description: "Invalid catalog scope or filters", Body: contract.ErrorPayload{}},
 			{Status: 404, Description: specWorkspaceNotFoundDescription, Body: contract.ErrorPayload{}},
+			{Status: 409, Description: "Stale label catalog", Body: contract.ErrorPayload{}},
 			{Status: 410, Description: workspaceRootMissingDescription, Body: contract.ErrorPayload{}},
 			{Status: 503, Description: "Session catalog facets are unavailable", Body: contract.ErrorPayload{}},
 			{Status: 500, Description: specInternalServerErrorDescription, Body: contract.ErrorPayload{}},
@@ -429,6 +441,7 @@ func sessionCatalogListResponses() []ResponseSpec {
 		{Status: 200, Description: "OK", Body: contract.SessionCatalogResponse{}},
 		{Status: 400, Description: "Invalid session list query or cursor", Body: contract.ErrorPayload{}},
 		{Status: 404, Description: specWorkspaceNotFoundDescription, Body: contract.ErrorPayload{}},
+		{Status: 409, Description: "Stale label catalog", Body: contract.ErrorPayload{}},
 		{Status: 410, Description: workspaceRootMissingDescription, Body: contract.ErrorPayload{}},
 		{
 			Status:      503,

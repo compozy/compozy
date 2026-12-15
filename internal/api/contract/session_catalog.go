@@ -3,13 +3,17 @@ package contract
 import (
 	"time"
 
+	"github.com/compozy/compozy/internal/store"
+
 	"github.com/compozy/compozy/internal/session"
 )
 
 // SessionCatalogResponse wraps one bounded public session catalog page.
 type SessionCatalogResponse struct {
-	Sessions []SessionPayload          `json:"sessions"`
-	Page     SessionCatalogPagePayload `json:"page"`
+	LabelBuckets         []store.SessionLabelBucket `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                     `json:"label_catalog_revision,omitempty"`
+	Sessions             []SessionPayload           `json:"sessions"`
+	Page                 SessionCatalogPagePayload  `json:"page"`
 	// Ancestors provides hierarchy context outside the ranked page when requested.
 	Ancestors []SessionPayload `json:"ancestors,omitempty"`
 }
@@ -17,6 +21,7 @@ type SessionCatalogResponse struct {
 // SessionCatalogPagePayload preserves exact totals by default. Clients may opt
 // out with skip_total=true to read bounded cursor pages without a catalog count.
 type SessionCatalogPagePayload struct {
+	Unit       string `json:"unit,omitempty"`
 	NextCursor string `json:"next_cursor,omitempty"`
 	HasMore    bool   `json:"has_more"`
 	Total      *int   `json:"total,omitzero"`
@@ -80,9 +85,11 @@ type SessionProfileFacetsPayload struct {
 }
 
 type SessionCatalogFacetsResponse struct {
-	ByProfile   []SessionProfileFacetsPayload   `json:"by_profile"`
-	Facets      SessionCatalogFacetsPayload     `json:"facets"`
-	ByWorkspace []SessionWorkspaceFacetsPayload `json:"by_workspace"`
+	LabelBuckets         []store.SessionLabelBucket      `json:"label_buckets,omitempty"`
+	LabelCatalogRevision string                          `json:"label_catalog_revision,omitempty"`
+	ByProfile            []SessionProfileFacetsPayload   `json:"by_profile"`
+	Facets               SessionCatalogFacetsPayload     `json:"facets"`
+	ByWorkspace          []SessionWorkspaceFacetsPayload `json:"by_workspace"`
 	// Later counts the scope's sessions parked in Later regardless of the
 	// request's `later` filter; omitted when none are parked.
 	Later int `json:"later,omitempty"`
