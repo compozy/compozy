@@ -7,7 +7,7 @@ import {
   useQuery,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { useContext } from "react";
+import { useContext, useEffect } from "react";
 
 import { isRemoteComputerId, LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
 import {
@@ -38,11 +38,13 @@ import {
 } from "@/systems/workspace";
 
 import type { fetchSessionFacets } from "../adapters/session-catalog-api";
+import { sessionKeys } from "../lib/query-keys";
 import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { computerReadFilters } from "../lib/session-list-filter";
 import {
   buildComputerPopulationFilters,
+  isRemoteSessionScopeDenied,
   matchRemoteWorkspaceIds,
 } from "../lib/session-list-computer-filter";
 import type { SessionListShelf } from "../lib/session-list-shelf";
@@ -137,6 +139,7 @@ function buildRemoteFacetsQuerySpec(input: {
     enabled &&
     scope !== null &&
     computer.status === "connected" &&
+    !isRemoteSessionScopeDenied(computer) &&
     (scope?.kind !== "project" || (matched !== null && matched.length > 0));
   return {
     ...sessionFacetsOptions(remoteFilters, computer.id),
@@ -227,17 +230,21 @@ function buildRemoteSource(input: {
     wsQuery?.isSuccess === true &&
     matchedWorkspaceIds !== null &&
     matchedWorkspaceIds.length === 0;
+  const denied = isRemoteSessionScopeDenied(computer, facetsQuery?.error);
   const facets =
-    scope === null || matchedWorkspaceIds?.length === 0 ? undefined : facetsQuery?.data;
-  const hasCached = facets !== undefined || hasCachedRowsForComputer(queryClient, computer.id);
-  const read = resolveRemoteSourceRead({
-    computer,
-    facetsQuery,
-    hasCached,
-    noRepoMatch,
-    workspacesPending: scope?.kind === "project" && wsQuery?.data === undefined,
-    workspacesFailed: wsQuery?.isError === true,
-  });
+    denied || scope === null || matchedWorkspaceIds?.length === 0 ? undefined : facetsQuery?.data;
+  const hasCached =
+    !denied && (facets !== undefined || hasCachedRowsForComputer(queryClient, computer.id));
+  const read = denied
+    ? ("failed" as const)
+    : resolveRemoteSourceRead({
+        computer,
+        facetsQuery,
+        hasCached,
+        noRepoMatch,
+        workspacesPending: scope?.kind === "project" && wsQuery?.data === undefined,
+        workspacesFailed: wsQuery?.isError === true,
+      });
   const counted = isComputerCounted(read);
   const count = noRepoMatch ? 0 : counted && facets !== undefined ? facets.facets.all : null;
   const canOperate =
@@ -427,6 +434,17 @@ export function useComputerSessionsSources(options: {
     },
     queryClient
   );
+
+  const deniedComputerIds = remoteViews.flatMap((computer, index) =>
+    isRemoteSessionScopeDenied(computer, remoteFacetsQueries[index]?.error) ? [computer.id] : []
+  );
+  const deniedKey = deniedComputerIds.join(",");
+  useEffect(() => {
+    if (!deniedKey) return;
+    for (const id of deniedKey.split(",")) {
+      if (id) queryClient.removeQueries({ queryKey: sessionKeys.forComputer(id).all });
+    }
+  }, [deniedKey, queryClient]);
 
   if (!hasRemoteComputers) {
     return {

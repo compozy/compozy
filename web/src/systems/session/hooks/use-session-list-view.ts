@@ -350,13 +350,17 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   const effectiveFilterParams = labels.mergeMainFilters(filterParams);
   const effectiveGroupFilters = labels.mergeMainFilters(groupFilters);
   const effectivePinnedFilters = labels.mergePinnedFilters(groupFilters);
+  const effectiveLens: ProfileScopeParams =
+    labels.hasLabelConstraint && labels.resolvedProfile
+      ? { profile: labels.resolvedProfile }
+      : lens;
   const labelReadEnabled = !labels.mainCompiled.blockedByCatalog && !labels.mainCompiled.impossible;
   const listed = sessionListShelfReadsRows(enabled && labelReadEnabled, shelf);
   const remoteComputerId = remote ? computerId : undefined;
   const grouping = useSessionListGroups({
     groupBy,
     scope,
-    lens,
+    lens: effectiveLens,
     workspaces,
     shelf,
     showAutomation,
@@ -381,7 +385,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     shelf,
     pending,
     computerId,
-    lens,
+    lens: effectiveLens,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
     allowReorder: !options.multiComputer && !readOnly,
   });

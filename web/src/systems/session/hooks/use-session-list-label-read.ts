@@ -43,8 +43,21 @@ export function useSessionListLabelRead({
   const ownSources = useSessionLabelSources({ enabled: enabled && !labelSourcesOverride });
   const labelSources = labelSourcesOverride ?? ownSources;
 
-  const { mainCompiled, pinnedCompiled } = useMemo(() => {
-    const concreteProfile = !aggregate && "profile" in lens && lens.profile ? lens.profile : null;
+  const { mainCompiled, pinnedCompiled, resolvedProfile, hasLabelConstraint } = useMemo(() => {
+    const normalizedComputer = normalizeComputerId(computerId);
+    const computerCatalogs = labelSources.sources.filter(
+      item => normalizeComputerId(item.computerId) === normalizedComputer
+    );
+    const concreteProfile =
+      !aggregate && "profile" in lens && lens.profile
+        ? lens.profile
+        : computerCatalogs.length === 1 && computerCatalogs[0]?.profileId
+          ? computerCatalogs[0].profileId
+          : null;
+    const hasConstraint =
+      hasActiveLabelFilters(labelState.view) ||
+      labelState.view.sortGroup !== null ||
+      labelState.view.groupBy !== null;
     if (!concreteProfile) {
       const base: CompiledSourceLabelRead = {
         impossible: false,
@@ -54,23 +67,30 @@ export function useSessionListLabelRead({
         missingGroupingAxis: false,
         sourceSortGroupId: null,
       };
-      return { mainCompiled: base, pinnedCompiled: base };
+      return {
+        mainCompiled: base,
+        pinnedCompiled: base,
+        resolvedProfile: null,
+        hasLabelConstraint: hasConstraint,
+      };
     }
-    const sourceKey = sourceCatalogKey(normalizeComputerId(computerId), concreteProfile);
+    const sourceKey = sourceCatalogKey(normalizedComputer, concreteProfile);
     const source = labelSources.bySourceKey.get(sourceKey);
     if (!source) {
       const fallback: CompiledSourceLabelRead = {
         impossible: false,
-        blockedByCatalog:
-          hasActiveLabelFilters(labelState.view) ||
-          labelState.view.sortGroup !== null ||
-          labelState.view.groupBy !== null,
+        blockedByCatalog: hasConstraint,
         params: {},
         sourceGroupId: null,
         missingGroupingAxis: false,
         sourceSortGroupId: null,
       };
-      return { mainCompiled: fallback, pinnedCompiled: fallback };
+      return {
+        mainCompiled: fallback,
+        pinnedCompiled: fallback,
+        resolvedProfile: concreteProfile,
+        hasLabelConstraint: hasConstraint,
+      };
     }
     return {
       mainCompiled: compileLabelReadForSource({
@@ -89,6 +109,8 @@ export function useSessionListLabelRead({
         useCommonSortOrder: false,
         isPinnedQuery: true,
       }),
+      resolvedProfile: concreteProfile,
+      hasLabelConstraint: hasConstraint,
     };
   }, [aggregate, computerId, labelSources, labelState.view, lens]);
 
@@ -97,10 +119,13 @@ export function useSessionListLabelRead({
     labelSources,
     mainCompiled,
     pinnedCompiled,
+    resolvedProfile,
+    hasLabelConstraint,
     hasLabelFilters: hasActiveLabelFilters(labelState.view),
     mergeMainFilters: (filters: SessionListFilters): SessionListFilters => ({
       ...filters,
       ...mainCompiled.params,
+      ...(mainCompiled.params.label_sort_group ? { sort: "label" as const } : {}),
     }),
     mergePinnedFilters: (filters: SessionListFilters): SessionListFilters => ({
       ...filters,

@@ -13,6 +13,7 @@ import {
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
 import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
+import { useMultiComputerLabelFacets } from "./use-multi-computer-label-facets";
 import { useMultiComputerPinned } from "./use-multi-computer-pinned";
 import { useSessionComputerScope } from "./use-session-computer-scope";
 import { useSessionLabelSources } from "./use-session-label-sources";
@@ -26,7 +27,7 @@ export function useSessionListComputers(view: SessionListViewModel) {
   const profile = useProfileReadScope();
   const computerScopeState = useSessionComputerScope();
 
-  const computerSources = useComputerSessionsSources({
+  const rawComputerSources = useComputerSessionsSources({
     scope: dataScope,
     lens: profile.params,
     shelf: view.shelf,
@@ -41,8 +42,20 @@ export function useSessionListComputers(view: SessionListViewModel) {
     workspaces: registeredWorkspaces,
   });
   const multiLabelSources = useSessionLabelSources({
-    multiSources: computerSources.sources,
-    enabled: computerSources.hasRemoteComputers,
+    multiSources: rawComputerSources.sources,
+    enabled: rawComputerSources.hasRemoteComputers,
+  });
+  const computerSources = useMultiComputerLabelFacets({
+    computerSources: rawComputerSources,
+    scope: dataScope,
+    localLens: profile.params,
+    shelf: view.shelf,
+    showAutomation: view.listFilters.automation,
+    filterParams: computerFilterParams(view, true),
+    search: view.groupFilters.q,
+    worktreeId: view.worktreeId,
+    labelView: view.labelView,
+    labelSources: multiLabelSources,
   });
   const hasRemote = computerSources.hasRemoteComputers;
   const effectiveComputerScope = hasRemote ? computerScopeState.scope : "all";
