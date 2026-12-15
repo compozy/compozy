@@ -351,12 +351,16 @@ export function useSessionListTogetherLabelSections({
     succeededCount === 0 &&
     loadingCount === 0 &&
     failedCount > 0 &&
-    deniedHeadNames.length < failedCount &&
+    deniedHeadNames.length === 0 &&
     offlineBucketCounts.size === 0;
 
   const retryAllHeads = () => {
     for (let index = 0; index < headSpecs.length; index++) {
-      if (headSpecs[index]?.enabled) void headQueries[index]?.refetch();
+      const spec = headSpecs[index];
+      const query = headQueries[index];
+      if (spec?.enabled && query?.isError && !isHeadDenialError(query.error)) {
+        void query.refetch();
+      }
     }
   };
 

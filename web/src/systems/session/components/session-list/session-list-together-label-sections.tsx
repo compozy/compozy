@@ -309,6 +309,8 @@ export function SessionListTogetherLabelSectionsBody(
     state.buckets.length === 0 &&
     state.connectingComputers.length === 0 &&
     state.failedComputers.length === 0 &&
+    state.deniedHeadNames.length === 0 &&
+    state.failedHeadNames.length === 0 &&
     !sessionListHasPinnedRows(view);
 
   return (
@@ -345,7 +347,7 @@ export function SessionListTogetherLabelSectionsBody(
           Access to sessions on {name} was denied. Its rows are hidden from this view.
         </SessionListComputerNote>
       ))}
-      {state.failedHeadNames.length > 0 ? (
+      {state.failedHeadNames.length > 0 && state.buckets.length > 0 ? (
         <SessionListComputerNote
           icon={TriangleAlert}
           testId={`${testIdPrefix}-label-head-uncounted`}

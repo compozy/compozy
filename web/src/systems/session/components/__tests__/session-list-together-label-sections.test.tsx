@@ -205,6 +205,7 @@ function makePage(
   sessions: SessionCatalogPageResponse["sessions"],
   overrides: Partial<SessionCatalogPageResponse> = {}
 ): SessionCatalogPageResponse {
+  const { page: pageOverrides, ...rest } = overrides;
   return {
     sessions,
     page: {
@@ -213,8 +214,10 @@ function makePage(
       total: sessions.length,
       working: 0,
       needs_you: 0,
+      unit: "thread",
+      ...pageOverrides,
     },
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -1264,5 +1267,112 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     await screen.findByTestId("session-sidebar-label-section-none");
     // Offline cached match keeps No Priority visible, while live total stays strictly 0.
     expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("0");
+  });
+
+  it("Should preserve explicit 403 denial alongside 503 failure with zero healthy responses, show no empty state, and retry only the retryable source", async () => {
+    const user = userEvent.setup();
+    const localUrgent = { ...makeSession("s-lu-1", "Local Urgent"), label_root_id: "s-lu-1" };
+    const omarchyUrgent = {
+      ...makeSession("s-ou-1", "Omarchy Urgent"),
+      computerId: "cmp_omarchy",
+      profile_name: "default",
+      label_root_id: "s-ou-1",
+    };
+
+    let omarchyMode: "error" | "ok" = "error";
+    let localCalls = 0;
+    let omarchyCalls = 0;
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionListFilters;
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+      if (cid === LOCAL_COMPUTER_ID) {
+        localCalls += 1;
+        throw Object.assign(new Error("403 scope denied"), {
+          status: 403,
+          code: "remote_scope_denied",
+        });
+      }
+      omarchyCalls += 1;
+      if (omarchyMode === "error") {
+        throw new Error("503 temporary head outage");
+      }
+      if (req.limit === 1 && !req.label_bucket) {
+        return makePage([omarchyUrgent], {
+          label_catalog_revision: "c7",
+          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([omarchyUrgent], { label_catalog_revision: "c7" });
+    });
+
+    renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+      folds: {},
+    });
+
+    // Mixed 403 + 503 with zero healthy responses must NOT collapse into generic GroupLoadFailure
+    // or show a misleading empty state; both explicit denial and retryable failure render.
+    const deniedNote = await screen.findByTestId("session-sidebar-label-head-denied");
+    expect(deniedNote).toHaveTextContent(/Access to sessions on This computer was denied/i);
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No matching sessions/i)).not.toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: "Retry" });
+
+    const localCallsBeforeRetry = localCalls;
+    const omarchyCallsBeforeRetry = omarchyCalls;
+    omarchyMode = "ok";
+    await user.click(retryBtn);
+
+    // Retry must refetch ONLY the retryable 503 source and send zero requests to the 403 denied source.
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    await waitFor(() => {
+      expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+        "1"
+      );
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-ou-1")
+      ).toBeInTheDocument();
+    });
+    expect(localCalls).toBe(localCallsBeforeRetry);
+    expect(omarchyCalls).toBeGreaterThan(omarchyCallsBeforeRetry);
+    expect(screen.getByTestId("session-sidebar-label-head-denied")).toHaveTextContent(
+      /Access to sessions on This computer was denied/i
+    );
+    expect(screen.getByTestId("session-sidebar-label-head-uncounted")).toHaveTextContent(
+      "Partial counts · Not counted: This computer"
+    );
+    expect(within(urgentSection).queryByTestId(localUrgent.id)).not.toBeInTheDocument();
+  });
+
+  it("Should render explicit denial notes with no Retry button and no misleading empty state when all heads are denied", async () => {
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async () => {
+      throw Object.assign(new Error("403 forbidden"), {
+        status: 403,
+        code: "session_label_forbidden",
+      });
+    });
+
+    renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG]),
+      folds: {},
+    });
+
+    const deniedNotes = await screen.findAllByTestId("session-sidebar-label-head-denied");
+    expect(deniedNotes).toHaveLength(2);
+    expect(deniedNotes[0]).toHaveTextContent(/Access to sessions on This computer was denied/i);
+    expect(deniedNotes[1]).toHaveTextContent(/Access to sessions on omarchy was denied/i);
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-label-groups-retry")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No matching sessions/i)).not.toBeInTheDocument();
   });
 });
