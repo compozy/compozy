@@ -3,8 +3,28 @@ name: React Doctor
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "web/**"
+      - "packages/ui/**"
+      - "packages/brand/**"
+      - "packages/site/**"
+      - "sdk/react/**"
+      - "desktop/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/react-doctor.yml"
   push:
     branches: [main]
+    paths:
+      - "web/**"
+      - "packages/ui/**"
+      - "packages/brand/**"
+      - "packages/site/**"
+      - "sdk/react/**"
+      - "desktop/**"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/react-doctor.yml"
 
 permissions:
   contents: read
