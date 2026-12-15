@@ -52,8 +52,8 @@ function AnsweredReceipt({ view }: { view: ClarifyEventView }) {
         data-testid="clarification-receipt-details"
         hidden={!expanded}
       >
-        {items.map((item, index) => (
-          <div className="py-2 text-small-body" key={index}>
+        {items.map(item => (
+          <div className="py-2 text-small-body" key={item.id}>
             <dt className="wrap-anywhere whitespace-pre-line text-muted-foreground">
               {item.question}
             </dt>

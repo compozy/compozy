@@ -139,8 +139,15 @@ describe("working status", () => {
     });
     expect(status).toMatchObject({ kind: "working", activity: null });
 
+    const pending = {
+      created_at: "2026-09-06T12:00:00Z",
+      session_id: "s1",
+      interaction_id: "i1",
+      provider_request_id: "r1",
+      status: "pending",
+    };
     const waiting = session({
-      pending_interactions: [{ kind: "permission" }] as never,
+      pending_interactions: [{ ...pending, kind: "permission" }],
     });
     expect(
       deriveWorkingStatus({
@@ -152,9 +159,22 @@ describe("working status", () => {
       })
     ).toMatchObject({ activity: "Waiting for your decision" });
 
-    // An optional question leaves the agent working: it is no decision the turn waits on.
+    const blocking = session({
+      pending_interactions: [{ ...pending, kind: "clarify", mode: "blocking" }],
+    });
+    for (const thinking of [true, false]) {
+      expect(
+        deriveWorkingStatus({
+          session: blocking,
+          running: true,
+          thinking,
+          lastTurn: null,
+          nowMs: NOW,
+        })
+      ).toEqual({ kind: "hidden" });
+    }
     const optional = session({
-      pending_interactions: [{ kind: "clarify", mode: "nonblocking", status: "pending" }] as never,
+      pending_interactions: [{ ...pending, kind: "clarify", mode: "nonblocking" }],
     });
     expect(
       deriveWorkingStatus({

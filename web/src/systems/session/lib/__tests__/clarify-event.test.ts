@@ -80,8 +80,16 @@ describe("clarifyAnsweredItems", () => {
 
     expect(view?.request.questions).toHaveLength(2);
     expect(clarifyAnsweredItems(view!)).toEqual([
-      { question: "What should the export include?", answer: "Full" },
-      { question: "What should the note say?", answer: "Check before sharing." },
+      {
+        id: `${request.request_id}:0`,
+        question: "What should the export include?",
+        answer: "Full",
+      },
+      {
+        id: `${request.request_id}:1`,
+        question: "What should the note say?",
+        answer: "Check before sharing.",
+      },
     ]);
   });
 
@@ -105,7 +113,9 @@ describe("clarifyAnsweredItems", () => {
       },
     });
 
-    expect(clarifyAnsweredItems(view!)).toEqual([{ question: "Which env?", answer: "prod" }]);
+    expect(clarifyAnsweredItems(view!)).toEqual([
+      { id: "req-1", question: "Which env?", answer: "prod" },
+    ]);
   });
 });
 

@@ -247,7 +247,8 @@ describe("SessionQuestionnaire", () => {
     );
     renderQuestionnaire([releasePathPending]);
 
-    await user.click(await screen.findByTestId("clarification-dock-choice"));
+    await screen.findByTestId("clarification-dock-choices");
+    await user.click(choice(0));
     await user.click(screen.getByRole("button", { name: /Send answer/ }));
     expect(await screen.findByTestId("clarification-dock-error")).toHaveTextContent(
       "Couldn't send your answer. Try again."
@@ -267,7 +268,8 @@ describe("SessionQuestionnaire", () => {
     const user = userEvent.setup();
     renderQuestionnaire([threeQuestions]);
 
-    await user.click(await screen.findByTestId("clarification-dock-choice"));
+    await screen.findByTestId("clarification-dock-choices");
+    await user.click(choice(0));
     await user.click(screen.getByRole("button", { name: "Collapse questions" }));
     expect(screen.getByTestId("clarification-dock")).toHaveAttribute("data-expanded", "false");
     expect(screen.getByTestId("clarification-dock-summary")).toHaveTextContent("1 of 3 answered");
@@ -302,7 +304,8 @@ describe("SessionQuestionnaire", () => {
     const user = userEvent.setup();
     renderQuestionnaire([threeQuestions]);
 
-    await user.click(await screen.findByTestId("clarification-dock-choice"));
+    await screen.findByTestId("clarification-dock-choices");
+    await user.click(choice(0));
     await user.click(screen.getByTestId("clarification-dock-open-panel"));
     expect(sessionRightRegion(SESSION_ID).kind).toBe("questions");
 

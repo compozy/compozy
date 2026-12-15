@@ -1,11 +1,13 @@
-import { useEffect } from "react";
-import { useSelector } from "@xstate/store-react";
+import { use, useEffect } from "react";
 
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 
 import { useSessionClarifications } from "../hooks/use-session-clarifications";
-import { useSessionQuestionnaire } from "../hooks/use-session-questionnaire";
-import { sessionQuestionnaireStore } from "../stores/session-questionnaire-store";
+import {
+  useSessionQuestionnaire,
+  useSettledQuestionnaires,
+} from "../hooks/use-session-questionnaire";
+import { SessionQuestionsPanelContext } from "../lib/session-questions-panel-context";
 import type { ClarificationPending } from "../types";
 import { SessionQuestionnaireDockView } from "./session-questionnaire-dock";
 import { SessionQuestionnairePanelView } from "./session-questionnaire-panel";
@@ -33,20 +35,16 @@ export function SessionQuestionnaireDock({
   panelAvailable = true,
   onResolved,
 }: SessionQuestionnaireDockProps) {
+  const questionsPanel = use(SessionQuestionsPanelContext);
   const model = useSessionQuestionnaire({
     clarification,
     sessionId,
     workspaceId,
     enabled,
-    panelAvailable,
+    panelAvailable: panelAvailable && questionsPanel,
     onResolved,
   });
   return <SessionQuestionnaireDockView countLabel={countLabel} model={model} />;
-}
-
-/** Requests this client settled, before the pending read catches up. */
-export function useSettledQuestionnaires(): Readonly<Record<string, true>> {
-  return useSelector(sessionQuestionnaireStore, snapshot => snapshot.context.settled);
 }
 
 function QuestionnairePanelBody({

@@ -36,21 +36,7 @@ export interface QuestionnaireDraftAnswer {
   text: string;
 }
 
-/** The wire shape of one questionnaire item, before and after the contract regeneration. */
-interface PendingItemFields {
-  question: string;
-  description?: string | null;
-  choices?: readonly string[] | null;
-  choices_only?: boolean | null;
-  recommended?: number | null;
-  choice_descriptions?: readonly string[] | null;
-}
-
-type PendingFields = ClarificationPending &
-  Partial<Omit<PendingItemFields, "question">> & {
-    mode?: string | null;
-    questions?: readonly PendingItemFields[] | null;
-  };
+type PendingItemFields = NonNullable<ClarificationPending["questions"]>[number];
 
 export function questionnaireMode(mode: string | null | undefined): QuestionnaireMode {
   return mode === "nonblocking" ? "nonblocking" : "blocking";
@@ -81,14 +67,13 @@ function questionFromItem(item: PendingItemFields, index: number): Questionnaire
  * one-question questionnaire whose answer keeps the legacy `choice_index`/`text` body.
  */
 export function questionnaireFromPending(pending: ClarificationPending): Questionnaire {
-  const fields = pending as PendingFields;
-  const items: readonly PendingItemFields[] = fields.questions ?? [];
+  const items = pending.questions ?? [];
   const batch = items.length > 0;
   return {
     requestId: pending.request_id,
-    mode: questionnaireMode(fields.mode),
+    mode: questionnaireMode(pending.mode),
     batch,
-    questions: batch ? items.map(questionFromItem) : [questionFromItem(fields, 0)],
+    questions: batch ? items.map(questionFromItem) : [questionFromItem(pending, 0)],
     deadline: pending.deadline ?? null,
   };
 }
@@ -122,14 +107,12 @@ export function questionnaireAnswerBody(
   const answers = questionnaire.questions.map(question =>
     itemAnswer(question, drafts[question.key])
   );
-  if (answers.some(answer => answer === null)) return null;
+  if (!answers.every(answer => answer !== null)) return null;
   if (!questionnaire.batch) return answers[0] ?? null;
-  return { answers } as AnswerClarificationBody & { answers?: unknown };
+  return { answers };
 }
 
 /** The cancel body: the daemon settles the whole request as canceled and delivers no answer. */
 export const QUESTIONNAIRE_CANCEL_BODY: AnswerClarificationBody = {
   cancel: true,
-} as AnswerClarificationBody & {
-  cancel?: boolean;
 };

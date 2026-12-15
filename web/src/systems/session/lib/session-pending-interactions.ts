@@ -53,10 +53,7 @@ export function pendingInteractionPermission(ask: SessionPendingInteraction): Pe
  * agent asked it as `nonblocking` and keeps working meanwhile.
  */
 export function interactionBlocksAgent(interaction: SessionPendingInteraction): boolean {
-  if (interaction.kind !== "clarify") return true;
-  return (
-    (interaction as SessionPendingInteraction & { mode?: string | null }).mode !== "nonblocking"
-  );
+  return interaction.kind !== "clarify" || interaction.mode !== "nonblocking";
 }
 
 /** A blocking question waits: the agent is stopped on it, so nothing reads as working. */
@@ -72,7 +69,9 @@ export function blockingQuestionPending(
 }
 
 function countOfKind(session: SessionPayload, kind: string): number {
-  return pendingInteractions(session).filter(interaction => interaction.kind === kind).length;
+  return pendingInteractions(session).filter(
+    interaction => interaction.kind === kind && interactionBlocksAgent(interaction)
+  ).length;
 }
 
 export function pendingClarifyCount(session: SessionPayload): number {
@@ -89,7 +88,7 @@ export function pendingPermissionCount(session: SessionPayload): number {
  * callers fall back to the state word instead of guessing.
  */
 export function pendingInteractionReason(session: SessionPayload): string | null {
-  const rows = pendingInteractions(session);
+  const rows = pendingInteractions(session).filter(interactionBlocksAgent);
   if (rows.length === 0) return null;
   const preferred =
     rows.find(interaction => interaction.kind === "permission") ?? rows[rows.length - 1] ?? rows[0];

@@ -84,14 +84,18 @@ export function QuestionnaireActions({ model }: ModelProps) {
       </Button>
       {view === "card" && total > 1 && index > 0 ? (
         <Button
+          aria-label="Back"
+          className="px-1 @xs:px-3"
           data-testid="clarification-dock-back"
           onClick={() => goTo(index - 1)}
           variant="ghost"
         >
-          <ChevronLeft aria-hidden="true" className="size-3.5" /> Back
+          <ChevronLeft aria-hidden="true" className="size-3.5" />{" "}
+          <span className="hidden @xs:inline">Back</span>
         </Button>
       ) : null}
       <Button
+        className="@max-3xs:ml-auto"
         data-testid="clarification-dock-submit"
         disabled={!canAdvance}
         onClick={advance}

@@ -50,10 +50,7 @@ export async function fetchSessionClarifications(
     .clarifications;
 }
 
-/**
- * Resolve one live clarification. The body carries exactly one of a zero-based `choice_index` or a
- * non-empty `text`; the daemon returns the frozen `{choice, text, fallback}` structured answer.
- */
+/** Resolve a single question or a complete ordered batch, or cancel without answers. */
 export async function answerSessionClarification(
   workspaceId: string,
   id: string,
@@ -87,9 +84,14 @@ export async function answerSessionClarification(
       id
     );
   }
-  return requireResponseData(
+  const result = requireResponseData(
     data,
     response,
     `Failed to answer clarification "${requestId}" for session "${id}"`
   );
+  // A restart can leave the durable continuation queue full even on a successful transport.
+  if (result.outcome === "queue-full") {
+    throw new SessionApiError("The session queue is full. Try again when it has space.", 503, id);
+  }
+  return result;
 }

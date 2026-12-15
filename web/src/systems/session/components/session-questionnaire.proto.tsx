@@ -13,6 +13,7 @@ import {
   exportSpecAnsweredEvent,
   exportSpecCanceledEvent,
   exportSpecPending,
+  questionnaireEventFixture,
   releasePathTimedOutEvent,
 } from "../mocks/session-questionnaire-fixtures";
 import {
@@ -80,20 +81,24 @@ function QuestionnaireScene({ state, scene }: { state: string; scene: Scene }) {
     seed(requestId, scene);
     return scene.panel;
   });
-  const [outcome, setOutcome] = useState<"answered" | "canceled" | null>(null);
+  const [outcome, setOutcome] = useState<ClarifyEventView | null>(null);
   const model = useSessionQuestionnaireModel({
     questionnaire: questionnaireFromPending({ ...scene.pending, request_id: requestId }),
     shortcuts: outcome === null,
     panelOpen,
     onOpenPanel: () => setPanelOpen(true),
     onClosePanel: () => setPanelOpen(false),
-    onSubmit: () => {
+    onSubmit: body => {
       setPanelOpen(false);
-      setOutcome("answered");
+      const answers = (body.answers ?? [body]).map(item => ({
+        choice: item.choice_index ?? null,
+        text: item.text ?? "",
+      }));
+      setOutcome(questionnaireEventFixture("resolved", scene.pending, answers));
     },
     onCancel: () => {
       setPanelOpen(false);
-      setOutcome("canceled");
+      setOutcome(questionnaireEventFixture("canceled", scene.pending, null));
     },
     submitting: false,
     submittingKind: null,
@@ -101,16 +106,9 @@ function QuestionnaireScene({ state, scene }: { state: string; scene: Scene }) {
   });
 
   if (outcome) {
-    const single = model.total === 1;
-    const view: ClarifyEventView =
-      outcome === "canceled"
-        ? exportSpecCanceledEvent
-        : single
-          ? exportNoteAnsweredEvent
-          : exportSpecAnsweredEvent;
     return (
       <PageContent className="flex max-w-3xl flex-col gap-3" density="compact">
-        <ClarificationReceipt view={view} />
+        <ClarificationReceipt view={outcome} />
       </PageContent>
     );
   }

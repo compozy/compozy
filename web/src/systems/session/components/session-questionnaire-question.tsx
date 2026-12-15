@@ -43,6 +43,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
       event.isComposing ||
       event.repeat ||
       model.confirming ||
+      model.submitting ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
@@ -128,8 +129,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
                 data-choice-index={index}
                 data-recommended={recommended || undefined}
                 data-testid="clarification-dock-choice"
-                // Labels may repeat; the position is the identity the answer carries.
-                key={index}
+                key={label}
                 title={detail}
                 onClick={() => select(index)}
               >

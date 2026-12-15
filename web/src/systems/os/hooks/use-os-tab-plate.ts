@@ -1,4 +1,8 @@
-import { pendingInteractions, type SessionPayload } from "@/systems/session";
+import {
+  pendingClarifyCount,
+  pendingPermissionCount,
+  type SessionPayload,
+} from "@/systems/session";
 
 import type { OsWindow } from "../lib/os-types";
 import { sessionSignal, tabSignal } from "../lib/tab-signal";
@@ -15,7 +19,12 @@ function pendingCount(
 ): number {
   return members.reduce((sum, member) => {
     const session = sessionOf(member);
-    return sum + (member.app === "session" && session ? pendingInteractions(session).length : 0);
+    return (
+      sum +
+      (member.app === "session" && session
+        ? pendingClarifyCount(session) + pendingPermissionCount(session)
+        : 0)
+    );
   }, 0);
 }
 

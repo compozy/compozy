@@ -49,6 +49,8 @@ afterEach(() => {
 describe("useAnswerSessionClarification", () => {
   it("Should reconcile the owning clarification and transcript after a successful answer", async () => {
     vi.mocked(answerSessionClarification).mockResolvedValue({
+      outcome: "answered",
+      request_id: "req-1",
       choice: 0,
       fallback: false,
       text: "",
@@ -143,6 +145,8 @@ async function renderComposerAnswer(
 describe("useClarificationComposerAnswer", () => {
   it("Should answer the pending clarification with a composer send instead of steering behind it", async () => {
     vi.mocked(answerSessionClarification).mockResolvedValue({
+      outcome: "answered",
+      request_id: "req-1",
       choice: null,
       fallback: false,
       text: "Ship it on Friday",
@@ -168,7 +172,13 @@ describe("useClarificationComposerAnswer", () => {
   it("Should answer the next pending question when the docked one settled first", async () => {
     vi.mocked(answerSessionClarification)
       .mockRejectedValueOnce(new ClarificationNotAnswerableError(ID, "req-1"))
-      .mockResolvedValueOnce({ choice: null, fallback: false, text: "Europe" });
+      .mockResolvedValueOnce({
+        outcome: "answered",
+        request_id: "req-2",
+        choice: null,
+        fallback: false,
+        text: "Europe",
+      });
     const steer = vi.fn();
     const result = await renderComposerAnswer([PENDING, NEXT]);
     vi.mocked(fetchSessionClarifications).mockResolvedValue([NEXT]);
@@ -206,7 +216,13 @@ describe("useClarificationComposerAnswer", () => {
     vi.mocked(answerSessionClarification)
       .mockRejectedValueOnce(new ClarificationNotAnswerableError(ID, "req-1"))
       .mockRejectedValueOnce(new ClarificationNotAnswerableError(ID, "req-1"))
-      .mockResolvedValueOnce({ choice: null, fallback: false, text: "Europe" });
+      .mockResolvedValueOnce({
+        outcome: "answered",
+        request_id: "req-2",
+        choice: null,
+        fallback: false,
+        text: "Europe",
+      });
     const steer = vi.fn();
     const result = await renderComposerAnswer([PENDING]);
     vi.mocked(fetchSessionClarifications).mockRejectedValue(new TypeError("Failed to fetch"));
@@ -381,6 +397,8 @@ describe("useClarificationComposerAnswer", () => {
   // so the send stays the operator's steer or queue.
   it("Should route a composer send past a questionnaire and an optional question", async () => {
     vi.mocked(answerSessionClarification).mockResolvedValue({
+      outcome: "answered",
+      request_id: "req-3",
       choice: null,
       fallback: false,
       text: "Europe",

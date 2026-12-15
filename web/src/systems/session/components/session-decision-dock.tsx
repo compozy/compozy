@@ -1,15 +1,15 @@
-import { use, useState } from "react";
+import { useState } from "react";
 
 import { Dock } from "@compozy/ui";
 
 import { useSessionClarifications } from "../hooks/use-session-clarifications";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useSessionDecisionMessages } from "../hooks/use-session-transcript-thread-messages";
-import { SessionQuestionsPanelContext } from "../lib/session-questions-panel-context";
+import { useSettledQuestionnaires } from "../hooks/use-session-questionnaire";
 import { derivePendingPermissions } from "../lib/pending-permissions";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
 import { PermissionDock } from "./permission-dock";
-import { SessionQuestionnaireDock, useSettledQuestionnaires } from "./session-questionnaire";
+import { SessionQuestionnaireDock } from "./session-questionnaire";
 import { RelayedApprovalDock } from "./always-on/reports/relayed-approvals";
 
 export interface SessionDecisionDockProps {
@@ -36,7 +36,6 @@ export function SessionDecisionDock({
   const clarifications = useSessionClarifications(workspaceId, sessionId, { enabled });
   // Questionnaires settled here or in the Questions panel hide before the pending read catches up.
   const settledQuestionnaires = useSettledQuestionnaires();
-  const questionsPanel = use(SessionQuestionsPanelContext);
   // Locally-resolved ids hide a decided ask before the durable transcript /
   // pending-list catch up, so the next queued decision surfaces immediately.
   const [resolvedIds, setResolvedIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -102,7 +101,6 @@ export function SessionDecisionDock({
       sessionId={sessionId}
       workspaceId={workspaceId}
       countLabel={countLabel}
-      panelAvailable={questionsPanel}
     />
   );
 }

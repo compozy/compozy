@@ -1,14 +1,7 @@
 import type { ClarificationPending, ClarifyEventView } from "../types";
 
 /** One questionnaire item as the pending clarification read carries it. */
-export interface QuestionnaireItemFixture {
-  question: string;
-  description?: string;
-  choices?: string[];
-  choices_only?: boolean;
-  recommended?: number;
-  choice_descriptions?: string[];
-}
+export type QuestionnaireItemFixture = NonNullable<ClarificationPending["questions"]>[number];
 
 interface QuestionnaireFixtureInput {
   requestId: string;
@@ -45,7 +38,7 @@ export function questionnairePendingFixture({
     ...(first.recommended === undefined ? {} : { recommended: first.recommended }),
     choice_descriptions: first.choice_descriptions ?? [],
     ...(legacy ? {} : { questions }),
-  } as ClarificationPending;
+  };
 }
 
 /** Ten blocking questions with recommendations: the export spec the agent cannot write without. */
@@ -178,13 +171,12 @@ export const releasePathPending = questionnairePendingFixture({
   deadline: "2026-12-15T12:05:00Z",
 });
 
-function clarifyEvent(
+export function questionnaireEventFixture(
   status: ClarifyEventView["status"],
   pending: ClarificationPending,
   answers: { choice: number | null; text: string }[] | null
 ): ClarifyEventView {
-  const items = (pending as ClarificationPending & { questions?: QuestionnaireItemFixture[] })
-    .questions;
+  const items = pending.questions;
   const first = answers?.[0];
   return {
     status,
@@ -212,16 +204,24 @@ function clarifyEvent(
 }
 
 /** Every export spec question answered with its recommendation. */
-export const exportSpecAnsweredEvent = clarifyEvent(
+export const exportSpecAnsweredEvent = questionnaireEventFixture(
   "resolved",
   exportSpecPending,
   exportSpecQuestions.map(() => ({ choice: 0, text: "" }))
 );
 
-export const exportNoteAnsweredEvent = clarifyEvent("resolved", exportNotePending, [
+export const exportNoteAnsweredEvent = questionnaireEventFixture("resolved", exportNotePending, [
   { choice: null, text: "Exported from CompozyOS. Check the decisions before sharing." },
 ]);
 
-export const exportSpecCanceledEvent = clarifyEvent("canceled", exportSpecPending, null);
+export const exportSpecCanceledEvent = questionnaireEventFixture(
+  "canceled",
+  exportSpecPending,
+  null
+);
 
-export const releasePathTimedOutEvent = clarifyEvent("timed_out", releasePathPending, null);
+export const releasePathTimedOutEvent = questionnaireEventFixture(
+  "timed_out",
+  releasePathPending,
+  null
+);

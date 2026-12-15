@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSelector } from "@xstate/store-react";
 
 import { useSessionRightRegion } from "@/systems/session-panels/right-region";
 
@@ -99,4 +100,9 @@ export function useSessionQuestionnaire({
       questionnaire.questions.length === 1
     ),
   });
+}
+
+/** Requests this client settled, before the pending read catches up. */
+export function useSettledQuestionnaires(): Readonly<Record<string, true>> {
+  return useSelector(sessionQuestionnaireStore, snapshot => snapshot.context.settled);
 }

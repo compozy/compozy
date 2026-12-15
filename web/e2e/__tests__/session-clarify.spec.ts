@@ -56,6 +56,8 @@ interface ClarifyStructuredResult {
   fallback: boolean;
   answers?: { choice?: number | null; text?: string }[];
   canceled?: boolean;
+  pending?: boolean;
+  pending_request_id?: string;
 }
 
 interface ClarificationsList {
@@ -299,6 +301,10 @@ test("operator answers a questionnaire across the dock and the Questions panel i
 
     await expect(clarifyUI.card).toBeVisible({ timeout: 30_000 });
     await expect(clarifyUI.progress).toHaveText("1 of 3");
+    await expect(clarifyUI.card).toContainText("Waiting for you");
+    await expect(appPage.getByTestId("session-working-row")).toBeHidden();
+    await expect(appPage.getByLabel("Session totals")).toContainText("1 needs you");
+    await expect(appPage.getByLabel("Session running", { exact: true })).toHaveCount(0);
     await expect(clarifyUI.card).toContainText("Recommended");
     await expect(clarifyUI.card).toContainText("Easy to paste into a pull request.");
     await clarifyUI.choice(1).click();
@@ -389,6 +395,38 @@ test("operator cancels a questionnaire with drafts after confirming and nothing 
     expect(result.canceled).toBe(true);
     expect(result.answers ?? []).toEqual([]);
 
+    await settleHeldSession(appPage, runtime, held);
+  } finally {
+    await teardownHostedMcp(held?.connection ?? null, toolCall);
+  }
+});
+
+test("an optional question leaves working visible and can be dismissed without an answer", async ({
+  appPage,
+  runtime,
+}) => {
+  assertLaunchRuntime(runtime);
+  const clarifyUI = sessionClarifySelectors(appPage);
+  let held: HeldSession | null = null;
+  let toolCall: ReturnType<Client["callTool"]> | undefined;
+  try {
+    held = await openHeldSession(appPage, runtime);
+    toolCall = held.connection.client.callTool({
+      name: CLARIFY_TOOL,
+      arguments: { mode: "nonblocking", questions: QUESTIONNAIRE },
+      _meta: { toolCallId: "e2e-clarify-optional" },
+    });
+    const result = readClarifyResult(await toolCall);
+    expect(result.pending).toBe(true);
+    expect(result.pending_request_id).toBeTruthy();
+    await expect(clarifyUI.card).toContainText("Optional");
+    await expect(appPage.getByTestId("session-working-row")).toBeVisible();
+    const answer = waitForAnswer(appPage, held.sessionId);
+    await clarifyUI.cancel.click();
+    expect((await answer).request().postDataJSON()).toEqual({ cancel: true });
+    await expect(clarifyUI.card).toBeHidden();
+    await expect(clarifyUI.receipt).toHaveAttribute("data-status", "canceled");
+    await expect(appPage.getByTestId("session-working-row")).toBeVisible();
     await settleHeldSession(appPage, runtime, held);
   } finally {
     await teardownHostedMcp(held?.connection ?? null, toolCall);

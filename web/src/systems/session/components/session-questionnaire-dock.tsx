@@ -28,7 +28,7 @@ function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps)
   return (
     <Dock
       aria-label="Questions"
-      className="@container flex-row items-center gap-2 px-3 py-2"
+      className="@container flex-row flex-wrap items-center gap-2 px-3 py-2"
       data-expanded="false"
       data-questionnaire=""
       data-testid="clarification-dock"
@@ -103,12 +103,12 @@ export function SessionQuestionnaireDockView({
           data-testid="clarification-dock"
           role="region"
         >
-          <div className="shrink-0 px-4 pt-3">
-            <Dock.Head className="flex-nowrap gap-2">
+          <div className="shrink-0 px-2 pt-2 @xs:px-4 @xs:pt-3">
+            <Dock.Head className="flex-wrap gap-x-1 gap-y-0 @xs:flex-nowrap @xs:gap-2">
               <QuestionnaireRequestStatus model={model} />
               {total > 1 ? (
                 <Dock.Count
-                  className="border-l border-line-strong pl-2 text-meta text-muted-foreground"
+                  className="shrink-0 text-meta whitespace-nowrap text-muted-foreground @xs:border-l @xs:border-line-strong @xs:pl-2"
                   data-testid="clarification-dock-progress"
                 >
                   {index + 1} of {total}
@@ -157,7 +157,7 @@ export function SessionQuestionnaireDockView({
             <QuestionnaireSteps model={model} />
           </div>
           <div
-            className="min-h-18 flex-1 overflow-x-hidden overflow-y-auto px-4 pt-2 pb-3"
+            className="min-h-18 flex-1 overflow-x-hidden overflow-y-auto px-2 pt-2 pb-3 @xs:px-4"
             key={current.key}
           >
             <div
@@ -169,7 +169,7 @@ export function SessionQuestionnaireDockView({
               <QuestionnaireQuestion model={model} />
             </div>
           </div>
-          <div className="flex shrink-0 flex-col gap-1.5 border-t border-line px-4 py-2.5">
+          <div className="flex shrink-0 flex-col gap-1.5 border-t border-line px-2 py-2.5 @xs:px-4">
             <QuestionnaireActions model={model} />
             <QuestionnaireStatus model={model} />
           </div>

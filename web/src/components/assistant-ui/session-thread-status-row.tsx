@@ -7,7 +7,6 @@ import {
 } from "@/systems/session";
 
 import { useSessionSubagentRoster } from "@/systems/session/hooks/use-subagent-roster-context";
-import { blockingQuestionPending } from "@/systems/session/lib/session-pending-interactions";
 
 import { useSessionPromptDispatch } from "./hooks/use-session-prompt-dispatch";
 import { useThinkingGuardElapsed } from "./hooks/use-thinking-guard-elapsed";
@@ -44,9 +43,7 @@ export interface SessionThreadStatusRowProps {
  * thinking / working / stopped / failed row derived from the session resource
  * and the transcript's own record of the last turn. A turn that went quiet
  * stays on the working row, which adds "quiet for {d}" from the daemon's
- * supervision episode. While a blocking question waits, the agent is stopped on
- * it and the question dock says so, so the row shows nothing; an optional
- * question leaves the working row as it is.
+ * supervision episode.
  */
 export function SessionThreadStatusRow({
   session,
@@ -74,7 +71,6 @@ export function SessionThreadStatusRow({
     nowMs: sentAtMs ?? 0,
   });
   if (thinking === "pending" && !stopping) return null;
-  if (running && !stopping && session && blockingQuestionPending(session)) return null;
 
   return (
     <SessionThinkingRow

@@ -159,6 +159,8 @@ export function clarifyAnswerLabel(view: ClarifyEventView): string | null {
 
 /** One question of a terminal clarify event with its truthful answer, for the receipt details. */
 export interface ClarifyAnsweredItem {
+  /** The wire identity is the request and the immutable position within its ordered batch. */
+  id: string;
   question: string;
   answer: string | null;
 }
@@ -183,9 +185,12 @@ function itemAnswerLabel(
 export function clarifyAnsweredItems(view: ClarifyEventView): ClarifyAnsweredItem[] {
   const questions = view.request.questions ?? [];
   if (questions.length === 0) {
-    return [{ question: view.request.question, answer: clarifyAnswerLabel(view) }];
+    return [
+      { id: view.requestId, question: view.request.question, answer: clarifyAnswerLabel(view) },
+    ];
   }
   return questions.map((item, index) => ({
+    id: `${view.requestId}:${index}`,
     question: item.question,
     answer: itemAnswerLabel(item.choices, view.answer?.answers[index]),
   }));
