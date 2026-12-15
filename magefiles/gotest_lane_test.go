@@ -664,26 +664,29 @@ func TestIntegrationUnifiedPartition(t *testing.T) {
 			t.Fatalf("globaldb shard coverage = %v, want all 4 tests", seen)
 		}
 	})
-	t.Run("Should omit -p for single-package integration invocations and keep it for multi-package ones", func(t *testing.T) {
-		t.Parallel()
-		single := goIntegrationInvocationArgs("", 0, goUnitTestInvocation{
-			packages: []string{compozyModulePath + "internal/cli"},
-			tests:    []string{"TestCLI"},
-		}, "1")
-		if slices.Contains(single, "-p") {
-			t.Fatalf("single-package integration args should not throttle compilation with -p: %v", single)
-		}
-		if !slices.Contains(single, "-parallel=4") || !slices.Contains(single, "integration") {
-			t.Fatalf("single-package integration args missing safety/tag flags: %v", single)
-		}
-		multi := goIntegrationInvocationArgs("", 0, goUnitTestInvocation{
-			packages: []string{compozyModulePath + "internal/cli", compozyModulePath + "internal/config"},
-		}, "2")
-		idx := slices.Index(multi, "-p")
-		if idx < 0 || idx+1 >= len(multi) || multi[idx+1] != "2" {
-			t.Fatalf("multi-package integration args missing -p 2: %v", multi)
-		}
-	})
+	t.Run(
+		"Should omit -p for single-package integration invocations and keep it for multi-package ones",
+		func(t *testing.T) {
+			t.Parallel()
+			single := goIntegrationInvocationArgs("", 0, goUnitTestInvocation{
+				packages: []string{compozyModulePath + "internal/cli"},
+				tests:    []string{"TestCLI"},
+			}, "1")
+			if slices.Contains(single, "-p") {
+				t.Fatalf("single-package integration args should not throttle compilation with -p: %v", single)
+			}
+			if !slices.Contains(single, "-parallel=4") || !slices.Contains(single, "integration") {
+				t.Fatalf("single-package integration args missing safety/tag flags: %v", single)
+			}
+			multi := goIntegrationInvocationArgs("", 0, goUnitTestInvocation{
+				packages: []string{compozyModulePath + "internal/cli", compozyModulePath + "internal/config"},
+			}, "2")
+			idx := slices.Index(multi, "-p")
+			if idx < 0 || idx+1 >= len(multi) || multi[idx+1] != "2" {
+				t.Fatalf("multi-package integration args missing -p 2: %v", multi)
+			}
+		},
+	)
 }
 
 // Invariant: integration selection runs tagged-only tests, including external

@@ -255,48 +255,64 @@ func TestGoTestObservation(t *testing.T) {
 		}
 	})
 
-	t.Run("Should ignore cached package passes with non-zero replay time and preserve prior weights", func(t *testing.T) {
-		t.Parallel()
-		pkg := "example.com/cached"
-		observed := newGoTestObservation()
-		observed.recordEvent(gotestsumEvent{Action: "start", Package: pkg})
-		observed.recordEvent(gotestsumEvent{Action: "output", Package: pkg, Output: "PASS\n"})
-		observed.recordEvent(gotestsumEvent{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t(cached)\n"})
-		observed.recordEvent(gotestsumEvent{Action: "pass", Package: pkg, Elapsed: 0.02})
-		if len(observed.packages) != 0 {
-			t.Fatalf("cached package replay recorded into observation: %+v", observed.packages)
-		}
-		census := &goTestCensus{
-			DefaultPackageSeconds:   1,
-			DefaultSplitTestSeconds: 1,
-			Packages:                map[string]float64{pkg: 404.24},
-		}
-		observed.applyTo(census)
-		if got := census.Packages[pkg]; got != 404.24 {
-			t.Fatalf("cached pass overwrote real package weight: got %v, want 404.24", got)
-		}
-		// A later uncached run of the same package must still record normally.
-		observed.recordEvent(gotestsumEvent{Action: "start", Package: pkg})
-		observed.recordEvent(gotestsumEvent{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t12.500s\n"})
-		observed.recordEvent(gotestsumEvent{Action: "pass", Package: pkg, Elapsed: 12.5})
-		if got := observed.packages[pkg]; got != 12.5 {
-			t.Fatalf("uncached follow-up duration = %v, want 12.5", got)
-		}
-	})
+	t.Run(
+		"Should ignore cached package passes with non-zero replay time and preserve prior weights",
+		func(t *testing.T) {
+			t.Parallel()
+			pkg := "example.com/cached"
+			observed := newGoTestObservation()
+			observed.recordEvent(gotestsumEvent{Action: "start", Package: pkg})
+			observed.recordEvent(gotestsumEvent{Action: "output", Package: pkg, Output: "PASS\n"})
+			observed.recordEvent(
+				gotestsumEvent{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t(cached)\n"},
+			)
+			observed.recordEvent(gotestsumEvent{Action: "pass", Package: pkg, Elapsed: 0.02})
+			if len(observed.packages) != 0 {
+				t.Fatalf("cached package replay recorded into observation: %+v", observed.packages)
+			}
+			census := &goTestCensus{
+				DefaultPackageSeconds:   1,
+				DefaultSplitTestSeconds: 1,
+				Packages:                map[string]float64{pkg: 404.24},
+			}
+			observed.applyTo(census)
+			if got := census.Packages[pkg]; got != 404.24 {
+				t.Fatalf("cached pass overwrote real package weight: got %v, want 404.24", got)
+			}
+			// A later uncached run of the same package must still record normally.
+			observed.recordEvent(gotestsumEvent{Action: "start", Package: pkg})
+			observed.recordEvent(gotestsumEvent{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t12.500s\n"})
+			observed.recordEvent(gotestsumEvent{Action: "pass", Package: pkg, Elapsed: 12.5})
+			if got := observed.packages[pkg]; got != 12.5 {
+				t.Fatalf("uncached follow-up duration = %v, want 12.5", got)
+			}
+		},
+	)
 
-	t.Run("Should roll up multi-level nested parallel subtests when intermediate parents report zero", func(t *testing.T) {
-		t.Parallel()
-		observed := newGoTestObservation()
-		observed.recordEvent(gotestsumEvent{Action: "run", Package: goSplitTestPackage, Test: "TestDeep"})
-		observed.recordEvent(gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestDeep/mid/leafA", Elapsed: 4})
-		observed.recordEvent(gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestDeep/mid/leafB", Elapsed: 4})
-		observed.recordEvent(gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestDeep/mid", Elapsed: 0})
-		observed.recordEvent(gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestDeep", Elapsed: 0})
-		want := 8.0 / goUnitTestParallelism
-		if got := observed.splitTests["TestDeep"]; got != want {
-			t.Fatalf("nested parallel split timing = %v, want %v", got, want)
-		}
-	})
+	t.Run(
+		"Should roll up multi-level nested parallel subtests when intermediate parents report zero",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
+			observed.recordEvent(gotestsumEvent{Action: "run", Package: goSplitTestPackage, Test: "TestDeep"})
+			observed.recordEvent(
+				gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestDeep/mid/leafA", Elapsed: 4},
+			)
+			observed.recordEvent(
+				gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestDeep/mid/leafB", Elapsed: 4},
+			)
+			observed.recordEvent(
+				gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestDeep/mid", Elapsed: 0},
+			)
+			observed.recordEvent(
+				gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestDeep", Elapsed: 0},
+			)
+			want := 8.0 / goUnitTestParallelism
+			if got := observed.splitTests["TestDeep"]; got != want {
+				t.Fatalf("nested parallel split timing = %v, want %v", got, want)
+			}
+		},
+	)
 
 	t.Run("Should fold observations into the census with median defaults", func(t *testing.T) {
 		t.Parallel()
