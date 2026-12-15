@@ -901,6 +901,58 @@ func TestSessionLabelTransactions(t *testing.T) {
 			t.Fatalf("winner %+v %v", v, err)
 		}
 	})
+	t.Run("Should serialize a mode switch against a second connection adding another value", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionLabelFixture(t)
+		ctx := t.Context()
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Area"), Mode: new("multiple")}).Group
+		a, b := f.label("Web", &group.ID), f.label("API", &group.ID)
+		root := f.seed("root", a)
+		other := openGlobalDBForTest(t, f.db.Path())
+		start := make(chan struct{})
+		applied := make(chan error, 1)
+		go func() {
+			<-start
+			_, err := other.ChangeRootLabels(
+				ctx,
+				root,
+				store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: f.revision, Add: []string{b}},
+			)
+			applied <- err
+		}()
+		close(start)
+		_, modeErr := f.db.EditLabelCatalog(
+			ctx,
+			root.ProfileID,
+			store.SessionLabelEdit{
+				Op:               "update_group",
+				GroupID:          &group.ID,
+				Mode:             new("single"),
+				ExpectedRevision: f.revision,
+			},
+		)
+		addErr := <-applied
+		selection, err := f.db.RootLabels(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		catalog, err := other.ReadLabelCatalog(ctx, root.ProfileID, false, 0, "")
+		if err != nil || len(catalog.Groups) != 1 {
+			t.Fatalf("catalog %+v %v", catalog, err)
+		}
+		if modeErr == nil {
+			assertLabelFailure(t, addErr, "stale")
+			if catalog.Groups[0].Mode != "single" || !slices.Equal(selection.LabelIDs, []string{a}) {
+				t.Fatalf("incompatible state %+v %+v", catalog, selection)
+			}
+		} else {
+			assertLabelFailure(t, modeErr, "conflict")
+			if addErr != nil || catalog.Groups[0].Mode != "multiple" ||
+				!slices.Equal(selection.LabelIDs, []string{a, b}) {
+				t.Fatalf("assignment %+v %+v %v", catalog, selection, addErr)
+			}
+		}
+	})
 	t.Run("Should enforce definition limits and exact order before changing the catalog", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
@@ -950,6 +1002,9 @@ func TestSessionLabelTransactions(t *testing.T) {
 		a, b := f.label("Web", &g.ID), f.label("API", &g.ID)
 		for i := range 7 {
 			f.seed(fmt.Sprintf("root-%d", i), a, b)
+		}
+		if _, err := f.db.SetSessionArchived(ctx, f.scope.WorkspaceID, "root-6", true); err != nil {
+			t.Fatal(err)
 		}
 		_, err := f.db.EditLabelCatalog(
 			ctx,

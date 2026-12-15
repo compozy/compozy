@@ -24,10 +24,6 @@ func (g *SessionRepo) SessionCatalogFacets(
 	if err := query.Validate(); err != nil {
 		return result, err
 	}
-	query.Badges = nil
-	query.Columns = nil
-	query.AttentionOnly = false
-	query.Search = ""
 	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return result, fmt.Errorf("store: begin session catalog facets transaction: %w", err)
@@ -36,29 +32,45 @@ func (g *SessionRepo) SessionCatalogFacets(
 		joinCleanupError(&err, rollbackTx(tx, sessionCatalogFacetsOperation))
 	}()
 
+	approvalExclusions := query.ExcludeIDs
+	query.ExcludeIDs = append(slices.Clone(query.ExcludeIDs), query.FacetOverlayIDs...)
+	result.OverlayMains, err = filterLiveLabelKinds(ctx, tx, &query)
+	if err != nil {
+		return result, err
+	}
+	now := store.FormatTimestamp(g.now())
 	if query.Labels.Enabled() {
-		_, e := buildLabelFilter(ctx, tx, &query)
+		f, e := buildLabelFilter(ctx, tx, &query)
 		if e != nil {
 			return result, e
 		}
 		result.Labels.Revision = query.Labels.Revision
-		result.Labels.Eligible = make(map[string]bool)
+		result.Labels.Eligible = make(map[string]bool, len(query.LabelEligible))
 		for _, id := range query.LabelEligible {
 			result.Labels.Eligible[id] = true
 		}
-
-	}
-	approvalQuery := query
-	if len(query.FacetOverlayIDs) > 0 {
-		query.ExcludeIDs = append(slices.Clone(query.ExcludeIDs), query.FacetOverlayIDs...)
-		if query.Facets != nil && len(query.Facets.Kinds) > 0 {
-			result.OverlayMains, err = readCatalogOverlayMains(ctx, tx, query.FacetOverlayIDs)
-			if err != nil {
-				return result, err
+		if query.Labels.GroupBy != "" {
+			// The summary row contains all distinct bucket totals. No page rows
+			// need hydration, and the ordinary chips use this same snapshot.
+			summary := query
+			summary.Limit, summary.After = 0, nil
+			rows, e := f.matchingRows(ctx, tx, summary, now)
+			if e != nil {
+				return result, e
 			}
+			var page store.SessionCatalogPage
+			if _, e = f.cut(rows, summary, &page); e != nil {
+				return result, e
+			}
+			result.Labels.Buckets = page.Labels.Buckets
 		}
 	}
-	now := store.FormatTimestamp(g.now())
+	query.Badges = nil
+	query.Columns = nil
+	query.AttentionOnly = false
+	query.Search = ""
+	approvalQuery := query
+	approvalQuery.ExcludeIDs = approvalExclusions
 	if err := readSessionBadgeFacets(ctx, tx, query, now, &result); err != nil {
 		return result, err
 	}

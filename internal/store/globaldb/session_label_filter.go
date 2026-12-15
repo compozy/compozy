@@ -3,7 +3,6 @@ package globaldb
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"slices"
 
 	"github.com/compozy/compozy/internal/listcursor"
@@ -22,7 +21,36 @@ type labelFilter struct {
 	winners  map[string]*store.SessionLabelSortKey
 }
 
-func buildLabelFilter(ctx context.Context, tx *sql.Tx, q *store.SessionCatalogPageQuery) (*labelFilter, error) {
+func filterLiveLabelKinds(
+	ctx context.Context,
+	tx globalSQLExecutor,
+	q *store.SessionCatalogPageQuery,
+) (map[string]store.SessionCatalogMainOwner, error) {
+	if !needsCatalogOverlayMains(q) {
+		return nil, nil
+	}
+	mains, err := readCatalogOverlayMains(ctx, tx, q.ExcludeIDs)
+	if err != nil {
+		return nil, err
+	}
+	q.LabelLive = slices.Clone(q.LabelLive)
+	for i := range q.LabelLive {
+		v := &q.LabelLive[i]
+		kind := v.CatalogKind
+		if owner, ok := mains[v.ID]; ok && kind != store.SessionKindSubagent && v.Profile == owner.ProfileID &&
+			v.Workspace == owner.WorkspaceID {
+			kind = store.SessionKindAlwaysOn
+		}
+		v.Match = v.Match && q.Facets.MatchesKind(kind)
+	}
+	return mains, nil
+}
+
+func buildLabelFilter(
+	ctx context.Context,
+	tx globalSQLExecutor,
+	q *store.SessionCatalogPageQuery,
+) (*labelFilter, error) {
 	if err := q.Labels.Normalize(q.Sort, q.ReadScope, q.Pinned); err != nil {
 		return nil, err
 	}
@@ -54,6 +82,9 @@ func buildLabelFilter(ctx context.Context, tx *sql.Tx, q *store.SessionCatalogPa
 	f.graph = graph
 	for _, v := range q.LabelLive {
 		if v.Blocked {
+			if e := graph[v.ID]; e != nil && e.successor == "" {
+				e.blocked = true
+			}
 			continue
 		}
 		if e := graph[v.ID]; e != nil {
@@ -262,7 +293,7 @@ func (f *labelFilter) projection(id string) store.LabelProjection {
 	if e == nil || e.root == "" {
 		return store.LabelProjection{}
 	}
-	v := store.LabelProjection{RootID: e.root}
+	v := store.LabelProjection{RootID: e.root, Key: f.winners[e.root]}
 	if id == e.root {
 		v.Revision = e.revision
 		v.Labels = append([]store.SessionLabel{}, f.values[id]...)

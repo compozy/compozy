@@ -4230,6 +4230,21 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 			}
 			var out compozycontract.ToolInvokeResponse
 			cli(&out, "tool", "invoke", "compozy__session_"+tool, "--input", string(raw))
+			if input["result_view"] == "compact" {
+				var compact struct {
+					Sessions []struct {
+						IDs         []string             `json:"label_ids"`
+						Definitions []store.SessionLabel `json:"session_labels"`
+					} `json:"sessions"`
+				}
+				if err := json.Unmarshal(
+					out.Result.Structured,
+					&compact,
+				); err != nil || len(compact.Sessions) != 2 || !slices.Equal(compact.Sessions[0].IDs, input["label"].([]string)) || compact.Sessions[0].Definitions != nil ||
+					compact.Sessions[1].IDs != nil {
+					t.Fatalf("compact labels %+v %v", compact, err)
+				}
+			}
 			if err := json.Unmarshal(out.Result.Structured, v); err != nil {
 				t.Fatalf("%s: %v (%+v)", tool, err, out)
 			}

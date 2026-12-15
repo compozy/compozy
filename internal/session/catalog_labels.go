@@ -8,6 +8,17 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
+// Instance ownership is read with the durable page. Defer the kind predicate
+// until that snapshot is available for both row and bucket membership.
+func withoutCatalogKind(q ListQuery) ListQuery {
+	if q.Facets != nil && len(q.Facets.Kinds) > 0 {
+		facets := *q.Facets
+		facets.Kinds = nil
+		q.Facets = &facets
+	}
+	return q
+}
+
 func labelLiveRows(q ListQuery, active map[string]*Info, matches []store.SessionInfo) []store.LabelLiveRow {
 	hits := map[string]bool{}
 	for i := range matches {
@@ -15,21 +26,27 @@ func labelLiveRows(q ListQuery, active map[string]*Info, matches []store.Session
 	}
 	result := make([]store.LabelLiveRow, 0, len(active))
 	for id, v := range active {
-		if v == nil || !q.MatchesWorkspaceFacet(v.WorkspaceID) {
+		if v == nil {
+			result = append(result, store.LabelLiveRow{ID: id, Blocked: true})
+			continue
+		}
+		if !q.MatchesWorkspaceFacet(v.WorkspaceID) {
 			continue
 		}
 		row := sessionCatalogInfoFromRuntime(v)
 		pos := sessionCatalogPosition(&row, q.Sort)
 		live := store.LabelLiveRow{
-			ID:        id,
-			Profile:   v.ProfileID,
-			Workspace: v.WorkspaceID,
-			Match:     hits[id],
-			Badge:     string(BadgeForInfo(v)),
-			Created:   store.FormatTimestamp(v.CreatedAt),
-			Primary:   store.FormatTimestamp(pos.PrimaryAt),
-			Secondary: store.FormatTimestamp(pos.SecondaryAt),
-			Band:      int(pos.AttentionRank),
+			ID:          id,
+			Profile:     v.ProfileID,
+			Workspace:   v.WorkspaceID,
+			Match:       hits[id],
+			CatalogKind: q.sessionKind(v),
+			Blocked:     !isPublicSessionCatalogInfo(v) || isInternalVerificationSession(v),
+			Badge:       string(BadgeForInfo(v)),
+			Created:     store.FormatTimestamp(v.CreatedAt),
+			Primary:     store.FormatTimestamp(pos.PrimaryAt),
+			Secondary:   store.FormatTimestamp(pos.SecondaryAt),
+			Band:        int(pos.AttentionRank),
 		}
 		if pos.Name != nil {
 			live.Title = *pos.Name
@@ -58,7 +75,7 @@ func (m *Manager) labelListPage(
 		q.IncludeAncestors = true
 		q.AncestorScope = AncestorScopeThread
 	}
-	active, excluded, matches, err := m.activeBoardSessionCatalogRows(ctx, q)
+	active, excluded, matches, err := m.activeBoardSessionCatalogRows(ctx, withoutCatalogKind(q))
 	if err != nil {
 		return ListPage{}, err
 	}

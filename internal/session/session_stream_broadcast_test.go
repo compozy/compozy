@@ -1533,6 +1533,12 @@ func TestSessionLabelCatalogWakes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// A failed response read after commit cannot suppress the durable notification.
+		readCtx, cancelRead := context.WithCancel(ctx)
+		cancelRead()
+		if _, err := m.RootLabels(readCtx, o); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled reread %v", err)
+		}
 		var last int64
 		for _, ch := range []<-chan CatalogEvent{local, all} {
 			v := assertCatalogEventName(t, ch, CatalogEventNameChanged)
