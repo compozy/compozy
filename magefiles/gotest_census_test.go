@@ -315,7 +315,7 @@ func TestGoTestObservation(t *testing.T) {
 	)
 
 	t.Run(
-		"Should roll up parallel subtests with slashes in their names to their nearest running parent",
+		"Should roll up parallel slash-named subtests without dropping parent elapsed time",
 		func(t *testing.T) {
 			t.Parallel()
 			observed := newGoTestObservation()
@@ -349,7 +349,14 @@ func TestGoTestObservation(t *testing.T) {
 			if got := observed.splitTests["TestSlash"]; got != wantSlash {
 				t.Fatalf("slash-name parallel timing = %v, want %v", got, wantSlash)
 			}
+		},
+	)
 
+	t.Run(
+		"Should roll up sequential slash-named subtests to their intermediate parent without flattening",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
 			// Sequential slash-named children under a nonzero parent must roll into
 			// the intermediate parent (max(10, 16) = 16), not flatten to root (26).
 			for _, event := range []gotestsumEvent{
@@ -378,9 +385,14 @@ func TestGoTestObservation(t *testing.T) {
 			if got := observed.splitTests["TestSlashSeq"]; got != wantSlashSeq {
 				t.Fatalf("slash-name sequential rollup timing = %v, want %v", got, wantSlashSeq)
 			}
+		},
+	)
 
-			// A paused parallel sibling whose name is a slash prefix of a later
-			// sibling must not capture the sibling's timing under its own key.
+	t.Run(
+		"Should ignore a paused slash-prefix sibling when attributing a later sibling",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
 			for _, event := range []gotestsumEvent{
 				{Action: "run", Package: goSplitTestPackage, Test: "TestRoutes"},
 				{Action: "run", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals"},
@@ -398,6 +410,48 @@ func TestGoTestObservation(t *testing.T) {
 			wantRoutes := 20.0 / goUnitTestParallelism
 			if got := observed.splitTests["TestRoutes"]; got != wantRoutes {
 				t.Fatalf("paused-sibling slash-prefix timing = %v, want %v", got, wantRoutes)
+			}
+		},
+	)
+
+	t.Run(
+		"Should not count sequential wrapper waiting time as additional parallel work",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
+			// Parallel test P blocks on sequential wrapper W while W waits for four
+			// 1-second parallel children, so P.Elapsed (1s) includes waiting for W.
+			for _, event := range []gotestsumEvent{
+				{Action: "run", Package: goSplitTestPackage, Test: "TestWaitWrapper"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestWaitWrapper/P"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestWaitWrapper/P"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestWaitWrapper/P"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c1"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c1"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c2"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c2"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c3"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c3"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c4"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c4"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c1"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c1", Elapsed: 1},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c2"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c2", Elapsed: 1},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c3"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c3", Elapsed: 1},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c4"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W/c4", Elapsed: 1},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestWaitWrapper/P/W", Elapsed: 0},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestWaitWrapper/P", Elapsed: 1},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestWaitWrapper", Elapsed: 0},
+			} {
+				observed.recordEvent(event)
+			}
+			want := 4.0 / goUnitTestParallelism
+			if got := observed.splitTests["TestWaitWrapper"]; got != want {
+				t.Fatalf("sequential wrapper wait timing = %v, want %v", got, want)
 			}
 		},
 	)
@@ -471,7 +525,7 @@ func TestGoTestObservation(t *testing.T) {
 	)
 
 	t.Run(
-		"Should forward completed parallel child work when a nested wrapper skips without creating weight for empty skips",
+		"Should forward completed parallel child work when a nested wrapper skips",
 		func(t *testing.T) {
 			t.Parallel()
 			observed := newGoTestObservation()
@@ -486,16 +540,28 @@ func TestGoTestObservation(t *testing.T) {
 				{Action: "pass", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper/child", Elapsed: 16},
 				{Action: "skip", Package: goSplitTestPackage, Test: "TestSkippedWrapper/wrapper", Elapsed: 0.05},
 				{Action: "pass", Package: goSplitTestPackage, Test: "TestSkippedWrapper", Elapsed: 1},
-				{Action: "run", Package: goSplitTestPackage, Test: "TestEmptySkip"},
-				{Action: "run", Package: goSplitTestPackage, Test: "TestEmptySkip/wrapper"},
-				{Action: "skip", Package: goSplitTestPackage, Test: "TestEmptySkip/wrapper", Elapsed: 0.05},
-				{Action: "pass", Package: goSplitTestPackage, Test: "TestEmptySkip", Elapsed: 0},
 			} {
 				observed.recordEvent(event)
 			}
 			want := 16.0 / goUnitTestParallelism
 			if got := observed.splitTests["TestSkippedWrapper"]; got != want {
 				t.Fatalf("skipped wrapper timing = %v, want %v", got, want)
+			}
+		},
+	)
+
+	t.Run(
+		"Should not create a weight when a nested wrapper skips without completed child work",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
+			for _, event := range []gotestsumEvent{
+				{Action: "run", Package: goSplitTestPackage, Test: "TestEmptySkip"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestEmptySkip/wrapper"},
+				{Action: "skip", Package: goSplitTestPackage, Test: "TestEmptySkip/wrapper", Elapsed: 0.05},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestEmptySkip", Elapsed: 0},
+			} {
+				observed.recordEvent(event)
 			}
 			if _, exists := observed.splitTests["TestEmptySkip"]; exists {
 				t.Fatalf("empty skipped wrapper unexpectedly recorded weight: %+v", observed.splitTests)
@@ -697,13 +763,12 @@ func TestIntegrationObservationIdentity(t *testing.T) {
 		}
 	})
 	t.Run(
-		"Should ignore cached integration packages and replayed split tests while retaining prior uncached weights",
+		"Should discard replayed package and split-test weights from a cached integration attempt",
 		func(t *testing.T) {
 			t.Parallel()
 			pkg := compozyModulePath + "internal/cli"
 			observed := newGoTestObservation()
 			observed.lane = "integration"
-			// Cache-only replay with named test events emitted before ok (cached).
 			for _, event := range []gotestsumEvent{
 				{Action: "start", Package: pkg},
 				{Action: "run", Package: pkg, Test: "TestCached"},
@@ -721,29 +786,78 @@ func TestIntegrationObservationIdentity(t *testing.T) {
 				t.Fatalf("cached integration replay recorded weights: pkgs=%+v splits=%+v",
 					observed.packages, observed.splitTests)
 			}
-			// Earlier uncached attempt followed by a later cached replay must retain the uncached weight.
-			for _, event := range []gotestsumEvent{
-				{Action: "start", Package: pkg},
-				{Action: "run", Package: pkg, Test: "TestUncached"},
-				{Action: "pass", Package: pkg, Test: "TestUncached", Elapsed: 10},
-				{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t10.000s\n"},
-				{Action: "pass", Package: pkg, Elapsed: 10},
-				{Action: "start", Package: pkg},
-				{Action: "run", Package: pkg, Test: "TestUncached"},
-				{Action: "pass", Package: pkg, Test: "TestUncached", Elapsed: 3},
-				{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t(cached)\n"},
-				{Action: "pass", Package: pkg, Elapsed: 0.01},
-			} {
-				observed.recordEvent(event)
+		},
+	)
+	t.Run("Should retain earlier uncached integration weights when a later attempt is cached", func(t *testing.T) {
+		t.Parallel()
+		pkg := compozyModulePath + "internal/cli"
+		observed := newGoTestObservation()
+		observed.lane = "integration"
+		for _, event := range []gotestsumEvent{
+			{Action: "start", Package: pkg},
+			{Action: "run", Package: pkg, Test: "TestUncached"},
+			{Action: "pass", Package: pkg, Test: "TestUncached", Elapsed: 10},
+			{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t10.000s\n"},
+			{Action: "pass", Package: pkg, Elapsed: 10},
+			{Action: "start", Package: pkg},
+			{Action: "run", Package: pkg, Test: "TestUncached"},
+			{Action: "pass", Package: pkg, Test: "TestUncached", Elapsed: 3},
+			{Action: "output", Package: pkg, Output: "ok  \t" + pkg + "\t(cached)\n"},
+			{Action: "pass", Package: pkg, Elapsed: 0.01},
+		} {
+			observed.recordEvent(event)
+		}
+		if got := observed.splitTests[pkg+"#TestUncached"]; got != 10 {
+			t.Fatalf("uncached split-test weight overwritten by cached replay: got %v, want 10", got)
+		}
+		if got := observed.packages[pkg]; got != 10 {
+			t.Fatalf("uncached package weight = %v, want 10", got)
+		}
+	})
+	t.Run(
+		"Should flush completed uncached split-test weights when an integration receipt ends mid-package",
+		func(t *testing.T) {
+			t.Parallel()
+			pkg := compozyModulePath + "internal/daemon"
+			root := t.TempDir()
+			writeTestFile(t, root, "interrupted.json", strings.Join([]string{
+				fmt.Sprintf(`{"Action":"start","Package":%q}`, pkg),
+				fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestCompletedBeforeTimeout"}`, pkg),
+				fmt.Sprintf(`{"Action":"pass","Package":%q,"Test":"TestCompletedBeforeTimeout","Elapsed":14.5}`, pkg),
+				fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestStillRunningAtTimeout"}`, pkg),
+			}, "\n"))
+			observed := newGoTestObservation()
+			observed.lane = "integration"
+			if err := observed.readGotestsumJSONFile(filepath.Join(root, "interrupted.json")); err != nil {
+				t.Fatal(err)
 			}
-			if got := observed.splitTests[pkg+"#TestUncached"]; got != 10 {
-				t.Fatalf("uncached split-test weight overwritten by cached replay: got %v, want 10", got)
+			if got := observed.splitTests[pkg+"#TestCompletedBeforeTimeout"]; got != 14.5 {
+				t.Fatalf("interrupted receipt split-test weight = %v, want 14.5", got)
 			}
-			if got := observed.packages[pkg]; got != 10 {
-				t.Fatalf("uncached package weight = %v, want 10", got)
+			if _, exists := observed.splitTests[pkg+"#TestStillRunningAtTimeout"]; exists {
+				t.Fatalf("unfinished test unexpectedly recorded weight: %+v", observed.splitTests)
 			}
 		},
 	)
+	t.Run("Should drop cached split-test weights when a receipt ends after the cache marker", func(t *testing.T) {
+		t.Parallel()
+		pkg := compozyModulePath + "internal/daemon"
+		root := t.TempDir()
+		writeTestFile(t, root, "cached-eof.json", strings.Join([]string{
+			fmt.Sprintf(`{"Action":"start","Package":%q}`, pkg),
+			fmt.Sprintf(`{"Action":"run","Package":%q,"Test":"TestCachedBeforeEOF"}`, pkg),
+			fmt.Sprintf(`{"Action":"pass","Package":%q,"Test":"TestCachedBeforeEOF","Elapsed":7.5}`, pkg),
+			fmt.Sprintf(`{"Action":"output","Package":%q,"Output":"ok  \t%s\t(cached)\n"}`, pkg, pkg),
+		}, "\n"))
+		observed := newGoTestObservation()
+		observed.lane = "integration"
+		if err := observed.readGotestsumJSONFile(filepath.Join(root, "cached-eof.json")); err != nil {
+			t.Fatal(err)
+		}
+		if len(observed.splitTests) != 0 {
+			t.Fatalf("cached EOF receipt recorded split-test weights: %+v", observed.splitTests)
+		}
+	})
 	t.Run("Should roll up slash-named parallel integration subtests to their real parent", func(t *testing.T) {
 		t.Parallel()
 		pkg := compozyModulePath + "scripts"

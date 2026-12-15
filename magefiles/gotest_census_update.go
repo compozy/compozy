@@ -132,6 +132,7 @@ func (o *goTestObservation) readGotestsumJSONFile(path string) error {
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("scan gotestsum JSON file %q: %w", path, err)
 	}
+	o.flushPendingSplitTests()
 	return nil
 }
 
@@ -175,9 +176,7 @@ func (o *goTestObservation) recordPackageEvent(event gotestsumEvent) {
 			return
 		}
 		if attempt != nil {
-			for key, seconds := range attempt.splits {
-				o.splitTests[key] = max(o.splitTests[key], seconds)
-			}
+			o.mergeSplitTests(attempt.splits)
 		}
 		if event.Action == "skip" || event.Elapsed <= 0 {
 			return
@@ -187,6 +186,25 @@ func (o *goTestObservation) recordPackageEvent(event gotestsumEvent) {
 		}
 		o.packages[event.Package] = max(o.packages[event.Package], event.Elapsed)
 	}
+}
+
+func (o *goTestObservation) mergeSplitTests(splits map[string]float64) {
+	for key, seconds := range splits {
+		o.splitTests[key] = max(o.splitTests[key], seconds)
+	}
+}
+
+// Interrupted runs (such as a 45-minute integration step timeout) upload
+// receipts that end mid-package without a package pass/fail event. Commit their
+// completed split tests at EOF while still discarding any attempt marked cached.
+func (o *goTestObservation) flushPendingSplitTests() {
+	for _, attempt := range o.pkgAttempts {
+		if attempt.cached {
+			continue
+		}
+		o.mergeSplitTests(attempt.splits)
+	}
+	clear(o.pkgAttempts)
 }
 
 func (o *goTestObservation) stageSplitTest(packagePath, targetKey string, seconds float64) {

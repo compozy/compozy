@@ -5,13 +5,17 @@ package main
 import "strings"
 
 type subtestState struct {
-	seqSeconds float64
-	parSeconds float64
-	active     bool
-	running    bool
-	parallel   bool
-	completed  bool
-	parents    []string
+	// includedSeconds accumulates child work whose wall time is already inside
+	// this node's Elapsed (sequential children and their descendants).
+	includedSeconds float64
+	// exclusiveParSeconds accumulates direct t.Parallel() children whose work
+	// runs after this node's timer stops.
+	exclusiveParSeconds float64
+	active              bool
+	running             bool
+	parallel            bool
+	completed           bool
+	parents             []string
 }
 
 func (o *goTestObservation) subtest(key string) *subtestState {
@@ -60,7 +64,7 @@ func (o *goTestObservation) recordTopLevelSplitTest(event gotestsumEvent, fullKe
 	case "pass", "fail":
 		var subTotal float64
 		if state := o.subtests[fullKey]; state != nil {
-			subTotal = state.seqSeconds + state.parSeconds
+			subTotal = state.includedSeconds + state.exclusiveParSeconds
 		}
 		seconds := max(event.Elapsed, subTotal/goUnitTestParallelism)
 		o.clearTestSubtests(fullKey)
@@ -90,28 +94,34 @@ func (o *goTestObservation) completeSubtest(event gotestsumEvent, fullKey string
 		}
 		state = o.subtest(fullKey)
 	}
-	wasParallel, subSeq, subPar, candidates := state.parallel, state.seqSeconds, state.parSeconds, state.parents
+	wasParallel := state.parallel
+	subIncluded, subExclusive, candidates := state.includedSeconds, state.exclusiveParSeconds, state.parents
 	*state = subtestState{completed: true}
-	if skipped && subSeq <= 0 && subPar <= 0 {
+	if skipped && subIncluded <= 0 && subExclusive <= 0 {
 		return
 	}
-	ownSeq := max(event.Elapsed, subSeq)
+	ownIncluded := max(event.Elapsed, subIncluded)
 	if skipped {
-		ownSeq = subSeq
+		ownIncluded = subIncluded
 	}
-	parentKey, ambiguous, ok := o.finishSubtestParent(candidates, event, lastSlash, wasParallel, subPar)
+	totalWork := ownIncluded + subExclusive
+	parentKey, ambiguous, ok := o.finishSubtestParent(candidates, event, lastSlash, wasParallel, subExclusive)
 	if !ok {
 		return
 	}
 	parent := o.subtest(parentKey)
 	if wasParallel {
-		parent.parSeconds += ownSeq + subPar
+		parent.exclusiveParSeconds += totalWork
 		return
 	}
-	if !ambiguous {
-		parent.seqSeconds += ownSeq
+	if ambiguous {
+		parent.exclusiveParSeconds += subExclusive
+		return
 	}
-	parent.parSeconds += subPar
+	// A parent blocks until its sequential child and all of that child's
+	// descendants finish, so the parent's Elapsed already includes the waiting
+	// wall time; fold totalWork into includedSeconds to prevent double-counting.
+	parent.includedSeconds += totalWork
 }
 
 // Go allows literal slashes inside a single t.Run name. Resolve candidate
