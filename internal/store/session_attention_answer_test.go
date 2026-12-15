@@ -226,6 +226,40 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			t.Fatal("answer companion is empty, want the operator's note")
 		}
 	})
+
+	t.Run("Should never drop the companion of an accepted question", func(t *testing.T) {
+		t.Parallel()
+		// A question accepted by the create path keeps the room its answer
+		// needs, so the companion is never silently discarded at commit.
+		choices := make([]string, 0, 6)
+		for range 6 {
+			choices = append(choices, strings.Repeat("c", 505))
+		}
+		payload := PendingInteractionPayload{Choices: choices, Multiple: true}
+		accepted := PendingInteractionCreate{
+			InteractionID: "int-1", SessionID: "sess-1",
+			Kind: PendingInteractionKindClarify, ProviderRequestID: "req-1",
+			Payload: payload, CreatedAt: time.Now(),
+		}.Normalize().Payload
+		updated := PendingInteractionPayloadWithAnswer(accepted, []int{0, 1, 2, 3, 4, 5}, "note")
+		if updated.AnswerText == "" {
+			t.Fatal("answer companion is empty, want the operator's note")
+		}
+		if !strings.Contains(updated.AnswerText, "note") {
+			t.Fatalf("answer companion = %q, want the operator's note", updated.AnswerText)
+		}
+		encoded, err := json.Marshal(updated)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		if len(encoded) > PendingInteractionPayloadMaxBytes {
+			t.Fatalf(
+				"encoded payload = %d bytes, want at most %d",
+				len(encoded),
+				PendingInteractionPayloadMaxBytes,
+			)
+		}
+	})
 }
 
 // The read surface must not apply the display limit to the structured winner:

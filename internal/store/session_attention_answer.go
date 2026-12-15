@@ -116,6 +116,15 @@ func PendingInteractionPayloadWithAnswer(
 	updated = fitPendingInteractionPayload(updated, pendingInteractionAnswerRoom(updated))
 	budget := pendingInteractionAnswerBudget(updated)
 	if budget <= 0 {
+		// The payload leaves no room for the companion's body. The marker alone
+		// is the explicit truncation representation, so a reader never mistakes
+		// a lost note for a note the operator never gave. It is written only
+		// when the payload still fits the durable limit.
+		marked := updated
+		marked.AnswerText = pendingInteractionAnswerTruncationSuffix
+		if pendingInteractionPayloadSize(marked) <= PendingInteractionPayloadMaxBytes {
+			return marked
+		}
 		return updated
 	}
 	updated.AnswerText = boundPendingInteractionContent(answerText, budget)
