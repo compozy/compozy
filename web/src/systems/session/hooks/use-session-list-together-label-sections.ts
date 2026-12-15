@@ -45,6 +45,18 @@ export interface TogetherLabelHeadFailure {
   retry: () => void;
 }
 
+function isHeadDenialError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { status?: unknown; code?: unknown; labelCode?: unknown };
+  if (candidate.status === 403) return true;
+  const code = typeof candidate.labelCode === "string" ? candidate.labelCode : candidate.code;
+  return (
+    code === "session_label_forbidden" ||
+    code === "remote_scope_denied" ||
+    code === "device_revoked"
+  );
+}
+
 function collectOfflineBucketCounts(options: {
   specs: readonly TogetherLabelHeadSpec[];
   facet: SharedLabelFacet | undefined;
@@ -59,6 +71,7 @@ function collectOfflineBucketCounts(options: {
     if (
       spec.source.read !== "offline" ||
       spec.catalog.status !== "offline" ||
+      spec.catalog.revision === "" ||
       spec.emptyRemoteMatch ||
       spec.compiled.impossible ||
       spec.compiled.blockedByCatalog
@@ -71,11 +84,16 @@ function collectOfflineBucketCounts(options: {
       spec.source.key,
       offlineFilters
     );
-    const roots = new Map<string, SessionPayload>();
+    const cachedById = new Map<string, SessionPayload>();
     for (const row of [...cached.sessions, ...cached.ancestors]) {
+      if (!cachedById.has(row.id)) cachedById.set(row.id, row);
+    }
+    const roots = new Map<string, SessionPayload>();
+    for (const row of cached.sessions) {
       const rootId = row.label_root_id || row.id;
-      if (row.id === rootId || !roots.has(rootId)) {
-        roots.set(rootId, row);
+      const root = cachedById.get(rootId);
+      if (root && !roots.has(rootId)) {
+        roots.set(rootId, root);
       }
     }
     const sk = spec.specKey;
@@ -93,11 +111,16 @@ function collectOfflineBucketCounts(options: {
     }
     const localGroupId = spec.compiled.sourceGroupId;
     for (const root of roots.values()) {
-      if (spec.compiled.missingGroupingAxis || !localGroupId) {
+      if (spec.compiled.missingGroupingAxis) {
+        // Confirmed absent axis on this cached catalog revision: every matched root belongs to No {group}.
         counts.set("none", (counts.get("none") ?? 0) + 1);
         continue;
       }
-      const assigned = (root.session_labels ?? []).find(label => label.group_id === localGroupId);
+      if (!localGroupId || !Array.isArray(root.session_labels)) {
+        // Unknown membership (`session_labels === undefined`) never matches a bucket or No {group} (_spec.md:225).
+        continue;
+      }
+      const assigned = root.session_labels.find(label => label.group_id === localGroupId);
       if (!assigned) {
         counts.set("none", (counts.get("none") ?? 0) + 1);
         continue;
@@ -198,8 +221,18 @@ export function useSessionListTogetherLabelSections({
     })),
   });
 
+  const profilesPerComputer = new Map<string, number>();
+  for (const spec of headSpecs) {
+    const cid = normalizeComputerId(spec.source.key);
+    profilesPerComputer.set(cid, (profilesPerComputer.get(cid) ?? 0) + 1);
+  }
+
   const headSummaries: TogetherLabelHeadSourceInput[] = [];
-  const failedByComputer = new Map<ComputerId, { name: string; retries: Array<() => void> }>();
+  const eligibleSourceKeys = new Set<string>();
+  const failedSpecKeys = new Set<string>();
+  const failedComputers: TogetherLabelHeadFailure[] = [];
+  const failedHeadNames: string[] = [];
+  const deniedHeadNames: string[] = [];
   let enabledCount = 0;
   let succeededCount = 0;
   let loadingCount = 0;
@@ -220,21 +253,48 @@ export function useSessionListTogetherLabelSections({
       });
       continue;
     }
+    if (
+      spec.source.read === "offline" &&
+      spec.catalog.status === "offline" &&
+      spec.catalog.revision !== "" &&
+      !spec.compiled.blockedByCatalog
+    ) {
+      eligibleSourceKeys.add(spec.specKey);
+      continue;
+    }
     if (!spec.enabled) continue;
     enabledCount += 1;
+    // A failed or denied refetch MUST NOT reuse stale cached head data or feed section reads (_spec.md:225).
+    if (query?.isError) {
+      failedCount += 1;
+      failedSpecKeys.add(spec.specKey);
+      const cid = normalizeComputerId(spec.source.key);
+      const multiProfile = (profilesPerComputer.get(cid) ?? 1) > 1;
+      const label =
+        multiProfile && spec.catalog.profileName
+          ? `${spec.source.name} · ${spec.catalog.profileName}`
+          : spec.source.name;
+      failedHeadNames.push(label);
+      if (isHeadDenialError(query.error)) {
+        deniedHeadNames.push(label);
+      } else {
+        failedComputers.push({
+          id: multiProfile ? `${spec.source.key}:${spec.catalog.profileId}` : spec.source.key,
+          name: label,
+          retry: () => {
+            void query.refetch();
+          },
+        });
+      }
+      continue;
+    }
     if (query?.isLoading && !query.data) {
       loadingCount += 1;
-    }
-    if (query?.isError && !query.data) {
-      failedCount += 1;
-      const existing = failedByComputer.get(spec.source.key);
-      const retryOne = () => void query.refetch();
-      if (existing) existing.retries.push(retryOne);
-      else failedByComputer.set(spec.source.key, { name: spec.source.name, retries: [retryOne] });
       continue;
     }
     if (!query?.data) continue;
     succeededCount += 1;
+    eligibleSourceKeys.add(spec.specKey);
     if (spec.compiled.missingGroupingAxis) {
       headSummaries.push({
         computerId: spec.source.key,
@@ -258,20 +318,10 @@ export function useSessionListTogetherLabelSections({
 
   for (const source of sources) {
     if (source.read !== "failed") continue;
-    if (!failedByComputer.has(source.key)) {
-      failedByComputer.set(source.key, { name: source.name, retries: [source.retry] });
+    if (!failedComputers.some(item => item.id === source.key)) {
+      failedComputers.push({ id: source.key, name: source.name, retry: source.retry });
     }
   }
-
-  const failedComputers: TogetherLabelHeadFailure[] = [...failedByComputer.entries()].map(
-    ([id, entry]) => ({
-      id,
-      name: entry.name,
-      retry: () => {
-        for (const fn of entry.retries) fn();
-      },
-    })
-  );
 
   const offlineBucketCounts = collectOfflineBucketCounts({
     specs: headSpecs,
@@ -284,6 +334,7 @@ export function useSessionListTogetherLabelSections({
     facet,
     fallbackGroupName: groupRef?.fallbackGroupName,
     sources: headSummaries,
+    eligibleSourceKeys,
     offlineBucketCounts,
     multiSource: sources.length > 1,
   });
@@ -300,6 +351,7 @@ export function useSessionListTogetherLabelSections({
     succeededCount === 0 &&
     loadingCount === 0 &&
     failedCount > 0 &&
+    deniedHeadNames.length < failedCount &&
     offlineBucketCounts.size === 0;
 
   const retryAllHeads = () => {
@@ -327,6 +379,10 @@ export function useSessionListTogetherLabelSections({
     invalidation,
     answeredSources,
     buckets,
+    eligibleSourceKeys,
+    failedSpecKeys,
+    failedHeadNames,
+    deniedHeadNames,
     loading,
     allHeadsFailed,
     failedComputers,
