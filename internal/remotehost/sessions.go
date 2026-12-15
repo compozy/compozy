@@ -44,9 +44,16 @@ type Sessions struct {
 	locallyRevoked     map[remoteproto.DeviceID]bool
 	retiredSigningKeys map[string]bool
 
-	mu        sync.RWMutex
-	admission admissionState
-	live      map[*liveRequest]struct{}
+	mu              sync.RWMutex
+	admission       admissionState
+	live            map[*liveRequest]struct{}
+	revokedSessions map[string]revokedSession
+	minCommitEpoch  uint64
+}
+
+type revokedSession struct {
+	reason    error
+	expiresAt time.Time
 }
 
 type sessionPolicy struct {
@@ -56,6 +63,7 @@ type sessionPolicy struct {
 
 type admissionState struct {
 	snapshot remoteproto.SecuritySnapshot
+	pending  *remoteproto.SecuritySnapshot
 	lease    remoteproto.EntitlementLease
 	policy   sessionPolicy
 	blocked  bool
@@ -74,10 +82,11 @@ func NewSessions(
 	sessions := &Sessions{
 		store: store, identity: identity, verifier: verifier, proofs: remoteproto.NewDPoPVerifier(),
 		now: opts.Now, report: opts.Report, snapshotChanged: make(chan struct{}),
-		security:       remoteproto.NewSecurityState(identity.ComputerID, identity.AccountID),
-		policy:         sessionPolicy{opts.RequireApproval, slices.Clone(opts.MaxScopes)},
-		locallyRevoked: make(map[remoteproto.DeviceID]bool),
-		live:           make(map[*liveRequest]struct{}),
+		security:        remoteproto.NewSecurityState(identity.ComputerID, identity.AccountID),
+		policy:          sessionPolicy{opts.RequireApproval, slices.Clone(opts.MaxScopes)},
+		locallyRevoked:  make(map[remoteproto.DeviceID]bool),
+		live:            make(map[*liveRequest]struct{}),
+		revokedSessions: make(map[string]revokedSession),
 	}
 	if sessions.now == nil {
 		sessions.now = time.Now
@@ -327,13 +336,26 @@ func (s admissionState) entitled(route remoteproto.RouteKind, now time.Time) err
 }
 
 func (s admissionState) check(session Session, now time.Time) error {
+	return s.checkState(session, now, false)
+}
+
+func (s admissionState) checkCommit(session Session, now time.Time) error {
+	return s.checkState(session, now, true)
+}
+
+func (s admissionState) checkState(session Session, now time.Time, allowPending bool) error {
+	if allowPending && s.pending != nil {
+		if !s.pending.Linked || !s.pending.Allows(session.DeviceID, session.JKT, session.Scopes) {
+			return ErrDeviceRevoked
+		}
+	}
 	if s.snapshot.Linked && !s.allows(session) {
 		return ErrDeviceRevoked
 	}
 	if !now.Before(session.ExpiresAt) {
 		return ErrSessionExpired
 	}
-	if s.blocked {
+	if s.blocked && (!allowPending || s.pending == nil) {
 		return ErrSnapshotPending
 	}
 	if err := s.entitled(session.Route, now); err != nil {
