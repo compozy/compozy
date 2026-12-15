@@ -37,6 +37,7 @@ import {
 import { SessionListComputerSection } from "./session-list-computer-section";
 import { SessionListCatalogNavigation } from "./session-list-controls";
 import { SessionListGroups } from "./session-list-groups";
+import { SessionListLabelSectionsBody } from "./session-list-label-sections";
 import { SessionListSections } from "./session-list-sections";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
@@ -202,8 +203,9 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
   );
 }
 
-/** One daemon's list body: grouped, folder-sectioned, or flat. */
+/** One daemon's list body: label-sectioned, grouped, folder-sectioned, or flat. */
 export function SessionListSingleBody(props: SessionListSingleBodyProps) {
+  if (props.view.labelView?.groupBy) return <SessionListLabelSectionsBody {...props} />;
   if (props.view.groupBy !== "none") return <SessionListGroupedBody {...props} />;
   if (props.folders.sections && props.folders.layout && !props.readOnly) {
     return <SessionListSectionsBody {...props} />;

@@ -48,6 +48,8 @@ export interface SessionListToolbarProps {
   computerLayout?: SessionViewOptionsMenuProps["computerLayout"];
   /** "Archive stopped" over the list's scope, in View options. */
   archiveStopped?: SessionViewOptionsMenuProps["archiveStopped"];
+  /** Label sort and label grouping options in View options. */
+  labelOptions?: SessionViewOptionsMenuProps["labelOptions"];
   /**
    * The list's Filter control, after the fold menu. It owns the filters, so View options keeps
    * only order, grouping and computers.
@@ -89,6 +91,7 @@ export function SessionListToolbar({
   createMenu,
   computerLayout,
   archiveStopped,
+  labelOptions,
   filter,
   viewOptions,
   testIdPrefix,
@@ -132,6 +135,7 @@ export function SessionListToolbar({
           computerLayout={computerLayout}
           groupBy={groupBy}
           groupByOptions={groupByOptions}
+          labelOptions={labelOptions}
           onGroupByChange={onGroupByChange}
           onShowEmptyProjectsChange={onShowEmptyProjectsChange}
           onSortChange={onSortChange}

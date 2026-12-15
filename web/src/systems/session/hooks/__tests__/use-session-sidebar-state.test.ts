@@ -963,4 +963,97 @@ describe("useSessionSidebarState", () => {
     expect(afterEvict.computerScope).toBe("all");
     expect(afterEvict.collapsedGroups).toEqual({ "lens\u0000project:ws_local": true });
   });
+
+  // UT-006: Load a pre-feature saved window with manual order and folds; override label sort and
+  // grouping independently across two windows; reload; evict remote refs without losing local views.
+  it("Should decode pre-feature windows cleanly, persist per-window labelViews independently, and evict only remote refs (UT-006)", async () => {
+    const legacyPayload = {
+      context: {
+        byScope: {
+          [WINDOW_ONE]: {
+            open: true,
+            sort: "manual",
+            groupBy: "project",
+            computers: "separate",
+            computerScope: "all",
+            collapsedGroups: { "lens\u0000project:ws_local": true },
+          },
+        },
+        partitionByScope: {},
+      },
+      version: 3,
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(legacyPayload));
+    vi.resetModules();
+    const loaded = await import("../use-session-sidebar-state");
+    const initial = loaded.resolveSessionSidebarScope(
+      loaded.sessionSidebarStore.getSnapshot().context.byScope,
+      WINDOW_ONE
+    );
+    expect(initial.sort).toBe("manual");
+    expect(initial.collapsedGroups).toEqual({ "lens\u0000project:ws_local": true });
+    expect(initial.labelViews).toEqual({});
+
+    const localKey = "local\u0000default";
+    const allKey = "all\u0000default";
+    act(() => {
+      loaded.sessionSidebarStore.trigger.labelViewChanged({
+        scopeId: WINDOW_ONE,
+        viewKey: localKey,
+        view: {
+          include: [],
+          exclude: [],
+          withoutGroups: [],
+          unlabeled: false,
+          sortGroup: { computerId: "local", profileId: "default", id: "sg-prio" },
+          groupBy: { computerId: "local", profileId: "default", id: "sg-prio" },
+          columnGroup: null,
+          folds: {},
+        },
+      });
+      loaded.sessionSidebarStore.trigger.labelViewChanged({
+        scopeId: WINDOW_TWO,
+        viewKey: allKey,
+        view: {
+          include: [{ computerId: "cmp_omarchy", profileId: "default", id: "sl-remote" }],
+          exclude: [],
+          withoutGroups: [],
+          unlabeled: false,
+          sortGroup: null,
+          groupBy: null,
+          columnGroup: { computerId: "cmp_omarchy", profileId: "default", id: "sg-remote" },
+          folds: {},
+        },
+      });
+    });
+
+    // Reload module from localStorage and verify independent window state survived.
+    vi.resetModules();
+    const reloaded = await import("../use-session-sidebar-state");
+    const win1 = reloaded.resolveSessionSidebarScope(
+      reloaded.sessionSidebarStore.getSnapshot().context.byScope,
+      WINDOW_ONE
+    );
+    const win2 = reloaded.resolveSessionSidebarScope(
+      reloaded.sessionSidebarStore.getSnapshot().context.byScope,
+      WINDOW_TWO
+    );
+    expect(win1.labelViews[localKey]?.groupBy?.id).toBe("sg-prio");
+    expect(win2.labelViews[allKey]?.columnGroup?.computerId).toBe("cmp_omarchy");
+
+    // Evicting remote account removes cmp_omarchy references while keeping local views intact.
+    act(() => {
+      reloaded.sessionSidebarStore.trigger.remoteAccountEvicted();
+    });
+    const win1After = reloaded.resolveSessionSidebarScope(
+      reloaded.sessionSidebarStore.getSnapshot().context.byScope,
+      WINDOW_ONE
+    );
+    const win2After = reloaded.resolveSessionSidebarScope(
+      reloaded.sessionSidebarStore.getSnapshot().context.byScope,
+      WINDOW_TWO
+    );
+    expect(win1After.labelViews[localKey]?.groupBy?.id).toBe("sg-prio");
+    expect(win2After.labelViews[allKey]).toBeUndefined();
+  });
 });

@@ -159,7 +159,10 @@ export function SessionList(props: SessionListProps) {
 
 function SessionListWithComputers(props: SessionListProps) {
   const multi = useSessionListComputers(props.view);
-  return <SessionListCore {...props} multi={multi} />;
+  const view = multi.computerSources.hasRemoteComputers
+    ? { ...props.view, labelSources: multi.multiLabelSources }
+    : props.view;
+  return <SessionListCore {...props} view={view} multi={multi} />;
 }
 
 function SessionListCore({

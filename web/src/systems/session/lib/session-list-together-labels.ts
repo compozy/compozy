@@ -1,0 +1,233 @@
+import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+
+import { asListContext, withCatalogAncestors } from "./session-catalog-ancestors";
+import { sourceCatalogKey, type SharedLabelFacet } from "./session-labels-model";
+import {
+  buildCommonLabelRankMap,
+  commonLabelSortTuple,
+  compareCommonLabelSortTuples,
+  type CommonLabelSortTuple,
+} from "./session-labels-query-model";
+import {
+  togetherPageTarget,
+  type NextTogetherComputer,
+  type TogetherFlatPageEntry,
+  type TogetherMergedRow,
+} from "./session-list-together";
+import type { SessionPayload } from "../types";
+
+export interface TogetherLabelThreadUnit {
+  rootKey: string;
+  tuple: CommonLabelSortTuple;
+  rows: TogetherMergedRow[];
+}
+
+export interface TogetherLabelMergeResult {
+  rows: TogetherMergedRow[];
+  units: TogetherLabelThreadUnit[];
+  next: NextTogetherComputer | null;
+}
+
+/**
+ * Merges whole root threads across multiple computers under one shared label sort order
+ * (`ADR-002`, `_spec.md` §Combined reads #4–5, UT-009).
+ *
+ * - Ranks each root thread by `commonLabelSortTuple` (`valueClass ASC, commonRank ASC,
+ *   archivedSourceOrder ASC, archivedPosition ASC, archivedValueId ASC, createdAt DESC,
+ *   rootId DESC, computerId ASC, profileId ASC`).
+ * - Keeps every thread's members & context ancestors intact (never merging by session ID alone).
+ * - Bounds the emitted prefix by the earliest unfinished live source's tail tuple and reports
+ *   only the blocking source whose cursor must advance next.
+ */
+export function mergeTogetherLabelThreads(
+  entries: readonly TogetherFlatPageEntry[],
+  options: {
+    facet: SharedLabelFacet | undefined;
+    sourceOrder: readonly string[];
+  }
+): TogetherLabelMergeResult {
+  const rankMap = buildCommonLabelRankMap(options.facet, options.sourceOrder);
+  const allUnits: TogetherLabelThreadUnit[] = [];
+  let next: NextTogetherComputer | null = null;
+  let frontier: CommonLabelSortTuple | null = null;
+
+  for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
+    const entry = entries[entryIndex]!;
+    const computerId = normalizeComputerId(entry.source.key);
+    const offline = entry.source.read === "offline";
+    const target = togetherPageTarget(entry);
+    const trackTail = entries.length > 1 && target !== null;
+
+    // Group rows by (computerId, profile, rootId) keeping source member order intact.
+    const grouped = new Map<
+      string,
+      { rootSession: SessionPayload; rows: TogetherMergedRow[]; profileId: string }
+    >();
+    const rootOrder: string[] = [];
+
+    for (const session of entry.sessions) {
+      const profileId = session.profile_name || "default";
+      const rootId = session.label_root_id || session.id;
+      const rootKey = `${computerId}\u0000${profileId}\u0000${rootId}`;
+      const row: TogetherMergedRow = {
+        session,
+        computerId: entry.source.key,
+        computerName: entry.source.name,
+        offline,
+      };
+      const existing = grouped.get(rootKey);
+      if (existing) {
+        existing.rows.push(row);
+        if (session.id === rootId) existing.rootSession = session;
+      } else {
+        grouped.set(rootKey, { rootSession: session, rows: [row], profileId });
+        rootOrder.push(rootKey);
+      }
+    }
+
+    let sourceTail: CommonLabelSortTuple | null = null;
+    for (const rootKey of rootOrder) {
+      const bucket = grouped.get(rootKey)!;
+      const tuple = commonLabelSortTuple({
+        sortKey: bucket.rootSession.label_sort_key,
+        session: bucket.rootSession,
+        computerId,
+        profileId: bucket.profileId,
+        rankMap,
+        sourceIndex: entryIndex,
+      });
+      allUnits.push({ rootKey, tuple, rows: bucket.rows });
+      if (trackTail && (!sourceTail || compareCommonLabelSortTuples(tuple, sourceTail) > 0)) {
+        sourceTail = tuple;
+      }
+    }
+
+    if (
+      target &&
+      (!next ||
+        (frontier && (!sourceTail || compareCommonLabelSortTuples(sourceTail, frontier) < 0)))
+    ) {
+      next = target;
+      frontier = sourceTail;
+    }
+  }
+
+  allUnits.sort((left, right) => compareCommonLabelSortTuples(left.tuple, right.tuple));
+
+  let emitCount = allUnits.length;
+  if (frontier) {
+    let low = 0;
+    let high = allUnits.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (compareCommonLabelSortTuples(allUnits[mid]!.tuple, frontier) > 0) high = mid;
+      else low = mid + 1;
+    }
+    emitCount = high;
+  }
+
+  const emittedUnits = allUnits.slice(0, emitCount);
+  const emittedRows: TogetherMergedRow[] = [];
+  for (const unit of emittedUnits) {
+    for (const row of unit.rows) emittedRows.push(row);
+  }
+
+  // Attach context ancestors for emitted threads.
+  const hierarchyEntries = entries.filter(entry => entry.ancestors !== undefined);
+  if (hierarchyEntries.length === 0) {
+    return { rows: emittedRows, units: emittedUnits, next };
+  }
+  const context: TogetherMergedRow[] = [];
+  for (const entry of hierarchyEntries) {
+    for (const ancestor of entry.ancestors ?? []) {
+      context.push({
+        session: asListContext(ancestor),
+        computerId: entry.source.key,
+        computerName: entry.source.name,
+        offline: entry.source.read === "offline",
+      });
+    }
+  }
+  return {
+    rows: withCatalogAncestors(emittedRows, context, row => row.session),
+    units: emittedUnits,
+    next,
+  };
+}
+
+export interface TogetherLabelBucketSummary {
+  /** Key: shared choice anchor key for active/archived values, or `"none"` for missing. */
+  key: string;
+  labelIdBySource: ReadonlyMap<string, string | null>;
+  name: string;
+  color: string | null;
+  archived: boolean;
+  total: number;
+}
+
+/**
+ * Sums exact per-bucket root counts across disjoint responding sources (`_spec.md` §Combined reads #5).
+ * Sources without the grouping axis contribute their entire matching thread count to `"none"`.
+ */
+export function sumTogetherLabelBuckets(options: {
+  facet: SharedLabelFacet;
+  sources: ReadonlyArray<{
+    computerId: ComputerId;
+    profileId: string;
+    hasGroup: boolean;
+    buckets?: ReadonlyArray<{ label_id: string | null; total: number }>;
+    missingAxisTotal?: number;
+  }>;
+}): TogetherLabelBucketSummary[] {
+  const { facet, sources } = options;
+  const countsBySourceBucket = new Map<string, number>();
+  let missingTotal = 0;
+
+  for (const source of sources) {
+    const sk = sourceCatalogKey(source.computerId, source.profileId);
+    if (!source.hasGroup) {
+      missingTotal += source.missingAxisTotal ?? 0;
+      continue;
+    }
+    for (const bucket of source.buckets ?? []) {
+      if (bucket.label_id === null) {
+        missingTotal += bucket.total;
+      } else {
+        countsBySourceBucket.set(`${sk}\u0000${bucket.label_id}`, bucket.total);
+      }
+    }
+  }
+
+  const result: TogetherLabelBucketSummary[] = [];
+  for (const choice of facet.options) {
+    let total = 0;
+    const labelIdBySource = new Map<string, string | null>();
+    for (const [sk, entry] of choice.bySource) {
+      labelIdBySource.set(sk, entry.label.id);
+      total += countsBySourceBucket.get(`${sk}\u0000${entry.label.id}`) ?? 0;
+    }
+    result.push({
+      key: `${choice.anchor.computerId}:${choice.anchor.profileId}:${choice.anchor.id}`,
+      labelIdBySource,
+      name: choice.label.name,
+      color: choice.label.color,
+      archived: choice.archived,
+      total,
+    });
+  }
+
+  const missingMap = new Map<string, string | null>();
+  for (const source of sources) {
+    missingMap.set(sourceCatalogKey(source.computerId, source.profileId), null);
+  }
+  result.push({
+    key: "none",
+    labelIdBySource: missingMap,
+    name: `No ${facet.group?.name ?? "label"}`,
+    color: null,
+    archived: false,
+    total: missingTotal,
+  });
+
+  return result;
+}

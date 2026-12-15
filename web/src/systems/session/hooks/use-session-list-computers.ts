@@ -13,8 +13,10 @@ import {
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
 import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { useMultiComputerPinned } from "./use-multi-computer-pinned";
 import { useSessionComputerScope } from "./use-session-computer-scope";
+import { useSessionLabelSources } from "./use-session-label-sources";
 import type { SessionListViewModel } from "./use-session-list-view";
 import { computerFilterParams } from "../lib/session-list-filter";
 
@@ -25,6 +27,11 @@ export function useSessionListComputers(view: SessionListViewModel) {
   const profile = useProfileReadScope();
   const computerScopeState = useSessionComputerScope();
 
+  const hasLabelViewActive =
+    view.labelView !== undefined &&
+    (hasActiveLabelFilters(view.labelView) ||
+      view.labelView.sortGroup !== null ||
+      view.labelView.groupBy !== null);
   const computerSources = useComputerSessionsSources({
     scope: dataScope,
     lens: profile.params,
@@ -36,8 +43,15 @@ export function useSessionListComputers(view: SessionListViewModel) {
     worktreeId: view.worktreeId,
     includeResidents:
       view.groupBy === "project" && view.shelf === "active" && !view.groupFilters.q?.trim(),
-    includeProfiles: view.groupBy === "profile" || isRemoteComputerId(computerScopeState.scope),
+    includeProfiles:
+      view.groupBy === "profile" ||
+      isRemoteComputerId(computerScopeState.scope) ||
+      hasLabelViewActive,
     workspaces: registeredWorkspaces,
+  });
+  const multiLabelSources = useSessionLabelSources({
+    multiSources: computerSources.sources,
+    enabled: computerSources.hasRemoteComputers,
   });
   const hasRemote = computerSources.hasRemoteComputers;
   const effectiveComputerScope = hasRemote ? computerScopeState.scope : "all";
@@ -79,6 +93,7 @@ export function useSessionListComputers(view: SessionListViewModel) {
     localLens: profile.params,
     multiComputerPinned,
     multiComputerVisible,
+    multiLabelSources,
     reconnectingScoped,
     reconnectScopedComputer,
     scopedOfflineComputer: offlineComputer(scopedRemoteSource),

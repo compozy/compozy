@@ -6,18 +6,25 @@ import type { DataScope } from "@/systems/workspace";
 
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { findFacetByGroupRef, sourceCatalogKey } from "../lib/session-labels-model";
+import { compileLabelReadForSource } from "../lib/session-labels-query-model";
+import type { SessionLabelSourceCatalog } from "../lib/session-labels-types";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListSortParam } from "../lib/session-list-preferences";
 import { readCachedOfflineThreadsForComputer } from "../lib/session-offline-catalog";
 import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
+import { mergeTogetherLabelThreads } from "../lib/session-list-together-labels";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import type { SessionListViewModel } from "./session-list-view-types";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 
 interface TogetherSourceSpec {
+  specKey: string;
   source: ComputerSessionsSource;
   filters: SessionListFilters;
   emptyRemoteMatch: boolean;
+  labelCatalog?: SessionLabelSourceCatalog;
 }
 
 interface TogetherPageSlot extends TogetherSourceSpec {
@@ -74,7 +81,7 @@ function buildTogetherPageSlots(
   for (let index = 0; index < specs.length; index++) {
     const spec = specs[index]!;
     slots.push({ sourceIndex: index, ...spec, cursor: undefined });
-    for (const cursor of extraCursors[spec.source.key] ?? []) {
+    for (const cursor of extraCursors[spec.specKey] ?? []) {
       slots.push({ sourceIndex: index, ...spec, cursor });
     }
   }
@@ -104,6 +111,7 @@ function togetherFlatPages(
     nextCursor: null as string | null,
     filters: spec.filters,
     skip: spec.emptyRemoteMatch,
+    labelCatalog: spec.labelCatalog,
   }));
   let loadingMore = false;
   let initialLoading = false;
@@ -185,6 +193,21 @@ function togetherFlatFailures(
   });
 }
 
+function stripLabelParams(filters: SessionListFilters): SessionListFilters {
+  const rest = { ...filters };
+  delete rest.label;
+  delete rest.exclude_label;
+  delete rest.unlabeled;
+  delete rest.without_label_group;
+  delete rest.label_sort_group;
+  delete rest.label_sort_order;
+  delete rest.label_catalog_revision;
+  delete rest.label_view;
+  delete rest.label_group_by;
+  delete rest.label_bucket;
+  return rest;
+}
+
 /** Reads and advances each computer's catalog independently in the Together list. */
 export function useSessionListTogetherFlatPages({
   sources,
@@ -193,7 +216,10 @@ export function useSessionListTogetherFlatPages({
 }: {
   sources: readonly ComputerSessionsSource[];
   scope: DataScope | null;
-  view: Pick<SessionListViewModel, "sort" | "shelf" | "groupFilters">;
+  view: Pick<
+    SessionListViewModel,
+    "sort" | "shelf" | "groupFilters" | "labelView" | "labelSources"
+  >;
 }) {
   const queryClient = useContext(QueryClientContext);
   const profile = useProfileReadScope();
@@ -201,8 +227,17 @@ export function useSessionListTogetherFlatPages({
     singlePair: false,
     shelved: view.shelf !== "active",
   });
-  const baseFilters: SessionListFilters = { ...view.groupFilters, sort: sortParam };
-  const filterSignature = JSON.stringify([scope, profile.key, baseFilters]);
+  const labelView = view.labelView;
+  const labelSources = view.labelSources;
+  const hasLabelConstraints =
+    labelView !== undefined &&
+    labelSources !== undefined &&
+    (hasActiveLabelFilters(labelView) || labelView.sortGroup !== null);
+  const baseFilters: SessionListFilters = {
+    ...(hasLabelConstraints ? stripLabelParams(view.groupFilters) : view.groupFilters),
+    sort: sortParam,
+  };
+  const filterSignature = JSON.stringify([scope, profile.key, baseFilters, labelView]);
   const [cursorState, setCursorState] = useState<{
     key: string;
     byComputer: Record<string, string[]>;
@@ -212,10 +247,44 @@ export function useSessionListTogetherFlatPages({
   const answeredSources = sources.filter(
     source => source.read === "ok" || source.read === "offline"
   );
-  const querySpecs: TogetherSourceSpec[] = answeredSources.map(source => ({
-    source,
-    ...togetherComputerFilters(source, scope, baseFilters, profile.params),
-  }));
+  const querySpecs: TogetherSourceSpec[] = hasLabelConstraints
+    ? answeredSources.flatMap(source => {
+        const catalogs = labelSources.sources.filter(item => item.computerId === source.key);
+        const specs: TogetherSourceSpec[] = [];
+        for (const catalog of catalogs) {
+          const compiled = compileLabelReadForSource({
+            view: labelView,
+            facets: labelSources.facets,
+            source: catalog,
+            mode: "list",
+            useCommonSortOrder: true,
+          });
+          if (compiled.impossible || compiled.blockedByCatalog) continue;
+          const base = togetherComputerFilters(source, scope, baseFilters, {
+            profile: catalog.profileId,
+          });
+          const mergedFilters: SessionListFilters = {
+            ...base.filters,
+            all_profiles: undefined,
+            profile: catalog.profileId,
+            ...compiled.params,
+            sort: compiled.params.label_sort_group ? "label" : sortParam,
+          };
+          specs.push({
+            specKey: sourceCatalogKey(source.key, catalog.profileId),
+            source,
+            filters: mergedFilters,
+            emptyRemoteMatch: base.emptyRemoteMatch,
+            labelCatalog: catalog,
+          });
+        }
+        return specs;
+      })
+    : answeredSources.map(source => ({
+        specKey: source.key,
+        source,
+        ...togetherComputerFilters(source, scope, baseFilters, profile.params),
+      }));
   const slots = buildTogetherPageSlots(querySpecs, extraCursors);
   const queries = useQueries({
     queries: slots.map(slot => ({
@@ -237,11 +306,26 @@ export function useSessionListTogetherFlatPages({
     scope
   );
 
-  const { rows, next: nextToLoad } = mergeTogetherFlatRows(entries, view.sort);
+  const labelSortFacet =
+    hasLabelConstraints && labelView.sortGroup
+      ? findFacetByGroupRef(labelSources.facets, labelView.sortGroup)
+      : undefined;
+  const { rows, next: nextToLoad } =
+    hasLabelConstraints && labelView.sortGroup
+      ? mergeTogetherLabelThreads(entries, {
+          facet: labelSortFacet,
+          sourceOrder: querySpecs.map(spec => spec.specKey),
+        })
+      : mergeTogetherFlatRows(entries, view.sort);
   const handleLoadMore = () => {
     if (!nextToLoad?.nextCursor || loadingMore) return;
+    const matchedSpec =
+      querySpecs.find(
+        spec => spec.source.key === nextToLoad.computerId && spec.specKey === nextToLoad.computerId
+      ) ?? querySpecs.find(spec => spec.source.key === nextToLoad.computerId);
+    const cursorKey = matchedSpec?.specKey ?? nextToLoad.computerId;
     const continuation = slots.findIndex(
-      slot => slot.source.key === nextToLoad.computerId && slot.cursor === nextToLoad.nextCursor
+      slot => slot.specKey === cursorKey && slot.cursor === nextToLoad.nextCursor
     );
     if (continuation !== -1 && queries[continuation]?.isError) {
       void queries[continuation]?.refetch();
@@ -249,13 +333,13 @@ export function useSessionListTogetherFlatPages({
     }
     setCursorState(previous => {
       const base = previous.key === filterSignature ? previous.byComputer : {};
-      const existing = base[nextToLoad.computerId] ?? [];
+      const existing = base[cursorKey] ?? [];
       if (existing.includes(nextToLoad.nextCursor!)) return previous;
       return {
         key: filterSignature,
         byComputer: {
           ...base,
-          [nextToLoad.computerId]: [...existing, nextToLoad.nextCursor!],
+          [cursorKey]: [...existing, nextToLoad.nextCursor!],
         },
       };
     });
