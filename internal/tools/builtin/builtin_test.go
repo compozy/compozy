@@ -887,14 +887,14 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		assertNativeOutputSchemaAccepts(
 			t,
 			descriptor,
-			`{"choice":null,"text":"","fallback":false,"answers":[{"choice":0,"text":""},{"choice":null,"text":"yes"}]}`,
+			`{"choice":null,"choice_indices":[],"text":"","fallback":false,"answers":[{"choice":0,"choice_indices":[],"text":""},{"choice":null,"choice_indices":[],"text":"yes"}]}`,
 		)
 		assertNativeOutputSchemaAccepts(
 			t,
 			descriptor,
-			`{"choice":null,"text":"","fallback":false,"pending":true,"pending_request_id":"one"}`,
+			`{"choice":null,"choice_indices":[],"text":"","fallback":false,"pending":true,"pending_request_id":"one"}`,
 		)
-		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"text":"","fallback":false,"canceled":true}`)
+		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"choice_indices":[],"text":"","fallback":false,"canceled":true}`)
 		multiple := input.Properties["multiple"]
 		if multiple.Type != "boolean" || multiple.Default == nil || *multiple.Default {
 			t.Fatalf("clarify multiple schema = %#v, want a boolean defaulting to false", multiple)

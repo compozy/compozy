@@ -20,6 +20,9 @@ import {
 import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
 import type { QuestionnaireChoice } from "@/systems/session/lib/session-questionnaire";
 
+/** Digit keys select the first nine choices. */
+const CHOICE_KEY_LIMIT = 9;
+
 interface QuestionnaireOptionProps {
   choice: QuestionnaireChoice;
   index: number;

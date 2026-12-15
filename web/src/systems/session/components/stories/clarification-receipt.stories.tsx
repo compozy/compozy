@@ -55,12 +55,28 @@ type Story = StoryObj<typeof meta>;
 
 /** Resolved — View shows the chosen answer. */
 export const Resolved: Story = {
-  args: { view: view("resolved", { choice: 1, text: "", fallback: false, answers: [] }) },
+  args: {
+    view: view("resolved", {
+      choice: 1,
+      choice_indices: [],
+      text: "",
+      fallback: false,
+      answers: [],
+    }),
+  },
 };
 
 /** Timed out — the fallback sentinel, with no invented answer. */
 export const TimedOut: Story = {
-  args: { view: view("timed_out", { choice: null, text: "", fallback: true, answers: [] }) },
+  args: {
+    view: view("timed_out", {
+      choice: null,
+      choice_indices: [],
+      text: "",
+      fallback: true,
+      answers: [],
+    }),
+  },
 };
 
 /** Canceled — neutral tone, no answer. */
@@ -77,7 +93,13 @@ export const ExpiredByRestart: Story = {
 export const MultiLineQuestion: Story = {
   args: {
     view: {
-      ...view("resolved", { choice: 0, text: "", fallback: false, answers: [] }),
+      ...view("resolved", {
+        choice: 0,
+        choice_indices: [],
+        text: "",
+        fallback: false,
+        answers: [],
+      }),
       request: {
         ...request,
         question:

@@ -235,7 +235,7 @@ export const truncatedSinglePending = questionnairePendingFixture({
 export function questionnaireEventFixture(
   status: ClarifyEventView["status"],
   pending: ClarificationPending,
-  answers: { choice: number | null; text: string }[] | null
+  answers: { choice: number | null; choice_indices: number[]; text: string }[] | null
 ): ClarifyEventView {
   const items = pending.questions;
   const first = answers?.[0];
@@ -258,7 +258,13 @@ export function questionnaireEventFixture(
     },
     answer:
       answers && first
-        ? { choice: first.choice, text: first.text, fallback: false, answers: items ? answers : [] }
+        ? {
+            choice: first.choice,
+            choice_indices: first.choice_indices,
+            text: first.text,
+            fallback: false,
+            answers: items ? answers : [],
+          }
         : null,
     at: "2026-12-15T12:02:00Z",
   };
@@ -268,11 +274,15 @@ export function questionnaireEventFixture(
 export const exportSpecAnsweredEvent = questionnaireEventFixture(
   "resolved",
   exportSpecPending,
-  exportSpecQuestions.map(() => ({ choice: 0, text: "" }))
+  exportSpecQuestions.map(() => ({ choice: 0, choice_indices: [], text: "" }))
 );
 
 export const exportNoteAnsweredEvent = questionnaireEventFixture("resolved", exportNotePending, [
-  { choice: null, text: "Exported from CompozyOS. Check the decisions before sharing." },
+  {
+    choice: null,
+    choice_indices: [],
+    text: "Exported from CompozyOS. Check the decisions before sharing.",
+  },
 ]);
 
 export const exportSpecCanceledEvent = questionnaireEventFixture(

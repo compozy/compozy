@@ -95,11 +95,12 @@ describe("clarifyAnsweredItems", () => {
         request,
         answer: {
           choice: 0,
+          choice_indices: [],
           text: "",
           fallback: false,
           answers: [
-            { choice: 1, text: "" },
-            { choice: null, text: "  Check before sharing.  " },
+            { choice: 1, choice_indices: [], text: "" },
+            { choice: null, choice_indices: [], text: "  Check before sharing.  " },
           ],
         },
       },
@@ -136,7 +137,7 @@ describe("clarifyAnsweredItems", () => {
       raw: {
         status: "resolved",
         request: { request_id: "req-1", question: "Which env?", choices: ["staging", "prod"] },
-        answer: { choice: 1, text: "", fallback: false },
+        answer: { choice: 1, choice_indices: [], text: "", fallback: false },
       },
     });
 

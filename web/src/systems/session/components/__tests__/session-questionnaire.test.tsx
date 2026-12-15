@@ -433,9 +433,10 @@ describe("SessionQuestionnaire", () => {
     );
     send.resolve({
       choice: null,
+      choice_indices: [],
       text: "",
       fallback: false,
-      answers: [{ choice: null, text: "Preview" }],
+      answers: [{ choice: null, choice_indices: [], text: "Preview" }],
     });
     await waitFor(() => expect(sessionRightRegion(SESSION_ID).kind).toBe("none"));
     expect(screen.queryByTestId("session-questions-panel")).not.toBeInTheDocument();
@@ -481,7 +482,7 @@ describe("SessionQuestionnaire", () => {
     await user.click(screen.getByRole("button", { name: "Close Questions panel" }));
     expect(await screen.findByTestId("clarification-dock-status")).toHaveTextContent("Canceling");
     expect(screen.getByTestId("clarification-dock-cancel")).toBeDisabled();
-    cancel.resolve({ canceled: true, choice: null, text: "", fallback: false });
+    cancel.resolve({ canceled: true, choice: null, choice_indices: [], text: "", fallback: false });
     await waitFor(() => expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument());
     expect(answerSessionClarification).toHaveBeenCalledTimes(1);
     expect(answerSessionClarification).toHaveBeenCalledWith(

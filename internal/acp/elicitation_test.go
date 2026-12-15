@@ -1431,7 +1431,9 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		if len(asked) != 1 || asked[0].Question != "What should I call it?" {
+		// The provider's title is the question and its description explains it.
+		if len(asked) != 1 || asked[0].Question != "Name" ||
+			asked[0].Description != "What should I call it?" {
 			t.Fatalf("asked = %#v, want only the supported field", asked)
 		}
 		response := result.(acpsdk.UnstableCreateElicitationResponse)
@@ -1604,7 +1606,9 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		if len(asked) != 1 || asked[0].Question != "What should I call it?" {
+		// The provider's title is the question and its description explains it.
+		if len(asked) != 1 || asked[0].Question != "Name" ||
+			asked[0].Description != "What should I call it?" {
 			t.Fatalf("asked = %#v, want only the supported field", asked)
 		}
 		response := result.(acpsdk.UnstableCreateElicitationResponse)
@@ -1640,7 +1644,9 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
-		if len(asked) != 1 || asked[0].Question != "What should I call it?" {
+		// The provider's title is the question and its description explains it.
+		if len(asked) != 1 || asked[0].Question != "Name" ||
+			asked[0].Description != "What should I call it?" {
 			t.Fatalf("asked = %#v, want only the supported field", asked)
 		}
 		response := result.(acpsdk.UnstableCreateElicitationResponse)
@@ -1711,7 +1717,9 @@ func TestElicitationRendersMultiSelect(t *testing.T) {
 		}
 		// A multiple question without options is rejected by the domain's own
 		// validation, so the field is dropped instead of aborting the form.
-		if len(asked) != 1 || asked[0].Question != "What should I call it?" {
+		// The provider's title is the question and its description explains it.
+		if len(asked) != 1 || asked[0].Question != "Name" ||
+			asked[0].Description != "What should I call it?" {
 			t.Fatalf("asked = %#v, want only the supported field", asked)
 		}
 		response := result.(acpsdk.UnstableCreateElicitationResponse)
