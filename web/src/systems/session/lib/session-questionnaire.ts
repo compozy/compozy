@@ -162,10 +162,15 @@ export function questionnaireNavigation(
 function itemAnswer(question: QuestionnaireQuestion, draft: QuestionnaireDraftAnswer | undefined) {
   if (question.multiple) {
     const marked = markedChoices(question, draft);
-    if (marked.length > 0) {
-      return { choice_indices: marked };
-    }
     const text = draft?.text.trim() ?? "";
+    // A multiple question that only accepts listed choices refuses the note.
+    if (marked.length > 0) {
+      // The marked set travels with the operator's own note, so both parts of
+      // the answer reach the daemon.
+      return text && !question.choicesOnly
+        ? { choice_indices: marked, text }
+        : { choice_indices: marked };
+    }
     // A multiple question that allows free text accepts the note alone, for a
     // "none of the options" answer.
     return text && !question.choicesOnly ? { text } : null;
