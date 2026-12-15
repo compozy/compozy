@@ -90,6 +90,13 @@ func elicitationQuestions(
 	single := len(questions) == 1
 	for index := range questions {
 		questions[index].question.Question = elicitationQuestionText(questions[index], single, nativeAgy)
+		if questions[index].title != "" {
+			questions[index].question.Question = questions[index].title
+			questions[index].question.Description = questions[index].description
+			if single && questions[index].question.Description == "" && questions[index].message != questions[index].title {
+				questions[index].question.Description = questions[index].message
+			}
+		}
 	}
 	return questions, nil
 }
@@ -275,7 +282,7 @@ func elicitationContent(
 	content := make(map[string]any, len(answers))
 	for index, question := range questions {
 		answer := answers[index]
-		if answer.Fallback {
+		if answer.Fallback || answer.Canceled || answer.Pending {
 			return nil, errors.New("fallback answer cannot be accepted")
 		}
 		if answer.Choice != nil {

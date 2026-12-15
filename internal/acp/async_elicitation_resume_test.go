@@ -125,3 +125,23 @@ func TestHandleCreateElicitationAsyncNotifiesResume(t *testing.T) {
 		}
 	})
 }
+
+func TestElicitationCanceledBatch(t *testing.T) {
+	t.Run("Should never resume a canceled async form", func(t *testing.T) {
+		t.Parallel()
+		proc := newElicitationTestProcess(t)
+		proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+			if q.Mode != toolspkg.ClarifyModeNonblocking || len(q.Questions) != 2 {
+				t.Fatalf("question = %+v", q)
+			}
+			return toolspkg.ClarifyAnswer{Canceled: true}, nil
+		}
+		answers, outcome := proc.askElicitationQuestions(t.Context(), []elicitationQuestion{
+			{question: toolspkg.ClarifyQuestion{Question: "First"}},
+			{question: toolspkg.ClarifyQuestion{Question: "Second"}},
+		}, true)
+		if outcome != elicitationOutcomeCancel || len(answers) != 0 {
+			t.Fatalf("answers = %+v outcome = %q", answers, outcome)
+		}
+	})
+}

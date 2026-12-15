@@ -122,8 +122,7 @@ func elicitationIsAsync(meta map[string]any) bool {
 	return strings.EqualFold(elicitationStringField(codexMeta, "delivery"), "async")
 }
 
-// askElicitationQuestions asks each rendered question in order. It returns a
-// non-empty outcome when the operator could not answer the whole form.
+// askElicitationQuestions submits the entire provider form atomically.
 func (p *AgentProcess) askElicitationQuestions(
 	ctx context.Context,
 	questions []elicitationQuestion,
@@ -136,34 +135,69 @@ func (p *AgentProcess) askElicitationQuestions(
 	}
 	askCtx, cancel := p.elicitationContext(ctx, async)
 	defer cancel()
-	answers := make([]toolspkg.ClarifyAnswer, 0, len(questions))
-	for _, question := range questions {
-		answer, err := asker(askCtx, question.question)
-		if err == nil && answer.Fallback {
+	if len(questions) == 0 || len(questions) > toolspkg.MaxClarifyQuestions {
+		return nil, elicitationOutcomeDecline
+	}
+	question := questions[0].question
+	if len(questions) > 1 {
+		question = toolspkg.ClarifyQuestion{}
+		for _, item := range questions {
+			q := item.question
+			question.Questions = append(question.Questions, toolspkg.ClarifyItem{
+				Question: q.Question, Description: q.Description, Choices: q.Choices,
+				ChoicesOnly: q.ChoicesOnly, Recommended: q.Recommended, ChoiceDescriptions: q.ChoiceDescriptions,
+			})
+		}
+	}
+	question.Mode = toolspkg.ClarifyModeBlocking
+	if async {
+		question.Mode = toolspkg.ClarifyModeNonblocking
+	}
+	answer, err := asker(askCtx, question)
+	if err == nil && answer.Fallback {
+		err = context.DeadlineExceeded
+	}
+	if err != nil {
+		outcome := p.elicitationErrorOutcome(ctx, askCtx, err)
+		p.logElicitationDeclined(ctx, outcome, "error", err)
+		return nil, outcome
+	}
+	if answer.Canceled || askCtx.Err() != nil {
+		return nil, elicitationOutcomeCancel
+	}
+	if answer.Pending {
+		return nil, elicitationOutcomeDecline
+	}
+	answers := []toolspkg.ClarifyAnswer{answer}
+	if len(questions) > 1 {
+		if len(answer.Answers) != len(questions) {
+			return nil, elicitationOutcomeDecline
+		}
+		answers = make([]toolspkg.ClarifyAnswer, 0, len(answer.Answers))
+		for _, item := range answer.Answers {
+			answers = append(answers, toolspkg.ClarifyAnswer{Choice: item.Choice, Text: item.Text})
+		}
+	}
+	for index, item := range questions {
+		answer := &answers[index]
+		if item.notePrompt == "" || item.noneOptionIndex < 0 || answer.Choice == nil ||
+			*answer.Choice != item.noneOptionIndex || strings.TrimSpace(answer.Text) != "" {
+			continue
+		}
+		note, err := asker(askCtx, toolspkg.ClarifyQuestion{Question: item.notePrompt, Mode: question.Mode})
+		if err == nil && note.Fallback {
 			err = context.DeadlineExceeded
 		}
 		if err != nil {
-			outcome := p.elicitationErrorOutcome(ctx, askCtx, err)
-			p.logElicitationDeclined(ctx, outcome, "error", err)
-			return nil, outcome
+			return nil, p.elicitationErrorOutcome(ctx, askCtx, err)
 		}
-		// When the operator picks the catch-all option (e.g., "None of the above")
-		// without inline text, prompt once for the paired optional note field.
-		if question.notePrompt != "" && question.noneOptionIndex >= 0 &&
-			answer.Choice != nil && *answer.Choice == question.noneOptionIndex &&
-			strings.TrimSpace(answer.Text) == "" {
-			noteAnswer, noteErr := asker(askCtx, toolspkg.ClarifyQuestion{Question: question.notePrompt})
-			if noteErr == nil && noteAnswer.Fallback {
-				noteErr = context.DeadlineExceeded
-			}
-			if noteErr != nil {
-				outcome := p.elicitationErrorOutcome(ctx, askCtx, noteErr)
-				p.logElicitationDeclined(ctx, outcome, "error", noteErr)
-				return nil, outcome
-			}
-			answer.Text = strings.TrimSpace(noteAnswer.Text)
+		if note.Canceled || askCtx.Err() != nil {
+			return nil, elicitationOutcomeCancel
 		}
-		answers = append(answers, answer)
+		if note.Pending {
+			return nil, elicitationOutcomeDecline
+		}
+		answer.Text = strings.TrimSpace(note.Text)
 	}
 	return answers, ""
 }
