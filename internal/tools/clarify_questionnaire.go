@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -41,16 +40,10 @@ type ClarifyItemAnswer struct {
 	Text          string `json:"text"`
 }
 
-// MarshalJSON keeps the advertised answer contract: choice_indices is always
-// an array, never null. A nil slice would encode as null and break every
-// consumer that reads the field as the marked set.
-func (a ClarifyItemAnswer) MarshalJSON() ([]byte, error) {
-	type alias ClarifyItemAnswer
-	return json.Marshal(alias(a.withChoiceIndices()))
-}
-
 // withChoiceIndices returns the answer with an empty, non-nil marked set when
-// the answer carries none.
+// the answer carries none. The advertised contract calls `choice_indices` an
+// array, so the empty answer keeps an empty array on the wire instead of a
+// null. The answer is copied, so the caller's answer is never mutated.
 func (a ClarifyItemAnswer) withChoiceIndices() ClarifyItemAnswer {
 	if a.ChoiceIndices == nil {
 		a.ChoiceIndices = []int{}
@@ -201,9 +194,9 @@ func (r ClarifyAnswerRequest) normalizeBatch(items []ClarifyItem) (ClarifyAnswer
 			Choice:        answer.Choice,
 			ChoiceIndices: answer.ChoiceIndices,
 			Text:          answer.Text,
-		}
+		}.withChoiceIndices()
 	}
-	return ClarifyAnswer{Answers: answers}, nil
+	return ClarifyAnswer{Answers: answers, ChoiceIndices: []int{}}, nil
 }
 
 func questionnaireResolution(items []ClarifyItem, answers []ClarifyItemAnswer) string {

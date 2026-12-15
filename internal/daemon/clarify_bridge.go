@@ -232,7 +232,9 @@ func (b *clarifyBridge) Ask(
 		if handle.timeout > 0 {
 			b.waiters.Go(func() { b.expireDetachedClarification(handle) })
 		}
-		return toolspkg.ClarifyAnswer{Pending: true, PendingRequestID: handle.pending.RequestID}, nil
+		return toolspkg.ClarifyAnswer{
+			Pending: true, PendingRequestID: handle.pending.RequestID, ChoiceIndices: []int{},
+		}, nil
 	}
 	return b.awaitClarifyResolution(ctx, handle)
 }

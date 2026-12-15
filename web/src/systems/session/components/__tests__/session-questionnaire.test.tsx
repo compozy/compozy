@@ -208,6 +208,23 @@ describe("SessionQuestionnaire", () => {
     });
   });
 
+  // A multiple question's note is a companion beside the marks, so the textarea
+  // stays on screen after the operator types. Collapsing it into the
+  // use-my-answer button would leave a dead end, because the button cannot
+  // bring the textarea back for a multiple question.
+  it("Should keep the note's textarea on screen for a multiple question", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([multipleWithTextPending]);
+
+    await screen.findAllByTestId("clarification-dock-choice");
+    const textarea = screen.getByTestId("clarification-dock-text-input");
+    await user.type(textarea, "and the docs");
+
+    expect(screen.getByTestId("clarification-dock-text-input")).toBeInTheDocument();
+    expect(screen.queryByTestId("clarification-dock-use-text")).not.toBeInTheDocument();
+    expect(screen.getByTestId("clarification-dock-text-input")).toHaveValue("and the docs");
+  });
+
   it("Should not offer free text on a choices-only multiple question", async () => {
     renderQuestionnaire([multiplePending]);
 

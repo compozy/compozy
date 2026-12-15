@@ -421,3 +421,58 @@ func TestClarifyQuestionnaireMultipleItem(t *testing.T) {
 		}
 	})
 }
+
+// The advertised answer contract calls `choice_indices` an array, so an answer
+// that carries no marked set still encodes an empty array and never a null.
+func TestClarifyAnswerEncodesTheMarkedSetAsAnArray(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should encode an empty array for a batch without a marked set", func(t *testing.T) {
+		t.Parallel()
+		form, err := (ClarifyQuestion{Questions: []ClarifyItem{
+			{Question: "Who?"},
+		}}).Normalize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, err := (ClarifyAnswerRequest{Answers: []ClarifyItemAnswerRequest{
+			{Text: "team"},
+		}}).Normalize(form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(answer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(encoded), `"choice_indices":[]`) {
+			t.Fatalf("encoded answer = %s, want an empty choice_indices array", encoded)
+		}
+		if strings.Contains(string(encoded), `"choice_indices":null`) {
+			t.Fatalf("encoded answer = %s, want an array and never a null", encoded)
+		}
+	})
+
+	t.Run("Should encode an empty array for a pending answer", func(t *testing.T) {
+		t.Parallel()
+		encoded, err := json.Marshal(ClarifyAnswer{Pending: true, ChoiceIndices: []int{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(encoded), `"choice_indices":[]`) {
+			t.Fatalf("encoded answer = %s, want an empty choice_indices array", encoded)
+		}
+	})
+
+	t.Run("Should keep the marked set in a multiple answer", func(t *testing.T) {
+		t.Parallel()
+		encoded, err := json.Marshal(ClarifyAnswer{ChoiceIndices: []int{0, 2}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(encoded), `"choice_indices":[0,2]`) {
+			t.Fatalf("encoded answer = %s, want the marked set", encoded)
+		}
+	})
+}
+}

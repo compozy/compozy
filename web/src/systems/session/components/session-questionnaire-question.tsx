@@ -202,9 +202,11 @@ function QuestionnaireWrittenAnswer({
   const { choices } = current;
   // A multiple question keeps its marked set while the note is written, so the
   // note is a companion and not a replacement for the marks: the textarea
-  // stays on screen beside the marked choices.
+  // stays on screen beside the marked choices. Only a single question that
+  // already owns a choice collapses its textarea into the use-my-answer
+  // button, so the button is never a dead end for a multiple question.
   const custom = !current.multiple && answer.choice === undefined;
-  if (!custom && answer.text) {
+  if (!current.multiple && !custom && answer.text) {
     return (
       <Button
         className="justify-start gap-2"

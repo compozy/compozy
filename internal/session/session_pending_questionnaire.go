@@ -52,10 +52,13 @@ func storedClarifyAnswer(answer toolspkg.ClarifyAnswer) *store.PendingClarifyAns
 
 func restoredClarifyAnswer(answer *store.PendingClarifyAnswer) toolspkg.ClarifyAnswer {
 	if answer == nil {
-		return toolspkg.ClarifyAnswer{}
+		return toolspkg.ClarifyAnswer{ChoiceIndices: []int{}}
 	}
 	result := toolspkg.ClarifyAnswer{
 		Choice: answer.Choice, ChoiceIndices: answer.ChoiceIndices, Text: answer.Text,
+	}
+	if result.ChoiceIndices == nil {
+		result.ChoiceIndices = []int{}
 	}
 	for _, item := range answer.Answers {
 		result.Answers = append(result.Answers, toolspkg.ClarifyItemAnswer{

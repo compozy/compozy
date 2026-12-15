@@ -1,7 +1,6 @@
 package contract
 
 import (
-	"encoding/json"
 	"time"
 
 	toolspkg "github.com/compozy/compozy/internal/tools"
@@ -35,23 +34,18 @@ type ClarifyAnswer struct {
 
 // ClarifyAnswerFromDomain projects the broker result onto the public answer endpoint.
 func ClarifyAnswerFromDomain(result toolspkg.ClarifyAnswerResult) ClarifyAnswer {
+	// The advertised contract calls `choice_indices` an array, so an answer
+	// with no marked set keeps an empty array on the wire instead of a null.
+	indices := result.ChoiceIndices
+	if indices == nil {
+		indices = []int{}
+	}
 	return ClarifyAnswer{
-		Choice: result.Choice, ChoiceIndices: result.ChoiceIndices, Text: result.Text,
+		Choice: result.Choice, ChoiceIndices: indices, Text: result.Text,
 		Fallback: result.Fallback, Answers: result.Answers,
 		Canceled: result.Canceled, Outcome: result.Outcome, InteractionID: result.InteractionID,
 		RequestID: result.RequestID, ResolvedAnswer: result.ResolvedAnswer,
 	}
-}
-
-// MarshalJSON keeps the advertised answer contract: choice_indices is always
-// an array, never null. A nil slice would encode as null and break every
-// consumer that reads the field as the marked set.
-func (a ClarifyAnswer) MarshalJSON() ([]byte, error) {
-	type alias ClarifyAnswer
-	if a.ChoiceIndices == nil {
-		a.ChoiceIndices = []int{}
-	}
-	return json.Marshal(alias(a))
 }
 
 // ClarificationPendingPayload is the public live pending projection (nil Deadline is unbounded).
