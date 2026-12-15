@@ -126,3 +126,16 @@ every other profile would stay lost. The profile's own choice now reaches only t
 resolved under that profile, and a scope without a configuration layer inherits the shared base.
 Automated coverage lives in `internal/daemon/boot_skills_profile_scope_test.go`; the live walk of
 this addition remains owned by the next QA cycle.
+
+QA impact 2026-12-15 (profile-runtime skills scope, agent projection): a profile that sets
+`[skills] enabled = false` must not receive the bundled runtime skill in its agent prompt. The
+bundled runtime skill is reserved by design — the canonical bundled definition wins over any
+authored copy of the same name — but that reservation is not a way around an explicit skills-off.
+The switch now lands last on the agent projection and on the slash-command candidate projection,
+exactly as it already did on the workspace projection. Walk: open a session under a profile whose
+layer sets `[skills] enabled = false` and confirm the agent prompt carries no available-skills
+entry for the bundled runtime skill and that the skill is not invocable as a slash command;
+confirm a session under a profile that never declared the switch still carries it. Automated
+coverage lives in `internal/skills/registry_profile_scope_test.go` and
+`internal/daemon/boot_skills_profile_scope_test.go`; the live walk of this addition remains owned
+by the next QA cycle.

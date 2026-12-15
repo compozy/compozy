@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
@@ -176,5 +177,68 @@ func TestScopeWithoutConfigLayerKeepsSkillsEnabled(t *testing.T) {
 	}
 	if skill := mustFindDaemonSkill(t, skills, "shared-skill"); !skill.Enabled {
 		t.Fatal("a scope without a config layer lost its skills, want the shared base to apply")
+	}
+}
+
+// Invariant: the profile's skills-off switch reaches the agent prompt, not only the workspace
+// projection. The agent projection restores the reserved bundled runtime skill after the base
+// set is built, so the switch has to land after that restore: a profile that turned skills off
+// must not receive the bundled runtime skill in its agent prompt, while a profile that never
+// declared the switch keeps it. Owner: daemon boot; canonical suite: skills registry scope
+// isolation.
+func TestProfileDisablingSkillsKeepsTheBundledRuntimeSkillOutOfTheAgentPrompt(t *testing.T) {
+	t.Parallel()
+
+	homePaths := testHomePaths(t)
+	writeDaemonFile(t, homePaths.ConfigFile, "[skills]\nenabled = true\n")
+	writeDaemonFile(
+		t,
+		filepath.Join(homePaths.ProfilesDir, "pv1", compozyconfig.ConfigName),
+		"[skills]\nenabled = false\n",
+	)
+
+	d := newTestDaemon(t, homePaths, nil)
+	base, err := compozyconfig.LoadForHome(homePaths)
+	if err != nil {
+		t.Fatalf("LoadForHome() error = %v", err)
+	}
+	registry := skillspkg.NewRegistry(
+		d.skillsRegistryConfig(&base),
+		skillspkg.WithLogger(discardLogger()),
+	)
+	if err := registry.LoadAll(t.Context()); err != nil {
+		t.Fatalf("LoadAll() error = %v", err)
+	}
+
+	pv1Config, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithProfile("pv1"))
+	if err != nil {
+		t.Fatalf("LoadForHome(pv1) error = %v", err)
+	}
+	pv1AgentSkills, err := registry.ForAgentDef(t.Context(), &workspacepkg.ResolvedWorkspace{
+		ID: "ws-pv1-agent", RootDir: t.TempDir(), ProfileName: "pv1", Config: pv1Config,
+	}, compozyconfig.AgentDef{Name: "coder"})
+	if err != nil {
+		t.Fatalf("ForAgentDef(pv1) error = %v", err)
+	}
+	if skill := mustFindDaemonSkill(t, pv1AgentSkills, bundledCompozySkillName); skill.Enabled {
+		t.Fatal("pv1 kept the bundled runtime skill enabled in the agent prompt, want its profile layer to disable it")
+	}
+	if catalog := skillspkg.BuildCatalog(pv1AgentSkills); strings.Contains(catalog, bundledCompozySkillName) {
+		t.Fatalf("pv1 agent catalog = %q, want no bundled runtime skill for a skills-off profile", catalog)
+	}
+
+	// A profile that never declared the switch keeps the reserved runtime skill.
+	pv2Config, err := compozyconfig.LoadForHome(homePaths, compozyconfig.WithProfile("pv2"))
+	if err != nil {
+		t.Fatalf("LoadForHome(pv2) error = %v", err)
+	}
+	pv2AgentSkills, err := registry.ForAgentDef(t.Context(), &workspacepkg.ResolvedWorkspace{
+		ID: "ws-pv2-agent", RootDir: t.TempDir(), ProfileName: "pv2", Config: pv2Config,
+	}, compozyconfig.AgentDef{Name: "coder"})
+	if err != nil {
+		t.Fatalf("ForAgentDef(pv2) error = %v", err)
+	}
+	if skill := mustFindDaemonSkill(t, pv2AgentSkills, bundledCompozySkillName); !skill.Enabled {
+		t.Fatal("pv2 lost the bundled runtime skill, want the switch scoped to the profile that declared it")
 	}
 }

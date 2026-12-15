@@ -61,6 +61,17 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   A scope that carries no configuration layer of its own inherits the shared base, so a scope
   that was never loaded never reads as "skills are off"; the skills section records whether it
   came from a real layer. No SQLite shape, secret, or workspace-boundary change.
+- **Shared skills registry (profile-runtime skills scope, agent projection):** the scope's
+  skills-off switch now lands last on the agent projection and on the slash-command candidate
+  projection, exactly as it already did on the workspace projection. The bundled runtime skill
+  is reserved by design — the canonical bundled definition wins over any authored copy of the
+  same name — but that reservation is not a way around an explicit `skills.enabled = false`:
+  the switch is applied after the runtime restore, so a profile that turned skills off no
+  longer receives the bundled runtime skill in its agent prompt or as an invocable command. A
+  profile that never declared the switch keeps it. The exported `MarkSkillsLoaded` setter was
+  dead — no caller ever marked a section as loaded, and the built-in default layer already
+  marks it — so it is removed and the flag keeps its package-private shape. No route, flag,
+  config key, DTO, SQLite shape, secret, or workspace-boundary change.
 - **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
   profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
   records the redaction, skills-isolation and cancellation additions; no route, flag or payload
@@ -100,7 +111,12 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   `internal/daemon/boot_skills_profile_scope_test.go` proves a profile with
   `skills.enabled = false` keeps its own skills disabled while another profile keeps them
   enabled, that the boot still creates the shared registry when the remembered profile turns
-  skills off, and that a scope without a configuration layer keeps the shared base.
+  skills off, that a scope without a configuration layer keeps the shared base, and that the
+  bundled runtime skill stays out of the agent prompt for a skills-off profile while a profile
+  that never declared the switch keeps it.
+  `internal/skills/registry_profile_scope_test.go` proves the switch reaches the bundled
+  runtime skill on the agent projection, on the workspace projection, and on the slash-command
+  candidate projection, and that one profile's switch never reaches another profile's skills.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 
