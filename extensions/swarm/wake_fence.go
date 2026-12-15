@@ -166,6 +166,22 @@ func holdCanceledWake(ctx context.Context, db *swarmStore, w wake) error {
 	return err
 }
 
+// The lead cannot prompt itself. Return the pointer inline and keep recovery armed until the read commits.
+func resumeLeadNotice(ctx context.Context, db *swarmStore, id string) (string, error) {
+	var covered int
+	err := db.QueryRowContext(ctx, `UPDATE outbox SET state = 'pending'
+		WHERE id = (SELECT outstanding_wake_id FROM members WHERE swarm_id = ? AND kind = 'lead')
+		AND reason IN ('mention', 'report') AND state IN ('held', 'pending')
+		RETURNING MAX(first_unread_seq, covered_seq)`, id).Scan(&covered)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Read the feed through #%d with ext__swarm__read.", covered), nil
+}
+
 func deliverHeldWakes(ctx context.Context, c call, id string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.db.limits().wakeBatch)
 	defer cancel()

@@ -12,14 +12,20 @@ In an operator-created session, send `/swarm <objective>` or `/swarm:swarm <obje
   Activity shows stored turn spans and mention counts. Progress groups captures
   by series and links each capture to its numbered message.
 - `ext__swarm__settings` gets or sets operator defaults for future swarms and the workspace/profile retention period for finished swarms.
-- `ext__swarm__pause` holds wakes and lets current turns finish. `ext__swarm__resume` delivers held wakes. Call it again if the result still reports `held_wakes`. `ext__swarm__stop` also ends running member turns.
+- `ext__swarm__pause` holds wakes and lets current turns finish. `ext__swarm__resume` delivers held wakes. When the lead resumes, follow `next` to read any messages held for the lead. Call resume again if the result still reports `held_wakes`. `ext__swarm__stop` also ends running member turns.
 - `ext__swarm__stop_member` stops one member's running turn. `ext__swarm__set_runtime` saves the member's runtime selection.
 - `ext__swarm__retire` stops and archives a member and its helpers and terminates their remaining session-owned processes. It removes a clean `own` working copy only when its HEAD is merged into the landing checkout (a cherry-pick or squash keeps the working copy) and does not retry removal on repeat calls. Check the returned reason, path, and `next` guidance when it keeps a working copy, then use `compozy__worktree_remove` (with the worktree ID as `ref`) or `compozy worktree remove <ref>`.
 - `ext__swarm__finish` retires the remaining members and adds the final summary to the read-only feed. `ext__swarm__limits` changes limits for the current swarm.
 
 - `ext__swarm__post` records a numbered message and wakes addressed members. Use `blocked` with an explicit mention to record who the member is waiting on.
 - `ext__swarm__read` reads the numbered feed. A page can stop before its requested count. If an oversized entry reports `truncated: true`, use its number as `after` to continue. Check `more` for additional messages. A participant can advance its cursor through the last returned message. An outside session in the same workspace and profile can supply `swarm_id` to read the feed without advancing anyone's cursor. This access also applies to status.
-- `ext__swarm__done` records a finished assignment, alerts the lead, and returns `next` guidance to end the turn. Land the member's work before retiring its working copy.
+- `ext__swarm__done` records a finished assignment, attempts to alert the lead, and returns `next` guidance to end the turn. Land the member's work before retiring its working copy.
+
+For both `post` and `done`, `seq` identifies the saved feed entry. Check `not_woken`
+for notification issues. A `pending` or `uncertain` wake can still arrive. A
+`lost` wake means Swarm could not confirm delivery. Check for a later report
+before mentioning the recipient again. A saved `done` report still counts as
+finished. End the turn as directed by `next`.
 
 The provider checks live sessions at startup and every 30 seconds. An operator
 stop pauses the lead's swarm even if the lead was prompted again before that

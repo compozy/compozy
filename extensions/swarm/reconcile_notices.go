@@ -3,7 +3,6 @@ package swarm
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 )
@@ -33,6 +32,12 @@ func reconcileNotices(ctx context.Context, c call, id string, now time.Time, can
 	if err != nil || !canNotify {
 		return err
 	}
+	// Serialize admission with finish, just as the post path does.
+	unlock, err := c.db.lockLifecycle(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return sendWakeNotice(ctx, c, id, now)
 }
 
@@ -97,23 +102,21 @@ func recordStallNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time
 
 func queueUnreadReportNotice(ctx context.Context, tx *sql.Tx, id string) error {
 	var seq int
-	err := tx.QueryRowContext(ctx, `SELECT MAX(f.seq) FROM members m
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(f.seq), 0) FROM members m
 		JOIN swarms s ON s.id = m.swarm_id AND s.state = 'open'
 		JOIN messages f ON f.swarm_id = m.swarm_id AND f.seq > m.read_seq
 		WHERE m.swarm_id = ? AND m.kind = 'lead' AND m.state = 'live' AND m.activity = 'standing_by'
-			AND m.outstanding_wake_id IS NULL AND f.kind IN ('done','blocked','error') AND f.author_kind <> 'system'
-		HAVING COUNT(*) > 0`, id).Scan(&seq)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+			AND m.outstanding_wake_id IS NULL AND f.kind IN ('done','blocked','error')
+			AND f.author_kind <> 'system' AND f.author_name <> m.name`, id).Scan(&seq)
 	if err != nil {
 		return err
 	}
-	return queueProviderNotice(
-		ctx,
-		tx,
-		id,
-		fmt.Sprintf("unread:%d", seq),
-		fmt.Sprintf("Unread reports through #%d.", seq),
-	)
+	// A reminder covers the entire unread range. Recheck it before freezing a batch for retries.
+	key := fmt.Sprintf("unread:%d", seq)
+	_, err = tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND batched = 0 AND event_key GLOB 'unread:*' AND event_key <> ?`, id, key)
+	if err != nil || seq == 0 {
+		return err
+	}
+	return queueProviderNotice(ctx, tx, id, key, fmt.Sprintf("Unread reports through #%d.", seq))
 }

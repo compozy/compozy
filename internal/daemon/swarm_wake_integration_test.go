@@ -31,6 +31,8 @@ const (
 	busyWakeMessage   = "@api Check the new queue entry."
 	secondBusyMessage = "@api Follow-up during the older turn."
 	nextWakeMessage   = "@api Confirm the queue is empty."
+	leadNote          = "Reviewing the last invoice."
+	memberReply       = "@lead The queue is empty."
 )
 
 func TestDaemonSwarmWakes(t *testing.T) {
@@ -67,6 +69,18 @@ func TestDaemonSwarmWakes(t *testing.T) {
 
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message after the member reads")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, nextWakeMessage, 6)
+		waitSwarmIdle(t, ctx, h, member)
+
+		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Read the feed and leave a note")
+		sendSwarmFixturePrompt(t, ctx, h, member, "Answer the lead")
+		assertFeedResult(t, ctx, h, lead.ID, leadNote)
+		assertFeedResult(t, ctx, h, lead.ID, memberReply)
+		page, err := h.SessionTranscript(ctx, lead.ID)
+		if err != nil || countSwarmPrompts(page, "New messages from #8 (from: api)") != 1 ||
+			countSwarmPrompts(page, "New messages from #7") != 0 ||
+			swarmDBCount(t, db, "SELECT read_seq FROM members WHERE session_id = ?", lead.ID) != 8 {
+			t.Fatalf("lead wake after own note = %+v, %v", page, err)
+		}
 	})
 	t.Run("Should pause only queued swarm input and attribute resumed notices to Swarm [IT-030]", testDaemonSwarmPause)
 }
@@ -212,6 +226,14 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 		{
 			Name: "next-post", Match: acpmock.TurnMatch{UserText: "Send a message after the member reads"},
 			Steps: []acpmock.Step{post("next", nextWakeMessage)},
+		},
+		{
+			Name: "lead-note", Match: acpmock.TurnMatch{UserText: "Read the feed and leave a note"},
+			Steps: []acpmock.Step{native("read", "prime-lead", "{}"), post("lead-note", leadNote)},
+		},
+		{
+			Name: "member-reply", Match: acpmock.TurnMatch{UserText: "Answer the lead"},
+			Steps: []acpmock.Step{post("member-reply", memberReply)},
 		},
 		{
 			Name: "retry-start", Match: acpmock.TurnMatch{UserText: retryStartPrompt},

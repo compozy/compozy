@@ -28,6 +28,11 @@ An old unmarked prompt keeps its historical presentation even when its text matc
 Trigger a generated reminder with an operator post and resume a held notice from another
 session. Both retain Swarm attribution. The original authored post still names its sender.
 
+Queue another automated notice and an operator input while the lead is busy.
+Finish the swarm before either dispatches. Verify the operator input remains
+queued and the automated notice leaves the queue. An already running turn
+continues. Confirm that the finished swarm sends no further notices.
+
 1. In a Git-backed workspace, create a session on an agent whose tool list
    omits the Swarm tools. Send `/swarm Migrate the billing pages to the new
    table`. Verify that the first lead turn can call start, plan and add.
@@ -46,8 +51,13 @@ session. Both retain Swarm attribution. The original authored post still names i
    working copy path is gone.
 5. Start another swarm. Stop its lead with normal session controls. Verify
    the swarm pauses and holds a member mention. Prompt the lead and confirm
-   the swarm stays paused until an explicit resume. Archive the lead and
-   verify the swarm remains paused and its members stay available.
+   the swarm stays paused until an explicit resume. Resume from the lead.
+   Follow `next` to read the held mention and verify no duplicate turn starts.
+   Repeat with an operator resume and verify one lead wake. Stop two members and mention
+   them repeatedly from a peer. Expect each refusal in the post results and
+   one lead warning per member for that stop. Restart a member, stop it again
+   and verify a fresh warning. Archive the lead and verify the swarm pauses
+   and its members stay available.
 6. Start a new swarm and note its roster, latest message and read cursors.
    Disable Swarm and verify that the member sessions remain available and
    the command disappears. Re-enable the extension, verify the same swarm
@@ -289,6 +299,17 @@ session. Both retain Swarm attribution. The original authored post still names i
     delivery remains lost. Post a new mention to retry a lost wake. Read a
     message while its wake is queued, then post a second mention. Verify
     that the queued wake or a successor still covers the unread mention.
+    Have the lead post a blocked note without mentions and stand by. Verify
+    no reminder about its own note. Have a member mention the lead. Verify
+    the pointer names the first unread author other than the lead. Read an
+    exact message and a filtered page without advancing. Confirm a normal
+    read still returns the note and mention in order. Read a member report
+    before its reminder is batched and verify no stale reminder arrives.
+    Interrupt a member's `done` notification. Check `seq`, the saved report,
+    the finished assignment and the per-recipient `not_woken` reason.
+    Reuse the request ID after recovery and verify a single saved report.
+    Compare an earlier lost wake with a later completion. Verify the notice
+    identifies the affected message and reports delivery as unknown.
 18. Start stopping a roster while a member is admitting its first turn.
     Verify Stop includes that member. When a member is missing from the
     catalog, verify Stop returns a warning. If one member fails to stop

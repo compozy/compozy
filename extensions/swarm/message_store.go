@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -188,7 +189,7 @@ func reserveMessageWakes(
 	results := make([]postTarget, 0, len(targets))
 	privileged := a.role == roleLead || a.role == roleOperator
 	for _, target := range targets {
-		item := postTarget{Name: target.name}
+		item := postTarget{wakeOutcome: wakeOutcome{Name: target.name}}
 		switch {
 		case target.state != stateLive || target.sessionID == "":
 			item.Reason = stateRetired
@@ -199,6 +200,8 @@ func reserveMessageWakes(
 			}
 			if target.outstandingState == wakeHeld {
 				item.Reason = statePaused
+			} else {
+				item.WakeID = target.outstanding
 			}
 		case !privileged && len(reserved) == wakeLimit:
 			item.Reason = "wake_limit"
@@ -234,6 +237,7 @@ func reserveMessageWakes(
 
 func readPostOutcome(ctx context.Context, db *swarmStore, receipt postReceipt) (postResult, error) {
 	result := postResult{Seq: receipt.Seq, Woken: []string{}, NotWoken: []wakeOutcome{}, Warnings: receipt.Warnings}
+	var lost, pending bool
 	for _, item := range receipt.Targets {
 		if item.WakeID != 0 {
 			reason, err := wakeOutcomeReason(ctx, db, item.WakeID)
@@ -246,7 +250,22 @@ func readPostOutcome(ctx context.Context, db *swarmStore, receipt postReceipt) (
 			result.Woken = append(result.Woken, item.Name)
 		} else {
 			result.NotWoken = append(result.NotWoken, item.wakeOutcome)
+			lost = lost || item.Reason == wakeLost
+			pending = pending || item.Reason == promptPending || item.Reason == wakeUncertain
 		}
+	}
+	if len(result.NotWoken) > 0 {
+		warning := fmt.Sprintf(
+			"Feed message #%d is saved. The not_woken list describes notifications only.",
+			receipt.Seq,
+		)
+		if lost {
+			warning += " Delivery of a lost wake is unknown."
+		}
+		if pending {
+			warning += " Pending or uncertain wakes may still arrive."
+		}
+		result.Warnings = append(result.Warnings, warning)
 	}
 	return result, nil
 }
