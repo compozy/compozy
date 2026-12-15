@@ -109,14 +109,20 @@ func queueUnreadReportNotice(ctx context.Context, tx *sql.Tx, id string) error {
 			AND m.outstanding_wake_id IS NULL AND f.kind IN ('done','blocked','error')
 			AND f.author_kind <> 'system' AND f.author_name <> m.name`, id).Scan(&seq)
 	if err != nil {
-		return err
+		return fmt.Errorf("swarm %s: find unread reports for the lead: %w", id, err)
 	}
 	// A reminder covers the entire unread range. Recheck it before freezing a batch for retries.
 	key := fmt.Sprintf("unread:%d", seq)
 	_, err = tx.ExecContext(ctx, `DELETE FROM provider_notice_events
 		WHERE swarm_id = ? AND batched = 0 AND event_key GLOB 'unread:*' AND event_key <> ?`, id, key)
-	if err != nil || seq == 0 {
-		return err
+	if err != nil {
+		return fmt.Errorf("swarm %s: discard stale unread reminders: %w", id, err)
 	}
-	return queueProviderNotice(ctx, tx, id, key, fmt.Sprintf("Unread reports through #%d.", seq))
+	if seq == 0 {
+		return nil
+	}
+	if err := queueProviderNotice(ctx, tx, id, key, fmt.Sprintf("Unread reports through #%d.", seq)); err != nil {
+		return fmt.Errorf("swarm %s: queue unread reminder through #%d: %w", id, seq, err)
+	}
+	return nil
 }

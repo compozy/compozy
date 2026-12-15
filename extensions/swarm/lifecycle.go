@@ -227,7 +227,7 @@ func reopenSwarm(ctx context.Context, c call, id string) error {
 		// Resume acknowledges this lead stop. The host still guards a stopped or stopping session.
 		if _, err := tx.ExecContext(ctx, `UPDATE members SET operator_stopped = 0, last_stop_seq = ?
 			WHERE swarm_id = ? AND kind = 'lead' AND last_stop_seq <= ?`, leadStopSeq, id, leadStopSeq); err != nil {
-			return err
+			return fmt.Errorf("swarm %s: acknowledge lead stop %d on resume: %w", id, leadStopSeq, err)
 		}
 		return appendSystemMessage(ctx, tx, id, "Swarm resumed.")
 	})

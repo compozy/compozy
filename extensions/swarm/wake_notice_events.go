@@ -20,13 +20,19 @@ func recordWakeRefusal(ctx context.Context, tx *sql.Tx, w wake, reason string) e
 	res, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message, batched)
 		VALUES (?, ?, ?, 1) ON CONFLICT (swarm_id, event_key) DO NOTHING`, w.swarmID, key, w.id)
 	if err != nil {
-		return err
+		return fmt.Errorf("swarm %s: record stop event %s: %w", w.swarmID, key, err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n != 0 {
-		return err
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("swarm %s: inspect stop event %s: %w", w.swarmID, key, err)
 	}
-	_, err = tx.ExecContext(ctx, markWakeNoticeBatchedSQL, w.id)
-	return err
+	if n != 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, markWakeNoticeBatchedSQL, w.id); err != nil {
+		return fmt.Errorf("swarm %s: mark repeated stop for wake %d batched: %w", w.swarmID, w.id, err)
+	}
+	return nil
 }
 
 type noticeEvent struct {
@@ -35,7 +41,7 @@ type noticeEvent struct {
 	covered, cursor, done      int
 }
 
-func pendingNoticeEvents(ctx context.Context, tx *sql.Tx, id string) (events []noticeEvent, err error) {
+func pendingNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEvent, error) {
 	// SQLite does not guarantee the order of UPDATE RETURNING rows.
 	rows, err := tx.QueryContext(ctx, `SELECT e.rowid, e.event_key, e.message, COALESCE(o.target_name, ''),
 		COALESCE(o.last_error, o.state, ''),
@@ -49,9 +55,9 @@ func pendingNoticeEvents(ctx context.Context, tx *sql.Tx, id string) (events []n
 		WHERE e.swarm_id = ? AND e.batched = 0 ORDER BY e.rowid LIMIT ?`,
 		len(wakeNoticeKeyPrefix)+1, len(hopLimitNoticeKeyPrefix)+1, id, maxWakeNoticeItems)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("swarm %s: query pending notice events: %w", id, err)
 	}
-	defer func() { err = errors.Join(err, rows.Close()) }()
+	var events []noticeEvent
 	for rows.Next() {
 		var event noticeEvent
 		if err := rows.Scan(
@@ -64,58 +70,63 @@ func pendingNoticeEvents(ctx context.Context, tx *sql.Tx, id string) (events []n
 			&event.cursor,
 			&event.done,
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("swarm %s: scan notice event: %w", id, errors.Join(err, rows.Close()))
 		}
 		events = append(events, event)
 	}
-	return events, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("swarm %s: finish reading notice events: %w", id, err)
+	}
+	return events, nil
 }
 
 func formatNoticeBatch(id string, events []noticeEvent) string {
-	var body strings.Builder
-	fmt.Fprintf(&body, "[swarm %s] Updates for the lead:\n", id)
+	body := fmt.Appendf(nil, "[swarm %s] Updates for the lead:\n", id)
 	var failures, lost, memberFailure, readFeed bool
 	for len(events) > 0 {
 		event := events[0]
 		events = events[1:]
-		fmt.Fprintf(&body, "- %s", event.message)
+		body = fmt.Appendf(body, "- %s", event.message)
 		if event.code == "" {
 			readFeed = true
-			body.WriteByte('\n')
+			body = append(body, '\n')
 			continue
 		}
 		failures = true
 		lost = lost || event.code == wakeLost
 		memberFailure = memberFailure || event.target != roleLead
 		if event.covered > 0 {
-			fmt.Fprintf(&body, " (feed #%d", event.covered)
+			body = fmt.Appendf(body, " (feed #%d", event.covered)
+			earliest, latest := event.covered, event.covered
 			for len(events) > 0 && event.code == wakeLost && events[0].code == wakeLost &&
 				events[0].target == event.target && events[0].covered > 0 {
-				event, events = events[0], events[1:]
-				fmt.Fprintf(&body, ", #%d", event.covered)
+				seq := events[0].covered
+				events = events[1:]
+				earliest, latest = min(earliest, seq), max(latest, seq)
+				body = fmt.Appendf(body, ", #%d", seq)
 			}
 			if event.cursor > 0 {
-				fmt.Fprintf(&body, ", recipient cursor at #%d", event.cursor)
+				body = fmt.Appendf(body, ", recipient cursor at #%d", event.cursor)
 			}
-			if event.done > event.covered {
-				fmt.Fprintf(&body, ", %s reported done at #%d", event.target, event.done)
+			if event.done > earliest {
+				body = fmt.Appendf(body, ", %s reported done at #%d", event.target, event.done)
 			}
-			readFeed = readFeed || event.target == roleLead && event.covered > event.cursor
-			body.WriteByte(')')
+			readFeed = readFeed || event.target == roleLead && latest > event.cursor
+			body = append(body, ')')
 		}
-		body.WriteByte('\n')
+		body = append(body, '\n')
 	}
 	if failures {
-		body.WriteString("The feed messages are saved. Wake attempts do not establish task status. ")
+		body = append(body, "The feed messages are saved. Wake attempts do not establish task status. "...)
 		if lost {
-			body.WriteString("Delivery of a lost wake is unknown. ")
+			body = append(body, "Delivery of a lost wake is unknown. "...)
 		}
 	}
 	if memberFailure {
-		body.WriteString("Send a new mention only if the member still needs to act. ")
+		body = append(body, "Send a new mention only if the member still needs to act. "...)
 	}
 	if readFeed {
-		body.WriteString("Read the feed with ext__swarm__read.")
+		body = append(body, "Read the feed with ext__swarm__read."...)
 	}
-	return strings.TrimSpace(body.String())
+	return strings.TrimSpace(string(body))
 }

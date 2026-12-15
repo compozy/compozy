@@ -32,6 +32,9 @@ Queue another automated notice and an operator input while the lead is busy.
 Finish the swarm before either dispatches. Verify the operator input remains
 queued and the automated notice leaves the queue. An already running turn
 continues. Confirm that the finished swarm sends no further notices.
+Repeat with the extension interrupted after the daemon queues the notice
+but before the extension saves the receipt. Finish after restart. Verify
+that Swarm withdraws the original queued notice without sending it again.
 
 1. In a Git-backed workspace, create a session on an agent whose tool list
    omits the Swarm tools. Send `/swarm Migrate the billing pages to the new
@@ -299,6 +302,9 @@ continues. Confirm that the finished swarm sends no further notices.
     delivery remains lost. Post a new mention to retry a lost wake. Read a
     message while its wake is queued, then post a second mention. Verify
     that the queued wake or a successor still covers the unread mention.
+    Let a member report completion between a lost wake and a lost follow-up
+    from a peer. Confirm that the batch lists both message numbers and the
+    intervening completion without implying that the peer's request is done.
     Have the lead post a blocked note without mentions and stand by. Verify
     no reminder about its own note. Have a member mention the lead. Verify
     the pointer names the first unread author other than the lead. Read an

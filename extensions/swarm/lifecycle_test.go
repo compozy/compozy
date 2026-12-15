@@ -678,20 +678,29 @@ func testFinishQueuedNotices(t *testing.T) {
 	c, id, host := messageFixture(t)
 	ctx, at := t.Context(), time.Unix(500, 0)
 	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		// The daemon accepts the last batch, but its reply never reaches the extension.
+		if p.IdempotencyKey == noticeKey(id, 6) {
+			return contracts.SessionPromptResult{}, errInterrupted
+		}
 		return contracts.SessionPromptResult{Disposition: "queued", QueueEntryID: "entry-" + p.MessageID}, nil
 	}
-	for i := range 4 {
+	for i := range 6 {
 		applySQL(t, c.db, "INSERT INTO provider_notice_events (swarm_id, event_key, message) VALUES (?, ?, 'Update')",
 			id, fmt.Sprint(i))
 		now := at.Add(time.Duration(i) * 2 * time.Minute)
 		if err := sendWakeNotice(ctx, c, id, now); err != nil {
 			t.Fatal(err)
 		}
-		if err := sendWakeNotice(ctx, c, id, now.Add(wakeNoticeInterval)); err != nil {
+		err := sendWakeNotice(ctx, c, id, now.Add(wakeNoticeInterval))
+		if i == 5 {
+			if !errors.Is(err, errInterrupted) {
+				t.Fatalf("interrupted notice = %v", err)
+			}
+		} else if err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(host.prompts) != 4 {
+	if len(host.prompts) != 6 {
 		t.Fatalf("notice batches = %+v", host.prompts)
 	}
 	dir := c.db.dir
@@ -714,6 +723,13 @@ func testFinishQueuedNotices(t *testing.T) {
 			result.State = promptStateCompleted
 		case host.prompts[3].MessageID:
 			result.QueueEntryID = "unrelated-input"
+		case host.prompts[4].MessageID:
+			result.State = promptStateUnknown
+		case host.prompts[5].MessageID:
+			if p.SessionID != "sess-lead" || p.WorkspaceID != c.workspace {
+				t.Fatalf("notice lookup = %+v", p)
+			}
+			result.QueueEntryID = "recovered-entry"
 		}
 		return result, nil
 	}
@@ -738,8 +754,11 @@ func testFinishQueuedNotices(t *testing.T) {
 	want := contracts.SessionInputTargetParams{
 		WorkspaceID: c.workspace, SessionID: "sess-lead", QueueEntryID: "entry-" + host.prompts[2].MessageID,
 	}
-	if !slices.Equal(canceled, []contracts.SessionInputTargetParams{want, want}) ||
-		number(t, db, "SELECT COUNT(*) FROM provider_notice_batches WHERE sent = 1 AND queue_entry_id IS NULL") != 3 {
+	recovered := want
+	recovered.QueueEntryID = "recovered-entry"
+	if !slices.Equal(canceled, []contracts.SessionInputTargetParams{want, recovered, want}) ||
+		number(t, db, "SELECT COUNT(*) FROM provider_notice_batches WHERE sent = 1 AND queue_entry_id IS NULL") != 4 ||
+		len(host.prompts) != 6 {
 		t.Fatalf("notice cleanup = %+v", canceled)
 	}
 	assertReconcileState(t, db, id, stateFinished)

@@ -177,7 +177,7 @@ func resumeLeadNotice(ctx context.Context, db *swarmStore, id string) (string, e
 		return "", nil
 	}
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("swarm %s: resume lead notice: %w", id, err)
 	}
 	return fmt.Sprintf("Read the feed through #%d with ext__swarm__read.", covered), nil
 }

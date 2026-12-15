@@ -204,6 +204,7 @@ func TestWakeDelivery(t *testing.T) {
 	t.Run("Should distinguish saved work from unconfirmed and coalesced notifications", testUnconfirmedWake)
 	t.Run("Should keep distinct recipients and stop sequences across notice batches", testStopNoticeEpisodes)
 	t.Run("Should group lost attempts by recipient and keep feed evidence", testLostNoticeCoverage)
+	t.Run("Should retain a completion between two lost wakes for the same member", testLostNoticeAcrossCompletion)
 	t.Run("Should lose a wake after three sends with no admission", testWakeLost)
 	t.Run("Should record each refusal once and report the reason to the lead", testWakeRefusal)
 	t.Run("Should batch more failures until the notice interval expires", testWakeNoticeThrottle)
@@ -1436,6 +1437,40 @@ func testLostNoticeCoverage(t *testing.T) {
 		) || strings.Contains(notice.Message, "private") ||
 		!strings.Contains(notice.Message, "unknown") ||
 		number(t, c.db, "SELECT COUNT(*) FROM outbox WHERE state = 'lost' AND notice_batched = 1") != 3 {
+		t.Fatalf("lost notice = %+v", notice)
+	}
+}
+
+func testLostNoticeAcrossCompletion(t *testing.T) {
+	t.Parallel()
+	c, id, host := messageFixture(t, "api", "docs")
+	ctx, at := t.Context(), time.Unix(500, 0)
+	host.onPrompt = func(p contracts.SessionsPromptParams) (contracts.SessionPromptResult, error) {
+		if p.SessionID == "sess-api" {
+			return contracts.SessionPromptResult{}, errInterrupted
+		}
+		return contracts.SessionPromptResult{Disposition: "started"}, nil
+	}
+	for _, step := range []struct {
+		caller     call
+		kind, body string
+	}{
+		{c, kindNote, "@api review"},
+		{memberCall(c, "api"), kindDone, "Reviewed"},
+		{memberCall(c, "docs"), kindNote, "@api follow-up"},
+	} {
+		if _, _, err := sendMessage(ctx, step.caller, "", messageDraft{
+			kind: step.kind, body: step.body, requestID: "send",
+		}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := sendWakeNotice(ctx, c, id, at.Add(wakeNoticeInterval)); err != nil {
+		t.Fatal(err)
+	}
+	notice := host.prompts[len(host.prompts)-1]
+	if notice.SessionID != "sess-lead" ||
+		!strings.Contains(notice.Message, "Wake to api: lost (feed #2, #4, api reported done at #3)") {
 		t.Fatalf("lost notice = %+v", notice)
 	}
 }

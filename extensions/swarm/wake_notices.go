@@ -56,7 +56,10 @@ func sendWakeNotice(ctx context.Context, c call, id string, now time.Time) error
 	defer settleCancel()
 	_, err = c.db.ExecContext(settleCtx, `UPDATE provider_notice_batches SET sent = 1, queue_entry_id = NULLIF(?, '')
 		WHERE swarm_id = ? AND first_id = ?`, result.QueueEntryID, id, notice.firstID)
-	return err
+	if err != nil {
+		return fmt.Errorf("swarm %s: save queue receipt for notice %d: %w", id, notice.firstID, err)
+	}
+	return nil
 }
 
 func claimWakeNotice(ctx context.Context, tx *sql.Tx, id string, now time.Time) (wakeNotice, error) {
@@ -112,7 +115,10 @@ func reserveWakeNotice(ctx context.Context, tx *sql.Tx, id, lead string, at int6
 	err = tx.QueryRowContext(ctx, `INSERT INTO provider_notice_batches (swarm_id, first_id, message, last_attempt_ms)
 		SELECT ?, COALESCE(MAX(first_id), 0) + 1, ?, ? FROM provider_notice_batches WHERE swarm_id = ?
 		RETURNING first_id`, id, notice.message, at, id).Scan(&notice.firstID)
-	return notice, err
+	if err != nil {
+		return wakeNotice{}, fmt.Errorf("swarm %s: reserve lead notice batch: %w", id, err)
+	}
+	return notice, nil
 }
 
 func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEvent, error) {
@@ -128,7 +134,7 @@ func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEven
 		AND state IN ('lost','refused') AND NOT (state = 'refused' AND COALESCE(last_error, '') = ?)
 		ORDER BY id LIMIT ?`, id, wakeRefusalHopLimit, maxWakeNoticeItems)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("swarm %s: stage wake failures for notice: %w", id, err)
 	}
 	events, err := pendingNoticeEvents(ctx, tx, id)
 	if err != nil || len(events) == 0 {
@@ -136,12 +142,12 @@ func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEven
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE provider_notice_events SET batched = 1
 		WHERE swarm_id = ? AND batched = 0 AND rowid <= ?`, id, events[len(events)-1].rowID); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("swarm %s: mark notice events batched: %w", id, err)
 	}
 	for _, event := range events {
 		if wakeID, ok := strings.CutPrefix(event.key, wakeNoticeKeyPrefix); ok {
 			if _, err := tx.ExecContext(ctx, markWakeNoticeBatchedSQL, wakeID); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("swarm %s: mark wake %s batched: %w", id, wakeID, err)
 			}
 		}
 	}
