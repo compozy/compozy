@@ -6701,22 +6701,46 @@ func TestSessionSideCommands(t *testing.T) {
 func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name    string
-		flags   []string
-		wantErr string
-		cancel  bool
+		name     string
+		flags    []string
+		wantErr  string
+		cancel   bool
+		wantSent func([]toolspkg.ClarifyItemAnswerRequest) bool
 	}{
-		{"Should preserve ordered answers", []string{"--answers", `[{"choice_index":0},{"text":"second"}]`}, "", false},
-		{"Should cancel", []string{"--cancel"}, "", true},
-		{"Should reject ambiguous item", []string{"--answers", `[{"choice_index":0,"text":"x"}]`}, "nonnegative choice_index or nonblank text", false},
-		{"Should reject negative item", []string{"--answers", `[{"choice_index":-1}]`}, "nonnegative choice_index or nonblank text", false},
-		{"Should reject blank item", []string{"--answers", `[{"text":" " }]`}, "nonnegative choice_index or nonblank text", false},
-		{"Should identify an empty answers flag", []string{"--answers", ""}, "decode --answers: EOF", false},
-		{"Should reject empty batch", []string{"--answers", "[]"}, "--answers requires 1 to 20 answers", false},
-		{"Should reject unknown fields", []string{"--answers", `[{"extra":1}]`}, "decode --answers: json: unknown field", false},
-		{"Should reject trailing JSON", []string{"--answers", `[{"text":"x"}] {}`}, "--answers must contain one JSON array", false},
-		{"Should reject mixed forms", []string{"--cancel", "--text", "x"}, "answer forms are mutually exclusive", false},
-		{"Should reject false cancellation", []string{"--cancel=false"}, "--cancel must be true", false},
+		{"Should preserve ordered answers", []string{"--answers", `[{"choice_index":0},{"text":"second"}]`}, "", false,
+			func(answers []toolspkg.ClarifyItemAnswerRequest) bool {
+				return len(answers) == 2 &&
+					answers[0].ChoiceIndex != nil && *answers[0].ChoiceIndex == 0 &&
+					answers[1].Text == "second"
+			},
+		},
+		{"Should cancel", []string{"--cancel"}, "", true, nil},
+		{"Should accept a marked set", []string{"--answers", `[{"choice_indices":[0,2]}]`}, "", false,
+			func(answers []toolspkg.ClarifyItemAnswerRequest) bool {
+				return len(answers) == 1 && len(answers[0].ChoiceIndices) == 2 &&
+					answers[0].ChoiceIndices[0] == 0 && answers[0].ChoiceIndices[1] == 2
+			},
+		},
+		{"Should accept a marked set with a note", []string{"--answers", `[{"choice_indices":[0,2],"text":"and more"}]`}, "", false,
+			func(answers []toolspkg.ClarifyItemAnswerRequest) bool {
+				return len(answers) == 1 && len(answers[0].ChoiceIndices) == 2 &&
+					answers[0].ChoiceIndices[0] == 0 && answers[0].ChoiceIndices[1] == 2 &&
+					answers[0].Text == "and more"
+			},
+		},
+		{"Should reject a choice and a marked set together", []string{"--answers", `[{"choice_index":0,"choice_indices":[1]}]`}, "not both", false, nil},
+		{"Should reject a negative marked index", []string{"--answers", `[{"choice_indices":[-1]}]`}, "nonnegative choice_indices", false, nil},
+		{"Should reject ambiguous item", []string{"--answers", `[{"choice_index":0,"text":"x"}]`}, "nonnegative choice_index, a choice_indices set or nonblank text", false, nil},
+		{"Should reject negative item", []string{"--answers", `[{"choice_index":-1}]`}, "nonnegative choice_index", false, nil},
+		{"Should reject blank item", []string{"--answers", `[{"text":" " }]`}, "nonnegative choice_index, a choice_indices set or nonblank text", false, nil},
+		{"Should identify an empty answers flag", []string{"--answers", ""}, "decode --answers: EOF", false, nil},
+		{"Should reject empty batch", []string{"--answers", "[]"}, "--answers requires 1 to 20 answers", false, nil},
+		{"Should reject unknown fields", []string{"--answers", `[{"extra":1}]`}, "decode --answers: json: unknown field", false, nil},
+		{"Should reject trailing JSON", []string{"--answers", `[{"text":"x"}] {}`}, "--answers must contain one JSON array", false, nil},
+		{"Should reject mixed forms", []string{"--cancel", "--text", "x"}, "answer forms are mutually exclusive", false, nil},
+		{"Should reject a marked set beside a cancellation", []string{"--cancel", "--choices", "1,3"}, "answer forms are mutually exclusive", false, nil},
+		{"Should reject a marked set beside ordered answers", []string{"--answers", `[{"text":"x"}]`, "--choices", "1"}, "answer forms are mutually exclusive", false, nil},
+		{"Should reject false cancellation", []string{"--cancel=false"}, "--cancel must be true", false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -6729,8 +6753,7 @@ func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
 						if sid != "sess-1" || rid != "req-1" || request.Cancel != tc.cancel {
 							t.Fatalf("unexpected request: %#v", request)
 						}
-						if !tc.cancel &&
-							(len(request.Answers) != 2 || request.Answers[0].ChoiceIndex == nil || *request.Answers[0].ChoiceIndex != 0 || request.Answers[1].Text != "second") {
+						if !tc.cancel && tc.wantSent != nil && !tc.wantSent(request.Answers) {
 							t.Fatalf("order lost: %#v", request)
 						}
 						return ClarificationAnswerRecord{Outcome: "answered", RequestID: rid}, nil

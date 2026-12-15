@@ -98,7 +98,11 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 		},
 	}
 	cmd.Flags().Bool("cancel", false, "Cancel the entire questionnaire")
-	cmd.Flags().String("answers", "", "Ordered JSON answers with zero-based choice_index or text")
+	cmd.Flags().String(
+		"answers",
+		"",
+		"Ordered JSON answers with zero-based choice_index, choice_indices set or text",
+	)
 	cmd.Flags().IntVar(&choice, sessionClarifyChoiceFlag, 0, "One-based choice number")
 	cmd.Flags().StringVar(
 		&choices,
@@ -245,14 +249,41 @@ func decodeQuestionnaireAnswers(raw string) (ClarificationAnswerRequest, error) 
 		return ClarificationAnswerRequest{}, errors.New("cli: --answers requires 1 to 20 answers")
 	}
 	for _, answer := range answers {
-		if (answer.ChoiceIndex != nil) == (strings.TrimSpace(answer.Text) != "") ||
-			(answer.ChoiceIndex != nil && *answer.ChoiceIndex < 0) {
-			return ClarificationAnswerRequest{}, errors.New(
-				"cli: each answer requires a nonnegative choice_index or nonblank text",
-			)
+		if err := validateClarificationItemAnswer(answer); err != nil {
+			return ClarificationAnswerRequest{}, err
 		}
 	}
 	return ClarificationAnswerRequest{Answers: answers}, nil
+}
+
+// validateClarificationItemAnswer checks the shape of one questionnaire item
+// answer before it reaches the daemon. A marked set answers a multiple
+// question, and it may carry a free-text companion; the daemon enforces the
+// question's own rules.
+func validateClarificationItemAnswer(answer toolspkg.ClarifyItemAnswerRequest) error {
+	hasChoice := answer.ChoiceIndex != nil
+	hasChoices := len(answer.ChoiceIndices) > 0
+	hasText := strings.TrimSpace(answer.Text) != ""
+	if hasChoice && hasChoices {
+		return errors.New("cli: each answer accepts a choice_index or a choice_indices set, not both")
+	}
+	if hasChoice && *answer.ChoiceIndex < 0 {
+		return errors.New("cli: each answer requires a nonnegative choice_index")
+	}
+	for _, index := range answer.ChoiceIndices {
+		if index < 0 {
+			return errors.New("cli: each answer requires nonnegative choice_indices")
+		}
+	}
+	if hasChoices {
+		return nil
+	}
+	if hasChoice == hasText {
+		return errors.New(
+			"cli: each answer requires a nonnegative choice_index, a choice_indices set or nonblank text",
+		)
+	}
+	return nil
 }
 
 func clarificationColumns(item ClarificationPendingRecord) (string, string) {
