@@ -496,13 +496,16 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 	stopSharedCancel()
 
 	t.Run("Should preserve Goal snapshot and turns across restart", func(t *testing.T) {
+		restartCtx, restartCancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer restartCancel()
+
 		restartHome := e2etest.NewHomePaths(t)
 		restartWorkspace := t.TempDir()
 		restartOptions := goalCommandRuntimeOptions(t, restartHome, restartWorkspace)
 		beforeRestart := e2etest.StartRuntimeHarness(t, &restartOptions)
 
-		rejectionSessionID, rejectionSnapshot := runRejectedGoalToApproval(ctx, t, beforeRestart)
-		judgePage, err := listGoalRuntimeSessions(ctx, beforeRestart)
+		rejectionSessionID, rejectionSnapshot := runRejectedGoalToApproval(restartCtx, t, beforeRestart)
+		judgePage, err := listGoalRuntimeSessions(restartCtx, beforeRestart)
 		if err != nil {
 			t.Fatalf("list Goal judge sessions before restart error = %v", err)
 		}
@@ -521,7 +524,7 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 
 		restarted := e2etest.StartRuntimeHarness(t, &restartOptions)
 		restartedSnapshot := waitForGoalSnapshot(
-			ctx,
+			restartCtx,
 			t,
 			restarted,
 			rejectionSessionID,
@@ -534,27 +537,27 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 			restartedSnapshot.LastVerdict.Outcome != "approved" {
 			t.Fatalf("restarted Goal snapshot = %#v", restartedSnapshot)
 		}
-		restartedTurns, err := getGoalTurns(ctx, restarted, rejectionSnapshot.RunID)
+		restartedTurns, err := getGoalTurns(restartCtx, restarted, rejectionSnapshot.RunID)
 		if err != nil {
 			t.Fatalf("get restarted Goal turns error = %v", err)
 		}
 		assertGoalJudgeOutcomes(t, restartedTurns, []string{"rejected", "rejected", "approved"})
-		assertGoalTurnsCLIParity(ctx, t, restarted, restartedTurns, rejectionSnapshot.RunID)
-		waitForGoalJudgeSessionIDs(ctx, t, restarted, judgeSessionIDsBeforeRestart)
+		assertGoalTurnsCLIParity(restartCtx, t, restarted, restartedTurns, rejectionSnapshot.RunID)
+		waitForGoalJudgeSessionIDs(restartCtx, t, restarted, judgeSessionIDsBeforeRestart)
 		// Invariant: persisted stopped history with a completed Goal survives restart and can be deleted.
 		// Owner: public daemon lifecycle E2E; the same fixture retains independent Loop audit history.
 		path := "/api/workspaces/" + url.PathEscape(restarted.WorkspaceID) + "/sessions/" + rejectionSessionID
 		var queue compozycontract.SessionInputListResponse
-		if err := restarted.HTTPJSON(ctx, http.MethodGet, path+"/prompt/queue", nil, &queue); err != nil {
+		if err := restarted.HTTPJSON(restartCtx, http.MethodGet, path+"/prompt/queue", nil, &queue); err != nil {
 			t.Fatal(err)
 		}
 		if len(queue.Inputs) != 0 {
 			t.Fatalf("restarted stopped queue = %#v", queue)
 		}
-		if err := restarted.HTTPJSON(ctx, http.MethodDelete, path, nil, nil); err != nil {
+		if err := restarted.HTTPJSON(restartCtx, http.MethodDelete, path, nil, nil); err != nil {
 			t.Fatalf("delete restarted stopped session: %v", err)
 		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodGet, restarted.HTTPURL(path), nil)
+		request, err := http.NewRequestWithContext(restartCtx, http.MethodGet, restarted.HTTPURL(path), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -568,7 +571,7 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 		if response.StatusCode != http.StatusNotFound {
 			t.Fatalf("deleted session status = %d, want 404", response.StatusCode)
 		}
-		retained, err := getGoalTurns(ctx, restarted, rejectionSnapshot.RunID)
+		retained, err := getGoalTurns(restartCtx, restarted, rejectionSnapshot.RunID)
 		if err != nil {
 			t.Fatal(err)
 		}

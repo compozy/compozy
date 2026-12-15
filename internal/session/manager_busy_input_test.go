@@ -3671,6 +3671,7 @@ func TestManagerBusyInputManagedLifecycle(t *testing.T) {
 		ctx := testutil.Context(t)
 		promptID := "goal-prompt-mcp-lifecycle"
 		sess.setCurrentTurnID(promptID)
+		defer sess.setCurrentTurnID("")
 		if err := h.manager.RecordMCPChanged(ctx, sess.ID, MCPSummary{}); err != nil {
 			t.Fatalf("RecordMCPChanged(pre) error = %v", err)
 		}
