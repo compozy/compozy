@@ -147,7 +147,7 @@ func readSessionFacetCounts(
 	args = append(args, params...)
 
 	if filter != nil {
-		statement.WriteString(" UNION ALL SELECT 'cycle','','','',''," + filter.cycleCheck())
+		statement.WriteString(" UNION ALL SELECT 'cycle','','','',''," + labelCycleSQL)
 		if q.Labels.GroupBy != "" {
 			statement.WriteString(" UNION ALL SELECT 'buckets','',''," + labelBucketSummary + ",'',0")
 		}

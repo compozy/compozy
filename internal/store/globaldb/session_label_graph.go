@@ -150,7 +150,7 @@ func (g labelGraph) resolve(id string) (string, error) {
 	origin := e
 	for hops := 0; origin.kind == "continue"; hops++ {
 		if hops >= len(g) {
-			return "", errors.New("cyclic continuation")
+			return "", fmt.Errorf("%w: cyclic continuation", errLabelCycle)
 		}
 		origin = g.within(e, origin.source)
 		if origin == nil {
@@ -166,7 +166,7 @@ func (g labelGraph) resolve(id string) (string, error) {
 	parent := g.within(e, origin.source)
 	for hops := 0; parent != nil && parent.successor != ""; hops++ {
 		if hops >= len(g) {
-			return "", errors.New("cyclic replacement")
+			return "", fmt.Errorf("%w: cyclic replacement", errLabelCycle)
 		}
 		parent = g.within(e, parent.successor)
 	}
