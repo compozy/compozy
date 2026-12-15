@@ -1,9 +1,16 @@
 import { ScopedComputerBoardFailureStrip } from "@/systems/computers";
+import type { ProfileScopeParams } from "@/systems/profiles";
+import type { DataScope } from "@/systems/workspace";
+
+import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionMenuOpenContext } from "../../contexts/session-menu-open-context-value";
+import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { useSessionBoardColumnFolds } from "../../hooks/use-session-window-view-state";
 import type { SessionsBoardView as SessionsBoardModel } from "../../hooks/use-sessions-board";
 import type { SessionBoardPayload } from "../../lib/session-board-contract";
+import { sourceCatalogKey } from "../../lib/session-labels-model";
+import type { SessionLabelViewState } from "../../lib/session-labels-types";
 import {
   SessionListComputerContext,
   SessionWritableComputersContext,
@@ -14,8 +21,18 @@ import { SessionCatalogMetadataProvider } from "../session-catalog-metadata-prov
 import { SessionBoardCard } from "./session-board-card";
 import { SessionBoardCardSlot } from "./session-board-card-slot";
 import { SessionsBoardComputerBandView } from "./sessions-board-computer-band";
+import { SessionsBoardLabelColumns } from "./sessions-board-label-columns";
 import { SessionsBoardSwimlane } from "./sessions-board-swimlane";
 import { SessionsBoardView } from "./sessions-board-view";
+
+export interface SessionsBoardLabelConfig {
+  scope: DataScope | null;
+  lens: ProfileScopeParams;
+  labelView: SessionLabelViewState;
+  labelSources: SessionLabelSourcesModel;
+  onLabelViewChange: (next: SessionLabelViewState) => void;
+  onToggleFold: (foldKey: string, defaultCollapsed?: boolean) => void;
+}
 
 export interface SessionsBoardProps {
   board: SessionsBoardModel;
@@ -23,6 +40,8 @@ export interface SessionsBoardProps {
   onOpen: (session: SessionBoardPayload) => void;
   /** The session list's lifecycle verbs; every card then offers them. */
   actions?: SessionLifecycleActionHandlers;
+  /** Label columns & catalog lookup for Kanban (`_uiux.md` §F). */
+  labelBoard?: SessionsBoardLabelConfig;
 }
 
 /**
@@ -42,52 +61,115 @@ export function SessionsBoard(props: SessionsBoardProps) {
     ...props.board.later.sessions,
     ...props.board.archive.sessions,
   ];
-  return (
-    <SessionWritableComputersContext value={props.board.writableComputers}>
-      <SessionListComputerContext value={props.board.computerBySessionId}>
-        <SessionMenuOpenContext value={openTarget}>
-          <SessionBoardCardSlot value={SessionBoardCard}>
-            <SessionCatalogMetadataProvider sessions={boardSessions}>
-              <SessionsBoardView
-                {...props}
-                collapsedColumns={folds.collapsed}
-                onColumnCollapsedChange={folds.setCollapsed}
-                header={
-                  banded ? null : (
-                    <>
-                      {props.board.hideAlwaysOnTop ? null : (
-                        <AlwaysOnListTop
-                          computerId={props.board.scopedComputerId}
-                          currentSessionId={props.currentSessionId}
-                          groupBy={props.board.groupBy}
-                          onOpenSession={openTarget}
-                          surface="ring-canvas"
-                          workspaceId={props.board.focusedWorkspaceId}
-                        />
-                      )}
-                      <ScopedComputerBoardFailureStrip
-                        failures={props.board.failedComputers ?? []}
-                      />
-                    </>
-                  )
-                }
-                renderBand={(band, row, rank) => (
-                  <SessionsBoardComputerBandView
-                    band={band}
-                    focusedWorkspaceId={props.board.focusedWorkspaceId}
-                    key={band.source.key}
-                    rank={rank}
-                    row={row}
-                  />
-                )}
-                renderLane={(lane, row) => (
-                  <SessionsBoardSwimlane {...row} key={lane.group.key} lane={lane} />
-                )}
+  const labelBoard = props.labelBoard;
+  const labelGroupsLookup = (
+    computerId: Parameters<typeof sourceCatalogKey>[0],
+    profileId: string
+  ) =>
+    labelBoard?.labelSources.bySourceKey.get(sourceCatalogKey(computerId, profileId))?.groups ?? [];
+  const labelColumnsNode =
+    labelBoard && labelBoard.labelView.columnGroup !== null ? (
+      props.board.computerBands && props.board.computerBands.length > 0 ? (
+        <div
+          className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-4"
+          data-testid="sessions-board-label-computer-bands"
+        >
+          {props.board.computerBands.map(band => (
+            <section
+              key={band.source.key}
+              className="flex flex-col gap-2"
+              data-testid={`sessions-board-label-band-${band.source.key}`}
+            >
+              <header className="flex items-center gap-2 px-4 pt-2 text-small-body font-medium text-fg">
+                <span>{band.source.name}</span>
+                {band.source.read === "offline" ? (
+                  <span className="text-micro text-subtle">Offline</span>
+                ) : null}
+              </header>
+              <SessionsBoardLabelColumns
+                actions={props.actions}
+                bandComputerId={band.source.key}
+                canOperate={band.source.canOperate}
+                computerId={band.source.key}
+                currentSessionId={props.currentSessionId}
+                labelSources={labelBoard.labelSources}
+                labelView={labelBoard.labelView}
+                lens={labelBoard.lens}
+                offline={band.source.read === "offline"}
+                onLabelViewChange={labelBoard.onLabelViewChange}
+                onOpen={props.onOpen}
+                onToggleFold={labelBoard.onToggleFold}
+                scope={labelBoard.scope}
+                workspaceNameOf={band.workspaceNameOf}
               />
-            </SessionCatalogMetadataProvider>
-          </SessionBoardCardSlot>
-        </SessionMenuOpenContext>
-      </SessionListComputerContext>
-    </SessionWritableComputersContext>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <SessionsBoardLabelColumns
+          actions={props.actions}
+          computerId={props.board.scopedComputerId}
+          currentSessionId={props.currentSessionId}
+          labelSources={labelBoard.labelSources}
+          labelView={labelBoard.labelView}
+          lens={labelBoard.lens}
+          onLabelViewChange={labelBoard.onLabelViewChange}
+          onOpen={props.onOpen}
+          onToggleFold={labelBoard.onToggleFold}
+          scope={labelBoard.scope}
+          workspaceNameOf={props.board.workspaceNameOf}
+        />
+      )
+    ) : undefined;
+  return (
+    <SessionLabelGroupsContext value={labelGroupsLookup}>
+      <SessionWritableComputersContext value={props.board.writableComputers}>
+        <SessionListComputerContext value={props.board.computerBySessionId}>
+          <SessionMenuOpenContext value={openTarget}>
+            <SessionBoardCardSlot value={SessionBoardCard}>
+              <SessionCatalogMetadataProvider sessions={boardSessions}>
+                <SessionsBoardView
+                  {...props}
+                  labelColumns={labelColumnsNode}
+                  collapsedColumns={folds.collapsed}
+                  onColumnCollapsedChange={folds.setCollapsed}
+                  header={
+                    banded ? null : (
+                      <>
+                        {props.board.hideAlwaysOnTop ? null : (
+                          <AlwaysOnListTop
+                            computerId={props.board.scopedComputerId}
+                            currentSessionId={props.currentSessionId}
+                            groupBy={props.board.groupBy}
+                            onOpenSession={openTarget}
+                            surface="ring-canvas"
+                            workspaceId={props.board.focusedWorkspaceId}
+                          />
+                        )}
+                        <ScopedComputerBoardFailureStrip
+                          failures={props.board.failedComputers ?? []}
+                        />
+                      </>
+                    )
+                  }
+                  renderBand={(band, row, rank) => (
+                    <SessionsBoardComputerBandView
+                      band={band}
+                      focusedWorkspaceId={props.board.focusedWorkspaceId}
+                      key={band.source.key}
+                      rank={rank}
+                      row={row}
+                    />
+                  )}
+                  renderLane={(lane, row) => (
+                    <SessionsBoardSwimlane {...row} key={lane.group.key} lane={lane} />
+                  )}
+                />
+              </SessionCatalogMetadataProvider>
+            </SessionBoardCardSlot>
+          </SessionMenuOpenContext>
+        </SessionListComputerContext>
+      </SessionWritableComputersContext>
+    </SessionLabelGroupsContext>
   );
 }

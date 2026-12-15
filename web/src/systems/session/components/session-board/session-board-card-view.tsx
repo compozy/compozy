@@ -88,6 +88,8 @@ export interface SessionBoardCardViewProps extends CardIntentHandlers {
   linkedMore?: string;
   /** Who started a spawned session; the live card supplies it. */
   creatorBadge?: ReactNode;
+  /** Optional root label marks rendered inside the card (Status mode). */
+  labelMarks?: ReactNode;
   /** The provider mark and model label shown beside the agent name. */
   runtime: SessionRuntimeLabel;
   /** The composer holds unsent text for this session (#1052). */
@@ -156,6 +158,7 @@ export function SessionBoardCardView({
   selection,
   onActivate,
   creatorBadge,
+  labelMarks,
   metaExtra,
   linkedMore,
   ...intentHandlers
@@ -237,6 +240,14 @@ export function SessionBoardCardView({
         untitled={untitled}
       />
       <SessionLaterDetails session={session} />
+      {labelMarks ? (
+        <span
+          className="flex min-w-0 items-center"
+          data-testid={`session-board-card-labels-${session.id}`}
+        >
+          {labelMarks}
+        </span>
+      ) : null}
       <SessionBoardCardFooter
         agent={agent}
         creatorBadge={creatorBadge}

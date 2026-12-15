@@ -5,9 +5,11 @@
 //            shelves page forward via cursor `loadMore`.
 // Owning layer: hooks (systems/session/hooks)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { UIProvider } from "@compozy/ui";
 
 vi.mock("../../adapters/session-catalog-api", () => ({
   fetchSessionCatalogPage: vi.fn(),
@@ -35,6 +37,11 @@ import {
   useMultiComputerBoardShelf,
 } from "../use-sessions-board-multi-pages";
 import { useTogetherBoardColumns } from "../use-together-board-columns";
+import { SessionsBoardLabelColumns } from "../../components/session-board/sessions-board-label-columns";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import { compileLabelReadForSource } from "../../lib/session-labels-query-model";
+import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
 
 function wrap(client: QueryClient) {
   return ({ children }: { children: ReactNode }) =>
@@ -284,5 +291,265 @@ describe("Multi-computer Kanban columns, shelves, and project-scoped filters", (
       expect(updated?.sessions).toHaveLength(3);
       expect(updated?.hasMore).toBe(false);
     });
+  });
+});
+
+describe("Kanban label columns multi-page isolation, stale revision guard and ambiguous groups (UT-009)", () => {
+  const mkCatalog = (
+    revision: string,
+    overrides?: Partial<SessionLabelSourceCatalog>
+  ): SessionLabelSourceCatalog => ({
+    computerId: LOCAL_COMPUTER_ID,
+    computerName: "This computer",
+    profileId: "default",
+    profileName: "Default",
+    revision,
+    status: "ok",
+    canManage: true,
+    groups: [
+      { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      { id: "lg-area", name: "Area", name_key: "area", mode: "multiple", position: 1 },
+    ],
+    labels: [
+      {
+        id: "ll-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "lg-prio",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "ll-high",
+        name: "High",
+        name_key: "high",
+        color: "#F97316",
+        group_id: "lg-prio",
+        position: 1,
+        archived: false,
+      },
+    ],
+    archivedLabels: [],
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("Should isolate per-column pagination buffers and ignore stale revision responses after reorder/reconnect (UT-009)", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const c1 = mkCatalog("c1");
+    const c2 = mkCatalog("c2", {
+      labels: [
+        { ...c1.labels[1]!, position: 0 },
+        { ...c1.labels[0]!, position: 1 },
+      ],
+    });
+
+    let resolveStaleC1!: (value: Awaited<ReturnType<typeof fetchSessionCatalogPage>>) => void;
+    const staleC1Promise = new Promise<Awaited<ReturnType<typeof fetchSessionCatalogPage>>>(
+      resolve => {
+        resolveStaleC1 = resolve;
+      }
+    );
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      // Simulate slow/stale c1 response for High column that resolves AFTER c2 reorder.
+      if (filters?.label_catalog_revision === "c1" && filters.label_bucket === "ll-high") {
+        return staleC1Promise;
+      }
+      if (filters?.label_bucket === "ll-urgent" && !filters.cursor) {
+        return {
+          sessions: [
+            {
+              ...primarySessionFixture,
+              id: "u1",
+              name: "Urgent page 1",
+              label_root_id: "u1",
+              session_labels: [c1.labels[0]!],
+            },
+          ],
+          ancestors: [],
+          page: { has_more: true, next_cursor: "cur-u2", limit: 50, total: 2 },
+          label_buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-high", total: 1 },
+          ],
+        };
+      }
+      if (filters?.label_bucket === "ll-urgent" && filters.cursor === "cur-u2") {
+        return {
+          sessions: [
+            {
+              ...primarySessionFixture,
+              id: "u2",
+              name: "Urgent page 2",
+              label_root_id: "u2",
+              session_labels: [c1.labels[0]!],
+            },
+          ],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 50, total: 2 },
+          label_buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-high", total: 1 },
+          ],
+        };
+      }
+      if (filters?.label_catalog_revision === "c2" && filters.label_bucket === "ll-high") {
+        return {
+          sessions: [
+            {
+              ...primarySessionFixture,
+              id: "h-fresh",
+              name: "High fresh c2",
+              label_root_id: "h-fresh",
+              session_labels: [c2.labels[0]!],
+            },
+          ],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-high", total: 1 },
+          ],
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_buckets: [
+          { label_id: "ll-urgent", total: 2 },
+          { label_id: "ll-high", total: 1 },
+        ],
+      };
+    });
+
+    const renderBoard = (catalog: SessionLabelSourceCatalog) => {
+      const facets = buildSharedLabelFacets([catalog]);
+      return (
+        <QueryClientProvider client={client}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <SessionsBoardLabelColumns
+              scope={{ kind: "all" }}
+              lens={{ profile: "default" }}
+              computerId={LOCAL_COMPUTER_ID}
+              labelView={{
+                ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+                columnGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+              }}
+              labelSources={{
+                sources: [catalog],
+                facets,
+                bySourceKey: new Map([[sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), catalog]]),
+                isLoading: false,
+                hasAnySupportedSource: true,
+                allUnsupported: false,
+                confirmedGroupInvalidation: () => ({ invalid: false }),
+              }}
+              onLabelViewChange={vi.fn()}
+              onToggleFold={vi.fn()}
+              workspaceNameOf={() => null}
+              onOpen={vi.fn()}
+            />
+          </UIProvider>
+        </QueryClientProvider>
+      );
+    };
+
+    const { rerender } = render(renderBoard(c1));
+
+    // Urgent column loads page 1 with Load more; High is still loading its slow c1 request.
+    expect(await screen.findByText("Urgent page 1")).toBeInTheDocument();
+    const loadMoreBtn = await screen.findByRole("button", { name: /^Load more$/i });
+    await user.click(loadMoreBtn);
+    expect(await screen.findByText("Urgent page 2")).toBeInTheDocument();
+    expect(screen.getByTestId("board-label-column-count-ll-urgent")).toHaveTextContent("2");
+
+    // Reorder/reconnect bumps catalog revision from c1 -> c2.
+    rerender(renderBoard(c2));
+    expect(await screen.findByText("High fresh c2")).toBeInTheDocument();
+
+    // Now the stale c1 response arrives late: it MUST NOT overwrite the fresh c2 column buffer.
+    await act(async () => {
+      resolveStaleC1({
+        sessions: [
+          {
+            ...primarySessionFixture,
+            id: "h-stale",
+            name: "High stale c1",
+            label_root_id: "h-stale",
+            session_labels: [c1.labels[1]!],
+          },
+        ],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+      });
+    });
+    expect(screen.getByText("High fresh c2")).toBeInTheDocument();
+    expect(screen.queryByText("High stale c1")).not.toBeInTheDocument();
+    client.clear();
+  });
+
+  it("Should split renamed or mode-divergent source groups and send only source-owned IDs (UT-009)", () => {
+    const localCat = mkCatalog("c1");
+    const remoteCat = mkCatalog("rc4", {
+      computerId: "cmp_omarchy",
+      computerName: "omarchy",
+      groups: [
+        // Priority renamed to Urgency on remote -> splits into a separate facet.
+        { id: "og-urg", name: "Urgency", name_key: "urgency", mode: "single", position: 0 },
+        // Same name "Area" but different mode ("single" vs local "multiple") -> must NOT merge!
+        { id: "og-area-s", name: "Area", name_key: "area", mode: "single", position: 1 },
+      ],
+      labels: [
+        {
+          id: "ol-urg",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#DC2626",
+          group_id: "og-urg",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ol-web",
+          name: "Web",
+          name_key: "web",
+          color: "#2563EB",
+          group_id: "og-area-s",
+          position: 0,
+          archived: false,
+        },
+      ],
+    });
+
+    const facets = buildSharedLabelFacets([localCat, remoteCat]);
+    // Area (multiple) and Area (single) remain distinct facets (never merged across incompatible modes).
+    const areaFacets = facets.filter(f => f.group?.name_key === "area");
+    expect(areaFacets).toHaveLength(2);
+    expect(areaFacets.map(f => f.group?.mode).sort()).toEqual(["multiple", "single"]);
+
+    // Priority (local) and Urgency (remote renamed) remain distinct facets.
+    expect(facets.some(f => f.group?.name_key === "priority")).toBe(true);
+    expect(facets.some(f => f.group?.name_key === "urgency")).toBe(true);
+
+    // Compiling a Priority filter for remoteCat emits impossible (never leaks local ID `ll-urgent` to remote).
+    const compiledRemote = compileLabelReadForSource({
+      view: {
+        ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+        include: [{ computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "ll-urgent" }],
+      },
+      facets,
+      source: remoteCat,
+      mode: "board",
+      useCommonSortOrder: false,
+    });
+    expect(compiledRemote.impossible).toBe(true);
+    expect(compiledRemote.params.label ?? []).not.toContain("ll-urgent");
   });
 });

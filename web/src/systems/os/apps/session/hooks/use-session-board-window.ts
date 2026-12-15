@@ -5,9 +5,13 @@ import { isRemoteComputerId, normalizeComputerId } from "@/lib/computer-scope";
 import { notifyUser } from "@/lib/user-feedback";
 import {
   SESSION_BOARD_DRAWER_SEARCH_KEY,
+  compileLabelReadForSource,
   sessionDetailOptions,
   setSessionWindowView,
+  sourceCatalogKey,
   useSessionCreateActions,
+  useSessionLabelSources,
+  useSessionLabelViewState,
   useSessionsBoard,
   useSessionSidebarState,
   useSessionWindowOrder,
@@ -15,6 +19,7 @@ import {
   type SessionBoardPayload,
   type SessionWindowViewMode,
 } from "@/systems/session";
+import { useProfileReadScope } from "@/systems/profiles";
 import { ownerDataScope, useDataScope, workspaceSelectorForScope } from "@/systems/workspace";
 
 import { useOsShell } from "../../../hooks/use-os-shell";
@@ -42,10 +47,28 @@ export function useSessionBoardWindow(
   drawerOpen: boolean
 ) {
   const scope = useDataScope();
+  const profile = useProfileReadScope();
   const { coordinator, manager } = useOsShell();
   const view = useSessionWindowViewState();
   const order = useSessionWindowOrder();
   const sidebar = useSessionSidebarState();
+  const labelState = useSessionLabelViewState(order.computerScope, profile.key);
+  const labelSources = useSessionLabelSources();
+  const singleSource =
+    order.computerScope !== "all" && "profile" in profile.params && profile.params.profile
+      ? labelSources.bySourceKey.get(sourceCatalogKey(order.computerScope, profile.params.profile))
+      : labelSources.sources.length === 1
+        ? labelSources.sources[0]
+        : undefined;
+  const compiledBoardLabels = singleSource
+    ? compileLabelReadForSource({
+        view: { ...labelState.view, columnGroup: null, groupBy: null },
+        facets: labelSources.facets,
+        source: singleSource,
+        mode: "board",
+        useCommonSortOrder: false,
+      })
+    : null;
   const board = useSessionsBoard({
     scope,
     hideChildren: view.hideChildren,
@@ -53,6 +76,9 @@ export function useSessionBoardWindow(
     groupBy: order.groupBy,
     showEmptyProjects: sidebar.showEmptyProjects,
     showAutomation: sidebar.showAutomation,
+    labelFilters: labelSources.allUnsupported
+      ? undefined
+      : { include_labels: true, ...compiledBoardLabels?.params },
   });
   const { openForAgent } = useSessionCreateActions();
   const openSession = useSessionWindowOpenSession({ windowId, sessionId: sessionId ?? undefined });
@@ -143,6 +169,9 @@ export function useSessionBoardWindow(
     setView,
     order,
     sidebar,
+    profile,
+    labelState,
+    labelSources,
     board,
     lifecycle,
     actions,

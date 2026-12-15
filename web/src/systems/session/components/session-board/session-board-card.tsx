@@ -1,10 +1,13 @@
-import { useContext } from "react";
+import { use, useContext } from "react";
 import { Checkbox } from "@compozy/ui";
 
 import { isRemoteComputerId, type ComputerId } from "@/lib/computer-scope";
 import { cn } from "@/lib/utils";
 
+import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
+import { isSessionLabelOwner } from "../../lib/session-labels-model";
+import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { useSessionCreator } from "../../hooks/use-session-creator";
 import { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
@@ -42,6 +45,8 @@ export interface SessionBoardCardProps {
    * and behind its `…` button.
    */
   actions?: SessionLifecycleActionHandlers;
+  /** Suppress inline label marks when an outer wrapper (e.g. `SessionBoardLabelCard`) renders them. */
+  hideLabelMarks?: boolean;
 }
 
 /** The card's hover/focus group: its checkbox and `…` reveal against it. */
@@ -136,21 +141,29 @@ export function SessionBoardCard({ actions, ...props }: SessionBoardCardProps) {
 
 function SessionBoardCardButton({
   selection,
+  hideLabelMarks = false,
   ...props
 }: Omit<SessionBoardCardProps, "actions"> & { selection: CardSelection | null }) {
   // A click inside an open selection toggles, so it never warms the session's entry.
   const preloadHandlers = useSessionEntryPreload(props.session, !props.current && !selection?.mode);
   const runtime = useSessionRowRuntimeLabel(props.session);
+  const labelGroupsLookup = use(SessionLabelGroupsContext);
   const { lineage, id } = props.session;
   const hasCreatorCandidate =
     (lineage?.parent_session_id && lineage.parent_session_id !== id) ||
     (lineage?.root_session_id && lineage.root_session_id !== id);
-  const draft = useSessionHasDraft(
-    props.session.id,
-    props.computerId ?? sessionComputerOf(props.session)
-  );
+  const effectiveComputer = props.computerId ?? sessionComputerOf(props.session);
+  const draft = useSessionHasDraft(props.session.id, effectiveComputer);
   const links = props.session.linked_work;
   const more = links ? summaryMoreLabel(links) : null;
+  const rootLabels =
+    !hideLabelMarks && isSessionLabelOwner(props.session)
+      ? (props.session.session_labels ?? [])
+      : [];
+  const labelGroups =
+    rootLabels.length > 0
+      ? (labelGroupsLookup?.(effectiveComputer, props.session.profile_name) ?? [])
+      : [];
   return (
     <SessionBoardCardView
       {...props}
@@ -160,6 +173,18 @@ function SessionBoardCardButton({
       session={linkedSessionFacts(props.session)}
       creatorBadge={
         hasCreatorCandidate ? <SessionBoardCreatorBadge session={props.session} /> : undefined
+      }
+      labelMarks={
+        rootLabels.length > 0 ? (
+          <SessionLabelMarks
+            editable={false}
+            groups={labelGroups}
+            labels={rootLabels}
+            layout="board"
+            sessionId={props.session.id}
+            testIdPrefix="board-card-labels"
+          />
+        ) : undefined
       }
       {...preloadHandlers}
       onActivate={

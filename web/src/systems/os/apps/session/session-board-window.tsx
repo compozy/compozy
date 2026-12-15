@@ -4,10 +4,13 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { Button, type TopbarSlotValue } from "@compozy/ui";
 
 import {
+  DEFAULT_SESSION_LIST_FILTERS,
   SESSION_BOARD_SORTS,
   SessionsBoard,
   SessionsBoardSelection,
   SessionFoldAllButton,
+  SessionListFilterButton,
+  SessionListFilterChips,
   SessionViewOptionsMenu,
   SessionWindowViewControls,
   sessionBoardSort,
@@ -70,6 +73,9 @@ export function SessionBoardWindow({
     setView,
     order,
     sidebar,
+    profile,
+    labelState,
+    labelSources,
     board,
     lifecycle,
     actions,
@@ -78,6 +84,29 @@ export function SessionBoardWindow({
     openInDrawer,
     drawer,
   } = useSessionBoardWindow(windowId, sessionId, drawerOpen);
+
+  const labelColumnsActive = labelState.view.columnGroup !== null;
+  const boardLabelFilter = !labelSources.allUnsupported
+    ? {
+        view: labelState.view,
+        facets: labelSources.facets,
+        multiSource: labelSources.sources.length > 1,
+        allUnsupported: labelSources.allUnsupported,
+        onChange: labelState.setView,
+        onClear: labelState.clearFilters,
+      }
+    : null;
+  const labelViewOptions = !labelSources.allUnsupported
+    ? {
+        facets: labelSources.facets,
+        sortGroup: labelState.view.sortGroup,
+        onSortGroupChange: (sortGroup: typeof labelState.view.sortGroup) =>
+          labelState.setView({ ...labelState.view, sortGroup }),
+        columnGroup: labelState.view.columnGroup,
+        onColumnGroupChange: (columnGroup: typeof labelState.view.columnGroup) =>
+          labelState.setView({ ...labelState.view, columnGroup }),
+      }
+    : undefined;
 
   const topbar: TopbarSlotValue = {
     glyph: <SquareKanban />,
@@ -92,15 +121,17 @@ export function SessionBoardWindow({
     ),
     actions: (
       <>
-        {board.lanes === null && (board.computerBands ?? null) === null ? null : (
-          <SessionFoldAllButton
-            allCollapsed={sidebar.foldAll === "collapsed"}
-            onAllCollapsedChange={collapsed =>
-              sidebar.setFoldAll(collapsed ? "collapsed" : "expanded")
-            }
-            testId="sessions-board"
+        {labelBoardButtonOrFold(board, sidebar, labelColumnsActive)}
+        {boardLabelFilter ? (
+          <SessionListFilterButton
+            agents={[]}
+            filters={DEFAULT_SESSION_LIST_FILTERS}
+            labels={boardLabelFilter}
+            onChange={() => undefined}
+            projects={null}
+            testIdPrefix="sessions-board"
           />
-        )}
+        ) : null}
         <SessionViewOptionsMenu
           computerLayout={
             board.hasRemoteComputers && order.computerScope === "all"
@@ -110,8 +141,9 @@ export function SessionBoardWindow({
           groupBy={board.groupBy}
           groupByOptions={board.groupByOptions}
           hideChildren={view.hideChildren}
+          labelOptions={labelViewOptions}
           onGroupByChange={order.setGroupBy}
-          onHideChildrenChange={view.setHideChildren}
+          onHideChildrenChange={labelColumnsActive ? undefined : view.setHideChildren}
           onShowAutomationChange={sidebar.setShowAutomation}
           onShowEmptyProjectsChange={sidebar.setShowEmptyProjects}
           onSortChange={order.setSort}
@@ -170,9 +202,29 @@ export function SessionBoardWindow({
                 ref={drawer.boardRef}
                 {...drawer.boardPointerHandlers}
               >
+                {boardLabelFilter && labelState.hasFilters ? (
+                  <div className="pt-2">
+                    <SessionListFilterChips
+                      agents={[]}
+                      filters={DEFAULT_SESSION_LIST_FILTERS}
+                      labels={boardLabelFilter}
+                      onChange={() => undefined}
+                      projects={null}
+                      testIdPrefix="sessions-board"
+                    />
+                  </div>
+                ) : null}
                 <SessionsBoard
                   actions={actions}
                   board={board}
+                  labelBoard={{
+                    scope,
+                    lens: profile.params,
+                    labelView: labelState.view,
+                    labelSources,
+                    onLabelViewChange: labelState.setView,
+                    onToggleFold: labelState.toggleFold,
+                  }}
                   currentSessionId={
                     sessionId === null
                       ? null
@@ -225,5 +277,21 @@ export function SessionBoardWindow({
         </>
       )}
     </OsSessionsDeriveHost>
+  );
+}
+
+function labelBoardButtonOrFold(
+  board: ReturnType<typeof useSessionBoardWindow>["board"],
+  sidebar: ReturnType<typeof useSessionBoardWindow>["sidebar"],
+  labelColumnsActive: boolean
+) {
+  if (labelColumnsActive) return null;
+  if (board.lanes === null && (board.computerBands ?? null) === null) return null;
+  return (
+    <SessionFoldAllButton
+      allCollapsed={sidebar.foldAll === "collapsed"}
+      onAllCollapsedChange={collapsed => sidebar.setFoldAll(collapsed ? "collapsed" : "expanded")}
+      testId="sessions-board"
+    />
   );
 }

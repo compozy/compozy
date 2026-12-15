@@ -343,6 +343,7 @@ export function useSessionsBoard({
   groupBy,
   showEmptyProjects = false,
   showAutomation = false,
+  labelFilters,
   enabled = true,
 }: {
   scope: DataScope | null;
@@ -353,6 +354,8 @@ export function useSessionsBoard({
   groupBy: SessionListGroupBy;
   /** Lanes for projects with no sessions too, as the window's List shows them. */
   showEmptyProjects?: boolean;
+  /** Optional compiled label query params (include_labels + active label predicates). */
+  labelFilters?: Partial<SessionListFilters>;
   enabled?: boolean;
 }): SessionsBoardView {
   const { params, aggregate } = useProfileReadScope();
@@ -370,6 +373,7 @@ export function useSessionsBoard({
   const shared: SessionListFilters = {
     ...population,
     ...sessionListShelfFilters("active", showAutomation),
+    ...labelFilters,
     sort: sessionBoardSort(sort),
   };
 

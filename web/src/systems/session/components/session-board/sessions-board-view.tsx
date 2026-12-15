@@ -43,6 +43,8 @@ export interface SessionsBoardViewProps {
   ) => ReactNode;
   /** One computer band per enabled computer under Separate (`F13`). */
   renderBand?: (band: SessionsBoardComputerBand, row: SessionsBoardRow, rank: number) => ReactNode;
+  /** Dynamic label-column board replacing runtime status columns when `Columns` selects a Single group. */
+  labelColumns?: ReactNode;
 }
 
 /**
@@ -60,6 +62,7 @@ export function SessionsBoardView({
   header,
   renderLane,
   renderBand,
+  labelColumns,
 }: SessionsBoardViewProps) {
   const row: SessionsBoardRow = {
     actions,
@@ -74,7 +77,9 @@ export function SessionsBoardView({
     <div className={SESSIONS_BOARD_FRAME} data-testid="sessions-board">
       <div className={SESSIONS_BOARD_SCROLLER}>
         {header}
-        {bands !== null ? (
+        {labelColumns !== undefined ? (
+          labelColumns
+        ) : bands !== null ? (
           <div className={cn(SESSIONS_BOARD_LANES, "gap-4")} data-testid="sessions-board-bands">
             {bands.map((band, index) => renderBand?.(band, row, index))}
           </div>
