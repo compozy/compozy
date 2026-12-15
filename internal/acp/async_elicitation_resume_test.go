@@ -136,7 +136,7 @@ func TestElicitationCanceledBatch(t *testing.T) {
 			}
 			return toolspkg.ClarifyAnswer{Canceled: true}, nil
 		}
-		answers, outcome := proc.askElicitationQuestions(t.Context(), []elicitationQuestion{
+		answers, outcome, _, _ := proc.askElicitationQuestions(t.Context(), []elicitationQuestion{
 			{question: toolspkg.ClarifyQuestion{Question: "First"}},
 			{question: toolspkg.ClarifyQuestion{Question: "Second"}},
 		}, true)

@@ -1747,7 +1747,7 @@ func TestElicitationTenQuestions(t *testing.T) {
 			}
 			return answer, nil
 		}
-		answers, outcome := proc.askElicitationQuestions(t.Context(), questions, false)
+		answers, outcome, _, _ := proc.askElicitationQuestions(t.Context(), questions, false)
 		if calls != 1 || outcome != "" {
 			t.Fatalf("calls = %d outcome = %q", calls, outcome)
 		}
@@ -1791,7 +1791,7 @@ func TestElicitationConditionalNoteOutcome(t *testing.T) {
 				}
 				return tc.answer, tc.err
 			}
-			answers, outcome := proc.askElicitationQuestions(
+			answers, outcome, _, _ := proc.askElicitationQuestions(
 				t.Context(),
 				[]elicitationQuestion{
 					{

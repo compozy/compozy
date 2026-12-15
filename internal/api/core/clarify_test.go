@@ -162,7 +162,7 @@ func TestClarifyCoreHandlersAuthorizeLiveSessionScope(t *testing.T) {
 		if !slices.Equal(broker.answerRequest.ChoiceIndices, []int{1, 0}) {
 			t.Fatalf("Answer() request = %#v, want the marked set", broker.answerRequest)
 		}
-		var payload contract.ClarificationAnswerPayload
+		var payload contract.ClarifyAnswer
 		if err := json.Unmarshal(response.Body.Bytes(), &payload); err != nil {
 			t.Fatalf("decode answer response error = %v", err)
 		}

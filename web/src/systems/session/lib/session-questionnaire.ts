@@ -112,10 +112,11 @@ export function questionnaireAnswerValue(
   if (question.multiple) {
     // A multiple question reads as the marked labels, so the operator sees the
     // set they picked rather than one label.
-    const marked = markedChoices(question, draft);
-    const labels = marked
-      .map(index => question.choices[index]?.label ?? "")
-      .filter(label => label !== "");
+    const labels: string[] = [];
+    for (const index of markedChoices(question, draft)) {
+      const label = question.choices[index]?.label ?? "";
+      if (label !== "") labels.push(label);
+    }
     return labels.join(", ");
   }
   if (draft.choice === undefined) return question.choicesOnly ? "" : draft.text.trim();

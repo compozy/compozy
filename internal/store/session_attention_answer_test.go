@@ -145,7 +145,6 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			payload,
 			[]int{2, 0},
 			strings.Repeat("a", 5000),
-			PendingInteractionPayloadMaxBytes,
 		)
 		encoded, err := json.Marshal(updated)
 		if err != nil {
@@ -158,7 +157,7 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 				PendingInteractionPayloadMaxBytes,
 			)
 		}
-		if updated.AnswerText == "" {
+		if updated.Answer.Text == "" {
 			t.Fatal("answer companion is empty, want the accepted text")
 		}
 	})
@@ -169,13 +168,12 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			PendingInteractionPayload{Choices: []string{"Lint"}, Multiple: true},
 			[]int{0},
 			"note",
-			PendingInteractionPayloadMaxBytes,
 		)
-		if len(updated.AnswerIndices) != 1 || updated.AnswerIndices[0] != 0 {
-			t.Fatalf("answer indices = %#v, want the marked choice", updated.AnswerIndices)
+		if len(updated.Answer.ChoiceIndices) != 1 || updated.Answer.ChoiceIndices[0] != 0 {
+			t.Fatalf("answer indices = %#v, want the marked choice", updated.Answer.ChoiceIndices)
 		}
-		if updated.AnswerText != "note" {
-			t.Fatalf("answer companion = %q, want the accepted text", updated.AnswerText)
+		if updated.Answer.Text != "note" {
+			t.Fatalf("answer companion = %q, want the accepted text", updated.Answer.Text)
 		}
 	})
 
@@ -192,7 +190,6 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			payload,
 			[]int{0, 1},
 			strings.Repeat("a", 5000),
-			PendingInteractionPayloadMaxBytes,
 		)
 		encoded, err := json.Marshal(updated)
 		if err != nil {
@@ -205,8 +202,8 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 				PendingInteractionPayloadMaxBytes,
 			)
 		}
-		if len(updated.AnswerIndices) != 2 {
-			t.Fatalf("answer indices = %#v, want the marked set", updated.AnswerIndices)
+		if len(updated.Answer.ChoiceIndices) != 2 {
+			t.Fatalf("answer indices = %#v, want the marked set", updated.Answer.ChoiceIndices)
 		}
 	})
 
@@ -221,7 +218,6 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			payload,
 			[]int{0, 1, 2, 3, 4, 5, 6, 7},
 			"the note",
-			PendingInteractionPayloadMaxBytes,
 		)
 		encoded, err := json.Marshal(updated)
 		if err != nil {
@@ -234,7 +230,7 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 				PendingInteractionPayloadMaxBytes,
 			)
 		}
-		if updated.AnswerText == "" {
+		if updated.Answer.Text == "" {
 			t.Fatal("answer companion is empty, want the operator's note")
 		}
 	})
@@ -257,13 +253,12 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			accepted,
 			[]int{0, 1, 2, 3, 4, 5},
 			"note",
-			PendingInteractionPayloadMaxBytes,
 		)
-		if updated.AnswerText == "" {
+		if updated.Answer.Text == "" {
 			t.Fatal("answer companion is empty, want the operator's note")
 		}
-		if !strings.Contains(updated.AnswerText, "note") {
-			t.Fatalf("answer companion = %q, want the operator's note", updated.AnswerText)
+		if !strings.Contains(updated.Answer.Text, "note") {
+			t.Fatalf("answer companion = %q, want the operator's note", updated.Answer.Text)
 		}
 		encoded, err := json.Marshal(updated)
 		if err != nil {

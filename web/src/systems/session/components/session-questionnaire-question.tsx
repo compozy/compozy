@@ -1,4 +1,4 @@
-import { type Ref, useEffect, useEffectEvent, useId, useRef } from "react";
+import { type Ref, useRef } from "react";
 import { Check, PenLine } from "@compozy/ui/icons";
 
 import {
@@ -12,21 +12,18 @@ import {
   cn,
 } from "@compozy/ui";
 
+import {
+  useQuestionnaireDescriptionIds,
+  useQuestionnaireDraft,
+  useQuestionnaireShortcuts,
+} from "@/systems/session/hooks/use-questionnaire-draft";
 import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
 import type { QuestionnaireChoice } from "@/systems/session/lib/session-questionnaire";
-
-/** Digit keys select the first nine choices. */
-const CHOICE_KEY_LIMIT = 9;
-
-/** Focus in these targets owns its keys: digits stay text, Escape stays with the control. */
-const KEY_OWNING_TARGETS = "input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]";
 
 interface QuestionnaireOptionProps {
   choice: QuestionnaireChoice;
   index: number;
   selected: boolean;
-  /** A multiple question marks a set of choices; a single one picks exactly one. */
-  multiple: boolean;
   compact: boolean;
   disabled: boolean;
   onSelect: () => void;
@@ -36,7 +33,6 @@ function QuestionnaireOption({
   choice,
   index,
   selected,
-  multiple,
   compact,
   disabled,
   onSelect,
@@ -100,76 +96,16 @@ function QuestionnaireOption({
  * every answer at once with the primary action.
  */
 export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireModel }) {
-  const { answer, current, update, view } = model;
+  const { answer, current, view } = model;
   const root = useRef<HTMLDivElement>(null);
   const ownWords = useRef<HTMLTextAreaElement>(null);
-  const descriptionId = useId();
   const choices = current.choices;
+  const { markedSet, select } = useQuestionnaireDraft(model);
+  const { descriptionId, truncatedNoticeId, describedBy } = useQuestionnaireDescriptionIds(current);
+  useQuestionnaireShortcuts(model, root, select);
   const compact = view === "panel";
   const focusChoice = (index: number) =>
     root.current?.querySelector<HTMLButtonElement>(`[data-choice-index="${index}"]`)?.focus();
-  // A multiple question toggles a mark and keeps the typed note; a single one
-  // picks exactly one choice.
-  const select = (choice: number) => {
-    if (!current.multiple) {
-      update({ text: answer.text, choice });
-      return;
-    }
-    const marked = answer.choices ?? [];
-    const next = marked.includes(choice)
-      ? marked.filter(index => index !== choice)
-      : [...marked, choice];
-    update({ text: answer.text, choices: next });
-  };
-  // The truncation notice is instance-specific: several docks render at once,
-  // so a shared id would point a question at another question's option count.
-  const truncatedNoticeId = `${useId()}-truncated`;
-  const describedBy =
-    current.truncatedChoices > 0
-      ? truncatedNoticeId
-      : current.description
-        ? descriptionId
-        : undefined;
-
-  // A draft stays local until the explicit send. Digits from the composer or an editor never select.
-  const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.repeat ||
-      model.confirming ||
-      model.submitting ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.shiftKey
-    )
-      return;
-    const target = event.target;
-    if (target instanceof Element && target.closest(KEY_OWNING_TARGETS)) return;
-    if (
-      target !== document.body &&
-      target instanceof Element &&
-      !root.current?.closest("[data-questionnaire]")?.contains(target)
-    )
-      return;
-    if (view === "card" && event.key === "Escape") {
-      event.preventDefault();
-      model.setCollapsed(true);
-      return;
-    }
-    const choice = Number(event.key) - 1;
-    if (!Number.isInteger(choice) || choice < 0 || choice >= CHOICE_KEY_LIMIT) return;
-    if (!choices[choice]) return;
-    event.preventDefault();
-    select(choice);
-    focusChoice(choice);
-  });
-  useEffect(() => {
-    if (!model.shortcuts) return undefined;
-    document.addEventListener("keydown", handleShortcut);
-    return () => document.removeEventListener("keydown", handleShortcut);
-  }, [model.shortcuts]);
 
   return (
     <div ref={root} className={cn("flex min-w-0 flex-col", compact ? "gap-2" : "gap-3")}>
@@ -215,10 +151,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
               key={choice.label}
               choice={choice}
               index={index}
-              selected={
-                current.multiple ? (answer.choices ?? []).includes(index) : answer.choice === index
-              }
-              multiple={current.multiple}
+              selected={current.multiple ? markedSet.has(index) : answer.choice === index}
               compact={compact}
               disabled={model.submitting}
               onSelect={() => select(index)}
