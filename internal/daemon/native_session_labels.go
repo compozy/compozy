@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 )
@@ -26,7 +27,15 @@ func (n *daemonNativeTools) sessionLabels(
 	}
 	result := func(value any, err error) (toolspkg.ToolResult, error) {
 		if err != nil {
-			if e, ok := errors.AsType[*store.LabelError](err); ok {
+			if errors.Is(err, listcursor.ErrInvalid) {
+				failure := toolspkg.NewToolError(
+					toolspkg.ErrorCodeInvalidInput, req.ToolID, listcursor.ErrInvalid.Error(),
+					errors.Join(toolspkg.ErrToolInvalidInput, listcursor.ErrInvalid), toolspkg.ReasonSchemaInvalid,
+				)
+				failure.PublicMessage = listcursor.ErrInvalid.Error()
+				return toolspkg.ToolResult{}, failure
+			}
+			if e, ok := errors.AsType[*store.LabelError](err); ok && e.Code != "session_labels_unavailable" {
 				return toolspkg.ToolResult{}, nativeInputError(req.ToolID, e)
 			}
 			return toolspkg.ToolResult{}, nativeUnavailableError(
