@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/compozy/compozy/internal/store/globaldb"
 )
 
 // Invariant: a rename moves the profile's directory, and that directory carries the
@@ -17,7 +19,7 @@ import (
 func TestRenameHoldsNameLockAcrossDatabaseUpdateAndDirectoryMove(t *testing.T) {
 	t.Parallel()
 
-	manager, _, home := newTestManager(t)
+	manager, database, home := newTestManager(t)
 	ctx := t.Context()
 
 	created, err := manager.Create(ctx, CreateInput{Name: "growth"})
@@ -34,12 +36,43 @@ func TestRenameHoldsNameLockAcrossDatabaseUpdateAndDirectoryMove(t *testing.T) {
 		t.Fatalf("PrepareRename() error = %v", err)
 	}
 
-	// The reader runs while the rename holds the write lock. It must wait for the rename
-	// instead of answering with the new name before the directory moved.
-	readerStarted := make(chan struct{})
+	// The hook runs inside the rename's locked window: the database carries the new name
+	// and the directory has not moved yet. The rename blocks there until the test releases
+	// it, so the window is observed exactly rather than by scheduling.
+	windowReached := make(chan struct{})
+	releaseWindow := make(chan struct{})
+	manager.renameWindowHook = func() {
+		close(windowReached)
+		<-releaseWindow
+	}
+
+	renameErr := make(chan error, 1)
+	go func() {
+		_, renameError := manager.Rename(ctx, created.Name, RenameOptions{
+			NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
+		})
+		renameErr <- renameError
+	}()
+
+	select {
+	case <-windowReached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the rename never reached its locked window")
+	}
+
+	// The database already carries the new name while the layer still lives under the
+	// previous directory name: exactly the window the lock protects.
+	if name := readProfileName(t, database, created.ID); name != "expansion" {
+		t.Fatalf("profile name = %q, want the renamed profile inside the window", name)
+	}
+	if _, err := os.Stat(filepath.Join(home.ProfilesDir, "growth")); err != nil {
+		t.Fatalf("Stat(previous profile directory) error = %v, want it still present", err)
+	}
+
+	// A reader that starts now must wait for the rename: the write side is held, and a
+	// read-write lock blocks new readers behind a writer that is already waiting.
 	readerDone := make(chan string, 1)
 	go func() {
-		close(readerStarted)
 		name, nameErr := manager.ActiveProfileName(ctx)
 		if nameErr != nil {
 			readerDone <- ""
@@ -47,25 +80,24 @@ func TestRenameHoldsNameLockAcrossDatabaseUpdateAndDirectoryMove(t *testing.T) {
 		}
 		readerDone <- name
 	}()
-	<-readerStarted
-
-	renamed := make(chan RenameResult, 1)
-	renameErr := make(chan error, 1)
-	go func() {
-		result, renameError := manager.Rename(ctx, created.Name, RenameOptions{
-			NewName: "expansion", PlanRevision: plan.Revision, Repos: RepoChoice{None: true},
-		})
-		if renameError != nil {
-			renameErr <- renameError
-			return
-		}
-		renamed <- result
-	}()
 
 	select {
-	case renameErrValue := <-renameErr:
-		t.Fatalf("Rename() error = %v", renameErrValue)
-	case <-renamed:
+	case name := <-readerDone:
+		t.Fatalf("ActiveProfileName() = %q, want it to wait for the rename", name)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// Releasing the window lets the rename move the directory and finish. Only then does
+	// the reader resolve the name.
+	close(releaseWindow)
+
+	select {
+	case renameError := <-renameErr:
+		if renameError != nil {
+			t.Fatalf("Rename() error = %v", renameError)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Rename() did not return: the rename never finished")
 	}
 
 	select {
@@ -84,6 +116,21 @@ func TestRenameHoldsNameLockAcrossDatabaseUpdateAndDirectoryMove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home.ProfilesDir, "growth")); !os.IsNotExist(err) {
 		t.Fatalf("Stat(previous profile directory) error = %v, want the directory gone", err)
 	}
+}
+
+// readProfileName reads the name the profile row carries.
+func readProfileName(t *testing.T, database *globaldb.GlobalDB, profileID string) string {
+	t.Helper()
+
+	var name string
+	if err := database.DB().QueryRowContext(
+		t.Context(),
+		`SELECT name FROM profiles WHERE id = ?`,
+		profileID,
+	).Scan(&name); err != nil {
+		t.Fatalf("read profile name error = %v", err)
+	}
+	return name
 }
 
 // Invariant: the name lock is a read-write lock, so concurrent reads stay parallel while a

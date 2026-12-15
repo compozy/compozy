@@ -89,8 +89,10 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   profile, and still fails the boot on a genuine resolution failure.
 - **Rename window (profile-runtime rename name lock):** `internal/profile/rename_name_lock_test.go`
   proves a rename holds the name write lock across the database update and the directory move,
-  that a concurrent reader waits for it instead of answering with the new name early, that
-  parallel readers stay parallel, and that the rename never deadlocks against a reader.
+  that a reader that starts inside that window waits for the rename instead of answering with
+  the new name early, that parallel readers stay parallel, and that the rename never deadlocks
+  against a reader. The rename exposes one test-only hook that runs inside its locked window,
+  so the window is observed exactly rather than by scheduling.
   `internal/config/profile_layer_cache_test.go` proves a load whose profile layer directory is
   absent never enters the cache and never serves the empty view, that a present profile layer
   stays cached, and that a removed profile layer stops being served.

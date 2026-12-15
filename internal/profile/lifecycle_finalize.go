@@ -61,38 +61,16 @@ func (m *Manager) Recover(ctx context.Context) error {
 // A caller that already holds the name write lock — the rename path, which updates the
 // database name before it runs the journaled steps — calls finalizeOperationSteps directly.
 func (m *Manager) finalizeOperation(ctx context.Context, opID string, recovered bool) error {
-	kind, err := m.operationKind(ctx, opID)
+	op, err := m.getOperation(ctx, opID)
 	if err != nil {
 		return err
 	}
-	if kind != opKindRename {
+	if op.Kind != opKindRename {
 		return m.finalizeOperationSteps(ctx, opID, recovered)
 	}
 	m.nameMu.Lock()
 	defer m.nameMu.Unlock()
 	return m.finalizeOperationSteps(ctx, opID, recovered)
-}
-
-// operationKind reads the kind of one lifecycle operation.
-func (m *Manager) operationKind(ctx context.Context, opID string) (string, error) {
-	var kind string
-	err := m.store.ReadDB().QueryRowContext(
-		ctx,
-		`SELECT kind FROM profile_lifecycle_ops WHERE id = ?`,
-		opID,
-	).Scan(&kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", domainError(
-			"profile_op_not_found",
-			"profile lifecycle operation was not found",
-			"run compozy profile ops",
-			ErrNotFound,
-		)
-	}
-	if err != nil {
-		return "", fmt.Errorf("profile: read lifecycle operation %q: %w", opID, err)
-	}
-	return kind, nil
 }
 
 // finalizeOperationSteps runs the journaled steps of one operation. The caller holds the name

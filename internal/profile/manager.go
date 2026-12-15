@@ -72,6 +72,10 @@ type Manager struct {
 	// side, so concurrent reads stay parallel, and a rename takes the write side across the
 	// database update and the move, so no read observes the window between them.
 	nameMu sync.RWMutex
+	// renameWindowHook runs inside the rename's locked window, after the database carries the
+	// new name and before the directory moves. It exists so a test can observe that exact
+	// window; production never sets it.
+	renameWindowHook func()
 }
 
 type Option func(*Manager) error

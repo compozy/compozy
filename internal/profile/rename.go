@@ -58,6 +58,11 @@ func (m *Manager) Rename(
 		}
 		return RenameResult{}, err
 	}
+	// The window the lock protects: the database already carries the new name, and the
+	// directory that carries the profile's config layer has not moved yet.
+	if hook := m.renameWindowHook; hook != nil {
+		hook()
+	}
 	// The finalize runs the journaled step that moves the directory carrying the profile's
 	// config layer, so it stays inside the same write lock.
 	if err := m.finalizeOperationSteps(context.WithoutCancel(ctx), opID, false); err != nil {
