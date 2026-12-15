@@ -20,12 +20,14 @@ import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import type { SessionListSort } from "../lib/session-list-preferences";
 import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
 import { sessionRowKey } from "../lib/session-row-ref";
+import type { LabelSourcesLookup } from "../lib/session-labels-query-model";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import type { SessionListFilters } from "../types";
 import { type ComputerSessionsSource } from "./use-computer-sessions-sources";
 import type { SessionsBoardColumnView } from "./use-sessions-board";
 import {
   appendMultiCursor,
-  boardFiltersForSource,
+  boardFilterSpecsForSource,
   resolveMultiBoardFailure,
   summarizeMultiQuerySlots,
   type MultiPageSlot,
@@ -149,17 +151,19 @@ export function useTogetherBoardColumns(options: {
   localLens: ProfileScopeParams;
   sort: SessionListSort;
   enabled: boolean;
+  labelView?: SessionLabelViewState;
+  labelSources?: LabelSourcesLookup;
 }): {
   columns: SessionsBoardColumnView[] | null;
   computerBySessionId: Map<string, SessionRowComputerInfo>;
 } {
-  const { sources, scope, shared, localLens, sort, enabled } = options;
+  const { sources, scope, shared, localLens, sort, enabled, labelView, labelSources } = options;
   const queryClient = useContext(QueryClientContext);
   const answered =
     enabled && scope !== null
       ? sources.filter(source => source.read === "ok" || source.read === "offline")
       : [];
-  const resetKey = JSON.stringify([scope, shared, localLens]);
+  const resetKey = JSON.stringify([scope, shared, localLens, labelView]);
   const [cursorState, setCursorState] = useState<{
     resetKey: string;
     cursors: Record<string, string[]>;
@@ -170,31 +174,45 @@ export function useTogetherBoardColumns(options: {
   for (const column of SESSION_BOARD_COLUMNS) {
     for (let index = 0; index < answered.length; index++) {
       const source = answered[index]!;
-      const spec = boardFiltersForSource(source, scope, shared, localLens);
-      const filters: SessionListFilters = {
-        ...spec.filters,
-        board_column: [column.id],
-        limit: SESSION_BOARD_PAGE_SIZE,
-        skip_total: true,
-      };
-      slots.push({
-        columnId: column.id,
+      const specs = boardFilterSpecsForSource(
         source,
-        sourceIndex: index,
-        filters,
-        emptyRemoteMatch: spec.emptyRemoteMatch,
-        cursor: undefined,
-      });
-      const bucketKey = `${column.id}:${source.key}`;
-      for (const cursor of activeCursors[bucketKey] ?? []) {
+        scope,
+        shared,
+        localLens,
+        labelView,
+        labelSources
+      );
+      for (const spec of specs) {
+        const filters: SessionListFilters = {
+          ...spec.filters,
+          board_column: [column.id],
+          limit: SESSION_BOARD_PAGE_SIZE,
+          skip_total: true,
+        };
+        const cursorKey = spec.specKey ?? source.key;
         slots.push({
           columnId: column.id,
+          specKey: cursorKey,
           source,
           sourceIndex: index,
           filters,
           emptyRemoteMatch: spec.emptyRemoteMatch,
-          cursor,
+          cursor: undefined,
         });
+        const bucketKey = `${column.id}:${cursorKey}`;
+        for (const cursor of activeCursors[bucketKey] ??
+          activeCursors[`${column.id}:${source.key}`] ??
+          []) {
+          slots.push({
+            columnId: column.id,
+            specKey: cursorKey,
+            source,
+            sourceIndex: index,
+            filters,
+            emptyRemoteMatch: spec.emptyRemoteMatch,
+            cursor,
+          });
+        }
       }
     }
   }

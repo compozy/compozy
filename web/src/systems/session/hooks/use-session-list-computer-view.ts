@@ -7,6 +7,7 @@ import { profileSessionGroups, projectSessionGroups } from "../lib/session-list-
 import { readCachedOfflineRowsForComputer } from "../lib/session-offline-catalog";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
 import { scopedCatalogFilters } from "./use-session-catalog";
+import { useSessionLabelSources } from "./use-session-label-sources";
 import { useSessionListLocalState } from "./use-session-list-local-state";
 import { useSessionListView, type SessionListViewModel } from "./use-session-list-view";
 
@@ -26,6 +27,11 @@ export function useSessionListComputerView({
   const offline = source.read === "offline";
   const readOnly = !source.canOperate || offline;
 
+  const computerLabelSources = useSessionLabelSources({
+    multiSources: [source],
+    enabled: source.read === "ok" || source.read === "offline",
+  });
+
   const computerView = useSessionListView({
     scope: dataScope,
     worktreeId,
@@ -37,6 +43,7 @@ export function useSessionListComputerView({
     multiComputer: !scoped,
     includePinned: false,
     enabled: !offline,
+    labelSourcesOverride: computerLabelSources,
   });
 
   const dialogState = useSessionListLocalState(computerView.selectionKey);

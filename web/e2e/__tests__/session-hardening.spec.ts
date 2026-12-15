@@ -1718,8 +1718,8 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       ["Urgent", "#EF4444", prioGrp.group.id],
       ["High", "#F97316", prioGrp.group.id],
       ["Normal", "#3B82F6", prioGrp.group.id],
-      ["Web", "#10B981", areaGrp.group.id],
-      ["API", "#8B5CF6", areaGrp.group.id],
+      ["Frontend", "#10B981", areaGrp.group.id],
+      ["Backend API", "#8B5CF6", areaGrp.group.id],
     ] as const) {
       const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
         "/api/session-labels/edits?profile=default",
@@ -1765,11 +1765,15 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     const crowdedRoot = await createSess(
       "Crowded checkout migration with long title and multiple labels"
     );
+    // Add 3 direct children under crowdedRoot so the crowded row carries child controls + labels + long title.
+    await createSess("Crowded child 1", crowdedRoot);
+    await createSess("Crowded child 2", crowdedRoot);
+    await createSess("Crowded child 3", crowdedRoot);
 
-    // Assign Normal + Web + API to normalRoot ("Normal +2") and Urgent + Web + API to crowdedRoot.
+    // Assign Normal + Frontend + Backend API to normalRoot ("Normal +2") and Urgent + Frontend + Backend API to crowdedRoot.
     for (const [sid, adds] of [
-      [normalRoot.id, [labelIds.Normal, labelIds.Web, labelIds.API]],
-      [crowdedRoot, [labelIds.Urgent, labelIds.Web, labelIds.API]],
+      [normalRoot.id, [labelIds.Normal, labelIds.Frontend, labelIds["Backend API"]]],
+      [crowdedRoot, [labelIds.Urgent, labelIds.Frontend, labelIds["Backend API"]]],
     ] as const) {
       const cur = await runtime.requestJSON<{ revision: string }>(
         `/api/workspaces/${workspace.id}/sessions/${sid}/labels?profile=default`
@@ -1792,7 +1796,38 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     await expect(sidebar.getByTestId(`session-sidebar-session-${normalRoot.id}`)).toBeVisible();
     await expect(sidebar.getByTestId(`session-sidebar-session-${crowdedRoot}`)).toBeVisible();
 
-    // Capture List visual parity screenshots (desktop dark & light with Normal +2 & crowded row).
+    // Real sidebar resize via handle until normalRoot reaches the true one-pill "Normal +2" state
+    // (dropping Web into the +2 overflow count) alongside the crowded row (3 direct children + Urgent +2).
+    const handle = sessionWin.getByRole("separator", { name: "Resize sessions sidebar" });
+    const marksBtn = sidebar.locator(`#session-label-marks-${normalRoot.id}`);
+    for (let step = 0; step < 8; step += 1) {
+      const text = (await marksBtn.textContent()) ?? "";
+      if (text.includes("Normal") && text.includes("+2")) break;
+      const handleBox = await handle.boundingBox();
+      if (!handleBox) break;
+      await appPage.mouse.move(
+        handleBox.x + handleBox.width / 2,
+        handleBox.y + handleBox.height / 2
+      );
+      await appPage.mouse.down();
+      await appPage.mouse.move(
+        handleBox.x + handleBox.width / 2 - 16,
+        handleBox.y + handleBox.height / 2,
+        { steps: 4 }
+      );
+      await appPage.mouse.up();
+    }
+    const resizedBox = await sidebar.boundingBox();
+    expect(resizedBox?.width ?? 0).toBeLessThanOrEqual(330);
+
+    // Verify normalRoot shows true one-pill "Normal" + "+2" (NOT "Normal, Frontend, +1") while full
+    // accessible label names remain intact.
+    await expect(marksBtn).toContainText("Normal");
+    await expect(marksBtn).toContainText("+2");
+    await expect(marksBtn).not.toContainText("Frontend");
+    await expect(marksBtn).toHaveAttribute("aria-label", /Normal.*Frontend.*Backend API/i);
+
+    // Capture List visual parity screenshots at ~312px (true Normal +2 & crowded row, dark & light).
     await browserArtifacts.captureScreenshot("session-labels-list-desktop-dark", appPage);
     await appPage.evaluate(() => {
       document.documentElement.classList.remove("dark");
@@ -1804,13 +1839,14 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       document.documentElement.dataset.theme = "dark";
     });
 
-    // Verify three-line row height stays compact (<= 88px) and marks accessible name includes full labels.
+    // Verify three-line row height stays compact (<= 88px) and crowded child toggle opens cleanly.
     const normalRow = sidebar.getByTestId(`session-sidebar-session-${normalRoot.id}`);
     const rowBox = await normalRow.boundingBox();
     expect(rowBox?.height ?? 0).toBeLessThanOrEqual(88);
+    const crowdedToggle = sidebar.getByTestId(`session-sidebar-thread-toggle-${crowdedRoot}`);
+    await expect(crowdedToggle).toBeVisible();
 
     // Open root picker from inline marks, quick-create Release, press Escape, confirm focus returns.
-    const marksBtn = sidebar.locator(`#session-label-marks-${normalRoot.id}`);
     await marksBtn.click();
     const searchInput = appPage.getByPlaceholder("Search labels…");
     await expect(searchInput).toBeVisible();

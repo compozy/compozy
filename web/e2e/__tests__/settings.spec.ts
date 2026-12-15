@@ -60,6 +60,7 @@ test("operator can navigate the settings shell and complete a restart-aware gene
       "Appearance",
       "Layouts",
       "Profiles",
+      "Labels",
       "Providers",
       "Provider usage",
       "Account",
@@ -971,6 +972,67 @@ test("E2E-002: Settings → Labels creates groups, reorders via keyboard, resolv
   await appPage.getByRole("button", { name: "Restore", exact: true }).click();
   await appPage.getByRole("button", { name: "Active", exact: true }).click();
   await expect(appPage.getByText("Normal")).toBeVisible();
+
+  // Convert Area from Multiple -> Single while a root holds both Web and API -> expect conflict,
+  // resolve by removing API, then convert Area to Single cleanly.
+  const agentsRes = await runtime.requestJSON<{ agents: Array<{ name: string }> }>(
+    `/api/agents?workspace=${encodeURIComponent(workspace.id)}&profile=default`
+  );
+  const conflictAgent = agentsRes.agents[0]?.name ?? "general";
+  const conflictSession = await runtime.requestJSON<{ session: { id: string } }>(
+    "/api/sessions?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: conflictAgent,
+        workspace: workspace.id,
+        name: "Area conflict session",
+      }),
+    }
+  );
+  const conflictBefore = await runtime.requestJSON<{ revision: string; catalog_revision: string }>(
+    `/api/workspaces/${workspace.id}/sessions/${conflictSession.session.id}/labels?profile=default`
+  );
+  await runtime.requestJSON(
+    `/api/workspaces/${workspace.id}/sessions/${conflictSession.session.id}/labels?profile=default`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        expected_revision: conflictBefore.revision,
+        catalog_revision: conflictBefore.catalog_revision,
+        add: [createdIds.Web, createdIds.API],
+      }),
+    }
+  );
+  await appPage.getByRole("button", { name: "Actions for Area" }).click();
+  await appPage.getByRole("menuitem", { name: "Edit group" }).click();
+  await appPage.getByRole("radio", { name: /Single/i }).click();
+  await appPage.getByRole("button", { name: "Save changes" }).click();
+  await expect(appPage.getByTestId("session-label-settings-conflict")).toContainText(
+    /1 session has more than/i
+  );
+  await appPage.getByRole("button", { name: "Cancel" }).click();
+
+  // Resolve conflict by removing API from the root, then convert Area to Single.
+  const conflictMid = await runtime.requestJSON<{ revision: string; catalog_revision: string }>(
+    `/api/workspaces/${workspace.id}/sessions/${conflictSession.session.id}/labels?profile=default`
+  );
+  await runtime.requestJSON(
+    `/api/workspaces/${workspace.id}/sessions/${conflictSession.session.id}/labels?profile=default`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        expected_revision: conflictMid.revision,
+        catalog_revision: conflictMid.catalog_revision,
+        remove: [createdIds.API],
+      }),
+    }
+  );
+  await appPage.getByRole("button", { name: "Actions for Area" }).click();
+  await appPage.getByRole("menuitem", { name: "Edit group" }).click();
+  await appPage.getByRole("radio", { name: /Single/i }).click();
+  await appPage.getByRole("button", { name: "Save changes" }).click();
+  await expect(appPage.getByRole("button", { name: "Save changes" })).toHaveCount(0);
 
   // Delete Area group -> confirm dialog explains labels become Ungrouped -> Web & API survive.
   await appPage.getByRole("button", { name: "Actions for Area" }).click();

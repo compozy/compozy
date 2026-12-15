@@ -768,18 +768,24 @@ test("E2E-006: Kanban label columns render dynamic buckets, toggle linked child 
   await appPage.getByTestId("sessions-board-columns-label-priority").click();
   await appPage.keyboard.press("Escape");
 
-  // Verify dynamic columns: Urgent, High, Normal (empty active target), No Priority.
+  // Verify dynamic columns: Urgent, High, Normal (empty active target), No Priority,
+  // and ONE unified root card with integrated labels (no separate child card in Priority mode).
   await expect(frame.getByTestId(`board-label-column-${ids.Urgent}`)).toBeVisible();
   await expect(frame.getByTestId(`board-label-column-${ids.Normal}`)).toBeVisible();
   await expect(frame.getByTestId("board-label-column-none")).toBeVisible();
   await expect(frame.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+  await expect(frame.getByTestId(`board-label-card-${child}`)).toHaveCount(0);
 
-  // Expand linked child tree without opening root.
+  // Expand linked child tree via REAL keyboard Enter without opening root.
   const childToggle = frame.getByTestId(`board-label-card-children-toggle-${parent}`);
-  await childToggle.click();
+  await childToggle.focus();
+  await expect(childToggle).toBeFocused();
+  await appPage.keyboard.press("Enter");
+  await expect(childToggle).toHaveAttribute("aria-expanded", "true");
   await expect(frame.getByTestId(`board-label-child-${child}`)).toBeVisible();
+  await expect(frame.getByTestId("sessions-board-drawer")).toHaveCount(0);
 
-  // Capture Kanban label columns visual parity (dark & light).
+  // Capture Kanban label columns visual parity (dark & light) with unified card surface.
   await browserArtifacts.captureScreenshot("session-labels-kanban-desktop-dark", appPage);
   await appPage.evaluate(() => {
     document.documentElement.classList.remove("dark");
@@ -791,15 +797,33 @@ test("E2E-006: Kanban label columns render dynamic buckets, toggle linked child 
     document.documentElement.dataset.theme = "dark";
   });
 
-  // Move parent via keyboard Move to column to empty Normal column, then clear to No Priority.
-  await frame.getByTestId(`board-label-card-move-${parent}`).click();
-  await appPage.getByTestId(`board-label-card-move-${parent}-to-${ids.Normal}`).click();
-  await expect(
-    frame.getByTestId(`board-label-column-${ids.Normal}`).getByTestId(`board-label-card-${parent}`)
-  ).toBeVisible();
+  // Collapse child tree with keyboard Space before dragging root.
+  await childToggle.focus();
+  await appPage.keyboard.press("Space");
+  await expect(childToggle).toHaveAttribute("aria-expanded", "false");
 
-  await frame.getByTestId(`board-label-card-move-${parent}`).click();
-  await appPage.getByTestId(`board-label-card-move-${parent}-to-none`).click();
+  // REAL drag of root card to empty Normal column; verify card moves and child tree stays intact.
+  const rootCard = frame.getByTestId(`board-label-card-${parent}`);
+  const normalCol = frame.getByTestId(`board-label-column-${ids.Normal}`);
+  await rootCard.dragTo(normalCol);
+  await expect(normalCol.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+  await normalCol.getByTestId(`board-label-card-children-toggle-${parent}`).focus();
+  await appPage.keyboard.press("Enter");
+  await expect(normalCol.getByTestId(`board-label-child-${child}`)).toBeVisible();
+
+  // REAL keyboard Move to column (focus -> Enter -> ArrowDown -> Enter) to clear to No Priority.
+  const moveBtn = frame.getByTestId(`board-label-card-move-${parent}`);
+  await moveBtn.focus();
+  await expect(moveBtn).toBeFocused();
+  await appPage.keyboard.press("Enter");
+  const clearOption = appPage.getByTestId(`board-label-card-move-${parent}-to-none`);
+  await expect(clearOption).toBeVisible();
+  for (let step = 0; step < 5; step += 1) {
+    const focused = await clearOption.evaluate(el => el === document.activeElement);
+    if (focused) break;
+    await appPage.keyboard.press("ArrowDown");
+  }
+  await appPage.keyboard.press("Enter");
   await expect(
     frame.getByTestId("board-label-column-none").getByTestId(`board-label-card-${parent}`)
   ).toBeVisible();

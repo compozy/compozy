@@ -22,6 +22,7 @@ export interface SessionsBoardLabelColumnsProps {
   lens: ProfileScopeParams;
   computerId?: ComputerId;
   bandComputerId?: ComputerId;
+  together?: boolean;
   labelView: SessionLabelViewState;
   labelSources: SessionLabelSourcesModel;
   onLabelViewChange: (next: SessionLabelViewState) => void;
@@ -45,6 +46,7 @@ export function SessionsBoardLabelColumns({
   lens,
   computerId = LOCAL_COMPUTER_ID,
   bandComputerId,
+  together = false,
   labelView,
   labelSources,
   onLabelViewChange,
@@ -62,6 +64,7 @@ export function SessionsBoardLabelColumns({
     lens,
     computerId,
     bandComputerId,
+    together,
     labelView,
     labelSources,
     baseFilters,
@@ -149,6 +152,7 @@ export function SessionsBoardLabelColumns({
               profileId={model.profileId}
               computerId={model.normalizedComputer}
               sourceCatalog={model.sourceCatalog}
+              activeSources={model.activeSources}
               labelView={labelView}
               labelSources={labelSources}
               baseFilters={baseFilters}

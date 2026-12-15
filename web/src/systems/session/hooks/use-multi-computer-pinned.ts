@@ -13,6 +13,14 @@ import type { DataScope, WorkspaceBadgeIdentity } from "@/systems/workspace";
 
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
+import { sourceCatalogKey } from "../lib/session-labels-model";
+import {
+  compileLabelReadForSource,
+  stripLabelQueryParams,
+  type LabelSourcesLookup,
+} from "../lib/session-labels-query-model";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
+import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import type { SessionRowComputerInfo } from "../lib/session-list-computer";
 import { computerWorkspaceBadgeIdentity } from "../lib/session-list-computer-filter";
 import { sessionListPair } from "../lib/session-list-groups";
@@ -38,6 +46,7 @@ export interface MultiComputerPinnedRead extends SessionListPinnedRead {
 }
 
 interface PinnedSourceSpec {
+  specKey: string;
   source: ComputerSessionsSource;
   filters: SessionListFilters;
   skip: boolean;
@@ -45,13 +54,75 @@ interface PinnedSourceSpec {
 
 interface PinnedPageSlot {
   sourceIndex: number;
+  specKey: string;
   source: ComputerSessionsSource;
   filters: SessionListFilters;
   cursor: string | undefined;
   skip: boolean;
 }
 
-function buildPinnedSourceSpec(
+function buildPinnedSourceSpecs(
+  sources: readonly ComputerSessionsSource[],
+  scope: DataScope | null,
+  pinnedBase: SessionListFilters,
+  localLens: ProfileScopeParams,
+  labelView: SessionLabelViewState | undefined,
+  labelSources: LabelSourcesLookup | undefined
+): PinnedSourceSpec[] {
+  const hasLabelFilters = labelView !== undefined && hasActiveLabelFilters(labelView);
+  const strippedBase = stripLabelQueryParams(pinnedBase);
+  const baseWithInclude: SessionListFilters =
+    labelSources?.hasAnySupportedSource || pinnedBase.include_labels
+      ? { ...strippedBase, include_labels: true }
+      : strippedBase;
+
+  if (!hasLabelFilters) {
+    return sources.map(source => buildSinglePinnedSpec(source, scope, baseWithInclude, localLens));
+  }
+  if (!labelSources) return [];
+
+  const specs: PinnedSourceSpec[] = [];
+  for (const source of sources) {
+    const catalogs = labelSources.sources.filter(item => item.computerId === source.key);
+    for (const catalog of catalogs) {
+      if (
+        source.isLocal &&
+        "profile" in localLens &&
+        localLens.profile &&
+        catalog.profileId !== localLens.profile
+      ) {
+        continue;
+      }
+      const compiled = compileLabelReadForSource({
+        view: { ...labelView, sortGroup: null, groupBy: null, columnGroup: null },
+        facets: labelSources.facets,
+        source: catalog,
+        mode: "list",
+        useCommonSortOrder: false,
+        isPinnedQuery: true,
+      });
+      if (compiled.impossible || compiled.blockedByCatalog) continue;
+      const base = buildSinglePinnedSpec(
+        source,
+        scope,
+        { ...strippedBase, ...compiled.params },
+        { profile: catalog.profileId }
+      );
+      specs.push({
+        ...base,
+        specKey: sourceCatalogKey(source.key, catalog.profileId),
+        filters: {
+          ...base.filters,
+          all_profiles: undefined,
+          profile: catalog.profileId,
+        },
+      });
+    }
+  }
+  return specs;
+}
+
+function buildSinglePinnedSpec(
   source: ComputerSessionsSource,
   scope: DataScope | null,
   pinnedBase: SessionListFilters,
@@ -59,6 +130,7 @@ function buildPinnedSourceSpec(
 ): PinnedSourceSpec {
   if (source.isLocal) {
     return {
+      specKey: source.key,
       source,
       filters: sessionCatalogScopedFilters(scope, pinnedBase, localLens),
       skip: false,
@@ -69,12 +141,14 @@ function buildPinnedSourceSpec(
     const matched = source.matchedWorkspaceIds ?? [];
     if (matched.length === 0) {
       return {
+        specKey: source.key,
         source,
         filters: { ...remoteBase, all_workspaces: true, all_profiles: true },
         skip: true,
       };
     }
     return {
+      specKey: source.key,
       source,
       filters: {
         ...remoteBase,
@@ -86,6 +160,7 @@ function buildPinnedSourceSpec(
     };
   }
   return {
+    specKey: source.key,
     source,
     filters: sessionCatalogScopedFilters(
       scope?.kind === "user" ? scope : { kind: "all" },
@@ -104,7 +179,7 @@ function buildPinnedPageSlots(
   for (let index = 0; index < specs.length; index++) {
     const spec = specs[index]!;
     slots.push({ sourceIndex: index, ...spec, cursor: undefined });
-    for (const cursor of extraCursors[spec.source.key] ?? []) {
+    for (const cursor of extraCursors[spec.specKey] ?? extraCursors[spec.source.key] ?? []) {
       slots.push({ sourceIndex: index, ...spec, cursor });
     }
   }
@@ -268,6 +343,8 @@ export function useMultiComputerPinned(options: {
   groupFilters: SessionListFilters;
   allProjects: boolean;
   sort?: SessionListSort;
+  labelView?: SessionLabelViewState;
+  labelSources?: LabelSourcesLookup;
 }): MultiComputerPinnedRead | undefined {
   const contextClient = useContext(QueryClientContext);
   const queryClient = contextClient ?? NOOP_QUERY_CLIENT;
@@ -279,20 +356,29 @@ export function useMultiComputerPinned(options: {
     groupFilters,
     allProjects,
     sort = "last_activity",
+    labelView,
+    labelSources,
   } = options;
   const active = enabled && contextClient !== undefined && scope !== null;
   const pinnedBase = sessionListPinnedFilters(groupFilters);
   if (sources.length > 1) pinnedBase.sort = sessionListSortParam(sort, { singlePair: false });
   const answered = answeredPinnedSources(sources, active);
 
-  const filterKey = JSON.stringify([scope, localLens, pinnedBase]);
+  const filterKey = JSON.stringify([scope, localLens, pinnedBase, labelView]);
   const [cursorState, setCursorState] = useState<{
     key: string;
     byComputer: Record<string, string[]>;
   }>({ key: "", byComputer: {} });
   const extraCursors = cursorState.key === filterKey ? cursorState.byComputer : {};
 
-  const specs = answered.map(source => buildPinnedSourceSpec(source, scope, pinnedBase, localLens));
+  const specs = buildPinnedSourceSpecs(
+    answered,
+    scope,
+    pinnedBase,
+    localLens,
+    labelView,
+    labelSources
+  );
   const slots = buildPinnedPageSlots(specs, extraCursors);
   const queries = useQueries(
     {

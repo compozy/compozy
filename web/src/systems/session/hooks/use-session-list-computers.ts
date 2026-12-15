@@ -13,7 +13,6 @@ import {
   type ComputerSessionsSource,
 } from "./use-computer-sessions-sources";
 import { sessionListShelfReadsPins } from "../lib/session-list-pinned";
-import { hasActiveLabelFilters } from "../lib/session-labels-view-state";
 import { useMultiComputerPinned } from "./use-multi-computer-pinned";
 import { useSessionComputerScope } from "./use-session-computer-scope";
 import { useSessionLabelSources } from "./use-session-label-sources";
@@ -27,11 +26,6 @@ export function useSessionListComputers(view: SessionListViewModel) {
   const profile = useProfileReadScope();
   const computerScopeState = useSessionComputerScope();
 
-  const hasLabelViewActive =
-    view.labelView !== undefined &&
-    (hasActiveLabelFilters(view.labelView) ||
-      view.labelView.sortGroup !== null ||
-      view.labelView.groupBy !== null);
   const computerSources = useComputerSessionsSources({
     scope: dataScope,
     lens: profile.params,
@@ -43,10 +37,7 @@ export function useSessionListComputers(view: SessionListViewModel) {
     worktreeId: view.worktreeId,
     includeResidents:
       view.groupBy === "project" && view.shelf === "active" && !view.groupFilters.q?.trim(),
-    includeProfiles:
-      view.groupBy === "profile" ||
-      isRemoteComputerId(computerScopeState.scope) ||
-      hasLabelViewActive,
+    includeProfiles: true,
     workspaces: registeredWorkspaces,
   });
   const multiLabelSources = useSessionLabelSources({
@@ -72,6 +63,8 @@ export function useSessionListComputers(view: SessionListViewModel) {
     groupFilters: view.groupFilters,
     allProjects: view.allProjects === true,
     sort: view.sort,
+    labelView: view.labelView,
+    labelSources: multiLabelSources,
   });
 
   const reconnectScopedComputer = (computerId: string) => {

@@ -431,3 +431,9 @@ export function matchesOfflineLabelPredicates(
 
   return true;
 }
+
+export {
+  stripLabelQueryParams,
+  translateLabelFiltersForTarget,
+  type LabelSourcesLookup,
+} from "./session-labels-target-query";

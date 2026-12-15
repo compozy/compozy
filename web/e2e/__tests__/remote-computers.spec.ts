@@ -599,6 +599,13 @@ test.describe("Together session list", () => {
       localCat.ids.Urgent!,
       localCat.revision
     );
+    const localHigh = await createAndTag(
+      "/api",
+      workspace,
+      "Local high root",
+      localCat.ids.High!,
+      localCat.revision
+    );
     const remoteUrgent = await createAndTag(
       remote,
       remoteWs.id,
@@ -614,6 +621,25 @@ test.describe("Together session list", () => {
       remoteCat.revision
     );
 
+    const observedSessionRequests: Array<{
+      url: string;
+      status: number;
+      isRemote: boolean;
+      params: URLSearchParams;
+    }> = [];
+    page.on("response", response => {
+      const url = response.url();
+      const parsed = new URL(url);
+      if (parsed.pathname === "/api/sessions" || parsed.pathname === `/c/${host.id}/api/sessions`) {
+        observedSessionRequests.push({
+          url,
+          status: response.status(),
+          isRemote: parsed.pathname.startsWith(`/c/${host.id}/`),
+          params: parsed.searchParams,
+        });
+      }
+    });
+
     await page.goto("/sessions", { waitUntil: "domcontentloaded" });
     const sidebar = await sessionSidebar(appWindow(page, "session"));
     await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
@@ -627,10 +653,119 @@ test.describe("Together session list", () => {
     await expect(panel.getByText("Urgent", { exact: true })).toHaveCount(1);
     await panel.getByText("Urgent", { exact: true }).click();
     await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
 
+    // Paired positive and negative controls on BOTH computers.
     await expect(sidebar.getByTestId(`session-sidebar-session-${localUrgent}`)).toBeVisible();
     await expect(sidebar.getByTestId(`session-sidebar-session-${remoteUrgent}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${localHigh}`)).toHaveCount(0);
     await expect(sidebar.getByTestId(`session-sidebar-session-${remoteLow}`)).toHaveCount(0);
+
+    // Verify wire contract (#32/#33): zero unexpected 400/409s, no label_view on pinned=only,
+    // and each computer's filtered requests carry ONLY that computer's own label ID & revision.
+    const badStatus = observedSessionRequests.filter(r => r.status === 400 || r.status === 409);
+    expect(badStatus.map(r => `${r.status} ${r.url}`)).toEqual([]);
+
+    const pinnedWithLabelView = observedSessionRequests.filter(
+      r => r.params.get("pinned") === "only" && r.params.has("label_view")
+    );
+    expect(pinnedWithLabelView.map(r => r.url)).toEqual([]);
+
+    const localFiltered = observedSessionRequests.filter(
+      r => !r.isRemote && r.params.getAll("label").length > 0
+    );
+    const remoteFiltered = observedSessionRequests.filter(
+      r => r.isRemote && r.params.getAll("label").length > 0
+    );
+    expect(localFiltered.length).toBeGreaterThan(0);
+    expect(remoteFiltered.length).toBeGreaterThan(0);
+    for (const req of localFiltered) {
+      expect(req.params.getAll("label")).toEqual([localCat.ids.Urgent]);
+      expect(req.params.get("label_catalog_revision")).toBe(localCat.revision);
+    }
+    for (const req of remoteFiltered) {
+      expect(req.params.getAll("label")).toEqual([remoteCat.ids.Urgent]);
+      expect(req.params.get("label_catalog_revision")).toBe(remoteCat.revision);
+      expect(req.params.get("all_profiles")).toBeNull();
+    }
+
+    // Clear filter and verify both negative controls return (proving no silent broadening/filtering stuck).
+    await sidebar.getByTestId("session-sidebar-filter-clear").click();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${localHigh}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${remoteLow}`)).toBeVisible();
+
+    // Verify linked Kanban label columns (E2E-006 linked portion): seed local-only Normal,
+    // switch to Kanban -> Priority columns -> Move remoteUrgent to Normal -> Cancel (0 writes) ->
+    // Confirm Create and move -> remote catalog gains Normal & remoteUrgent moves while local catalog stays untouched.
+    const localBeforeNormal = (await (await page.request.get("/api/session-labels")).json()) as {
+      revision: string;
+      groups: Array<{ id: string; name: string }>;
+    };
+    const localPrio = localBeforeNormal.groups.find(g => g.name === "Priority")!;
+    const addedNormal = (await (
+      await page.request.post("/api/session-labels/edits", {
+        data: {
+          op: "create_label",
+          expected_revision: localBeforeNormal.revision,
+          name: "Normal",
+          color: "#3B82F6",
+          group_id: localPrio.id,
+        },
+      })
+    ).json()) as { revision: string; label: { id: string } };
+    const localRevBeforeMove = addedNormal.revision;
+
+    const win = appWindow(page, "session");
+    await win.getByRole("group", { name: "View" }).getByRole("button", { name: "Kanban" }).click();
+    await expect(win.getByTestId("sessions-board")).toBeVisible();
+    await win.getByTestId("sessions-board-view-options-trigger").click();
+    await page.getByTestId("sessions-board-columns-label-priority").click();
+    await page.keyboard.press("Escape");
+
+    await expect(win.getByTestId(`board-label-card-${remoteUrgent}`)).toBeVisible();
+    await win.getByTestId(`board-label-card-move-${remoteUrgent}`).click();
+    await page
+      .getByTestId(`board-label-card-move-${remoteUrgent}-to-${addedNormal.label.id}`)
+      .click();
+    await expect(
+      page.getByText(new RegExp(`Create Normal on .* and move this session\\?`, "i"))
+    ).toBeVisible();
+
+    // Cancel sends zero remote catalog writes.
+    await page.getByRole("button", { name: /^Cancel$/i }).click();
+    const remoteAfterCancel = (await (
+      await page.request.get(`${remote}/session-labels`)
+    ).json()) as {
+      revision: string;
+      labels: Array<{ name: string }>;
+    };
+    expect(remoteAfterCancel.revision).toBe(remoteCat.revision);
+    expect(remoteAfterCancel.labels.some(l => l.name === "Normal")).toBe(false);
+
+    // Reopen and confirm Create and move: remote gains Normal, remoteUrgent moves, local rev unchanged.
+    await win.getByTestId(`board-label-card-move-${remoteUrgent}`).click();
+    await page
+      .getByTestId(`board-label-card-move-${remoteUrgent}-to-${addedNormal.label.id}`)
+      .click();
+    await page.getByRole("button", { name: /Create and move/i }).click();
+    await expect(
+      win
+        .getByTestId(`board-label-column-${addedNormal.label.id}`)
+        .getByTestId(`board-label-card-${remoteUrgent}`)
+    ).toBeVisible();
+
+    const remoteAfterCreate = (await (
+      await page.request.get(`${remote}/session-labels`)
+    ).json()) as {
+      revision: string;
+      labels: Array<{ id: string; name: string }>;
+    };
+    expect(remoteAfterCreate.revision).not.toBe(remoteCat.revision);
+    expect(remoteAfterCreate.labels.some(l => l.name === "Normal")).toBe(true);
+    const localAfterCreate = (await (await page.request.get("/api/session-labels")).json()) as {
+      revision: string;
+    };
+    expect(localAfterCreate.revision).toBe(localRevBeforeMove);
   });
 });
 
