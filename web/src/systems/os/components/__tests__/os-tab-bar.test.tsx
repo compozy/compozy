@@ -1038,4 +1038,13 @@ describe("OsTabBar", () => {
     expect(answered.result.current.get("sess-listed")?.id).toBe("sess-listed");
     expect(fetchSessionById.mock.calls.map(([id]) => id)).toEqual(["sess-cold"]);
   });
+
+  it("Should expose no retired minimize, zoom, float, or corner-tile actions in the tab context menu [US-018]", async () => {
+    const retired =
+      /minimi[sz]e|zoom|float|top[- ]left|top[- ]right|bottom[- ]left|bottom[- ]right/i;
+    renderBar();
+    fireEvent.contextMenu(screen.getByTestId("os-tab-tab:split"));
+    const menu = await screen.findByRole("menu");
+    expect(menu).not.toHaveTextContent(retired);
+  });
 });

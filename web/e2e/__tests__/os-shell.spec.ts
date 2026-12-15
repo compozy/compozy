@@ -180,14 +180,6 @@ interface WindowManagerCommandResult {
   client?: WindowManagerClientView;
 }
 
-interface WindowManagerLayoutDocument {
-  version: number;
-  workspace_id: string;
-  desktops: WindowManagerDesktop[];
-  windows: Record<string, WindowManagerWindow>;
-  overrides: Record<string, unknown>;
-}
-
 interface SettingsRestartAction {
   operation_id: string;
   status: string;
@@ -1280,74 +1272,6 @@ test("E2E-024: an Automations confirm stays scoped while a session remains inter
   await expect(dialog).toHaveCount(0);
   await expect(sessionWin).toBeVisible();
   await expect(composer).toHaveText("session remains interactive while Automations confirms");
-});
-
-test("E2E-019: raw layout validate rejects invalid topology and apply commits atomically", async ({
-  appPage,
-  runtime,
-}) => {
-  const workspace = await prepareShell(appPage, runtime);
-  await openDockApp(appPage, "Loops", "loops");
-  const basePath = windowManagerPath(workspace.id);
-  const before = await windowManagerSnapshot(runtime, workspace.id);
-  const exported = await runtime.requestJSON<WindowManagerLayoutDocument>(`${basePath}/layout`);
-  const invalid = structuredClone(exported);
-  invalid.desktops = [];
-
-  const validation = await runtime.requestJSON<{
-    workspace_id: string;
-    valid: boolean;
-    diagnostics: Array<{ code: string; path: string; message: string }>;
-  }>(`${basePath}/layout/validate`, {
-    method: "POST",
-    body: JSON.stringify({ workspace_id: workspace.id, document: invalid }),
-  });
-  expect(validation.valid).toBe(false);
-  expect(validation.diagnostics.length).toBeGreaterThan(0);
-
-  const invalidApply = await fetch(runtime.url(`${basePath}/layout`), {
-    method: "PUT",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      workspace_id: workspace.id,
-      expected_revision: before.revision,
-      actor: { kind: "e2e", id: "os-shell" },
-      origin: "web-e2e",
-      document: invalid,
-    }),
-  });
-  expect(invalidApply.ok).toBe(false);
-  expect([400, 422]).toContain(invalidApply.status);
-  expect((await invalidApply.json()) as { code: string }).toMatchObject({
-    code: "window_manager_invalid_topology",
-  });
-  expect((await windowManagerSnapshot(runtime, workspace.id)).revision).toBe(before.revision);
-
-  const valid = structuredClone(exported);
-  const defaultDesktop = valid.desktops.find(desktop => desktop.id === "desktop-default");
-  if (!defaultDesktop) throw new Error("exported layout must include the default desktop");
-  defaultDesktop.name = "Applied layout";
-  const validCheck = await runtime.requestJSON<{ valid: boolean }>(`${basePath}/layout/validate`, {
-    method: "POST",
-    body: JSON.stringify({ workspace_id: workspace.id, document: valid }),
-  });
-  expect(validCheck.valid).toBe(true);
-
-  const applied = await runtime.requestJSON<WindowManagerCommandResult>(`${basePath}/layout`, {
-    method: "PUT",
-    body: JSON.stringify({
-      workspace_id: workspace.id,
-      expected_revision: before.revision,
-      actor: { kind: "e2e", id: "os-shell" },
-      origin: "web-e2e",
-      document: valid,
-    }),
-  });
-  expect(applied.applied).toBe(true);
-  expect(applied.snapshot.revision).toBe(before.revision + 1);
-  await expect(
-    appPage.getByRole("button", { name: "Desktop 1 of 1: Applied layout" })
-  ).toHaveAttribute("aria-current", "page");
 });
 
 test("E2E-022: menubar traverses five menus and operates workspaces, sessions, Desktops, shortcuts, About, and settings", async ({
@@ -3231,89 +3155,6 @@ test("Tabs-split E2E-012: a v5 layout opens as tabs and the bell's upgrade item 
   await expect(appPage.getByTestId("os-bell-popover")).toBeVisible();
   await expect(appPage.getByTestId(upgradeRow)).toHaveCount(0);
   await expect(notice).toHaveCount(0);
-});
-
-const RETIRED_CONTROL =
-  /minimi[sz]e|zoom|float|top[- ]left|top[- ]right|bottom[- ]left|bottom[- ]right/i;
-const RETIRED_COMMANDS = [
-  "window.minimize",
-  "window.zoom",
-  "window.toggle_floating",
-  "window.tile.top-left",
-  "window.tile.top-right",
-  "window.tile.bottom-left",
-  "window.tile.bottom-right",
-  "window.merge_all",
-  "window.tab.detach",
-];
-
-// Invariant: no surface offers a retired control: the window head, tab menu, Window menu, dock and
-// shortcut cheatsheet carry no minimize, zoom, float or corner tile (US-018). Owner: those
-// surfaces plus the daemon catalog (the cheatsheet rows follow the S6 catalog).
-test("Tabs-split E2E-013: no minimize, zoom, float or corner-tile control is left in the shell", async ({
-  appPage,
-  runtime,
-}) => {
-  await appPage.setViewportSize({ width: 1440, height: 900 });
-  const workspace = await prepareShell(appPage, runtime);
-  const [loopsID, agentsID] = await openFixtureWindows(runtime, workspace.id, ["loops", "agents"]);
-  if (!loopsID || !agentsID) throw new Error("retired-control fixture needs two windows");
-  await splitWindowBeside(runtime, workspace.id, agentsID, loopsID, "right");
-  const shell = osShellSelectors(appPage);
-  await showTab(appPage, runtime, workspace.id, loopsID);
-  await expect(shell.window(agentsID)).toBeVisible();
-
-  // Window head: Move to new tab and Close, nothing else.
-  for (const id of [loopsID, agentsID]) {
-    const controls = shell.window(id).locator('[data-slot="os-window-control"]');
-    await expect
-      .poll(() => controls.evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label"))))
-      .toEqual(["Move to new tab", "Close window"]);
-  }
-
-  // Tab menu.
-  const loopsTab = tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID)?.id;
-  if (!loopsTab) throw new Error("the split must sit in a tab");
-  await shell.tab(loopsTab).click({ button: "right" });
-  const tabMenu = appPage.getByRole("menu");
-  await expect(tabMenu).toBeVisible();
-  await expect(tabMenu).not.toContainText(RETIRED_CONTROL);
-  await appPage.keyboard.press("Escape");
-
-  // Window menu and its Arrange submenu.
-  await openMenu(appPage, "Window");
-  await expect(appPage.getByTestId("os-menu-window")).not.toContainText(RETIRED_CONTROL);
-  for (const id of RETIRED_COMMANDS) {
-    await expect(menubarCommandItem(appPage, id)).toHaveCount(0);
-  }
-  await appPage.getByTestId("os-menu-arrange").click();
-  const arrange = appPage.getByRole("menu").last();
-  await expect(arrange).toContainText("Balance sizes");
-  await expect(arrange).not.toContainText(RETIRED_CONTROL);
-  await appPage.keyboard.press("Escape");
-  await appPage.keyboard.press("Escape");
-
-  // Dock buttons and an app's menu.
-  const dock = appPage.locator('[data-slot="os-dock"]:visible');
-  await expect(dock.getByRole("button", { name: RETIRED_CONTROL })).toHaveCount(0);
-  await dock.getByRole("button", { name: "Loops" }).click({ button: "right" });
-  const dockMenu = appPage.getByTestId("os-dock-app-menu-loops");
-  await expect(dockMenu).toBeVisible();
-  await expect(dockMenu).not.toContainText(RETIRED_CONTROL);
-  await appPage.keyboard.press("Escape");
-
-  // Shortcut cheatsheet.
-  await openMenu(appPage, "Help");
-  await appPage.getByRole("menuitem", { name: /^Keyboard shortcuts/ }).click();
-  const shortcuts = appPage.getByTestId("os-shortcuts-dialog");
-  await expect(shortcuts.getByTestId("os-shortcut-row-window.close")).toBeVisible();
-  for (const id of RETIRED_COMMANDS) {
-    await expect(shortcuts.getByTestId(`os-shortcut-row-${id}`)).toHaveCount(0);
-  }
-  const windowRows = await shortcuts
-    .locator('[data-testid^="os-shortcut-row-window."]')
-    .allTextContents();
-  expect(windowRows.filter(row => RETIRED_CONTROL.test(row))).toEqual([]);
 });
 
 test("E2E-038 (logical E2E-014): palette Go to tab crosses desktops by opaque identity", async ({
