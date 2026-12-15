@@ -1,4 +1,4 @@
-import type { AnswerClarificationBody, ClarificationPending } from "../types";
+import type { AnswerClarificationBody, ClarificationPending } from "@/systems/session/types";
 
 /** `blocking` stops the agent until the operator answers; `nonblocking` lets it keep working. */
 export type QuestionnaireMode = "blocking" | "nonblocking";

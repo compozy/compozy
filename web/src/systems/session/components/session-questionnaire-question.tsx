@@ -12,8 +12,8 @@ import {
   cn,
 } from "@compozy/ui";
 
-import type { SessionQuestionnaireModel } from "../hooks/use-session-questionnaire-model";
-import type { QuestionnaireChoice } from "../lib/session-questionnaire";
+import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
+import type { QuestionnaireChoice } from "@/systems/session/lib/session-questionnaire";
 
 /** Digit keys select the first nine choices. */
 const CHOICE_KEY_LIMIT = 9;
@@ -26,6 +26,7 @@ interface QuestionnaireOptionProps {
   index: number;
   selected: boolean;
   compact: boolean;
+  disabled: boolean;
   onSelect: () => void;
 }
 
@@ -34,6 +35,7 @@ function QuestionnaireOption({
   index,
   selected,
   compact,
+  disabled,
   onSelect,
 }: QuestionnaireOptionProps) {
   const { label, detail, recommended } = choice;
@@ -42,6 +44,7 @@ function QuestionnaireOption({
     <ChoiceRow
       aria-keyshortcuts={keyed ? String(index + 1) : undefined}
       aria-pressed={selected}
+      disabled={disabled}
       className={cn("items-start gap-2.5 px-1.5", compact ? "min-h-8 py-1" : "min-h-9 py-1.5")}
       data-choice-index={index}
       data-recommended={recommended || undefined}
@@ -95,11 +98,13 @@ function QuestionnaireOption({
  */
 export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireModel }) {
   const { answer, current, update, view } = model;
+  const root = useRef<HTMLDivElement>(null);
   const ownWords = useRef<HTMLTextAreaElement>(null);
-  const group = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   const choices = current.choices;
   const compact = view === "panel";
+  const focusChoice = (index: number) =>
+    root.current?.querySelector<HTMLButtonElement>(`[data-choice-index="${index}"]`)?.focus();
   const select = (choice: number) => update({ text: answer.text, choice });
 
   // A draft stays local until the explicit send. Digits from the composer or an editor never select.
@@ -121,7 +126,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
     if (
       target !== document.body &&
       target instanceof Element &&
-      !target.closest("[data-questionnaire]")
+      !root.current?.closest("[data-questionnaire]")?.contains(target)
     )
       return;
     if (view === "card" && event.key === "Escape") {
@@ -134,7 +139,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
     if (!choices[choice]) return;
     event.preventDefault();
     select(choice);
-    group.current?.querySelectorAll("button")[choice]?.focus();
+    focusChoice(choice);
   });
   useEffect(() => {
     if (!model.shortcuts) return undefined;
@@ -143,7 +148,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
   }, [model.shortcuts]);
 
   return (
-    <div className={cn("flex min-w-0 flex-col", compact ? "gap-2" : "gap-3")}>
+    <div ref={root} className={cn("flex min-w-0 flex-col", compact ? "gap-2" : "gap-3")}>
       <div className="flex flex-col gap-1">
         {view === "card" ? (
           <h2
@@ -169,7 +174,6 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
           aria-label={current.title}
           className="-mx-1.5 mt-0 gap-1"
           data-testid="clarification-dock-choices"
-          ref={group}
           role="group"
           onKeyDown={event => {
             if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -188,6 +192,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
               index={index}
               selected={answer.choice === index}
               compact={compact}
+              disabled={model.submitting}
               onSelect={() => select(index)}
             />
           ))}
@@ -198,9 +203,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
           model={model}
           ref={ownWords}
           descriptionId={descriptionId}
-          focusLastChoice={() =>
-            group.current?.querySelectorAll("button")[choices.length - 1]?.focus()
-          }
+          focusLastChoice={() => focusChoice(choices.length - 1)}
         />
       )}
     </div>
@@ -228,6 +231,7 @@ function QuestionnaireWrittenAnswer({
       <Button
         className="justify-start gap-2"
         data-testid="clarification-dock-use-text"
+        disabled={model.submitting}
         onClick={() => update({ text: answer.text })}
         variant="quiet"
       >
@@ -250,6 +254,7 @@ function QuestionnaireWrittenAnswer({
           !choices.length && "min-h-20"
         )}
         data-testid="clarification-dock-text-input"
+        disabled={model.submitting}
         onChange={event => update({ text: event.target.value })}
         onKeyDown={event => {
           if (event.key === "ArrowUp" && !answer.text && choices.length) {

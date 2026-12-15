@@ -4,13 +4,15 @@
 // a single question), cancel sends nothing but the cancel, and the dock and the Questions panel edit
 // the same drafts.
 // Owning layer: component (systems/session/components) over the real query, store and right region.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../adapters/session-clarification-api", async importOriginal => ({
-  ...(await importOriginal<typeof import("../../adapters/session-clarification-api")>()),
+vi.mock("@/systems/session/adapters/session-clarification-api", async importOriginal => ({
+  ...(await importOriginal<
+    typeof import("@/systems/session/adapters/session-clarification-api")
+  >()),
   fetchSessionClarifications: vi.fn(),
   answerSessionClarification: vi.fn(),
 }));
@@ -23,24 +25,24 @@ import {
 
 import { createDeferred } from "@/test/event-recorder";
 
-import { SessionApiError } from "../../adapters/session-api";
+import { SessionApiError } from "@/systems/session/adapters/session-api";
 import {
   answerSessionClarification,
   ClarificationNotAnswerableError,
   fetchSessionClarifications,
-} from "../../adapters/session-clarification-api";
-import { SessionQuestionsPanelContext } from "../../lib/session-questions-panel-context";
-import { SessionTranscriptThreadProvider } from "../../lib/session-transcript-thread-context";
+} from "@/systems/session/adapters/session-clarification-api";
+import { SessionQuestionsPanelContext } from "@/systems/session/lib/session-questions-panel-context";
+import { SessionTranscriptThreadProvider } from "@/systems/session/lib/session-transcript-thread-context";
 import {
   exportGuidePending,
   exportNotePending,
   questionnairePendingFixture,
   releasePathPending,
-} from "../../mocks/session-questionnaire-fixtures";
-import { sessionQuestionnaireStore } from "../../stores/session-questionnaire-store";
-import type { ClarificationPending } from "../../types";
-import { SessionDecisionDock } from "../session-decision-dock";
-import { SessionQuestionnairePanel } from "../session-questionnaire";
+} from "@/systems/session/mocks/session-questionnaire-fixtures";
+import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
+import type { ClarificationPending } from "@/systems/session/types";
+import { SessionDecisionDock } from "@/systems/session/components/session-decision-dock";
+import { SessionQuestionnairePanel } from "@/systems/session/components/session-questionnaire";
 
 const WORKSPACE_ID = "ws_alpha";
 const SESSION_ID = "sess-questionnaire";
@@ -75,7 +77,7 @@ function renderQuestionnaire(
 ) {
   vi.mocked(fetchSessionClarifications).mockResolvedValue(clarifications);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const rendered = render(
     <QueryClientProvider client={queryClient}>
       <SessionQuestionsPanelContext value={questionsPanel}>
         <SessionTranscriptThreadProvider
@@ -90,6 +92,7 @@ function renderQuestionnaire(
       </SessionQuestionsPanelContext>
     </QueryClientProvider>
   );
+  return { ...rendered, queryClient };
 }
 
 function choice(index: number) {
@@ -127,6 +130,7 @@ describe("SessionQuestionnaire", () => {
 
     await user.click(choice(0));
     fireEvent.keyDown(document.body, { key: "3" });
+    expect(choice(2)).toHaveFocus();
     expect(choice(2)).toHaveAttribute("aria-pressed", "true");
     expect(choice(0)).toHaveAttribute("aria-pressed", "false");
     expect(answerSessionClarification).not.toHaveBeenCalled();
@@ -275,9 +279,11 @@ describe("SessionQuestionnaire", () => {
     await screen.findByTestId("clarification-dock-choices");
     await user.click(choice(0));
     await user.click(screen.getByTestId("clarification-dock-submit"));
+    expect(choice(1)).toBeDisabled();
     await user.click(screen.getByTestId("clarification-dock-open-panel"));
     const panel = within(await screen.findByRole("region", { name: "Questions panel" }));
     expect(panel.getByTestId("clarification-dock-status")).toHaveTextContent("Sending your answer");
+    expect(panel.getAllByTestId("clarification-dock-choice")[1]).toBeDisabled();
     expect(panel.getByTestId("clarification-dock-submit")).toBeDisabled();
     expect(panel.getByTestId("clarification-dock-cancel")).toBeDisabled();
     expect(answerSessionClarification).toHaveBeenCalledTimes(1);
@@ -287,10 +293,78 @@ describe("SessionQuestionnaire", () => {
     expect(await panel.findByRole("alert")).toHaveTextContent(message);
     await user.click(panel.getByRole("button", { name: "Close Questions panel" }));
     expect(await screen.findByTestId("clarification-dock-error")).toHaveTextContent(message);
+    expect(choice(1)).toBeEnabled();
     expect(choice(0)).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByTestId("clarification-dock-submit"));
     await waitFor(() => expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument());
     expect(answerSessionClarification).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should close the panel after sending its last cached question when refresh fails", async () => {
+    const user = userEvent.setup();
+    const send = createDeferred<Awaited<ReturnType<typeof answerSessionClarification>>>();
+    vi.mocked(answerSessionClarification).mockReturnValueOnce(send.promise);
+    const editable = questionnairePendingFixture({
+      requestId: "clarify-environment",
+      questions: [{ question: "Which environment?", choices: ["Staging", "Production"] }],
+    });
+    const { queryClient } = renderQuestionnaire([editable]);
+    await user.click(await screen.findByTestId("clarification-dock-open-panel"));
+    const panel = within(await screen.findByRole("region", { name: "Questions panel" }));
+    vi.mocked(fetchSessionClarifications).mockRejectedValue(
+      new SessionApiError("refresh unavailable", 503, SESSION_ID)
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await screen.findByTestId("session-decision-dock-error");
+    const input = panel.getByTestId("clarification-dock-text-input");
+    await user.type(input, "Preview");
+    await user.click(panel.getByTestId("clarification-dock-submit"));
+    await waitFor(() => expect(input).toBeDisabled());
+    expect(sessionRightRegion(SESSION_ID).kind).toBe("questions");
+    fireEvent.change(input, { target: { value: "Production" } });
+    expect(input).toHaveValue("Preview");
+    expect(answerSessionClarification).toHaveBeenCalledWith(
+      ...answered({ answers: [{ text: "Preview" }] }, editable.request_id)
+    );
+    send.resolve({
+      choice: null,
+      text: "",
+      fallback: false,
+      answers: [{ choice: null, text: "Preview" }],
+    });
+    await waitFor(() => expect(sessionRightRegion(SESSION_ID).kind).toBe("none"));
+    expect(screen.queryByTestId("session-questions-panel")).not.toBeInTheDocument();
+  });
+
+  it("Should handle digit shortcuts only in the focused window and its own panel", async () => {
+    const otherId = "sess-background";
+    const background = { ...releasePathPending, request_id: "background", session_id: otherId };
+    vi.mocked(fetchSessionClarifications).mockImplementation(async (_, id) => [
+      id === SESSION_ID ? releasePathPending : background,
+    ]);
+    sessionRightRegionStore.trigger.opened({ sessionId: otherId, kind: "questions" });
+    sessionRightRegionStore.trigger.opened({ sessionId: SESSION_ID, kind: "questions" });
+    const { unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SessionQuestionnairePanel sessionId={otherId} workspaceId={WORKSPACE_ID} enabled={false} />
+        <SessionQuestionnairePanel sessionId={SESSION_ID} workspaceId={WORKSPACE_ID} enabled />
+      </QueryClientProvider>
+    );
+    await waitFor(() => expect(screen.getAllByTestId("session-questions-panel")).toHaveLength(2));
+    const [inactive, active] = screen
+      .getAllByTestId("session-questions-panel")
+      .map(panel => within(panel).getAllByTestId("clarification-dock-choice")[0]!);
+    fireEvent.keyDown(inactive!, { key: "1" });
+    expect(inactive).toHaveAttribute("aria-pressed", "false");
+    expect(active).toHaveAttribute("aria-pressed", "false");
+    fireEvent.keyDown(document.body, { key: "1" });
+    expect(inactive).toHaveAttribute("aria-pressed", "false");
+    expect(active).toHaveAttribute("aria-pressed", "true");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
+    unmount();
+    sessionRightRegionStore.trigger.closed({ sessionId: otherId });
   });
 
   it("Should finish a cancellation after the sending panel unmounts", async () => {
@@ -325,6 +399,19 @@ describe("SessionQuestionnaire", () => {
 
     await user.click(screen.getByRole("button", { name: /Show/ }));
     expect(choice(0)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("Should move focus between the last choice and the empty written answer without selecting", async () => {
+    const user = userEvent.setup();
+    renderQuestionnaire([threeQuestions]);
+    const input = await screen.findByTestId("clarification-dock-text-input");
+    await user.click(input);
+    await user.keyboard("{ArrowUp}");
+    expect(choice(1)).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(input).toHaveFocus();
+    expect(choice(1)).toHaveAttribute("aria-pressed", "false");
+    expect(answerSessionClarification).not.toHaveBeenCalled();
   });
 
   it("Should collapse on Escape and leave digits typed in the composer alone", async () => {

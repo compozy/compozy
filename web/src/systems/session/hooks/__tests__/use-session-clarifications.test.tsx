@@ -3,8 +3,9 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../adapters/session-clarification-api", async importOriginal => {
-  const actual = await importOriginal<typeof import("../../adapters/session-clarification-api")>();
+vi.mock("@/systems/session/adapters/session-clarification-api", async importOriginal => {
+  const actual =
+    await importOriginal<typeof import("@/systems/session/adapters/session-clarification-api")>();
   return {
     ...actual,
     answerSessionClarification: vi.fn(),
@@ -16,13 +17,17 @@ import {
   answerSessionClarification,
   ClarificationNotAnswerableError,
   fetchSessionClarifications,
-} from "../../adapters/session-clarification-api";
-import { SessionApiError } from "../../adapters/session-api";
-import { sessionKeys } from "../../lib/query-keys";
-import { SessionBusyInputRefusalError } from "../../lib/session-busy-input-refusal";
-import type { ClarificationPending, SessionBusyInputDraft } from "../../types";
-import { useClarificationComposerAnswer } from "../use-clarification-composer-answer";
-import { useAnswerSessionClarification } from "../use-session-clarifications";
+} from "@/systems/session/adapters/session-clarification-api";
+import { SessionApiError } from "@/systems/session/adapters/session-api";
+import { sessionKeys } from "@/systems/session/lib/query-keys";
+import { SessionBusyInputRefusalError } from "@/systems/session/lib/session-busy-input-refusal";
+import type { ClarificationPending, SessionBusyInputDraft } from "@/systems/session/types";
+import { useClarificationComposerAnswer } from "@/systems/session/hooks/use-clarification-composer-answer";
+import {
+  useAnswerSessionClarification,
+  useClarificationSubmission,
+} from "@/systems/session/hooks/use-session-clarifications";
+import { createDeferred } from "@/test/event-recorder";
 
 const WS = "ws_alpha";
 const OTHER_WS = "ws_other";
@@ -78,6 +83,34 @@ describe("useAnswerSessionClarification", () => {
       exact: true,
       queryKey: sessionKeys.clarifications(WS, OTHER_ID),
     });
+  });
+
+  it("Should keep a pending cancellation visible when a newer write finishes first", async () => {
+    const first = createDeferred<Awaited<ReturnType<typeof answerSessionClarification>>>();
+    vi.mocked(answerSessionClarification).mockReturnValueOnce(first.promise).mockResolvedValueOnce({
+      choice: null,
+      text: "Preview",
+      fallback: false,
+    });
+    const { wrapper } = setup();
+    const { result } = renderHook(
+      () => ({
+        mutation: useAnswerSessionClarification(WS, ID),
+        submission: useClarificationSubmission(WS, ID, "req-1"),
+      }),
+      { wrapper }
+    );
+    const cancellation = result.current.mutation.mutateAsync({
+      requestId: "req-1",
+      body: { cancel: true },
+    });
+    await waitFor(() => expect(result.current.submission.pending).toBe(true));
+    await result.current.mutation.mutateAsync({ requestId: "req-1", body: { text: "Preview" } });
+    await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true));
+    expect(result.current.submission).toMatchObject({ pending: true, kind: "cancel" });
+    first.resolve({ choice: null, text: "", fallback: false, canceled: true });
+    await cancellation;
+    await waitFor(() => expect(result.current.submission.pending).toBe(false));
   });
 
   it("Should re-read the exact owner after a terminal-gone failure", async () => {
@@ -143,6 +176,22 @@ async function renderComposerAnswer(
 }
 
 describe("useClarificationComposerAnswer", () => {
+  it("Should keep the second draft out of the queue while a response is in flight", async () => {
+    const send = createDeferred<Awaited<ReturnType<typeof answerSessionClarification>>>();
+    vi.mocked(answerSessionClarification).mockReturnValueOnce(send.promise);
+    const steer = vi.fn();
+    const result = await renderComposerAnswer([PENDING]);
+    const first = result.current.answering(steer)?.(draft("First"));
+    await waitFor(() => expect(answerSessionClarification).toHaveBeenCalledTimes(1));
+    await expect(result.current.answering(steer)?.(draft("Second"))).rejects.toBeInstanceOf(
+      SessionBusyInputRefusalError
+    );
+    send.resolve({ choice: null, text: "First", fallback: false });
+    await first;
+    expect(answerSessionClarification).toHaveBeenCalledTimes(1);
+    expect(steer).not.toHaveBeenCalled();
+  });
+
   it("Should answer the pending clarification with a composer send instead of steering behind it", async () => {
     vi.mocked(answerSessionClarification).mockResolvedValue({
       outcome: "answered",

@@ -123,6 +123,11 @@ export type SessionWorkingStatus =
     }
   | { kind: "failed"; duration: string; cause: string | null };
 
+/** A blocking question hides the row while the same turn still counts toward total work. */
+export function runningTurnStart(session: Pick<SessionPayload, "activity">, running: boolean) {
+  return running ? parseInstant(session.activity?.turn_started_at) : null;
+}
+
 function parseInstant(value: string | null | undefined): number | null {
   if (!value) return null;
   const parsed = Date.parse(value);
@@ -177,7 +182,7 @@ export function deriveWorkingStatus(input: SessionWorkingStatusInput): SessionWo
     // token must still say how long it has been quiet.
     const quietSinceMs = parseInstant(session.supervision?.quiet_warning?.quiet_since);
     if (thinking && quietSinceMs === null) return { kind: "thinking" };
-    const startedAtMs = parseInstant(session.activity?.turn_started_at);
+    const startedAtMs = runningTurnStart(session, running);
     return {
       kind: "working",
       startedAtMs,

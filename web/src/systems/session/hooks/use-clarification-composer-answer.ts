@@ -1,18 +1,19 @@
 import { useState } from "react";
 
-import { SessionApiError } from "../adapters/session-api";
-import { SessionBusyInputRefusalError } from "../lib/session-busy-input-refusal";
-import { questionnaireFromPending } from "../lib/session-questionnaire";
+import { SessionApiError } from "@/systems/session/adapters/session-api";
+import { SessionBusyInputRefusalError } from "@/systems/session/lib/session-busy-input-refusal";
+import { questionnaireFromPending } from "@/systems/session/lib/session-questionnaire";
 import type {
   ClarificationPending,
   SessionBusyInputDraft,
   SessionBusyInputHandler,
-} from "../types";
-import { isClarificationTerminalGone } from "./use-session-questionnaire";
+} from "@/systems/session/types";
+import { isClarificationTerminalGone } from "@/systems/session/hooks/use-session-questionnaire";
 import {
   useAnswerSessionClarification,
+  useClarificationSendGuard,
   useSessionClarifications,
-} from "./use-session-clarifications";
+} from "@/systems/session/hooks/use-session-clarifications";
 
 export interface UseClarificationComposerAnswerOptions {
   enabled?: boolean;
@@ -76,6 +77,7 @@ export function useClarificationComposerAnswer({
   const clarifications = useSessionClarifications(workspaceId, sessionId, {
     enabled: enabled && !readOnly,
   });
+  const isSending = useClarificationSendGuard(workspaceId, sessionId);
   const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
   const routable = enabled && !readOnly && allowBusyInput && stopPhase !== "stopping";
   // Answers whose acknowledgment was lost, by request id. A later send of the same text replays
@@ -108,6 +110,12 @@ export function useClarificationComposerAnswer({
     text: string,
     draft: SessionBusyInputDraft
   ): Promise<boolean> => {
+    if (isSending(requestId)) {
+      throw refusal(
+        "a response to this question is already being sent. Try again when it finishes.",
+        draft
+      );
+    }
     try {
       await answerMutation.mutateAsync({ requestId, body: { text } });
       recordUnconfirmed(requestId, null);

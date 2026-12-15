@@ -207,6 +207,7 @@ function InspectorDrawer({
  * they exclude each other.
  */
 export function SessionWindowRightRegion({
+  focused,
   sessionId,
   workspaceId,
   review,
@@ -217,6 +218,7 @@ export function SessionWindowRightRegion({
 }: {
   sessionId: string;
   workspaceId: string;
+  focused: boolean;
   review: UseSessionReviewPanelStateResult;
   inspector: UseSessionInspectorStateResult;
   inspectorProps: SessionWindowInspectorInput;
@@ -256,7 +258,11 @@ export function SessionWindowRightRegion({
       sessionId={sessionId}
       testId="session-questions-panel-slot"
     >
-      <SessionQuestionnairePanel sessionId={sessionId} workspaceId={workspaceId} />
+      <SessionQuestionnairePanel
+        enabled={focused}
+        sessionId={sessionId}
+        workspaceId={workspaceId}
+      />
     </SessionWindowExtensionSlot>
   ) : null;
   return (

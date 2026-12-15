@@ -7,6 +7,7 @@ import {
   formatFrozenDuration,
   formatWorkingElapsed,
   runningAgentCount,
+  runningTurnStart,
   stopAttributionDetail,
 } from "../session-working-status";
 import type { SubagentView } from "../../components/subagents/types";
@@ -173,6 +174,15 @@ describe("working status", () => {
         })
       ).toEqual({ kind: "hidden" });
     }
+    const work = {
+      active_duration_ms: 7_200_000,
+      turn_count: 20,
+      last_completed_turn_id: "previous",
+    };
+    expect(
+      describeTotalWork(work, blocking.activity?.turn_id, runningTurnStart(blocking, true), NOW)
+    ).toBe("Total work 2h 2m across 21 turns");
+    expect(runningTurnStart(blocking, false)).toBeNull();
     const optional = session({
       pending_interactions: [{ ...pending, kind: "clarify", mode: "nonblocking" }],
     });

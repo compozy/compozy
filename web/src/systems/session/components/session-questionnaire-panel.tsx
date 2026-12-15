@@ -3,18 +3,17 @@ import { Check, ChevronRight } from "@compozy/ui/icons";
 
 import { Button, cn } from "@compozy/ui";
 
-// Deep import: the session-panels barrel reaches this system, so a barrel edge would close a cycle.
-import { SessionPanelFrame } from "@/systems/session-panels/components/session-panel-frame";
+import { SessionPanelFrame } from "@/systems/session-panels/panel-frame";
 
-import type { SessionQuestionnaireModel } from "../hooks/use-session-questionnaire-model";
+import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
 import {
   QuestionnaireActions,
   QuestionnaireCancelDialog,
   QuestionnaireRequestStatus,
   QuestionnaireStatus,
   QuestionnaireSteps,
-} from "./session-questionnaire-parts";
-import { QuestionnaireQuestion } from "./session-questionnaire-question";
+} from "@/systems/session/components/session-questionnaire-parts";
+import { QuestionnaireQuestion } from "@/systems/session/components/session-questionnaire-question";
 
 export interface SessionQuestionnairePanelViewProps {
   model: SessionQuestionnaireModel;
@@ -28,10 +27,12 @@ export interface SessionQuestionnairePanelViewProps {
 export function SessionQuestionnairePanelView({ model }: SessionQuestionnairePanelViewProps) {
   const active = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    if (!model.shortcuts) return;
     const item = active.current;
-    item?.scrollIntoView({ block: "nearest" });
-    item?.querySelector("button")?.focus({ preventScroll: true });
-  }, [model.index, model.expanded]);
+    if (!item || item.contains(document.activeElement)) return;
+    item.scrollIntoView({ block: "nearest" });
+    item.querySelector("button")?.focus({ preventScroll: true });
+  }, [model.index, model.expanded, model.shortcuts]);
 
   return (
     <SessionPanelFrame

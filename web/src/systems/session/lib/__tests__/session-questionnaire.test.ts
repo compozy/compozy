@@ -10,13 +10,13 @@ import {
   exportNotePending,
   exportSpecPending,
   releasePathPending,
-} from "../../mocks/session-questionnaire-fixtures";
+} from "@/systems/session/mocks/session-questionnaire-fixtures";
 import {
   questionnaireAnswerBody,
   questionnaireAnswerValue,
   questionnaireFromPending,
   questionnaireNavigation,
-} from "../session-questionnaire";
+} from "@/systems/session/lib/session-questionnaire";
 
 describe("questionnaireFromPending", () => {
   it("Should read every batch item with details, recommendation and mode", () => {

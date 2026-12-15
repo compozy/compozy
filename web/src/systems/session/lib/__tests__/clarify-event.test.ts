@@ -4,8 +4,12 @@
 // Owning layer: unit (systems/session/lib)
 import { describe, expect, it } from "vitest";
 
-import type { AgentEventPayload } from "../../types";
-import { clarifyAnsweredItems, formatClarifyDeadline, parseClarifyEvent } from "../clarify-event";
+import type { AgentEventPayload } from "@/systems/session/types";
+import {
+  clarifyAnsweredItems,
+  formatClarifyDeadline,
+  parseClarifyEvent,
+} from "@/systems/session/lib/clarify-event";
 
 function pendingPayload(deadline: string | null): AgentEventPayload {
   return {

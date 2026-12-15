@@ -2,15 +2,22 @@ import { useSelector } from "@xstate/store-react";
 
 import { useSessionRightRegion } from "@/systems/session-panels/right-region";
 
-import { ClarificationNotAnswerableError, SessionApiError } from "../adapters/session-api";
-import { QUESTIONNAIRE_CANCEL_BODY, questionnaireFromPending } from "../lib/session-questionnaire";
-import { sessionQuestionnaireStore } from "../stores/session-questionnaire-store";
-import type { AnswerClarificationBody, ClarificationPending } from "../types";
+import {
+  ClarificationNotAnswerableError,
+  SessionApiError,
+} from "@/systems/session/adapters/session-api";
+import {
+  QUESTIONNAIRE_CANCEL_BODY,
+  questionnaireFromPending,
+} from "@/systems/session/lib/session-questionnaire";
+import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
+import type { AnswerClarificationBody, ClarificationPending } from "@/systems/session/types";
 import {
   useAnswerSessionClarification,
   useClarificationSubmission,
-} from "./use-session-clarifications";
-import { useSessionQuestionnaireModel } from "./use-session-questionnaire-model";
+  useClarificationSendGuard,
+} from "@/systems/session/hooks/use-session-clarifications";
+import { useSessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
 
 /** The question already settled (answered elsewhere, timed out, canceled) or no longer exists. */
 export function isClarificationTerminalGone(error: unknown): boolean {
@@ -63,6 +70,7 @@ export function useSessionQuestionnaire({
   const region = useSessionRightRegion(panelAvailable ? sessionId : "");
   const questionnaire = questionnaireFromPending(clarification);
   const requestId = questionnaire.requestId;
+  const isSending = useClarificationSendGuard(workspaceId, sessionId);
   const submission = useClarificationSubmission(workspaceId, sessionId, requestId);
   const panelOpen = panelAvailable && region.value.kind === "questions";
 
@@ -72,7 +80,7 @@ export function useSessionQuestionnaire({
   };
 
   const send = (body: AnswerClarificationBody) => {
-    if (submission.isSending()) return;
+    if (isSending(requestId)) return;
     // A panel that closes during submission must still settle the shared draft.
     void answerMutation.mutateAsync({ requestId, body }).then(settle, error => {
       if (isClarificationTerminalGone(error)) settle();

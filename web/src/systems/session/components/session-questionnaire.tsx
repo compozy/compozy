@@ -2,15 +2,15 @@ import { use, useEffect } from "react";
 
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 
-import { useSessionClarifications } from "../hooks/use-session-clarifications";
+import { useSessionClarifications } from "@/systems/session/hooks/use-session-clarifications";
 import {
   useSessionQuestionnaire,
   useSettledQuestionnaires,
-} from "../hooks/use-session-questionnaire";
-import { SessionQuestionsPanelContext } from "../lib/session-questions-panel-context";
-import type { ClarificationPending } from "../types";
-import { SessionQuestionnaireDockView } from "./session-questionnaire-dock";
-import { SessionQuestionnairePanelView } from "./session-questionnaire-panel";
+} from "@/systems/session/hooks/use-session-questionnaire";
+import { SessionQuestionsPanelContext } from "@/systems/session/lib/session-questions-panel-context";
+import type { ClarificationPending } from "@/systems/session/types";
+import { SessionQuestionnaireDockView } from "@/systems/session/components/session-questionnaire-dock";
+import { SessionQuestionnairePanelView } from "@/systems/session/components/session-questionnaire-panel";
 
 export interface SessionQuestionnaireDockProps {
   clarification: ClarificationPending;
@@ -78,10 +78,11 @@ export function SessionQuestionnairePanel({
   workspaceId,
   enabled = true,
 }: SessionQuestionnairePanelProps) {
-  const clarifications = useSessionClarifications(workspaceId, sessionId, { enabled });
+  const clarifications = useSessionClarifications(workspaceId, sessionId);
   const settled = useSettledQuestionnaires();
   const pending = clarifications.data?.find(clarification => !settled[clarification.request_id]);
-  const empty = clarifications.isSuccess && !pending;
+  // A failed refresh retains the last authoritative list. Local settlement can exhaust it.
+  const empty = !pending && (clarifications.isSuccess || Boolean(clarifications.data?.length));
   useEffect(() => {
     if (empty) sessionRightRegionStore.trigger.closed({ sessionId, kind: "questions" });
   }, [empty, sessionId]);

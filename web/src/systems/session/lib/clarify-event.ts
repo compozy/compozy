@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { AgentEventPayload } from "../types";
+import type { AgentEventPayload } from "@/systems/session/types";
 
 /** The durable `clarify` transcript event type discriminator. */
 export const CLARIFY_EVENT_TYPE = "clarify";

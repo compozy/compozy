@@ -2,19 +2,19 @@ import { useSelector } from "@xstate/store-react";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
 
-import { formatClarifyDeadline } from "../lib/clarify-event";
+import { formatClarifyDeadline } from "@/systems/session/lib/clarify-event";
 import {
   questionnaireAnswerBody,
   questionnaireAnswerValue,
   questionnaireNavigation,
   type Questionnaire,
   type QuestionnaireDraftAnswer,
-} from "../lib/session-questionnaire";
+} from "@/systems/session/lib/session-questionnaire";
 import {
   EMPTY_QUESTIONNAIRE_DRAFT,
   sessionQuestionnaireStore,
-} from "../stores/session-questionnaire-store";
-import type { AnswerClarificationBody } from "../types";
+} from "@/systems/session/stores/session-questionnaire-store";
+import type { AnswerClarificationBody } from "@/systems/session/types";
 
 /** Short viewports open the panel on the overview when the questionnaire is long. */
 const SHORT_VIEWPORT = "(max-height: 879px)";
@@ -85,8 +85,10 @@ export function useSessionQuestionnaireModel({
     if (next < 0 || next >= total) return;
     trigger.moved({ requestId, index: next });
   };
-  const update = (next: QuestionnaireDraftAnswer) =>
+  const update = (next: QuestionnaireDraftAnswer) => {
+    if (submitting) return;
     trigger.answered({ requestId, key: current.key, answer: next });
+  };
   const setConfirming = (confirming: boolean) =>
     trigger.confirmingChanged({ requestId, confirming });
   const cancel = () => {
