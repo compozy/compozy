@@ -275,6 +275,22 @@ describe("Home dashboard loading shapes", () => {
     expect(screen.getByText("no live work")).toBeInTheDocument();
   });
 
+  it("Should show the overview error state without rendering the KPI strip when overview loading fails", () => {
+    dashboardModel.current = {
+      ...loadingDashboardModel(),
+      overviewStatus: "error",
+      overviewErrorMessage: "overview unavailable",
+    };
+
+    const { container } = render(<HomeDashboard />);
+
+    expect(
+      screen.getByRole("heading", { name: "Unable to load the home overview" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("overview unavailable")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="home-kpi-strip"]')).toBeNull();
+  });
+
   it("Should offer session, Loop, and Always-on starts in First run without Task creation", () => {
     const { container } = render(<HomeFirstRun workspaceName="compozy" />);
 
