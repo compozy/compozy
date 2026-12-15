@@ -41,6 +41,22 @@ export function SessionLabelSettings({
   initialProfile,
   onOpenSession,
 }: SessionLabelSettingsProps) {
+  const ownerKey = `${initialComputerId ?? ""}\0${initialProfile ?? ""}`;
+  return (
+    <SessionLabelSettingsContent
+      key={ownerKey}
+      initialComputerId={initialComputerId}
+      initialProfile={initialProfile}
+      onOpenSession={onOpenSession}
+    />
+  );
+}
+
+function SessionLabelSettingsContent({
+  initialComputerId,
+  initialProfile,
+  onOpenSession,
+}: SessionLabelSettingsProps) {
   const vm = useSessionLabelSettings({ initialComputerId, initialProfile });
   const sections: Array<SessionLabelGroupPayload | null> = [...vm.catalog.groups, null];
 

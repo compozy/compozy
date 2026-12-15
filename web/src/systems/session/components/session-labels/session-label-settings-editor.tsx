@@ -196,7 +196,7 @@ export function SessionLabelSettingsEditor({
             </>
           )}
 
-          {error ? (
+          {error && !(conflict && conflict.count > 0) ? (
             <p role="alert" className="text-small-body text-destructive">
               {error}
             </p>

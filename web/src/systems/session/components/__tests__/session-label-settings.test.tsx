@@ -161,6 +161,10 @@ describe("SessionLabelSettings manager (UT-004)", () => {
     expect(
       within(screen.getByTestId("session-label-settings-section-g-prio")).getByText("High")
     ).toBeVisible();
+    // Focus stays on the initiating row actions trigger instead of dropping to document.body.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Actions for Urgent/i })).toHaveFocus()
+    );
 
     // Trigger stale 409 conflict on archive -> shows stale Reload banner, then explicit Reload clears it.
     forceStaleOnce = true;
@@ -190,6 +194,111 @@ describe("SessionLabelSettings manager (UT-004)", () => {
     await user.click(screen.getByRole("button", { name: /^Active$/i }));
     expect(await screen.findByText("High")).toBeInTheDocument();
 
+    qc.clear();
+  });
+
+  it("Should suppress duplicate error alert on Single conflict and switch owner when deep-link props change", async () => {
+    const user = userEvent.setup();
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/profiles")) {
+        return jsonResp([
+          { id: "default", name: "default" },
+          { id: "personal", name: "personal" },
+        ]);
+      }
+      if (url.includes("/api/computers")) {
+        return jsonResp({ computers: [] });
+      }
+      if (url.includes("/api/session-labels/edits") && method === "POST") {
+        return jsonResp(
+          {
+            code: "session_label_conflict",
+            error: "1 session has more than one label in this group",
+            details: {
+              count: "1",
+              session_1: "sess-conflict-1",
+            },
+          },
+          409
+        );
+      }
+      if (url.includes("/api/session-labels") && method === "GET") {
+        if (url.includes("profile=personal")) {
+          return jsonResp({
+            revision: "c1",
+            groups: [],
+            labels: [
+              {
+                id: "l-personal",
+                name: "PersonalOnly",
+                name_key: "personalonly",
+                color: "#EC4899",
+                group_id: null,
+                position: 0,
+                archived: false,
+              },
+            ],
+          });
+        }
+        return jsonResp({
+          revision: "c1",
+          groups: [{ id: "g-area", name: "Area", name_key: "area", mode: "multiple", position: 0 }],
+          labels: [
+            {
+              id: "l-web",
+              name: "Web",
+              name_key: "web",
+              color: "#10B981",
+              group_id: "g-area",
+              position: 0,
+              archived: false,
+            },
+          ],
+        });
+      }
+      return jsonResp({});
+    });
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelSettings initialProfile="default" />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText("Web")).toBeInTheDocument();
+
+    // Open Edit group for Area and attempt to switch to Single -> triggers conflict card only (no duplicate alert).
+    await user.click(screen.getByRole("button", { name: /Actions for Area/i }));
+    await user.click(await screen.findByRole("menuitem", { name: /Edit group/i }));
+    await user.click(screen.getByRole("radio", { name: /^Single$/i }));
+    await user.click(screen.getByRole("button", { name: /Save changes/i }));
+
+    const conflictCard = await screen.findByTestId("session-label-settings-conflict");
+    expect(conflictCard).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByRole("alert")).toHaveLength(1);
+
+    // Close dialog, then update deep-link initialProfile prop -> switches active owner catalog.
+    await user.click(within(dialog).getByRole("button", { name: /^Cancel$/i }));
+    rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelSettings initialProfile="personal" />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText("PersonalOnly")).toBeInTheDocument();
+    expect(screen.getByLabelText("Profile")).toHaveValue("personal");
     qc.clear();
   });
 });
