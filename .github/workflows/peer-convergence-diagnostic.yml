@@ -39,15 +39,8 @@ jobs:
         # Playwright otherwise excludes @perf. Keep the diagnostic free of retries.
         env:
           COMPOZY_E2E_PERF: "1"
-          COMPOZY_PEER_PROFILE: "1"
           REPETITIONS: ${{ inputs.repetitions || 30 }}
         run: bunx playwright test os-shell.spec.ts --grep E2E-023 --repeat-each "$REPETITIONS"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: peer-convergence-bundle
-          path: web/dist/assets/*.js
-          retention-days: 2
       - uses: actions/upload-artifact@v7
         if: always()
         with:
