@@ -27,7 +27,7 @@ DELETE FROM event_summaries WHERE seq IN (
 
 -- name: DeleteWorkspaceEventSummaries :execrows
 DELETE FROM event_summaries WHERE seq IN (
-  SELECT e.seq FROM event_summaries AS e WHERE e.workspace_id = sqlc.arg(workspace_id)
+  SELECT e.seq FROM event_summaries AS e WHERE e.workspace_id <> '' AND e.workspace_id = sqlc.arg(workspace_id)
   LIMIT sqlc.arg(batch_size)
 );
 
@@ -50,7 +50,7 @@ INSERT INTO event_summaries (
 ON CONFLICT(id) DO NOTHING;
 
 
--- name: InsertEventSummaryIfAbsent :exec
+-- name: InsertEventSummaryIfAbsent :execrows
 INSERT INTO event_summaries (
   profile_id,
   id, session_id, workspace_id, worktree_id, type, agent_name, content_json, task_id, run_id,

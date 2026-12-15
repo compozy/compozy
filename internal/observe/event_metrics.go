@@ -71,7 +71,7 @@ func (noopEventMetrics) RecordEvent(context.Context, AcceptedEvent) {}
 // ActiveCounts returns the live session and distinct agent counts behind the activity gauges. It reads the same
 // in-memory snapshot as Health, never Health itself (which stats databases and probes agents).
 func (o *Observer) ActiveCounts(ctx context.Context) (sessions, agents int, err error) {
-	sessions, agents, _, err = o.activeSnapshot(ctx)
+	sessions, agents, _, _, err = o.activeSnapshot(ctx)
 	return sessions, agents, err
 }
 

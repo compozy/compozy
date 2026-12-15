@@ -79,7 +79,7 @@ func readSessionBadgeFacets(
 	if err != nil {
 		return err
 	}
-	selection := "SELECT workspace_id, profile_id, " + sessionCatalogBadgeExpression + ", " +
+	selection := "SELECT workspace_id, profile_id, board_badge, " +
 		sessionCatalogBoardColumnExpression + ", COUNT(1) FROM " + source
 	statement.WriteString(store.AppendWhere(selection, where))
 	statement.WriteString(" GROUP BY workspace_id, profile_id, 3, 4 ORDER BY workspace_id")

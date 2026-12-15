@@ -338,3 +338,137 @@ func withSpeedOptionValues(
 	option.Values = values
 	return option
 }
+
+func TestNormalizeSpeedTokenAndHelpers(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should normalize ASCII and Unicode tokens consistently", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			input string
+			want  string
+		}{
+			{input: "model_config", want: "modelconfig"},
+			{input: " MODEL - CONFIG ", want: "modelconfig"},
+			{input: "fast", want: "fast"},
+			{input: "\u00a0FAST_MODE\t", want: "fastmode"},
+			{input: "É_FAST", want: "éfast"},
+		} {
+			if got := normalizeSpeedToken(tc.input); got != tc.want {
+				t.Fatalf("normalizeSpeedToken(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		}
+		if !isSpeedConfigCategory("\u00a0MODEL_CONFIG") {
+			t.Fatal("expected Unicode NBSP category to match model_config")
+		}
+		if !isSpeedToken("\u00a0Fast-Mode") {
+			t.Fatal("expected Unicode NBSP token to match fastmode")
+		}
+		if got := speedValueSemantic("\u00a0Standard"); got != speedpkg.SpeedNormal {
+			t.Fatalf("speedValueSemantic(NBSP Standard) = %q, want normal", got)
+		}
+	})
+
+	t.Run("Should detect CurrentSpeed and SupportsSpeed across select and boolean options", func(t *testing.T) {
+		t.Parallel()
+		selectOptions := []SessionConfigOption{
+			{ID: "model", Category: "model", Kind: SessionConfigOptionKindSelect, CurrentValueID: "claude"},
+			{
+				ID:             "provider-speed",
+				Label:          "Fast Mode",
+				Category:       "model_config",
+				Kind:           SessionConfigOptionKindSelect,
+				CurrentValueID: "fast-tier",
+				Values: []SessionConfigOptionValue{
+					{Value: "normal-tier", Label: "Standard"},
+					{Value: "fast-tier", Label: "Fast"},
+				},
+			},
+		}
+		if !SupportsSpeed(speedpkg.SpeedFast, selectOptions) || !SupportsSpeed(speedpkg.SpeedNormal, selectOptions) {
+			t.Fatal("expected SupportsSpeed true for select option")
+		}
+		if got := CurrentSpeed(selectOptions); got != speedpkg.SpeedFast {
+			t.Fatalf("CurrentSpeed(select) = %q, want fast", got)
+		}
+		if got := ResolveCurrentSpeed(speedpkg.SpeedFast, selectOptions); got.Status != speedpkg.ResolutionApplied {
+			t.Fatalf("ResolveCurrentSpeed(fast) = %#v, want applied", got)
+		}
+		if got := ResolveCurrentSpeed(speedpkg.SpeedNormal, selectOptions); got.Status != speedpkg.ResolutionRejected {
+			t.Fatalf("ResolveCurrentSpeed(normal) = %#v, want rejected", got)
+		}
+		// Duplicate target value ID on normal should still allow fast if fast is unique and active.
+		dupNormal := []SessionConfigOption{{
+			ID:             "speed",
+			Category:       "speed",
+			Kind:           SessionConfigOptionKindSelect,
+			CurrentValueID: "fast-tier",
+			Values: []SessionConfigOptionValue{
+				{Value: "dup", Label: "Normal"},
+				{Value: "dup", Label: "Other"},
+				{Value: "fast-tier", Label: "Fast"},
+			},
+		}}
+		if SupportsSpeed(speedpkg.SpeedNormal, dupNormal) {
+			t.Fatal("expected duplicate normal value ID to be unsupported")
+		}
+		if !SupportsSpeed(speedpkg.SpeedFast, dupNormal) {
+			t.Fatal("expected unique fast value ID to stay supported")
+		}
+		if got := CurrentSpeed(dupNormal); got != speedpkg.SpeedFast {
+			t.Fatalf("CurrentSpeed(dupNormal) = %q, want fast", got)
+		}
+	})
+}
+
+func BenchmarkSpeedConfigHotPaths(b *testing.B) {
+	options := []SessionConfigOption{
+		{ID: "mode", Category: "mode", Kind: SessionConfigOptionKindSelect, CurrentValueID: "code"},
+		{ID: "model", Category: "model", Kind: SessionConfigOptionKindSelect, CurrentValueID: "opus"},
+		{ID: "reasoning_effort", Category: "thought_level", Kind: SessionConfigOptionKindSelect, CurrentValueID: "high"},
+		{
+			ID:             "fast-mode",
+			Label:          "Fast Mode",
+			Category:       "model_config",
+			Kind:           SessionConfigOptionKindSelect,
+			CurrentValueID: "on",
+			Values: []SessionConfigOptionValue{
+				{Value: "off", Label: "Standard"},
+				{Value: "on", Label: "Fast"},
+			},
+		},
+	}
+
+	b.Run("SupportsSpeed", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if !SupportsSpeed(speedpkg.SpeedFast, options) {
+				b.Fatal("expected supported")
+			}
+		}
+	})
+	b.Run("CurrentSpeed", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if CurrentSpeed(options) != speedpkg.SpeedFast {
+				b.Fatal("expected fast")
+			}
+		}
+	})
+	b.Run("ResolveCurrentSpeed", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if ResolveCurrentSpeed(speedpkg.SpeedFast, options).Status != speedpkg.ResolutionApplied {
+				b.Fatal("expected applied")
+			}
+		}
+	})
+	b.Run("NormalizeSpeedToken", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if normalizeSpeedToken(" MODEL_CONFIG ") != "modelconfig" {
+				b.Fatal("unexpected token")
+			}
+		}
+	})
+}
