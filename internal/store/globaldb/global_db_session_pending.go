@@ -145,11 +145,7 @@ func transitionPendingInteraction(
 	if err := appendPendingInteractionReport(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
-	payloadJSON, err := pendingInteractionPayloadJSON(interaction.Payload, normalized)
-	if err != nil {
-		return store.SessionAttentionCommit{}, err
-	}
-	if err := updatePendingInteraction(ctx, exec, interaction, normalized, payloadJSON); err != nil {
+	if err := updatePendingInteraction(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
@@ -220,27 +216,10 @@ func updatePendingInteraction(
 	exec globalSQLExecutor,
 	interaction store.PendingInteraction,
 	transition store.PendingInteractionTransition,
-	payloadJSON string,
 ) error {
-	if transition.Answer != nil {
-		if interaction.Kind != store.PendingInteractionKindClarify ||
-			transition.Status != store.PendingInteractionStatusResolved {
-			return errors.New("store: answers require a resolved clarification")
-		}
-		// The canonical answer travels with the winning indices, so the payload
-		// carries both: the structured set and the answer the operator gave.
-		interaction.Payload.Answer = transition.Answer
-		answered := interaction.Payload
-		answered.AnswerIndices = transition.AnswerIndices
-		answered.AnswerText = transition.AnswerText
-		encoded, err := json.Marshal(answered)
-		if err != nil {
-			return fmt.Errorf("store: encode answered clarification: %w", err)
-		}
-		if len(encoded) > store.ResolvedClarifyPayloadMaxBytes {
-			return errors.New("store: clarification exceeds payload limit")
-		}
-		payloadJSON = string(encoded)
+	payloadJSON, err := pendingInteractionPayloadJSON(interaction.Payload, transition, interaction.Kind)
+	if err != nil {
+		return err
 	}
 	resolvedAt := any(nil)
 	if transition.Status != store.PendingInteractionStatusOrphaned {
@@ -248,7 +227,7 @@ func updatePendingInteraction(
 	}
 	// dynamic-sql: lifecycle status and resolution are mutated inside the canonical transaction.
 	result, err := exec.ExecContext(ctx, `UPDATE session_pending_interactions
-SET payload_json = COALESCE(?, payload_json),
+SET payload_json = ?,
 status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
 WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
 		payloadJSON,
@@ -272,37 +251,51 @@ WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
 }
 
 // pendingInteractionPayloadJSON returns the stored payload with the winning
-// answer's indices recorded. A transition without indices or text keeps the
-// payload as it is, so a permission or an unrelated transition never rewrites it.
-// The winning companion is redacted and bounded before it reaches the payload,
-// so a credential typed into an answer never lands in the database in plain
-// text and an over-long companion never fails the write.
+// answer recorded. A transition without an answer keeps the payload as it is,
+// so a permission or an unrelated transition never rewrites it. The winning
+// companion is redacted and bounded before it reaches the payload, so a
+// credential typed into an answer never lands in the database in plain text
+// and an over-long companion never fails the write. The canonical answer and
+// the marked indices travel together, so a competing retry reads the same
+// winner the first answer left.
 func pendingInteractionPayloadJSON(
 	payload store.PendingInteractionPayload,
 	transition store.PendingInteractionTransition,
+	kind string,
 ) (string, error) {
-	limit := store.PendingInteractionPayloadLimit(store.PendingInteractionKindClarify)
-	if len(transition.AnswerIndices) == 0 && transition.AnswerText == "" {
-		return marshalPendingInteractionPayload(payload, limit)
+	if transition.Answer == nil &&
+		len(transition.AnswerIndices) == 0 &&
+		transition.AnswerText == "" {
+		return marshalPendingInteractionPayload(payload)
 	}
+	if kind != store.PendingInteractionKindClarify {
+		return "", errors.New("store: answers require a clarification")
+	}
+	if transition.Answer != nil && transition.Status != store.PendingInteractionStatusResolved {
+		return "", errors.New("store: answers require a resolved clarification")
+	}
+	if transition.Answer != nil {
+		payload.Answer = transition.Answer
+	}
+	limit := store.PendingInteractionPayloadLimit(store.PendingInteractionKindClarify)
 	updated := store.PendingInteractionPayloadWithAnswer(
 		payload,
 		transition.AnswerIndices,
 		transition.AnswerText,
 		limit,
 	)
-	return marshalPendingInteractionPayload(updated, limit)
+	return marshalPendingInteractionPayload(updated)
 }
 
-func marshalPendingInteractionPayload(payload store.PendingInteractionPayload, limit int) (string, error) {
+func marshalPendingInteractionPayload(payload store.PendingInteractionPayload) (string, error) {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("store: encode pending interaction payload: %w", err)
 	}
-	if len(encoded) > limit {
+	if len(encoded) > store.ResolvedClarifyPayloadMaxBytes {
 		return "", fmt.Errorf(
 			"store: pending interaction payload exceeds %d bytes",
-			limit,
+			store.ResolvedClarifyPayloadMaxBytes,
 		)
 	}
 	return string(encoded), nil
