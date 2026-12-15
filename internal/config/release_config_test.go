@@ -569,7 +569,7 @@ func TestReleaseWorkflowConsumesExplicitPlan(t *testing.T) {
 	t.Run("Should expose dedicated and fallback web assets publication authority", func(t *testing.T) {
 		t.Parallel()
 
-		releasePlan := workflowJobSection(t, workflow, "release-plan", "release")
+		releasePlan := workflowJobSection(t, workflow, "release-plan", "release-preflight")
 		start := strings.Index(releasePlan, "      - name: Synchronize explicit release web assets\n")
 		end := strings.Index(releasePlan, "      - name: Resolve release identity\n")
 		if start < 0 || end <= start {
@@ -945,14 +945,28 @@ func TestDesktopReleaseWorkflowFailsClosedAndPublishesDraftLast(t *testing.T) {
 		if got, ok := release["draft"].(bool); !ok || !got {
 			t.Fatalf("release.draft = %#v, want true", release["draft"])
 		}
+		preflightJob := workflowJobSection(t, workflow, "release-preflight", "release")
+		for _, required := range []string{
+			"needs: release-plan",
+			"!inputs.windows_signing_check &&",
+			"needs.release-plan.result == 'success'",
+			"- *run-release-preflight",
+		} {
+			assertContainsText(t, "release preflight custody gate", preflightJob, required)
+		}
 		releaseJob := workflowJobSection(t, workflow, "release", "desktop-compatibility")
 		for _, required := range []string{
-			"needs: [release-plan, desktop-compatibility, desktop-build, desktop-smoke]",
+			"needs: [release-plan, release-preflight, desktop-compatibility, desktop-build, desktop-smoke]",
+			"needs.release-preflight.result == 'success'",
 			"name: Download exact desktop release inventory",
 			"name: Produce and validate desktop compatibility assets",
 			"run: *validate-desktop-release-inventory",
+			"name: Prepare release artifacts without publication",
+			"name: Isolate npm CLI package from GitHub draft",
 			"name: Stage GitHub draft without publishing npm",
+			"args: publish --dist=.release-dist/release",
 			"GORELEASER_PUBLISH_NPM: \"false\"",
+			"path: .release-dist/npm/@compozy/cli/*",
 		} {
 			assertContainsText(t, "release job custody graph", releaseJob, required)
 		}
@@ -1140,11 +1154,14 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 			"fromJSON(format('[{0}{1}{2}]',\n            !inputs.windows_signing_check &&")
 		assertContainsText(t, "signing check selects Windows independently of the release gate", matrix,
 			"(inputs.windows_signing_check || vars.WINDOWS_DESKTOP_RELEASE == 'true') &&")
-		plan := workflowJobSection(t, workflow, "release-plan", "release")
+		plan := workflowJobSection(t, workflow, "release-plan", "release-preflight")
 		assertContainsText(t, "signing check skips branch synchronization", plan,
 			"if: github.event_name == 'workflow_dispatch' && !inputs.windows_signing_check")
 		assertContainsText(t, "signing check does not persist checkout credentials", plan,
 			"persist-credentials: ${{ !inputs.windows_signing_check }}")
+		preflight := workflowJobSection(t, workflow, "release-preflight", "release")
+		assertContainsText(t, "signing check skips release preflight", preflight,
+			"if: |\n      !inputs.windows_signing_check &&")
 		releaseJob := workflowJobSection(t, workflow, "release", "desktop-compatibility")
 		assertContainsText(t, "signing check skips production staging", releaseJob,
 			"if: |\n      !inputs.windows_signing_check &&")
@@ -1306,6 +1323,179 @@ printf 'CompozyOS %s\n' "${FAKE_COMPOZY_VERSION:?}"
 			assertContainsText(t, "channel authority lane", publisher, required)
 		}
 		assertNotContainsText(t, "stable operation identity", publisher, "GITHUB_RUN_ATTEMPT")
+	})
+
+	t.Run("Should isolate the prepared npm CLI package from the GitHub draft", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := parseYAMLMap(t, []byte(workflow), "release workflow")
+		steps := sliceAt(t, mapAt(t, mapAt(t, cfg, "jobs"), "release"), "steps")
+		var script string
+		for _, raw := range steps {
+			step := asMap(t, raw, "release step")
+			if step["name"] == "Isolate npm CLI package from GitHub draft" {
+				script = stringAt(t, step, "run")
+			}
+		}
+		if script == "" {
+			t.Fatal("npm CLI isolation step script is missing")
+		}
+
+		const fullArtifactsJSON = `[
+  {"name":"compozy_linux_x86_64.tar.gz","path":".release-dist/release/compozy_linux_x86_64.tar.gz","internal_type":1,"type":"Archive"},
+  {"name":"checksums.txt","path":".release-dist/release/checksums.txt","internal_type":12,"type":"Checksum"},
+  {"name":"checksums.txt.sigstore.json","path":".release-dist/release/checksums.txt.sigstore.json","internal_type":13,"type":"Signature"},
+  {"name":"@compozy/cli","path":".release-dist/release/npm/@compozy/cli","internal_type":46,"type":"NPM Package"}
+]`
+		const githubOnlyArtifactsJSON = `[
+  {"name":"compozy_linux_x86_64.tar.gz","path":".release-dist/release/compozy_linux_x86_64.tar.gz","internal_type":1,"type":"Archive"},
+  {"name":"checksums.txt","path":".release-dist/release/checksums.txt","internal_type":12,"type":"Checksum"}
+]`
+		const npmOnlyArtifactsJSON = `[
+  {"name":"@compozy/cli","path":".release-dist/release/npm/@compozy/cli","internal_type":46,"type":"NPM Package"}
+]`
+
+		cases := []struct {
+			name             string
+			cliState         string
+			stageRelease     string
+			writeNPMDir      bool
+			writePackageJSON bool
+			artifactsJSON    string
+			wantErr          bool
+			wantStagedCLI    bool
+			wantArtifactsLen int
+		}{
+			{
+				name:             "Should stage npm CLI and strip npm metadata from GitHub draft artifacts",
+				cliState:         "missing",
+				stageRelease:     "true",
+				writeNPMDir:      true,
+				writePackageJSON: true,
+				artifactsJSON:    fullArtifactsJSON,
+				wantStagedCLI:    true,
+				wantArtifactsLen: 3,
+			},
+			{
+				name:             "Should stage npm CLI during package-only recovery without requiring GitHub staging",
+				cliState:         "missing",
+				stageRelease:     "false",
+				writeNPMDir:      true,
+				writePackageJSON: true,
+				artifactsJSON:    fullArtifactsJSON,
+				wantStagedCLI:    true,
+			},
+			{
+				name:             "Should keep GitHub artifacts intact when CLI is already published",
+				cliState:         "published",
+				stageRelease:     "true",
+				artifactsJSON:    githubOnlyArtifactsJSON,
+				wantArtifactsLen: 2,
+			},
+			{
+				name:          "Should fail closed when CLI package manifest is missing",
+				cliState:      "missing",
+				stageRelease:  "true",
+				writeNPMDir:   true,
+				artifactsJSON: fullArtifactsJSON,
+				wantErr:       true,
+			},
+			{
+				name:             "Should fail closed when stripping npm leaves no GitHub artifacts",
+				cliState:         "missing",
+				stageRelease:     "true",
+				writeNPMDir:      true,
+				writePackageJSON: true,
+				artifactsJSON:    npmOnlyArtifactsJSON,
+				wantErr:          true,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				repo := t.TempDir()
+				releaseDist := filepath.Join(repo, ".release-dist", "release")
+				if err := os.MkdirAll(releaseDist, 0o755); err != nil {
+					t.Fatalf("create release dist dir: %v", err)
+				}
+				if tc.writeNPMDir {
+					npmDir := filepath.Join(releaseDist, "npm", "@compozy", "cli")
+					if err := os.MkdirAll(npmDir, 0o755); err != nil {
+						t.Fatalf("create npm dir: %v", err)
+					}
+					if tc.writePackageJSON {
+						if err := os.WriteFile(
+							filepath.Join(npmDir, "package.json"),
+							[]byte(`{"name":"@compozy/cli","version":"0.8.8"}`+"\n"),
+							0o600,
+						); err != nil {
+							t.Fatalf("write npm package.json: %v", err)
+						}
+					}
+				}
+				artifactsPath := filepath.Join(releaseDist, "artifacts.json")
+				if err := os.WriteFile(artifactsPath, []byte(tc.artifactsJSON), 0o600); err != nil {
+					t.Fatalf("write artifacts.json: %v", err)
+				}
+
+				cmd := exec.CommandContext(t.Context(), "bash", "-c", script)
+				cmd.Dir = repo
+				cmd.Env = append(
+					os.Environ(),
+					"CLI_STATE="+tc.cliState,
+					"STAGE_RELEASE="+tc.stageRelease,
+					"RUNNER_TEMP="+t.TempDir(),
+				)
+				output, err := cmd.CombinedOutput()
+				if (err != nil) != tc.wantErr {
+					t.Fatalf("isolation script error = %v, wantErr %t; output: %s", err, tc.wantErr, output)
+				}
+				if tc.wantErr {
+					return
+				}
+
+				if _, statErr := os.Stat(filepath.Join(releaseDist, "npm")); !os.IsNotExist(statErr) {
+					t.Fatalf(".release-dist/release/npm still exists after isolation: %v", statErr)
+				}
+				stagedPkg := filepath.Join(repo, ".release-dist", "npm", "@compozy", "cli", "package.json")
+				_, stagedErr := os.Stat(stagedPkg)
+				if tc.wantStagedCLI && stagedErr != nil {
+					t.Fatalf("staged CLI package.json missing: %v", stagedErr)
+				}
+				if !tc.wantStagedCLI && !os.IsNotExist(stagedErr) {
+					t.Fatalf("unexpected staged CLI package.json: %v", stagedErr)
+				}
+				if tc.stageRelease == "true" {
+					filtered, readErr := os.ReadFile(artifactsPath)
+					if readErr != nil {
+						t.Fatalf("read filtered artifacts.json: %v", readErr)
+					}
+					assertNotContainsText(t, "filtered GitHub draft artifacts", string(filtered), "NPM Package")
+					assertNotContainsText(t, "filtered GitHub draft artifacts", string(filtered), "@compozy/cli")
+					if got := strings.Count(string(filtered), `"internal_type"`); got != tc.wantArtifactsLen {
+						t.Fatalf("filtered artifacts count = %d, want %d; json: %s", got, tc.wantArtifactsLen, filtered)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("Should skip release flake census when no release test job ran", func(t *testing.T) {
+		t.Parallel()
+
+		flakeCensus := workflowJobSection(t, workflow, "flake-census", "")
+		for _, required := range []string{
+			"always() && !cancel" + "led()",
+			"needs.dry-run.result != 'skipped'",
+			"needs.release-plan.result != 'skipped'",
+			"needs.e2e-nightly.result != 'skipped'",
+			"needs.e2e-desktop-nightly.result != 'skipped'",
+			"needs.integration.result != 'skipped'",
+		} {
+			assertContainsText(t, "release flake-census guard", flakeCensus, required)
+		}
 	})
 }
 
@@ -1789,14 +1979,14 @@ func TestReleaseWorkflowVerifiesGoReleaserWithCompatibleCosign(t *testing.T) {
 			"cosign-version: ${{ env.COSIGN_VERSION }}",
 		)
 		for _, name := range []string{
-			"Prepare npm CLI package without publication",
-			"Prepare GitHub artifacts without npm publisher",
+			"Prepare release artifacts without publication",
+			"Isolate npm CLI package from GitHub draft",
 			"Stage GitHub draft without publishing npm",
 		} {
 			assertContainsText(t, "production GoReleaser actions", productionSection, "name: "+name)
 		}
-		if got := strings.Count(productionSection, "- uses: goreleaser/goreleaser-action@v7"); got != 3 {
-			t.Fatalf("production GoReleaser action count = %d, want two prepares and one publish", got)
+		if got := strings.Count(productionSection, "- uses: goreleaser/goreleaser-action@v7"); got != 2 {
+			t.Fatalf("production GoReleaser action count = %d, want one prepare and one publish", got)
 		}
 	})
 }
