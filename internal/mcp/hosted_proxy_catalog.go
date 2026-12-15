@@ -27,6 +27,7 @@ type hostedProxyCatalog struct {
 	pendingDiscoveryTTL     time.Duration
 
 	catalog          tools.AdvertisedCatalog
+	generation       uint64
 	search           *tools.Descriptor
 	listed           map[string]string
 	listedAt         map[string]uint64
@@ -70,6 +71,9 @@ func (c *hostedProxyCatalog) apply(
 	} else {
 		c.applyBudgetedListing(server, client, bindID, projection.Tools, full.Digest)
 	}
+	if full.Digest != c.catalog.Digest || full.NativeDigest != c.catalog.NativeDigest {
+		c.generation++
+	}
 	c.catalog = full
 }
 
@@ -85,7 +89,7 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			// Serialize snapshots and receipts so an older digest cannot overwrite a newer one.
 			c.listMu.Lock()
 			defer c.listMu.Unlock()
-			result, digest, err := c.listSnapshot(ctx, next, method, req)
+			result, digest, generation, err := c.listSnapshot(ctx, next, method, req)
 			if err != nil {
 				return result, err
 			}
@@ -97,7 +101,7 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			}
 			// A newer projection applied while the receipt was in flight may already have
 			// emitted tools/list_changed; omit TTL so MCP 2026 clients do not cache stale data.
-			if c.catalogMoved(digest) {
+			if c.catalogMoved(generation) {
 				result = uncachedHostedListResult(result)
 			}
 			return result, nil
@@ -105,10 +109,14 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 	}
 }
 
-func (c *hostedProxyCatalog) catalogMoved(digest string) bool {
+func (c *hostedProxyCatalog) listGenerationLocked() uint64 {
+	return c.generation + c.delivery.revision
+}
+
+func (c *hostedProxyCatalog) catalogMoved(generation uint64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.catalog.Digest != digest
+	return c.listGenerationLocked() != generation
 }
 
 func uncachedHostedListResult(result sdkmcp.Result) sdkmcp.Result {
@@ -164,14 +172,14 @@ func (c *hostedProxyCatalog) refresh(
 
 func (c *hostedProxyCatalog) listSnapshot(
 	ctx context.Context, next sdkmcp.MethodHandler, method string, req sdkmcp.Request,
-) (sdkmcp.Result, string, error) {
+) (sdkmcp.Result, string, uint64, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	result, err := next(ctx, method, req)
 	if err == nil && c.budgeted() {
 		c.delivery.record(req, result)
 	}
-	return result, c.catalog.Digest, err
+	return result, c.catalog.Digest, c.listGenerationLocked(), err
 }
 
 func (c *hostedProxyCatalog) signal() {

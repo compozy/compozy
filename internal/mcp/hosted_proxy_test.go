@@ -2101,75 +2101,92 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 		"Should omit cache TTL when a newer catalog is applied while a served receipt is in flight",
 		func(t *testing.T) {
 			t.Parallel()
-			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-			defer cancel()
-			first, second := hostedToolView("compozy__hosted_first"), hostedToolView("compozy__hosted_second")
-			firstDigest := tools.AdvertisedCatalogDigest([]tools.ToolView{first})
-			entered, release := make(chan struct{}), make(chan struct{})
-			releaseReceipt := sync.OnceFunc(func() { close(release) })
-			defer releaseReceipt()
-			client := &hostedProxyClientStub{beforeServed: func(ctx context.Context, req HostedServedRequest) {
-				if req.Digest == firstDigest {
-					close(entered)
-					select {
-					case <-release:
-					case <-ctx.Done():
+			cases := []struct {
+				name   string
+				second tools.ToolView
+			}{
+				{name: "native", second: hostedToolView("compozy__hosted_second")},
+				{name: "external MCP", second: hostedBudgetTestView("sentry", "echo")},
+			}
+			for _, tc := range cases {
+				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+				first := hostedToolView("compozy__hosted_first")
+				entered, release := make(chan struct{}), make(chan struct{})
+				releaseReceipt := sync.OnceFunc(func() { close(release) })
+				var firstCall atomic.Bool
+				client := &hostedProxyClientStub{beforeServed: func(ctx context.Context, _ HostedServedRequest) {
+					if firstCall.CompareAndSwap(false, true) {
+						close(entered)
+						select {
+						case <-release:
+						case <-ctx.Done():
+						}
 					}
+				}}
+				catalog := newHostedProxyCatalog(HostedProxyOptions{})
+				server := newHostedProxyTestServer()
+				server.AddReceivingMiddleware(
+					catalog.middleware(client, "bind-moved"),
+					privateToolListCacheMiddleware(),
+				)
+				catalog.apply(server, client, "bind-moved", HostedProjectionResponse{Tools: []tools.ToolView{first}})
+				session := connectHostedProxyClient(t, server)
+				firstResult := make(chan hostedListUpdate, 1)
+				go func() {
+					list, err := session.ListTools(ctx, nil)
+					firstResult <- hostedListUpdate{result: list, err: err}
+				}()
+				select {
+				case <-entered:
+				case <-ctx.Done():
+					releaseReceipt()
+					cancel()
+					t.Fatalf("%s: first tools/list did not start reporting its receipt", tc.name)
 				}
-			}}
-			catalog := newHostedProxyCatalog(HostedProxyOptions{})
-			server := newHostedProxyTestServer()
-			server.AddReceivingMiddleware(
-				catalog.middleware(client, "bind-moved"),
-				privateToolListCacheMiddleware(),
-			)
-			catalog.apply(server, client, "bind-moved", HostedProjectionResponse{Tools: []tools.ToolView{first}})
-			session := connectHostedProxyClient(t, server)
-			firstResult := make(chan hostedListUpdate, 1)
-			go func() {
-				list, err := session.ListTools(ctx, nil)
-				firstResult <- hostedListUpdate{result: list, err: err}
-			}()
-			select {
-			case <-entered:
-			case <-ctx.Done():
-				t.Fatal("first tools/list did not start reporting its receipt")
-			}
-			catalog.apply(server, client, "bind-moved", HostedProjectionResponse{Tools: []tools.ToolView{second}})
-			releaseReceipt()
-			initial := <-firstResult
-			if initial.err != nil {
-				t.Fatalf("first ListTools() error = %v", initial.err)
-			}
-			if got, want := sdkToolNames(
-				initial.result.Tools,
-			), []string{
-				first.Descriptor.ID.String(),
-			}; !slices.Equal(
-				got,
-				want,
-			) {
-				t.Fatalf("first tools = %#v, want %#v", got, want)
-			}
-			if initial.result.TTLMs != 0 {
-				t.Fatalf("superseded first tools/list TTL = %d, want 0", initial.result.TTLMs)
-			}
-			refreshed, err := session.ListTools(ctx, nil)
-			if err != nil {
-				t.Fatalf("second ListTools() error = %v", err)
-			}
-			if got, want := sdkToolNames(
-				refreshed.Tools,
-			), []string{
-				second.Descriptor.ID.String(),
-			}; !slices.Equal(
-				got,
-				want,
-			) {
-				t.Fatalf("refreshed tools = %#v, want %#v", got, want)
-			}
-			if refreshed.TTLMs != hostedToolListCacheTTLMs {
-				t.Fatalf("fresh tools/list TTL = %d, want %d", refreshed.TTLMs, hostedToolListCacheTTLMs)
+				catalog.apply(
+					server,
+					client,
+					"bind-moved",
+					HostedProjectionResponse{Tools: []tools.ToolView{tc.second}},
+				)
+				releaseReceipt()
+				initial := <-firstResult
+				if initial.err != nil {
+					cancel()
+					t.Fatalf("%s: first ListTools() error = %v", tc.name, initial.err)
+				}
+				if got, want := sdkToolNames(
+					initial.result.Tools,
+				), []string{
+					first.Descriptor.ID.String(),
+				}; !slices.Equal(got, want) {
+					cancel()
+					t.Fatalf("%s: first tools = %#v, want %#v", tc.name, got, want)
+				}
+				if initial.result.TTLMs != 0 {
+					cancel()
+					t.Fatalf("%s: superseded first tools/list TTL = %d, want 0", tc.name, initial.result.TTLMs)
+				}
+				refreshed, err := session.ListTools(ctx, nil)
+				cancel()
+				if err != nil {
+					t.Fatalf("%s: second ListTools() error = %v", tc.name, err)
+				}
+				if got, want := sdkToolNames(
+					refreshed.Tools,
+				), []string{
+					tc.second.Descriptor.ID.String(),
+				}; !slices.Equal(got, want) {
+					t.Fatalf("%s: refreshed tools = %#v, want %#v", tc.name, got, want)
+				}
+				if refreshed.TTLMs != hostedToolListCacheTTLMs {
+					t.Fatalf(
+						"%s: fresh tools/list TTL = %d, want %d",
+						tc.name,
+						refreshed.TTLMs,
+						hostedToolListCacheTTLMs,
+					)
+				}
 			}
 		},
 	)
