@@ -348,6 +348,17 @@ A session message is a prompt one agent session sends to another; a reply wake b
 - Isolated subagent facts follow the Subagent Terms line above: "PR status unknown" when CompozyOS could not check, never "No PR"; "No pull request" only when the forge answered.
 - Never in this feature's copy: "thread", "worker", "inbox", "DM", "chat", or "No PR".
 
+### Session Labels Terms
+
+A session label classifies a top-level session thread within one owning profile and computer. Child sessions, subagents, and pinned descendants inherit their displayed root's labels and never own independent label assignments. Nouns are `label`, `group`, `Single`, `Multiple`, and `Ungrouped`; never "tag" in prose except as the compact icon fallback when no label name fits.
+
+- Settings → Labels (`/settings/labels`, palette `settings.labels`): actions are "New label", "New group", "Edit label", "Edit group", "Move up", "Move down", "Archive label", "Restore", and "Delete group". Toggle values are "Active" and "Archived". Empty states read "No labels yet", "No archived labels", and "No matching labels". Stale catalog banner reads "Labels changed in another window. Reload before editing." with "Reload". Offline remote banner reads "{computer} is offline. Showing saved labels as read-only." Deleting a group confirms how many labels move to Ungrouped while keeping assignments.
+- Root row & picker: menu verb is "Labels…", available only on top-level roots. Marks show a decorative color dot plus label name (accessible name "{Group}, {Label}" or "{Label}", plus ", Archived" when archived); text stays in foreground tones. Single groups use radio choices with "Clear {Group}"; Multiple and Ungrouped use checkboxes. Quick creation offers "Create “{query}”" -> "Create and apply", with "Retry" preserving the newly created label if assignment fails. "Manage labels" opens Settings → Labels for the initiating computer and profile.
+- Bulk labels: multi-selection opens the same picker for explicitly selected roots only, naming skipped descendants ("{n} child skipped" / "{n} children skipped") and replacement impact before "Apply to {n} sessions". Mixed computer/profile selections refuse with "Select sessions from one computer and profile to edit labels together." Partial failures offer per-root "Retry failed".
+- Filter & View options: Filter → Labels is the sole toolbar entry (no separate global Labels toolbar button). Predicates support `is`, `is not`, "No labels", and "No {Group}" with visible AND/OR chips ("{Group} is {A} or {B}" joined by "and"). View options offers Sort by → Labels ▸, Group by → {Single group}, and Kanban Columns → Status or {Single group}. Confirmed invalidation shows "Restore grouping" (List) or "Return to Status" (Kanban).
+- Kanban label columns: columns show all active values, used archived values (read-only), and "No {Group}" last. Drag and keyboard "Move to column" preview "Set {Group} to {Label}", "Clear {Group}", or "Create {Label} on {computer} and move". Remote missing-label creation confirms "Create {Label} on {computer} and move this session?" with "Create and move" and "Cancel"; partial failures keep the new label and offer "Retry assignment".
+- Ownership transfers: moving a labeled root across profiles or computers warns "Labels stay with {profile}" or "Labels stay on {source}"; unlabeled roots show no extra warning.
+
 ### Swarm Terms
 
 | Term        | Use                                                  |

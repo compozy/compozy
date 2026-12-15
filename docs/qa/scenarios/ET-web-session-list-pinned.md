@@ -148,3 +148,6 @@ Onboarding was completed through the API path the E2E fixtures use, since it is 
 No R2 screenshots: `wrangler` is not available in the session; lab-local captures only. The strict
 QA audit passed, with CI on the walked head as the gate evidence. Teardown was clean (no survivors,
 both lab ports free). Report: `docs/qa/reports/2026-12-02-pr-2137-pinned-location.md`.
+
+
+QA impact 2026-12-15 (session labels): The Pinned block stays above label sections in manual pin order (never sending `label_view=threads` or `sort=label` on pinned queries), excludes its pinned roots from regular label buckets, and keeps child-only pins without independent label editors while preserving root labels on pinned roots. Owning coverage: IT-011, UT-001, E2E-005 (`session-subagents-navigation.spec.ts`).

@@ -684,3 +684,135 @@ test("E2E-008: operator multi-selects board cards and stops and archives them in
   await expect(frame.getByTestId("sessions-board-selection-bar")).toHaveCount(0);
   await expect(frame.getByTestId("sessions-board-new-session")).toBeVisible();
 });
+
+test("E2E-006: Kanban label columns render dynamic buckets, toggle linked child tree without opening root, move via keyboard, and return to Status", async ({
+  page: appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  const workspace = await resolveWorkspace(runtime);
+
+  // Seed Priority (Single: Urgent, High, Normal) and standalone Release.
+  const cat0 = await runtime.requestJSON<{ revision: string }>(
+    "/api/session-labels?profile=default"
+  );
+  const grp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+    "/api/session-labels/edits?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        op: "create_group",
+        expected_revision: cat0.revision,
+        name: "Priority",
+        mode: "single",
+      }),
+    }
+  );
+  let rev = grp.revision;
+  const ids: Record<string, string> = {};
+  for (const [name, color, group_id] of [
+    ["Urgent", "#EF4444", grp.group.id],
+    ["High", "#F97316", grp.group.id],
+    ["Normal", "#3B82F6", grp.group.id],
+    ["Release", "#10B981", null],
+  ] as const) {
+    const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({ op: "create_label", expected_revision: rev, name, color, group_id }),
+      }
+    );
+    rev = res.revision;
+    ids[name] = res.label.id;
+  }
+
+  const host = await createLiveSession(runtime, workspace.id, "Board labels host");
+  const parent = await createLiveSession(runtime, workspace.id, "Fix checkout");
+  const childRes = await runtime.requestJSON<{ session: { id: string } }>(
+    "/api/sessions?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        agent_name: agentName,
+        workspace: workspace.id,
+        name: "Check webhook retries",
+        parent_session_id: parent,
+      }),
+    }
+  );
+  const child = childRes.session.id;
+
+  // Assign Urgent + Release to parent.
+  const cur = await runtime.requestJSON<{ revision: string }>(
+    `/api/workspaces/${workspace.id}/sessions/${parent}/labels?profile=default`
+  );
+  await runtime.requestJSON(
+    `/api/workspaces/${workspace.id}/sessions/${parent}/labels?profile=default`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        expected_revision: cur.revision,
+        catalog_revision: rev,
+        add: [ids.Urgent, ids.Release],
+      }),
+    }
+  );
+
+  const { frame } = await openBoardPage(appPage, runtime, host);
+  await switchToKanban(frame);
+
+  // Switch Columns → Priority in View options.
+  await frame.getByTestId("sessions-board-view-options-trigger").click();
+  await appPage.getByTestId("sessions-board-columns-label-priority").click();
+  await appPage.keyboard.press("Escape");
+
+  // Verify dynamic columns: Urgent, High, Normal (empty active target), No Priority.
+  await expect(frame.getByTestId(`board-label-column-${ids.Urgent}`)).toBeVisible();
+  await expect(frame.getByTestId(`board-label-column-${ids.Normal}`)).toBeVisible();
+  await expect(frame.getByTestId("board-label-column-none")).toBeVisible();
+  await expect(frame.getByTestId(`board-label-card-${parent}`)).toBeVisible();
+
+  // Expand linked child tree without opening root.
+  const childToggle = frame.getByTestId(`board-label-card-children-toggle-${parent}`);
+  await childToggle.click();
+  await expect(frame.getByTestId(`board-label-child-${child}`)).toBeVisible();
+
+  // Capture Kanban label columns visual parity (dark & light).
+  await browserArtifacts.captureScreenshot("session-labels-kanban-desktop-dark", appPage);
+  await appPage.evaluate(() => {
+    document.documentElement.classList.remove("dark");
+    document.documentElement.dataset.theme = "light";
+  });
+  await browserArtifacts.captureScreenshot("session-labels-kanban-desktop-light", appPage);
+  await appPage.evaluate(() => {
+    document.documentElement.classList.add("dark");
+    document.documentElement.dataset.theme = "dark";
+  });
+
+  // Move parent via keyboard Move to column to empty Normal column, then clear to No Priority.
+  await frame.getByTestId(`board-label-card-move-${parent}`).click();
+  await appPage.getByTestId(`board-label-card-move-${parent}-to-${ids.Normal}`).click();
+  await expect(
+    frame.getByTestId(`board-label-column-${ids.Normal}`).getByTestId(`board-label-card-${parent}`)
+  ).toBeVisible();
+
+  await frame.getByTestId(`board-label-card-move-${parent}`).click();
+  await appPage.getByTestId(`board-label-card-move-${parent}-to-none`).click();
+  await expect(
+    frame.getByTestId("board-label-column-none").getByTestId(`board-label-card-${parent}`)
+  ).toBeVisible();
+
+  // Release stayed intact on parent after clearing Priority!
+  const after = await runtime.requestJSON<{ label_ids: string[] }>(
+    `/api/workspaces/${workspace.id}/sessions/${parent}/labels?profile=default`
+  );
+  expect(after.label_ids).toEqual([ids.Release]);
+
+  // Return to Status restores runtime columns.
+  await frame.getByTestId("sessions-board-view-options-trigger").click();
+  await appPage.getByTestId("sessions-board-columns-status").click();
+  await appPage.keyboard.press("Escape");
+  await expect(frame.getByTestId("sessions-board-column-working")).toBeVisible();
+});

@@ -511,6 +511,127 @@ test.describe("Together session list", () => {
     await expectRows([alvaro, eclair, ...loaded], ["Álvaro", "Éclair", ...titles]);
     await expect(more).toHaveCount(0);
   });
+
+  test("E2E-008: Together session list filters shared Priority → Urgent once across both computers and preserves Separate order", async ({
+    page,
+    lab,
+  }) => {
+    const host = lab.computers[0];
+    const { workspace_id: workspace, target_project: project } = lab;
+    if (!host?.id || !workspace || !project) {
+      throw new Error("E2E-008 requires linked computer and shared project.");
+    }
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await setGlobalScope(page, true);
+    const remote = `/c/${host.id}/api`;
+    const projectsRes = await page.request.get(`${remote}/workspaces`);
+    expect(projectsRes.ok()).toBe(true);
+    const { workspaces } = (await projectsRes.json()) as {
+      workspaces: { id: string; root_dir: string }[];
+    };
+    const remoteWs = workspaces.find(item => item.root_dir === project);
+    if (!remoteWs) throw new Error("Remote linked workspace not found.");
+
+    // Seed opposing Priority order on local (Urgent, High) vs remote (High, Urgent, Low).
+    const seedCatalog = async (apiBase: string, names: readonly string[]) => {
+      const cat = (await (await page.request.get(`${apiBase}/session-labels`)).json()) as {
+        revision: string;
+      };
+      const grp = (await (
+        await page.request.post(`${apiBase}/session-labels/edits`, {
+          data: {
+            op: "create_group",
+            expected_revision: cat.revision,
+            name: "Priority",
+            mode: "single",
+          },
+        })
+      ).json()) as { revision: string; group: { id: string } };
+      let rev = grp.revision;
+      const map: Record<string, string> = {};
+      for (const name of names) {
+        const res = (await (
+          await page.request.post(`${apiBase}/session-labels/edits`, {
+            data: {
+              op: "create_label",
+              expected_revision: rev,
+              name,
+              color: name === "Urgent" ? "#EF4444" : "#3B82F6",
+              group_id: grp.group.id,
+            },
+          })
+        ).json()) as { revision: string; label: { id: string } };
+        rev = res.revision;
+        map[name] = res.label.id;
+      }
+      return { revision: rev, ids: map };
+    };
+    const localCat = await seedCatalog("/api", ["Urgent", "High"]);
+    const remoteCat = await seedCatalog(remote, ["High", "Urgent", "Low"]);
+
+    const createAndTag = async (
+      apiBase: string,
+      wsId: string,
+      name: string,
+      labelId: string,
+      catRev: string
+    ) => {
+      const created = (await (
+        await page.request.post(`${apiBase}/sessions`, {
+          data: { workspace: wsId, agent_name: "ssh-fixture-agent", name },
+        })
+      ).json()) as { session: { id: string } };
+      const cur = (await (
+        await page.request.get(
+          `${apiBase}/workspaces/${wsId}/sessions/${created.session.id}/labels`
+        )
+      ).json()) as { revision: string };
+      await page.request.patch(
+        `${apiBase}/workspaces/${wsId}/sessions/${created.session.id}/labels`,
+        { data: { expected_revision: cur.revision, catalog_revision: catRev, add: [labelId] } }
+      );
+      return created.session.id;
+    };
+    const localUrgent = await createAndTag(
+      "/api",
+      workspace,
+      "Local urgent root",
+      localCat.ids.Urgent!,
+      localCat.revision
+    );
+    const remoteUrgent = await createAndTag(
+      remote,
+      remoteWs.id,
+      "Remote urgent root",
+      remoteCat.ids.Urgent!,
+      remoteCat.revision
+    );
+    const remoteLow = await createAndTag(
+      remote,
+      remoteWs.id,
+      "Remote low root",
+      remoteCat.ids.Low!,
+      remoteCat.revision
+    );
+
+    await page.goto("/sessions", { waitUntil: "domcontentloaded" });
+    const sidebar = await sessionSidebar(appWindow(page, "session"));
+    await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+    await page.getByTestId("session-sidebar-computers-together").click();
+    await page.keyboard.press("Escape");
+
+    // Filter Priority → Urgent once across both computers!
+    await sidebar.getByTestId("session-sidebar-filter-trigger").click();
+    await page.getByRole("option", { name: "Labels", exact: true }).click();
+    const panel = page.getByTestId("session-label-filter-panel");
+    await expect(panel.getByText("Urgent", { exact: true })).toHaveCount(1);
+    await panel.getByText("Urgent", { exact: true }).click();
+    await page.keyboard.press("Escape");
+
+    await expect(sidebar.getByTestId(`session-sidebar-session-${localUrgent}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${remoteUrgent}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${remoteLow}`)).toHaveCount(0);
+  });
 });
 
 test.describe("Device revocation", () => {

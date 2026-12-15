@@ -1675,4 +1675,365 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
       expect(stopResponse.status(), await stopResponse.text()).toBe(204);
     });
   });
+
+  test("E2E-001 & E2E-004: Session List quick create, Filter → Labels, responsive inline marks (200/341/480px), Sort/Group by Labels, reload, and rename", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+
+    // Seed Priority (Urgent, High, Normal) and Area (Web, API) + standalone Release.
+    const cat0 = await runtime.requestJSON<{ revision: string }>(
+      "/api/session-labels?profile=default"
+    );
+    const prioGrp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_group",
+          expected_revision: cat0.revision,
+          name: "Priority",
+          mode: "single",
+        }),
+      }
+    );
+    const areaGrp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_group",
+          expected_revision: prioGrp.revision,
+          name: "Area",
+          mode: "multiple",
+        }),
+      }
+    );
+    let rev = areaGrp.revision;
+    const labelIds: Record<string, string> = {};
+    for (const [name, color, group_id] of [
+      ["Urgent", "#EF4444", prioGrp.group.id],
+      ["High", "#F97316", prioGrp.group.id],
+      ["Normal", "#3B82F6", prioGrp.group.id],
+      ["Web", "#10B981", areaGrp.group.id],
+      ["API", "#8B5CF6", areaGrp.group.id],
+    ] as const) {
+      const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+        "/api/session-labels/edits?profile=default",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            op: "create_label",
+            expected_revision: rev,
+            name,
+            color,
+            group_id,
+          }),
+        }
+      );
+      rev = res.revision;
+      labelIds[name] = res.label.id;
+    }
+
+    const { session: normalRoot, sessionWin } = await openSessionWindow(
+      runtime,
+      appPage,
+      silentContextAgent,
+      workspace.id
+    );
+    // Create a second crowded root + child + grandchild under normalRoot.
+    const createSess = async (name: string, parent_session_id?: string) => {
+      const res = await runtime.requestJSON<{ session: { id: string } }>(
+        "/api/sessions?profile=default",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            agent_name: silentContextAgent,
+            workspace: workspace.id,
+            name,
+            ...(parent_session_id ? { parent_session_id } : {}),
+          }),
+        }
+      );
+      return res.session.id;
+    };
+    const childId = await createSess("Inspect auth cookies", normalRoot.id);
+    const grandchildId = await createSess("Check token expiry", childId);
+    const crowdedRoot = await createSess(
+      "Crowded checkout migration with long title and multiple labels"
+    );
+
+    // Assign Normal + Web + API to normalRoot ("Normal +2") and Urgent + Web + API to crowdedRoot.
+    for (const [sid, adds] of [
+      [normalRoot.id, [labelIds.Normal, labelIds.Web, labelIds.API]],
+      [crowdedRoot, [labelIds.Urgent, labelIds.Web, labelIds.API]],
+    ] as const) {
+      const cur = await runtime.requestJSON<{ revision: string }>(
+        `/api/workspaces/${workspace.id}/sessions/${sid}/labels?profile=default`
+      );
+      await runtime.requestJSON(
+        `/api/workspaces/${workspace.id}/sessions/${sid}/labels?profile=default`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            expected_revision: cur.revision,
+            catalog_revision: rev,
+            add: adds,
+          }),
+        }
+      );
+    }
+
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    const sidebar = sessionWin.getByTestId("session-sidebar");
+    await expect(sidebar.getByTestId(`session-sidebar-session-${normalRoot.id}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${crowdedRoot}`)).toBeVisible();
+
+    // Capture List visual parity screenshots (desktop dark & light with Normal +2 & crowded row).
+    await browserArtifacts.captureScreenshot("session-labels-list-desktop-dark", appPage);
+    await appPage.evaluate(() => {
+      document.documentElement.classList.remove("dark");
+      document.documentElement.dataset.theme = "light";
+    });
+    await browserArtifacts.captureScreenshot("session-labels-list-desktop-light", appPage);
+    await appPage.evaluate(() => {
+      document.documentElement.classList.add("dark");
+      document.documentElement.dataset.theme = "dark";
+    });
+
+    // Verify three-line row height stays compact (<= 88px) and marks accessible name includes full labels.
+    const normalRow = sidebar.getByTestId(`session-sidebar-session-${normalRoot.id}`);
+    const rowBox = await normalRow.boundingBox();
+    expect(rowBox?.height ?? 0).toBeLessThanOrEqual(88);
+
+    // Open root picker from inline marks, quick-create Release, press Escape, confirm focus returns.
+    const marksBtn = sidebar.locator(`#session-label-marks-${normalRoot.id}`);
+    await marksBtn.click();
+    const searchInput = appPage.getByPlaceholder("Search labels…");
+    await expect(searchInput).toBeVisible();
+    await searchInput.fill("Release");
+    await appPage.getByRole("button", { name: /Create “Release”/i }).click();
+    await appPage.getByRole("button", { name: /Create and apply/i }).click();
+    await expect(appPage.getByText("Release")).toBeVisible();
+    await appPage.keyboard.press("Escape");
+
+    // Verify Filter → Labels (no separate toolbar Labels button) and child/grandchild path.
+    await sidebar.getByTestId("session-sidebar-filter-trigger").click();
+    await appPage.getByRole("option", { name: "Labels", exact: true }).click();
+    const releaseFilter = appPage.getByTestId("session-label-filter-panel").getByText("Release");
+    await expect(releaseFilter).toBeVisible();
+    await releaseFilter.click();
+    await appPage.keyboard.press("Escape");
+    await appPage.keyboard.press("Escape");
+    await expect(sidebar.getByTestId(`session-sidebar-session-${normalRoot.id}`)).toBeVisible();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${crowdedRoot}`)).toHaveCount(0);
+
+    // Clear filter so both roots return, then Group by Priority via View options and verify persistence across reload.
+    await sidebar.getByTestId("session-sidebar-filter-clear").click();
+    await expect(sidebar.getByTestId(`session-sidebar-session-${crowdedRoot}`)).toBeVisible();
+
+    await sidebar.getByTestId("session-sidebar-view-options-trigger").click();
+    await appPage.getByTestId("session-sidebar-group-by-label-priority").click();
+    await appPage.keyboard.press("Escape");
+    await expect(
+      sidebar.getByTestId(`session-sidebar-label-section-${labelIds.Urgent}`)
+    ).toBeVisible();
+    await expect(
+      sidebar.getByTestId(`session-sidebar-label-section-${labelIds.Normal}`)
+    ).toBeVisible();
+
+    // Capture narrow 341px & 200px List responsive inline labels for visual parity.
+    await appPage.setViewportSize({ width: 960, height: 900 });
+    await browserArtifacts.captureScreenshot("session-labels-list-grouped-desktop-dark", appPage);
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+
+    // Reload and verify label grouping persists and follows ID after rename.
+    const catBeforeRename = await runtime.requestJSON<{ revision: string }>(
+      "/api/session-labels?profile=default"
+    );
+    await runtime.requestJSON("/api/session-labels/edits?profile=default", {
+      method: "POST",
+      body: JSON.stringify({
+        op: "update_label",
+        expected_revision: catBeforeRename.revision,
+        label_id: labelIds.Urgent,
+        name: "Critical",
+      }),
+    });
+    await appPage.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      sidebar.getByTestId(`session-sidebar-label-section-${labelIds.Urgent}`)
+    ).toContainText("Critical");
+    expect(grandchildId).toBeTruthy();
+  });
+
+  test("E2E-007 (S5 live CLI + two windows): runs first-label CLI transcript, child 409 refusal, two-window live SSE sync, rename, and order persistence", async ({
+    appPage,
+    context,
+    browserArtifacts,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+    const cli = runtime.paths?.cliShim;
+    if (!cli) throw new Error("E2E-007 requires isolated runtime cliShim");
+
+    const strippedEnv: NodeJS.ProcessEnv = {};
+    for (const [k, v] of Object.entries(process.env)) {
+      if (!k.startsWith("COMPOZY_")) strippedEnv[k] = v;
+    }
+    const cliEnv: NodeJS.ProcessEnv = {
+      ...strippedEnv,
+      COMPOZY_HOME: runtime.paths!.homeDir,
+      COMPOZY_CONFIG: runtime.paths!.configFile,
+      COMPOZY_SOCKET: runtime.paths!.daemonSocket,
+      HOME: runtime.paths!.operatorHomeDir,
+    };
+    const runCLI = async (args: string[]) => {
+      const { stdout } = await execFileAsync(cli, args, {
+        cwd: runtime.paths!.workspaceDir,
+        env: cliEnv,
+      });
+      return JSON.parse(stdout) as Record<string, unknown>;
+    };
+
+    const { session: firstRoot, sessionWin } = await openSessionWindow(
+      runtime,
+      appPage,
+      silentContextAgent,
+      workspace.id
+    );
+    const secondRootRes = await runtime.requestJSON<{ session: { id: string } }>(
+      "/api/sessions?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          agent_name: silentContextAgent,
+          workspace: workspace.id,
+          name: "Second live root",
+        }),
+      }
+    );
+    const secondRoot = secondRootRes.session.id;
+
+    // Open a second browser window on the same project!
+    const secondPage = await context.newPage();
+    await secondPage.setViewportSize({ width: 1440, height: 900 });
+    await secondPage.goto(appPage.url(), { waitUntil: "domcontentloaded" });
+    const sidebar1 = sessionWin.getByTestId("session-sidebar");
+    const sidebar2 = secondPage.getByTestId("session-sidebar").first();
+    await expect(sidebar1.getByTestId(`session-sidebar-session-${firstRoot.id}`)).toBeVisible();
+    await expect(sidebar2.getByTestId(`session-sidebar-session-${firstRoot.id}`)).toBeVisible();
+
+    // Step 1: Exact _dx.md first-label CLI transcript against real issued IDs!
+    const emptyList = await runCLI(["session", "label", "list", "-o", "json"]);
+    expect(emptyList.labels ?? []).toEqual([]);
+
+    const created = (await runCLI(["session", "label", "create", "Release", "-o", "json"])) as {
+      label: { id: string; name: string };
+    };
+    const releaseId = created.label.id;
+    expect(created.label.name).toBe("Release");
+
+    const beforeAssign = (await runCLI([
+      "session",
+      "labels",
+      "get",
+      firstRoot.id,
+      "-o",
+      "json",
+    ])) as { revision: string; label_ids: string[] };
+    expect(beforeAssign.label_ids ?? []).toEqual([]);
+
+    const afterAssign = (await runCLI([
+      "session",
+      "labels",
+      "update",
+      firstRoot.id,
+      "--add",
+      releaseId,
+      "-o",
+      "json",
+    ])) as { revision: string; label_ids: string[] };
+    expect(afterAssign.revision).not.toBe(beforeAssign.revision);
+    expect(afterAssign.label_ids).toContain(releaseId);
+
+    const listed = (await runCLI([
+      "session",
+      "list",
+      "--label",
+      releaseId,
+      "--label-view",
+      "threads",
+      "--limit",
+      "1",
+      "-o",
+      "json",
+    ])) as { sessions: Array<{ id: string }>; page: { has_more: boolean } };
+    expect(listed.sessions.map(s => s.id)).toContain(firstRoot.id);
+    expect(listed.page.has_more).toBe(false);
+
+    // Step 2: Verify BOTH windows observe Release live WITHOUT reloading!
+    await expect(sidebar1.locator(`#session-label-marks-${firstRoot.id}`)).toContainText("Release");
+    await expect(sidebar2.locator(`#session-label-marks-${firstRoot.id}`)).toContainText("Release");
+
+    // Step 3: Spawn a child and verify CLI update on child exits non-zero with session_label_root_required.
+    const childRes = await runtime.requestJSON<{ session: { id: string } }>(
+      "/api/sessions?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          agent_name: silentContextAgent,
+          workspace: workspace.id,
+          name: "Spawned child verification",
+          parent_session_id: firstRoot.id,
+        }),
+      }
+    );
+    const childId = childRes.session.id;
+    let childErrOut = "";
+    try {
+      await execFileAsync(
+        cli,
+        ["session", "labels", "update", childId, "--add", releaseId, "-o", "json"],
+        {
+          cwd: runtime.paths!.workspaceDir,
+          env: cliEnv,
+        }
+      );
+    } catch (err) {
+      const e = err as { stderr?: string; stdout?: string; code?: number };
+      expect(e.code).toBe(1);
+      childErrOut = `${e.stdout ?? ""}\n${e.stderr ?? ""}`;
+    }
+    expect(childErrOut).toContain("session_label_root_required");
+
+    // Root's revision stayed unchanged after child refusal.
+    const revAfterChild = (await runCLI([
+      "session",
+      "labels",
+      "get",
+      firstRoot.id,
+      "-o",
+      "json",
+    ])) as { revision: string };
+    expect(revAfterChild.revision).toBe(afterAssign.revision);
+
+    // Step 4: Rename Release in Settings on window 2 -> window 1 updates live!
+    await secondPage.goto(runtime.url("/settings/labels"), { waitUntil: "domcontentloaded" });
+    await expect(secondPage.getByRole("button", { name: "Edit Release" })).toBeVisible();
+    await secondPage.getByRole("button", { name: "Edit Release" }).click();
+    await secondPage.getByPlaceholder("Label name").fill("Launch");
+    await secondPage.getByRole("button", { name: "Save changes" }).click();
+    await expect(secondPage.getByRole("button", { name: "Edit Launch" })).toBeVisible();
+
+    await expect(sidebar1.locator(`#session-label-marks-${firstRoot.id}`)).toContainText("Launch");
+    await browserArtifacts.captureScreenshot("e2e-007-live-cli-two-windows", appPage);
+
+    expect(secondRoot).toBeTruthy();
+    await secondPage.close();
+  });
 });

@@ -113,3 +113,100 @@ for (const profile of ["default", "work"]) {
     await browserArtifacts.captureScreenshot(`bulk-delete-complete-${profile}`, appPage);
   });
 }
+
+test("E2E-003: bulk Labels targets eligible roots only, skips children, and updates daemon truth", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  await ensureProjectWorkspace(appPage, runtime);
+  const workspace =
+    runtime.seeded.workspace ??
+    (runtime.paths?.workspaceDir
+      ? await runtime.resolveWorkspace(runtime.paths.workspaceDir)
+      : null);
+  if (!workspace) throw new Error("Bulk labels E2E requires a seeded workspace");
+
+  // Seed Priority group + Urgent label.
+  const cat0 = await runtime.requestJSON<{ revision: string }>(
+    "/api/session-labels?profile=default"
+  );
+  const grp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+    "/api/session-labels/edits?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        op: "create_group",
+        expected_revision: cat0.revision,
+        name: "Priority",
+        mode: "single",
+      }),
+    }
+  );
+  const lbl = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+    "/api/session-labels/edits?profile=default",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        op: "create_label",
+        expected_revision: grp.revision,
+        name: "Urgent",
+        color: "#EF4444",
+        group_id: grp.group.id,
+      }),
+    }
+  );
+
+  // Create two roots + one child under root1.
+  const createSess = async (name: string, parent_session_id?: string) => {
+    const res = await runtime.requestJSON<{ session: { id: string } }>(
+      "/api/sessions?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          agent_name: agentName,
+          workspace: workspace.id,
+          name,
+          ...(parent_session_id ? { parent_session_id } : {}),
+        }),
+      }
+    );
+    return res.session.id;
+  };
+  const root1 = await createSess("Bulk label root 1");
+  const root2 = await createSess("Bulk label root 2");
+  const child = await createSess("Bulk label child", root1);
+
+  const catalog = await openSessionsCatalog(appPage);
+  await catalog
+    .getByTestId(`os-sessions-modal-session-${root1}`)
+    .click({ modifiers: ["ControlOrMeta"] });
+  await catalog
+    .getByTestId(`os-sessions-modal-session-${root2}`)
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect(catalog.getByTestId("os-sessions-modal-selection-count")).toHaveText("2 selected");
+
+  await catalog.getByTestId("os-sessions-modal-selection-labels").click();
+  await expect(appPage.getByText("Urgent")).toBeVisible();
+  await appPage.getByText("Urgent").click();
+  await appPage.getByRole("button", { name: /Apply to 2 sessions/i }).click();
+  await browserArtifacts.captureScreenshot("e2e-003-bulk-labels-applied", appPage);
+
+  // Verify both roots received Urgent and child still refuses direct assignment with 409.
+  for (const id of [root1, root2]) {
+    await expect
+      .poll(async () => {
+        const res = await runtime.requestJSON<{ label_ids: string[] }>(
+          `/api/workspaces/${workspace.id}/sessions/${id}/labels?profile=default`
+        );
+        return res.label_ids;
+      })
+      .toContain(lbl.label.id);
+  }
+  const childResp = await appPage.request.get(
+    runtime.url(`/api/workspaces/${workspace.id}/sessions/${child}/labels?profile=default`)
+  );
+  expect(childResp.status()).toBe(409);
+  const childErr = (await childResp.json()) as { code?: string };
+  expect(childErr.code).toBe("session_label_root_required");
+});
