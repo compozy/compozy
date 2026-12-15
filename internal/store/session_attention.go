@@ -139,9 +139,15 @@ type PendingInteractionPayload struct {
 	AnswerIndices []int `json:"answer_indices,omitempty"`
 	// AnswerText carries the winning answer's free-text companion. It travels with
 	// the indices so the structured winner survives a truncated or ambiguous
-	// display resolution.
+	// display resolution. A companion the durable budget cut short carries the
+	// truncation marker, so a shortened copy never reads as a complete one.
 	AnswerText string `json:"answer_text,omitempty"`
-	ToolID     string `json:"tool_id,omitempty"`
+	// AnswerTextTruncated records that the winning answer's free-text companion
+	// did not fit the durable budget at all. The mirror then carries no note
+	// body, and this flag says so: a reader never mistakes a companion the
+	// budget dropped for a note the operator never gave.
+	AnswerTextTruncated bool   `json:"answer_text_truncated,omitempty"`
+	ToolID              string `json:"tool_id,omitempty"`
 	// ToolKind is the ACP tool kind of a permission request (edit, execute, ...); Action holds
 	// the ACP operation that raised it.
 	ToolKind string `json:"tool_kind,omitempty"`

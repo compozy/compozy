@@ -29,6 +29,14 @@ const (
 	pendingInteractionChoiceMinContentBytes = 32
 )
 
+// pendingInteractionAnswerMarkerBytes is the encoded size of the truncation
+// marker the answer companion carries. The marker has priority over the
+// companion's body: a shortened copy must never read as a complete one, so the
+// marker's own bytes are reserved before the body is sized.
+var pendingInteractionAnswerMarkerBytes = pendingInteractionAnswerContentSize(
+	pendingInteractionAnswerTruncationSuffix,
+)
+
 // BoundPendingInteractionAnswerText redacts an answer companion and caps its
 // JSON-encoded value to maxEncodedBytes. The bound is measured on the encoded
 // form, so a companion whose characters expand when encoded still leaves the
@@ -49,7 +57,17 @@ func BoundPendingInteractionAnswerText(text string, maxEncodedBytes int) string 
 // first, the body is trimmed to the room the marker leaves inside the budget,
 // and the marker is appended back.
 func boundPendingInteractionContent(text string, maxContentBytes int) string {
-	redacted := strings.TrimSpace(diagnostics.Redact(text))
+	return boundPendingInteractionRedactedContent(
+		strings.TrimSpace(diagnostics.Redact(text)),
+		maxContentBytes,
+	)
+}
+
+// boundPendingInteractionRedactedContent caps an already redacted value to
+// maxContentBytes of encoded content, the quotes excluded. A value that does
+// not fit is trimmed to the room the truncation marker leaves and carries the
+// marker back, so a shortened copy never reads as a complete one.
+func boundPendingInteractionRedactedContent(redacted string, maxContentBytes int) string {
 	if redacted == "" || maxContentBytes <= 0 {
 		return ""
 	}
@@ -64,11 +82,10 @@ func boundPendingInteractionContent(text string, maxContentBytes int) string {
 // the encoded content, so the body is trimmed to the room the marker leaves.
 func trimPendingInteractionContent(value string, maxContentBytes int) string {
 	body := strings.TrimSuffix(value, pendingInteractionAnswerTruncationSuffix)
-	markerSize := pendingInteractionAnswerContentSize(pendingInteractionAnswerTruncationSuffix)
-	if markerSize > maxContentBytes {
+	if pendingInteractionAnswerMarkerBytes > maxContentBytes {
 		return ""
 	}
-	trimmed := truncatePendingInteractionAnswerText(body, maxContentBytes-markerSize)
+	trimmed := truncatePendingInteractionAnswerText(body, maxContentBytes-pendingInteractionAnswerMarkerBytes)
 	if trimmed == "" {
 		return pendingInteractionAnswerTruncationSuffix
 	}
@@ -117,22 +134,47 @@ func PendingInteractionPayloadWithAnswer(
 	updated := payload
 	updated.AnswerIndices = append([]int(nil), answerIndices...)
 	updated.AnswerText = ""
+	updated.AnswerTextTruncated = false
 	updated = fitPendingInteractionPayload(updated, pendingInteractionAnswerRoom(updated, limit), limit)
 	budget := pendingInteractionAnswerBudget(updated, limit)
-	if budget <= 0 {
-		// The payload leaves no room for the companion's body. The marker alone
-		// is the explicit truncation representation, so a reader never mistakes
-		// a lost note for a note the operator never gave. It is written only
-		// when the payload still fits the durable limit.
-		marked := updated
-		marked.AnswerText = pendingInteractionAnswerTruncationSuffix
-		if pendingInteractionPayloadSize(marked, limit) <= limit {
-			return marked
-		}
-		return updated
+	if budget < pendingInteractionAnswerMarkerBytes {
+		// The marker's own bytes are reserved before the companion's body is
+		// sized, so a shortened copy always carries the marker. The fit
+		// shortens the payload's own labels when it can; a payload whose shape
+		// carries no shortenable label keeps the loss recorded below.
+		updated = fitPendingInteractionPayload(
+			updated,
+			pendingInteractionMarkerRoom(updated, limit),
+			limit,
+		)
+		budget = pendingInteractionAnswerBudget(updated, limit)
+	}
+	if budget < pendingInteractionAnswerMarkerBytes {
+		// Neither the note nor its marker fits the durable budget. The loss is
+		// recorded explicitly, so the mirror never carries an absent note that
+		// reads like a note the operator never gave.
+		dropped := updated
+		dropped.AnswerText = ""
+		dropped.AnswerTextTruncated = strings.TrimSpace(answerText) != ""
+		return dropped
 	}
 	updated.AnswerText = boundPendingInteractionContent(answerText, budget)
+	if updated.AnswerText == "" && strings.TrimSpace(answerText) != "" {
+		// The companion did not fit at all: the marker could not be written
+		// either. The loss is recorded explicitly, so the mirror never carries
+		// an absent note that reads like a note the operator never gave.
+		updated.AnswerTextTruncated = true
+	}
 	return updated
+}
+
+// pendingInteractionMarkerRoom reports the encoded size a payload may keep so
+// the truncation marker alone still fits the durable limit: the answer's own
+// key, its quotes, and the marker's own bytes. The marker has priority over the
+// companion's body, because a shortened copy must never read as a complete one.
+func pendingInteractionMarkerRoom(payload PendingInteractionPayload, limit int) int {
+	return limit - pendingInteractionAnswerKeyOverhead(payload, limit) -
+		pendingInteractionAnswerQuoteBytes - pendingInteractionAnswerMarkerBytes
 }
 
 // pendingInteractionAnswerRoom reports the encoded size a payload that already
@@ -238,12 +280,14 @@ func pendingInteractionPayloadSize(payload PendingInteractionPayload, limit int)
 // fitPendingInteractionPayload shortens the stored choice labels until the
 // payload fits target bytes of encoded value. The count and the order of the
 // choices stay the same, so the marked indices keep their meaning. A payload
-// without choices keeps the labels it has.
+// without choices keeps the labels it has. A questionnaire's items carry their
+// labels, so they are shortened too: the item count and the item order stay
+// the same, so the marked indices keep their meaning.
 func fitPendingInteractionPayload(payload PendingInteractionPayload, target int, limit int) PendingInteractionPayload {
 	if pendingInteractionPayloadSize(payload, limit) <= target {
 		return payload
 	}
-	if len(payload.Choices) == 0 {
+	if len(payload.Choices) == 0 && len(payload.Questions) == 0 {
 		return payload
 	}
 	low, high := pendingInteractionChoiceMinContentBytes, PendingInteractionChoiceMaxBytes
@@ -263,10 +307,34 @@ func fitPendingInteractionPayload(payload PendingInteractionPayload, target int,
 
 // trimPendingInteractionChoices shortens every stored choice label to
 // maxContentBytes of encoded content, keeping the label's count and its order.
+// A questionnaire's items keep their count and their order too, so the marked
+// indices keep their meaning.
 func trimPendingInteractionChoices(payload PendingInteractionPayload, maxContentBytes int) PendingInteractionPayload {
 	trimmed := payload
 	trimmed.Choices = make([]string, 0, len(payload.Choices))
 	for _, choice := range payload.Choices {
+		trimmed.Choices = append(trimmed.Choices, boundPendingInteractionChoiceLabel(choice, maxContentBytes))
+	}
+	if len(payload.Questions) == 0 {
+		return trimmed
+	}
+	trimmed.Questions = make([]PendingClarifyItem, 0, len(payload.Questions))
+	for _, item := range payload.Questions {
+		trimmed.Questions = append(trimmed.Questions, trimPendingInteractionItem(item, maxContentBytes))
+	}
+	return trimmed
+}
+
+// trimPendingInteractionItem shortens one questionnaire item's choice labels to
+// maxContentBytes of encoded content, keeping the item's choices count and
+// their order.
+func trimPendingInteractionItem(item PendingClarifyItem, maxContentBytes int) PendingClarifyItem {
+	if len(item.Choices) == 0 {
+		return item
+	}
+	trimmed := item
+	trimmed.Choices = make([]string, 0, len(item.Choices))
+	for _, choice := range item.Choices {
 		trimmed.Choices = append(trimmed.Choices, boundPendingInteractionChoiceLabel(choice, maxContentBytes))
 	}
 	return trimmed

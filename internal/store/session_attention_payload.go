@@ -29,9 +29,13 @@ func normalizePendingInteractionPayload(payload PendingInteractionPayload) Pendi
 		AnswerIndices:      make([]int, 0, len(payload.AnswerIndices)),
 		// The companion is the structured winner's text, not display text: it
 		// carries its own limit so a read never shortens the winning answer.
-		AnswerText: BoundPendingInteractionAnswerText(payload.AnswerText, PendingInteractionAnswerTextMaxBytes),
-		ToolID:     diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:   diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
+		AnswerText: BoundPendingInteractionAnswerText(
+			payload.AnswerText,
+			PendingInteractionAnswerTextMaxBytes,
+		),
+		AnswerTextTruncated: payload.AnswerTextTruncated,
+		ToolID:              diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
+		ToolKind:            diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
 	}
 	if payload.Recommended != nil {
 		result.Recommended = new(*payload.Recommended)
