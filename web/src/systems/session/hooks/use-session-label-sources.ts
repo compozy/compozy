@@ -16,7 +16,10 @@ import {
   sourceCatalogKey,
   type SharedLabelFacet,
 } from "../lib/session-labels-model";
-import { sessionLabelCatalogOptions } from "../lib/session-labels-query-options";
+import {
+  sessionLabelCatalogOptions,
+  sessionVerifiedArchivedLabelsOptions,
+} from "../lib/session-labels-query-options";
 import type {
   SessionLabelRef,
   SessionLabelSourceCatalog,
@@ -110,6 +113,12 @@ export interface UseSessionLabelSourcesOptions {
   /** Multi-computer sources from `useComputerSessionsSources`, or null when single local computer. */
   multiSources?: readonly ComputerSessionsSource[] | null;
   enabled?: boolean;
+  /**
+   * Whether to load complete revision-verified archived catalogs for eligible sources.
+   * Defaults to `true` when multiple sources participate (cross-computer or All profiles) so
+   * `planBoardLabelDrop` can confirm archived-name absence before offering Create and move (`#82`).
+   */
+  includeArchived?: boolean;
 }
 
 export interface SessionLabelSourcesModel {
@@ -134,6 +143,7 @@ export interface SessionLabelSourcesModel {
 export function useSessionLabelSources({
   multiSources = null,
   enabled = true,
+  includeArchived,
 }: UseSessionLabelSourcesOptions = {}): SessionLabelSourcesModel {
   const profileScope = useProfileReadScope();
   const { data: localProfiles = [] } = useProfiles();
@@ -239,9 +249,34 @@ export function useSessionLabelSources({
     })),
   });
 
+  const shouldVerifyArchived = includeArchived ?? plans.length > 1;
+  const archivedQueries = useQueries({
+    queries: plans.map((plan, index) => {
+      const activeQuery = queries[index];
+      const activeData = activeQuery?.data;
+      const activeRevision = activeData?.revision ?? "";
+      const allowForPlan = includeArchived === true || plan.canManage;
+      return {
+        ...sessionVerifiedArchivedLabelsOptions(
+          plan.profileId || undefined,
+          plan.computerId,
+          activeRevision
+        ),
+        enabled:
+          enabled &&
+          shouldVerifyArchived &&
+          allowForPlan &&
+          !plan.offline &&
+          !activeQuery?.error &&
+          Boolean(activeData && activeRevision),
+      };
+    }),
+  });
+
   const sources = useMemo<SessionLabelSourceCatalog[]>(() => {
     return plans.map((plan, index) => {
       const query = queries[index];
+      const archivedQuery = archivedQueries[index];
       const data = query?.data;
       if (plan.offline) {
         return {
@@ -252,6 +287,9 @@ export function useSessionLabelSources({
           revision: data?.revision ?? "",
           groups: data?.groups ?? [],
           labels: data?.labels ?? [],
+          archivedLabels: undefined,
+          archivedLabelsRevision: undefined,
+          archivedLabelsStatus: "idle",
           status: "offline",
           canManage: false,
         };
@@ -269,6 +307,9 @@ export function useSessionLabelSources({
           revision: data?.revision ?? "",
           groups: data?.groups ?? [],
           labels: data?.labels ?? [],
+          archivedLabels: undefined,
+          archivedLabelsRevision: undefined,
+          archivedLabelsStatus: "idle",
           status: unsupported ? "unsupported" : forbidden ? "forbidden" : "error",
           error: query.error instanceof Error ? query.error.message : "Failed to load labels",
           canManage: false,
@@ -283,10 +324,32 @@ export function useSessionLabelSources({
           revision: "",
           groups: [],
           labels: [],
+          archivedLabels: undefined,
+          archivedLabelsRevision: undefined,
+          archivedLabelsStatus: "idle",
           status: "loading",
           canManage: plan.canManage,
         };
       }
+
+      const expectsArchiveCheck =
+        enabled && shouldVerifyArchived && (includeArchived === true || plan.canManage);
+      let archivedLabels: readonly SessionLabelSourceCatalog["labels"][number][] | undefined;
+      let archivedLabelsRevision: string | undefined;
+      let archivedLabelsStatus: SessionLabelSourceCatalog["archivedLabelsStatus"] = "idle";
+
+      if (expectsArchiveCheck) {
+        if (archivedQuery?.data && archivedQuery.data.revision === data.revision) {
+          archivedLabels = archivedQuery.data.labels;
+          archivedLabelsRevision = archivedQuery.data.revision;
+          archivedLabelsStatus = "verified";
+        } else if (archivedQuery?.error) {
+          archivedLabelsStatus = "error";
+        } else {
+          archivedLabelsStatus = "loading";
+        }
+      }
+
       return {
         computerId: plan.computerId,
         computerName: plan.computerName,
@@ -295,11 +358,14 @@ export function useSessionLabelSources({
         revision: data.revision,
         groups: data.groups,
         labels: data.labels,
+        archivedLabels,
+        archivedLabelsRevision,
+        archivedLabelsStatus,
         status: "ok",
         canManage: plan.canManage,
       };
     });
-  }, [plans, queries]);
+  }, [archivedQueries, enabled, includeArchived, plans, queries, shouldVerifyArchived]);
 
   const facets = useMemo(() => buildSharedLabelFacets(sources), [sources]);
 

@@ -80,6 +80,31 @@ export interface PlanBoardLabelDropInput {
 }
 
 /**
+ * True only when the owner's complete archived catalog has been verified for `sourceCatalog.revision`.
+ * Missing (`undefined`), loading, errored, or revision-mismatched archived snapshots fail closed so
+ * Create and move never creates a duplicate of an unverified or paginated archived label (`#82`).
+ */
+export function isArchivedCatalogVerifiedForRevision(
+  sourceCatalog: SessionLabelSourceCatalog
+): boolean {
+  if (sourceCatalog.status !== "ok" || !sourceCatalog.revision) return false;
+  if (sourceCatalog.archivedLabels === undefined) return false;
+  if (sourceCatalog.archivedLabelsStatus !== undefined) {
+    return (
+      sourceCatalog.archivedLabelsStatus === "verified" &&
+      sourceCatalog.archivedLabelsRevision === sourceCatalog.revision
+    );
+  }
+  if (
+    sourceCatalog.archivedLabelsRevision !== undefined &&
+    sourceCatalog.archivedLabelsRevision !== sourceCatalog.revision
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * Pure transition planner for both drag-and-drop and keyboard `Move to column` (`_uiux.md` §F, §H, UT-007).
  * Never emits a request for children, offline sources, cross-band drops, archived columns, or same-column moves.
  */
@@ -178,6 +203,15 @@ export function planBoardLabelDrop(input: PlanBoardLabelDropInput): BoardLabelDr
     return {
       kind: "refuse",
       reason: `"${targetColumn.label}" already exists in another group on ${sourceCatalog.computerName}.`,
+    };
+  }
+  if (!isArchivedCatalogVerifiedForRevision(sourceCatalog)) {
+    return {
+      kind: "refuse",
+      reason:
+        sourceCatalog.archivedLabelsStatus === "loading"
+          ? `Checking archived labels on ${sourceCatalog.computerName} before creating "${targetColumn.label}".`
+          : `Couldn't verify archived labels on ${sourceCatalog.computerName} for "${targetColumn.label}". Reload and try again.`,
     };
   }
   const archivedConflict = (sourceCatalog.archivedLabels ?? []).some(

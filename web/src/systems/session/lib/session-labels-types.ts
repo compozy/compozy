@@ -198,6 +198,9 @@ export interface SessionLabelViewState {
   folds: Record<string, boolean>;
 }
 
+/** Verification state of an owner's complete paginated archived catalog (`_spec.md` §Combined reads #7). */
+export type SessionLabelArchivedStatus = "idle" | "loading" | "verified" | "error";
+
 /** One computer+profile catalog source loaded by the Web client. */
 export interface SessionLabelSourceCatalog {
   computerId: ComputerId;
@@ -207,7 +210,12 @@ export interface SessionLabelSourceCatalog {
   revision: string;
   groups: readonly SessionLabelGroupPayload[];
   labels: readonly SessionLabelPayload[];
+  /** Complete archived catalog for this owner at `archivedLabelsRevision`; `undefined` when unverified. */
   archivedLabels?: readonly SessionLabelPayload[];
+  /** Catalog revision confirmed across all archived pages for `archivedLabels`. */
+  archivedLabelsRevision?: string;
+  /** Verification state of the archived catalog scan for this owner. */
+  archivedLabelsStatus?: SessionLabelArchivedStatus;
   status: "ok" | "loading" | "offline" | "unsupported" | "forbidden" | "error";
   error?: string;
   canManage?: boolean;
