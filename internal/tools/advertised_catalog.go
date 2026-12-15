@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -38,15 +39,30 @@ func (r *RuntimeRegistry) SessionMCPCatalog(ctx context.Context, scope Scope) (S
 	if err != nil {
 		return SessionMCPCatalog{}, err
 	}
+	toolCounts := make(map[string]int, len(index.mcpToolCounts))
+	if index.mcpToolCounts != nil {
+		maps.Copy(toolCounts, index.mcpToolCounts)
+	} else {
+		for _, entry := range index.entries {
+			if source := entry.descriptor.Source; source.Kind == SourceMCP {
+				toolCounts[source.RawServerName]++
+			}
+		}
+	}
+	if entry := lookupHostedCacheEntry(views); entry != nil {
+		advertised, callableCounts := entry.advertisedMeta()
+		callable := make(map[string]int, len(callableCounts))
+		maps.Copy(callable, callableCounts)
+		return SessionMCPCatalog{
+			Advertised:     cloneAdvertisedCatalog(advertised),
+			ToolCounts:     toolCounts,
+			CallableCounts: callable,
+		}, nil
+	}
 	catalog := SessionMCPCatalog{
 		Advertised:     NewAdvertisedCatalog(views),
-		ToolCounts:     make(map[string]int),
+		ToolCounts:     toolCounts,
 		CallableCounts: make(map[string]int),
-	}
-	for _, entry := range index.entries {
-		if source := entry.descriptor.Source; source.Kind == SourceMCP {
-			catalog.ToolCounts[source.RawServerName]++
-		}
 	}
 	for i := range views {
 		view := &views[i]
@@ -98,12 +114,17 @@ func advertisedToolIdentity(d *Descriptor) string {
 func digestAdvertisedTools(atoms []string) string {
 	slices.Sort(atoms)
 	hasher := sha256.New()
+	var buf [256]byte
 	newline := []byte{'\n'}
 	for i, atom := range atoms {
 		if i > 0 {
 			_, _ = hasher.Write(newline)
 		}
-		_, _ = hasher.Write([]byte(atom))
+		for len(atom) > 0 {
+			n := copy(buf[:], atom)
+			_, _ = hasher.Write(buf[:n])
+			atom = atom[n:]
+		}
 	}
 	var sum [sha256.Size]byte
 	hasher.Sum(sum[:0])
@@ -166,7 +187,37 @@ func (r *RuntimeRegistry) advertisedProjection(
 	if err != nil {
 		return nil, err
 	}
-	evaluator, err := r.evaluatorFor(ctx, scope, index.ids())
+	immutable, _ := ctx.Value(immutableProjectionKey{}).(bool)
+	cacheable := immutable && r.usePolicyInput && !index.degraded && index.version != 0
+	var planKey hostedPolicyKey
+	if cacheable {
+		inputs, err := r.policyInputsReadOnly(ctx, scope)
+		if err != nil {
+			return nil, err
+		}
+		if inputs.CheckIn != nil {
+			cacheable = false
+		} else {
+			planKey = hostedPolicyKey{
+				indexVersion:         index.version,
+				policyKey:            hashPolicyInputs(inputs),
+				includeNative:        includeNative,
+				noComputerForwarding: includeNative && computerForwardingDisabled(ctx),
+			}
+			if plan := r.hostedCache.lookupPlan(planKey); plan != nil && !plan.hasOtherExternal {
+				availHash, nativeValues, mcpValues := plan.resolveAvailabilities(ctx, r, scope)
+				if cached := plan.lookupVariant(availHash); cached != nil {
+					return cached.views, nil
+				}
+				views := plan.buildViews(ctx, nativeValues, mcpValues)
+				entry := &hostedCacheEntry{views: views}
+				plan.storeVariant(availHash, entry)
+				registerHostedCacheEntry(entry)
+				return views, nil
+			}
+		}
+	}
+	evaluator, err := r.evaluatorForIndex(ctx, scope, index)
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +232,21 @@ func (r *RuntimeRegistry) advertisedProjection(
 		}
 		if decision.VisibleToSession && decision.Callable {
 			candidates = append(candidates, sessionProjectionEntry{entry: entry, decision: decision})
+		}
+	}
+	if cacheable {
+		plan := buildHostedPolicyPlan(candidates)
+		if !plan.hasOtherExternal {
+			plan = r.hostedCache.storePlan(planKey, plan)
+			availHash, nativeValues, mcpValues := plan.resolveAvailabilities(ctx, r, scope)
+			if cached := plan.lookupVariant(availHash); cached != nil {
+				return cached.views, nil
+			}
+			views := plan.buildViews(ctx, nativeValues, mcpValues)
+			entry := &hostedCacheEntry{views: views}
+			plan.storeVariant(availHash, entry)
+			registerHostedCacheEntry(entry)
+			return views, nil
 		}
 	}
 	batched := r.projectionAvailabilities(ctx, scope, candidates)

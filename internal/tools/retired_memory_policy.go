@@ -145,23 +145,65 @@ func dropRetiredPolicyInputs(
 		return !live
 	}
 	filterPatterns := func(values []ToolPattern) []ToolPattern {
-		return slices.DeleteFunc(slices.Clone(values), func(pattern ToolPattern) bool {
+		var out []ToolPattern
+		for i, pattern := range values {
 			id, exact := pattern.exactID()
 			if exact && shouldDropTool(id) {
 				recordDropped(string(id))
-				return true
+				if out == nil {
+					out = make([]ToolPattern, 0, len(values)-1)
+					out = append(out, values[:i]...)
+				}
+				continue
 			}
-			return false
-		})
+			if out != nil {
+				out = append(out, pattern)
+			}
+		}
+		if out == nil {
+			return values
+		}
+		return out
 	}
 	filterToolsets := func(values []ToolsetID) []ToolsetID {
-		return slices.DeleteFunc(slices.Clone(values), func(id ToolsetID) bool {
+		var out []ToolsetID
+		for i, id := range values {
 			if shouldDropToolset(id) {
 				recordDropped(string(id))
-				return true
+				if out == nil {
+					out = make([]ToolsetID, 0, len(values)-1)
+					out = append(out, values[:i]...)
+				}
+				continue
 			}
-			return false
-		})
+			if out != nil {
+				out = append(out, id)
+			}
+		}
+		if out == nil {
+			return values
+		}
+		return out
+	}
+	filterToolIDs := func(values []ToolID) []ToolID {
+		var out []ToolID
+		for i, id := range values {
+			if shouldDropTool(id) {
+				recordDropped(string(id))
+				if out == nil {
+					out = make([]ToolID, 0, len(values)-1)
+					out = append(out, values[:i]...)
+				}
+				continue
+			}
+			if out != nil {
+				out = append(out, id)
+			}
+		}
+		if out == nil {
+			return values
+		}
+		return out
 	}
 	inputs.AllowTools = filterPatterns(inputs.AllowTools)
 	inputs.DenyTools = filterPatterns(inputs.DenyTools)
@@ -170,13 +212,7 @@ func dropRetiredPolicyInputs(
 	inputs.Agent.Tools = filterPatterns(inputs.Agent.Tools)
 	inputs.Agent.DenyTools = filterPatterns(inputs.Agent.DenyTools)
 	inputs.Agent.Toolsets = filterToolsets(inputs.Agent.Toolsets)
-	inputs.Session.Tools = slices.DeleteFunc(slices.Clone(inputs.Session.Tools), func(id ToolID) bool {
-		if shouldDropTool(id) {
-			recordDropped(string(id))
-			return true
-		}
-		return false
-	})
+	inputs.Session.Tools = filterToolIDs(inputs.Session.Tools)
 	return inputs, dropped
 }
 

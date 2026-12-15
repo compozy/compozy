@@ -26,7 +26,10 @@ func (r *RuntimeRegistry) dispatch(
 	ctx, _ = withCallScopeAccess(ctx)
 	handlerCtx := ctx
 	ctx = r.ReadContext(EnsureProjectionListings(ctx))
-	inputs, err := r.policyInputsFor(ctx, scope)
+	if r.useCachedMCPForDispatch(req.ToolID) {
+		ctx = WithCachedMCPProjection(ctx)
+	}
+	inputs, err := r.policyInputsReadOnly(ctx, scope)
 	audit := &checkInDispatch{
 		recorder:   r.checkInRecorder,
 		policy:     inputs.CheckIn,
@@ -130,29 +133,32 @@ func (r *RuntimeRegistry) executeDispatchTarget(
 		}
 		return ToolResult{}, r.failDispatch(ctx, target, req, started, err, ToolCallFailed)
 	}
-	patchedReq, err := r.runPreCallHook(ctx, scope, target, req)
-	if err != nil {
-		if target.audit != nil {
-			target.audit.denyReason = string(ReasonCheckInHookDenied)
+	patchedReq := req
+	if r.hooks != nil {
+		patchedReq, err = r.runPreCallHook(ctx, scope, target, req)
+		if err != nil {
+			if target.audit != nil {
+				target.audit.denyReason = string(ReasonCheckInHookDenied)
+			}
+			return ToolResult{}, r.failDispatch(ctx, target, req, started, err, ToolCallDenied)
 		}
-		return ToolResult{}, r.failDispatch(ctx, target, req, started, err, ToolCallDenied)
-	}
-	patchedReq, err = r.bindCallInput(ctx, scope, target.descriptor, patchedReq)
-	if err != nil {
-		return ToolResult{}, r.failDispatch(
-			ctx,
-			target,
-			patchedReq,
-			started,
-			err,
-			callInputFailureEvent(err),
-		)
-	}
-	if err := validateCallInput(target.descriptor, patchedReq.Input); err != nil {
-		if target.audit != nil {
-			target.audit.denyReason = string(ReasonCheckInInputInvalid)
+		patchedReq, err = r.bindCallInput(ctx, scope, target.descriptor, patchedReq)
+		if err != nil {
+			return ToolResult{}, r.failDispatch(
+				ctx,
+				target,
+				patchedReq,
+				started,
+				err,
+				callInputFailureEvent(err),
+			)
 		}
-		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
+		if err := validateCallInput(target.descriptor, patchedReq.Input); err != nil {
+			if target.audit != nil {
+				target.audit.denyReason = string(ReasonCheckInInputInvalid)
+			}
+			return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallFailed)
+		}
 	}
 	if err := checkPinnedResultView(target.descriptor, patchedReq); err != nil {
 		return ToolResult{}, r.failDispatch(ctx, target, patchedReq, started, err, ToolCallDenied)

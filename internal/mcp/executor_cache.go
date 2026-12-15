@@ -281,15 +281,6 @@ func toolListExpired(expiresAt, now time.Time) bool {
 	return !expiresAt.IsZero() && !now.Before(expiresAt)
 }
 
-func cloneMCPToolDescriptors(descriptors []toolspkg.MCPToolDescriptor) []toolspkg.MCPToolDescriptor {
-	cloned := append([]toolspkg.MCPToolDescriptor(nil), descriptors...)
-	for index := range cloned {
-		cloned[index].InputSchema = append(json.RawMessage(nil), cloned[index].InputSchema...)
-		cloned[index].OutputSchema = append(json.RawMessage(nil), cloned[index].OutputSchema...)
-	}
-	return cloned
-}
-
 // ProjectionGeneration reports the exact live tool-list cache generation for configured sources.
 func (e *CallExecutor) ProjectionGeneration(
 	ctx context.Context,

@@ -38,26 +38,42 @@ func (e *CallExecutor) descriptorsFromTools(
 	tools []*mcpsdk.Tool,
 	snapshot *redact.SecretSnapshot,
 ) (ToolDiscovery, error) {
+	result, _, _, err := e.descriptorsFromToolsTracked(source, resolved, protocolVersion, tools, snapshot)
+	return result, err
+}
+
+func (e *CallExecutor) descriptorsFromToolsTracked(
+	source toolspkg.SourceRef,
+	resolved *ResolvedServer,
+	protocolVersion string,
+	tools []*mcpsdk.Tool,
+	snapshot *redact.SecretSnapshot,
+) (ToolDiscovery, []toolspkg.MCPToolDescriptor, bool, error) {
 	server := resolved.Server
 	descriptors := make([]toolspkg.MCPToolDescriptor, 0, len(tools))
+	var preRedaction []toolspkg.MCPToolDescriptor
+	anyRedacted := false
 	counts := make(map[toolspkg.ToolID]int, len(tools))
 	var skipped int
 	var examples []string
 	for index, tool := range tools {
 		if tool == nil {
-			return ToolDiscovery{}, toolspkg.NewValidationError(
+			return ToolDiscovery{}, nil, false, toolspkg.NewValidationError(
 				"tools", toolspkg.ReasonSchemaInvalid, "mcp server returned an empty tool descriptor",
 			)
 		}
-		var descriptor toolspkg.MCPToolDescriptor
+		var descriptor, rawDescriptor toolspkg.MCPToolDescriptor
+		var redacted bool
 		err := validateMCPTransportToolName(server, protocolVersion, tool.Name)
 		if err == nil {
-			descriptor, err = e.descriptorFromTool(source, server, *tool, snapshot)
+			descriptor, rawDescriptor, redacted, err = e.descriptorFromToolTracked(source, server, *tool, snapshot)
 		}
 		if err != nil {
 			validation, ok := errors.AsType[*toolspkg.ValidationError](err)
 			if !ok || (validation.Field != "mcp.tool" && validation.Reason != toolspkg.ReasonIDTooLong) {
-				return ToolDiscovery{}, fmt.Errorf("mcp: normalize tool %s: %w", mcpDiagnosticToolName(tool.Name), err)
+				return ToolDiscovery{}, nil, false, fmt.Errorf(
+					"mcp: normalize tool %s: %w", mcpDiagnosticToolName(tool.Name), err,
+				)
 			}
 			skipped++
 			if len(examples) < maxDiscoveryDiagnosticExamples {
@@ -70,6 +86,15 @@ func (e *CallExecutor) descriptorsFromTools(
 		if descriptor.ReadOnlyOverride &&
 			resolved.overrideOrigin() == toolspkg.MCPReadOnlyOverrideOperatorConfig {
 			descriptor.ReadOnlyOverrideOrigin = resolved.overrideOrigin()
+			rawDescriptor.ReadOnlyOverrideOrigin = resolved.overrideOrigin()
+		}
+		if redacted && !anyRedacted {
+			anyRedacted = true
+			preRedaction = make([]toolspkg.MCPToolDescriptor, len(descriptors), len(tools))
+			copy(preRedaction, descriptors)
+		}
+		if anyRedacted {
+			preRedaction = append(preRedaction, rawDescriptor)
 		}
 		descriptors = append(descriptors, descriptor)
 		counts[descriptor.ID]++
@@ -107,7 +132,7 @@ func (e *CallExecutor) descriptorsFromTools(
 			"Skipped %d MCP tool entries. %s.", skipped, strings.Join(examples, ". "),
 		))
 	}
-	return result, nil
+	return result, preRedaction, anyRedacted, nil
 }
 
 func validateMCPTransportToolName(server compozyconfig.MCPServer, protocolVersion, name string) error {

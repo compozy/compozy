@@ -96,32 +96,42 @@ func validateSegmentedID(field string, value string) error {
 		return NewValidationError(field, ReasonIDReservedConflict, "reserved separator is ambiguous")
 	}
 
-	segments := strings.SplitSeq(value, "__")
-	for segment := range segments {
-		if segment == "" {
+	n := len(value)
+	segStart := 0
+	for {
+		segEnd := n
+		for i := segStart; i+1 < n; i++ {
+			if value[i] == '_' && value[i+1] == '_' {
+				segEnd = i
+				break
+			}
+		}
+		if segEnd == segStart {
 			return NewValidationError(field, ReasonIDEmptySegment, "id contains an empty segment")
 		}
-		if strings.HasPrefix(segment, "_") || strings.HasSuffix(segment, "_") {
+		first := value[segStart]
+		if first == '_' || value[segEnd-1] == '_' {
 			return NewValidationError(field, ReasonIDReservedConflict, "segment uses reserved underscore boundary")
 		}
-		for i, r := range segment {
-			if i == 0 {
-				if r < 'a' || r > 'z' {
-					return NewValidationError(
-						field,
-						ReasonIDInvalidFormat,
-						"segment must start with a lowercase letter",
-					)
-				}
-				continue
-			}
-			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+		if first < 'a' || first > 'z' {
+			return NewValidationError(
+				field,
+				ReasonIDInvalidFormat,
+				"segment must start with a lowercase letter",
+			)
+		}
+		for i := segStart + 1; i < segEnd; i++ {
+			c := value[i]
+			if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' {
 				continue
 			}
 			return NewValidationError(field, ReasonIDInvalidFormat, "segment contains an unsupported character")
 		}
+		if segEnd == n {
+			return nil
+		}
+		segStart = segEnd + 2
 	}
-	return nil
 }
 
 // CanonicalIDSegment normalizes one external name into a provider-safe segment.
