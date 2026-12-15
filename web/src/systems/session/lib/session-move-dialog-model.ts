@@ -22,6 +22,8 @@ export interface SessionMoveDialogModelInput {
   pullRequestLabel?: string | null;
   /** Monitors that do not move. They are cancelled and the agent is told. */
   monitorsCancelled?: number;
+  /** The root session carries labels that stay with the source computer (`_uiux.md` §G). */
+  hasLabels?: boolean;
 }
 
 export interface SessionMoveDialogModel {
@@ -77,6 +79,9 @@ function notesOf(
   if (input.pullRequestLabel) notes.push({ kind: "pull-request", label: input.pullRequestLabel });
   if (input.monitorsCancelled && input.monitorsCancelled > 0) {
     notes.push({ kind: "monitors-cancelled", count: input.monitorsCancelled });
+  }
+  if (input.hasLabels) {
+    notes.push({ kind: "labels-stay" });
   }
   return notes;
 }

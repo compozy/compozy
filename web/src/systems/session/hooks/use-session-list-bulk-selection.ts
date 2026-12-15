@@ -1,8 +1,10 @@
 import { useSessionTitleOf } from "./use-session-display-title";
 import { sessionBatchAction } from "../lib/session-menu-actions";
-import { useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import { use, useLayoutEffect, useRef, type KeyboardEvent } from "react";
 
+import { SessionLabelPickerContext } from "../contexts/session-label-picker-context-value";
 import { isEditableTarget } from "../lib/editable-target";
+import { isSessionLabelOwner } from "../lib/session-labels-model";
 import { sessionListShortcut, type SessionListShortcut } from "../lib/session-list-threads";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import type {
@@ -157,6 +159,7 @@ export function useSessionListBulkSelection({
   subagents,
 }: SessionListBulkSelectionInput) {
   const titleOf = useSessionTitleOf();
+  const openLabelPicker = use(SessionLabelPickerContext);
   const rail = useSelector(subagents?.registry ?? NO_SUBAGENT_ROWS, snapshot => snapshot.context);
   // Each open subagent branch follows its parent row, so ranges and Select all reach it.
   const visibleOrder = withSubagentOrder(sessionOrder, rail.branches);
@@ -236,6 +239,10 @@ export function useSessionListBulkSelection({
       return parent !== undefined && parent.archived_at !== null;
     })
   );
+  const eligibleLabelRoots = selectedSessions.filter(isSessionLabelOwner);
+  const skippedLabelCount =
+    selectedSessions.length - eligibleLabelRoots.length + selectedSubagents.length;
+  const firstLabelRoot = eligibleLabelRoots[0];
   const sessionVerbs: SessionSelectionVerbs = {
     // Held sessions have no payload to act on, so the count names what the verbs receive.
     count: selectedSessions.length,
@@ -247,7 +254,18 @@ export function useSessionListBulkSelection({
     unarchivable: counts.unarchivable - waitingForParent.size,
     laterable: counts.laterable,
     backFromLaterable: counts.backFromLaterable,
+    labelable: openLabelPicker ? eligibleLabelRoots.length : 0,
     disabled: actionPending,
+    onLabels:
+      openLabelPicker && firstLabelRoot
+        ? () =>
+            openLabelPicker({
+              targets: eligibleLabelRoots,
+              skippedCount: skippedLabelCount,
+              computerId: sessionComputerOf(firstLabelRoot),
+              profileName: firstLabelRoot.profile_name,
+            })
+        : undefined,
     onDelete: deleteSelected,
     onStop: bindToSelection(sessionActions.onStopMany, selectedSessions),
     onArchive: bindToSelection(sessionActions.onArchiveMany, selectedSessions),

@@ -998,6 +998,37 @@ describe("useSessionCatalogStreams", () => {
     );
   });
 
+  // UT-003: Profile-scoped label_catalog wakes invalidate only the affected profile's catalog and
+  // session lists, coalescing duplicates without touching unrelated profiles.
+  it("Should invalidate only the affected profile's label catalog on label_catalog wakes (UT-003)", () => {
+    const queryClient = createQueryClient();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    let source: FakeCatalogEventSource;
+    const factory = (url: string) => (source = new FakeCatalogEventSource(url));
+    renderHook(() => useSessionCatalogStreams({ eventSourceFactory: factory }), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+    act(() => {
+      source.emit("session_catalog_changed", {
+        kind: "label_catalog",
+        profile_id: "work",
+        profile_name: "work",
+        workspace_id: "",
+        session_id: "",
+      });
+    });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: sessionKeys.labelCatalogForProfile("work") },
+      { cancelRefetch: false }
+    );
+    expect(invalidate).not.toHaveBeenCalledWith(
+      { queryKey: sessionKeys.labelCatalogForProfile("default") },
+      expect.anything()
+    );
+  });
+
   // #1717: a history cleanup's progress names only its profile; the run rereads, the lists wait
   // for the per-session `deleted` events.
   it("Should reread the history cleanup run on its progress without waking the lists", () => {

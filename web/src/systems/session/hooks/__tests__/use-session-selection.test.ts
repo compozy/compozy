@@ -10,6 +10,8 @@ import type { SubagentView } from "../../components/subagents/types";
 import { SessionSubagentActionsContext } from "../../contexts/session-subagent-actions-context-value";
 import { subagentSelectionKey, type SubagentSelectionEntry } from "../../lib/subagent-selection";
 import { subagentSelectionRegistryLogic } from "../../stores/subagent-selection-registry-store";
+import { isSessionLabelOwner } from "../../lib/session-labels-model";
+import { sessionBatchAction } from "../../lib/session-menu-actions";
 import { sessionSelectionCounts, useSessionSelection } from "../use-session-selection";
 import { useSubagentBranchVerbs } from "../use-subagent-branch-verbs";
 
@@ -199,6 +201,40 @@ describe("useSessionSelection", () => {
     expect(result.current.selectedIds).toEqual([remoteKey]);
     rerender({ catalog: [localSession] });
     expect(result.current.selectedIds).toEqual([]);
+  });
+
+  // UT-005: Only top-level roots are eligible for bulk label editing; children, context rows,
+  // and subagent rows are skipped without implicitly selecting their parent root.
+  it("Should keep only eligible root sessions for bulk labels and skip descendants (UT-005)", () => {
+    const rootA: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-a",
+      label_root_id: "root-a",
+      session_labels: [],
+    };
+    const childC: SessionPayload = {
+      ...primarySessionFixture,
+      id: "child-c",
+      label_root_id: "root-a",
+      lineage: { parent_session_id: "root-a" } as SessionPayload["lineage"],
+    };
+    const rootB: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-b",
+      label_root_id: "root-b",
+      session_labels: [],
+    };
+    const contextRoot: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-ctx",
+      listContext: true,
+    };
+
+    const batchLabels = sessionBatchAction("labels");
+    expect([rootA, childC, rootB, contextRoot].filter(batchLabels.eligible).map(s => s.id)).toEqual(
+      ["root-a", "root-b"]
+    );
+    expect([childC].filter(isSessionLabelOwner)).toHaveLength(0);
   });
 });
 

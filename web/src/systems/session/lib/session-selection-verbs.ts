@@ -32,7 +32,10 @@ export interface SessionSelectionVerbs {
   laterable: number;
   /** Top-level sessions in Later. */
   backFromLaterable: number;
+  /** Eligible root sessions that can receive bulk label edits (`_uiux.md` §C). */
+  labelable?: number;
   disabled: boolean;
+  onLabels?: () => void;
   onDelete?: () => void;
   onStop?: () => void;
   onArchive?: () => void;

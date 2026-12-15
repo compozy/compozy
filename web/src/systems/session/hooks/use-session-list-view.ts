@@ -47,6 +47,7 @@ import {
   type SessionListPinnedRead,
 } from "./use-session-list-pinned-read";
 import { useSessionSidebarState } from "./use-session-sidebar-state";
+import { useSessionListLabelRead } from "./use-session-list-label-read";
 import { useSessionWindowOrder } from "./use-session-window-order";
 import { useProjectFolderGroups } from "./use-workspace-layout";
 
@@ -101,6 +102,7 @@ function buildSessionListViewModel(input: {
   laterCount: number | undefined;
   archivedCount: number | undefined;
   groupFolds: ReturnType<typeof useSessionGroupFolds>;
+  labels: ReturnType<typeof useSessionListLabelRead>;
 }): SessionListViewModel {
   const {
     options,
@@ -132,6 +134,7 @@ function buildSessionListViewModel(input: {
     laterCount,
     archivedCount,
     groupFolds,
+    labels,
   } = input;
   const searching = remoteSearch.trim() !== "";
   const hiddenGroupKeys = new Set(
@@ -145,6 +148,7 @@ function buildSessionListViewModel(input: {
     scope,
     profile.key,
     groupBy,
+    labels.labelState.view.groupBy?.id ?? null,
   ]);
 
   return {
@@ -196,7 +200,7 @@ function buildSessionListViewModel(input: {
       sidebar.setFilters(
         breadth.allProjects && !remote ? next : { ...next, project: sidebar.filters.project }
       ),
-    filtering: sessionListFiltering(listFilters),
+    filtering: sessionListFiltering(listFilters) || labels.hasLabelFilters,
     setShelf: sidebar.setShelf,
     groups: arranged.groups,
     groupsLoading: awaiting.groupsLoading,
@@ -221,19 +225,12 @@ function buildSessionListViewModel(input: {
     selectionKey,
     totals,
     pinned,
-  };
-}
-
-function listSearch(
-  controlled: string | undefined,
-  draft: string,
-  committed: string,
-  setDraft: (value: string) => void
-) {
-  return {
-    search: controlled ?? draft,
-    remoteSearch: controlled ?? committed,
-    setSearch: controlled === undefined ? setDraft : undefined,
+    labelView: labels.labelState.view,
+    setLabelView: labels.labelState.setView,
+    clearLabelFilters: labels.labelState.clearFilters,
+    toggleLabelFold: labels.labelState.toggleFold,
+    labelSources: labels.labelSources,
+    labelCompiled: labels.mainCompiled,
   };
 }
 
@@ -275,27 +272,6 @@ function listReadAxes(
   };
 }
 
-/**
- * The list's Filter where it reads. Project is a facet only where the list spans projects; a
- * remote computer names its projects with its own ids, so the local ids never narrow it.
- */
-function listFilterReads(
-  sidebar: Pick<ReturnType<typeof useSessionSidebarState>, "filters" | "shelf">,
-  breadth: { allProjects: boolean; remote: boolean },
-  remoteSearch: string,
-  worktreeId: string | undefined
-) {
-  const listFilters = effectiveSessionListFilters(sidebar.filters, {
-    allProjects: breadth.allProjects && !breadth.remote,
-  });
-  return {
-    listFilters,
-    showAutomation: listFilters.automation,
-    filterParams: sessionListFacetParams(listFilters),
-    groupFilters: sessionListGroupFiltersFor(remoteSearch, worktreeId, sidebar.shelf, listFilters),
-  };
-}
-
 /** The session folders of the one pair a flat, writable list reads. */
 function sessionFoldersInput(
   axes: {
@@ -332,12 +308,9 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     committedValue: localRemoteSearch,
     setDraftValue: setLocalSearch,
   } = useDebouncedInput({ externalValue: "", onCommit: () => undefined });
-  const { search, remoteSearch, setSearch } = listSearch(
-    options.search,
-    localSearch,
-    localRemoteSearch,
-    setLocalSearch
-  );
+  const search = options.search ?? localSearch;
+  const remoteSearch = options.search ?? localRemoteSearch;
+  const setSearch = options.search === undefined ? setLocalSearch : undefined;
   const {
     computerId,
     remote,
@@ -354,13 +327,31 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   } = listReadAxes(options, localWorkspaces, dataScope, profile, preferences);
 
   const shelf = sidebar.shelf;
-  const { listFilters, showAutomation, filterParams, groupFilters } = listFilterReads(
-    sidebar,
-    { allProjects: breadth.allProjects, remote },
+  const listFilters = effectiveSessionListFilters(sidebar.filters, {
+    allProjects: breadth.allProjects && !remote,
+  });
+  const showAutomation = listFilters.automation;
+  const filterParams = sessionListFacetParams(listFilters);
+  const groupFilters = sessionListGroupFiltersFor(
     remoteSearch,
-    options.worktreeId
+    options.worktreeId,
+    shelf,
+    listFilters
   );
-  const listed = sessionListShelfReadsRows(enabled, shelf);
+  const labels = useSessionListLabelRead({
+    computerScope: preferences.computerScope,
+    profileKey: profile.key,
+    computerId,
+    lens,
+    aggregate,
+    enabled,
+    labelSourcesOverride: options.labelSourcesOverride,
+  });
+  const effectiveFilterParams = labels.mergeMainFilters(filterParams);
+  const effectiveGroupFilters = labels.mergeMainFilters(groupFilters);
+  const effectivePinnedFilters = labels.mergePinnedFilters(groupFilters);
+  const labelReadEnabled = !labels.mainCompiled.blockedByCatalog && !labels.mainCompiled.impossible;
+  const listed = sessionListShelfReadsRows(enabled && labelReadEnabled, shelf);
   const remoteComputerId = remote ? computerId : undefined;
   const grouping = useSessionListGroups({
     groupBy,
@@ -369,10 +360,10 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     workspaces,
     shelf,
     showAutomation,
-    filterParams,
+    filterParams: effectiveFilterParams,
     search: remoteSearch,
     worktreeId: options.worktreeId,
-    pinned: groupFilters.pinned,
+    pinned: effectiveGroupFilters.pinned,
     enabled: listed,
     computerId,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
@@ -381,8 +372,12 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   const pinned = useSessionListPinnedRead({
     scope,
     pair,
-    groupFilters,
-    enabled: enabled && options.includePinned !== false,
+    groupFilters: effectivePinnedFilters,
+    enabled:
+      enabled &&
+      options.includePinned !== false &&
+      !labels.pinnedCompiled.blockedByCatalog &&
+      !labels.pinnedCompiled.impossible,
     shelf,
     pending,
     computerId,
@@ -411,7 +406,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
       computerId: remoteComputerId,
       matchedWorkspaceIds: options.matchedWorkspaceIds,
     },
-    { groupFilters, sort: preferences.sort, shelf },
+    { groupFilters: effectiveGroupFilters, sort: preferences.sort, shelf },
     folders,
     listed && flat,
     search
@@ -423,8 +418,8 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     worktreeId: options.worktreeId,
     shelf,
     showAutomation,
-    filterParams,
-    enabled,
+    filterParams: effectiveFilterParams,
+    enabled: enabled && labelReadEnabled,
     computerId,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
   });
@@ -468,7 +463,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     search,
     remoteSearch,
     setSearch,
-    groupFilters,
+    groupFilters: effectiveGroupFilters,
     listFilters,
     grouping,
     pinned,
@@ -480,5 +475,6 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     laterCount,
     archivedCount,
     groupFolds,
+    labels,
   });
 }

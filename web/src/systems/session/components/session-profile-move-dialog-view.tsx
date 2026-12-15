@@ -22,6 +22,8 @@ export interface SessionProfileMoveDialogViewProps {
   profileName: string;
   /** The session runs in a worktree, which moves with it. */
   hasWorktree: boolean;
+  /** The root session currently carries labels, which stay with the source profile (`_uiux.md` §G). */
+  hasLabels?: boolean;
   /** Why the move cannot be tried, as far as the row knows; null when it can. */
   refusal: string | null;
   /** The daemon's refusal or failure after submit. */
@@ -41,6 +43,7 @@ export function SessionProfileMoveDialogView({
   targetName,
   profileName,
   hasWorktree,
+  hasLabels = false,
   refusal,
   error,
   pending,
@@ -83,6 +86,9 @@ export function SessionProfileMoveDialogView({
               <p data-testid="session-profile-move-worktree-note">
                 Its worktree moves too: the branch is checked out again for {targetName}.
               </p>
+            ) : null}
+            {hasLabels ? (
+              <p data-testid="session-profile-move-labels-note">Labels stay with {profileName}.</p>
             ) : null}
             {refusal !== null ? (
               <p

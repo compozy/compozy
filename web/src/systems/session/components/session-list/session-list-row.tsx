@@ -4,8 +4,12 @@ import type { AnnotatedGroupSummary } from "../../lib/session-annotated-fold";
 import { useSessionRowRuntimeLabel } from "../../hooks/use-session-row-runtime-label";
 import { use } from "react";
 
+import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
+import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
+import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { isSessionListContextRow, SessionListLookContext } from "../../lib/session-list-look";
 import { sessionComputerOf, sessionRowKey, withSessionComputer } from "../../lib/session-row-ref";
+import { SessionLabelMarks } from "../session-labels/session-label-marks";
 import { SessionRowActions } from "../session-row-actions";
 import { SessionRowContextMenu } from "../session-row-context-menu";
 import { SessionListPinButton } from "./session-list-pin-button";
@@ -34,25 +38,57 @@ export function SessionListRow({
     parentArchived,
   } = props;
   const look = use(SessionListLookContext);
-  const session = withSessionComputer(row, computerId ?? sessionComputerOf(row));
+  const openLabelPicker = use(SessionLabelPickerContext);
+  const labelGroupsLookup = use(SessionLabelGroupsContext);
+  const resolvedComputer = computerId ?? sessionComputerOf(row);
+  const session = withSessionComputer(row, resolvedComputer);
   const runtime = useSessionRowRuntimeLabel(session);
   const modelView = group
     ? resolveSessionRowModelView(runtime, props.descendantsEscalation, group)
     : undefined;
   const preloadHandlers = useSessionEntryPreload(session, !current && !selection?.mode);
   const rowKey = sessionRowKey({
-    computerId: computerId ?? sessionComputerOf(session),
+    computerId: resolvedComputer,
     sessionId: session.id,
   });
   const selected = selection?.selectedIds.has(rowKey) ?? false;
   // A row inside a multi-selection offers the selection's verbs; one selected row keeps its own.
   const verbs = selected && selection?.verbs && selection.verbs.count > 1 ? selection.verbs : null;
+  const assignedLabels = isSessionLabelOwner(session) ? (session.session_labels ?? []) : [];
+  const labelGroups = labelGroupsLookup?.(resolvedComputer, session.profile_name) ?? [];
+  const modelAccessory =
+    props.modelAccessory ??
+    (assignedLabels.length > 0 ? (
+      <SessionLabelMarks
+        sessionId={session.id}
+        labels={assignedLabels}
+        groups={labelGroups}
+        editable={props.showActions !== false && openLabelPicker !== null}
+        onOpenPicker={
+          props.showActions !== false && openLabelPicker
+            ? () =>
+                openLabelPicker({
+                  targets: [session],
+                  computerId: resolvedComputer,
+                  profileName: session.profile_name,
+                  anchorElement: () => document.getElementById(`session-label-marks-${session.id}`),
+                  fallbackAnchorElement: () =>
+                    document.querySelector<HTMLElement>(
+                      `[data-testid="session-row-actions-${session.id}"]`
+                    ),
+                })
+            : undefined
+        }
+        testIdPrefix={`${props.testIdPrefix}-labels`}
+      />
+    ) : undefined);
   return (
     <SessionListRowView
       {...props}
       archiveShelf={props.archiveShelf ?? look.archive}
       contextRow={props.contextRow ?? isSessionListContextRow(row, look)}
       session={session}
+      modelAccessory={modelAccessory}
       modelView={modelView}
       preloadHandlers={preloadHandlers}
       rowActions={

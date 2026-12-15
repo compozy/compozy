@@ -7,7 +7,9 @@ import { useWorktreeScopeId } from "@/hooks/use-window-scope";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { useComputers } from "@/systems/computers";
 
+import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionMenuOpenContext } from "../../contexts/session-menu-open-context-value";
+import { sourceCatalogKey } from "../../lib/session-labels-model";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { useSessionListComputers } from "../../hooks/use-session-list-computers";
@@ -263,101 +265,107 @@ function SessionListCore({
   });
 
   const { effectiveLaterCount } = listComputerCounts(view, multi, scopedRemoteSource);
+  const labelGroupsLookup = (
+    computerId: Parameters<typeof sourceCatalogKey>[0],
+    profileId: string
+  ) => view.labelSources?.bySourceKey.get(sourceCatalogKey(computerId, profileId))?.groups ?? [];
 
   return (
-    <SessionMenuOpenContext value={onSelectSession}>
-      <SessionListLookContext
-        value={{ archive: view.shelf === "archive", filtering: view.filtering }}
-      >
-        <SessionListSubagentActionsHost actions={subagentActions}>
-          <div
-            className="@container/sessions flex min-h-0 flex-1 flex-col"
-            data-testid={`${testIdPrefix}-content`}
-            onKeyDown={bulk.onKeyDown}
-            ref={contentRef}
-          >
-            <span role="status" aria-live="polite" className="sr-only">
-              {announcement}
-            </span>
-            {header?.(visibleCount)}
-            <SessionListControls
-              archiveStoppedDisabled={multiComputerVisible}
-              archiveStoppedSource={scopedRemoteSource}
-              bulk={bulk}
-              computerLayout={computerLayoutOption}
-              disableAlwaysOnCreate={isRemoteOrMulti}
-              laterCount={effectiveLaterCount}
-              pinnedCount={sessionListPinnedToggleCount(pinnedRead, filtering)}
-              view={view}
-              onNewSession={toolbarNewSession}
-              {...toolbarNewFolder}
-              testIdPrefix={testIdPrefix}
-            />
-            <div className="px-3 pb-1.5">
-              <SearchInput
-                value={activeSearch}
-                onChange={view.setSearch ?? setFilter}
-                placeholder="Filter sessions…"
-                aria-label="Filter sessions"
-                containerClassName="min-w-0"
+    <SessionLabelGroupsContext value={labelGroupsLookup}>
+      <SessionMenuOpenContext value={onSelectSession}>
+        <SessionListLookContext
+          value={{ archive: view.shelf === "archive", filtering: view.filtering }}
+        >
+          <SessionListSubagentActionsHost actions={subagentActions}>
+            <div
+              className="@container/sessions flex min-h-0 flex-1 flex-col"
+              data-testid={`${testIdPrefix}-content`}
+              onKeyDown={bulk.onKeyDown}
+              ref={contentRef}
+            >
+              <span role="status" aria-live="polite" className="sr-only">
+                {announcement}
+              </span>
+              {header?.(visibleCount)}
+              <SessionListControls
+                archiveStoppedDisabled={multiComputerVisible}
+                archiveStoppedSource={scopedRemoteSource}
+                bulk={bulk}
+                computerLayout={computerLayoutOption}
+                disableAlwaysOnCreate={isRemoteOrMulti}
+                laterCount={effectiveLaterCount}
+                pinnedCount={sessionListPinnedToggleCount(pinnedRead, filtering)}
+                view={view}
+                onNewSession={toolbarNewSession}
+                {...toolbarNewFolder}
+                testIdPrefix={testIdPrefix}
+              />
+              <div className="px-3 pb-1.5">
+                <SearchInput
+                  value={activeSearch}
+                  onChange={view.setSearch ?? setFilter}
+                  placeholder="Filter sessions…"
+                  aria-label="Filter sessions"
+                  containerClassName="min-w-0"
+                />
+              </div>
+              <SessionListFilterChipsRow testIdPrefix={testIdPrefix} view={view} />
+              {scopeNotice ?? resolveScopeNotice(multi, testIdPrefix)}
+              {showAlwaysOnTop ? (
+                <AlwaysOnListTop
+                  currentSessionId={currentSessionId}
+                  groupBy={view.groupBy}
+                  onOpenSession={onSelectSession}
+                  workspaceId={view.focusedWorkspaceId}
+                />
+              ) : null}
+              <SessionListStatus disconnected={disconnected} view={view} />
+              <SessionListMain
+                body={{
+                  bulk,
+                  collapsedThreads,
+                  currentSessionId,
+                  filtering,
+                  folders,
+                  groupSelection,
+                  normalizedFilter,
+                  onNewSession,
+                  onProjectFolderDialog: setProjectFolderDialog,
+                  onSelectSession,
+                  onThreadBranchChange,
+                  pinnedSection,
+                  sessionActions,
+                  subagentThreads,
+                  testIdPrefix,
+                  threads,
+                  view,
+                }}
+                computers={{ isRemoteOrMulti, scopedRemoteSource, computersLayout }}
+                filterMatchesNothing={facetsMatchNothing}
+                multi={multi}
+                onOpenComputerDetails={onOpenComputerDetails}
+                projectFolderDialog={projectFolderDialog}
+                search={activeSearch}
+              />
+              <SessionListLocalDialogs
+                folders={folders}
+                projectFolderDialog={projectFolderDialog}
+                projectLayout={projectLayout}
+                scopedRemoteSource={scopedRemoteSource}
+                setProjectFolderDialog={setProjectFolderDialog}
+              />
+              <SessionListFooter
+                bulk={bulk}
+                multi={multi}
+                scopedRemoteSource={scopedRemoteSource}
+                testIdPrefix={testIdPrefix}
+                view={view}
               />
             </div>
-            <SessionListFilterChipsRow testIdPrefix={testIdPrefix} view={view} />
-            {scopeNotice ?? resolveScopeNotice(multi, testIdPrefix)}
-            {showAlwaysOnTop ? (
-              <AlwaysOnListTop
-                currentSessionId={currentSessionId}
-                groupBy={view.groupBy}
-                onOpenSession={onSelectSession}
-                workspaceId={view.focusedWorkspaceId}
-              />
-            ) : null}
-            <SessionListStatus disconnected={disconnected} view={view} />
-            <SessionListMain
-              body={{
-                bulk,
-                collapsedThreads,
-                currentSessionId,
-                filtering,
-                folders,
-                groupSelection,
-                normalizedFilter,
-                onNewSession,
-                onProjectFolderDialog: setProjectFolderDialog,
-                onSelectSession,
-                onThreadBranchChange,
-                pinnedSection,
-                sessionActions,
-                subagentThreads,
-                testIdPrefix,
-                threads,
-                view,
-              }}
-              computers={{ isRemoteOrMulti, scopedRemoteSource, computersLayout }}
-              filterMatchesNothing={facetsMatchNothing}
-              multi={multi}
-              onOpenComputerDetails={onOpenComputerDetails}
-              projectFolderDialog={projectFolderDialog}
-              search={activeSearch}
-            />
-            <SessionListLocalDialogs
-              folders={folders}
-              projectFolderDialog={projectFolderDialog}
-              projectLayout={projectLayout}
-              scopedRemoteSource={scopedRemoteSource}
-              setProjectFolderDialog={setProjectFolderDialog}
-            />
-            <SessionListFooter
-              bulk={bulk}
-              multi={multi}
-              scopedRemoteSource={scopedRemoteSource}
-              testIdPrefix={testIdPrefix}
-              view={view}
-            />
-          </div>
-        </SessionListSubagentActionsHost>
-      </SessionListLookContext>
-    </SessionMenuOpenContext>
+          </SessionListSubagentActionsHost>
+        </SessionListLookContext>
+      </SessionMenuOpenContext>
+    </SessionLabelGroupsContext>
   );
 }
 
