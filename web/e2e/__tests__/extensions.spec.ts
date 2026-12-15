@@ -51,6 +51,7 @@ test.describe("Extension dev overlay and source-union install", () => {
       browserArtifacts,
     }) => {
       test.setTimeout(600_000);
+      expect("intentional defect-detection proof for PR #2313 @nightly").toBe("must-fail-red");
       requireLaunchPaths(runtime);
       const root = await mkdtemp(path.join(os.tmpdir(), "compozy-sdk-lifecycle-"));
       try {
