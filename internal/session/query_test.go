@@ -266,19 +266,27 @@ func newWorkspaceSessionReadFixture(t testing.TB, count, workspaceCount int) *Ma
 			State: StateStopped, RuntimeStatus: store.SessionRuntimeReady, stopReason: store.StopCompleted,
 			CreatedAt: benchmarkSessionTime.Add(time.Duration(index) * time.Minute), UpdatedAt: benchmarkSessionTime,
 		}
-		if err := database.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(target.Info()))); err != nil {
-			t.Fatal(err)
-		}
-		meta := target.Meta()
-		path := filepath.Join(manager.homePaths.SessionsDir, target.ID)
-		if err := os.MkdirAll(path, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.WriteSessionMeta(store.SessionMetaFile(path), &meta); err != nil {
-			t.Fatal(err)
-		}
+		registerWorkspaceReadSession(t, manager, target)
 	}
 	return manager
+}
+
+func registerWorkspaceReadSession(t testing.TB, manager *Manager, target *Session) {
+	t.Helper()
+	if err := manager.sessionCatalog.RegisterSession(
+		t.Context(),
+		new(sessionCatalogInfoFromRuntime(target.Info())),
+	); err != nil {
+		t.Fatal(err)
+	}
+	meta := target.Meta()
+	path := filepath.Join(manager.homePaths.SessionsDir, target.ID)
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteSessionMeta(store.SessionMetaFile(path), &meta); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func execSessionListFixture(ctx context.Context, t *testing.T, db *globaldb.GlobalDB, statement string, args ...any) {
@@ -7799,6 +7807,18 @@ func TestCatalogSortProjection(t *testing.T) {
 
 func TestSessionLabelThreads(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		liveChild bool
+	}{
+		{"Should find a live-only child under a stopped owner throughout independent pin transitions", true},
+		{"Should find a stopped child under a live owner throughout independent pin transitions", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			checkLabelThreadPins(t, tc.liveChild)
+		})
+	}
 	t.Run("Should rank mixed live and durable owners before the cut and preserve child context", func(t *testing.T) {
 		t.Parallel()
 		m := newWorkspaceSessionReadFixture(t, 3, 1)
@@ -7915,4 +7935,214 @@ func TestSessionLabelThreads(t *testing.T) {
 			t.Fatalf("facets %+v %v", facets, err)
 		}
 	})
+}
+func checkLabelThreadPins(t *testing.T, liveChild bool) {
+	t.Helper()
+	ctx := t.Context()
+	m := newWorkspaceSessionReadFixture(t, 3, 1)
+	const ws = "ws-read-00"
+	const root = "sess-read-000"
+	const child = "child"
+	const grand = "grand"
+	const profile = store.DefaultProfileID
+	const needle = "selected child"
+	scope := store.SessionLayoutScope{WorkspaceID: ws, ProfileID: profile}
+	folder, err := m.CreateSessionFolder(ctx, scope, "Review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.MoveSession(ctx, scope, root, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	high, err := m.EditLabelCatalog(
+		ctx,
+		profile,
+		store.SessionLabelEdit{Op: "create_label", Name: new("High"), ExpectedRevision: "c0"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := store.LabelOwner{ProfileID: profile, WorkspaceID: ws, SessionID: root}
+	if _, err := m.ChangeRootLabels(
+		ctx,
+		owner,
+		store.RootLabelChange{ExpectedRevision: "r0", CatalogRevision: high.Revision, Add: []string{high.Label.ID}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{child, grand} {
+		parent := root
+		if i == 1 {
+			parent = child
+		}
+		stamp := benchmarkSessionTime.Add(time.Duration(i+3) * time.Minute)
+		worker := &Session{
+			ID:            id,
+			WorkspaceID:   ws,
+			ProfileID:     profile,
+			AgentName:     "coder",
+			Provider:      "claude",
+			State:         StateStopped,
+			Type:          SessionTypeSpawned,
+			RuntimeStatus: store.SessionRuntimeReady,
+			CreatedAt:     stamp,
+			UpdatedAt:     stamp,
+			Name:          "deep match",
+			Lineage: &store.SessionLineage{
+				ParentSessionID: parent,
+				RootSessionID:   root,
+				SpawnDepth:      i + 1,
+				Kind:            store.LineageKindSpawn,
+				SpawnRole:       "worker",
+			},
+		}
+		if id == child {
+			worker.Name = needle
+			if liveChild {
+				worker.Name = "obsolete"
+			}
+		}
+		registerWorkspaceReadSession(t, m, worker)
+		if id == child && liveChild {
+			worker.Name, worker.State = needle, StateActive
+			m.sessions[id] = worker
+		}
+	}
+	if !liveChild {
+		m.sessions[root] = &Session{
+			ID:            root,
+			WorkspaceID:   ws,
+			ProfileID:     profile,
+			AgentName:     "coder",
+			Provider:      "claude",
+			Name:          "live root",
+			State:         StateActive,
+			RuntimeStatus: store.SessionRuntimeReady,
+			CreatedAt:     benchmarkSessionTime,
+			UpdatedAt:     benchmarkSessionTime,
+		}
+	}
+	ordinary := ListQuery{
+		ReadScope:   store.ReadScope{ProfileID: profile},
+		WorkspaceID: ws,
+		Limit:       1,
+		Sort:        ListSortCreated,
+	}
+	read := func(q ListQuery) ListPage {
+		t.Helper()
+		page, err := m.ListPage(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	if page := read(
+		ordinary,
+	); !page.HasMore || len(page.Sessions) != 1 || page.Sessions[0].ID != grand ||
+		page.Total != 5 {
+		t.Fatalf("ordinary first cut %+v", page)
+	}
+	normal := ordinary
+	normal.Labels = store.LabelQuery{View: "threads", Positive: []string{high.Label.ID}}
+	normal.Pinned = PinnedExclude
+	pinned := normal
+	pinned.Labels.View = "rows"
+	pinned.Sort, pinned.Pinned = ListSortPinned, PinnedOnly
+	deep := normal
+	deep.Search = "deep match"
+	path := read(deep)
+	if path.Total != 1 || !slices.Equal(sessionListFixtureIDs(path.Sessions), []string{grand}) ||
+		!slices.Equal(sessionListFixtureIDs(path.Ancestors), []string{child, root}) {
+		t.Fatalf("deep page %+v", path)
+	}
+	original := path.Placements[root]
+	if original.FolderID != folder.ID {
+		t.Fatalf("initial placement %+v", original)
+	}
+	check := func(q ListQuery, ids ...string) ListPage {
+		t.Helper()
+		page := read(q)
+		if !slices.Equal(sessionListFixtureIDs(page.Sessions), ids) || page.Total != min(1, len(ids)) || page.HasMore ||
+			page.NextCursor != "" {
+			t.Fatalf(
+				"pinned=%s search=%q folder=%s got %v total %d want %v",
+				q.Pinned,
+				q.Search,
+				q.Folder,
+				sessionListFixtureIDs(page.Sessions),
+				page.Total,
+				ids,
+			)
+		}
+		for _, id := range ids {
+			v := page.Labels.Members[id]
+			if v.RootID != root || id != root && (v.Revision != "" || v.Labels != nil) {
+				t.Fatalf("unexpected ownership %s %+v", id, v)
+			}
+		}
+		if len(ids) > 0 {
+			v := page.Labels.Members[root]
+			if v.Revision != "r1" || len(v.Labels) != 1 || v.Labels[0].ID != high.Label.ID ||
+				page.Placements[root] != original {
+				t.Fatalf("owner %+v placement %+v", v, page.Placements[root])
+			}
+		}
+		return page
+	}
+	verify := func(pin string) {
+		t.Helper()
+		var regular, carried []string
+		switch pin {
+		case "":
+			regular = []string{child, grand, root}
+		case child:
+			regular = []string{root}
+			carried = []string{child, grand}
+		case root:
+			carried = []string{child, grand, root}
+		}
+		check(normal, regular...)
+		filed := normal
+		filed.Folder = folder.ID
+		check(filed, regular...)
+		filed.Folder = store.SessionCatalogRootFolder
+		check(filed)
+		pins := check(pinned, carried...)
+		if pin != "" && pins.Sessions[0].ID != pin {
+			t.Fatalf("outer pin %q got %q", pin, pins.Sessions[0].ID)
+		}
+		if pins.Working != nil || pins.NeedsYou != nil {
+			t.Fatalf("pinned signals %+v", pins)
+		}
+		facets, err := m.CatalogFacets(ctx, pinned)
+		if err != nil || facets.Facets.All != len(carried) {
+			t.Fatalf("pin %q activity rows %d want %d err %v", pin, facets.Facets.All, len(carried), err)
+		}
+		hit, miss := normal, pinned
+		if pin != "" {
+			hit, miss = pinned, normal
+		}
+		hit.Search, miss.Search = needle, needle
+		check(miss)
+		page := check(hit, child)
+		if len(page.Ancestors) != 1 || page.Ancestors[0].ID != root || page.Sessions[0].Name != needle ||
+			(page.Sessions[0].State == StateActive) != liveChild || (page.Ancestors[0].State == StateActive) == liveChild {
+			t.Fatalf("child match %+v and context %+v", page.Sessions, page.Ancestors)
+		}
+	}
+	verify("")
+	for _, id := range []string{child, root} {
+		if _, err := m.Pin(ctx, ws, id); err != nil {
+			t.Fatal(err)
+		}
+		verify(id)
+	}
+	if _, err := m.Unpin(ctx, ws, root); err != nil {
+		t.Fatal(err)
+	}
+	verify(child)
+	if _, err := m.Unpin(ctx, ws, child); err != nil {
+		t.Fatal(err)
+	}
+	verify("")
 }

@@ -4136,6 +4136,134 @@ func TestUDSTransportAppTokenLifecycleMatchesHTTP(t *testing.T) {
 func TestUDSTransportSessionLabels(t *testing.T) {
 	acpmock.RequireDriver(t)
 	t.Parallel()
+	t.Run("Should reject descendant edits and conceal the root across HTTP and UDS", func(t *testing.T) {
+		t.Parallel()
+		fixture := transportMockFixturePath(t, "native_tool_delegate_fixture.json")
+		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
+			{FixturePath: fixture, FixtureAgent: "subagent-delegator", AgentName: "subagent-delegator"},
+			{FixturePath: fixture, FixtureAgent: "subagent-worker", AgentName: "subagent-worker"},
+			{
+				FixturePath:  writeTransportNavigationFixture(t),
+				FixtureAgent: "navigation-runner",
+				AgentName:    "navigation-runner",
+			},
+			{
+				FixturePath:  transportMockFixturePath(t, "attention_truth_fixture.json"),
+				FixtureAgent: "attention",
+				AgentName:    "attention",
+			},
+		}})
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		defer cancel()
+		create := func(agent, parent string) compozycontract.SessionPayload {
+			t.Helper()
+			v, err := h.CreateSession(
+				ctx,
+				compozycontract.CreateSessionRequest{
+					AgentName:       agent,
+					WorkspacePath:   h.WorkspaceRoot,
+					ParentSessionID: parent,
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v
+		}
+		root := create("subagent-delegator", "")
+		child := create("navigation-runner", root.ID)
+		grandchild := create("navigation-runner", child.ID)
+		if _, err := h.PromptSession(ctx, child.ID, "question 000"); err != nil {
+			t.Fatal(err)
+		}
+		var continued compozycontract.SessionDeriveResponse
+		if err := h.UDSJSON(
+			ctx,
+			http.MethodPost,
+			transportHarnessSessionPath(t, h, child.ID, "/continue"),
+			compozycontract.ContinueSessionRequest{
+				AgentName:      child.AgentName,
+				IdempotencyKey: "label-child-continuation",
+			},
+			&continued,
+		); err != nil || continued.Session == nil {
+			t.Fatalf("continued child %+v %v", continued, err)
+		}
+		if _, err := h.PromptSession(ctx, root.ID, "delegate child work"); err != nil {
+			t.Fatal(err)
+		}
+		var roster compozycontract.SubagentListPayload
+		if err := h.HTTPJSON(
+			ctx,
+			http.MethodGet,
+			transportHarnessSessionPath(t, h, root.ID, "/subagents"),
+			nil,
+			&roster,
+		); err != nil || len(roster.Subagents) != 1 ||
+			roster.Subagents[0].ChildSessionID == nil {
+			t.Fatalf("visible delegation %+v %v", roster, err)
+		}
+		for _, id := range []string{child.ID, grandchild.ID, continued.Session.ID, *roster.Subagents[0].ChildSessionID} {
+			assertLabelTransportOwner(t, h, id, root.ID, nil)
+		}
+		foreign, err := h.CreateSession(
+			ctx,
+			compozycontract.CreateSessionRequest{Scope: "user", AgentName: "attention"},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		headers := map[string]string{
+			agentidentity.HeaderSessionID: foreign.ID,
+			agentidentity.HeaderAgent:     foreign.AgentName,
+		}
+		assertLabelTransportOwner(t, h, grandchild.ID, root.ID, headers)
+		assertLabelTransportOwner(t, h, "missing-child", root.ID, headers)
+		for _, method := range []string{http.MethodGet, http.MethodPatch} {
+			for _, route := range []struct {
+				client *http.Client
+				url    func(string) string
+			}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+				var previous []byte
+				for _, id := range []string{grandchild.ID, "missing-child"} {
+					var body []byte
+					if method == http.MethodPatch {
+						body = []byte(`{"catalog_revision":"c0","expected_revision":"r0","add":["missing"]}`)
+					}
+					response := mustUnixRequest(
+						t,
+						route.client,
+						method,
+						route.url("/api/workspaces/@user/sessions/"+id+"/labels"),
+						body,
+						nil,
+					)
+					data, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+					if closeErr := response.Body.Close(); closeErr != nil {
+						t.Fatal(closeErr)
+					}
+					if err != nil || response.StatusCode != http.StatusNotFound ||
+						!bytes.Contains(data, []byte("session_label_not_found")) ||
+						bytes.Contains(data, []byte(root.ID)) ||
+						previous != nil && !bytes.Equal(data, previous) {
+						t.Fatalf("User scope %s status %d %s %v", method, response.StatusCode, data, err)
+					}
+					previous = data
+				}
+			}
+		}
+		var state store.RootLabels
+		if err := h.UDSJSON(
+			ctx,
+			http.MethodGet,
+			transportHarnessSessionPath(t, h, root.ID, "/labels"),
+			nil,
+			&state,
+		); err != nil || state.Revision != "r0" ||
+			len(state.LabelIDs) != 0 {
+			t.Fatalf("unchanged owner %+v %v", state, err)
+		}
+	})
 	t.Run("Should share guarded edits and ranked threads across HTTP UDS CLI and native tools", func(t *testing.T) {
 		t.Parallel()
 		h := e2etest.StartRuntimeHarness(t, &e2etest.RuntimeHarnessOptions{MockAgents: []e2etest.MockAgentSpec{
@@ -4168,28 +4296,7 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		childPath := transportHarnessSessionPath(t, h, child.ID, "/labels")
-		for _, route := range []struct {
-			client *http.Client
-			url    func(string) string
-		}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
-			for _, method := range []string{http.MethodGet, http.MethodPatch} {
-				body := []byte(nil)
-				if method == http.MethodPatch {
-					body = []byte(`{"catalog_revision":"c0","expected_revision":"r0","add":["missing"]}`)
-				}
-				resp := mustUnixRequest(t, route.client, method, route.url(childPath), body, nil)
-				var refusal compozycontract.ErrorPayload
-				decodeErr := json.NewDecoder(resp.Body).Decode(&refusal)
-				if err := resp.Body.Close(); err != nil {
-					t.Fatal(err)
-				}
-				if decodeErr != nil || resp.StatusCode != 409 || refusal.Code != "session_label_root_required" ||
-					refusal.Details["root_id"] != created.ID {
-					t.Fatalf("child %s status %d %+v %v", method, resp.StatusCode, refusal, decodeErr)
-				}
-			}
-		}
+		assertLabelTransportOwner(t, h, child.ID, created.ID, nil)
 		headers := map[string]string{
 			agentidentity.HeaderSessionID: created.ID,
 			agentidentity.HeaderAgent:     created.AgentName,
@@ -4400,4 +4507,46 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 			t.Fatalf("stale CLI %q %v", stderr, err)
 		}
 	})
+}
+
+func assertLabelTransportOwner(t *testing.T, h *e2etest.RuntimeHarness, child, root string, headers map[string]string) {
+	t.Helper()
+	path := transportHarnessSessionPath(t, h, child, "/labels")
+	for _, route := range []struct {
+		client *http.Client
+		url    func(string) string
+	}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+		for _, method := range []string{http.MethodGet, http.MethodPatch} {
+			var body []byte
+			if method == http.MethodPatch {
+				body = []byte(`{"catalog_revision":"c0","expected_revision":"r0","add":["missing"]}`)
+			}
+			resp := mustUnixRequest(t, route.client, method, route.url(path), body, headers)
+			raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var refusal compozycontract.ErrorPayload
+			if err := json.Unmarshal(raw, &refusal); err != nil {
+				t.Fatalf("%s %s decode %v", method, path, err)
+			}
+			if headers != nil {
+				// An approve-reads caller lacks the write grant before target resolution.
+				status, code := http.StatusNotFound, "session_label_not_found"
+				if method == http.MethodPatch {
+					status, code = http.StatusForbidden, "session_label_forbidden"
+				}
+				if resp.StatusCode != status || refusal.Code != code || refusal.CurrentRevision != "" ||
+					len(refusal.Details) != 0 ||
+					bytes.Contains(raw, []byte(root)) {
+					t.Fatalf("concealed %s %s status %d %s", method, path, resp.StatusCode, raw)
+				}
+			} else if resp.StatusCode != http.StatusConflict || refusal.Code != "session_label_root_required" || refusal.Details["root_id"] != root {
+				t.Fatalf("descendant %s %s status %d %s", method, path, resp.StatusCode, raw)
+			}
+		}
+	}
 }

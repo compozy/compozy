@@ -308,7 +308,8 @@ func sessionListHasRowFilters(flags sessionListFlags) bool {
 		strings.TrimSpace(flags.worktreeFilter) != "" || strings.TrimSpace(flags.stateFilter) != "" ||
 		strings.TrimSpace(flags.typeFilter) != "" || strings.TrimSpace(flags.agentFilter) != "" ||
 		strings.TrimSpace(flags.parentFilter) != "" || strings.TrimSpace(flags.rootFilter) != "" ||
-		strings.TrimSpace(flags.search) != "" || flags.resumable ||
+		strings.TrimSpace(flags.search) != "" ||
+		flags.resumable ||
 		flags.attention ||
 		len(flags.badgeFilters) > 0 ||
 		flags.archived ||
