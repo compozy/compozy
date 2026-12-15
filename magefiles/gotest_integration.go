@@ -10,7 +10,11 @@ import (
 	"strings"
 )
 
-const goIntegrationGroupEnvVar = "COMPOZY_GO_INTEGRATION_GROUP"
+const (
+	goIntegrationGroupEnvVar         = "COMPOZY_GO_INTEGRATION_GROUP"
+	goIntegrationCloudAPIPackage     = compozyModulePath + "internal/cloud/api"
+	goIntegrationSplitShareThreshold = 0.5
+)
 
 // Integration selects only tests introduced by the integration build tag. Unit
 // tests retain their race lane; the E2E plan owns runtime and credentialed tests.
@@ -66,33 +70,130 @@ func goIntegrationTestSafetyArgs() []string {
 	return goTestSafetyArgs(false, false)
 }
 
+func isDedicatedIntegrationSplitPackage(packagePath string) bool {
+	switch packagePath {
+	case compozyModulePath + "internal/daemon", goSplitTestPackage, goIntegrationCloudAPIPackage:
+		return true
+	default:
+		return false
+	}
+}
+
+func integrationTestWeight(packagePath, test string, testCount int, census *goTestCensus) float64 {
+	key := packagePath + "#" + test
+	if census != nil {
+		if _, measured := census.SplitTests[key]; measured {
+			return census.splitTestWeight(key)
+		}
+		if seconds, measured := census.Packages[packagePath]; measured {
+			return max(seconds/float64(max(testCount, 1)), goTestCensusMinimumWeight)
+		}
+	}
+	return census.splitTestWeight(key)
+}
+
+func integrationPackageWeight(packagePath string, packageTests []string, census *goTestCensus) float64 {
+	if len(packageTests) == 0 {
+		return goTestCensusMinimumWeight
+	}
+	var sum float64
+	hasSplitWeight := false
+	for _, test := range packageTests {
+		if census != nil {
+			if _, measured := census.SplitTests[packagePath+"#"+test]; measured {
+				hasSplitWeight = true
+			}
+		}
+		sum += integrationTestWeight(packagePath, test, len(packageTests), census)
+	}
+	if census != nil {
+		if seconds, measured := census.Packages[packagePath]; measured {
+			if !hasSplitWeight {
+				return max(seconds, goTestCensusMinimumWeight)
+			}
+			return max(seconds, sum)
+		}
+	}
+	return max(sum, goTestCensusMinimumWeight)
+}
+
+func shouldSplitIntegrationPackage(
+	packagePath string,
+	packageCount int,
+	packageTests []string,
+	packageWeight float64,
+	totalWeight float64,
+	shardTotal int,
+) bool {
+	if shardTotal <= 1 || len(packageTests) <= 1 {
+		return false
+	}
+	if packageCount == 1 || isDedicatedIntegrationSplitPackage(packagePath) {
+		return true
+	}
+	targetPerShard := totalWeight / float64(shardTotal)
+	return packageWeight > targetPerShard*goIntegrationSplitShareThreshold
+}
+
 // Each group has its own LPT partition. Every invocation has an exact run list,
 // including ordinary packages, so untagged tests cannot leak into this lane.
+// Small and medium packages stay whole on a single shard to avoid compiling
+// their test binaries redundantly across shards; dedicated heavy packages and
+// packages exceeding half a shard target split at the test level.
 func partitionIntegrationInvocations(
 	packages []string,
 	tests map[string][]string,
 	census *goTestCensus,
 	shard goTestShard,
 ) []goUnitTestInvocation {
+	packages = slices.Clone(packages)
+	slices.Sort(packages)
+	packageWeights := make(map[string]float64, len(packages))
+	totalWeight := 0.0
+	for _, packagePath := range packages {
+		if len(tests[packagePath]) == 0 {
+			continue
+		}
+		weight := integrationPackageWeight(packagePath, tests[packagePath], census)
+		packageWeights[packagePath] = weight
+		totalWeight += weight
+	}
 	var items []goShardItem
 	for _, packagePath := range packages {
-		for _, test := range tests[packagePath] {
-			key := packagePath + "#" + test
-			weight := census.splitTestWeight(key)
-			if census != nil {
-				if _, measured := census.SplitTests[key]; !measured {
-					if seconds, measured := census.Packages[packagePath]; measured {
-						weight = max(seconds/float64(len(tests[packagePath])), goTestCensusMinimumWeight)
-					}
-				}
-			}
-			items = append(items, goShardItem{name: key, weight: weight})
+		packageTests := tests[packagePath]
+		if len(packageTests) == 0 {
+			continue
 		}
+		if shouldSplitIntegrationPackage(
+			packagePath,
+			len(packageWeights),
+			packageTests,
+			packageWeights[packagePath],
+			totalWeight,
+			shard.total,
+		) {
+			for _, test := range packageTests {
+				items = append(items, goShardItem{
+					name:      packagePath + "#" + test,
+					weight:    integrationTestWeight(packagePath, test, len(packageTests), census),
+					splitTest: true,
+				})
+			}
+			continue
+		}
+		items = append(items, goShardItem{
+			name:   packagePath,
+			weight: packageWeights[packagePath],
+		})
 	}
 	grouped := map[string][]string{}
 	for _, item := range partitionGoShardItems(items, shard.total)[shard.index] {
-		pkg, test, _ := strings.Cut(item.name, "#")
-		grouped[pkg] = append(grouped[pkg], test)
+		if item.splitTest {
+			pkg, test, _ := strings.Cut(item.name, "#")
+			grouped[pkg] = append(grouped[pkg], test)
+			continue
+		}
+		grouped[item.name] = append(grouped[item.name], tests[item.name]...)
 	}
 	var names []string
 	for name := range grouped {

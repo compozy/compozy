@@ -555,6 +555,189 @@ func TestIntegrationUnifiedPartition(t *testing.T) {
 			}
 		}
 	})
+	t.Run("Should keep small other-group packages whole on one shard while splitting cloud api", func(t *testing.T) {
+		t.Parallel()
+		cloudPkg := goIntegrationCloudAPIPackage
+		smallPkgs := []string{
+			compozyModulePath + "cmd/compozy-cloud",
+			compozyModulePath + "internal/api/core",
+			compozyModulePath + "internal/cli",
+			compozyModulePath + "internal/config",
+		}
+		tests := map[string][]string{
+			cloudPkg: {"TestCloudA", "TestCloudB", "TestCloudC", "TestCloudD", "TestCloudE", "TestCloudF"},
+		}
+		packages := []string{cloudPkg}
+		for _, pkg := range smallPkgs {
+			packages = append(packages, pkg)
+			tests[pkg] = []string{"TestOne", "TestTwo", "TestThree"}
+		}
+		census := &goTestCensus{
+			DefaultPackageSeconds:   5,
+			DefaultSplitTestSeconds: 5,
+			Packages: map[string]float64{
+				compozyModulePath + "cmd/compozy-cloud": 12,
+				compozyModulePath + "internal/api/core": 11,
+				compozyModulePath + "internal/cli":      57,
+				compozyModulePath + "internal/config":   3,
+			},
+			SplitTests: map[string]float64{
+				cloudPkg + "#TestCloudA": 210,
+				cloudPkg + "#TestCloudB": 160,
+				cloudPkg + "#TestCloudC": 105,
+				cloudPkg + "#TestCloudD": 95,
+				cloudPkg + "#TestCloudE": 90,
+				cloudPkg + "#TestCloudF": 80,
+			},
+		}
+		seenTests := map[string]int{}
+		packageShards := map[string]int{}
+		for index := range 3 {
+			for _, invocation := range partitionIntegrationInvocations(
+				packages,
+				tests,
+				census,
+				goTestShard{index: index, total: 3},
+			) {
+				if len(invocation.packages) != 1 || len(invocation.tests) == 0 {
+					t.Fatalf("unbounded invocation on shard %d: %+v", index, invocation)
+				}
+				pkg := invocation.packages[0]
+				packageShards[pkg]++
+				for _, test := range invocation.tests {
+					seenTests[pkg+"#"+test]++
+				}
+			}
+		}
+		for pkg, names := range tests {
+			for _, test := range names {
+				if seenTests[pkg+"#"+test] != 1 {
+					t.Fatalf("test %s#%s executed %d times across shards, want 1", pkg, test, seenTests[pkg+"#"+test])
+				}
+			}
+		}
+		for _, pkg := range smallPkgs {
+			if packageShards[pkg] != 1 {
+				t.Fatalf("small package %s assigned to %d shards, want 1 whole-package shard", pkg, packageShards[pkg])
+			}
+		}
+		if packageShards[cloudPkg] != 3 {
+			t.Fatalf("cloud api package assigned to %d shards, want split across all 3", packageShards[cloudPkg])
+		}
+	})
+	t.Run("Should keep single-package groups split across shards by weight", func(t *testing.T) {
+		t.Parallel()
+		tests := map[string][]string{
+			goSplitTestPackage: {"TestHeavyA", "TestHeavyB", "TestHeavyC", "TestLight"},
+		}
+		census := &goTestCensus{
+			DefaultPackageSeconds:   1,
+			DefaultSplitTestSeconds: 1,
+			SplitTests: map[string]float64{
+				goSplitTestPackage + "#TestHeavyA": 300,
+				goSplitTestPackage + "#TestHeavyB": 140,
+				goSplitTestPackage + "#TestHeavyC": 130,
+				goSplitTestPackage + "#TestLight":  20,
+			},
+		}
+		seen := map[string]int{}
+		for index := range 2 {
+			invocations := partitionIntegrationInvocations(
+				[]string{goSplitTestPackage},
+				tests,
+				census,
+				goTestShard{index: index, total: 2},
+			)
+			if len(invocations) != 1 {
+				t.Fatalf("shard %d invocations = %d, want 1", index, len(invocations))
+			}
+			load := 0.0
+			for _, test := range invocations[0].tests {
+				seen[test]++
+				load += census.splitTestWeight(goSplitTestPackage + "#" + test)
+			}
+			if load > 310 {
+				t.Fatalf("shard %d load = %v, want balanced load <= 310", index, load)
+			}
+		}
+		if len(seen) != 4 {
+			t.Fatalf("globaldb shard coverage = %v, want all 4 tests", seen)
+		}
+	})
+	t.Run(
+		"Should omit -p for single-package integration invocations and keep it for multi-package ones",
+		func(t *testing.T) {
+			t.Parallel()
+			single := goIntegrationInvocationArgs("", 0, goUnitTestInvocation{
+				packages: []string{compozyModulePath + "internal/cli"},
+				tests:    []string{"TestCLI"},
+			}, "1")
+			if slices.Contains(single, "-p") {
+				t.Fatalf("single-package integration args should not throttle compilation with -p: %v", single)
+			}
+			if !slices.Contains(single, "-parallel=4") || !slices.Contains(single, "integration") {
+				t.Fatalf("single-package integration args missing safety/tag flags: %v", single)
+			}
+			multi := goIntegrationInvocationArgs("", 0, goUnitTestInvocation{
+				packages: []string{compozyModulePath + "internal/cli", compozyModulePath + "internal/config"},
+			}, "2")
+			idx := slices.Index(multi, "-p")
+			if idx < 0 || idx+1 >= len(multi) || multi[idx+1] != "2" {
+				t.Fatalf("multi-package integration args missing -p 2: %v", multi)
+			}
+		},
+	)
+	t.Run(
+		"Should make selective split decisions independent of package slice order",
+		func(t *testing.T) {
+			t.Parallel()
+			tests := map[string][]string{
+				"pkg/v": {"TestOne", "TestTwo"},
+				"pkg/a": {"TestOnly"},
+				"pkg/b": {"TestOnly"},
+				"pkg/c": {"TestOnly"},
+			}
+			census := &goTestCensus{
+				DefaultPackageSeconds:   1,
+				DefaultSplitTestSeconds: 1,
+				Packages: map[string]float64{
+					"pkg/v": 1.0,
+					"pkg/a": 0.1,
+					"pkg/b": 0.1,
+					"pkg/c": 4.8,
+				},
+			}
+			orderA := []string{"pkg/v", "pkg/a", "pkg/b", "pkg/c"}
+			orderB := []string{"pkg/v", "pkg/c", "pkg/a", "pkg/b"}
+			orderASnapshot := slices.Clone(orderA)
+			orderBSnapshot := slices.Clone(orderB)
+			seen := map[string]int{}
+			for index := range 3 {
+				invA := partitionIntegrationInvocations(orderA, tests, census, goTestShard{index: index, total: 3})
+				invB := partitionIntegrationInvocations(orderB, tests, census, goTestShard{index: index, total: 3})
+				if !slices.EqualFunc(invA, invB, func(left, right goUnitTestInvocation) bool {
+					return slices.Equal(left.packages, right.packages) && slices.Equal(left.tests, right.tests)
+				}) {
+					t.Fatalf("shard %d diverged across package orders: %+v vs %+v", index, invA, invB)
+				}
+				for _, invocation := range invA {
+					for _, test := range invocation.tests {
+						seen[invocation.packages[0]+"#"+test]++
+					}
+				}
+			}
+			if !slices.Equal(orderA, orderASnapshot) || !slices.Equal(orderB, orderBSnapshot) {
+				t.Fatalf("partitionIntegrationInvocations mutated input package slice")
+			}
+			for pkg, names := range tests {
+				for _, test := range names {
+					if seen[pkg+"#"+test] != 1 {
+						t.Fatalf("test %s#%s executed %d times across shards, want 1", pkg, test, seen[pkg+"#"+test])
+					}
+				}
+			}
+		},
+	)
 }
 
 // Invariant: integration selection runs tagged-only tests, including external
