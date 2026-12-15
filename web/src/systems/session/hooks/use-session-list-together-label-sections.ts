@@ -18,7 +18,6 @@ import {
 import type { SessionLabelSourceCatalog } from "../lib/session-labels-types";
 import { sessionListSortParam } from "../lib/session-list-preferences";
 import { readCachedOfflineThreadsForComputer } from "../lib/session-offline-catalog";
-import { useSessionListTogetherFlatPages } from "./use-session-list-together-flat-pages";
 import {
   resolveTogetherLabelBuckets,
   stripSingleSourceLabelParams,
@@ -334,35 +333,4 @@ export function useSessionListTogetherLabelSections({
     retryAllHeads,
     connectingComputers,
   };
-}
-
-export interface TogetherLabelBucketParam {
-  key: string;
-  isMissing: boolean;
-  labelIdBySource: ReadonlyMap<string, string | null>;
-}
-
-type TogetherFlatPagesWithBucket = (input: {
-  sources: readonly ComputerSessionsSource[];
-  scope: DataScope | null;
-  view: Pick<
-    SessionListViewModel,
-    "sort" | "shelf" | "groupFilters" | "labelView" | "labelSources"
-  >;
-  labelBucket?: TogetherLabelBucketParam;
-  enabled?: boolean;
-}) => ReturnType<typeof useSessionListTogetherFlatPages>;
-
-/** Reuses `useSessionListTogetherFlatPages` for one expanded Together label bucket section. */
-export function useTogetherLabelBucketPages(input: {
-  sources: readonly ComputerSessionsSource[];
-  scope: DataScope | null;
-  view: Pick<
-    SessionListViewModel,
-    "sort" | "shelf" | "groupFilters" | "labelView" | "labelSources"
-  >;
-  labelBucket: TogetherLabelBucketParam;
-  enabled?: boolean;
-}) {
-  return (useSessionListTogetherFlatPages as unknown as TogetherFlatPagesWithBucket)(input);
 }

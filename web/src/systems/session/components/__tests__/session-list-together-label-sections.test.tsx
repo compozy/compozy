@@ -587,4 +587,215 @@ describe("SessionListTogetherLabelSectionsBody & SessionListMultiComputerBody (U
     await user.click(within(banner).getByRole("button", { name: "Restore grouping" }));
     expect(setLabelView).toHaveBeenCalledWith(expect.objectContaining({ groupBy: null }));
   });
+
+  it("Should render distinguishable rows in Urgent and No Priority with limit=1 and advance independent per-section continuations with each profile's own IDs", async () => {
+    const user = userEvent.setup();
+    const plainCatalog: SessionLabelSourceCatalog = {
+      computerId: "cmp_plain",
+      computerName: "plain-box",
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [],
+    };
+
+    const localUrgent1 = {
+      ...makeSession("s-lu-1", "Local Urgent 1"),
+      updated_at: "2026-12-10T12:00:00.000Z",
+      label_root_id: "s-lu-1",
+    };
+    const localUrgent2 = {
+      ...makeSession("s-lu-2", "Local Urgent 2"),
+      updated_at: "2026-12-10T09:00:00.000Z",
+      label_root_id: "s-lu-2",
+    };
+    const remoteUrgent1 = {
+      ...makeSession("s-ru-1", "Remote Urgent 1"),
+      computerId: "cmp_omarchy",
+      updated_at: "2026-12-10T11:00:00.000Z",
+      label_root_id: "s-ru-1",
+    };
+    const localNone1 = {
+      ...makeSession("s-ln-1", "Local Unlabeled 1"),
+      updated_at: "2026-12-10T10:00:00.000Z",
+      label_root_id: "s-ln-1",
+    };
+    const plainNone1 = {
+      ...makeSession("s-pn-1", "Plain Box Root 1"),
+      computerId: "cmp_plain",
+      updated_at: "2026-12-10T13:00:00.000Z",
+      label_root_id: "s-pn-1",
+    };
+    const plainNone2 = {
+      ...makeSession("s-pn-2", "Plain Box Root 2"),
+      computerId: "cmp_plain",
+      updated_at: "2026-12-10T08:00:00.000Z",
+      label_root_id: "s-pn-2",
+    };
+
+    const pageRequests: Array<{
+      computerId: string;
+      filters: SessionListFilters & { cursor?: string };
+    }> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async (filters, _signal, computerId) => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      const cid = computerId ?? LOCAL_COMPUTER_ID;
+
+      // Head bucket reads (limit=1, no label_bucket).
+      if (req.limit === 1 && !req.label_bucket && !req.cursor) {
+        if (cid === LOCAL_COMPUTER_ID) {
+          return makePage([localUrgent1], {
+            label_catalog_revision: "c3",
+            label_buckets: [
+              { label_id: "ll-urgent", total: 2 },
+              { label_id: null, total: 1 },
+            ],
+            page: { has_more: true, limit: 1, total: 3, working: 0, needs_you: 0 },
+          });
+        }
+        if (cid === "cmp_omarchy") {
+          return makePage([remoteUrgent1], {
+            label_catalog_revision: "c7",
+            label_buckets: [
+              { label_id: "ol-urgent", total: 1 },
+              { label_id: null, total: 0 },
+            ],
+            page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+          });
+        }
+        return makePage([plainNone1], {
+          label_catalog_revision: "c1",
+          page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+
+      pageRequests.push({ computerId: cid, filters: req });
+
+      if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "ll-urgent") {
+        if (!req.cursor) {
+          return makePage([localUrgent1], {
+            label_catalog_revision: "c3",
+            page: {
+              has_more: true,
+              next_cursor: "cur-lu-2",
+              limit: 1,
+              total: 2,
+              working: 0,
+              needs_you: 0,
+            },
+          });
+        }
+        return makePage([localUrgent2], {
+          label_catalog_revision: "c3",
+          page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      if (cid === "cmp_omarchy" && req.label_bucket === "ol-urgent") {
+        return makePage([remoteUrgent1], {
+          label_catalog_revision: "c7",
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "none") {
+        return makePage([localNone1], {
+          label_catalog_revision: "c3",
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      if (cid === "cmp_plain" && !req.label_group_by && !req.label_bucket) {
+        if (!req.cursor) {
+          return makePage([plainNone1], {
+            label_catalog_revision: "c1",
+            page: {
+              has_more: true,
+              next_cursor: "cur-pn-2",
+              limit: 1,
+              total: 2,
+              working: 0,
+              needs_you: 0,
+            },
+          });
+        }
+        return makePage([plainNone2], {
+          label_catalog_revision: "c1",
+          page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([]);
+    });
+
+    renderMultiBody({
+      sources: [
+        makeComputerSource({ key: LOCAL_COMPUTER_ID, name: "This computer" }),
+        makeComputerSource({ key: "cmp_omarchy", name: "omarchy" }),
+        makeComputerSource({ key: "cmp_plain", name: "plain-box" }),
+      ],
+      labelSources: makeLabelSources([LOCAL_CATALOG, OMARCHY_CATALOG, plainCatalog]),
+      // Both Urgent and No Priority start expanded.
+      folds: {},
+    });
+
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    const noneSection = await screen.findByTestId("session-sidebar-label-section-none");
+
+    expect(screen.getByTestId("session-sidebar-label-section-count-ll-urgent")).toHaveTextContent(
+      "3"
+    );
+    expect(screen.getByTestId("session-sidebar-label-section-count-none")).toHaveTextContent("3");
+
+    // Page 1 rows stay strictly partitioned by section (bounded by each section's own frontier).
+    await waitFor(() => {
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-lu-1")
+      ).toBeInTheDocument();
+      expect(within(noneSection).getByTestId("session-sidebar-session-s-pn-1")).toBeInTheDocument();
+    });
+    expect(
+      within(urgentSection).queryByTestId("session-sidebar-session-s-pn-1")
+    ).not.toBeInTheDocument();
+    expect(
+      within(noneSection).queryByTestId("session-sidebar-session-s-lu-1")
+    ).not.toBeInTheDocument();
+
+    // Advance Urgent's independent Load more: reveals remoteUrgent1 + localUrgent2 without fetching No Priority.
+    const noneCallsBefore = pageRequests.filter(
+      r => r.filters.label_bucket === "none" || r.computerId === "cmp_plain"
+    ).length;
+    await user.click(
+      within(urgentSection).getByTestId("session-sidebar-label-section-ll-urgent-remote-load-more")
+    );
+    await waitFor(() => {
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-ru-1")
+      ).toBeInTheDocument();
+      expect(
+        within(urgentSection).getByTestId("session-sidebar-session-s-lu-2")
+      ).toBeInTheDocument();
+    });
+    expect(
+      pageRequests.filter(r => r.filters.label_bucket === "none" || r.computerId === "cmp_plain")
+    ).toHaveLength(noneCallsBefore);
+
+    // Advance No Priority's independent Load more: reveals localNone1 + plainNone2.
+    await user.click(
+      within(noneSection).getByTestId("session-sidebar-label-section-none-remote-load-more")
+    );
+    await waitFor(() => {
+      expect(within(noneSection).getByTestId("session-sidebar-session-s-ln-1")).toBeInTheDocument();
+      expect(within(noneSection).getByTestId("session-sidebar-session-s-pn-2")).toBeInTheDocument();
+    });
+
+    // Every bucket page request used exact per-profile scoping and zero all_profiles.
+    for (const req of pageRequests) {
+      expect(req.filters.all_profiles).toBeUndefined();
+      expect(req.filters.profile).toBe("default");
+    }
+    expect(
+      pageRequests.some(r => r.computerId === "cmp_plain" && r.filters.label_bucket === "ll-urgent")
+    ).toBe(false);
+  });
 });

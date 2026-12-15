@@ -1028,4 +1028,218 @@ describe("useSessionListTogetherFlatPages (UT-009, #74)", () => {
     expect(result.current.rows).toEqual([]);
     expect(result.current.nextToLoad).toBeNull();
   });
+
+  it("Should scope per-profile label bucket queries with empty filters, include missing-axis sources only in the missing bucket, advance independent bucket cursors, and skip reads when disabled", async () => {
+    const local = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const omarchy = makeSource({ key: "cmp_omarchy", name: "omarchy" });
+    const plain = makeSource({ key: "cmp_plain", name: "plain-box" });
+
+    const localCat = makePriorityCatalog({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: local.name,
+      profileId: "default",
+      revision: "c3",
+      groupId: "lg-prio",
+      labels: [{ id: "ll-urgent", name: "Urgent", position: 0 }],
+    });
+    const omarchyCat = makePriorityCatalog({
+      computerId: omarchy.key,
+      computerName: omarchy.name,
+      profileId: "default",
+      revision: "c7",
+      groupId: "og-prio",
+      labels: [{ id: "ol-urgent", name: "Urgent", position: 0 }],
+    });
+    const plainCat: SessionLabelSourceCatalog = {
+      computerId: plain.key,
+      computerName: plain.name,
+      profileId: "default",
+      profileName: "default",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [],
+    };
+
+    const observed: Array<{
+      computerId: string;
+      filters: SessionListFilters & { cursor?: string };
+    }> = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(
+      async (filters, _signal, computerId): Promise<SessionCatalogPageResponse> => {
+        const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+        const cid = computerId ?? LOCAL_COMPUTER_ID;
+        observed.push({ computerId: cid, filters: req });
+
+        if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "ll-urgent") {
+          return {
+            sessions: [
+              makeSession({
+                id: "lu-1",
+                updated_at: "2026-12-10T10:00:00.000Z",
+                label_root_id: "lu-1",
+              }),
+            ],
+            label_catalog_revision: "c3",
+            page: { has_more: false, next_cursor: "", limit: 1, total: 1 },
+          };
+        }
+        if (cid === omarchy.key && req.label_bucket === "ol-urgent") {
+          if (!req.cursor) {
+            return {
+              sessions: [
+                makeSession({
+                  id: "ru-1",
+                  computerId: omarchy.key,
+                  updated_at: "2026-12-10T12:00:00.000Z",
+                  label_root_id: "ru-1",
+                }),
+              ],
+              label_catalog_revision: "c7",
+              page: { has_more: true, next_cursor: "cur-ru-2", limit: 1, total: 2 },
+            };
+          }
+          return {
+            sessions: [
+              makeSession({
+                id: "ru-2",
+                computerId: omarchy.key,
+                updated_at: "2026-12-10T09:00:00.000Z",
+                label_root_id: "ru-2",
+              }),
+            ],
+            label_catalog_revision: "c7",
+            page: { has_more: false, next_cursor: "", limit: 1, total: 2 },
+          };
+        }
+        if (cid === LOCAL_COMPUTER_ID && req.label_bucket === "none") {
+          return {
+            sessions: [
+              makeSession({
+                id: "ln-1",
+                updated_at: "2026-12-10T11:00:00.000Z",
+                label_root_id: "ln-1",
+              }),
+            ],
+            label_catalog_revision: "c3",
+            page: { has_more: false, next_cursor: "", limit: 1, total: 1 },
+          };
+        }
+        if (cid === plain.key && !req.label_group_by && !req.label_bucket) {
+          return {
+            sessions: [
+              makeSession({
+                id: "pn-1",
+                computerId: plain.key,
+                updated_at: "2026-12-10T13:00:00.000Z",
+                label_root_id: "pn-1",
+              }),
+            ],
+            label_catalog_revision: "c1",
+            page: { has_more: false, next_cursor: "", limit: 1, total: 1 },
+          };
+        }
+        return { sessions: [], page: { has_more: false, next_cursor: "", limit: 1, total: 0 } };
+      }
+    );
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const groupFilters = sessionListGroupFiltersFor(
+      "",
+      undefined,
+      "active",
+      DEFAULT_SESSION_LIST_FILTERS
+    );
+    const labelView: SessionLabelViewState = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      groupBy: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" },
+    };
+    const labelSources = makeLabelSources([localCat, omarchyCat, plainCat]);
+
+    const urgentBucket = {
+      key: `${LOCAL_COMPUTER_ID}:default:ll-urgent`,
+      isMissing: false,
+      labelIdBySource: new Map<string, string | null>([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), "ll-urgent"],
+        [sourceCatalogKey(omarchy.key, "default"), "ol-urgent"],
+      ]),
+    };
+    const missingBucket = {
+      key: "none",
+      isMissing: true,
+      labelIdBySource: new Map<string, string | null>([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), null],
+        [sourceCatalogKey(omarchy.key, "default"), null],
+        [sourceCatalogKey(plain.key, "default"), null],
+      ]),
+    };
+
+    // 1. Disabled (collapsed) bucket issues zero requests.
+    const disabledHook = renderHook(
+      () =>
+        useSessionListTogetherFlatPages({
+          sources: [local, omarchy, plain],
+          scope: { kind: "all" },
+          view: { sort: "last_activity", shelf: "active", groupFilters, labelView, labelSources },
+          labelBucket: urgentBucket,
+          enabled: false,
+        }),
+      { wrapper: wrap(client) }
+    );
+    expect(observed).toHaveLength(0);
+    expect(disabledHook.result.current.rows).toEqual([]);
+    expect(disabledHook.result.current.nextToLoad).toBeNull();
+    disabledHook.unmount();
+
+    // 2. Active Urgent bucket queries ONLY local & omarchy (skips plain-box) and advances omarchy page 2.
+    const { result, rerender } = renderHook(
+      ({ bucket }: { bucket: typeof urgentBucket }) =>
+        useSessionListTogetherFlatPages({
+          sources: [local, omarchy, plain],
+          scope: { kind: "all" },
+          view: { sort: "last_activity", shelf: "active", groupFilters, labelView, labelSources },
+          labelBucket: bucket,
+          enabled: true,
+        }),
+      { initialProps: { bucket: urgentBucket }, wrapper: wrap(client) }
+    );
+
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["ru-1"]);
+      expect(result.current.nextToLoad).toEqual({
+        computerId: omarchy.key,
+        computerName: omarchy.name,
+        sourceKey: sourceCatalogKey(omarchy.key, "default"),
+        profileId: "default",
+        nextCursor: "cur-ru-2",
+      });
+    });
+
+    // plain-box was never queried for Urgent, and no request carried all_profiles.
+    expect(observed.some(call => call.computerId === plain.key)).toBe(false);
+    for (const call of observed) {
+      expect(call.filters.all_profiles).toBeUndefined();
+      expect(call.filters.profile).toBe("default");
+      expect(call.filters.skip_total).toBe(false);
+    }
+
+    act(() => result.current.handleLoadMore());
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["ru-1", "lu-1", "ru-2"]);
+      expect(result.current.nextToLoad).toBeNull();
+    });
+
+    // 3. Switching to Missing bucket resets cursor state cleanly and includes plain-box without label_group_by.
+    rerender({ bucket: missingBucket });
+    await waitFor(() => {
+      expect(result.current.rows.map(row => row.session.id)).toEqual(["pn-1", "ln-1"]);
+    });
+    const plainCall = observed.find(call => call.computerId === plain.key)!;
+    expect(plainCall.filters.label_group_by).toBeUndefined();
+    expect(plainCall.filters.label_bucket).toBeUndefined();
+    expect(plainCall.filters.label_catalog_revision).toBe("c1");
+    expect(plainCall.filters.all_profiles).toBeUndefined();
+  });
 });

@@ -10,10 +10,8 @@ import { SessionListGroupSelectionContext } from "../../contexts/session-list-gr
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
 import { usePublishSessionListGroupRows } from "../../hooks/use-session-list-group-rows";
-import {
-  useSessionListTogetherLabelSections,
-  useTogetherLabelBucketPages,
-} from "../../hooks/use-session-list-together-label-sections";
+import { useSessionListTogetherFlatPages } from "../../hooks/use-session-list-together-flat-pages";
+import { useSessionListTogetherLabelSections } from "../../hooks/use-session-list-together-label-sections";
 import type { SessionRowSelection } from "../../hooks/use-session-selection";
 import type { SessionListViewModel } from "../../hooks/use-session-list-view";
 import { useSessionListContextThreads } from "../../hooks/use-subagent-context-sessions";
@@ -97,7 +95,7 @@ function SessionListTogetherLabelSectionBody({
     nextToLoad,
     handleLoadMore,
     failed,
-  } = useTogetherLabelBucketPages({
+  } = useSessionListTogetherFlatPages({
     sources,
     scope,
     view,
