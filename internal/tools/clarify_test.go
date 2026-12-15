@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -474,5 +475,4 @@ func TestClarifyAnswerEncodesTheMarkedSetAsAnArray(t *testing.T) {
 			t.Fatalf("encoded answer = %s, want the marked set", encoded)
 		}
 	})
-}
 }
