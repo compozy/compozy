@@ -1103,18 +1103,19 @@ func TestManagerBusyInputQueue(t *testing.T) {
 
 				releaseActiveOnce.Do(func() { close(releaseActive) })
 				collectEvents(t, active.Events)
+				waitCtx := testutil.Context(t)
 				select {
 				case got := <-service.expanded:
 					if !slices.Equal(got, wantInvocations) {
 						t.Fatalf("%s dispatched skill invocations = %#v, want %#v", test.name, got, wantInvocations)
 					}
-				case <-time.After(time.Second):
-					t.Fatalf("%s skill invocation did not reach command expansion", test.name)
+				case <-waitCtx.Done():
+					t.Fatalf("%s skill invocation did not reach command expansion: %v", test.name, waitCtx.Err())
 				}
 				select {
 				case <-dispatched:
-				case <-time.After(time.Second):
-					t.Fatalf("%s prompt did not dispatch", test.name)
+				case <-waitCtx.Done():
+					t.Fatalf("%s prompt did not dispatch: %v", test.name, waitCtx.Err())
 				}
 			})
 		}
