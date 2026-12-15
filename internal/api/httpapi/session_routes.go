@@ -32,6 +32,7 @@ func registerSessionRoutes(api operatorRouteGroups, handlers *Handlers) {
 
 	registerSubagentRoutes(sessionOperations, handlers)
 	registerSessionLayoutRoutes(sessionOperations, handlers)
+	core.RegisterSessionLabelRoutes(sessionOperations, handlers.BaseHandlers)
 	const path = "/workspaces/:workspace_id/sessions"
 	workspaceSessions := sessionOperations.Group(path)
 	workspaceSessions.GET("", handlers.ListSessions)

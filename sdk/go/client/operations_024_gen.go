@@ -119,6 +119,24 @@ type ListSessionFacetsParams struct {
 	AgentsMatch               *string   `url:"agents_match"`
 	Model                     *[]string `url:"model"`
 	ModelMatch                *string   `url:"model_match"`
+	IncludeLabels             *bool     `url:"include_labels"`
+	Label                     *[]string `url:"label"`
+	ExcludeLabel              *[]string `url:"exclude_label"`
+	Unlabeled                 *bool     `url:"unlabeled"`
+	WithoutLabelGroup         *[]string `url:"without_label_group"`
+	LabelSortGroup            *string   `url:"label_sort_group"`
+	LabelSortOrder            *[]string `url:"label_sort_order"`
+	LabelCatalogRevision      *string   `url:"label_catalog_revision"`
+	LabelView                 *string   `url:"label_view"`
+	LabelGroupBy              *string   `url:"label_group_by"`
+	LabelBucket               *string   `url:"label_bucket"`
+	Folder                    *string   `url:"folder"`
+	Q                         *string   `url:"q"`
+	SearchFields              *string   `url:"search_fields"`
+	Attention                 *bool     `url:"attention"`
+	BoardColumn               *[]string `url:"board_column"`
+	Badge                     *string   `url:"badge"`
+	Sort                      *string   `url:"sort"`
 	Profile                   *string   `url:"profile"`
 	AllProfiles               *bool     `url:"all_profiles"`
 }
@@ -218,6 +236,70 @@ func (c *Client) ListSessionFacets(ctx context.Context, params ListSessionFacets
 	}
 	if params.ModelMatch != nil {
 		query.Set("model_match", *params.ModelMatch)
+	}
+	if params.IncludeLabels != nil {
+		query.Set("include_labels", strconv.FormatBool(*params.IncludeLabels))
+	}
+	if params.Label != nil {
+		for _, value := range *params.Label {
+			query.Add("label", value)
+		}
+	}
+	if params.ExcludeLabel != nil {
+		for _, value := range *params.ExcludeLabel {
+			query.Add("exclude_label", value)
+		}
+	}
+	if params.Unlabeled != nil {
+		query.Set("unlabeled", strconv.FormatBool(*params.Unlabeled))
+	}
+	if params.WithoutLabelGroup != nil {
+		for _, value := range *params.WithoutLabelGroup {
+			query.Add("without_label_group", value)
+		}
+	}
+	if params.LabelSortGroup != nil {
+		query.Set("label_sort_group", *params.LabelSortGroup)
+	}
+	if params.LabelSortOrder != nil {
+		for _, value := range *params.LabelSortOrder {
+			query.Add("label_sort_order", value)
+		}
+	}
+	if params.LabelCatalogRevision != nil {
+		query.Set("label_catalog_revision", *params.LabelCatalogRevision)
+	}
+	if params.LabelView != nil {
+		query.Set("label_view", *params.LabelView)
+	}
+	if params.LabelGroupBy != nil {
+		query.Set("label_group_by", *params.LabelGroupBy)
+	}
+	if params.LabelBucket != nil {
+		query.Set("label_bucket", *params.LabelBucket)
+	}
+	if params.Folder != nil {
+		query.Set("folder", *params.Folder)
+	}
+	if params.Q != nil {
+		query.Set("q", *params.Q)
+	}
+	if params.SearchFields != nil {
+		query.Set("search_fields", *params.SearchFields)
+	}
+	if params.Attention != nil {
+		query.Set("attention", strconv.FormatBool(*params.Attention))
+	}
+	if params.BoardColumn != nil {
+		for _, value := range *params.BoardColumn {
+			query.Add("board_column", value)
+		}
+	}
+	if params.Badge != nil {
+		query.Set("badge", *params.Badge)
+	}
+	if params.Sort != nil {
+		query.Set("sort", *params.Sort)
 	}
 	if params.Profile != nil {
 		query.Set("profile", *params.Profile)
@@ -363,71 +445,4 @@ func (c *Client) ListSessionInteractions(ctx context.Context, params ListSession
 		return nil, err
 	}
 	return &out, nil
-}
-
-// ListSessionLinkedWorkParams carries the path, query, and header parameters.
-type ListSessionLinkedWorkParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListSessionLinkedWork List session linked work
-func (c *Client) ListSessionLinkedWork(ctx context.Context, params ListSessionLinkedWorkParams) (*SessionLinkedWorkResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/links"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionLinkedWorkResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListSessionMonitorsParams carries the path, query, and header parameters.
-type ListSessionMonitorsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
-	AllProfiles *bool   `url:"all_profiles"`
-}
-
-// ListSessionMonitors List a session's monitors
-func (c *Client) ListSessionMonitors(ctx context.Context, params ListSessionMonitorsParams) (*SessionMonitorsResponse, error) {
-	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/monitors"
-	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))
-	path = strings.ReplaceAll(path, "{session_id}", url.PathEscape(params.SessionID))
-	query := url.Values{}
-	if params.Profile != nil {
-		query.Set("profile", *params.Profile)
-	}
-	if params.AllProfiles != nil {
-		query.Set("all_profiles", strconv.FormatBool(*params.AllProfiles))
-	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
-	var out SessionMonitorsResponse
-	if err := c.doContent(ctx, "GET", path, nil, nil, &out, "", ""); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// ListSessionPanelsParams carries the path, query, and header parameters.
-type ListSessionPanelsParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Profile     *string `url:"profile"`
 }

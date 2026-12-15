@@ -31,6 +31,7 @@ func registerSessionRoutes(api gin.IRouter, handlers *Handlers) {
 	}
 	registerSubagentRoutes(api, handlers)
 	registerSessionLayoutRoutes(api, handlers)
+	core.RegisterSessionLabelRoutes(api, handlers.BaseHandlers)
 	workspaceSessions := api.Group("/workspaces/:workspace_id/sessions")
 	workspaceSessions.GET("", handlers.ListSessions)
 	core.RegisterSessionPanelRoutes(workspaceSessions, handlers.BaseHandlers)

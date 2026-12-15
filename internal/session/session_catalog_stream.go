@@ -55,7 +55,7 @@ func (s CatalogScope) matches(event CatalogEvent) bool {
 		// subscribers of the owning profile reconcile it.
 		return s.AllWorkspaces && s.ReadScope.Matches(event.ProfileID)
 	}
-	if event.Kind == CatalogEventHistoryCleanup {
+	if event.Kind == CatalogEventHistoryCleanup || event.Kind == CatalogEventLabelCatalog {
 		// One cleanup run serves the whole profile, whichever list watches it.
 		return s.ReadScope.Matches(event.ProfileID)
 	}
@@ -94,6 +94,7 @@ const (
 	// archived-history cleanup. It names only the owning profile: clients reread
 	// the cleanup run.
 	CatalogEventHistoryCleanup CatalogEventKind = "history_cleanup"
+	CatalogEventLabelCatalog   CatalogEventKind = "label_catalog"
 )
 
 // CatalogEvent identifies the workspace-scoped catalog snapshot to reconcile.
@@ -172,7 +173,7 @@ func (b *sessionCatalogBroadcaster) publish(event CatalogEvent) int {
 	}
 	if event.InstanceID == "" && strings.TrimSpace(event.SessionID) == "" &&
 		event.Name != CatalogEventNameMCPAuthGrantRejected &&
-		event.Kind != CatalogEventWorkspaceLayout && event.Kind != CatalogEventHistoryCleanup &&
+		event.Kind != CatalogEventWorkspaceLayout && event.Kind != CatalogEventHistoryCleanup && event.Kind != CatalogEventLabelCatalog &&
 		(event.Kind != CatalogEventLayout || strings.TrimSpace(event.WorkspaceID) == "") {
 		return 0
 	}

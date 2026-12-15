@@ -63,6 +63,10 @@ func (g *SessionRepo) UpdateSessionLineages(
 				}
 			}
 		}
+		before, err := labelLineageRoots(ctx, exec, workspaceID, params)
+		if err != nil {
+			return err
+		}
 		for i := range params {
 			affected, err := q.UpdateSessionLineageHierarchy(ctx, params[i])
 			if err != nil {
@@ -72,7 +76,7 @@ func (g *SessionRepo) UpdateSessionLineages(
 				return fmt.Errorf("%w: %s", store.ErrSessionNotFound, params[i].ID)
 			}
 		}
-		return nil
+		return reconcileLabelLineage(ctx, exec, workspaceID, params, before)
 	})
 }
 

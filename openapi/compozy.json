@@ -31250,6 +31250,62 @@
         ],
         "type": "object"
       },
+      "RootLabelChange": {
+        "properties": {
+          "add": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "catalog_revision": {
+            "type": "string"
+          },
+          "clear_group": {
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "string"
+          },
+          "remove": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "catalog_revision",
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "RootLabels": {
+        "properties": {
+          "catalog_revision": {
+            "type": "string"
+          },
+          "label_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "root_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "catalog_revision",
+          "label_ids",
+          "revision",
+          "root_id"
+        ],
+        "type": "object"
+      },
       "RosterNode": {
         "properties": {
           "attempt": {
@@ -33459,6 +33515,15 @@
           "facets": {
             "$ref": "#/components/schemas/SessionCatalogFacetsPayload"
           },
+          "label_buckets": {
+            "items": {
+              "$ref": "#/components/schemas/SessionLabelBucket"
+            },
+            "type": "array"
+          },
+          "label_catalog_revision": {
+            "type": "string"
+          },
           "later": {
             "type": "integer"
           }
@@ -33489,6 +33554,9 @@
             "nullable": true,
             "type": "integer"
           },
+          "unit": {
+            "type": "string"
+          },
           "working": {
             "nullable": true,
             "type": "integer"
@@ -33507,6 +33575,15 @@
               "$ref": "#/components/schemas/SessionPayload"
             },
             "type": "array"
+          },
+          "label_buckets": {
+            "items": {
+              "$ref": "#/components/schemas/SessionLabelBucket"
+            },
+            "type": "array"
+          },
+          "label_catalog_revision": {
+            "type": "string"
           },
           "page": {
             "$ref": "#/components/schemas/SessionCatalogPagePayload"
@@ -36185,6 +36262,283 @@
         ],
         "type": "object"
       },
+      "SessionLabel": {
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "color": {
+            "type": "string"
+          },
+          "group_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "name_key": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archived",
+          "color",
+          "group_id",
+          "id",
+          "name",
+          "name_key",
+          "position"
+        ],
+        "type": "object"
+      },
+      "SessionLabelBucket": {
+        "properties": {
+          "archived_label": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionLabel"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "label_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label_id",
+          "total"
+        ],
+        "type": "object"
+      },
+      "SessionLabelCatalog": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SessionLabelGroup"
+            },
+            "type": "array"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/SessionLabel"
+            },
+            "type": "array"
+          },
+          "page": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionLabelPage"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "labels",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "SessionLabelEdit": {
+        "properties": {
+          "color": {
+            "nullable": true,
+            "type": "string"
+          },
+          "expected_revision": {
+            "type": "string"
+          },
+          "group_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "label_id": {
+            "type": "string"
+          },
+          "label_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "nullable": true,
+            "type": "string"
+          },
+          "op": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "op"
+        ],
+        "type": "object"
+      },
+      "SessionLabelGroup": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "name_key": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "mode",
+          "name",
+          "name_key",
+          "position"
+        ],
+        "type": "object"
+      },
+      "SessionLabelPage": {
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "has_more",
+          "limit"
+        ],
+        "type": "object"
+      },
+      "SessionLabelResult": {
+        "properties": {
+          "group": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionLabelGroup"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "label": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionLabel"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
+          "label_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "ungrouped": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "type": "object"
+      },
+      "SessionLabelSortKey": {
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "position": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "root_id": {
+            "type": "string"
+          },
+          "value_id": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "archived",
+          "created_at",
+          "position",
+          "root_id",
+          "value_id"
+        ],
+        "type": "object"
+      },
       "SessionLaterPayload": {
         "properties": {
           "parked_at": {
@@ -36843,6 +37197,25 @@
           "instance_id": {
             "type": "string"
           },
+          "label_revision": {
+            "type": "string"
+          },
+          "label_root_id": {
+            "type": "string"
+          },
+          "label_sort_key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionLabelSortKey"
+              },
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              }
+            ]
+          },
           "later": {
             "oneOf": [
               {
@@ -37017,6 +37390,12 @@
           },
           "scope": {
             "type": "string"
+          },
+          "session_labels": {
+            "items": {
+              "$ref": "#/components/schemas/SessionLabel"
+            },
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -82750,6 +83129,214 @@
         ]
       }
     },
+    "/api/session-labels": {
+      "get": {
+        "operationId": "listSessionLabels",
+        "parameters": [
+          {
+            "description": "Page archived labels",
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Archive page size (1-100)",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Archive continuation",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionLabelCatalog"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid label request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Profile management denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session, group or label unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Ownership, revision or selection conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Labels unavailable"
+          }
+        },
+        "summary": "Read profile label definitions",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/session-labels/edits": {
+      "post": {
+        "operationId": "editSessionLabels",
+        "parameters": [
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionLabelEdit"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionLabelResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid label request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Profile management denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session, group or label unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Ownership, revision or selection conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Labels unavailable"
+          }
+        },
+        "summary": "Edit profile label definitions",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
     "/api/session-moves": {
       "get": {
         "operationId": "listComputerMoves",
@@ -86738,7 +87325,8 @@
                 "attention",
                 "navigator",
                 "manual",
-                "pinned"
+                "pinned",
+                "label"
               ],
               "type": "string"
             }
@@ -86758,6 +87346,118 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Include authorized label owners and root labels",
+            "in": "query",
+            "name": "include_labels",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Match any value per group and every selected group",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Exclude any of these values",
+            "explode": true,
+            "in": "query",
+            "name": "exclude_label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only owners with no labels",
+            "in": "query",
+            "name": "unlabeled",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Require no value in these groups",
+            "explode": true,
+            "in": "query",
+            "name": "without_label_group",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Label sort group or none",
+            "in": "query",
+            "name": "label_sort_group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ordered active IDs for this read",
+            "explode": true,
+            "in": "query",
+            "name": "label_sort_order",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Guard the source catalog revision",
+            "in": "query",
+            "name": "label_catalog_revision",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page rows or whole threads",
+            "in": "query",
+            "name": "label_view",
+            "schema": {
+              "enum": [
+                "rows",
+                "threads"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Count distinct roots by single group",
+            "in": "query",
+            "name": "label_group_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Restrict to one value or none",
+            "in": "query",
+            "name": "label_bucket",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -86807,6 +87507,16 @@
               }
             },
             "description": "Workspace not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Stale label catalog"
           },
           "410": {
             "content": {
@@ -87524,6 +88234,193 @@
             }
           },
           {
+            "description": "Include authorized label owners and root labels",
+            "in": "query",
+            "name": "include_labels",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Match any value per group and every selected group",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Exclude any of these values",
+            "explode": true,
+            "in": "query",
+            "name": "exclude_label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only owners with no labels",
+            "in": "query",
+            "name": "unlabeled",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Require no value in these groups",
+            "explode": true,
+            "in": "query",
+            "name": "without_label_group",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Label sort group or none",
+            "in": "query",
+            "name": "label_sort_group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ordered active IDs for this read",
+            "explode": true,
+            "in": "query",
+            "name": "label_sort_order",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Guard the source catalog revision",
+            "in": "query",
+            "name": "label_catalog_revision",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page rows or whole threads",
+            "in": "query",
+            "name": "label_view",
+            "schema": {
+              "enum": [
+                "rows",
+                "threads"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Count distinct roots by single group",
+            "in": "query",
+            "name": "label_group_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Restrict to one value or none",
+            "in": "query",
+            "name": "label_bucket",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter by session folder id or @root for unfoldered sessions; descendants follow their thread's folder. Requires one workspace and profile",
+            "in": "query",
+            "name": "folder",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search session id, name, agent, or provider; title_agent searches visible title and agent",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Select visible title/agent search instead of the default catalog fields",
+            "in": "query",
+            "name": "search_fields",
+            "schema": {
+              "enum": [
+                "title_agent"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only list sessions in the needs-you attention class",
+            "in": "query",
+            "name": "attention",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Repeatable board column filter: needs_you, working, waiting, in_review, done",
+            "explode": true,
+            "in": "query",
+            "name": "board_column",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Filter by comma-separated exact session badges",
+            "in": "query",
+            "name": "badge",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable session ordering; pinned (the operator's Pinned order, pages by pin with each pin's subtree) requires pinned=only",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "enum": [
+                "recent",
+                "created",
+                "name",
+                "last_activity",
+                "attention",
+                "navigator",
+                "manual",
+                "pinned",
+                "label"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Read one profile's rows by name",
             "in": "query",
             "name": "profile",
@@ -87570,6 +88467,16 @@
               }
             },
             "description": "Workspace not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Stale label catalog"
           },
           "410": {
             "content": {
@@ -108391,7 +109298,8 @@
                 "attention",
                 "navigator",
                 "manual",
-                "pinned"
+                "pinned",
+                "label"
               ],
               "type": "string"
             }
@@ -108411,6 +109319,118 @@
             "schema": {
               "format": "int32",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Include authorized label owners and root labels",
+            "in": "query",
+            "name": "include_labels",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Match any value per group and every selected group",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Exclude any of these values",
+            "explode": true,
+            "in": "query",
+            "name": "exclude_label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Only owners with no labels",
+            "in": "query",
+            "name": "unlabeled",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Require no value in these groups",
+            "explode": true,
+            "in": "query",
+            "name": "without_label_group",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Label sort group or none",
+            "in": "query",
+            "name": "label_sort_group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ordered active IDs for this read",
+            "explode": true,
+            "in": "query",
+            "name": "label_sort_order",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Guard the source catalog revision",
+            "in": "query",
+            "name": "label_catalog_revision",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page rows or whole threads",
+            "in": "query",
+            "name": "label_view",
+            "schema": {
+              "enum": [
+                "rows",
+                "threads"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Count distinct roots by single group",
+            "in": "query",
+            "name": "label_group_by",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Restrict to one value or none",
+            "in": "query",
+            "name": "label_bucket",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -108460,6 +109480,16 @@
               }
             },
             "description": "Workspace not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Stale label catalog"
           },
           "410": {
             "content": {
@@ -113026,6 +114056,223 @@
           }
         },
         "summary": "List pending session interactions",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/labels": {
+      "get": {
+        "operationId": "getSessionLabels",
+        "parameters": [
+          {
+            "description": "Workspace id or @user",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Displayed root id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootLabels"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid label request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Profile management denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session, group or label unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Ownership, revision or selection conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Labels unavailable"
+          }
+        },
+        "summary": "Read root assignments",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      },
+      "patch": {
+        "operationId": "updateSessionLabels",
+        "parameters": [
+          {
+            "description": "Workspace id or @user",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Displayed root id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RootLabelChange"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootLabels"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Invalid label request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Profile management denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session, group or label unavailable"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Ownership, revision or selection conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Labels unavailable"
+          }
+        },
+        "summary": "Change root assignments",
         "tags": [
           "sessions"
         ],

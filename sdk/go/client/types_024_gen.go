@@ -4,6 +4,24 @@ package client
 
 import "time"
 
+// SessionEventsResponse is a daemon API value.
+type SessionEventsResponse struct {
+	Events []SessionEventPayload `json:"events"`
+}
+
+// SessionFailureHealthPayload is a daemon API value.
+type SessionFailureHealthPayload struct {
+	SessionID       string      `json:"session_id"`
+	AgentName       string      `json:"agent_name,omitempty"`
+	Provider        string      `json:"provider,omitempty"`
+	WorkspaceID     string      `json:"workspace_id,omitempty"`
+	State           string      `json:"state,omitempty"`
+	FailureKind     FailureKind `json:"failure_kind"`
+	Summary         string      `json:"summary,omitempty"`
+	CrashBundlePath string      `json:"crash_bundle_path,omitempty"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+}
+
 // SessionFailurePayload is a daemon API value.
 type SessionFailurePayload struct {
 	Kind            FailureKind       `json:"kind"`
@@ -277,6 +295,80 @@ type SessionInteractionsResponse struct {
 	Interactions []PendingInteractionPayload `json:"interactions"`
 }
 
+// SessionLabel is a daemon API value.
+type SessionLabel struct {
+	ID       string  `json:"id"`
+	Name     string  `json:"name"`
+	NameKey  string  `json:"name_key"`
+	Color    string  `json:"color"`
+	GroupID  *string `json:"group_id"`
+	Position int     `json:"position"`
+	Archived bool    `json:"archived"`
+}
+
+// SessionLabelBucket is a daemon API value.
+type SessionLabelBucket struct {
+	LabelID       *string       `json:"label_id"`
+	Total         int           `json:"total"`
+	ArchivedLabel *SessionLabel `json:"archived_label,omitzero"`
+}
+
+// SessionLabelCatalog is a daemon API value.
+type SessionLabelCatalog struct {
+	Revision string              `json:"revision"`
+	Groups   []SessionLabelGroup `json:"groups"`
+	Labels   []SessionLabel      `json:"labels"`
+	Page     *SessionLabelPage   `json:"page,omitzero"`
+}
+
+// SessionLabelEdit is a daemon API value.
+type SessionLabelEdit struct {
+	Op               string   `json:"op"`
+	ExpectedRevision string   `json:"expected_revision"`
+	LabelID          string   `json:"label_id,omitzero"`
+	GroupID          *string  `json:"group_id,omitzero"`
+	Name             *string  `json:"name,omitzero"`
+	Mode             *string  `json:"mode,omitzero"`
+	Color            *string  `json:"color,omitzero"`
+	LabelIDs         []string `json:"label_ids,omitzero"`
+	GroupIDs         []string `json:"group_ids,omitzero"`
+}
+
+// SessionLabelGroup is a daemon API value.
+type SessionLabelGroup struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	NameKey  string `json:"name_key"`
+	Mode     string `json:"mode"`
+	Position int    `json:"position"`
+}
+
+// SessionLabelPage is a daemon API value.
+type SessionLabelPage struct {
+	Limit      int    `json:"limit"`
+	HasMore    bool   `json:"has_more"`
+	NextCursor string `json:"next_cursor,omitzero"`
+}
+
+// SessionLabelResult is a daemon API value.
+type SessionLabelResult struct {
+	Revision  string             `json:"revision"`
+	Label     *SessionLabel      `json:"label,omitzero"`
+	Group     *SessionLabelGroup `json:"group,omitzero"`
+	LabelIDs  []string           `json:"label_ids,omitzero"`
+	GroupIDs  []string           `json:"group_ids,omitzero"`
+	Ungrouped *int               `json:"ungrouped,omitzero"`
+}
+
+// SessionLabelSortKey is a daemon API value.
+type SessionLabelSortKey struct {
+	RootID    string    `json:"root_id"`
+	CreatedAt time.Time `json:"created_at"`
+	ValueID   *string   `json:"value_id"`
+	Archived  bool      `json:"archived"`
+	Position  *int      `json:"position"`
+}
+
 // SessionLaterPayload is a daemon API value.
 type SessionLaterPayload struct {
 	ParkedAt        time.Time  `json:"parked_at"`
@@ -354,96 +446,4 @@ type SessionMonitorPayload struct {
 	TargetSessionIDs []string                      `json:"target_session_ids,omitempty"`
 	States           []string                      `json:"states,omitempty"`
 	Targets          []SessionMonitorTargetPayload `json:"targets,omitempty"`
-}
-
-// SessionMonitorResponse is a daemon API value.
-type SessionMonitorResponse struct {
-	Monitor SessionMonitorPayload `json:"monitor"`
-}
-
-// SessionMonitorSummaryPayload is a daemon API value.
-type SessionMonitorSummaryPayload struct {
-	Active int `json:"active"`
-}
-
-// SessionMonitorTargetPayload is a daemon API value.
-type SessionMonitorTargetPayload struct {
-	SessionID string `json:"session_id"`
-	Name      string `json:"name,omitempty"`
-	State     string `json:"state"`
-	Matched   bool   `json:"matched"`
-}
-
-// SessionMonitorsResponse is a daemon API value.
-type SessionMonitorsResponse struct {
-	Monitors []SessionMonitorPayload `json:"monitors"`
-}
-
-// SessionMove is a daemon API value.
-type SessionMove struct {
-	MoveID                string
-	Role                  string
-	SessionID             string
-	WorkspaceID           string
-	ProfileID             string
-	Protocol              string
-	Phase                 string
-	PendingReason         string
-	PhaseEnteredAt        time.Time
-	DeadlineAt            time.Time
-	SetupAllowanceMS      int64
-	SetupStartedAt        time.Time
-	Attempt               int64
-	PrepareStep           string
-	WritersRevision       int64
-	AdmittedJSON          string
-	GrantJSON             string
-	RuntimeResume         string
-	ControllerComputerID  string
-	ControllerSeenAt      time.Time
-	Generation            int64
-	ChainRootComputerID   string
-	ChainRootSessionID    string
-	SourceComputerID      string
-	SourceComputerName    string
-	SourceSessionID       string
-	TargetComputerID      string
-	TargetComputerName    string
-	TargetSessionID       string
-	RequestFingerprint    string
-	PayloadDigest         string
-	SourceSigningKID      string
-	SourceSigningJWK      string
-	DecisionToken         string
-	SnapshotJSON          string
-	WritersJSON           string
-	MonitorsJSON          string
-	OwnedResourcesJSON    string
-	PreparedReceiptJSON   string
-	ActivationReceiptJSON string
-	WorktreeDisposition   string
-	WorktreeReason        string
-	BundlePath            string
-	RetainedUntil         time.Time
-	ErrorCode             string
-	ErrorMessage          string
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
-}
-
-// SessionMoveRequest is a daemon API value.
-type SessionMoveRequest struct {
-	RequestID          string
-	SessionID          string
-	ComputerID         string
-	ComputerName       string
-	ComputerStatus     string
-	ContinuationPrompt string
-	Reason             string
-	Status             string
-	SupersededBy       string
-	MoveID             string
-	ErrorCode          string
-	CreatedAt          time.Time
-	ResolvedAt         time.Time
 }

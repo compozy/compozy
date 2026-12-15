@@ -80,6 +80,10 @@ type ReplyWatchPayload struct {
 }
 
 type SessionPayload struct {
+	LabelRootID         string                      `json:"label_root_id,omitempty"`
+	LabelRevision       string                      `json:"label_revision,omitempty"`
+	SessionLabels       []store.SessionLabel        `json:"session_labels,omitzero"`
+	LabelSortKey        *store.SessionLabelSortKey  `json:"label_sort_key,omitzero"`
 	ComputerMove        *ComputerMovePayload        `json:"computer_move,omitempty"`
 	ComputerMoveRequest *ComputerMoveRequestPayload `json:"computer_move_request,omitempty"`
 	Annotation          *SessionAnnotationPayload   `json:"annotation,omitempty"`
