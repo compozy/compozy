@@ -240,6 +240,7 @@ describe("Together layout helpers (T-F6)", () => {
 
     const activity = mergeTogetherFlatRows(entries, "last_activity");
     expect(activity.next).toEqual({
+      sourceKey: LOCAL_COMPUTER_ID,
       computerId: LOCAL_COMPUTER_ID,
       computerName: "MacBook Pro",
       nextCursor: "cur_local",
@@ -267,6 +268,7 @@ describe("Together layout helpers (T-F6)", () => {
       [cached.id, true],
     ]);
     expect(page.next).toEqual({
+      sourceKey: remote.key,
       computerId: remote.key,
       computerName: remote.name,
       nextCursor: "remote-2",
@@ -298,6 +300,7 @@ describe("Together layout helpers (T-F6)", () => {
       [untitled.id, false],
     ]);
     expect(page.next).toEqual({
+      sourceKey: local.key,
       computerId: local.key,
       computerName: local.name,
       nextCursor: "local-2",
@@ -841,6 +844,7 @@ describe("Together layout helpers (T-F6)", () => {
       "cmp_omarchy:sess-dup",
     ]);
     expect(paged.next).toEqual({
+      sourceKey: "cmp_omarchy",
       computerId: "cmp_omarchy",
       computerName: "omarchy",
       nextCursor: "cur-omarchy-2",
@@ -923,5 +927,166 @@ describe("Together layout helpers (T-F6)", () => {
       ["Low", 5],
       ["No Priority", 8],
     ]);
+  });
+
+  // UT-009 / #74: Two profiles on the same computer where profile A is exhausted and only profile B
+  // has page 2 must preserve profile B's exact sourceKey/profileId in both flat and label merges.
+  it("Should preserve exact (computer, profile) sourceKey when advancing page 2 of a second profile on the same computer (UT-009, #74)", () => {
+    const localSrc = makeSource({ key: LOCAL_COMPUTER_ID, name: "This computer" });
+    const profAKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-a");
+    const profBKey = sourceCatalogKey(LOCAL_COMPUTER_ID, "prof-b");
+    const profACatalog: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      profileId: "prof-a",
+      profileName: "prof-a",
+      revision: "c1",
+      status: "ok",
+      canManage: true,
+      groups: [],
+      labels: [],
+      archivedLabels: [],
+    };
+    const profBCatalog: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      profileId: "prof-b",
+      profileName: "prof-b",
+      revision: "c2",
+      status: "ok",
+      canManage: true,
+      groups: [
+        { id: "bg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "bl-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "bg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "bl-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "bg-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+      archivedLabels: [],
+    };
+
+    const facets = buildSharedLabelFacets([profACatalog, profBCatalog]);
+    const prioFacet = facets.find(f => f.group?.id === "bg-prio")!;
+    const sharedDate = "2026-12-10T10:00:00Z";
+
+    const aMissing = makeSession({
+      id: "sess-a-1",
+      profile_name: "prof-a",
+      created_at: sharedDate,
+      updated_at: "2026-12-10T08:00:00Z",
+      label_root_id: "sess-a-1",
+      label_sort_key: {
+        value_id: null,
+        position: null,
+        archived: false,
+        root_id: "sess-a-1",
+        created_at: sharedDate,
+      },
+    });
+    const bUrgent = makeSession({
+      id: "sess-b-1",
+      profile_name: "prof-b",
+      created_at: sharedDate,
+      updated_at: "2026-12-10T12:00:00Z",
+      label_root_id: "sess-b-1",
+      label_sort_key: {
+        value_id: "bl-urgent",
+        archived: false,
+        position: 0,
+        root_id: "sess-b-1",
+        created_at: sharedDate,
+      },
+    });
+    const bHigh = makeSession({
+      id: "sess-b-2",
+      profile_name: "prof-b",
+      created_at: sharedDate,
+      updated_at: "2026-12-10T10:00:00Z",
+      label_root_id: "sess-b-2",
+      label_sort_key: {
+        value_id: "bl-high",
+        archived: false,
+        position: 1,
+        root_id: "sess-b-2",
+        created_at: sharedDate,
+      },
+    });
+
+    const entriesPage1 = [
+      {
+        sourceKey: profAKey,
+        profileId: "prof-a",
+        source: localSrc,
+        sessions: [aMissing],
+        hasMore: false,
+        nextCursor: null,
+      },
+      {
+        sourceKey: profBKey,
+        profileId: "prof-b",
+        source: localSrc,
+        sessions: [bUrgent],
+        hasMore: true,
+        nextCursor: "cur-b-2",
+      },
+    ];
+
+    // Label-sorted merge keeps exact profile B target and holds back profile A missing row.
+    const labelPaged = mergeTogetherLabelThreads(entriesPage1, {
+      facet: prioFacet,
+      sourceOrder: [profAKey, profBKey],
+    });
+    expect(labelPaged.units.map(u => `${u.tuple.profileId}:${u.tuple.rootId}`)).toEqual([
+      "prof-b:sess-b-1",
+    ]);
+    expect(labelPaged.next).toEqual({
+      sourceKey: profBKey,
+      profileId: "prof-b",
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      nextCursor: "cur-b-2",
+    });
+
+    // After profile B page 2 arrives, global order matches a complete read.
+    const labelComplete = mergeTogetherLabelThreads(
+      [
+        entriesPage1[0]!,
+        { ...entriesPage1[1]!, sessions: [bUrgent, bHigh], hasMore: false, nextCursor: null },
+      ],
+      { facet: prioFacet, sourceOrder: [profAKey, profBKey] }
+    );
+    expect(labelComplete.units.map(u => `${u.tuple.profileId}:${u.tuple.rootId}`)).toEqual([
+      "prof-b:sess-b-1",
+      "prof-b:sess-b-2",
+      "prof-a:sess-a-1",
+    ]);
+    expect(labelComplete.next).toBeNull();
+
+    // Non-label-sorted flat merge also preserves exact profile B sourceKey/profileId.
+    const flatPaged = mergeTogetherFlatRows(entriesPage1, "last_activity");
+    expect(flatPaged.rows.map(r => r.session.id)).toEqual(["sess-b-1"]);
+    expect(flatPaged.next).toEqual({
+      sourceKey: profBKey,
+      profileId: "prof-b",
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: localSrc.name,
+      nextCursor: "cur-b-2",
+    });
   });
 });
