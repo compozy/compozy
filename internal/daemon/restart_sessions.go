@@ -118,7 +118,8 @@ func waitSessionDrain(ctx context.Context, sessions SessionManager, wait time.Du
 // sessionWaitsOnOperator reports a turn blocked on an approval, a clarification or another pending
 // interaction. Only the operator can release it, so no drain wait helps it finish.
 func sessionWaitsOnOperator(info *session.Info) bool {
-	return len(info.PendingInteractions) > 0 || info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0
+	return info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 ||
+		session.HasBlockingInteraction(info.PendingInteractions)
 }
 
 // restartInProgress reports that the daemon is shutting down to relaunch itself, so session stops are

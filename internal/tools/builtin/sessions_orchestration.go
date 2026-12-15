@@ -256,7 +256,10 @@ const sessionClarifyAnswerInputSchema = `{
 "session_id":{"type":"string","minLength":1},"request_id":{"type":"string","minLength":1},
 "choice":{"type":"integer","minimum":1},"text":{"type":"string","minLength":1,"maxLength":4000},
 "cancel":{"type":"boolean","const":true},
-"answers":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","properties":{"choice_index":{"type":"integer","minimum":0},"text":{"type":"string","minLength":1,"maxLength":4000}},"oneOf":[{"required":["choice_index"]},{"required":["text"]}],"additionalProperties":false}}
+"answers":{"type":"array","minItems":1,"maxItems":20,
+ "items":{"type":"object","properties":{
+  "choice_index":{"type":"integer","minimum":0},"text":{"type":"string","minLength":1,"maxLength":4000}
+ },"oneOf":[{"required":["choice_index"]},{"required":["text"]}],"additionalProperties":false}}
 },
 "not":{"anyOf":[
  {"not":{"anyOf":[{"required":["choice"]},{"required":["text"]},{"required":["cancel"]},{"required":["answers"]}]}},

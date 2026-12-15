@@ -25,7 +25,6 @@ const (
 	PendingInteractionPayloadMaxBytes    = 4096
 	PendingClarifyPayloadMaxBytes        = 512 << 10
 	pendingDescriptionMaxBytes           = 1024
-	pendingAnswerMaxBytes                = 8192
 	PendingInteractionResolutionMaxBytes = 240
 	PendingInteractionChoiceMaxBytes     = 120
 )
@@ -474,12 +473,14 @@ func sanitizePendingClarifyAnswer(answer *PendingClarifyAnswer) *PendingClarifyA
 	if answer == nil {
 		return nil
 	}
-	result := &PendingClarifyAnswer{Text: diagnostics.RedactAndBound(answer.Text, pendingAnswerMaxBytes)}
+	// The complete encoded payload has a transactional size limit. Truncating an
+	// individual answer here would change the winner on an idempotent retry.
+	result := &PendingClarifyAnswer{Text: strings.TrimSpace(diagnostics.Redact(answer.Text))}
 	if answer.Choice != nil {
 		result.Choice = new(*answer.Choice)
 	}
 	for _, item := range answer.Answers {
-		normalized := PendingClarifyItemAnswer{Text: diagnostics.RedactAndBound(item.Text, pendingAnswerMaxBytes)}
+		normalized := PendingClarifyItemAnswer{Text: strings.TrimSpace(diagnostics.Redact(item.Text))}
 		if item.Choice != nil {
 			normalized.Choice = new(*item.Choice)
 		}

@@ -117,12 +117,14 @@ func (s *Session) turnAwaitsAgentLocked() bool {
 	if !s.isPromptingLocked() {
 		return false
 	}
-	return !hasBlockingInteraction(s.PendingInteractions)
+	return !HasBlockingInteraction(s.PendingInteractions)
 }
 
-func hasBlockingInteraction(interactions []store.PendingInteraction) bool {
+// HasBlockingInteraction reports whether an operator decision prevents the turn from continuing.
+func HasBlockingInteraction(interactions []store.PendingInteraction) bool {
 	for _, interaction := range interactions {
-		if interaction.Kind != store.PendingInteractionKindClarify || interaction.Payload.Mode != toolspkg.ClarifyModeNonblocking {
+		if interaction.Kind != store.PendingInteractionKindClarify ||
+			interaction.Payload.Mode != toolspkg.ClarifyModeNonblocking {
 			return true
 		}
 	}

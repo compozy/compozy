@@ -55,7 +55,12 @@ func (item ClarifyItem) normalize() (ClarifyItem, error) {
 	case item.Question == "":
 		return ClarifyItem{}, fmt.Errorf("%w: question is required", ErrClarifyInvalid)
 	case n > MaxClarifyChoices:
-		return ClarifyItem{}, fmt.Errorf("%w: choices must contain at most %d items: %d", ErrClarifyInvalid, MaxClarifyChoices, n)
+		return ClarifyItem{}, fmt.Errorf(
+			"%w: choices must contain at most %d items: %d",
+			ErrClarifyInvalid,
+			MaxClarifyChoices,
+			n,
+		)
 	case item.ChoicesOnly && n == 0:
 		return ClarifyItem{}, fmt.Errorf("%w: choices_only requires choices", ErrClarifyInvalid)
 	case item.Recommended != nil && (*item.Recommended < 0 || *item.Recommended >= n):
@@ -94,14 +99,26 @@ func (q ClarifyQuestion) Normalize() (ClarifyQuestion, error) {
 		if err != nil {
 			return ClarifyQuestion{}, err
 		}
-		return ClarifyQuestion{Mode: q.Mode, Question: item.Question, Description: item.Description, Choices: item.Choices,
-			ChoicesOnly: item.ChoicesOnly, Recommended: item.Recommended, ChoiceDescriptions: item.ChoiceDescriptions}, nil
+		return ClarifyQuestion{
+			Mode:               q.Mode,
+			Question:           item.Question,
+			Description:        item.Description,
+			Choices:            item.Choices,
+			ChoicesOnly:        item.ChoicesOnly,
+			Recommended:        item.Recommended,
+			ChoiceDescriptions: item.ChoiceDescriptions,
+		}, nil
 	}
-	if q.Question != "" || q.Description != "" || q.Choices != nil || q.ChoicesOnly || q.Recommended != nil || q.ChoiceDescriptions != nil {
+	if q.Question != "" || q.Description != "" || q.Choices != nil || q.ChoicesOnly || q.Recommended != nil ||
+		q.ChoiceDescriptions != nil {
 		return ClarifyQuestion{}, fmt.Errorf("%w: use either a question or a questions array", ErrClarifyInvalid)
 	}
 	if len(q.Questions) == 0 || len(q.Questions) > MaxClarifyQuestions {
-		return ClarifyQuestion{}, fmt.Errorf("%w: questions must contain 1 to %d items", ErrClarifyInvalid, MaxClarifyQuestions)
+		return ClarifyQuestion{}, fmt.Errorf(
+			"%w: questions must contain 1 to %d items",
+			ErrClarifyInvalid,
+			MaxClarifyQuestions,
+		)
 	}
 	items := make([]ClarifyItem, len(q.Questions))
 	for i, item := range q.Questions {
@@ -126,7 +143,10 @@ func (p ClarifyPending) AsQuestion() ClarifyQuestion {
 
 func (r ClarifyAnswerRequest) normalizeBatch(items []ClarifyItem) (ClarifyAnswer, error) {
 	if len(items) == 0 || len(items) != len(r.Answers) || r.ChoiceIndex != nil || r.Text != "" {
-		return ClarifyAnswer{}, fmt.Errorf("%w: submit exactly one answer for each question in order", ErrClarifyInvalid)
+		return ClarifyAnswer{}, fmt.Errorf(
+			"%w: submit exactly one answer for each question in order",
+			ErrClarifyInvalid,
+		)
 	}
 	answers := make([]ClarifyItemAnswer, len(items))
 	for i, item := range items {
@@ -147,7 +167,12 @@ func questionnaireResolution(items []ClarifyItem, answers []ClarifyItemAnswer) s
 	lines := make([]string, len(items))
 	for i, item := range items {
 		answer := ClarifyAnswer{Choice: answers[i].Choice, Text: answers[i].Text}
-		lines[i] = fmt.Sprintf("%d. %s %s", i+1, item.Question, answer.Resolution(ClarifyQuestion{Choices: item.Choices}))
+		lines[i] = fmt.Sprintf(
+			"%d. %s\nAnswer: %s",
+			i+1,
+			item.Question,
+			answer.Resolution(ClarifyQuestion{Choices: item.Choices}),
+		)
 	}
 	return strings.Join(lines, "\n")
 }

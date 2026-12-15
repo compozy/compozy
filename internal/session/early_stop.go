@@ -104,7 +104,7 @@ func (m *Manager) turnEndedEarly(ctx context.Context, target *Session, turnState
 	if !endedEarlyCandidate(info) || !m.workSignals.hasExternalSources() {
 		return false
 	}
-	if !supervisionProvesNoOpenWork(info.Supervision) || hasBlockingInteraction(info.PendingInteractions) ||
+	if !supervisionProvesNoOpenWork(info.Supervision) || HasBlockingInteraction(info.PendingInteractions) ||
 		info.PendingPermissionCount > 0 || info.PendingClarifyCount > 0 {
 		return false
 	}

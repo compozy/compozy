@@ -43,57 +43,80 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		})
 	}
 
-	t.Run("Should submit an ordered questionnaire through UDS and cancel a second request from the CLI", func(t *testing.T) {
-		t.Parallel()
-		options := attentionTruthRuntimeOptions(t)
-		harness := e2etest.StartRuntimeHarness(t, &options)
-		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-		defer cancel()
-		target := createBoundFixtureBackedSession(t, ctx, harness, "attention-agent", "questionnaire")
-		client := attentionHostedMCPClient(t, ctx, harness, "attention-agent", target.ID)
-		defer closeAttentionMCPClient(t, client)
-		args := map[string]any{
-			"mode": "blocking",
-			"questions": []toolspkg.ClarifyItem{
-				{Question: "Where?", Description: "Select the destination.", Choices: []string{"Staging", "Preview"}, Recommended: new(0)},
-				{Question: "Which branch?"},
-			},
-		}
-		call := startAttentionQuestion(ctx, client, args)
-		pending := waitForAttentionInteractionWhileCallPending(t, ctx, harness, target.ID, store.PendingInteractionKindClarify, call)
-		if pending.Mode != toolspkg.ClarifyModeBlocking || len(pending.Questions) != 2 ||
-			pending.Questions[0].Description != "Select the destination." || pending.Questions[0].Recommended == nil {
-			t.Fatalf("questionnaire metadata = %#v", pending)
-		}
-		waitForAttentionStatus(t, ctx, harness, target.ID, session.BadgeWaitingForInput)
-		assertKeepaliveCallBlocked(t, call)
-		path := "/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/sessions/" +
-			url.PathEscape(target.ID) + "/clarifications/" + url.PathEscape(pending.ProviderRequestID) + "/answer"
-		input := compozycontract.ClarificationAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{
-			{ChoiceIndex: new(1)}, {Text: "main"},
-		}}
-		var response compozycontract.ClarificationAnswerPayload
-		if err := harness.UDSJSON(ctx, http.MethodPost, path, input, &response); err != nil {
-			t.Fatal(err)
-		}
-		var result toolspkg.ClarifyAnswer
-		tool := toolspkg.ToolIDClarify.String()
-		decodeAttentionStructuredResult(t, tool, awaitAttentionNativeCall(t, ctx, tool, call), &result)
-		for _, answers := range [][]toolspkg.ClarifyItemAnswer{response.Answers, result.Answers} {
-			if len(answers) != 2 || answers[0].Choice == nil || *answers[0].Choice != 1 || answers[1].Text != "main" {
-				t.Fatalf("ordered answers = %#v", answers)
+	t.Run(
+		"Should submit an ordered questionnaire through UDS and cancel a second request from the CLI",
+		func(t *testing.T) {
+			t.Parallel()
+			options := attentionTruthRuntimeOptions(t)
+			harness := e2etest.StartRuntimeHarness(t, &options)
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			target := createBoundFixtureBackedSession(t, ctx, harness, "attention-agent", "questionnaire")
+			client := attentionHostedMCPClient(t, ctx, harness, "attention-agent", target.ID)
+			defer closeAttentionMCPClient(t, client)
+			args := map[string]any{
+				"mode": "blocking",
+				"questions": []toolspkg.ClarifyItem{
+					{
+						Question:    "Where?",
+						Description: "Select the destination.",
+						Choices:     []string{"Staging", "Preview"},
+						Recommended: new(0),
+					},
+					{Question: "Which branch?"},
+				},
 			}
-		}
-		second := startAttentionQuestion(ctx, client, args)
-		next := waitForAttentionInteractionWhileCallPending(t, ctx, harness, target.ID, store.PendingInteractionKindClarify, second)
-		canceled := answerKeepaliveClarify(t, ctx, harness, target.ID, next.ProviderRequestID, "--cancel")
-		var dismissed toolspkg.ClarifyAnswer
-		decodeAttentionStructuredResult(t, tool, awaitAttentionNativeCall(t, ctx, tool, second), &dismissed)
-		if !canceled.Canceled || !dismissed.Canceled || dismissed.Fallback || len(dismissed.Answers) != 0 {
-			t.Fatalf("CLI cancel = %#v, native result = %#v", canceled, dismissed)
-		}
-		waitForAttentionStatusOutsideNeedsYou(t, ctx, harness, target.ID)
-	})
+			call := startAttentionQuestion(ctx, client, args)
+			pending := waitForAttentionInteractionWhileCallPending(
+				t,
+				ctx,
+				harness,
+				target.ID,
+				store.PendingInteractionKindClarify,
+				call,
+			)
+			if pending.Mode != toolspkg.ClarifyModeBlocking || len(pending.Questions) != 2 ||
+				pending.Questions[0].Description != "Select the destination." || pending.Questions[0].Recommended == nil {
+				t.Fatalf("questionnaire metadata = %#v", pending)
+			}
+			waitForAttentionStatus(t, ctx, harness, target.ID, session.BadgeWaitingForInput)
+			assertKeepaliveCallBlocked(t, call)
+			path := "/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/sessions/" +
+				url.PathEscape(target.ID) + "/clarifications/" + url.PathEscape(pending.ProviderRequestID) + "/answer"
+			input := compozycontract.ClarificationAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{
+				{ChoiceIndex: new(1)}, {Text: "main"},
+			}}
+			var response compozycontract.ClarificationAnswerPayload
+			if err := harness.UDSJSON(ctx, http.MethodPost, path, input, &response); err != nil {
+				t.Fatal(err)
+			}
+			var result toolspkg.ClarifyAnswer
+			tool := toolspkg.ToolIDClarify.String()
+			decodeAttentionStructuredResult(t, tool, awaitAttentionNativeCall(t, ctx, tool, call), &result)
+			for _, answers := range [][]toolspkg.ClarifyItemAnswer{response.Answers, result.Answers} {
+				if len(answers) != 2 || answers[0].Choice == nil || *answers[0].Choice != 1 ||
+					answers[1].Text != "main" {
+					t.Fatalf("ordered answers = %#v", answers)
+				}
+			}
+			second := startAttentionQuestion(ctx, client, args)
+			next := waitForAttentionInteractionWhileCallPending(
+				t,
+				ctx,
+				harness,
+				target.ID,
+				store.PendingInteractionKindClarify,
+				second,
+			)
+			canceled := answerKeepaliveClarify(t, ctx, harness, target.ID, next.ProviderRequestID, "--cancel")
+			var dismissed toolspkg.ClarifyAnswer
+			decodeAttentionStructuredResult(t, tool, awaitAttentionNativeCall(t, ctx, tool, second), &dismissed)
+			if !canceled.Canceled || !dismissed.Canceled || dismissed.Fallback || len(dismissed.Answers) != 0 {
+				t.Fatalf("CLI cancel = %#v, native result = %#v", canceled, dismissed)
+			}
+			waitForAttentionStatusOutsideNeedsYou(t, ctx, harness, target.ID)
+		},
+	)
 
 	t.Run("Should keep working while an optional answer queues behind the active turn", func(t *testing.T) {
 		t.Parallel()
@@ -114,7 +137,8 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		}
 		waitForAttentionStatusOutsideNeedsYou(t, ctx, harness, target.ID)
 		items := readKeepalivePending(t, ctx, harness, target.ID).Clarifications
-		if len(items) != 1 || items[0].RequestID != result.PendingRequestID || items[0].Mode != toolspkg.ClarifyModeNonblocking {
+		if len(items) != 1 || items[0].RequestID != result.PendingRequestID ||
+			items[0].Mode != toolspkg.ClarifyModeNonblocking {
 			t.Fatalf("optional request = %#v", items)
 		}
 		path := "/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/sessions/" + url.PathEscape(target.ID)

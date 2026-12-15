@@ -32,7 +32,14 @@ func TestClarifyQuestionnaire(t *testing.T) {
 	t.Run("Should validate the entire questionnaire and freeze ordered choices", func(t *testing.T) {
 		t.Parallel()
 		source := ClarifyQuestion{Questions: []ClarifyItem{
-			{Question: " Format? ", Description: " Export ", Choices: []string{" Markdown ", "PDF"}, ChoicesOnly: true, Recommended: new(0), ChoiceDescriptions: []string{" Editable ", "Fixed"}},
+			{
+				Question:           " Format? ",
+				Description:        " Export ",
+				Choices:            []string{" Markdown ", "PDF"},
+				ChoicesOnly:        true,
+				Recommended:        new(0),
+				ChoiceDescriptions: []string{" Editable ", "Fixed"},
+			},
 			{Question: "Audience?"},
 		}}
 		q, err := source.Normalize()
@@ -43,7 +50,10 @@ func TestClarifyQuestionnaire(t *testing.T) {
 		*source.Questions[0].Recommended = 1
 		source.Questions[0].ChoiceDescriptions[0] = "changed"
 		first := q.Questions[0]
-		if q.Mode != ClarifyModeBlocking || first.Question != "Format?" || first.Description != "Export" || first.Choices[0] != "Markdown" || *first.Recommended != 0 || first.ChoiceDescriptions[0] != "Editable" {
+		if q.Mode != ClarifyModeBlocking || first.Question != "Format?" || first.Description != "Export" ||
+			first.Choices[0] != "Markdown" ||
+			*first.Recommended != 0 ||
+			first.ChoiceDescriptions[0] != "Editable" {
 			t.Fatalf("normalized form = %#v", q)
 		}
 		for _, r := range []ClarifyAnswerRequest{
@@ -62,7 +72,7 @@ func TestClarifyQuestionnaire(t *testing.T) {
 			t.Fatal(err)
 		}
 		*r.Answers[0].ChoiceIndex = 1
-		if got := a.Resolution(q); got != "1. Format? Markdown\n2. Audience? team" {
+		if got := a.Resolution(q); got != "1. Format?\nAnswer: Markdown\n2. Audience?\nAnswer: team" {
 			t.Fatalf("resolution = %q", got)
 		}
 	})

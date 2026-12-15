@@ -881,8 +881,16 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		if got := input.Properties["questions"].MaxItems; got != toolspkg.MaxClarifyQuestions {
 			t.Fatalf("question count = %d, want %d", got, toolspkg.MaxClarifyQuestions)
 		}
-		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"text":"","fallback":false,"answers":[{"choice":0,"text":""},{"choice":null,"text":"yes"}]}`)
-		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"text":"","fallback":false,"pending":true,"pending_request_id":"one"}`)
+		assertNativeOutputSchemaAccepts(
+			t,
+			descriptor,
+			`{"choice":null,"text":"","fallback":false,"answers":[{"choice":0,"text":""},{"choice":null,"text":"yes"}]}`,
+		)
+		assertNativeOutputSchemaAccepts(
+			t,
+			descriptor,
+			`{"choice":null,"text":"","fallback":false,"pending":true,"pending_request_id":"one"}`,
+		)
 		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"text":"","fallback":false,"canceled":true}`)
 	})
 

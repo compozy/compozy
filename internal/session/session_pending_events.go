@@ -25,7 +25,8 @@ type permissionAttentionPayload struct {
 	} `json:"tool_call"`
 }
 
-const pendingInteractionActorOperator = "operator"
+// PendingInteractionActorOperator identifies an explicit response without a more specific actor.
+const PendingInteractionActorOperator = "operator"
 
 func (m *Manager) applyAttentionAgentEvent(ctx context.Context, target *Session, event acp.AgentEvent) (bool, error) {
 	if target == nil || event.Type != acp.EventTypePermission {

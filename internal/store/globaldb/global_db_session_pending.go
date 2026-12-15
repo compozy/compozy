@@ -102,6 +102,7 @@ func (g *SessionRepo) TransitionPendingInteraction(
 			at := g.now().UTC()
 			if interaction.ExpiresAt != nil && !at.Before(*interaction.ExpiresAt) {
 				normalized.Status, normalized.Resolution = store.PendingInteractionStatusTimedOut, ""
+				normalized.Answer = nil
 				if interaction.Kind == store.PendingInteractionKindPermission {
 					normalized.Resolution = "expired"
 				}
@@ -218,7 +219,8 @@ func updatePendingInteraction(
 ) error {
 	var payloadJSON any
 	if transition.Answer != nil {
-		if interaction.Kind != store.PendingInteractionKindClarify || transition.Status != store.PendingInteractionStatusResolved {
+		if interaction.Kind != store.PendingInteractionKindClarify ||
+			transition.Status != store.PendingInteractionStatusResolved {
 			return errors.New("store: answers require a resolved clarification")
 		}
 		interaction.Payload.Answer = transition.Answer

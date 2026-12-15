@@ -237,32 +237,7 @@ func (m *Manager) ResolveOrphanedClarification(
 		return toolspkg.ClarifyAnswerResult{}, err
 	}
 	if request.Cancel {
-		if interaction.Status == store.PendingInteractionStatusPending {
-			return toolspkg.ClarifyAnswerResult{}, toolspkg.ErrClarifyNotFound
-		}
-		commit, cancelErr := m.transitionPendingInteraction(ctx, sessionID, store.PendingInteractionTransition{
-			InteractionID: interaction.InteractionID, Status: store.PendingInteractionStatusCanceled,
-			ResolvedBy: resolvedByFromContext(ctx, "operator:control"), At: m.now().UTC(),
-		})
-		if cancelErr != nil {
-			return toolspkg.ClarifyAnswerResult{}, cancelErr
-		}
-		if commit.Interaction != nil && commit.Interaction.Status == store.PendingInteractionStatusCanceled {
-			if err := m.publishOrphanClarifyCancellation(ctx, *commit.Interaction); err != nil {
-				return toolspkg.ClarifyAnswerResult{}, err
-			}
-		}
-		winner := toolspkg.ClarifyAnswer{}
-		if commit.Interaction != nil {
-			winner = restoredClarifyAnswer(commit.Interaction.Payload.Answer)
-			winner.Canceled = commit.Interaction.Status == store.PendingInteractionStatusCanceled
-		}
-		return toolspkg.ClarifyAnswerResult{
-			ClarifyAnswer: winner,
-			Outcome:       commit.Outcome,
-			InteractionID: interaction.InteractionID,
-			RequestID:     interaction.ProviderRequestID,
-		}, nil
+		return m.cancelOrphanedClarification(ctx, interaction)
 	}
 	resolution, err := m.resolveOrphanedInteraction(
 		ctx,
@@ -286,7 +261,7 @@ func (m *Manager) ResolveOrphanedClarification(
 		Outcome:        resolution.Outcome,
 		InteractionID:  resolution.InteractionID,
 		RequestID:      resolution.RequestID,
-		ResolvedAnswer: resolution.Resolution,
+		ResolvedAnswer: winner.Resolution(question),
 	}, nil
 }
 
@@ -456,6 +431,9 @@ func (m *Manager) interactionForResolution(
 }
 
 func interactionResolutionPrompt(interaction store.PendingInteraction, resolution string) string {
+	if len(interaction.Payload.Questions) > 0 {
+		return "Questionnaire responses\n" + strings.TrimSpace(resolution)
+	}
 	title := strings.TrimSpace(interaction.Title)
 	if title == "" {
 		title = strings.TrimSpace(interaction.Kind) + " request " + strings.TrimSpace(interaction.ProviderRequestID)

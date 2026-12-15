@@ -292,10 +292,21 @@ func TestElicitationFormAnswersThroughOperator(t *testing.T) {
 				}
 				answer := toolspkg.ClarifyAnswer{}
 				for _, item := range question.Questions {
-					asked = append(asked, toolspkg.ClarifyQuestion{Question: item.Question, Description: item.Description, Choices: item.Choices, ChoicesOnly: item.ChoicesOnly})
+					asked = append(
+						asked,
+						toolspkg.ClarifyQuestion{
+							Question:    item.Question,
+							Description: item.Description,
+							Choices:     item.Choices,
+							ChoicesOnly: item.ChoicesOnly,
+						},
+					)
 				}
 				for _, item := range tt.answers {
-					answer.Answers = append(answer.Answers, toolspkg.ClarifyItemAnswer{Choice: item.Choice, Text: item.Text})
+					answer.Answers = append(
+						answer.Answers,
+						toolspkg.ClarifyItemAnswer{Choice: item.Choice, Text: item.Text},
+					)
 				}
 				return answer, nil
 			}
@@ -775,14 +786,17 @@ func TestElicitationCancelsWithTheTurn(t *testing.T) {
 		var prompts []toolspkg.ClarifyQuestion
 		proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
 			prompts = append(prompts, q)
-			return toolspkg.ClarifyAnswer{Answers: []toolspkg.ClarifyItemAnswer{{Choice: new(0)}, {Text: "All checks green"}}}, nil
+			return toolspkg.ClarifyAnswer{
+				Answers: []toolspkg.ClarifyItemAnswer{{Choice: new(0)}, {Text: "All checks green"}},
+			}, nil
 		}
 		res, reqErr := proc.handleCreateElicitation(t.Context(), genericParams)
 		if reqErr != nil {
 			t.Fatalf("handleCreateElicitation() error = %+v", reqErr)
 		}
 		accept := res.(acpsdk.UnstableCreateElicitationResponse).Accept
-		if accept == nil || len(prompts) != 1 || len(prompts[0].Questions) != 2 || !prompts[0].Questions[0].ChoicesOnly ||
+		if accept == nil || len(prompts) != 1 || len(prompts[0].Questions) != 2 ||
+			!prompts[0].Questions[0].ChoicesOnly ||
 			accept.Content["decision"] != "approve" ||
 			accept.Content["decision_note"] != "All checks green" {
 			t.Fatalf("generic form result = %#v prompts=%#v", accept, prompts)
@@ -1236,7 +1250,10 @@ func TestElicitationTenQuestions(t *testing.T) {
 		proc := newElicitationTestProcess(t)
 		questions := make([]elicitationQuestion, 10)
 		for i := range questions {
-			questions[i] = elicitationQuestion{key: fmt.Sprintf("q%d", i), question: toolspkg.ClarifyQuestion{Question: fmt.Sprintf("Question %d", i)}}
+			questions[i] = elicitationQuestion{
+				key:      fmt.Sprintf("q%d", i),
+				question: toolspkg.ClarifyQuestion{Question: fmt.Sprintf("Question %d", i)},
+			}
 		}
 		calls := 0
 		proc.elicitationAsker = func(_ context.Context, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
@@ -1297,7 +1314,17 @@ func TestElicitationConditionalNoteOutcome(t *testing.T) {
 				}
 				return tc.answer, tc.err
 			}
-			answers, outcome := proc.askElicitationQuestions(t.Context(), []elicitationQuestion{{question: toolspkg.ClarifyQuestion{Question: "Pick", Choices: []string{"None"}}, notePrompt: "Note", noneOptionIndex: 0}}, true)
+			answers, outcome := proc.askElicitationQuestions(
+				t.Context(),
+				[]elicitationQuestion{
+					{
+						question:        toolspkg.ClarifyQuestion{Question: "Pick", Choices: []string{"None"}},
+						notePrompt:      "Note",
+						noneOptionIndex: 0,
+					},
+				},
+				true,
+			)
 			if calls != 2 || outcome != tc.outcome || len(answers) != 0 {
 				t.Fatalf("calls=%d outcome=%q answers=%+v", calls, outcome, answers)
 			}

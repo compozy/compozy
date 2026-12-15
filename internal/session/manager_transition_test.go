@@ -862,6 +862,43 @@ func TestManagerLifecycleCatalogTransitions(t *testing.T) {
 			})
 		}
 	})
+	t.Run("Should expire a late orphaned questionnaire without storing or queuing its answer", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		_, restarted, catalog, sessionID := newOrphanResolutionHarness(
+			t, store.PendingInteractionKindClarify, store.PendingInteractionPayload{},
+		)
+		expires := restarted.now().Add(-time.Minute)
+		const id = "late-questionnaire"
+		if _, err := catalog.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+			InteractionID: id, SessionID: sessionID, Kind: store.PendingInteractionKindClarify,
+			ProviderRequestID: id, CreatedAt: expires.Add(-time.Hour), ExpiresAt: &expires,
+			Payload: store.PendingInteractionPayload{
+				Mode:      toolspkg.ClarifyModeNonblocking,
+				Questions: []store.PendingClarifyItem{{Question: "Which release?"}},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := catalog.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+			InteractionID: id, Status: store.PendingInteractionStatusOrphaned, At: restarted.now(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := restarted.ResolveOrphanedClarification(ctx, toolspkg.Scope{SessionID: sessionID, Operator: true},
+			id, toolspkg.ClarifyAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{{Text: "Preview"}}})
+		if !errors.Is(err, toolspkg.ErrClarifyCanceled) {
+			t.Fatalf("late answer = %v, want a terminal conflict", err)
+		}
+		rows, err := catalog.ListPendingInteractions(ctx, sessionID, []string{store.PendingInteractionStatusTimedOut})
+		if err != nil || len(rows) != 1 || rows[0].InteractionID != id || rows[0].Payload.Answer != nil ||
+			rows[0].Resolution != "" {
+			t.Fatalf("expired questionnaire = %#v, %v", rows, err)
+		}
+		if queued, err := catalog.ListPendingSessionInputs(ctx, sessionID); err != nil || len(queued) != 0 {
+			t.Fatalf("unexpected continuation = %#v, %v", queued, err)
+		}
+	})
 	t.Run("Should settle an expired orphan when refusing a late approval", func(t *testing.T) {
 		t.Parallel()
 		_, restarted, catalog, sessionID := newOrphanResolutionHarness(
@@ -3569,7 +3606,10 @@ func TestQuestionnairePendingAttention(t *testing.T) {
 			Description: "Context", Choices: []string{"A", "B"}, ChoiceDescriptions: []string{"First", "Second"},
 			Recommended: new(0), ChoicesOnly: true, AskedAt: h.manager.now(),
 		}
-		if err := h.manager.PublishClarifyEvent(t.Context(), toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt}); err != nil {
+		if err := h.manager.PublishClarifyEvent(
+			t.Context(),
+			toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt},
+		); err != nil {
 			t.Fatal(err)
 		}
 		info := target.Info()
@@ -3577,7 +3617,10 @@ func TestQuestionnairePendingAttention(t *testing.T) {
 			t.Fatalf("attention = %#v", info)
 		}
 		payload := info.PendingInteractions[0].Payload
-		if payload.Mode != request.Mode || payload.Description != "Context" || !payload.ChoicesOnly || payload.Recommended == nil || *payload.Recommended != 0 || len(payload.ChoiceDescriptions) != 2 {
+		if payload.Mode != request.Mode || payload.Description != "Context" || !payload.ChoicesOnly ||
+			payload.Recommended == nil ||
+			*payload.Recommended != 0 ||
+			len(payload.ChoiceDescriptions) != 2 {
 			t.Fatalf("payload = %#v", payload)
 		}
 	})
@@ -3594,25 +3637,61 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 			h.manager = newManagerWithHarness(t, h, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))
 			cleanupTestManager(t, h.manager)
 			target := createSession(t, h)
-			request := toolspkg.ClarifyPending{RequestID: "orphan-batch", SessionID: target.ID, WorkspaceID: h.workspaceID, AgentName: target.Info().AgentName, Question: "Question", Mode: toolspkg.ClarifyModeNonblocking, AskedAt: h.manager.now()}
+			request := toolspkg.ClarifyPending{
+				RequestID:   "orphan-batch",
+				SessionID:   target.ID,
+				WorkspaceID: h.workspaceID,
+				AgentName:   target.Info().AgentName,
+				Question:    "Question",
+				Mode:        toolspkg.ClarifyModeNonblocking,
+				AskedAt:     h.manager.now(),
+			}
 			for range 20 {
-				request.Questions = append(request.Questions, toolspkg.ClarifyItem{Question: "Question", Description: strings.Repeat("Context ", 100), Choices: []string{"A", "B"}, ChoiceDescriptions: []string{"First", "Second"}})
+				request.Questions = append(
+					request.Questions,
+					toolspkg.ClarifyItem{
+						Question:           "Question",
+						Description:        strings.Repeat("Context ", 100),
+						Choices:            []string{"A", "B"},
+						ChoiceDescriptions: []string{"First", "Second"},
+					},
+				)
 			}
 			ctx := t.Context()
-			if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt}); err != nil {
+			if err := h.manager.PublishClarifyEvent(
+				ctx,
+				toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt},
+			); err != nil {
 				t.Fatal(err)
 			}
 			interaction := target.Info().PendingInteractions[0]
-			if _, err := h.manager.transitionPendingInteraction(ctx, target.ID, store.PendingInteractionTransition{InteractionID: interaction.InteractionID, Status: store.PendingInteractionStatusOrphaned, At: h.manager.now()}); err != nil {
+			if _, err := h.manager.transitionPendingInteraction(
+				ctx,
+				target.ID,
+				store.PendingInteractionTransition{
+					InteractionID: interaction.InteractionID,
+					Status:        store.PendingInteractionStatusOrphaned,
+					At:            h.manager.now(),
+				},
+			); err != nil {
 				t.Fatal(err)
 			}
 			submitted := toolspkg.ClarifyAnswerRequest{Cancel: cancel}
 			if !cancel {
 				for range 20 {
-					submitted.Answers = append(submitted.Answers, toolspkg.ClarifyItemAnswerRequest{Text: strings.Repeat("Original answer ", 40)})
+					submitted.Answers = append(
+						submitted.Answers,
+						toolspkg.ClarifyItemAnswerRequest{Text: strings.Repeat("Original answer ", 40)},
+					)
 				}
+				submitted.Answers[0].Text = strings.Repeat("Long response ", 700)
 			}
-			scope := toolspkg.Scope{SessionID: target.ID, WorkspaceID: h.workspaceID, AgentName: target.Info().AgentName, Operator: true}
+			scope := toolspkg.Scope{
+				SessionID:   target.ID,
+				WorkspaceID: h.workspaceID,
+				AgentName:   target.Info().AgentName,
+				Operator:    true,
+			}
 			first, err := h.manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
 			if err != nil {
 				t.Fatal(err)
@@ -3661,7 +3740,11 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 				if len(queued) != 1 {
 					t.Fatalf("queued inputs = %#v", queued)
 				}
-				expected := interactionResolutionPrompt(interaction, first.ClarifyAnswer.Resolution(request.AsQuestion()))
+				fullResolution := first.Resolution(request.AsQuestion())
+				if first.ResolvedAnswer != fullResolution || retry.ResolvedAnswer != fullResolution {
+					t.Fatal("the answer response used the abbreviated display resolution")
+				}
+				expected := "Questionnaire responses\n" + fullResolution
 				if queued[0].Text != expected {
 					t.Fatal("ordered continuation was truncated or changed")
 				}
@@ -3703,8 +3786,19 @@ func TestQuestionnaireActiveContinuation(t *testing.T) {
 			close(source)
 			drainPromptEvents(t, output)
 		}()
-		request := toolspkg.ClarifyPending{RequestID: "active-question", SessionID: target.ID, WorkspaceID: h.workspaceID, AgentName: target.Info().AgentName, Question: "Details?", Mode: toolspkg.ClarifyModeNonblocking, AskedAt: h.manager.now()}
-		if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt}); err != nil {
+		request := toolspkg.ClarifyPending{
+			RequestID:   "active-question",
+			SessionID:   target.ID,
+			WorkspaceID: h.workspaceID,
+			AgentName:   target.Info().AgentName,
+			Question:    "Details?",
+			Mode:        toolspkg.ClarifyModeNonblocking,
+			AskedAt:     h.manager.now(),
+		}
+		if err := h.manager.PublishClarifyEvent(
+			ctx,
+			toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt},
+		); err != nil {
 			t.Fatal(err)
 		}
 		if target.Info().PendingClarifyCount != 0 {
@@ -3717,7 +3811,17 @@ func TestQuestionnaireActiveContinuation(t *testing.T) {
 			t.Fatal("nonblocking request suppressed active agent work")
 		}
 		answer := toolspkg.ClarifyAnswer{Text: strings.Repeat("Full answer ", 100)}
-		wake, err := h.manager.PublishClarifyAnswer(ctx, toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusResolved, Request: request, Answer: &answer, At: h.manager.now()}, toolspkg.Scope{RunID: run.RunID, Generation: run.Generation}, nil)
+		wake, err := h.manager.PublishClarifyAnswer(
+			ctx,
+			toolspkg.ClarifyEvent{
+				Status:  toolspkg.ClarifyStatusResolved,
+				Request: request,
+				Answer:  &answer,
+				At:      h.manager.now(),
+			},
+			toolspkg.Scope{RunID: run.RunID, Generation: run.Generation},
+			nil,
+		)
 		if err != nil || wake == nil {
 			t.Fatalf("wake=%v error=%v", wake != nil, err)
 		}

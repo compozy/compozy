@@ -11,8 +11,10 @@ const clarifyItemFields = `
  "description":{"type":"string","description":"Why this decision matters or what the answer changes."},
  "choices":{"type":"array","maxItems":4,"uniqueItems":true,"items":{"type":"string","minLength":1}},
  "choices_only":{"type":"boolean","description":"Only accept a listed choice."},
- "recommended":{"type":"integer","minimum":0,"maximum":3,"description":"Zero-based suggested choice. Never preselects an answer."},
- "choice_descriptions":{"type":"array","maxItems":4,"items":{"type":"string"},"description":"One detail per choice, in the same order."}
+ "recommended":{"type":"integer","minimum":0,"maximum":3,
+   "description":"Zero-based suggested choice. Never preselects an answer."},
+ "choice_descriptions":{"type":"array","maxItems":4,"items":{"type":"string"},
+   "description":"One detail per choice, in the same order."}
 `
 
 const clarifyInputSchema = `{
@@ -23,9 +25,12 @@ const clarifyInputSchema = `{
    {"required":["recommended"]},{"required":["choices_only"]},{"required":["choice_descriptions"]}]}
  ]},
  "properties":{
-  "mode":{"type":"string","enum":["blocking","nonblocking"],"description":"Use blocking (default) when you need the answer before continuing. Use nonblocking only when you have independent work to do."},
+  "mode":{"type":"string","enum":["blocking","nonblocking"],
+   "description":"Use blocking (default) when you need the answer before continuing. ` +
+	`Use nonblocking only when you have independent work to do."},
   "questions":{"type":"array","minItems":1,"maxItems":20,
-   "items":{"type":"object","required":["question"],"properties":{` + clarifyItemFields + `},"additionalProperties":false}},
+   "items":{"type":"object","required":["question"],"properties":{` + clarifyItemFields + `},
+   "additionalProperties":false}},
   ` + clarifyItemFields + `
  },
  "additionalProperties":false
@@ -42,7 +47,8 @@ const clarifyOutputSchema = `{
   "pending":{"type":"boolean"},
   "pending_request_id":{"type":"string"},
   "answers":{"type":"array","items":{"type":"object","required":["choice","text"],
-   "properties":{"choice":{"type":["integer","null"],"minimum":0},"text":{"type":"string"}},"additionalProperties":false}}
+   "properties":{"choice":{"type":["integer","null"],"minimum":0},"text":{"type":"string"}},
+   "additionalProperties":false}}
  },
  "additionalProperties":false
 }`
@@ -52,7 +58,8 @@ func clarifyDescriptors() []toolspkg.Descriptor {
 		toolspkg.ToolIDClarify,
 		"clarify",
 		"Clarify",
-		"Ask one question or up to 20 questions together. Use blocking to pause until the user answers, cancels, "+
+		"Ask up to 20 questions together. Only one request can be open per session. "+
+			"Use blocking to pause until the user answers, cancels, "+
 			"or the wait expires. Use nonblocking to continue independent work and receive answers later. "+
 			"Answers are in question order. If canceled, do not repeat the request or assume an answer.",
 		clarifyInputSchema,

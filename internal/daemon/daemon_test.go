@@ -2197,6 +2197,13 @@ func TestDaemonShutdownOperation(t *testing.T) {
 		prompting := func(infos ...*session.Info) promptingSessionManager {
 			return promptingSessionManager{fakeSessionManager: &fakeSessionManager{infos: infos}}
 		}
+		optional := &session.Info{ID: "sess-optional", PendingInteractions: []store.PendingInteraction{{
+			Kind:    store.PendingInteractionKindClarify,
+			Payload: store.PendingInteractionPayload{Mode: toolspkg.ClarifyModeNonblocking},
+		}}}
+		if busy := waitSessionDrain(t.Context(), prompting(optional, waiting), 20*time.Millisecond); busy != 1 {
+			t.Fatalf("waitSessionDrain(optional question) = %d, want one independent turn", busy)
+		}
 		// A long wait would stall the test if the operator-blocked turns were waited for.
 		if busy := waitSessionDrain(t.Context(), prompting(waiting, clarifying), time.Minute); busy != 0 {
 			t.Fatalf("waitSessionDrain(operator-blocked turns) = %d, want 0", busy)

@@ -6555,16 +6555,22 @@ func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			calls := 0
-			deps := newWorkspaceTestDeps(t, &stubClient{answerSessionClarificationFn: func(_ context.Context, sid, rid string, request ClarificationAnswerRequest) (ClarificationAnswerRecord, error) {
-				calls++
-				if sid != "sess-1" || rid != "req-1" || request.Cancel != tc.cancel {
-					t.Fatalf("unexpected request: %#v", request)
-				}
-				if !tc.cancel && (len(request.Answers) != 2 || request.Answers[0].ChoiceIndex == nil || *request.Answers[0].ChoiceIndex != 0 || request.Answers[1].Text != "second") {
-					t.Fatalf("order lost: %#v", request)
-				}
-				return ClarificationAnswerRecord{Outcome: "answered", RequestID: rid}, nil
-			}})
+			deps := newWorkspaceTestDeps(
+				t,
+				&stubClient{
+					answerSessionClarificationFn: func(_ context.Context, sid, rid string, request ClarificationAnswerRequest) (ClarificationAnswerRecord, error) {
+						calls++
+						if sid != "sess-1" || rid != "req-1" || request.Cancel != tc.cancel {
+							t.Fatalf("unexpected request: %#v", request)
+						}
+						if !tc.cancel &&
+							(len(request.Answers) != 2 || request.Answers[0].ChoiceIndex == nil || *request.Answers[0].ChoiceIndex != 0 || request.Answers[1].Text != "second") {
+							t.Fatalf("order lost: %#v", request)
+						}
+						return ClarificationAnswerRecord{Outcome: "answered", RequestID: rid}, nil
+					},
+				},
+			)
 			args := append([]string{"session", "clarify", "answer", "sess-1", "req-1"}, tc.flags...)
 			_, _, err := executeRootCommand(t, deps, args...)
 			if (err == nil) != tc.valid {

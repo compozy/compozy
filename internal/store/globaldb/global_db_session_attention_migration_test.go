@@ -23,10 +23,22 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		}
 		ctx := globalMigrationTestContext(t)
 		now := store.FormatTimestamp(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
-		if _, err := prior.ExecContext(ctx, `INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES ('ws-form',?,'[]','form',?,?)`, t.TempDir(), now, now); err != nil {
+		if _, err := prior.ExecContext(
+			ctx,
+			`INSERT INTO workspaces(id,root_dir,add_dirs,name,created_at,updated_at) VALUES ('ws-form',?,'[]','form',?,?)`,
+			t.TempDir(),
+			now,
+			now,
+		); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := prior.ExecContext(ctx, `INSERT INTO sessions(profile_id,id,name,agent_name,workspace_id,session_type,state,created_at,updated_at) VALUES (?,'s-form','Form','coder','ws-form','user','active',?,?)`, store.DefaultProfileID, now, now); err != nil {
+		if _, err := prior.ExecContext(
+			ctx,
+			`INSERT INTO sessions(profile_id,id,name,agent_name,workspace_id,session_type,state,created_at,updated_at) VALUES (?,'s-form','Form','coder','ws-form','user','active',?,?)`,
+			store.DefaultProfileID,
+			now,
+			now,
+		); err != nil {
 			t.Fatal(err)
 		}
 		const insert = `INSERT INTO session_pending_interactions(interaction_id,session_id,kind,provider_request_id,payload_json,status,created_at) VALUES (?,'s-form',?,?,?,'pending',?)`
@@ -50,10 +62,16 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 			}
 		})
 		var payload string
-		if err := upgraded.DB().QueryRowContext(ctx, `SELECT payload_json FROM session_pending_interactions WHERE interaction_id='one' AND status='pending'`).Scan(&payload); err != nil || payload != original {
+		if err := upgraded.DB().
+			QueryRowContext(ctx, `SELECT payload_json FROM session_pending_interactions WHERE interaction_id='one' AND status='pending'`).
+			Scan(&payload); err != nil ||
+			payload != original {
 			t.Fatalf("preserved payload = %q, %v", payload, err)
 		}
-		large := `{"questions":[` + strings.Repeat(`{"question":"Where?","description":"`+strings.Repeat("a", 500)+`"},`, 9) + `{"question":"When?"}]}`
+		large := `{"questions":[` + strings.Repeat(
+			`{"question":"Where?","description":"`+strings.Repeat("a", 500)+`"},`,
+			9,
+		) + `{"question":"When?"}]}`
 		if _, err := upgraded.DB().ExecContext(ctx, insert, "two", "clarify", "r2", large, now); err != nil {
 			t.Fatal(err)
 		}

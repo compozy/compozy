@@ -71,7 +71,10 @@ func TestToolRequestQuestionnaire(t *testing.T) {
 	t.Run("Should carry form metadata under the bound invocation and return cancellation", func(t *testing.T) {
 		t.Parallel()
 		transport := &clarifyRecordingTransport{answer: ClarifyAnswer{Canceled: true}}
-		request := ToolRequest[struct{}]{Host: NewHostAPI(transport, func() bool { return true }), InvocationID: "inv-form"}
+		request := ToolRequest[struct{}]{
+			Host:         NewHostAPI(transport, func() bool { return true }),
+			InvocationID: "inv-form",
+		}
 		result, err := request.AskClarification(t.Context(), ClarifyQuestion{Questions: []ClarifyItem{
 			{Question: "Where?", Description: "Target", Choices: []string{"A", "B"}, Recommended: new(0)},
 			{Question: "When?"},
@@ -80,7 +83,12 @@ func TestToolRequestQuestionnaire(t *testing.T) {
 			t.Fatalf("answer = %#v, %v", result, err)
 		}
 		want := map[string]any{"invocation_id": "inv-form", "questions": []any{
-			map[string]any{"question": "Where?", "description": "Target", "choices": []any{"A", "B"}, "recommended": float64(0)},
+			map[string]any{
+				"question":    "Where?",
+				"description": "Target",
+				"choices":     []any{"A", "B"},
+				"recommended": float64(0),
+			},
 			map[string]any{"question": "When?"},
 		}}
 		if !reflect.DeepEqual(transport.params, want) {

@@ -103,7 +103,8 @@ func sessionClarificationAnswerRequest(
 	hasCancel := cmd.Flags().Changed("cancel")
 	hasAnswers := cmd.Flags().Changed("answers")
 	if hasCancel || hasAnswers {
-		if (hasCancel && hasAnswers) || cmd.Flags().Changed(sessionClarifyChoiceFlag) || cmd.Flags().Changed(sessionClarifyTextFlag) {
+		if (hasCancel && hasAnswers) || cmd.Flags().Changed(sessionClarifyChoiceFlag) ||
+			cmd.Flags().Changed(sessionClarifyTextFlag) {
 			return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
 		}
 		if hasCancel {
@@ -155,8 +156,11 @@ func decodeQuestionnaireAnswers(raw string) (ClarificationAnswerRequest, error) 
 		return ClarificationAnswerRequest{}, errors.New("cli: --answers requires 1 to 20 answers")
 	}
 	for _, answer := range answers {
-		if (answer.ChoiceIndex != nil) == (strings.TrimSpace(answer.Text) != "") || (answer.ChoiceIndex != nil && *answer.ChoiceIndex < 0) {
-			return ClarificationAnswerRequest{}, errors.New("cli: each answer requires a nonnegative choice_index or nonblank text")
+		if (answer.ChoiceIndex != nil) == (strings.TrimSpace(answer.Text) != "") ||
+			(answer.ChoiceIndex != nil && *answer.ChoiceIndex < 0) {
+			return ClarificationAnswerRequest{}, errors.New(
+				"cli: each answer requires a nonnegative choice_index or nonblank text",
+			)
 		}
 	}
 	return ClarificationAnswerRequest{Answers: answers}, nil
@@ -224,20 +228,20 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 	return outputBundle{
 		jsonValue: answer,
 		human: func() (string, error) {
-			if answer.Canceled {
-				return renderHumanSection("Session Question Canceled", []keyValue{
-					{Label: cliOutcomeValue, Value: stringOrDash(answer.Outcome)},
-					{Label: "Request", Value: stringOrDash(answer.RequestID)},
-				}), nil
-			}
-			return renderHumanSection("Session Question Answered", []keyValue{
+			fields := []keyValue{
 				{Label: cliOutcomeValue, Value: stringOrDash(answer.Outcome)},
 				{Label: "Request", Value: stringOrDash(answer.RequestID)},
-				{Label: "Choice", Value: clarificationHumanChoice(answer)},
-				{Label: "Text", Value: stringOrDash(answer.Text)},
-				{Label: "Resolved Answer", Value: stringOrDash(answer.ResolvedAnswer)},
-				{Label: "Fallback", Value: strconv.FormatBool(answer.Fallback)},
-			}), nil
+			}
+			if answer.Canceled {
+				return renderHumanSection("Session Question Canceled", fields), nil
+			}
+			fields = append(fields,
+				keyValue{Label: "Choice", Value: clarificationHumanChoice(answer)},
+				keyValue{Label: "Text", Value: stringOrDash(answer.Text)},
+				keyValue{Label: "Resolved Answer", Value: stringOrDash(answer.ResolvedAnswer)},
+				keyValue{Label: "Fallback", Value: strconv.FormatBool(answer.Fallback)},
+			)
+			return renderHumanSection("Session Question Answered", fields), nil
 		},
 		toon: func() (string, error) {
 			return renderToonObject(

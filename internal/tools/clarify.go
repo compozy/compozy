@@ -176,6 +176,11 @@ type ClarifyEvent struct {
 	At         time.Time      `json:"at"`
 }
 
+func (a *ClarifyAnswer) isTimeoutFallback() bool {
+	return a != nil && a.Fallback && a.Choice == nil && a.Text == "" && len(a.Answers) == 0 &&
+		!a.Pending && !a.Canceled && a.PendingRequestID == ""
+}
+
 // Validate ensures lifecycle evidence cannot represent an impossible transition.
 func (e ClarifyEvent) Validate() error {
 	if strings.TrimSpace(e.Request.RequestID) == "" || strings.TrimSpace(e.Request.SessionID) == "" {
@@ -198,8 +203,7 @@ func (e ClarifyEvent) Validate() error {
 			return errors.New("tools: resolved clarification event requires a non-fallback answer")
 		}
 	case ClarifyStatusTimedOut:
-		if e.Answer == nil || e.Answer.Choice != nil || e.Answer.Text != "" || !e.Answer.Fallback ||
-			len(e.Answer.Answers) != 0 || e.Answer.Pending || e.Answer.Canceled {
+		if !e.Answer.isTimeoutFallback() {
 			return errors.New("tools: timed-out clarification event requires the exact fallback sentinel")
 		}
 		if e.Request.Deadline.IsZero() {

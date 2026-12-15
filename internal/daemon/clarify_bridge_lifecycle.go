@@ -141,7 +141,7 @@ func (b *clarifyBridge) publish(
 		At:      b.now().UTC(),
 	}
 	if status == toolspkg.ClarifyStatusCanceled && deliverAnswer != nil {
-		event.ResolvedBy = "operator"
+		event.ResolvedBy = session.PendingInteractionActorOperator
 	}
 	if err := event.Validate(); err != nil {
 		return nil, fmt.Errorf("validate clarification event: %w", err)
