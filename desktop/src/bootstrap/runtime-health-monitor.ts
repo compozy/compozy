@@ -1,4 +1,5 @@
 const DEFAULT_INTERVAL_MS = 2_000;
+const DEFAULT_HEALTHY_INTERVAL_MS = 10_000;
 const DEFAULT_TIMEOUT_MS = 1_500;
 const DEFAULT_FAILURE_THRESHOLD = 3;
 // A settings restart or runtime update stops the daemon, waits for its resources to release, and
@@ -48,6 +49,24 @@ async function readIdentity(response: Response): Promise<RuntimeIdentity | null>
 }
 
 /**
+ * Drains an unused fetch response body so Undici can return the socket to its keep-alive pool
+ * instead of tearing down and reopening a loopback connection on every probe.
+ */
+async function drainResponseBody(response: Response): Promise<void> {
+  try {
+    if (typeof response.arrayBuffer === "function") {
+      await response.arrayBuffer();
+    } else if (typeof response.text === "function") {
+      await response.text();
+    } else if (response.body) {
+      await response.body.cancel();
+    }
+  } catch {
+    // Best-effort cleanup; ignore already-aborted or synthetic test responses.
+  }
+}
+
+/**
  * Watches the runtime the product window is bound to. An outage first reports `onDisconnected`
  * while probing continues; the runtime answering again reports `onReconnected` until it succeeds.
  * An outage that outlasts the reconnect window reports `onLost` and stops the monitor only once
@@ -57,6 +76,7 @@ export class RuntimeHealthMonitor {
   readonly #identityURL: string;
   readonly #fetcher: Fetcher;
   readonly #intervalMs: number;
+  readonly #healthyIntervalMs: number;
   readonly #timeoutMs: number;
   readonly #failureThreshold: number;
   readonly #reconnectTimeoutMs: number;
@@ -67,6 +87,7 @@ export class RuntimeHealthMonitor {
   readonly #onReconnected: (identity: RuntimeIdentity | null) => Promise<void>;
   readonly #onLost: () => Promise<void>;
   readonly #onError: (error: unknown) => void;
+  #running = false;
   #timer: NodeJS.Timeout | null = null;
   #inFlight = false;
   #failures = 0;
@@ -76,6 +97,7 @@ export class RuntimeHealthMonitor {
     origin: string;
     fetcher?: Fetcher;
     intervalMs?: number;
+    healthyIntervalMs?: number;
     timeoutMs?: number;
     failureThreshold?: number;
     reconnectTimeoutMs?: number;
@@ -91,6 +113,8 @@ export class RuntimeHealthMonitor {
     this.#identityURL = new URL("/api/status/identity", options.origin).toString();
     this.#fetcher = options.fetcher ?? daemonFetcher(options.origin);
     this.#intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
+    this.#healthyIntervalMs =
+      options.healthyIntervalMs ?? options.intervalMs ?? DEFAULT_HEALTHY_INTERVAL_MS;
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.#failureThreshold = options.failureThreshold ?? DEFAULT_FAILURE_THRESHOLD;
     this.#reconnectTimeoutMs = options.reconnectTimeoutMs ?? DEFAULT_RECONNECT_TIMEOUT_MS;
@@ -104,25 +128,40 @@ export class RuntimeHealthMonitor {
   }
 
   start(): void {
-    if (this.#timer) return;
-    this.#timer = setInterval(
-      () => void this.#probe().catch(error => this.#onError(error)),
-      this.#intervalMs
-    );
-    this.#timer.unref();
+    if (this.#running) return;
+    this.#running = true;
+    this.#scheduleNext();
   }
 
   stop(): void {
-    if (this.#timer) clearInterval(this.#timer);
+    this.#running = false;
+    if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
   }
 
+  #nextIntervalMs(): number {
+    return this.#failures === 0 && this.#disconnectedAt === null
+      ? this.#healthyIntervalMs
+      : this.#intervalMs;
+  }
+
+  #scheduleNext(): void {
+    if (!this.#running || this.#timer) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = null;
+      void this.#probe()
+        .catch(error => this.#onError(error))
+        .finally(() => this.#scheduleNext());
+    }, this.#nextIntervalMs());
+    this.#timer.unref();
+  }
+
   async #probe(): Promise<void> {
-    if (this.#inFlight) return;
+    if (!this.#running || this.#inFlight) return;
     this.#inFlight = true;
     try {
       const answer = await this.#reachable();
-      if (!this.#timer) return;
+      if (!this.#running) return;
       if (answer) await this.#recordSuccess(answer.identity);
       else await this.#recordFailure();
     } finally {
@@ -136,9 +175,15 @@ export class RuntimeHealthMonitor {
         method: "GET",
         signal: AbortSignal.timeout(this.#timeoutMs),
       });
-      if (!response.ok) return null;
-      // The identity only matters to a reconnection; a healthy probe leaves the body unread.
-      return { identity: this.#disconnectedAt === null ? null : await readIdentity(response) };
+      if (!response.ok) {
+        await drainResponseBody(response);
+        return null;
+      }
+      if (this.#disconnectedAt === null) {
+        await drainResponseBody(response);
+        return { identity: null };
+      }
+      return { identity: await readIdentity(response) };
     } catch {
       return null;
     }
@@ -166,7 +211,7 @@ export class RuntimeHealthMonitor {
     // A live runtime process is booting or restarting. Abandoning it would start a competing
     // bootstrap against a runtime that is about to answer.
     if (outage < this.#maximumWaitMs && (await this.#runtimeAlive())) return;
-    if (!this.#timer) return;
+    if (!this.#running) return;
     this.stop();
     await this.#onLost();
   }

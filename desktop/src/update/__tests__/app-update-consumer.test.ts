@@ -598,4 +598,37 @@ describe("app update consumer", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it("Should react to fs.watch updates while avoiding frequent polling when idle", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "compozy-operation-watcher-idle-"));
+    const path = join(directory, "update-operation.json");
+    const observedRevisions: (number | null)[] = [];
+    const errors: Error[] = [];
+    const watcher = new OperationWatcher({
+      path,
+      pollIntervalMs: 20,
+      idlePollIntervalMs: 60_000,
+      onOperation: async operation => {
+        observedRevisions.push(operation?.revision ?? null);
+        return true;
+      },
+      onError: error => errors.push(error),
+    });
+    try {
+      watcher.start();
+      await expect.poll(() => observedRevisions).toEqual([null]);
+      // While idle with fs.watch active, no redundant callbacks fire over 100ms.
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(observedRevisions).toEqual([null]);
+
+      // Writing an operation file delivers immediately via fs.watch despite 60s idle poll.
+      const op = stagedOperation();
+      await writeFile(path, JSON.stringify(op));
+      await expect.poll(() => observedRevisions).toEqual([null, op.revision]);
+      expect(errors).toEqual([]);
+    } finally {
+      watcher.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

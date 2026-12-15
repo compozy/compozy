@@ -18,6 +18,7 @@ import (
 const (
 	worktreeCatalogChangedEvent = "worktree_catalog_changed"
 	worktreeReplayLimit         = 500
+	worktreeStreamMaxBackoff    = time.Second
 )
 
 func (h *BaseHandlers) StreamWorktreeCatalog(c *gin.Context) {
@@ -95,6 +96,10 @@ func (h *BaseHandlers) StreamWorktree(c *gin.Context) {
 		h.logSSEWriteFailure("worktree_stream", err)
 		return
 	}
+	// Read the ledger head before initial replay so every row at or below scan is
+	// visible to that replay and subsequent polls can skip QueryEvents while idle.
+	scan, headErr := h.Observer.EventSequenceHead(c.Request.Context())
+	headAvailable := headErr == nil
 	query := store.EventSummaryQuery{
 		ReadScope:   store.ReadScope{AllProfiles: true},
 		WorkspaceID: scope.RegistryID, WorktreeID: worktreeID, AfterSequence: afterSequence, Limit: worktreeReplayLimit,
@@ -103,20 +108,52 @@ func (h *BaseHandlers) StreamWorktree(c *gin.Context) {
 	if !ok {
 		return
 	}
-	ticker := time.NewTicker(h.PollInterval)
-	defer ticker.Stop()
+	if headAvailable {
+		scan = max(afterSequence, scan)
+	}
+	baseInterval := h.PollInterval
+	if baseInterval <= 0 {
+		baseInterval = defaultPollInterval
+	}
+	maxInterval := max(baseInterval, worktreeStreamMaxBackoff)
+	currentInterval := baseInterval
+	timer := time.NewTimer(currentInterval)
+	defer timer.Stop()
 	for {
 		select {
 		case <-c.Request.Context().Done():
 			return
 		case <-h.StreamDoneChannel():
 			return
-		case <-ticker.C:
-			query.AfterSequence = afterSequence
-			afterSequence, ok = h.replayWorktreeEvents(c, writer, query)
-			if !ok {
+		case <-timer.C:
+			head, pollHeadErr := h.Observer.EventSequenceHead(c.Request.Context())
+			if pollHeadErr == nil && headAvailable && head <= scan {
+				currentInterval = min(currentInterval*2, maxInterval)
+				timer.Reset(currentInterval)
+				continue
+			}
+			if pollHeadErr == nil {
+				headAvailable = true
+				query.AfterSequence = max(afterSequence, scan)
+			} else {
+				headAvailable = false
+				query.AfterSequence = afterSequence
+			}
+			nextAfter, replayOK := h.replayWorktreeEvents(c, writer, query)
+			if !replayOK {
 				return
 			}
+			advanced := nextAfter > afterSequence || (pollHeadErr == nil && head > scan)
+			afterSequence = nextAfter
+			if pollHeadErr == nil {
+				scan = max(afterSequence, head)
+			}
+			if advanced {
+				currentInterval = baseInterval
+			} else {
+				currentInterval = min(currentInterval*2, maxInterval)
+			}
+			timer.Reset(currentInterval)
 		}
 	}
 }

@@ -504,6 +504,10 @@ func (m *promptingSessionManager) CreateWorktreeForkAccepted(
 	return m.createAccepted(ctx, &(opts))
 }
 
+func (s worktreeObserverStub) EventSequenceHead(context.Context) (int64, error) {
+	return 0, nil
+}
+
 func (s worktreeObserverStub) QueryEvents(
 	ctx context.Context,
 	query store.EventSummaryQuery,

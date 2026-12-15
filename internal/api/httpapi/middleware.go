@@ -98,15 +98,23 @@ func corsMiddlewareWithForwardedTarget(boundHost string, allowForwardedTarget bo
 		headers := c.Writer.Header()
 		setBrowserAccessHeaders(headers)
 		if origin != "" {
-			allowedOrigin, ok := requestorigin.ResolveAllowedOriginForTarget(
-				origin,
-				requestorigin.RequestSchemeForTarget(c.Request, allowForwardedTarget),
-				c.Request.Host,
-				boundHost,
-				allowForwardedTarget,
-			)
+			var allowedOrigin string
+			var ok bool
 			if appOrigin := c.GetString(appTokenOriginKey); appOrigin != "" {
 				allowedOrigin, ok = appOrigin, true
+			} else if !allowForwardedTarget {
+				if cachedOwn := c.GetString(resolvedOwnOriginKey); cachedOwn != "" {
+					allowedOrigin, ok = cachedOwn, true
+				}
+			}
+			if !ok {
+				allowedOrigin, ok = requestorigin.ResolveAllowedOriginForTarget(
+					origin,
+					requestorigin.RequestSchemeForTarget(c.Request, allowForwardedTarget),
+					c.Request.Host,
+					boundHost,
+					allowForwardedTarget,
+				)
 			}
 			if !ok {
 				abortForbiddenRequest(c, errOriginNotAllowed)
