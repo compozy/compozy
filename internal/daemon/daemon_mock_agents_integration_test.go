@@ -35,9 +35,9 @@ import (
 	mcpauth "github.com/compozy/compozy/internal/mcp/auth"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/subprocess"
 	"github.com/compozy/compozy/internal/testutil/acpmock"
 	e2etest "github.com/compozy/compozy/internal/testutil/e2e"
+	"github.com/compozy/compozy/internal/testutil/extfixture"
 	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/vault"
@@ -4112,6 +4112,7 @@ func TestDaemonMCPHotActivationInheritance(t *testing.T) {
 				retainActivationCatalog(t, ctx, harness, target.agent, target.id)
 			}
 			// Install and exercise enablement after all cached hosts have bound.
+			activationBinary := extfixture.RequireActivationBinary(ctx, t)
 			source := filepath.Join(t.TempDir(), "activation")
 			if err := os.MkdirAll(source, 0o755); err != nil {
 				t.Fatal(err)
@@ -4124,9 +4125,7 @@ func TestDaemonMCPHotActivationInheritance(t *testing.T) {
 				},
 				"capabilities": map[string]any{"provides": []string{"tool.provider"}},
 				"subprocess": map[string]any{
-					"command": os.Args[0],
-					"args":    []string{"-test.run=^TestMCPActivationExtensionHelperProcess$"},
-					"env":     map[string]string{"COMPOZY_TEST_ACTIVATION_EXTENSION": "1"},
+					"command": activationBinary,
 				},
 				"resources": map[string]any{
 					"tools": map[string]any{
@@ -4238,59 +4237,6 @@ func TestDaemonMCPHotActivationInheritance(t *testing.T) {
 			}
 		},
 	)
-}
-
-// A genuine extension subprocess speaks the same initialize, discovery and call protocol as a packaged provider.
-func TestMCPActivationExtensionHelperProcess(t *testing.T) {
-	if os.Getenv("COMPOZY_TEST_ACTIVATION_EXTENSION") != "1" {
-		return
-	}
-	server := newDaemonExtensionHelperServer("", "")
-	for server.scanner.Scan() {
-		var req daemonExtensionHelperRequest
-		if err := json.Unmarshal(server.scanner.Bytes(), &req); err != nil {
-			os.Exit(1)
-		}
-		var result any
-		switch req.Method {
-		case "initialize":
-			var init subprocess.InitializeRequest
-			if err := json.Unmarshal(req.Params, &init); err != nil {
-				os.Exit(1)
-			}
-			result = daemonExtensionInitializeResponse(init)
-		case "provide_tools":
-			digest, err := toolspkg.SchemaDigest(json.RawMessage(`{"type":"object"}`))
-			if err != nil {
-				os.Exit(1)
-			}
-			result = toolspkg.ExtensionProvideToolsResponse{
-				Tools: []toolspkg.ExtensionToolRuntimeDescriptor{
-					{
-						ID:                "ext__activation__ping",
-						Handler:           "ping",
-						InputSchemaDigest: digest,
-						ReadOnly:          true,
-						Risk:              toolspkg.RiskRead,
-					},
-				},
-			}
-		case "tools/call":
-			result = toolspkg.ExtensionToolCallResponse{
-				Result: toolspkg.ToolResult{Content: []toolspkg.ToolContent{{Type: "text", Text: "pong"}}},
-			}
-		default:
-			exit, err := server.handleRequest(req)
-			if err != nil || exit {
-				os.Exit(1)
-			}
-			continue
-		}
-		if err := server.sendResult(req.ID, result); err != nil {
-			os.Exit(1)
-		}
-	}
-	os.Exit(0)
 }
 
 // Invariant: a provider switch reaches session/load on the next prompt.

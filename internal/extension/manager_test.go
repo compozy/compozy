@@ -1305,6 +1305,73 @@ func TestManagerSelectedReloadStopFailures(t *testing.T) {
 			t.Fatalf("a disabled default runtime masked the store-wide failure: %v", err)
 		}
 	})
+	t.Run("Should hand off cleanly across back-to-back disable and re-enable profile reloads", func(t *testing.T) {
+		t.Parallel()
+		withDaemonVersion(t, "0.5.0")
+		env := newRegistryTestEnv(t)
+		fixture := createManagerTestExtension(
+			t,
+			managerTestManifest(
+				"activation",
+				managerManifestOptions{command: "fake-extension", capabilities: []string{"tool.provider"}},
+			),
+			nil,
+		)
+		installManagerFixture(t, env.registry, fixture, SourceUser, true)
+		first := newFakeProcess(501)
+		second := newFakeProcess(502)
+		launcher := &fakeLauncher{queue: []*fakeProcess{first, second}}
+		manager := NewManager(env.registry, withProcessLauncher(launcher.launch))
+		if err := manager.Start(t.Context()); err != nil {
+			t.Fatalf("Start() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if err := manager.Stop(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+
+		if err := env.registry.SetEnabledForProfile("activation", store.DefaultProfileID, false); err != nil {
+			t.Fatalf("SetEnabledForProfile(false) error = %v", err)
+		}
+		if err := manager.ReloadForExtensionProfile(
+			t.Context(),
+			"activation",
+			store.DefaultProfileID,
+			false,
+		); err != nil {
+			t.Fatalf("ReloadForExtensionProfile(false) error = %v", err)
+		}
+		disabled, err := manager.Get("activation")
+		if err != nil || disabled.Status.Active || disabled.Status.PID != 0 {
+			t.Fatalf("Get(disabled) = %#v, %v; want inactive with zero PID", disabled, err)
+		}
+		first.mu.Lock()
+		shutdowns := first.shutdownCnt
+		first.mu.Unlock()
+		if shutdowns != 1 {
+			t.Fatalf("first shutdown calls = %d, want 1", shutdowns)
+		}
+
+		if err := env.registry.SetEnabledForProfile("activation", store.DefaultProfileID, true); err != nil {
+			t.Fatalf("SetEnabledForProfile(true) error = %v", err)
+		}
+		if err := manager.ReloadForExtensionProfile(
+			t.Context(),
+			"activation",
+			store.DefaultProfileID,
+			true,
+		); err != nil {
+			t.Fatalf("ReloadForExtensionProfile(true) error = %v", err)
+		}
+		reactivated, err := manager.Get("activation")
+		if err != nil || !reactivated.Status.Active || reactivated.Status.PID != 502 {
+			t.Fatalf("Get(reactivated) = %#v, %v; want active PID 502", reactivated, err)
+		}
+		if got := launcher.launchCount(); got != 2 {
+			t.Fatalf("launch count = %d, want 2", got)
+		}
+	})
 }
 
 func TestManagerStartRejectsIncompatibleManifest(t *testing.T) {
