@@ -67,7 +67,7 @@ granted through agent definitions or inspected through `compozy toolsets info`.
 | `compozy__resources`       | Desired-state resource list, info, and snapshot inspection tools.                                                                                      |
 | `compozy__mcp`             | MCP server probe/status diagnostics without login or logout tool calls.                                                                                |
 | `compozy__mcp_auth`        | Redacted MCP OAuth status for configured servers.                                                                                                      |
-| `compozy__clarify`         | One operator question through the read-only `compozy__clarify` tool; the wait is unbounded by default.                                                 |
+| `compozy__clarify`         | Ask up to 20 questions together. Wait by default or use `nonblocking` to continue independent work.                                                 |
 
 Toolsets expose current canonical tool IDs only. `compozy__session_compact` (risk `mutating`, input
 `{session_id}`, **experimental**) asks the agent of an idle session in the caller's workspace to
