@@ -475,4 +475,206 @@ describe("SessionLabelSettings manager (UT-004)", () => {
 
     qc.clear();
   });
+
+  it("Should list remote profiles when switching to a peer with only 'work' and classify 404 profile_not_found without daemon-update copy (R5)", async () => {
+    const user = userEvent.setup();
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      requestedUrls.push(url);
+      if (url.includes("/c/comp-work/api/profiles")) {
+        return jsonResp([{ id: "p-work", name: "work" }]);
+      }
+      if (url.includes("/api/profiles")) {
+        return jsonResp([{ id: "p-default", name: "default" }]);
+      }
+      if (url.includes("/api/computers")) {
+        return jsonResp({
+          computers: [
+            {
+              id: "comp-work",
+              name: "Work Peer",
+              platform: "darwin_arm64",
+              version: "1.0.0",
+              status: "connected",
+              enabled: true,
+              plan_state: "ok",
+              routes: [],
+              scopes: ["sessions:operate", "settings:write"],
+              diagnosis: null,
+              added_at: "2026-01-01T00:00:00Z",
+              last_connected_at: "2026-01-01T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.includes("/c/comp-work/api/session-labels")) {
+        if (url.includes("profile=work")) {
+          return jsonResp({
+            revision: "w1",
+            groups: [],
+            labels: [
+              {
+                id: "lw-1",
+                name: "WorkOnly",
+                name_key: "workonly",
+                color: "#10B981",
+                group_id: null,
+                position: 0,
+                archived: false,
+              },
+            ],
+          });
+        }
+        return jsonResp(
+          {
+            error: {
+              code: "profile_not_found",
+              message: "profile was not found",
+              action: "run compozy profile list",
+            },
+          },
+          404
+        );
+      }
+      if (url.includes("/api/session-labels")) {
+        return jsonResp({ revision: "l1", groups: [], labels: [] });
+      }
+      return jsonResp({});
+    });
+
+    // 1. Start on local default, then switch Computer -> Work Peer: resolves peer profile "work" automatically.
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelSettings initialProfile="default" />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText(/No labels yet/i)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Computer"), "comp-work");
+
+    expect(await screen.findByText("WorkOnly")).toBeInTheDocument();
+    expect(screen.getByLabelText("Profile")).toHaveValue("work");
+    expect(screen.queryByText(/Update this computer’s daemon/i)).not.toBeInTheDocument();
+    expect(
+      requestedUrls.some(
+        url => url.includes("/c/comp-work/api/session-labels") && url.includes("profile=default")
+      )
+    ).toBe(false);
+
+    // 2. Explicit deep link to a missing peer profile (404 profile_not_found): shows real error, never daemon-update copy, and still lists "work".
+    rerender(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelSettings initialComputerId="comp-work" initialProfile="missing" />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText(/Couldn’t load labels/i)).toBeInTheDocument();
+    expect(screen.getByText(/profile was not found/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Update this computer’s daemon/i)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Profile"), "work");
+    expect(await screen.findByText("WorkOnly")).toBeInTheDocument();
+
+    qc.clear();
+  });
+
+  it("Should guard reorder/archive/drop when stale and surface partial-failure recovery on cross-group drop (R7)", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    let catalogGets = 0;
+    const edits: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/api/profiles")) return jsonResp([{ id: "default", name: "default" }]);
+      if (url.includes("/api/computers")) return jsonResp({ computers: [] });
+      if (url.includes("/api/session-labels/edits") && method === "POST") {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        edits.push(body);
+        if (body.op === "update_label") {
+          return jsonResp({
+            revision: "c2",
+            label: {
+              id: "l-move",
+              name: "MoveMe",
+              name_key: "moveme",
+              color: "#3B82F6",
+              group_id: "g-target",
+              position: 0,
+              archived: false,
+            },
+          });
+        }
+        if (body.op === "order_labels") {
+          return jsonResp({ code: "session_label_stale", error: "Catalog changed" }, 409);
+        }
+      }
+      if (url.includes("/api/session-labels") && method === "GET") {
+        catalogGets += 1;
+        return jsonResp({
+          revision: catalogGets === 1 ? "c1" : "c2",
+          groups: [
+            { id: "g-target", name: "Target", name_key: "target", mode: "multiple", position: 0 },
+          ],
+          labels: [
+            {
+              id: "l-move",
+              name: "MoveMe",
+              name_key: "moveme",
+              color: "#3B82F6",
+              group_id: catalogGets === 1 ? null : "g-target",
+              position: 0,
+              archived: false,
+            },
+          ],
+        });
+      }
+      return jsonResp({});
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionLabelSettings initialProfile="default" />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText("MoveMe")).toBeInTheDocument();
+    const row = screen.getByTestId("session-label-settings-row-l-move");
+    const targetSection = screen.getByTestId("session-label-settings-section-g-target");
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.dragStart(row, { dataTransfer: { effectAllowed: "", setData: vi.fn() } });
+    fireEvent.dragOver(targetSection);
+    fireEvent.drop(targetSection);
+
+    // Cross-group move succeeded (update_label) then order_labels hit 409 -> refetches owner catalog and enters stale state.
+    expect(
+      await screen.findByText(/Labels changed in another window\. Reload before editing\./i)
+    ).toBeInTheDocument();
+    await waitFor(() => expect(catalogGets).toBeGreaterThanOrEqual(2));
+    expect(edits.map(e => e.op)).toEqual(["update_label", "order_labels"]);
+
+    // While stale, another drop is blocked by the stale guard (zero additional edit POSTs).
+    fireEvent.dragStart(screen.getByTestId("session-label-settings-row-l-move"), {
+      dataTransfer: { effectAllowed: "", setData: vi.fn() },
+    });
+    fireEvent.dragOver(targetSection);
+    fireEvent.drop(targetSection);
+    expect(edits).toHaveLength(2);
+
+    qc.clear();
+  });
 });

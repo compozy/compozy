@@ -2353,4 +2353,135 @@ test.describe("native compaction E2E-005 / E2E-006", () => {
     expect(secondRoot).toBeTruthy();
     await secondPage.close();
   });
+
+  test("Initial /sessions without a selected session mounts label picker host for inline marks, row menu, Escape focus, and Manage labels", async ({
+    appPage,
+    browserArtifacts,
+    runtime,
+  }) => {
+    await appPage.setViewportSize({ width: 1440, height: 900 });
+    const workspace = await prepareSessionRuntime(runtime, appPage);
+
+    // Seed Priority (Urgent, Normal) and one labeled root without opening any session window.
+    const cat0 = await runtime.requestJSON<{ revision: string }>(
+      "/api/session-labels?profile=default"
+    );
+    const prio = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_group",
+          expected_revision: cat0.revision,
+          name: "Priority",
+          mode: "single",
+        }),
+      }
+    );
+    const urgent = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_label",
+          expected_revision: prio.revision,
+          name: "Urgent",
+          color: "#EF4444",
+          group_id: prio.group.id,
+        }),
+      }
+    );
+    const normal = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_label",
+          expected_revision: urgent.revision,
+          name: "Normal",
+          color: "#3B82F6",
+          group_id: prio.group.id,
+        }),
+      }
+    );
+    const createdRoot = await runtime.requestJSON<{ session: { id: string } }>(
+      "/api/sessions?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          agent_name: silentContextAgent,
+          workspace: workspace.id,
+          name: "Initial empty window root",
+        }),
+      }
+    );
+    const rootId = createdRoot.session.id;
+    const rootLabels = await runtime.requestJSON<{ revision: string }>(
+      `/api/workspaces/${workspace.id}/sessions/${rootId}/labels?profile=default`
+    );
+    await runtime.requestJSON(
+      `/api/workspaces/${workspace.id}/sessions/${rootId}/labels?profile=default`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          expected_revision: rootLabels.revision,
+          catalog_revision: normal.revision,
+          add: [urgent.label.id],
+        }),
+      }
+    );
+
+    // Navigate directly to /sessions without selecting any row (mounts SessionWindowEmpty).
+    await appPage.goto(runtime.url("/sessions"), { waitUntil: "domcontentloaded" });
+    await expect(appPage.getByTestId("session-window-empty")).toBeVisible({ timeout: 20_000 });
+
+    const sidebar = appPage.getByTestId("session-sidebar");
+    const row = sidebar.getByTestId(`session-sidebar-session-${rootId}`);
+    await expect(row).toBeVisible({ timeout: 20_000 });
+
+    // 1. Inline root marks stay editable ("Edit labels, ..."), click opens picker with right owner,
+    //    editing works, and Escape closes picker while returning focus to the marks button.
+    const marksBtn = sidebar.locator(`#session-label-marks-${rootId}`);
+    await expect(marksBtn).toBeVisible();
+    await expect(marksBtn).toHaveAttribute("aria-label", /^Edit labels,.*Priority.*Urgent/i);
+    await marksBtn.click();
+
+    const picker = appPage.getByTestId("session-label-picker");
+    await expect(picker).toBeVisible();
+    await expect(picker).toContainText(/default/i);
+    await expect(picker).toContainText("Urgent");
+    await expect(picker).toContainText("Normal");
+
+    await picker.getByRole("radio", { name: /Normal/i }).click();
+    await expect(marksBtn).toHaveAttribute("aria-label", /^Edit labels,.*Priority.*Normal/i);
+
+    await appPage.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(marksBtn).toBeFocused();
+    // Still on the empty /sessions window (no session selected).
+    await expect(appPage.getByTestId("session-window-empty")).toBeVisible();
+
+    // 2. Row overflow menu includes "Labels…", opens picker, and "Manage labels" opens Settings -> Labels
+    //    on the same initiating owner (local / default).
+    await row.hover();
+    const rowMenuBtn = sidebar.getByTestId(`session-row-actions-${rootId}`);
+    await rowMenuBtn.click();
+    const labelsMenuItem = appPage.getByRole("menuitem", { name: /^Labels/i });
+    await expect(labelsMenuItem).toBeVisible();
+    await labelsMenuItem.click();
+
+    await expect(picker).toBeVisible();
+    const manageLabelsBtn = picker.getByRole("button", { name: /Manage labels/i });
+    await expect(manageLabelsBtn).toBeVisible();
+    await manageLabelsBtn.click();
+
+    const settingsWin = appPage.getByRole("region", { name: "Settings window" });
+    await expect(settingsWin).toBeVisible({ timeout: 20_000 });
+    await expect(settingsWin.getByRole("combobox", { name: "Computer" })).toHaveValue("local");
+    await expect(settingsWin.getByRole("combobox", { name: "Profile" })).toHaveValue("default");
+    await expect(settingsWin.getByRole("button", { name: "Priority", exact: true })).toBeVisible();
+    await expect(settingsWin.getByRole("button", { name: "Edit Urgent" })).toBeVisible();
+    await expect(appPage).toHaveURL(/\/settings\/labels/);
+    await browserArtifacts.captureScreenshot("e2e-empty-sessions-manage-labels", appPage);
+  });
 });

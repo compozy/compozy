@@ -1,0 +1,364 @@
+import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import type { ProfilePayload, ProfileReadScope } from "@/systems/profiles";
+
+import type { ComputerSessionsSource } from "../hooks/use-computer-sessions-sources";
+import type {
+  SessionLabelCatalogResponse,
+  SessionLabelSourceCatalog,
+  SessionLabelViewState,
+} from "./session-labels-types";
+import {
+  isSessionLabelUnsupportedError,
+  SessionLabelApiError,
+} from "../adapters/session-labels-api";
+import type { VerifiedArchivedLabelsSnapshot } from "./session-labels-query-options";
+
+export type LabelCatalogPlanReadState =
+  | "ok"
+  | "offline"
+  | "offline_empty"
+  | "loading"
+  | "error"
+  | "forbidden"
+  | "unsupported";
+
+export interface LabelCatalogSourcePlan {
+  computerId: ComputerId;
+  computerName: string;
+  profileId: string;
+  profileName: string;
+  readState: LabelCatalogPlanReadState;
+  readError?: string;
+  offline: boolean;
+  forbidden?: boolean;
+  canManage: boolean;
+  onRetryComputer?: () => void;
+}
+
+export type ArchivedLabelActivationView = Pick<
+  SessionLabelViewState,
+  "include" | "exclude" | "columnGroup"
+>;
+
+function resolveRemoteReadState(source: ComputerSessionsSource): LabelCatalogPlanReadState {
+  const remoteComputer = "status" in source.computer ? source.computer : null;
+  if (
+    remoteComputer?.status === "needs_attention" ||
+    remoteComputer?.diagnosis?.code === "device_revoked" ||
+    (source.read === "ok" && !source.canOperate)
+  ) {
+    return "forbidden";
+  }
+  switch (source.read) {
+    case "ok":
+      return "ok";
+    case "offline":
+      return "offline";
+    case "offline_empty":
+      return "offline_empty";
+    case "connecting":
+      return "loading";
+    case "failed":
+      return "error";
+    case "incompatible":
+    case "needs_pro":
+      return "unsupported";
+  }
+}
+
+export function buildLabelCatalogSourcePlans(
+  multiSources: readonly ComputerSessionsSource[] | null,
+  profileScope: ProfileReadScope,
+  localProfiles: readonly ProfilePayload[]
+): LabelCatalogSourcePlan[] {
+  const activeLocal = localProfiles.filter(profile => !profile.archived_at);
+
+  const pushLocalPlans = (computerName: string, list: LabelCatalogSourcePlan[]) => {
+    if (profileScope.aggregate && activeLocal.length > 0) {
+      for (const profile of activeLocal) {
+        list.push({
+          computerId: LOCAL_COMPUTER_ID,
+          computerName,
+          profileId: profile.name,
+          profileName: profile.name,
+          readState: "ok",
+          offline: false,
+          forbidden: false,
+          canManage: true,
+        });
+      }
+      return;
+    }
+    const prof = profileScope.aggregate
+      ? profileScope.destination || "default"
+      : profileScope.scopeLabel || profileScope.destination || "default";
+    list.push({
+      computerId: LOCAL_COMPUTER_ID,
+      computerName,
+      profileId: prof,
+      profileName: prof,
+      readState: "ok",
+      offline: false,
+      forbidden: false,
+      canManage: true,
+    });
+  };
+
+  const list: LabelCatalogSourcePlan[] = [];
+  if (multiSources && multiSources.length > 0) {
+    for (const source of multiSources) {
+      if (source.isLocal) {
+        pushLocalPlans(source.name, list);
+        continue;
+      }
+      const readState = resolveRemoteReadState(source);
+      const offline = readState === "offline" || readState === "offline_empty";
+      const forbidden = readState === "forbidden";
+      const canManage = readState === "ok" && source.canOperate;
+      const readError =
+        readState === "error" ? source.detail || `${source.name} is unavailable` : undefined;
+      const remoteProfiles = (source.profiles ?? []).filter(profile => !profile.archived);
+
+      // Unavailable / denied / connecting peers emit one placeholder plan (or per-profile offline cache)
+      // without issuing catalog HTTP requests or leaking stale cached choices.
+      if (remoteProfiles.length > 0 && (readState === "ok" || readState === "offline")) {
+        for (const profile of remoteProfiles) {
+          list.push({
+            computerId: source.key,
+            computerName: source.name,
+            profileId: profile.name,
+            profileName: profile.name,
+            readState,
+            readError,
+            offline,
+            forbidden,
+            canManage,
+            onRetryComputer: source.retry,
+          });
+        }
+      } else {
+        list.push({
+          computerId: source.key,
+          computerName: source.name,
+          profileId: "",
+          profileName: "default",
+          readState,
+          readError,
+          offline,
+          forbidden,
+          canManage,
+          onRetryComputer: source.retry,
+        });
+      }
+    }
+    return list;
+  }
+
+  pushLocalPlans("This computer", list);
+  return list;
+}
+
+/**
+ * True when a consumer requires verified archived labels for this `(computer, profile)` source:
+ * either explicitly requested (`includeArchived: true`), Kanban label-column mode is active, or an
+ * active filter (`include` / `exclude`) references a label ID belonging to this source that is no
+ * longer in its active catalog (e.g. a label archived while the filter stayed active).
+ */
+export function sourceNeedsArchivedVerification(
+  plan: LabelCatalogSourcePlan,
+  activeData: SessionLabelCatalogResponse | undefined,
+  includeArchived: boolean,
+  labelView: ArchivedLabelActivationView | null | undefined
+): boolean {
+  if (includeArchived) return true;
+  if (!labelView) return false;
+  if (labelView.columnGroup !== null) return true;
+  if (labelView.include.length === 0 && labelView.exclude.length === 0) return false;
+
+  const activeIds = new Set((activeData?.labels ?? []).map(label => label.id));
+  const planComputer = normalizeComputerId(plan.computerId);
+  const refs = [...labelView.include, ...labelView.exclude];
+  return refs.some(ref => {
+    if (ref.fallbackArchived) return true;
+    const sameComputer = normalizeComputerId(ref.computerId) === planComputer;
+    const sameProfile =
+      plan.profileId === "" || ref.profileId === "" || ref.profileId === plan.profileId;
+    return sameComputer && sameProfile && !activeIds.has(ref.id);
+  });
+}
+
+export interface ActiveCatalogQuerySnapshot {
+  data?: SessionLabelCatalogResponse;
+  error?: unknown;
+  isError?: boolean;
+}
+
+export interface ArchivedCatalogQuerySnapshot {
+  data?: VerifiedArchivedLabelsSnapshot;
+  error?: unknown;
+  isError?: boolean;
+  isFetching?: boolean;
+}
+
+export function resolveLabelSourceCatalog(
+  plan: LabelCatalogSourcePlan,
+  activeQuery: ActiveCatalogQuerySnapshot | undefined,
+  archivedQuery: ArchivedCatalogQuerySnapshot | undefined,
+  expectsArchiveCheck: boolean
+): SessionLabelSourceCatalog {
+  const base = {
+    computerId: plan.computerId,
+    computerName: plan.computerName,
+    profileId: plan.profileId,
+    profileName: plan.profileName,
+  };
+
+  if (plan.readState === "forbidden") {
+    return {
+      ...base,
+      revision: "",
+      groups: [],
+      labels: [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: "forbidden",
+      canManage: false,
+    };
+  }
+  if (plan.readState === "unsupported") {
+    return {
+      ...base,
+      revision: "",
+      groups: [],
+      labels: [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: "unsupported",
+      canManage: false,
+    };
+  }
+  if (plan.readState === "loading") {
+    return {
+      ...base,
+      revision: "",
+      groups: [],
+      labels: [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: "loading",
+      canManage: false,
+    };
+  }
+  if (plan.readState === "error") {
+    return {
+      ...base,
+      revision: "",
+      groups: [],
+      labels: [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: "error",
+      error: plan.readError ?? "Failed to load labels",
+      canManage: false,
+    };
+  }
+  if (plan.readState === "offline_empty") {
+    return {
+      ...base,
+      revision: "",
+      groups: [],
+      labels: [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: "offline",
+      canManage: false,
+    };
+  }
+
+  const data = activeQuery?.data;
+  const activeError = activeQuery?.error;
+  if (plan.readState === "offline") {
+    const usableCache = !activeError && !activeQuery?.isError ? data : undefined;
+    return {
+      ...base,
+      revision: usableCache?.revision ?? "",
+      groups: usableCache?.groups ?? [],
+      labels: usableCache?.labels ?? [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: "offline",
+      canManage: false,
+    };
+  }
+
+  // Always check active error BEFORE cached data so a failed/denied refetch never leaks stale choices.
+  if (activeError || activeQuery?.isError) {
+    const unsupported = isSessionLabelUnsupportedError(activeError);
+    const forbidden =
+      activeError instanceof SessionLabelApiError &&
+      (activeError.status === 403 || activeError.labelCode === "session_label_forbidden");
+    return {
+      ...base,
+      revision: "",
+      groups: [],
+      labels: [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: unsupported ? "unsupported" : forbidden ? "forbidden" : "error",
+      error: activeError instanceof Error ? activeError.message : "Failed to load labels",
+      canManage: false,
+    };
+  }
+
+  if (!data) {
+    return {
+      ...base,
+      revision: "",
+      groups: [],
+      labels: [],
+      archivedLabels: undefined,
+      archivedLabelsRevision: undefined,
+      archivedLabelsStatus: "idle",
+      status: "loading",
+      canManage: plan.canManage,
+    };
+  }
+
+  let archivedLabels: readonly SessionLabelSourceCatalog["labels"][number][] | undefined;
+  let archivedLabelsRevision: string | undefined;
+  let archivedLabelsStatus: SessionLabelSourceCatalog["archivedLabelsStatus"] = "idle";
+
+  if (expectsArchiveCheck) {
+    // Check error and active refetch BEFORE cached data so a denied/failed check never reuses a prior success.
+    if (archivedQuery?.error || archivedQuery?.isError) {
+      archivedLabelsStatus = "error";
+    } else if (archivedQuery?.isFetching) {
+      archivedLabelsStatus = "loading";
+    } else if (archivedQuery?.data && archivedQuery.data.revision === data.revision) {
+      archivedLabels = archivedQuery.data.labels;
+      archivedLabelsRevision = archivedQuery.data.revision;
+      archivedLabelsStatus = "verified";
+    } else {
+      archivedLabelsStatus = "loading";
+    }
+  }
+
+  return {
+    ...base,
+    revision: data.revision,
+    groups: data.groups,
+    labels: data.labels,
+    archivedLabels,
+    archivedLabelsRevision,
+    archivedLabelsStatus,
+    status: "ok",
+    canManage: plan.canManage,
+  };
+}

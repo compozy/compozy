@@ -13,7 +13,6 @@ import {
 import { Archive, Layers, Plus, Tag } from "@compozy/ui/icons";
 
 import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
-import { computerCanOperateSessions } from "@/systems/computers";
 import { SettingsPageFrame } from "@/systems/settings/components/settings-page-frame";
 import { SettingsGroupSkeleton } from "@/systems/settings/components/settings-page-skeleton";
 
@@ -62,16 +61,10 @@ function SessionLabelSettingsContent({
   const vm = useSessionLabelSettings({ initialComputerId, initialProfile });
   const sections: Array<SessionLabelGroupPayload | null> = [...vm.catalog.groups, null];
   const selectedRemote = vm.remoteComputers.find(computer => computer.id === vm.selectedComputer);
-  const remoteDenied =
-    vm.selectedComputer !== LOCAL_COMPUTER_ID &&
-    selectedRemote !== undefined &&
-    (selectedRemote.diagnosis?.code === "device_revoked" ||
-      selectedRemote.status === "needs_attention" ||
-      (selectedRemote.status === "connected" &&
-        !computerCanOperateSessions(selectedRemote.scopes, false)));
-  const denied = vm.catalog.forbidden || remoteDenied;
+  const denied = vm.denied;
   const showOfflineBanner = vm.isRemoteOffline && !denied;
-  const effectiveReadonly = vm.readonly || denied;
+  const effectiveReadonly = vm.readonly;
+  const isCatalogLoading = vm.pendingOwnerProfile || vm.catalog.isLoading;
 
   const wasUnavailableRef = useRef<{ computerId: ComputerId; unavailable: boolean }>({
     computerId: vm.selectedComputer,
@@ -129,7 +122,7 @@ function SessionLabelSettingsContent({
           Labels are shared across projects in this profile. Each computer has its own labels.
         </HelpTip>
 
-        {!effectiveReadonly && !vm.catalog.error && !vm.catalog.isLoading ? (
+        {!effectiveReadonly && !vm.catalog.error && !isCatalogLoading ? (
           <div className="ml-auto flex items-center gap-2">
             <Button
               variant="outline"
@@ -207,7 +200,7 @@ function SessionLabelSettingsBody({
       />
     );
   }
-  if (vm.catalog.isLoading) {
+  if (vm.pendingOwnerProfile || vm.catalog.isLoading) {
     return (
       <div aria-busy="true" className="grid gap-4">
         <SettingsGroupSkeleton

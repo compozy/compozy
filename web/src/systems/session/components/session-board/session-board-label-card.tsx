@@ -9,8 +9,6 @@ import {
   DropdownMenuTrigger,
   Pill,
   Spinner,
-  TreeBranch,
-  TreeBranchNode,
   cn,
 } from "@compozy/ui";
 
@@ -30,8 +28,10 @@ import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { sessionComputerOf } from "../../lib/session-row-ref";
 import type { SessionPayload } from "../../types";
 import { SessionLabelMarks } from "../session-labels/session-label-marks";
+import { buildBoardLabelDescendantTree } from "../../lib/session-board-label-tree";
 import { SessionBoardCard } from "./session-board-card";
 import { SessionBoardCardRollupMark } from "./session-board-card-rollup-mark";
+import { SessionBoardLabelCardBranch } from "./session-board-label-card-tree";
 import { SessionsBoardColumnGlyph } from "./sessions-board-column-glyph";
 
 export interface SessionBoardLabelCardProps {
@@ -79,8 +79,9 @@ export function SessionBoardLabelCard({
   const labelGroupsLookup = use(SessionLabelGroupsContext);
   const openLabelPicker = use(SessionLabelPickerContext);
   const resolvedComputer = computerId ?? sessionComputerOf(root);
+  const descendantTree = buildBoardLabelDescendantTree(root, descendants, resolvedComputer);
   const rollup = sessionBoardCardRollup(root);
-  const directChildCount = rollup?.total ?? descendants.length;
+  const directChildCount = rollup?.total ?? descendantTree.directChildren.length;
   const labels = isSessionLabelOwner(root) ? (root.session_labels ?? []) : [];
   const labelGroups = labelGroupsLookup?.(resolvedComputer, root.profile_name) ?? [];
   const draggable = !readOnly && !pending && isSessionLabelOwner(root);
@@ -260,43 +261,17 @@ export function SessionBoardLabelCard({
             <span>{directChildCount === 1 ? "child session" : "child sessions"}</span>
           </Button>
 
-          {expanded && descendants.length > 0 ? (
+          {expanded && descendantTree.directChildren.length > 0 ? (
             <div
               aria-label={`Child sessions of ${getSessionDisplayTitle(root)}`}
               data-testid={`board-label-card-children-list-${root.id}`}
               className="mt-1"
             >
-              <TreeBranch>
-                {descendants.map(child => {
-                  const childStatus = SESSION_BOARD_COLUMNS.find(c => c.id === child.board_column);
-                  return (
-                    <TreeBranchNode key={child.id}>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="quiet"
-                        data-testid={`board-label-child-${child.id}`}
-                        title={
-                          getSessionDisplayTitle(child) +
-                          (childStatus ? ` · ${childStatus.label}` : "")
-                        }
-                        onPointerDown={event => event.stopPropagation()}
-                        onClick={event => {
-                          event.stopPropagation();
-                          onOpen(child as SessionBoardPayload);
-                        }}
-                        className="h-7 w-full justify-start gap-2 px-2 text-eyebrow"
-                      >
-                        {childStatus ? <SessionsBoardColumnGlyph id={childStatus.id} /> : null}
-                        <span className="min-w-0 flex-1 truncate text-left">
-                          {getSessionDisplayTitle(child)}
-                        </span>
-                        <span className="sr-only">{childStatus?.label ?? child.state}</span>
-                      </Button>
-                    </TreeBranchNode>
-                  );
-                })}
-              </TreeBranch>
+              <SessionBoardLabelCardBranch
+                nodes={descendantTree.directChildren}
+                depth={1}
+                onOpen={onOpen}
+              />
             </div>
           ) : null}
         </div>
