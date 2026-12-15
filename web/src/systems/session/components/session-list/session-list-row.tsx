@@ -6,6 +6,7 @@ import { use } from "react";
 
 import { SessionLabelGroupsContext } from "../../contexts/session-label-groups-context-value";
 import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
+import { sessionListParentId } from "../../lib/session-hierarchy";
 import { isSessionLabelOwner } from "../../lib/session-labels-model";
 import { lookupSessionComputer, SessionListComputerContext } from "../../lib/session-list-computer";
 import { isSessionListContextRow, SessionListLookContext } from "../../lib/session-list-look";
@@ -19,24 +20,40 @@ import { SessionSelectionContextItems } from "./session-list-selection-menu";
 
 export type { SessionListRowProps } from "./session-list-row-view";
 
+function isSessionLabelDisplayRoot(session: SessionListRowProps["session"]): boolean {
+  if (isSessionLabelOwner(session)) return true;
+  return (
+    session.listContext === true &&
+    (!session.label_root_id || session.label_root_id === session.id) &&
+    !sessionListParentId(session)
+  );
+}
+
 function SessionRowLabelAccessory({
   session,
   resolvedComputer,
   showActions,
+  contextRow,
+  selectionMode,
   testIdPrefix,
 }: {
   session: SessionListRowProps["session"];
   resolvedComputer: ReturnType<typeof sessionComputerOf>;
   showActions: boolean | undefined;
+  contextRow: boolean;
+  selectionMode: boolean;
   testIdPrefix: string;
 }) {
   const computerInfo = use(SessionListComputerContext);
   const openLabelPicker = use(SessionLabelPickerContext);
   const labelGroupsLookup = use(SessionLabelGroupsContext);
-  const assignedLabels = isSessionLabelOwner(session) ? (session.session_labels ?? []) : [];
+  const assignedLabels = isSessionLabelDisplayRoot(session) ? (session.session_labels ?? []) : [];
   if (assignedLabels.length === 0) return null;
   const computer = lookupSessionComputer(computerInfo, session.id, resolvedComputer);
   const canEditLabels =
+    isSessionLabelOwner(session) &&
+    !contextRow &&
+    !selectionMode &&
     showActions !== false &&
     computer?.offline !== true &&
     computer?.canOperate !== false &&
@@ -102,8 +119,9 @@ export function SessionListRow({
   const selected = selection?.selectedIds.has(rowKey) ?? false;
   // A row inside a multi-selection offers the selection's verbs; one selected row keeps its own.
   const verbs = selected && selection?.verbs && selection.verbs.count > 1 ? selection.verbs : null;
+  const contextRow = props.contextRow ?? isSessionListContextRow(row, look);
   const hasAssignedLabels =
-    isSessionLabelOwner(session) && (session.session_labels?.length ?? 0) > 0;
+    isSessionLabelDisplayRoot(session) && (session.session_labels?.length ?? 0) > 0;
   const modelAccessory =
     props.modelAccessory ??
     (hasAssignedLabels ? (
@@ -111,6 +129,8 @@ export function SessionListRow({
         session={session}
         resolvedComputer={resolvedComputer}
         showActions={props.showActions}
+        contextRow={contextRow}
+        selectionMode={Boolean(selection?.mode)}
         testIdPrefix={props.testIdPrefix}
       />
     ) : undefined);
@@ -118,7 +138,7 @@ export function SessionListRow({
     <SessionListRowView
       {...props}
       archiveShelf={props.archiveShelf ?? look.archive}
-      contextRow={props.contextRow ?? isSessionListContextRow(row, look)}
+      contextRow={contextRow}
       session={session}
       modelAccessory={modelAccessory}
       modelView={modelView}

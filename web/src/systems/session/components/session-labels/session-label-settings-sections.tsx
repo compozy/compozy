@@ -62,15 +62,22 @@ function orderingItems(
   groupId: string | null,
   index: number,
   count: number,
+  disabled: boolean,
   onStepOrder: (item: SettingsDragItem, delta: -1 | 1, groupId: string | null) => void
 ) {
   return (
     <>
-      <DropdownMenuItem disabled={index <= 0} onClick={() => onStepOrder(item, -1, groupId)}>
+      <DropdownMenuItem
+        disabled={disabled || index <= 0}
+        onClick={() => onStepOrder(item, -1, groupId)}
+      >
         <ArrowUp />
         Move up
       </DropdownMenuItem>
-      <DropdownMenuItem disabled={index >= count - 1} onClick={() => onStepOrder(item, 1, groupId)}>
+      <DropdownMenuItem
+        disabled={disabled || index >= count - 1}
+        onClick={() => onStepOrder(item, 1, groupId)}
+      >
         <ArrowDown />
         Move down
       </DropdownMenuItem>
@@ -108,8 +115,9 @@ export function SessionLabelSettingsSection({
   const groupId = group?.id ?? null;
   const groupKey = groupId ?? "ungrouped";
   const groupName = group?.name ?? "Ungrouped";
-  const editable = !readonly && !archivedView && !saving && !stale;
-  const groupDraggable = editable && !searching && group !== null;
+  const showEditControls = !readonly && !archivedView;
+  const canMutate = showEditControls && !saving && !stale;
+  const groupDraggable = canMutate && !searching && group !== null;
   const open = !collapsed || searching;
 
   const startDrag = (item: SettingsDragItem) => (event: DragEvent) => {
@@ -164,7 +172,7 @@ export function SessionLabelSettingsSection({
             title={groupName}
             aria-expanded={open}
             onClick={onToggleFold}
-            className="flex min-w-0 cursor-pointer items-center gap-1 rounded-sm text-small-body font-medium text-fg focus-visible:shadow-focus-ring"
+            className="flex min-h-7 min-w-0 cursor-pointer items-center gap-1 rounded-sm py-1 text-small-body font-medium text-fg focus-visible:shadow-focus-ring pointer-coarse:min-h-10"
           >
             {open ? (
               <ChevronDown className="size-3.5 shrink-0 text-subtle" />
@@ -181,11 +189,13 @@ export function SessionLabelSettingsSection({
         </span>
       }
       actions={
-        editable ? (
+        showEditControls ? (
           <div className="flex items-center gap-1">
             <Button
               size="icon-sm"
               variant="quiet"
+              className="pointer-coarse:size-9"
+              disabled={!canMutate}
               aria-label={`New label in ${groupName}`}
               onClick={() => onCreateLabel(groupId)}
             >
@@ -194,13 +204,17 @@ export function SessionLabelSettingsSection({
             {group ? (
               <DropdownMenu>
                 <DropdownMenuTrigger
+                  id={`settings-label-group-actions-${group.id}`}
                   aria-label={`Actions for ${group.name}`}
-                  render={<Button variant="quiet" size="icon-sm" />}
+                  disabled={stale}
+                  render={
+                    <Button variant="quiet" size="icon-sm" className="pointer-coarse:size-9" />
+                  }
                 >
                   <Ellipsis />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-48">
-                  <DropdownMenuItem onClick={() => onEditGroup(group)}>
+                  <DropdownMenuItem disabled={!canMutate} onClick={() => onEditGroup(group)}>
                     <Pencil />
                     Edit group
                   </DropdownMenuItem>
@@ -210,11 +224,12 @@ export function SessionLabelSettingsSection({
                         group.id,
                         groupIndex,
                         groupCount,
+                        !canMutate,
                         onStepOrder
                       )
                     : null}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => onDeleteGroup(group)}>
+                  <DropdownMenuItem disabled={!canMutate} onClick={() => onDeleteGroup(group)}>
                     <Trash2 />
                     Delete group…
                   </DropdownMenuItem>
@@ -228,7 +243,7 @@ export function SessionLabelSettingsSection({
       {open
         ? labels.map((label, index) => {
             const labelItem: SettingsDragItem = { kind: "label", id: label.id };
-            const labelDraggable = editable && !searching;
+            const labelDraggable = canMutate && !searching;
             return (
               <Item
                 key={label.id}
@@ -269,18 +284,20 @@ export function SessionLabelSettingsSection({
                 <button
                   type="button"
                   id={`settings-label-edit-${label.id}`}
-                  disabled={!editable}
+                  disabled={!canMutate}
                   onClick={() => onEditLabel(label)}
                   title={label.name}
-                  className="min-w-0 flex-1 truncate rounded-sm py-1.5 text-left text-small-body font-medium enabled:cursor-pointer focus-visible:shadow-focus-ring"
+                  className="min-h-9 min-w-0 flex-1 truncate rounded-sm py-2 text-left text-small-body font-medium enabled:cursor-pointer focus-visible:shadow-focus-ring pointer-coarse:min-h-11"
                 >
                   {label.name}
                 </button>
-                {editable ? (
+                {showEditControls ? (
                   <>
                     <Button
                       variant="quiet"
                       size="icon-sm"
+                      className="pointer-coarse:size-9"
+                      disabled={!canMutate}
                       aria-label={`Edit ${label.name}`}
                       onClick={() => onEditLabel(label)}
                     >
@@ -288,21 +305,39 @@ export function SessionLabelSettingsSection({
                     </Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger
+                        id={`settings-label-actions-${label.id}`}
                         aria-label={`Actions for ${label.name}`}
-                        render={<Button variant="quiet" size="icon-sm" />}
+                        disabled={stale}
+                        render={
+                          <Button
+                            variant="quiet"
+                            size="icon-sm"
+                            className="pointer-coarse:size-9"
+                          />
+                        }
                       >
                         <Ellipsis />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="min-w-48">
-                        <DropdownMenuItem onClick={() => onEditLabel(label)}>
+                        <DropdownMenuItem disabled={!canMutate} onClick={() => onEditLabel(label)}>
                           <Pencil />
                           Edit label
                         </DropdownMenuItem>
                         {!searching
-                          ? orderingItems(labelItem, groupId, index, labels.length, onStepOrder)
+                          ? orderingItems(
+                              labelItem,
+                              groupId,
+                              index,
+                              labels.length,
+                              !canMutate,
+                              onStepOrder
+                            )
                           : null}
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem onClick={() => onArchiveOrRestoreLabel(label)}>
+                        <DropdownMenuItem
+                          disabled={!canMutate}
+                          onClick={() => onArchiveOrRestoreLabel(label)}
+                        >
                           <Archive />
                           Archive label
                         </DropdownMenuItem>
