@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
@@ -16,7 +16,11 @@ import {
 import { sessionKeys } from "../lib/query-keys";
 import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
-import { findFacetByGroupRef, sourceCatalogKey } from "../lib/session-labels-model";
+import {
+  buildSharedLabelFacets,
+  findFacetByGroupRef,
+  sourceCatalogKey,
+} from "../lib/session-labels-model";
 import { compileLabelReadForSource } from "../lib/session-labels-query-model";
 import type {
   SessionLabelBucket,
@@ -67,6 +71,11 @@ export function useSessionsBoardLabelColumns({
   const [hoverColumnKey, setHoverColumnKey] = useState<string | null>(null);
   const [pendingCardId, setPendingCardId] = useState<string | null>(null);
   const [focusMoveCardId, setFocusMoveCardId] = useState<string | null>(null);
+  const [successFocus, setSuccessFocus] = useState<{
+    cardId: string;
+    targetBucketId: string | null;
+    sourceBucketId: string | null;
+  } | null>(null);
   const [boardNotice, setBoardNotice] = useState<{ tone: "error" | "status"; text: string } | null>(
     null
   );
@@ -88,6 +97,7 @@ export function useSessionsBoardLabelColumns({
     setHoverColumnKey(null);
     setPendingCardId(null);
     setFocusMoveCardId(null);
+    setSuccessFocus(null);
     setRemoteCreate(null);
     setBoardNotice(null);
   }, [sk]);
@@ -103,6 +113,34 @@ export function useSessionsBoardLabelColumns({
   }, [focusMoveCardId, pendingCardId]);
 
   useEffect(() => {
+    if (!successFocus || pendingCardId !== null) return;
+    const { cardId, targetBucketId, sourceBucketId } = successFocus;
+    setSuccessFocus(null);
+    const bandRoot = bandComputerId
+      ? document.querySelector(`[data-testid="sessions-board-label-band-${bandComputerId}"]`)
+      : document;
+    const root = bandRoot ?? document;
+    const destCol = root.querySelector(
+      `[data-testid="board-label-column-${targetBucketId ?? "none"}"]`
+    );
+    const movedTarget =
+      destCol?.querySelector<HTMLElement>(`[data-testid="board-label-card-move-${cardId}"]`) ??
+      destCol?.querySelector<HTMLElement>(`[data-testid="session-board-card-${cardId}"]`);
+    if (movedTarget) {
+      movedTarget.focus();
+      return;
+    }
+    const sourceHeading =
+      root.querySelector<HTMLElement>(
+        `[data-testid="board-label-column-heading-${sourceBucketId ?? "none"}"]`
+      ) ??
+      root.querySelector<HTMLElement>(
+        `[data-testid="board-label-column-${sourceBucketId ?? "none"}"] header button`
+      );
+    sourceHeading?.focus();
+  }, [bandComputerId, pendingCardId, successFocus]);
+
+  useEffect(() => {
     if (!draggingCard) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -115,12 +153,25 @@ export function useSessionsBoardLabelColumns({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [draggingCard]);
   const sourceCatalog = labelSources.bySourceKey.get(sk);
-  const facet = groupRef ? findFacetByGroupRef(labelSources.facets, groupRef) : undefined;
   const activeSources: readonly SessionLabelSourceCatalog[] = together
     ? labelSources.sources.filter(src => src.status === "ok" || src.status === "offline")
     : sourceCatalog
       ? [sourceCatalog]
       : [];
+  const sharedFacet = groupRef ? findFacetByGroupRef(labelSources.facets, groupRef) : undefined;
+  const ownerOnlyFacet =
+    !together && bandComputerId !== undefined && sourceCatalog
+      ? (() => {
+          const ownGroupId = sharedFacet?.bySource.get(sk)?.group?.id ?? null;
+          const ownFacets = buildSharedLabelFacets([sourceCatalog]);
+          return (
+            (ownGroupId
+              ? ownFacets.find(candidate => candidate.group?.id === ownGroupId)
+              : undefined) ?? findFacetByGroupRef(ownFacets, groupRef)
+          );
+        })()
+      : undefined;
+  const facet = ownerOnlyFacet ?? sharedFacet;
 
   const headSpecs = activeSources.map(src => {
     const compiled = compileLabelReadForSource({
@@ -160,64 +211,108 @@ export function useSessionsBoardLabelColumns({
     })),
   });
 
-  const executeTransition = useCallback(
-    async (card: SessionPayload, plan: BoardLabelDropPlan) => {
-      if (plan.kind === "noop") return;
-      if (plan.kind === "refuse") {
-        setBoardNotice({ tone: "error", text: plan.reason });
-        return;
-      }
-      if (plan.kind === "remote_create") {
-        setRemoteCreate({ card, plan });
-        return;
-      }
-      const capturedEpoch = ownerEpochRef.current;
-      const cardComputer = sessionComputerOf(card, normalizedComputer);
-      setPendingCardId(card.id);
-      setBoardNotice(null);
-      try {
-        await mutations.patchRoot(
-          {
-            workspaceId: card.workspace_id ?? "",
-            sessionId: card.id,
-            profile: card.profile_name || profileId,
-          },
-          plan.kind === "clear"
-            ? {
-                expected_revision: card.label_revision ?? "r0",
-                catalog_revision: plan.catalogRevision,
-                clear_group: plan.groupId,
-              }
-            : {
-                expected_revision: card.label_revision ?? "r0",
-                catalog_revision: plan.catalogRevision,
-                add: [plan.labelId],
-              },
-          cardComputer
-        );
-        if (ownerEpochRef.current !== capturedEpoch) return;
-        setBoardNotice({ tone: "status", text: `${plan.preview}.` });
-      } catch (err) {
-        if (ownerEpochRef.current !== capturedEpoch) return;
-        const message = err instanceof Error ? err.message : "Couldn't move session.";
-        setBoardNotice({ tone: "error", text: message });
-        void queryClient.invalidateQueries({
-          queryKey: sessionKeys.forComputer(cardComputer).lists(),
-        });
-        setFocusMoveCardId(card.id);
-      } finally {
-        if (ownerEpochRef.current === capturedEpoch) {
-          setPendingCardId(null);
-        }
-      }
-    },
-    [mutations, normalizedComputer, profileId, queryClient]
-  );
+  const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
+  headSpecs.forEach((spec, index) => {
+    const buckets = headQueries[index]?.data?.label_buckets;
+    if (buckets) sourceBuckets.set(spec.sk, buckets);
+  });
+  const columns =
+    groupRef && facet ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets }) : [];
 
-  const handleConfirmRemoteCreate = useCallback(async () => {
+  const resolveSourceBucketId = (card: SessionPayload, cardComputer: ComputerId): string | null => {
+    const cardSk = sourceCatalogKey(cardComputer, card.profile_name || profileId);
+    const localGroupId = facet?.bySource.get(cardSk)?.group?.id ?? null;
+    const currentInGroup = localGroupId
+      ? (card.session_labels ?? []).find(label => label.group_id === localGroupId)
+      : undefined;
+    if (!currentInGroup) return null;
+    const matchedCol = columns.find(
+      col => col.bucketId !== null && col.sourceLabelId.get(cardSk) === currentInGroup.id
+    );
+    return matchedCol?.bucketId ?? currentInGroup.id;
+  };
+
+  const executeTransition = async (
+    card: SessionPayload,
+    plan: BoardLabelDropPlan,
+    targetColumn?: SessionBoardLabelColumnIdentity
+  ) => {
+    if (plan.kind === "noop") return;
+    if (plan.kind === "refuse") {
+      setBoardNotice({ tone: "error", text: plan.reason });
+      return;
+    }
+    if (plan.kind === "remote_create") {
+      setRemoteCreate({ card, plan });
+      return;
+    }
+    const capturedEpoch = ownerEpochRef.current;
+    const cardComputer = sessionComputerOf(card, normalizedComputer);
+    const sourceBucketId = resolveSourceBucketId(card, cardComputer);
+    const targetBucketId =
+      targetColumn !== undefined
+        ? targetColumn.bucketId
+        : plan.kind === "clear"
+          ? null
+          : (columns.find(
+              col =>
+                col.bucketId !== null &&
+                col.sourceLabelId.get(
+                  sourceCatalogKey(cardComputer, card.profile_name || profileId)
+                ) === plan.labelId
+            )?.bucketId ?? plan.labelId);
+    setPendingCardId(card.id);
+    setBoardNotice(null);
+    try {
+      await mutations.patchRoot(
+        {
+          workspaceId: card.workspace_id ?? "",
+          sessionId: card.id,
+          profile: card.profile_name || profileId,
+        },
+        plan.kind === "clear"
+          ? {
+              expected_revision: card.label_revision ?? "r0",
+              catalog_revision: plan.catalogRevision,
+              clear_group: plan.groupId,
+            }
+          : {
+              expected_revision: card.label_revision ?? "r0",
+              catalog_revision: plan.catalogRevision,
+              add: [plan.labelId],
+            },
+        cardComputer
+      );
+      if (ownerEpochRef.current !== capturedEpoch) return;
+      await queryClient.refetchQueries({
+        queryKey: sessionKeys.forComputer(cardComputer).lists(),
+      });
+      if (ownerEpochRef.current !== capturedEpoch) return;
+      setBoardNotice({ tone: "status", text: `${plan.preview}.` });
+      setSuccessFocus({ cardId: card.id, targetBucketId, sourceBucketId });
+    } catch (err) {
+      if (ownerEpochRef.current !== capturedEpoch) return;
+      const message = err instanceof Error ? err.message : "Couldn't move session.";
+      setBoardNotice({ tone: "error", text: message });
+      void queryClient.invalidateQueries({
+        queryKey: sessionKeys.forComputer(cardComputer).lists(),
+      });
+      setFocusMoveCardId(card.id);
+    } finally {
+      if (ownerEpochRef.current === capturedEpoch) {
+        setPendingCardId(null);
+      }
+    }
+  };
+
+  const handleConfirmRemoteCreate = async () => {
     if (!remoteCreate) return;
     const capturedEpoch = ownerEpochRef.current;
     const { card, plan, createdLabelId, createdCatalogRevision } = remoteCreate;
+    const sourceBucketId = resolveSourceBucketId(card, plan.computerId);
+    const targetBucketId =
+      columns.find(col => col.bucketId !== null && col.label === plan.proposedName)?.bucketId ??
+      null;
     setPendingCardId(card.id);
 
     if (createdLabelId && createdCatalogRevision) {
@@ -236,11 +331,16 @@ export function useSessionsBoardLabelColumns({
           plan.computerId
         );
         if (ownerEpochRef.current !== capturedEpoch) return;
+        await queryClient.refetchQueries({
+          queryKey: sessionKeys.forComputer(plan.computerId).lists(),
+        });
+        if (ownerEpochRef.current !== capturedEpoch) return;
         setRemoteCreate(null);
         setBoardNotice({
           tone: "status",
           text: `Moved to ${plan.proposedName} on ${plan.computerName}.`,
         });
+        setSuccessFocus({ cardId: card.id, targetBucketId, sourceBucketId });
       } catch (err) {
         if (ownerEpochRef.current !== capturedEpoch) return;
         setRemoteCreate(prev =>
@@ -273,6 +373,15 @@ export function useSessionsBoardLabelColumns({
       groupId: plan.groupId,
     });
     if (ownerEpochRef.current !== capturedEpoch) return;
+    if (!result.createError && !result.applyError) {
+      await queryClient.refetchQueries({
+        queryKey: sessionKeys.forComputer(plan.computerId).labelCatalogs(),
+      });
+      await queryClient.refetchQueries({
+        queryKey: sessionKeys.forComputer(plan.computerId).lists(),
+      });
+    }
+    if (ownerEpochRef.current !== capturedEpoch) return;
     setPendingCardId(null);
 
     if (result.createError) {
@@ -297,38 +406,29 @@ export function useSessionsBoardLabelColumns({
       tone: "status",
       text: `Created ${plan.proposedName} on ${plan.computerName} and moved session.`,
     });
-  }, [mutations, remoteCreate]);
-
-  const sourceBuckets = new Map<string, readonly SessionLabelBucket[]>();
-  headSpecs.forEach((spec, index) => {
-    const buckets = headQueries[index]?.data?.label_buckets;
-    if (buckets) sourceBuckets.set(spec.sk, buckets);
-  });
-  const columns =
-    groupRef && facet ? buildBoardLabelColumns({ facet, groupRef, sourceBuckets }) : [];
+    setSuccessFocus({ cardId: card.id, targetBucketId, sourceBucketId });
+  };
 
   const planFor = (
     card: SessionPayload,
     column: SessionBoardLabelColumnIdentity
-  ): BoardLabelDropPlan =>
-    facet
-      ? planBoardLabelDrop({
-          card,
-          cardComputerId: sessionComputerOf(card, normalizedComputer),
-          cardProfileId: card.profile_name || profileId,
-          sourceCatalog: labelSources.bySourceKey.get(
-            sourceCatalogKey(
-              sessionComputerOf(card, normalizedComputer),
-              card.profile_name || profileId
-            )
-          ),
-          destinationGroupFacet: facet,
-          targetColumn: column,
-          targetBandComputerId: bandComputerId,
-          offline,
-          canOperate,
-        })
-      : { kind: "noop" };
+  ): BoardLabelDropPlan => {
+    if (!facet) return { kind: "noop" };
+    const cardComputer = sessionComputerOf(card, normalizedComputer);
+    const cardProfile = card.profile_name || profileId;
+    const cardCatalog = labelSources.bySourceKey.get(sourceCatalogKey(cardComputer, cardProfile));
+    return planBoardLabelDrop({
+      card,
+      cardComputerId: cardComputer,
+      cardProfileId: cardProfile,
+      sourceCatalog: cardCatalog,
+      destinationGroupFacet: facet,
+      targetColumn: column,
+      targetBandComputerId: bandComputerId,
+      offline: offline || cardCatalog?.status === "offline",
+      canOperate: canOperate && cardCatalog?.canManage !== false,
+    });
+  };
 
   return {
     groupRef,

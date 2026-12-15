@@ -65,10 +65,18 @@ function computerListRows(
 ) {
   if (source.read !== "offline") return view.catalog?.sessions ?? [];
   if (scope === null) return [];
+  const computerCatalogs =
+    view.labelSources?.sources.filter(item => item.computerId === source.key) ?? [];
+  const offlineLens =
+    computerCatalogs.length === 1 &&
+    computerCatalogs[0]?.profileId &&
+    view.groupFilters.label_catalog_revision
+      ? { profile: computerCatalogs[0].profileId }
+      : { all_profiles: true as const };
   const filters = scopedCatalogFilters(
     scope,
     view.groupFilters,
-    { all_profiles: true },
+    offlineLens,
     source.key,
     source.matchedWorkspaceIds
   );

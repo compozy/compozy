@@ -96,13 +96,15 @@ export function useSessionListContainerCatalog(
       ? { profile: concreteProfile }
       : group.lens;
   const filters = translated.filters;
+  const labelBucketHeadOnly = Boolean(filters.label_group_by && !filters.label_bucket);
+  const catalogFilters = labelBucketHeadOnly ? { ...filters, limit: 1 } : filters;
   const effectiveEnabled = enabled && translated.enabled;
   const searchUnsettled = search.trim() !== (filters.q ?? "").trim();
   const partitions = useSessionListPartitions(
     sessionCatalogScopedFilters(group.scope, filters, effectiveLens),
     sessionListPartitionFolders(folders.layout?.folders, folders.pendingEdits),
     scopedFolds,
-    effectiveEnabled,
+    effectiveEnabled && !labelBucketHeadOnly,
     searchUnsettled,
     folders.pendingEdits,
     computerId,
@@ -110,14 +112,14 @@ export function useSessionListContainerCatalog(
   );
   const read = useSessionCatalog(
     group.scope,
-    filters,
+    catalogFilters,
     effectiveEnabled && !partitions && !folders.loading,
     {
       facets: false,
       lens: effectiveLens,
       computerId,
       matchedWorkspaceIds: group.matchedWorkspaceIds,
-      minThreads: searchUnsettled ? undefined : SESSION_LIST_MIN_THREADS,
+      minThreads: searchUnsettled || labelBucketHeadOnly ? undefined : SESSION_LIST_MIN_THREADS,
     }
   );
   if (translated.impossible) {

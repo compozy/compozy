@@ -2055,4 +2055,166 @@ describe("SessionsBoard label columns (UT-007)", () => {
     });
     qc.clear();
   });
+
+  it("Should move focus to the destination card on success and to the source column heading when an active filter hides it (UT-007)", async () => {
+    const user = userEvent.setup();
+    const facets = buildSharedLabelFacets([localCatalog]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    let cardBucket: "ll-urgent" | "ll-high" | "hidden" = "ll-urgent";
+    let cardRevision = "r1";
+
+    const currentRoot = () => ({
+      ...card("root-focus"),
+      name: "Keyboard move focus target",
+      workspace_id: "ws-local",
+      profile_name: "default",
+      label_root_id: "root-focus",
+      label_revision: cardRevision,
+      session_labels:
+        cardBucket === "ll-high" ? [localCatalog.labels[1]!] : [localCatalog.labels[0]!],
+    });
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const bucket = filters?.label_bucket;
+      if (bucket && bucket === cardBucket) {
+        return {
+          sessions: [currentRoot()],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_buckets: [
+            { label_id: "ll-urgent", total: cardBucket === "ll-urgent" ? 1 : 0 },
+            { label_id: "ll-high", total: cardBucket === "ll-high" ? 1 : 0 },
+          ],
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_buckets: [
+          { label_id: "ll-urgent", total: cardBucket === "ll-urgent" ? 1 : 0 },
+          { label_id: "ll-high", total: cardBucket === "ll-high" ? 1 : 0 },
+        ],
+      };
+    });
+
+    let hideAfterMove = false;
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/labels") && method === "PATCH") {
+        cardRevision = cardRevision === "r1" ? "r2" : "r3";
+        cardBucket = hideAfterMove ? "hidden" : "ll-high";
+        return jsonResp({
+          session_id: "root-focus",
+          label_root_id: "root-focus",
+          revision: cardRevision,
+          catalog_revision: "c1",
+          labels: [localCatalog.labels[1]!],
+        });
+      }
+      if (url.includes("/profiles")) return jsonResp([]);
+      if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
+      return jsonResp({});
+    });
+    onTestFinished(() => fetchMock.mockRestore());
+
+    const bySourceKey = new Map([[sourceCatalogKey("local", "default"), localCatalog]]);
+    const labelSources = {
+      sources: [localCatalog],
+      facets,
+      bySourceKey,
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    const qc1 = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const first = render(
+      <QueryClientProvider client={qc1}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId="local"
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    // 1. Visible destination move: keyboard move Urgent -> High follows the card into High.
+    const urgentCol = await screen.findByTestId("board-label-column-ll-urgent");
+    const moveTrigger = await within(urgentCol).findByTestId("board-label-card-move-root-focus");
+    moveTrigger.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByTestId("board-label-card-move-root-focus-to-ll-high"));
+
+    const highCol = screen.getByTestId("board-label-column-ll-high");
+    const movedTrigger = await within(highCol).findByTestId("board-label-card-move-root-focus");
+    await waitFor(() => expect(document.activeElement).toBe(movedTrigger));
+    first.unmount();
+    qc1.clear();
+
+    // 2. Active filter hides the moved card: focus returns to the source column heading.
+    cardBucket = "ll-urgent";
+    hideAfterMove = true;
+    const qc2 = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={qc2}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId="local"
+            labelView={{
+              ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+              columnGroup: groupRef,
+              include: [{ computerId: "local", profileId: "default", id: "ll-urgent" }],
+            }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const filteredUrgentCol = await screen.findByTestId("board-label-column-ll-urgent");
+    const filteredTrigger = await within(filteredUrgentCol).findByTestId(
+      "board-label-card-move-root-focus"
+    );
+    filteredTrigger.focus();
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByTestId("board-label-card-move-root-focus-to-ll-high"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("board-label-card-root-focus")).not.toBeInTheDocument()
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByTestId("board-label-column-heading-ll-urgent")
+      )
+    );
+    qc2.clear();
+  });
 });

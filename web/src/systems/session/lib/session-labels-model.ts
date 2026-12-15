@@ -368,32 +368,64 @@ export function buildSharedLabelFacets(
   });
 }
 
-/** Finds the shared facet owning a group ref (follows anchor ID first, never rebinding deleted IDs). */
+/**
+ * Finds the shared facet owning a group ref (anchor ID first; never rebinds deleted IDs on its
+ * owner). Falls back by normalized `name_key` + `mode` only when `ref`'s owner is absent from `facets`.
+ */
 export function findFacetByGroupRef(
   facets: readonly SharedLabelFacet[],
   ref: SessionLabelRef | null | undefined
 ): SharedLabelFacet | undefined {
   if (!ref) return undefined;
   const targetSource = sourceCatalogKey(ref.computerId, ref.profileId);
+  let targetSourcePresent = false;
   for (const facet of facets) {
     if (facet.anchor && sameSessionLabelRef(facet.anchor, ref)) return facet;
     const matched = facet.bySource.get(targetSource);
+    if (matched) targetSourcePresent = true;
     if (matched?.group?.id === ref.id) return facet;
+  }
+  if (!targetSourcePresent && ref.fallbackGroupNameKey) {
+    return facets.find(
+      facet =>
+        facet.group?.name_key === ref.fallbackGroupNameKey &&
+        (!ref.fallbackGroupMode || facet.group?.mode === ref.fallbackGroupMode)
+    );
   }
   return undefined;
 }
 
-/** Finds the shared choice matching a persisted label ref (by exact source ID). */
+/**
+ * Finds the shared choice matching a persisted label ref (exact source ID first; falls back by
+ * normalized group + label `name_key` only when `ref`'s owner is absent from `facets`, e.g. in a
+ * single-computer Separate or Scoped remote view).
+ */
 export function findChoiceByLabelRef(
   facets: readonly SharedLabelFacet[],
   ref: SessionLabelRef
 ): { facet: SharedLabelFacet; choice: SharedLabelChoice } | undefined {
   const targetSource = sourceCatalogKey(ref.computerId, ref.profileId);
+  let targetSourcePresent = false;
   for (const facet of facets) {
+    if (facet.bySource.has(targetSource)) targetSourcePresent = true;
     for (const choice of facet.options) {
       if (sameSessionLabelRef(choice.anchor, ref)) return { facet, choice };
       const matched = choice.bySource.get(targetSource);
+      if (matched) targetSourcePresent = true;
       if (matched?.label.id === ref.id) return { facet, choice };
+    }
+  }
+  if (!targetSourcePresent && ref.fallbackNameKey && !ref.fallbackArchived) {
+    for (const facet of facets) {
+      const groupMatches = ref.fallbackGroupNameKey
+        ? facet.group?.name_key === ref.fallbackGroupNameKey &&
+          (!ref.fallbackGroupMode || facet.group?.mode === ref.fallbackGroupMode)
+        : facet.group === null;
+      if (!groupMatches) continue;
+      const choice = facet.options.find(
+        candidate => !candidate.archived && candidate.label.name_key === ref.fallbackNameKey
+      );
+      if (choice) return { facet, choice };
     }
   }
   return undefined;
@@ -419,29 +451,7 @@ export function isSessionLabelOwner(session: SessionPayload): boolean {
   return Array.isArray(session.session_labels) || !parentId;
 }
 
-/** Orders assigned labels in catalog order (groups by position, then standalone). */
-export function orderAssignedLabels(
-  labels: readonly SessionLabelPayload[] | undefined,
-  groups: readonly SessionLabelGroupPayload[] = []
-): SessionLabelPayload[] {
-  if (!labels || labels.length === 0) return [];
-  const groupPos = new Map(groups.map(group => [group.id, group.position]));
-  return [...labels].sort((left, right) => {
-    const leftStandalone = left.group_id === null ? 1 : 0;
-    const rightStandalone = right.group_id === null ? 1 : 0;
-    if (leftStandalone !== rightStandalone) return leftStandalone - rightStandalone;
-    const lg =
-      left.group_id !== null ? (groupPos.get(left.group_id) ?? Number.MAX_SAFE_INTEGER) : 0;
-    const rg =
-      right.group_id !== null ? (groupPos.get(right.group_id) ?? Number.MAX_SAFE_INTEGER) : 0;
-    if (lg !== rg) return lg - rg;
-    return (
-      Number(left.archived) - Number(right.archived) ||
-      left.position - right.position ||
-      left.id.localeCompare(right.id)
-    );
-  });
-}
+export { orderAssignedLabels } from "./session-label-ui";
 
 export function formatSharedGroupTitle(
   facet: SharedLabelFacet,

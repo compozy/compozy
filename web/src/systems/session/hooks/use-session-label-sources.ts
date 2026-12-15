@@ -179,6 +179,9 @@ export function useSessionLabelSources({
           }
           continue;
         }
+        if (source.read !== "offline" && !(source.read === "ok" && source.canOperate)) {
+          continue;
+        }
         const remoteProfiles = (source.profiles ?? []).filter(p => !p.archived);
         if (remoteProfiles.length > 0) {
           for (const profile of remoteProfiles) {
@@ -191,7 +194,7 @@ export function useSessionLabelSources({
               canManage: source.canOperate && source.read === "ok",
             });
           }
-        } else if (source.read === "ok" || source.read === "offline") {
+        } else {
           list.push({
             computerId: source.key,
             computerName: source.name,
@@ -266,9 +269,9 @@ export function useSessionLabelSources({
           computerName: plan.computerName,
           profileId: plan.profileId,
           profileName: plan.profileName,
-          revision: data?.revision ?? "",
-          groups: data?.groups ?? [],
-          labels: data?.labels ?? [],
+          revision: forbidden ? "" : (data?.revision ?? ""),
+          groups: forbidden ? [] : (data?.groups ?? []),
+          labels: forbidden ? [] : (data?.labels ?? []),
           status: unsupported ? "unsupported" : forbidden ? "forbidden" : "error",
           error: query.error instanceof Error ? query.error.message : "Failed to load labels",
           canManage: false,
