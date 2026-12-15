@@ -223,6 +223,16 @@ marked set. The multi-select answer path reaches the operator through the Web do
 answer endpoint, the CLI `--choices` flag and the extension `clarify/ask` surface. Widening the
 native orchestration tool is a separate surface and stays out of this SPEC's scope.
 
+Delivery note 2026-12-15 (merge state, not a defect): `origin/main` advanced during this round with
+`475b37a44` (#2302, "pause for required decisions and collect session questionnaires"), which
+reworked the same clarification surfaces: the clarification dock, its hook and its stories were
+replaced by a questionnaire dock and panel, the durable payload lost `multiple`, `answer_indices` and
+`answer_text`, and the choice cap returned to 4. Merging this branch with that rework is a textual
+conflict — `git merge-tree --write-tree HEAD origin/main` reports 38 conflicts, the same count and the
+same files at the previous head — and rebasing onto the rework is separate work outside this round's
+mandate. The corrections recorded above are verified against the design this branch implements and
+are independent of that conflict.
+
 QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
 issuing turn ends. The card stays answerable once the original turn has finished; answering it
 makes codex-acp start a continuation turn inside its app-server on the same ACP session. Walk
