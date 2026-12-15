@@ -3,7 +3,6 @@ package globaldb
 import (
 	"cmp"
 	"context"
-	"database/sql"
 	"slices"
 
 	"github.com/compozy/compozy/internal/listcursor"
@@ -22,7 +21,36 @@ type labelFilter struct {
 	winners  map[string]*store.SessionLabelSortKey
 }
 
-func buildLabelFilter(ctx context.Context, tx *sql.Tx, q *store.SessionCatalogPageQuery) (*labelFilter, error) {
+func filterLiveLabelKinds(
+	ctx context.Context,
+	tx globalSQLExecutor,
+	q *store.SessionCatalogPageQuery,
+) (map[string]store.SessionCatalogMainOwner, error) {
+	if !needsCatalogOverlayMains(q) {
+		return nil, nil
+	}
+	mains, err := readCatalogOverlayMains(ctx, tx, q.ExcludeIDs)
+	if err != nil {
+		return nil, err
+	}
+	q.LabelLive = slices.Clone(q.LabelLive)
+	for i := range q.LabelLive {
+		v := &q.LabelLive[i]
+		kind := v.CatalogKind
+		if owner, ok := mains[v.ID]; ok && kind != store.SessionKindSubagent && v.Profile == owner.ProfileID &&
+			v.Workspace == owner.WorkspaceID {
+			kind = store.SessionKindAlwaysOn
+		}
+		v.Match = v.Match && q.Facets.MatchesKind(kind)
+	}
+	return mains, nil
+}
+
+func buildLabelFilter(
+	ctx context.Context,
+	tx globalSQLExecutor,
+	q *store.SessionCatalogPageQuery,
+) (*labelFilter, error) {
 	if err := q.Labels.Normalize(q.Sort, q.ReadScope, q.Pinned); err != nil {
 		return nil, err
 	}
@@ -54,6 +82,9 @@ func buildLabelFilter(ctx context.Context, tx *sql.Tx, q *store.SessionCatalogPa
 	f.graph = graph
 	for _, v := range q.LabelLive {
 		if v.Blocked {
+			if e := graph[v.ID]; e != nil && e.successor == "" {
+				e.blocked = true
+			}
 			continue
 		}
 		if e := graph[v.ID]; e != nil {
@@ -214,7 +245,8 @@ func (f *labelFilter) sortKey(root string, values []store.SessionLabel) *store.S
 		if !l.Archived {
 			rank = f.order[l.ID]
 		}
-		if k.Position == nil || k.Archived && !l.Archived || l.Archived == k.Archived && rank < *k.Position {
+		if k.Position == nil || k.Archived && !l.Archived ||
+			l.Archived == k.Archived && (rank < *k.Position || rank == *k.Position && l.ID < *k.ValueID) {
 			k.Position = new(rank)
 			k.Archived = l.Archived
 			k.ValueID = new(l.ID)
@@ -222,17 +254,15 @@ func (f *labelFilter) sortKey(root string, values []store.SessionLabel) *store.S
 	}
 	return k
 }
-func (f *labelFilter) buckets(roots map[string]bool) []store.SessionLabelBucket {
+func (f *labelFilter) buckets(counts map[string]int) []store.SessionLabelBucket {
 	group := f.query.GroupBy
 	if group == "" {
 		return nil
 	}
-	counts := map[string]int{}
 	archive := map[string]store.SessionLabel{}
-	for id := range roots {
-		counts[f.bucket(f.values[id])]++
-		for _, v := range f.values[id] {
-			if v.Group() == group && v.Archived {
+	for _, values := range f.values {
+		for _, v := range values {
+			if v.Group() == group && v.Archived && counts[v.ID] > 0 {
 				archive[v.ID] = v
 			}
 		}
@@ -263,7 +293,7 @@ func (f *labelFilter) projection(id string) store.LabelProjection {
 	if e == nil || e.root == "" {
 		return store.LabelProjection{}
 	}
-	v := store.LabelProjection{RootID: e.root}
+	v := store.LabelProjection{RootID: e.root, Key: f.winners[e.root]}
 	if id == e.root {
 		v.Revision = e.revision
 		v.Labels = append([]store.SessionLabel{}, f.values[id]...)

@@ -7,10 +7,47 @@ import (
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
 
-const labelCatalogSurface = "session label catalog"
+// A direct route must preserve the same grant boundary as native dispatch.
+// The caller identity, never the requested root, provides the policy scope.
+func (h *BaseHandlers) requireLabelGrant(c *gin.Context, id toolspkg.ToolID) bool {
+	if !hasAgentCallerIdentityCredentials(agentCallerCredentialsFromRequest(c)) {
+		return true
+	}
+	caller, ok := h.requireAgentCaller(c, id.String())
+	if !ok {
+		return false
+	}
+	if id == toolspkg.ToolIDSessionLabelManage &&
+		caller.Session.EffectiveWorkspaceAccess != workspaceaccess.Unrestricted {
+		respondLabelError(c, store.LabelFailure("forbidden", nil))
+		return false
+	}
+	if h.Tools == nil {
+		respondLabelError(c, store.LabelFailure("unavailable", nil))
+		return false
+	}
+	scope := toolspkg.Scope{
+		SessionID:   caller.Session.ID,
+		WorkspaceID: caller.Session.WorkspaceID,
+		AgentName:   caller.Session.AgentName,
+		ProfileID:   caller.Session.ProfileID,
+	}
+	view, err := h.Tools.Get(c.Request.Context(), scope, id)
+	if err != nil || !view.Decision.Callable || view.Decision.ApprovalRequired {
+		respondLabelError(c, store.LabelFailure("forbidden", nil))
+		return false
+	}
+	return true
+}
+
+func (h *BaseHandlers) requireLabelListGrant(c *gin.Context) bool {
+	return h.requireLabelGrant(c, toolspkg.ToolIDSessionList)
+}
 
 func RegisterSessionLabelRoutes(api gin.IRouter, h *BaseHandlers) {
 	api.GET("/session-labels", h.sessionLabelDefinitions)
@@ -53,7 +90,11 @@ func labelResponse(c *gin.Context, v any, err error) {
 }
 func (h *BaseHandlers) sessionLabelDefinitions(c *gin.Context) {
 	write := c.Request.Method == http.MethodPost
-	if write && !h.requireOperatorOrGrantedAgent(c, labelCatalogSurface) {
+	tool := toolspkg.ToolIDSessionLabelCatalog
+	if write {
+		tool = toolspkg.ToolIDSessionLabelManage
+	}
+	if !h.requireLabelGrant(c, tool) {
 		return
 	}
 	selection, err := h.resolveProfileMutationSelectionForWorkspace(c, "")
@@ -91,6 +132,13 @@ func (h *BaseHandlers) sessionLabelDefinitions(c *gin.Context) {
 	labelResponse(c, v, err)
 }
 func (h *BaseHandlers) sessionRootLabels(c *gin.Context) {
+	tool := toolspkg.ToolIDSessionLabelsGet
+	if c.Request.Method == http.MethodPatch {
+		tool = toolspkg.ToolIDSessionLabelsUpdate
+	}
+	if !h.requireLabelGrant(c, tool) {
+		return
+	}
 	manager, ok := h.Sessions.(store.SessionLabelStore)
 	if !ok {
 		respondLabelError(c, nil)

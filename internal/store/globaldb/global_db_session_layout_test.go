@@ -3,8 +3,10 @@ package globaldb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -793,4 +795,242 @@ func assertLabelFailure(t *testing.T, err error, kind string) *store.LabelError 
 		t.Fatalf("expected label %s, got %v", kind, err)
 	}
 	return e
+}
+
+type sessionLabelFixture struct {
+	t        *testing.T
+	db       *GlobalDB
+	scope    store.SessionLayoutScope
+	revision string
+}
+
+func newSessionLabelFixture(t *testing.T) *sessionLabelFixture {
+	t.Helper()
+	db, scope := openSessionLayoutTestDB(t, "selection")
+	return &sessionLabelFixture{t: t, db: db, scope: scope, revision: "c0"}
+}
+func (f *sessionLabelFixture) edit(e store.SessionLabelEdit) store.SessionLabelResult {
+	f.t.Helper()
+	e.ExpectedRevision = f.revision
+	result, err := f.db.EditLabelCatalog(f.t.Context(), f.scope.ProfileID, e)
+	if err != nil {
+		f.t.Fatalf("edit %s: %v", e.Op, err)
+	}
+	f.revision = result.Revision
+	return result
+}
+func (f *sessionLabelFixture) label(name string, group *string) string {
+	f.t.Helper()
+	return f.edit(store.SessionLabelEdit{Op: "create_label", Name: &name, GroupID: group}).Label.ID
+}
+func (f *sessionLabelFixture) owner(id string) store.LabelOwner {
+	return store.LabelOwner{ProfileID: f.scope.ProfileID, WorkspaceID: f.scope.WorkspaceID, SessionID: id}
+}
+func (f *sessionLabelFixture) seed(id string, labels ...string) store.LabelOwner {
+	f.t.Helper()
+	ctx := f.t.Context()
+	registerLayoutSession(ctx, f.t, f.db, f.scope.WorkspaceID, id)
+	o := f.owner(id)
+	if len(labels) > 0 {
+		if _, err := f.db.ChangeRootLabels(
+			ctx,
+			o,
+			store.RootLabelChange{ExpectedRevision: "r0", CatalogRevision: f.revision, Add: labels},
+		); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return o
+}
+func TestSessionLabelTransactions(t *testing.T) {
+	t.Parallel()
+	t.Run("Should serialize competing edits across projects without altering unrelated selections", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		g := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		area := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Area"), Mode: new("multiple")}).Group
+		high, urgent, normal := f.label("High", &g.ID), f.label("Urgent", &g.ID), f.label("Normal", &g.ID)
+		web, api, release := f.label("Web", &area.ID), f.label("API", &area.ID), f.label("Release", nil)
+		root := f.seed("root", urgent, web, api, release)
+		other := root
+		other.WorkspaceID = registerWorkspaceForGlobalTests(t, f.db, "second", t.TempDir())
+		other.SessionID = "other"
+		registerLayoutSession(ctx, t, f.db, other.WorkspaceID, other.SessionID)
+		if _, err := f.db.ChangeRootLabels(
+			ctx,
+			other,
+			store.RootLabelChange{ExpectedRevision: "r0", CatalogRevision: f.revision, Add: []string{high}},
+		); err != nil {
+			t.Fatal(err)
+		}
+		_, err := f.db.ChangeRootLabels(
+			ctx,
+			root,
+			store.RootLabelChange{
+				ExpectedRevision: "r1",
+				CatalogRevision:  f.revision,
+				Add:              []string{high, normal},
+				Remove:           []string{release},
+			},
+		)
+		assertLabelFailure(t, err, "invalid")
+		results := make(chan error, 2)
+		for _, id := range []string{high, normal} {
+			go func() {
+				_, err := f.db.ChangeRootLabels(
+					ctx,
+					root,
+					store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: f.revision, Add: []string{id}},
+				)
+				results <- err
+			}()
+		}
+		a, b := <-results, <-results
+		if a == nil {
+			a, b = b, a
+		}
+		if b != nil {
+			t.Fatalf("neither writer won %v %v", a, b)
+		}
+		assertLabelFailure(t, a, "stale")
+		v, err := f.db.RootLabels(ctx, root)
+		if err != nil || v.Revision != "r2" || len(v.LabelIDs) != 4 ||
+			!slices.Equal(v.LabelIDs[1:], []string{web, api, release}) ||
+			v.LabelIDs[0] == urgent {
+			t.Fatalf("winner %+v %v", v, err)
+		}
+	})
+	t.Run("Should serialize a mode switch against a second connection adding another value", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionLabelFixture(t)
+		ctx := t.Context()
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Area"), Mode: new("multiple")}).Group
+		a, b := f.label("Web", &group.ID), f.label("API", &group.ID)
+		root := f.seed("root", a)
+		other := openGlobalDBForTest(t, f.db.Path())
+		start := make(chan struct{})
+		applied := make(chan error, 1)
+		go func() {
+			<-start
+			_, err := other.ChangeRootLabels(
+				ctx,
+				root,
+				store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: f.revision, Add: []string{b}},
+			)
+			applied <- err
+		}()
+		close(start)
+		_, modeErr := f.db.EditLabelCatalog(
+			ctx,
+			root.ProfileID,
+			store.SessionLabelEdit{
+				Op:               "update_group",
+				GroupID:          &group.ID,
+				Mode:             new("single"),
+				ExpectedRevision: f.revision,
+			},
+		)
+		addErr := <-applied
+		selection, err := f.db.RootLabels(ctx, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		catalog, err := other.ReadLabelCatalog(ctx, root.ProfileID, false, 0, "")
+		if err != nil || len(catalog.Groups) != 1 {
+			t.Fatalf("catalog %+v %v", catalog, err)
+		}
+		if modeErr == nil {
+			assertLabelFailure(t, addErr, "stale")
+			if catalog.Groups[0].Mode != "single" || !slices.Equal(selection.LabelIDs, []string{a}) {
+				t.Fatalf("incompatible state %+v %+v", catalog, selection)
+			}
+		} else {
+			assertLabelFailure(t, modeErr, "conflict")
+			if addErr != nil || catalog.Groups[0].Mode != "multiple" ||
+				!slices.Equal(selection.LabelIDs, []string{a, b}) {
+				t.Fatalf("assignment %+v %+v %v", catalog, selection, addErr)
+			}
+		}
+	})
+	t.Run("Should enforce definition limits and exact order before changing the catalog", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		refuse := func(e store.SessionLabelEdit, kind string) {
+			t.Helper()
+			e.ExpectedRevision = f.revision
+			_, err := f.db.EditLabelCatalog(ctx, f.scope.ProfileID, e)
+			assertLabelFailure(t, err, kind)
+		}
+		for _, name := range []string{"  ", strings.Repeat("界", 41), "control\nname"} {
+			refuse(store.SessionLabelEdit{Op: "create_label", Name: &name}, "invalid")
+		}
+		refuse(store.SessionLabelEdit{Op: "create_label", Name: new("Red"), Color: new("red")}, "invalid")
+		a := f.label(strings.Repeat("界", 40), nil)
+		b := f.label("Beta", nil)
+		refuse(store.SessionLabelEdit{Op: "order_labels", ChangeGroup: true, LabelIDs: []string{a, a}}, "invalid")
+		f.edit(store.SessionLabelEdit{Op: "order_labels", ChangeGroup: true, LabelIDs: []string{b, a}})
+		f.edit(store.SessionLabelEdit{Op: "archive_label", LabelID: b})
+		f.label("BETA", nil)
+		refuse(store.SessionLabelEdit{Op: "restore_label", LabelID: b}, "conflict")
+		for i := range 98 {
+			f.label(fmt.Sprintf("Value %d", i), nil)
+		}
+		refuse(store.SessionLabelEdit{Op: "create_label", Name: new("Overflow")}, "limit")
+		for i := range 20 {
+			f.edit(
+				store.SessionLabelEdit{
+					Op:   "create_group",
+					Name: new(fmt.Sprintf("Group %d", i)),
+					Mode: new("multiple"),
+				},
+			)
+		}
+		refuse(store.SessionLabelEdit{Op: "create_group", Name: new("Overflow"), Mode: new("single")}, "limit")
+		c, err := f.db.ReadLabelCatalog(ctx, f.scope.ProfileID, false, 0, "")
+		if err != nil || c.Revision != f.revision || len(c.Groups) != 20 || len(c.Labels) != 100 ||
+			c.Labels[0].ID != a {
+			t.Fatalf("catalog %v %d %d", err, len(c.Groups), len(c.Labels))
+		}
+	})
+	t.Run("Should bound conflicting session examples and reject moving a conflicting value", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		g := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Area"), Mode: new("multiple")}).Group
+		a, b := f.label("Web", &g.ID), f.label("API", &g.ID)
+		for i := range 7 {
+			f.seed(fmt.Sprintf("root-%d", i), a, b)
+		}
+		if _, err := f.db.SetSessionArchived(ctx, f.scope.WorkspaceID, "root-6", true); err != nil {
+			t.Fatal(err)
+		}
+		_, err := f.db.EditLabelCatalog(
+			ctx,
+			f.scope.ProfileID,
+			store.SessionLabelEdit{
+				Op:               "update_group",
+				GroupID:          &g.ID,
+				Mode:             new("single"),
+				ExpectedRevision: f.revision,
+			},
+		)
+		conflict := assertLabelFailure(t, err, "conflict")
+		if conflict.Details["count"] != "7" || len(conflict.Details) != 6 {
+			t.Fatalf("conflicts %+v", conflict)
+		}
+		f.edit(store.SessionLabelEdit{Op: "update_label", LabelID: b, ChangeGroup: true})
+		f.edit(store.SessionLabelEdit{Op: "update_group", GroupID: &g.ID, Mode: new("single")})
+		_, err = f.db.EditLabelCatalog(
+			ctx,
+			f.scope.ProfileID,
+			store.SessionLabelEdit{Op: "update_label", LabelID: b, GroupID: &g.ID, ExpectedRevision: f.revision},
+		)
+		assertLabelFailure(t, err, "conflict")
+		c, err := f.db.ReadLabelCatalog(ctx, f.scope.ProfileID, false, 0, "")
+		if err != nil || c.Labels[1].GroupID != nil || c.Revision != f.revision {
+			t.Fatalf("rollback %+v %v", c, err)
+		}
+	})
 }

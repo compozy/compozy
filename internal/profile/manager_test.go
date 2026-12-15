@@ -2869,3 +2869,65 @@ func TestManagerLoopExecutionArchiveAndCounts(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionLabelProfileRemoval(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should invalidate a deletion plan on rename and remove only the selected profile catalog",
+		func(t *testing.T) {
+			t.Parallel()
+			m, db, _ := newTestManager(t)
+			ctx := t.Context()
+			p, err := m.Create(ctx, CreateInput{Name: "label-owner"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			create := store.SessionLabelEdit{Op: "create_label", ExpectedRevision: "c0", Name: new("Release")}
+			original, err := db.EditLabelCatalog(ctx, store.DefaultProfileID, create)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := db.EditLabelCatalog(ctx, p.ID, create)
+			if err != nil || other.Label.ID == original.Label.ID {
+				t.Fatalf("other %+v %v", other, err)
+			}
+			plan, err := m.PrepareDelete(ctx, p.Name)
+			if err != nil || plan.Removed.SessionLabels != 1 {
+				t.Fatalf("plan %+v %v", plan, err)
+			}
+			if _, err := db.EditLabelCatalog(
+				ctx,
+				p.ID,
+				store.SessionLabelEdit{
+					Op:               "update_label",
+					ExpectedRevision: other.Revision,
+					LabelID:          other.Label.ID,
+					Name:             new("Shipping"),
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Delete(ctx, p.Name, plan.Revision); err == nil {
+				t.Fatal("stale deletion succeeded")
+			}
+			current, err := m.PrepareDelete(ctx, p.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := m.Delete(ctx, p.Name, current.Revision); err != nil {
+				t.Fatal(err)
+			}
+			var remaining int
+			if err := db.DB().
+				QueryRowContext(ctx, "SELECT COUNT(*) FROM session_labels WHERE profile_id=?", p.ID).
+				Scan(&remaining); err != nil ||
+				remaining != 0 {
+				t.Fatalf("orphan labels %d %v", remaining, err)
+			}
+			catalog, err := db.ReadLabelCatalog(ctx, store.DefaultProfileID, false, 0, "")
+			if err != nil || len(catalog.Labels) != 1 || catalog.Labels[0].ID != original.Label.ID {
+				t.Fatalf("surviving catalog %+v %v", catalog, err)
+			}
+		},
+	)
+}

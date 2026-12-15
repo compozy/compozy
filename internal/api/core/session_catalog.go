@@ -45,6 +45,9 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
+		return
+	}
 	if query.ExcludeInstanceMain {
 		instances, err := h.instanceFacets(c, query, false)
 		if err != nil {
@@ -80,19 +83,25 @@ func (h *BaseHandlers) sessionCatalogPageResponse(
 	page session.ListPage,
 	skipTotal, includeHealth bool,
 ) (contract.SessionCatalogResponse, error) {
-	payloads, err := h.sessionPayloadsWithOptionalHealth(ctx, page.Sessions, includeHealth)
+	project := func(infos []*session.Info) ([]contract.SessionPayload, error) {
+		result := make([]contract.SessionPayload, 0, len(infos))
+		for chunk := range slices.Chunk(infos, session.MaxListLimit) {
+			rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, includeHealth)
+			if err != nil {
+				return nil, err
+			}
+			ApplySessionPlacements(rows, page.Placements)
+			result = append(result, rows...)
+		}
+		return result, nil
+	}
+	payloads, err := project(page.Sessions)
 	if err != nil {
 		return contract.SessionCatalogResponse{}, err
 	}
-	ApplySessionPlacements(payloads, page.Placements)
-	var ancestors []contract.SessionPayload
-	for chunk := range slices.Chunk(page.Ancestors, session.MaxListLimit) {
-		rows, err := h.sessionPayloadsWithOptionalHealth(ctx, chunk, includeHealth)
-		if err != nil {
-			return contract.SessionCatalogResponse{}, err
-		}
-		ApplySessionPlacements(rows, page.Placements)
-		ancestors = append(ancestors, rows...)
+	ancestors, err := project(page.Ancestors)
+	if err != nil {
+		return contract.SessionCatalogResponse{}, err
 	}
 	var total *int
 	if !skipTotal {

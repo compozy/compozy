@@ -24,13 +24,7 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	if !ok {
 		return store.SessionCatalogFacetResult{}, errors.New("session: metadata catalog facets are required")
 	}
-	activeQuery := normalized
-	if normalized.Facets != nil && len(normalized.Facets.Kinds) > 0 {
-		// The durable count read resolves which live rows are current instance mains.
-		facets := *normalized.Facets
-		facets.Kinds = nil
-		activeQuery.Facets = &facets
-	}
+	activeQuery := withoutCatalogKind(normalized)
 	activeByID, activeIDs, activeMatches, err := m.activeBoardSessionCatalogRows(ctx, activeQuery)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, err
@@ -39,26 +33,32 @@ func (m *Manager) CatalogFacets(ctx context.Context, query ListQuery) (store.Ses
 	if normalized.ExcludeInstanceMain {
 		excludedIDs = normalized.InstanceMainIDs
 	}
-	durableQuery := sessionCatalogPageQuery(normalized, nil, excludedIDs)
+	rows := normalized
+	if query.Labels.GroupBy != "" {
+		query.Cursor, query.Limit = "", DefaultListLimit
+		rows, err = normalizeListQuery(query)
+		if err != nil {
+			return store.SessionCatalogFacetResult{}, err
+		}
+	}
+	durableQuery := sessionCatalogPageQuery(rows, nil, excludedIDs)
 	durableQuery.FacetOverlayIDs = activeIDs
 	if normalized.Labels.Enabled() {
 		durableQuery.LabelHidden = excludedIDs
-		durableQuery.LabelLive = labelLiveRows(normalized, activeByID, activeMatches)
+		matches := activeMatches
+		if rows.Labels.GroupBy != "" {
+			now := m.now().UTC()
+			rowQuery := withoutCatalogKind(rows)
+			matches = slices.DeleteFunc(slices.Clone(activeMatches), func(row store.SessionInfo) bool {
+				return !sessionMatchesListQuery(activeByID[row.ID], rowQuery, now)
+			})
+		}
+		durableQuery.LabelLive = labelLiveRows(rows, activeByID, matches)
 	}
 	durableQuery.RepositoryKeys, durableQuery.DefaultBranches = m.catalogRepositories(ctx, normalized)
 	durable, err := reader.SessionCatalogFacets(ctx, durableQuery)
 	if err != nil {
 		return store.SessionCatalogFacetResult{}, fmt.Errorf("session: durable catalog facets: %w", err)
-	}
-	if query.Labels.GroupBy != "" {
-		query.Limit = 1
-		query.SkipDecorations = true
-		query.Cursor = ""
-		page, e := m.ListPage(ctx, query)
-		if e != nil {
-			return store.SessionCatalogFacetResult{}, e
-		}
-		durable.Labels.Buckets = page.Labels.Buckets
 	}
 	mergeActiveCatalogFacets(&durable, &normalized, activeByID, activeMatches)
 	return durable, nil

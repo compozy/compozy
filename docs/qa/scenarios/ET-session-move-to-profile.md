@@ -120,3 +120,10 @@ behavior. No SQLite schema change is required.
     covers the childless workflow and coordinates the rename snapshot with the provenance write.
 
 With a long session title, inspect the source and destination in a narrow dialog and verify a refusal or error wraps above the actions.
+
+## Session labels
+
+Give the source a label. In the destination profile create a label with the same name.
+Move the session, inspect both catalogs and read the destination with `session labels get`.
+Expect an empty destination selection and the original definition in the source profile.
+Try the source ID in a destination write. Verify rejection and an unchanged destination revision.

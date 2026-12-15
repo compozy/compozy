@@ -336,6 +336,13 @@ func TestManagerAdoptSession(t *testing.T) {
 			t.Fatalf("DetachSession() type = %q, want user", info.Type)
 		}
 		assertReparentLineage(t, h, worker, wantLineage{root: worker.ID, kind: store.LineageKindRoot})
+		selection, err := h.manager.RootLabels(
+			ctx,
+			store.LabelOwner{SessionID: worker.ID, WorkspaceID: h.workspaceID, ProfileID: store.DefaultProfileID},
+		)
+		if err != nil || selection.RootID != worker.ID || len(selection.LabelIDs) != 0 {
+			t.Fatalf("worker selection %+v %v", selection, err)
+		}
 		meta = readMeta(t, metaPath)
 		if meta.SessionType != string(SessionTypeUser) || meta.Failure == nil ||
 			meta.Failure.Kind != store.FailureCanceled {

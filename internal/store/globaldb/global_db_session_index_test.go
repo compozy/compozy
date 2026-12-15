@@ -5816,3 +5816,385 @@ func TestSessionCatalogSummaries(t *testing.T) {
 		}
 	})
 }
+
+type labelPageProbe struct {
+	globalSQLExecutor
+	reads      int
+	rankedSQL  string
+	rankedArgs []any
+}
+
+func (p *labelPageProbe) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	p.reads++
+	if strings.Contains(query, "dense_rank()") {
+		p.rankedSQL = query
+		p.rankedArgs = args
+	}
+	return p.globalSQLExecutor.QueryContext(ctx, query, args...)
+}
+func (p *labelPageProbe) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	p.reads++
+	return p.globalSQLExecutor.QueryRowContext(ctx, query, args...)
+}
+
+func TestSessionLabelPopulation(t *testing.T) {
+	t.Parallel()
+	t.Run("Should keep the same number of reads when unrelated roots grow beyond the first page", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionLabelFixture(t)
+		ctx := t.Context()
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := f.label("High", &group.ID)
+		root := f.seed("oldest", high)
+		read := func() int {
+			t.Helper()
+			tx, err := f.db.ReadDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			probe := &labelPageProbe{globalSQLExecutor: tx}
+			page, err := readLabelPage(
+				ctx,
+				probe,
+				store.SessionCatalogPageQuery{
+					ReadScope:   store.ReadScope{ProfileID: root.ProfileID},
+					WorkspaceID: root.WorkspaceID,
+					Sort:        "label",
+					Limit:       1,
+					Labels:      store.LabelQuery{SortGroup: group.ID, Positive: []string{high}},
+				},
+				time.Now().UTC(),
+			)
+			if closeErr := tx.Rollback(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != root.SessionID {
+				t.Fatalf("bounded read %+v %v", page, err)
+			}
+			plan := explainQueryPlan(t, f.db.DB(), probe.rankedSQL, probe.rankedArgs...)
+			if !strings.Contains(plan, "MATERIALIZE numbered") ||
+				strings.Contains(plan, "SCAN session_label_assignments") {
+				t.Fatalf("unexpected membership plan %s", plan)
+			}
+			return probe.reads
+		}
+		before := read()
+		for i := range 32 {
+			f.seed(fmt.Sprintf("unrelated-%02d", i))
+		}
+		if after := read(); after != before || before == 0 {
+			t.Fatalf("reads before %d after %d", before, after)
+		}
+		t.Logf("ranked page used %d reads before and after adding 32 unrelated roots", before)
+	})
+	t.Run("Should bridge a deleted continuation only within the same workspace and profile", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionLabelFixture(t)
+		ctx := t.Context()
+		high := f.label("High", nil)
+		root := f.seed("R", high)
+		f.seed("child")
+		final := f.seed("final")
+		exec := func(query string, args ...any) {
+			t.Helper()
+			if _, err := f.db.DB().ExecContext(ctx, query, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		exec(
+			"UPDATE sessions SET parent_session_id='R',lineage_kind='spawn',spawn_role='worker',root_session_id='R',spawn_depth=1 WHERE id='child'",
+		)
+		exec(
+			"UPDATE sessions SET parent_session_id='gone',lineage_kind='continue',root_session_id='R',origin_agent_name='coder',spawn_depth=2 WHERE id='final'",
+		)
+		exec(
+			"INSERT INTO session_derivations(workspace_id,idempotency_key,profile_id,request_fingerprint,source_session_id,child_session_id,kind,outcome_json,created_at,child_deleted_at) VALUES(?,'key',?,'hash','child','gone','continue','{}','2026-12-10T00:00:00Z','2026-12-11T00:00:00Z')",
+			root.WorkspaceID,
+			root.ProfileID,
+		)
+		_, err := f.db.RootLabels(ctx, final)
+		if got := assertLabelFailure(t, err, "root_required"); got.Details["root_id"] != "R" {
+			t.Fatalf("receipt ownership %+v", got)
+		}
+		page, err := f.db.PageSessions(
+			ctx,
+			store.SessionCatalogPageQuery{
+				ReadScope:   store.ReadScope{ProfileID: root.ProfileID},
+				WorkspaceID: root.WorkspaceID,
+				Sort:        "created",
+				Limit:       1,
+				Labels:      store.LabelQuery{View: "threads", Positive: []string{high}},
+			},
+		)
+		if err != nil || len(page.Sessions) != 3 || page.Labels.Members["final"].RootID != "R" {
+			t.Fatalf("receipt page %+v %v", page, err)
+		}
+		other := registerWorkspaceForGlobalTests(t, f.db, "second", t.TempDir())
+		exec("UPDATE session_derivations SET workspace_id=? WHERE child_session_id='gone'", other)
+		_, err = f.db.ChangeRootLabels(
+			ctx,
+			final,
+			store.RootLabelChange{ExpectedRevision: "r0", CatalogRevision: f.revision, Add: []string{high}},
+		)
+		if failure := assertLabelFailure(t, err, "not_found"); failure.Details["root_id"] != "" {
+			t.Fatalf("cross-project disclosure %+v", failure)
+		}
+	})
+	t.Run("Should keep independent pin ancestry and visible shelf members through filtered reads", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		high := f.label("High", nil)
+		root := f.seed("R", high)
+		for _, id := range []string{"C", "G", "F", "K", "T", "S", "H"} {
+			f.seed(id)
+		}
+		for _, edge := range []struct{ id, parent, kind, role string }{{"C", "R", "spawn", "worker"}, {"G", "C", "spawn", "worker"}, {"F", "C", "fork", ""}, {"K", "C", "continue", ""}, {"T", "R", "continue", ""}, {"S", "R", "spawn", "subagent"}, {"H", "R", "side", ""}} {
+			if _, err := f.db.DB().
+				ExecContext(ctx, "UPDATE sessions SET parent_session_id=?,lineage_kind=?,spawn_role=?,root_session_id='R',origin_agent_name=CASE id WHEN 'C' THEN '' WHEN 'G' THEN '' WHEN 'S' THEN '' ELSE 'coder' END,spawn_depth=CASE id WHEN 'G' THEN 2 ELSE 1 END WHERE id=?", edge.parent, edge.kind, edge.role, edge.id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, id := range []string{"C", "G", "K", "S"} {
+			_, err := f.db.RootLabels(ctx, f.owner(id))
+			if got := assertLabelFailure(t, err, "root_required"); got.Details["root_id"] != "R" {
+				t.Fatalf("owner %v", got)
+			}
+		}
+		for _, id := range []string{"T", "F"} {
+			v, err := f.db.RootLabels(ctx, f.owner(id))
+			if err != nil || len(v.LabelIDs) != 0 || v.RootID != id {
+				t.Fatalf("independent %+v %v", v, err)
+			}
+		}
+		q := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: root.ProfileID},
+			WorkspaceID: root.WorkspaceID,
+			Archive:     store.SessionArchiveExclude,
+			Limit:       1,
+			Sort:        "created",
+			Labels:      store.LabelQuery{View: "threads", Positive: []string{high}},
+		}
+		check := func(query store.SessionCatalogPageQuery, want ...string) {
+			t.Helper()
+			page, err := f.db.PageSessions(ctx, query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, row := range page.Sessions {
+				ids = append(ids, row.ID)
+				v := page.Labels.Members[row.ID]
+				if v.RootID != "R" || row.ID != "R" && v.Labels != nil {
+					t.Fatalf("member %s %+v", row.ID, v)
+				}
+			}
+			slices.Sort(ids)
+			if !slices.Equal(ids, want) || page.Total != min(1, len(want)) {
+				t.Fatalf(
+					"sort %s pinned %s shelf %s got %v total %d want %v",
+					query.Sort,
+					query.Pinned,
+					query.Archive,
+					ids,
+					page.Total,
+					want,
+				)
+			}
+		}
+		check(q, "C", "G", "K", "R", "S")
+		q.Pinned = store.SessionPinnedExclude
+		pinned := q
+		pinned.Labels.View = "rows"
+		pinned.Pinned = store.SessionPinnedOnly
+		pinned.Sort = "pinned"
+		for _, id := range []string{"C", "R"} {
+			if _, err := f.db.PinSession(ctx, root.WorkspaceID, id); err != nil {
+				t.Fatal(err)
+			}
+			if id == "C" {
+				check(pinned, "C", "G")
+				check(q, "K", "R", "S")
+			} else {
+				check(pinned, "C", "G", "K", "R", "S")
+				check(q)
+			}
+		}
+		for _, id := range []string{"R", "C"} {
+			if _, _, err := f.db.UnpinSession(ctx, root.WorkspaceID, id); err != nil {
+				t.Fatal(err)
+			}
+			if id == "R" {
+				check(pinned, "C", "G")
+			} else {
+				check(pinned)
+			}
+		}
+		check(q, "C", "G", "K", "R", "S")
+		if _, err := f.db.SetSessionArchived(ctx, root.WorkspaceID, "G", true); err != nil {
+			t.Fatal(err)
+		}
+		check(q, "C", "K", "R", "S")
+		q.Archive = store.SessionArchiveOnly
+		check(q, "G")
+	})
+	t.Run("Should fail closed for missing or cyclic parents and remove deleted root assignments", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		label := f.label("Release", nil)
+		root := f.seed("parent", label)
+		child := f.seed("child")
+		if _, err := f.db.DB().
+			ExecContext(ctx, "UPDATE sessions SET parent_session_id=CASE id WHEN 'parent' THEN 'child' ELSE 'parent' END,lineage_kind='spawn' WHERE id IN ('parent','child')"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.db.ChangeRootLabels(
+			ctx,
+			root,
+			store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: f.revision, Remove: []string{label}},
+		); err == nil {
+			t.Fatal("cycle admitted mutation")
+		}
+		if _, err := f.db.DB().
+			ExecContext(ctx, "UPDATE sessions SET parent_session_id=NULL,lineage_kind='' WHERE id='parent'"); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := f.db.RootLabels(ctx, root); err != nil || len(r.LabelIDs) != 1 {
+			t.Fatalf("cycle changed selection %+v %v", r, err)
+		}
+		if err := f.db.DeleteSession(ctx, root.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		_, err := f.db.RootLabels(ctx, child)
+		assertLabelFailure(t, err, "not_found")
+		var total int
+		if err := f.db.DB().
+			QueryRowContext(ctx, "SELECT COUNT(*) FROM session_label_assignments WHERE session_id='parent'").
+			Scan(&total); err != nil ||
+			total != 0 {
+			t.Fatalf("orphan count %d %v", total, err)
+		}
+	})
+}
+
+func TestSessionLabelBucketsAndOrder(t *testing.T) {
+	t.Parallel()
+	t.Run("Should intersect independent selections and rank every eligible owner before cutting", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		priority := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		area := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Area"), Mode: new("multiple")}).Group
+		high, urgent := f.label("High", &priority.ID), f.label("Urgent", &priority.ID)
+		web, api := f.label("Web", &area.ID), f.label("API", &area.ID)
+		release := f.label("Release", nil)
+		r := f.seed("R", urgent, web, api, release)
+		f.seed("B", high, api)
+		f.seed("C", web)
+		f.seed("D")
+		q := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: r.ProfileID},
+			WorkspaceID: r.WorkspaceID,
+			Limit:       1,
+			Sort:        "created",
+		}
+		read := func(l store.LabelQuery, want ...string) store.SessionCatalogPage {
+			t.Helper()
+			query := q
+			query.Labels = l
+			if l.SortGroup != "" {
+				query.Sort = "label"
+			}
+			var ids []string
+			var first store.SessionCatalogPage
+			for i := 0; i <= 4; i++ {
+				page, err := f.db.PageSessions(ctx, query)
+				if err != nil {
+					t.Fatalf("labels %+v: %v", l, err)
+				}
+				if i == 0 {
+					first = page
+				}
+				for _, row := range page.Sessions {
+					ids = append(ids, row.ID)
+				}
+				if page.Labels.Next == nil {
+					break
+				}
+				query.After = page.Labels.Next
+			}
+			if !slices.Equal(ids, want) || first.Total != len(want) {
+				t.Fatalf("labels %+v got %v total %d want %v", l, ids, first.Total, want)
+			}
+			return first
+		}
+		read(store.LabelQuery{View: "threads", Positive: []string{web, api, urgent}}, "R")
+		read(store.LabelQuery{Positive: []string{web}, Negative: []string{api}}, "C")
+		read(store.LabelQuery{Positive: []string{web}, Without: []string{priority.ID}}, "C")
+		read(store.LabelQuery{Unlabeled: true}, "D")
+		read(store.LabelQuery{Positive: []string{release}}, "R")
+		read(store.LabelQuery{GroupBy: priority.ID, Bucket: high, Positive: []string{urgent}})
+		read(store.LabelQuery{GroupBy: priority.ID, Bucket: "none"}, "D", "C")
+		read(store.LabelQuery{SortGroup: "none", Revision: f.revision}, "R", "D", "C", "B")
+		read(store.LabelQuery{SortGroup: priority.ID}, "B", "R", "D", "C")
+		order := store.LabelQuery{SortGroup: area.ID, Revision: f.revision, Order: []string{api, web}}
+		page := read(order, "R", "B", "C", "D")
+		if key := page.Labels.Members["R"].Key; key == nil || key.ValueID == nil || *key.ValueID != api ||
+			*key.Position != 0 {
+			t.Fatalf("winner %+v", key)
+		}
+		for _, bad := range [][]string{{web}, {web, web}, {web, high}, {web, api, high}} {
+			query := q
+			query.Sort = "label"
+			query.Labels = order
+			query.Labels.Order = bad
+			_, err := f.db.PageSessions(ctx, query)
+			assertLabelFailure(t, err, "invalid")
+		}
+		l := store.LabelQuery{
+			SortGroup: priority.ID,
+			GroupBy:   priority.ID,
+			Revision:  f.revision,
+			Order:     []string{urgent, high},
+		}
+		page = read(l, "R", "B", "D", "C")
+		if b := page.Labels.Buckets; len(b) != 3 || b[2].Total != 2 {
+			t.Fatalf("initial buckets %+v", b)
+		}
+		change := store.RootLabelChange{ExpectedRevision: "r1", CatalogRevision: f.revision, Add: []string{high}}
+		moved, err := f.db.ChangeRootLabels(ctx, r, change)
+		if err != nil || !slices.Equal(moved.LabelIDs, []string{high, web, api, release}) {
+			t.Fatalf("move %+v %v", moved, err)
+		}
+		query := q
+		query.Labels = l
+		query.Sort = "label"
+		query.After = page.Labels.Next
+		if _, err := f.db.PageSessions(ctx, query); err == nil {
+			t.Fatal("moved anchor accepted")
+		}
+		page = read(l, "R", "B", "D", "C")
+		if b := page.Labels.Buckets; b[0].Total != 2 || b[1].Total != 0 {
+			t.Fatalf("move buckets %+v", b)
+		}
+		f.edit(store.SessionLabelEdit{Op: "archive_label", LabelID: high})
+		change = store.RootLabelChange{
+			ClearGroup:       priority.ID,
+			ExpectedRevision: moved.Revision,
+			CatalogRevision:  l.Revision,
+		}
+		_, err = f.db.ChangeRootLabels(ctx, r, change)
+		assertLabelFailure(t, err, "stale")
+		change.CatalogRevision = f.revision
+		cleared, err := f.db.ChangeRootLabels(ctx, r, change)
+		if err != nil || !slices.Equal(cleared.LabelIDs, []string{web, api, release}) {
+			t.Fatalf("clear %+v %v", cleared, err)
+		}
+		page = read(store.LabelQuery{SortGroup: priority.ID, GroupBy: priority.ID}, "B", "R", "D", "C")
+		if b := page.Labels.Buckets; len(b) != 3 || b[0].Total != 0 || b[1].ArchivedLabel == nil || b[1].Total != 1 ||
+			b[2].Total != 3 {
+			t.Fatalf("archive %+v", b)
+		}
+	})
+}
