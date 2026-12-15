@@ -11,14 +11,15 @@ import (
 )
 
 type labelFilter struct {
-	query    store.LabelQuery
-	catalog  labelCatalog
-	graph    labelGraph
-	values   map[string][]store.SessionLabel
-	sets     map[string][]string
-	order    map[string]int
-	eligible map[string]bool
-	winners  map[string]*store.SessionLabelSortKey
+	projectRows bool
+	query       store.LabelQuery
+	catalog     labelCatalog
+	graph       labelGraph
+	values      map[string][]store.SessionLabel
+	sets        map[string][]string
+	order       map[string]int
+	eligible    map[string]bool
+	winners     map[string]*store.SessionLabelSortKey
 }
 
 func filterLiveLabelKinds(
@@ -50,6 +51,7 @@ func buildLabelFilter(
 	ctx context.Context,
 	tx globalSQLExecutor,
 	q *store.SessionCatalogPageQuery,
+	page bool,
 ) (*labelFilter, error) {
 	if err := q.Labels.Normalize(q.Sort, q.ReadScope, q.Pinned); err != nil {
 		return nil, err
@@ -75,7 +77,16 @@ func buildLabelFilter(
 			return nil, err
 		}
 	}
-	graph, err := readLabelGraph(ctx, tx, *q, q.LabelHidden)
+	f.projectRows = page && !q.Labels.Scoped() && q.Labels.View != "threads" && q.Sort != "pinned"
+	if f.projectRows && len(q.LabelLive) == 0 {
+		f.graph = labelGraph{}
+		return f, nil
+	}
+	filter, err := f.edgeFilter(q)
+	if err != nil {
+		return nil, err
+	}
+	graph, err := readScopedLabelGraph(ctx, tx, *q, q.LabelHidden, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +130,16 @@ func buildLabelFilter(
 		if root == id {
 			roots = append(roots, id)
 		}
+	}
+	if f.projectRows {
+		// Only live hits require early membership. Durable rows use the same
+		// visibility predicates in SQL and resolve their labels after paging.
+		q.LabelLive = slices.Clone(q.LabelLive)
+		for i, v := range q.LabelLive {
+			e := graph[v.ID]
+			q.LabelLive[i].Match = v.Match && !v.Blocked && e != nil && !e.blocked && !e.receipt && e.successor == ""
+		}
+		return f, nil
 	}
 	f.values, err = labelSelections(ctx, sqlq, roots)
 	if err != nil {
