@@ -18,6 +18,10 @@ import { sessionRowKey } from "./session-row-ref";
 import type { SessionPayload } from "../types";
 
 export interface TogetherFlatPageEntry {
+  /** Exact continuation/source identity (e.g. `sourceCatalogKey(computerId, profileId)` or `computerId`). Defaults to `source.key`. */
+  sourceKey?: string;
+  /** Profile ID when this entry represents a single profile on `source`. */
+  profileId?: string;
   source: ComputerSessionsSource;
   sessions: readonly SessionPayload[];
   /** Present when this read includes hierarchy context, even if the page has none. */
@@ -34,6 +38,8 @@ export interface TogetherMergedRow {
 }
 
 export interface NextTogetherComputer {
+  sourceKey: string;
+  profileId?: string;
   computerId: ComputerId;
   computerName: string;
   nextCursor: string | null;
@@ -139,13 +145,19 @@ function parseIso(value: string | null | undefined): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-/** A single computer can advance its pins without reordering them. */
+/** A single computer (or `(computer, profile)` source) can advance its pages without reordering them. */
 export function togetherPageTarget(
   entry: TogetherFlatPageEntry | undefined
 ): NextTogetherComputer | null {
   if (!entry?.hasMore || !entry.nextCursor || entry.source.read !== "ok") return null;
   const { source, nextCursor } = entry;
-  return { computerId: source.key, computerName: source.name, nextCursor };
+  return {
+    sourceKey: entry.sourceKey ?? source.key,
+    ...(entry.profileId !== undefined ? { profileId: entry.profileId } : {}),
+    computerId: source.key,
+    computerName: source.name,
+    nextCursor,
+  };
 }
 
 /**

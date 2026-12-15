@@ -47,6 +47,7 @@ export function mergeTogetherLabelThreads(
   }
 ): TogetherLabelMergeResult {
   const rankMap = buildCommonLabelRankMap(options.facet, options.sourceOrder);
+  const sourceOrderIndex = new Map(options.sourceOrder.map((key, index) => [key, index]));
   const allUnits: TogetherLabelThreadUnit[] = [];
   let next: NextTogetherComputer | null = null;
   let frontier: CommonLabelSortTuple | null = null;
@@ -64,9 +65,13 @@ export function mergeTogetherLabelThreads(
       { rootSession: SessionPayload; rows: TogetherMergedRow[]; profileId: string }
     >();
     const rootOrder: string[] = [];
+    const ancestorsById = new Map<string, SessionPayload>();
+    for (const ancestor of entry.ancestors ?? []) {
+      ancestorsById.set(ancestor.id, ancestor);
+    }
 
     for (const session of entry.sessions) {
-      const profileId = session.profile_name || "default";
+      const profileId = entry.profileId ?? (session.profile_name || "default");
       const rootId = session.label_root_id || session.id;
       const rootKey = `${computerId}\u0000${profileId}\u0000${rootId}`;
       const row: TogetherMergedRow = {
@@ -90,28 +95,36 @@ export function mergeTogetherLabelThreads(
       const bucket = grouped.get(rootKey)!;
       const sk = sourceCatalogKey(computerId, bucket.profileId);
       const localGroupId = options.facet?.bySource.get(sk)?.group?.id ?? null;
+      const rootId = bucket.rootSession.label_root_id || bucket.rootSession.id;
+      const sortKey =
+        bucket.rootSession.label_sort_key ??
+        bucket.rows.find(item => item.session.label_sort_key)?.session.label_sort_key;
+      const labelSource =
+        bucket.rootSession.id === rootId
+          ? bucket.rootSession
+          : (ancestorsById.get(rootId) ?? bucket.rootSession);
       const fallbackLabel =
-        !bucket.rootSession.label_sort_key && localGroupId
-          ? (bucket.rootSession.session_labels ?? []).find(label => label.group_id === localGroupId)
+        !sortKey && localGroupId
+          ? (labelSource.session_labels ?? []).find(label => label.group_id === localGroupId)
           : undefined;
       const derivedSortKey =
-        bucket.rootSession.label_sort_key ??
+        sortKey ??
         (fallbackLabel
           ? {
               value_id: fallbackLabel.id,
               position: fallbackLabel.position,
               archived: fallbackLabel.archived,
-              created_at: bucket.rootSession.created_at,
-              root_id: bucket.rootSession.id,
+              created_at: labelSource.created_at,
+              root_id: labelSource.id,
             }
           : undefined);
       const tuple = commonLabelSortTuple({
         sortKey: derivedSortKey,
-        session: bucket.rootSession,
+        session: labelSource,
         computerId,
         profileId: bucket.profileId,
         rankMap,
-        sourceIndex: entryIndex,
+        sourceIndex: sourceOrderIndex.get(sk) ?? entryIndex,
       });
       allUnits.push({ rootKey, tuple, rows: bucket.rows });
       if (trackTail && (!sourceTail || compareCommonLabelSortTuples(tuple, sourceTail) > 0)) {
