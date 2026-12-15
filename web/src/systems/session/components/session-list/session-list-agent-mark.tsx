@@ -28,7 +28,7 @@ export function SessionListAgentMark({
           <AgentMark
             aria-hidden="true"
             appearance={appearance}
-            className="relative z-10"
+            className="relative z-10 [&_[data-background=none]_[data-slot=sprite-icon]]:scale-125"
             data-testid={`session-agent-mark-${sessionId}`}
             label={label}
             onClick={onClick}

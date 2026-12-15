@@ -13,6 +13,7 @@ import {
   Route,
   SlidersHorizontal,
   Store,
+  Tag,
   Terminal,
   UserRound,
   UsersRound,
@@ -72,6 +73,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDescriptor[] = [
     icon: UsersRound,
     group: "workspace",
     keywords: "profile context switch identity archive selection separation",
+  },
+  {
+    slug: "labels",
+    label: "Labels",
+    icon: Tag,
+    group: "workspace",
+    keywords: "labels session labels groups",
   },
   {
     slug: "providers",

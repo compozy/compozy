@@ -31,6 +31,8 @@ export interface SettingsSectionPageProps {
   focusCommandId?: string;
   /** The MCP server whose ended sign-in a notice opened Settings › MCP servers on. */
   mcpAuthTarget?: MCPAuthNoticeTarget;
+  /** Initial owning computer/profile when Manage labels opens Settings › Labels. */
+  labelOwner?: { computerId?: string; profile?: string };
 }
 
 type SectionComponent = ComponentType<SettingsSectionPageProps>;
@@ -100,6 +102,10 @@ const SECTION_LOADERS = {
   profiles: () =>
     import("@/routes/_app/settings/-profiles-settings-page").then(m => ({
       default: m.ProfilesSettingsPage,
+    })),
+  labels: () =>
+    import("@/routes/_app/settings/-labels-settings-page").then(m => ({
+      default: m.LabelsSettingsPage,
     })),
   palette: () =>
     import("@/routes/_app/settings/-palette-settings-page").then(m => ({
@@ -173,11 +179,20 @@ function SettingsSectionOutlet({
   const SectionPage = SECTION_PAGES[shownSlug];
   const focusCommandId = shownSlug === "shortcuts" ? focusCommandFromSearch(search) : undefined;
   const mcpAuthTarget = shownSlug === "mcp" ? mcpAuthNoticeTargetFromSearch(search) : undefined;
+  const labelOwner =
+    shownSlug === "labels"
+      ? {
+          computerId: typeof search.computer === "string" ? search.computer : undefined,
+          profile: typeof search.profile === "string" ? search.profile : undefined,
+        }
+      : undefined;
   // Each notice is its own activation: a later notice for the same target resets the lane,
   // search and selection, while the operator's own selection holds until then.
   const mcpAuthActivation = mcpAuthTarget
     ? JSON.stringify([mcpAuthNoticeIdFromSearch(search) ?? null, mcpAuthTarget])
-    : undefined;
+    : shownSlug === "labels" && (labelOwner?.computerId || labelOwner?.profile)
+      ? JSON.stringify([labelOwner.computerId ?? null, labelOwner.profile ?? null])
+      : undefined;
 
   return (
     <div
@@ -198,6 +213,7 @@ function SettingsSectionOutlet({
               key={mcpAuthActivation}
               focusCommandId={focusCommandId}
               mcpAuthTarget={mcpAuthTarget}
+              labelOwner={labelOwner}
             />
           </OsWindowErrorBoundary>
         </ViewTransition>

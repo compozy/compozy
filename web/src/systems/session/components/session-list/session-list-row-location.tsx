@@ -36,7 +36,7 @@ export function SessionRowLocationLine({
       className={SESSION_ROW_LOCATION_FRAME}
       data-testid={`session-row-location-${sessionId}`}
     >
-      <Icon as={Folder} className="shrink-0" />
+      <Icon as={Folder} size="lg" />
       <span
         className={cn(
           "flex min-w-0 flex-auto overflow-hidden",

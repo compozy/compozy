@@ -1,0 +1,154 @@
+import { useState } from "react";
+import { Icon, Pill, Tooltip, TooltipContent, TooltipTrigger, cn } from "@compozy/ui";
+import { Tag } from "@compozy/ui/icons";
+
+import { useLabelFit } from "../../hooks/use-label-fit";
+import { orderAssignedLabels } from "../../lib/session-labels-model";
+import type { SessionLabelGroupPayload, SessionLabelPayload } from "../../lib/session-labels-types";
+
+function InlineCount({ count }: { count: number }) {
+  return <span className="shrink-0 tabular-nums text-subtle">+{count}</span>;
+}
+
+function LabelPill({ label, inline }: { label: SessionLabelPayload; inline: boolean }) {
+  return (
+    <Pill
+      form="hollow"
+      size={inline ? "xs" : "sm"}
+      className={cn("text-fg-2", inline ? "gap-1" : "min-w-0 shrink")}
+    >
+      <Pill.Dot color={label.color} />
+      <span className={cn("truncate", inline && "max-w-32")}>{label.name}</span>
+    </Pill>
+  );
+}
+
+export interface SessionLabelMarksProps {
+  sessionId: string;
+  labels: readonly SessionLabelPayload[];
+  groups?: readonly SessionLabelGroupPayload[];
+  editable?: boolean;
+  pickerOpen?: boolean;
+  layout?: "inline" | "board";
+  onOpenPicker?: () => void;
+  testIdPrefix?: string;
+}
+
+/**
+ * Responsive label marks for a top-level session row (`layout="inline"`, Q16) or Kanban card
+ * (`layout="board"`). Never rendered on descendants or subagent rows.
+ */
+export function SessionLabelMarks({
+  sessionId,
+  labels,
+  groups = [],
+  editable = true,
+  pickerOpen = false,
+  layout = "inline",
+  onOpenPicker,
+  testIdPrefix = "session-labels",
+}: SessionLabelMarksProps) {
+  const ordered = orderAssignedLabels(labels, groups);
+  const inline = layout === "inline";
+  const { container, samples, limit, compactAgent } = useLabelFit(layout, ordered.length);
+  const [peek, setPeek] = useState(false);
+
+  if (ordered.length === 0) return null;
+
+  const groupNames = new Map(groups.map(group => [group.id, group.name]));
+  const displayed = ordered.slice(0, limit);
+  const names = ordered.map(label =>
+    [
+      label.group_id ? groupNames.get(label.group_id) : "",
+      label.name,
+      label.archived ? "Archived" : "",
+    ]
+      .filter(Boolean)
+      .join(", ")
+  );
+  const more = ordered.length - displayed.length;
+  const enabled = editable && onOpenPicker !== undefined;
+
+  const list =
+    limit === 0 ? (
+      <Icon as={Tag} size="lg" aria-hidden="true" />
+    ) : (
+      <>
+        {displayed.map(label => (
+          <LabelPill key={label.id} label={label} inline={inline} />
+        ))}
+        {more > 0 ? (
+          inline ? (
+            <InlineCount count={more} />
+          ) : (
+            <Pill size="sm" className="shrink-0 tabular-nums">
+              +{more}
+            </Pill>
+          )
+        ) : null}
+      </>
+    );
+
+  return (
+    <span
+      ref={container}
+      data-compact-agent={compactAgent || undefined}
+      data-slot="session-label-marks"
+      className={cn(
+        "pointer-events-none relative z-10 flex min-w-0 items-center",
+        inline ? "min-w-5 flex-[1_0_1.25rem] justify-end" : "w-full"
+      )}
+    >
+      {inline ? (
+        <span
+          ref={samples}
+          aria-hidden="true"
+          className="invisible absolute inset-0 flex gap-1 overflow-hidden"
+        >
+          <InlineCount count={Math.max(1, ordered.length - 1)} />
+          {ordered.slice(0, 4).map((label, index) => (
+            <LabelPill key={index} label={label} inline />
+          ))}
+        </span>
+      ) : null}
+      <Tooltip open={peek && !pickerOpen} onOpenChange={setPeek}>
+        <TooltipTrigger
+          closeOnClick={enabled}
+          render={
+            <button
+              type="button"
+              id={`session-label-marks-${sessionId}`}
+              data-testid={`${testIdPrefix}-marks-${sessionId}`}
+              aria-haspopup={enabled ? "dialog" : undefined}
+              aria-label={(enabled ? "Edit labels, " : "Labels, ") + names.join(", ")}
+              onClick={event => {
+                event.stopPropagation();
+                if (enabled) {
+                  setPeek(false);
+                  onOpenPicker();
+                } else {
+                  setPeek(true);
+                }
+              }}
+              className={cn(
+                "pointer-events-auto flex min-w-6 max-w-full items-center justify-center gap-1 rounded-md text-muted-foreground focus-visible:shadow-focus-ring focus-visible:outline-none",
+                inline && "-my-1 min-h-6 min-w-5",
+                enabled && "cursor-pointer hover:bg-hover hover:text-fg"
+              )}
+            />
+          }
+        >
+          {list}
+        </TooltipTrigger>
+        <TooltipContent className="flex max-h-60 max-w-72 flex-col items-start gap-1 overflow-auto whitespace-normal wrap-anywhere">
+          {ordered.map((label, index) => (
+            <span className="flex items-center gap-2" key={label.id}>
+              <Pill.Dot color={label.color} />
+              {names[index]}
+            </span>
+          ))}
+        </TooltipContent>
+      </Tooltip>
+    </span>
+  );
+}

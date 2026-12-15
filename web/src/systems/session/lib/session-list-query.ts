@@ -7,6 +7,15 @@ function normalizedText(value: string | undefined): string | undefined {
   return normalized ? normalized : undefined;
 }
 
+function normalizedUniqueSortedIds(values: readonly string[]): string[] {
+  const set = new Set<string>();
+  for (const id of values) {
+    const trimmed = id.trim();
+    if (trimmed) set.add(trimmed);
+  }
+  return [...set].sort();
+}
+
 export function normalizeSessionListFilters(filters: SessionListFilters = {}): SessionListFilters {
   const workspaceId = normalizedText(filters.workspace_id);
   const normalized: SessionListFilters = workspaceId
@@ -87,6 +96,41 @@ export function normalizeSessionListFilters(filters: SessionListFilters = {}): S
     normalized.board_column = [...new Set(filters.board_column)].sort();
   }
   if (filters.children === "exclude") normalized.children = "exclude";
+  if (filters.include_labels) normalized.include_labels = true;
+  if (filters.label?.length) {
+    const ids = normalizedUniqueSortedIds(filters.label);
+    if (ids.length > 0) normalized.label = ids;
+  }
+  if (filters.exclude_label?.length) {
+    const ids = normalizedUniqueSortedIds(filters.exclude_label);
+    if (ids.length > 0) normalized.exclude_label = ids;
+  }
+  if (filters.unlabeled) normalized.unlabeled = true;
+  if (filters.without_label_group?.length) {
+    const ids = normalizedUniqueSortedIds(filters.without_label_group);
+    if (ids.length > 0) normalized.without_label_group = ids;
+  }
+  const labelSortGroup = normalizedText(filters.label_sort_group);
+  if (labelSortGroup) normalized.label_sort_group = labelSortGroup;
+  const labelCatalogRevision = normalizedText(filters.label_catalog_revision);
+  if (labelCatalogRevision) normalized.label_catalog_revision = labelCatalogRevision;
+  // Preserve exact requested permutation order for combined-read ranking (`_dx.md` §Combined reads).
+  if (filters.label_sort_order?.length) {
+    const ordered: string[] = [];
+    const seen = new Set<string>();
+    for (const id of filters.label_sort_order) {
+      const trimmed = id.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      ordered.push(trimmed);
+    }
+    if (ordered.length > 0) normalized.label_sort_order = ordered;
+  }
+  if (filters.label_view !== undefined) normalized.label_view = filters.label_view;
+  const labelGroupBy = normalizedText(filters.label_group_by);
+  if (labelGroupBy) normalized.label_group_by = labelGroupBy;
+  const labelBucket = normalizedText(filters.label_bucket);
+  if (labelBucket) normalized.label_bucket = labelBucket;
   if (filters.sort !== undefined) normalized.sort = filters.sort;
   if (filters.limit !== undefined) normalized.limit = filters.limit;
   // Profile scope is part of the request, so it is part of the key: two profiles

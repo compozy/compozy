@@ -1,0 +1,292 @@
+import { useCallback, useState } from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+
+import {
+  editSessionLabelCatalog,
+  isSessionLabelUnsupportedError,
+  patchSessionRootLabels,
+  SessionLabelApiError,
+  type SessionRootLabelsScope,
+} from "../adapters/session-labels-api";
+import {
+  invalidateSessionLabelCatalog,
+  invalidateSessionRootLabels,
+  sessionArchivedLabelsOptions,
+  sessionLabelCatalogOptions,
+  sessionRootLabelsOptions,
+} from "../lib/session-labels-query-options";
+import type {
+  SessionLabelCatalogEditRequest,
+  SessionLabelCatalogEditResponse,
+  SessionLabelPayload,
+  SessionRootLabelsPatchRequest,
+  SessionRootLabelsResponse,
+} from "../lib/session-labels-types";
+
+export interface UseSessionLabelCatalogOptions {
+  profile?: string;
+  computerId?: ComputerId;
+  enabled?: boolean;
+  includeArchived?: boolean;
+}
+
+export function useSessionLabelCatalog({
+  profile,
+  computerId = LOCAL_COMPUTER_ID,
+  enabled = true,
+  includeArchived = false,
+}: UseSessionLabelCatalogOptions) {
+  const queryClient = useQueryClient();
+  const activeQuery = useQuery({
+    ...sessionLabelCatalogOptions(profile, computerId),
+    enabled,
+  });
+  const archivedQuery = useInfiniteQuery({
+    ...sessionArchivedLabelsOptions(profile, computerId),
+    enabled: enabled && includeArchived && !isSessionLabelUnsupportedError(activeQuery.error),
+  });
+
+  const editMutation = useMutation({
+    mutationFn: (edit: SessionLabelCatalogEditRequest) =>
+      editSessionLabelCatalog(edit, { profile }, computerId),
+    onSuccess: async () => {
+      await invalidateSessionLabelCatalog(queryClient, profile, computerId);
+    },
+  });
+
+  const unsupported = isSessionLabelUnsupportedError(activeQuery.error);
+  const forbidden =
+    activeQuery.error instanceof SessionLabelApiError &&
+    (activeQuery.error.status === 403 || activeQuery.error.labelCode === "session_label_forbidden");
+
+  const archivedLabels: SessionLabelPayload[] =
+    archivedQuery.data?.pages.flatMap(page => page.labels) ?? [];
+
+  return {
+    catalog: activeQuery.data,
+    groups: activeQuery.data?.groups ?? [],
+    labels: activeQuery.data?.labels ?? [],
+    revision: activeQuery.data?.revision ?? "c0",
+    archivedLabels,
+    hasMoreArchived: archivedQuery.hasNextPage,
+    isLoadingArchived: archivedQuery.isLoading,
+    isFetchingMoreArchived: archivedQuery.isFetchingNextPage,
+    fetchMoreArchived: archivedQuery.fetchNextPage,
+    isLoading: activeQuery.isLoading,
+    isFetching: activeQuery.isFetching,
+    error: activeQuery.error,
+    unsupported,
+    forbidden,
+    refetch: async () => {
+      await activeQuery.refetch();
+      if (includeArchived) await archivedQuery.refetch();
+    },
+    editCatalog: editMutation.mutateAsync,
+    isEditing: editMutation.isPending,
+    editError: editMutation.error,
+    resetEditError: editMutation.reset,
+  };
+}
+
+export function useSessionRootLabels(
+  scope: SessionRootLabelsScope | null,
+  computerId: ComputerId = LOCAL_COMPUTER_ID,
+  enabled = true
+) {
+  return useQuery({
+    ...sessionRootLabelsOptions(
+      scope ?? { workspaceId: "", sessionId: "", profile: "" },
+      computerId
+    ),
+    enabled: enabled && scope !== null && scope.sessionId.trim() !== "",
+  });
+}
+
+export interface BulkRootLabelFailure {
+  sessionId: string;
+  workspaceId: string;
+  sessionTitle: string;
+  message: string;
+  code: string | null;
+}
+
+export interface BulkRootLabelOutcome {
+  succeededIds: string[];
+  failures: BulkRootLabelFailure[];
+}
+
+export interface QuickCreateAndApplyResult {
+  createdLabel: SessionLabelPayload | null;
+  newCatalogRevision: string | null;
+  applied: SessionRootLabelsResponse | null;
+  createError: Error | null;
+  applyError: Error | null;
+}
+
+export function useSessionRootLabelsMutation() {
+  const queryClient = useQueryClient();
+  const [isPending, setIsPending] = useState(false);
+
+  const patchRoot = useCallback(
+    async (
+      scope: SessionRootLabelsScope,
+      body: SessionRootLabelsPatchRequest,
+      computerId: ComputerId = LOCAL_COMPUTER_ID
+    ): Promise<SessionRootLabelsResponse> => {
+      setIsPending(true);
+      try {
+        const result = await patchSessionRootLabels(scope, body, computerId);
+        await invalidateSessionRootLabels(queryClient, scope, computerId);
+        return result;
+      } finally {
+        setIsPending(false);
+      }
+    },
+    [queryClient]
+  );
+
+  /**
+   * Quick-create a label in the owner's catalog and apply it to one root (`US-001.EC-2`).
+   * Keeps creation and assignment outcomes separate so if creation succeeds and assignment fails,
+   * the caller retains the created label and retries only the assignment.
+   */
+  const createAndApply = useCallback(
+    async (input: {
+      scope: SessionRootLabelsScope;
+      computerId: ComputerId;
+      expectedCatalogRevision: string;
+      expectedRootRevision: string;
+      name: string;
+      color: string;
+      groupId: string | null;
+    }): Promise<QuickCreateAndApplyResult> => {
+      setIsPending(true);
+      let created: SessionLabelCatalogEditResponse | null = null;
+      try {
+        created = await editSessionLabelCatalog(
+          {
+            op: "create_label",
+            expected_revision: input.expectedCatalogRevision,
+            name: input.name,
+            color: input.color,
+            group_id: input.groupId,
+          },
+          { profile: input.scope.profile },
+          input.computerId
+        );
+        await invalidateSessionLabelCatalog(queryClient, input.scope.profile, input.computerId);
+      } catch (err) {
+        setIsPending(false);
+        return {
+          createdLabel: null,
+          newCatalogRevision: null,
+          applied: null,
+          createError: err instanceof Error ? err : new Error("Failed to create label"),
+          applyError: null,
+        };
+      }
+
+      const createdLabel = created.label ?? null;
+      if (!createdLabel) {
+        setIsPending(false);
+        return {
+          createdLabel: null,
+          newCatalogRevision: created.revision,
+          applied: null,
+          createError: new Error("Label creation did not return a label."),
+          applyError: null,
+        };
+      }
+
+      try {
+        const applied = await patchSessionRootLabels(
+          input.scope,
+          {
+            expected_revision: input.expectedRootRevision,
+            catalog_revision: created.revision,
+            add: [createdLabel.id],
+          },
+          input.computerId
+        );
+        await invalidateSessionRootLabels(queryClient, input.scope, input.computerId);
+        return {
+          createdLabel,
+          newCatalogRevision: created.revision,
+          applied,
+          createError: null,
+          applyError: null,
+        };
+      } catch (err) {
+        return {
+          createdLabel,
+          newCatalogRevision: created.revision,
+          applied: null,
+          createError: null,
+          applyError: err instanceof Error ? err : new Error("Failed to apply label"),
+        };
+      } finally {
+        setIsPending(false);
+      }
+    },
+    [queryClient]
+  );
+
+  /**
+   * Applies one guarded PATCH per explicitly selected eligible root (`US-004`).
+   * Never stops early on a single root failure so partial recovery reports exact per-root outcomes.
+   */
+  const patchBulkRoots = useCallback(
+    async (
+      targets: readonly {
+        scope: SessionRootLabelsScope;
+        title: string;
+        body: SessionRootLabelsPatchRequest;
+      }[],
+      computerId: ComputerId = LOCAL_COMPUTER_ID
+    ): Promise<BulkRootLabelOutcome> => {
+      setIsPending(true);
+      const succeededIds: string[] = [];
+      const failures: BulkRootLabelFailure[] = [];
+      const invalidatedWorkspaces = new Set<string>();
+      try {
+        for (const target of targets) {
+          try {
+            await patchSessionRootLabels(target.scope, target.body, computerId);
+            succeededIds.push(target.scope.sessionId);
+            invalidatedWorkspaces.add(target.scope.workspaceId);
+          } catch (err) {
+            failures.push({
+              sessionId: target.scope.sessionId,
+              workspaceId: target.scope.workspaceId,
+              sessionTitle: target.title,
+              message: err instanceof Error ? err.message : "Failed to update session labels",
+              code: err instanceof SessionLabelApiError ? err.code : null,
+            });
+          }
+        }
+        await Promise.all(
+          [...invalidatedWorkspaces].map(workspaceId =>
+            invalidateSessionRootLabels(
+              queryClient,
+              { workspaceId, sessionId: "", profile: targets[0]?.scope.profile },
+              computerId
+            )
+          )
+        );
+        return { succeededIds, failures };
+      } finally {
+        setIsPending(false);
+      }
+    },
+    [queryClient]
+  );
+
+  return {
+    patchRoot,
+    createAndApply,
+    patchBulkRoots,
+    isPending,
+  };
+}

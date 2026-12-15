@@ -13,6 +13,8 @@ import {
   normalizedSessionListFilters,
   type SessionListFilterState,
 } from "./session-list-filter";
+import { normalizeSessionLabelViews } from "./session-labels-view-state";
+import type { SessionLabelViewState } from "./session-labels-types";
 import { normalizeSessionSidebarWidth } from "./session-sidebar-width";
 
 /** The session window body: the list + transcript, or the sessions board. */
@@ -144,6 +146,11 @@ export interface SessionSidebarScopeState {
   filters: SessionListFilterState;
   /** Collapse all / Expand groups / Expand all, shared by this window's List and Kanban. */
   foldAll: SessionFoldAll;
+  /**
+   * Per-window label filters, sort/group/column axes and folds (`_spec.md` §Web state and live updates),
+   * keyed by computer scope + profile lens so switching Separate ↔ Together keeps the same filters.
+   */
+  labelViews: Record<string, SessionLabelViewState>;
 }
 
 export const DEFAULT_SCOPE_STATE: SessionSidebarScopeState = {
@@ -164,6 +171,7 @@ export const DEFAULT_SCOPE_STATE: SessionSidebarScopeState = {
   showEmptyProjects: false,
   filters: DEFAULT_SESSION_LIST_FILTERS,
   foldAll: null,
+  labelViews: {},
 };
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -212,6 +220,8 @@ export function normalizedScopeState(value: unknown): SessionSidebarScopeState {
     filters: normalizedSessionListFilters(value.filters, value.showAutomation),
     // Absent in blobs written before #1132: every fold keeps its own flag.
     foldAll: oneOf(SESSION_FOLD_ALLS, value.foldAll),
+    // Additive decode for pre-feature windows (`_spec.md` §Web state and live updates).
+    labelViews: normalizeSessionLabelViews(value.labelViews),
   };
 }
 

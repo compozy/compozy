@@ -280,6 +280,7 @@ export type SettingsSectionSlug =
   | "shortcuts"
   | "palette"
   | "profiles"
+  | "labels"
   | "providers"
   | "provider-usage"
   | "roles"

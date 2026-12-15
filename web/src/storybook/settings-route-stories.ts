@@ -157,6 +157,13 @@ export const settingsRouteStories = [
   },
   {
     system: "settings",
+    routePath: "/settings/labels",
+    storybookPath: "/settings/labels",
+    title: "systems/settings/routes/SettingsLabels",
+    storyName: "Default",
+  },
+  {
+    system: "settings",
     routePath: "/settings/palette",
     storybookPath: "/settings/palette",
     title: "systems/settings/routes/SettingsPalette",

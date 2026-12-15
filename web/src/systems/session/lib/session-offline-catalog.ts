@@ -5,6 +5,11 @@ import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import { asListContext, sessionCatalogPageRows } from "./session-catalog-ancestors";
 import { sessionListParentId } from "./session-hierarchy";
+import { matchesOfflineLabelPredicates } from "./session-labels-model";
+import type {
+  SessionLabelCatalogResponse,
+  SessionLabelSourceCatalog,
+} from "./session-labels-types";
 import { sessionKeys } from "./query-keys";
 import { matchesOfflineSessionQuery } from "./session-list-computer-filter";
 import { normalizeSessionListFilters } from "./session-list-query";
@@ -67,11 +72,13 @@ export function readCachedOfflineThreadsForComputer(
   const byId = new Map<string, SessionPayload>();
   const cachedById = new Map<string, SessionPayload>();
   const wanted = normalizeSessionListFilters(filters);
+  const offlineCatalog = readCachedOfflineLabelCatalog(queryClient, computerId, wanted.profile);
   const latest = [...queries].sort(
     ([left], [right]) =>
       (queryClient.getQueryState(right)?.dataUpdatedAt ?? 0) -
       (queryClient.getQueryState(left)?.dataUpdatedAt ?? 0)
   );
+  const candidates = new Map<string, SessionPayload>();
   for (const [key, data] of latest) {
     const cached = key[6];
     if ((key[5] !== "page" && key[5] !== "board") || !cached || typeof cached !== "object")
@@ -81,13 +88,52 @@ export function readCachedOfflineThreadsForComputer(
       if (!cachedById.has(session.id)) {
         cachedById.set(session.id, withSessionComputer(session, computerId));
       }
-      if (!byId.has(session.id) && matchesOfflineSessionQuery(session, wanted.q ?? "")) {
-        byId.set(session.id, withSessionComputer(session, computerId));
+      if (!candidates.has(session.id) && matchesOfflineSessionQuery(session, wanted.q ?? "")) {
+        candidates.set(session.id, withSessionComputer(session, computerId));
       }
     }
   }
+  const hasLabelConstraint =
+    wanted.unlabeled === true ||
+    (wanted.label?.length ?? 0) > 0 ||
+    (wanted.exclude_label?.length ?? 0) > 0 ||
+    (wanted.without_label_group?.length ?? 0) > 0 ||
+    wanted.label_bucket !== undefined;
+  for (const [id, session] of candidates) {
+    if (hasLabelConstraint) {
+      const rootId = session.label_root_id ?? (!session.parent_session_id ? session.id : undefined);
+      const rootSession = rootId ? cachedById.get(rootId) : undefined;
+      if (!matchesOfflineLabelPredicates(rootSession, wanted, offlineCatalog)) continue;
+    }
+    byId.set(id, session);
+  }
   const sessions = [...byId.values()];
   return { sessions, ancestors: cachedAncestors(sessions, byId, cachedById) };
+}
+
+function readCachedOfflineLabelCatalog(
+  queryClient: QueryClient,
+  computerId: ComputerId,
+  profile: string | undefined
+): SessionLabelSourceCatalog | undefined {
+  const keys = sessionKeys.forComputer(computerId);
+  const entries = queryClient.getQueriesData<SessionLabelCatalogResponse>({
+    queryKey: profile ? keys.labelCatalogForProfile(profile) : keys.labelCatalogs(),
+  });
+  for (const [, data] of entries) {
+    if (!data || !Array.isArray(data.labels)) continue;
+    return {
+      computerId,
+      computerName: computerId,
+      profileId: profile ?? "",
+      profileName: profile ?? "",
+      revision: data.revision,
+      groups: data.groups ?? [],
+      labels: data.labels,
+      status: "offline",
+    };
+  }
+  return undefined;
 }
 
 /** Cached ancestors of the matches that did not match themselves, as context rows. */
@@ -133,6 +179,17 @@ function compatibleOfflinePopulation(cached: SessionListFilters, wanted: Session
     all_profiles: _allProfiles,
     subagents: _subagents,
     folder: _folder,
+    include_labels: _includeLabels,
+    label: _label,
+    exclude_label: _excludeLabel,
+    unlabeled: _unlabeled,
+    without_label_group: _withoutLabelGroup,
+    label_sort_group: _labelSortGroup,
+    label_catalog_revision: _labelCatalogRevision,
+    label_sort_order: _labelSortOrder,
+    label_view: _labelView,
+    label_group_by: _labelGroupBy,
+    label_bucket: _labelBucket,
     ...filters
   }: SessionListFilters) => filters;
   if (wanted.subagents === "exclude" && cached.subagents !== "exclude") return false;

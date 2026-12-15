@@ -53,6 +53,7 @@ export interface SessionListToolbarProps {
    * only order, grouping and computers.
    */
   filter?: ReactNode;
+  viewOptions?: ReactNode;
   testIdPrefix: string;
 }
 
@@ -89,6 +90,7 @@ export function SessionListToolbar({
   computerLayout,
   archiveStopped,
   filter,
+  viewOptions,
   testIdPrefix,
 }: SessionListToolbarProps) {
   // A toggle that turns off because another shelf turned on stays quiet: only the destination speaks.
@@ -124,18 +126,20 @@ export function SessionListToolbar({
         testId={testIdPrefix}
       />
       {filter}
-      <SessionViewOptionsMenu
-        archiveStopped={archiveStopped}
-        computerLayout={computerLayout}
-        groupBy={groupBy}
-        groupByOptions={groupByOptions}
-        onGroupByChange={onGroupByChange}
-        onShowEmptyProjectsChange={onShowEmptyProjectsChange}
-        onSortChange={onSortChange}
-        showEmptyProjects={showEmptyProjects}
-        sort={sort}
-        testId={testIdPrefix}
-      />
+      {viewOptions ?? (
+        <SessionViewOptionsMenu
+          archiveStopped={archiveStopped}
+          computerLayout={computerLayout}
+          groupBy={groupBy}
+          groupByOptions={groupByOptions}
+          onGroupByChange={onGroupByChange}
+          onShowEmptyProjectsChange={onShowEmptyProjectsChange}
+          onSortChange={onSortChange}
+          showEmptyProjects={showEmptyProjects}
+          sort={sort}
+          testId={testIdPrefix}
+        />
+      )}
       {createMenu ?? (
         <SessionListCreateMenu
           onNewSession={onNewSession}

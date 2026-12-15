@@ -4,9 +4,22 @@ import type { UIMessage as AIUIMessage } from "ai";
 import type { OperationQuery, OperationRequestBody, OperationResponse } from "@/lib/api-contract";
 import type { ComputerId } from "@/lib/computer-scope";
 import type { SessionBusyInputAction } from "./lib/session-busy-input";
+import type {
+  SessionLabelBucket,
+  SessionLabelPayload,
+  SessionLabelQueryParams,
+  SessionLabelSortKey,
+} from "./lib/session-labels-types";
 import type { SessionSendOutcome } from "./lib/session-send-outcome";
 
-export type SessionCatalogPageResponse = OperationResponse<"listSessions", 200>;
+type BaseSessionCatalogPageResponse = OperationResponse<"listSessions", 200>;
+export type SessionCatalogPageResponse = Omit<BaseSessionCatalogPageResponse, "page"> & {
+  page: BaseSessionCatalogPageResponse["page"] & {
+    unit?: "row" | "thread";
+  };
+  label_catalog_revision?: string;
+  label_buckets?: SessionLabelBucket[];
+};
 /** Counted consumers require a total; count-free cursor reads use the wire envelope. */
 export type SessionsResponse = Omit<SessionCatalogPageResponse, "page"> & {
   page: SessionCatalogPageResponse["page"] & { total: number };
@@ -23,10 +36,12 @@ export type MCPAuthGrantRejectedEventPayload = Extract<
   SessionCatalogStreamPayload,
   { occurrence_id: string }
 >;
-export type SessionsQuery = OperationQuery<"listSessions"> & {
-  /** `_dx.md`: hides always-on main sessions from rows, cards and counts. */
-  exclude_instance_main?: boolean;
-};
+export type SessionsQuery = Omit<OperationQuery<"listSessions">, "sort"> &
+  SessionLabelQueryParams & {
+    sort?: NonNullable<OperationQuery<"listSessions">>["sort"] | "label";
+    /** `_dx.md`: hides always-on main sessions from rows, cards and counts. */
+    exclude_instance_main?: boolean;
+  };
 export type SessionListFilters = Omit<SessionsQuery, "cursor">;
 export type SessionPayload = SessionsResponse["sessions"][number] & {
   /** Stamped on remote catalog/detail reads so ownership survives TanStack structural sharing. */
@@ -36,6 +51,14 @@ export type SessionPayload = SessionsResponse["sessions"][number] & {
    * the list (a parent outside the archive or the Filter). It renders as a quieter context row.
    */
   listContext?: true;
+  /** Authorized displayed-root label owner (`_dx.md` §Finding threads). */
+  label_root_id?: string | null;
+  /** Authoritative root assignment revision on top-level owners. */
+  label_revision?: string;
+  /** Root-owned label definitions (`[]` means known empty; omitted means no owned projection). */
+  session_labels?: SessionLabelPayload[];
+  /** Server-computed sort key for `sort=label` reads (`_dx.md` §Combined reads). */
+  label_sort_key?: SessionLabelSortKey | null;
 };
 /** What opening a session from the list needs: a catalog row, or a subagent's child session. */
 export type SessionListTarget = Pick<SessionPayload, "id" | "agent_name" | "workspace_id"> & {

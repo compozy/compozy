@@ -140,6 +140,9 @@ export function sessionFacetsOptions(
     search_fields: _fields,
     board_column: _column,
     folder: _folder,
+    label_sort_group: _labelSortGroup,
+    label_sort_order: _labelSortOrder,
+    label_bucket: _labelBucket,
     ...scope
   } = normalizeSessionListFilters(filters);
   const remote = isRemoteComputerId(computerId);

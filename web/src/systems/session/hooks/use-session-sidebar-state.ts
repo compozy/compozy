@@ -46,6 +46,12 @@ import {
   normalizedSessionListFilters,
   type SessionListFilterState,
 } from "../lib/session-list-filter";
+import {
+  DEFAULT_SESSION_LABEL_VIEW_STATE,
+  isSessionLabelViewEmpty,
+  normalizeSessionLabelViewState,
+} from "../lib/session-labels-view-state";
+import type { SessionLabelViewState } from "../lib/session-labels-types";
 import { normalizeSessionBoardDrawerWidth } from "../lib/session-board-drawer-width";
 import {
   normalizeSessionSidebarWidth,
@@ -118,6 +124,47 @@ export const sessionSidebarLogic = createStoreLogic({
         filters: normalizedSessionListFilters(event.filters, undefined, { keepEmpty: true }),
       }));
     },
+    labelViewChanged: (
+      context,
+      event: { scopeId: string; viewKey: string; view: SessionLabelViewState }
+    ) => {
+      if (event.scopeId === SHELL_WORKTREE_SCOPE || !event.viewKey.trim()) return;
+      const normalized = normalizeSessionLabelViewState(event.view);
+      return withScopeState(context, event.scopeId, state => {
+        const nextViews = { ...state.labelViews };
+        if (isSessionLabelViewEmpty(normalized)) {
+          delete nextViews[event.viewKey];
+        } else {
+          nextViews[event.viewKey] = normalized;
+        }
+        return { ...state, labelViews: nextViews };
+      });
+    },
+    labelFoldToggled: (
+      context,
+      event: { scopeId: string; viewKey: string; foldKey: string; defaultCollapsed?: boolean }
+    ) => {
+      if (
+        event.scopeId === SHELL_WORKTREE_SCOPE ||
+        !event.viewKey.trim() ||
+        !event.foldKey.trim()
+      ) {
+        return;
+      }
+      return withScopeState(context, event.scopeId, state => {
+        const existing = state.labelViews[event.viewKey] ?? DEFAULT_SESSION_LABEL_VIEW_STATE;
+        const nextFolds = toggledFlag(
+          existing.folds,
+          event.foldKey,
+          event.defaultCollapsed ?? state.foldAll === "collapsed"
+        );
+        const updated: SessionLabelViewState = { ...existing, folds: nextFolds };
+        return {
+          ...state,
+          labelViews: { ...state.labelViews, [event.viewKey]: updated },
+        };
+      });
+    },
     boardColumnCollapsedChanged: (
       context,
       event: { scopeId: string; columnId: string; collapsed: boolean }
@@ -154,14 +201,22 @@ export const sessionSidebarLogic = createStoreLogic({
       })),
     /** Every fold follows the choice again: older exceptions end here. Board columns are apart. */
     foldAllChanged: (context, event: { scopeId: string; foldAll: Exclude<SessionFoldAll, null> }) =>
-      withScopeState(context, event.scopeId, state => ({
-        ...state,
-        foldAll: event.foldAll,
-        collapsedThreads: {},
-        subagentThreads: {},
-        collapsedFolders: {},
-        collapsedGroups: {},
-      })),
+      withScopeState(context, event.scopeId, state => {
+        const clearedLabelViews: Record<string, SessionLabelViewState> = {};
+        for (const [key, entry] of Object.entries(state.labelViews)) {
+          const cleared: SessionLabelViewState = { ...entry, folds: {} };
+          if (!isSessionLabelViewEmpty(cleared)) clearedLabelViews[key] = cleared;
+        }
+        return {
+          ...state,
+          foldAll: event.foldAll,
+          collapsedThreads: {},
+          subagentThreads: {},
+          collapsedFolders: {},
+          collapsedGroups: {},
+          labelViews: clearedLabelViews,
+        };
+      }),
     widthChanged: (context, event: { scopeId: string; width: number }) => {
       const width = normalizeSessionSidebarWidth(event.width);
       if (width === null) {
