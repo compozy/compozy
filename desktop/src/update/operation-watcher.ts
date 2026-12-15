@@ -153,19 +153,27 @@ export class OperationWatcher {
     } catch (error) {
       if (isMissingFile(error)) {
         if (this.#lastRevision !== "missing" || this.#pendingRetry) {
-          const handled = await this.#onOperation(null);
-          if (handled) {
-            this.#lastRevision = "missing";
-            this.#lastStatKey = "missing";
-            this.#pendingRetry = false;
-          } else {
+          try {
+            const handled = await this.#onOperation(null);
+            if (handled) {
+              this.#lastRevision = "missing";
+              this.#lastStatKey = "missing";
+              this.#pendingRetry = false;
+            } else {
+              this.#pendingRetry = true;
+            }
+          } catch (handlerError) {
             this.#pendingRetry = true;
+            this.#onError(
+              handlerError instanceof Error ? handlerError : new Error(String(handlerError))
+            );
           }
         } else {
           this.#lastStatKey = "missing";
         }
         return;
       }
+      this.#pendingRetry = true;
       this.#onError(error instanceof Error ? error : new Error(String(error)));
     }
   }

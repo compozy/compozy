@@ -631,4 +631,37 @@ describe("app update consumer", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it("Should retry at pollIntervalMs instead of idlePollIntervalMs after a transient error", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "compozy-operation-watcher-retry-"));
+    const path = join(directory, "update-operation.json");
+    const op = stagedOperation();
+    await writeFile(path, JSON.stringify(op));
+    let attempts = 0;
+    const delivered: number[] = [];
+    const errors: Error[] = [];
+    const watcher = new OperationWatcher({
+      path,
+      pollIntervalMs: 25,
+      idlePollIntervalMs: 60_000,
+      onOperation: async operation => {
+        attempts++;
+        if (attempts === 1) {
+          throw new Error("transient handler error");
+        }
+        if (operation) delivered.push(operation.revision);
+        return true;
+      },
+      onError: error => errors.push(error),
+    });
+    try {
+      watcher.start();
+      await expect.poll(() => delivered, { timeout: 1_000 }).toEqual([op.revision]);
+      expect(attempts).toBe(2);
+      expect(errors.map(error => error.message)).toEqual(["transient handler error"]);
+    } finally {
+      watcher.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

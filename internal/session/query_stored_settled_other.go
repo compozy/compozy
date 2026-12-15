@@ -4,10 +4,16 @@ package session
 
 import "os"
 
-// platformFileID is empty where FileInfo carries no stable file id at stat time;
-// size and modification time alone identify the metadata file there.
-type platformFileID struct{}
+// platformFileID retains FileInfo where Unix dev/ino fields are unavailable at stat time
+// so identity comparison falls back to os.SameFile.
+type platformFileID struct {
+	info os.FileInfo
+}
 
-func platformFileIDOf(os.FileInfo) platformFileID {
-	return platformFileID{}
+func platformFileIDOf(info os.FileInfo) platformFileID {
+	return platformFileID{info: info}
+}
+
+func (p platformFileID) equal(other platformFileID) bool {
+	return p.info != nil && other.info != nil && os.SameFile(p.info, other.info)
 }

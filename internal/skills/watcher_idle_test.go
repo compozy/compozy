@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -128,5 +129,73 @@ func TestWatcherIdleFastPathSidecarsMissingAgentRootsAndRetry(t *testing.T) {
 	}
 	if got := refresher.calls.Load(); got != 5 {
 		t.Fatalf("RefreshGlobal calls after missing skill root populated = %d, want 5", got)
+	}
+}
+
+func TestWatcherPartialScanFailureDoesNotMaskRootChange(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("chmod 000 does not deny reads for root or on Windows")
+	}
+	ctx := t.Context()
+	base := t.TempDir()
+	rootA := filepath.Join(base, "root-a")
+	rootB := filepath.Join(base, "agents-b")
+	skillADir := filepath.Join(rootA, "alpha")
+	agentBDir := filepath.Join(rootB, "beta")
+	if err := os.MkdirAll(skillADir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(agentBDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	skillAPath := filepath.Join(skillADir, "SKILL.md")
+	if err := os.WriteFile(skillAPath, []byte("---\nname: alpha\ndescription: v1\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		filepath.Join(agentBDir, "AGENT.md"),
+		[]byte("---\nname: beta\n---\n"),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	refresher := &failingOnceRefresher{}
+	watcher := newWatcher(refresher, time.Second, []string{rootA})
+	watcher.SetAgentRootsProvider(func(context.Context) ([]string, error) {
+		return []string{rootB}, nil
+	})
+	if err := watcher.pollOnce(ctx); err != nil {
+		t.Fatalf("pollOnce(init) error = %v", err)
+	}
+
+	// Mutate root A while making agent root B temporarily unreadable.
+	if err := os.WriteFile(skillAPath, []byte("---\nname: alpha\ndescription: v2-updated\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(agentBDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(agentBDir, 0o755) })
+	if _, err := os.ReadDir(agentBDir); err == nil {
+		t.Skip("filesystem allows reading mode-000 directory")
+	}
+
+	if err := watcher.pollOnce(ctx); err == nil {
+		t.Fatal("pollOnce(with unreadable rootB) error = nil, want error")
+	}
+	if got := refresher.calls.Load(); got != 0 {
+		t.Fatalf("RefreshGlobal calls on failed partial scan = %d, want 0", got)
+	}
+
+	// Restore root B without touching root A again; the next poll must still detect root A's change.
+	if err := os.Chmod(agentBDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := watcher.pollOnce(ctx); err != nil {
+		t.Fatalf("pollOnce(after recovery) error = %v", err)
+	}
+	if got := refresher.calls.Load(); got != 1 {
+		t.Fatalf("RefreshGlobal calls after recovery = %d, want 1", got)
 	}
 }

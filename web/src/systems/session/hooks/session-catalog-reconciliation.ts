@@ -63,13 +63,10 @@ async function refreshSessionDetail(
   const state = resolvedSessionState(queryClient, payload);
   if (state === undefined || isLiveSessionState(state)) return;
   const transcriptKey = sessionKeys.transcript(payload.workspace_id, payload.session_id);
-  await queryClient.invalidateQueries(
-    {
-      predicate: ({ queryKey }) =>
-        queryKey.length === transcriptKey.length && queryKeyHasScope(queryKey, transcriptKey),
-    },
-    { cancelRefetch: false }
-  );
+  await queryClient.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      queryKey.length === transcriptKey.length && queryKeyHasScope(queryKey, transcriptKey),
+  });
 }
 
 /** Let a session read finish, then reconcile any wake that arrived during it. */

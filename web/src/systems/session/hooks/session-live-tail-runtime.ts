@@ -185,7 +185,7 @@ export function createSessionLiveTailRuntime({
 
   const invalidateExact = (queryKey: readonly unknown[], surface: string) => {
     void queryClient
-      .invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false })
+      .invalidateQueries({ queryKey, exact: true })
       .catch(error => reportInvalidationFailure(surface, error));
   };
 

@@ -89,10 +89,22 @@ func Load(opts ...LoadOption) (Config, error) {
 	}
 
 	lookup := processEnvLookup
+	var preloadedDotEnv preloadedDotEnvState
 	if !options.skipDotEnv {
+		if strings.TrimSpace(workspaceRoot) != "" {
+			state, ok := captureRegularFileState(WorkspaceDotEnvFile(workspaceRoot))
+			preloadedDotEnv = preloadedDotEnvState{
+				present:   true,
+				cacheable: ok,
+				state:     state,
+			}
+		}
 		dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
 		if err != nil {
 			return Config{}, err
+		}
+		if preloadedDotEnv.present && preloadedDotEnv.cacheable && !preloadedDotEnv.state.matches() {
+			preloadedDotEnv.cacheable = false
 		}
 		lookup = layeredEnvLookup(processEnvLookup, dotenvLookup)
 	}
@@ -108,6 +120,7 @@ func Load(opts ...LoadOption) (Config, error) {
 		options,
 		lookup,
 		true,
+		preloadedDotEnv,
 	)
 }
 
@@ -126,7 +139,13 @@ func LoadForHome(homePaths HomePaths, opts ...LoadOption) (Config, error) {
 		return Config{}, err
 	}
 
-	return loadWithHomeCached(homePaths, workspaceRoot, options, nil, false)
+	return loadWithHomeCached(homePaths, workspaceRoot, options, nil, false, preloadedDotEnvState{})
+}
+
+type preloadedDotEnvState struct {
+	present   bool
+	cacheable bool
+	state     cachedFileState
 }
 
 func loadWithHomeCached(
@@ -135,6 +154,7 @@ func loadWithHomeCached(
 	options loadOptions,
 	preloadedLookup envLookup,
 	hasPreloadedLookup bool,
+	preloadedDotEnv preloadedDotEnvState,
 ) (Config, error) {
 	trimmedProfile := strings.TrimSpace(options.profileName)
 	canCache := options.windowManagerWarning == nil
@@ -164,6 +184,7 @@ func loadWithHomeCached(
 			trimmedProfile,
 			options.skipWorkspaceOverlayFiles,
 			options.skipDotEnv,
+			preloadedDotEnv,
 		)
 	}
 	procLookup := processEnvLookup
@@ -172,25 +193,16 @@ func loadWithHomeCached(
 		procLookup = recorder.lookup
 	}
 
-	lookup := preloadedLookup
-	if !hasPreloadedLookup {
-		lookup = procLookup
-		if !options.skipDotEnv {
-			dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
-			if err != nil {
-				return Config{}, err
-			}
-			lookup = layeredEnvLookup(procLookup, dotenvLookup)
-		}
-	} else if cacheable {
-		// Record process env lookups performed through preloadedLookup (from Load).
-		originalLookup := lookup
-		lookup = func(key string) (string, bool) {
-			if value, ok := procLookup(key); ok {
-				return value, true
-			}
-			return originalLookup(key)
-		}
+	lookup, err := resolveCachedEnvLookup(
+		workspaceRoot,
+		options.skipDotEnv,
+		preloadedLookup,
+		hasPreloadedLookup,
+		cacheable,
+		procLookup,
+	)
+	if err != nil {
+		return Config{}, err
 	}
 
 	cfg, err := loadWithHomeTracked(
@@ -211,6 +223,36 @@ func loadWithHomeCached(
 		defaultConfigLoadCache.put(cacheKey, files, recorder.snapshot(), &cfg)
 	}
 	return cfg, nil
+}
+
+func resolveCachedEnvLookup(
+	workspaceRoot string,
+	skipDotEnv bool,
+	preloadedLookup envLookup,
+	hasPreloadedLookup bool,
+	cacheable bool,
+	procLookup envLookup,
+) (envLookup, error) {
+	if !hasPreloadedLookup {
+		if skipDotEnv {
+			return procLookup, nil
+		}
+		dotenvLookup, err := loadDotEnvLookup(workspaceRoot)
+		if err != nil {
+			return nil, err
+		}
+		return layeredEnvLookup(procLookup, dotenvLookup), nil
+	}
+	if !cacheable {
+		return preloadedLookup, nil
+	}
+	// Record process env lookups performed through preloadedLookup (from Load).
+	return func(key string) (string, bool) {
+		if value, ok := procLookup(key); ok {
+			return value, true
+		}
+		return preloadedLookup(key)
+	}, nil
 }
 
 func loadWithHome(

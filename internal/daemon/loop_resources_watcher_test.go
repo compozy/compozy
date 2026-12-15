@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -115,5 +116,68 @@ func TestLoopWatcherIdleFastPathAndTransitions(t *testing.T) {
 	}
 	if got := pub.syncs.Load(); got != 3 {
 		t.Fatalf("Sync calls after delete = %d, want 3", got)
+	}
+}
+
+func TestLoopWatcherPartialScanFailureDoesNotMaskRootChange(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("chmod 000 does not deny reads for root or on Windows")
+	}
+
+	base := t.TempDir()
+	rootA := filepath.Join(base, "a", ".compozy", "loops")
+	rootB := filepath.Join(base, "b", ".compozy", "loops")
+	fileA := filepath.Join(rootA, "nightly", "loop.yaml")
+	dirB := filepath.Join(rootB, "daily")
+	if err := os.MkdirAll(filepath.Dir(fileA), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dirB, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fileA, []byte("name: nightly\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirB, "loop.yaml"), []byte("name: daily\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	pub := &stubLoopWatcherPublisher{}
+	w := &loopWatcher{
+		interval:   time.Second,
+		roots:      normalizeLoopWatcherRoots([]string{rootA, rootB}),
+		publisher:  pub,
+		logger:     discardLogger(),
+		snapshots:  map[string]filesnap.Snapshot{},
+		rootStates: map[string]*loopWatcherRootState{},
+	}
+	if err := w.pollOnce(t.Context()); err != nil {
+		t.Fatalf("pollOnce(init) error = %v", err)
+	}
+
+	if err := os.WriteFile(fileA, []byte("name: nightly-v2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dirB, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dirB, 0o755) })
+
+	if err := w.pollOnce(t.Context()); err == nil {
+		t.Fatal("pollOnce(with unreadable rootB) error = nil, want error")
+	}
+	if got := pub.syncs.Load(); got != 0 {
+		t.Fatalf("Sync calls on failed partial scan = %d, want 0", got)
+	}
+
+	if err := os.Chmod(dirB, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pollOnce(t.Context()); err != nil {
+		t.Fatalf("pollOnce(after recovery) error = %v", err)
+	}
+	if got := pub.syncs.Load(); got != 1 {
+		t.Fatalf("Sync calls after recovery = %d, want 1", got)
 	}
 }

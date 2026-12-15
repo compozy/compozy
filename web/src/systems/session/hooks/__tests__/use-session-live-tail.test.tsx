@@ -1116,13 +1116,10 @@ describe("useSessionLiveTail", () => {
       );
     });
 
-    expect(invalidateQueries).toHaveBeenCalledWith(
-      {
-        queryKey: goalKey,
-        exact: true,
-      },
-      { cancelRefetch: false }
-    );
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: goalKey,
+      exact: true,
+    });
     expect(queryClient.getQueryData<SessionTranscriptData>(transcriptKey)).toBe(transcriptBefore);
     expect(
       transcriptBefore?.pages.map(page => page.entries.map(entry => entry.start_sequence))
@@ -1280,20 +1277,14 @@ describe("useSessionLiveTail", () => {
     const removed = queryClient.getQueryData<SubagentRoster>(rosterKey);
     expect(removed?.rows.map(item => item.id)).toEqual(["sub-2"]);
     expect(removed?.staleIds.size).toBe(0);
-    expect(invalidateQueries).toHaveBeenCalledWith(
-      {
-        queryKey: sessionKeys.subagentBranch(WORKSPACE_ID, SESSION_ID),
-        exact: true,
-      },
-      { cancelRefetch: false }
-    );
-    expect(invalidateQueries).toHaveBeenCalledWith(
-      {
-        queryKey: sessionKeys.subagents(WORKSPACE_ID, SESSION_ID),
-        exact: true,
-      },
-      { cancelRefetch: false }
-    );
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: sessionKeys.subagentBranch(WORKSPACE_ID, SESSION_ID),
+      exact: true,
+    });
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: sessionKeys.subagents(WORKSPACE_ID, SESSION_ID),
+      exact: true,
+    });
   });
 
   it("Should wake only the exact session command projection", async () => {
@@ -1332,10 +1323,7 @@ describe("useSessionLiveTail", () => {
       );
     });
 
-    expect(invalidateQueries).toHaveBeenCalledWith(
-      { queryKey: commandsKey, exact: true },
-      { cancelRefetch: false }
-    );
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: commandsKey, exact: true });
     expect(invalidateQueries).not.toHaveBeenCalledWith({
       queryKey: otherWorkspaceCommandsKey,
       exact: true,
@@ -1359,13 +1347,10 @@ describe("useSessionLiveTail", () => {
       sources[0]?.emit("transcript_delta", clarifyDeltaFrame(clarifyMessage("clarify-1")), "2");
     });
 
-    expect(invalidateQueries).toHaveBeenCalledWith(
-      {
-        queryKey: sessionKeys.clarifications(WORKSPACE_ID, SESSION_ID),
-        exact: true,
-      },
-      { cancelRefetch: false }
-    );
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: sessionKeys.clarifications(WORKSPACE_ID, SESSION_ID),
+      exact: true,
+    });
   });
 
   it("Should not wake the clarifications projection on an ordinary transcript delta", async () => {

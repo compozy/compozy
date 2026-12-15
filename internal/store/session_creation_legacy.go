@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -37,17 +36,8 @@ type legacySessionCreationProfile struct {
 
 type sessionCreationProfileJSON SessionCreationProfile
 
-var (
-	legacySandboxKeyPrefix = []byte(`"sandbox_`)
-	legacyNetworkKeyPrefix = []byte(`"network_`)
-)
-
 // UnmarshalJSON retains retired policy fields at the persistence boundary.
 func (p *SessionCreationProfile) UnmarshalJSON(data []byte) error {
-	if !bytes.Contains(data, legacySandboxKeyPrefix) {
-		*p = SessionCreationProfile{}
-		return json.Unmarshal(data, (*sessionCreationProfileJSON)(p))
-	}
 	var current sessionCreationProfileJSON
 	wire := struct {
 		*sessionCreationProfileJSON
@@ -108,10 +98,6 @@ type sessionCreationOptionsJSON SessionCreationOptions
 
 // UnmarshalJSON keeps retired Network policy as opaque, hash-bound provenance.
 func (o *SessionCreationOptions) UnmarshalJSON(data []byte) error {
-	if !bytes.Contains(data, legacyNetworkKeyPrefix) {
-		*o = SessionCreationOptions{}
-		return json.Unmarshal(data, (*sessionCreationOptionsJSON)(o))
-	}
 	var current sessionCreationOptionsJSON
 	wire := struct {
 		*sessionCreationOptionsJSON

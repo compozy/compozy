@@ -108,79 +108,81 @@ func (w *Watcher) snapshotRootsFor(
 		}
 	}
 	snapshots := make(map[string]filesnap.Snapshot, totalExpected)
-	rootSet := make(map[string]struct{}, len(roots))
+	nextDiscoveries := make(map[string]skillscan.DirectoryResult, len(roots))
+	nextAgentDiscoveries := make(map[string]watcherAgentDiscovery, len(agentRoots))
+	nextRootStates := make(map[string]*watcherRootState, len(roots))
 	for _, root := range roots {
 		if err := checkRegistryContext(ctx); err != nil {
 			return nil, err
 		}
-		rootSet[root] = struct{}{}
-		_, isAgentRoot := agentRoots[root]
-		rootSnapshots, err := w.snapshotRoot(ctx, root, isAgentRoot)
+		if _, isAgentRoot := agentRoots[root]; isAgentRoot {
+			discovery, state, err := w.snapshotAgentRoot(root)
+			if err != nil {
+				return nil, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
+			}
+			nextAgentDiscoveries[root] = discovery
+			nextRootStates[root] = state
+			maps.Copy(snapshots, state.snapshots)
+			continue
+		}
+		discovery, state, err := w.snapshotSkillRoot(ctx, root)
 		if err != nil {
 			return nil, fmt.Errorf("skills: scan watcher root %q: %w", root, err)
 		}
-		maps.Copy(snapshots, rootSnapshots)
+		nextDiscoveries[root] = discovery
+		nextRootStates[root] = state
+		maps.Copy(snapshots, state.snapshots)
 	}
-	for root := range w.discoveries {
-		if _, active := rootSet[root]; !active {
-			delete(w.discoveries, root)
-		} else if _, isAgent := agentRoots[root]; isAgent {
-			delete(w.discoveries, root)
-		}
-	}
-	for root := range w.agentDiscoveries {
-		if _, active := rootSet[root]; !active {
-			delete(w.agentDiscoveries, root)
-		} else if _, isAgent := agentRoots[root]; !isAgent {
-			delete(w.agentDiscoveries, root)
-		}
-	}
-	for root := range w.rootStates {
-		if _, active := rootSet[root]; !active {
-			delete(w.rootStates, root)
-		}
-	}
-
+	w.discoveries = nextDiscoveries
+	w.agentDiscoveries = nextAgentDiscoveries
+	w.rootStates = nextRootStates
 	return snapshots, nil
 }
 
 func (w *Watcher) snapshotRoot(ctx context.Context, root string, agentRoot bool) (map[string]filesnap.Snapshot, error) {
 	if agentRoot {
-		return w.snapshotAgentRoot(root)
+		_, state, err := w.snapshotAgentRoot(root)
+		if err != nil {
+			return nil, err
+		}
+		return state.snapshots, nil
 	}
+	_, state, err := w.snapshotSkillRoot(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	return state.snapshots, nil
+}
+
+func (w *Watcher) snapshotSkillRoot(
+	ctx context.Context,
+	root string,
+) (skillscan.DirectoryResult, *watcherRootState, error) {
 	previous, hadPrev := w.discoveries[root]
 	unchanged := hadPrev && previous.Unchanged(ctx, root, []string{root})
 	if unchanged {
 		if state := w.rootStates[root]; state != nil && !state.agentRoot {
 			sidecarsOK, err := state.sidecarsUnchanged()
 			if err != nil {
-				return nil, err
+				return skillscan.DirectoryResult{}, nil, err
 			}
 			if sidecarsOK {
-				return state.snapshots, nil
+				return previous, state, nil
 			}
 		}
 	} else {
 		current, err := skillscan.ScanDirectory(root)
 		if err != nil {
-			return nil, err
+			return skillscan.DirectoryResult{}, nil, err
 		}
-		if w.discoveries == nil {
-			w.discoveries = make(map[string]skillscan.DirectoryResult)
-		}
-		w.discoveries[root] = current
 		previous = current
 	}
 	baseSnapshots := filesnap.Clone(previous.Snapshots)
 	state, err := buildWatcherRootState(previous.Paths, baseSnapshots, false)
 	if err != nil {
-		return nil, err
+		return skillscan.DirectoryResult{}, nil, err
 	}
-	if w.rootStates == nil {
-		w.rootStates = make(map[string]*watcherRootState)
-	}
-	w.rootStates[root] = state
-	return state.snapshots, nil
+	return previous, state, nil
 }
 
 type watcherAgentDiscovery struct {
@@ -209,49 +211,33 @@ func watcherAgentDiscoveryUnchanged(root string, previous watcherAgentDiscovery)
 	return true
 }
 
-func (w *Watcher) snapshotAgentRoot(root string) (map[string]filesnap.Snapshot, error) {
+func (w *Watcher) snapshotAgentRoot(root string) (watcherAgentDiscovery, *watcherRootState, error) {
 	previous, ok := w.agentDiscoveries[root]
 	unchanged := ok && watcherAgentDiscoveryUnchanged(root, previous)
 	if unchanged {
 		if state := w.rootStates[root]; state != nil && state.agentRoot {
 			sidecarsOK, err := state.sidecarsUnchanged()
 			if err != nil {
-				return nil, err
+				return watcherAgentDiscovery{}, nil, err
 			}
 			if sidecarsOK {
-				return state.snapshots, nil
+				return previous, state, nil
 			}
 		}
 	} else {
 		current, err := scanWatcherAgentRoot(root)
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
-				if w.agentDiscoveries == nil {
-					w.agentDiscoveries = make(map[string]watcherAgentDiscovery)
-				}
-				w.agentDiscoveries[root] = watcherAgentDiscovery{missing: true}
-				if w.rootStates == nil {
-					w.rootStates = make(map[string]*watcherRootState)
-				}
 				state := &watcherRootState{snapshots: map[string]filesnap.Snapshot{}, agentRoot: true}
-				w.rootStates[root] = state
-				return state.snapshots, nil
+				return watcherAgentDiscovery{missing: true}, state, nil
 			}
-			return nil, err
+			return watcherAgentDiscovery{}, nil, err
 		}
-		if w.agentDiscoveries == nil {
-			w.agentDiscoveries = make(map[string]watcherAgentDiscovery)
-		}
-		w.agentDiscoveries[root] = current
 		previous = current
 	}
 	if previous.missing {
 		state := &watcherRootState{snapshots: map[string]filesnap.Snapshot{}, agentRoot: true}
-		if w.rootStates == nil {
-			w.rootStates = make(map[string]*watcherRootState)
-		}
-		w.rootStates[root] = state
-		return state.snapshots, nil
+		return previous, state, nil
 	}
 	snapshots := make(map[string]filesnap.Snapshot, len(previous.paths))
 	var skillPaths []string
@@ -263,13 +249,9 @@ func (w *Watcher) snapshotAgentRoot(root string) (map[string]filesnap.Snapshot, 
 	}
 	state, err := buildWatcherRootState(skillPaths, snapshots, true)
 	if err != nil {
-		return nil, err
+		return watcherAgentDiscovery{}, nil, err
 	}
-	if w.rootStates == nil {
-		w.rootStates = make(map[string]*watcherRootState)
-	}
-	w.rootStates[root] = state
-	return state.snapshots, nil
+	return previous, state, nil
 }
 
 func buildWatcherRootState(

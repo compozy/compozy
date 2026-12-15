@@ -29,6 +29,10 @@ func platformFileIDOf(info os.FileInfo) platformFileID {
 	}
 }
 
+func (p platformFileID) equal(other platformFileID) bool {
+	return p == other
+}
+
 func platformFileIDValue(value any) (int64, uint64) {
 	switch v := value.(type) {
 	case int32:

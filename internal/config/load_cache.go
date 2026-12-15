@@ -242,6 +242,7 @@ func captureConfigLoadFiles(
 	profileName string,
 	skipWorkspaceOverlayFiles bool,
 	skipDotEnv bool,
+	preloadedDotEnv preloadedDotEnvState,
 ) ([]cachedFileState, bool) {
 	paths := make([]string, 0, 9)
 	paths = append(paths, homePaths.ConfigFile, globalMCPJSONFile(homePaths))
@@ -253,7 +254,7 @@ func captureConfigLoadFiles(
 			profileMCPJSONFile(homePaths, trimmedProfile),
 		)
 	}
-	if !skipDotEnv && strings.TrimSpace(workspaceRoot) != "" {
+	if !skipDotEnv && strings.TrimSpace(workspaceRoot) != "" && !preloadedDotEnv.present {
 		paths = append(paths, WorkspaceDotEnvFile(workspaceRoot))
 	}
 	if !skipWorkspaceOverlayFiles && hasDistinctWorkspaceOverlay(homePaths, workspaceRoot) {
@@ -270,7 +271,13 @@ func captureConfigLoadFiles(
 			)
 		}
 	}
-	states := make([]cachedFileState, 0, len(paths))
+	states := make([]cachedFileState, 0, len(paths)+1)
+	if preloadedDotEnv.present {
+		if !preloadedDotEnv.cacheable {
+			return nil, false
+		}
+		states = append(states, preloadedDotEnv.state)
+	}
 	for _, path := range paths {
 		state, ok := captureRegularFileState(path)
 		if !ok {

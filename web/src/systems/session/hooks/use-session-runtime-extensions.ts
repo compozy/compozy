@@ -35,7 +35,6 @@ import type { SessionStreamEventSourceFactory } from "./use-session-live-tail";
 export const PROMPT_POST_CONTROL_POLL_MS = 1_000;
 
 type RuntimeSessionDetailPlan = {
-  refetchInterval: number | false;
   useDetailQuery: boolean;
   useScopedControlPoll: boolean;
 };
@@ -59,10 +58,29 @@ function resolveRuntimeSessionDetailPlan({
     ? activeControlPoll && !hasScopedObserver
     : liveTailEnabled && !liveTailSuppressed;
   return {
-    refetchInterval: controlPolling ? PROMPT_POST_CONTROL_POLL_MS : false,
     useDetailQuery,
     useScopedControlPoll,
   };
+}
+
+function buildRuntimeDetailQueryOptions({
+  computerId,
+  controlPolling,
+  enabled,
+  sessionId,
+  workspaceId,
+}: {
+  computerId: string | undefined;
+  controlPolling: boolean;
+  enabled: boolean;
+  sessionId: string;
+  workspaceId: string;
+}) {
+  const base = sessionDetailOptions(workspaceId, sessionId, computerId);
+  if (!controlPolling) {
+    return { ...base, enabled };
+  }
+  return { ...base, enabled, refetchInterval: PROMPT_POST_CONTROL_POLL_MS };
 }
 
 function selectRuntimeSessionDetail({
@@ -117,11 +135,15 @@ function useRuntimeSessionDetail({
     liveTailEnabled,
     liveTailSuppressed,
   });
-  const detailQuery = useQuery({
-    ...sessionDetailOptions(workspaceId, sessionId, computerId),
-    enabled: plan.useDetailQuery,
-    refetchInterval: plan.refetchInterval,
-  });
+  const detailQuery = useQuery(
+    buildRuntimeDetailQueryOptions({
+      computerId,
+      controlPolling,
+      enabled: plan.useDetailQuery,
+      sessionId,
+      workspaceId,
+    })
+  );
   const scopedControlQuery = useQuery({
     ...scopedOptions,
     enabled: plan.useScopedControlPoll,

@@ -51,15 +51,11 @@ func (h *BaseHandlers) streamTranscriptSessionEvents(
 		h.writeTranscriptStreamError(writer, err)
 		return
 	}
-	state.commandRevision, err = h.writeSessionCommandsChanged(
-		c.Request.Context(), writer, sessionID, "",
-	)
+	state, err = h.updateTranscriptCommands(c.Request.Context(), writer, sessionID, state)
 	if err != nil {
 		h.writeTranscriptStreamError(writer, err)
 		return
 	}
-	state.commandCheckedAt = time.Now()
-	state.commandFingerprint, state.commandFingerprintSet = h.transcriptCommandFingerprint(sessionID)
 	if info != nil && info.State == session.StateStopped {
 		h.logSSEWriteFailure("session_stopped", h.writeSessionStoppedEvent(writer, info))
 		return

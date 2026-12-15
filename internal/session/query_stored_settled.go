@@ -32,7 +32,7 @@ func newMetaFileIdentity(info os.FileInfo) metaFileIdentity {
 }
 
 func (i metaFileIdentity) equal(other metaFileIdentity) bool {
-	return i.size == other.size && i.modTime.Equal(other.modTime) && i.file == other.file
+	return i.size == other.size && i.modTime.Equal(other.modTime) && i.file.equal(other.file)
 }
 
 func (s *settledStoredStatus) matches(id string, current metaFileIdentity) bool {

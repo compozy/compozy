@@ -2,6 +2,7 @@ package procutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -132,9 +133,14 @@ func scanDarwinWatchedOnly(ctx context.Context, watched []int) ([]ScannedProcess
 			continue
 		}
 		seen[pid] = struct{}{}
-		if p, err := scanProcessIdentity(pid); err == nil {
-			result = append(result, p)
+		p, err := scanProcessIdentity(pid)
+		if errors.Is(err, ErrProcessIdentityGone) {
+			continue
 		}
+		if err != nil {
+			return nil, true, fmt.Errorf("scan watched process %d: %w", pid, err)
+		}
+		result = append(result, p)
 	}
 	return result, true, nil
 }

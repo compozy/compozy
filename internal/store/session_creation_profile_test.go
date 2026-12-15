@@ -181,6 +181,33 @@ func TestSessionCreationProfileShouldBindRuntimePolicyToVersionedIdentity(t *tes
 			t.Fatalf("Validate(turbo) error = %v, want closed speed rejection", err)
 		}
 	})
+
+	t.Run("Should preserve unicode-escaped legacy sandbox and network JSON keys", func(t *testing.T) {
+		t.Parallel()
+
+		rawProfile := []byte(`{"version":5,"agent_name":"worker","provider":"codex","profile_id":"default",` +
+			`"workspace_id":"workspace:test","cwd":"/workspace","sandbox\u005fmode":"none","permissions":"approve-all"}`)
+		var profile SessionCreationProfile
+		if err := json.Unmarshal(rawProfile, &profile); err != nil {
+			t.Fatalf("Unmarshal(profile) error = %v", err)
+		}
+		if err := profile.Validate(); err != nil {
+			t.Fatalf("Validate(v5 escaped sandbox_mode) error = %v", err)
+		}
+
+		rawOptions := []byte(`{"session_id":"sess-1","network\u005fowner_key":"owner-1","session_type":"user"}`)
+		var options SessionCreationOptions
+		if err := json.Unmarshal(rawOptions, &options); err != nil {
+			t.Fatalf("Unmarshal(options) error = %v", err)
+		}
+		encoded, err := json.Marshal(options)
+		if err != nil {
+			t.Fatalf("Marshal(options) error = %v", err)
+		}
+		if !strings.Contains(string(encoded), `"network_owner_key":"owner-1"`) {
+			t.Fatalf("Marshal(options) = %s, want retained network_owner_key", string(encoded))
+		}
+	})
 }
 
 func validSessionCreationProfile(t *testing.T) SessionCreationProfile {

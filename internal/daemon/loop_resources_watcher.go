@@ -243,32 +243,24 @@ func (w *loopWatcher) allRootsUnchanged(ctx context.Context, roots []string) boo
 }
 
 func (w *loopWatcher) snapshotRootsFor(ctx context.Context, roots []string) (map[string]filesnap.Snapshot, error) {
-	if w.rootStates == nil {
-		w.rootStates = map[string]*loopWatcherRootState{}
-	}
 	snapshots := map[string]filesnap.Snapshot{}
-	rootSet := make(map[string]struct{}, len(roots))
+	nextStates := make(map[string]*loopWatcherRootState, len(roots))
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		rootSet[root] = struct{}{}
 		state := w.rootStates[root]
 		if !state.unchanged(ctx, root) {
 			fresh, err := scanLoopWatcherRootState(ctx, root)
 			if err != nil {
 				return nil, fmt.Errorf("loops: scan watcher root %q: %w", root, err)
 			}
-			w.rootStates[root] = fresh
 			state = fresh
 		}
+		nextStates[root] = state
 		maps.Copy(snapshots, state.fileSnapshots)
 	}
-	for root := range w.rootStates {
-		if _, active := rootSet[root]; !active {
-			delete(w.rootStates, root)
-		}
-	}
+	w.rootStates = nextStates
 	return snapshots, nil
 }
 

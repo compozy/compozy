@@ -206,7 +206,7 @@ func (m *Manager) countStatusMetadata(
 	if err != nil {
 		return fmt.Errorf("session: read status metadata: %w", err)
 	}
-	names, err := dir.Readdirnames(-1)
+	entries, err := dir.ReadDir(-1)
 	closeErr := dir.Close()
 	if err != nil {
 		return fmt.Errorf("session: read status metadata: %w", err)
@@ -214,8 +214,14 @@ func (m *Manager) countStatusMetadata(
 	if closeErr != nil {
 		return fmt.Errorf("session: close status metadata dir: %w", closeErr)
 	}
-	m.pruneStatusMetaCache(names)
-	for _, id := range names {
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			ids = append(ids, entry.Name())
+		}
+	}
+	m.pruneStatusMetaCache(ids)
+	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
