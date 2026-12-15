@@ -270,12 +270,16 @@ func failRename(
 }
 
 // lifecycleOperationStatus reads the status of the operation that reserves one profile.
+// The profile has a completed create operation behind the operation under test, so
+// the read follows the reservation the product itself follows: the oldest operation
+// that is not done.
 func lifecycleOperationStatus(t *testing.T, database *globaldb.GlobalDB, profileID string) string {
 	t.Helper()
 
 	var status string
 	if err := database.DB().QueryRowContext(t.Context(),
-		`SELECT status FROM profile_lifecycle_ops WHERE profile_id = ? ORDER BY created_at LIMIT 1`,
+		`SELECT status FROM profile_lifecycle_ops WHERE profile_id = ? AND status <> 'done'
+		 ORDER BY created_at LIMIT 1`,
 		profileID,
 	).Scan(&status); err != nil {
 		t.Fatalf("read lifecycle operation status error = %v", err)
