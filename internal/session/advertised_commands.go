@@ -18,6 +18,7 @@ func (s *Session) replaceAdvertisedCommands(commands []store.SessionAdvertisedCo
 	}
 	s.mu.Lock()
 	s.AdvertisedCommands = store.CloneSessionAdvertisedCommands(commands)
+	s.advertisedCommandsGen++
 	if !observedAt.IsZero() && observedAt.After(s.UpdatedAt) {
 		s.UpdatedAt = observedAt.UTC()
 	}
@@ -201,7 +202,8 @@ func (m *Manager) applyAdvertisedCommands(
 	if target.process == proc && !superseded &&
 		!slices.EqualFunc(previous, commands, store.SessionAdvertisedCommandsEqual) {
 		target.AdvertisedCommands = commands
-		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoLocked()))
+		target.advertisedCommandsGen++
+		m.publishSessionCatalogEvent(sessionCatalogEventFromInfo(CatalogEventUpserted, target.infoSummaryLocked()))
 	}
 	if err != nil {
 		return fmt.Errorf("session: persist advertised commands: %w", err)

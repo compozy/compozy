@@ -20,7 +20,7 @@ type managerSubagentRuntime struct{ m *Manager }
 var _ subagentRuntime = managerSubagentRuntime{}
 
 func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subagentSnapshot, error) {
-	info, err := r.m.Status(ctx, id)
+	info, err := r.m.StoredStatus(ctx, id)
 	if err != nil {
 		return subagentSnapshot{}, err
 	}
@@ -32,11 +32,11 @@ func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subage
 		snap.Active = info.Liveness != nil && info.Liveness.Activity != nil && info.Liveness.Activity.TurnID != ""
 		snap.TurnID = child.CurrentTurnID()
 		if proc := child.processHandle(); proc != nil {
-			caps := proc.CapsSnapshot()
+			steerCap := proc.steerCapability()
 			_, supports := r.m.driver.(AgentSteerer)
 			snap.CanSteer = supports &&
-				(caps.SteerCapability == compozyconfig.SteerCapabilityExtension ||
-					caps.SteerCapability == compozyconfig.SteerCapabilityConcurrentPrompt)
+				(steerCap == compozyconfig.SteerCapabilityExtension ||
+					steerCap == compozyconfig.SteerCapabilityConcurrentPrompt)
 		}
 	}
 	if r.m.inputQueue != nil {
@@ -80,7 +80,7 @@ func (r managerSubagentRuntime) Admit(
 			return err
 		}
 	}
-	parent, err := r.m.Status(ctx, row.ParentSessionID)
+	parent, err := r.m.StoredStatus(ctx, row.ParentSessionID)
 	if err != nil {
 		return err
 	}
@@ -252,7 +252,7 @@ func (r managerSubagentRuntime) QueueWake(
 	wake store.SessionSubagentWake,
 	rows []store.SessionSubagent,
 ) (string, error) {
-	parent, err := r.m.Status(ctx, wake.ParentSessionID)
+	parent, err := r.m.StoredStatus(ctx, wake.ParentSessionID)
 	if err != nil {
 		return "", err
 	}
@@ -343,7 +343,7 @@ func (r managerSubagentRuntime) Steer(ctx context.Context, parent, turn, id, tex
 	return result, err
 }
 func (r managerSubagentRuntime) PublishParent(ctx context.Context, parent string) {
-	info, err := r.m.Status(ctx, parent)
+	info, err := r.m.StoredStatus(ctx, parent)
 	if err != nil {
 		r.m.logger.WarnContext(ctx, "subagent.catalog_publish", "parent_session_id", parent, "error", err)
 		return

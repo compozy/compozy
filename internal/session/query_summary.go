@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/compozy/compozy/internal/store"
 )
@@ -15,39 +17,180 @@ func (m *Manager) StatusSummary(ctx context.Context) (store.SessionStatusSummary
 	if ctx == nil {
 		return store.SessionStatusSummary{}, errors.New("session: status summary context is required")
 	}
-	live := m.List()
+	if err := ctx.Err(); err != nil {
+		return store.SessionStatusSummary{}, err
+	}
 	reader, ok := m.sessionCatalog.(store.SessionStatusRowsReader)
 	if !ok {
 		return store.SessionStatusSummary{}, errors.New("session: status summary catalog is required")
 	}
-	rows, err := reader.SessionStatusRows(ctx, store.ReadScope{AllProfiles: true})
-	if err != nil {
-		return store.SessionStatusSummary{}, fmt.Errorf("session: read status rows: %w", err)
-	}
 	result := store.SessionStatusSummary{ByStatus: make(map[string]int), ByBadge: make(map[string]int)}
-	liveIDs := make(map[string]struct{}, len(live))
-	for _, info := range live {
-		if info != nil {
-			liveIDs[info.ID] = struct{}{}
-			countStatus(&result, info)
+	liveIDs, liveSet, pendingCount := m.countLiveStatus(&result)
+
+	dirInfo, dirErr := os.Stat(m.homePaths.SessionsDir)
+	dirMissing := errors.Is(dirErr, os.ErrNotExist)
+	var dirIdentity metaFileIdentity
+	if dirErr == nil {
+		dirIdentity = newMetaFileIdentity(dirInfo)
+	}
+	if dirErr == nil || dirMissing {
+		gen := m.statusSummaryGen.Load()
+		if durable, hit := m.lookupStatusSummaryCache(gen, dirIdentity, dirMissing, liveIDs, pendingCount); hit {
+			mergeStatusSummary(&result, &durable)
+			return result, nil
 		}
+		if dirMissing {
+			m.storeStatusSummaryCache(gen, dirIdentity, true, liveIDs, pendingCount, store.SessionStatusSummary{})
+			return result, nil
+		}
+		rows, err := reader.SessionStatusRows(ctx, store.ReadScope{AllProfiles: true})
+		if err != nil {
+			return store.SessionStatusSummary{}, fmt.Errorf("session: read status rows: %w", err)
+		}
+		durable := store.SessionStatusSummary{ByStatus: make(map[string]int), ByBadge: make(map[string]int)}
+		if err := m.countStatusMetadata(ctx, rows, liveSet, &durable); err != nil {
+			return store.SessionStatusSummary{}, fmt.Errorf("session: read status metadata: %w", err)
+		}
+		m.storeStatusSummaryCache(gen, dirIdentity, false, liveIDs, pendingCount, durable)
+		mergeStatusSummary(&result, &durable)
+		return result, nil
 	}
-	if err := m.countStatusMetadata(ctx, rows, liveIDs, &result); err != nil {
-		return store.SessionStatusSummary{}, fmt.Errorf("session: read status metadata: %w", err)
-	}
-	return result, nil
+	return store.SessionStatusSummary{}, fmt.Errorf("session: read status metadata: %w", dirErr)
 }
 
-func countStatus(result *store.SessionStatusSummary, info *Info) {
-	state := strings.TrimSpace(string(info.State))
-	if state == "" {
-		state = "unknown"
+func (m *Manager) countLiveStatus(result *store.SessionStatusSummary) ([]string, map[string]struct{}, int) {
+	m.mu.RLock()
+	sessions := make([]*Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		if s != nil {
+			sessions = append(sessions, s)
+		}
 	}
-	result.Total++
-	result.ByStatus[state]++
-	result.ByBadge[string(BadgeForInfo(info))]++
-	if info.State == StateActive {
-		result.Active++
+	pendingCount := len(m.pending)
+	m.mu.RUnlock()
+
+	liveIDs := make([]string, 0, len(sessions))
+	liveSet := make(map[string]struct{}, len(sessions))
+	for _, s := range sessions {
+		state, badge, id := m.liveSessionStatusTokens(s)
+		liveIDs = append(liveIDs, id)
+		liveSet[id] = struct{}{}
+		result.Total++
+		result.ByStatus[state]++
+		result.ByBadge[string(badge)]++
+		if state == string(StateActive) {
+			result.Active++
+		}
+	}
+	slices.Sort(liveIDs)
+	return liveIDs, liveSet, pendingCount
+}
+
+func (m *Manager) liveSessionStatusTokens(s *Session) (string, Badge, string) {
+	s.mu.RLock()
+	id := s.ID
+	state := s.State
+	stopVerificationFailed := s.stopVerificationFailed
+	supervisionAttention := supervisionNeedsAttention(s.supervisionState)
+	waiting := s.supervisionState != nil && WaitingOnFor(s.supervisionState.WorkSignals) != ""
+	failure := s.failure
+	pendingPermission := s.process != nil && s.process.HasPendingPermission()
+	pendingPermissionCount := s.PendingPermissionCount
+	pendingClarifyCount := s.PendingClarifyCount
+	providerAuthRecovery := s.RuntimeRecovery != nil &&
+		s.RuntimeRecovery.Reason == store.SessionRuntimeRecoveryProviderAuth
+	stalled := s.Liveness != nil &&
+		strings.TrimSpace(s.Liveness.StallState) == store.SessionStallStateDetected
+	activePrompt := s.Liveness != nil &&
+		s.Liveness.Activity != nil &&
+		strings.TrimSpace(s.Liveness.Activity.TurnID) != ""
+	endedEarly := strings.TrimSpace(s.EndedEarlyTurnID) != ""
+	failureSeen := s.FailureSeenAt != nil
+	unseen := s.LastSettledRevision > s.LastSeenRevision
+	s.mu.RUnlock()
+
+	if run := m.sessionStartRun(id); run != nil &&
+		(state == StateActive || (state == StateStopped && !run.activationCommitted.Load())) {
+		state = StateStarting
+	}
+	badge := CanonicalBadge(BadgeInputs{
+		State:                  state,
+		StopVerificationFailed: stopVerificationFailed,
+		SupervisionAttention:   supervisionAttention,
+		Failure:                failure,
+		PendingAuth: pendingPermission || pendingPermissionCount > 0 ||
+			failureKindIsAuth(failure) || providerAuthRecovery,
+		PendingClarify: pendingClarifyCount > 0,
+		Stalled:        stalled,
+		Waiting:        waiting,
+		EndedEarly:     endedEarly,
+		FailureSeen:    failureSeen,
+		Unseen:         unseen,
+		ActivePrompt:   activePrompt,
+	})
+	stateStr := strings.TrimSpace(string(state))
+	if stateStr == "" {
+		stateStr = string(BadgeUnknown)
+	}
+	return stateStr, badge, id
+}
+
+func (m *Manager) lookupStatusSummaryCache(
+	gen uint64,
+	dirIdentity metaFileIdentity,
+	dirMissing bool,
+	liveIDs []string,
+	pendingCount int,
+) (store.SessionStatusSummary, bool) {
+	m.statusSummaryMu.RLock()
+	defer m.statusSummaryMu.RUnlock()
+	c := &m.statusSummaryCache
+	if !c.valid || c.generation != gen || c.dirMissing != dirMissing ||
+		(!dirMissing && !c.dirIdentity.equal(dirIdentity)) ||
+		c.pendingCount != pendingCount ||
+		!slices.Equal(c.liveIDs, liveIDs) ||
+		time.Since(c.computedAt) >= statusSummaryCacheTTL {
+		return store.SessionStatusSummary{}, false
+	}
+	return c.durable, true
+}
+
+func (m *Manager) storeStatusSummaryCache(
+	gen uint64,
+	dirIdentity metaFileIdentity,
+	dirMissing bool,
+	liveIDs []string,
+	pendingCount int,
+	durable store.SessionStatusSummary,
+) {
+	if m.statusSummaryGen.Load() != gen {
+		return
+	}
+	m.statusSummaryMu.Lock()
+	defer m.statusSummaryMu.Unlock()
+	if m.statusSummaryGen.Load() != gen {
+		return
+	}
+	m.statusSummaryCache = cachedStatusSummary{
+		valid:        true,
+		generation:   gen,
+		dirIdentity:  dirIdentity,
+		dirMissing:   dirMissing,
+		liveIDs:      liveIDs,
+		pendingCount: pendingCount,
+		computedAt:   time.Now(),
+		durable:      durable,
+	}
+}
+
+func mergeStatusSummary(dst, src *store.SessionStatusSummary) {
+	dst.Total += src.Total
+	dst.Active += src.Active
+	for k, v := range src.ByStatus {
+		dst.ByStatus[k] += v
+	}
+	for k, v := range src.ByBadge {
+		dst.ByBadge[k] += v
 	}
 }
 
@@ -56,21 +199,23 @@ func (m *Manager) countStatusMetadata(
 	ctx context.Context, rows map[string]*store.SessionStatusRow, liveIDs map[string]struct{},
 	result *store.SessionStatusSummary,
 ) error {
-	entries, err := os.ReadDir(m.homePaths.SessionsDir)
+	dir, err := os.Open(m.homePaths.SessionsDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("session: read status metadata: %w", err)
 	}
-	ids := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() {
-			ids = append(ids, entry.Name())
-		}
+	names, err := dir.Readdirnames(-1)
+	closeErr := dir.Close()
+	if err != nil {
+		return fmt.Errorf("session: read status metadata: %w", err)
 	}
-	m.pruneMetadataCache(ids)
-	for _, id := range ids {
+	if closeErr != nil {
+		return fmt.Errorf("session: close status metadata dir: %w", closeErr)
+	}
+	m.pruneStatusMetaCache(names)
+	for _, id := range names {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -87,7 +232,7 @@ func (m *Manager) countStatusMetadata(
 func (m *Manager) countStatusEntry(
 	ctx context.Context, id string, row *store.SessionStatusRow, result *store.SessionStatusSummary,
 ) error {
-	meta, err := m.readInventoryMetadata(id)
+	meta, err := m.readStatusMetadata(id)
 	if err != nil {
 		return err
 	}
@@ -95,21 +240,91 @@ func (m *Manager) countStatusEntry(
 		if row == nil {
 			return store.ErrSessionNotFound
 		}
-		owner := store.SessionInfo{ID: id, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID}
-		if err := owner.BindCatalogMetadata(ctx, m.creationStore, &meta); err != nil {
+		if err := m.verifyStatusCatalogOwner(ctx, id, row, &meta); err != nil {
 			return err
 		}
 	}
-	// Metadata owns these badge inputs. Attention remains catalog-owned.
-	info := Info{
-		ID: id, State: State(meta.State), StopVerificationFailed: meta.StopVerificationFailed,
-		Failure: meta.Failure, Liveness: meta.Liveness, RuntimeRecovery: meta.RuntimeRecoveryValue(),
-	}
+	var attention store.SessionAttention
 	if row != nil {
-		applyAttentionToInfo(&info, row.Attention)
-	} else if err := m.hydrateSessionInfoAttention(ctx, &info); err != nil {
-		return errors.Join(errInventoryHydration, err)
+		attention = row.Attention
+	} else {
+		var tmp Info
+		tmp.ID = id
+		if err := m.hydrateSessionInfoAttention(ctx, &tmp); err != nil {
+			return errors.Join(errInventoryHydration, err)
+		}
+		attention = store.SessionAttention{
+			PendingPermissionCount: tmp.PendingPermissionCount,
+			PendingClarifyCount:    tmp.PendingClarifyCount,
+			AttentionRevision:      tmp.AttentionRevision,
+			LastSettledRevision:    tmp.LastSettledRevision,
+			LastSeenRevision:       tmp.LastSeenRevision,
+			EndedEarlyTurnID:       tmp.EndedEarlyTurnID,
+			FailureSeenAt:          tmp.FailureSeenAt,
+		}
 	}
-	countStatus(result, &info)
+	countStatusFromMeta(result, &meta, &attention)
 	return nil
+}
+
+func (m *Manager) verifyStatusCatalogOwner(
+	ctx context.Context, id string, row *store.SessionStatusRow, meta *cachedStatusMeta,
+) error {
+	rowWorkspace := strings.TrimSpace(row.WorkspaceID)
+	rowProfile := strings.TrimSpace(row.ProfileID)
+	if rowWorkspace != "" {
+		if meta.dbWorkspaceID == "" || meta.dbWorkspaceID != rowWorkspace {
+			return store.ErrSessionWorkspaceMismatch
+		}
+		if meta.profileID != "" && meta.profileID != rowProfile {
+			return store.ErrSessionWorkspaceMismatch
+		}
+		return nil
+	}
+	synthetic := store.SessionMeta{
+		ID:                 id,
+		ProfileID:          meta.profileID,
+		WorkspaceID:        meta.workspaceID,
+		CreationProfileRef: meta.creationProfileRef,
+		PolicySpecDigest:   meta.policySpecDigest,
+		CreationDigest:     meta.creationDigest,
+	}
+	if meta.dbWorkspaceID != "" && meta.workspaceID == "" {
+		synthetic.CreationProfile = &store.SessionCreationProfile{WorkspaceID: meta.dbWorkspaceID}
+	}
+	owner := store.SessionInfo{ID: id, ProfileID: row.ProfileID, WorkspaceID: row.WorkspaceID}
+	return owner.BindCatalogMetadata(ctx, m.creationStore, &synthetic)
+}
+
+func countStatusFromMeta(
+	result *store.SessionStatusSummary, meta *cachedStatusMeta, attention *store.SessionAttention,
+) {
+	state := strings.TrimSpace(string(meta.state))
+	if state == "" {
+		state = "unknown"
+	}
+	var failure *store.SessionFailure
+	if meta.failureKind != "" {
+		f := store.SessionFailure{Kind: meta.failureKind}
+		failure = &f
+	}
+	badge := CanonicalBadge(BadgeInputs{
+		State:                  meta.state,
+		StopVerificationFailed: meta.stopVerificationFailed,
+		Failure:                failure,
+		PendingAuth: attention.PendingPermissionCount > 0 ||
+			failureKindIsAuth(failure) || meta.providerAuthRecovery,
+		PendingClarify: attention.PendingClarifyCount > 0,
+		Stalled:        meta.stalled,
+		EndedEarly:     strings.TrimSpace(attention.EndedEarlyTurnID) != "",
+		FailureSeen:    attention.FailureSeenAt != nil,
+		Unseen:         attention.LastSettledRevision > attention.LastSeenRevision,
+		ActivePrompt:   meta.activePrompt,
+	})
+	result.Total++
+	result.ByStatus[state]++
+	result.ByBadge[string(badge)]++
+	if meta.state == StateActive {
+		result.Active++
+	}
 }

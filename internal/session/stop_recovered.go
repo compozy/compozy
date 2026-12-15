@@ -23,6 +23,12 @@ type recoveredStopSettlement struct {
 
 func (m *Manager) hasPendingStopSettlement(id string) bool {
 	m.mu.RLock()
+	result := m.hasPendingStopSettlementLocked(id)
+	m.mu.RUnlock()
+	return result
+}
+
+func (m *Manager) hasPendingStopSettlementLocked(id string) bool {
 	run := m.stopRuns[id]
 	active := m.sessions[id]
 	if active == nil && m.finalizing[id] != nil {
@@ -31,8 +37,33 @@ func (m *Manager) hasPendingStopSettlement(id string) bool {
 	pending := run != nil && signalClosed(run.done) && errors.Is(run.err, ErrRecoveryPersistence)
 	recovered := run != nil && run.recoveredID == id &&
 		((signalClosed(run.ready) && !signalClosed(run.done)) || run.recoveredSettlement != nil)
-	m.mu.RUnlock()
 	return pending || recovered || (active != nil && active.pendingStopState())
+}
+
+func (m *Manager) pendingStopSettlementIDs() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var ids []string
+	seen := make(map[string]struct{})
+	check := func(id string) {
+		if _, ok := seen[id]; ok {
+			return
+		}
+		if m.hasPendingStopSettlementLocked(id) {
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+	}
+	for id := range m.stopRuns {
+		check(id)
+	}
+	for id := range m.finalizing {
+		check(id)
+	}
+	for id := range m.sessions {
+		check(id)
+	}
+	return ids
 }
 
 // HasPendingStopSettlement reports whether a recorded stop still requires settlement.

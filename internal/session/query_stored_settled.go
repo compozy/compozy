@@ -42,11 +42,19 @@ func (s *settledStoredStatus) matches(id string, current metaFileIdentity) bool 
 	return ok && proven.equal(current)
 }
 
+const maxSettledStoredStatusEntries = 4096
+
 func (s *settledStoredStatus) remember(id string, observed metaFileIdentity) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.entries == nil {
 		s.entries = make(map[string]metaFileIdentity)
+	}
+	if _, exists := s.entries[id]; !exists && len(s.entries) >= maxSettledStoredStatusEntries {
+		for victim := range s.entries {
+			delete(s.entries, victim)
+			break
+		}
 	}
 	s.entries[id] = observed
 }
