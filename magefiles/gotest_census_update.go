@@ -83,9 +83,10 @@ func TestCensusUpdate(jsonDir string) error {
 }
 
 type goTestObservation struct {
-	lane       string
-	packages   map[string]float64
-	splitTests map[string]float64
+	lane           string
+	packages       map[string]float64
+	splitTests     map[string]float64
+	subtestSeconds map[string]float64
 }
 
 type gotestsumEvent struct {
@@ -97,8 +98,9 @@ type gotestsumEvent struct {
 
 func newGoTestObservation() *goTestObservation {
 	return &goTestObservation{
-		packages:   make(map[string]float64),
-		splitTests: make(map[string]float64),
+		packages:       make(map[string]float64),
+		splitTests:     make(map[string]float64),
+		subtestSeconds: make(map[string]float64),
 	}
 }
 
@@ -127,8 +129,11 @@ func (o *goTestObservation) readGotestsumJSONFile(path string) error {
 	return nil
 }
 
-// Zero-elapsed results are cached replays and carry no duration signal.
 func (o *goTestObservation) recordEvent(event gotestsumEvent) {
+	if event.Package == goSplitTestPackage && o.lane != "integration" {
+		o.recordSplitTest(event)
+		return
+	}
 	if event.Action != "pass" && event.Action != "fail" {
 		return
 	}
@@ -142,16 +147,38 @@ func (o *goTestObservation) recordEvent(event gotestsumEvent) {
 		}
 		return
 	}
-	if event.Package == goSplitTestPackage && o.lane != "integration" {
-		if event.Test != "" && !strings.Contains(event.Test, "/") {
-			o.splitTests[event.Test] = max(o.splitTests[event.Test], event.Elapsed)
-		}
-		return
-	}
 	if event.Test != "" {
 		return
 	}
 	o.packages[event.Package] = max(o.packages[event.Package], event.Elapsed)
+}
+
+// Go excludes parallel children from a parent's elapsed time. Their combined
+// work divided by the lane's parallelism is a lower bound on the suite cost.
+// Use the larger measurement so sequential children are never counted twice.
+func (o *goTestObservation) recordSplitTest(event gotestsumEvent) {
+	if event.Test == "" {
+		return
+	}
+	parent, child, nested := strings.Cut(event.Test, "/")
+	if !nested && (event.Action == "run" || event.Action == "skip") {
+		delete(o.subtestSeconds, parent)
+		return
+	}
+	if event.Action != "pass" && event.Action != "fail" {
+		return
+	}
+	if nested {
+		if !strings.Contains(child, "/") {
+			o.subtestSeconds[parent] += event.Elapsed
+		}
+		return
+	}
+	seconds := max(event.Elapsed, o.subtestSeconds[parent]/goUnitTestParallelism)
+	delete(o.subtestSeconds, parent)
+	if seconds > 0 {
+		o.splitTests[parent] = max(o.splitTests[parent], seconds)
+	}
 }
 
 func (o *goTestObservation) applyTo(census *goTestCensus) {

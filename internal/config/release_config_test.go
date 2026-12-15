@@ -1341,7 +1341,7 @@ func TestDesktopReleaseSupportScripts(t *testing.T) {
 		}
 	})
 
-	t.Run("Should verify daemon identity with RFC3339 nanoseconds", func(t *testing.T) {
+	t.Run("Should verify daemon identity across RFC3339Nano fractional precisions", func(t *testing.T) {
 		t.Parallel()
 
 		pid := strconv.Itoa(os.Getpid())
@@ -1358,31 +1358,53 @@ func TestDesktopReleaseSupportScripts(t *testing.T) {
 		if err != nil {
 			t.Fatalf("time.ParseInLocation(process start) error = %v", err)
 		}
-		verify := func(start time.Time) ([]byte, error) {
-			cmd := exec.CommandContext(
-				t.Context(),
-				"python3",
-				filepath.Join(root, "scripts", "verify-process-start.py"),
-				pid,
-				start.UTC().Format(time.RFC3339Nano),
-			)
-			cmd.Dir = root
-			return cmd.CombinedOutput()
+		tests := []struct {
+			name         string
+			offset       time.Duration
+			wantMismatch bool
+		}{
+			{name: "Should accept a whole second"},
+			{name: "Should accept one fractional digit", offset: 200 * time.Millisecond},
+			{name: "Should accept two fractional digits", offset: 210 * time.Millisecond},
+			{name: "Should accept three fractional digits", offset: 213 * time.Millisecond},
+			{name: "Should accept four fractional digits", offset: 213_400 * time.Microsecond},
+			{name: "Should accept five fractional digits", offset: 213_450 * time.Microsecond},
+			{name: "Should accept six fractional digits", offset: 213_456 * time.Microsecond},
+			{name: "Should accept seven fractional digits", offset: 987_654_300 * time.Nanosecond},
+			{name: "Should accept eight fractional digits", offset: 987_654_320 * time.Nanosecond},
+			{name: "Should accept nine fractional digits", offset: 987_654_321 * time.Nanosecond},
+			{
+				name:         "Should reject a different process start time",
+				offset:       10*time.Second + 987_654_321*time.Nanosecond,
+				wantMismatch: true,
+			},
 		}
-		nanosecondStart := observed.Add(987654321 * time.Nanosecond)
-		if output, err := verify(nanosecondStart); err != nil {
-			t.Fatalf("nanosecond process identity error = %v, output = %s", err, output)
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				start := observed.Add(tc.offset).UTC().Format(time.RFC3339Nano)
+				cmd := exec.CommandContext(
+					t.Context(), "python3", filepath.Join(root, "scripts", "verify-process-start.py"), pid, start,
+				)
+				cmd.Dir = root
+				output, err := cmd.CombinedOutput()
+				if tc.wantMismatch {
+					if err == nil {
+						t.Fatalf("mismatched process identity unexpectedly passed: %s", output)
+					}
+					assertContainsText(
+						t,
+						"mismatched process identity",
+						string(output),
+						"recorded start time does not match",
+					)
+					return
+				}
+				if err != nil {
+					t.Fatalf("process identity with start %s: %v, output = %s", start, err, output)
+				}
+			})
 		}
-		output, err = verify(nanosecondStart.Add(10 * time.Second))
-		if err == nil {
-			t.Fatalf("mismatched process identity unexpectedly passed: %s", output)
-		}
-		assertContainsText(
-			t,
-			"mismatched process identity",
-			string(output),
-			"recorded start time does not match",
-		)
 	})
 }
 func TestReleasePreflightValidatesPublishWorkspace(t *testing.T) {

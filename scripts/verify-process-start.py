@@ -18,11 +18,10 @@ def parse_recorded_start(value: str) -> float:
     match = RFC3339_PATTERN.fullmatch(normalized)
     if match is None:
         raise ValueError(f"invalid RFC3339 process start time: {value!r}")
-    base, fraction, offset = match.groups()
-    if fraction:
-        normalized = f"{base}.{fraction[:6]}{offset}"
-    else:
-        normalized = f"{base}{offset}"
+    base, fraction, offset = match.groups(default="")
+    # Python 3.10 accepts only three or six fractional digits in fromisoformat.
+    micros = fraction[:6].ljust(6, "0")
+    normalized = f"{base}.{micros}{offset}"
     return datetime.datetime.fromisoformat(normalized).timestamp()
 
 

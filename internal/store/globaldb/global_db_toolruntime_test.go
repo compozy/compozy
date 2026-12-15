@@ -345,7 +345,6 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 	suite := t
 	path := filepath.Join(t.TempDir(), GlobalDatabaseName)
 	copyCurrentSchemaGlobalDBSeed(t, path)
-	ctx := globalMigrationTestContext(t)
 	db := openGlobalDBForTest(t, path)
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	code := 2
@@ -359,6 +358,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		OwnerCheckFailedAt: at.Add(time.Minute),
 	}
 	t.Run("Should store session targets and record their fired states", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		watch := monitor.Record{
 			Monitor: monitor.Monitor{
 				ID: "mon-cccccccccccc", SessionID: "sess-2", Kind: monitor.KindSession, Description: "wait for workers",
@@ -419,6 +419,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 	// Invariant: upgrades retain the immutable local ownership of every pre-policy session watch.
 	// Owner: global SQLite migration; canonical suite: TestGlobalDBSessionMonitors.
 	t.Run("Should backfill immutable session target scopes without losing retained outcomes", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		upgradePath := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prefix, err := openGlobalMigrationPrefixDatabase(
 			t,
@@ -471,6 +472,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		}
 	})
 	t.Run("Should preserve terminal and timer monitors across the session kind migration", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		upgradePath := filepath.Join(t.TempDir(), GlobalDatabaseName)
 		prefix, err := openGlobalMigrationPrefixDatabase(
 			t,
@@ -492,6 +494,11 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() {
+			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
+				t.Error(err)
+			}
+		})
 		got, err := upgraded.LoadMonitors(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -511,11 +518,9 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("SaveMonitor(session) error = %v, want the widened kind accepted", err)
 		}
-		if err := upgraded.Close(ctx); err != nil {
-			t.Fatal(err)
-		}
 	})
 	t.Run("Should round-trip the definition, owner binding, and version across a reopen", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		if err := db.SaveMonitor(ctx, active); err != nil {
 			t.Fatal(err)
 		}
@@ -534,6 +539,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		}
 	})
 	t.Run("Should round-trip a pull_request watch and update its cursor and fires", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		watch := monitor.Record{
 			Monitor: monitor.Monitor{
 				ID: "mon-bbbbbbbbbbbb", SessionID: "sess-1", Kind: monitor.KindPullRequest, Description: "watch my PR",
@@ -579,6 +585,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		}
 	})
 	t.Run("Should apply newer versions and ignore stale and equal-version writes", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		fired := active
 		fired.Monitor.Status, fired.Monitor.Reason, fired.Monitor.ExitCode = monitor.StatusFired, monitor.ReasonExit, &code
 		fired.Monitor.FiredAt, fired.Version = at.Add(time.Minute), 3
@@ -606,6 +613,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		}
 	})
 	t.Run("Should prune finished monitors before the cutoff and keep boundary and occupying ones", func(t *testing.T) {
+		ctx := globalMigrationTestContext(t)
 		cutoff := at.Add(time.Hour)
 		save := func(id string, status monitor.Status, firedAt time.Time) {
 			record := active

@@ -210,7 +210,7 @@ func TestGoTestObservation(t *testing.T) {
 		}
 	})
 
-	t.Run("Should ignore cached results, subtests, and per-test regular events", func(t *testing.T) {
+	t.Run("Should ignore cached results, unfinished suites, and per-test regular events", func(t *testing.T) {
 		t.Parallel()
 		observed := newGoTestObservation()
 		observed.recordEvent(gotestsumEvent{Action: "pass", Package: "example.com/pkg", Elapsed: 0})
@@ -223,6 +223,35 @@ func TestGoTestObservation(t *testing.T) {
 		)
 		if len(observed.packages) != 0 || len(observed.splitTests) != 0 {
 			t.Fatalf("observation recorded ignored events: %+v / %+v", observed.packages, observed.splitTests)
+		}
+	})
+
+	t.Run("Should charge parallel work to the completed suite without creating subtest shards", func(t *testing.T) {
+		t.Parallel()
+		observed := newGoTestObservation()
+		for _, test := range []string{"TestMigrate/old", "TestMigrate/old/nested", "TestMigrate/new"} {
+			observed.recordEvent(gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: test, Elapsed: 12})
+		}
+		observed.recordEvent(gotestsumEvent{Action: "pass", Package: goSplitTestPackage, Test: "TestMigrate"})
+		want := 24.0 / goUnitTestParallelism
+		if len(observed.splitTests) != 1 || observed.splitTests["TestMigrate"] != want {
+			t.Fatalf("split timings = %v, want only TestMigrate at %v seconds", observed.splitTests, want)
+		}
+	})
+
+	t.Run("Should preserve sequential time and keep retry costs separate", func(t *testing.T) {
+		t.Parallel()
+		observed := newGoTestObservation()
+		for _, action := range []string{"fail", "pass"} {
+			observed.recordEvent(gotestsumEvent{
+				Action: action, Package: goSplitTestPackage, Test: "TestRecover/child", Elapsed: 20,
+			})
+			observed.recordEvent(gotestsumEvent{
+				Action: action, Package: goSplitTestPackage, Test: "TestRecover", Elapsed: 8,
+			})
+		}
+		if got := observed.splitTests["TestRecover"]; got != 8 {
+			t.Fatalf("retry timing = %v, want the slowest attempt at 8 seconds", got)
 		}
 	})
 
