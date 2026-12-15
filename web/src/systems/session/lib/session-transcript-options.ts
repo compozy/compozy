@@ -11,10 +11,11 @@ import { isSessionUnavailable } from "../adapters/session-api-errors";
 import { normalizeTranscriptSearchQuery } from "./session-navigation";
 import { sessionKeys } from "./query-keys";
 import { isSessionStreamLive } from "./session-stream-liveness";
+import { pruneInactiveSessionTranscripts } from "./session-cache-bounds";
 import {
   queryKeyHasScope,
+  SESSION_HEAVY_CACHE_POLICY,
   SESSION_TRANSCRIPT_STALE_TIME_MS,
-  SESSION_WARM_CACHE_POLICY,
 } from "./session-query-policy";
 import {
   nextTranscriptPageParam,
@@ -51,6 +52,7 @@ export function sessionTranscriptOptions(workspace: string, id: string, computer
         throw new Error("Session transcript changed while loading older messages");
       }
       const page = transcriptPageFromResponse(response);
+      if (pageParam === undefined) pruneInactiveSessionTranscripts(client, queryKey);
       return pageParam === undefined
         ? reconcileRefetchedTranscriptHead(
             client.getQueryData<SessionTranscriptData>(queryKey),
@@ -65,7 +67,7 @@ export function sessionTranscriptOptions(workspace: string, id: string, computer
     staleTime: SESSION_TRANSCRIPT_STALE_TIME_MS,
     refetchOnMount: shouldRefetch,
     refetchOnWindowFocus: shouldRefetch,
-    ...SESSION_WARM_CACHE_POLICY,
+    ...SESSION_HEAVY_CACHE_POLICY,
     enabled: !!id,
   });
 }

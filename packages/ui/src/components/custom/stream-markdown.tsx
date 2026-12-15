@@ -58,6 +58,19 @@ const StreamMarkdownInlineCodeContext = React.createContext<
 >(undefined);
 type RenderLocalLink = (href: string, children: React.ReactNode) => React.ReactNode;
 const StreamMarkdownLocalLinkContext = React.createContext<RenderLocalLink | undefined>(undefined);
+const LOCAL_LINK_RENDERERS = new WeakMap<StreamMarkdownLocalLinkComponent, RenderLocalLink>();
+
+function localLinkRenderer(
+  LocalLink: StreamMarkdownLocalLinkComponent | undefined
+): RenderLocalLink | undefined {
+  if (!LocalLink) return undefined;
+  let renderer = LOCAL_LINK_RENDERERS.get(LocalLink);
+  if (!renderer) {
+    renderer = (href, linkChildren) => <LocalLink href={href}>{linkChildren}</LocalLink>;
+    LOCAL_LINK_RENDERERS.set(LocalLink, renderer);
+  }
+  return renderer;
+}
 
 function extractCodeLanguage(className?: string): string {
   const match = /language-([-\w]+)/.exec(className ?? "");
@@ -181,6 +194,8 @@ const LOCAL_LINK_COMPONENTS = {
 } as Partial<Components>;
 
 // Streamdown caches parsers by plugin identity, so each combination is built once.
+// Bound the map so opening many distinct `linkBase` directories cannot retain parsers forever.
+const MAX_PLUGIN_CACHE_ENTRIES = 64;
 const PLUGIN_CACHE = new Map<string, ReturnType<typeof extendSafeMarkdownPlugins>>();
 
 function streamMarkdownPlugins(
@@ -192,33 +207,79 @@ function streamMarkdownPlugins(
   if (!slotted && !authored && !localLinks && linkBase === undefined) return undefined;
   const key = `${slotted}:${authored}:${localLinks}:${linkBase ?? "\u0000"}`;
   let plugins = PLUGIN_CACHE.get(key);
-  if (!plugins) {
-    plugins = extendSafeMarkdownPlugins({
-      remark: [
-        // Runs first, so the routed-link pass sees root-anchored paths.
-        ...(linkBase !== undefined
-          ? [
-              [remarkRelativeUrls, { base: linkBase }] as [
-                typeof remarkRelativeUrls,
-                { base: string },
-              ],
-            ]
-          : []),
-        ...(slotted ? [remarkMarkdownSlotLiterals] : []),
-        ...(authored ? [remarkAuthoredLineBreaks] : []),
-        ...(localLinks ? [remarkMarkdownLocalLinks] : []),
-      ],
-      rehype: [
-        ...(slotted ? [rehypeMarkdownSlots] : []),
-        ...(localLinks ? [rehypeMarkdownLocalLinks] : []),
-      ],
-    });
+  if (plugins) {
+    // Refresh LRU recency.
+    PLUGIN_CACHE.delete(key);
     PLUGIN_CACHE.set(key, plugins);
+    return plugins;
   }
+  plugins = extendSafeMarkdownPlugins({
+    remark: [
+      // Runs first, so the routed-link pass sees root-anchored paths.
+      ...(linkBase !== undefined
+        ? [
+            [remarkRelativeUrls, { base: linkBase }] as [
+              typeof remarkRelativeUrls,
+              { base: string },
+            ],
+          ]
+        : []),
+      ...(slotted ? [remarkMarkdownSlotLiterals] : []),
+      ...(authored ? [remarkAuthoredLineBreaks] : []),
+      ...(localLinks ? [remarkMarkdownLocalLinks] : []),
+    ],
+    rehype: [
+      ...(slotted ? [rehypeMarkdownSlots] : []),
+      ...(localLinks ? [rehypeMarkdownLocalLinks] : []),
+    ],
+  });
+  if (PLUGIN_CACHE.size >= MAX_PLUGIN_CACHE_ENTRIES) {
+    const oldest = PLUGIN_CACHE.keys().next().value;
+    if (oldest !== undefined) PLUGIN_CACHE.delete(oldest);
+  }
+  PLUGIN_CACHE.set(key, plugins);
   return plugins;
 }
 
 const AUTHORED_COMPONENTS: Partial<Components> = { a: MarkdownAuthoredAnchor };
+
+// Cache the 8 static base component maps and per-custom-override merges so `Streamdown`
+// receives a referentially identical `components` prop across every streaming frame.
+const BASE_COMPONENTS_BY_FLAGS = new Map<number, Partial<Components>>();
+const MERGED_COMPONENTS_BY_BASE = new WeakMap<
+  Partial<Components>,
+  WeakMap<Partial<Components>, Partial<Components>>
+>();
+
+function resolveStreamMarkdownComponents(
+  hasSlots: boolean,
+  authored: boolean,
+  hasLocalLink: boolean,
+  components: Partial<Components> | undefined
+): Partial<Components> {
+  const flags = (hasSlots ? 1 : 0) | (authored ? 2 : 0) | (hasLocalLink ? 4 : 0);
+  let base = BASE_COMPONENTS_BY_FLAGS.get(flags);
+  if (!base) {
+    base = {
+      ...(hasSlots ? SLOT_COMPONENTS : STREAM_MARKDOWN_COMPONENTS),
+      ...(authored ? AUTHORED_COMPONENTS : undefined),
+      ...(hasLocalLink ? LOCAL_LINK_COMPONENTS : undefined),
+    };
+    BASE_COMPONENTS_BY_FLAGS.set(flags, base);
+  }
+  if (!components) return base;
+  let byOverride = MERGED_COMPONENTS_BY_BASE.get(base);
+  if (!byOverride) {
+    byOverride = new WeakMap();
+    MERGED_COMPONENTS_BY_BASE.set(base, byOverride);
+  }
+  let merged = byOverride.get(components);
+  if (!merged) {
+    merged = { ...base, ...components };
+    byOverride.set(components, merged);
+  }
+  return merged;
+}
 
 export interface StreamMarkdownProps extends Omit<React.ComponentProps<"div">, "children"> {
   children: string;
@@ -282,17 +343,14 @@ function StreamMarkdown({
 }: StreamMarkdownProps) {
   const hasSlots = slots !== undefined;
   const hasLocalLink = LocalLink !== undefined;
-  const mergedComponents: Partial<Components> = {
-    ...(hasSlots ? SLOT_COMPONENTS : STREAM_MARKDOWN_COMPONENTS),
-    ...(authored ? AUTHORED_COMPONENTS : undefined),
-    ...(hasLocalLink ? LOCAL_LINK_COMPONENTS : undefined),
-    ...components,
-  };
+  const mergedComponents = resolveStreamMarkdownComponents(
+    hasSlots,
+    authored,
+    hasLocalLink,
+    components
+  );
   // One block split per instance: Streamdown memoizes on the parse function's identity.
   const [openUIBlocks] = React.useState(createOpenUIBlockSplit);
-  const renderLocalLink: RenderLocalLink | undefined = LocalLink
-    ? (href, linkChildren) => <LocalLink href={href}>{linkChildren}</LocalLink>
-    : undefined;
   const markdown = (
     <Markdown
       data-slot="stream-markdown"
@@ -312,7 +370,7 @@ function StreamMarkdown({
     <StreamMarkdownStreamingContext value={streaming}>
       <StreamMarkdownSlotsContext value={slots ?? NO_SLOTS}>
         <StreamMarkdownInlineCodeContext value={inlineCodeDecorator}>
-          <StreamMarkdownLocalLinkContext value={renderLocalLink}>
+          <StreamMarkdownLocalLinkContext value={localLinkRenderer(LocalLink)}>
             <StreamMarkdownOpenUIContext
               value={streamMarkdownOpenUI(openUI, children, openUIBlocks)}
             >

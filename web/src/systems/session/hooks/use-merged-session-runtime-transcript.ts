@@ -5,8 +5,10 @@ import { useIsMutating } from "@tanstack/react-query";
 import {
   hasUnreconciledRuntimeMessages,
   mergeSessionThreadReadModel,
+  transcriptMessageIDs,
 } from "../lib/session-thread-read-model";
 import { sessionKeys } from "../lib/query-keys";
+import type { SessionState } from "../types";
 import { useSessionLiveTail, type SessionStreamEventSourceFactory } from "./use-session-live-tail";
 
 interface UseMergedSessionRuntimeTranscriptOptions {
@@ -16,6 +18,8 @@ interface UseMergedSessionRuntimeTranscriptOptions {
   hasLocalRuntimeTail: boolean;
   liveTailEnabled: boolean;
   resetGeneration?: number;
+  sessionState?: SessionState;
+  skipDetailQuery?: boolean;
 }
 
 export function useMergedSessionRuntimeTranscript({
@@ -25,6 +29,8 @@ export function useMergedSessionRuntimeTranscript({
   hasLocalRuntimeTail,
   liveTailEnabled,
   resetGeneration,
+  sessionState,
+  skipDetailQuery,
 }: UseMergedSessionRuntimeTranscriptOptions) {
   const computerId = useCurrentComputerId();
   const runtimeMessages = useAuiState(state => state.thread.messages);
@@ -34,6 +40,8 @@ export function useMergedSessionRuntimeTranscript({
     eventSourceFactory,
     resetGeneration,
     sessionId,
+    sessionState,
+    skipDetailQuery,
     workspaceId,
   });
   const clearConversationPending =
@@ -73,7 +81,7 @@ export function useMergedSessionRuntimeTranscript({
     runtimeMessages,
     includeRuntimeTail,
   });
-  const durableMessageIds = new Set(transcript.messages.map(message => message.id));
+  const durableMessageIds = transcriptMessageIDs(transcript.messages);
 
   return {
     ...transcript,

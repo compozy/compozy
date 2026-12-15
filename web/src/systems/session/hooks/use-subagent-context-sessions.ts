@@ -65,9 +65,10 @@ export function useSubagentContextSessions(
   }
   // Subscribing re-renders when a pending hop lands, which resolves the next one.
   useQueries({
-    queries: reads.map(request =>
-      sessionDetailOptions(request.workspaceId, request.sessionId, request.computerId)
-    ),
+    queries: reads.map(request => ({
+      ...sessionDetailOptions(request.workspaceId, request.sessionId, request.computerId),
+      refetchInterval: false as const,
+    })),
   });
   return withSubagentContext({
     sessions,

@@ -4,11 +4,32 @@ import { notificationKeys } from "@/systems/notifications";
 
 import { sessionFromCatalogPages } from "../lib/session-catalog-options";
 import { sessionKeys } from "../lib/query-keys";
-import { invalidateSessionReads } from "../lib/session-query-invalidation";
+import {
+  invalidateSessionByIdReads,
+  invalidateSessionReads,
+} from "../lib/session-query-invalidation";
 import { queryKeyHasScope } from "../lib/session-query-policy";
 import { isLiveSessionState } from "../lib/session-stream-liveness";
 import type { SessionCatalogEventPayload, SessionPayload } from "../types";
 import { resetSessionRootReads } from "./session-root-change";
+
+function resolvedSessionState(
+  queryClient: QueryClient,
+  payload: SessionCatalogEventPayload
+): SessionPayload["state"] | undefined {
+  const detailKey = sessionKeys.detail(payload.workspace_id, payload.session_id);
+  const detailState = queryClient.getQueryData<SessionPayload>(detailKey)?.state;
+  if (detailState !== undefined) return detailState;
+  const byIdRoot = sessionKeys.byIdRoot(payload.session_id);
+  for (const query of queryClient.getQueryCache().findAll({
+    queryKey: byIdRoot,
+    predicate: candidate => candidate.queryKey.length === byIdRoot.length + 1,
+  })) {
+    const data = query.state.data as SessionPayload | undefined;
+    if (data?.state !== undefined) return data.state;
+  }
+  return undefined;
+}
 
 /**
  * Re-reads the session detail, then wakes a stopped session's mounted transcript.
@@ -18,9 +39,9 @@ import { resetSessionRootReads } from "./session-root-change";
  * ended on the terminal frame and a stopped session never polls. The decision is
  * taken from the authoritative detail read, never from the cached state — the wake
  * can arrive while the cache still says active/stopping although the daemon has
- * already stopped — so the transcript is re-read only after the detail invalidation
- * settles as non-live. Live sessions keep the live tail as the transcript's sole
- * owner, and an unknown state is left to the live tail's own detail read.
+ * already stopped — so the transcript is re-read only after the detail and by-id
+ * invalidations settle as non-live. Live sessions keep the live tail as the transcript's
+ * sole owner, and an unknown state is left to the live tail's own detail read.
  */
 async function refreshSessionDetail(
   queryClient: QueryClient,
@@ -28,21 +49,27 @@ async function refreshSessionDetail(
   isOpen: () => boolean
 ): Promise<void> {
   const detailKey = sessionKeys.detail(payload.workspace_id, payload.session_id);
+  await Promise.all([
+    queryClient.invalidateQueries(
+      {
+        predicate: ({ queryKey }) =>
+          queryKey.length === detailKey.length && queryKeyHasScope(queryKey, detailKey),
+      },
+      { cancelRefetch: false }
+    ),
+    invalidateSessionByIdReads(queryClient, payload.session_id, { cancelRefetch: false }),
+  ]);
+  if (!isOpen() || payload.kind !== "upserted") return;
+  const state = resolvedSessionState(queryClient, payload);
+  if (state === undefined || isLiveSessionState(state)) return;
+  const transcriptKey = sessionKeys.transcript(payload.workspace_id, payload.session_id);
   await queryClient.invalidateQueries(
     {
       predicate: ({ queryKey }) =>
-        queryKey.length === detailKey.length && queryKeyHasScope(queryKey, detailKey),
+        queryKey.length === transcriptKey.length && queryKeyHasScope(queryKey, transcriptKey),
     },
     { cancelRefetch: false }
   );
-  if (!isOpen() || payload.kind !== "upserted") return;
-  const state = queryClient.getQueryData<SessionPayload>(detailKey)?.state;
-  if (state === undefined || isLiveSessionState(state)) return;
-  const transcriptKey = sessionKeys.transcript(payload.workspace_id, payload.session_id);
-  await queryClient.invalidateQueries({
-    predicate: ({ queryKey }) =>
-      queryKey.length === transcriptKey.length && queryKeyHasScope(queryKey, transcriptKey),
-  });
 }
 
 /** Let a session read finish, then reconcile any wake that arrived during it. */
@@ -81,11 +108,17 @@ export function createSessionReadReconciler(queryClient: QueryClient) {
           await Promise.allSettled(reads);
           continue;
         }
-        // Let a stopped session refresh its transcript as soon as its detail
-        // settles. The other families can share one cache scan independently.
+        // Let a stopped session refresh its transcript as soon as its detail and by-id
+        // reads settle, without waiting on slower process or linked-work scans.
+        const sideFamilies: QueryKey[] = payload
+          ? [
+              sessionKeys.processes(payload.workspace_id, sessionId),
+              sessionKeys.linkedWork(payload.workspace_id, sessionId),
+            ]
+          : [sessionKeys.byIdRoot(sessionId)];
         await Promise.all([
           ...(payload ? [refreshSessionDetail(queryClient, payload, () => !closed)] : []),
-          invalidateSessionReads(queryClient, families, [], { cancelRefetch: false }),
+          invalidateSessionReads(queryClient, sideFamilies, [], { cancelRefetch: false }),
         ]);
       }
     } finally {

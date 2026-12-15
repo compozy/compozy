@@ -382,4 +382,39 @@ describe("runtime reconnect refresh", () => {
       unmount();
     }
   });
+
+  it("Should invalidate without aborting in-flight queries on daemon restart or recovery (#2295)", async () => {
+    vi.mocked(fetchRuntimeIdentity).mockResolvedValue(statusInPhase("serving", "bootFinalize"));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    const { result, unmount } = renderHook(
+      () => {
+        useRuntimeReconnectRefresh();
+        return useRuntimeIdentity();
+      },
+      { wrapper: createWrapper(queryClient) }
+    );
+
+    try {
+      await waitFor(() => {
+        expect(result.current.data).toEqual(statusInPhase("serving", "bootFinalize"));
+      });
+      vi.mocked(fetchRuntimeIdentity).mockResolvedValue({
+        ...statusInPhase("ready"),
+        daemon: {
+          ...statusInPhase("ready").daemon,
+          pid: runtimeIdentityFixture.daemon.pid + 1,
+        },
+      });
+      await act(() => queryClient.refetchQueries({ queryKey: statusKeys.identity() }));
+      await waitFor(() => {
+        expect(invalidateSpy).toHaveBeenCalledWith(undefined, { cancelRefetch: false });
+      });
+      for (const call of invalidateSpy.mock.calls) {
+        expect(call[1]).toEqual({ cancelRefetch: false });
+      }
+    } finally {
+      unmount();
+    }
+  });
 });

@@ -1,19 +1,23 @@
+import { useCallback, useMemo } from "react";
 import { useAui } from "@assistant-ui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSelector } from "@xstate/store-react";
 
 import type { SessionPromptDispatchStore } from "@/components/assistant-ui/session-prompt-dispatch-store";
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
+import { isRemoteComputerId } from "@/lib/computer-scope";
+import { useProfileReadScopeParams } from "@/systems/profiles";
 import { derivePendingClarifyRequestIds } from "../lib/clarify-event";
 import {
   deriveDecidedPermissionRequestIds,
   derivePendingPermissions,
 } from "../lib/pending-permissions";
-import { sessionDetailOptions } from "../lib/query-options";
+import { sessionDetailOptions, sessionScopedDetailOptions } from "../lib/query-options";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
 import { isSessionRunning } from "../lib/session-running";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
 import { sessionStore } from "../stores/session-store";
+import type { SessionPayload } from "../types";
 import { useMergedSessionRuntimeTranscript } from "./use-merged-session-runtime-transcript";
 import { useSessionClarifications } from "./use-session-clarifications";
 import { useSessionExpiredInteractions } from "./use-session-expired-interactions";
@@ -34,17 +38,22 @@ export function useSessionRuntimeExtensions({
   eventSourceFactory,
   liveTailEnabled,
   promptDispatch,
+  session: providedSession,
   sessionId,
   workspaceId,
 }: {
   eventSourceFactory?: SessionStreamEventSourceFactory;
   liveTailEnabled: boolean;
   promptDispatch: SessionPromptDispatchStore;
+  /** Session detail already owned by the enclosing window/view, avoiding a duplicate detail fetch. */
+  session?: SessionPayload;
   sessionId: string;
   workspaceId: string;
 }) {
   const aui = useAui();
   const computerId = useCurrentComputerId();
+  const queryClient = useQueryClient();
+  const profileParams = useProfileReadScopeParams();
   const hasLocalRuntimeTail = useSelector(
     promptDispatch,
     snapshot => snapshot.context.hasLocalRuntimeTail
@@ -59,6 +68,38 @@ export function useSessionRuntimeExtensions({
     promptDispatch,
     snapshot => snapshot.context.streamResetGeneration
   );
+  const controlPolling = liveTailEnabled && promptPending;
+  const scopedOptions = sessionScopedDetailOptions(
+    sessionId,
+    isRemoteComputerId(computerId) ? { all_profiles: true } : profileParams,
+    { computerId, enabled: false }
+  );
+  const hasScopedObserver =
+    providedSession !== undefined &&
+    (queryClient
+      .getQueryCache()
+      .find({ queryKey: scopedOptions.queryKey, exact: true })
+      ?.getObserversCount() ?? 0) > 0;
+  const useScopedControlPoll =
+    providedSession !== undefined && controlPolling && !liveTailSuppressed && hasScopedObserver;
+  const useDetailQuery =
+    (providedSession === undefined && liveTailEnabled && !liveTailSuppressed) ||
+    (providedSession !== undefined && controlPolling && !liveTailSuppressed && !hasScopedObserver);
+  const detailQuery = useQuery({
+    ...sessionDetailOptions(workspaceId, sessionId, computerId),
+    enabled: useDetailQuery,
+    ...(controlPolling ? { refetchInterval: PROMPT_POST_CONTROL_POLL_MS } : {}),
+  });
+  const scopedControlQuery = useQuery({
+    ...scopedOptions,
+    enabled: useScopedControlPoll,
+    refetchInterval: PROMPT_POST_CONTROL_POLL_MS,
+  });
+  const sessionData =
+    (useScopedControlPoll ? scopedControlQuery.data : undefined) ??
+    (useDetailQuery ? detailQuery.data : undefined) ??
+    providedSession ??
+    detailQuery.data;
   const transcript = useMergedSessionRuntimeTranscript({
     eventSourceFactory,
     hasLocalRuntimeTail,
@@ -68,20 +109,16 @@ export function useSessionRuntimeExtensions({
     liveTailEnabled: liveTailEnabled && !promptPending && !liveTailSuppressed,
     resetGeneration: streamResetGeneration,
     sessionId,
+    sessionState: sessionData?.state,
+    skipDetailQuery: true,
     workspaceId,
-  });
-  const controlPolling = liveTailEnabled && promptPending;
-  const session = useQuery({
-    ...sessionDetailOptions(workspaceId, sessionId, computerId),
-    enabled: liveTailEnabled && !liveTailSuppressed,
-    ...(controlPolling ? { refetchInterval: PROMPT_POST_CONTROL_POLL_MS } : {}),
   });
   useSubagentRosterControlPoll({
     workspaceId,
     sessionId,
     enabled:
       controlPolling ||
-      (liveTailEnabled && !liveTailSuppressed && session.data?.state === "stopped"),
+      (liveTailEnabled && !liveTailSuppressed && sessionData?.state === "stopped"),
     intervalMs: controlPolling ? PROMPT_POST_CONTROL_POLL_MS : false,
   });
   const clarifications = useSessionClarifications(workspaceId, sessionId, {
@@ -90,7 +127,7 @@ export function useSessionRuntimeExtensions({
   });
   const inputs = useSessionInputs(workspaceId, sessionId, {
     enabled: liveTailEnabled,
-    sessionState: session.data?.state,
+    sessionState: sessionData?.state,
     ...(controlPolling ? { refetchInterval: PROMPT_POST_CONTROL_POLL_MS } : {}),
   });
   const { expiredInteractions, resolvedInteractions, rewindBlocked } = useSessionDecisionState({
@@ -100,22 +137,28 @@ export function useSessionRuntimeExtensions({
     liveTailEnabled,
     clarifications,
     inputs,
-    profileName: session.data?.profile_name,
+    profileName: sessionData?.profile_name,
   });
+
+  const resetRuntime = useCallback(() => {
+    promptDispatch.trigger.conversationReset();
+    aui.thread.reset();
+  }, [aui, promptDispatch]);
 
   return {
     expiredInteractions,
     resolvedInteractions,
-    resetRuntime: () => {
-      promptDispatch.trigger.conversationReset();
-      aui.thread.reset();
-    },
+    resetRuntime,
     rewindBlocked,
-    sessionRunning: session.data ? isSessionRunning(session.data) : false,
-    profileName: session.data?.profile_name,
+    sessionRunning: sessionData ? isSessionRunning(sessionData) : false,
+    profileName: sessionData?.profile_name,
+    sessionArchived: Boolean(sessionData?.archived_at),
+    sessionResolved: sessionData !== undefined,
     transcript,
   };
 }
+
+const EMPTY_REQUEST_IDS: ReadonlySet<string> = new Set();
 
 function useSessionDecisionState({
   transcript,
@@ -136,14 +179,19 @@ function useSessionDecisionState({
   profileName: string | undefined;
 }) {
   const pendingPermissions = derivePendingPermissions(transcript.messages);
+  const pendingClarifyIds = derivePendingClarifyRequestIds(transcript.messages);
   // Only an undecided ask on screen can be a decision the daemon settled behind the
   // transcript's back; with none, the settled-interaction read never runs. The same
   // map decides which asks are genuinely open: those keep the read on its cadence
   // and keep blocking rewind; settled ones do neither.
-  const undecidedRequestIds = new Set<string>([
-    ...pendingPermissions.map(permissionOccurrenceKey),
-    ...derivePendingClarifyRequestIds(transcript.messages),
-  ]);
+  const undecidedRequestIds = useMemo(() => {
+    if (pendingPermissions.length === 0 && pendingClarifyIds.size === 0) return EMPTY_REQUEST_IDS;
+    if (pendingPermissions.length === 0) return pendingClarifyIds;
+    return new Set<string>([
+      ...pendingPermissions.map(permissionOccurrenceKey),
+      ...pendingClarifyIds,
+    ]);
+  }, [pendingClarifyIds, pendingPermissions]);
   const expiredInteractions = useSessionExpiredInteractions(workspaceId, sessionId, {
     enabled: liveTailEnabled && undecidedRequestIds.size > 0,
     undecidedRequestIds,
