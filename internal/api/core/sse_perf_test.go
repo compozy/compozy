@@ -239,7 +239,7 @@ func TestStreamWorktreeEventSequenceHeadGating(t *testing.T) {
 				}
 				return 6, nil
 			},
-			QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
+			QueryEventsFn: func(_ context.Context, _ store.EventSummaryQuery) ([]store.EventSummary, error) {
 				n := queryCalls.Add(1)
 				if n == 1 {
 					return nil, nil
@@ -416,7 +416,7 @@ func BenchmarkWriteSSERaw(b *testing.B) {
 func BenchmarkSignInRoutesJSONGet(b *testing.B) {
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
-	lifetime, cancel := context.WithCancel(context.Background())
+	lifetime, cancel := context.WithCancel(b.Context())
 	b.Cleanup(cancel)
 
 	base := core.NewBaseHandlers(nil)
@@ -428,7 +428,7 @@ func BenchmarkSignInRoutesJSONGet(b *testing.B) {
 		})
 	})
 
-	req := httptest.NewRequest(http.MethodGet, "/api/sessions", http.NoBody)
+	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/api/sessions", http.NoBody)
 	writer := &benchResponseWriter{header: make(http.Header)}
 	b.ReportAllocs()
 	for b.Loop() {

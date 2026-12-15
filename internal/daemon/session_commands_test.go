@@ -153,6 +153,35 @@ func TestSessionCommandServiceProjectionParity(t *testing.T) {
 			t.Fatal("Catalog(missing source kind) error = nil, want validation error")
 		}
 	})
+
+	t.Run("Should return matching catalog and available skill map from project", func(t *testing.T) {
+		t.Parallel()
+
+		activeSkill := &skillspkg.Skill{
+			Meta:     skillspkg.SkillMeta{Name: "deploy", Description: "Deploy app"},
+			FilePath: "/ws/deploy/SKILL.md",
+			Enabled:  true,
+		}
+		registry := &stubSessionCommandSkills{
+			candidates: []skillspkg.CommandCandidate{{
+				Skill: activeSkill, SourceKind: "workspace", SourceID: "agents",
+				SourceKey: "root_ws", Scope: "workspace", Origin: "agents", Available: true,
+			}},
+		}
+		service := newSessionCommandService(registry, nil, nil, nil)
+		info := &session.Info{ID: "sess-project", AgentName: "coder"}
+		catalog, byCommandID, err := service.project(t.Context(), info, compozyconfig.AgentDef{Name: "coder"})
+		if err != nil {
+			t.Fatalf("project() error = %v", err)
+		}
+		if len(catalog.Commands) == 0 || len(byCommandID) != 1 {
+			t.Fatalf(
+				"project() commands=%d byCommandID=%d, want non-empty catalog and 1 skill",
+				len(catalog.Commands),
+				len(byCommandID),
+			)
+		}
+	})
 }
 
 func BenchmarkSessionCommandServiceCatalog(b *testing.B) {

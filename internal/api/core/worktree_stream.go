@@ -111,6 +111,17 @@ func (h *BaseHandlers) StreamWorktree(c *gin.Context) {
 	if headAvailable {
 		scan = max(afterSequence, scan)
 	}
+	h.pollWorktreeEvents(c, writer, query, afterSequence, scan, headAvailable)
+}
+
+func (h *BaseHandlers) pollWorktreeEvents(
+	c *gin.Context,
+	writer FlushWriter,
+	query store.EventSummaryQuery,
+	afterSequence int64,
+	scan int64,
+	headAvailable bool,
+) {
 	baseInterval := h.PollInterval
 	if baseInterval <= 0 {
 		baseInterval = defaultPollInterval
