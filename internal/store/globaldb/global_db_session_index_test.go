@@ -6090,8 +6090,42 @@ func TestSessionLabelPopulation(t *testing.T) {
 			t.Fatalf("hidden owner admitted a descendant %+v %v", denied, e)
 		}
 		broad.LabelHidden = nil
+		checkPins := func(want string) {
+			t.Helper()
+			scopes, err := f.db.SessionPinScopes(ctx, []string{"child", "gone", "final"})
+			if _, leaked := scopes["gone"]; err != nil || leaked || scopes["final"].RootID != want {
+				t.Errorf(
+					"receipt pin scopes %+v, err %v, want final carried by %q without tombstone",
+					scopes,
+					err,
+					want,
+				)
+			}
+		}
+		if _, err := f.db.PinSession(ctx, root.WorkspaceID, "child"); err != nil {
+			t.Fatal(err)
+		}
+		checkPins("") // A continuation sits beside a directly pinned source.
+		if _, err := f.db.PinSession(ctx, root.WorkspaceID, "R"); err != nil {
+			t.Fatal(err)
+		}
+		checkPins("R")
+		if _, err := f.db.PinSession(ctx, root.WorkspaceID, "final"); err != nil {
+			t.Fatal(err)
+		}
+		checkPins("R") // Even an inner pin belongs to the outer pin.
+		const foreign = "00000000000000000000000001"
+		exec(
+			`INSERT INTO profiles (id,name,color,icon,state,created_at) VALUES (?, 'other','#E8572A','circle','active',?)`,
+			foreign,
+			store.FormatTimestamp(time.Now()),
+		)
+		exec("UPDATE session_derivations SET profile_id=? WHERE child_session_id='gone'", foreign)
+		checkPins("final")
+		exec("UPDATE session_derivations SET profile_id=? WHERE child_session_id='gone'", root.ProfileID)
 		other := registerWorkspaceForGlobalTests(t, f.db, "second", t.TempDir())
 		exec("UPDATE session_derivations SET workspace_id=? WHERE child_session_id='gone'", other)
+		checkPins("final")
 		if scoped, e := f.db.PageSessions(
 			ctx,
 			broad,

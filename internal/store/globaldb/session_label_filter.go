@@ -20,6 +20,7 @@ type labelFilter struct {
 	sets        map[string][]string
 	order       map[string]int
 	winners     map[string]*store.SessionLabelSortKey
+	pins        []store.SessionPinScope
 }
 
 func filterLiveLabelKinds(

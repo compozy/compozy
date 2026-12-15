@@ -239,7 +239,7 @@ func readLabelPage(
 	if err = f.projectPageRows(ctx, tx, q, ids, &page); err != nil {
 		return page, err
 	}
-	if err = hydrateLabelPage(ctx, tx, ids, &page); err != nil {
+	if err = f.hydrateLabelPage(ctx, tx, ids, &page); err != nil {
 		return page, err
 	}
 	clearExpiredSessionAttaches(page.Sessions, now)
@@ -323,6 +323,9 @@ func (f *labelFilter) cut(
 				anchor.LabelKey = f.winners[root]
 			}
 		}
+		if q.Sort == "pinned" {
+			f.pins = append(f.pins, store.SessionPinScope{RootID: unit, Position: pin})
+		}
 		ids = append(ids, id)
 	}
 	if err = rows.Err(); err != nil {
@@ -337,7 +340,7 @@ func (f *labelFilter) cut(
 // Keep names and other sort data out of the cursor. A changed anchor invalidates the page.
 func labelTupleDigest(tuple string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(tuple))) }
 
-func hydrateLabelPage(
+func (f *labelFilter) hydrateLabelPage(
 	ctx context.Context,
 	tx sessionCatalogRowQuerier,
 	ids []string,
@@ -363,8 +366,11 @@ func hydrateLabelPage(
 			byID[rows[i].ID] = rows[i]
 		}
 	}
-	for _, id := range ids {
+	for i, id := range ids {
 		row := byID[id]
+		if len(f.pins) > 0 {
+			row.PinScope = &f.pins[i]
+		}
 		row.ID = id
 		page.Sessions = append(page.Sessions, row)
 	}
