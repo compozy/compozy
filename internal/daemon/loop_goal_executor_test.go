@@ -599,10 +599,10 @@ func TestReadManagedGoalPromptOutputShouldIgnoreOnlyCorrelatedAuxiliaryEvents(t 
 			t.Fatalf("recovered Goal result = %#v found=%t", recovered, found)
 		}
 
-		withLate := append(events, managedGoalRecoveryEvent(t, 59, promptID, acp.AgentEvent{
+		events = append(events, managedGoalRecoveryEvent(t, 59, promptID, acp.AgentEvent{
 			Type: acp.EventTypeAgentMessage, Text: "late",
 		}))
-		lateReader := staticLoopSessionEventReader{events: withLate}
+		lateReader := staticLoopSessionEventReader{events: events}
 		if _, _, err := readManagedGoalPromptOutput(t.Context(), lateReader, entry, result); !errors.Is(
 			err, looppkg.ErrTransitionConflict,
 		) {
