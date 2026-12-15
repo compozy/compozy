@@ -4,7 +4,7 @@
 //            via the Archived view without any generic config save or restart.
 // Owning layer: component (systems/session/components/session-labels)
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UIProvider } from "@compozy/ui";
@@ -129,15 +129,38 @@ describe("SessionLabelSettings manager (UT-004)", () => {
     expect(screen.getByText("High")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Restart/i })).not.toBeInTheDocument();
 
-    // Keyboard reorder: Move Urgent down -> sends immediate order_labels edit.
-    await user.click(screen.getByRole("button", { name: /Actions for Urgent/i }));
-    await user.click(await screen.findByRole("menuitem", { name: /Move down/i }));
+    const priorityLabelOrder = () => {
+      const section = screen.getByTestId("session-label-settings-section-g-prio");
+      return Array.from(
+        section.querySelectorAll<HTMLButtonElement>('button[id^="settings-label-edit-"]')
+      ).map(btn => btn.textContent?.trim());
+    };
+    expect(priorityLabelOrder()).toEqual(["Urgent", "High"]);
+
+    // Keyboard reorder: focus Actions for Urgent -> Enter -> ArrowDown to Move down -> Enter.
+    const urgentActions = screen.getByRole("button", { name: /Actions for Urgent/i });
+    urgentActions.focus();
+    expect(urgentActions).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const moveDownItem = await screen.findByRole("menuitem", { name: /Move down/i });
+    // Navigate via ArrowDown until Move down has focus, then activate with Enter (no clicks).
+    for (let step = 0; step < 3 && document.activeElement !== moveDownItem; step += 1) {
+      await user.keyboard("{ArrowDown}");
+    }
+    expect(moveDownItem).toHaveFocus();
+    await user.keyboard("{Enter}");
+
     await waitFor(() => expect(editOps.some(op => op.op === "order_labels")).toBe(true));
     expect(editOps.find(op => op.op === "order_labels")).toMatchObject({
       op: "order_labels",
       group_id: "g-prio",
       label_ids: ["l-high", "l-urgent"],
     });
+    // Assert the reordered output is reflected in the rendered DOM, not just the outgoing request.
+    await waitFor(() => expect(priorityLabelOrder()).toEqual(["High", "Urgent"]));
+    expect(
+      within(screen.getByTestId("session-label-settings-section-g-prio")).getByText("High")
+    ).toBeVisible();
 
     // Trigger stale 409 conflict on archive -> shows stale Reload banner, then explicit Reload clears it.
     forceStaleOnce = true;

@@ -6,6 +6,7 @@ export const meta = definePrototype({
   spec: "session-labels",
   surface: "B–E · Session list",
   route: "/sessions",
+  roles: ["operator", "viewer"],
   states: [
     { id: "populated", label: "Pinned and active sessions by computer" },
     { id: "picker", label: "Fix login · priority and areas" },

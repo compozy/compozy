@@ -6,6 +6,7 @@ export const meta = definePrototype({
   spec: "session-labels",
   surface: "F · Session board",
   route: "/sessions?view=board",
+  roles: ["operator", "viewer"],
   states: [
     { id: "together", label: "Priority across both computers" },
     { id: "expanded", label: "Fix login · linked sessions" },

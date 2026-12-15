@@ -6,6 +6,7 @@ export const meta = definePrototype({
   spec: "session-labels",
   surface: "A · Settings",
   route: "/settings/labels",
+  roles: ["operator", "viewer"],
   states: [
     { id: "catalog", label: "Labels in the default profile" },
     { id: "empty-catalog", label: "First label or group" },
