@@ -172,6 +172,46 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("Should not report ready when a stored file is missing or cut short", func(t *testing.T) {
+		t.Parallel()
+		damage := map[string]func(path string) error{
+			"missing":   os.Remove,
+			"cut short": func(path string) error { return os.Truncate(path, 1) },
+		}
+		for name, harm := range damage {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				writeBody(t, w, r.URL.Path)
+			}))
+			t.Cleanup(server.Close)
+			files := []File{fixture(t, "a", "/a", server), fixture(t, "b", "/b", server)}
+			root := t.TempDir()
+			store := newTestStore(t, root, WithFiles(files), WithHTTPClient(server.Client()))
+			store.Start()
+			waitFor(t, store, StateReady)
+			if err := harm(filepath.Join(store.dir, "b")); err != nil {
+				t.Fatalf("%s: damage stored file: %v", name, err)
+			}
+
+			if got := store.Status(); got.State != StateAbsent {
+				t.Fatalf("%s: status = %+v, want absent", name, got)
+			}
+			if _, err := store.Path("a"); !errors.Is(err, ErrNotReady) {
+				t.Fatalf("%s: Path() error = %v, want ErrNotReady", name, err)
+			}
+			reopened := newTestStore(t, root, WithFiles(files), WithHTTPClient(server.Client()))
+			if got := reopened.Status(); got.State != StateAbsent {
+				t.Fatalf("%s: status after reopening = %+v, want absent", name, got)
+			}
+			reopened.Start()
+			waitFor(t, reopened, StateReady)
+			if got := requests.Load(); got != 3 {
+				t.Fatalf("%s: requests = %d, want 3 (only the damaged file again)", name, got)
+			}
+		}
+	})
+
 	t.Run("Should not start a download while a removal is in progress", func(t *testing.T) {
 		t.Parallel()
 		var requests atomic.Int32

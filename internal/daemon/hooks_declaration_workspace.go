@@ -35,6 +35,10 @@ func workspaceHookDeclarations(workspaces []workspacepkg.ResolvedWorkspace) ([]h
 	return decls, nil
 }
 
+type missingRootSkipWarningConsumer interface {
+	ConsumeMissingRootSkipWarning(workspaceID string) bool
+}
+
 func registeredWorkspaces(
 	ctx context.Context,
 	registry workspaceRegistryReader,
@@ -53,15 +57,29 @@ func registeredWorkspaces(
 		return strings.Compare(strings.TrimSpace(left.ID), strings.TrimSpace(right.ID))
 	})
 
+	var skipWarnConsumer missingRootSkipWarningConsumer
+	if consumer, ok := workspaceResolver.(missingRootSkipWarningConsumer); ok {
+		skipWarnConsumer = consumer
+	}
 	resolvedWorkspaces := make([]workspacepkg.ResolvedWorkspace, 0, len(workspaces))
 	for _, workspace := range workspaces {
+		if workspace.ArchivedAt != nil {
+			continue
+		}
 		resolved, err := workspaceResolver.Resolve(ctx, workspace.ID)
 		switch {
 		case err == nil:
 			resolvedWorkspaces = append(resolvedWorkspaces, resolved)
 		case errors.Is(err, workspacepkg.ErrWorkspaceNotFound), workspacepkg.IsRootUnavailable(err):
 			if logger != nil {
-				logger.Warn(
+				level := slog.LevelWarn
+				if workspacepkg.IsRootUnavailable(err) && skipWarnConsumer != nil &&
+					!skipWarnConsumer.ConsumeMissingRootSkipWarning(workspace.ID) {
+					level = slog.LevelDebug
+				}
+				logger.Log(
+					ctx,
+					level,
 					"daemon: skipped workspace while rebuilding hooks",
 					hooksBridgeWorkspaceIDKey, workspace.ID,
 					"workspace_root", workspace.RootDir,

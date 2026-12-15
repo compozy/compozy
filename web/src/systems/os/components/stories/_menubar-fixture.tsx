@@ -77,6 +77,7 @@ export function MenubarFixture({
   focus,
   chip,
   workspaces = WORKSPACES,
+  desktops = PAGER_DESKTOPS,
   onToggleAllProjects,
   worktreeSelection,
   listing = MENUBAR_WORKTREE_LISTING,
@@ -88,6 +89,7 @@ export function MenubarFixture({
   focus?: Focus;
   chip?: WorkspaceChipIdentity;
   workspaces?: WorkspacePayload[];
+  desktops?: DesktopIndicatorItem[];
   onToggleAllProjects?: () => void;
   worktreeSelection?: ActiveWorktreeSelection;
   listing?: WorktreesResponse;
@@ -131,7 +133,7 @@ export function MenubarFixture({
                 onCreateWorktree={fn()}
                 pager={
                   <DesktopIndicators
-                    desktops={PAGER_DESKTOPS}
+                    desktops={desktops}
                     activeDesktopId="build"
                     onSelectDesktop={fn()}
                     onOpenOverview={fn()}

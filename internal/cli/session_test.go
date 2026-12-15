@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/workspaceaccess"
-
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func TestParseSinceFlagRFC3339(t *testing.T) {
@@ -2268,6 +2268,25 @@ func TestSessionRepairPassesFlagsAndRendersJSON(t *testing.T) {
 
 func TestSessionClarifyPendingUsesLiveDaemonProjection(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should show every question and associate choices with the correct item", func(t *testing.T) {
+		t.Parallel()
+		bundle := sessionClarificationsBundle(ClarificationsRecord{Clarifications: []ClarificationPendingRecord{{
+			RequestID: "req-2", AgentName: "coder", Mode: toolspkg.ClarifyModeNonblocking,
+			Question: "Where?", Questions: []toolspkg.ClarifyItem{
+				{Question: "Where?", Description: "Enter a city."},
+				{Question: "When?", Choices: []string{"Now", "Later"}},
+			},
+		}}})
+		for _, render := range []func() (string, error){bundle.human, bundle.toon} {
+			output, err := render()
+			if err != nil || !strings.Contains(output, "[Optional] 1. Where?") ||
+				!strings.Contains(output, "Enter a city.") || !strings.Contains(output, "2. When?") ||
+				!strings.Contains(output, "2. Now | Later") {
+				t.Fatalf("pending questionnaire = %q, error = %v", output, err)
+			}
+		}
+	})
 
 	want := ClarificationsRecord{Clarifications: []ClarificationPendingRecord{{
 		RequestID: "req-1",
@@ -6677,4 +6696,61 @@ func TestSessionSideCommands(t *testing.T) {
 			t.Fatalf("side identities=%+v", requests)
 		}
 	})
+}
+
+func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		flags   []string
+		wantErr string
+		cancel  bool
+	}{
+		{"Should preserve ordered answers", []string{"--answers", `[{"choice_index":0},{"text":"second"}]`}, "", false},
+		{"Should cancel", []string{"--cancel"}, "", true},
+		{"Should reject ambiguous item", []string{"--answers", `[{"choice_index":0,"text":"x"}]`}, "nonnegative choice_index or nonblank text", false},
+		{"Should reject negative item", []string{"--answers", `[{"choice_index":-1}]`}, "nonnegative choice_index or nonblank text", false},
+		{"Should reject blank item", []string{"--answers", `[{"text":" " }]`}, "nonnegative choice_index or nonblank text", false},
+		{"Should identify an empty answers flag", []string{"--answers", ""}, "decode --answers: EOF", false},
+		{"Should reject empty batch", []string{"--answers", "[]"}, "--answers requires 1 to 20 answers", false},
+		{"Should reject unknown fields", []string{"--answers", `[{"extra":1}]`}, "decode --answers: json: unknown field", false},
+		{"Should reject trailing JSON", []string{"--answers", `[{"text":"x"}] {}`}, "--answers must contain one JSON array", false},
+		{"Should reject mixed forms", []string{"--cancel", "--text", "x"}, "answer forms are mutually exclusive", false},
+		{"Should reject false cancellation", []string{"--cancel=false"}, "--cancel must be true", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			deps := newWorkspaceTestDeps(
+				t,
+				&stubClient{
+					answerSessionClarificationFn: func(_ context.Context, sid, rid string, request ClarificationAnswerRequest) (ClarificationAnswerRecord, error) {
+						calls++
+						if sid != "sess-1" || rid != "req-1" || request.Cancel != tc.cancel {
+							t.Fatalf("unexpected request: %#v", request)
+						}
+						if !tc.cancel &&
+							(len(request.Answers) != 2 || request.Answers[0].ChoiceIndex == nil || *request.Answers[0].ChoiceIndex != 0 || request.Answers[1].Text != "second") {
+							t.Fatalf("order lost: %#v", request)
+						}
+						return ClarificationAnswerRecord{Outcome: "answered", RequestID: rid}, nil
+					},
+				},
+			)
+			args := append([]string{"session", "clarify", "answer", "sess-1", "req-1"}, tc.flags...)
+			_, _, err := executeRootCommand(t, deps, args...)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+				if calls != 0 {
+					t.Fatalf("invalid input reached client %d times", calls)
+				}
+				return
+			}
+			if err != nil || calls != 1 {
+				t.Fatalf("submission calls = %d, error = %v, want one successful call", calls, err)
+			}
+		})
+	}
 }

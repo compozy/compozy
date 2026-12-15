@@ -47,8 +47,9 @@ export function SessionListRowWho({
             aria-hidden="true"
             className={cn(
               "min-w-0 truncate",
-              part.kind === "model" && "shrink-[100] text-fg-2",
-              part.kind === "next" && "shrink-[100] text-muted-foreground",
+              part.kind === "model" && "shrink-[100] text-fg-2 @max-[110px]/identity:hidden",
+              part.kind === "next" &&
+                "shrink-[100] text-muted-foreground @max-[110px]/identity:hidden",
               part.kind === "attention" && "shrink text-fg-3",
               part.kind === "attention" &&
                 index === 0 &&

@@ -7,7 +7,7 @@ import {
 import { use, useMemo, useSyncExternalStore } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
-import { LOCAL_COMPUTER_ID, normalizeComputerId } from "@/lib/computer-scope";
+import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 // The session barrel reaches this system through the window.
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
@@ -68,7 +68,8 @@ export function useVerifiedPanelSession(
   hash: string | undefined,
   workspaceId: string | undefined,
   sessionId: string,
-  profile: string | undefined
+  profile: string | undefined,
+  computerId: ComputerId = LOCAL_COMPUTER_ID
 ) {
   const cache = use(QueryClientContext)?.getQueryCache();
   const observer = useMemo(
@@ -80,9 +81,9 @@ export function useVerifiedPanelSession(
           session.id === sessionId &&
           session.workspace_id === workspaceId &&
           session.profile_name === profile &&
-          normalizeComputerId(session.computerId) === LOCAL_COMPUTER_ID
+          normalizeComputerId(session.computerId) === computerId
       ),
-    [cache, hash, sessionId, workspaceId, profile]
+    [cache, hash, sessionId, workspaceId, profile, computerId]
   );
   return useSyncExternalStore(observer.subscribe, observer.snapshot);
 }

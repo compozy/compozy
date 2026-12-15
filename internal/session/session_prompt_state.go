@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // beginExclusivePromptSetupForRequest claims a turn and starts its tool set under the session lock.
@@ -38,7 +40,7 @@ func (s *Session) beginExclusivePromptSetupForRequest(
 	s.currentPromptMessage = strings.TrimSpace(req.authoredMessage)
 	s.currentPromptDelivery = req.delivery
 	s.currentPromptMeta = req.meta.Normalize()
-	s.currentTurnHopFloor = promptMetaHop(s.currentPromptMeta)
+	s.currentTurnHop.init(s.currentPromptMeta)
 	s.currentSkillInvocations = cloneSkillInvocations(req.skillInvocations)
 	s.currentPromptCancel = cancel
 	s.currentPromptCancelTurn = ""
@@ -112,7 +114,21 @@ func (s *Session) isPromptingLocked() bool {
 // turnAwaitsAgentLocked reports a turn in flight that waits on the agent, not on the
 // operator's answer to a pending permission or clarify request. The caller holds s.mu.
 func (s *Session) turnAwaitsAgentLocked() bool {
-	return s.isPromptingLocked() && len(s.PendingInteractions) == 0
+	if !s.isPromptingLocked() {
+		return false
+	}
+	return !HasBlockingInteraction(s.PendingInteractions)
+}
+
+// HasBlockingInteraction reports whether an operator decision prevents the turn from continuing.
+func HasBlockingInteraction(interactions []store.PendingInteraction) bool {
+	for _, interaction := range interactions {
+		if interaction.Kind != store.PendingInteractionKindClarify ||
+			interaction.Payload.Mode != toolspkg.ClarifyModeNonblocking {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Session) isCurrentPromptAgentWaiting() bool {
@@ -187,7 +203,7 @@ func (s *Session) setCurrentPromptMeta(meta acp.PromptMeta) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.currentPromptMeta = meta.Normalize()
-	s.currentTurnHopFloor = max(s.currentTurnHopFloor, promptMetaHop(s.currentPromptMeta))
+	s.currentTurnHop.recordMeta(s.currentPromptMeta)
 }
 
 func (s *Session) setCurrentPromptMessage(message string) {

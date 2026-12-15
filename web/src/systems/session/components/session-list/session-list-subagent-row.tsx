@@ -21,7 +21,11 @@ import { SessionListSubagentMenu, type SubagentRowVerbs } from "./session-list-s
 import { SessionRowCheckbox } from "./session-list-row-parts";
 import { SessionSelectionContextItems } from "./session-list-selection-menu";
 import { SessionListProviderMark } from "./session-list-provider-mark";
-import { SESSION_ROW_MARK_TOOLTIP_DELAY, SUBAGENT_ROW_FRAME } from "./session-list-row-frame";
+import {
+  SESSION_BRANCH_NODE_FRAME,
+  SESSION_ROW_MARK_TOOLTIP_DELAY,
+  SUBAGENT_ROW_FRAME,
+} from "./session-list-row-frame";
 
 /**
  * One direct subagent on its parent's rail; `SessionListSubagentBranch` pages and opens them. A
@@ -98,7 +102,7 @@ export function SessionListSubagentRow({
       data-status={subagent.status}
       data-state={display.glyph}
       data-selected={rowSelection.checked ? "true" : undefined}
-      className={bulk ? "group/session-row" : undefined}
+      className={cn(SESSION_BRANCH_NODE_FRAME, bulk && "group/session-row")}
       onContextMenu={rowSelection.retarget}
     >
       {bulk ? (

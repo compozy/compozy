@@ -28,7 +28,7 @@ const (
 type mcpToolListCache struct {
 	normalizationCapacity int
 	flights               map[string]chan struct{}
-	normalizations        map[string]mcpToolNormalization
+	normalizations        map[string]*mcpToolNormalization
 	publicationMu         sync.Mutex
 	attempts              map[string]mcpListAttempt
 	mu                    sync.Mutex
@@ -124,7 +124,7 @@ func (e *CallExecutor) pruneStdioCatalogRevisions(key string) {
 	maps.DeleteFunc(e.toolCache.entries, func(candidate string, _ mcpToolListCacheEntry) bool {
 		return older(candidate)
 	})
-	maps.DeleteFunc(e.toolCache.normalizations, func(candidate string, _ mcpToolNormalization) bool {
+	maps.DeleteFunc(e.toolCache.normalizations, func(candidate string, _ *mcpToolNormalization) bool {
 		return older(candidate)
 	})
 	maps.DeleteFunc(e.toolCache.projectionStates, func(_ string, state mcpToolProjectionState) bool {
@@ -251,8 +251,8 @@ func (e *CallExecutor) RetainCatalogSources(sources []toolspkg.SourceRef) {
 			e.dropToolListingLocked(key)
 		}
 	}
-	maps.DeleteFunc(e.toolCache.normalizations, func(_ string, normalization mcpToolNormalization) bool {
-		return !active[normalization.source]
+	maps.DeleteFunc(e.toolCache.normalizations, func(_ string, normalization *mcpToolNormalization) bool {
+		return normalization == nil || !active[normalization.source]
 	})
 }
 
@@ -279,15 +279,6 @@ func toolListExpiry(now time.Time, ttl time.Duration) time.Time {
 
 func toolListExpired(expiresAt, now time.Time) bool {
 	return !expiresAt.IsZero() && !now.Before(expiresAt)
-}
-
-func cloneMCPToolDescriptors(descriptors []toolspkg.MCPToolDescriptor) []toolspkg.MCPToolDescriptor {
-	cloned := append([]toolspkg.MCPToolDescriptor(nil), descriptors...)
-	for index := range cloned {
-		cloned[index].InputSchema = append(json.RawMessage(nil), cloned[index].InputSchema...)
-		cloned[index].OutputSchema = append(json.RawMessage(nil), cloned[index].OutputSchema...)
-	}
-	return cloned
 }
 
 // ProjectionGeneration reports the exact live tool-list cache generation for configured sources.

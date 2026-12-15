@@ -51,11 +51,13 @@ func TestDaemonWorktreeWorkspaceResolver(t *testing.T) {
 		ID: "ws-resolved", Name: "Resolved", RootDir: workspaceRoot,
 		Config: resolvedConfig,
 	}
+	archivedAt := time.Unix(1_700_000_000, 0).UTC()
 	stub := &daemonWorktreeResolverStub{
 		resolved: resolved,
 		listed: []workspacepkg.Workspace{
 			resolved.Workspace,
 			{ID: "ws-other", Name: "Other", RootDir: t.TempDir()},
+			{ID: "ws-archived", Name: "Archived", RootDir: t.TempDir(), ArchivedAt: &archivedAt},
 		},
 	}
 	resolver := daemonWorktreeWorkspaceResolver{resolver: stub, homePaths: homePaths}
@@ -1211,16 +1213,31 @@ func TestSessionPullRequestAdapters(t *testing.T) {
 		if _, err := manager.ListPage(ctx, query); err != nil {
 			t.Fatal(err)
 		}
-		if registry.reads != 2 {
-			t.Fatalf("page workspace reads = %d, want 2", registry.reads)
+		if registry.reads != 0 {
+			t.Fatalf("page workspace reads for cached missing roots = %d, want 0", registry.reads)
 		}
 		registry.reads = 0
 		info := &session.Info{ID: "detail", WorkspaceID: query.WorkspaceIDs[0], ProfileID: store.DefaultProfileID}
 		if err := manager.PopulateSessionRelations(ctx, info); err != nil {
 			t.Fatal(err)
 		}
+		if registry.reads != 0 {
+			t.Fatalf("detail workspace reads for cached missing root = %d, want 0", registry.reads)
+		}
+		// Restoring the directory on disk must clear the negative cache and resolve immediately.
+		ws, err := registry.GlobalDB.GetWorkspace(ctx, query.WorkspaceIDs[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(ws.RootDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		registry.reads = 0
+		if err := manager.PopulateSessionRelations(ctx, info); err != nil {
+			t.Fatal(err)
+		}
 		if registry.reads != 1 {
-			t.Fatalf("detail workspace reads = %d, want 1", registry.reads)
+			t.Fatalf("detail workspace reads after root restoration = %d, want 1", registry.reads)
 		}
 	})
 

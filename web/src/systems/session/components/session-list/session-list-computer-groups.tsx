@@ -183,10 +183,11 @@ export function SessionListTogetherFlatBody({
 
   const connecting = sources.filter(source => source.read === "connecting");
 
-  if (initialLoading && merged.length === 0) return <SessionListSkeleton />;
+  if (initialLoading && merged.length === 0)
+    return <SessionListSkeleton showLocation={Boolean(badgeOf)} />;
 
   return (
-    <div className="flex flex-col gap-0.5" data-testid={`${rows.testIdPrefix}-together-flat`}>
+    <div className="flex flex-col gap-1" data-testid={`${rows.testIdPrefix}-together-flat`}>
       <SessionListComputerContext value={computerMap}>
         <SessionListBadgeContext value={badgeOf}>
           <SessionListThreadList

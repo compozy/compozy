@@ -266,6 +266,7 @@ type Session struct {
 	ACPCaps                acp.Caps
 	ACPCapsKnown           bool
 	AdvertisedCommands     []store.SessionAdvertisedCommand
+	advertisedCommandsGen  uint64
 	Liveness               *store.SessionLivenessMeta
 	SoulSnapshotID         string
 	SoulDigest             string
@@ -327,7 +328,7 @@ type Session struct {
 	currentPromptMessage       string
 	currentPromptDelivery      PromptDelivery
 	currentPromptMeta          acp.PromptMeta
-	currentTurnHopFloor        int
+	currentTurnHop             turnHopState
 	currentSkillInvocations    []commandpkg.Invocation
 	currentPromptCancel        context.CancelFunc
 	currentPromptCancelTurn    string

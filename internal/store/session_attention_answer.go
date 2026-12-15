@@ -32,7 +32,7 @@ const (
 // BoundPendingInteractionAnswerText redacts an answer companion and caps its
 // JSON-encoded value to maxEncodedBytes. The bound is measured on the encoded
 // form, so a companion whose characters expand when encoded still leaves the
-// whole payload inside PendingInteractionPayloadMaxBytes. A companion that does
+// whole payload inside the durable limit. A companion that does
 // not fit is trimmed with a truncation marker instead of being dropped, so a
 // reader can tell a shortened copy from a complete one.
 func BoundPendingInteractionAnswerText(text string, maxEncodedBytes int) string {
@@ -83,25 +83,28 @@ func trimPendingInteractionContent(value string, maxContentBytes int) string {
 // is returned unchanged, and a payload that already carries an answer is
 // returned unchanged: that answer is the operator's own words and is never
 // shortened to make room for itself.
-func FitPendingInteractionPayloadForAnswer(payload PendingInteractionPayload) PendingInteractionPayload {
+func FitPendingInteractionPayloadForAnswer(
+	payload PendingInteractionPayload,
+	limit int,
+) PendingInteractionPayload {
 	if len(payload.AnswerIndices) > 0 || payload.AnswerText != "" {
 		return payload
 	}
-	return fitPendingInteractionPayload(payload, pendingInteractionCreateRoom(payload))
+	return fitPendingInteractionPayload(payload, pendingInteractionCreateRoom(payload, limit), limit)
 }
 
 // pendingInteractionCreateRoom reports the encoded size a question may keep so
 // the answer that resolves it still fits the durable limit. The room covers
 // the marked indices the operator can choose, the answer_text key, its quotes,
 // and the companion's floor.
-func pendingInteractionCreateRoom(payload PendingInteractionPayload) int {
-	return PendingInteractionPayloadMaxBytes - pendingInteractionAnswerReserve(payload)
+func pendingInteractionCreateRoom(payload PendingInteractionPayload, limit int) int {
+	return limit - pendingInteractionAnswerReserve(payload, limit)
 }
 
 // PendingInteractionPayloadWithAnswer returns the payload carrying the winning
 // answer's marked choices and its free-text companion. The companion is
 // redacted and bounded to its own limit, and it is trimmed once more so the
-// encoded payload stays inside PendingInteractionPayloadMaxBytes: an answer
+// encoded payload stays inside limit: an answer
 // longer than the durable budget never fails the write that stores it, so the
 // operator's answer is still delivered. The payload is fitted first, so the
 // answer's own cost is always reserved and the companion is never dropped.
@@ -109,12 +112,13 @@ func PendingInteractionPayloadWithAnswer(
 	payload PendingInteractionPayload,
 	answerIndices []int,
 	answerText string,
+	limit int,
 ) PendingInteractionPayload {
 	updated := payload
 	updated.AnswerIndices = append([]int(nil), answerIndices...)
 	updated.AnswerText = ""
-	updated = fitPendingInteractionPayload(updated, pendingInteractionAnswerRoom(updated))
-	budget := pendingInteractionAnswerBudget(updated)
+	updated = fitPendingInteractionPayload(updated, pendingInteractionAnswerRoom(updated, limit), limit)
+	budget := pendingInteractionAnswerBudget(updated, limit)
 	if budget <= 0 {
 		// The payload leaves no room for the companion's body. The marker alone
 		// is the explicit truncation representation, so a reader never mistakes
@@ -122,7 +126,7 @@ func PendingInteractionPayloadWithAnswer(
 		// when the payload still fits the durable limit.
 		marked := updated
 		marked.AnswerText = pendingInteractionAnswerTruncationSuffix
-		if pendingInteractionPayloadSize(marked) <= PendingInteractionPayloadMaxBytes {
+		if pendingInteractionPayloadSize(marked, limit) <= limit {
 			return marked
 		}
 		return updated
@@ -135,8 +139,8 @@ func PendingInteractionPayloadWithAnswer(
 // carries the marked indices may keep so the answer that resolves it still
 // fits the durable limit: the answer's own key, its quotes, and the room its
 // companion needs.
-func pendingInteractionAnswerRoom(payload PendingInteractionPayload) int {
-	return PendingInteractionPayloadMaxBytes - pendingInteractionAnswerKeyOverhead(payload) -
+func pendingInteractionAnswerRoom(payload PendingInteractionPayload, limit int) int {
+	return limit - pendingInteractionAnswerKeyOverhead(payload, limit) -
 		pendingInteractionAnswerQuoteBytes - pendingInteractionAnswerTextFloorBytes
 }
 
@@ -145,13 +149,13 @@ func pendingInteractionAnswerRoom(payload PendingInteractionPayload) int {
 // limit. The base is measured with the marked indices already in place and the
 // answer_text overhead is measured on the encoded payload, so the answer's own
 // cost is reserved before the companion is sized.
-func pendingInteractionAnswerBudget(payload PendingInteractionPayload) int {
+func pendingInteractionAnswerBudget(payload PendingInteractionPayload, limit int) int {
 	base, err := json.Marshal(payload)
 	if err != nil {
 		return 0
 	}
-	budget := PendingInteractionPayloadMaxBytes - len(base) -
-		pendingInteractionAnswerKeyOverhead(payload) - pendingInteractionAnswerQuoteBytes
+	budget := limit - len(base) -
+		pendingInteractionAnswerKeyOverhead(payload, limit) - pendingInteractionAnswerQuoteBytes
 	return min(budget, PendingInteractionAnswerTextMaxBytes)
 }
 
@@ -161,47 +165,48 @@ func pendingInteractionAnswerBudget(payload PendingInteractionPayload) int {
 // the room the companion's floor needs. A question accepted with that room
 // reserved stays answerable, so the operator's answer never fails its own
 // commit.
-func pendingInteractionAnswerReserve(payload PendingInteractionPayload) int {
+func pendingInteractionAnswerReserve(payload PendingInteractionPayload, limit int) int {
 	reserve := pendingInteractionAnswerIndicesOverhead(
 		payload,
 		pendingInteractionAnswerWorstCaseIndices(payload),
+		limit,
 	)
-	return reserve + pendingInteractionAnswerKeyOverhead(payload) +
+	return reserve + pendingInteractionAnswerKeyOverhead(payload, limit) +
 		pendingInteractionAnswerQuoteBytes + pendingInteractionAnswerTextFloorBytes
 }
 
 // pendingInteractionAnswerKeyOverhead reports the encoded bytes the
 // answer_text key, its colon, and its separator add to a payload.
-func pendingInteractionAnswerKeyOverhead(payload PendingInteractionPayload) int {
+func pendingInteractionAnswerKeyOverhead(payload PendingInteractionPayload, limit int) int {
 	base := payload
 	base.AnswerText = ""
 	encodedBase, err := json.Marshal(base)
 	if err != nil {
-		return PendingInteractionPayloadMaxBytes
+		return limit
 	}
 	probe := base
 	probe.AnswerText = pendingInteractionAnswerProbe
 	encodedProbe, err := json.Marshal(probe)
 	if err != nil {
-		return PendingInteractionPayloadMaxBytes
+		return limit
 	}
 	return len(encodedProbe) - len(encodedBase) - pendingInteractionAnswerEncodedSize(pendingInteractionAnswerProbe)
 }
 
 // pendingInteractionAnswerIndicesOverhead reports the encoded bytes the marked
 // indices add to a payload.
-func pendingInteractionAnswerIndicesOverhead(payload PendingInteractionPayload, indices []int) int {
+func pendingInteractionAnswerIndicesOverhead(payload PendingInteractionPayload, indices []int, limit int) int {
 	base := payload
 	base.AnswerIndices = nil
 	encodedBase, err := json.Marshal(base)
 	if err != nil {
-		return PendingInteractionPayloadMaxBytes
+		return limit
 	}
 	probe := base
 	probe.AnswerIndices = indices
 	encodedProbe, err := json.Marshal(probe)
 	if err != nil {
-		return PendingInteractionPayloadMaxBytes
+		return limit
 	}
 	return len(encodedProbe) - len(encodedBase)
 }
@@ -222,10 +227,10 @@ func pendingInteractionAnswerWorstCaseIndices(payload PendingInteractionPayload)
 
 // pendingInteractionPayloadSize reports the encoded size of a payload, or the
 // durable limit when the payload cannot be encoded.
-func pendingInteractionPayloadSize(payload PendingInteractionPayload) int {
+func pendingInteractionPayloadSize(payload PendingInteractionPayload, limit int) int {
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return PendingInteractionPayloadMaxBytes
+		return limit
 	}
 	return len(encoded)
 }
@@ -234,8 +239,8 @@ func pendingInteractionPayloadSize(payload PendingInteractionPayload) int {
 // payload fits target bytes of encoded value. The count and the order of the
 // choices stay the same, so the marked indices keep their meaning. A payload
 // without choices keeps the labels it has.
-func fitPendingInteractionPayload(payload PendingInteractionPayload, target int) PendingInteractionPayload {
-	if pendingInteractionPayloadSize(payload) <= target {
+func fitPendingInteractionPayload(payload PendingInteractionPayload, target int, limit int) PendingInteractionPayload {
+	if pendingInteractionPayloadSize(payload, limit) <= target {
 		return payload
 	}
 	if len(payload.Choices) == 0 {
@@ -246,7 +251,7 @@ func fitPendingInteractionPayload(payload PendingInteractionPayload, target int)
 	for low <= high {
 		mid := (low + high + 1) / 2
 		candidate := trimPendingInteractionChoices(payload, mid)
-		if pendingInteractionPayloadSize(candidate) <= target {
+		if pendingInteractionPayloadSize(candidate, limit) <= target {
 			best = candidate
 			low = mid + 1
 		} else {

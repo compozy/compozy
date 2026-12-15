@@ -248,6 +248,14 @@ The full enumeration of supported drivers lives in `packages/site/components/lan
 - State the effect as “Continue this conversation in the selected worktree from the next turn. Files stay where they are.”
 - Reserve “Fork into a worktree…” for the separate flow that creates a new session. Do not describe the session environment as immutable or locked.
 
+### Session Questions
+
+- Use “Waiting for you” when the agent needs a decision to continue. Use “Optional” when it can keep working.
+- Ask one short question in the title. Use its description to explain what the answer changes.
+- Use “1 of 10” for the current position and “2 of 10 answered” for completed answers. “View all” opens the Questions panel.
+- “Recommended” marks a suggestion. “Next” changes questions. Only “Send answer” or “Send answers” submits the form.
+- “Cancel” dismisses the request. Confirm before discarding draft answers. Closing the panel keeps the draft.
+
 ### Linked Work Terms
 
 Linked work is the set of pull requests, branches and worktrees that belong to a session, separate from where its agent runs. The glossary entry **Linked Work** is authoritative. Nouns are `linked work`, `pull request` (`PR` in compact slots), `branch`, and `worktree`. "Linked" never means the session moved; "Runs here" is the only words for where it runs.

@@ -306,7 +306,7 @@ func TestMoveSizeLimit(t *testing.T) {
 		f := newMoveFixture(t)
 		s := f.service(f.runner, config.DefaultWorktreesConfig())
 		f.write(f.source, "large", strings.Repeat("x", (1<<20)+1))
-		est, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 1<<20)
+		est, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 1<<20, nil)
 		tooLarge, ok := errors.AsType[*ErrMoveBundleTooLarge](err)
 		if !ok {
 			t.Fatalf("estimate error: %v", err)
@@ -339,16 +339,6 @@ func TestMoveRefusals(t *testing.T) {
 	}{
 		{"Should refuse a detached checkout", func(f moveFixture) { f.git(f.source, "switch", "--detach") }, ErrMoveDetachedHead},
 		{"Should refuse a repository without origin", func(f moveFixture) { f.git(f.source, "remote", "remove", "origin") }, ErrMoveNoOrigin},
-		{"Should refuse a shallow checkout", func(f moveFixture) {
-			shallow := filepath.Join(f.root, "shallow")
-			f.git(f.root, "clone", "--no-local", "--depth=1", f.source, shallow)
-			if err := os.Rename(f.source, f.source+"-full"); err != nil {
-				f.t.Fatalf("unexpected error: %v", err)
-			}
-			if err := os.Rename(shallow, f.source); err != nil {
-				f.t.Fatalf("unexpected error: %v", err)
-			}
-		}, ErrMoveShallowRepository},
 		{"Should refuse an unpushed LFS pointer", func(f moveFixture) {
 			f.write(f.source, "asset", "version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("a", 64)+"\nsize 919\n")
 			f.git(f.source, "add", "asset")
@@ -368,7 +358,7 @@ func TestMoveRefusals(t *testing.T) {
 			f := newMoveFixture(t)
 			tc.setup(f)
 			s := f.service(f.runner, config.DefaultWorktreesConfig())
-			_, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 0)
+			_, err := s.EstimateMove(t.Context(), Worktree{Path: f.source}, 0, nil)
 			switch want := tc.expected.(type) {
 			case *ErrMoveNestedRepoDirty:
 				got, ok := errors.AsType[*ErrMoveNestedRepoDirty](err)
@@ -459,6 +449,140 @@ func TestMoveBranchUpdate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMoveShallowHistory(t *testing.T) {
+	t.Parallel()
+	t.Run("Should move through a shared intermediate commit without the shallow root", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		f.git(f.source, "commit", "--allow-empty", "-m", "boundary")
+		f.git(f.source, "commit", "--allow-empty", "-m", "shared")
+		shared := f.git(f.source, "rev-parse", "HEAD")
+		source := filepath.Join(f.root, "shallow-source")
+		target := filepath.Join(f.root, "shallow-target")
+		f.git(f.root, "clone", "--no-local", "--depth=2", f.source, source)
+		f.git(f.root, "clone", "--no-local", "--depth=1", f.source, target)
+		f.git(source, "remote", "set-url", "origin", "https://example.invalid/project.git")
+		f.git(
+			source,
+			"-c",
+			"user.name=Move",
+			"-c",
+			"user.email=move@example.test",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"private",
+		)
+		estimate, err := s.EstimateMove(t.Context(), Worktree{Path: source}, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(estimate.ShallowRoots) != 1 || !slices.Contains(estimate.Candidates, shared) {
+			t.Fatalf("missing intermediate candidate or boundary: %+v", estimate)
+		}
+		if err := estimate.CheckHistory([]string{shared}); err != nil {
+			t.Fatal(err)
+		}
+		// Simulate a background fetch advancing origin/topic after negotiation.
+		f.git(source, "update-ref", "refs/remotes/origin/topic", estimate.Head)
+		admission, err := s.EstimateMove(t.Context(), Worktree{Path: source}, 0, []string{shared})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := admission.CheckHistory([]string{shared}); err != nil {
+			t.Fatalf("negotiated intermediate commit lost after ref update: %v", err)
+		}
+		if err := admission.CheckHistory(nil); !errors.Is(err, ErrMoveShallowRepository) {
+			t.Fatalf("uncovered shallow history accepted after ref update: %v", err)
+		}
+		capture := f.capture(s, source, shared)
+		checkMoveEqual(t, capture.Prerequisites, []string{shared})
+		f.git(target, "bundle", "verify", capture.BundlePath)
+		f.git(target, "bundle", "unbundle", capture.BundlePath)
+		checkMoveEqual(t, f.git(target, "cat-file", "-t", estimate.Head), "commit")
+	})
+	t.Run("Should require coverage on both paths of a shallow merge", func(t *testing.T) {
+		t.Parallel()
+		roots := []string{"base"}
+		candidates := []string{"left", "right", "head", "base"}
+		edges := shallowCandidateParents(
+			"base\nleft base\nother left\nright base\nhead other right\n",
+			roots,
+			candidates,
+		)
+		estimate := MoveEstimate{Head: "head", ShallowRoots: roots, ShallowParents: edges}
+		if err := estimate.CheckHistory([]string{"left"}); !errors.Is(err, ErrMoveShallowRepository) {
+			t.Fatalf("uncovered second parent: %v", err)
+		}
+		if err := estimate.CheckHistory([]string{"left", "right"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("Should move a shallow branch only with a shared history boundary", func(t *testing.T) {
+		t.Parallel()
+		f := newMoveFixture(t)
+		s := f.service(f.runner, config.DefaultWorktreesConfig())
+		f.git(f.source, "commit", "--allow-empty", "-m", "shared boundary")
+		base := f.git(f.source, "rev-parse", "HEAD")
+		shallow := filepath.Join(f.root, "shallow")
+		f.git(f.root, "clone", "--no-local", "--depth=1", f.source, shallow)
+		f.git(shallow, "remote", "set-url", "origin", "https://example.invalid/project.git")
+		f.git(
+			shallow,
+			"-c",
+			"user.name=Move",
+			"-c",
+			"user.email=move@example.test",
+			"commit",
+			"--allow-empty",
+			"-m",
+			"local",
+		)
+		f.write(shallow, "a.txt", "staged\n")
+		f.git(shallow, "add", "a.txt")
+		f.write(shallow, "a.txt", "unstaged\n")
+		f.write(shallow, "new", "untracked\n")
+		f.write(shallow, ".env", "ignored\n")
+		wt := Worktree{Path: shallow}
+		estimate, err := s.EstimateMove(t.Context(), wt, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkMoveEqual(t, estimate.ShallowRoots, []string{base})
+		checkMoveEqual(t, estimate.UnpushedCommits, 1)
+		if !slices.Contains(estimate.Candidates, base) || !slices.Contains(estimate.Candidates, estimate.Head) {
+			t.Fatalf("missing history candidates: %v", estimate.Candidates)
+		}
+		_, err = s.CaptureForMove(t.Context(), wt, CaptureOptions{
+			MoveID: "missing", BundlePath: filepath.Join(f.root, "missing.bundle"),
+		})
+		if !errors.Is(err, ErrMoveShallowRepository) {
+			t.Fatalf("capture without a shared boundary: %v", err)
+		}
+		checkMoveEqual(t, f.git(shallow, "for-each-ref", "refs/compozy/move"), "")
+		f.git(f.target, "fetch", "origin", "topic")
+		c := f.capture(s, shallow, base)
+		checkMoveEqual(t, c.Prerequisites, []string{base})
+		item, err := s.ImportMove(t.Context(), f.ws, f.importInput(c))
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkMoveEqual(t, f.git(item.Path, "rev-parse", "HEAD"), estimate.Head)
+		checkMoveEqual(t, f.git(item.Path, "show", ":a.txt"), "staged")
+		f.expectFile(item.Path, "a.txt", "unstaged\n")
+		f.expectFile(item.Path, "new", "untracked\n")
+		if _, err := os.Stat(filepath.Join(item.Path, ".env")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("ignored file on target: %v", err)
+		}
+		checkMoveEqual(t, f.git(shallow, "rev-parse", "--is-shallow-repository"), "true")
+		c.BundlePath = filepath.Join(f.root, "retry.bundle")
+		if _, err := s.RebundleForMove(t.Context(), wt, c, nil); !errors.Is(err, ErrMoveShallowRepository) {
+			t.Fatalf("self-contained retry from truncated history: %v", err)
+		}
+	})
 }
 
 func TestMoveBundlePrerequisites(t *testing.T) {

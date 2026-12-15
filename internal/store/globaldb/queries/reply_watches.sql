@@ -59,6 +59,7 @@ SET state = CASE WHEN state = 'armed' THEN 'abandoned' ELSE state END,
  follow_up_after = CASE WHEN state = 'armed' THEN follow_up_after ELSE 0 END,
  interim_wait = NULL
 WHERE follow_up_after > 0
+ AND state IN ('armed', 'fired')
  AND (state = 'armed' OR (state = 'fired' AND interim_wait IS NOT NULL))
  AND EXISTS (
   SELECT 1 FROM session_prompt_reply_watches AS newer
@@ -91,7 +92,7 @@ WHERE id = sqlc.arg(id) AND state IN ('armed', 'fired')
 SELECT * FROM session_prompt_admissions WHERE id = ?;
 
 -- name: ReplyWatchMessageInputs :many
-SELECT * FROM session_input_queue WHERE session_id = ? AND message_id = ? ORDER BY enqueued_at, id;
+SELECT * FROM session_input_queue WHERE session_id = ? AND message_id <> '' AND message_id = ? ORDER BY enqueued_at, id;
 
 -- name: ReplyWatchSenderExists :one
 SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ? AND workspace_id = ? AND archived_at IS NULL);

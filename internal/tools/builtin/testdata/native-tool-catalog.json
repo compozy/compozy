@@ -855,8 +855,8 @@
     "read_only": true,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "d76997bd8e4dd756ba19b069a1f993ba3ab82aaee66e0faf063998953ae99b61",
-    "output_schema_digest": "e7e0e36bf060e59eab0135a054ea3c43a3849c6abb998e911323f3f7d40cdb24",
+    "input_schema_digest": "a27f488af32943d87423e073a5068b30e787549ee3bcfe77969860dac332a2b6",
+    "output_schema_digest": "f4aa14bc3b1ae1d18c260a45a65f344cb79553090849516cad636e1526e822e9",
     "result_contract": "single",
     "single_result_reason": "content"
   },
@@ -2909,8 +2909,8 @@
     "read_only": false,
     "destructive": false,
     "open_world": false,
-    "input_schema_digest": "6c982117af210032211a6e65c9d5004b5fde421d3b4ce2951a0ea80889d6b78d",
-    "output_schema_digest": "d3b4ee74a53350b918b881554b209da6950f9fe93c074c2d476309b225fe2214",
+    "input_schema_digest": "d716ee6094198ff19ac8ef1c4081ab02e43045dd3b31b42b4004018bf26afec8",
+    "output_schema_digest": "5ae5766f373c99548ca9aa0298982a587ffa40212504b162d1a2a037c382c251",
     "result_contract": "single",
     "single_result_reason": "minimal"
   },

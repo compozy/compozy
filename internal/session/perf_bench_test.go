@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -116,6 +118,7 @@ func BenchmarkManagerListAllLarge(b *testing.B) {
 	sessionsDir := b.TempDir()
 	manager := &Manager{
 		logger: slog.Default(),
+		now:    func() time.Time { return benchmarkSessionTime },
 		homePaths: compozyconfig.HomePaths{
 			SessionsDir: sessionsDir,
 		},
@@ -595,6 +598,259 @@ func BenchmarkManagerStoredStatusSettledChild(b *testing.B) {
 			info, settled, err := manager.StoredStatusUnlessSettled(b.Context(), id)
 			if err != nil || (!settled && info.State != StateStopped) {
 				b.Fatalf("info=%+v settled=%v error=%v", info, settled, err)
+			}
+		}
+	})
+}
+
+// BenchmarkManagerBootHeapAndRecovery measures live heap retention and metadata reads
+// across 1,500 realistic historical sessions for boot RecoverPendingStops and bounded ListAll.
+func BenchmarkManagerBootHeapAndRecovery(b *testing.B) {
+	const total = 1500
+	ctx := b.Context()
+	database, err := openSessionTestGlobalDB(ctx, filepath.Join(b.TempDir(), store.GlobalDatabaseName))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := database.Close(context.Background()); err != nil {
+			b.Error(err)
+		}
+	})
+	if err := database.InsertWorkspace(ctx, workspacepkg.Workspace{
+		ID: "ws-boot-bench", Name: "boot-bench", RootDir: b.TempDir(),
+	}); err != nil {
+		b.Fatal(err)
+	}
+	sessionsDir := b.TempDir()
+	commands := make([]store.SessionAdvertisedCommand, 64)
+	for i := range commands {
+		commands[i] = store.SessionAdvertisedCommand{
+			Name:        fmt.Sprintf("plugin:command-%03d", i),
+			Description: strings.Repeat("desc ", 16),
+		}
+	}
+	baseProfile := store.NormalizeSessionCreationProfile(store.SessionCreationProfile{
+		Version:      store.SessionCreationProfileVersion,
+		AgentName:    "coder",
+		Provider:     "codex",
+		Model:        "gpt-5",
+		ProfileID:    store.DefaultProfileID,
+		WorkspaceID:  "ws-boot-bench",
+		CWD:          "/tmp/workspace",
+		Permissions:  "default",
+		AllowedTools: []string{"compozy__a", "compozy__b", "compozy__c", "compozy__d"},
+	})
+	profileRef, err := baseProfile.Ref()
+	if err != nil {
+		b.Fatal(err)
+	}
+	policyDigest, err := baseProfile.PolicySpecDigest()
+	if err != nil {
+		b.Fatal(err)
+	}
+	for i := range total {
+		id := fmt.Sprintf("sess-boot-%04d", i)
+		dir := filepath.Join(sessionsDir, id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			b.Fatal(err)
+		}
+		opts := store.SessionCreationOptions{
+			SessionID:   id,
+			Name:        fmt.Sprintf("Boot Session %04d", i),
+			SessionType: string(SessionTypeUser),
+		}
+		creationDigest, err := baseProfile.CreationDigest(opts)
+		if err != nil {
+			b.Fatal(err)
+		}
+		meta := &store.SessionMeta{
+			ID:                 id,
+			ProfileID:          store.DefaultProfileID,
+			Name:               opts.Name,
+			AgentName:          "coder",
+			Provider:           "codex",
+			WorkspaceID:        "ws-boot-bench",
+			SessionType:        string(SessionTypeUser),
+			State:              string(StateStopped),
+			RuntimeStatus:      store.SessionRuntimeUnbound,
+			CreationProfile:    &baseProfile,
+			CreationOptions:    &opts,
+			CreationProfileRef: profileRef,
+			PolicySpecDigest:   policyDigest,
+			CreationDigest:     creationDigest,
+			ImportedContext: &store.SessionImportedContext{
+				SourceSessionID: "sess-parent",
+				MessagesJSON:    strings.Repeat("payload", 256),
+				MessageCount:    12,
+				Bytes:           1792,
+			},
+			SessionAdvertisedCommandState: &store.SessionAdvertisedCommandState{
+				AdvertisedCommands: commands,
+			},
+			CreatedAt: benchmarkSessionTime.Add(-time.Duration(i) * time.Minute),
+			UpdatedAt: benchmarkSessionTime.Add(-time.Duration(i) * time.Second),
+		}
+		if err := store.WriteSessionMeta(store.SessionMetaFile(dir), meta); err != nil {
+			b.Fatal(err)
+		}
+		if err := database.RegisterSession(ctx, &store.SessionInfo{
+			ID: id, ProfileID: store.DefaultProfileID, Name: meta.Name, AgentName: meta.AgentName,
+			Provider: meta.Provider, WorkspaceID: meta.WorkspaceID, State: meta.State,
+			RuntimeStatus: meta.RuntimeStatus, CreatedAt: meta.CreatedAt, UpdatedAt: meta.UpdatedAt,
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+
+	b.Run("RecoverPendingStops", func(b *testing.B) {
+		var metaReads int
+		manager := &Manager{
+			sessions:       make(map[string]*Session),
+			logger:         slog.New(slog.DiscardHandler),
+			now:            func() time.Time { return benchmarkSessionTime },
+			homePaths:      compozyconfig.HomePaths{SessionsDir: sessionsDir},
+			sessionCatalog: database,
+			readSessionMeta: func(path string) (store.SessionMeta, error) {
+				metaReads++
+				return store.ReadSessionMeta(path)
+			},
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			if err := manager.RecoverPendingStops(ctx); err != nil {
+				b.Fatal(err)
+			}
+		}
+		b.StopTimer()
+		runtime.GC()
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		manager.metadataCacheMu.Lock()
+		entries := len(manager.metadataCache)
+		manager.metadataCacheMu.Unlock()
+		b.ReportMetric(float64(metaReads)/float64(b.N), "meta_reads/op")
+		b.ReportMetric(float64(entries), "cache_entries")
+		b.ReportMetric(float64(ms.HeapAlloc)/(1024*1024), "heap_MB")
+		runtime.KeepAlive(manager)
+	})
+
+	b.Run("ListAllBoundedHeap", func(b *testing.B) {
+		manager := &Manager{
+			sessions:       make(map[string]*Session),
+			logger:         slog.New(slog.DiscardHandler),
+			now:            func() time.Time { return benchmarkSessionTime },
+			homePaths:      compozyconfig.HomePaths{SessionsDir: sessionsDir},
+			sessionCatalog: database,
+		}
+		if infos, err := manager.ListAll(ctx); err != nil || len(infos) != total {
+			b.Fatalf("ListAll() = %d, %v", len(infos), err)
+		}
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			infos, err := manager.ListAll(ctx)
+			if err != nil || len(infos) != total {
+				b.Fatalf("ListAll() = %d, %v", len(infos), err)
+			}
+		}
+		b.StopTimer()
+		runtime.GC()
+		runtime.ReadMemStats(&after)
+		manager.metadataCacheMu.Lock()
+		entries := len(manager.metadataCache)
+		manager.metadataCacheMu.Unlock()
+		if entries > defaultMetadataCacheMaxEntries {
+			b.Fatalf("metadataCache entries = %d, exceeds cap %d", entries, defaultMetadataCacheMaxEntries)
+		}
+		b.ReportMetric(float64(entries), "cache_entries")
+		b.ReportMetric(float64(after.HeapAlloc)/(1024*1024), "heap_MB")
+		runtime.KeepAlive(manager)
+	})
+}
+
+func BenchmarkExtensionSessionTurn(b *testing.B) {
+	ctx := b.Context()
+	manager := newWorkspaceSessionReadFixture(b, 1, 1)
+	manager.lifecycleCtx = ctx
+	owner := store.SessionDBOwner{SessionID: "sess-read-000", WorkspaceID: "ws-read-00"}
+	dbPath := store.SessionDBFile(filepath.Join(manager.homePaths.SessionsDir, owner.SessionID))
+	database, err := sessiondb.OpenSessionDB(ctx, owner, dbPath)
+	if err != nil {
+		b.Fatal(err)
+	}
+	userRaw, err := transcript.MarshalAgentEvent(acp.AgentEvent{
+		Type: acp.EventTypeUserMessage, TurnID: "turn-bench", Text: "hi", Timestamp: benchmarkSessionTime,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	doneRaw, err := transcript.MarshalAgentEvent(acp.AgentEvent{
+		Type:             acp.EventTypeDone,
+		TurnID:           "turn-bench",
+		PromptStopReason: acp.PromptStopReasonEndTurn,
+		Timestamp:        benchmarkSessionTime,
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := database.Record(ctx, store.SessionEvent{
+		SessionID: owner.SessionID,
+		TurnID:    "turn-bench",
+		Type:      acp.EventTypeUserMessage,
+		AgentName: "coder",
+		Content:   userRaw,
+		Timestamp: benchmarkSessionTime,
+	}); err != nil {
+		b.Fatal(err)
+	}
+	if err := database.Record(ctx, store.SessionEvent{
+		SessionID: owner.SessionID,
+		TurnID:    "turn-bench",
+		Type:      acp.EventTypeDone,
+		AgentName: "coder",
+		Content:   doneRaw,
+		Timestamp: benchmarkSessionTime,
+	}); err != nil {
+		b.Fatal(err)
+	}
+	if err := database.Close(ctx); err != nil {
+		b.Fatal(err)
+	}
+	rt := newDefaultQueryStoreRuntime(manager.logger)
+	b.Cleanup(func() {
+		if err := rt.Shutdown(context.Background()); err != nil {
+			b.Error(err)
+		}
+	})
+	manager.openQueryStore = rt.Open
+	manager.queryStoreExplicit = false
+	info := &Info{ID: owner.SessionID, State: StateStopped}
+
+	b.Run("WarmCached", func(b *testing.B) {
+		if _, err := ReadExtensionSessionTurn(ctx, manager, info); err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		b.ResetTimer()
+		for b.Loop() {
+			turn, err := ReadExtensionSessionTurn(ctx, manager, info)
+			if err != nil || turn == nil || turn.ID != "turn-bench" {
+				b.Fatalf("turn = %+v, %v", turn, err)
+			}
+		}
+	})
+	b.Run("ColdSingleOpen", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			manager.forgetExtensionTurn(owner.SessionID)
+			turn, err := ReadExtensionSessionTurn(ctx, manager, info)
+			if err != nil || turn == nil || turn.ID != "turn-bench" {
+				b.Fatalf("turn = %+v, %v", turn, err)
 			}
 		}
 	})

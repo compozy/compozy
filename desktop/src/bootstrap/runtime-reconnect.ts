@@ -65,7 +65,10 @@ async function refreshesItself(
       method: "GET",
       signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
     });
-    if (!response.ok) return false;
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      return false;
+    }
     const body: unknown = await response.json();
     const daemon = (body as { daemon?: { readiness?: { phase?: unknown } } } | null)?.daemon;
     return typeof daemon?.readiness?.phase === "string";

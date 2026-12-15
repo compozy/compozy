@@ -13,7 +13,7 @@ func (r *RuntimeRegistry) resolveDispatchTarget(
 	req CallRequest,
 ) (dispatchTarget, error) {
 	id := req.ToolID
-	entry, universe, err := r.resolveDispatchEntry(ctx, scope, id)
+	entry, index, universe, err := r.resolveDispatchEntry(ctx, scope, id)
 	if err != nil {
 		return dispatchTarget{}, err
 	}
@@ -34,7 +34,12 @@ func (r *RuntimeRegistry) resolveDispatchTarget(
 			ErrorCodeDenied, id, "tool ownership changed", ErrToolDenied, ReasonPolicyDenied,
 		)
 	}
-	evaluator, err := r.evaluatorFor(ctx, scope, universe)
+	var evaluator PolicyEvaluator
+	if index != nil {
+		evaluator, err = r.evaluatorForIndex(ctx, scope, index)
+	} else {
+		evaluator, err = r.evaluatorFor(ctx, scope, universe)
+	}
 	if err != nil {
 		return dispatchTarget{}, err
 	}
@@ -77,17 +82,18 @@ func (r *RuntimeRegistry) resolveDispatchEntry(
 	ctx context.Context,
 	scope Scope,
 	id ToolID,
-) (*registryEntry, []ToolID, error) {
-	inputs, err := r.policyInputsFor(ctx, scope)
+) (*registryEntry, *registryIndex, []ToolID, error) {
+	inputs, err := r.policyInputsReadOnly(ctx, scope)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if len(inputs.AllowToolsets) > 0 || len(inputs.Agent.Toolsets) > 0 {
 		index, err := r.buildIndex(ctx, scope)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
-		return index.byID[id], index.ids(), nil
+		ids := index.ids()
+		return index.byID[id], index, ids, nil
 	}
 	isMCPTool := strings.HasPrefix(string(id), mcpNamespace+"__")
 	var mcpOwner string
@@ -109,13 +115,29 @@ func (r *RuntimeRegistry) resolveDispatchEntry(
 		if err := r.resolveDispatchFromProvider(
 			ctx, scope, id, isMCPTool, mcpOwner, inputs.MCPReadOnlyTools, provider, providerIndex, record,
 		); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	if entry == nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
-	return entry, []ToolID{id}, nil
+	return entry, nil, []ToolID{id}, nil
+}
+
+func (r *RuntimeRegistry) useCachedMCPForDispatch(id ToolID) bool {
+	if strings.HasPrefix(string(id), mcpNamespace+"__") {
+		return false
+	}
+	switch id {
+	case ToolIDToolList, ToolIDToolSearch, ToolIDToolInfo:
+		return false
+	}
+	for _, provider := range r.providers {
+		if mcp, ok := provider.(*MCPProvider); ok && mcp.catalog != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *RuntimeRegistry) resolveDispatchFromProvider(
@@ -173,15 +195,7 @@ func resolveDispatchFromMCPProvider(
 	providerIndex int,
 	record func(Descriptor, Provider, int),
 ) error {
-	var (
-		descriptors []Descriptor
-		err         error
-	)
-	if mcpOwner != "" {
-		descriptors, _, err = provider.listProjectionForOwner(ctx, scope, mcpOwner, true)
-	} else {
-		descriptors, _, err = provider.listProjectionBorrowed(ctx, scope)
-	}
+	descriptors, allValid, err := provider.findProjectionDescriptors(ctx, scope, id, mcpOwner)
 	if err != nil {
 		if abortsAggregateListing(ctx) {
 			return err
@@ -190,14 +204,13 @@ func resolveDispatchFromMCPProvider(
 		return nil
 	}
 	for i := range descriptors {
-		if descriptors[i].ID != id {
-			continue
-		}
 		descriptor := descriptors[i]
-		if err := descriptor.Validate(); err != nil {
-			logIsolatedListingFailure(ctx, "descriptor", descriptor.ID.String(),
-				indexValidationError(descriptor.ID, err))
-			continue
+		if !allValid {
+			if err := descriptor.Validate(); err != nil {
+				logIsolatedListingFailure(ctx, "descriptor", descriptor.ID.String(),
+					indexValidationError(descriptor.ID, err))
+				continue
+			}
 		}
 		applyMCPReadAuthority(&descriptor, readOnlyOverrides)
 		record(descriptor, provider, providerIndex)
@@ -284,6 +297,18 @@ func finalizeHandleAvailability(ctx context.Context, scope Scope, handle Handle)
 }
 
 func ensureHandleMatchesDescriptor(descriptor Descriptor, handle Handle) error {
+	switch typed := handle.(type) {
+	case *nativeHandle:
+		if typed != nil && typed.descriptor.ID == descriptor.ID &&
+			typed.descriptor.Backend.Kind == descriptor.Backend.Kind {
+			return nil
+		}
+	case *mcpHandle:
+		if typed != nil && typed.descriptor.ID == descriptor.ID &&
+			typed.descriptor.Backend.Kind == descriptor.Backend.Kind {
+			return nil
+		}
+	}
 	if err := ValidateHandle(handle); err != nil {
 		return NewToolError(
 			ErrorCodeUnavailable,

@@ -1,6 +1,10 @@
 package tools
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/compozy/compozy/internal/deadentity"
+)
 
 // MCPAuthRequiredError gives callers a stable repair action for signed-out servers.
 func MCPAuthRequiredError(id ToolID, name string) error {
@@ -25,4 +29,32 @@ func MCPAuthSignInEndedError(id ToolID, name string, reason string) error {
 		ErrToolUnavailable,
 		ReasonMCPAuthRequired,
 	)
+}
+
+func invalidMCPToolIDError() error {
+	return NewValidationError(
+		"tool_id",
+		ReasonIDInvalidFormat,
+		"mcp tool id must have mcp server and tool segments",
+	)
+}
+
+// MCPDiscoveryFailureClass maps structured MCP errors into reliability signals.
+func MCPDiscoveryFailureClass(err error) deadentity.FailureClass {
+	reason, ok := ReasonOf(err)
+	if !ok {
+		return deadentity.FailureTransient
+	}
+	switch reason {
+	case ReasonDependencyMissing,
+		ReasonMCPUnreachable,
+		ReasonMCPAuthUnconfigured,
+		ReasonMCPAuthRequired,
+		ReasonMCPAuthExpired,
+		ReasonMCPAuthInvalid,
+		ReasonSourceDisabled:
+		return deadentity.FailurePermanent
+	default:
+		return deadentity.FailureTransient
+	}
 }

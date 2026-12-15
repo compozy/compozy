@@ -115,8 +115,11 @@ delivery. A message answering the session that started or joined your current tu
 its reply wake), or one sent with an `in_reply_to` that names a message that session sent you, keeps
 the turn's hop. A reply wake carries the hop you had when you sent the message, so an orchestrator
 that dispatches the next child after each completion stays at hop 1 however many stages it runs. A
-plain conversation between two sessions therefore stays at hop 1. A ninth forwarding
-hop returns `message_hop_limit`: ask the operator to continue in a fresh turn.
+plain conversation between two sessions therefore stays at hop 1. Operator input (a new prompt or a
+steer into the active turn) resets the hop budget to 0 for messages sent afterwards, and coordinated
+extension dispatches (such as a Swarm lead waking members) do not accumulate subordinate hops across
+rounds while external hops and the per sender→target rate budget still apply. A ninth forwarding
+hop returns `message_hop_limit`: ask the operator to continue or steer the session.
 
 Each sender→target pair has a rate budget, `session.messaging.rate_limit_messages` per
 `session.messaging.rate_limit_window` (30 per 10 minutes by default), counted from durable admissions.
@@ -179,8 +182,13 @@ to the caller's workspace, and a session cannot target itself.
 | `compozy__session_spawn`          | Create a governed child with a required TTL and narrowed permissions. |
 | `compozy__session_stop`           | Stop another session; destructive approval policy applies.            |
 | `compozy__session_approve`        | Resolve another session's pending permission request.                 |
-| `compozy__session_clarify_answer` | Answer another session's pending clarification by choice or text.     |
+| `compozy__session_clarify_answer` | Answer or cancel another session's pending questionnaire.             |
 | `compozy__session_prompt_cancel`  | Cancel another session's active prompt without stopping the session.  |
+
+For a single question, pass a one-based `choice` or `text`. For a batch, send `answers` in
+the original order with a zero-based `choice_index` or `text` in each entry. Pass only
+`cancel: true` alongside the session and request IDs to dismiss the entire questionnaire.
+Cancellation queues no reply.
 
 Approval and clarification resolution survive daemon restart. A successful orphaned resolution
 returns `resolved-after-restart`; a race may return `already-resolved`, and a full durable input queue

@@ -1274,6 +1274,74 @@ func TestHealthReturnsCorrectActiveCounts(t *testing.T) {
 	}
 }
 
+func TestHealthSessionDBSizeCacheInvalidation(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should reuse cached session DB size within TTL and refresh after expiry or invalidation",
+		func(t *testing.T) {
+			t.Parallel()
+
+			h := newHarness(t)
+			ctx := testutil.Context(t)
+			clock := h.now
+			h.observer.now = func() time.Time { return clock }
+
+			sess1Dir := filepath.Join(h.observer.homePaths.SessionsDir, "sess-cache-1")
+			if err := os.MkdirAll(sess1Dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			db1Path := store.SessionDBFile(sess1Dir)
+			if err := os.WriteFile(db1Path, []byte("1234567890"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			first, err := h.observer.Health(ctx)
+			if err != nil {
+				t.Fatalf("Health(first) error = %v", err)
+			}
+			if first.SessionDBSizeBytes != 10 {
+				t.Fatalf("first.SessionDBSizeBytes = %d, want 10", first.SessionDBSizeBytes)
+			}
+
+			// Within TTL and unchanged directory mtime, Health reuses the cached measurement.
+			if err := os.WriteFile(db1Path, []byte("12345678901234567890"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cached, err := h.observer.Health(ctx)
+			if err != nil {
+				t.Fatalf("Health(cached) error = %v", err)
+			}
+			if cached.SessionDBSizeBytes != 10 {
+				t.Fatalf("cached.SessionDBSizeBytes = %d, want cached 10 within TTL", cached.SessionDBSizeBytes)
+			}
+
+			// Advancing the observer clock past TTL refreshes the measurement.
+			clock = clock.Add(sessionDBSizeCacheTTL + time.Second)
+			refreshed, err := h.observer.Health(ctx)
+			if err != nil {
+				t.Fatalf("Health(refreshed) error = %v", err)
+			}
+			if refreshed.SessionDBSizeBytes != 20 {
+				t.Fatalf("refreshed.SessionDBSizeBytes = %d, want 20 after TTL", refreshed.SessionDBSizeBytes)
+			}
+
+			// Explicit invalidation (e.g. session create/stop/sweep) also forces refresh within TTL.
+			if err := os.WriteFile(db1Path, []byte("1234567890123456789012345"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			h.observer.invalidateSessionDBSizeCache()
+			invalidated, err := h.observer.Health(ctx)
+			if err != nil {
+				t.Fatalf("Health(invalidated) error = %v", err)
+			}
+			if invalidated.SessionDBSizeBytes != 25 {
+				t.Fatalf("invalidated.SessionDBSizeBytes = %d, want 25", invalidated.SessionDBSizeBytes)
+			}
+		},
+	)
+}
+
 func TestHealthIncludesLifecycleFailuresAndAgentProbes(t *testing.T) {
 	t.Parallel()
 

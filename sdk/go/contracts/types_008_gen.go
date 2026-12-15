@@ -4,6 +4,15 @@ package contracts
 
 import "time"
 
+type FailureHealth struct {
+	Status string                 `json:"status"`
+	Total  int                    `json:"total"`
+	ByKind map[FailureKind]int    `json:"by_kind,omitempty"`
+	Recent []SessionFailureHealth `json:"recent,omitempty"`
+}
+
+type FailureKind string
+
 type FireLimitConfig struct {
 	Max    int    `json:"max"`
 	Window string `json:"window"`
@@ -182,17 +191,4 @@ type HeartbeatActorKind string
 type HeartbeatActorPayload struct {
 	Kind HeartbeatActorKind `json:"kind"`
 	Ref  string             `json:"ref,omitempty"`
-}
-
-type HeartbeatAuthorityPayload struct {
-	ReadOnlyTools map[string][]string `json:"read_only_tools,omitempty"`
-	Actions       []ActionDecl        `json:"actions"`
-	Digest        string              `json:"digest"`
-	Status        string              `json:"status"`
-	CheckIns      CheckInsPolicy      `json:"check_ins"`
-}
-
-type HeartbeatConfigProvenancePayload struct {
-	Digest string                       `json:"digest"`
-	Subset HeartbeatConfigSubsetPayload `json:"subset"`
 }

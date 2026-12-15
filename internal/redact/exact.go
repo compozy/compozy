@@ -3,6 +3,7 @@ package redact
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,9 @@ func ExactJSON(raw json.RawMessage) (json.RawMessage, error) {
 func exactJSON(raw json.RawMessage, redactString func(string) string) (json.RawMessage, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return append(json.RawMessage(nil), raw...), nil
+	}
+	if exactJSONUnchanged(raw, redactString) {
+		return bytes.Clone(raw), nil
 	}
 
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -48,6 +52,36 @@ func exactJSON(raw json.RawMessage, redactString func(string) string) (json.RawM
 		return nil, fmt.Errorf("redact: encode exact JSON: %w", err)
 	}
 	return json.RawMessage(encoded), nil
+}
+
+func exactJSONUnchanged(raw json.RawMessage, redactString func(string) string) bool {
+	pooled := acquireJSONTextDecoder(raw)
+	defer releaseJSONTextDecoder(pooled)
+	seenValue := false
+	for {
+		token, err := pooled.dec.ReadToken()
+		if errors.Is(err, io.EOF) {
+			return seenValue
+		}
+		if err != nil {
+			return false
+		}
+		if seenValue && pooled.dec.StackDepth() == 0 && token.Kind() != '}' && token.Kind() != ']' {
+			// A second root token means trailing data; let the slow path report the canonical error.
+			return false
+		}
+		seenValue = true
+		if token.Kind() == jsontext.KindString {
+			value := token.String()
+			if redactString(value) != value {
+				return false
+			}
+		}
+		if pooled.dec.StackDepth() == 0 {
+			_, tailErr := pooled.dec.ReadToken()
+			return errors.Is(tailErr, io.EOF)
+		}
+	}
 }
 
 func exactJSONValue(value any, redactString func(string) string) (any, error) {

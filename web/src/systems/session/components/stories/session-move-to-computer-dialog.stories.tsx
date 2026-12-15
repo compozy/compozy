@@ -7,6 +7,7 @@ import {
 } from "../../lib/session-move-dialog-model";
 import type { SessionMoveTargetRow } from "../../lib/session-move-view";
 import {
+  MOVE_BLOCKING_CHILDREN,
   MOVE_CAPTURE,
   MOVE_IGNORED_WORKSPACE_ROOT,
   MOVE_IGNORED_WORKTREE,
@@ -30,6 +31,7 @@ import {
   MOVE_WRITERS_CHANGED,
   MOVE_WRITERS_WITH_TERMINAL,
 } from "../../mocks/session-move-fixtures";
+import { SessionMoveChildrenView } from "@/systems/session/components/session-move-children-view";
 import { SessionMoveReleaseBlock } from "../session-move-release-block";
 import { SessionMoveToComputerDialogView } from "../session-move-to-computer-dialog-view";
 
@@ -194,6 +196,34 @@ export const SessionRefusal: Story = {
       onAction: fn(),
     },
   },
+};
+
+export const ChildRecovery: Story = {
+  args: {
+    targets: [],
+    selectedId: null,
+    primaryLabel: "Move",
+    sessionRefusal: {
+      message:
+        "Close open side chats and stop this session’s subagents or child sessions, then try again.",
+    },
+    onRetryPreflight: fn(),
+  },
+  render: args => (
+    <SessionMoveToComputerDialogView
+      {...args}
+      refusalDetails={
+        <SessionMoveChildrenView
+          items={MOVE_BLOCKING_CHILDREN}
+          fetching={false}
+          failed={false}
+          pending={false}
+          error={null}
+          onClose={fn()}
+        />
+      }
+    />
+  ),
 };
 
 export const PreflightRetry: Story = {

@@ -7,6 +7,71 @@ import (
 	"time"
 )
 
+// PromptAttachmentRef is a daemon API value.
+type PromptAttachmentRef struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MIMEType string `json:"mime_type"`
+	Bytes    int64  `json:"bytes"`
+	SHA256   string `json:"sha256"`
+	Kind     string `json:"kind"`
+	Width    int    `json:"width"`
+	Height   int    `json:"height"`
+}
+
+// PromptDelivery is a daemon API value.
+type PromptDelivery string
+
+// PromptMode is a daemon API value.
+type PromptMode string
+
+// PromptOriginMeta is a daemon API value.
+type PromptOriginMeta struct {
+	Provenance       string `json:"provenance,omitempty"`
+	Kind             string `json:"kind"`
+	SessionID        string `json:"session_id"`
+	WorkspaceID      string `json:"workspace_id"`
+	AgentName        string `json:"agent_name,omitempty"`
+	TitleAtSend      string `json:"title_at_send,omitempty"`
+	Hop              int    `json:"hop"`
+	NotifyOnComplete bool   `json:"notify_on_complete,omitempty"`
+	ReplyWatchID     string `json:"reply_watch_id,omitempty"`
+	InReplyTo        string `json:"in_reply_to,omitempty"`
+}
+
+// PromptRuntimeSelectionPayload is a daemon API value.
+type PromptRuntimeSelectionPayload struct {
+	Provider        string                    `json:"provider"`
+	Model           string                    `json:"model,omitempty"`
+	ReasoningEffort Effort                    `json:"reasoning_effort,omitempty"`
+	Speed           Speed                     `json:"speed,omitempty"`
+	ACPOptions      []AgentACPOptionSelection `json:"acp_options,omitempty"`
+}
+
+// ProtocolRange is a daemon API value.
+type ProtocolRange struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+}
+
+// ProvenancePayload is a daemon API value.
+type ProvenancePayload struct {
+	Slug                   string                    `json:"slug,omitempty"`
+	Registry               string                    `json:"registry,omitempty"`
+	Version                string                    `json:"version,omitempty"`
+	InstalledAt            *time.Time                `json:"installed_at,omitempty"`
+	InstalledFromExtension string                    `json:"installed_from_extension,omitempty"`
+	PrecedenceTier         string                    `json:"precedence_tier"`
+	ShadowedBy             []SkillShadowEntryPayload `json:"shadowed_by,omitempty"`
+}
+
+// ProviderAuthProbeResponse is a daemon API value.
+type ProviderAuthProbeResponse struct {
+	Provider   string                    `json:"provider"`
+	AuthStatus ProviderAuthStatusPayload `json:"auth_status"`
+	Probe      *ProviderAuthProbeResult  `json:"probe,omitzero"`
+}
+
 // ProviderAuthProbeResult is a daemon API value.
 type ProviderAuthProbeResult struct {
 	ExitCode   int    `json:"exit_code"`
@@ -380,70 +445,4 @@ type RecapPayload struct {
 	PendingInputs  int                       `json:"pending_inputs"`
 	PendingMarkers int                       `json:"pending_markers"`
 	Snapshot       RecapSnapshotPayload      `json:"snapshot"`
-}
-
-// RecapSnapshotPayload is a daemon API value.
-type RecapSnapshotPayload struct {
-	GeneratedAt      time.Time `json:"generated_at"`
-	EventCursor      int64     `json:"event_cursor"`
-	TranscriptCursor int64     `json:"transcript_cursor"`
-	QueueGeneration  int64     `json:"queue_generation"`
-	Consistency      string    `json:"consistency"`
-}
-
-// ReconfirmRequest is a daemon API value.
-type ReconfirmRequest struct {
-	Protocol         string   `json:"protocol"`
-	ControllerID     string   `json:"controller_computer_id"`
-	WritersRevision  int64    `json:"writers_revision"`
-	ConfirmedWriters []string `json:"confirmed_writers"`
-}
-
-// Record is a daemon API value.
-type Record struct {
-	ProfileID           string          `json:"profile_id"`
-	WorkspaceID         string          `json:"workspace_id"`
-	ID                  string          `json:"id"`
-	LoopRunID           string          `json:"loop_run_id"`
-	Kind                Kind            `json:"kind"`
-	Generation          *int64          `json:"generation"`
-	NodeID              *string         `json:"node_id"`
-	ItemIndex           *int64          `json:"item_index"`
-	Attempt             int64           `json:"attempt"`
-	Status              ExecutionStatus `json:"status"`
-	SessionID           *string         `json:"session_id"`
-	TokensUsed          int64           `json:"tokens_used"`
-	QueuedAt            time.Time       `json:"queued_at"`
-	StartedAt           *time.Time      `json:"started_at"`
-	EndedAt             *time.Time      `json:"ended_at"`
-	FailureKind         string          `json:"failure_kind"`
-	Error               *string         `json:"error"`
-	HasResult           bool            `json:"has_result"`
-	PreviousExecutionID *string         `json:"previous_execution_id"`
-}
-
-// Redaction is a daemon API value.
-type Redaction struct {
-	Path   string     `json:"path"`
-	Reason ReasonCode `json:"reason"`
-	Bytes  int64      `json:"bytes,omitempty"`
-}
-
-// Ref is a daemon API value.
-type Ref struct {
-	ID     string          `json:"id"`
-	Kind   string          `json:"kind,omitempty"`
-	Script string          `json:"script,omitempty"`
-	With   json.RawMessage `json:"with,omitempty"`
-}
-
-// RejectPolicy is a daemon API value.
-type RejectPolicy struct {
-	Route NodeID `json:"route"`
-}
-
-// ReleaseCheckoutDifference is a daemon API value.
-type ReleaseCheckoutDifference struct {
-	Path   string `json:"path"`
-	Change string `json:"change"`
 }

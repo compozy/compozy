@@ -1674,6 +1674,8 @@ export type Chip = {
 };
 
 export type ClarificationAnswerRequest = {
+  answers?: Array<ClarifyItemAnswerRequest>;
+  cancel?: boolean;
   choice_index?: number | null;
   choice_indices?: Array<number>;
   text?: string;
@@ -1682,11 +1684,16 @@ export type ClarificationAnswerRequest = {
 export type ClarificationPendingPayload = {
   agent_name: string;
   asked_at: string;
+  choice_descriptions?: Array<string>;
   choices?: Array<string>;
   choices_only: boolean;
   deadline: string | null;
+  description?: string;
+  mode?: string;
   multiple: boolean;
   question: string;
+  questions?: Array<ClarifyItem>;
+  recommended?: number | null;
   request_id: string;
   session_id: string;
   truncated_choices: number;
@@ -1697,10 +1704,39 @@ export type ClarificationsResponse = {
 };
 
 export type ClarifyAnswer = {
+  answers?: Array<ClarifyItemAnswer>;
+  canceled?: boolean;
   choice: number | null;
   choice_indices: Array<number>;
   fallback: boolean;
+  interaction_id?: string;
+  outcome?: string;
+  request_id?: string;
+  resolved_answer?: string;
   text: string;
+};
+
+export type ClarifyItem = {
+  choice_descriptions?: Array<string>;
+  choices?: Array<string>;
+  choices_only?: boolean;
+  description?: string;
+  multiple?: boolean;
+  question: string;
+  recommended?: number | null;
+  truncated_choices?: number;
+};
+
+export type ClarifyItemAnswer = {
+  choice: number | null;
+  choice_indices: Array<number>;
+  text: string;
+};
+
+export type ClarifyItemAnswerRequest = {
+  choice_index?: number | null;
+  choice_indices?: Array<number>;
+  text?: string;
 };
 
 export type CloseSessionComponentLiveResponse = {
@@ -2004,6 +2040,7 @@ export type ComputerMovePreflightTarget = {
   runtime?: ComputerMoveRuntime | null;
   setup_timeout?: string;
   status: string;
+  warnings?: Array<ComputerMoveWarning>;
 };
 
 export type ComputerMoveProfile = {
@@ -2106,6 +2143,11 @@ export type ComputerMoveStatusResponse = {
 export type ComputerMoveTargetInput = {
   computer: string;
   profile?: string;
+};
+
+export type ComputerMoveWarning = {
+  code: string;
+  path?: string;
 };
 
 export type ComputerMoveWorktreePayload = {
@@ -6519,6 +6561,7 @@ export type MoveAdmission = {
   runtime: MoveRuntime;
   setup_allowance_ms: number;
   target: MoveTarget;
+  target_add_dir_tokens_supported?: boolean;
   target_branch: string;
 };
 
@@ -6588,6 +6631,11 @@ export type MovePart = {
   sha256: string;
 };
 
+export type MovePermissionWarning = {
+  code: string;
+  path: string;
+};
+
 export type MovePreparedReceipt = {
   attempt: number;
   computer_id: string;
@@ -6652,6 +6700,7 @@ export type MoveTarget = {
 
 export type MoveTargetInspection = {
   missing_project?: boolean;
+  permission_warnings?: Array<MovePermissionWarning>;
   release_preview?: ReleasePreview | null;
 };
 
@@ -7525,13 +7574,19 @@ export type PatchOp = {
 };
 
 export type PendingInteractionPayload = {
+  choice_descriptions?: Array<string>;
   choices?: Array<string>;
+  choices_only?: boolean;
   created_at: string;
   decisions?: Array<string>;
+  description?: string;
   expires_at?: string | null;
   interaction_id: string;
   kind: string;
+  mode?: string;
   provider_request_id: string;
+  questions?: Array<ClarifyItem>;
+  recommended?: number | null;
   resolution?: string;
   resolved_at?: string | null;
   resolved_by?: string;
@@ -9212,6 +9267,24 @@ export type SessionChildrenPayload = {
   total: number;
   waiting: number;
   working: number;
+};
+
+export type SessionCommandInvokeRequest = {
+  allow_unadvertised?: boolean;
+  args?: string;
+  expected_catalog_revision?: string;
+  idempotency_key?: string;
+  message_id?: string;
+};
+
+export type SessionCommandInvokeResponse = {
+  advertised: boolean;
+  kind: string;
+  replayed?: boolean;
+  resolved_command: string;
+  session_id: string;
+  status: string;
+  turn_id: string;
 };
 
 export type SessionCommandPayload = {
@@ -42967,6 +43040,78 @@ export type GetSessionCommandsResponses = {
 
 export type GetSessionCommandsResponse =
   GetSessionCommandsResponses[keyof GetSessionCommandsResponses];
+
+export type InvokeSessionCommandData = {
+  /**
+   * JSON request body
+   */
+  body: SessionCommandInvokeRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Bare command name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke";
+};
+
+export type InvokeSessionCommandErrors = {
+  /**
+   * invalid_command, or session_not_promptable for a stopped session
+   */
+  400: ErrorPayload;
+  /**
+   * Operator human ingress required
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * session_busy, command_not_advertised, catalog_revision_mismatch, command_unavailable, or command_rewritten
+   */
+  409: ErrorPayload;
+  /**
+   * command_not_agent_scoped or command_agent_mismatch
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Command catalog unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type InvokeSessionCommandError =
+  InvokeSessionCommandErrors[keyof InvokeSessionCommandErrors];
+
+export type InvokeSessionCommandResponses = {
+  /**
+   * Command accepted
+   */
+  202: SessionCommandInvokeResponse;
+};
+
+export type InvokeSessionCommandResponse =
+  InvokeSessionCommandResponses[keyof InvokeSessionCommandResponses];
 
 export type CompactSessionData = {
   /**

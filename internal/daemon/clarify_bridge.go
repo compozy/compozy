@@ -53,9 +53,6 @@ type clarifyHandle struct {
 	ready        atomic.Bool
 	terminal     bool
 	askingScope  toolspkg.Scope
-	choicesOnly  bool
-	multiple     bool
-	truncated    int
 	timeout      time.Duration
 	// pingSeq counts keepalive attempts from 1 under completionMu.
 	pingSeq uint64
@@ -177,6 +174,17 @@ func (b *clarifyBridge) Ask(
 	if err != nil {
 		return toolspkg.ClarifyAnswer{}, err
 	}
+	// Provider elicitations have their own response channel. Only a native run
+	// returns early and consumes its answer through a queued continuation.
+	detached := normalizedQuestion.Mode == toolspkg.ClarifyModeNonblocking && normalizedScope.RunID != ""
+	if detached {
+		if _, ok := b.publisher.(clarifyAnswerPublisher); !ok || normalizedScope.Generation <= 0 {
+			return toolspkg.ClarifyAnswer{}, fmt.Errorf(
+				"%w: nonblocking clarification requires a resumable run",
+				toolspkg.ErrClarifyInvalid,
+			)
+		}
+	}
 	now := b.now().UTC()
 	policy := b.timeout
 	unbounded := policy <= 0
@@ -186,23 +194,14 @@ func (b *clarifyBridge) Ask(
 	}
 	handle := &clarifyHandle{
 		askingScope: normalizedScope,
-		choicesOnly: normalizedQuestion.ChoicesOnly,
-		multiple:    normalizedQuestion.Multiple,
-		truncated:   normalizedQuestion.TruncatedChoices,
 		timeout:     policy,
-		pending: toolspkg.ClarifyPending{
-			RequestID:        strings.TrimSpace(b.newID()),
-			WorkspaceID:      normalizedScope.WorkspaceID,
-			SessionID:        normalizedScope.SessionID,
-			AgentName:        normalizedScope.AgentName,
-			Question:         normalizedQuestion.Question,
-			Choices:          append([]string(nil), normalizedQuestion.Choices...),
-			ChoicesOnly:      normalizedQuestion.ChoicesOnly,
-			Multiple:         normalizedQuestion.Multiple,
-			TruncatedChoices: normalizedQuestion.TruncatedChoices,
-			AskedAt:          now,
-			Deadline:         deadline,
-		},
+		pending: newPendingClarification(
+			normalizedScope,
+			strings.TrimSpace(b.newID()),
+			normalizedQuestion,
+			now,
+			deadline,
+		),
 		result:    make(chan clarifyResult, 1),
 		published: make(chan struct{}),
 	}
@@ -227,6 +226,14 @@ func (b *clarifyBridge) Ask(
 	close(handle.published)
 	handle.completionMu.Unlock()
 
+	if detached {
+		// No hosted call remains to ping. Finalization and Close own unlimited
+		// waits. A finite wait also owns a deadline independent of the request.
+		if handle.timeout > 0 {
+			b.waiters.Go(func() { b.expireDetachedClarification(handle) })
+		}
+		return toolspkg.ClarifyAnswer{Pending: true, PendingRequestID: handle.pending.RequestID}, nil
+	}
 	return b.awaitClarifyResolution(ctx, handle)
 }
 
@@ -268,62 +275,6 @@ func (b *clarifyBridge) awaitClarifyResolution(
 				toolspkg.ErrClarifyCanceled,
 			)
 		}
-	}
-}
-
-// runKeepalive sends the immediate first ping, then one per tick until done
-// closes. At most one sender runs per wait; on a wedged write it stays parked
-// until the write resolves instead of stalling terminal handling.
-func (b *clarifyBridge) runKeepalive(handle *clarifyHandle, done <-chan struct{}) {
-	newTicker := b.newPingTicker
-	if newTicker == nil {
-		newTicker = realClarifyPingTicker
-	}
-	tick, stop := newTicker(clarifyKeepaliveInterval)
-	defer stop()
-	b.sendKeepalivePing(handle)
-	for {
-		select {
-		case <-done:
-			return
-		case <-tick:
-			b.sendKeepalivePing(handle)
-		}
-	}
-}
-
-// sendKeepalivePing delivers one fail-open ping for a live handle: terminal
-// gating under completionMu, the send on the sender goroutine, failures at
-// debug without touching the terminal transition.
-func (b *clarifyBridge) sendKeepalivePing(handle *clarifyHandle) {
-	if b.keepalive == nil || handle == nil {
-		return
-	}
-	handle.completionMu.Lock()
-	if handle.terminal {
-		handle.completionMu.Unlock()
-		return
-	}
-	handle.pingSeq++
-	ping := ClarifyPingParams{
-		SessionID: handle.pending.SessionID,
-		RequestID: handle.pending.RequestID,
-		Seq:       handle.pingSeq,
-		AskedAt:   handle.pending.AskedAt,
-		Deadline:  handle.pending.Deadline,
-	}
-	handle.completionMu.Unlock()
-	sendCtx, cancel := context.WithTimeout(context.Background(), clarifyKeepaliveSendTimeout)
-	defer cancel()
-	if err := b.keepalive.Ping(sendCtx, ping); err != nil {
-		b.logger.DebugContext(
-			sendCtx,
-			"clarification keepalive ping failed",
-			"session_id", ping.SessionID,
-			"request_id", ping.RequestID,
-			"seq", ping.Seq,
-			"error", err,
-		)
 	}
 }
 
@@ -393,13 +344,7 @@ func (b *clarifyBridge) Answer(
 		handle.completionMu.Unlock()
 		return b.resolveOrphaned(ctx, normalized, target, request)
 	}
-	question := toolspkg.ClarifyQuestion{
-		Question:         handle.pending.Question,
-		Choices:          append([]string(nil), handle.pending.Choices...),
-		ChoicesOnly:      handle.choicesOnly,
-		Multiple:         handle.multiple,
-		TruncatedChoices: handle.truncated,
-	}
+	question := handle.pending.AsQuestion()
 	handle.completionMu.Unlock()
 	answer, err := request.Normalize(question)
 	if err != nil {
@@ -415,9 +360,13 @@ func (b *clarifyBridge) Answer(
 	if wake != nil {
 		wake()
 	}
+	outcome := store.PendingInteractionOutcomeAnswered
+	if answer.Canceled {
+		outcome = store.PendingInteractionStatusCanceled
+	}
 	return toolspkg.ClarifyAnswerResult{
-		ClarifyAnswer:  answer,
-		Outcome:        store.PendingInteractionOutcomeAnswered,
+		ClarifyAnswer:  answer.Clone(),
+		Outcome:        outcome,
 		RequestID:      target,
 		ResolvedAnswer: answer.Resolution(question),
 	}, nil

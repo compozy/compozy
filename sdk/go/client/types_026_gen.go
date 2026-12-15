@@ -4,6 +4,29 @@ package client
 
 import "time"
 
+// SessionStopPayload is a daemon API value.
+type SessionStopPayload struct {
+	SessionID    string       `json:"session_id"`
+	Status       string       `json:"status"`
+	State        SessionState `json:"state"`
+	Verified     bool         `json:"verified"`
+	Escalated    bool         `json:"escalated"`
+	StopCause    string       `json:"stop_cause,omitempty"`
+	Phase        StopPhase    `json:"phase,omitempty"`
+	StoppedAfter string       `json:"stopped_after,omitempty"`
+	Attention    string       `json:"attention,omitempty"`
+}
+
+// SessionToolGrant is a daemon API value.
+type SessionToolGrant struct {
+	ID        string     `json:"id"`
+	Publisher string     `json:"publisher"`
+	Pattern   string     `json:"pattern"`
+	Source    string     `json:"source"`
+	CreatedAt time.Time  `json:"created_at"`
+	RevokedAt *time.Time `json:"revoked_at"`
+}
+
 // SessionToolGrantListResponse is a daemon API value.
 type SessionToolGrantListResponse struct {
 	Grants []SessionToolGrant `json:"grants"`
@@ -423,23 +446,4 @@ type SettingsGeneralResponse struct {
 	Config          SettingsGeneralConfigPayload  `json:"config"`
 	Runtime         SettingsDaemonRuntimePayload  `json:"runtime"`
 	Actions         SettingsGeneralActionsPayload `json:"actions"`
-}
-
-// SettingsGlobalShortcutPayload is a daemon API value.
-type SettingsGlobalShortcutPayload struct {
-	CommandID     string                       `json:"command_id"`
-	IntendedChord string                       `json:"intended_chord"`
-	ActiveChord   string                       `json:"active_chord,omitempty"`
-	Status        SettingsGlobalShortcutStatus `json:"status,omitempty"`
-	Reason        string                       `json:"reason,omitempty"`
-	SettingsURL   string                       `json:"settings_url,omitempty"`
-}
-
-// SettingsGlobalShortcutStatus is a daemon API value.
-type SettingsGlobalShortcutStatus string
-
-// SettingsHTTPPayload is a daemon API value.
-type SettingsHTTPPayload struct {
-	Host string `json:"host"`
-	Port int    `json:"port"`
 }

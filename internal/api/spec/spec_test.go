@@ -1401,6 +1401,13 @@ func TestDocumentTracksRequiredFieldsAndEnums(t *testing.T) {
 				assertNotRequired(t, request, "workspace_id", "agent_name", "fallback")
 				response := jsonResponseSchema(t, answer, 200)
 				assertRequired(t, response, "choice", "choice_indices", "text", "fallback")
+				assertSchemaIncludesType(t, propertySchema(t, request, "cancel"), "boolean")
+				assertSchemaIncludesType(t, propertySchema(t, response, "canceled"), "boolean")
+				items := propertySchema(t, request, "answers").Items.Value
+				assertSchemaIncludesType(t, propertySchema(t, items, "choice_index"), "integer")
+				assertSchemaIncludesType(t, propertySchema(t, items, "choice_indices"), "array")
+				assertSchemaIncludesType(t, propertySchema(t, items, "text"), "string")
+				assertRequired(t, propertySchema(t, response, "answers").Items.Value, "choice", "choice_indices", "text")
 				assertResponseStatus(t, answer, 400)
 				assertResponseStatus(t, answer, 404)
 				assertResponseStatus(t, answer, 409)
@@ -2923,6 +2930,7 @@ func TestDocumentPreservesSchemaSemantics(t *testing.T) {
 		addSessionComputerMoveSchemas(t, baseline, newComponents)
 		assertAlwaysOnHardeningFields(t, current)
 		addSessionCatalogListFacetParameters(t, baseline, current)
+		addSessionQuestionnaireFields(t, baseline, newComponents)
 		compareDocumentSchemas(t, baseline["paths"], current["paths"], "#/paths", oldComponents, newComponents)
 		for name, oldSchema := range oldComponents {
 			compareSchemaContract(
@@ -2971,6 +2979,28 @@ func addMarketplacePluginCatalogSchemas(value any) {
 		required = append(required, "category", "category_label", "featured")
 		slices.SortFunc(required, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
 		node["required"] = required
+	}
+}
+
+func addSessionQuestionnaireFields(t *testing.T, baseline, components map[string]any) {
+	t.Helper()
+	metadata := []string{"mode", "questions", "description", "recommended", "choice_descriptions"}
+	for _, change := range []struct {
+		component string
+		signature []string
+		fields    []string
+	}{
+		{"PendingInteractionPayload", []string{"interaction_id", "provider_request_id", "kind"}, append(slices.Clone(metadata), "choices_only")},
+		{"ClarificationPendingPayload", []string{"asked_at", "question", "request_id"}, metadata},
+		{"ClarificationAnswerRequest", []string{"choice_index", "text"}, []string{"cancel", "answers"}},
+		{"ClarifyAnswer", []string{"choice", "text", "fallback"}, []string{
+			"answers", "canceled", "outcome", "interaction_id", "request_id", "resolved_answer",
+		}},
+	} {
+		source := components[change.component].(map[string]any)["properties"].(map[string]any)
+		if addSchemaPropertiesBySignature(baseline, change.signature, 0, change.fields, source, components) == 0 {
+			t.Fatalf("no historical match for additive fields on %s", change.component)
+		}
 	}
 }
 

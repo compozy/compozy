@@ -4,7 +4,7 @@ area: RT
 title: Answer a live agent clarification
 persona: Théo
 journey: J-answer-agent-requests
-expected: A live session derives `waiting-for-input`, exposes one sanitized clarification through status and interaction discovery, accepts an offered choice or free text through Web, CLI, HTTP, or UDS, resumes the live tool with `answered`, resolves a restart-orphaned request with `resolved-after-restart`, returns the original winner on duplicate resolution, and keeps all evidence workspace-isolated; an unbounded pending request shows `deadline: null` with no countdown, stays answerable past the 60s mark while keepalive pings flow, and a late answer returns the answer while a finite policy still falls back with `timed_out`.
+expected: A blocking request derives `waiting-for-input`, exposes one sanitized clarification through status and interaction discovery, accepts an offered choice or free text through Web, CLI, HTTP, or UDS, resumes the live tool with `answered`, resolves a restart-orphaned request with `resolved-after-restart`, returns the original winner on duplicate resolution, and keeps all evidence workspace-isolated; an unbounded pending request shows `deadline: null` with no countdown, stays answerable past the 60s mark while keepalive pings flow, and a late answer returns the answer while a finite policy still falls back with `timed_out`.
 entry_points: Web session timeline; compozy__clarify; compozy session clarify pending/answer; GET/POST /api/workspaces/:workspace_id/sessions/:session_id/clarifications; compozy config get/set tools.clarify.timeout
 qa_status: untested
 bug_ids: BUG-20260917-clarify-timeout-config-set
@@ -19,11 +19,32 @@ overlaps: RT-021; MS-clarify-timeout-policy
 Start a managed session with hosted native tools, invoke `compozy__clarify` with choices, and answer from
 the Web timeline. Repeat with a free-text extension-tool question and answer through a different
 public surface. Confirm the live pending projection is exact, a second simultaneous question is
-rejected, choice numbering is one-based only in CLI presentation, and another workspace cannot list
+rejected, single-choice CLI numbering starts at one and batch JSON indices start at zero, and another workspace cannot list
 or answer the request. Reload the transcript after resolved, timeout, session-stop cancellation, and
 daemon-shutdown cancellation transitions; verify each receipt remains truthful and distinct from a
 permission request. Exercise keyboard focus, narrow layout, submission failure recovery, and refresh
 while pending as the experiential and edge-state sweep.
+
+## Questionnaires and cancellation
+
+1. Ask ten related questions in one blocking native call. Include a description, a recommended
+   choice at index zero, a choices-only item and a free-text item. Check that the session shows
+   **Waiting for you** without a working indicator. The recommendation must be unselected.
+2. Answer two questions, move back and edit one, then open **View all**. Check that all ten
+   questions appear in the right panel. Edit a later answer, close the panel and confirm the
+   carousel retains the edit. Try keyboard navigation and a narrow window.
+3. Reject an incomplete submission through the API. Finish the form in Web. Verify one ordered
+   result on the original tool call and no duplicate prompt. Retry with different answers after
+   a restart and confirm the stored result wins.
+4. Cancel a blank question. Repeat with a partially completed form, dismiss the discard dialog,
+   then confirm cancellation. Verify no partial answers, no continuation, one canceled receipt,
+   and removal of the waiting indicator. Cross-workspace cancellation must fail.
+5. Ask an optional question during an active turn. Verify the session can continue working and
+   the tool returns a pending request ID. Answer from the CLI. Observe exactly one continuation
+   in the same session. Repeat after the turn ends and with a full queue. A failed submission
+   must keep the draft available for retry.
+6. Send a batch through UDS and cancel from the CLI. Verify that an ACP or extension caller
+   treats cancellation separately from timeout and never applies a suggested choice.
 
 QA impact 2026-07-15: new native and extension clarification flow, Web question card, CLI/HTTP/UDS
 answer surfaces, restart-required timeout config, and durable session evidence. Planning flag only;
@@ -176,22 +197,23 @@ choices-only provider rejects text, and durable clarification events do not expo
 Integration QA owns this walk.
 
 QA impact 2026-12-09 (clarification multi-select): an ACP `items.anyOf` array now renders as a
-multi-select dock question, marks choices with `aria-pressed`, and confirms through an explicit
+multi-select question, marks choices with `aria-pressed`, and confirms through an explicit
 "Send answer" button; digits toggle instead of submitting. The provider receives the marked
 consts in its declared order and an optional `_custom` text. A mixed form drops unrenderable
 fields instead of declining, and more than 8 provider options truncate to the first 8 with a
-visible warning. Answer a real provider `question` with `multiple: true` in both the dock and the
-CLI (`--choices`), confirm the pending projection carries `multiple`/`truncated_choices`, and
-verify a generic array or numeric-only form still declines with the named `_meta` cause. Reset to
-`untested`; automated evidence lives in `internal/acp/elicitation_test.go`,
-`internal/tools/clarify_test.go`, `internal/daemon/clarify_bridge_test.go`,
-`internal/api/core/clarify_test.go`, and the Web dock/hook suites.
+visible warning. Answer a real provider `question` with `multiple: true` in both the operator
+surface and the CLI (`--choices`), confirm the pending projection carries
+`multiple`/`truncated_choices`, and verify a generic array or numeric-only form still declines with
+the named `_meta` cause. Reset to `untested`; automated evidence lives in
+`internal/acp/elicitation_test.go`, `internal/tools/clarify_test.go`,
+`internal/daemon/clarify_bridge_test.go`, `internal/api/core/clarify_test.go`, and the Web
+questionnaire suite.
 
-QA impact 2026-12-10 (clarification multi-select review): the dock enables "Send answer" for
-custom text alone on a multiple question that allows free text, and a restart-orphaned answer keeps
-its free-text note. A competing answer to the same request returns the winning set and note instead
-of collapsing one marked option into `choice`. Walk a custom-only multi-select answer and a
-duplicate orphan answer with a note; selection state is covered by the dock store suite.
+QA impact 2026-12-10 (clarification multi-select review): the operator surface enables "Send answer"
+for custom text alone on a multiple question that allows free text, and a restart-orphaned answer
+keeps its free-text note. A competing answer to the same request returns the winning set and note
+instead of collapsing one marked option into `choice`. Walk a custom-only multi-select answer and a
+duplicate orphan answer with a note; selection state is covered by the questionnaire store suite.
 
 QA impact 2026-12-15 (clarification multi-select durable-answer corrections): a Codex `user_note`
 companion whose parent field cannot render is released as its own free-text question instead of
@@ -207,7 +229,7 @@ its answer is shortened so it keeps that room, and the answer's own overhead is 
 companion is sized. Walk a multi-select answer whose free-text note is long enough to be trimmed,
 confirm the stored note carries exactly one truncation marker and never reads as a complete copy,
 answer a question with eight options whose labels contain escapable characters, and confirm the
-question reaches the dock instead of failing at the durable create. Automated evidence lives in
+question reaches the operator instead of failing at the durable create. Automated evidence lives in
 `internal/store/session_attention_answer_test.go`,
 `internal/store/globaldb/global_db_session_index_test.go`,
 `internal/acp/elicitation_companion_test.go` and
@@ -219,19 +241,39 @@ Observation 2026-12-15 (out of scope, not a defect of this delivery): the native
 `compozy__session_clarify_answer` tool still answers with one `choice` or one `text`
 (`internal/daemon/native_tool_session_orchestration_input.go` and
 `internal/tools/builtin/sessions_orchestration.go`); it cannot answer a multi-select question with a
-marked set. The multi-select answer path reaches the operator through the Web dock, the HTTP/UDS
-answer endpoint, the CLI `--choices` flag and the extension `clarify/ask` surface. Widening the
+marked set. The multi-select answer path reaches the operator through the Web questionnaire, the
+HTTP/UDS answer endpoint, the CLI `--choices` flag and the extension `clarify/ask` surface. Widening the
 native orchestration tool is a separate surface and stays out of this SPEC's scope.
 
-Delivery note 2026-12-15 (merge state, not a defect): `origin/main` advanced during this round with
-`475b37a44` (#2302, "pause for required decisions and collect session questionnaires"), which
-reworked the same clarification surfaces: the clarification dock, its hook and its stories were
-replaced by a questionnaire dock and panel, the durable payload lost `multiple`, `answer_indices` and
-`answer_text`, and the choice cap returned to 4. Merging this branch with that rework is a textual
-conflict — `git merge-tree --write-tree HEAD origin/main` reports 38 conflicts, the same count and the
-same files at the previous head — and rebasing onto the rework is separate work outside this round's
-mandate. The corrections recorded above are verified against the design this branch implements and
-are independent of that conflict.
+Reconciliation 2026-12-15 (merge state resolved, not a defect): `origin/main` advanced during this
+round with `475b37a44` (#2302, "pause for required decisions and collect session questionnaires"),
+which reworked the same clarification surfaces. This branch was reconciled with that rework by
+merging `origin/main` and resolving the 38 conflicting paths by hand, so both intents survive: the
+questionnaire of #2302 (ordered `questions` batches, `mode`, `description`, `recommended`,
+`choice_descriptions`, explicit cancellation) and the multi-select of #2238 (`multiple`,
+`choice_indices`, `truncated_choices`).
+
+Scope the reconciliation changed (operator observation, not a defect):
+
+- **The multi-select lost its own surface.** #2302 replaced the clarification dock, its hook and its
+  stories with a questionnaire dock and Questions panel, and the survey's choice cap returned to 4.
+  The multi-select now rides the questionnaire instead of the dock: a questionnaire question carries
+  `multiple`, and the operator marks a set of choices in the dock or the panel.
+- **The three corrections that lived in the deleted dock were ported to the questionnaire.** The
+  per-instance truncation-notice id (a shared id pointed one question at another question's option
+  count), the singular wording for exactly one omitted option ("1 more option wasn't shown."), and
+  the marked-set selection with its optional free-text companion. Their automated evidence moved
+  with them to `web/src/systems/session/components/__tests__/session-questionnaire.test.tsx`.
+- **One correction kept its object.** The companion-of-note release — a Codex `user_note` companion
+  whose parent field cannot render is released as its own free-text question — is ACP-side, not
+  dock-side, and still lives in `internal/acp/elicitation_companion.go`. It needed no port.
+- **The choice cap stays at 8.** #2302 lowered the survey cap to 4; this change's own contract is
+  the raised cap, so the reconciled tool schema accepts 8 choices and reports `truncated_choices`
+  above it.
+
+Walk a provider `items.anyOf` multi-select through the questionnaire dock: mark two choices, confirm
+the pending projection carries `multiple`/`truncated_choices`, send the set with its optional note,
+and confirm the provider receives the marked consts in its declared order.
 
 QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
 issuing turn ends. The card stays answerable once the original turn has finished; answering it

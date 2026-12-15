@@ -4,6 +4,57 @@ package client
 
 import "time"
 
+// ConfigLayerDiagnosticPayload is a daemon API value.
+type ConfigLayerDiagnosticPayload struct {
+	Code    string `json:"code"`
+	Layer   string `json:"layer"`
+	Profile string `json:"profile"`
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+// ConfigRuntimeStatusPayload is a daemon API value.
+type ConfigRuntimeStatusPayload struct {
+	Status          string                         `json:"status"`
+	Validated       bool                           `json:"validated"`
+	ValidationError string                         `json:"validation_error,omitempty"`
+	HomeDir         string                         `json:"home_dir,omitempty"`
+	ConfigFile      string                         `json:"config_file,omitempty"`
+	RestartRequired bool                           `json:"restart_required"`
+	ApplyState      string                         `json:"apply_state"`
+	Diagnostics     []ConfigLayerDiagnosticPayload `json:"diagnostics,omitempty"`
+}
+
+// ConfirmComputerMoveRequest is a daemon API value.
+type ConfirmComputerMoveRequest struct {
+	WritersRevision  int64    `json:"writers_revision"`
+	ConfirmedWriters []string `json:"confirmed_writers"`
+}
+
+// Confirmation is a daemon API value.
+type Confirmation struct {
+	Title   string `json:"title"`
+	Body    string `json:"body,omitempty"`
+	Confirm string `json:"confirm"`
+}
+
+// ContextKey is a daemon API value.
+type ContextKey string
+
+// ContinueSessionRequest is a daemon API value.
+type ContinueSessionRequest struct {
+	AgentName           string                         `json:"agent_name"`
+	Runtime             *PromptRuntimeSelectionPayload `json:"runtime,omitzero"`
+	Route               int                            `json:"route,omitzero"`
+	Name                string                         `json:"name,omitempty"`
+	Message             string                         `json:"message,omitempty"`
+	IdempotencyKey      string                         `json:"idempotency_key"`
+	ReplaceSource       bool                           `json:"replace_source,omitempty"`
+	ExpectedEpoch       *int64                         `json:"expected_epoch,omitzero"`
+	ExpectedGeneration  *int64                         `json:"expected_generation,omitzero"`
+	ExpectedMaxSequence *int64                         `json:"expected_max_sequence,omitzero"`
+}
+
 // Contract is a daemon API value.
 type Contract struct {
 	Goal             string             `json:"goal"`
@@ -394,50 +445,3 @@ type DiagnosticItem struct {
 	DataFreshness    string         `json:"data_freshness"`
 	Evidence         map[string]any `json:"evidence,omitempty"`
 }
-
-// DirectStatus is a daemon API value.
-type DirectStatus struct {
-	Enabled   bool     `json:"enabled"`
-	Addresses []string `json:"addresses,omitempty"`
-}
-
-// DiscoveredWorktreePayload is a daemon API value.
-type DiscoveredWorktreePayload struct {
-	Name        string `json:"name"`
-	Branch      string `json:"branch"`
-	Path        string `json:"path"`
-	Detached    bool   `json:"detached"`
-	Stale       bool   `json:"stale"`
-	Selectable  bool   `json:"selectable"`
-	Unavailable bool   `json:"unavailable"`
-	Reason      string `json:"reason,omitempty"`
-}
-
-// DismissComputerMoveRequest is a daemon API value.
-type DismissComputerMoveRequest struct {
-	Computer  string `json:"computer,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// DismissComputerMoveResponse is a daemon API value.
-type DismissComputerMoveResponse struct {
-	Status string `json:"status"`
-}
-
-// DismissRequest is a daemon API value.
-type DismissRequest struct {
-	Protocol     string `json:"protocol"`
-	ControllerID string `json:"controller_computer_id"`
-	SessionID    string `json:"session_id,omitempty"`
-}
-
-// Disposition is a daemon API value.
-type Disposition string
-
-const (
-	DispositionDirect       Disposition = "direct"
-	DispositionSteering     Disposition = "steering"
-	DispositionQueued       Disposition = "queued"
-	DispositionInterrupting Disposition = "interrupting"
-	DispositionLater        Disposition = "later"
-)

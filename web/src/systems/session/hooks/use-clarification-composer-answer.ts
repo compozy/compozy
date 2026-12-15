@@ -1,17 +1,19 @@
 import { useState } from "react";
 
-import { SessionApiError } from "../adapters/session-api";
-import { SessionBusyInputRefusalError } from "../lib/session-busy-input-refusal";
+import { SessionApiError } from "@/systems/session/adapters/session-api";
+import { SessionBusyInputRefusalError } from "@/systems/session/lib/session-busy-input-refusal";
+import { questionnaireFromPending } from "@/systems/session/lib/session-questionnaire";
 import type {
   ClarificationPending,
   SessionBusyInputDraft,
   SessionBusyInputHandler,
-} from "../types";
-import { isClarificationTerminalGone } from "./use-clarification-dock";
+} from "@/systems/session/types";
+import { isClarificationTerminalGone } from "@/systems/session/hooks/use-session-questionnaire";
 import {
   useAnswerSessionClarification,
+  useClarificationSendGuard,
   useSessionClarifications,
-} from "./use-session-clarifications";
+} from "@/systems/session/hooks/use-session-clarifications";
 
 export interface UseClarificationComposerAnswerOptions {
   enabled?: boolean;
@@ -24,6 +26,21 @@ export interface UseClarificationComposerAnswerOptions {
   sessionId: string;
   /** Absent for hosts without a workspace: nothing is read and sends pass through. */
   workspaceId?: string;
+}
+
+/**
+ * A blocking single question takes a composer send as its written answer. A questionnaire needs
+ * every answer at once, and an optional question leaves the agent working, so a send to either
+ * stays an ordinary steer or queue.
+ */
+function composerAnswerable(clarification: ClarificationPending): boolean {
+  const questionnaire = questionnaireFromPending(clarification);
+  if (questionnaire.mode !== "blocking" || questionnaire.batch) {
+    return false;
+  }
+  // A multiple question that only accepts listed choices cannot take a loose text
+  // answer; the dock owns it, so the composer must not offer the shortcut.
+  return !(clarification.multiple === true && clarification.choices_only === true);
 }
 
 /** Re-reads after a settled question before the send stops chasing the agent's next one. */
@@ -65,6 +82,7 @@ export function useClarificationComposerAnswer({
   const clarifications = useSessionClarifications(workspaceId, sessionId, {
     enabled: enabled && !readOnly,
   });
+  const isSending = useClarificationSendGuard(workspaceId, sessionId);
   const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
   const routable = enabled && !readOnly && allowBusyInput && stopPhase !== "stopping";
   // Answers whose acknowledgment was lost, by request id. A later send of the same text replays
@@ -83,16 +101,14 @@ export function useClarificationComposerAnswer({
   // re-reads before it lets anything through, so a waiting question is never bypassed.
   // A multiple question that only accepts listed choices cannot take a loose text answer;
   // the dock owns it, so the composer must not offer the answer-by-text shortcut.
-  const candidate: ClarificationPending | null = routable
-    ? (clarifications.data?.[0] ?? null)
+  const pending: ClarificationPending | null = routable
+    ? (clarifications.data?.find(composerAnswerable) ?? null)
     : null;
-  const pending: ClarificationPending | null =
-    candidate?.multiple === true && candidate.choices_only === true ? null : candidate;
 
   /** The live question after a re-read; `null` when none waits any more. */
   const rereadPending = async (): Promise<ClarificationPending | null> => {
     const reread = await clarifications.refetch({ throwOnError: true });
-    return reread.data?.[0] ?? null;
+    return reread.data?.find(composerAnswerable) ?? null;
   };
 
   /** Answers `requestId`; `false` when that question settled before the answer landed. */
@@ -101,6 +117,12 @@ export function useClarificationComposerAnswer({
     text: string,
     draft: SessionBusyInputDraft
   ): Promise<boolean> => {
+    if (isSending(requestId)) {
+      throw refusal(
+        "a response to this question is already being sent. Try again when it finishes.",
+        draft
+      );
+    }
     try {
       await answerMutation.mutateAsync({ requestId, body: { text } });
       recordUnconfirmed(requestId, null);

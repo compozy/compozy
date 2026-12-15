@@ -118,3 +118,15 @@ CREATE UNIQUE INDEX uq_session_input_queue_goal_prompt
 CREATE UNIQUE INDEX uq_session_input_queue_synthetic_message
  ON session_input_queue(session_id, message_id)
  WHERE owner_kind = 'synthetic' AND message_id <> '' AND status IN ('queued','dispatching');
+
+CREATE INDEX idx_session_input_queue_dispatching
+ ON session_input_queue(session_id, enqueued_at, id)
+ WHERE status = 'dispatching';
+
+CREATE INDEX idx_session_input_queue_session_message
+ ON session_input_queue(session_id, message_id)
+ WHERE message_id <> '';
+
+CREATE INDEX idx_session_input_queue_human_turn
+ ON session_input_queue(session_id, turn_id)
+ WHERE origin_class = 'human' AND status IN ('dispatching', 'sent');

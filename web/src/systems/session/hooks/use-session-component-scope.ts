@@ -48,21 +48,26 @@ export function useSessionComponentScope(): SessionComponentScope {
   const readOnly = useSessionThreadReadOnly();
   const workspaceId = render?.workspaceId ?? "";
   const sessionId = render?.sessionId ?? "";
-  // The detail read is already live for an open session; `select` keeps rerenders to the
-  // profile and the archive state.
+  const resolved = render?.sessionResolved === true;
+  // Prefer the session metadata already held by the enclosing runtime; fall back to a
+  // single non-polling detail read only in standalone renders without a runtime owner.
   const detail = useQuery({
     ...sessionDetailOptions(workspaceId, sessionId, computerId),
     select: selectComponentDetail,
+    enabled: !resolved && workspaceId !== "" && sessionId !== "",
+    refetchInterval: false,
   });
-  const ready = sessionId !== "" && detail.isSuccess;
+  const ready = sessionId !== "" && (resolved || detail.isSuccess);
+  const profile = resolved ? (render?.sessionProfileName ?? "") : (detail.data?.profile ?? "");
+  const archived = resolved ? render?.sessionArchived === true : detail.data?.archived === true;
   return {
     workspaceId,
     sessionId,
-    profile: detail.data?.profile ?? "",
+    profile,
     computerId,
     running: render?.sessionRunning === true,
     ready,
     readOnly,
-    acceptsMessages: ready && !readOnly && detail.data?.archived !== true,
+    acceptsMessages: ready && !readOnly && !archived,
   };
 }

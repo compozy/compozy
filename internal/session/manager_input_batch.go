@@ -211,7 +211,7 @@ func batchedPromptMessage(message string, inputs []batchedPromptInput) string {
 func raiseBatchedPromptHops(session *Session, inputs []batchedPromptInput) {
 	for index := range inputs {
 		follower := inputs[index].request
-		session.raiseTurnHop(follower.turnID, promptMetaHop(follower.meta))
+		session.raiseTurnHopMeta(follower.turnID, follower.meta)
 	}
 }
 

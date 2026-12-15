@@ -287,14 +287,6 @@ function settleEndedTurn(
   };
 }
 
-function turnEndsFromOutcomes(outcomes: SessionTurnOutcomes): ReadonlyMap<string, number> {
-  const ends = new Map<string, number>();
-  for (const [turnId, outcome] of outcomes) {
-    if (outcome.endedAtMs !== null) ends.set(turnId, outcome.endedAtMs);
-  }
-  return ends;
-}
-
 function unionTurnIds(
   left: ReadonlySet<string> | undefined,
   right: ReadonlySet<string> | undefined
@@ -353,7 +345,7 @@ export function useAssistantMessageTimeline() {
     interruptedTurnIds: endings.interrupted,
     supersededTurnIds: endings.superseded,
     failedTurnIds: endings.failed,
-    turnEndedAtMs: turnEndsFromOutcomes(outcomes),
+    turnOutcomes: outcomes,
     expandedWorkGroupIds: expandedWorkGroups,
     workGroupAnchors,
     expandedChangedFilesIds: expandedChangedFiles,

@@ -6028,6 +6028,15 @@
       },
       "ClarificationAnswerRequest": {
         "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/ClarifyItemAnswerRequest"
+            },
+            "type": "array"
+          },
+          "cancel": {
+            "type": "boolean"
+          },
           "choice_index": {
             "nullable": true,
             "type": "integer"
@@ -6053,6 +6062,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "choice_descriptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "choices": {
             "items": {
               "type": "string"
@@ -6067,11 +6082,27 @@
             "nullable": true,
             "type": "string"
           },
+          "description": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
           "multiple": {
             "type": "boolean"
           },
           "question": {
             "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/ClarifyItem"
+            },
+            "type": "array"
+          },
+          "recommended": {
+            "nullable": true,
+            "type": "integer"
           },
           "request_id": {
             "type": "string"
@@ -6112,6 +6143,15 @@
       },
       "ClarifyAnswer": {
         "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/ClarifyItemAnswer"
+            },
+            "type": "array"
+          },
+          "canceled": {
+            "type": "boolean"
+          },
           "choice": {
             "nullable": true,
             "type": "integer"
@@ -6125,6 +6165,18 @@
           "fallback": {
             "type": "boolean"
           },
+          "interaction_id": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "resolved_answer": {
+            "type": "string"
+          },
           "text": {
             "type": "string"
           }
@@ -6135,6 +6187,80 @@
           "fallback",
           "text"
         ],
+        "type": "object"
+      },
+      "ClarifyItem": {
+        "properties": {
+          "choice_descriptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "choices_only": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "recommended": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "multiple": {
+            "type": "boolean"
+          },
+          "truncated_choices": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "type": "object"
+      },
+      "ClarifyItemAnswer": {
+        "properties": {
+          "choice": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "choice_indices": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "choice",
+          "choice_indices",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ClarifyItemAnswerRequest": {
+        "properties": {
+          "choice_index": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "CloseSessionComponentLiveResponse": {
@@ -7510,6 +7636,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ComputerMoveWarning"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -7931,6 +8063,20 @@
         },
         "required": [
           "computer"
+        ],
+        "type": "object"
+      },
+      "ComputerMoveWarning": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
         ],
         "type": "object"
       },
@@ -23628,6 +23774,9 @@
           "target": {
             "$ref": "#/components/schemas/MoveTarget"
           },
+          "target_add_dir_tokens_supported": {
+            "type": "boolean"
+          },
           "target_branch": {
             "type": "string"
           }
@@ -23893,6 +24042,21 @@
         ],
         "type": "object"
       },
+      "MovePermissionWarning": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "path"
+        ],
+        "type": "object"
+      },
       "MovePreparedReceipt": {
         "properties": {
           "attempt": {
@@ -24091,6 +24255,12 @@
         "properties": {
           "missing_project": {
             "type": "boolean"
+          },
+          "permission_warnings": {
+            "items": {
+              "$ref": "#/components/schemas/MovePermissionWarning"
+            },
+            "type": "array"
           },
           "release_preview": {
             "oneOf": [
@@ -27351,11 +27521,20 @@
       },
       "PendingInteractionPayload": {
         "properties": {
+          "choice_descriptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "choices": {
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "choices_only": {
+            "type": "boolean"
           },
           "created_at": {
             "format": "date-time",
@@ -27366,6 +27545,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "description": {
+            "type": "string"
           },
           "expires_at": {
             "format": "date-time",
@@ -27378,8 +27560,21 @@
           "kind": {
             "type": "string"
           },
+          "mode": {
+            "type": "string"
+          },
           "provider_request_id": {
             "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/ClarifyItem"
+            },
+            "type": "array"
+          },
+          "recommended": {
+            "nullable": true,
+            "type": "integer"
           },
           "resolution": {
             "type": "string"
@@ -33548,6 +33743,60 @@
           "total",
           "waiting",
           "working"
+        ],
+        "type": "object"
+      },
+      "SessionCommandInvokeRequest": {
+        "properties": {
+          "allow_unadvertised": {
+            "type": "boolean"
+          },
+          "args": {
+            "type": "string"
+          },
+          "expected_catalog_revision": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SessionCommandInvokeResponse": {
+        "properties": {
+          "advertised": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "resolved_command": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "turn_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "advertised",
+          "kind",
+          "resolved_command",
+          "session_id",
+          "status",
+          "turn_id"
         ],
         "type": "object"
       },
@@ -91581,7 +91830,7 @@
             }
           },
           {
-            "description": "Select manual or extension:\u003cname\u003e; omitted owner selects manual servers only",
+            "description": "Select manual or extension:<name>; omitted owner selects manual servers only",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -91716,7 +91965,7 @@
             }
           },
           {
-            "description": "Select manual or extension:\u003cname\u003e; omitted owner selects manual servers only",
+            "description": "Select manual or extension:<name>; omitted owner selects manual servers only",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -91818,7 +92067,7 @@
             }
           },
           {
-            "description": "Select manual or extension:\u003cname\u003e; omitted owner selects manual servers only",
+            "description": "Select manual or extension:<name>; omitted owner selects manual servers only",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92150,7 +92399,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92296,7 +92545,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92442,7 +92691,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92577,7 +92826,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92712,7 +92961,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -92847,7 +93096,7 @@
             }
           },
           {
-            "description": "Definition owner: manual or extension:\u003cname\u003e; omitted owner selects manual",
+            "description": "Definition owner: manual or extension:<name>; omitted owner selects manual",
             "in": "query",
             "name": "owner",
             "schema": {
@@ -110168,7 +110417,7 @@
             "description": "Clarification broker is unavailable or the input queue is full"
           }
         },
-        "summary": "Answer a live session clarification",
+        "summary": "Answer or cancel a live session questionnaire",
         "tags": [
           "sessions"
         ],
@@ -110359,6 +110608,150 @@
           "sessions"
         ],
         "x-compozy-app-access": "allowed",
+        "x-compozy-transports": [
+          "http",
+          "uds"
+        ]
+      }
+    },
+    "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke": {
+      "post": {
+        "operationId": "invokeSessionCommand",
+        "parameters": [
+          {
+            "description": "Workspace id",
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Session id",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Bare command name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Act as this profile by name",
+            "in": "query",
+            "name": "profile",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCommandInvokeRequest"
+              }
+            }
+          },
+          "description": "JSON request body",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCommandInvokeResponse"
+                }
+              }
+            },
+            "description": "Command accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "invalid_command, or session_not_promptable for a stopped session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Operator human ingress required"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Session not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "session_busy, command_not_advertised, catalog_revision_mismatch, command_unavailable, or command_rewritten"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "command_not_agent_scoped or command_agent_mismatch"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorPayload"
+                }
+              }
+            },
+            "description": "Command catalog unavailable"
+          }
+        },
+        "summary": "Invoke one advertised agent command in a session",
+        "tags": [
+          "sessions"
+        ],
+        "x-compozy-app-access": "denied",
         "x-compozy-transports": [
           "http",
           "uds"

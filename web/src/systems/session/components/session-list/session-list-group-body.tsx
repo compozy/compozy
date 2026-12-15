@@ -191,7 +191,7 @@ function SessionListGroupSplit({
   }
   return (
     <div
-      className="flex flex-col gap-0.5 pl-2.5"
+      className="flex flex-col gap-1 pl-2.5"
       data-testid={`${props.testIdPrefix}-split-${group.key}`}
     >
       {subgroups.map((subgroup, index) => renderSubgroup(subgroup, [...path, index]))}
@@ -318,7 +318,7 @@ function SessionListPairGroupContent({
   const sections = layout.sections;
   const hasSections = groupHasSessionSections(sections);
   return (
-    <div className="flex flex-col gap-0.5 pl-2.5">
+    <div className="flex flex-col gap-1 pl-2.5">
       {layout.layout && sections && (partitions || hasSections) ? (
         <>
           <SessionListSections

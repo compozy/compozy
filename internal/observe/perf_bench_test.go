@@ -1,13 +1,21 @@
 package observe
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/actor"
+	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/loop/execution"
+	"github.com/compozy/compozy/internal/session"
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb"
+	compozyworkspace "github.com/compozy/compozy/internal/workspace"
 )
 
 var (
@@ -39,6 +47,100 @@ func BenchmarkSummarizeLoopExecutionHealthLarge(b *testing.B) {
 	for b.Loop() {
 		_ = summarizeLoopExecutionHealth(benchmarkExecutions, benchmarkObserveNow, cfg, 0)
 	}
+}
+
+func BenchmarkObserverHealth(b *testing.B) {
+	ctx := b.Context()
+	homeDir := b.TempDir()
+	homePaths, err := compozyconfig.ResolveHomePathsFrom(homeDir)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := compozyconfig.EnsureHomeLayout(homePaths); err != nil {
+		b.Fatal(err)
+	}
+	registry, err := globaldb.OpenGlobalDB(ctx, homePaths.DatabaseFile)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := registry.Close(context.Background()); err != nil {
+			b.Error(err)
+		}
+	})
+	now := benchmarkObserveNow
+	if err := registry.InsertWorkspace(ctx, compozyworkspace.Workspace{
+		ID: "ws-health", Name: "Health", RootDir: filepath.Join(homeDir, "ws"),
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		b.Fatal(err)
+	}
+	// Seed 200 session directories and sessions (with 5 failures) to mirror real daemon disk/DB state.
+	for i := range 200 {
+		id := fmt.Sprintf("sess-health-%03d", i)
+		dir := filepath.Join(homePaths.SessionsDir, id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(store.SessionDBFile(dir), make([]byte, 4096), 0o644); err != nil {
+			b.Fatal(err)
+		}
+		info := store.SessionInfo{
+			ID:            id,
+			ProfileID:     store.DefaultProfileID,
+			Name:          id,
+			AgentName:     "coder",
+			Provider:      "claude",
+			WorkspaceID:   "ws-health",
+			State:         string(session.StateStopped),
+			RuntimeStatus: store.SessionRuntimeUnbound,
+			CreatedAt:     now.Add(-time.Duration(i) * time.Minute),
+			UpdatedAt:     now.Add(-time.Duration(i) * time.Minute),
+		}
+		if i < 5 {
+			info.StopReason = store.StopError
+			info.Failure = &store.SessionFailure{Kind: store.FailureProcess, Summary: "exited 1"}
+		}
+		if err := registry.RegisterSession(ctx, &info); err != nil {
+			b.Fatal(err)
+		}
+	}
+
+	observer, err := New(
+		ctx,
+		WithRegistry(registry),
+		WithHomePaths(homePaths),
+		WithNow(func() time.Time { return now }),
+		WithSessionSource(&stubSessionSource{sessions: []*session.Info{
+			{ID: "sess-live-1", AgentName: "coder", State: session.StateActive},
+		}}),
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	b.Run("WarmCache", func(b *testing.B) {
+		if _, err := observer.Health(ctx); err != nil {
+			b.Fatal(err)
+		}
+		b.ReportAllocs()
+		for b.Loop() {
+			health, err := observer.Health(ctx)
+			if err != nil || health.Failures.Total != 5 || health.SessionDBSizeBytes != 200*4096 {
+				b.Fatalf("Health() = (%+v, %v)", health, err)
+			}
+		}
+	})
+
+	b.Run("UncachedSessionDBSize", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			size, err := totalSessionDBSize(homePaths.SessionsDir)
+			if err != nil || size != 200*4096 {
+				b.Fatalf("totalSessionDBSize() = (%d, %v)", size, err)
+			}
+		}
+	})
 }
 
 func buildBenchmarkOpenExecutions(count int) []execution.Execution {

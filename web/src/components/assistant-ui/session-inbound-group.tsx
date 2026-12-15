@@ -1,3 +1,4 @@
+import { useAuiState } from "@assistant-ui/react";
 import { createStoreLogic } from "@xstate/store";
 import { useSelector } from "@xstate/store-react";
 import { createContext, use, useState, type ReactNode } from "react";
@@ -85,16 +86,17 @@ function inboundGroupMembers(messages: readonly ThreadMessageLike[]) {
  * group first, then scrolls.
  */
 export function SessionInboundGroupsProvider({
-  messages,
   onJump,
   children,
 }: {
-  messages: readonly ThreadMessageLike[];
   onJump?: (threadMessageId: string) => void;
   children: ReactNode;
 }) {
   const [store] = useState(() => inboundGroupLogic.createStore(undefined));
-  const members = inboundGroupMembers(messages);
+  // Read the same snapshot as MessageById. The readonly thread publishes new
+  // props in an effect. Grouping the incoming props earlier hides the previous
+  // card for a commit before its replacement is available.
+  const members = useAuiState(state => inboundGroupMembers(state.thread.messages));
   const jump: SessionMessageJump | null = onJump
     ? threadMessageId => {
         const member = members.get(threadMessageId);

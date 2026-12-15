@@ -140,8 +140,16 @@ func TestStreamLogsPollsForNewEvents(t *testing.T) {
 	homePaths := newTestHomePaths(t)
 	done := make(chan struct{})
 	callCount := 0
+	headCalls := 0
 	recorder := httptest.NewRecorder()
 	observer := stubObserver{
+		EventSequenceHeadFn: func(context.Context) (int64, error) {
+			headCalls++
+			if headCalls == 1 {
+				return 1, nil
+			}
+			return 2, nil
+		},
 		QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
 			callCount++
 			timestamp := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
@@ -213,9 +221,16 @@ func TestStreamLogsReplayFalseLifecycle(t *testing.T) {
 		homePaths := newTestHomePaths(t)
 		done := make(chan struct{})
 		callCount := 0
+		headCalls := 0
 		boundary := time.Date(2026, 4, 3, 12, 0, 1, 0, time.UTC)
 		observer := stubObserver{
-			EventSequenceHeadFn: func(context.Context) (int64, error) { return 40, nil },
+			EventSequenceHeadFn: func(context.Context) (int64, error) {
+				headCalls++
+				if headCalls == 1 {
+					return 40, nil
+				}
+				return 41, nil
+			},
 			QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
 				callCount++
 				if query.Limit <= 0 || query.Limit > 500 || query.AfterSequence != 40 || !query.Forward {
@@ -350,8 +365,16 @@ func TestStreamLogsCarriesProfileLifecyclePayloads(t *testing.T) {
 		homePaths := newTestHomePaths(t)
 		done := make(chan struct{})
 		doneOnce := sync.OnceFunc(func() { close(done) })
+		headCalls := 0
 		var observedQuery store.EventSummaryQuery
 		observer := stubObserver{
+			EventSequenceHeadFn: func(context.Context) (int64, error) {
+				headCalls++
+				if headCalls == 1 {
+					return 0, nil
+				}
+				return 1, nil
+			},
 			QueryEventsFn: func(_ context.Context, query store.EventSummaryQuery) ([]store.EventSummary, error) {
 				observedQuery = query
 				if query.Limit == 1 && !query.Forward {

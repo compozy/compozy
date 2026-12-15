@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// AnswerSessionClarification Answer a live session clarification
+// AnswerSessionClarification Answer or cancel a live session questionnaire
 func (c *Client) AnswerSessionClarification(ctx context.Context, params AnswerSessionClarificationParams, body ClarificationAnswerRequest) (*ClarifyAnswer, error) {
 	path := "/api/workspaces/{workspace_id}/sessions/{session_id}/clarifications/{request_id}/answer"
 	path = strings.ReplaceAll(path, "{workspace_id}", url.PathEscape(params.WorkspaceID))

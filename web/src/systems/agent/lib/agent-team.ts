@@ -1,4 +1,6 @@
 /** The Agents page's view model: one member per definition, each with the places it works. */
+import { addDays, differenceInCalendarDays, parseISO } from "date-fns";
+
 import type {
   AgentAvatarAppearance,
   AgentAvatarState,
@@ -351,18 +353,50 @@ export function agentUsageLine(
   return `${state} · ${member.sessions} ${member.sessions === 1 ? "session" : "sessions"}`;
 }
 
-const PULSE_DAYS = 14;
+export const PULSE_DAYS = 14;
 
-/** Daily report counts for the card's sparkline, with the recap beside it. */
+// The daemon returns sparse local dates without the window bounds. Use one calendar for
+// the whole grid and shift the browser's date only as far as needed to fit the returned days.
+export function agentPulseEnd(
+  series: Iterable<AgentActivityPayload["reports_by_day"]>,
+  today = new Date()
+) {
+  let first: string | undefined;
+  let last: string | undefined;
+  for (const days of series) {
+    for (const { day } of days) {
+      if (!first || day < first) first = day;
+      if (!last || day > last) last = day;
+    }
+  }
+  if (!first || !last) return today;
+
+  const newest = parseISO(last);
+  const latestEnd = addDays(parseISO(first), PULSE_DAYS - 1);
+  // If batches straddle midnight, keep the newer window.
+  if (newest > today || newest > latestEnd) return newest;
+  return today > latestEnd ? latestEnd : today;
+}
+
+/** Rows show all activity. The card chart and count both exclude quiet checks. */
 export function agentPulse(
   activity:
     | (Pick<AgentActivityPayload, "reports_by_day"> & Partial<AgentActivityPayload>)
     | null
-    | undefined
+    | undefined,
+  windowEnd: Date
 ) {
   if (!activity) return null;
   const days = activity.reports_by_day.slice(-PULSE_DAYS);
   const values = days.map(day => day.quiet + day.told + day.needed_you);
-  const reports = days.reduce((total, day) => total + day.told + day.needed_you, 0);
-  return { values, reports };
+  // The daemon groups by local calendar date and omits days without events.
+  const dailyReports = Array.from({ length: PULSE_DAYS }, () => 0);
+  for (const day of days) {
+    const index = PULSE_DAYS - 1 - differenceInCalendarDays(windowEnd, parseISO(day.day));
+    if (index >= 0 && index < PULSE_DAYS) {
+      dailyReports[index] = day.told + day.needed_you;
+    }
+  }
+  const reports = dailyReports.reduce((total, count) => total + count, 0);
+  return { values, dailyReports, reports };
 }

@@ -63,6 +63,26 @@ func fixtureMoveCapture(_ context.Context, input worktree.CaptureOptions) (workt
 
 func TestPendingSessionMove(t *testing.T) {
 	t.Parallel()
+	t.Run("Should reject missing shallow history after the turn before stopping the source", func(t *testing.T) {
+		t.Parallel()
+		h, source, moves, input := newMoveTestSource(t)
+		release := holdMoveTurn(t, source)
+		row, err := moves.Admit(t.Context(), input)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, store.MovePending, row.Phase)
+		moves.worktrees = moveTestWorktrees{historyErr: worktree.ErrMoveShallowRepository, capture: fixtureMoveCapture}
+		release()
+		requireMoveOK(t, moves.recoverMoveSource(t.Context(), &row, false))
+		aborted := completedMoveSource(t, moves, store.MoveAborted)
+		requireMoveEqual(t, "move_shallow_repository", aborted.ErrorCode)
+		snapshot, _, err := decodeMoveSource(&aborted)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, false, snapshot.ProviderStopRequested)
+		info, err := h.manager.Status(t.Context(), source.ID)
+		requireMoveOK(t, err)
+		requireMoveEqual(t, StateActive, info.State)
+	})
+
 	// UT-030. The journal and the actual queue own the decision to start freezing.
 	t.Run("Should freeze once after the running turn settles", func(t *testing.T) {
 		t.Parallel()

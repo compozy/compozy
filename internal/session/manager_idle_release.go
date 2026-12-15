@@ -130,6 +130,7 @@ func (s *Session) reattachIdleRuntime(release *runtimeRelease) bool {
 	s.attachCommandsHandlerLocked()
 	if commands, exists := release.process.LatestAdvertisedCommands(); exists {
 		s.AdvertisedCommands = normalizeAdvertisedCommands(commands)
+		s.advertisedCommandsGen++
 	}
 	s.runtimeRelease = nil
 	s.RuntimeStatus = RuntimeStatusReady

@@ -156,11 +156,9 @@ func (h *Host) sweepSessions(run *hostRun) {
 		case <-run.ctx.Done():
 			return
 		case <-expiry.C:
-			run.syncIngress(run.ctx)
-			if err := run.sessions.Expire(run.ctx); err != nil {
-				h.opts.Logger.Warn("Remote session expiry failed", "error", err)
-			}
+			h.tickExpiry(run)
 		case <-sweep.C:
+			run.syncIngress(run.ctx)
 			if !run.unlinked.Load() {
 				if err := run.sessions.Sweep(run.ctx); err != nil {
 					h.opts.Logger.Warn("Remote session sweep failed", "error", err)
@@ -168,6 +166,34 @@ func (h *Host) sweepSessions(run *hostRun) {
 			}
 		}
 	}
+}
+
+func (h *Host) tickExpiry(run *hostRun) {
+	hasLive, leaseExpired := run.expiryWorkPending()
+	if !hasLive && !leaseExpired {
+		return
+	}
+	if leaseExpired {
+		run.syncIngress(run.ctx)
+	}
+	if err := run.sessions.Expire(run.ctx); err != nil {
+		h.opts.Logger.Warn("Remote session expiry failed", "error", err)
+	}
+}
+
+func (r *hostRun) expiryWorkPending() (hasLive bool, leaseExpired bool) {
+	if r == nil || r.sessions == nil {
+		return false, false
+	}
+	r.sessions.mu.RLock()
+	hasLive = len(r.sessions.live) > 0
+	lease := r.sessions.admission.lease
+	blocked := r.sessions.admission.blocked
+	r.sessions.mu.RUnlock()
+	if lease.Sequence > 0 && !blocked && lease.ValidUntil <= r.sessions.now().Unix() {
+		leaseExpired = true
+	}
+	return hasLive, leaseExpired
 }
 
 func (r *hostRun) close() {

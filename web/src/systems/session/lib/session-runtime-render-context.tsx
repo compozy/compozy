@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import {
   SessionRuntimeRenderContext,
@@ -20,6 +20,9 @@ export function SessionRuntimeRenderProvider({
   sendDetachedPrompt,
   rewindBlocked = false,
   sessionRunning = false,
+  sessionProfileName,
+  sessionArchived,
+  sessionResolved,
   sessionId,
   workspaceId,
 }: Partial<
@@ -34,16 +37,35 @@ export function SessionRuntimeRenderProvider({
   > & {
     children: ReactNode;
   }) {
-  const contextValue = {
-    durableMessageIds,
-    expiredInteractions,
-    resolvedInteractions,
-    resetRuntime,
-    sendDetachedPrompt,
-    rewindBlocked,
-    sessionRunning,
-    sessionId,
-    workspaceId,
-  };
+  const contextValue = useMemo(
+    () => ({
+      durableMessageIds,
+      expiredInteractions,
+      resolvedInteractions,
+      resetRuntime,
+      sendDetachedPrompt,
+      rewindBlocked,
+      sessionRunning,
+      sessionProfileName,
+      sessionArchived,
+      sessionResolved,
+      sessionId,
+      workspaceId,
+    }),
+    [
+      durableMessageIds,
+      expiredInteractions,
+      resolvedInteractions,
+      resetRuntime,
+      sendDetachedPrompt,
+      rewindBlocked,
+      sessionRunning,
+      sessionProfileName,
+      sessionArchived,
+      sessionResolved,
+      sessionId,
+      workspaceId,
+    ]
+  );
   return <SessionRuntimeRenderContext value={contextValue}>{children}</SessionRuntimeRenderContext>;
 }

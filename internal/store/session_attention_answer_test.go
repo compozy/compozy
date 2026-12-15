@@ -145,6 +145,7 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			payload,
 			[]int{2, 0},
 			strings.Repeat("a", 5000),
+			PendingInteractionPayloadMaxBytes,
 		)
 		encoded, err := json.Marshal(updated)
 		if err != nil {
@@ -168,6 +169,7 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			PendingInteractionPayload{Choices: []string{"Lint"}, Multiple: true},
 			[]int{0},
 			"note",
+			PendingInteractionPayloadMaxBytes,
 		)
 		if len(updated.AnswerIndices) != 1 || updated.AnswerIndices[0] != 0 {
 			t.Fatalf("answer indices = %#v, want the marked choice", updated.AnswerIndices)
@@ -186,7 +188,12 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			Choices:  []string{strings.Repeat("c", 505), strings.Repeat("c", 505)},
 			Multiple: true,
 		}
-		updated := PendingInteractionPayloadWithAnswer(payload, []int{0, 1}, strings.Repeat("a", 5000))
+		updated := PendingInteractionPayloadWithAnswer(
+			payload,
+			[]int{0, 1},
+			strings.Repeat("a", 5000),
+			PendingInteractionPayloadMaxBytes,
+		)
 		encoded, err := json.Marshal(updated)
 		if err != nil {
 			t.Fatalf("json.Marshal() error = %v", err)
@@ -210,7 +217,12 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			choices = append(choices, strings.Repeat("c", 505))
 		}
 		payload := PendingInteractionPayload{Choices: choices, Multiple: true}
-		updated := PendingInteractionPayloadWithAnswer(payload, []int{0, 1, 2, 3, 4, 5, 6, 7}, "the note")
+		updated := PendingInteractionPayloadWithAnswer(
+			payload,
+			[]int{0, 1, 2, 3, 4, 5, 6, 7},
+			"the note",
+			PendingInteractionPayloadMaxBytes,
+		)
 		encoded, err := json.Marshal(updated)
 		if err != nil {
 			t.Fatalf("json.Marshal() error = %v", err)
@@ -241,7 +253,12 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			Kind: PendingInteractionKindClarify, ProviderRequestID: "req-1",
 			Payload: payload, CreatedAt: time.Now(),
 		}.Normalize().Payload
-		updated := PendingInteractionPayloadWithAnswer(accepted, []int{0, 1, 2, 3, 4, 5}, "note")
+		updated := PendingInteractionPayloadWithAnswer(
+			accepted,
+			[]int{0, 1, 2, 3, 4, 5},
+			"note",
+			PendingInteractionPayloadMaxBytes,
+		)
 		if updated.AnswerText == "" {
 			t.Fatal("answer companion is empty, want the operator's note")
 		}

@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -86,7 +87,8 @@ func elicitationQuestions(
 	}
 	single := len(questions) == 1
 	for index := range questions {
-		questions[index].question.Question = elicitationQuestionText(questions[index], single, nativeAgy)
+		item := &questions[index]
+		item.question.Question, item.question.Description = elicitationQuestionText(*item, single)
 	}
 	return questions, dropped, nil
 }
@@ -335,7 +337,7 @@ func elicitationContent(
 		// The count check above proves the index is in range; the analyzer
 		// cannot carry that proof across the two slices.
 		answer := answers[index] //nolint:gosec // G602: len(questions) == len(answers) is checked above
-		if answer.Fallback {
+		if answer.Fallback || answer.Canceled || answer.Pending {
 			return nil, errors.New("fallback answer cannot be accepted")
 		}
 		if err := addElicitationAnswer(content, question, answer); err != nil {
@@ -414,21 +416,18 @@ func addElicitationChoiceSet(
 	return nil
 }
 
-// Native agy titles contain the question, while other providers can use titles as short labels.
-func elicitationQuestionText(question elicitationQuestion, single, nativeAgy bool) string {
-	if nativeAgy && question.title != "" {
-		return question.title
+// elicitationQuestionText renders the title and the description a provider
+// declared. A provider without a title falls back to its description, its
+// message, or the property key.
+func elicitationQuestionText(question elicitationQuestion, single bool) (string, string) {
+	if question.title == "" {
+		return cmp.Or(question.description, question.message, question.key), ""
 	}
-	candidates := []string{question.description, question.title, question.message, question.key}
-	if single {
-		candidates = []string{question.description, question.message, question.title, question.key}
+	description := question.description
+	if single && description == "" && question.message != question.title {
+		description = question.message
 	}
-	for _, candidate := range candidates {
-		if candidate != "" {
-			return candidate
-		}
-	}
-	return question.key
+	return question.title, description
 }
 
 // elicitationStringField reads a trimmed string property, tolerating absence

@@ -1,6 +1,10 @@
 package config
 
-import speedpkg "github.com/compozy/compozy/internal/speed"
+import (
+	"slices"
+
+	speedpkg "github.com/compozy/compozy/internal/speed"
+)
 
 // ProviderModelsConfig describes provider-scoped model defaults and metadata.
 type ProviderModelsConfig struct {
@@ -75,7 +79,7 @@ func cloneProviderModelConfigs(src []ProviderModelConfig) []ProviderModelConfig 
 			MaxOutputTokens:          cloneProviderModelPtr(model.MaxOutputTokens),
 			SupportsTools:            cloneProviderModelPtr(model.SupportsTools),
 			SupportsReasoning:        cloneProviderModelPtr(model.SupportsReasoning),
-			ReasoningEfforts:         cloneStrings(model.ReasoningEfforts),
+			ReasoningEfforts:         slices.Clone(model.ReasoningEfforts),
 			DefaultReasoningEffort:   model.DefaultReasoningEffort,
 			DefaultSpeed:             model.DefaultSpeed,
 			CostInputPerMillion:      cloneProviderModelPtr(model.CostInputPerMillion),

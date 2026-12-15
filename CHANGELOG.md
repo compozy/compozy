@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.8.8 - 2026-12-13
+
+### Bug Fixes
+
+- Wait for remote prompts that start an agent and stop calling a live computer offline (#2268)
+- Switch the CompozyOS focus indicator from cyan to a quiet grey (#2270)
+- Keep agent cards compact and separate activity from descriptions (#2273)
+- Show extension panels on CompozyOS remote computer sessions (#2277)
+- Align session metadata and keep computer headers on one line (#2274)
+- Keep the live transcript steady across grouped tools and incoming messages (#2276)
+- Carry extra workspace dirs across computers instead of refusing (#2266)
+- Reset message hop budget on operator steer and preserve swarm delivery (#2279)
+- Keep dictated speech after edits and stop early when the model cannot load (#2283)
+- Keep failed tool row status glyph next to the text (#2282)
+- Give the Windows ACL PowerShell script enough time to cold start (#2284)
+- Restore automatic session titles under approve-all permissions (#2286)
+- Recover blocked session moves between computers (#2287)
+
+### Features
+
+- Add session ACP command invocation (#2241)
+
+### Testing
+
+- Separate remote panel ownership from palette scope in IT-032 (#2281)
+- Cover the 390px menubar fit with narrow-layout regression checks (#2269)
+- Assert the context rail commands section and Send /compact anyway fallback
+
 ## 0.8.7 - 2026-12-12
 
 ### Bug Fixes
@@ -2141,6 +2169,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - _(repo)_ Many improvements
 - _(repo)_ Add cy prefix for skills and memory system
 
+[0.8.8]: https://github.com/compozy/compozy/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/compozy/compozy/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/compozy/compozy/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/compozy/compozy/compare/v0.8.4...v0.8.5

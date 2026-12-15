@@ -66,6 +66,24 @@ func TestRemoteOperatorRoutes(t *testing.T) {
 		}
 	})
 
+	t.Run("Should gate session panel view controls on the session scope", func(t *testing.T) {
+		t.Parallel()
+		router := newRemoteOperatorRouter(newHandlers(nil), false)
+		routes := map[string]remoteproto.Scope{
+			http.MethodGet + " /api/cmd-palette/view-sessions/fixture/stream":  remoteproto.ScopeSessions,
+			http.MethodPost + " /api/cmd-palette/view-sessions/fixture/events": remoteproto.ScopeSessions,
+			http.MethodDelete + " /api/cmd-palette/view-sessions/fixture":      remoteproto.ScopeSessions,
+			http.MethodPost + " /api/cmd-palette/views/fixture/open":           remoteproto.ScopeSettings,
+		}
+		for route, want := range routes {
+			method, path, _ := strings.Cut(route, " ")
+			payload := expectRemoteRouteError(t, router, method, path, http.StatusForbidden, "remote_scope_denied")
+			if got := remoteproto.Scope(payload.Details["scope"]); got != want {
+				t.Fatalf("scope for %s = %q, want %q", route, got, want)
+			}
+		}
+	})
+
 	t.Run("Should reject excluded routes before the SPA can serve them", func(t *testing.T) {
 		t.Parallel()
 		for _, browser := range []bool{false, true} {

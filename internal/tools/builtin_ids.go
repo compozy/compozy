@@ -18,7 +18,7 @@ const (
 	ToolIDToolApprovalsList ToolID = "compozy__tool_approvals_list"
 	// ToolIDToolApprovalsRevoke revokes one durable native-tool approval decision.
 	ToolIDToolApprovalsRevoke ToolID = "compozy__tool_approvals_revoke"
-	// ToolIDClarify asks the user one bounded session-scoped question.
+	// ToolIDClarify asks the operator a session-scoped question or questionnaire.
 	ToolIDClarify ToolID = "compozy__clarify"
 	// ToolIDSkillList lists skills through the existing skill registry.
 	ToolIDSkillList ToolID = "compozy__skill_list"
@@ -111,7 +111,7 @@ const (
 	ToolIDSessionEvents ToolID = "compozy__session_events"
 	// ToolIDSessionSearch searches retained projected messages.
 	ToolIDSessionSearch ToolID = "compozy__session_search"
-	// ToolIDSessionOutline reads the retained sent-message trail.
+	// ToolIDSessionOutline reads the retained operator-message trail.
 	ToolIDSessionOutline ToolID = "compozy__session_outline"
 	// ToolIDSessionDescribe reads a composite read-only session description.
 	ToolIDSessionDescribe ToolID = "compozy__session_describe"

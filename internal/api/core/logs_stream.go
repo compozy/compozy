@@ -124,6 +124,11 @@ func (h *BaseHandlers) pollLogs(
 				h.writeSSEBestEffort(writer, SSEMessage{Name: handlersErrorKey, Data: ErrorPayloadForError(headErr)})
 				return
 			}
+			// Skip polling SQLite when the monotonic ledger head has not advanced past scan.
+			// Legacy non-sequenced cursors (head == 0, scan == 0, cursor.ID != "") still poll by timestamp.
+			if head <= scan && (head > 0 || scan > 0 || cursor.ID == "") {
+				continue
+			}
 			pollQuery.AfterSequence = scan
 			pollQuery.Forward = scan > 0 || cursor.ID == ""
 			if pollQuery.Forward {

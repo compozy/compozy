@@ -20,6 +20,7 @@ import {
   agentPausePlain,
   agentPauseShort,
   agentPulse,
+  agentPulseEnd,
   agentAlwaysOn,
   agentUsageLine,
   agentsByAttention,
@@ -255,15 +256,52 @@ describe("agentUsageLine", () => {
 
 describe("agentPulse", () => {
   it("Should say nothing when activity is unknown, rather than claim none", () => {
-    expect(agentPulse(null)).toBeNull();
+    expect(agentPulse(null, new Date(2026, 11, 14))).toBeNull();
   });
 
   it("Should sum the last two weeks", () => {
-    const pulse = agentPulse({
-      reports_by_day: [{ day: "2026-10-30", quiet: 4, told: 3, needed_you: 1 }],
-      cost_by_project: [],
-      busy_by_hour: [],
+    const pulse = agentPulse(
+      {
+        reports_by_day: [{ day: "2026-10-30", quiet: 4, told: 3, needed_you: 1 }],
+        cost_by_project: [],
+        busy_by_hour: [],
+      },
+      new Date(2026, 9, 30)
+    );
+    expect(pulse).toEqual({
+      values: [8],
+      reports: 4,
+      dailyReports: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4],
     });
-    expect(pulse).toEqual({ values: [8], reports: 4 });
+  });
+
+  it.each([13, 15])(
+    "Should keep both ends of the daemon's Dec 1–14 window when the browser is on Dec %i",
+    browserDay => {
+      const first = [{ day: "2026-12-01", quiet: 0, told: 2, needed_you: 0 }];
+      const last = [{ day: "2026-12-14", quiet: 1, told: 0, needed_you: 3 }];
+      const end = agentPulseEnd([last, first], new Date(2026, 11, browserDay));
+      const early = agentPulse({ reports_by_day: first }, end);
+      const fresh = agentPulse({ reports_by_day: last }, end);
+      expect(early?.dailyReports[0]).toBe(2);
+      expect(early?.reports).toBe(2);
+      expect(fresh?.dailyReports.at(-1)).toBe(3);
+      expect(fresh?.reports).toBe(3);
+    }
+  );
+
+  it("Should keep calendar gaps and omit quiet checks from the card's daily reports", () => {
+    const pulse = agentPulse(
+      {
+        reports_by_day: [
+          { day: "2026-10-30", quiet: 1, told: 2, needed_you: 0 },
+          { day: "2026-11-01", quiet: 5, told: 0, needed_you: 0 },
+          { day: "2026-11-02", quiet: 0, told: 1, needed_you: 2 },
+        ],
+      },
+      new Date(2026, 10, 12)
+    );
+    expect(pulse?.dailyReports).toEqual([2, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(pulse?.reports).toBe(5);
   });
 });

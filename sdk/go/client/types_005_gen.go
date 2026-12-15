@@ -153,23 +153,30 @@ type Chip struct {
 
 // ClarificationAnswerRequest is a daemon API value.
 type ClarificationAnswerRequest struct {
-	ChoiceIndex   *int   `json:"choice_index,omitzero"`
-	ChoiceIndices []int  `json:"choice_indices,omitempty"`
-	Text          string `json:"text,omitempty"`
+	Cancel        bool                       `json:"cancel,omitempty"`
+	Answers       []ClarifyItemAnswerRequest `json:"answers,omitempty"`
+	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
+	ChoiceIndex   *int                       `json:"choice_index,omitzero"`
+	Text          string                     `json:"text,omitempty"`
 }
 
 // ClarificationPendingPayload is a daemon API value.
 type ClarificationPendingPayload struct {
-	RequestID        string     `json:"request_id"`
-	SessionID        string     `json:"session_id"`
-	AgentName        string     `json:"agent_name"`
-	Question         string     `json:"question"`
-	Choices          []string   `json:"choices,omitempty"`
-	Multiple         bool       `json:"multiple"`
-	ChoicesOnly      bool       `json:"choices_only"`
-	TruncatedChoices int        `json:"truncated_choices"`
-	AskedAt          time.Time  `json:"asked_at"`
-	Deadline         *time.Time `json:"deadline"`
+	Mode               string        `json:"mode,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
+	RequestID          string        `json:"request_id"`
+	SessionID          string        `json:"session_id"`
+	AgentName          string        `json:"agent_name"`
+	Question           string        `json:"question"`
+	Choices            []string      `json:"choices,omitempty"`
+	Multiple           bool          `json:"multiple"`
+	ChoicesOnly        bool          `json:"choices_only"`
+	TruncatedChoices   int           `json:"truncated_choices"`
+	AskedAt            time.Time     `json:"asked_at"`
+	Deadline           *time.Time    `json:"deadline"`
 }
 
 // ClarificationsResponse is a daemon API value.
@@ -179,10 +186,42 @@ type ClarificationsResponse struct {
 
 // ClarifyAnswer is a daemon API value.
 type ClarifyAnswer struct {
+	Choice         *int                `json:"choice"`
+	ChoiceIndices  []int               `json:"choice_indices"`
+	Text           string              `json:"text"`
+	Fallback       bool                `json:"fallback"`
+	Answers        []ClarifyItemAnswer `json:"answers,omitempty"`
+	Canceled       bool                `json:"canceled,omitzero"`
+	Outcome        string              `json:"outcome,omitempty"`
+	InteractionID  string              `json:"interaction_id,omitempty"`
+	RequestID      string              `json:"request_id,omitempty"`
+	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
+}
+
+// ClarifyItem is a daemon API value.
+type ClarifyItem struct {
+	Question           string   `json:"question"`
+	Description        string   `json:"description,omitempty"`
+	Choices            []string `json:"choices,omitempty"`
+	ChoicesOnly        bool     `json:"choices_only,omitzero"`
+	Recommended        *int     `json:"recommended,omitzero"`
+	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
+	Multiple           bool     `json:"multiple,omitempty"`
+	TruncatedChoices   int      `json:"truncated_choices,omitempty"`
+}
+
+// ClarifyItemAnswer is a daemon API value.
+type ClarifyItemAnswer struct {
 	Choice        *int   `json:"choice"`
 	ChoiceIndices []int  `json:"choice_indices"`
 	Text          string `json:"text"`
-	Fallback      bool   `json:"fallback"`
+}
+
+// ClarifyItemAnswerRequest is a daemon API value.
+type ClarifyItemAnswerRequest struct {
+	ChoiceIndex   *int   `json:"choice_index,omitzero"`
+	ChoiceIndices []int  `json:"choice_indices,omitempty"`
+	Text          string `json:"text,omitempty"`
 }
 
 // ClientID is a daemon API value.
@@ -390,61 +429,4 @@ type CompleteRequest struct {
 	SessionID             string `json:"session_id"`
 	Attempt               int64  `json:"attempt"`
 	PreparedReceiptDigest string `json:"prepared_receipt_digest"`
-}
-
-// Computer is a daemon API value.
-type Computer struct {
-	ID                  ComputerID          `json:"id"`
-	AccountID           string              `json:"account_id"`
-	Name                string              `json:"name"`
-	Enabled             bool                `json:"enabled"`
-	Status              string              `json:"status"`
-	PlanState           string              `json:"plan_state"`
-	Version             string              `json:"version"`
-	Platform            string              `json:"platform"`
-	RouteInUse          *ComputerRouteInUse `json:"route_in_use"`
-	Routes              []ComputerRoute     `json:"routes"`
-	Scopes              []Scope             `json:"scopes"`
-	Diagnosis           *ComputerDiagnosis  `json:"diagnosis"`
-	Protocol            *ProtocolRange      `json:"protocol"`
-	LoadBalancingWeight int                 `json:"load_balancing_weight"`
-	AddedAt             time.Time           `json:"added_at"`
-	LastConnectedAt     *time.Time          `json:"last_connected_at"`
-}
-
-// ComputerChange is a daemon API value.
-type ComputerChange struct {
-	ComputerID ComputerID           `json:"computer_id,omitempty"`
-	Computer   *Computer            `json:"computer,omitempty"`
-	Removed    bool                 `json:"removed,omitzero"`
-	SetupID    string               `json:"setup_id,omitempty"`
-	Step       string               `json:"step,omitempty"`
-	State      string               `json:"state,omitempty"`
-	Prompt     *ComputerSetupPrompt `json:"prompt,omitempty"`
-	Error      *ErrorPayload        `json:"error,omitempty"`
-	Answered   bool                 `json:"answered,omitzero"`
-}
-
-// ComputerDiagnosis is a daemon API value.
-type ComputerDiagnosis struct {
-	Step    string    `json:"step"`
-	Code    string    `json:"code"`
-	Message string    `json:"message"`
-	At      time.Time `json:"at"`
-}
-
-// ComputerEvent is a daemon API value.
-type ComputerEvent struct {
-	ID    string         `json:"id"`
-	Event string         `json:"event"`
-	Data  ComputerChange `json:"data"`
-}
-
-// ComputerID is a daemon API value.
-type ComputerID string
-
-// ComputerListResponse is a daemon API value.
-type ComputerListResponse struct {
-	Computers []Computer    `json:"computers"`
-	Local     LocalComputer `json:"local"`
 }

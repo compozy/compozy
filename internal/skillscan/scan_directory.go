@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/compozy/compozy/internal/filesnap"
+	"github.com/compozy/compozy/internal/fileutil"
 )
 
 const (
@@ -42,19 +43,25 @@ func ScanDirectoryWithin(root string, trustedRoots []string) (DirectoryResult, e
 	if err := scanner.followFirstLevelLinks(); err != nil {
 		return DirectoryResult{}, err
 	}
+	if scanner.result.discovery != nil {
+		// Directory listings are only needed to detect conflicting observations across linked roots.
+		scanner.result.discovery.directories = nil
+	}
 	slices.Sort(scanner.result.Paths)
 	return scanner.result, nil
 }
 
 type directoryScanner struct {
-	root          string
-	walkRoot      string
-	resolvedRoot  string
-	result        DirectoryResult
-	budget        *scanBudget
-	skipTraversal bool
-	trustedRoots  []string
-	seenRealPaths map[string]struct{}
+	root            string
+	walkRoot        string
+	resolvedRoot    string
+	result          DirectoryResult
+	budget          *scanBudget
+	skipTraversal   bool
+	rawTrustedRoots []string
+	trustedRoots    []string
+	firstLevelLinks []string
+	seenRealPaths   map[string]struct{}
 }
 
 type scanBudget struct {
@@ -76,9 +83,11 @@ func newDirectoryScanner(root string, trustedRoots []string) (*directoryScanner,
 	info, err := os.Stat(absRoot)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
+			result := emptyDirectoryResult()
+			result.discovery = newMissingDirectorySnapshot(absRoot)
 			return &directoryScanner{
 				root:          absRoot,
-				result:        emptyDirectoryResult(),
+				result:        result,
 				skipTraversal: true,
 			}, nil
 		}
@@ -98,20 +107,19 @@ func newDirectoryScanner(root string, trustedRoots []string) (*directoryScanner,
 		return nil, fmt.Errorf("skillscan: resolve root %q: %w", absRoot, err)
 	}
 
-	canonicalRoots := canonicalTrustedRoots(trustedRoots, resolvedRoot)
 	return &directoryScanner{
-		root:          absRoot,
-		walkRoot:      resolvedRoot,
-		resolvedRoot:  resolvedRoot,
-		trustedRoots:  canonicalRoots,
-		seenRealPaths: make(map[string]struct{}),
-		budget:        &scanBudget{},
+		root:            absRoot,
+		walkRoot:        resolvedRoot,
+		resolvedRoot:    resolvedRoot,
+		rawTrustedRoots: trustedRoots,
+		seenRealPaths:   make(map[string]struct{}),
+		budget:          &scanBudget{},
 		result: DirectoryResult{
-			Paths:     make([]string, 0, MaxCandidates),
-			Snapshots: make(map[string]filesnap.Snapshot, MaxCandidates),
-			RealPaths: make(map[string]string, MaxCandidates),
+			Paths:     []string{},
+			Snapshots: map[string]filesnap.Snapshot{},
+			RealPaths: map[string]string{},
 			Stats:     RootScanStats{Exists: true, Readable: true},
-			discovery: newDirectorySnapshot(absRoot, resolvedRoot, canonicalRoots),
+			discovery: newDirectorySnapshot(absRoot, resolvedRoot),
 		},
 	}, nil
 }
@@ -159,20 +167,33 @@ func (s *directoryScanner) visit(candidate string, entry fs.DirEntry, walkErr er
 		return nil
 	}
 	s.result.discovery.trackLink(candidate, entry)
+	if candidate != s.walkRoot && entry.Type()&os.ModeSymlink != 0 && filepath.Dir(candidate) == s.walkRoot {
+		s.firstLevelLinks = append(s.firstLevelLinks, entry.Name())
+	}
 	if entry.Name() != SkillFileName {
 		return nil
 	}
-	return s.visitDefinition(reportedCandidate, entry)
+	return s.visitDefinition(candidate, reportedCandidate, entry)
 }
 
 // visitDefinition accepts contained regular skill files once per real path and enforces the candidate limit.
-func (s *directoryScanner) visitDefinition(reportedCandidate string, entry fs.DirEntry) error {
-	if err := pathWithinRoot(s.resolvedRoot, reportedCandidate); err != nil {
+func (s *directoryScanner) visitDefinition(candidate, reportedCandidate string, entry fs.DirEntry) error {
+	realPath, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
 		s.result.discovery.complete = false
 		slog.Warn("skillscan: skipping definition outside root", "path", reportedCandidate, "error", err)
 		return nil
 	}
-	info, err := os.Stat(reportedCandidate)
+	contained, err := fileutil.PathWithinRoot(s.resolvedRoot, realPath)
+	if err != nil || !contained {
+		if err == nil {
+			err = fileutil.ErrPathOutsideRoot
+		}
+		s.result.discovery.complete = false
+		slog.Warn("skillscan: skipping definition outside root", "path", reportedCandidate, "error", err)
+		return nil
+	}
+	info, err := os.Stat(realPath)
 	if err != nil {
 		s.result.discovery.complete = false
 		slog.Warn("skillscan: skipping unreadable definition", "path", reportedCandidate, "error", err)
@@ -181,12 +202,6 @@ func (s *directoryScanner) visitDefinition(reportedCandidate string, entry fs.Di
 	if !info.Mode().IsRegular() {
 		s.result.discovery.complete = false
 		slog.Warn("skillscan: skipping non-regular definition", "path", reportedCandidate)
-		return nil
-	}
-	realPath, err := filepath.EvalSymlinks(reportedCandidate)
-	if err != nil {
-		s.result.discovery.complete = false
-		slog.Warn("skillscan: skipping unresolved definition", "path", reportedCandidate, "error", err)
 		return nil
 	}
 	if entry.Type()&os.ModeSymlink != 0 {
@@ -218,22 +233,16 @@ func (s *directoryScanner) visitDefinition(reportedCandidate string, entry fs.Di
 
 // followFirstLevelLinks traverses only trusted directory targets under the shared discovery budget.
 func (s *directoryScanner) followFirstLevelLinks() error {
-	if s.budget.candidates >= MaxCandidates || s.budget.entries >= MaxEntries {
+	if s.budget.candidates >= MaxCandidates || s.budget.entries >= MaxEntries || len(s.firstLevelLinks) == 0 {
 		return nil
 	}
-	entries, err := os.ReadDir(s.root)
-	if err != nil {
-		if errors.Is(err, fs.ErrPermission) {
-			s.result.Stats.Readable = false
-			return nil
-		}
-		return fmt.Errorf("skillscan: read root %q: %w", s.root, err)
+	if s.trustedRoots == nil {
+		s.trustedRoots = canonicalTrustedRoots(s.rawTrustedRoots, s.resolvedRoot)
+		s.result.discovery.trustedRoots = slices.Clone(s.trustedRoots)
+		s.result.discovery.hasFirstLevelSymlinks = true
 	}
-	for _, entry := range entries {
-		if entry.Type()&os.ModeSymlink == 0 {
-			continue
-		}
-		linkPath := filepath.Join(s.root, entry.Name())
+	for _, name := range s.firstLevelLinks {
+		linkPath := filepath.Join(s.root, name)
 		resolved, err := filepath.EvalSymlinks(linkPath)
 		if err != nil {
 			s.result.Stats.SkippedLinks = append(s.result.Stats.SkippedLinks, SkippedLink{
@@ -257,7 +266,7 @@ func (s *directoryScanner) followFirstLevelLinks() error {
 			})
 			continue
 		}
-		linked, err := newDirectoryScanner(linkPath, s.trustedRoots)
+		linked, err := newDirectoryScanner(linkPath, nil)
 		if err != nil {
 			return err
 		}
@@ -309,6 +318,10 @@ func canonicalTrustedRoots(roots []string, fallback string) []string {
 		}
 		absolute, err := filepath.Abs(trimmed)
 		if err != nil {
+			continue
+		}
+		if _, statErr := os.Lstat(absolute); errors.Is(statErr, fs.ErrNotExist) {
+			canonical = append(canonical, filepath.Clean(absolute))
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(absolute)
@@ -366,6 +379,9 @@ func symlinkChainHasCycle(path string) bool {
 }
 
 func (s *directoryScanner) reportedCandidate(candidate string) (string, error) {
+	if s.root == s.walkRoot {
+		return candidate, nil
+	}
 	relativePath, err := filepath.Rel(s.walkRoot, candidate)
 	if err != nil {
 		return "", fmt.Errorf("skillscan: relate candidate %q to root %q: %w", candidate, s.walkRoot, err)

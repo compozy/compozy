@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
@@ -160,7 +161,7 @@ export function useFilePathLinks(): FilePathLinks | null {
     enabled: false,
   });
   const localEditor = remote ? null : editor;
-  if (!context || (!openInFiles && !localEditor)) return null;
+  const hasContext = context !== null;
   const windows = isWindowsSessionHost({
     remote,
     daemonOs: runtimeIdentity?.daemon.os,
@@ -168,5 +169,25 @@ export function useFilePathLinks(): FilePathLinks | null {
     workspaceRoot: workspaceDetail?.workspace.root_dir,
     workingDir: sessionDetail?.working_dir,
   });
-  return buildFilePathLinks({ queryClient, scope, windows, editor: localEditor, openInFiles });
+  const sessionId = scope.sessionId;
+  const workspaceId = scope.workspaceId;
+  return useMemo(() => {
+    if (!hasContext || (!openInFiles && !localEditor)) return null;
+    return buildFilePathLinks({
+      queryClient,
+      scope: { sessionId, workspaceId, computerId },
+      windows,
+      editor: localEditor,
+      openInFiles,
+    });
+  }, [
+    computerId,
+    hasContext,
+    localEditor,
+    openInFiles,
+    queryClient,
+    sessionId,
+    windows,
+    workspaceId,
+  ]);
 }

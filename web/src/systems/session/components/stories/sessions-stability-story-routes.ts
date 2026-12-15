@@ -120,6 +120,11 @@ export function outlineTranscript(messages: TranscriptMessage[]): SessionTranscr
   messages.forEach((message, index) => {
     if (message.role !== "user") return;
     const metadata = asRecord(message.metadata);
+    if (metadata.synthetic != null) return;
+    if (metadata.origin != null) {
+      const originKind = readString(asRecord(metadata.origin), "kind")?.trim();
+      if (originKind !== "operator" && originKind !== "component") return;
+    }
     const reply = messages[index + 1];
     const replyText =
       reply?.role === "assistant"

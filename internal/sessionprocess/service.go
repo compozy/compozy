@@ -214,7 +214,7 @@ func (s *Service) scan(ctx context.Context, owners []Owner, force bool) (Snapsho
 func (s *Service) scanInputs(
 	ctx context.Context, owners []Owner, full bool,
 ) (procutil.ProcessSnapshot, []Terminal, error) {
-	if !full && runtime.GOOS == "linux" && !s.hasGroupContinuity() {
+	if !full && (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !s.hasGroupContinuity() {
 		terminals, err := s.source.Terminals(ctx)
 		if err != nil {
 			return procutil.ProcessSnapshot{}, nil, err
@@ -263,16 +263,18 @@ func (s *Service) hasGroupContinuity() bool {
 
 func (s *Service) enrich(ctx context.Context, rows []Process, full bool) {
 	if full {
-		enriched := make([]procutil.ScannedProcess, len(rows))
-		for i := range rows {
-			enriched[i] = rows[i].ScannedProcess
-		}
-		procutil.EnrichProcesses(ctx, enriched)
-		for i := range rows {
-			rows[i].ScannedProcess = enriched[i]
+		if len(rows) > 0 {
+			enriched := make([]procutil.ScannedProcess, len(rows))
+			for i := range rows {
+				enriched[i] = rows[i].ScannedProcess
+			}
+			procutil.EnrichProcesses(ctx, enriched)
+			for i := range rows {
+				rows[i].ScannedProcess = enriched[i]
+			}
 		}
 		s.lastFull = time.Now()
-	} else {
+	} else if len(rows) > 0 {
 		s.mu.RLock()
 		previous := make(map[Identity]Process, len(s.snapshot.Processes))
 		for _, p := range s.snapshot.Processes {

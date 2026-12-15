@@ -467,21 +467,25 @@ func canonicalMCPSegment(field string, raw string) (string, error) {
 
 // MCPToolOwner returns the canonical server segment of an MCP tool ID.
 func MCPToolOwner(id ToolID) (string, error) {
-	segments, err := id.Segments()
-	if err != nil {
+	if err := id.Validate(); err != nil {
 		return "", err
 	}
-	legacy := len(segments) == 3
-	encoded := len(segments) == 4 && segments[2] == mcpRawToolSegment &&
-		len(segments[3]) > 1 && strings.HasPrefix(segments[3], "x")
-	if segments[0] != mcpNamespace || (!legacy && !encoded) {
-		return "", NewValidationError(
-			"tool_id",
-			ReasonIDInvalidFormat,
-			"mcp tool id must have mcp server and tool segments",
-		)
+	rest, ok := strings.CutPrefix(string(id), mcpNamespace+"__")
+	if !ok {
+		return "", invalidMCPToolIDError()
 	}
-	return segments[1], nil
+	owner, tail, ok := strings.Cut(rest, "__")
+	if !ok {
+		return "", invalidMCPToolIDError()
+	}
+	seg2, seg3, hasFourth := strings.Cut(tail, "__")
+	if !hasFourth {
+		return owner, nil
+	}
+	if seg2 == mcpRawToolSegment && len(seg3) > 1 && seg3[0] == 'x' && !strings.Contains(seg3, "__") {
+		return owner, nil
+	}
+	return "", invalidMCPToolIDError()
 }
 
 func firstNonEmpty(values ...string) string {

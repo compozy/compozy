@@ -47,7 +47,7 @@ const TICK_OPACITY: Record<"anchor" | "in-view" | "rest", string> = {
 
 /**
  * The message trail (S9): a 28px rail on the scroller's right edge with one
- * 2px tick per sent message from the outline (full history). Ticks rest
+ * 2px tick per operator message from the outline (full history). Ticks rest
  * faint, read stronger for messages in view, the reading anchor is wider and
  * `aria-current`, and width breathes toward the pointer like a dock — colour
  * never moves. Hover/focus shows what was asked and the final reply; click

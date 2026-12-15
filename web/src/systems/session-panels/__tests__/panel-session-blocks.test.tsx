@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ComputerScopeContext } from "@/lib/computer-scope-context";
 import {
   profileScopeParams,
   resetProfileViews,
@@ -30,6 +31,7 @@ import {
 import { useSession } from "@/systems/session/hooks/use-sessions";
 import { sessionScopedDetailOptions } from "@/systems/session/lib/query-options";
 import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
+import { sessionQuestionnaireStore } from "@/systems/session/stores/session-questionnaire-store";
 import type {
   ClarificationPending,
   NormalizedSessionTranscriptResponse,
@@ -171,6 +173,7 @@ beforeEach(() => {
   io.clarifications.mockResolvedValue([]);
   io.answer.mockReset();
   openSession.mockReset();
+  sessionQuestionnaireStore.trigger.reset();
 });
 
 describe("list block session-bound rows [UT-045]", () => {
@@ -636,15 +639,23 @@ describe("attention block [UT-051]", () => {
 
     const [first] = await screen.findAllByTestId("clarification-dock-choice");
     await userEvent.click(first!);
+    // A choice is a draft; the explicit send answers.
+    expect(io.answer).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("clarification-dock-submit"));
 
     expect(await screen.findByTestId("clarification-dock-error")).toHaveTextContent(
       "Couldn't send your answer. Try again."
     );
     expect(screen.getByTestId("panel-attention-ask-int-1")).toBeInTheDocument();
+    // The draft survives the failure: the retry sends the same choice.
+    expect(screen.getAllByTestId("clarification-dock-choice")[0]).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
 
-    const [retry] = screen.getAllByTestId("clarification-dock-choice");
+    const retry = screen.getByTestId("clarification-dock-submit");
     await waitFor(() => expect(retry).toBeEnabled());
-    await userEvent.click(retry!);
+    await userEvent.click(retry);
 
     await waitFor(() => expect(screen.queryByTestId("panel-attention-ask-int-1")).toBeNull());
     expect(io.answer).toHaveBeenCalledTimes(2);
@@ -729,7 +740,12 @@ describe("Swarm member inspection", () => {
     expect(client.getQueryState(queryKey)?.error).toBe(error);
   }
 
-  function mountInspector(children: ReactNode, initial: PanelTab = members, swarmId = "run-1") {
+  function mountInspector(
+    children: ReactNode,
+    initial: PanelTab = members,
+    swarmId = "run-1",
+    computerId = "local"
+  ) {
     const sendEvent = vi.fn();
     const trySendEvent = vi
       .fn<NonNullable<PanelBlockHost["trySendEvent"]>>()
@@ -747,26 +763,29 @@ describe("Swarm member inspection", () => {
         return id === "messages" ? jump : undefined;
       },
     };
+    const panelScope = computerId === "local" ? scope : { ...scope, computerId };
     const view = (tabs: PanelTab[], viewSession: string | undefined, currentSwarm = swarmId) => (
       <QueryClientProvider client={client}>
-        <UIProvider reducedMotion="never" skipAnimations>
-          <PanelBlockHostContext value={blockHost}>
-            <div
-              onKeyDown={event => {
-                if (event.key === "Escape") escape();
-              }}
-            >
-              <MemberInspectorHost
-                scope={scope}
-                swarmId={currentSwarm}
-                viewSession={viewSession}
-                tabs={tabs}
+        <ComputerScopeContext value={computerId}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <PanelBlockHostContext value={blockHost}>
+              <div
+                onKeyDown={event => {
+                  if (event.key === "Escape") escape();
+                }}
               >
-                {children}
-              </MemberInspectorHost>
-            </div>
-          </PanelBlockHostContext>
-        </UIProvider>
+                <MemberInspectorHost
+                  scope={panelScope}
+                  swarmId={currentSwarm}
+                  viewSession={viewSession}
+                  tabs={tabs}
+                >
+                  {children}
+                </MemberInspectorHost>
+              </div>
+            </PanelBlockHostContext>
+          </UIProvider>
+        </ComputerScopeContext>
       </QueryClientProvider>
     );
     const result = render(view([initial], "view-1"));
@@ -1599,6 +1618,34 @@ describe("Swarm member inspection", () => {
       expect(io.transcript).not.toHaveBeenCalled();
     }
   );
+
+  it("Should read a remote member's details and activity on its own computer", async () => {
+    const user = userEvent.setup();
+    act(() => setProfileView({ kind: "profile", profile: "work" }));
+    try {
+      mountInspector(sessionLink(), members, "run-1", "mac-studio");
+      await user.click(screen.getByRole("button", { name: "Open api" }));
+      expect(await screen.findByText("Review the trace")).toBeInTheDocument();
+      expect(await screen.findByRole("region", { name: "Recent activity" })).toBeVisible();
+      expect(io.verify).toHaveBeenCalledWith(
+        "sess-api",
+        { profile: scope.profile },
+        expect.any(AbortSignal),
+        "mac-studio"
+      );
+      await waitFor(() =>
+        expect(io.transcript).toHaveBeenCalledWith(
+          WORKSPACE,
+          "sess-api",
+          { limit: 24 },
+          expect.any(AbortSignal),
+          "mac-studio"
+        )
+      );
+    } finally {
+      act(() => resetProfileViews());
+    }
+  });
 
   it("Should revalidate on re-entry before using cached member data after a transient failure", async () => {
     const user = userEvent.setup();

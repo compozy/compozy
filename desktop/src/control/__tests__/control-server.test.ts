@@ -4,7 +4,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { ControlServer } from "../control-server";
 import { controlEndpoint } from "../control-endpoint";
@@ -37,15 +37,17 @@ async function request(path: string, payload: unknown): Promise<WireResponse> {
   return JSON.parse(await sendRawRequest(path, `${JSON.stringify(payload)}\n`)) as WireResponse;
 }
 
+const powershell = join(
+  process.env.SystemRoot || "C:\\Windows",
+  "System32",
+  "WindowsPowerShell",
+  "v1.0",
+  "powershell.exe"
+);
+
 async function windowsPermissions(path: string, pipe = false) {
   const command = promisify(execFile)(
-    join(
-      process.env.SystemRoot || "C:\\Windows",
-      "System32",
-      "WindowsPowerShell",
-      "v1.0",
-      "powershell.exe"
-    ),
+    powershell,
     [
       "-NoProfile",
       "-NonInteractive",
@@ -87,6 +89,19 @@ async function windowsPermissions(path: string, pipe = false) {
 
 // Invariant: the control channel accepts only the current owner token and keeps files, messages, and methods bounded.
 describe("control server", () => {
+  // The first PowerShell start loads .NET and gets an antivirus scan.
+  // It is shared setup, not part of a test contract.
+  beforeAll(async () => {
+    if (process.platform !== "win32") return;
+    const warmup = promisify(execFile)(
+      powershell,
+      ["-NoProfile", "-NonInteractive", "-Command", "exit 0"],
+      { timeout: 60_000, windowsHide: true }
+    );
+    warmup.child.stdin?.end();
+    await warmup;
+  }, 60_000);
+
   it("Should rotate an owner-only token and authenticate a supported method", async () => {
     const home = await mkdtemp(join(tmpdir(), "compozy-control-"));
     const socketPath = join(home, "app.sock");

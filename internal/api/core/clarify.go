@@ -74,13 +74,15 @@ func (h *BaseHandlers) AnswerSessionClarification(c *gin.Context) {
 			ChoiceIndex:   request.ChoiceIndex,
 			ChoiceIndices: request.ChoiceIndices,
 			Text:          request.Text,
+			Cancel:        request.Cancel,
+			Answers:       request.Answers,
 		},
 	)
 	if err != nil {
 		h.respondError(c, statusForClarifyError(err), err)
 		return
 	}
-	c.JSON(http.StatusOK, answer)
+	c.JSON(http.StatusOK, contract.ClarifyAnswerFromDomain(answer))
 }
 
 func statusForClarifyError(err error) int {

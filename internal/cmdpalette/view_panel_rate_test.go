@@ -297,6 +297,106 @@ func testIndependentPanelHosts(t *testing.T) {
 	}
 }
 
+// Invariant: a controller that reaches this daemon through its remote bridge has no client
+// attachment, so its panel view belongs to the remote device. Only that device controls the view.
+func testRemoteDevicePanelOwner(t *testing.T) {
+	t.Helper()
+	program := &panelViewProgramStub{viewProgramProviderStub: newViewProgramProviderStub()}
+	service, client, local := openTestPanel(t, program, "global")
+	panel := *service.viewSessions[local.ViewSession].panel
+	open := func(owner ViewSessionOwner) (ViewSessionOpenResult, error) {
+		t.Helper()
+		bound := panel
+		return service.OpenSession(t.Context(), ViewSessionOpenRequest{
+			ProfileLens: testProfileLens, Workspace: "workspace-a", View: "swarm",
+			Capabilities: []string{ViewCapabilityResync}, Panel: &bound, Owner: owner,
+		})
+	}
+	device := RemoteDeviceViewOwner("device-a")
+	opened, err := open(device)
+	if err != nil {
+		t.Fatalf("remote device open = %v", err)
+	}
+	if opened.Token.ViewSession == local.ViewSession {
+		t.Fatal("the remote device reused the attached client's panel view")
+	}
+	if _, err := open(RemoteDeviceViewOwner("")); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Fatalf("open without a device = %v, want forbidden", err)
+	}
+	if _, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+		ProfileLens: testProfileLens, Workspace: "workspace-a", View: "swarm", Owner: device,
+	}); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Fatalf("remote device palette view = %v, want forbidden", err)
+	}
+	replayed, err := open(device)
+	if err != nil || replayed.Token.ViewSession != opened.Token.ViewSession {
+		t.Fatalf("same device reopen = %+v, %v; want the open view", replayed.Token, err)
+	}
+	other, err := open(RemoteDeviceViewOwner("device-b"))
+	if err != nil || other.Token.ViewSession == opened.Token.ViewSession {
+		t.Fatalf("other device open = %+v, %v; want its own view", other.Token, err)
+	}
+	secondHost := panel
+	secondHost.HostID = "controller-tab-b"
+	tab, err := service.OpenSession(t.Context(), ViewSessionOpenRequest{
+		ProfileLens: testProfileLens, Workspace: "workspace-a", View: "swarm",
+		Capabilities: []string{ViewCapabilityResync}, Panel: &secondHost, Owner: device,
+	})
+	if err != nil || tab.Token.ViewSession == opened.Token.ViewSession {
+		t.Fatalf("second host of the device = %+v, %v; want its own view", tab.Token, err)
+	}
+	stream := opened.Token
+	stream.Owner = RemoteDeviceViewOwner("device-b")
+	if _, _, _, err := service.SubscribeSessionFrames(t.Context(), stream); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Fatalf("stream from another device = %v, want forbidden", err)
+	}
+	stream.Owner = device
+	_, _, unsubscribe, err := service.SubscribeSessionFrames(t.Context(), stream)
+	if err != nil {
+		t.Fatalf("owner stream = %v", err)
+	}
+	unsubscribe()
+	event := ViewEvent{Handler: ViewEventVisibility, Args: []any{true}, Seq: 1, Revision: opened.FirstFrame.Revision}
+	owned := SessionToken{ViewSession: opened.Token.ViewSession, Owner: device}
+	for _, intruder := range []SessionToken{
+		{ViewSession: opened.Token.ViewSession, Owner: RemoteDeviceViewOwner("device-b")},
+		{ViewSession: opened.Token.ViewSession, AttachmentToken: client.AttachmentToken,
+			Owner: ViewSessionOwner{Kind: ViewOwnerPaletteClient}},
+	} {
+		if err := service.AdmitEvent(t.Context(), intruder, event); !errors.Is(err, ErrViewSessionForbidden) {
+			t.Fatalf("event from %+v = %v, want forbidden", intruder.Owner, err)
+		}
+		if err := service.CloseSession(t.Context(), intruder, "intruder"); !errors.Is(err, ErrViewSessionForbidden) {
+			t.Fatalf("close from %+v = %v, want forbidden", intruder.Owner, err)
+		}
+	}
+	remoteOnLocal := SessionToken{ViewSession: local.ViewSession, Owner: device}
+	if err := service.AdmitEvent(t.Context(), remoteOnLocal, event); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Fatalf("remote device event on a client view = %v, want forbidden", err)
+	}
+	stream = local
+	stream.Owner = device
+	if _, _, _, err := service.SubscribeSessionFrames(t.Context(), stream); !errors.Is(err, ErrViewSessionForbidden) {
+		t.Fatalf("remote device stream on a client view = %v, want forbidden", err)
+	}
+	if err := service.AdmitEvent(t.Context(), owned, event); err != nil {
+		t.Fatalf("owner event = %v", err)
+	}
+	otherOwned := SessionToken{ViewSession: other.Token.ViewSession, Owner: RemoteDeviceViewOwner("device-b")}
+	tabOwned := SessionToken{ViewSession: tab.Token.ViewSession, Owner: device}
+	for _, token := range []SessionToken{owned, otherOwned, tabOwned} {
+		if err := service.CloseSession(t.Context(), token, "host_unmounted"); err != nil {
+			t.Fatalf("owner close = %v", err)
+		}
+	}
+	if _, _, _, err := service.SubscribeSessionFrames(t.Context(), opened.Token); !errors.Is(err, ErrViewSessionGone) {
+		t.Fatalf("closed remote view subscription = %v, want gone", err)
+	}
+	if err := service.CloseSession(context.WithoutCancel(t.Context()), client, "test_complete"); err != nil {
+		t.Errorf("close client view: %v", err)
+	}
+}
+
 func assertCanceledPanelFrame(
 	t *testing.T, service *Service, extension SessionToken, frames <-chan ViewFrame, event ViewEvent,
 ) {

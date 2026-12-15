@@ -238,6 +238,7 @@ type BaseHandlers struct {
 	activeSessionStreams      atomic.Int64
 	windowManagerStreams      *windowManagerStreamLifecycle
 	eventStreams              *streamLifecycle
+	commandEventDrains        *CommandEventDrain
 	windowManagerPingInterval time.Duration
 	terminalStreams           *terminalStreamLifecycle
 	terminalCatalog           *terminalCatalog
@@ -265,6 +266,7 @@ func NewBaseHandlers(cfg *BaseHandlerConfig) *BaseHandlers {
 	handlers.streamDone = cfg.StreamDone
 	handlers.windowManagerStreams = newWindowManagerStreamLifecycle()
 	handlers.eventStreams = newStreamLifecycle("event")
+	handlers.commandEventDrains = NewCommandEventDrain()
 	handlers.windowManagerPingInterval = cfg.WindowManagerPingInterval
 	handlers.terminalStreams = newTerminalStreamLifecycle()
 	if cfg.Terminal != nil {
@@ -477,6 +479,7 @@ func (h *BaseHandlers) SetStreamDone(done <-chan struct{}) {
 	if h.terminalStreams != nil {
 		h.terminalStreams.reset()
 	}
+	h.resetCommandEventDrains()
 }
 
 // ShutdownWindowManagerStreams stops upgrades and waits for every window-manager stream.

@@ -4057,4 +4057,34 @@ describe("SessionChatRuntimeProvider", () => {
       ).toBeVisible();
     }
   });
+
+  it("Should skip duplicate workspace session detail fetches when session is supplied by the parent (#2295)", async () => {
+    const queryClient = createQueryClient();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SessionChatRuntimeProvider
+          session={primarySessionFixture}
+          sessionId={primarySessionFixture.id}
+          workspaceId={fixtureWorkspaceId()}
+          eventSourceFactory={url => new FakeSessionEventSource(url)}
+        >
+          <div data-testid="runtime-child">ready</div>
+        </SessionChatRuntimeProvider>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("runtime-child")).toBeInTheDocument();
+    });
+
+    const detailCalls = fetchSpy.mock.calls.filter(([input]) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return url.includes(
+        `/api/workspaces/${fixtureWorkspaceId()}/sessions/${primarySessionFixture.id}?`
+      );
+    });
+    expect(detailCalls).toHaveLength(0);
+  });
 });

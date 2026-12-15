@@ -70,6 +70,52 @@ func (r *Resolver) freshSnapshot(
 	return resolved, true
 }
 
+func (r *Resolver) reuseValidatedCacheEntry(
+	cacheKey string,
+	ws Workspace,
+	workspaceID string,
+	scan workspaceScan,
+	now time.Time,
+) (ResolvedWorkspace, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.evictExpiredLocked(now)
+	cached := r.cache[cacheKey]
+	if cached == nil || !cached.canReuse(ws, scan) {
+		return ResolvedWorkspace{}, false
+	}
+	cached.lastAccess = now
+	cached.validatedAt = now
+	cached.skillSources = scan.skillSources
+	resolved := cloneResolvedWorkspace(&cached.resolved)
+	resolved.Workspace = cloneWorkspace(ws)
+	resolved.WorkspaceID = workspaceID
+	return resolved, true
+}
+
+func (r *Resolver) storeResolvedCacheEntry(
+	cacheKey string,
+	generation uint64,
+	ws Workspace,
+	resolved *ResolvedWorkspace,
+	scan workspaceScan,
+	now time.Time,
+) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.evictExpiredLocked(now)
+	if generation == r.agentConfigGeneration {
+		r.cache[cacheKey] = &cachedEntry{
+			workspace:    cloneWorkspace(ws),
+			resolved:     cloneResolvedWorkspace(resolved),
+			snapshots:    cloneSnapshots(scan.snapshots),
+			skillSources: scan.skillSources,
+			lastAccess:   now,
+			validatedAt:  now,
+		}
+	}
+}
+
 func (r *Resolver) snapshotConfigUnchanged(
 	ws Workspace,
 	profileName string,

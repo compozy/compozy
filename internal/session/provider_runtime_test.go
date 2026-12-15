@@ -1147,7 +1147,13 @@ func TestProviderTelemetryForwardingYieldsToAgentEnvironment(t *testing.T) {
 				"OTEL_EXPORTER_OTLP_ENDPOINT": {Ref: "env:AGENT_OTLP", Required: true},
 			},
 		}
-		opts, err := manager.sessionStartOpts(&sessionStartSpec{sessionID: "sess-9c1e"}, &Session{}, resolved, nil)
+		opts, err := manager.sessionStartOpts(
+			t.Context(),
+			&sessionStartSpec{sessionID: "sess-9c1e"},
+			&Session{},
+			resolved,
+			nil,
+		)
 		if err != nil {
 			t.Fatalf("sessionStartOpts() error = %v", err)
 		}

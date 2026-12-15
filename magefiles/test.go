@@ -17,6 +17,15 @@ import (
 // Test runs unit tests only (no integration tag).
 func Test() error {
 	ctx := context.Background()
+	testArgs, err := goUnitTestArgs(
+		os.Getenv(goTestFullCheckptrEnvVar) == "1",
+		os.Getenv(goTestUncachedEnvVar) == "1",
+		goUnitTestPackageLimit(),
+		os.Getenv(goCheckptrTimeoutEnvVar),
+	)
+	if err != nil {
+		return err
+	}
 	invocations, err := goUnitTestInvocations(ctx)
 	if err != nil {
 		return err
@@ -25,14 +34,6 @@ func Test() error {
 	if err != nil {
 		return err
 	}
-	testArgs := goTestSafetyArgs(
-		os.Getenv(goTestFullCheckptrEnvVar) == "1",
-		os.Getenv(goTestUncachedEnvVar) == "1",
-	)
-	testArgs = append(testArgs,
-		"-p", goUnitTestPackageLimit(),
-		"-timeout", goUnitTestTimeout,
-	)
 	for index, invocation := range invocations {
 		args := gotestsumInvocationArgs(jsonFileDir, index, invocation.packages...)
 		args = append(args, testArgs...)

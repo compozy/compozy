@@ -236,6 +236,7 @@ func (m *Manager) publishSessionCatalogEventCount(event CatalogEvent) int {
 	if m == nil {
 		return 0
 	}
+	m.statusSummaryGen.Add(1)
 	m.catalogEventsMu.Lock()
 	broadcaster := m.catalogEvents
 	observe := m.extensionCatalogObserver

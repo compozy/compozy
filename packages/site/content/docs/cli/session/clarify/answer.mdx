@@ -1,11 +1,11 @@
 ---
 title: "compozy session clarify answer"
-description: "Answer one live session question"
+description: "Answer or cancel a session questionnaire"
 ---
 
 ## compozy session clarify answer
 
-Answer one live session question
+Answer or cancel a session questionnaire
 
 ```
 compozy session clarify answer <session-id> <request-id> [flags]
@@ -25,11 +25,19 @@ compozy session clarify answer <session-id> <request-id> [flags]
 
   # Answer a free-text question
   compozy session clarify answer sess_123 req_123 --text "Use the staging workspace"
+
+  # Submit a complete questionnaire in order
+  compozy session clarify answer sess_123 req_123 --answers '[{"choice_index":0},{"text":"Use staging"}]'
+
+  # Dismiss without answering
+  compozy session clarify answer sess_123 req_123 --cancel
 ```
 
 ### Options
 
 ```
+      --answers string   Ordered JSON answers with zero-based choice_index or text
+      --cancel           Cancel the entire questionnaire
       --choice int       One-based choice number
       --choices string   Comma-separated one-based choice numbers for a multiple question
   -h, --help             help for answer

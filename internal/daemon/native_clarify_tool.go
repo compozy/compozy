@@ -42,14 +42,25 @@ func (n *daemonNativeTools) clarify(
 			toolspkg.ReasonSchemaInvalid,
 		)
 	}
+	if normalized.Mode == toolspkg.ClarifyModeNonblocking && (scope.RunID == "" || scope.Generation <= 0) {
+		return toolspkg.ToolResult{}, nativeUnavailableError(
+			req.ToolID,
+			"nonblocking questions require a live session run",
+		)
+	}
 	answer, err := broker.Ask(ctx, scope, normalized)
 	if err != nil {
 		switch {
+		case errors.Is(err, toolspkg.ErrClarifyInvalid):
+			return toolspkg.ToolResult{}, toolspkg.NewToolError(
+				toolspkg.ErrorCodeInvalidInput, req.ToolID, "invalid clarification",
+				fmt.Errorf("%w: %w", toolspkg.ErrToolInvalidInput, err), toolspkg.ReasonSchemaInvalid,
+			)
 		case errors.Is(err, toolspkg.ErrClarifyPending):
 			return toolspkg.ToolResult{}, toolspkg.NewToolError(
 				toolspkg.ErrorCodeConflict,
 				req.ToolID,
-				"a clarification is already pending for this session",
+				"only one question request can be open per session. Wait for the current request to close.",
 				err,
 			)
 		case errors.Is(err, toolspkg.ErrClarifyCanceled), errors.Is(err, context.Canceled):
@@ -70,6 +81,12 @@ func (n *daemonNativeTools) clarifyBroker() toolspkg.ClarifyBroker {
 
 func clarifyPreview(answer toolspkg.ClarifyAnswer) string {
 	switch {
+	case answer.Pending:
+		return "Question submitted. Continue independent work. If the user answers, you will receive a follow-up."
+	case answer.Canceled:
+		return "The user canceled the request. Do not assume answers or repeat the question."
+	case len(answer.Answers) > 0:
+		return fmt.Sprintf("Received %d answers in question order.", len(answer.Answers))
 	case answer.Fallback:
 		return "No clarification answer received before timeout."
 	case answer.Choice != nil:

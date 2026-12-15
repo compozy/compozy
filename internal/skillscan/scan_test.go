@@ -283,11 +283,39 @@ func TestDirectoryResultUnchanged(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if !result.Unchanged(t.Context(), root, []string{root}) {
+			t.Fatal("still-missing root was not reported unchanged")
+		}
 		writeDefinition(t, root, filepath.Join("added", SkillFileName))
 		if result.Unchanged(t.Context(), root, []string{root}) {
 			t.Fatal("new root was reported unchanged")
 		}
 	})
+
+	t.Run(
+		"Should avoid pre-allocating MaxCandidates capacity or retaining walk listings for small roots",
+		func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			writeDefinition(t, root, filepath.Join("alpha", SkillFileName))
+			writeDefinition(t, root, filepath.Join("alpha", "README.md"))
+			result, err := ScanDirectory(root)
+			if err != nil {
+				t.Fatalf("ScanDirectory() error = %v", err)
+			}
+			if cap(result.Paths) >= MaxCandidates {
+				t.Fatalf(
+					"cap(result.Paths) = %d, want smaller than MaxCandidates (%d)",
+					cap(result.Paths),
+					MaxCandidates,
+				)
+			}
+			if result.discovery == nil || result.discovery.directories != nil {
+				t.Fatalf("result.discovery.directories = %#v, want released after scan", result.discovery)
+			}
+		},
+	)
 
 	for _, fileTarget := range []bool{false, true} {
 		name := "Should discover a dangling first-level link when its target appears"
@@ -768,6 +796,42 @@ func TestScanFS(t *testing.T) {
 			t.Fatal("ScanFS() error = nil, want nil filesystem error")
 		}
 	})
+}
+
+func BenchmarkScanDirectorySmallRoot(b *testing.B) {
+	root := b.TempDir()
+	for i := range 3 {
+		path := filepath.Join(root, fmt.Sprintf("skill-%02d", i), SkillFileName)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			b.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("definition"), 0o644); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		result, err := ScanDirectory(root)
+		if err != nil || len(result.Paths) != 3 {
+			b.Fatalf("ScanDirectory() = %d, %v", len(result.Paths), err)
+		}
+	}
+}
+
+func BenchmarkDirectoryResultUnchangedMissingRoot(b *testing.B) {
+	root := filepath.Join(b.TempDir(), "missing")
+	result, err := ScanDirectory(root)
+	if err != nil {
+		b.Fatal(err)
+	}
+	trusted := []string{root}
+	ctx := b.Context()
+	b.ReportAllocs()
+	for b.Loop() {
+		if !result.Unchanged(ctx, root, trusted) {
+			b.Fatal("missing root was reported changed")
+		}
+	}
 }
 
 func writeDefinition(t *testing.T, root string, relativePath string) string {

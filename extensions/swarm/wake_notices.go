@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,8 +13,14 @@ import (
 )
 
 const (
-	wakeNoticeInterval = time.Minute
-	maxWakeNoticeItems = 64
+	wakeNoticeInterval       = time.Minute
+	maxWakeNoticeItems       = 64
+	wakeRefusalHopLimit      = "message_hop_limit"
+	wakeNoticeKeyPrefix      = "wake:"
+	hopLimitActiveKey        = "hop_limit:active"
+	hopLimitNoticeKeyPrefix  = "hop_limit:notice:"
+	hopLimitTargetKeyPrefix  = "hop_limit:target:"
+	markWakeNoticeBatchedSQL = "UPDATE outbox SET notice_batched = 1 WHERE id = ?"
 )
 
 type wakeNotice struct {
@@ -87,7 +94,10 @@ func scheduleWakeNotice(ctx context.Context, tx *sql.Tx, id string, due int64) e
 		WHERE id = ? AND state = 'open' AND wake_notice_due_ms IS NULL AND (
 			EXISTS (SELECT 1 FROM provider_notice_events WHERE swarm_id = ? AND batched = 0) OR
 			EXISTS (SELECT 1 FROM outbox WHERE swarm_id = ? AND notice_batched = 0
-				AND reason IN ('mention','report') AND state IN ('lost','refused')))`, due, id, id, id)
+				AND reason IN ('mention','report') AND state IN ('lost','refused')
+				AND NOT (state = 'refused' AND COALESCE(last_error, '') = ?
+					AND EXISTS (SELECT 1 FROM provider_notice_events WHERE swarm_id = ? AND event_key = ?))))`,
+		due, id, id, id, wakeRefusalHopLimit, id, hopLimitActiveKey)
 	return err
 }
 
@@ -110,11 +120,14 @@ func reserveWakeNotice(ctx context.Context, tx *sql.Tx, id, lead string, at int6
 }
 
 func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	if err := foldUnbatchedHopLimitWakes(ctx, tx, id); err != nil {
+		return nil, err
+	}
 	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO provider_notice_events (swarm_id, event_key, message)
 		SELECT swarm_id, 'wake:' || id, 'Wake to ' || target_name || ': ' || COALESCE(last_error, state)
 		FROM outbox WHERE swarm_id = ? AND notice_batched = 0 AND reason IN ('mention','report')
-		AND state IN ('lost','refused')
-		ORDER BY id LIMIT ?`, id, maxWakeNoticeItems)
+		AND state IN ('lost','refused') AND NOT (state = 'refused' AND COALESCE(last_error, '') = ?)
+		ORDER BY id LIMIT ?`, id, wakeRefusalHopLimit, maxWakeNoticeItems)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +149,8 @@ func batchNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]string, er
 		return nil, err
 	}
 	for _, key := range keys {
-		if wakeID, ok := strings.CutPrefix(key, "wake:"); ok {
-			if _, err := tx.ExecContext(ctx, "UPDATE outbox SET notice_batched = 1 WHERE id = ?", wakeID); err != nil {
+		if wakeID, ok := strings.CutPrefix(key, wakeNoticeKeyPrefix); ok {
+			if _, err := tx.ExecContext(ctx, markWakeNoticeBatchedSQL, wakeID); err != nil {
 				return nil, err
 			}
 		}
@@ -149,4 +162,279 @@ func queueProviderNotice(ctx context.Context, tx *sql.Tx, id, key, message strin
 	_, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message)
 		VALUES (?, ?, ?) ON CONFLICT (swarm_id, event_key) DO NOTHING`, id, key, message)
 	return err
+}
+
+func hopLimitNoticeEventKey(wakeID int64) string {
+	return hopLimitNoticeKeyPrefix + strconv.FormatInt(wakeID, 10)
+}
+
+func hopLimitTargetEventKey(target string) string {
+	return hopLimitTargetKeyPrefix + target
+}
+
+func hopLimitNoticeMessage(target string) string {
+	return fmt.Sprintf(
+		"Wake to %s: %s (8-hop chain limit reached). Ask the operator to send a prompt or steer "+
+			"to reset the hop budget, or end the active turn before re-mentioning %s.",
+		target,
+		wakeRefusalHopLimit,
+		target,
+	)
+}
+
+func recordHopLimitNotice(ctx context.Context, tx *sql.Tx, w wake) error {
+	if _, err := tx.ExecContext(ctx, markWakeNoticeBatchedSQL, w.id); err != nil {
+		return fmt.Errorf("swarm %s: mark hop-limit wake %d batched: %w", w.swarmID, w.id, err)
+	}
+	if err := foldUnbatchedHopLimitWakes(ctx, tx, w.swarmID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message, batched)
+		VALUES (?, ?, ?, 1)
+		ON CONFLICT (swarm_id, event_key) DO UPDATE SET message = CASE
+			WHEN message = '' OR CAST(excluded.message AS INTEGER) > CAST(message AS INTEGER) THEN excluded.message
+			ELSE message
+		END`,
+		w.swarmID, hopLimitTargetEventKey(w.target), strconv.FormatInt(w.id, 10)); err != nil {
+		return fmt.Errorf("swarm %s: record hop-limit target %q for wake %d: %w", w.swarmID, w.target, w.id, err)
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message, batched)
+		VALUES (?, ?, ?, 1) ON CONFLICT (swarm_id, event_key) DO NOTHING`,
+		w.swarmID, hopLimitActiveKey, strconv.FormatInt(w.id, 10))
+	if err != nil {
+		return fmt.Errorf("swarm %s: open hop-limit episode for wake %d: %w", w.swarmID, w.id, err)
+	}
+	opened, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("swarm %s: inspect hop-limit episode for wake %d: %w", w.swarmID, w.id, err)
+	}
+	if opened == 0 {
+		return dropUnbatchedWakeNotice(ctx, tx, w.swarmID, w.id)
+	}
+	return stageHopLimitNoticeEvent(ctx, tx, w)
+}
+
+func stageHopLimitNoticeEvent(ctx context.Context, tx *sql.Tx, w wake) error {
+	msg := hopLimitNoticeMessage(w.target)
+	res, err := tx.ExecContext(ctx, `UPDATE provider_notice_events
+		SET message = ?
+		WHERE swarm_id = ? AND event_key = ? AND batched = 0`,
+		msg, w.swarmID, wakeNoticeKeyPrefix+strconv.FormatInt(w.id, 10))
+	if err != nil {
+		return fmt.Errorf("swarm %s: update staged hop-limit notice for wake %d: %w", w.swarmID, w.id, err)
+	}
+	updated, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("swarm %s: inspect staged hop-limit notice for wake %d: %w", w.swarmID, w.id, err)
+	}
+	if updated > 0 {
+		return nil
+	}
+	if err := queueProviderNotice(ctx, tx, w.swarmID, hopLimitNoticeEventKey(w.id), msg); err != nil {
+		return fmt.Errorf("swarm %s: queue hop-limit notice for wake %d: %w", w.swarmID, w.id, err)
+	}
+	return nil
+}
+
+func dropUnbatchedWakeNotice(ctx context.Context, tx *sql.Tx, swarmID string, wakeID int64) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND event_key = ? AND batched = 0`,
+		swarmID, wakeNoticeKeyPrefix+strconv.FormatInt(wakeID, 10)); err != nil {
+		return fmt.Errorf("swarm %s: drop duplicate staged notice for wake %d: %w", swarmID, wakeID, err)
+	}
+	return nil
+}
+
+type activeHopLimitEpisode struct {
+	open    bool
+	wakeID  int64
+	targets map[string]int64
+}
+
+func loadActiveHopLimitEpisode(ctx context.Context, tx *sql.Tx, id string) (activeHopLimitEpisode, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT event_key, message FROM provider_notice_events
+		WHERE swarm_id = ? AND (event_key = ? OR substr(event_key, 1, ?) = ?)`,
+		id, hopLimitActiveKey, len(hopLimitTargetKeyPrefix), hopLimitTargetKeyPrefix)
+	if err != nil {
+		return activeHopLimitEpisode{}, fmt.Errorf("swarm %s: load active hop-limit episode: %w", id, err)
+	}
+	episode := activeHopLimitEpisode{targets: make(map[string]int64)}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return activeHopLimitEpisode{}, fmt.Errorf(
+				"swarm %s: scan active hop-limit episode: %w", id, errors.Join(err, rows.Close()),
+			)
+		}
+		if key == hopLimitActiveKey {
+			episode.open = true
+			if parsed, err := strconv.ParseInt(value, 10, 64); err == nil {
+				episode.wakeID = parsed
+			}
+			continue
+		}
+		if target, ok := strings.CutPrefix(key, hopLimitTargetKeyPrefix); ok {
+			var refusedID int64
+			if parsed, err := strconv.ParseInt(value, 10, 64); err == nil {
+				refusedID = parsed
+			}
+			episode.targets[target] = max(episode.targets[target], refusedID)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return activeHopLimitEpisode{}, fmt.Errorf("swarm %s: read active hop-limit episode: %w", id, err)
+	}
+	return episode, nil
+}
+
+type legacyHopTimelineRow struct {
+	id            int64
+	target        string
+	state         string
+	lastError     string
+	noticeBatched bool
+}
+
+type foldedHopLimitState struct {
+	episode        activeHopLimitEpisode
+	episodeOpeners []wake
+	suppressedIDs  []int64
+}
+
+func foldUnbatchedHopLimitWakes(ctx context.Context, tx *sql.Tx, id string) error {
+	var minID sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT MIN(id) FROM outbox
+		WHERE swarm_id = ? AND notice_batched = 0 AND reason IN ('mention','report')
+		AND state = 'refused' AND last_error = ?`, id, wakeRefusalHopLimit).Scan(&minID)
+	if err != nil {
+		return fmt.Errorf("swarm %s: check unbatched hop-limit wakes: %w", id, err)
+	}
+	if !minID.Valid {
+		return nil
+	}
+	episode, err := loadActiveHopLimitEpisode(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	timeline, err := loadLegacyHopTimeline(ctx, tx, id, minID.Int64)
+	if err != nil {
+		return err
+	}
+	folded := foldedHopLimitState{episode: episode}
+	for _, row := range timeline {
+		if row.state == wakeRefused && row.lastError == wakeRefusalHopLimit && !row.noticeBatched {
+			if !folded.episode.open {
+				folded.episode.open = true
+				folded.episode.wakeID = row.id
+				folded.episodeOpeners = append(folded.episodeOpeners, wake{id: row.id, swarmID: id, target: row.target})
+			} else {
+				folded.suppressedIDs = append(folded.suppressedIDs, row.id)
+			}
+			folded.episode.targets[row.target] = max(folded.episode.targets[row.target], row.id)
+			continue
+		}
+		if folded.episode.open {
+			if refusedID, ok := folded.episode.targets[row.target]; ok && (refusedID == 0 || row.id > refusedID) {
+				folded.episode.open = false
+				folded.episode.wakeID = 0
+				clear(folded.episode.targets)
+			}
+		}
+	}
+	return applyFoldedHopLimitState(ctx, tx, id, folded)
+}
+
+func loadLegacyHopTimeline(ctx context.Context, tx *sql.Tx, id string, minID int64) ([]legacyHopTimelineRow, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, target_name, state, COALESCE(last_error, ''), notice_batched
+		FROM outbox
+		WHERE swarm_id = ? AND reason IN ('mention','report') AND id >= ?
+		AND (
+			(notice_batched = 0 AND state = 'refused' AND last_error = ?)
+			OR state = 'admitted'
+			OR (state = 'consumed' AND COALESCE(turn_id, '') <> '' AND COALESCE(last_error, '') = '')
+		)
+		ORDER BY id`, id, minID, wakeRefusalHopLimit)
+	if err != nil {
+		return nil, fmt.Errorf("swarm %s: query legacy hop-limit timeline: %w", id, err)
+	}
+	var timeline []legacyHopTimelineRow
+	for rows.Next() {
+		var row legacyHopTimelineRow
+		if err := rows.Scan(&row.id, &row.target, &row.state, &row.lastError, &row.noticeBatched); err != nil {
+			return nil, fmt.Errorf("swarm %s: scan legacy hop-limit timeline: %w", id, errors.Join(err, rows.Close()))
+		}
+		timeline = append(timeline, row)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("swarm %s: read legacy hop-limit timeline: %w", id, err)
+	}
+	return timeline, nil
+}
+
+func applyFoldedHopLimitState(
+	ctx context.Context, tx *sql.Tx, id string, folded foldedHopLimitState,
+) error {
+	for _, w := range folded.episodeOpeners {
+		if _, err := tx.ExecContext(ctx, markWakeNoticeBatchedSQL, w.id); err != nil {
+			return fmt.Errorf("swarm %s: mark folded hop-limit wake %d batched: %w", id, w.id, err)
+		}
+		if err := stageHopLimitNoticeEvent(ctx, tx, w); err != nil {
+			return err
+		}
+	}
+	for _, wakeID := range folded.suppressedIDs {
+		if _, err := tx.ExecContext(ctx, markWakeNoticeBatchedSQL, wakeID); err != nil {
+			return fmt.Errorf("swarm %s: mark suppressed hop-limit wake %d batched: %w", id, wakeID, err)
+		}
+		if err := dropUnbatchedWakeNotice(ctx, tx, id, wakeID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND (event_key = ? OR substr(event_key, 1, ?) = ?)`,
+		id, hopLimitActiveKey, len(hopLimitTargetKeyPrefix), hopLimitTargetKeyPrefix); err != nil {
+		return fmt.Errorf("swarm %s: sync folded hop-limit episode state: %w", id, err)
+	}
+	if !folded.episode.open {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message, batched)
+		VALUES (?, ?, ?, 1)`, id, hopLimitActiveKey, strconv.FormatInt(folded.episode.wakeID, 10)); err != nil {
+		return fmt.Errorf("swarm %s: restore active hop-limit episode: %w", id, err)
+	}
+	for target, refusedID := range folded.episode.targets {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO provider_notice_events (swarm_id, event_key, message, batched)
+			VALUES (?, ?, ?, 1)`, id, hopLimitTargetEventKey(target), strconv.FormatInt(refusedID, 10)); err != nil {
+			return fmt.Errorf("swarm %s: restore hop-limit target %q: %w", id, target, err)
+		}
+	}
+	return nil
+}
+
+func clearHopLimitNoticeOnRecovery(ctx context.Context, tx *sql.Tx, w wake) error {
+	if err := foldUnbatchedHopLimitWakes(ctx, tx, w.swarmID); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx,
+		`DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND event_key = ?
+			AND (message = '' OR CAST(message AS INTEGER) < ?)`,
+		w.swarmID, hopLimitTargetEventKey(w.target), w.id)
+	if err != nil {
+		return fmt.Errorf("swarm %s: clear hop-limit target %q after wake %d: %w", w.swarmID, w.target, w.id, err)
+	}
+	cleared, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("swarm %s: inspect hop-limit target clear after wake %d: %w", w.swarmID, w.id, err)
+	}
+	if cleared == 0 {
+		return nil
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM provider_notice_events
+		WHERE swarm_id = ? AND (event_key = ? OR substr(event_key, 1, ?) = ?)`,
+		w.swarmID, hopLimitActiveKey, len(hopLimitTargetKeyPrefix), hopLimitTargetKeyPrefix)
+	if err != nil {
+		return fmt.Errorf("swarm %s: clear hop-limit episode after wake %d: %w", w.swarmID, w.id, err)
+	}
+	return nil
 }

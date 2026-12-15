@@ -156,6 +156,26 @@ func (m *Manager) sessionInfoForRead(session *Session) *Info {
 	return info
 }
 
+func (m *Manager) sessionSummaryInfoForRead(session *Session) *Info {
+	if session == nil {
+		return nil
+	}
+	session.mu.RLock()
+	info := session.infoSummaryLocked()
+	session.mu.RUnlock()
+	m.projectPendingSessionStart(info)
+	return info
+}
+
+func (m *Manager) hydrateCatalogLiveDetails(info *Info) {
+	if m == nil || info == nil {
+		return
+	}
+	if live, ok := m.Get(info.ID); ok {
+		live.hydrateLiveDetails(info)
+	}
+}
+
 func waitForSessionStartRun(ctx context.Context, run *sessionStartRun) error {
 	if run == nil {
 		return nil

@@ -25,7 +25,8 @@ type permissionAttentionPayload struct {
 	} `json:"tool_call"`
 }
 
-const pendingInteractionActorOperator = "operator"
+// PendingInteractionActorOperator identifies an explicit response without a more specific actor.
+const PendingInteractionActorOperator = "operator"
 
 func (m *Manager) applyAttentionAgentEvent(ctx context.Context, target *Session, event acp.AgentEvent) (bool, error) {
 	if target == nil || event.Type != acp.EventTypePermission {
@@ -178,24 +179,24 @@ func (m *Manager) commitApplyClarifyAttentionEvent(
 		InteractionID: interaction.InteractionID,
 		Status:        status,
 		At:            event.At,
+		ResolvedBy:    event.ResolvedBy,
 	}
 	if status == store.PendingInteractionStatusResolved {
-		question := toolspkg.ClarifyQuestion{
-			Question: event.Request.Question,
-			Choices:  append([]string(nil), event.Request.Choices...),
-		}
+		question := event.Request.AsQuestion()
 		transition.Resolution = event.Answer.Resolution(question)
 		transition.ResolvedBy = event.ResolvedBy
 		// The stored resolution is display text; the winning indices are the
 		// structured answer a competing answer must recover.
 		transition.AnswerIndices = clarifyAnswerIndices(event.Answer)
 		transition.AnswerText = clarifyAnswerText(event.Answer)
+		transition.Answer = storedClarifyAnswer(*event.Answer)
 		if trackedAnswer {
 			if info.State == StateStopping || info.State == StateStopped {
 				return store.SessionAttentionCommit{}, false, toolspkg.ErrClarifyCanceled
 			}
 			run, active := m.activePromptRunSnapshot(target.ID)
-			if !active || run.RunID != askingScope.RunID || run.Generation != askingScope.Generation {
+			sameRun := active && run.RunID == askingScope.RunID && run.Generation == askingScope.Generation
+			if event.Request.Mode == toolspkg.ClarifyModeNonblocking || !sameRun {
 				transition.ContinuationInput, err = m.prepareInteractionContinuation(
 					ctx,
 					*interaction,
@@ -233,13 +234,9 @@ func (m *Manager) commitPendingClarification(
 		ProviderRequestID: requestID,
 		TurnID:            "clarify:" + requestID,
 		Title:             event.Request.Question,
-		Payload: store.PendingInteractionPayload{
-			Choices:     event.Request.Choices,
-			ChoicesOnly: event.Request.ChoicesOnly,
-			Multiple:    event.Request.Multiple,
-		},
-		CreatedAt: event.At,
-		ExpiresAt: clarifyDeadline(event.Request.Deadline),
+		Payload:           clarifyStoredPayload(event.Request),
+		CreatedAt:         event.At,
+		ExpiresAt:         clarifyDeadline(event.Request.Deadline),
 	})
 	if errors.Is(err, store.ErrPendingInteractionConflict) {
 		return store.SessionAttentionCommit{}, m.refreshPendingInteractions(ctx, target.ID)

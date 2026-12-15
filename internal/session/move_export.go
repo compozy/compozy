@@ -125,6 +125,9 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	if !moveWritersCovered(current, writers.Confirmed) {
 		return s.askMoveWriters(ctx, row, writers, current)
 	}
+	if err := s.worktrees.CheckMoveHistory(ctx, snapshot.Checkout, admission.KnownCommits); err != nil {
+		return fmt.Errorf("recheck Git history before stopping the session: %w", err)
+	}
 	snapshot.WasActive = info.State == StateActive
 	if snapshot.WasActive {
 		if err := s.stopMoveSourceProvider(ctx, row, &snapshot); err != nil {
@@ -150,23 +153,14 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 		KnownCommits: admission.KnownCommits,
 		BeforeSnapshotRefs: func(ctx context.Context, capture worktree.MoveCapture) error {
 			snapshot.Capture = capture
-			data, err := moveJSONText(snapshot)
-			if err != nil {
-				return err
-			}
-			row.SnapshotJSON = data
-			return s.update(ctx, row, false)
+			return s.persistMoveSnapshot(ctx, row, &snapshot)
 		},
 	})
 	if err != nil {
 		return err
 	}
 	snapshot.Capture = capture
-	row.SnapshotJSON, err = moveJSONText(snapshot)
-	if err != nil {
-		return err
-	}
-	if err := s.update(ctx, row, false); err != nil {
+	if err := s.persistMoveSnapshot(ctx, row, &snapshot); err != nil {
 		return err
 	}
 	parts, err := s.exportMoveTranscript(ctx, row)
@@ -179,16 +173,25 @@ func (s *MoveService) freezeSource(ctx context.Context, row *store.SessionMove) 
 	return err
 }
 
+func (s *MoveService) persistMoveSnapshot(
+	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot,
+) error {
+	data, err := moveJSONText(snapshot)
+	if err != nil {
+		return fmt.Errorf("encode move snapshot: %w", err)
+	}
+	row.SnapshotJSON = data
+	if err := s.update(ctx, row, false); err != nil {
+		return fmt.Errorf("persist move snapshot: %w", err)
+	}
+	return nil
+}
+
 func (s *MoveService) stopMoveSourceProvider(
 	ctx context.Context, row *store.SessionMove, snapshot *moveSourceSnapshot,
 ) error {
 	snapshot.ProviderStopRequested = true
-	data, err := moveJSONText(snapshot)
-	if err != nil {
-		return err
-	}
-	row.SnapshotJSON = data
-	if err := s.update(ctx, row, false); err != nil {
+	if err := s.persistMoveSnapshot(ctx, row, snapshot); err != nil {
 		return err
 	}
 	return s.manager.StopWithCause(ctx, row.SessionID, CauseMove, "")
@@ -211,6 +214,19 @@ func (s *MoveService) stopMoveWriters(
 		row.WritersJSON = data
 		if err := s.update(ctx, row, false); err != nil {
 			return err
+		}
+	}
+	// A child terminal could have started another process before it exited.
+	// Never capture over an unreviewed writer or stop it without consent.
+	if slices.ContainsFunc(current, func(w MoveWriter) bool {
+		return w.OwnerSessionID != "" && w.OwnerSessionID != info.ID
+	}) {
+		remaining, err := s.env.ListWriters(ctx, info)
+		if err != nil {
+			return &MoveError{Code: moveWriterStopFailedCode, Cause: err}
+		}
+		if len(remaining) != 0 {
+			return &ErrMoveWritersChanged{Current: remaining, Revision: row.WritersRevision}
 		}
 	}
 	return nil
@@ -243,6 +259,9 @@ func moveFailureCode(err error) string {
 	}
 	if _, ok := errors.AsType[*worktree.ErrMoveBundleTooLarge](err); ok {
 		return "move_bundle_too_large"
+	}
+	if errors.Is(err, worktree.ErrMoveShallowRepository) {
+		return worktree.ErrMoveShallowRepository.Error()
 	}
 	if errors.Is(err, worktree.ErrMoveCaptureUnstable) {
 		return "move_capture_unstable"

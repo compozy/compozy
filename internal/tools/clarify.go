@@ -41,13 +41,16 @@ const (
 	ClarifyStatusCanceled ClarifyStatus = "canceled"
 )
 
-// ClarifyQuestion is the model-authored request accepted by the broker.
+// ClarifyQuestion accepts one question or a questionnaire in display order.
 type ClarifyQuestion struct {
-	Question string   `json:"question"`
-	Choices  []string `json:"choices,omitempty"`
-	// ChoicesOnly refuses free-text answers. A provider select field without a
-	// custom-text companion sets it: such a provider can only accept a listed choice.
-	ChoicesOnly bool `json:"-"`
+	Mode               string        `json:"mode,omitempty"`
+	Question           string        `json:"question,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Choices            []string      `json:"choices,omitempty"`
+	ChoicesOnly        bool          `json:"choices_only,omitzero"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
 	// Multiple marks a question the operator answers with a set of choices instead
 	// of one. The answer carries the marked choices in ChoiceIndices.
 	Multiple bool `json:"multiple,omitempty"`
@@ -56,61 +59,18 @@ type ClarifyQuestion struct {
 	TruncatedChoices int `json:"-"`
 }
 
-// Normalize validates and isolates one clarification question.
-func (q ClarifyQuestion) Normalize() (ClarifyQuestion, error) {
-	normalized := ClarifyQuestion{
-		Question:         strings.TrimSpace(q.Question),
-		Multiple:         q.Multiple,
-		TruncatedChoices: q.TruncatedChoices,
-	}
-	if normalized.Question == "" {
-		return ClarifyQuestion{}, fmt.Errorf("%w: question is required", ErrClarifyInvalid)
-	}
-	if q.TruncatedChoices < 0 {
-		return ClarifyQuestion{}, fmt.Errorf("%w: truncated choices cannot be negative", ErrClarifyInvalid)
-	}
-	if len(q.Choices) > MaxClarifyChoices {
-		return ClarifyQuestion{}, fmt.Errorf(
-			"%w: choices must contain at most %d items: %d",
-			ErrClarifyInvalid,
-			MaxClarifyChoices,
-			len(q.Choices),
-		)
-	}
-	if len(q.Choices) == 0 {
-		if q.Multiple {
-			return ClarifyQuestion{}, fmt.Errorf("%w: a multiple question requires choices", ErrClarifyInvalid)
-		}
-		return normalized, nil
-	}
-	normalized.ChoicesOnly = q.ChoicesOnly
-	normalized.Choices = make([]string, 0, len(q.Choices))
-	for index, raw := range q.Choices {
-		choice := strings.TrimSpace(raw)
-		if choice == "" {
-			return ClarifyQuestion{}, fmt.Errorf("%w: choices[%d] is required", ErrClarifyInvalid, index)
-		}
-		if slices.Contains(normalized.Choices, choice) {
-			return ClarifyQuestion{}, fmt.Errorf(
-				"%w: choices[%d] duplicates %q",
-				ErrClarifyInvalid,
-				index,
-				choice,
-			)
-		}
-		normalized.Choices = append(normalized.Choices, choice)
-	}
-	return normalized, nil
-}
-
 // ClarifyAnswer is the frozen answer returned to native and extension callers.
 type ClarifyAnswer struct {
 	Choice *int `json:"choice"`
 	// ChoiceIndices carries the marked choices of a multiple question, in the order
 	// the operator marked them. It is empty for a single-choice answer.
-	ChoiceIndices []int  `json:"choice_indices"`
-	Text          string `json:"text"`
-	Fallback      bool   `json:"fallback"`
+	ChoiceIndices    []int               `json:"choice_indices"`
+	Text             string              `json:"text"`
+	Fallback         bool                `json:"fallback"`
+	Answers          []ClarifyItemAnswer `json:"answers,omitempty"`
+	Canceled         bool                `json:"canceled,omitzero"`
+	Pending          bool                `json:"pending,omitzero"`
+	PendingRequestID string              `json:"pending_request_id,omitempty"`
 }
 
 // clarifyResolutionTextSeparator separates the rendered choice labels from the
@@ -118,9 +78,13 @@ type ClarifyAnswer struct {
 const clarifyResolutionTextSeparator = "\n"
 
 // Resolution returns the operator-visible value represented by a normalized answer.
-// A multiple answer keeps its marked labels and, when present, the free-text
-// companion so a restart-durable resolution preserves both parts.
+// A questionnaire renders every answer in question order. A multiple answer keeps
+// its marked labels and, when present, the free-text companion, so a
+// restart-durable resolution preserves both parts.
 func (a ClarifyAnswer) Resolution(question ClarifyQuestion) string {
+	if len(a.Answers) > 0 {
+		return questionnaireResolution(question.Questions, a.Answers)
+	}
 	text := strings.TrimSpace(a.Text)
 	if a.Choice != nil && *a.Choice >= 0 && *a.Choice < len(question.Choices) {
 		return strings.TrimSpace(question.Choices[*a.Choice])
@@ -233,55 +197,35 @@ type ClarifyAnswerRequest struct {
 	// ChoiceIndices answers a multiple question with the marked choices. It is
 	// mutually exclusive with ChoiceIndex and Text, except that it may carry a
 	// free-text companion when the question allows free text.
-	ChoiceIndices []int  `json:"choice_indices,omitempty"`
-	Text          string `json:"text,omitempty"`
+	ChoiceIndices []int                      `json:"choice_indices,omitempty"`
+	Text          string                     `json:"text,omitempty"`
+	Cancel        bool                       `json:"cancel,omitzero"`
+	Answers       []ClarifyItemAnswerRequest `json:"answers,omitempty"`
 }
 
 // Normalize validates an answer against the original question.
 func (r ClarifyAnswerRequest) Normalize(question ClarifyQuestion) (ClarifyAnswer, error) {
-	hasChoice := r.ChoiceIndex != nil
-	hasChoices := len(r.ChoiceIndices) > 0
-	text := strings.TrimSpace(r.Text)
-	hasText := text != ""
-	if question.Multiple {
-		if hasChoice {
-			return ClarifyAnswer{}, fmt.Errorf(
-				"%w: this question accepts a set of choices",
-				ErrClarifyInvalid,
-			)
+	if r.Cancel {
+		if r.ChoiceIndex != nil || r.Text != "" || r.Answers != nil || len(r.ChoiceIndices) > 0 {
+			return ClarifyAnswer{}, fmt.Errorf("%w: cancel cannot include answers", ErrClarifyInvalid)
 		}
-		if hasChoices {
-			answer, err := normalizeChoiceSet(r.ChoiceIndices, question)
-			if err != nil {
-				return ClarifyAnswer{}, err
-			}
-			if hasText {
-				if question.ChoicesOnly {
-					return ClarifyAnswer{}, fmt.Errorf(
-						"%w: question only accepts listed choices",
-						ErrClarifyInvalid,
-					)
-				}
-				answer.Text = text
-			}
-			return answer, nil
-		}
-		// Text alone answers a multiple question with an empty set ("none of the
-		// options") when the question allows free text.
-		if hasText && !question.ChoicesOnly {
-			return ClarifyAnswer{ChoiceIndices: []int{}, Text: text}, nil
-		}
-		return ClarifyAnswer{}, fmt.Errorf(
-			"%w: answer requires at least one of choice_indices or text",
-			ErrClarifyInvalid,
-		)
+		return ClarifyAnswer{Canceled: true}, nil
 	}
-	if hasChoices {
+	if len(question.Questions) > 0 || r.Answers != nil {
+		return r.normalizeBatch(question.Questions)
+	}
+	if question.Multiple {
+		return r.normalizeMultiple(question)
+	}
+	if len(r.ChoiceIndices) > 0 {
 		return ClarifyAnswer{}, fmt.Errorf(
 			"%w: this question accepts a single choice",
 			ErrClarifyInvalid,
 		)
 	}
+	hasChoice := r.ChoiceIndex != nil
+	text := strings.TrimSpace(r.Text)
+	hasText := text != ""
 	if hasChoice == hasText {
 		return ClarifyAnswer{}, fmt.Errorf(
 			"%w: answer requires exactly one of choice_index or text",
@@ -313,6 +257,45 @@ func (r ClarifyAnswerRequest) Normalize(question ClarifyQuestion) (ClarifyAnswer
 		)
 	}
 	return ClarifyAnswer{ChoiceIndices: []int{}, Text: text}, nil
+}
+
+// normalizeMultiple validates an answer to a question the operator answers with
+// a set of choices. The marked set is non-empty, and the free-text companion is
+// accepted only when the question allows free text.
+func (r ClarifyAnswerRequest) normalizeMultiple(question ClarifyQuestion) (ClarifyAnswer, error) {
+	if r.ChoiceIndex != nil {
+		return ClarifyAnswer{}, fmt.Errorf(
+			"%w: this question accepts a set of choices",
+			ErrClarifyInvalid,
+		)
+	}
+	text := strings.TrimSpace(r.Text)
+	hasText := text != ""
+	if len(r.ChoiceIndices) > 0 {
+		answer, err := normalizeChoiceSet(r.ChoiceIndices, question)
+		if err != nil {
+			return ClarifyAnswer{}, err
+		}
+		if hasText {
+			if question.ChoicesOnly {
+				return ClarifyAnswer{}, fmt.Errorf(
+					"%w: question only accepts listed choices",
+					ErrClarifyInvalid,
+				)
+			}
+			answer.Text = text
+		}
+		return answer, nil
+	}
+	// Text alone answers a multiple question with an empty set ("none of the
+	// options") when the question allows free text.
+	if hasText && !question.ChoicesOnly {
+		return ClarifyAnswer{ChoiceIndices: []int{}, Text: text}, nil
+	}
+	return ClarifyAnswer{}, fmt.Errorf(
+		"%w: answer requires at least one of choice_indices or text",
+		ErrClarifyInvalid,
+	)
 }
 
 // normalizeChoiceSet validates a set of marked choice indices against the question.
@@ -351,7 +334,12 @@ type ClarifyPending struct {
 	Question    string   `json:"question"`
 	Choices     []string `json:"choices,omitempty"`
 	// ChoicesOnly prevents the operator from offering free text.
-	ChoicesOnly bool `json:"-"`
+	ChoicesOnly        bool          `json:"-"`
+	Mode               string        `json:"mode,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
 	// Multiple marks the question as answered with a set of choices.
 	Multiple bool `json:"-"`
 	// TruncatedChoices counts the choices dropped for exceeding the choice cap.
@@ -363,7 +351,13 @@ type ClarifyPending struct {
 // Clone returns an isolated pending projection.
 func (p ClarifyPending) Clone() ClarifyPending {
 	cloned := p
-	cloned.Choices = append([]string(nil), p.Choices...)
+	cloned.Choices = slices.Clone(p.Choices)
+	cloned.Recommended = cloneIndex(p.Recommended)
+	cloned.ChoiceDescriptions = slices.Clone(p.ChoiceDescriptions)
+	cloned.Questions = slices.Clone(p.Questions)
+	for i, item := range cloned.Questions {
+		cloned.Questions[i] = item.clone()
+	}
 	return cloned
 }
 
@@ -374,6 +368,11 @@ type ClarifyEvent struct {
 	Answer     *ClarifyAnswer `json:"answer,omitzero"`
 	ResolvedBy string         `json:"resolved_by,omitempty"`
 	At         time.Time      `json:"at"`
+}
+
+func (a *ClarifyAnswer) isTimeoutFallback() bool {
+	return a != nil && a.Fallback && a.Choice == nil && len(a.ChoiceIndices) == 0 && a.Text == "" &&
+		len(a.Answers) == 0 && !a.Pending && !a.Canceled && a.PendingRequestID == ""
 }
 
 // Validate ensures lifecycle evidence cannot represent an impossible transition.
@@ -388,27 +387,20 @@ func (e ClarifyEvent) Validate() error {
 	if e.At.IsZero() || e.Request.AskedAt.IsZero() {
 		return errors.New("tools: clarification event timestamps are required")
 	}
-	return e.validateStatus()
-}
-
-// validateStatus enforces the answer shape each lifecycle transition permits.
-func (e ClarifyEvent) validateStatus() error {
 	switch e.Status {
 	case ClarifyStatusPending:
 		if e.Answer != nil {
 			return errors.New("tools: pending clarification event cannot carry an answer")
 		}
 	case ClarifyStatusResolved:
-		if e.Answer == nil || e.Answer.Fallback {
+		if e.Answer == nil || e.Answer.Fallback || e.Answer.Pending || e.Answer.Canceled {
 			return errors.New("tools: resolved clarification event requires a non-fallback answer")
 		}
-		if e.Answer.Choice == nil && len(e.Answer.ChoiceIndices) == 0 &&
-			strings.TrimSpace(e.Answer.Text) == "" {
+		if !e.Answer.hasAnswer() {
 			return errors.New("tools: resolved clarification event requires an answer")
 		}
 	case ClarifyStatusTimedOut:
-		if e.Answer == nil || e.Answer.Choice != nil || len(e.Answer.ChoiceIndices) > 0 ||
-			e.Answer.Text != "" || !e.Answer.Fallback {
+		if !e.Answer.isTimeoutFallback() {
 			return errors.New("tools: timed-out clarification event requires the exact fallback sentinel")
 		}
 		if e.Request.Deadline.IsZero() {
@@ -422,6 +414,18 @@ func (e ClarifyEvent) validateStatus() error {
 		return fmt.Errorf("tools: unsupported clarification status %q", e.Status)
 	}
 	return nil
+}
+
+// hasAnswer reports whether the answer carries an operator's answer: a choice, a
+// marked set, written text, or a questionnaire's answers.
+func (a *ClarifyAnswer) hasAnswer() bool {
+	if a == nil {
+		return false
+	}
+	if a.Choice != nil || len(a.ChoiceIndices) > 0 || strings.TrimSpace(a.Text) != "" {
+		return true
+	}
+	return len(a.Answers) > 0
 }
 
 // ClarifyBroker owns the boot-scoped live clarification projection.

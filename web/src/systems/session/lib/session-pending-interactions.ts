@@ -48,8 +48,30 @@ export function pendingInteractionPermission(ask: SessionPendingInteraction): Pe
   };
 }
 
+/**
+ * The ask stops the agent until the operator decides: every permission, and a question unless the
+ * agent asked it as `nonblocking` and keeps working meanwhile.
+ */
+export function interactionBlocksAgent(interaction: SessionPendingInteraction): boolean {
+  return interaction.kind !== "clarify" || interaction.mode !== "nonblocking";
+}
+
+/** A blocking question waits: the agent is stopped on it, so nothing reads as working. */
+export function blockingQuestionPending(
+  session: Pick<SessionPayload, "pending_interactions">
+): boolean {
+  return (session.pending_interactions ?? []).some(
+    interaction =>
+      PENDING_STATUSES.has(interaction.status) &&
+      interaction.kind === "clarify" &&
+      interactionBlocksAgent(interaction)
+  );
+}
+
 function countOfKind(session: SessionPayload, kind: string): number {
-  return pendingInteractions(session).filter(interaction => interaction.kind === kind).length;
+  return pendingInteractions(session).filter(
+    interaction => interaction.kind === kind && interactionBlocksAgent(interaction)
+  ).length;
 }
 
 export function pendingClarifyCount(session: SessionPayload): number {
@@ -66,7 +88,7 @@ export function pendingPermissionCount(session: SessionPayload): number {
  * callers fall back to the state word instead of guessing.
  */
 export function pendingInteractionReason(session: SessionPayload): string | null {
-  const rows = pendingInteractions(session);
+  const rows = pendingInteractions(session).filter(interactionBlocksAgent);
   if (rows.length === 0) return null;
   const preferred =
     rows.find(interaction => interaction.kind === "permission") ?? rows[rows.length - 1] ?? rows[0];
@@ -88,6 +110,16 @@ export function maskedAttentionNote(session: SessionPayload, badge: string): str
   return questions === 1 ? "+1 question" : `+${questions} questions`;
 }
 
+const EMPTY_INTERACTIONS: ReadonlyMap<string, SessionInteractionRecord> = new Map();
+const expiredByRows = new WeakMap<
+  readonly SessionInteractionRecord[],
+  ReadonlyMap<string, SessionInteractionRecord>
+>();
+const resolvedByRows = new WeakMap<
+  readonly SessionInteractionRecord[],
+  ReadonlyMap<string, SessionInteractionRecord>
+>();
+
 /**
  * Settled decisions keyed by permission occurrence or clarification request id. Canceled and timed-out
  * rows also settle asks whose prompt stream closed before the final event arrived.
@@ -95,6 +127,9 @@ export function maskedAttentionNote(session: SessionPayload, badge: string): str
 export function expiredInteractionsByRequest(
   rows: readonly SessionInteractionRecord[]
 ): ReadonlyMap<string, SessionInteractionRecord> {
+  if (rows.length === 0) return EMPTY_INTERACTIONS;
+  const cached = expiredByRows.get(rows);
+  if (cached) return cached;
   const byRequest = new Map<string, SessionInteractionRecord>();
   for (const row of rows) {
     if (row.status !== "canceled" && row.status !== "timed_out") continue;
@@ -111,7 +146,9 @@ export function expiredInteractionsByRequest(
         row
       );
   }
-  return byRequest;
+  const result = byRequest.size === 0 ? EMPTY_INTERACTIONS : byRequest;
+  expiredByRows.set(rows, result);
+  return result;
 }
 
 export function permissionOccurrenceKey(
@@ -140,13 +177,18 @@ export function interactionExpiredByRestart(
 export function resolvedInteractionsByRequest(
   rows: readonly SessionInteractionRecord[]
 ): ReadonlyMap<string, SessionInteractionRecord> {
+  if (rows.length === 0) return EMPTY_INTERACTIONS;
+  const cached = resolvedByRows.get(rows);
+  if (cached) return cached;
   const byRequest = new Map<string, SessionInteractionRecord>();
   for (const row of rows) {
     if (row.kind !== "permission" || row.status !== "resolved") continue;
     const requestId = row.provider_request_id.trim();
     if (requestId) byRequest.set(requestId, row);
   }
-  return byRequest;
+  const result = byRequest.size === 0 ? EMPTY_INTERACTIONS : byRequest;
+  resolvedByRows.set(rows, result);
+  return result;
 }
 
 /**

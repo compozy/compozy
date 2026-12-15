@@ -54,7 +54,8 @@ export async function fetchSessionClarifications(
  * Resolve one live clarification. The body carries a zero-based `choice_index` for a single
  * choice, a non-empty list of zero-based `choice_indices` for a multiple question, or a non-empty
  * `text`; a multiple question that allows free text accepts `choice_indices` together with
- * `text`. `choice_index` stays mutually exclusive with `text`. The daemon returns the frozen
+ * `text`. `choice_index` stays mutually exclusive with `text`. A questionnaire carries an ordered
+ * `answers` batch, or `cancel` without answers. The daemon returns the frozen
  * `{choice, choice_indices, text, fallback}` structured answer.
  */
 export async function answerSessionClarification(
@@ -90,9 +91,14 @@ export async function answerSessionClarification(
       id
     );
   }
-  return requireResponseData(
+  const result = requireResponseData(
     data,
     response,
     `Failed to answer clarification "${requestId}" for session "${id}"`
   );
+  // A restart can leave the durable continuation queue full even on a successful transport.
+  if (result.outcome === "queue-full") {
+    throw new SessionApiError("The session queue is full. Try again when it has space.", 503, id);
+  }
+  return result;
 }

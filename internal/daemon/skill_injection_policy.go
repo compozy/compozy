@@ -158,7 +158,7 @@ func (p *sessionSkillInjectionProfile) hasNativeExposure(skill *skillspkg.Skill)
 	// The stat above already checked this exact path. Keep the same-file
 	// comparison for aliases, symlinked roots, and homonyms.
 	if _, native := p.nativeRoots[skill.RootDir]; native &&
-		skill.FilePath == filepath.Join(skill.RootDir, skill.Meta.Name, "SKILL.md") {
+		isDirectSkillFilePath(skill.RootDir, skill.Meta.Name, skill.FilePath) {
 		return true
 	}
 	for root := range p.nativeRoots {
@@ -168,6 +168,27 @@ func (p *sessionSkillInjectionProfile) hasNativeExposure(skill *skillspkg.Skill)
 		}
 	}
 	return false
+}
+
+func isDirectSkillFilePath(rootDir, skillName, filePath string) bool {
+	const skillFile = "SKILL.md"
+	if rootDir == "" {
+		return false
+	}
+	if os.IsPathSeparator(rootDir[len(rootDir)-1]) {
+		return filePath == filepath.Join(rootDir, skillName, skillFile)
+	}
+	expectedLen := len(rootDir) + 1 + len(skillName) + 1 + len(skillFile)
+	if len(filePath) != expectedLen {
+		return false
+	}
+	nameStart := len(rootDir) + 1
+	fileStart := nameStart + len(skillName) + 1
+	return filePath[len(rootDir)] == filepath.Separator &&
+		filePath[fileStart-1] == filepath.Separator &&
+		filePath[:len(rootDir)] == rootDir &&
+		filePath[nameStart:fileStart-1] == skillName &&
+		filePath[fileStart:] == skillFile
 }
 
 type nativeSkillRootResolution struct {

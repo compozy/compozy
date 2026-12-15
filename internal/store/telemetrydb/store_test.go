@@ -2,12 +2,15 @@ package telemetrydb
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/compozy/compozy/internal/store"
+	_ "modernc.org/sqlite"
 )
 
 func TestTelemetryCleanupOptions(t *testing.T) {
@@ -78,5 +81,204 @@ func TestTelemetryCleanupOptions(t *testing.T) {
 				t.Fatalf("remaining summaries = %d, %q, want only a-b", count, id)
 			}
 		})
+	}
+}
+
+func TestTelemetryIncrementalAutoVacuumAndOutbox(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should enable incremental auto_vacuum on fresh telemetry DB and reclaim freed pages on sweep",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			db, err := Open(ctx, filepath.Join(t.TempDir(), "telemetry-vacuum.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := db.Close(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+
+			var mode int
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&mode); err != nil {
+				t.Fatal(err)
+			}
+			if mode != sqliteAutoVacuumIncremental {
+				t.Fatalf("auto_vacuum = %d, want %d (INCREMENTAL)", mode, sqliteAutoVacuumIncremental)
+			}
+
+			cutoff := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+			payload := strings.Repeat("x", 2048)
+			summaries := make([]store.EventSummary, 0, 200)
+			for i := range 200 {
+				summaries = append(summaries, store.EventSummary{
+					ID: fmt.Sprintf("bulk-%03d", i), ProfileID: "p1", WorkspaceID: "ws1",
+					Type: "agent.message", Summary: payload, Timestamp: cutoff.Add(-time.Hour),
+				})
+			}
+			if err := db.Write(ctx, summaries, func(context.Context) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			var pagesBefore int64
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA page_count").Scan(&pagesBefore); err != nil {
+				t.Fatal(err)
+			}
+			deleted, err := db.Sweep(ctx, cutoff)
+			if err != nil || deleted != 200 {
+				t.Fatalf("Sweep() = (%d, %v), want (200, nil)", deleted, err)
+			}
+			var pagesAfter, freelistAfter int64
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA page_count").Scan(&pagesAfter); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.DB().QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&freelistAfter); err != nil {
+				t.Fatal(err)
+			}
+			if pagesAfter >= pagesBefore || freelistAfter != 0 {
+				t.Fatalf("page_count before=%d after=%d freelist=%d; want reclaimed pages and 0 freelist",
+					pagesBefore, pagesAfter, freelistAfter)
+			}
+		},
+	)
+
+	t.Run("Should upgrade existing auto_vacuum=NONE telemetry DB to INCREMENTAL without data loss", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		dbPath := filepath.Join(t.TempDir(), "legacy-telemetry.db")
+
+		// Seed a legacy DB with auto_vacuum = NONE and pre-00006 state.
+		raw, err := sql.Open("sqlite", "file:"+store.SqliteFilePath(dbPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		closedRaw := false
+		t.Cleanup(func() {
+			if !closedRaw {
+				if err := raw.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+		if _, err := raw.ExecContext(ctx, "PRAGMA auto_vacuum = NONE"); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Apply(ctx, raw, MigrationStream()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := raw.ExecContext(
+			ctx,
+			`INSERT INTO event_summaries (id, profile_id, workspace_id, type, summary, timestamp)
+			 VALUES ('keep-1', 'p1', 'ws1', 'settings.changed', 'preserved', '2026-05-01T00:00:00Z')`,
+		); err != nil {
+			t.Fatal(err)
+		}
+		var legacyMode int
+		if err := raw.QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&legacyMode); err != nil {
+			t.Fatal(err)
+		}
+		closedRaw = true
+		if err := raw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if legacyMode != 0 {
+			t.Fatalf("seeded legacy auto_vacuum = %d, want 0", legacyMode)
+		}
+
+		reopened, err := Open(ctx, dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reopened.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		var upgradedMode int
+		if err := reopened.DB().QueryRowContext(ctx, "PRAGMA auto_vacuum").Scan(&upgradedMode); err != nil {
+			t.Fatal(err)
+		}
+		if upgradedMode != sqliteAutoVacuumIncremental {
+			t.Fatalf("upgraded auto_vacuum = %d, want %d", upgradedMode, sqliteAutoVacuumIncremental)
+		}
+		var summary string
+		if err := reopened.readDB.QueryRowContext(ctx, "SELECT summary FROM event_summaries WHERE id = 'keep-1'").
+			Scan(&summary); err != nil {
+			t.Fatal(err)
+		}
+		if summary != "preserved" {
+			t.Fatalf("preserved summary = %q, want preserved", summary)
+		}
+	})
+
+	t.Run("Should handle WriteOutbox fresh insert, idempotent replay, and collision error", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db, err := Open(ctx, filepath.Join(t.TempDir(), "telemetry-outbox.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := db.Close(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+		base := store.EventSummary{
+			ID: "outbox-1", ProfileID: "p1", WorkspaceID: "ws1",
+			Type: "session.created", Summary: "created", Outcome: "info",
+			Timestamp: time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC),
+		}
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}); len(errs) != 1 || errs[0] != nil {
+			t.Fatalf("WriteOutbox(fresh) = %v, want [nil]", errs)
+		}
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{base}); len(errs) != 1 || errs[0] != nil {
+			t.Fatalf("WriteOutbox(identical replay) = %v, want [nil]", errs)
+		}
+		collision := base
+		collision.Summary = "mutated"
+		if errs := db.WriteOutbox(ctx, []store.EventSummary{collision}); len(errs) != 1 || errs[0] == nil {
+			t.Fatalf("WriteOutbox(collision) = %v, want collision error", errs)
+		}
+	})
+}
+
+func BenchmarkTelemetryWriteOutbox(b *testing.B) {
+	ctx := b.Context()
+	db, err := Open(ctx, filepath.Join(b.TempDir(), "telemetry-bench.db"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := db.Close(context.Background()); err != nil {
+			b.Error(err)
+		}
+	})
+	ts := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	batch := make([]store.EventSummary, 16)
+	b.ReportAllocs()
+	seq := 0
+	for b.Loop() {
+		for i := range batch {
+			seq++
+			batch[i] = store.EventSummary{
+				ID:          fmt.Sprintf("sum-%08d", seq),
+				ProfileID:   "00000000000000000000000000",
+				SessionID:   "sess-bench",
+				WorkspaceID: "ws-bench",
+				Type:        "agent.tool_call",
+				AgentName:   "coder",
+				Provider:    "claude",
+				Outcome:     "info",
+				Summary:     "tool call completed",
+				Timestamp:   ts.Add(time.Duration(seq) * time.Millisecond),
+			}
+		}
+		for _, writeErr := range db.WriteOutbox(ctx, batch) {
+			if writeErr != nil {
+				b.Fatal(writeErr)
+			}
+		}
 	}
 }

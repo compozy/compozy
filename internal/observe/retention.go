@@ -179,6 +179,7 @@ func (o *Observer) SweepRetention(ctx context.Context) (RetentionHealth, error) 
 		DeletedPermissionLogRows: result.DeletedPermissionLogs,
 	}
 	o.setRetentionHealth(health)
+	o.invalidateSessionDBSizeCache()
 	return health, nil
 }
 

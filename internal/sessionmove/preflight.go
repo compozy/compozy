@@ -1,10 +1,12 @@
 package sessionmove
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +21,10 @@ type preflight struct {
 	source     session.MoveIdentity
 	inspection Inspection
 	target     session.MoveTargetInspection
+	// addDirTokensSupported is the single explicit-target verdict that the target
+	// advertises session_move/2. It is carried into the admission so the upgraded
+	// source can fail closed when an older coordinator omitted the assertion.
+	addDirTokensSupported bool
 }
 
 func (c *Coordinator) Preflight(
@@ -65,7 +71,7 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 			return result.refuse(refusal("move_same_computer", "The session already runs on this computer."))
 		}
 	}
-	if err := c.checkComputer(ctx, source, sourceScopes); err != nil {
+	if _, err := c.checkComputer(ctx, source, sourceScopes); err != nil {
 		return result.refuse(err)
 	}
 	inspection, err := callPeer[Inspection](ctx, c.client, source.ComputerID, peerInspect, "",
@@ -81,24 +87,18 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 			ID: watch.ID, Kind: watch.Kind, RecreateOnTarget: watch.Kind == "pull_request" && !watch.Undelivered,
 		})
 	}
-	result.response.Capture = &contract.ComputerMoveCapture{
-		Branch:                    inspection.Git.Branch,
-		UnpushedCommits:           inspection.Git.UnpushedCommits,
-		StagedFiles:               inspection.Git.Staged,
-		UnstagedFiles:             inspection.Git.Unstaged,
-		EstimatedBytes:            inspection.Git.Bytes,
-		RunsInWorkspaceRoot:       inspection.Checkout.ID == "",
-		IgnoredRegenerablePresent: []string{},
-	}
-	if ignored := inspection.Ignored; ignored != nil {
-		result.response.Capture.IgnoredEntries = ignored.Count
-		result.response.Capture.IgnoredBytes = ignored.Bytes
-		result.response.Capture.IgnoredBytesPartial = ignored.BytesPartial
-		result.response.Capture.IgnoredRegenerablePresent = append([]string{}, ignored.RegenerablePresent...)
-	}
+	result.response.Capture = buildMoveCapture(&inspection)
 	if request.Target.Computer != "" {
-		view, checked := c.inspectTarget(ctx, id, &result, target, request.Target.Profile, request.ReleaseRetained)
+		view, checked, tokensSupported := c.inspectTarget(
+			ctx,
+			id,
+			&result,
+			target,
+			request.Target.Profile,
+			request.ReleaseRetained,
+		)
 		result.target = checked
+		result.addDirTokensSupported = tokensSupported
 		result.response.Targets = append(result.response.Targets, view)
 		result.response.Eligible = view.Eligible
 		return result
@@ -112,6 +112,25 @@ func (c *Coordinator) inspect(ctx context.Context, id string, request contract.S
 	return result
 }
 
+func buildMoveCapture(inspection *Inspection) *contract.ComputerMoveCapture {
+	capture := &contract.ComputerMoveCapture{
+		Branch:                    inspection.Git.Branch,
+		UnpushedCommits:           inspection.Git.UnpushedCommits,
+		StagedFiles:               inspection.Git.Staged,
+		UnstagedFiles:             inspection.Git.Unstaged,
+		EstimatedBytes:            inspection.Git.Bytes,
+		RunsInWorkspaceRoot:       inspection.Checkout.ID == "",
+		IgnoredRegenerablePresent: []string{},
+	}
+	if ignored := inspection.Ignored; ignored != nil {
+		capture.IgnoredEntries = ignored.Count
+		capture.IgnoredBytes = ignored.Bytes
+		capture.IgnoredBytesPartial = ignored.BytesPartial
+		capture.IgnoredRegenerablePresent = append([]string{}, ignored.RegenerablePresent...)
+	}
+	return capture
+}
+
 func (c *Coordinator) inspectAllTargets(
 	ctx context.Context, id string, flight *preflight, profile string,
 ) []contract.ComputerMovePreflightTarget {
@@ -120,7 +139,7 @@ func (c *Coordinator) inspectAllTargets(
 	var requests sync.WaitGroup
 	for i, target := range targets {
 		requests.Go(func() {
-			views[i], _ = c.inspectTarget(ctx, id, flight, target, profile, nil)
+			views[i], _, _ = c.inspectTarget(ctx, id, flight, target, profile, nil)
 		})
 	}
 	requests.Wait()
@@ -151,7 +170,7 @@ func (c *Coordinator) inspectTarget(
 	profile string,
 	release *contract.ComputerMoveReleaseInput,
 ) (
-	contract.ComputerMovePreflightTarget, session.MoveTargetInspection,
+	contract.ComputerMovePreflightTarget, session.MoveTargetInspection, bool,
 ) {
 	view := contract.ComputerMovePreflightTarget{
 		ComputerID:   target.ComputerID,
@@ -159,15 +178,16 @@ func (c *Coordinator) inspectTarget(
 		Status:       "connected",
 	}
 	var check session.MoveTargetInspection
-	var err error
-	switch target.ComputerID {
-	case flight.source.ComputerID:
-		err = refusal("move_same_computer", "The session already runs on this computer.")
-	default:
-		err = c.checkComputer(ctx, target, targetScopes)
-	}
+	tokensSupported, err := c.resolveTargetTokenGate(ctx, target, flight)
 	if err == nil {
 		check, err = c.checkPeerMoveTarget(ctx, id, flight, target, profile)
+	}
+	if err == nil && !check.MissingProject {
+		err = flight.inspection.Git.CheckHistory(check.Prerequisites.KnownCommits)
+		if err != nil && check.Prerequisites.Fetch == "failed" {
+			err = refusal("move_shallow_repository",
+				"The destination couldn’t fetch the missing commits. Check its access to origin and try again.")
+		}
 	}
 	if err != nil {
 		failure := Failure(err)
@@ -175,12 +195,13 @@ func (c *Coordinator) inspectTarget(
 			view.Status = "offline"
 		}
 		view.Refusal = &failure.ComputerMoveRefusal
-		return view, check
+		return view, check, tokensSupported
 	}
 	view.Profile = &contract.ComputerMoveProfile{ID: check.Target.ProfileID, Name: check.ProfileName}
+	appendMovePermissionWarnings(&view, check.PermissionWarnings)
 	if check.MissingProject {
 		c.missingProject(ctx, &view, target, flight.inspection.OriginURL)
-		return view, check
+		return view, check, tokensSupported
 	}
 	switch {
 	case check.ReleasePreview != nil:
@@ -213,7 +234,18 @@ func (c *Coordinator) inspectTarget(
 	view.Runtime = moveRuntime(check.Runtime)
 	view.Fetch = check.Prerequisites.Fetch
 	view.SetupTimeout = (time.Duration(check.SetupAllowanceMS) * time.Millisecond).String()
-	return view, check
+	return view, check, tokensSupported
+}
+
+func appendMovePermissionWarnings(
+	view *contract.ComputerMovePreflightTarget, warnings []session.MovePermissionWarning,
+) {
+	for _, warning := range warnings {
+		view.Warnings = append(view.Warnings, contract.ComputerMoveWarning{
+			Code: warning.Code,
+			Path: warning.Path,
+		})
+	}
 }
 
 func (c *Coordinator) checkPeerMoveTarget(
@@ -266,39 +298,78 @@ func (c *Coordinator) checkComputer(
 	ctx context.Context,
 	computer session.MoveComputer,
 	scopes []remoteproto.Scope,
-) error {
+) ([]string, error) {
 	if c.local(computer.ComputerID) {
-		return nil
+		// The in-process peer runs this same build, so it supports every capability.
+		return nil, nil
 	}
 	view, err := computers.ResolveReference(ctx, c.bridge.List, computer.ComputerID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if view.Status != computers.Connected {
 		if view.Status == computers.Incompatible {
-			return refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
+			return nil, refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
 		}
-		return refusal("move_target_unavailable", view.Name+" is "+string(view.Status)+".")
+		return nil, refusal("move_target_unavailable", view.Name+" is "+string(view.Status)+".")
 	}
 	for _, scope := range scopes {
 		if !slices.Contains(view.Scopes, scope) {
 			failure := refusal("move_scope_missing", "Link the computer again with full access.")
 			failure.Computer, failure.Scope = computer.ComputerID, string(scope)
-			return failure
+			return nil, failure
 		}
 	}
 	identity, err := callPeer[contract.RuntimeIdentityPayload](ctx, c.client, computer.ComputerID, "identity", "", nil)
 	if err != nil {
 		var failure = Failure(err)
 		if failure.Status == http.StatusNotFound {
-			return refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
+			return nil, refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
 		}
-		return err
+		return nil, err
 	}
 	if !slices.Contains(identity.Capabilities, remoteproto.SessionMoveProtocol) {
-		return refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
+		return nil, refusal("move_unsupported_version", "Update "+view.Name+" to move sessions there.")
 	}
-	return nil
+	return identity.Capabilities, nil
+}
+
+// moveTargetSupportsAddDirTokens reports whether a checked target can resolve
+// add-dir tokens. A nil capability list denotes the in-process peer, which runs
+// the current build and therefore supports them.
+func moveTargetSupportsAddDirTokens(capabilities []string) bool {
+	if capabilities == nil {
+		return true
+	}
+	return slices.Contains(capabilities, remoteproto.SessionMoveAddDirTokensCapability)
+}
+
+// addDirTokenCapabilityError refuses a token-bearing move to a target that does
+// not advertise token resolution, before the policy is sent to check-target.
+func addDirTokenCapabilityError(target session.MoveComputer, capabilities []string, hasTokens bool) error {
+	if !hasTokens || moveTargetSupportsAddDirTokens(capabilities) {
+		return nil
+	}
+	name := cmp.Or(strings.TrimSpace(target.Name), "The target computer")
+	return refusal("move_unsupported_version",
+		"Update "+name+" to move this session's extra directories there.")
+}
+
+// resolveTargetTokenGate fetches the target identity, reports whether it advertises
+// session_move/2, and refuses a token-bearing move to a target that cannot resolve tokens.
+func (c *Coordinator) resolveTargetTokenGate(
+	ctx context.Context, target session.MoveComputer, flight *preflight,
+) (bool, error) {
+	if target.ComputerID == flight.source.ComputerID {
+		return false, refusal("move_same_computer", "The session already runs on this computer.")
+	}
+	capabilities, err := c.checkComputer(ctx, target, targetScopes)
+	if err != nil {
+		return false, err
+	}
+	supported := moveTargetSupportsAddDirTokens(capabilities)
+	hasTokens := session.MovePolicyHasAdditionalDirTokens(flight.inspection.Session.PermissionPolicy)
+	return supported, addDirTokenCapabilityError(target, capabilities, hasTokens)
 }
 
 func (c *Coordinator) computerIDs(ctx context.Context, exclude string) []session.MoveComputer {

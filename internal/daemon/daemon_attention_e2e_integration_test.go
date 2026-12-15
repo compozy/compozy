@@ -43,6 +43,122 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		})
 	}
 
+	t.Run(
+		"Should submit an ordered questionnaire through UDS and cancel a second request from the CLI",
+		func(t *testing.T) {
+			t.Parallel()
+			options := attentionTruthRuntimeOptions(t)
+			harness := e2etest.StartRuntimeHarness(t, &options)
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			target := createBoundFixtureBackedSession(t, ctx, harness, "attention-agent", "questionnaire")
+			client := attentionHostedMCPClient(t, ctx, harness, "attention-agent", target.ID)
+			defer closeAttentionMCPClient(t, client)
+			args := map[string]any{
+				"mode": "blocking",
+				"questions": []toolspkg.ClarifyItem{
+					{
+						Question:    "Where?",
+						Description: "Select the destination.",
+						Choices:     []string{"Staging", "Preview"},
+						Recommended: new(0),
+					},
+					{Question: "Which branch?"},
+				},
+			}
+			call := startAttentionQuestion(ctx, client, args)
+			pending := waitForAttentionInteractionWhileCallPending(
+				t,
+				ctx,
+				harness,
+				target.ID,
+				store.PendingInteractionKindClarify,
+				call,
+			)
+			if pending.Mode != toolspkg.ClarifyModeBlocking || len(pending.Questions) != 2 ||
+				pending.Questions[0].Description != "Select the destination." || pending.Questions[0].Recommended == nil {
+				t.Fatalf("questionnaire metadata = %#v", pending)
+			}
+			waitForAttentionStatus(t, ctx, harness, target.ID, session.BadgeWaitingForInput)
+			assertKeepaliveCallBlocked(t, call)
+			path := "/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/sessions/" +
+				url.PathEscape(target.ID) + "/clarifications/" + url.PathEscape(pending.ProviderRequestID) + "/answer"
+			input := compozycontract.ClarificationAnswerRequest{Answers: []toolspkg.ClarifyItemAnswerRequest{
+				{ChoiceIndex: new(1)}, {Text: "main"},
+			}}
+			var response compozycontract.ClarifyAnswer
+			if err := harness.UDSJSON(ctx, http.MethodPost, path, input, &response); err != nil {
+				t.Fatal(err)
+			}
+			var result toolspkg.ClarifyAnswer
+			tool := toolspkg.ToolIDClarify.String()
+			decodeAttentionStructuredResult(t, tool, awaitAttentionNativeCall(t, ctx, tool, call), &result)
+			for _, answers := range [][]toolspkg.ClarifyItemAnswer{response.Answers, result.Answers} {
+				if len(answers) != 2 || answers[0].Choice == nil || *answers[0].Choice != 1 ||
+					answers[1].Text != "main" {
+					t.Fatalf("ordered answers = %#v", answers)
+				}
+			}
+			second := startAttentionQuestion(ctx, client, args)
+			next := waitForAttentionInteractionWhileCallPending(
+				t,
+				ctx,
+				harness,
+				target.ID,
+				store.PendingInteractionKindClarify,
+				second,
+			)
+			canceled := answerKeepaliveClarify(t, ctx, harness, target.ID, next.ProviderRequestID, "--cancel")
+			var dismissed toolspkg.ClarifyAnswer
+			decodeAttentionStructuredResult(t, tool, awaitAttentionNativeCall(t, ctx, tool, second), &dismissed)
+			if !canceled.Canceled || !dismissed.Canceled || dismissed.Fallback || len(dismissed.Answers) != 0 {
+				t.Fatalf("CLI cancel = %#v, native result = %#v", canceled, dismissed)
+			}
+			waitForAttentionStatusOutsideNeedsYou(t, ctx, harness, target.ID)
+		},
+	)
+
+	t.Run("Should keep working while an optional answer queues behind the active turn", func(t *testing.T) {
+		t.Parallel()
+		options := attentionTruthRuntimeOptions(t)
+		harness := e2etest.StartRuntimeHarness(t, &options)
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		target := createBoundFixtureBackedSession(t, ctx, harness, "attention-agent", "questionnaire-optional")
+		client := attentionHostedMCPClient(t, ctx, harness, "attention-agent", target.ID)
+		defer closeAttentionMCPClient(t, client)
+		prompt := startAttentionHoldingPrompt(t, ctx, harness, target.ID)
+		call := startAttentionQuestion(ctx, client, map[string]any{"mode": "nonblocking", "question": "Which branch?"})
+		var result toolspkg.ClarifyAnswer
+		tool := toolspkg.ToolIDClarify.String()
+		decodeAttentionStructuredResult(t, tool, awaitAttentionNativeCall(t, ctx, tool, call), &result)
+		if !result.Pending || result.PendingRequestID == "" {
+			t.Fatalf("native result = %#v, want pending request", result)
+		}
+		waitForAttentionStatusOutsideNeedsYou(t, ctx, harness, target.ID)
+		items := readKeepalivePending(t, ctx, harness, target.ID).Clarifications
+		if len(items) != 1 || items[0].RequestID != result.PendingRequestID ||
+			items[0].Mode != toolspkg.ClarifyModeNonblocking {
+			t.Fatalf("optional request = %#v", items)
+		}
+		path := "/api/workspaces/" + url.PathEscape(harness.WorkspaceID) + "/sessions/" + url.PathEscape(target.ID)
+		var response compozycontract.ClarifyAnswer
+		input := compozycontract.ClarificationAnswerRequest{Text: "main"}
+		endpoint := path + "/clarifications/" + url.PathEscape(result.PendingRequestID) + "/answer"
+		if err := harness.HTTPJSON(ctx, http.MethodPost, endpoint, input, &response); err != nil {
+			t.Fatal(err)
+		}
+		var queue compozycontract.SessionInputListResponse
+		if err := harness.HTTPJSON(ctx, http.MethodGet, path+"/prompt/queue", nil, &queue); err != nil {
+			t.Fatal(err)
+		}
+		if len(queue.Inputs) != 1 || queue.Inputs[0].Text != "Which branch?\nResponse: main" {
+			t.Fatalf("optional answer queue = %#v", queue)
+		}
+		cancelAttentionPrompt(t, ctx, harness, target.ID)
+		awaitAttentionPromptTermination(t, ctx, prompt)
+	})
+
 	t.Run("Should expose and clear a clarification through catalog, status, and CLI", func(t *testing.T) {
 		t.Parallel()
 
@@ -86,7 +202,7 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		waitForAttentionStatus(t, ctx, harness, target.ID, session.BadgeWaitingForInput)
 		awaitAttentionCatalogObservation(t, ctx, catalog)
 
-		var answer compozycontract.ClarificationAnswerPayload
+		var answer compozycontract.ClarifyAnswer
 		if err := harness.CLI.RunJSONInDir(
 			ctx,
 			harness.WorkspaceRoot,
@@ -229,7 +345,7 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		if !strings.Contains(stdout, "waiting-for-input") {
 			t.Fatalf("CLI session wait(state reached) output = %q", stdout)
 		}
-		var answer compozycontract.ClarificationAnswerPayload
+		var answer compozycontract.ClarifyAnswer
 		if err := harness.CLI.RunJSONInDir(
 			ctx,
 			harness.WorkspaceRoot,
@@ -503,7 +619,7 @@ func TestDaemonE2EAttentionTruthJourneys(t *testing.T) {
 		cancelAttentionPrompt(t, ctx, harness, caller.ID)
 		awaitAttentionPromptTermination(t, ctx, prompt)
 
-		var answer compozycontract.ClarificationAnswerPayload
+		var answer compozycontract.ClarifyAnswer
 		if err := harness.CLI.RunJSONInDir(
 			ctx,
 			harness.WorkspaceRoot,
@@ -576,9 +692,9 @@ func testAttentionClarificationContinuation(t *testing.T, fullQueue bool) {
 		return sessionPath + "/clarifications/" + url.PathEscape(requestID) + "/answer"
 	}
 
-	answer := func(choice int, requestID string) compozycontract.ClarificationAnswerPayload {
+	answer := func(choice int, requestID string) compozycontract.ClarifyAnswer {
 		t.Helper()
-		var result compozycontract.ClarificationAnswerPayload
+		var result compozycontract.ClarifyAnswer
 		input := compozycontract.ClarificationAnswerRequest{ChoiceIndex: new(choice)}
 		if err := harness.HTTPJSON(ctx, http.MethodPost, answerPath(requestID), input, &result); err != nil {
 			t.Fatalf("answer clarification %q: %v", requestID, err)
@@ -946,14 +1062,20 @@ func startAttentionClarifyCall(
 	ctx context.Context,
 	client *sdkmcp.ClientSession,
 ) <-chan attentionMCPCallResult {
+	return startAttentionQuestion(ctx, client, map[string]any{
+		"question": "Which path?",
+		"choices":  []string{"Fast", "Safe"},
+	})
+}
+
+func startAttentionQuestion(
+	ctx context.Context, client *sdkmcp.ClientSession, arguments map[string]any,
+) <-chan attentionMCPCallResult {
 	result := make(chan attentionMCPCallResult, 1)
 	go func() {
 		call, err := client.CallTool(ctx, &sdkmcp.CallToolParams{
-			Name: toolspkg.ToolIDClarify.String(),
-			Arguments: map[string]any{
-				"question": "Which path?",
-				"choices":  []string{"Fast", "Safe"},
-			},
+			Name:      toolspkg.ToolIDClarify.String(),
+			Arguments: arguments,
 		})
 		result <- attentionMCPCallResult{result: call, err: err}
 	}()
