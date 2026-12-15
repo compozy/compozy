@@ -706,6 +706,7 @@ jobs:
         env:
           CI: "true"
           CGO_ENABLED: 0
+          COMPOZY_CODEGEN_CHECKED: "1"
           GOTMPDIR: ${{ runner.temp }}/go-tmp
           COMPOZY_CLOUD_TEST_POSTGRES: postgresql://cloud_test@127.0.0.1:5432/cloud_test?sslmode=disable
         run: make test-e2e-nightly-only
@@ -763,7 +764,7 @@ jobs:
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -782,6 +783,7 @@ jobs:
         env:
           CGO_ENABLED: 0
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
 
       - uses: ./.github/actions/report-flakes
         if: always()
@@ -809,6 +811,8 @@ jobs:
       (startsWith(github.event.pull_request.title, 'build: release ') ||
        startsWith(github.base_ref, 'release/v'))
     uses: ./.github/workflows/go-integration.yml
+    with:
+      codegen-checked: true
 
   # Resolve the explicit release identity exactly once.
   release-plan:

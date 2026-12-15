@@ -105,6 +105,60 @@ func TestEnsureE2EAssetsAlwaysBuildsCurrentSources(t *testing.T) {
 	})
 }
 
+func TestIntegrationEnsureE2EAssetsRespectsCodegenChecked(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		checked string
+		want    string
+	}{
+		{
+			name:    "Should run codegen check when marker is unset",
+			checked: "",
+			want:    "codegen-check,extension-sdk-build,web-build",
+		},
+		{
+			name:    "Should run codegen check when marker is disabled",
+			checked: "0",
+			want:    "codegen-check,extension-sdk-build,web-build",
+		},
+		{
+			name:    "Should skip only codegen check when marker is set",
+			checked: "1",
+			want:    "extension-sdk-build,web-build",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			calls := make([]string, 0, 3)
+			err := ensureE2EAssetsWith(
+				e2eCodegenCheckForEnv(tc.checked, func() error {
+					calls = append(calls, "codegen-check")
+					return nil
+				}),
+				func() error {
+					calls = append(calls, "extension-sdk-build")
+					return nil
+				},
+				func() error {
+					calls = append(calls, "web-build")
+					return nil
+				},
+			)
+			if err != nil {
+				t.Fatalf("ensureE2EAssetsWith() error = %v", err)
+			}
+			if got := strings.Join(calls, ","); got != tc.want {
+				t.Fatalf("ensureE2EAssetsWith() calls = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestIntegrationE2ENightlyOnlyLanePlan(t *testing.T) {
 	t.Parallel()
 

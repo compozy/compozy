@@ -500,6 +500,7 @@ jobs:
     uses: ./.github/workflows/go-integration.yml
     with:
       save-cache: false
+      codegen-checked: true
 
   cloud-staging:
     name: Deploy cloud to staging
@@ -733,7 +734,7 @@ jobs:
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -748,6 +749,9 @@ jobs:
           team: ${{ vars.TURBO_TEAM }}
 
       - name: Run desktop verification
+        env:
+          # The required preflight job gates Verify on make codegen-check for this head.
+          COMPOZY_CODEGEN_CHECKED: "1"
         run: |
           make desktop-lint
           make desktop-test
@@ -757,7 +761,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
 
   desktop-windows:
@@ -873,7 +877,7 @@ jobs:
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -888,6 +892,9 @@ jobs:
           team: ${{ vars.TURBO_TEAM }}
 
       - name: Build public app SDK for runtime E2E
+        env:
+          # The required preflight job gates E2E (combined lane) on make codegen-check.
+          COMPOZY_CODEGEN_CHECKED: "1"
         run: bunx turbo run build --filter=@compozy/client
 
       - name: Run runtime E2E lane
@@ -895,6 +902,7 @@ jobs:
         env:
           CGO_ENABLED: 0
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
 
       - uses: ./.github/actions/report-flakes
         if: always()
@@ -953,7 +961,7 @@ jobs:
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -972,6 +980,7 @@ jobs:
         env:
           CGO_ENABLED: 0
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
           COMPOZY_E2E_WEB_SHARD: ${{ matrix.shard }}/6
           COMPOZY_CLOUD_TEST_POSTGRES: postgresql://cloud_test@127.0.0.1:5432/cloud_test?sslmode=disable
 
@@ -1100,7 +1109,7 @@ jobs:
       - name: Restore Turbo cache
         uses: actions/cache/restore@v6
         with:
-          path: .turbo
+          path: .turbo/cache
           key: ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-${{ github.run_id }}
           restore-keys: |
             ${{ runner.os }}-turbo-${{ hashFiles('bun.lock', 'turbo.json') }}-${{ github.job }}-
@@ -1119,6 +1128,7 @@ jobs:
         env:
           CGO_ENABLED: 0
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
 
       - uses: ./.github/actions/report-flakes
         if: always()
@@ -1192,6 +1202,7 @@ jobs:
         run: make test-e2e-web
         env:
           CI: "true"
+          COMPOZY_CODEGEN_CHECKED: "1"
           COMPOZY_E2E_PERF: "1"
       - name: Judge the median against the unchanged 50 ms budget
         id: judge
