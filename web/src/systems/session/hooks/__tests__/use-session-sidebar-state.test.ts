@@ -331,8 +331,20 @@ describe("useSessionSidebarState", () => {
     expect(remounted.current.shelf).toBe("active");
     expect(two.current.shelf).toBe("later");
 
-    await reloadSidebarState();
-    expect(renderInScope(WINDOW_TWO).current.shelf).toBe("active");
+    // Flush persistence and import a fresh module graph so this check fails if
+    // sessionListShelfStore ever adds persistence and restores "later" on startup.
+    flushStorage(sessionSidebarStore);
+    cleanup();
+    vi.resetModules();
+    const [freshSidebar, { WindowScopeContext: FreshWindowScopeContext }] = await Promise.all([
+      import("../use-session-sidebar-state"),
+      import("@/hooks/use-window-scope"),
+    ]);
+    const reloadedTwo = renderHook(() => freshSidebar.useSessionSidebarState(), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(FreshWindowScopeContext, { value: WINDOW_TWO }, children),
+    });
+    expect(reloadedTwo.result.current.shelf).toBe("active");
   });
 
   it("UT-067: Should restore a window's Kanban view and child filter after a reload, never seeding a new window", async () => {

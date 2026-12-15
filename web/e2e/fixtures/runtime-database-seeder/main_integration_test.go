@@ -3,13 +3,16 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/store/globaldb"
 	"github.com/compozy/compozy/internal/testutil"
 )
@@ -48,6 +51,9 @@ func TestRuntimeDatabaseSeeder(t *testing.T) {
 				t.Fatalf("expected seeded file %q: %v", required, err)
 			}
 		}
+		// Inspect the seeded databases read-only before any globaldb.OpenGlobalDB call
+		// so missing migrations or default rows fail even though OpenGlobalDB migrates on open.
+		assertSeededDatabasesReadOnly(t, templatePath)
 
 		firstPath := filepath.Join(t.TempDir(), "compozy.db")
 		secondPath := filepath.Join(t.TempDir(), "compozy.db")
@@ -104,6 +110,52 @@ func TestRuntimeDatabaseSeeder(t *testing.T) {
 			t.Fatalf("recheck first.Paused = false, want true")
 		}
 	})
+}
+
+func assertSeededDatabasesReadOnly(t *testing.T, basePath string) {
+	t.Helper()
+
+	ctx := testutil.Context(t)
+	assertReadOnlySQLite(t, basePath, func(db *sql.DB) {
+		var paused int
+		if err := db.QueryRowContext(ctx, "SELECT paused FROM scheduler_pause WHERE id = 1").Scan(&paused); err != nil {
+			t.Fatalf("read-only query scheduler_pause on %q: %v", basePath, err)
+		}
+		if paused != 0 {
+			t.Fatalf("read-only scheduler_pause.paused on %q = %d, want 0", basePath, paused)
+		}
+	})
+
+	telemetryPath := basePath + ".telemetry.db"
+	assertReadOnlySQLite(t, telemetryPath, func(db *sql.DB) {
+		var appliedVersion int64
+		if err := db.QueryRowContext(
+			ctx,
+			"SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version_telemetry WHERE is_applied = 1",
+		).Scan(&appliedVersion); err != nil {
+			t.Fatalf("read-only query goose_db_version_telemetry on %q: %v", telemetryPath, err)
+		}
+		if appliedVersion <= 0 {
+			t.Fatalf("read-only goose_db_version_telemetry version on %q = %d, want > 0", telemetryPath, appliedVersion)
+		}
+	})
+}
+
+func assertReadOnlySQLite(t *testing.T, path string, check func(*sql.DB)) {
+	t.Helper()
+
+	uri := url.URL{Scheme: "file", Path: store.SqliteFilePath(path), RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		t.Fatalf("sql.Open(read-only %q) error = %v", path, err)
+	}
+	db.SetMaxOpenConns(1)
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("Close(read-only %q) error = %v", path, err)
+		}
+	}()
+	check(db)
 }
 
 func openSeededGlobalDB(t *testing.T, path string) *globaldb.GlobalDB {
