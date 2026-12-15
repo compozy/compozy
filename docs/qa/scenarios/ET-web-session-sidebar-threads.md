@@ -348,3 +348,6 @@ different child lists, each showing its own rows. Live walk pending.
     The tooltip and accessible description include the idle count.
 11. In a project named **northstar**, use children that need attention, are working and are idle.
     At 360 px, confirm that the project and all counts fit when folded and open. At 480 px, check the full activity text.
+
+
+QA impact 2026-12-15 (session labels): Labeled root rows render inline `SessionLabelMarks` in `modelAccessory` on the third line (zero added lines, 16 px icon slots, dynamic names + `+N` and tag fallback down to 200 px) while child sessions, subagents, and context-only rows show no label marks or `Labels…` editor. Independent child-session and subagent branch toggles remain separate controls with intact counts and attention signals. Owning coverage: UT-001 (`session-list.test.tsx`), E2E-001 (`session-hardening.spec.ts`).

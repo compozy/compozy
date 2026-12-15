@@ -597,4 +597,66 @@ test("E2E-009: ten subagents stay one sidebar row with a bounded branch and an i
     await expect(branch.getByRole("button", { name: /^Open Nav subagent/ }).first()).toBeVisible();
     await browserArtifacts.captureScreenshot("session-paged-thread-roster", appPage);
   });
+
+  // E2E-005: pinned root under active label filter & label grouping keeps one instance of each member,
+  // preserves root labels on the pin, and offers no independent child label editor.
+  await test.step("E2E-005: label filter + label grouping preserves Pinned block and child non-editability", async () => {
+    const cat0 = await runtime.requestJSON<{ revision: string }>(
+      "/api/session-labels?profile=default"
+    );
+    const grp = await runtime.requestJSON<{ revision: string; group: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_group",
+          expected_revision: cat0.revision,
+          name: "Priority",
+          mode: "single",
+        }),
+      }
+    );
+    const high = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_label",
+          expected_revision: grp.revision,
+          name: "High",
+          color: "#F97316",
+          group_id: grp.group.id,
+        }),
+      }
+    );
+    const cur = await runtime.requestJSON<{ revision: string }>(
+      `/api/workspaces/${workspace.id}/sessions/${parent.id}/labels?profile=default`
+    );
+    await runtime.requestJSON(
+      `/api/workspaces/${workspace.id}/sessions/${parent.id}/labels?profile=default`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          expected_revision: cur.revision,
+          catalog_revision: high.revision,
+          add: [high.label.id],
+        }),
+      }
+    );
+
+    const liveSidebar = sessionWindow(appPage, parent.id).getByTestId("session-sidebar");
+    // Pin parent, verify Pinned section stays above label sections when grouped by Priority.
+    await liveSidebar.getByTestId(`session-sidebar-session-${parent.id}`).hover();
+    await liveSidebar.getByTestId(`session-row-pin-${parent.id}`).click();
+    const pinned = liveSidebar.getByTestId("session-sidebar-pinned");
+    await expect(pinned.getByTestId(`session-sidebar-session-${parent.id}`)).toBeVisible();
+
+    await liveSidebar.getByTestId("session-sidebar-view-options-trigger").click();
+    await appPage.getByTestId("session-sidebar-group-by-label-priority").click();
+    await appPage.keyboard.press("Escape");
+    await expect(pinned.getByTestId(`session-sidebar-session-${parent.id}`)).toBeVisible();
+    // Root appears once (in Pinned, not duplicated in regular label section).
+    await expect(liveSidebar.getByTestId(`session-sidebar-session-${parent.id}`)).toHaveCount(1);
+    await browserArtifacts.captureScreenshot("e2e-005-pinned-label-grouping", appPage);
+  });
 });

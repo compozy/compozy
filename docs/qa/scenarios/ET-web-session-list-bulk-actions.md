@@ -257,3 +257,6 @@ archivable). Live walk pending.
 Inspect a bulk deletion preview with similarly named sessions and subagents. Check the full titles and status marks before canceling. In a partial failure, focus and scroll the results without losing the retry action.
 
 Inspect the LargePartialFailure story with 30 sessions. Check that the shared reason appears once, all 30 names remain readable, and the preview still shows five receipts and the remaining count. Compare a mixed failure with two identically named sessions on different computers, a subagent and one distinct reason. Check each name, the exact messages and the retry total. Narrow the dialog and confirm the results scroll without hiding the actions.
+
+
+QA impact 2026-12-15 (session labels): Selection bar and multi-selection context menu offer `Labels…` for explicitly selected eligible roots only, reporting skipped child count, refusing mixed-owner selections ("Select sessions from one computer and profile to edit labels together."), preserving mixed ("Some") states, and offering per-root retry on partial failures. Owning coverage: UT-005 (`use-session-selection.test.ts`, `session-list.test.tsx`), E2E-003 (`session-bulk-actions.spec.ts`).

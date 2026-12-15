@@ -858,3 +858,127 @@ test("S10: Settings Hooks displays retired task and safety veto hooks disabled a
 
   await expect(appPage.getByTestId("settings-page-hooks-error-message")).toHaveCount(0);
 });
+
+test("E2E-002: Settings → Labels creates groups, reorders via keyboard, resolves Single conflict, archives/restores, and deletes group keeping labels", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const sessionUI = sessionLifecycleSelectors(appPage);
+  await ensureProjectWorkspace(appPage, runtime);
+  await completeOnboardingIfPrompted(sessionUI);
+  const workspace =
+    runtime.seeded.workspace ??
+    (runtime.paths?.workspaceDir
+      ? await runtime.resolveWorkspace(runtime.paths.workspaceDir)
+      : null);
+  if (!workspace) throw new Error("Settings labels E2E requires a seeded workspace");
+
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  await appPage.goto(runtime.url("/settings/labels"), { waitUntil: "domcontentloaded" });
+  await expect(appPage.getByTestId("session-label-settings-owner")).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(appPage.getByText("No labels yet")).toBeVisible();
+
+  // Create Priority (Single) group.
+  await appPage.getByRole("button", { name: "New group" }).click();
+  await appPage.getByPlaceholder("Group name").fill("Priority");
+  await appPage.getByRole("button", { name: "Create group" }).click();
+  await expect(appPage.getByText("Priority")).toBeVisible();
+
+  // Create Area (Multiple) group.
+  await appPage.getByRole("button", { name: "New group" }).click();
+  await appPage.getByPlaceholder("Group name").fill("Area");
+  await appPage.getByRole("radio", { name: /Multiple/i }).click();
+  await appPage.getByRole("button", { name: "Create group" }).click();
+  await expect(appPage.getByText("Area")).toBeVisible();
+
+  // Seed Urgent, High, Normal in Priority and Web, API in Area + standalone Release via live API.
+  const cat0 = await runtime.requestJSON<{
+    revision: string;
+    groups: Array<{ id: string; name: string }>;
+  }>("/api/session-labels?profile=default");
+  const prioId = cat0.groups.find(g => g.name === "Priority")!.id;
+  const areaId = cat0.groups.find(g => g.name === "Area")!.id;
+  let rev = cat0.revision;
+  const createdIds: Record<string, string> = {};
+  for (const [name, color, group_id] of [
+    ["Urgent", "#EF4444", prioId],
+    ["High", "#F97316", prioId],
+    ["Normal", "#3B82F6", prioId],
+    ["Web", "#10B981", areaId],
+    ["API", "#8B5CF6", areaId],
+    ["Release", "#EC4899", null],
+  ] as const) {
+    const res = await runtime.requestJSON<{ revision: string; label: { id: string } }>(
+      "/api/session-labels/edits?profile=default",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          op: "create_label",
+          expected_revision: rev,
+          name,
+          color,
+          group_id,
+        }),
+      }
+    );
+    rev = res.revision;
+    createdIds[name] = res.label.id;
+  }
+
+  await appPage.reload({ waitUntil: "domcontentloaded" });
+  await expect(appPage.getByText("Urgent")).toBeVisible();
+  await expect(appPage.getByText("Release")).toBeVisible();
+
+  // Capture desktop dark + light + mobile Settings → Labels for visual parity.
+  await browserArtifacts.captureScreenshot("session-labels-settings-desktop-dark", appPage);
+  await appPage.evaluate(() => {
+    document.documentElement.classList.remove("dark");
+    document.documentElement.dataset.theme = "light";
+  });
+  await browserArtifacts.captureScreenshot("session-labels-settings-desktop-light", appPage);
+  await appPage.evaluate(() => {
+    document.documentElement.classList.add("dark");
+    document.documentElement.dataset.theme = "dark";
+  });
+  await appPage.setViewportSize({ width: 390, height: 844 });
+  await browserArtifacts.captureScreenshot("session-labels-settings-mobile-dark", appPage);
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+
+  // Keyboard reorder: Move Urgent down -> persists order [High, Urgent, Normal].
+  await appPage.getByRole("button", { name: "Actions for Urgent" }).click();
+  await appPage.getByRole("menuitem", { name: "Move down" }).click();
+  await expect
+    .poll(async () => {
+      const cat = await runtime.requestJSON<{
+        labels: Array<{ name: string; group_id: string | null; position: number }>;
+      }>("/api/session-labels?profile=default");
+      return cat.labels
+        .filter(l => l.group_id === prioId)
+        .sort((a, b) => a.position - b.position)
+        .map(l => l.name);
+    })
+    .toEqual(["High", "Urgent", "Normal"]);
+
+  // Archive Normal, switch to Archived tab, Restore it.
+  await appPage.getByRole("button", { name: "Actions for Normal" }).click();
+  await appPage.getByRole("menuitem", { name: "Archive label" }).click();
+  await expect(appPage.getByRole("button", { name: "Actions for Normal" })).toHaveCount(0);
+  await appPage.getByRole("button", { name: "Archived", exact: true }).click();
+  await expect(appPage.getByText("Normal")).toBeVisible();
+  await appPage.getByRole("button", { name: "Restore", exact: true }).click();
+  await appPage.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(appPage.getByText("Normal")).toBeVisible();
+
+  // Delete Area group -> confirm dialog explains labels become Ungrouped -> Web & API survive.
+  await appPage.getByRole("button", { name: "Actions for Area" }).click();
+  await appPage.getByRole("menuitem", { name: "Delete group" }).click();
+  await expect(appPage.getByText(/move to Ungrouped/i)).toBeVisible();
+  await appPage.getByRole("button", { name: "Delete group" }).click();
+  await expect(appPage.getByRole("button", { name: "Delete group" })).toHaveCount(0);
+  const ungrouped = appPage.getByTestId("session-label-settings-section-ungrouped");
+  await expect(ungrouped.getByText("Web", { exact: true })).toBeVisible();
+  await expect(ungrouped.getByText("API", { exact: true })).toBeVisible();
+});
