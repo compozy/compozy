@@ -6513,3 +6513,47 @@ func TestSessionSideCommands(t *testing.T) {
 		}
 	})
 }
+
+func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		flags  []string
+		valid  bool
+		cancel bool
+	}{
+		{"Should preserve ordered answers", []string{"--answers", `[{"choice_index":0},{"text":"second"}]`}, true, false},
+		{"Should cancel", []string{"--cancel"}, true, true},
+		{"Should reject ambiguous item", []string{"--answers", `[{"choice_index":0,"text":"x"}]`}, false, false},
+		{"Should reject negative item", []string{"--answers", `[{"choice_index":-1}]`}, false, false},
+		{"Should reject blank item", []string{"--answers", `[{"text":" " }]`}, false, false},
+		{"Should reject empty batch", []string{"--answers", "[]"}, false, false},
+		{"Should reject unknown fields", []string{"--answers", `[{"extra":1}]`}, false, false},
+		{"Should reject trailing JSON", []string{"--answers", `[{"text":"x"}] {}`}, false, false},
+		{"Should reject mixed forms", []string{"--cancel", "--text", "x"}, false, false},
+		{"Should reject false cancellation", []string{"--cancel=false"}, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			deps := newWorkspaceTestDeps(t, &stubClient{answerSessionClarificationFn: func(_ context.Context, sid, rid string, request ClarificationAnswerRequest) (ClarificationAnswerRecord, error) {
+				calls++
+				if sid != "sess-1" || rid != "req-1" || request.Cancel != tc.cancel {
+					t.Fatalf("unexpected request: %#v", request)
+				}
+				if !tc.cancel && (len(request.Answers) != 2 || request.Answers[0].ChoiceIndex == nil || *request.Answers[0].ChoiceIndex != 0 || request.Answers[1].Text != "second") {
+					t.Fatalf("order lost: %#v", request)
+				}
+				return ClarificationAnswerRecord{Outcome: "answered", RequestID: rid}, nil
+			}})
+			args := append([]string{"session", "clarify", "answer", "sess-1", "req-1"}, tc.flags...)
+			_, _, err := executeRootCommand(t, deps, args...)
+			if (err == nil) != tc.valid {
+				t.Fatalf("error=%v valid=%v", err, tc.valid)
+			}
+			if !tc.valid && calls != 0 {
+				t.Fatal("invalid input reached client")
+			}
+		})
+	}
+}

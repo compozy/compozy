@@ -2332,6 +2332,13 @@ func assertSessionClarifyAnswerSchema(t *testing.T, descriptor toolspkg.Descript
 		payload string
 		valid   bool
 	}{
+		{name: "Should accept cancellation", payload: `{"session_id":"s","request_id":"r","cancel":true}`, valid: true},
+		{name: "Should accept ordered answers", payload: `{"session_id":"s","request_id":"r","answers":[{"choice_index":0},{"text":"second"}]}`, valid: true},
+		{name: "Should reject cancellation with answers", payload: `{"session_id":"s","request_id":"r","cancel":true,"answers":[{"text":"x"}]}`},
+		{name: "Should reject ambiguous batch items", payload: `{"session_id":"s","request_id":"r","answers":[{"choice_index":0,"text":"x"}]}`},
+		{name: "Should reject empty batches", payload: `{"session_id":"s","request_id":"r","answers":[]}`},
+		{name: "Should reject false cancellation", payload: `{"session_id":"s","request_id":"r","cancel":false}`},
+
 		{
 			name:    "Should accept one choice",
 			payload: `{"session_id":"sess-1","request_id":"clr-1","choice":1}`,
