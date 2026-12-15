@@ -38,7 +38,6 @@ func TestPlan(t *testing.T) {
 
 	t.Run("Should expose only the granted route kinds for each plan (UT-010)", func(t *testing.T) {
 		t.Parallel()
-		t.Fatal("intentional defect-detection proof for PR #2306 warm GOCACHE")
 		direct := []remoteproto.RouteKind{remoteproto.RouteDirect, remoteproto.RouteSSH}
 		if got := GrantRoutes(Free); !slices.Equal(got, direct) {
 			t.Fatalf("Free routes = %v", got)
