@@ -142,24 +142,70 @@ func projectionWithRedactionCheck(
 	return response, err
 }
 
+var toolViewJSONKeysCorpus = buildToolViewJSONKeysCorpus()
+
+func buildToolViewJSONKeysCorpus() *redact.BinaryCorpus {
+	var builder redact.BinaryCorpusBuilder
+	for _, token := range []string{
+		"descriptor", "availability", "decision",
+		"id", "backend", "kind", "extension_id", "handler", "mcp_server", "mcp_tool", "native_name",
+		"requires_capabilities", "display_title", "friendly_verb", "preview", "description",
+		"input_schema", "output_schema", "input_schema_digest", "output_schema_digest",
+		"source", "owner", "raw_server_name", "raw_tool_name", "resource_id", "resource_version",
+		"workspace_id", "profile_id", "scope", "visibility", "risk", "read_only", "destructive",
+		"open_world", "requires_interaction", "concurrency_safe", "toolsets", "tags", "search_hints",
+		"access", "check_in_writable",
+		"registered", "enabled", "available", "authorized", "executable", "conflicted", "reason_codes",
+		"visible_to_operator", "visible_to_session", "callable", "approval_required",
+		"system_permission_mode", "session_policy_result", "agent_policy_result",
+		"registry_policy_result", "source_policy_result", "availability_result", "hook_result",
+		"read", "write",
+	} {
+		builder.AddString(token)
+	}
+	return builder.Build()
+}
+
 // A changing redaction registry can invalidate individual tools without blocking the whole bind.
 func filterUnsafeMCPMetadata(response HostedProjectionResponse, record *hostedBindRecord) HostedProjectionResponse {
-	encoded := make([][]byte, len(response.Tools))
+	hasMCP := false
 	for i := range response.Tools {
-		view := &response.Tools[i]
-		if view.Descriptor.Source.Kind == tools.SourceMCP {
-			if raw, err := json.Marshal(view); err == nil {
-				encoded[i] = raw
-			}
+		if response.Tools[i].Descriptor.Source.Kind == tools.SourceMCP {
+			hasMCP = true
+			break
 		}
 	}
+	if !hasMCP {
+		return response
+	}
 	safe := make([]bool, len(response.Tools))
+	var encoded [][]byte
 	redact.WithCurrentSecretSnapshot(func(snapshot *redact.SecretSnapshot) {
-		for i, raw := range encoded {
-			if raw != nil {
-				unsafe, err := snapshot.NeedsBinaryJSONRedaction(raw)
-				safe[i] = err == nil && !unsafe
+		keysSafe := !snapshot.MayAffectCorpus(toolViewJSONKeysCorpus)
+		for i := range response.Tools {
+			view := &response.Tools[i]
+			if view.Descriptor.Source.Kind != tools.SourceMCP {
+				continue
 			}
+			if keysSafe && view.Descriptor.ToolExecutionMetadata == nil {
+				safe[i] = mcpToolViewMetadataSafe(snapshot, view)
+				continue
+			}
+			if encoded == nil {
+				encoded = make([][]byte, len(response.Tools))
+			}
+			raw := encoded[i]
+			if raw == nil {
+				var err error
+				raw, err = json.Marshal(view)
+				if err != nil {
+					safe[i] = false
+					continue
+				}
+				encoded[i] = raw
+			}
+			unsafe, err := snapshot.NeedsBinaryJSONRedaction(raw)
+			safe[i] = err == nil && !unsafe
 		}
 	})
 	views := make([]tools.ToolView, 0, len(response.Tools))
@@ -173,6 +219,92 @@ func filterUnsafeMCPMetadata(response HostedProjectionResponse, record *hostedBi
 		return response
 	}
 	return hostedProjectionResponse(views, record.digestMemo)
+}
+
+func mcpToolViewMetadataSafe(snapshot *redact.SecretSnapshot, view *tools.ToolView) bool {
+	safeStr := func(v string) bool {
+		return v == "" || snapshot.ExactBinaryString(v) == v
+	}
+	d := &view.Descriptor
+	if !safeStr(string(d.ID)) ||
+		!safeStr(string(d.Backend.Kind)) ||
+		!safeStr(d.Backend.ExtensionID) ||
+		!safeStr(d.Backend.Handler) ||
+		!safeStr(d.Backend.MCPServer) ||
+		!safeStr(d.Backend.MCPTool) ||
+		!safeStr(d.Backend.NativeName) ||
+		!safeStr(d.Description) ||
+		!safeStr(d.InputSchemaDigest) ||
+		!safeStr(d.OutputSchemaDigest) ||
+		!safeStr(string(d.Source.Kind)) ||
+		!safeStr(d.Source.Owner) ||
+		!safeStr(d.Source.RawServerName) ||
+		!safeStr(d.Source.RawToolName) ||
+		!safeStr(d.Source.ResourceID) ||
+		!safeStr(d.Source.ResourceVersion) ||
+		!safeStr(d.Source.WorkspaceID) ||
+		!safeStr(d.Source.ProfileID) ||
+		!safeStr(d.Source.Scope) ||
+		!safeStr(string(d.Visibility)) ||
+		!safeStr(string(d.Risk)) {
+		return false
+	}
+	if p := d.ToolPresentation; p != nil {
+		if !safeStr(p.DisplayTitle) || !safeStr(p.FriendlyVerb) || !safeStr(p.Preview) {
+			return false
+		}
+	}
+	for _, s := range d.Backend.RequiresCapabilities {
+		if !safeStr(s) {
+			return false
+		}
+	}
+	for _, ts := range d.Toolsets {
+		if !safeStr(string(ts)) {
+			return false
+		}
+	}
+	for _, s := range d.Tags {
+		if !safeStr(s) {
+			return false
+		}
+	}
+	for _, s := range d.SearchHints {
+		if !safeStr(s) {
+			return false
+		}
+	}
+	if len(d.InputSchema) > 0 {
+		if unsafe, err := snapshot.NeedsBinaryJSONRedaction(d.InputSchema); err != nil || unsafe {
+			return false
+		}
+	}
+	if len(d.OutputSchema) > 0 {
+		if unsafe, err := snapshot.NeedsBinaryJSONRedaction(d.OutputSchema); err != nil || unsafe {
+			return false
+		}
+	}
+	for _, code := range view.Availability.ReasonCodes {
+		if !safeStr(string(code)) {
+			return false
+		}
+	}
+	dec := &view.Decision
+	if !safeStr(dec.SystemPermissionMode) ||
+		!safeStr(dec.SessionPolicyResult) ||
+		!safeStr(dec.AgentPolicyResult) ||
+		!safeStr(dec.RegistryPolicyResult) ||
+		!safeStr(dec.SourcePolicyResult) ||
+		!safeStr(dec.AvailabilityResult) ||
+		!safeStr(dec.HookResult) {
+		return false
+	}
+	for _, code := range dec.ReasonCodes {
+		if !safeStr(string(code)) {
+			return false
+		}
+	}
+	return true
 }
 
 func projectionRedactionRevision(registry tools.Registry) [sha256.Size]byte {
@@ -209,15 +341,21 @@ func buildHostedProjection(
 	var err error
 	profiling.Do(ctx, func(ctx context.Context) {
 		var views []tools.ToolView
+		immutable := false
 		ctx = tools.EnsureProjectionListings(ctx)
 		if runtime, ok := registry.(*tools.RuntimeRegistry); ok {
 			// The memo owns a detached snapshot of the selected descriptors.
 			views, err = runtime.HostedSessionProjection(tools.WithImmutableProjection(ctx), record.scope())
+			immutable = true
 		} else {
 			views, err = registry.List(ctx, record.scope())
 		}
 		if err == nil {
-			response = record.digestMemo.snapshot(views)
+			if immutable {
+				response = record.digestMemo.snapshotImmutable(views)
+			} else {
+				response = record.digestMemo.snapshot(views)
+			}
 		}
 	}, "operation", "hosted_mcp_projection", "session_id", record.sessionID)
 	return response, err
