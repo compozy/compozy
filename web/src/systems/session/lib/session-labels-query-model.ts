@@ -63,19 +63,23 @@ export function compileLabelReadForSource(options: {
     view.sortGroup !== null ||
     activeAxisGroup !== null;
 
+  const catalogReady =
+    source.status === "ok" || (source.status === "offline" && source.revision !== "");
+
   if (!hasAnyLabelConstraint) {
     return {
       impossible: false,
       blockedByCatalog: false,
-      params: source.status === "ok" ? { include_labels: true } : {},
+      params: catalogReady ? { include_labels: true } : {},
       sourceGroupId: null,
       missingGroupingAxis: false,
       sourceSortGroupId: null,
     };
   }
 
-  // An unconfirmed/loading/failed/unsupported catalog never proves absence or allows unfiltered fallback.
-  if (source.status !== "ok") {
+  // An unconfirmed/loading/failed/unsupported catalog (or offline with no cached revision) never
+  // proves absence or allows unfiltered fallback.
+  if (!catalogReady) {
     return {
       impossible: false,
       blockedByCatalog: true,

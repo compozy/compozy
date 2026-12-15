@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useContext, useState } from "react";
+import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "@compozy/ui/icons";
 
 import { Button, Pill, Spinner, cn } from "@compozy/ui";
@@ -20,6 +20,7 @@ import {
 import { sessionCatalogScopedFilters } from "../../lib/session-catalog-scope";
 import { sourceCatalogKey } from "../../lib/session-labels-model";
 import { compileLabelReadForSource } from "../../lib/session-labels-query-model";
+import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-catalog";
 import type {
   SessionLabelSourceCatalog,
   SessionLabelViewState,
@@ -119,6 +120,7 @@ export function BoardLabelColumnPane({
   planMoveForCard,
   onMoveCard,
 }: BoardLabelColumnPaneProps) {
+  const queryClient = useContext(QueryClientContext);
   const [extraCursors, setExtraCursors] = useState<Record<string, string[]>>({});
   const sources =
     activeSources && activeSources.length > 0
@@ -190,6 +192,23 @@ export function BoardLabelColumnPane({
   let nextCursorTarget: { sk: string; cursor: string } | null = null;
 
   slots.forEach((slot, index) => {
+    if (
+      slot.src.status === "offline" &&
+      !slot.cursor &&
+      !collapsed &&
+      scope !== null &&
+      (column.bucketId === null || (column.sourceLabelId.get(slot.sk) ?? null) !== null)
+    ) {
+      const cached = readCachedOfflineThreadsForComputer(
+        queryClient,
+        slot.src.computerId,
+        slot.filters
+      );
+      allSessions.push(
+        ...withSessionsComputer([...cached.sessions, ...cached.ancestors], slot.src.computerId)
+      );
+      return;
+    }
     const q = queries[index];
     if (!q || !slot.enabled) return;
     if (q.isLoading && !slot.cursor) isLoading = true;
@@ -264,7 +283,16 @@ export function BoardLabelColumnPane({
         {!collapsed ? (
           <>
             {column.color ? <Pill.Dot color={column.color} /> : null}
-            <h3 className={cn(SESSIONS_BOARD_COLUMN_TITLE, "min-w-0 truncate")}>{column.label}</h3>
+            <h3
+              tabIndex={-1}
+              data-testid={`board-label-column-heading-${column.bucketId ?? "none"}`}
+              className={cn(
+                SESSIONS_BOARD_COLUMN_TITLE,
+                "min-w-0 truncate rounded-xs outline-none focus-visible:shadow-focus-ring"
+              )}
+            >
+              {column.label}
+            </h3>
             {column.archived ? <span className="text-micro text-subtle">Archived</span> : null}
             <span
               className={cn(SESSIONS_BOARD_COLUMN_COUNT, "ml-auto shrink-0")}
@@ -315,6 +343,11 @@ export function BoardLabelColumnPane({
             roots.map(root => {
               const cardComputer = sessionComputerOf(root, computerId);
               const rootKey = sessionRowKey({ computerId: cardComputer, sessionId: root.id });
+              const cardCatalog = labelSources.bySourceKey.get(
+                sourceCatalogKey(cardComputer, root.profile_name || _profileId)
+              );
+              const cardReadOnly =
+                readOnly || cardCatalog?.status === "offline" || cardCatalog?.canManage === false;
               return (
                 <SessionBoardLabelCard
                   key={rootKey}
@@ -324,7 +357,7 @@ export function BoardLabelColumnPane({
                   workspaceName={workspaceNameOf(root as SessionBoardPayload)}
                   currentSessionId={currentSessionId}
                   pending={pendingCardId === root.id}
-                  readOnly={readOnly}
+                  readOnly={cardReadOnly}
                   columns={columns}
                   planMoveToColumn={target => planMoveForCard(root, target)}
                   onMoveToColumn={target => onMoveCard(root, target)}

@@ -108,6 +108,7 @@ export function SessionsBoard(props: SessionsBoardProps) {
       ) : (
         <SessionsBoardLabelColumns
           actions={props.actions}
+          bandComputerId={props.board.scopedComputerId}
           computerId={props.board.scopedComputerId}
           currentSessionId={props.currentSessionId}
           labelSources={labelBoard.labelSources}

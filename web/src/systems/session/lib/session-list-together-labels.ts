@@ -88,8 +88,25 @@ export function mergeTogetherLabelThreads(
     let sourceTail: CommonLabelSortTuple | null = null;
     for (const rootKey of rootOrder) {
       const bucket = grouped.get(rootKey)!;
+      const sk = sourceCatalogKey(computerId, bucket.profileId);
+      const localGroupId = options.facet?.bySource.get(sk)?.group?.id ?? null;
+      const fallbackLabel =
+        !bucket.rootSession.label_sort_key && localGroupId
+          ? (bucket.rootSession.session_labels ?? []).find(label => label.group_id === localGroupId)
+          : undefined;
+      const derivedSortKey =
+        bucket.rootSession.label_sort_key ??
+        (fallbackLabel
+          ? {
+              value_id: fallbackLabel.id,
+              position: fallbackLabel.position,
+              archived: fallbackLabel.archived,
+              created_at: bucket.rootSession.created_at,
+              root_id: bucket.rootSession.id,
+            }
+          : undefined);
       const tuple = commonLabelSortTuple({
-        sortKey: bucket.rootSession.label_sort_key,
+        sortKey: derivedSortKey,
         session: bucket.rootSession,
         computerId,
         profileId: bucket.profileId,

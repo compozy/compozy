@@ -1,3 +1,5 @@
+import { computerCanOperateSessions } from "@/systems/computers";
+import type { ComputerFixture } from "@/systems/computers/mocks/remote-computers-types";
 import type { WorkspacePayload } from "@/systems/workspace";
 import {
   unknownProjectIdentity,
@@ -77,4 +79,25 @@ export function computerWorkspaceBadgeIdentity(
   const tail = options.workspacePath?.split("/").filter(Boolean).at(-1)?.trim();
   if (tail) return { kind: "project", name: tail };
   return unknownProjectIdentity();
+}
+
+/**
+ * True when a remote computer has lost session authorization (revoked device, connected without
+ * `sessions:operate`, or HTTP 403). Denied sources discard cached rows, labels, and counts (`_uiux.md:80`).
+ */
+export function isRemoteSessionScopeDenied(
+  computer: Pick<ComputerFixture, "status" | "scopes" | "diagnosis">,
+  facetsError?: unknown
+): boolean {
+  if (computer.diagnosis?.code === "device_revoked") return true;
+  if (
+    computer.status === "connected" &&
+    computer.scopes.length > 0 &&
+    !computerCanOperateSessions(computer.scopes, false)
+  ) {
+    return true;
+  }
+  return Boolean(
+    facetsError && typeof facetsError === "object" && Reflect.get(facetsError, "status") === 403
+  );
 }
