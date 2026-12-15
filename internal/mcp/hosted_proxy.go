@@ -137,6 +137,7 @@ func RunHostedProxy(ctx context.Context, client HostedProxyClient, opts HostedPr
 		Transport:     &sdkmcp.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{Writer: stdout}},
 		trackLists:    budgeted,
 		subscriptions: catalog.subscriptions,
+		freshness:     catalog.freshness,
 	}
 	err = mcpServer.Run(proxyCtx, hostedProviderProtocolTransport{Transport: transport})
 	cancel()
@@ -199,13 +200,14 @@ func applyHostedTools(
 	client HostedProxyClient,
 	bindID string,
 	views []tools.ToolView,
-) {
+) bool {
 	if mcpServer == nil {
-		return
+		return false
 	}
 	previous := hostedToolFingerprints(mcpServer)
 	next := reconcileHostedTools(mcpServer, client, bindID, previous, views)
 	setHostedToolFingerprints(mcpServer, next)
+	return hostedToolFingerprintsChanged(previous, next)
 }
 
 func reconcileHostedTools(

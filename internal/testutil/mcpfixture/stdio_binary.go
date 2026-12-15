@@ -18,6 +18,7 @@ const defaultStdioBinaryBuildTimeout = 45 * time.Second
 
 var (
 	stdioBinaryMu   sync.Mutex
+	stdioBinaryDir  string
 	stdioBinaryPath string
 )
 
@@ -47,8 +48,22 @@ func DefaultStdioBinaryPath() (string, error) {
 		return "", errors.Join(err, os.RemoveAll(outputDir))
 	}
 
+	stdioBinaryDir = outputDir
 	stdioBinaryPath = outputPath
 	return outputPath, nil
+}
+
+// CleanupStdioBinary removes the temporary directory holding this process's cached stdio fixture binary.
+func CleanupStdioBinary() error {
+	stdioBinaryMu.Lock()
+	dir := stdioBinaryDir
+	stdioBinaryDir = ""
+	stdioBinaryPath = ""
+	stdioBinaryMu.Unlock()
+	if dir == "" {
+		return nil
+	}
+	return os.RemoveAll(dir)
 }
 
 // RequireStdioBinary resolves the stdio MCP fixture binary or fails the current test.

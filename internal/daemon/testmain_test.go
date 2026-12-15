@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/compozy/compozy/internal/store/globaldb"
+	"github.com/compozy/compozy/internal/testutil/mcpfixture"
 	"github.com/compozy/compozy/internal/testutil/storeseed"
 )
 
@@ -26,6 +27,14 @@ func runDaemonTests(m *testing.M) (code int) {
 	if isDaemonTestHelperProcess() {
 		return m.Run()
 	}
+	defer func() {
+		if err := mcpfixture.CleanupStdioBinary(); err != nil {
+			reportDaemonTestMainError("cleanup stdio mcp fixture: %v", err)
+			if code == 0 {
+				code = 1
+			}
+		}
+	}()
 	testHome, err := os.MkdirTemp("", "compozy-daemon-test-home-")
 	if err != nil {
 		reportDaemonTestMainError("create isolated home: %v", err)

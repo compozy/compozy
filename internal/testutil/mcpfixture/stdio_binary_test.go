@@ -2,6 +2,8 @@ package mcpfixture
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,14 +15,24 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if err := CleanupStdioBinary(); err != nil {
+		if _, writeErr := fmt.Fprintf(os.Stderr, "mcpfixture tests: cleanup stdio binary: %v\n", err); writeErr != nil {
+			panic(writeErr)
+		}
+		if code == 0 {
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
 // Invariant: RequireStdioBinary builds one cached lightweight stdio fixture binary that records
-// launches and serves deterministic MCP tools over stdio.
+// launches, serves deterministic MCP tools over stdio, and cleans up on CleanupStdioBinary.
 // Owner: internal/testutil/mcpfixture; canonical suite: stdio_binary_test.go.
 func TestStdioBinary(t *testing.T) {
-	t.Parallel()
-
 	t.Run("Should share one cached helper binary across concurrent callers", func(t *testing.T) {
-		t.Parallel()
 		const workers = 4
 		paths := make([]string, workers)
 		errs := make([]error, workers)
@@ -52,7 +64,6 @@ func TestStdioBinary(t *testing.T) {
 	})
 
 	t.Run("Should serve stdio tools and append the start marker", func(t *testing.T) {
-		t.Parallel()
 		binary := RequireStdioBinary(t)
 		marker := filepath.Join(t.TempDir(), "starts")
 
@@ -97,6 +108,17 @@ func TestStdioBinary(t *testing.T) {
 		}
 		if got := strings.TrimSpace(string(raw)); got != "start" {
 			t.Fatalf("start marker = %q, want %q", got, "start")
+		}
+	})
+
+	t.Run("Should remove the cached directory on CleanupStdioBinary", func(t *testing.T) {
+		built := RequireStdioBinary(t)
+		dir := filepath.Dir(built)
+		if err := CleanupStdioBinary(); err != nil {
+			t.Fatalf("CleanupStdioBinary() error = %v", err)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("os.Stat(%q) after CleanupStdioBinary() = %v, want os.ErrNotExist", dir, err)
 		}
 	})
 }

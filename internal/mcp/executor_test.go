@@ -2314,11 +2314,27 @@ func TestMCPToolListCache(t *testing.T) {
 			)
 		}
 
+		resolved, err := executor.resolver.ResolveServer(ctx, source, "")
+		if err != nil {
+			t.Fatalf("ResolveServer() error = %v", err)
+		}
+		healthyKey, err := executor.toolPollKey(ctx, &resolved, "")
+		if err != nil {
+			t.Fatalf("toolPollKey() error = %v", err)
+		}
+		healthyBefore := executor.catalogPoll(healthyKey)
+		if healthyBefore.interval != defaultMCPToolListTTL || healthyBefore.failure != "" {
+			t.Fatalf("healthy poll before ClearCatalogPolls = %+v", healthyBefore)
+		}
+
 		const inFlightKey = "in-flight-approval-key"
 		attemptKey := catalogPollAttemptKey(inFlightKey)
 		attempt := executor.beginToolList(attemptKey, false)
 		defer executor.finishToolList(attemptKey)
 		executor.ClearCatalogPolls()
+		if healthyAfter := executor.catalogPoll(healthyKey); healthyAfter != healthyBefore {
+			t.Fatalf("healthy poll after ClearCatalogPolls = %+v, want %+v", healthyAfter, healthyBefore)
+		}
 		executor.recordCatalogPollFailure(inFlightKey, mcpCatalogPoll{}, attempt, errors.New("stale failure"))
 		if poll := executor.catalogPoll(inFlightKey); !poll.expiresAt.IsZero() {
 			t.Fatalf("fenced failure installed expiry %v", poll.expiresAt)

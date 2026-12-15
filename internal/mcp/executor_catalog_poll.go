@@ -102,7 +102,8 @@ func (e *CallExecutor) recordCatalogPollFailure(
 	})
 }
 
-// ClearCatalogPolls drops cached poll deferrals and fences in-flight failed polls.
+// ClearCatalogPolls drops failed poll deferrals and fences in-flight failed polls while
+// preserving healthy catalog poll schedules.
 func (e *CallExecutor) ClearCatalogPolls() {
 	if e == nil {
 		return
@@ -117,7 +118,9 @@ func (e *CallExecutor) ClearCatalogPolls() {
 	}
 	e.toolCache.mu.Lock()
 	defer e.toolCache.mu.Unlock()
-	clear(e.toolCache.polls)
+	maps.DeleteFunc(e.toolCache.polls, func(_ string, poll mcpCatalogPoll) bool {
+		return poll.failure != "" || poll.failures > 0
+	})
 }
 
 func (e *CallExecutor) storeCatalogPollLocked(key string, poll mcpCatalogPoll) {

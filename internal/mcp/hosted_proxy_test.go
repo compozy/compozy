@@ -2101,16 +2101,30 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 		"Should omit cache TTL when a newer catalog is applied while a served receipt is in flight",
 		func(t *testing.T) {
 			t.Parallel()
+			updatedMetadata := hostedToolView("compozy__hosted_first")
+			updatedMetadata.Descriptor.Description = "Updated hosted tool instructions"
+			updatedMetadata.Descriptor.ToolPresentation = tools.NewToolPresentation("Updated First", "", "")
+			updatedMetadata.Descriptor.ReadOnly = false
 			cases := []struct {
-				name   string
-				second tools.ToolView
+				name       string
+				second     tools.ToolView
+				sameDigest bool
 			}{
 				{name: "native", second: hostedToolView("compozy__hosted_second")},
 				{name: "external MCP", second: hostedBudgetTestView("sentry", "echo")},
+				{name: "tool metadata", second: updatedMetadata, sameDigest: true},
 			}
 			for _, tc := range cases {
 				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 				first := hostedToolView("compozy__hosted_first")
+				if tc.sameDigest {
+					before := tools.NewAdvertisedCatalog([]tools.ToolView{first})
+					after := tools.NewAdvertisedCatalog([]tools.ToolView{tc.second})
+					if before.Digest != after.Digest || before.NativeDigest != after.NativeDigest {
+						cancel()
+						t.Fatalf("%s: expected identical advertised digests, got %+v vs %+v", tc.name, before, after)
+					}
+				}
 				entered, release := make(chan struct{}), make(chan struct{})
 				releaseReceipt := sync.OnceFunc(func() { close(release) })
 				var firstCall atomic.Bool
@@ -2178,6 +2192,11 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 					tc.second.Descriptor.ID.String(),
 				}; !slices.Equal(got, want) {
 					t.Fatalf("%s: refreshed tools = %#v, want %#v", tc.name, got, want)
+				}
+				if got, want := refreshed.Tools[0].Description, hostedToolDescription(
+					tc.second.Descriptor,
+				); got != want {
+					t.Fatalf("%s: refreshed description = %q, want %q", tc.name, got, want)
 				}
 				if refreshed.TTLMs != hostedToolListCacheTTLMs {
 					t.Fatalf(
@@ -2273,10 +2292,133 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 			}
 		})
 	})
+
+	t.Run("Should zero stale tools/list cache TTL at the connection boundary after list_changed", func(t *testing.T) {
+		t.Parallel()
+		decode := func(raw string) jsonrpc.Message {
+			t.Helper()
+			msg, err := jsonrpc.DecodeMessage([]byte(raw))
+			if err != nil {
+				t.Fatalf("DecodeMessage(%s) error = %v", raw, err)
+			}
+			return msg
+		}
+		stub := &hostedSubscriptionConnStub{reads: make(chan jsonrpc.Message, 8)}
+		catalog := newHostedProxyCatalog(HostedProxyOptions{})
+		transport := hostedIdentityTransport{
+			Transport:     hostedSubscriptionTransportStub{conn: stub},
+			subscriptions: catalog.subscriptions,
+			freshness:     catalog.freshness,
+		}
+		conn, err := transport.Connect(t.Context())
+		if err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		handler := catalog.middleware(&hostedProxyClientStub{}, "bind-wire")(
+			privateToolListCacheMiddleware()(
+				func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) {
+					return &sdkmcp.ListToolsResult{
+						Tools: []*sdkmcp.Tool{{Name: "compozy__hosted_first"}},
+					}, nil
+				},
+			),
+		)
+		buildResponse := func(id int64) *jsonrpc.Response {
+			t.Helper()
+			stub.reads <- decode(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/list","params":{}}`, id))
+			msg, readErr := conn.Read(t.Context())
+			if readErr != nil {
+				t.Fatalf("Read(%d) error = %v", id, readErr)
+			}
+			req, ok := msg.(*jsonrpc.Request)
+			if !ok {
+				t.Fatalf("Read(%d) = %T, want *jsonrpc.Request", id, msg)
+			}
+			extra, _ := req.Extra.(*sdkmcp.RequestExtra)
+			res, callErr := handler(t.Context(), mcpToolsListMethod, &sdkmcp.ListToolsRequest{Extra: extra})
+			if callErr != nil {
+				t.Fatalf("handler(%d) error = %v", id, callErr)
+			}
+			listed, ok := res.(*sdkmcp.ListToolsResult)
+			if !ok {
+				t.Fatalf("handler(%d) = %T, want *sdkmcp.ListToolsResult", id, res)
+			}
+			if listed.TTLMs != hostedToolListCacheTTLMs {
+				t.Fatalf("pre-write TTLMs(%d) = %d, want %d", id, listed.TTLMs, hostedToolListCacheTTLMs)
+			}
+			raw, marshalErr := json.Marshal(listed)
+			if marshalErr != nil {
+				t.Fatalf("json.Marshal(%d) error = %v", id, marshalErr)
+			}
+			return &jsonrpc.Response{ID: jsonrpc.Int64ID(id), Result: raw}
+		}
+		decodeWrittenList := func(msg jsonrpc.Message) sdkmcp.ListToolsResult {
+			t.Helper()
+			resp, ok := msg.(*jsonrpc.Response)
+			if !ok {
+				t.Fatalf("written message = %T, want *jsonrpc.Response", msg)
+			}
+			var got sdkmcp.ListToolsResult
+			if unmarshalErr := json.Unmarshal(resp.Result, &got); unmarshalErr != nil {
+				t.Fatalf("json.Unmarshal(Result) error = %v", unmarshalErr)
+			}
+			return got
+		}
+
+		// Case 1: notifications/tools/list_changed reaches Write before the older tools/list response.
+		staleAfterNotify := buildResponse(10)
+		if err := conn.Write(
+			t.Context(),
+			decode(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed","params":{}}`),
+		); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.Write(t.Context(), staleAfterNotify); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != 0 || got.CacheScope != "private" {
+			t.Fatalf("after list_changed: TTLMs=%d CacheScope=%q, want 0 and private", got.TTLMs, got.CacheScope)
+		}
+
+		// Case 2: a catalog update lands after middleware returns and before Write flushes the response.
+		staleAfterApply := buildResponse(11)
+		catalog.freshness.advanceCatalog()
+		if err := conn.Write(t.Context(), staleAfterApply); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != 0 || got.CacheScope != "private" {
+			t.Fatalf("after catalog advance: TTLMs=%d CacheScope=%q, want 0 and private", got.TTLMs, got.CacheScope)
+		}
+
+		// Case 3: a fresh tools/list response without intervening updates keeps its positive TTL.
+		fresh := buildResponse(12)
+		if err := conn.Write(t.Context(), fresh); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != hostedToolListCacheTTLMs ||
+			got.CacheScope != "private" {
+			t.Fatalf(
+				"fresh list: TTLMs=%d CacheScope=%q, want %d and private",
+				got.TTLMs,
+				got.CacheScope,
+				hostedToolListCacheTTLMs,
+			)
+		}
+	})
+}
+
+type hostedSubscriptionTransportStub struct {
+	conn sdkmcp.Connection
+}
+
+func (t hostedSubscriptionTransportStub) Connect(context.Context) (sdkmcp.Connection, error) {
+	return t.conn, nil
 }
 
 type hostedSubscriptionConnStub struct {
-	reads chan jsonrpc.Message
+	mu     sync.Mutex
+	reads  chan jsonrpc.Message
+	writes []jsonrpc.Message
 }
 
 func (c *hostedSubscriptionConnStub) Read(ctx context.Context) (jsonrpc.Message, error) {
@@ -2288,9 +2430,21 @@ func (c *hostedSubscriptionConnStub) Read(ctx context.Context) (jsonrpc.Message,
 	}
 }
 
-func (*hostedSubscriptionConnStub) Write(context.Context, jsonrpc.Message) error { return nil }
-func (*hostedSubscriptionConnStub) Close() error                                 { return nil }
-func (*hostedSubscriptionConnStub) SessionID() string                            { return "stub" }
+func (c *hostedSubscriptionConnStub) Write(_ context.Context, msg jsonrpc.Message) error {
+	c.mu.Lock()
+	c.writes = append(c.writes, msg)
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *hostedSubscriptionConnStub) lastWrite() jsonrpc.Message {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.writes[len(c.writes)-1]
+}
+
+func (*hostedSubscriptionConnStub) Close() error      { return nil }
+func (*hostedSubscriptionConnStub) SessionID() string { return "stub" }
 
 // Invariant: a call for a tool that the daemon projects after the last applied snapshot reaches the daemon.
 // Owner: bind-scoped hosted proxy; canonical suite: hosted proxy tests.
