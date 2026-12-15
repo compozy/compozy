@@ -1,3 +1,5 @@
+//go:build integration
+
 package globaldb
 
 import (
@@ -5,17 +7,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/acp"
-	"github.com/compozy/compozy/internal/store/sessiondb"
 	"github.com/compozy/compozy/internal/store/telemetrydb"
-	"github.com/compozy/compozy/internal/transcript"
 
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/testutil"
@@ -141,69 +139,6 @@ func seedTokenCostMigrationSession(ctx context.Context, t *testing.T, db *sql.DB
 		'local', 'built_in_local', '2026-07-15T12:00:00Z', '2026-07-15T12:00:00Z'
 	)`, sessionID); err != nil {
 		t.Fatalf("seed v17 session error = %v", err)
-	}
-}
-
-func seedCostRepairLedger(t *testing.T, globalPath, sessionID, workspaceID, agent string, amounts []float64) {
-	t.Helper()
-	ledgerPath := store.SessionDBFile(filepath.Join(filepath.Dir(globalPath), "sessions", sessionID))
-	ledger, err := sessiondb.OpenSessionDB(
-		t.Context(),
-		store.SessionDBOwner{SessionID: sessionID, WorkspaceID: workspaceID},
-		ledgerPath,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var previous float64
-	for index, amount := range amounts {
-		cost := 0.0
-		if amount >= previous {
-			cost = amount - previous
-		}
-		previous = amount
-		turnID := fmt.Sprintf("cost-turn-%d", index)
-		timestamp := time.Date(2026, 7, 15, 12, index, 0, 0, time.UTC)
-		usage := acp.TokenUsage{
-			TurnID:             turnID,
-			CostAmount:         new(cost),
-			ReportedCostAmount: new(amount),
-			CostCurrency:       new("USD"),
-			Timestamp:          timestamp,
-		}
-		payload, err := transcript.MarshalAgentEvent(
-			acp.AgentEvent{Type: acp.EventTypeDone, TurnID: turnID, Usage: &usage},
-		)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := ledger.Record(
-			t.Context(),
-			store.SessionEvent{
-				TurnID:    turnID,
-				Type:      acp.EventTypeDone,
-				AgentName: agent,
-				Content:   payload,
-				Timestamp: timestamp,
-			},
-		); err != nil {
-			t.Fatal(err)
-		}
-		if err := ledger.RecordTokenUsage(
-			t.Context(),
-			store.TokenUsage{
-				TurnID:             turnID,
-				CostAmount:         new(cost),
-				ReportedCostAmount: new(amount),
-				CostCurrency:       new("USD"),
-				Timestamp:          timestamp,
-			},
-		); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := ledger.Close(t.Context()); err != nil {
-		t.Fatal(err)
 	}
 }
 

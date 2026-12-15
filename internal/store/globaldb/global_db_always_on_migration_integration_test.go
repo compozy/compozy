@@ -1,3 +1,5 @@
+//go:build integration
+
 package globaldb
 
 import (
@@ -196,15 +198,6 @@ func assertAlwaysOnMigrationRows(ctx context.Context, t *testing.T, db *sql.DB) 
 			t.Fatalf("%s = %s, want %s", query, got, want)
 		}
 	}
-}
-
-func countRows(ctx context.Context, t *testing.T, db *sql.DB, query string) int {
-	t.Helper()
-	var count int
-	if err := db.QueryRowContext(ctx, query).Scan(&count); err != nil {
-		t.Fatalf("%s error = %v", query, err)
-	}
-	return count
 }
 
 func queryString(ctx context.Context, t *testing.T, db *sql.DB, query string, args ...any) string {
