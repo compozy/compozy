@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@compozy/ui";
 
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { emptyForScope, type ProfileScopeParams } from "@/systems/profiles";
 import type { DataScope } from "@/systems/workspace";
 
@@ -41,7 +42,10 @@ import { SessionListLabelSectionsBody } from "./session-list-label-sections";
 import { SessionListSections } from "./session-list-sections";
 import { SessionListSkeleton } from "./session-list-skeleton";
 import { SessionListThreadList } from "./session-list-thread-list";
+import { summarizeLabelSourceHealth } from "../../lib/session-label-source-health";
 import { computerFilterParams } from "../../lib/session-list-filter";
+import { SessionLabelSourceNotices } from "../session-labels/session-label-source-notices";
+import { SessionListTogetherLabelSectionsBody } from "./session-list-together-label-sections";
 
 type SessionListFolderLayoutModel = ReturnType<typeof useSessionListFolderLayout>;
 
@@ -205,12 +209,28 @@ function SessionListFlatBody(props: SessionListSingleBodyProps) {
 
 /** One daemon's list body: label-sectioned, grouped, folder-sectioned, or flat. */
 export function SessionListSingleBody(props: SessionListSingleBodyProps) {
-  if (props.view.labelView?.groupBy) return <SessionListLabelSectionsBody {...props} />;
-  if (props.view.groupBy !== "none") return <SessionListGroupedBody {...props} />;
-  if (props.folders.sections && props.folders.layout && !props.readOnly) {
-    return <SessionListSectionsBody {...props} />;
-  }
-  return <SessionListFlatBody {...props} />;
+  const labelHealth = summarizeLabelSourceHealth({
+    labelSources: props.view.labelSources,
+    labelView: props.view.labelView,
+    mode: "list",
+    computerId: props.view.computerId ?? LOCAL_COMPUTER_ID,
+  });
+  const body = props.view.labelView?.groupBy ? (
+    <SessionListLabelSectionsBody {...props} />
+  ) : props.view.groupBy !== "none" ? (
+    <SessionListGroupedBody {...props} />
+  ) : props.folders.sections && props.folders.layout && !props.readOnly ? (
+    <SessionListSectionsBody {...props} />
+  ) : (
+    <SessionListFlatBody {...props} />
+  );
+  if (!labelHealth.active) return body;
+  return (
+    <>
+      <SessionLabelSourceNotices health={labelHealth} testIdPrefix={props.testIdPrefix} />
+      {body}
+    </>
+  );
 }
 
 export interface SessionListMultiComputerBodyProps {
@@ -268,7 +288,25 @@ export function SessionListMultiComputerBody({
   onOpenComputerDetails,
 }: SessionListMultiComputerBodyProps) {
   const separate = scopedSource === null && computersLayout === "separate";
+  const together = scopedSource === null && computersLayout === "together";
   const emptyMessage = emptySessionListMessage(filtering, view);
+  const togetherLabelHealth = together
+    ? summarizeLabelSourceHealth({
+        labelSources: view.labelSources,
+        labelView: view.labelView,
+        mode: "list",
+      })
+    : null;
+  const footerFailedIds = new Set<string>();
+  const footerLoadingIds = new Set<string>();
+  const footerUncountedNames = new Set<string>();
+  if (together) {
+    for (const source of sources) {
+      if (source.read === "failed") footerFailedIds.add(source.key);
+      if (source.read === "connecting") footerLoadingIds.add(source.key);
+      if (source.read !== "ok") footerUncountedNames.add(source.name);
+    }
+  }
   return (
     <div
       className={cn(
@@ -280,6 +318,15 @@ export function SessionListMultiComputerBody({
       data-session-list-scroll
     >
       {pinnedSection}
+      {togetherLabelHealth ? (
+        <SessionLabelSourceNotices
+          excludeFailedComputerIds={footerFailedIds}
+          excludeLoadingComputerIds={footerLoadingIds}
+          excludeUncountedNames={footerUncountedNames}
+          health={togetherLabelHealth}
+          testIdPrefix={testIdPrefix}
+        />
+      ) : null}
       <SessionListGroupSelectionContext value={groupSelection}>
         {scopedSource ? (
           <SessionListComputerBody
@@ -305,7 +352,7 @@ export function SessionListMultiComputerBody({
             <SessionListComputerSection
               collapsedThreads={collapsedThreads}
               currentSessionId={currentSessionId}
-              groupBy={view.groupBy}
+              groupBy={view.labelView?.groupBy ? "none" : view.groupBy}
               key={source.key}
               localLens={localLens}
               onNewSession={onNewSession}
@@ -325,6 +372,20 @@ export function SessionListMultiComputerBody({
               worktreeId={view.worktreeId}
             />
           ))
+        ) : view.labelView?.groupBy ? (
+          <SessionListTogetherLabelSectionsBody
+            collapsedThreads={collapsedThreads}
+            currentSessionId={currentSessionId}
+            onSelectSession={onSelectSession}
+            onThreadBranchChange={onThreadBranchChange}
+            scope={scope}
+            selection={bulk.rowSelection}
+            sessionActions={sessionActions}
+            sources={sources}
+            subagentThreads={subagentThreads}
+            testIdPrefix={testIdPrefix}
+            view={view}
+          />
         ) : view.groupBy === "project" ? (
           <SessionListTogetherProjectGroups
             collapsedThreads={collapsedThreads}
