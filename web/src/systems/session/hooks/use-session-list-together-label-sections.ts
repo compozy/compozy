@@ -1,0 +1,368 @@
+import { QueryClientContext, useQueries, type QueryClient } from "@tanstack/react-query";
+import { useContext } from "react";
+
+import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
+import type { DataScope } from "@/systems/workspace";
+
+import { sessionCatalogPageQueryOptions } from "../lib/session-catalog-options";
+import {
+  findFacetByGroupRef,
+  formatSharedGroupTitle,
+  sourceCatalogKey,
+  type SharedLabelFacet,
+} from "../lib/session-labels-model";
+import {
+  compileLabelReadForSource,
+  type CompiledSourceLabelRead,
+} from "../lib/session-labels-query-model";
+import type { SessionLabelSourceCatalog } from "../lib/session-labels-types";
+import { sessionListSortParam } from "../lib/session-list-preferences";
+import { readCachedOfflineThreadsForComputer } from "../lib/session-offline-catalog";
+import { useSessionListTogetherFlatPages } from "./use-session-list-together-flat-pages";
+import {
+  resolveTogetherLabelBuckets,
+  stripSingleSourceLabelParams,
+  togetherLabelScopedFilters,
+  type TogetherLabelHeadSourceInput,
+  type TogetherLabelSectionBucket,
+} from "../lib/session-list-together-label-sections";
+import type { SessionListFilters, SessionPayload } from "../types";
+import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
+import type { SessionListViewModel } from "./session-list-view-types";
+
+interface TogetherLabelHeadSpec {
+  specKey: string;
+  source: ComputerSessionsSource;
+  catalog: SessionLabelSourceCatalog;
+  compiled: CompiledSourceLabelRead;
+  filters: SessionListFilters;
+  emptyRemoteMatch: boolean;
+  enabled: boolean;
+}
+
+export interface TogetherLabelHeadFailure {
+  id: ComputerId;
+  name: string;
+  retry: () => void;
+}
+
+function collectOfflineBucketCounts(options: {
+  specs: readonly TogetherLabelHeadSpec[];
+  facet: SharedLabelFacet | undefined;
+  queryClient: QueryClient | undefined;
+  scope: DataScope | null;
+}): Map<string, number> {
+  const { specs, facet, queryClient, scope } = options;
+  const counts = new Map<string, number>();
+  if (!queryClient || scope === null) return counts;
+
+  for (const spec of specs) {
+    if (
+      spec.source.read !== "offline" ||
+      spec.catalog.status !== "offline" ||
+      spec.emptyRemoteMatch ||
+      spec.compiled.impossible ||
+      spec.compiled.blockedByCatalog
+    ) {
+      continue;
+    }
+    const { limit: _limit, skip_total: _skip, ...offlineFilters } = spec.filters;
+    const cached = readCachedOfflineThreadsForComputer(
+      queryClient,
+      spec.source.key,
+      offlineFilters
+    );
+    const roots = new Map<string, SessionPayload>();
+    for (const row of [...cached.sessions, ...cached.ancestors]) {
+      const rootId = row.label_root_id || row.id;
+      if (row.id === rootId || !roots.has(rootId)) {
+        roots.set(rootId, row);
+      }
+    }
+    const sk = spec.specKey;
+    const labelToBucketKey = new Map<string, string>();
+    if (facet) {
+      for (const choice of facet.options) {
+        const local = choice.bySource.get(sk);
+        if (local) {
+          labelToBucketKey.set(
+            local.label.id,
+            `${choice.anchor.computerId}:${choice.anchor.profileId}:${choice.anchor.id}`
+          );
+        }
+      }
+    }
+    const localGroupId = spec.compiled.sourceGroupId;
+    for (const root of roots.values()) {
+      if (spec.compiled.missingGroupingAxis || !localGroupId) {
+        counts.set("none", (counts.get("none") ?? 0) + 1);
+        continue;
+      }
+      const assigned = (root.session_labels ?? []).find(label => label.group_id === localGroupId);
+      if (!assigned) {
+        counts.set("none", (counts.get("none") ?? 0) + 1);
+        continue;
+      }
+      const bucketKey =
+        labelToBucketKey.get(assigned.id) ??
+        `${normalizeComputerId(spec.source.key)}:${spec.catalog.profileId}:${assigned.id}`;
+      counts.set(bucketKey, (counts.get(bucketKey) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
+ * Plans and reads per-(computer, profile) head bucket queries (`limit: 1`, `skip_total: false`)
+ * for Together List label grouping (`#78`, `_spec.md` §Combined reads, `_uiux.md` §E/H).
+ */
+export function useSessionListTogetherLabelSections({
+  sources,
+  scope,
+  view,
+}: {
+  sources: readonly ComputerSessionsSource[];
+  scope: DataScope | null;
+  view: SessionListViewModel;
+}) {
+  const queryClient = useContext(QueryClientContext);
+  const labelView = view.labelView;
+  const labelSources = view.labelSources;
+  const groupRef = labelView?.groupBy ?? null;
+
+  const invalidation =
+    groupRef && labelSources
+      ? labelSources.confirmedGroupInvalidation(groupRef, true)
+      : { invalid: false as const };
+  const facet =
+    groupRef && labelSources ? findFacetByGroupRef(labelSources.facets, groupRef) : undefined;
+
+  const sortParam = sessionListSortParam(view.sort, {
+    singlePair: false,
+    shelved: view.shelf !== "active",
+  });
+  const baseFilters = stripSingleSourceLabelParams(view.groupFilters);
+  const answeredSources = sources.filter(
+    source => source.read === "ok" || source.read === "offline"
+  );
+
+  const headSpecs: TogetherLabelHeadSpec[] = [];
+  if (groupRef && labelView && labelSources && !invalidation.invalid) {
+    for (const source of answeredSources) {
+      const normalizedKey = normalizeComputerId(source.key);
+      const catalogs = labelSources.sources.filter(
+        item => normalizeComputerId(item.computerId) === normalizedKey
+      );
+      for (const catalog of catalogs) {
+        const compiled = compileLabelReadForSource({
+          view: labelView,
+          facets: labelSources.facets,
+          source: catalog,
+          mode: "list",
+          useCommonSortOrder: true,
+        });
+        const scoped = togetherLabelScopedFilters(source, scope, baseFilters, catalog.profileId);
+        const headFilters: SessionListFilters = {
+          ...scoped.filters,
+          ...compiled.params,
+          sort: compiled.params.label_sort_group ? "label" : sortParam,
+          label_view: "threads",
+          limit: 1,
+          skip_total: false,
+        };
+        const enabled =
+          source.read === "ok" &&
+          catalog.status === "ok" &&
+          !compiled.impossible &&
+          !compiled.blockedByCatalog &&
+          !scoped.emptyRemoteMatch &&
+          scope !== null &&
+          view.shelf !== "pinned";
+
+        headSpecs.push({
+          specKey: sourceCatalogKey(source.key, catalog.profileId),
+          source,
+          catalog,
+          compiled,
+          filters: headFilters,
+          emptyRemoteMatch: scoped.emptyRemoteMatch,
+          enabled,
+        });
+      }
+    }
+  }
+
+  const headQueries = useQueries({
+    queries: headSpecs.map(spec => ({
+      ...sessionCatalogPageQueryOptions(spec.filters, undefined, spec.source.key),
+      enabled: spec.enabled,
+    })),
+  });
+
+  const headSummaries: TogetherLabelHeadSourceInput[] = [];
+  const failedByComputer = new Map<ComputerId, { name: string; retries: Array<() => void> }>();
+  let enabledCount = 0;
+  let succeededCount = 0;
+  let loadingCount = 0;
+  let failedCount = 0;
+
+  for (let index = 0; index < headSpecs.length; index++) {
+    const spec = headSpecs[index]!;
+    const query = headQueries[index];
+    if (spec.compiled.impossible || spec.emptyRemoteMatch) {
+      headSummaries.push({
+        computerId: spec.source.key,
+        computerName: spec.source.name,
+        profileId: spec.catalog.profileId,
+        profileName: spec.catalog.profileName,
+        hasGroup: !spec.compiled.missingGroupingAxis,
+        buckets: [],
+        missingAxisTotal: 0,
+      });
+      continue;
+    }
+    if (!spec.enabled) continue;
+    enabledCount += 1;
+    if (query?.isLoading && !query.data) {
+      loadingCount += 1;
+    }
+    if (query?.isError && !query.data) {
+      failedCount += 1;
+      const existing = failedByComputer.get(spec.source.key);
+      const retryOne = () => void query.refetch();
+      if (existing) existing.retries.push(retryOne);
+      else failedByComputer.set(spec.source.key, { name: spec.source.name, retries: [retryOne] });
+      continue;
+    }
+    if (!query?.data) continue;
+    succeededCount += 1;
+    if (spec.compiled.missingGroupingAxis) {
+      headSummaries.push({
+        computerId: spec.source.key,
+        computerName: spec.source.name,
+        profileId: spec.catalog.profileId,
+        profileName: spec.catalog.profileName,
+        hasGroup: false,
+        missingAxisTotal: query.data.page.total ?? 0,
+      });
+    } else {
+      headSummaries.push({
+        computerId: spec.source.key,
+        computerName: spec.source.name,
+        profileId: spec.catalog.profileId,
+        profileName: spec.catalog.profileName,
+        hasGroup: true,
+        buckets: query.data.label_buckets ?? [],
+      });
+    }
+  }
+
+  for (const source of sources) {
+    if (source.read !== "failed") continue;
+    if (!failedByComputer.has(source.key)) {
+      failedByComputer.set(source.key, { name: source.name, retries: [source.retry] });
+    }
+  }
+
+  const failedComputers: TogetherLabelHeadFailure[] = [...failedByComputer.entries()].map(
+    ([id, entry]) => ({
+      id,
+      name: entry.name,
+      retry: () => {
+        for (const fn of entry.retries) fn();
+      },
+    })
+  );
+
+  const offlineBucketCounts = collectOfflineBucketCounts({
+    specs: headSpecs,
+    facet,
+    queryClient,
+    scope,
+  });
+
+  const buckets: TogetherLabelSectionBucket[] = resolveTogetherLabelBuckets({
+    facet,
+    fallbackGroupName: groupRef?.fallbackGroupName,
+    sources: headSummaries,
+    offlineBucketCounts,
+    multiSource: sources.length > 1,
+  });
+
+  const loading =
+    Boolean(labelSources?.isLoading && !facet) ||
+    (enabledCount > 0 &&
+      loadingCount > 0 &&
+      succeededCount === 0 &&
+      offlineBucketCounts.size === 0);
+
+  const allHeadsFailed =
+    enabledCount > 0 &&
+    succeededCount === 0 &&
+    loadingCount === 0 &&
+    failedCount > 0 &&
+    offlineBucketCounts.size === 0;
+
+  const retryAllHeads = () => {
+    for (let index = 0; index < headSpecs.length; index++) {
+      if (headSpecs[index]?.enabled) void headQueries[index]?.refetch();
+    }
+  };
+
+  const groupTitle =
+    facet && labelSources
+      ? formatSharedGroupTitle(facet, labelSources.facets)
+      : (groupRef?.fallbackGroupName ?? "Labels");
+
+  const connectingComputers: Array<{ id: ComputerId; name: string }> = [];
+  for (const source of sources) {
+    if (source.read === "connecting") {
+      connectingComputers.push({ id: source.key, name: source.name });
+    }
+  }
+
+  return {
+    groupRef,
+    facet,
+    groupTitle,
+    invalidation,
+    answeredSources,
+    buckets,
+    loading,
+    allHeadsFailed,
+    failedComputers,
+    retryAllHeads,
+    connectingComputers,
+  };
+}
+
+export interface TogetherLabelBucketParam {
+  key: string;
+  isMissing: boolean;
+  labelIdBySource: ReadonlyMap<string, string | null>;
+}
+
+type TogetherFlatPagesWithBucket = (input: {
+  sources: readonly ComputerSessionsSource[];
+  scope: DataScope | null;
+  view: Pick<
+    SessionListViewModel,
+    "sort" | "shelf" | "groupFilters" | "labelView" | "labelSources"
+  >;
+  labelBucket?: TogetherLabelBucketParam;
+  enabled?: boolean;
+}) => ReturnType<typeof useSessionListTogetherFlatPages>;
+
+/** Reuses `useSessionListTogetherFlatPages` for one expanded Together label bucket section. */
+export function useTogetherLabelBucketPages(input: {
+  sources: readonly ComputerSessionsSource[];
+  scope: DataScope | null;
+  view: Pick<
+    SessionListViewModel,
+    "sort" | "shelf" | "groupFilters" | "labelView" | "labelSources"
+  >;
+  labelBucket: TogetherLabelBucketParam;
+  enabled?: boolean;
+}) {
+  return (useSessionListTogetherFlatPages as unknown as TogetherFlatPagesWithBucket)(input);
+}
