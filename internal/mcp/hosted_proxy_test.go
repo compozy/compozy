@@ -2096,7 +2096,184 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 			t.Fatalf("receipts = %+v, want %+v", client.served, want)
 		}
 	})
+
+	t.Run(
+		"Should omit cache TTL when a newer catalog is applied while a served receipt is in flight",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			first, second := hostedToolView("compozy__hosted_first"), hostedToolView("compozy__hosted_second")
+			firstDigest := tools.AdvertisedCatalogDigest([]tools.ToolView{first})
+			entered, release := make(chan struct{}), make(chan struct{})
+			releaseReceipt := sync.OnceFunc(func() { close(release) })
+			defer releaseReceipt()
+			client := &hostedProxyClientStub{beforeServed: func(ctx context.Context, req HostedServedRequest) {
+				if req.Digest == firstDigest {
+					close(entered)
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+				}
+			}}
+			catalog := newHostedProxyCatalog(HostedProxyOptions{})
+			server := newHostedProxyTestServer()
+			server.AddReceivingMiddleware(
+				catalog.middleware(client, "bind-moved"),
+				privateToolListCacheMiddleware(),
+			)
+			catalog.apply(server, client, "bind-moved", HostedProjectionResponse{Tools: []tools.ToolView{first}})
+			session := connectHostedProxyClient(t, server)
+			firstResult := make(chan hostedListUpdate, 1)
+			go func() {
+				list, err := session.ListTools(ctx, nil)
+				firstResult <- hostedListUpdate{result: list, err: err}
+			}()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("first tools/list did not start reporting its receipt")
+			}
+			catalog.apply(server, client, "bind-moved", HostedProjectionResponse{Tools: []tools.ToolView{second}})
+			releaseReceipt()
+			initial := <-firstResult
+			if initial.err != nil {
+				t.Fatalf("first ListTools() error = %v", initial.err)
+			}
+			if got, want := sdkToolNames(
+				initial.result.Tools,
+			), []string{
+				first.Descriptor.ID.String(),
+			}; !slices.Equal(
+				got,
+				want,
+			) {
+				t.Fatalf("first tools = %#v, want %#v", got, want)
+			}
+			if initial.result.TTLMs != 0 {
+				t.Fatalf("superseded first tools/list TTL = %d, want 0", initial.result.TTLMs)
+			}
+			refreshed, err := session.ListTools(ctx, nil)
+			if err != nil {
+				t.Fatalf("second ListTools() error = %v", err)
+			}
+			if got, want := sdkToolNames(
+				refreshed.Tools,
+			), []string{
+				second.Descriptor.ID.String(),
+			}; !slices.Equal(
+				got,
+				want,
+			) {
+				t.Fatalf("refreshed tools = %#v, want %#v", got, want)
+			}
+			if refreshed.TTLMs != hostedToolListCacheTTLMs {
+				t.Fatalf("fresh tools/list TTL = %d, want %d", refreshed.TTLMs, hostedToolListCacheTTLMs)
+			}
+		},
+	)
+
+	t.Run("Should order tools/list behind a queued subscriptions/listen acknowledgment", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			decode := func(raw string) jsonrpc.Message {
+				t.Helper()
+				msg, err := jsonrpc.DecodeMessage([]byte(raw))
+				if err != nil {
+					t.Fatalf("DecodeMessage(%s) error = %v", raw, err)
+				}
+				return msg
+			}
+			stub := &hostedSubscriptionConnStub{reads: make(chan jsonrpc.Message, 4)}
+			gate := newHostedSubscriptionGate()
+			conn := hostedIdentityConnection{Connection: stub, subscriptions: gate}
+			catalog := &hostedProxyCatalog{subscriptions: gate}
+			handler := catalog.middleware(&hostedProxyClientStub{}, "bind-sub")(
+				func(context.Context, string, sdkmcp.Request) (sdkmcp.Result, error) {
+					return &sdkmcp.ListToolsResult{}, nil
+				},
+			)
+			startList := func() <-chan error {
+				done := make(chan error, 1)
+				go func() {
+					_, err := handler(t.Context(), mcpToolsListMethod, &sdkmcp.ListToolsRequest{})
+					done <- err
+				}()
+				synctest.Wait()
+				select {
+				case err := <-done:
+					t.Fatalf("tools/list completed before subscriptions/listen resolved: err=%v", err)
+				default:
+				}
+				return done
+			}
+
+			stub.reads <- decode(
+				`{"jsonrpc":"2.0","id":2,"method":"subscriptions/listen","params":{"notifications":{"toolsListChanged":true}}}`,
+			)
+			if _, err := conn.Read(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			done := startList()
+			if err := conn.Write(t.Context(), decode(
+				`{"jsonrpc":"2.0","method":"notifications/subscriptions/acknowledged","params":{"notifications":{"toolsListChanged":true},"_meta":{"io.modelcontextprotocol/subscriptionId":2}}}`,
+			)); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := <-done; err != nil {
+				t.Fatalf("tools/list after ack error = %v", err)
+			}
+
+			stub.reads <- decode(`{"jsonrpc":"2.0","id":"sub-err","method":"subscriptions/listen","params":{}}`)
+			if _, err := conn.Read(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			done = startList()
+			if err := conn.Write(
+				t.Context(),
+				decode(`{"jsonrpc":"2.0","id":"sub-err","error":{"code":-32602,"message":"bad"}}`),
+			); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := <-done; err != nil {
+				t.Fatalf("tools/list after listen error response = %v", err)
+			}
+
+			stub.reads <- decode(`{"jsonrpc":"2.0","id":4,"method":"subscriptions/listen","params":{}}`)
+			if _, err := conn.Read(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			done = startList()
+			if err := conn.Close(); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+			if err := <-done; err != nil {
+				t.Fatalf("tools/list after connection close = %v", err)
+			}
+		})
+	})
 }
+
+type hostedSubscriptionConnStub struct {
+	reads chan jsonrpc.Message
+}
+
+func (c *hostedSubscriptionConnStub) Read(ctx context.Context) (jsonrpc.Message, error) {
+	select {
+	case msg := <-c.reads:
+		return msg, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (*hostedSubscriptionConnStub) Write(context.Context, jsonrpc.Message) error { return nil }
+func (*hostedSubscriptionConnStub) Close() error                                 { return nil }
+func (*hostedSubscriptionConnStub) SessionID() string                            { return "stub" }
 
 // Invariant: a call for a tool that the daemon projects after the last applied snapshot reaches the daemon.
 // Owner: bind-scoped hosted proxy; canonical suite: hosted proxy tests.

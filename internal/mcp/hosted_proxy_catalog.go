@@ -36,6 +36,7 @@ type hostedProxyCatalog struct {
 	pending          map[tools.ToolID]time.Time
 	changed          chan struct{}
 	delivery         hostedListDelivery
+	subscriptions    *hostedSubscriptionGate
 }
 
 func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
@@ -50,6 +51,7 @@ func newHostedProxyCatalog(opts HostedProxyOptions) *hostedProxyCatalog {
 		deferBuiltins:           opts.DeferBuiltins,
 		discoveryRefreshTimeout: opts.DiscoveryRefreshTimeout,
 		pendingDiscoveryTTL:     opts.PendingDiscoveryTTL,
+		subscriptions:           newHostedSubscriptionGate(),
 	}
 }
 
@@ -77,6 +79,9 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			if method != mcpToolsListMethod {
 				return next(ctx, method, req)
 			}
+			if err := c.subscriptions.wait(ctx); err != nil {
+				return nil, err
+			}
 			// Serialize snapshots and receipts so an older digest cannot overwrite a newer one.
 			c.listMu.Lock()
 			defer c.listMu.Unlock()
@@ -90,9 +95,30 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 			); err != nil {
 				slog.WarnContext(ctx, "mcp.hosted.served_receipt_failed", "bind_id", bindID, "error", err)
 			}
+			// A newer projection applied while the receipt was in flight may already have
+			// emitted tools/list_changed; omit TTL so MCP 2026 clients do not cache stale data.
+			if c.catalogMoved(digest) {
+				result = uncachedHostedListResult(result)
+			}
 			return result, nil
 		}
 	}
+}
+
+func (c *hostedProxyCatalog) catalogMoved(digest string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.catalog.Digest != digest
+}
+
+func uncachedHostedListResult(result sdkmcp.Result) sdkmcp.Result {
+	list, ok := result.(*sdkmcp.ListToolsResult)
+	if !ok || list == nil || list.TTLMs <= 0 {
+		return result
+	}
+	uncached := *list
+	uncached.TTLMs = 0
+	return &uncached
 }
 
 // callMiddleware reads the current projection once when a call names a tool that this proxy does not serve.

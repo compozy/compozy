@@ -2166,6 +2166,37 @@ func startHostedMCPClient(
 		&sdkmcp.Implementation{Name: "compozy-hosted-e2e", Version: "1.0.0"},
 		opts,
 	)
+	if opts.ToolListChangedHandler != nil {
+		// go-sdk v1.8.0 caches ListTools results unconditionally after handleSend;
+		// drop TTL only when tools/list_changed arrived while tools/list was in flight.
+		var changed atomic.Uint64
+		client.AddReceivingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+			return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+				if method == "notifications/tools/list_changed" {
+					changed.Add(1)
+				}
+				return next(ctx, method, req)
+			}
+		})
+		client.AddSendingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
+			return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
+				if method != "tools/list" {
+					return next(ctx, method, req)
+				}
+				before := changed.Load()
+				result, err := next(ctx, method, req)
+				if err != nil {
+					return result, err
+				}
+				if list, ok := result.(*sdkmcp.ListToolsResult); ok && list != nil && changed.Load() != before {
+					uncached := *list
+					uncached.TTLMs = 0
+					return &uncached, nil
+				}
+				return result, nil
+			}
+		})
+	}
 	session, err := client.Connect(ctx, &sdkmcp.CommandTransport{Command: command}, nil)
 	if err != nil {
 		t.Fatalf("Connect(hosted MCP %q) error = %v", stdio.Command, err)
@@ -3136,12 +3167,15 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		}()
 		assertListed := func(want bool) {
 			t.Helper()
-			probeCtx, cancelProbe := context.WithTimeout(ctx, 15*time.Second)
-			defer cancelProbe()
+			var lastErr string
 			waitForRuntimeCondition(t, "consented MCP listing", 15*time.Second, func() bool {
 				found := false
-				for tool, err := range client.Tools(probeCtx, nil) {
+				for tool, err := range client.Tools(ctx, nil) {
 					if err != nil {
+						if msg := err.Error(); msg != lastErr {
+							lastErr = msg
+							t.Logf("consented MCP list error: %v", err)
+						}
 						return false
 					}
 					if tool.Name == "mcp__sentry__echo" {
