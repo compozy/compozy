@@ -91,6 +91,11 @@ func TestMain(m *testing.M) {
 }
 
 func runGlobalDBTests(m *testing.M) (code int) {
+	// Crash helpers reopen the parent's database and exit without running
+	// defers. They never use the migration fixtures or the current schema seed.
+	if os.Getenv(pendingInteractionCrashDBEnv) != "" {
+		return m.Run()
+	}
 	dir, err := os.MkdirTemp("", "compozy-globaldb-current-schema-*")
 	if err != nil {
 		reportTestMainError("MkdirTemp(globaldb seed) error = %v", err)

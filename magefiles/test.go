@@ -25,13 +25,10 @@ func Test() error {
 	if err != nil {
 		return err
 	}
-	testArgs := goTestSafetyArgs(
+	testArgs := goUnitTestArgs(
 		os.Getenv(goTestFullCheckptrEnvVar) == "1",
 		os.Getenv(goTestUncachedEnvVar) == "1",
-	)
-	testArgs = append(testArgs,
-		"-p", goUnitTestPackageLimit(),
-		"-timeout", goUnitTestTimeout,
+		goUnitTestPackageLimit(),
 	)
 	for index, invocation := range invocations {
 		args := gotestsumInvocationArgs(jsonFileDir, index, invocation.packages...)

@@ -55,19 +55,19 @@ func TestGoTestSafetyArgs(t *testing.T) {
 
 	t.Run("Should limit disabled checkptr to the modernc dependency", func(t *testing.T) {
 		t.Parallel()
-		got := goTestSafetyArgs(false, false)
-		want := []string{"-race", "-gcflags=" + moderncCheckptrFlag, "-parallel=4"}
+		got := goUnitTestArgs(false, false, "2")
+		want := []string{"-race", "-gcflags=" + moderncCheckptrFlag, "-parallel=4", "-p", "2", "-timeout", "30m"}
 		if !slices.Equal(got, want) {
-			t.Fatalf("goTestSafetyArgs(false, false) = %v, want %v", got, want)
+			t.Fatalf("unit test arguments = %v, want %v", got, want)
 		}
 	})
 
 	t.Run("Should serialize the uncached audit without disabling race or checkptr", func(t *testing.T) {
 		t.Parallel()
-		got := goTestSafetyArgs(true, true)
-		want := []string{"-race", "-parallel=1", "-count=1"}
+		got := goUnitTestArgs(true, true, "1")
+		want := []string{"-race", "-parallel=1", "-count=1", "-p", "1", "-timeout", "75m"}
 		if !slices.Equal(got, want) {
-			t.Fatalf("goTestSafetyArgs(true, true) = %v, want %v", got, want)
+			t.Fatalf("checkptr audit arguments = %v, want %v", got, want)
 		}
 	})
 

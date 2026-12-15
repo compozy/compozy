@@ -44,6 +44,16 @@ type goUnitTestInvocation struct {
 	tests    []string
 }
 
+func goUnitTestArgs(fullCheckptr, uncached bool, packageLimit string) []string {
+	timeout := goUnitTestTimeout
+	if fullCheckptr {
+		// The timeout covers the entire test binary. In the serial audit, the
+		// database upgrade cases alone can exceed the normal parallel budget.
+		timeout = goCheckptrTestTimeout
+	}
+	return append(goTestSafetyArgs(fullCheckptr, uncached), "-p", packageLimit, "-timeout", timeout)
+}
+
 func goTestSafetyArgs(fullCheckptr, uncached bool) []string {
 	args := []string{"-race"}
 	if fullCheckptr {

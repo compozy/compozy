@@ -927,8 +927,10 @@ func TestInstanceReports(t *testing.T) {
 	})
 }
 
+const pendingInteractionCrashDBEnv = "COMPOZY_B4_CRASH_DB"
+
 func TestPendingInteractionReportsAtomicity(t *testing.T) {
-	if path := os.Getenv("COMPOZY_B4_CRASH_DB"); path != "" {
+	if path := os.Getenv(pendingInteractionCrashDBEnv); path != "" {
 		db, err := OpenGlobalDB(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
@@ -1063,7 +1065,7 @@ func TestPendingInteractionReportsAtomicity(t *testing.T) {
 				)
 				child.Env = append(
 					os.Environ(),
-					"COMPOZY_B4_CRASH_DB="+path,
+					pendingInteractionCrashDBEnv+"="+path,
 					"COMPOZY_B4_CRASH_PHASE="+phase,
 					"COMPOZY_B4_CRASH_TRANSITION="+string(encoded),
 				)
