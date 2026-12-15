@@ -70,20 +70,20 @@ func TestDaemonSwarmWakes(t *testing.T) {
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message after the member reads")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, nextWakeMessage, 6)
 		waitSwarmIdle(t, ctx, h, member)
-		assertSwarmLeadReply(t, ctx, h, db, lead.ID, member)
+		assertSwarmLeadReply(ctx, t, h, db, lead.ID, member)
 	})
 	t.Run("Should pause only queued swarm input and attribute resumed notices to Swarm [IT-030]", testDaemonSwarmPause)
 }
 
 func assertSwarmLeadReply(
-	t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, db *sql.DB, lead, member string,
+	ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, db *sql.DB, lead, member string,
 ) {
 	t.Helper()
 	const cursor = "SELECT read_seq FROM members WHERE session_id = ?"
 	const saved = "SELECT COUNT(*) FROM messages WHERE seq = ? AND author_name = ? AND text = ?"
 	defer func() {
 		if t.Failed() {
-			logSwarmReplyTools(t, h, lead, member)
+			logSwarmReplyTools(ctx, t, h, lead, member)
 		}
 	}()
 	sendSwarmFixturePrompt(t, ctx, h, lead, "Read the feed and leave a note")
@@ -119,10 +119,13 @@ func assertSwarmLeadReply(
 	}
 }
 
-func logSwarmReplyTools(t *testing.T, h *e2etest.RuntimeHarness, sessions ...string) {
+func logSwarmReplyTools(ctx context.Context, t *testing.T, h *e2etest.RuntimeHarness, sessions ...string) {
 	t.Helper()
 	for _, id := range sessions {
-		page, err := h.SessionTranscript(t.Context(), id)
+		if ctx.Err() != nil {
+			return
+		}
+		page, err := h.SessionTranscript(ctx, id)
 		if err != nil {
 			t.Log(err)
 			continue
