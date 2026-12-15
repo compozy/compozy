@@ -548,6 +548,7 @@ func TestIntegrationUnifiedPartition(t *testing.T) {
 		for pkg, want := range map[string]string{
 			compozyModulePath + "internal/daemon":  "daemon",
 			goSplitTestPackage:                     "globaldb",
+			goIntegrationStorePackage:              "globaldb",
 			compozyModulePath + "internal/session": "other",
 		} {
 			if got := integrationPackageGroup(pkg); got != want {
@@ -798,6 +799,154 @@ func TestExternal(t *test.T) {}
 				owned, err := e2eOwnsGoTest(plan.GoSuites, compozyModulePath+strings.TrimPrefix(pkg, "./"), test)
 				if err != nil || !owned {
 					t.Fatalf("E2E ownership for %s/%s = %v, %v", pkg, test, owned, err)
+				}
+			}
+		}
+	})
+}
+
+func TestGoTestMultiPackageUnitShardCompleteness(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should partition regular packages and all three unit split packages exactly once across four shards",
+		func(t *testing.T) {
+			t.Parallel()
+			packages := []string{
+				"github.com/compozy/compozy/internal/acp",
+				"github.com/compozy/compozy/internal/cli",
+				goUnitSplitDaemonPkg,
+				goUnitSplitSessionPkg,
+				goSplitTestPackage,
+			}
+			splitTests := map[string][]string{
+				goUnitSplitDaemonPkg:  {"TestDaemonA", "TestDaemonB", "TestDaemonC", "TestDaemonD"},
+				goUnitSplitSessionPkg: {"TestSessionA", "TestSessionB", "TestSessionC", "TestSessionD"},
+				goSplitTestPackage:    {"TestGlobalA", "TestGlobalB", "TestGlobalC", "TestGlobalD"},
+			}
+			census := &goTestCensus{
+				DefaultPackageSeconds:   5,
+				DefaultSplitTestSeconds: 2,
+				Packages: map[string]float64{
+					"github.com/compozy/compozy/internal/acp": 80,
+					"github.com/compozy/compozy/internal/cli": 75,
+				},
+				SplitTests: map[string]float64{
+					goUnitSplitDaemonPkg + "#TestDaemonA":   120,
+					goUnitSplitSessionPkg + "#TestSessionA": 130,
+					"TestGlobalA":                           110,
+				},
+			}
+
+			seenPackages := map[string]int{}
+			seenTests := map[string]int{}
+			for shardIndex := range 4 {
+				invocations, err := shardGoMultiPackageUnitTestInvocations(
+					packages,
+					splitTests,
+					census,
+					goTestShard{index: shardIndex, total: 4},
+				)
+				if err != nil {
+					t.Fatalf("shard %d/4 error = %v", shardIndex+1, err)
+				}
+				for _, inv := range invocations {
+					if len(inv.tests) == 0 {
+						for _, pkg := range inv.packages {
+							if isGoUnitSplitPackage(pkg) {
+								t.Fatalf("split package %s emitted without -run bounds on shard %d", pkg, shardIndex)
+							}
+							seenPackages[pkg]++
+						}
+						continue
+					}
+					if len(inv.packages) != 1 {
+						t.Fatalf("bounded split invocation must target one package, got %+v", inv)
+					}
+					for _, testName := range inv.tests {
+						seenTests[inv.packages[0]+"#"+testName]++
+					}
+				}
+			}
+
+			for _, pkg := range []string{
+				"github.com/compozy/compozy/internal/acp",
+				"github.com/compozy/compozy/internal/cli",
+			} {
+				if seenPackages[pkg] != 1 {
+					t.Fatalf("regular package %s assigned %d times across 4 shards, want 1", pkg, seenPackages[pkg])
+				}
+			}
+			for pkg, tests := range splitTests {
+				for _, testName := range tests {
+					key := pkg + "#" + testName
+					if seenTests[key] != 1 {
+						t.Fatalf("split test %s assigned %d times across 4 shards, want 1", key, seenTests[key])
+					}
+				}
+			}
+		},
+	)
+}
+
+func TestIntegrationGlobalDBSixShardCompleteness(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should partition globaldb and store integration suites exactly once across six shards", func(t *testing.T) {
+		t.Parallel()
+		tests := map[string][]string{
+			goSplitTestPackage: {
+				"TestMigA",
+				"TestMigB",
+				"TestMigC",
+				"TestMigD",
+				"TestMigE",
+				"TestMigF",
+				"TestMigG",
+			},
+			goIntegrationStorePackage: {"TestStreamA", "TestStreamB", "TestStreamC", "TestStreamD", "TestStreamE"},
+		}
+		census := &goTestCensus{
+			DefaultPackageSeconds:   10,
+			DefaultSplitTestSeconds: 20,
+			SplitTests: map[string]float64{
+				goSplitTestPackage + "#TestMigA":           250,
+				goSplitTestPackage + "#TestMigB":           210,
+				goIntegrationStorePackage + "#TestStreamA": 155,
+				goIntegrationStorePackage + "#TestStreamB": 115,
+			},
+		}
+		seen := map[string]int{}
+		storeShards := 0
+		for shardIndex := range 6 {
+			for _, inv := range partitionIntegrationInvocations(
+				[]string{goSplitTestPackage, goIntegrationStorePackage},
+				tests,
+				census,
+				goTestShard{index: shardIndex, total: 6},
+			) {
+				if len(inv.packages) != 1 || len(inv.tests) == 0 {
+					t.Fatalf("unbounded integration invocation on shard %d: %+v", shardIndex, inv)
+				}
+				if inv.packages[0] == goIntegrationStorePackage {
+					storeShards++
+				}
+				for _, testName := range inv.tests {
+					seen[inv.packages[0]+"#"+testName]++
+				}
+			}
+		}
+		if storeShards < 2 {
+			t.Fatalf(
+				"store integration package ran on only %d shard(s), want split across multiple shards",
+				storeShards,
+			)
+		}
+		for pkg, names := range tests {
+			for _, testName := range names {
+				key := pkg + "#" + testName
+				if seen[key] != 1 {
+					t.Fatalf("integration test %s executed %d times across 6 shards, want 1", key, seen[key])
 				}
 			}
 		}

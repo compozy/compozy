@@ -13,6 +13,7 @@ import (
 const (
 	goIntegrationGroupEnvVar         = "COMPOZY_GO_INTEGRATION_GROUP"
 	goIntegrationCloudAPIPackage     = compozyModulePath + "internal/cloud/api"
+	goIntegrationStorePackage        = compozyModulePath + "internal/store"
 	goIntegrationSplitShareThreshold = 0.5
 )
 
@@ -57,7 +58,7 @@ func integrationPackageGroup(packagePath string) string {
 	switch packagePath {
 	case compozyModulePath + "internal/daemon":
 		return "daemon"
-	case goSplitTestPackage:
+	case goSplitTestPackage, goIntegrationStorePackage:
 		return "globaldb"
 	default:
 		return "other"
@@ -72,7 +73,10 @@ func goIntegrationTestSafetyArgs() []string {
 
 func isDedicatedIntegrationSplitPackage(packagePath string) bool {
 	switch packagePath {
-	case compozyModulePath + "internal/daemon", goSplitTestPackage, goIntegrationCloudAPIPackage:
+	case compozyModulePath + "internal/daemon",
+		goSplitTestPackage,
+		goIntegrationStorePackage,
+		goIntegrationCloudAPIPackage:
 		return true
 	default:
 		return false

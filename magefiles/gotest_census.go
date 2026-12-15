@@ -72,13 +72,28 @@ func (c *goTestCensus) splitTestWeight(testName string) float64 {
 	return max(c.DefaultSplitTestSeconds, goTestCensusMinimumWeight)
 }
 
+func (c *goTestCensus) unitSplitTestWeight(packagePath, testName string) float64 {
+	if c == nil {
+		return 1
+	}
+	if seconds, ok := c.SplitTests[packagePath+"#"+testName]; ok {
+		return max(seconds, goTestCensusMinimumWeight)
+	}
+	if packagePath == goSplitTestPackage {
+		if seconds, ok := c.SplitTests[testName]; ok {
+			return max(seconds, goTestCensusMinimumWeight)
+		}
+	}
+	return max(c.DefaultSplitTestSeconds, goTestCensusMinimumWeight)
+}
+
 func (c *goTestCensus) missingPackageCount(packagePaths []string) int {
 	if c == nil {
 		return 0
 	}
 	missing := 0
 	for _, packagePath := range packagePaths {
-		if packagePath == goSplitTestPackage {
+		if isGoUnitSplitPackage(packagePath) {
 			continue
 		}
 		if _, ok := c.Packages[packagePath]; !ok {

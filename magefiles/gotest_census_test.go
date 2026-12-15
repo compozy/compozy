@@ -1121,3 +1121,50 @@ func TestPerfCensusJudgment(t *testing.T) {
 		})
 	}
 }
+
+func TestCensusRecordsMultiPackageUnitSplitWeights(t *testing.T) {
+	t.Parallel()
+
+	t.Run(
+		"Should record qualified unit split weights for session and daemon while preserving bare globaldb keys",
+		func(t *testing.T) {
+			t.Parallel()
+			obs := newGoTestObservation()
+			events := []gotestsumEvent{
+				{Action: "start", Package: goUnitSplitSessionPkg},
+				{Action: "run", Package: goUnitSplitSessionPkg, Test: "TestResumeInterruptedSession"},
+				{Action: "pass", Package: goUnitSplitSessionPkg, Test: "TestResumeInterruptedSession", Elapsed: 18.5},
+				{Action: "pass", Package: goUnitSplitSessionPkg, Elapsed: 800},
+				{Action: "start", Package: goUnitSplitDaemonPkg},
+				{Action: "run", Package: goUnitSplitDaemonPkg, Test: "TestNativeAgentCreate"},
+				{Action: "pass", Package: goUnitSplitDaemonPkg, Test: "TestNativeAgentCreate", Elapsed: 6.2},
+				{Action: "pass", Package: goUnitSplitDaemonPkg, Elapsed: 700},
+				{Action: "start", Package: goSplitTestPackage},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestGlobalDBGuardClauses"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestGlobalDBGuardClauses", Elapsed: 1.8},
+				{Action: "pass", Package: goSplitTestPackage, Elapsed: 500},
+			}
+			for _, ev := range events {
+				obs.recordEvent(ev)
+			}
+			census := &goTestCensus{DefaultPackageSeconds: 1, DefaultSplitTestSeconds: 1}
+			obs.applyTo(census)
+
+			if _, exists := census.Packages[goUnitSplitSessionPkg]; exists {
+				t.Fatalf("split package %s should not record aggregate package weight", goUnitSplitSessionPkg)
+			}
+			if _, exists := census.Packages[goUnitSplitDaemonPkg]; exists {
+				t.Fatalf("split package %s should not record aggregate package weight", goUnitSplitDaemonPkg)
+			}
+			if got := census.unitSplitTestWeight(goUnitSplitSessionPkg, "TestResumeInterruptedSession"); got != 18.5 {
+				t.Fatalf("session split weight = %v, want 18.5", got)
+			}
+			if got := census.unitSplitTestWeight(goUnitSplitDaemonPkg, "TestNativeAgentCreate"); got != 6.2 {
+				t.Fatalf("daemon split weight = %v, want 6.2", got)
+			}
+			if got := census.unitSplitTestWeight(goSplitTestPackage, "TestGlobalDBGuardClauses"); got != 1.8 {
+				t.Fatalf("globaldb legacy bare split weight = %v, want 1.8", got)
+			}
+		},
+	)
+}

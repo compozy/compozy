@@ -147,6 +147,10 @@ func (o *goTestObservation) recordEvent(event gotestsumEvent) {
 	}
 	if event.Package == goSplitTestPackage {
 		o.recordSplitTest(event, "")
+		return
+	}
+	if isGoUnitSplitPackage(event.Package) {
+		o.recordSplitTest(event, event.Package+"#")
 	}
 }
 
@@ -181,7 +185,7 @@ func (o *goTestObservation) recordPackageEvent(event gotestsumEvent) {
 		if event.Action == "skip" || event.Elapsed <= 0 {
 			return
 		}
-		if o.lane != "integration" && event.Package == goSplitTestPackage {
+		if o.lane != "integration" && isGoUnitSplitPackage(event.Package) {
 			return
 		}
 		o.packages[event.Package] = max(o.packages[event.Package], event.Elapsed)
