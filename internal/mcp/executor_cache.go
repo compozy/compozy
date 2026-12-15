@@ -97,7 +97,7 @@ func (e *CallExecutor) publishToolList(key, pollKey string, attempt mcpListAttem
 	}
 	e.cacheTools(key, listing, ttlMs, now)
 	e.recordToolProjectionState(projectionKey, key, listing.discovery.content, e.effectiveToolListTTL(ttlMs), now)
-	if background || e.catalogHTTP != nil || e.catalogPoll(pollKey).interval != 0 {
+	if background || e.catalogHTTP != nil || e.hasCatalogPoll(pollKey) {
 		e.recordCatalogListing(key, pollKey, fallbackTTL, ttlMs != mcpSubscribedListTTL, now)
 	}
 }
