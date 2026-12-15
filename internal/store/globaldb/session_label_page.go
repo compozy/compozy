@@ -82,6 +82,22 @@ func labelSortColumns(sort string) string {
 	return band + " AS disk_band," + primary + " AS disk_primary," + title + " AS disk_title," + folder + " AS folder_rank," + manual + " AS manual_rank"
 }
 
+func labelFolderPartition(q store.SessionCatalogPageQuery) (string, []any) {
+	if q.Folder == "" {
+		return "", nil
+	}
+	// Projecting owner metadata leaves ordinary row placement intact, including
+	// a child's own folder override. Label layouts place the whole thread.
+	if q.Labels.View != "threads" && q.Sort != "label" && q.Labels.GroupBy == "" {
+		predicate, args := sessionCatalogFolderPredicate(q, "member")
+		return " WHERE " + predicate, args
+	}
+	if q.Folder == store.SessionCatalogRootFolder {
+		return " WHERE NOT EXISTS (SELECT 1 FROM session_placements WHERE session_id=owner AND folder_id IS NOT NULL)", nil
+	}
+	return " WHERE owner IN (SELECT session_id FROM session_placements WHERE folder_id=?)", []any{q.Folder}
+}
+
 func (f *labelFilter) matchingRows(
 	ctx context.Context,
 	tx sessionCatalogRowQuerier,
@@ -97,7 +113,8 @@ func (f *labelFilter) matchingRows(
 		return nil, err
 	}
 	q.LabelEligible = nil
-	folder := q.Folder
+	// Apply one partition to both durable hits and their live replacements.
+	partition, folderArgs := labelFolderPartition(q)
 	q.Folder = ""
 	where, args, err := sessionCatalogPageFilters(q, now)
 	if err != nil {
@@ -125,15 +142,7 @@ func (f *labelFilter) matchingRows(
 		pin = "pin_root AS pin_id,pin_root_position AS pin_position"
 		unit = "pin_root"
 	}
-	partition := ""
-	if folder != "" {
-		if folder == store.SessionCatalogRootFolder {
-			partition = " WHERE NOT EXISTS (SELECT 1 FROM session_placements WHERE session_id=owner AND folder_id IS NOT NULL)"
-		} else {
-			partition = " WHERE owner IN (SELECT session_id FROM session_placements WHERE folder_id=?)"
-			args = append(args, folder)
-		}
-	}
+	args = append(args, folderArgs...)
 	order := labelRankOrder(q.Sort)
 	if q.Sort == "label" && q.Labels.View == "rows" {
 		order += ", member=owner DESC, member DESC"

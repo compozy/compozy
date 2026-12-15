@@ -170,25 +170,23 @@ func (m *Manager) applyReparent(
 		})
 	}
 	if target.sessionType != "" {
-		// The hierarchy update leaves type and governance columns alone, so a
-		// take-over projects the source's full row first. A refused projection
-		// changes no row, and the metadata rolls back with it.
-		if err := m.persistSessionCatalogFromMeta(ctx, &source.meta); err != nil {
-			return nil, rollback(fmt.Errorf("session: project take-over of %q: %w", source.id, err))
+		// Publishing a user row before the lineage commit would allow a label
+		// edit on a temporary root even if the take-over later rolls back.
+		info := sessionInfoFromMeta(&source.meta)
+		if err := m.recoverCatalogWorktree(ctx, &source.meta, info); err != nil {
+			return nil, rollback(err)
 		}
+		projection := &store.SessionTakeOver{Row: sessionCatalogInfoFromRuntime(info)}
+		if identity := creationIdentityFromMeta(&source.meta); identity != nil && m.creationStore != nil {
+			if err := m.persistCreationProfile(ctx, &source.meta, *identity); err != nil {
+				return nil, rollback(err)
+			}
+			projection.Identity = identity
+		}
+		updates[0].TakeOver = projection
 	}
 	if err := lineageStore.UpdateSessionLineages(ctx, source.workspaceID, updates); err != nil {
-		cause := rollback(fmt.Errorf("session: persist reparent lineage: %w", err))
-		if target.sessionType != "" {
-			// The request may be canceled already; the restore must still land so the
-			// catalog does not keep a taken-over row for a worker meta.json restored.
-			cleanupCtx, cancel := m.lifecycleCleanupContext()
-			defer cancel()
-			if restoreErr := m.persistSessionCatalogFromMeta(cleanupCtx, &source.meta); restoreErr != nil {
-				cause = errors.Join(cause, fmt.Errorf("session: restore catalog row of %q: %w", source.id, restoreErr))
-			}
-		}
-		return nil, cause
+		return nil, rollback(fmt.Errorf("session: persist reparent lineage: %w", err))
 	}
 
 	var result *Info

@@ -880,6 +880,94 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 		}
 	})
 
+	t.Run("Should preserve child folder overrides when only projecting labels", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		m := newWorkspaceSessionReadFixture(t, 3, 1)
+		const parent = "sess-read-000"
+		const other = "sess-read-001"
+		const unfiled = "sess-read-002"
+		scope := store.SessionLayoutScope{ProfileID: store.DefaultProfileID, WorkspaceID: "ws-read-00"}
+		child := &Session{
+			ID:            "child",
+			ProfileID:     scope.ProfileID,
+			WorkspaceID:   scope.WorkspaceID,
+			AgentName:     "coder",
+			Provider:      "claude",
+			State:         StateStopped,
+			Type:          SessionTypeUser,
+			RuntimeStatus: store.SessionRuntimeReady,
+			CreatedAt:     benchmarkSessionTime.Add(time.Hour),
+			UpdatedAt:     benchmarkSessionTime,
+			Lineage: &store.SessionLineage{
+				ParentSessionID: parent,
+				RootSessionID:   parent,
+				SpawnDepth:      1,
+				Kind:            store.LineageKindProvenance,
+			},
+		}
+		registerWorkspaceReadSession(t, m, child)
+		file := func(name string, ids ...string) string {
+			t.Helper()
+			folder, err := m.CreateSessionFolder(ctx, scope, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, id := range ids {
+				if err := m.MoveSession(ctx, scope, id, folder.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return folder.ID
+		}
+		a, b := file("Alpha", parent), file("Beta", other, child.ID)
+		check := func(folder string, labels store.LabelQuery, total int, pages ...[]string) {
+			t.Helper()
+			q := ListQuery{
+				ReadScope: store.ReadScope{ProfileID: scope.ProfileID}, WorkspaceID: scope.WorkspaceID,
+				Folder: folder, Sort: ListSortCreated, Limit: 1, Labels: labels,
+			}
+			for i, want := range pages {
+				page, err := m.ListPage(ctx, q)
+				if err != nil {
+					t.Fatal(err)
+				}
+				more := i+1 < len(pages)
+				if got := sessionListFixtureIDs(page.Sessions); !slices.Equal(got, want) || page.Total != total ||
+					page.HasMore != more || (page.NextCursor != "") != more {
+					t.Errorf("%s folder %s labels %+v page %d = %v, total %d, more %t, want %v, total %d, more %t",
+						child.State, folder, labels, i, got, page.Total, page.HasMore, want, total, more)
+					return
+				}
+				for _, row := range page.Sessions {
+					if row.ID == child.ID &&
+						(row.State != child.State || labels.Enabled() && page.Labels.Members[child.ID].RootID != parent) {
+						t.Errorf(
+							"child state or label projection mismatch: %v, %+v",
+							row.State,
+							page.Labels.Members[child.ID],
+						)
+					}
+				}
+				q.Cursor = page.NextCursor
+			}
+		}
+		for _, state := range []State{StateStopped, StateActive} {
+			if state == StateActive {
+				child.State = state
+				m.sessions[child.ID] = child
+			}
+			threads := store.LabelQuery{View: "threads"}
+			check(a, threads, 1, []string{child.ID, parent})
+			check(b, threads, 1, []string{other})
+			for _, labels := range []store.LabelQuery{{}, {Include: true}, {View: "rows"}} {
+				check(a, labels, 1, []string{parent})
+				check(b, labels, 2, []string{child.ID}, []string{other})
+				check(store.SessionCatalogRootFolder, labels, 1, []string{unfiled})
+			}
+		}
+	})
+
 	t.Run("Should split live and stopped pinned sessions out of the page in Pinned order", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
