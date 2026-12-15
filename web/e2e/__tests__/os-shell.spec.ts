@@ -4,7 +4,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import type { APIResponse, Browser, CDPSession, Locator, Page, Route } from "@playwright/test";
+import type { APIResponse, Browser, Locator, Page, Route } from "@playwright/test";
 
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
 import {
@@ -3937,20 +3937,8 @@ test("E2E-023: the 11-tab envelope holds for tab switches, restore, and converge
   }
   let worstPeerTask = 0;
   let peerAttribution: ReturnType<typeof attributePeerLongTasks> = [];
-  const profilers: CDPSession[] = [];
   try {
     const peers = [peerA, peerB];
-    // Dedicated profiling dispatch only. Start before warm-up and read after both probes close.
-    if (process.env.COMPOZY_PEER_PROFILE === "1") {
-      for (const peer of peers) {
-        const session = await peer.context().newCDPSession(peer);
-        profilers.push(session);
-        await session.send("Performance.enable");
-        await session.send("Profiler.enable");
-        await session.send("Profiler.setSamplingInterval", { interval: 1000 });
-        await session.send("Profiler.start");
-      }
-    }
     for (const peer of peers) {
       for (const id of perfWindowIDs.values()) {
         await expect(osShellSelectors(peer).tabOfWindow(id)).toHaveCount(1);
@@ -3985,14 +3973,6 @@ test("E2E-023: the 11-tab envelope holds for tab switches, restore, and converge
       tabForWindow(await windowManagerSnapshot(runtime, workspace.id), marketplaceID)?.id
     ).toBe(tabForWindow(await windowManagerSnapshot(runtime, workspace.id), loopsID)?.id);
     worstPeerTask = Math.max(0, ...peerLongTasks.flat());
-    for (const [index, session] of profilers.entries()) {
-      const { profile } = await session.send("Profiler.stop");
-      const { metrics } = await session.send("Performance.getMetrics");
-      await testInfo.attach(`peer-${index}-profile`, {
-        body: JSON.stringify({ profile, metrics, probe: peerProbes[index] }),
-        contentType: "application/json",
-      });
-    }
   } finally {
     await peerA.context().close();
     await peerB.context().close();
