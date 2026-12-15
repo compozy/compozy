@@ -334,24 +334,29 @@ func (c *CapabilityChecker) Check(extName, capability string) error {
 
 // CheckHostAPI reports whether extName may call the Host API method.
 func (c *CapabilityChecker) CheckHostAPI(extName, method string) error {
+	_, err := c.authorizeHostAPI(extName, method)
+	return err
+}
+
+func (c *CapabilityChecker) authorizeHostAPI(extName, method string) (capabilityGrant, error) {
 	method = strings.TrimSpace(method)
 	if method == "" {
-		return fmt.Errorf("extension: host api method is required")
+		return capabilityGrant{}, fmt.Errorf("extension: host api method is required")
 	}
 
 	_, ok := extensioncontract.PermissionContractForMethod(method)
 	if !ok {
 		if replacement, isRetired := retired.Lookup(retired.HostMethod, method); isRetired {
-			return &ErrHostAPIRetiredError{Method: method, Replacement: replacement}
+			return capabilityGrant{}, &ErrHostAPIRetiredError{Method: method, Replacement: replacement}
 		}
-		return fmt.Errorf("extension: unknown host api method %q", method)
+		return capabilityGrant{}, fmt.Errorf("extension: unknown host api method %q", method)
 	}
 
 	grant := c.lookup(extName)
 	if !slices.Contains(grant.permissions, method) {
-		return newCapabilityDeniedError(method, []string{method}, grant.permissions)
+		return capabilityGrant{}, newCapabilityDeniedError(method, []string{method}, grant.permissions)
 	}
-	return nil
+	return grant, nil
 }
 
 func sanitizeRetiredManifestPermissions(extName string, manifest *Manifest) *Manifest {

@@ -42,7 +42,8 @@ func (h *HostAPIHandler) Handle(
 	if capabilityGrantID == "" {
 		capabilityGrantID = extName
 	}
-	if err := h.capChecker.CheckHostAPI(capabilityGrantID, method); err != nil {
+	grant, err := h.capChecker.authorizeHostAPI(capabilityGrantID, method)
+	if err != nil {
 		return nil, rpcCapabilityDenied(err)
 	}
 	limiter := h.limiter
@@ -63,7 +64,10 @@ func (h *HostAPIHandler) Handle(
 		return nil, normalizeHostAPIRPCError(method, err)
 	}
 
-	params, err := h.bindWorkspaceScopedParams(hostCtx, method, params)
+	if method == hostAPISessionsListPath {
+		hostCtx = withExecutionRootAccess(hostCtx, grant.source, params)
+	}
+	params, err = h.bindWorkspaceScopedParams(hostCtx, method, params)
 	if err != nil {
 		return nil, normalizeHostAPIRPCError(method, err)
 	}

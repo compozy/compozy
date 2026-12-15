@@ -5,6 +5,7 @@ package extensionpkg
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
@@ -14,6 +15,7 @@ import (
 	"github.com/compozy/compozy/internal/subprocess"
 	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workspaceaccess"
+	"github.com/compozy/compozy/internal/worktree"
 )
 
 const childTestExtension = "child-provider"
@@ -213,6 +215,89 @@ func TestHostAPIIntegrationSessionAnnotationCAS(t *testing.T) {
 func TestHostAPIIntegrationAnnotatedSessionPages(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should require a scoped bundled grant for the checkout", func(t *testing.T) {
+		t.Parallel()
+		trees := &childHostTestTrees{}
+		env := newChildHostAPITestEnv(t, trees)
+		WithHostAPICheckoutResolver(trees)(env.handler)
+		parent := childHostTestParent(t, env, store.DefaultProfileID)
+		params := childHostWorktreeParams(t, env, parent)
+		child := mustCreateHostTestChild(t, env, t.Context(), params)
+		if child.Worktree == nil {
+			t.Fatal("missing child worktree")
+		}
+		query := extensioncontract.SessionsListParams{
+			Workspace: env.workspaceID,
+			Annotation: &extensioncontract.SessionAnnotationFilter{
+				Namespace: childTestExtension, Key: params.Annotation.Key,
+			},
+		}
+		expectRoot := func(page extensioncontract.SessionsAnnotatedListResult, want string) {
+			t.Helper()
+			if len(page.Sessions) != 1 || page.Sessions[0].ID != child.SessionID ||
+				page.Sessions[0].ExecutionRoot != want {
+				t.Fatalf("annotated sessions = %#v, want child with execution root %q", page.Sessions, want)
+			}
+		}
+		expectRoot(childHostListPage(t, env, query), "")
+		env.checker.Register(childTestExtension, SourceBundled, &Manifest{
+			Permissions: PermissionsConfig{Requires: []string{"sessions/list"}},
+		})
+		expectRoot(childHostListPage(t, env, query), child.Worktree.Path)
+		query.Annotation.Key = ""
+		expectRoot(childHostListPage(t, env, query), "")
+		query.Annotation.Key = params.Annotation.Key
+		query.Workspace = ""
+		result, err := env.callFromWorkspace(t, childTestExtension, "sessions/list", query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page extensioncontract.SessionsAnnotatedListResult
+		decodeResult(t, result, &page)
+		expectRoot(page, "")
+		query.Workspace = env.workspaceID
+		if err := os.Rename(child.Worktree.Path, child.Worktree.Path+"-moved"); err != nil {
+			t.Fatal(err)
+		}
+		expectRoot(childHostListPage(t, env, query), "")
+	})
+
+	t.Run("Should use the registered root for an annotated session without a worktree", func(t *testing.T) {
+		t.Parallel()
+		env := newChildHostAPITestEnv(t, nil)
+		parent := childHostTestParent(t, env, store.DefaultProfileID)
+		params := childHostTestParams(t, env, parent)
+		mustAnnotateHostTestSession(t, env, parent, extensioncontract.SessionsAnnotateParams{
+			InvocationID: params.InvocationID, Annotation: &params.Annotation,
+		})
+		const grantID = "bundled-instance"
+		env.checker.Register(grantID, SourceBundled, &Manifest{
+			Permissions: PermissionsConfig{Requires: []string{"sessions/list"}},
+		})
+		ctx := withHostAPICapabilityGrantID(t.Context(), grantID)
+		result, err := callChildHost(
+			t,
+			env,
+			ctx,
+			childTestExtension,
+			"sessions/list",
+			extensioncontract.SessionsListParams{
+				Workspace: env.workspaceID,
+				Annotation: &extensioncontract.SessionAnnotationFilter{
+					Namespace: childTestExtension, Key: params.Annotation.Key,
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page extensioncontract.SessionsAnnotatedListResult
+		decodeResult(t, result, &page)
+		if len(page.Sessions) != 1 || page.Sessions[0].ExecutionRoot != env.workspace.RootDir {
+			t.Fatalf("annotated sessions = %#v, want registered root", page.Sessions)
+		}
+	})
+
 	t.Run("Should include archived sessions and mark only the last page complete", func(t *testing.T) {
 		t.Parallel()
 		env := newChildHostAPITestEnv(t, nil)
@@ -313,6 +398,22 @@ func (m childTestCeilingManager) Status(ctx context.Context, id string) (*sessio
 		m.mutate(info)
 	}
 	return info, err
+}
+
+func (f *childHostTestTrees) ResolveSessionWorktreeForProfile(
+	ctx context.Context, workspaceID, profileID, ref string,
+) (string, string, error) {
+	item, err := f.service.Get(ctx, workspaceID, ref)
+	if err != nil {
+		return "", "", err
+	}
+	if item.ProfileID != profileID || item.State != worktree.StateReady {
+		return "", "", worktree.ErrNotFound
+	}
+	if _, err := os.Stat(item.Path); err != nil {
+		return "", "", err
+	}
+	return item.ID, item.Path, nil
 }
 
 func newChildHostAPITestEnv(t *testing.T, trees *childHostTestTrees) *hostAPITestEnv {

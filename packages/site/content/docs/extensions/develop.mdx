@@ -484,6 +484,12 @@ extension instance to one. Use `archive: "include"` to include archived sessions
 `next_cursor` and the same filters until the result reports `complete: true`. Calls without
 `annotation` return the session array.
 
+Bundled extensions can request the session checkout. Pass an explicit `workspace`, your
+annotation namespace, and the exact annotation key. Each matching row can include
+`execution_root`, the absolute path of the session worktree or the registered project root
+for a session without a worktree. If the field is absent, stop the operation. An unavailable
+worktree never selects the project root. Keep this path private.
+
 The Go SDK exposes `CreateChildSession`, `AnnotateSession`, and `ListAnnotatedSessions` on
 `HostAPI`. The TypeScript equivalents are `host.sessions.createChild`,
 `host.sessions.annotate`, and `host.sessions.listAnnotated`.

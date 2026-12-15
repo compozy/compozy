@@ -72,6 +72,7 @@ type AnnotatedSessionSummary struct {
 	CreatedByExtension bool                                 `json:"created_by_extension,omitempty"`
 	ParentSessionID    string                               `json:"parent_session_id,omitempty"`
 	WorktreeID         string                               `json:"worktree_id,omitempty"`
+	ExecutionRoot      string                               `json:"execution_root,omitempty"`
 	LastProviderError  string                               `json:"last_provider_error,omitempty"`
 }
 

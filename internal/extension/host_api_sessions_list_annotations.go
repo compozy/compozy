@@ -3,7 +3,10 @@ package extensionpkg
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 
 	apicontract "github.com/compozy/compozy/internal/api/contract"
@@ -12,6 +15,26 @@ import (
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
+
+const hostAPIExecutionRootKey hostAPIContextKey = "extension.host_api.execution_root"
+
+// Workspace binding can supply an omitted workspace. Only an explicit selection qualifies.
+func withExecutionRootAccess(ctx context.Context, source ExtensionSource, raw json.RawMessage) context.Context {
+	var selection hostAPISessionsListParams
+	allowed := source == SourceBundled && json.Unmarshal(raw, &selection) == nil &&
+		strings.TrimSpace(selection.Workspace) != "" && selection.Annotation != nil &&
+		strings.TrimSpace(selection.Annotation.Key) != ""
+	return context.WithValue(ctx, hostAPIExecutionRootKey, allowed)
+}
+
+type hostAPICheckoutResolver interface {
+	ResolveSessionWorktreeForProfile(context.Context, string, string, string) (string, string, error)
+}
+
+// WithHostAPICheckoutResolver resolves the worktree of an annotated session in its profile.
+func WithHostAPICheckoutResolver(resolver hostAPICheckoutResolver) HostAPIOption {
+	return func(h *HostAPIHandler) { h.checkouts = resolver }
+}
 
 func (h *HostAPIHandler) listAnnotatedSessions(
 	ctx context.Context, params *hostAPISessionsListParams, archive store.SessionArchiveFilter,
@@ -74,6 +97,7 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 				errors.New("annotated catalog row is missing its annotation")
 		}
 		summary := annotatedSessionSummary(info)
+		summary.ExecutionRoot = h.annotatedExecutionRoot(ctx, info, workspaceID, workspaceRoot, params.Annotation)
 		summary.CreatedByExtension = summary.CreatedByExtension ||
 			extensionChildReceiptMatches(receipts[info.ID], info.Lineage, info.Annotation.Namespace)
 		if err := h.populateSessionSummaryFacts(ctx, info, &summary.SessionSummary); err != nil {
@@ -85,6 +109,38 @@ func (h *HostAPIHandler) listAnnotatedSessions(
 		result.Sessions = append(result.Sessions, summary)
 	}
 	return result, nil
+}
+
+func (h *HostAPIHandler) annotatedExecutionRoot(
+	ctx context.Context,
+	info *session.Info,
+	workspaceID, root string,
+	filter *extensioncontract.SessionAnnotationFilter,
+) string {
+	if ctx.Value(hostAPIExecutionRootKey) != true || h.workspaces == nil || info.WorkspaceID != workspaceID ||
+		info.Annotation.Namespace != filter.Namespace || info.Annotation.Key != filter.Key {
+		return ""
+	}
+	if info.WorktreeID != "" {
+		if h.checkouts == nil {
+			return ""
+		}
+		id, path, err := h.checkouts.ResolveSessionWorktreeForProfile(
+			ctx, info.WorkspaceID, hostAPIProfileID(ctx), info.WorktreeID,
+		)
+		if err != nil || id != info.WorktreeID || !filepath.IsAbs(path) {
+			return ""
+		}
+		return path
+	}
+	if !filepath.IsAbs(root) {
+		return ""
+	}
+	dir, err := os.Stat(root)
+	if err != nil || !dir.IsDir() {
+		return ""
+	}
+	return root
 }
 
 func (h *HostAPIHandler) annotatedChildReceipts(

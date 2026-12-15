@@ -101,6 +101,7 @@ type HostAPIOption func(*HostAPIHandler)
 type HostAPIHandler struct {
 	sessions              hostAPISessionManager
 	children              hostAPISessionChildren
+	checkouts             hostAPICheckoutResolver
 	childCreateMu         [32]sync.Mutex
 	automation            HostAPIAutomationManager
 	loopExecutions        execution.Reader

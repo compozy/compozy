@@ -74,7 +74,11 @@ func buildHostAPIOptions(
 		))
 	}
 	if deps.Worktrees != nil {
-		opts = append(opts, extensionpkg.WithHostAPIWorktrees(deps.Worktrees, deps.Annotations))
+		resolver := daemonSessionWorktreeResolver{lookup: func() sessionWorktreeLookup { return deps.Worktrees }}
+		opts = append(opts,
+			extensionpkg.WithHostAPIWorktrees(deps.Worktrees, deps.Annotations),
+			extensionpkg.WithHostAPICheckoutResolver(resolver),
+		)
 	}
 	return opts
 }
