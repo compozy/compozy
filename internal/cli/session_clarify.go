@@ -116,29 +116,48 @@ func sessionClarificationAnswerRequest(
 	choices string,
 	text string,
 ) (ClarificationAnswerRequest, error) {
+	if cmd.Flags().Changed("cancel") || cmd.Flags().Changed("answers") {
+		return sessionQuestionnaireAnswerRequest(cmd)
+	}
+	return sessionSingleAnswerRequest(cmd, choice, choices, text)
+}
+
+// sessionQuestionnaireAnswerRequest builds the request of a whole questionnaire:
+// either the cancellation of the request or its ordered answers.
+func sessionQuestionnaireAnswerRequest(cmd *cobra.Command) (ClarificationAnswerRequest, error) {
 	hasCancel := cmd.Flags().Changed("cancel")
 	hasAnswers := cmd.Flags().Changed("answers")
-	if hasCancel || hasAnswers {
-		if (hasCancel && hasAnswers) || cmd.Flags().Changed(sessionClarifyChoiceFlag) ||
-			cmd.Flags().Changed(sessionClarifyTextFlag) {
-			return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
-		}
-		if hasCancel {
-			cancel, err := cmd.Flags().GetBool("cancel")
-			if err != nil {
-				return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --cancel: %w", err)
-			}
-			if !cancel {
-				return ClarificationAnswerRequest{}, errors.New("cli: --cancel must be true")
-			}
-			return ClarificationAnswerRequest{Cancel: true}, nil
-		}
-		raw, err := cmd.Flags().GetString("answers")
-		if err != nil {
-			return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --answers: %w", err)
-		}
-		return decodeQuestionnaireAnswers(raw)
+	if hasCancel && hasAnswers {
+		return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
 	}
+	if cmd.Flags().Changed(sessionClarifyChoiceFlag) || cmd.Flags().Changed(sessionClarifyTextFlag) {
+		return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
+	}
+	if hasCancel {
+		cancel, err := cmd.Flags().GetBool("cancel")
+		if err != nil {
+			return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --cancel: %w", err)
+		}
+		if !cancel {
+			return ClarificationAnswerRequest{}, errors.New("cli: --cancel must be true")
+		}
+		return ClarificationAnswerRequest{Cancel: true}, nil
+	}
+	raw, err := cmd.Flags().GetString("answers")
+	if err != nil {
+		return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --answers: %w", err)
+	}
+	return decodeQuestionnaireAnswers(raw)
+}
+
+// sessionSingleAnswerRequest builds the request of one question: a single
+// choice, a marked set of choices, or written text.
+func sessionSingleAnswerRequest(
+	cmd *cobra.Command,
+	choice int,
+	choices string,
+	text string,
+) (ClarificationAnswerRequest, error) {
 	hasChoice := cmd.Flags().Changed(sessionClarifyChoiceFlag)
 	hasChoices := cmd.Flags().Changed(sessionClarifyChoicesFlag)
 	hasText := cmd.Flags().Changed(sessionClarifyTextFlag)
