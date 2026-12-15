@@ -156,10 +156,10 @@ CREATE TABLE session_pending_interactions (
 			CHECK (json_valid(payload_json) AND length(CAST(payload_json AS BLOB)) <= CASE WHEN kind = 'clarify' THEN 524288 ELSE 4096 END),
 		status TEXT NOT NULL CHECK (status IN ('pending', 'orphaned', 'resolved', 'timed_out', 'canceled')),
 		created_at TEXT NOT NULL,
-		expires_at TEXT,
 		resolved_at TEXT,
 		resolution TEXT NOT NULL DEFAULT '' CHECK (length(CAST(resolution AS BLOB)) <= 240),
-		resolved_by TEXT NOT NULL DEFAULT ''
+		resolved_by TEXT NOT NULL DEFAULT '',
+		expires_at TEXT
 	);
 
 CREATE TABLE token_stats (

@@ -2514,10 +2514,10 @@ type SessionPendingInteraction struct {
 	PayloadJson       string         `json:"payload_json"`
 	Status            string         `json:"status"`
 	CreatedAt         string         `json:"created_at"`
-	ExpiresAt         sql.NullString `json:"expires_at"`
 	ResolvedAt        sql.NullString `json:"resolved_at"`
 	Resolution        string         `json:"resolution"`
 	ResolvedBy        string         `json:"resolved_by"`
+	ExpiresAt         sql.NullString `json:"expires_at"`
 }
 
 type SessionPlacement struct {
