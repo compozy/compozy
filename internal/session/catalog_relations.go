@@ -30,8 +30,8 @@ func (m *Manager) populateCatalogRelations(
 		if info.Lineage != nil && info.Lineage.ParentSessionID != "" {
 			query.ParentIDs = append(query.ParentIDs, info.Lineage.ParentSessionID)
 		}
-		if source := continuedSourceSessionID(info); source != "" {
-			query.ContinuedSourceIDs = append(query.ContinuedSourceIDs, source)
+		if source := continuedSource(info); source.ID != "" {
+			query.ContinuedSources = append(query.ContinuedSources, source)
 		}
 	}
 	for id, info := range active {
@@ -43,7 +43,7 @@ func (m *Manager) populateCatalogRelations(
 			query.ParentIDs = append(query.ParentIDs, parent)
 		}
 		if info.Derivation != nil && info.Derivation.ReplaceSource {
-			query.ContinuedSourceIDs = append(query.ContinuedSourceIDs, continuedSourceSessionID(info))
+			query.ContinuedSources = append(query.ContinuedSources, continuedSource(info))
 		}
 	}
 	if includeAnnotated {
@@ -73,7 +73,7 @@ func (m *Manager) populateCatalogRelations(
 			info.ParentTitle = relations.ParentTitles[info.Lineage.ParentSessionID]
 		}
 		parentID := store.HierarchyParentSessionID(info.Lineage)
-		if source := continuedSourceSessionID(info); source != "" {
+		if source := continuedSource(info); source.ID != "" {
 			parentID = relations.ContinuedTreeParents[source]
 			info.TreeParentSessionID = parentID
 		}
@@ -84,14 +84,15 @@ func (m *Manager) populateCatalogRelations(
 	return nil
 }
 
-// continuedSourceSessionID is the predecessor of a continued session, or "" for every
-// other lineage kind. A continuation keeps its predecessor's place in the session tree
-// (#1644) while its lineage, governance, and authorization stay those of a top-level session.
-func continuedSourceSessionID(info *Info) string {
+// A continuation inherits only the display position of its predecessor.
+// Keep its own profile and project on the lookup, even for aggregate pages.
+func continuedSource(info *Info) store.SessionContinuationSource {
 	if info == nil || info.Lineage == nil || info.Lineage.Kind != store.LineageKindContinue {
-		return ""
+		return store.SessionContinuationSource{}
 	}
-	return strings.TrimSpace(info.Lineage.ParentSessionID)
+	return store.SessionContinuationSource{
+		ID: strings.TrimSpace(info.Lineage.ParentSessionID), WorkspaceID: info.WorkspaceID, ProfileID: info.ProfileID,
+	}
 }
 
 func catalogRelationVisible(info *Info, filter ListQuery) bool {
@@ -116,7 +117,7 @@ func overlayActiveCatalogRelations(
 		relations.ParentTitles[info.ID] = sessionCatalogDisplayTitle(info)
 		parentID := store.HierarchyParentSessionID(info.Lineage)
 		if info.Derivation != nil && info.Derivation.ReplaceSource {
-			parentID = relations.ContinuedTreeParents[continuedSourceSessionID(info)]
+			parentID = relations.ContinuedTreeParents[continuedSource(info)]
 		}
 		if parent := relations.ReplacementParents[parentID]; parent != "" {
 			parentID = parent

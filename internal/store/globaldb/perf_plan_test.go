@@ -118,7 +118,12 @@ func TestHotQueryPlansStayIndexedWithAndWithoutAnalyze(t *testing.T) {
 		}
 
 		// 2. readContinuedTreeParents: never SCAN origin.
-		contPlan := explainQueryPlan(t, db.readDB, sessionContinuedTreeParentsQuery, `["tree-0-0"]`)
+		contPlan := explainQueryPlan(
+			t,
+			db.readDB,
+			sessionContinuedTreeParentsQuery,
+			`[{"ID":"tree-0-0","WorkspaceID":"ws-rel","ProfileID":"00000000000000000000000000"}]`,
+		)
 		if !strings.Contains(contPlan, "SEARCH origin USING INDEX sqlite_autoindex_sessions_1") ||
 			strings.Contains(contPlan, "SCAN origin") {
 			t.Fatalf("[%s] readContinuedTreeParents degraded plan:\n%s", phase, contPlan)

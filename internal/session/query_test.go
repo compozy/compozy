@@ -6485,6 +6485,88 @@ func TestManagerBoardCatalog(t *testing.T) {
 			t.Fatalf("detail rollup = %#v, want the page rollup", counts)
 		}
 	})
+	t.Run(
+		"Should keep the same authorized ancestor across a long continuation and a deleted source",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			m := newWorkspaceSessionReadFixture(t, 1, 1)
+			db, ok := m.sessionCatalog.(*globaldb.GlobalDB)
+			if !ok {
+				t.Fatal("expected SQLite catalog fixture")
+			}
+			const root = "sess-read-000"
+			const workspace = "ws-read-00"
+			source := root
+			for i := range 67 {
+				id := fmt.Sprintf("link-%02d", i)
+				lineage := &store.SessionLineage{
+					ParentSessionID: source, RootSessionID: root, SpawnDepth: 1, Kind: store.LineageKindProvenance,
+				}
+				if i > 0 {
+					lineage.Kind, lineage.OriginAgentName = store.LineageKindContinue, "coder"
+				}
+				row := &Session{
+					ID:            id,
+					Name:          fmt.Sprintf("Unique marker %02d", i),
+					AgentName:     "coder",
+					Provider:      "claude",
+					WorkspaceID:   workspace,
+					ProfileID:     store.DefaultProfileID,
+					Type:          SessionTypeUser,
+					State:         StateStopped,
+					RuntimeStatus: store.SessionRuntimeReady,
+					Lineage:       lineage,
+					CreatedAt:     benchmarkSessionTime,
+					UpdatedAt:     benchmarkSessionTime,
+				}
+				if err := db.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(row.Info()))); err != nil {
+					t.Fatal(err)
+				}
+				source = id
+			}
+			check := func() {
+				t.Helper()
+				for _, i := range []int{65, 66} {
+					id := fmt.Sprintf("link-%02d", i)
+					q := ListQuery{
+						ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
+						WorkspaceID: workspace,
+						Labels: store.LabelQuery{
+							View: "threads",
+						},
+						Search:           fmt.Sprintf("Unique marker %02d", i),
+						Limit:            1,
+						IncludeAncestors: true,
+						AncestorScope:    AncestorScopeThread,
+					}
+					page, err := m.ListPage(ctx, q)
+					if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != id ||
+						page.Labels.Members[id].RootID != root || page.Sessions[0].TreeParentSessionID != root ||
+						!slices.Equal(sessionListFixtureIDs(page.Ancestors), []string{root}) {
+						t.Errorf(
+							"%s matches %v total %d owner %q ancestors %v, err %v",
+							id,
+							sessionListFixtureIDs(page.Sessions),
+							page.Total,
+							page.Labels.Members[id].RootID,
+							sessionListFixtureIDs(page.Ancestors),
+							err,
+						)
+					}
+				}
+			}
+			check()
+			execSessionListFixture(ctx, t, db, `INSERT INTO session_derivations
+ (workspace_id,idempotency_key,profile_id,request_fingerprint,source_session_id,child_session_id,kind,outcome_json,created_at)
+ VALUES (?, 'middle', ?, 'fingerprint', 'link-31', 'link-32', 'continue', '{}', ?)`,
+				workspace, store.DefaultProfileID, store.FormatTimestamp(benchmarkSessionTime))
+			if err := db.DeleteSession(ctx, "link-32"); err != nil {
+				t.Fatal(err)
+			}
+			check()
+		},
+	)
 	t.Run("Should place continued children under their predecessor's parent in catalog reads", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()

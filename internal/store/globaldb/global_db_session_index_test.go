@@ -4893,15 +4893,26 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 				t.Fatal(err)
 			}
 		}
+		source := func(id string) store.SessionContinuationSource {
+			return store.SessionContinuationSource{ID: id, WorkspaceID: workspace, ProfileID: store.DefaultProfileID}
+		}
 		relations, err := db.SessionCatalogRelations(ctx, store.SessionCatalogRelationsQuery{
-			ReadScope:          store.ReadScope{ProfileID: store.DefaultProfileID},
-			SessionIDs:         []string{"worker-2", "worker-3", "top-2", "fork-2"},
-			ContinuedSourceIDs: []string{"worker", "worker-2", "top", "worker-fork"},
+			ReadScope:  store.ReadScope{ProfileID: store.DefaultProfileID},
+			SessionIDs: []string{"worker-2", "worker-3", "top-2", "fork-2"},
+			ContinuedSources: []store.SessionContinuationSource{
+				source("worker"),
+				source("worker-2"),
+				source("top"),
+				source("worker-fork"),
+			},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]string{"worker": "conductor", "worker-2": "conductor"}
+		want := map[store.SessionContinuationSource]string{
+			source("worker"):   "conductor",
+			source("worker-2"): "conductor",
+		}
 		if !maps.Equal(relations.ContinuedTreeParents, want) {
 			t.Fatalf("continued tree parents = %#v, want %#v", relations.ContinuedTreeParents, want)
 		}
@@ -4920,16 +4931,44 @@ INSERT INTO session_input_queue(id,session_id,status,mode,text,enqueued_at,updat
 			t.Fatal(err)
 		}
 		relations, err = db.SessionCatalogRelations(ctx, store.SessionCatalogRelationsQuery{
-			ReadScope:          store.ReadScope{ProfileID: store.DefaultProfileID},
-			SessionIDs:         []string{"worker-3"},
-			ContinuedSourceIDs: []string{"worker-2"},
+			ReadScope:        store.ReadScope{ProfileID: store.DefaultProfileID},
+			SessionIDs:       []string{"worker-3"},
+			ContinuedSources: []store.SessionContinuationSource{source("worker-2")},
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := relations.ContinuedTreeParents["worker-2"]; got != "conductor" {
+		if got := relations.ContinuedTreeParents[source("worker-2")]; got != "conductor" {
 			t.Fatalf("tree parent after deleting the predecessor = %q, want conductor", got)
 		}
+		checkUnavailable := func() {
+			t.Helper()
+			out, err := db.SessionCatalogRelations(ctx, store.SessionCatalogRelationsQuery{
+				ReadScope:        store.ReadScope{ProfileID: store.DefaultProfileID},
+				SessionIDs:       []string{"worker-3"},
+				ContinuedSources: []store.SessionContinuationSource{source("worker-2")},
+			})
+			if err != nil || len(out.ContinuedTreeParents) != 0 {
+				t.Fatalf("unexpected continuation parent %+v, err %v", out.ContinuedTreeParents, err)
+			}
+		}
+		other := registerWorkspaceForGlobalTests(t, db, "foreign", t.TempDir())
+		if _, err := db.db.ExecContext(
+			ctx,
+			`UPDATE session_derivations SET workspace_id=? WHERE child_session_id='worker-2'`,
+			other,
+		); err != nil {
+			t.Fatal(err)
+		}
+		checkUnavailable()
+		if _, err := db.db.ExecContext(
+			ctx,
+			`UPDATE session_derivations SET workspace_id=?,source_session_id='worker-3' WHERE child_session_id='worker-2'`,
+			workspace,
+		); err != nil {
+			t.Fatal(err)
+		}
+		checkUnavailable()
 	})
 
 	t.Run("Should keep forked and continued sessions top-level when hiding children", func(t *testing.T) {
