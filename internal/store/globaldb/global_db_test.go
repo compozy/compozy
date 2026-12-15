@@ -8843,7 +8843,9 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 			t.Fatalf("sql.Open(legacy) error = %v", err)
 		}
 		if _, err := seedDB.ExecContext(ctx, `CREATE TABLE schema_migrations (version INTEGER)`); err != nil {
-			_ = seedDB.Close()
+			if closeErr := seedDB.Close(); closeErr != nil {
+				t.Errorf("close legacy seed after error: %v", closeErr)
+			}
 			t.Fatalf("seed legacy table: %v", err)
 		}
 		if err := seedDB.Close(); err != nil {
@@ -8880,7 +8882,9 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 			ctx,
 			`INSERT INTO goose_db_version_global (version_id, is_applied) VALUES (999999, 1)`,
 		); err != nil {
-			_ = aheadDB.Close()
+			if closeErr := aheadDB.Close(); closeErr != nil {
+				t.Errorf("close ahead seed after error: %v", closeErr)
+			}
 			t.Fatalf("seed ahead version: %v", err)
 		}
 		if err := aheadDB.Close(); err != nil {
@@ -8945,40 +8949,43 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 			wantFast bool
 		}{
 			{
-				name:     "at-head steady state",
+				name:     "Should allow fast path on an at-head steady-state database",
 				plan:     store.MigrationPlanSummary{DatabaseExists: true, Version: 254, HeadVersion: 254, Pending: 0},
 				cfg:      defaultCfg,
 				wantFast: true,
 			},
 			{
-				name:     "absent fresh database",
+				name:     "Should reject fast path on an absent fresh database",
 				plan:     store.MigrationPlanSummary{DatabaseExists: false, Version: 0, HeadVersion: 254, Pending: 254},
 				cfg:      defaultCfg,
 				wantFast: false,
 			},
 			{
-				name:     "behind head",
+				name:     "Should reject fast path when database is behind head",
 				plan:     store.MigrationPlanSummary{DatabaseExists: true, Version: 253, HeadVersion: 254, Pending: 1},
 				cfg:      defaultCfg,
 				wantFast: false,
 			},
 			{
-				name:     "upgraded via copy",
+				name:     "Should reject fast path when database was upgraded via copy",
 				plan:     store.MigrationPlanSummary{DatabaseExists: true, Version: 254, HeadVersion: 254, Pending: 0},
 				copied:   true,
 				cfg:      defaultCfg,
 				wantFast: false,
 			},
 			{
-				name:     "explicit target version",
+				name:     "Should reject fast path when an explicit target version is configured",
 				plan:     store.MigrationPlanSummary{DatabaseExists: true, Version: 254, HeadVersion: 254, Pending: 0},
 				cfg:      targetedCfg,
 				wantFast: false,
 			},
 		} {
-			if got := canOpenGlobalSQLiteAtHead(tc.plan, tc.copied, tc.cfg); got != tc.wantFast {
-				t.Fatalf("canOpenGlobalSQLiteAtHead(%s) = %t, want %t", tc.name, got, tc.wantFast)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				if got := canOpenGlobalSQLiteAtHead(tc.plan, tc.copied, tc.cfg); got != tc.wantFast {
+					t.Fatalf("canOpenGlobalSQLiteAtHead(%s) = %t, want %t", tc.name, got, tc.wantFast)
+				}
+			})
 		}
 
 		// Simulating a TOCTOU swap: calling openAtHeadGlobalSQLite on an empty file must signal fallback cleanly.
@@ -8986,7 +8993,9 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 		db, current, err := openAtHeadGlobalSQLite(ctx, freshPath, filepath.Dir(freshPath), defaultCfg)
 		if err != nil || current || db != nil {
 			if db != nil {
-				_ = db.Close()
+				if closeErr := db.Close(); closeErr != nil {
+					t.Errorf("close unexpected db handle: %v", closeErr)
+				}
 			}
 			t.Fatalf("openAtHeadGlobalSQLite(fresh) = (%v, %t, %v), want (nil, false, nil)", db, current, err)
 		}
@@ -9022,7 +9031,9 @@ func TestOpenGlobalDBAtHeadFastPath(t *testing.T) {
 			`INSERT INTO usage_cost_repair_state (singleton, pending) VALUES (1, 1)
 			 ON CONFLICT(singleton) DO UPDATE SET pending = 1`,
 		); err != nil {
-			_ = seedDB.Close()
+			if closeErr := seedDB.Close(); closeErr != nil {
+				t.Errorf("close seed after error: %v", closeErr)
+			}
 			t.Fatalf("mark usage_cost_repair_state pending: %v", err)
 		}
 		if err := seedDB.Close(); err != nil {

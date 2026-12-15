@@ -246,11 +246,17 @@ func openAtHeadGlobalSQLite(
 			}
 			return nil, false, nil
 		}
-		primaryErr := fmt.Errorf("store: initialize sqlite database %q: %w", path, err)
+		primaryErr := store.ClassifySQLiteOpenError(
+			path,
+			fmt.Errorf("store: initialize sqlite database %q: %w", path, err),
+		)
 		return nil, false, errors.Join(primaryErr, db.Close())
 	}
 	if err := applyAtHeadGlobalMigrations(ctx, db, path, homeDir, config.migrationProgress); err != nil {
-		primaryErr := fmt.Errorf("store: initialize sqlite database %q: %w", path, err)
+		primaryErr := store.ClassifySQLiteOpenError(
+			path,
+			fmt.Errorf("store: initialize sqlite database %q: %w", path, err),
+		)
 		return nil, false, errors.Join(primaryErr, db.Close())
 	}
 	return db, true, nil

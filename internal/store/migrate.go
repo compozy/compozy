@@ -49,6 +49,12 @@ type migrationInspection struct {
 
 type migrationStepperFactory func(*sql.DB, MigrationStream, migrationInspection) (*MigrationStepper, error)
 
+// ClassifySQLiteOpenError wraps SQLite corruption errors as ErrSQLiteCorrupt
+// while leaving all other errors unchanged.
+func ClassifySQLiteOpenError(path string, err error) error {
+	return classifySQLiteOpenError(path, err)
+}
+
 // Apply validates and applies all pending SQL migrations for stream.
 func Apply(ctx context.Context, db *sql.DB, stream MigrationStream) error {
 	return applyMigrationStream(ctx, db, stream, newMigrationStepperFromInspection)
