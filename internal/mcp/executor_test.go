@@ -2314,9 +2314,9 @@ func TestMCPToolListCache(t *testing.T) {
 			)
 		}
 
-		resolved, err := executor.servers.ResolveServer(ctx, source, "")
+		resolved, err := executor.servers.ResolveMCPServer(ctx, source, "")
 		if err != nil {
-			t.Fatalf("ResolveServer() error = %v", err)
+			t.Fatalf("ResolveMCPServer() error = %v", err)
 		}
 		healthyKey, err := executor.toolPollKey(ctx, &resolved, "")
 		if err != nil {
