@@ -153,7 +153,7 @@ func (f *labelFilter) matchingRows(
 	var bindings []any
 	cycle := "0"
 	if !f.projectRows {
-		cycle = f.cycleCheck()
+		cycle = labelCycleSQL
 		relation, bindings, err = f.ownerRelation(q)
 		if err != nil {
 			return nil, err

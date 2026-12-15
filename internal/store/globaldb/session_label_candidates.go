@@ -63,11 +63,22 @@ func (filter labelEdgeFilter) walk(where []string, args []any) (string, []any) {
 	return sql + ") ", slices.Concat(filter.args, args, args)
 }
 
-func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery, candidates bool) (labelEdgeFilter, error) {
-	ids := f.query.Positive
+// Use the covering index for the family probe and for checks correlated
+// with a single cyclic path, even when a label covers most of the profile.
+const assignedLabelSeeds = `SELECT session_id FROM session_label_assignments INDEXED BY idx_session_label_assignments
+ WHERE profile_id=? AND label_id IN (SELECT value FROM json_each(?))`
+
+// Only assignments to these labels can supply an owner. Live rows expand the
+// graph needed for projection, but do not expand this set of assignments.
+func (f *labelFilter) seedLabels() []string {
 	if bucket := f.query.Bucket; bucket != "" && bucket != "none" {
-		ids = []string{bucket}
+		return []string{bucket}
 	}
+	return f.query.Positive
+}
+
+func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery, candidates bool) (labelEdgeFilter, error) {
+	ids := f.seedLabels()
 	if candidates && len(ids) == 0 {
 		return labelEdgeFilter{}, nil
 	}
@@ -92,8 +103,7 @@ func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery, candidates bo
 	if err != nil {
 		return labelEdgeFilter{}, err
 	}
-	filter.seeds += ` UNION SELECT session_id FROM session_label_assignments
-		WHERE profile_id=? AND label_id IN (SELECT value FROM json_each(?))`
+	filter.seeds += " UNION " + assignedLabelSeeds
 	filter.descend = true
 	filter.args = append(filter.args, q.ReadScope.ProfileID, string(values))
 	return filter, nil

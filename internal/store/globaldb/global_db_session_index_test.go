@@ -6251,6 +6251,80 @@ func TestSessionLabelPopulation(t *testing.T) {
 		q.Archive = store.SessionArchiveOnly
 		check(q, "G")
 	})
+	t.Run("Should reject only selected cycles across the indexed candidate limit", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
+		high := f.label("High", &group.ID)
+		low := f.label("Low", &group.ID)
+		urgent := f.label("Urgent", &group.ID)
+		f.seed("A", urgent)
+		f.seed("B")
+		other := f.seed("L", low)
+		if _, err := f.db.DB().ExecContext(ctx, `UPDATE sessions SET
+            parent_session_id=CASE id WHEN 'A' THEN 'B' ELSE 'A' END,
+            root_session_id=CASE id WHEN 'A' THEN 'B' ELSE 'A' END,
+            lineage_kind='spawn',spawn_role='worker',spawn_depth=1 WHERE id IN ('A','B')`); err != nil {
+			t.Fatal(err)
+		}
+		check := func(labels store.LabelQuery, active string, want int, wantErr error) {
+			t.Helper()
+			q := store.SessionCatalogPageQuery{
+				ReadScope: store.ReadScope{ProfileID: other.ProfileID}, WorkspaceID: other.WorkspaceID,
+				Sort: "created", Limit: 1, Labels: labels,
+			}
+			if active != "" {
+				q.LabelLive = []store.LabelLiveRow{
+					{ID: active, Profile: other.ProfileID, Workspace: other.WorkspaceID, Match: true},
+				}
+				q.ExcludeIDs = []string{active}
+				q.FacetOverlayIDs = []string{active}
+			}
+			page, err := f.db.PageSessions(ctx, q)
+			if !errors.Is(err, wantErr) || page.Total != want || len(page.Sessions) != min(1, want) ||
+				(want > 0 && !strings.HasPrefix(page.Sessions[0].ID, "high-")) {
+				t.Errorf(
+					"labels %+v live %q page %v total %d err %v, want %d err %v",
+					labels,
+					active,
+					sessionIDsFromInfos(page.Sessions),
+					page.Total,
+					err,
+					want,
+					wantErr,
+				)
+			}
+			facets, err := f.db.SessionCatalogFacets(ctx, q)
+			if !errors.Is(err, wantErr) || facets.Facets.All != want || facets.Labels.Eligible[active] {
+				t.Errorf(
+					"labels %+v live %q facets %d eligible %v err %v, want %d err %v",
+					labels,
+					active,
+					facets.Facets.All,
+					facets.Labels.Eligible,
+					err,
+					want,
+					wantErr,
+				)
+			}
+		}
+		selected := store.LabelQuery{View: "threads", Positive: []string{high}}
+		affected := store.LabelQuery{View: "threads", Positive: []string{high, urgent}}
+		bucket := store.LabelQuery{View: "threads", GroupBy: group.ID, Bucket: high}
+		for i := range 65 {
+			f.seed(fmt.Sprintf("high-%02d", i), high)
+			switch i + 1 {
+			case 1, 64, 65:
+				check(selected, "", i+1, nil)
+				check(selected, "L", i+1, nil)
+				check(selected, "A", i+1, nil)
+				check(bucket, "L", i+1, nil)
+				check(affected, "", 0, errLabelCycle)
+				check(affected, "L", 0, errLabelCycle)
+			}
+		}
+	})
 	t.Run("Should fail closed for missing or cyclic parents and remove deleted root assignments", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

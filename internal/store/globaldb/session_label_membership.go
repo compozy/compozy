@@ -2,6 +2,7 @@ package globaldb
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -40,27 +41,21 @@ const displayParents = `
  SELECT mid,candidate AS owner FROM walk WHERE node='' AND candidate<>''
 )`
 
-// Test the scoped walk before label predicates or pagination can hide a
-// corrupt component. Only the summary bit crosses the driver boundary.
-const labelCycleSQL = `EXISTS (
- SELECT 1 FROM walk GROUP BY mid HAVING MAX(node IS NULL OR node='')=0
-)`
+// Broad reads must reject any cycle in scope. A positive selection or a
+// concrete bucket only depends on the paths of its assignment seeds. Use
+// that same boundary whether or not the indexed probe fit in one batch.
+const labelCycleSQL = "EXISTS (SELECT 1 FROM label_cycles)"
 
-func (f *labelFilter) cycleCheck() string {
-	if f.candidates != "" {
-		// The bounded graph has already been checked by resolve.
-		return "0"
-	}
-	return labelCycleSQL
-}
-
-// Small indexed families fit in the graph used for page projection. Resolve
-// their paths once, then use the same SQL predicates and ranking as broad reads.
 func (f *labelFilter) ownerPaths(q store.SessionCatalogPageQuery) (string, []any, error) {
 	if f.candidates != "" {
 		owners := make(map[string]string, len(f.graph))
 		for id := range f.graph {
 			root, err := f.graph.resolve(id)
+			if errors.Is(err, errLabelCycle) {
+				// An unrelated live path may also be in this batch. Let the
+				// scoped walk classify the cycle against the actual seeds.
+				return f.walkOwners(q)
+			}
 			if err != nil {
 				return "", nil, err
 			}
@@ -72,9 +67,14 @@ func (f *labelFilter) ownerPaths(q store.SessionCatalogPageQuery) (string, []any
 		if err != nil {
 			return "", nil, err
 		}
-		return "owned(mid,owner) AS MATERIALIZED (SELECT key,value FROM json_each(?))", []any{string(raw)}, nil
+		return `owned(mid,owner) AS MATERIALIZED (SELECT key,value FROM json_each(?)),
+ label_cycles AS (SELECT 1 WHERE 0)`, []any{string(raw)}, nil
 	}
-	edges, args, err := labelEdgesSQL(q, labelEdgeFilter{})
+	return f.walkOwners(q)
+}
+
+func (f *labelFilter) walkOwners(q store.SessionCatalogPageQuery) (string, []any, error) {
+	edges, args, err := labelEdgesSQL(q, labelEdgeFilter{ids: f.candidates})
 	if err != nil {
 		return "", nil, err
 	}
@@ -98,6 +98,17 @@ func (f *labelFilter) ownerPaths(q store.SessionCatalogPageQuery) (string, []any
 	}
 	relation := "disk(id,ws,profile,source,kind,successor,revision,receipt,blocked,child_only) AS MATERIALIZED (" + edges + ")" + displayParents
 	args = append(args, string(blocked), string(overlay))
+	// Look up assignments only for paths that never reached an endpoint.
+	relation += ", label_cycles AS (SELECT mid FROM walk GROUP BY mid HAVING MAX(node IS NULL OR node='')=0"
+	if ids := f.seedLabels(); len(ids) > 0 {
+		values, err := json.Marshal(ids)
+		if err != nil {
+			return "", nil, err
+		}
+		relation += " AND EXISTS (" + assignedLabelSeeds + " AND session_id=walk.mid)"
+		args = append(args, q.ReadScope.ProfileID, string(values))
+	}
+	relation += ")"
 	return relation, args, nil
 }
 

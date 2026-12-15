@@ -6498,7 +6498,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 			const root = "sess-read-000"
 			const workspace = "ws-read-00"
 			source := root
-			for i := range 67 {
+			for i := range 68 {
 				id := fmt.Sprintf("link-%02d", i)
 				lineage := &store.SessionLineage{
 					ParentSessionID: source, RootSessionID: root, SpawnDepth: 1, Kind: store.LineageKindProvenance,
@@ -6523,7 +6523,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 				if err := db.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(row.Info()))); err != nil {
 					t.Fatal(err)
 				}
-				if i == 66 {
+				if i == 67 {
 					row.State = StateActive
 					m.sessions[id] = row
 				}
@@ -6534,7 +6534,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 			}
 			check := func() {
 				t.Helper()
-				for _, i := range []int{65, 66} {
+				for _, i := range []int{65, 66, 67} {
 					id := fmt.Sprintf("link-%02d", i)
 					q := ListQuery{
 						ReadScope:   store.ReadScope{ProfileID: store.DefaultProfileID},
@@ -6566,6 +6566,7 @@ func TestManagerBoardCatalog(t *testing.T) {
 						q.Pinned, q.Sort = PinnedOnly, ListSortPinned
 						pins, err := m.ListPage(ctx, q)
 						if err != nil || pins.Total != 1 || len(pins.Sessions) != 1 || pins.Sessions[0].ID != id ||
+							(pins.Sessions[0].State == StateActive) != (i == 67) ||
 							pins.Sessions[0].PinScope == nil || pins.Sessions[0].PinScope.RootID != root ||
 							(include && pins.Labels.Members[id].RootID != root) {
 							t.Errorf(
