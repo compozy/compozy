@@ -39,9 +39,11 @@ const labelsSection = {
   group: "workspace",
   keywords: "session labels groups",
 };
-const nav = SETTINGS_SECTIONS.flatMap(section =>
-  section.slug === "profiles" ? [section, labelsSection] : [section]
-);
+const nav = SETTINGS_SECTIONS.some(section => section.slug === "labels")
+  ? SETTINGS_SECTIONS
+  : SETTINGS_SECTIONS.flatMap(section =>
+      section.slug === "profiles" ? [section, labelsSection] : [section]
+    );
 
 function Navigation() {
   const [query, setQuery] = useState("");

@@ -99,7 +99,9 @@ export function readCachedOfflineThreadsForComputer(
     (wanted.exclude_label?.length ?? 0) > 0 ||
     (wanted.without_label_group?.length ?? 0) > 0 ||
     wanted.label_bucket !== undefined;
+  const allowIndependentPinned = wanted.pinned === "only";
   for (const [id, session] of candidates) {
+    if (!hasPermittedCachedAncestry(session, cachedById, allowIndependentPinned)) continue;
     if (hasLabelConstraint) {
       const rootId =
         session.label_root_id ?? (!sessionListParentId(session) ? session.id : undefined);
@@ -110,6 +112,34 @@ export function readCachedOfflineThreadsForComputer(
   }
   const sessions = [...byId.values()];
   return { sessions, ancestors: cachedAncestors(sessions, byId, cachedById) };
+}
+
+/**
+ * True when `session` is a root, an independently pinned child being read for the Pinned section,
+ * or has a complete cached ancestor chain to its permitted `label_root_id` in `cachedById`.
+ * Prevents a child whose root is absent or unpermitted in the offline cache from leaking as an
+ * orphan top-level row (UT-008).
+ */
+function hasPermittedCachedAncestry(
+  session: SessionPayload,
+  cachedById: ReadonlyMap<string, SessionPayload>,
+  allowIndependentPinned: boolean
+): boolean {
+  const labelRootId = session.label_root_id?.trim();
+  if (!labelRootId || labelRootId === session.id) return true;
+  if (allowIndependentPinned && Boolean(session.pinned_at)) return true;
+  if (!cachedById.has(labelRootId)) return false;
+  const visited = new Set<string>([session.id]);
+  let parentId = sessionListParentId(session) || labelRootId;
+  while (parentId) {
+    if (visited.has(parentId)) return false;
+    visited.add(parentId);
+    const parent = cachedById.get(parentId);
+    if (!parent) return false;
+    if (parent.id === labelRootId) return true;
+    parentId = sessionListParentId(parent);
+  }
+  return false;
 }
 
 function readCachedOfflineLabelCatalog(

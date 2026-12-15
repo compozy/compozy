@@ -1629,7 +1629,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
     ).toBe("refuse");
   });
 
-  it("Should toggle linked child tree without opening root and execute keyboard Move to column (UT-007)", async () => {
+  it("Should toggle linked child tree and execute Move to column with real keyboard events without root open or drag (UT-007)", async () => {
     const user = userEvent.setup();
     const facets = buildSharedLabelFacets([localCatalog]);
     const prioFacet = facets[0]!;
@@ -1657,6 +1657,7 @@ describe("SessionsBoard label columns (UT-007)", () => {
     };
     const onOpen = vi.fn();
     const onMoveToColumn = vi.fn();
+    const onDragStartCard = vi.fn();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
     render(
@@ -1678,28 +1679,207 @@ describe("SessionsBoard label columns (UT-007)", () => {
               })
             }
             onMoveToColumn={onMoveToColumn}
+            onDragStartCard={onDragStartCard}
             onOpen={onOpen}
           />
         </UIProvider>
       </QueryClientProvider>
     );
 
-    // Toggling child count opens descendant list WITHOUT opening the root session.
+    // Real keyboard Enter toggles descendant disclosure without opening root or starting drag.
     const toggle = screen.getByTestId("board-label-card-children-toggle-root-1");
-    await user.click(toggle);
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    await user.keyboard("{Enter}");
     expect(onOpen).not.toHaveBeenCalled();
+    expect(onDragStartCard).not.toHaveBeenCalled();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("board-label-card-children-list-root-1")).toBeInTheDocument();
 
-    // Clicking descendant navigates to descendant; no drag handle or label editor on descendant.
+    // Keyboard activation on descendant navigates to descendant; no drag handle or label editor.
     const childBtn = screen.getByTestId("board-label-child-child-1");
     expect(childBtn).not.toHaveAttribute("draggable", "true");
-    await user.click(childBtn);
+    childBtn.focus();
+    expect(childBtn).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "child-1" }));
 
-    // Keyboard Move to column triggers the exact column transition.
-    await user.click(screen.getByTestId("board-label-card-move-root-1"));
-    await user.click(await screen.findByTestId("board-label-card-move-root-1-to-ll-high"));
+    // Keyboard Space collapses descendant disclosure while keeping focus on the toggle.
+    toggle.focus();
+    await user.keyboard(" ");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("board-label-card-children-list-root-1")).not.toBeInTheDocument();
+    expect(toggle).toHaveFocus();
+
+    // Real keyboard activation on Move to column opens menu and selects High via Enter (no clicks).
+    const moveBtn = screen.getByTestId("board-label-card-move-root-1");
+    moveBtn.focus();
+    expect(moveBtn).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const highItem = await screen.findByTestId("board-label-card-move-root-1-to-ll-high");
+    for (let step = 0; step < 4 && document.activeElement !== highItem; step += 1) {
+      await user.keyboard("{ArrowDown}");
+    }
+    expect(highItem).toHaveFocus();
+    await user.keyboard("{Enter}");
     expect(onMoveToColumn).toHaveBeenCalledWith(expect.objectContaining({ bucketId: "ll-high" }));
+    expect(onDragStartCard).not.toHaveBeenCalled();
+    qc.clear();
+  });
+
+  it("Should handle real DOM drag with Escape cancel (zero writes), 409 conflict reconciliation + focus recovery, and owner-switch late-write guard (UT-007)", async () => {
+    const user = userEvent.setup();
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const localRoot = {
+      ...card("root-local"),
+      name: "Local drag card",
+      computerId: "local",
+      workspace_id: "ws-local",
+      profile_name: "default",
+      label_root_id: "root-local",
+      label_revision: "r1",
+      session_labels: [localCatalog.labels[0]!],
+    };
+
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    let catalogFetches = 0;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      catalogFetches += 1;
+      if (filters?.label_bucket === "ll-urgent") {
+        return {
+          sessions: [localRoot],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_buckets: [
+            { label_id: "ll-urgent", total: 1 },
+            { label_id: "ll-high", total: 0 },
+          ],
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_buckets: [
+          { label_id: "ll-urgent", total: 1 },
+          { label_id: "ll-high", total: 0 },
+        ],
+      };
+    });
+
+    const patches: Array<{ url: string; body: unknown }> = [];
+    let pendingResolve: ((res: Response) => void) | null = null;
+    let mode: "conflict" | "deferred" = "conflict";
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.includes("/labels") && method === "PATCH") {
+        patches.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        if (mode === "conflict") {
+          return jsonResp({ code: "session_label_stale", error: "Session labels changed" }, 409);
+        }
+        return await new Promise<Response>(resolve => {
+          pendingResolve = resolve;
+        });
+      }
+      if (url.includes("/profiles")) return jsonResp([]);
+      if (url.includes("/agents/instances")) return jsonResp({ instances: [] });
+      return jsonResp({});
+    });
+    onTestFinished(() => fetchMock.mockRestore());
+
+    const bySourceKey = new Map([
+      [sourceCatalogKey("local", "default"), localCatalog],
+      [sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog],
+    ]);
+    const labelSources = {
+      sources: [localCatalog, omarchyCatalog],
+      facets,
+      bySourceKey,
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    const renderBoardForOwner = (computerId: "local" | "cmp_omarchy") => (
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId={computerId}
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={labelSources}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(renderBoardForOwner("local"));
+    const dragCard = await screen.findByTestId("board-label-card-root-local");
+    const highCol = screen.getByTestId("board-label-column-ll-high");
+    const dataTransfer = {
+      effectAllowed: "move",
+      dropEffect: "move",
+      setData: vi.fn(),
+      getData: vi.fn(() => "root-local"),
+    };
+
+    // 1. Real DOM dragStart -> dragOver High shows drop preview -> Escape cancels with ZERO writes.
+    fireEvent.dragStart(dragCard, { dataTransfer });
+    fireEvent.dragOver(highCol, { dataTransfer });
+    expect(await screen.findByTestId("board-label-drop-hint-ll-high")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("board-label-drop-hint-ll-high")).not.toBeInTheDocument()
+    );
+    fireEvent.drop(highCol, { dataTransfer });
+    expect(patches).toHaveLength(0);
+
+    // 2. Real DOM drag + drop hitting 409 conflict: shows alert, reconciles columns, restores focus.
+    const fetchesBeforeConflict = catalogFetches;
+    fireEvent.dragStart(dragCard, { dataTransfer });
+    fireEvent.dragOver(highCol, { dataTransfer });
+    fireEvent.drop(highCol, { dataTransfer });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Session labels changed/i);
+    expect(patches).toHaveLength(1);
+    await waitFor(() => expect(catalogFetches).toBeGreaterThan(fetchesBeforeConflict));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("board-label-card-move-root-local"))
+    );
+
+    // 3. Switching owner while a move is pending ignores the late response with no cross-owner notice.
+    mode = "deferred";
+    fireEvent.dragStart(dragCard, { dataTransfer });
+    fireEvent.dragOver(highCol, { dataTransfer });
+    fireEvent.drop(highCol, { dataTransfer });
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(pendingResolve).not.toBeNull();
+
+    // Switch board owner to cmp_omarchy before the local PATCH resolves.
+    rerender(renderBoardForOwner("cmp_omarchy"));
+    await act(async () => {
+      pendingResolve?.(jsonResp({ code: "session_label_stale", error: "Late local failure" }, 409));
+    });
+    expect(screen.queryByTestId("board-label-notice")).not.toBeInTheDocument();
+    expect(patches).toHaveLength(2);
     qc.clear();
   });
 
@@ -1835,8 +2015,10 @@ describe("SessionsBoard label columns (UT-007)", () => {
       </QueryClientProvider>
     );
 
-    // Open Move to column on omarchyRoot -> choose Normal (absent on omarchy) -> opens Create and move dialog.
-    await user.click(await screen.findByTestId("board-label-card-move-root-omarchy"));
+    // Open Move to column via keyboard on omarchyRoot -> choose Normal (absent on omarchy) -> opens Create and move dialog.
+    const moveTrigger = await screen.findByTestId("board-label-card-move-root-omarchy");
+    moveTrigger.focus();
+    await user.keyboard("{Enter}");
     await user.click(await screen.findByTestId("board-label-card-move-root-omarchy-to-ll-normal"));
     expect(
       await screen.findByText(/Create Normal on omarchy and move this session\?/i)
@@ -1846,8 +2028,9 @@ describe("SessionsBoard label columns (UT-007)", () => {
     await user.click(screen.getByRole("button", { name: /^Cancel$/i }));
     expect(requests.filter(r => r.method !== "GET")).toHaveLength(0);
 
-    // Reopen and confirm: creates Normal (c7 -> c8), then fails root PATCH (r4, c8) -> Retry sends ONLY PATCH!
-    await user.click(screen.getByTestId("board-label-card-move-root-omarchy"));
+    // Reopen via keyboard and confirm: creates Normal (c7 -> c8), then fails root PATCH (r4, c8) -> Retry sends ONLY PATCH!
+    screen.getByTestId("board-label-card-move-root-omarchy").focus();
+    await user.keyboard("{Enter}");
     await user.click(await screen.findByTestId("board-label-card-move-root-omarchy-to-ll-normal"));
     await user.click(await screen.findByRole("button", { name: /Create and move/i }));
     expect(

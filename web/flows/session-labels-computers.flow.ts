@@ -36,10 +36,12 @@ export const flow = defineFlow({
     viewer: {
       proto: "session-labels-02-kanban",
       state: "permission",
+      role: "viewer",
     },
     read: {
       proto: "session-labels-03-settings",
       state: "catalog",
+      role: "viewer",
       end: true,
     },
     saved: {

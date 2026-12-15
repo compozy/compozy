@@ -30,13 +30,7 @@ import { computerName, machines, remote } from "@/systems/session/mocks/session-
 import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
 import { DraftShell } from "../always-on-agents-shared/draft-shell";
 import { useMediaQuery } from "../always-on-agents-shared/hooks/use-media-query";
-import {
-  AgentTurn,
-  DraftComposer,
-  TranscriptColumn,
-  UserTurn,
-  WorkingLine,
-} from "../always-on-agents-shared/transcript";
+import { AgentTurn, DraftComposer, TranscriptColumn, UserTurn, WorkingLine } from "./transcript";
 import { ComputerScopePicker } from "../sessions-by-computer-kit/computer-scope-picker";
 import { useLabels, useWorkbench, WorkbenchContext } from "./workbench";
 import { SessionRail } from "./list";
@@ -70,9 +64,6 @@ function Conversation({ row }: { row: Entry }) {
         }
         disabled={blocked}
         onSend={value => setMessages([...messages, { id: crypto.randomUUID(), text: value }])}
-        runtime={
-          row.session.agent_name === "codex" ? { provider: "codex", model: "gpt-5" } : undefined
-        }
       />
     </div>
   );

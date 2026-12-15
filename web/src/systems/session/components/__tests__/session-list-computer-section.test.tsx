@@ -12,13 +12,18 @@ import { describe, expect, it, vi } from "vitest";
 import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
 import { LOCAL_COMPUTER } from "@/systems/computers/mocks/remote-computers-fixtures";
 
+import { SessionLabelPickerContext } from "../../contexts/session-label-picker-context-value";
 import { SessionListGroupSelectionContext } from "../../contexts/session-list-group-selection-context-value";
 import { useSessionListSelection } from "../../hooks/use-session-list-selection";
 import { sessionCatalogOptions } from "../../lib/session-catalog-options";
+import { SessionListComputerContext } from "../../lib/session-list-computer";
 import { projectSessionGroup, sessionListGroupFilters } from "../../lib/session-list-groups";
 import { sessionCatalogScopedFilters } from "../../lib/session-catalog-scope";
+import { readCachedOfflineThreadsForComputer } from "../../lib/session-offline-catalog";
+import { sessionRowKey } from "../../lib/session-row-ref";
 import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
 import { SessionListGroupBody } from "../session-list/session-list-group-body";
+import { SessionListRow } from "../session-list/session-list-row";
 import type { ComputerSessionsSource } from "../../hooks/use-computer-sessions-sources";
 import { useSessionListDnd } from "../../hooks/use-session-list-dnd";
 import { buildComputerPopulationFilters } from "../../lib/session-list-computer-filter";
@@ -423,14 +428,25 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
     );
   });
 
-  it("Should keep offline computer read-only, exclude unpermitted orphan children, and restore totals + editability on reconnect (UT-008)", () => {
+  it("Should keep offline computer read-only (including label editing), exclude unpermitted orphan children via real offline boundary, and restore totals + editability on reconnect (UT-008)", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const urgentLabel = {
+      id: "l-urgent",
+      name: "Urgent",
+      name_key: "urgent",
+      color: "#EF4444",
+      group_id: "g-prio",
+      position: 0,
+      archived: false,
+    };
     const offlineCachedRoot: SessionPayload = {
       ...primarySessionFixture,
       id: "off-root",
       name: "Cached root",
       computerId: "cmp_omarchy",
+      lineage: undefined,
       label_root_id: "off-root",
+      session_labels: [urgentLabel],
     };
     const permittedChild: SessionPayload = {
       ...primarySessionFixture,
@@ -449,9 +465,11 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       label_root_id: "unpermitted-parent",
     };
 
+    // Supply ALL THREE rows (permitted root, permitted child, AND unpermitted orphan child)
+    // directly into the cached catalog page so the real offline read/filter boundary filters them.
     const cachedPage: SessionCatalogPageResponse = {
-      sessions: [offlineCachedRoot, permittedChild],
-      page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+      sessions: [offlineCachedRoot, permittedChild, orphanChild],
+      page: { has_more: false, next_cursor: "", limit: 50, total: 3 },
     };
     const filters = sessionCatalogScopedFilters(
       { kind: "all" },
@@ -462,6 +480,44 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       pageParams: [undefined],
       pages: [cachedPage],
     });
+    client.setQueryData(sessionKeys.forComputer("cmp_omarchy").labelCatalogForProfile("default"), {
+      revision: "c1",
+      groups: [
+        { id: "g-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [urgentLabel],
+    });
+
+    // 1. Real offline read/filter boundary keeps permitted root + child and excludes orphanChild.
+    const unfilteredOffline = readCachedOfflineThreadsForComputer(client, "cmp_omarchy", filters);
+    expect(unfilteredOffline.sessions.map(s => s.id)).toEqual(["off-root", "off-child-ok"]);
+    expect(unfilteredOffline.sessions.map(s => s.id)).not.toContain("off-child-orphan");
+
+    const labelFilteredOffline = readCachedOfflineThreadsForComputer(client, "cmp_omarchy", {
+      ...filters,
+      label: ["l-urgent"],
+    });
+    expect(labelFilteredOffline.sessions.map(s => s.id)).toEqual(["off-root", "off-child-ok"]);
+
+    // 2. Real SessionListRow + SessionListComputerSection prove label editing permissions are
+    //    disabled while offline and restored on reconnect.
+    const openLabelPicker = vi.fn();
+    const computerEntriesFor = (offline: boolean, canOperate: boolean) =>
+      new Map(
+        unfilteredOffline.sessions.map(row => [
+          sessionRowKey({ computerId: "cmp_omarchy", sessionId: row.id }),
+          {
+            id: "cmp_omarchy",
+            name: "omarchy",
+            platform: "linux_x86_64" as const,
+            iconKind: "desktop" as const,
+            offline,
+            canOperate,
+          },
+        ])
+      );
+    const offlineComputerMap = computerEntriesFor(true, false);
+    const onlineComputerMap = computerEntriesFor(false, true);
 
     const offlineSource = makeSource({
       key: "cmp_omarchy",
@@ -472,29 +528,57 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       canOperate: false,
       canCreate: false,
     });
-    const { rerender } = render(
+    const renderOfflineOrOnline = (
+      source: ComputerSessionsSource,
+      computerMap: typeof offlineComputerMap
+    ) => (
       <QueryClientProvider client={client}>
-        <SessionListComputerSection
-          collapsedThreads={EMPTY_SET}
-          groupBy="none"
-          onNewSession={vi.fn()}
-          onSelectSession={vi.fn()}
-          onThreadBranchChange={vi.fn()}
-          search=""
-          scope={{ kind: "all" }}
-          sessionActions={sessionLifecycleActionsFixture()}
-          source={offlineSource}
-          subagentThreads={{ has: () => false }}
-          testIdPrefix="test"
-        />
+        <SessionLabelPickerContext value={openLabelPicker}>
+          <SessionListComputerContext value={computerMap}>
+            <SessionListComputerSection
+              collapsedThreads={EMPTY_SET}
+              groupBy="none"
+              onNewSession={vi.fn()}
+              onSelectSession={vi.fn()}
+              onThreadBranchChange={vi.fn()}
+              search=""
+              scope={{ kind: "all" }}
+              sessionActions={sessionLifecycleActionsFixture()}
+              source={source}
+              subagentThreads={{ has: () => false }}
+              testIdPrefix="test"
+            />
+            {unfilteredOffline.sessions.map(row => (
+              <SessionListRow
+                key={row.id}
+                session={row}
+                computerId="cmp_omarchy"
+                onSelect={vi.fn()}
+                sessionActions={sessionLifecycleActionsFixture()}
+                testIdPrefix="offline-row"
+              />
+            ))}
+          </SessionListComputerContext>
+        </SessionLabelPickerContext>
       </QueryClientProvider>
     );
 
-    // Offline cached: read-only (no New session + button), no orphan child leaked.
-    expect(screen.queryByRole("button", { name: /New session/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(orphanChild.name!)).not.toBeInTheDocument();
+    const { rerender } = render(renderOfflineOrOnline(offlineSource, offlineComputerMap));
 
-    // Reconnect restores online state, live count and editability (+ button returns).
+    // Offline: permitted root + child visible, orphanChild absent, New session absent,
+    // AND root label marks are read-only (no aria-haspopup="dialog", aria-label="Labels, …", clicking never opens picker).
+    expect(screen.getByText("Cached root")).toBeInTheDocument();
+    expect(screen.getByText("Permitted child")).toBeInTheDocument();
+    expect(screen.queryByText(orphanChild.name!)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New session/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-row-actions-off-root")).not.toBeInTheDocument();
+    const offlineMarks = screen.getByTestId("offline-row-labels-marks-off-root");
+    expect(offlineMarks).not.toHaveAttribute("aria-haspopup", "dialog");
+    expect(offlineMarks).toHaveAttribute("aria-label", expect.stringMatching(/^Labels, /));
+    fireEvent.click(offlineMarks);
+    expect(openLabelPicker).not.toHaveBeenCalled();
+
+    // Reconnect restores online state, live count, New session +, and editable label picker trigger.
     const reconnectedSource = makeSource({
       key: "cmp_omarchy",
       name: "omarchy",
@@ -504,25 +588,20 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       canOperate: true,
       canCreate: true,
     });
-    rerender(
-      <QueryClientProvider client={client}>
-        <SessionListComputerSection
-          collapsedThreads={EMPTY_SET}
-          groupBy="none"
-          onNewSession={vi.fn()}
-          onSelectSession={vi.fn()}
-          onThreadBranchChange={vi.fn()}
-          search=""
-          scope={{ kind: "all" }}
-          sessionActions={sessionLifecycleActionsFixture()}
-          source={reconnectedSource}
-          subagentThreads={{ has: () => false }}
-          testIdPrefix="test"
-        />
-      </QueryClientProvider>
-    );
+    rerender(renderOfflineOrOnline(reconnectedSource, onlineComputerMap));
     expect(screen.getByRole("button", { name: /New session/i })).toBeInTheDocument();
     expect(screen.getByTestId("test-computer-cmp_omarchy")).toHaveTextContent("3");
+    const onlineMarks = screen.getByTestId("offline-row-labels-marks-off-root");
+    expect(onlineMarks).toHaveAttribute("aria-haspopup", "dialog");
+    expect(onlineMarks).toHaveAttribute("aria-label", expect.stringMatching(/^Edit labels, /));
+    fireEvent.click(onlineMarks);
+    expect(openLabelPicker).toHaveBeenCalledTimes(1);
+    expect(openLabelPicker).toHaveBeenCalledWith(
+      expect.objectContaining({
+        computerId: "cmp_omarchy",
+        targets: [expect.objectContaining({ id: "off-root" })],
+      })
+    );
     client.clear();
   });
 });

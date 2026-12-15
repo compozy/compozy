@@ -1,5 +1,5 @@
-import { useCallback, useState } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 
 import { LOCAL_COMPUTER_ID, normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { ProfileScopeParams } from "@/systems/profiles";
@@ -13,6 +13,7 @@ import {
   type BoardLabelDropPlan,
   type SessionBoardLabelColumnIdentity,
 } from "../lib/session-board-label-columns";
+import { sessionKeys } from "../lib/query-keys";
 import { sessionBoardPageOptions } from "../lib/session-catalog-options";
 import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { findFacetByGroupRef, sourceCatalogKey } from "../lib/session-labels-model";
@@ -53,10 +54,12 @@ export function useSessionsBoardLabelColumns({
   canOperate,
 }: UseSessionsBoardLabelColumnsInput) {
   const groupRef = labelView.columnGroup;
+  const queryClient = useQueryClient();
   const mutations = useSessionRootLabelsMutation();
   const [draggingCard, setDraggingCard] = useState<SessionPayload | null>(null);
   const [hoverColumnKey, setHoverColumnKey] = useState<string | null>(null);
   const [pendingCardId, setPendingCardId] = useState<string | null>(null);
+  const [focusMoveCardId, setFocusMoveCardId] = useState<string | null>(null);
   const [boardNotice, setBoardNotice] = useState<{ tone: "error" | "status"; text: string } | null>(
     null
   );
@@ -66,6 +69,44 @@ export function useSessionsBoardLabelColumns({
   const profileId =
     "profile" in lens && lens.profile ? lens.profile : (groupRef?.profileId ?? "default");
   const sk = sourceCatalogKey(normalizedComputer, profileId);
+  const ownerEpochRef = useRef(0);
+  const prevOwnerKeyRef = useRef(sk);
+  if (prevOwnerKeyRef.current !== sk) {
+    prevOwnerKeyRef.current = sk;
+    ownerEpochRef.current += 1;
+  }
+
+  useEffect(() => {
+    setDraggingCard(null);
+    setHoverColumnKey(null);
+    setPendingCardId(null);
+    setFocusMoveCardId(null);
+    setRemoteCreate(null);
+    setBoardNotice(null);
+  }, [sk]);
+
+  useEffect(() => {
+    if (!focusMoveCardId || pendingCardId !== null) return;
+    const targetId = focusMoveCardId;
+    setFocusMoveCardId(null);
+    const button = document.querySelector<HTMLElement>(
+      `[data-testid="board-label-card-move-${targetId}"]`
+    );
+    button?.focus();
+  }, [focusMoveCardId, pendingCardId]);
+
+  useEffect(() => {
+    if (!draggingCard) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setDraggingCard(null);
+        setHoverColumnKey(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [draggingCard]);
   const sourceCatalog = labelSources.bySourceKey.get(sk);
   const facet = groupRef ? findFacetByGroupRef(labelSources.facets, groupRef) : undefined;
 
@@ -103,6 +144,7 @@ export function useSessionsBoardLabelColumns({
         setRemoteCreate({ card, plan });
         return;
       }
+      const capturedEpoch = ownerEpochRef.current;
       const cardComputer = sessionComputerOf(card, normalizedComputer);
       setPendingCardId(card.id);
       setBoardNotice(null);
@@ -126,24 +168,28 @@ export function useSessionsBoardLabelColumns({
               },
           cardComputer
         );
+        if (ownerEpochRef.current !== capturedEpoch) return;
         setBoardNotice({ tone: "status", text: `${plan.preview}.` });
       } catch (err) {
+        if (ownerEpochRef.current !== capturedEpoch) return;
         const message = err instanceof Error ? err.message : "Couldn't move session.";
         setBoardNotice({ tone: "error", text: message });
-        requestAnimationFrame(() => {
-          document
-            .querySelector<HTMLElement>(`[data-testid="board-label-card-move-${card.id}"]`)
-            ?.focus();
+        void queryClient.invalidateQueries({
+          queryKey: sessionKeys.forComputer(cardComputer).lists(),
         });
+        setFocusMoveCardId(card.id);
       } finally {
-        setPendingCardId(null);
+        if (ownerEpochRef.current === capturedEpoch) {
+          setPendingCardId(null);
+        }
       }
     },
-    [mutations, normalizedComputer, profileId]
+    [mutations, normalizedComputer, profileId, queryClient]
   );
 
   const handleConfirmRemoteCreate = useCallback(async () => {
     if (!remoteCreate) return;
+    const capturedEpoch = ownerEpochRef.current;
     const { card, plan, createdLabelId, createdCatalogRevision } = remoteCreate;
     setPendingCardId(card.id);
 
@@ -162,12 +208,14 @@ export function useSessionsBoardLabelColumns({
           },
           plan.computerId
         );
+        if (ownerEpochRef.current !== capturedEpoch) return;
         setRemoteCreate(null);
         setBoardNotice({
           tone: "status",
           text: `Moved to ${plan.proposedName} on ${plan.computerName}.`,
         });
       } catch (err) {
+        if (ownerEpochRef.current !== capturedEpoch) return;
         setRemoteCreate(prev =>
           prev
             ? {
@@ -177,7 +225,9 @@ export function useSessionsBoardLabelColumns({
             : null
         );
       } finally {
-        setPendingCardId(null);
+        if (ownerEpochRef.current === capturedEpoch) {
+          setPendingCardId(null);
+        }
       }
       return;
     }
@@ -195,6 +245,7 @@ export function useSessionsBoardLabelColumns({
       color: plan.proposedColor,
       groupId: plan.groupId,
     });
+    if (ownerEpochRef.current !== capturedEpoch) return;
     setPendingCardId(null);
 
     if (result.createError) {
