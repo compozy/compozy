@@ -42,24 +42,43 @@ func Args(args []string) []string {
 }
 
 func exactRedactString(value string) string {
-	return exactRedactStringWithSecrets(value, dynamicSecrets.valuesSnapshot())
+	return exactRedactStringWithSnapshot(value, dynamicSecrets.snapshot.Load())
+}
+
+func exactRedactStringWithSnapshot(value string, snapshot *SecretSnapshot) string {
+	redacted := exactRedactStringCanonical(value)
+	if snapshot == nil || len(snapshot.values) == 0 || !snapshot.containsValueString(redacted) {
+		return redacted
+	}
+	return replaceRegisteredSecrets(redacted, snapshot.values)
 }
 
 func exactRedactStringWithSecrets(value string, secrets []string) string {
+	redacted := exactRedactStringCanonical(value)
+	if len(secrets) == 0 {
+		return redacted
+	}
+	return replaceRegisteredSecrets(redacted, secrets)
+}
+
+func exactRedactStringCanonical(value string) string {
 	if value == "" {
 		return ""
 	}
-
-	// Each guard is a required literal or delimiter in the expression it protects.
+	// One byte scan collects every required literal/delimiter trigger for all canonical rules.
+	mask := scanExactStringTriggers(value)
+	if mask == 0 {
+		return value
+	}
 	redacted := value
-	hasColonOrEqual := strings.ContainsAny(redacted, ":=")
+	hasColonOrEqual := (mask & (exactTriggerColon | exactTriggerEqual)) != 0
 	if hasColonOrEqual && containsASCIIFold(redacted, "authorization") {
 		redacted = authorizationHeaderPattern.ReplaceAllStringFunc(redacted, redactAuthorizationHeader)
 	}
-	if containsASCIIFold(redacted, "bearer") && strings.ContainsAny(redacted, " \t\n\f\r") {
+	if (mask&exactTriggerSpace) != 0 && containsASCIIFold(redacted, "bearer") {
 		redacted = bearerTokenPattern.ReplaceAllString(redacted, "Bearer "+Marker)
 	}
-	if strings.IndexByte(redacted, '_') >= 0 {
+	if (mask & exactTriggerUnderscore) != 0 {
 		if containsASCIIFold(redacted, "compozy_claim_") {
 			redacted = actorpkg.RedactClaimTokens(redacted)
 		}
@@ -67,23 +86,27 @@ func exactRedactStringWithSecrets(value string, secrets []string) string {
 			redacted = gatewaySecretPattern.ReplaceAllString(redacted, "${1}"+Marker)
 		}
 	}
-	if strings.Contains(redacted, "://") {
+	if (mask&(exactTriggerColon|exactTriggerSlash|exactTriggerAt)) ==
+		(exactTriggerColon|exactTriggerSlash|exactTriggerAt) &&
+		strings.Contains(redacted, "://") {
 		redacted = urlUserinfoPattern.ReplaceAllString(redacted, "${1}"+Marker+"@")
 	}
-	if hasColonOrEqual {
-		if strings.ContainsAny(redacted, `"'`) {
+	if hasColonOrEqual && containsSensitiveAssignmentStem(redacted) {
+		if (mask & exactTriggerQuote) != 0 {
 			redacted = quotedAssignmentPattern.ReplaceAllStringFunc(redacted, redactQuotedAssignment)
 		}
 		redacted = assignmentPattern.ReplaceAllStringFunc(redacted, redactAssignment)
 	}
-	if strings.Contains(redacted, "--") {
+	if (mask&(exactTriggerDash|exactTriggerSpace)) == (exactTriggerDash|exactTriggerSpace) &&
+		strings.Contains(redacted, "--") &&
+		containsSensitiveAssignmentStem(redacted) {
 		redacted = shellFlagPattern.ReplaceAllStringFunc(redacted, redactShellFlag)
 	}
-	if strings.IndexByte(redacted, ':') >= 0 &&
+	if (mask&exactTriggerColon) != 0 &&
 		(containsASCIIFold(redacted, "env:") || containsASCIIFold(redacted, "vault:")) {
 		redacted = secretReferencePattern.ReplaceAllString(redacted, Marker)
 	}
-	return replaceRegisteredSecrets(redacted, secrets)
+	return redacted
 }
 
 // containsASCIIFold reports whether value contains the lowercase ASCII substring lowerSub,
