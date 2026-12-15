@@ -66,3 +66,7 @@ QA impact 2026-11-16 (MCP redesign S2): manual completion lives in the sign-in p
 browser opens for it); the pasted "Address after sign-in" enables Finish sign-in only for a full
 HTTP(S) URL. After a started sign-in fails, the same field finishes it again; after a begin failure it
 stays disabled until a new manual session exists.
+
+### Compact handoff
+
+Open manual sign-in in a narrow window. Check that each step title, hint and browser action is readable. Tab through the paste and completion controls. Escape closes the panel and returns focus to its trigger. Repeat with right-to-left reading order, including the progress line and footer actions.

@@ -89,3 +89,9 @@ Windows cross-drive registration needs a separate walk on a Windows host with tw
 1. Start the daemon with its home on `C:`. Create two empty project folders on `D:`.
 2. Add one folder with the onboarding directory picker. Confirm that `POST /api/workspaces` succeeds and registers that folder once.
 3. Register the other folder with `compozy workspace add`. Confirm that `compozy workspace list` includes both folders on `D:`.
+
+### Long folder names
+
+In a narrow window, type a prefix shared by two long folder names that differ at the end.
+Read both suffixes without hovering, use the arrow keys and Tab to complete the second folder,
+then repeat by touch. Confirm the field contains the chosen path and Escape dismisses suggestions.

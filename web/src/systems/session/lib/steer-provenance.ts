@@ -8,6 +8,12 @@
 // never dispatched as a normal message (pending, superseded). Pure over the
 // loaded thread messages; pagination only widens what is bound.
 
+import {
+  extensionMessageSource,
+  isOperatorPrompt,
+  sessionMessageOrigin,
+  type SessionMessageOrigin,
+} from "./session-message-payload";
 import type { TranscriptMarkerPayload } from "../types";
 import {
   PROMPT_ACCEPTED_MARKER,
@@ -24,7 +30,9 @@ export interface SteerProvenance {
   messageId: string;
   /** Latest truth for this identity (pending → injected/fallback, or superseded). */
   kind: SteerMarkerKind;
-  /** The daemon's record of what the operator wrote; `null` on legacy markers. */
+  /** Verified sender on a receipt before the full message arrives. */
+  sender?: SessionMessageOrigin | { source: string | null };
+  /** The daemon's record of what the sender wrote; `null` on legacy markers. */
   authoredText: string | null;
   /** The turn the guidance targeted, when the marker named it. */
   targetTurnId: string | null;
@@ -223,8 +231,13 @@ export function deriveSteerProvenance(
     const previous = byMessageId.get(messageId);
     if (previous?.kind === "superseded" && visit.view.kind !== "superseded") continue;
     const entryId = evidenceString(visit.marker, "queue_entry_id");
+    const evidence = visit.marker.evidence;
+    const sender = isOperatorPrompt(evidence)
+      ? previous?.sender
+      : (sessionMessageOrigin(evidence) ?? { source: extensionMessageSource(evidence) });
     byMessageId.set(messageId, {
       messageId,
+      ...(sender ? { sender } : {}),
       kind: visit.view.kind,
       authoredText: evidenceString(visit.marker, "authored_text") ?? previous?.authoredText ?? null,
       targetTurnId:

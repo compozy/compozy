@@ -890,6 +890,12 @@ func TestAppSDKArtifacts(t *testing.T) {
 		var source strings.Builder
 		source.WriteString("package client\nimport (\"context\"; \"fmt\"; \"errors\"; \"io\"; \"encoding/json\")\n")
 		source.WriteString("var _ = ReviewSpec{Decisions: []ReviewDecision{\"approve\"}}\n")
+		source.WriteString(`
+var _ json.Marshaler = PromptOriginMeta{Kind: "extension", Provenance: "extension:swarm"}
+var _ = SessionInputPayload{Origin: &PromptOriginMeta{
+ Kind: "session", SessionID: "peer", WorkspaceID: "workspace", Hop: 1, NotifyOnComplete: true,
+}}
+`)
 		for id, sample := range manifest.Operations {
 			if sample.Go != "" {
 				fmt.Fprintf(

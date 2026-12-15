@@ -183,7 +183,7 @@ function feedbackView(feedback: ComposerFeedback): FeedbackNoteView {
 }
 
 /**
- * One line inside the composer card that says what happened to the last busy
+ * A status inside the composer card that says what happened to the last busy
  * send: the glyph names the verb, the bold phrase names the outcome. The
  * daemon's own delivery word or entry id rides on `data-detail`, off screen. Refusals lead with
  * "Not sent" under a warning glyph — a gate is not a failure of the system.
@@ -199,7 +199,7 @@ export function SessionComposerFeedbackNote({
   return (
     <p
       className={cn(
-        "flex min-w-0 items-center gap-1.5 text-micro text-muted-foreground",
+        "flex min-w-0 items-start gap-1.5 text-form-hint leading-snug text-muted-foreground",
         className
       )}
       data-code={
@@ -219,7 +219,7 @@ export function SessionComposerFeedbackNote({
       <view.Glyph
         aria-hidden="true"
         className={cn(
-          "size-3 shrink-0",
+          "mt-0.5 size-3.5 shrink-0",
           view.tone === "warning"
             ? "text-warning"
             : view.tone === "info"
@@ -227,12 +227,7 @@ export function SessionComposerFeedbackNote({
               : "text-subtle"
         )}
       />
-      <span
-        className={cn(
-          "min-w-0",
-          feedback.kind === "prompt-refusal" ? "whitespace-normal wrap-anywhere" : "truncate"
-        )}
-      >
+      <span className="min-w-0 whitespace-normal wrap-anywhere">
         <span className="font-medium text-fg">{view.lead}</span>
         {view.rest}
       </span>

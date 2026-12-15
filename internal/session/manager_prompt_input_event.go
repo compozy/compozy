@@ -32,12 +32,17 @@ type promptRequest struct {
 	prepareDelivery        PromptDeliveryPreparer
 	inputRecorded          bool
 	releaseSlotBeforeHooks bool
-	resumeStopped          bool
-	refuseIfStoppedBy      []string
-	commitDispatch         func(context.Context) error
-	commitGrantDispatch    func(context.Context, []commandpkg.Invocation) error
-	toolGrantPlan          *store.PromptToolGrantPlan
-	skillInvocations       []commandpkg.Invocation
+	// rejectIfBusy refuses a busy target instead of steering or queueing.
+	rejectIfBusy bool
+	// forceAgentCommand marks the operator command admission path, whose exact
+	// text must pass the pre-submit hook before the durable dispatch commit.
+	forceAgentCommand   bool
+	resumeStopped       bool
+	refuseIfStoppedBy   []string
+	commitDispatch      func(context.Context) error
+	commitGrantDispatch func(context.Context, []commandpkg.Invocation) error
+	toolGrantPlan       *store.PromptToolGrantPlan
+	skillInvocations    []commandpkg.Invocation
 	// mentions are the verified @-mentions of authoredMessage, resolved against the target session.
 	mentions []mention.Mention
 	// humanIngress records that the human operator authored the prompt at admission; it persists on the
@@ -173,7 +178,7 @@ func (m *Manager) recordInactivePromptInputEvent(
 	if err != nil {
 		return false, err
 	}
-	persistedEventID, err := promptInputEventID(eventID)
+	persistedEventID, err := promptEventID(eventID)
 	if err != nil {
 		return false, err
 	}
@@ -197,13 +202,13 @@ func (m *Manager) recordInactivePromptInputEvent(
 	return true, nil
 }
 
-func promptInputEventID(eventID string) (string, error) {
+func promptEventID(eventID string) (string, error) {
 	if normalized := strings.TrimSpace(eventID); normalized != "" {
 		return normalized, nil
 	}
 	generatedID, err := store.NewID("ev")
 	if err != nil {
-		return "", fmt.Errorf("session: generate prompt input event id: %w", err)
+		return "", fmt.Errorf("session: generate prompt event id: %w", err)
 	}
 	return generatedID, nil
 }

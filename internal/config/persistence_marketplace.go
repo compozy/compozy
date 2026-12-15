@@ -21,7 +21,8 @@ func loadPersistedConfigOverlay(
 	path string,
 	decode func([]byte, string) (configOverlay, error),
 ) (configOverlay, error) {
-	return loadPersistedConfigOverlayWithLockState(path, decode, false)
+	overlay, _, err := loadPersistedConfigOverlayTracked(path, decode, false)
+	return overlay, err
 }
 
 // loadPersistedConfigOverlayLocked is used by effective-write validation while the write mutex is held.
@@ -29,47 +30,53 @@ func loadPersistedConfigOverlayLocked(
 	path string,
 	decode func([]byte, string) (configOverlay, error),
 ) (configOverlay, error) {
-	return loadPersistedConfigOverlayWithLockState(path, decode, true)
+	overlay, _, err := loadPersistedConfigOverlayTracked(path, decode, true)
+	return overlay, err
 }
 
-func loadPersistedConfigOverlayWithLockState(
+func loadPersistedConfigOverlayTracked(
 	path string,
 	decode func([]byte, string) (configOverlay, error),
 	lockHeld bool,
-) (overlay configOverlay, err error) {
+) (overlay configOverlay, migrated bool, err error) {
+	if !lockHeld {
+		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+			return overlay, false, nil
+		}
+	}
 	name := filepath.Base(path)
 	directory, err := fileutil.OpenDirectory(filepath.Dir(path))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return overlay, nil
+			return overlay, false, nil
 		}
-		return overlay, FileError{Op: mergeReadKey, Path: path, Err: err}
+		return overlay, false, FileError{Op: mergeReadKey, Path: path, Err: err}
 	}
 	defer func() { err = errors.Join(err, directory.Close()) }()
 	contents, original, err := directory.ReadRegularFile(name)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return overlay, nil
+			return overlay, false, nil
 		}
-		return overlay, FileError{Op: mergeReadKey, Path: path, Err: err}
+		return overlay, false, FileError{Op: mergeReadKey, Path: path, Err: err}
 	}
 	rendered, err := archiveRetiredSkillMarketplace(contents, path)
 	if err != nil {
-		return overlay, FileError{Op: configMigrationOperation, Path: path, Err: err}
+		return overlay, false, FileError{Op: configMigrationOperation, Path: path, Err: err}
 	}
 	// required is the document after the migration whose publication must succeed. Every later
 	// step is a retired-key shim whose publication is best effort.
 	required := rendered
 	rendered, migration, err := migrateRetiredConfigKeys(rendered, path)
 	if err != nil {
-		return overlay, FileError{Op: configMigrationOperation, Path: path, Err: err}
+		return overlay, false, FileError{Op: configMigrationOperation, Path: path, Err: err}
 	}
 	overlay, err = decode(rendered, path)
 	if err != nil {
-		return overlay, err
+		return overlay, false, err
 	}
 	if bytes.Equal(rendered, contents) {
-		return overlay, nil
+		return overlay, false, nil
 	}
 	publish := func(next []byte) error {
 		if lockHeld {
@@ -83,9 +90,9 @@ func loadPersistedConfigOverlayWithLockState(
 		err = publishRetiredConfigKeys(directory, path, contents, required, rendered, migration, publish)
 	}
 	if err != nil {
-		return configOverlay{}, err
+		return configOverlay{}, false, err
 	}
-	return overlay, nil
+	return overlay, true, nil
 }
 
 // retiredConfigMigration reports what the one-generation retired-key shims changed in one
@@ -213,7 +220,15 @@ func publishRetiredConfigArchiveLocked(
 	return nil
 }
 
+var (
+	retiredSkillMarketplaceKeyBytes   = []byte(toolSurfaceMarketplaceKey)
+	retiredAllowedMarketplaceMCPBytes = []byte("allowed_marketplace_mcp")
+)
+
 func archiveRetiredSkillMarketplace(contents []byte, source string) ([]byte, error) {
+	if !bytesContainsAny(contents, retiredSkillMarketplaceKeyBytes, retiredAllowedMarketplaceMCPBytes) {
+		return contents, nil
+	}
 	var values map[string]any
 	if _, err := burnttoml.Decode(string(contents), &values); err != nil {
 		return nil, err

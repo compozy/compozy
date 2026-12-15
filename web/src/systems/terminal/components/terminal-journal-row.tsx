@@ -48,7 +48,7 @@ function TerminalJournalActor({ actor }: { actor: TerminalJournalEntry["actor"] 
     return (
       <>
         <OwnerAvatar name={label} ownerId={actor.id} ownerKind={actor.kind} size="sm" />
-        <span className="truncate text-form-input text-fg">{label}</span>
+        <span className="min-w-0 flex-[1_1_4rem] truncate text-form-input text-fg">{label}</span>
       </>
     );
   }
@@ -61,7 +61,7 @@ function TerminalJournalActor({ actor }: { actor: TerminalJournalEntry["actor"] 
         size={20}
         state="unknown"
       />
-      <span className="truncate text-form-input text-fg">
+      <span className="min-w-0 flex-[1_1_4rem] truncate text-form-input text-fg">
         {identity.known ? identity.label : label}
       </span>
     </>
@@ -85,7 +85,7 @@ export function TerminalJournalRow({
   return (
     <TableRow
       aria-selected={selected}
-      className="cursor-pointer"
+      className="cursor-pointer focus-visible:shadow-focus-inset focus-visible:outline-none"
       data-selected={selected ? "" : undefined}
       data-state={selected ? "selected" : undefined}
       data-testid={`terminal-journal-row-${entry.command_id}`}
@@ -117,7 +117,7 @@ export function TerminalJournalRow({
         </span>
       </TableCell>
       <TableCell>
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           {/* The actor's kind is the daemon's own: a system action is not a
               person, and folding it into `human` would put a face on the
               runtime. */}
@@ -125,6 +125,7 @@ export function TerminalJournalRow({
           {showOwner ? (
             <Pill
               data-testid={`terminal-journal-owner-${entry.command_id}`}
+              className="max-w-full truncate"
               mono
               size="xs"
               tone="neutral"
@@ -136,7 +137,7 @@ export function TerminalJournalRow({
       </TableCell>
       <TableCell className="min-w-0 whitespace-normal">
         <span className="block truncate font-mono text-code-block text-fg">{entry.command}</span>
-        <span className="mt-0.75 block truncate font-mono text-eyebrow text-faint">
+        <span className="mt-0.75 block truncate font-mono text-eyebrow text-subtle">
           {entry.cwd}
           {entry.terminal_id ? ` · ${entry.terminal_id}` : null}
         </span>

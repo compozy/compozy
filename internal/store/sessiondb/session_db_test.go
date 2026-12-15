@@ -1325,6 +1325,35 @@ func TestSessionDBRecordPersistedBatchCoalescesPromptChunks(t *testing.T) {
 	// Invariant UT-113: independent single Record calls awaiting the writer may
 	// share a durable chunk row; every acknowledged byte survives and rows stay bounded.
 	// Owner: session writer; existing persistence/coalescing suite.
+	t.Run("Should preserve an archive boundary within one streamed turn in either order", func(t *testing.T) {
+		t.Parallel()
+		for _, firstArchived := range []bool{true, false} {
+			db := openTestSessionDB(t, fmt.Sprintf("sess-archived-%t", firstArchived))
+			var batch []SessionEvent
+			for i, text := range []string{"first", "second"} {
+				event := canonicalStoreEvent(t, acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, TurnID: "turn", Text: text,
+				}, "coder")
+				event.Archived = (i == 0) == firstArchived
+				batch = append(batch, event)
+			}
+			if _, err := db.RecordPersistedBatch(t.Context(), batch); err != nil {
+				t.Fatal(err)
+			}
+			for i := range batch {
+				filter := store.EventArchiveUnarchived
+				if batch[i].Archived {
+					filter = store.EventArchiveArchived
+				}
+				rows, err := db.Query(t.Context(), EventQuery{Archive: filter})
+				if err != nil || len(rows) != 1 || rows[0].Archived != batch[i].Archived ||
+					storedAgentText(t, rows[0]) != storedAgentText(t, batch[i]) {
+					t.Fatalf("archive filter %v returned %+v, error %v", filter, rows, err)
+				}
+			}
+		}
+	})
+
 	t.Run("Should coalesce concurrent single writes before acknowledging durability", func(t *testing.T) {
 		t.Parallel()
 		db := openTestSessionDB(t, "sess-single-writes")
@@ -1410,6 +1439,54 @@ func TestSessionDBRecordPersistedBatchCoalescesPromptChunks(t *testing.T) {
 		}
 		assertEventSequences(t, stored, []int64{1, 2})
 	})
+
+	t.Run(
+		"Should preserve grouping metadata and the last payload timestamp across chunk boundaries",
+		func(t *testing.T) {
+			t.Parallel()
+			db := openTestSessionDB(t, "sess-chunk-metadata")
+			at := time.Date(2026, 7, 7, 12, 0, 0, 0, time.UTC)
+			var batch []SessionEvent
+			for i, source := range []string{"a", "a", "b", "a"} {
+				event := canonicalStoreEvent(t, acp.AgentEvent{
+					Type: acp.EventTypeAgentMessage, TurnID: "turn-meta", Text: fmt.Sprint(i),
+					Timestamp: at.Add(time.Duration(i) * time.Second),
+				}, "coder")
+				event.Content = strings.TrimSuffix(
+					event.Content,
+					"}",
+				) + fmt.Sprintf(
+					`,"source":{"channel":%q}}`,
+					source,
+				)
+				event.Timestamp = at.Add(time.Hour)
+				batch = append(batch, event)
+			}
+			if _, err := db.RecordPersistedBatch(t.Context(), batch); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.Query(t.Context(), EventQuery{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertEventSequences(t, rows, []int64{1, 2, 3})
+			for i, want := range []string{"01", "2", "3"} {
+				var payload struct {
+					Text      string
+					Timestamp time.Time
+					Source    struct{ Channel string }
+				}
+				if err := json.Unmarshal([]byte(rows[i].Content), &payload); err != nil {
+					t.Fatal(err)
+				}
+				wantTime := at.Add(time.Duration(i+1) * time.Second)
+				if payload.Text != want || payload.Source.Channel != []string{"a", "b", "a"}[i] ||
+					!payload.Timestamp.Equal(wantTime) || !rows[i].Timestamp.Equal(wantTime) {
+					t.Fatalf("unexpected persisted chunk %d: %#v", i, rows[i])
+				}
+			}
+		},
+	)
 
 	t.Run("Should retain bounded delivery frames and all bytes in a large persistence batch", func(t *testing.T) {
 		t.Parallel()
@@ -2286,11 +2363,7 @@ func sessionMigrationPrefixBefore(t *testing.T, excludedMigration string) store.
 func writeInlineTranscriptFixture(t *testing.T, db *SessionDB, events []SessionEvent) []SessionEvent {
 	t.Helper()
 	ctx := t.Context()
-	before, err := loadProjectionState(ctx, db.db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	next, err := nextEventSequence(ctx, db.db)
+	before, next, err := loadTranscriptWriteHead(ctx, db.db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2703,6 +2776,60 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should outline only operator-authored messages even when the text matches",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t)
+			db := openTestSessionDB(t, "sess-origin-outline")
+			at := time.Date(2026, 9, 1, 13, 40, 2, 0, time.UTC)
+			const text = "[swarm test] Updates for the lead"
+			var input []SessionEvent
+			for i, origin := range []*acp.PromptOriginMeta{
+				nil,
+				acp.ExtensionPromptOrigin("swarm"),
+				{Kind: "session", SessionID: "peer", AgentName: "coder", TitleAtSend: "Child", Hop: 1, InReplyTo: "old"},
+				{Kind: "component", Provenance: "component:ext.fixture.answer", TitleAtSend: "Answer"},
+				{Kind: "operator"},
+			} {
+				event := acp.AgentEvent{
+					SessionID: "sess-origin-outline", Type: acp.EventTypeUserMessage,
+					TurnID: fmt.Sprintf("turn-%d", i), Timestamp: at, Text: text,
+				}
+				input = append(input, canonicalStoreEvent(t, event.WithPromptOrigin(origin), "coder"))
+			}
+			if _, err := db.RecordPersistedBatch(ctx, input); err != nil {
+				t.Fatal(err)
+			}
+			outline, err := db.TranscriptOutline(ctx)
+			want := []struct {
+				turnID string
+				origin *transcript.OutlineOrigin
+			}{
+				{turnID: "turn-0", origin: nil},
+				{
+					turnID: "turn-3",
+					origin: &transcript.OutlineOrigin{
+						Kind: "component", Provenance: "component:ext.fixture.answer", TitleAtSend: "Answer",
+					},
+				},
+				{turnID: "turn-4", origin: &transcript.OutlineOrigin{Kind: "operator"}},
+			}
+			if err != nil || len(outline.Entries) != len(want) {
+				t.Fatalf("outline = %+v, %v", outline, err)
+			}
+			for i, entry := range outline.Entries {
+				if entry.TurnID != want[i].turnID || entry.Preview != text ||
+					!reflect.DeepEqual(entry.Origin, want[i].origin) {
+					t.Fatalf("outline entry %d = %+v, origin = %+v, want %+v", i, entry, entry.Origin, want[i])
+				}
+			}
+			search, err := db.TranscriptSearch(ctx, transcript.SearchQuery{Query: "Updates for the lead"})
+			if err != nil || len(search.Matches) != len(input) {
+				t.Fatalf("search = %+v, %v", search, err)
+			}
+		},
+	)
 	t.Run("Should search and outline all retained projected messages with bounded matches", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t)
@@ -2786,6 +2913,274 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		outline, err = db.TranscriptOutline(ctx)
 		if err != nil || len(outline.Entries) != 204 || outline.Entries[0].Sequence != 4 {
 			t.Fatalf("archive outline = %#v, %v", outline, err)
+		}
+	})
+
+	t.Run("Should include only operator-authored messages in transcript outline", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		owner := testSessionDBOwner("sess-outline-operator-only")
+		path := filepath.Join(t.TempDir(), SessionDatabaseName)
+		db, err := OpenSessionDB(ctx, owner, path)
+		if err != nil {
+			t.Fatalf("OpenSessionDB() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := db.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("Close() error = %v", closeErr)
+			}
+		})
+
+		at := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+		step := 0
+		appendTurn := func(turnID string, input acp.AgentEvent, replyText string) {
+			t.Helper()
+			input.SessionID = owner.SessionID
+			input.TurnID = turnID
+			input.Timestamp = at.Add(time.Duration(step) * time.Second)
+			step++
+			reply := acp.AgentEvent{
+				Type:      acp.EventTypeAgentMessage,
+				SessionID: owner.SessionID,
+				TurnID:    turnID,
+				Text:      replyText,
+				Timestamp: at.Add(time.Duration(step) * time.Second),
+			}
+			step++
+			done := acp.AgentEvent{
+				Type:       acp.EventTypeDone,
+				SessionID:  owner.SessionID,
+				TurnID:     turnID,
+				StopReason: string(acp.PromptStopReasonEndTurn),
+				Timestamp:  at.Add(time.Duration(step) * time.Second),
+			}
+			step++
+			if _, recordErr := db.RecordPersistedBatch(ctx, []SessionEvent{
+				canonicalStoreEvent(t, input, "coder"),
+				canonicalStoreEvent(t, reply, "coder"),
+				canonicalStoreEvent(t, done, "coder"),
+			}); recordErr != nil {
+				t.Fatalf("RecordPersistedBatch(%s) error = %v", turnID, recordErr)
+			}
+		}
+
+		// Direct operator prompt: kept.
+		appendTurn("turn-op-1", acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "First operator prompt",
+		}, "First operator reply")
+
+		// Inter-session prompt (e.g. compozy__session_prompt, swarm wake from lead, spawn/subagent): excluded.
+		appendTurn("turn-session-origin", (acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "[swarm sw_123] New messages from #429 (from: lead). Read them with ext__swarm__read.",
+		}).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind:        acp.PromptOriginKindSession,
+			SessionID:   "sess-lead",
+			WorkspaceID: testSessionDBWorkspaceID,
+			AgentName:   "lead",
+			TitleAtSend: "Lead",
+			Hop:         1,
+		}), "Swarm wake reply")
+
+		// Automated extension notice (e.g. Swarm notice or resumed wake): excluded.
+		appendTurn("turn-extension-origin", (acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "[swarm sw_123] New messages from #430 (from: lead). Read them with ext__swarm__read.",
+		}).WithPromptOrigin(acp.ExtensionPromptOrigin("swarm")), "Extension wake reply")
+
+		// Explicit operator-origin prompt via extension: kept.
+		appendTurn("turn-operator-origin", (acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "Explicit operator extension prompt",
+		}).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindOperator,
+		}), "Operator extension reply")
+
+		// Synthetic wakes (monitor, session_reply, subagent, child_settled): excluded.
+		appendTurn("turn-monitor-wake", acp.AgentEvent{
+			Type: acp.EventTypeSyntheticReentry,
+			Text: "[COMPOZY MONITOR - NOT USER INPUT]\nBuild finished",
+			Synthetic: &acp.PromptSyntheticMeta{
+				Kind:        acp.PromptSyntheticKindMonitor,
+				Reason:      "monitor_exit",
+				Summary:     "CI checks",
+				WakeEventID: "mon-1",
+			},
+		}, "Monitor wake reply")
+
+		appendTurn("turn-session-reply-wake", acp.AgentEvent{
+			Type: acp.EventTypeSyntheticReentry,
+			Text: "Child session completed with answer",
+			Synthetic: &acp.PromptSyntheticMeta{
+				Kind:             acp.PromptSyntheticKindSessionReply,
+				Reason:           "completed",
+				ChildSessionID:   "sess-child",
+				ChildWorkspaceID: testSessionDBWorkspaceID,
+				WakeEventID:      "watch-1",
+				Summary:          "Child report",
+				Hop:              1,
+			},
+		}, "Session reply wake reply")
+
+		appendTurn("turn-subagent-wake", acp.AgentEvent{
+			Type: acp.EventTypeSyntheticReentry,
+			Text: "Subagent settled",
+			Synthetic: &acp.PromptSyntheticMeta{
+				Kind:        "subagent",
+				SubagentIDs: []string{"sub-1"},
+				Reason:      "subagent_settled",
+			},
+		}, "Subagent wake reply")
+
+		appendTurn("turn-child-settled-wake", acp.AgentEvent{
+			Type: acp.EventTypeSyntheticReentry,
+			Text: "Child session settled",
+			Synthetic: &acp.PromptSyntheticMeta{
+				Kind:           "child_settled",
+				ChildSessionID: "sess-child",
+				Reason:         "completed",
+			},
+		}, "Child settled reply")
+
+		// Operator-confirmed component card prompt: kept.
+		appendTurn("turn-component-origin", (acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "Confirmed component card prompt",
+		}).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind:        acp.PromptOriginKindComponent,
+			Provenance:  "component:ext.fixture.card",
+			TitleAtSend: "Fixture card",
+		}), "Component prompt reply")
+
+		// Second direct operator prompt after injected entries: kept.
+		appendTurn("turn-op-2", acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "Second operator prompt",
+		}, "Second operator reply")
+
+		// Defensive non-operator rows with kind='user' in transcript_entries: excluded.
+		defensiveRows := []struct {
+			key  string
+			seq  int64
+			turn string
+			msg  string
+		}{
+			{
+				key:  "g0:s900",
+				seq:  900,
+				turn: "turn-unknown-origin",
+				msg: `{"id":"u-ext","role":"user","metadata":{"origin":{"kind":"automation"}},` +
+					`"parts":[{"type":"text","text":"unknown origin"}]}`,
+			},
+			{
+				key:  "g0:s901",
+				seq:  901,
+				turn: "turn-user-synthetic",
+				msg: `{"id":"u-syn","role":"user","metadata":{"synthetic":{"kind":"monitor","reason":"monitor_exit"}},` +
+					`"parts":[{"type":"text","text":"synthetic user row"}]}`,
+			},
+			{
+				key:  "g0:s902",
+				seq:  902,
+				turn: "turn-non-object-meta",
+				msg: `{"id":"u-meta","role":"user","metadata":["unexpected"],` +
+					`"parts":[{"type":"text","text":"non-object metadata"}]}`,
+			},
+			{
+				key:  "g0:s903",
+				seq:  903,
+				turn: "turn-normalized-component",
+				msg: `{"id":"u-norm-comp","role":"user","metadata":{"origin":{"kind":" component ",` +
+					`"provenance":"component:ext.fixture.card","title_at_send":"Fixture card"}},` +
+					`"parts":[{"type":"text","text":"Normalized component prompt"}]}`,
+			},
+		}
+		for _, row := range defensiveRows {
+			ts := at.Add(time.Duration(row.seq) * time.Second).Format(time.RFC3339Nano)
+			if _, execErr := db.db.ExecContext(ctx, `INSERT INTO events
+				(id,sequence,turn_id,type,agent_name,content,timestamp,transcript_entry_key)
+				VALUES (?,?,?,'user_message','coder','{}',?,?)`,
+				row.key, row.seq, row.turn, ts, row.key); execErr != nil {
+				t.Fatalf("insert defensive event %s: %v", row.key, execErr)
+			}
+			if _, execErr := db.db.ExecContext(ctx, `INSERT INTO transcript_entries
+				(entry_key,kind,logical_id,turn_id,base_message_id,message_id,
+				 start_sequence,updated_sequence,complete,message_json)
+				VALUES (?,'user',?,?,?,?,?,?,1,?)`,
+				row.key, row.key, row.turn, row.key, row.key, row.seq, row.seq, row.msg); execErr != nil {
+				t.Fatalf("insert defensive entry %s: %v", row.key, execErr)
+			}
+		}
+
+		assertOutline := func(label string, outline transcript.OutlineResult) {
+			t.Helper()
+			if len(outline.Entries) != 5 {
+				t.Fatalf("%s outline length = %d, want 5: %#v", label, len(outline.Entries), outline.Entries)
+			}
+			want := []struct {
+				turn, preview, reply string
+			}{
+				{"turn-op-1", "First operator prompt", "First operator reply"},
+				{"turn-operator-origin", "Explicit operator extension prompt", "Operator extension reply"},
+				{"turn-component-origin", "Confirmed component card prompt", "Component prompt reply"},
+				{"turn-op-2", "Second operator prompt", "Second operator reply"},
+				{"turn-normalized-component", "Normalized component prompt", ""},
+			}
+			for i, expected := range want {
+				got := outline.Entries[i]
+				if got.TurnID != expected.turn || got.Preview != expected.preview ||
+					got.ReplyPreview != expected.reply {
+					t.Fatalf("%s outline[%d] = %#v, want turn=%q preview=%q reply=%q",
+						label, i, got, expected.turn, expected.preview, expected.reply)
+				}
+			}
+			for i := 1; i < len(outline.Entries); i++ {
+				if outline.Entries[i-1].Sequence >= outline.Entries[i].Sequence {
+					t.Fatalf("%s outline sequences not strictly increasing: %#v", label, outline.Entries)
+				}
+			}
+		}
+
+		liveOutline, err := db.TranscriptOutline(ctx)
+		if err != nil {
+			t.Fatalf("SessionDB.TranscriptOutline() error = %v", err)
+		}
+		assertOutline("SessionDB", liveOutline)
+
+		readOnly, err := OpenSessionDBReadOnly(ctx, owner, path)
+		if err != nil {
+			t.Fatalf("OpenSessionDBReadOnly() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := readOnly.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("ReadOnlySessionDB.Close() error = %v", closeErr)
+			}
+		})
+		readOnlyOutline, err := readOnly.TranscriptOutline(ctx)
+		if err != nil {
+			t.Fatalf("ReadOnlySessionDB.TranscriptOutline() error = %v", err)
+		}
+		assertOutline("ReadOnlySessionDB", readOnlyOutline)
+	})
+
+	t.Run("Should report projection corruption for invalid JSON in transcript outline", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-outline-corrupt-json")
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO events
+			(id,sequence,turn_id,type,agent_name,content,timestamp,transcript_entry_key)
+			VALUES ('ev-corrupt',1,'turn-corrupt','user_message','coder','{}','2026-12-14T12:00:00Z','g0:s1')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO transcript_entries
+			(entry_key,kind,logical_id,turn_id,base_message_id,message_id,
+			 start_sequence,updated_sequence,complete,message_json)
+			VALUES ('g0:s1','user','g0:s1','turn-corrupt','g0:s1','g0:s1',1,1,1,'{broken')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.TranscriptOutline(ctx); !errors.Is(err, transcript.ErrProjectionCorrupt) {
+			t.Fatalf("TranscriptOutline(corrupt json) error = %v, want ErrProjectionCorrupt", err)
 		}
 	})
 
@@ -3012,6 +3407,69 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		}
 		if got, want := transcript.UIMessageText(entry.Message), "hello \ufffd\ufffd€"; got != want {
 			t.Fatalf("streamed text = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("Should match replay after a multi-turn batch and streamed continuation", func(t *testing.T) {
+		t.Parallel()
+		db := openTestSessionDB(t, "sess-multi-fold")
+		var batch []SessionEvent
+		for i := range 6 {
+			turn := fmt.Sprintf("turn-%d", i)
+			batch = append(
+				batch,
+				canonicalStoreEvent(
+					t,
+					acp.AgentEvent{Type: acp.EventTypeUserMessage, TurnID: turn, Text: "next"},
+					"coder",
+				),
+				canonicalStoreEvent(
+					t,
+					acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: turn, Text: "start"},
+					"coder",
+				),
+			)
+		}
+		events, err := db.RecordPersistedBatch(t.Context(), batch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cursor := events[len(events)-1].Sequence
+		for _, delta := range []string{" α", " β", " γ"} {
+			stored, err := db.RecordPersistedBatch(t.Context(), []SessionEvent{
+				canonicalStoreEvent(
+					t,
+					acp.AgentEvent{Type: acp.EventTypeAgentMessage, TurnID: "turn-5", Text: delta},
+					"coder",
+				),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			events = append(events, stored...)
+		}
+		page, err := db.TranscriptPage(t.Context(), transcript.PageQuery{Limit: 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		replay, err := transcript.BuildProjection(events, page.Generation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []transcript.Entry
+		for _, segment := range replay.Segments {
+			if segment.Entry != nil {
+				want = append(want, *segment.Entry)
+			}
+		}
+		assertTranscriptEntriesEqual(t, page.Entries, want)
+		changes, err := db.TranscriptChanges(t.Context(), transcript.ChangeQuery{AfterSequence: cursor, Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertTranscriptEntriesEqual(t, changes.Entries, want[len(want)-1:])
+		if changes.HasMore || changes.NextAfter != cursor+3 || lastEntryText(t, changes.Entries) != "start α β γ" {
+			t.Fatalf("unexpected continuation: %#v", changes)
 		}
 	})
 
@@ -3510,6 +3968,99 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		})
 		if !errors.Is(err, transcript.ErrProjectionCorrupt) {
 			t.Fatalf("TranscriptPage(corrupt prefix) error = %v, want ErrProjectionCorrupt", err)
+		}
+	})
+
+	t.Run("Should advance the event sequence without rewriting an unchanged active entry key", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-projection-head")
+		if _, err := db.db.ExecContext(ctx, `
+			CREATE TRIGGER reject_redundant_projection_state
+			BEFORE UPDATE ON transcript_projection_state
+			WHEN OLD.projection_version = NEW.projection_version AND OLD.generation = NEW.generation
+				AND OLD.active_entry_key IS NEW.active_entry_key
+			BEGIN
+				SELECT RAISE(ABORT, 'unchanged routing state');
+			END`); err != nil {
+			t.Fatal(err)
+		}
+		appendEvent := func(kind, text string, archived bool, wantSeq int64) {
+			t.Helper()
+			event := canonicalStoreEvent(t, acp.AgentEvent{
+				Type: kind, Text: text, SessionID: db.SessionID(), TurnID: "turn-head",
+				Timestamp: time.Unix(wantSeq, 0).UTC(),
+			}, "coder")
+			event.Archived = archived
+			stored, err := db.RecordPersisted(ctx, event)
+			if err != nil || stored.Sequence != wantSeq {
+				t.Fatalf("append %q = sequence %d, %v, want %d", text, stored.Sequence, err, wantSeq)
+			}
+		}
+		appendEvent(acp.EventTypeAgentMessage, "first", false, 1)
+		if _, err := db.db.ExecContext(ctx, `
+			CREATE TRIGGER protect_published_identity
+			BEFORE UPDATE OF message_id, turn_id, logical_id, base_message_id ON transcript_entries
+			WHEN OLD.message_id IS NOT NULL
+			BEGIN
+				SELECT RAISE(ABORT, 'rewrote published identity');
+			END`); err != nil {
+			t.Fatal(err)
+		}
+		appendEvent(acp.EventTypeAgentMessage, " second", false, 2)
+		appendEvent(acp.EventTypeAgentMessage, "archived", true, 3)
+		state, next, err := loadTranscriptWriteHead(ctx, db.db)
+		if err != nil || state.ActiveEntryKey == "" || next != 4 {
+			t.Fatalf("active head = %+v, next %d, %v", state, next, err)
+		}
+		appendEvent(acp.EventTypeUserMessage, "new question", false, 4)
+		state, next, err = loadTranscriptWriteHead(ctx, db.db)
+		if err != nil || state.ActiveEntryKey != "" || next != 5 {
+			t.Fatalf("next head = %+v, next %d, %v", state, next, err)
+		}
+		changes, err := db.TranscriptChanges(ctx, transcript.ChangeQuery{Limit: 10})
+		if err != nil || len(changes.Entries) != 2 || changes.MaxSequence != 4 ||
+			transcript.UIMessageText(changes.Entries[0].Message) != "first second" ||
+			transcript.UIMessageText(changes.Entries[1].Message) != "new question" {
+			t.Fatalf("transcript after boundary = %+v, %v", changes, err)
+		}
+	})
+
+	t.Run("Should roll back an append if a published entry was not updated", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-projection-skipped-update")
+		chunk := func(text string) SessionEvent {
+			t.Helper()
+			return canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, Text: text, SessionID: db.SessionID(),
+				TurnID: "turn-update", Timestamp: time.Unix(1, 0).UTC(),
+			}, "coder")
+		}
+		if err := db.Record(ctx, chunk("one")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(ctx, `CREATE TRIGGER ignore_entry_update
+			BEFORE UPDATE ON transcript_entries BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Record(ctx, chunk(" two")); !errors.Is(err, transcript.ErrProjectionCorrupt) {
+			t.Fatalf("skipped update = %v, want projection corruption", err)
+		}
+		events, err := db.Query(ctx, EventQuery{})
+		if err != nil || len(events) != 1 || events[0].Sequence != 1 {
+			t.Fatalf("ledger after skipped update = %+v, %v", events, err)
+		}
+		if _, err := db.db.ExecContext(ctx, "DROP TRIGGER ignore_entry_update"); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Record(ctx, chunk(" three")); err != nil {
+			t.Fatal(err)
+		}
+		page, err := db.TranscriptPage(ctx, transcript.PageQuery{})
+		if err != nil || len(page.Entries) != 1 || page.MaxSequence != 2 ||
+			transcript.UIMessageText(page.Entries[0].Message) != "one three" {
+			t.Fatalf("projection after retry = %+v, %v", page, err)
 		}
 	})
 
@@ -4335,6 +4886,9 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 				query     store.EventQuery
 				sequences []int64
 			}{
+				{query: store.EventQuery{Limit: 2}, sequences: []int64{2, 3}},
+				{query: store.EventQuery{BeforeSequence: 3, Limit: 2}, sequences: []int64{1, 2}},
+				{query: store.EventQuery{AfterSequence: 1, Limit: 2}, sequences: []int64{2, 3}},
 				{query: store.EventQuery{BeforeSequence: 3, Limit: 1}, sequences: []int64{2}},
 				{query: store.EventQuery{AfterSequence: 1, Limit: 1}, sequences: []int64{2}},
 				{query: store.EventQuery{TurnID: "turn-2"}, sequences: []int64{2}},
@@ -4365,6 +4919,14 @@ func TestOpenSessionDBReadOnly(t *testing.T) {
 						t.Fatalf("metadata[%d]=%#v, want=%#v", index, metadata[index], want)
 					}
 				}
+			}
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, err := reader.Query(canceled, EventQuery{Limit: 2}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("Query(canceled) error = %v, want context.Canceled", err)
+			}
+			if _, err := reader.QueryEventMetadata(canceled, EventQuery{Limit: 2}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("QueryEventMetadata(canceled) error = %v, want context.Canceled", err)
 			}
 			maximum, err := reader.MaxEventSequence(ctx)
 			if err != nil || maximum != 3 {
@@ -5081,6 +5643,90 @@ func TestSessionDBQueryOrderedBySequence(t *testing.T) {
 			t.Fatalf("eventSequences() = %#v, want %#v", gotSeqs, []int64{1, 2, 3})
 		}
 	})
+
+	t.Run("Should preserve the replay projection and order across an archived gap", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-replay-page")
+		for i := 1; i <= 4; i++ {
+			event := canonicalStoreEvent(t, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, TurnID: fmt.Sprintf("turn-%d", i), Text: "full message",
+			}, "coder")
+			event.Archived = i == 3
+			if err := db.Record(ctx, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		query := EventQuery{ReplayShape: true, Archive: store.EventArchiveUnarchived}
+		all, err := db.Query(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertEventSequences(t, all, []int64{1, 2, 4})
+		query.Limit = 2
+		page, err := db.Query(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(page, all[1:]) {
+			t.Fatalf("bounded replay = %#v, want %#v", page, all[1:])
+		}
+		for _, event := range page {
+			if storedAgentText(t, event) != "x" || strings.Contains(event.Content, "full message") {
+				t.Fatalf("unexpected replay shape for sequence %d: %s", event.Sequence, event.Content)
+			}
+		}
+	})
+
+	t.Run("Should report the earliest malformed timestamp within the selected page", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-page-errors")
+		for i := 1; i <= 4; i++ {
+			if err := db.Record(ctx, SessionEvent{
+				TurnID: fmt.Sprintf("turn-%d", i), Type: "agent_message", AgentName: "coder", Content: "message",
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := db.db.ExecContext(ctx,
+			`UPDATE events SET timestamp = 'invalid-' || sequence WHERE sequence IN (1, 2, 4)`,
+		); err != nil {
+			t.Fatal(err)
+		}
+		reader, err := OpenSessionDBReadOnly(ctx, db.owner, db.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := reader.Close(testutil.Context(t)); err != nil {
+				t.Error(err)
+			}
+		})
+		assertTimestamp := func(err error, want string) {
+			t.Helper()
+			if parseErr, ok := errors.AsType[*time.ParseError](err); !ok || parseErr.Value != want {
+				t.Fatalf("timestamp error = %v, want parse error for %q", err, want)
+			}
+		}
+		for _, source := range []store.EventReadCloser{db, reader} {
+			page := EventQuery{Limit: 3}
+			full, err := source.Query(ctx, page)
+			assertTimestamp(err, "invalid-2")
+			metadata, err := source.QueryEventMetadata(ctx, page)
+			assertTimestamp(err, "invalid-2")
+			if full != nil || metadata != nil {
+				t.Fatalf("unexpected partial page with %d events and %d metadata rows", len(full), len(metadata))
+			}
+			page.Forward = true
+			_, err = source.Query(ctx, page)
+			assertTimestamp(err, "invalid-1")
+			_, err = source.QueryEventMetadata(ctx, page)
+			assertTimestamp(err, "invalid-1")
+		}
+	})
 }
 
 func TestSessionDBHistoryGroupsByTurn(t *testing.T) {
@@ -5189,6 +5835,108 @@ func TestSessionDBHistoryGroupsByTurn(t *testing.T) {
 		}
 	})
 
+	t.Run(
+		"Should exclude a cursor-crossing turn discovered in the oldest chunk and preserve interleaving",
+		func(t *testing.T) {
+			t.Parallel()
+			db := openTestSessionDB(t, "sess-history-interleaved")
+			events := make([]SessionEvent, 600)
+			for i := range events {
+				turn := "long"
+				switch i {
+				case 0, 590:
+					turn = "crossing"
+				case 10, 520:
+					turn = "other"
+				}
+				events[i] = SessionEvent{
+					TurnID:    turn,
+					Type:      "agent_message",
+					AgentName: "coder",
+					Content:   fmt.Sprintf("delta-%d", i),
+				}
+			}
+			if _, err := db.RecordPersistedBatch(t.Context(), events); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := db.Query(t.Context(), EventQuery{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []store.TurnHistory{{TurnID: "long"}, {TurnID: "other"}}
+			for _, row := range rows {
+				switch row.TurnID {
+				case "long":
+					want[0].Events = append(want[0].Events, row)
+				case "other":
+					want[1].Events = append(want[1].Events, row)
+				}
+			}
+			reader, err := OpenSessionDBReadOnly(t.Context(), testSessionDBOwner("sess-history-interleaved"), db.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := reader.Close(testutil.Context(t)); err != nil {
+					t.Error(err)
+				}
+			})
+			for _, limit := range []int{0, 2, 3} {
+				got, err := db.History(t.Context(), EventQuery{Limit: limit, AfterSequence: 1})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("limit %d: history differs from ordered rows, turns %v", limit, turnIDs(got))
+				}
+				readOnly, err := reader.History(t.Context(), EventQuery{Limit: limit, AfterSequence: 1})
+				if err != nil || !reflect.DeepEqual(readOnly, want) {
+					t.Fatalf("read-only limit %d: turns %v, error %v", limit, turnIDs(readOnly), err)
+				}
+			}
+			got, err := db.History(t.Context(), EventQuery{Limit: 1, BeforeSequence: 590})
+			if err != nil || !reflect.DeepEqual(got, want[1:]) {
+				t.Fatalf("newest interleaved turn = %v, error %v, want complete other", turnIDs(got), err)
+			}
+		},
+	)
+
+	t.Run("Should stop before older payloads once the newest chunk reaches the cursor", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestSessionDB(t, "sess-recent-history")
+		events := make([]SessionEvent, historyEventChunkSize*3)
+		for i := range events {
+			events[i] = SessionEvent{
+				TurnID: "old", AgentName: "coder", Type: "agent_message", Content: fmt.Sprintf("delta-%d", i),
+			}
+		}
+		// Only one event of "crossing" is in the last chunk. The old event
+		// of "recent" falls outside the requested type filter.
+		events[0].TurnID = "crossing"
+		events[1].TurnID, events[1].Type = "recent", "tool_call"
+		events[len(events)-3].TurnID = "recent"
+		events[len(events)-2].TurnID = "crossing"
+		events[len(events)-1].TurnID = "recent"
+		if _, err := db.RecordPersistedBatch(ctx, events); err != nil {
+			t.Fatal(err)
+		}
+		reads := 0
+		queryEvents := func(ctx context.Context, query store.EventQuery) ([]store.SessionEvent, error) {
+			reads++
+			return db.Query(ctx, query)
+		}
+		query := EventQuery{AfterSequence: int64(len(events) - 4), Type: "agent_message", Limit: 10}
+		got, err := queryTurnHistory(ctx, query, queryEvents, db.olderHistoryTurns)
+		if err != nil || len(got) != 1 || got[0].TurnID != "recent" || len(got[0].Events) != 2 ||
+			got[0].Events[0].Sequence != int64(len(events)-2) || got[0].Events[1].Sequence != int64(len(events)) {
+			t.Fatalf("recent history turns = %v, error = %v", turnIDs(got), err)
+		}
+		if reads != 1 {
+			t.Fatalf("read %d payload windows for a cursor in the newest chunk, want one", reads)
+		}
+	})
+
 	t.Run("Should read bounded history in chunks without splitting returned turns", func(t *testing.T) {
 		t.Parallel()
 
@@ -5222,7 +5970,11 @@ func TestSessionDBHistoryGroupsByTurn(t *testing.T) {
 			return append([]store.SessionEvent(nil), filtered...), nil
 		}
 
-		history, err := queryTurnHistory(testutil.Context(t), store.EventQuery{Limit: 3}, queryEvents)
+		unexpectedProbe := func(context.Context, store.EventQuery, []string) ([]string, error) {
+			t.Fatal("turn probe before reading the oldest chunk")
+			return nil, nil
+		}
+		history, err := queryTurnHistory(testutil.Context(t), store.EventQuery{Limit: 3}, queryEvents, unexpectedProbe)
 		if err != nil {
 			t.Fatalf("queryTurnHistory() error = %v", err)
 		}

@@ -127,6 +127,11 @@ func (s *Service) handleCloudEvent(
 	creds cloudclient.Credentials,
 	frame sse.Event,
 ) error {
+	// The SSE decoder preserves empty data lines, joining them with newlines.
+	// A bare empty frame carries no account change. Named events still require JSON.
+	if frame.Event == "" && frame.ID == "" && len(bytes.Trim(frame.Data, "\n")) == 0 {
+		return nil
+	}
 	var payload remoteproto.CloudAccountEvent
 	if err := json.Unmarshal(frame.Data, &payload); err != nil {
 		return err

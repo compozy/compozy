@@ -16,6 +16,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@compozy/ui";
+import { createDeferred } from "@/test/event-recorder";
 import {
   closeTerminal,
   createTerminal,
@@ -95,16 +96,30 @@ beforeEach(() => {
 // retarget a desktop after rebinding; completed creation remains recoverable
 // after host remount. Owner: this terminal controller host suite.
 describe("terminal creation scope", () => {
-  it.each(["unchanged", "workspace", "profile", "unbound", "return"] as const)(
+  it.each([
+    "unchanged",
+    "booting",
+    "switching",
+    "workspace",
+    "profile",
+    "unbound",
+    "return",
+  ] as const)(
     "Should preserve the initiating terminal when the shell scope is %s",
     async change => {
       const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
       const runtime = new WindowManagerRuntime(client);
       const push = vi.fn();
-      const coordinator = new RoutingCoordinator(runtime, { navigate: push, replace: vi.fn() });
+      const replace = vi.fn();
+      const coordinator = new RoutingCoordinator(runtime, { navigate: push, replace });
       const windowId = "w-story-terminal";
+      const readyAtReply = change === "unchanged" || change === "booting";
+      const boundAtReply = readyAtReply || change === "switching";
       const original = terminalScope("ws-atlas", "work");
-      const other = terminalScope(change === "workspace" ? "ws-other" : "ws-atlas", "other");
+      const other = terminalScope(
+        change === "workspace" || change === "switching" ? "ws-other" : "ws-atlas",
+        "other"
+      );
       const readKeys = (scope: typeof original) => [
         terminalKeys.catalog(scope.key),
         terminalKeys.inputRequests(scope.key),
@@ -135,31 +150,50 @@ describe("terminal creation scope", () => {
         );
         return snapshot;
       };
-      const snapshot = bind(original);
+      // The router matches the id-less route before the shell's first binding effect.
+      const initialRoute = { pathname: "/terminal", search: {} };
+      coordinator.reportRouteMatch(initialRoute);
       runtime.start();
-      vi.mocked(executeWindowManagerCommand).mockResolvedValue({
-        snapshot,
-        applied: true,
-        client: null,
-        diagnostics: [],
-        deprecations: [],
-        rebasedFrom: null,
-        changes: {
-          desktopIds: [],
-          windowIds: [],
-          tabIds: [],
-          nodeIds: [],
-          clientIds: [],
-          tabSplit: [],
-          tabUnsplit: [],
-        },
+      const snapshot = bind(original);
+      coordinator.beginWorkspaceSwitch();
+      if (change !== "booting") coordinator.completeHydration();
+      const createdRoute = { pathname: `/terminal/${DEV_SERVER_TERMINAL.id}`, search: {} };
+      const sent = createDeferred<void>();
+      const release = createDeferred<void>();
+      vi.mocked(executeWindowManagerCommand).mockImplementation(async () => {
+        sent.resolve();
+        await release.promise;
+        return {
+          snapshot: {
+            ...snapshot,
+            revision: snapshot.revision + 1,
+            windows: {
+              ...snapshot.windows,
+              [windowId]: {
+                ...snapshot.windows[windowId]!,
+                instanceKey: DEV_SERVER_TERMINAL.id,
+                route: createdRoute,
+              },
+            },
+          },
+          applied: true,
+          client: null,
+          diagnostics: [],
+          deprecations: [],
+          rebasedFrom: null,
+          changes: {
+            desktopIds: [],
+            windowIds: [windowId],
+            tabIds: [],
+            nodeIds: [],
+            clientIds: [],
+            tabSplit: [],
+            tabUnsplit: [],
+          },
+        };
       });
-      let resolve!: (terminal: typeof DEV_SERVER_TERMINAL) => void;
-      vi.mocked(createTerminal).mockReturnValue(
-        new Promise(done => {
-          resolve = done;
-        })
-      );
+      const created = createDeferred<typeof DEV_SERVER_TERMINAL>();
+      vi.mocked(createTerminal).mockReturnValue(created.promise);
       const renderCreation = (initialScope: typeof original) =>
         renderHook(
           scope =>
@@ -192,7 +226,18 @@ describe("terminal creation scope", () => {
           )
         );
         expect(result.current.isPending).toBe(true);
-        if (change !== "unchanged") {
+        if (change === "booting") {
+          // Query can publish a live desktop before the shell's hydration effect.
+          expect(runtime.getState().hydration).toBe("live");
+          coordinator.reportAuthoritativeState();
+          coordinator.completeHydration();
+          expect(push).not.toHaveBeenCalled();
+          expect(replace).not.toHaveBeenCalled();
+        } else if (change === "switching") {
+          // The switch barrier protects the incoming deep link before the passive rebind.
+          coordinator.beginWorkspaceSwitch();
+          coordinator.reportRouteMatch(initialRoute);
+        } else if (change !== "unchanged") {
           act(() => {
             if (change === "unbound") runtime.unbind();
             else bind(other);
@@ -206,14 +251,30 @@ describe("terminal creation scope", () => {
           }
         }
         await act(async () => {
-          resolve(DEV_SERVER_TERMINAL);
-          await creation;
+          created.resolve(DEV_SERVER_TERMINAL);
+          try {
+            if (boundAtReply) {
+              await Promise.race([sent.promise, creation]);
+              expect(runtime.getState().snapshot?.revision).toBe(snapshot.revision);
+              expect(runtime.getState().windows[windowId]).toMatchObject({
+                instanceKey: DEV_SERVER_TERMINAL.id,
+                route: createdRoute,
+              });
+              // An authoritative report can arrive under the optimistic projection.
+              coordinator.reportAuthoritativeState();
+              expect(push).not.toHaveBeenCalled();
+              expect(replace).not.toHaveBeenCalled();
+            }
+          } finally {
+            release.resolve();
+            await creation;
+          }
         });
         for (const key of readKeys(original))
           expect(client.getQueryState(key)?.isInvalidated).toBe(true);
         for (const key of readKeys(other))
           expect(client.getQueryState(key)?.isInvalidated).toBe(false);
-        if (change === "unchanged") {
+        if (boundAtReply) {
           expect(executeWindowManagerCommand).toHaveBeenCalledExactlyOnceWith(
             "ws-atlas",
             "work",
@@ -229,16 +290,40 @@ describe("terminal creation scope", () => {
             },
             expect.any(AbortSignal)
           );
-          expect(push).toHaveBeenCalledOnce();
+          expect(runtime.getState().snapshot?.revision).toBe(snapshot.revision + 1);
+          expect(runtime.getState().windows[windowId]).toMatchObject({
+            instanceKey: DEV_SERVER_TERMINAL.id,
+            route: createdRoute,
+          });
         } else {
           expect(executeWindowManagerCommand).not.toHaveBeenCalled();
+        }
+        if (readyAtReply) {
+          expect(push).toHaveBeenCalledOnce();
+          coordinator.reportAuthoritativeState();
+          expect(push).toHaveBeenCalledExactlyOnceWith(createdRoute);
+          expect(replace).not.toHaveBeenCalled();
+        } else {
           expect(push).not.toHaveBeenCalled();
+          expect(replace).not.toHaveBeenCalled();
         }
         await waitFor(() => expect(result.current.isPending).toBe(false));
         expect(result.current.completedTerminal).toEqual(
-          change === "unchanged" || change === "return" ? DEV_SERVER_TERMINAL : null
+          boundAtReply || change === "return" ? DEV_SERVER_TERMINAL : null
         );
-        if (change !== "unchanged" && change !== "return") {
+        if (change === "switching") {
+          act(() => {
+            bind(other);
+            coordinator.completeHydration();
+          });
+          rerender(other);
+          expect(result.current.completedTerminal).toBeNull();
+          expect(runtime.getState().client?.workspaceId).toBe(other.key.workspaceId);
+          expect(runtime.getState().windows[windowId]?.route).toEqual(initialRoute);
+          expect(executeWindowManagerCommand).toHaveBeenCalledOnce();
+          expect(push).not.toHaveBeenCalled();
+          expect(replace).not.toHaveBeenCalled();
+        } else if (!readyAtReply && change !== "return") {
           act(() => {
             bind(original);
           });

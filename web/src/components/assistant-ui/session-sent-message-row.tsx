@@ -10,6 +10,7 @@ import { useSessionRuntimeRenderContext } from "@/systems/session/hooks/use-sess
 import {
   sessionPromptMessageText,
   sessionReplyOutcomes,
+  sessionSendKey,
   sessionSentCardOwners,
   sessionSentMessagePart,
   type SessionSentCallState,
@@ -37,15 +38,6 @@ function sentStillHeld(
   reply: SessionSentReplyState
 ) {
   return part.held && targetPaused && (reply === "none" || reply === "waiting");
-}
-
-function firstLine(text: string): string {
-  return (
-    text
-      .split("\n")
-      .map(line => line.trim())
-      .find(line => line.length > 0) ?? ""
-  );
 }
 
 function toolError(tool: SessionTimelineToolPart | null): string | null {
@@ -107,7 +99,9 @@ export function SessionSentMessageRowView({ row }: { row: SessionSentMessageRow 
   });
   if (!part) return null;
   // One card per call: a later message that also holds its part draws it (#742).
-  const owner = sessionSentCardOwners(messages).get(part.toolCallId);
+  const owner = sessionSentCardOwners(messages).get(
+    sessionSendKey(row.turnId ?? messageId, part.toolCallId)
+  );
   if (owner !== undefined && owner.messageId !== messageId) return null;
   const tool = row.toolPart;
   const message = sessionPromptMessageText(tool?.args) || (owner?.text ?? "");
@@ -119,12 +113,13 @@ export function SessionSentMessageRowView({ row }: { row: SessionSentMessageRow 
         target={target}
         callState={callState(part, tool)}
         mode={part.mode}
-        firstLine={firstLine(message)}
+        text={message}
         error={toolError(tool)}
         reply={reply}
         replyTo={
           part.inReplyTo ? (
             <SessionMessageReplyTo
+              replyDirection="outgoing"
               inReplyTo={part.inReplyTo}
               peerSessionId={part.targetSessionId}
             />

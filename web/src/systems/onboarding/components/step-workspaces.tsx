@@ -81,7 +81,7 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
         </section>
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex items-baseline justify-between gap-2.5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2.5">
             <Eyebrow className="text-subtle">Selected projects</Eyebrow>
             <span className="text-micro text-muted-foreground tabular-nums">
               {selected.length} folder{selected.length === 1 ? "" : "s"}
@@ -89,7 +89,7 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
           </div>
           {workspaces.catalogError ? (
             <Alert role="alert" variant="warning" className="mt-2.5">
-              <AlertDescription className="flex items-center justify-between gap-3">
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
                 <span>{workspaces.catalogError}</span>
                 <Button
                   type="button"
@@ -120,15 +120,16 @@ export function StepWorkspaces({ workspaces, onSkip, skipDisabled = false }: Ste
                 >
                   <KindIcon icon={Folder} tone="well" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-medium text-fg">
+                    <span className="block text-body wrap-anywhere font-medium text-fg">
                       {workspace.name}
                     </span>
-                    <span className="block truncate font-mono text-eyebrow text-subtle">
+                    <span className="block font-mono text-mono-id wrap-anywhere text-subtle">
                       {workspace.path}
                     </span>
                   </span>
                   <Button
                     variant="quiet"
+                    className="pointer-coarse:size-10"
                     size="icon-sm"
                     disabled={
                       workspaces.isRemoving ||

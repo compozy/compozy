@@ -62,9 +62,11 @@ export function AccountSignInNoticesSection({
             <ComputerPlatformIcon deviceKind={notice.kind} size="sm" tone="muted" />
           </ListingRow.Icon>
 
-          <ListingRow.Main>
+          <ListingRow.Main className="@max-md/listing-row:col-span-2">
             <ListingRow.Name>
-              <ListingRow.Title>New sign-in on {notice.name}</ListingRow.Title>
+              <ListingRow.Title className="wrap-anywhere whitespace-normal">
+                New sign-in on {notice.name}
+              </ListingRow.Title>
             </ListingRow.Name>
             <ListingRow.Meta className="mt-1">
               {notice.location ? (
@@ -77,7 +79,7 @@ export function AccountSignInNoticesSection({
             </ListingRow.Meta>
           </ListingRow.Main>
 
-          <ListingRow.Trail>
+          <ListingRow.Trail className="min-w-0 justify-end @max-md/listing-row:col-span-full">
             <Button
               disabled={!currentDeviceIsAdmin}
               onClick={() => onRevokeNotice(notice)}

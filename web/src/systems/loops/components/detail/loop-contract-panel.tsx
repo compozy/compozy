@@ -125,7 +125,7 @@ function LoopContractRows({ contract, concurrency }: LoopContractPanelProps) {
           <CollapsibleTrigger className="group/details flex w-full items-center gap-1.5 px-4 py-3 text-left text-form-hint text-subtle hover:text-fg">
             <ChevronRight
               aria-hidden="true"
-              className="size-3 shrink-0 transition-transform group-data-panel-open/details:rotate-90"
+              className="size-3 shrink-0 app-motion-safe:transition-transform group-data-panel-open/details:rotate-90"
             />
             Details
           </CollapsibleTrigger>

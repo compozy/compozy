@@ -60,7 +60,10 @@ export function PaletteGridView({
       return <OsPaletteGridSkeleton columns={safeColumns} label="Loading view" />;
     }
     return (
-      <div className="px-3 py-8 text-center" data-testid="palette-grid-empty">
+      <div
+        className="px-3 py-8 text-center text-pretty wrap-anywhere"
+        data-testid="palette-grid-empty"
+      >
         <p className="text-card-title text-fg">{empty?.title ?? "No items yet"}</p>
         {empty?.hint ? (
           <p className="mt-1 text-small-body text-muted-foreground">{empty.hint}</p>
@@ -281,14 +284,17 @@ function GridTileButton({
   return (
     <div
       aria-selected={selected}
-      className={cn("min-w-0 rounded-lg p-2", selected ? "bg-selected" : "bg-card shadow-card")}
+      className={cn(
+        "min-w-0 rounded-lg p-2",
+        selected ? "bg-selected shadow-focus-inset" : "bg-card shadow-card hover:bg-hover"
+      )}
       data-action-count={tile.actions?.length ?? 0}
       data-testid={`palette-grid-tile-${tile.id}`}
       role="gridcell"
     >
       <button
         type="button"
-        className="w-full text-left outline-none"
+        className="w-full text-start outline-none"
         tabIndex={-1}
         onClick={onClick}
       >

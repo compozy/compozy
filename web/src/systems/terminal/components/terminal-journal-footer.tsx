@@ -26,7 +26,7 @@ export function TerminalJournalFooter({
         : `${loadedCount} ${loadedCount === 1 ? "row" : "rows"} loaded · newest first`;
 
   return (
-    <div className="flex min-h-11.5 flex-none items-center gap-3 border-line border-t px-3.5 py-2.25">
+    <div className="flex min-h-11.5 flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-line border-t px-3.5 py-2.25">
       <span className="mr-auto text-eyebrow text-subtle" data-testid="terminal-journal-loaded">
         {summary}
       </span>

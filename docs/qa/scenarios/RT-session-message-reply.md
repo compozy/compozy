@@ -6,7 +6,7 @@ persona: Dora
 journey: J-session-collaboration
 expected: The sender receives the consuming turn reply and one follow-up if work is still pending. Both survive restart without duplicate delivery.
 entry_points: compozy__session_prompt; compozy__session_status; compozy session status; session input queue; session history
-qa_status: pass
+qa_status: untested
 bug_ids:
 fix_status:
 retest_status: pending
@@ -15,6 +15,15 @@ evidence:
 last_report: docs/qa/reports/2026-10-31-issue-1102-cross-workspace-reply.md
 overlaps: RT-session-prompt-cancel; RT-session-spawn-wake
 ---
+
+## Recover replies across the event window
+
+Stream more than 4,096 events in the consuming turn, with a recognizable first and last line
+in a short answer. Restart during settlement. Compare the received summary with the full
+answer and check the sender receives it once. Repeat with a stopped target and no terminal
+event. A partial suffix must never be reported as a complete answer. With creator notifications
+also enabled, verify the consumed turn produces no extra completion for the same parent.
+An unrelated subsequent turn still delivers its own notification.
 
 1. Start sessions A and B. From A, send B a message with `notify_on_complete: true`; retain
    `message_id` and `reply_watch.id`. End A's current turn.

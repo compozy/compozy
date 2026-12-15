@@ -81,7 +81,10 @@ export function ThreadViewport({
         <div
           {...props}
           ref={viewportRef}
-          className={cn("min-h-0 min-w-0 flex-1 overflow-y-auto", className)}
+          className={cn(
+            "min-h-0 min-w-0 flex-1 overflow-y-auto focus-visible:shadow-focus-inset focus-visible:outline-none",
+            className
+          )}
           data-testid="chat-view"
           // `SCROLL_OWNER_ATTRIBUTE`: the transcript keeps its own reading position across a
           // hidden pane (`useThreadScrollResume`), and the pane host leaves it alone.

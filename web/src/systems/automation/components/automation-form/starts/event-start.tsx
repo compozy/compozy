@@ -21,7 +21,7 @@ export function EventStart({ form }: { form: AutomationFormModel }) {
     <div className="flex flex-col gap-3">
       <div
         aria-label="What happens"
-        className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        className="grid grid-cols-1 gap-2 @lg/automation:grid-cols-2"
         role="radiogroup"
       >
         {EDITOR_EVENT_CARDS.map(card => (
@@ -55,7 +55,7 @@ export function EventStart({ form }: { form: AutomationFormModel }) {
         </Field>
       ) : null}
       {selection.family === "ext" ? (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 @md/automation:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="automation-ext-name">Extension</FieldLabel>
             <Input

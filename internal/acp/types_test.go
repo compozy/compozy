@@ -114,6 +114,49 @@ func TestAgentEventToolPayloadPreservesValueSemantics(t *testing.T) {
 		}
 	})
 
+	t.Run("Should preserve an explicit command reset when replacing independent event fields", func(t *testing.T) {
+		t.Parallel()
+		attachments := []EventAttachment{{ID: "file"}}
+		base := (AgentEvent{Text: "hello"}).WithAttachments(attachments).WithAvailableCommands(nil)
+		updated := base.WithRequestID("r1").WithResolvedBy("user")
+		attachments[0].ID = "local"
+		updated.Attachments()[0].ID = "mutated"
+		cleared := updated.WithAttachments(nil).WithRequestID("").WithResolvedBy("")
+		if cleared.RequestIDValue() != "" || cleared.ResolvedByValue() != "" || len(cleared.Attachments()) != 0 {
+			t.Fatal("metadata replacement kept the cleared fields")
+		}
+		if reset := cleared.AvailableCommandSet(); reset == nil || len(*reset) != 0 {
+			t.Fatal("an explicit empty command set became indistinguishable from an absent update")
+		}
+		if base.RequestIDValue() != "" || updated.RequestIDValue() != "r1" ||
+			base.Attachments()[0].ID != "file" || updated.Attachments()[0].ID != "file" {
+			t.Fatal("a metadata change affected an earlier event")
+		}
+	})
+
+	t.Run("Should isolate JSON across metadata updates and card replacements", func(t *testing.T) {
+		t.Parallel()
+
+		const original = `{"id":"original"}`
+		raw := json.RawMessage(original)
+		event := (AgentEvent{}).WithTool("Read", raw, false).WithSubagentCard(raw).WithSessionMessageCard(raw)
+		clear(raw)
+		updated := event.WithRequestID("request")
+		clear(updated.ToolInput())
+		clear(updated.SubagentCard())
+		clear(updated.SessionMessageCard())
+		replaced := updated.WithSubagentCard(nil).WithSessionMessageCard(nil)
+		if replaced.SubagentCard() != nil || replaced.SessionMessageCard() != nil {
+			t.Fatal("cleared cards still present")
+		}
+		for _, snapshot := range []AgentEvent{event, updated} {
+			if string(snapshot.ToolInput()) != original || string(snapshot.SubagentCard()) != original ||
+				string(snapshot.SessionMessageCard()) != original {
+				t.Fatal("caller mutation or card replacement changed a published payload")
+			}
+		}
+	})
+
 	t.Run("Should isolate tool input and copied event payloads", func(t *testing.T) {
 		t.Parallel()
 

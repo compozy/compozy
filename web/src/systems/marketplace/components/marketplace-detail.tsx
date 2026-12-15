@@ -33,7 +33,12 @@ function MarketplaceDetail({
       data-testid="marketplace-detail"
       ref={container}
     >
-      <div className={cn(PAGE_CONTENT_GUTTER, "flex flex-col pt-6 pb-20")}>
+      <div
+        className={cn(
+          PAGE_CONTENT_GUTTER,
+          "@container/market-detail flex min-w-0 flex-col pt-6 pb-20"
+        )}
+      >
         <MarketplaceDetailLede data={data} />
         <MarketplaceDetailExtensionView data={data} liveDataEnabled={liveDataEnabled} />
       </div>

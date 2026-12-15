@@ -55,18 +55,18 @@ function Enumeration({ removed }: { removed: ProfileRemovalSummary }) {
       className="mt-2 overflow-hidden rounded-md border border-line"
       data-testid="profile-delete-enumeration"
     >
-      <div className="flex min-h-8 items-center gap-2 px-3 text-small-body text-fg">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-1 wrap-anywhere px-3 text-small-body text-fg">
         <UserRound aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
         <span>Profile identity and settings</span>
       </div>
       {rows.map(row => (
         <div
           key={row.key}
-          className="flex min-h-8 items-center gap-2 border-t border-line-soft px-3 text-small-body text-fg"
+          className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-1 wrap-anywhere border-t border-line-soft px-3 text-small-body text-fg"
         >
           <row.icon aria-hidden="true" className="size-3.5 shrink-0 text-subtle" />
           <span>{row.label}</span>
-          <span className="ml-auto shrink-0 font-mono text-eyebrow text-subtle">
+          <span className="ms-auto shrink-0 font-mono text-mono-id text-subtle">
             {removed[row.key]}
           </span>
         </div>
@@ -83,7 +83,7 @@ function BlockerList({ blockers }: { blockers: readonly string[] }) {
     >
       {blockers.map(blocker => (
         <div
-          className="flex min-h-8 items-center gap-2 border-t border-line-soft px-3 text-small-body text-fg first:border-t-0"
+          className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 py-1 wrap-anywhere border-t border-line-soft px-3 text-small-body text-fg first:border-t-0"
           key={blocker}
         >
           <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0 text-warning" />

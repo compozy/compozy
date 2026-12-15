@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"strings"
 
 	core "github.com/compozy/compozy/internal/api/core"
 
@@ -24,6 +25,22 @@ func (n *daemonNativeTools) dependencyAvailability(ready func() bool) *toolspkg.
 		}
 		return toolspkg.Available()
 	})
+}
+
+// sessionAwareAvailability additionally requires a caller session. It stays scoped
+// (Shared false) so the projection cache never reuses one scope's answer for another.
+func (n *daemonNativeTools) sessionAwareAvailability(ready func() bool) *toolspkg.NativeAvailabilityGroup {
+	return &toolspkg.NativeAvailabilityGroup{
+		Check: func(_ context.Context, scope toolspkg.Scope) toolspkg.Availability {
+			if ready == nil || !ready() {
+				return toolspkg.Unavailable(toolspkg.ReasonDependencyMissing)
+			}
+			if strings.TrimSpace(scope.SessionID) == "" {
+				return toolspkg.Unavailable(toolspkg.ReasonSessionRequired)
+			}
+			return toolspkg.Available()
+		},
+	}
 }
 
 // Bindings sharing a service dependency use one projection probe.

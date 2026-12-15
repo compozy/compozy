@@ -67,7 +67,7 @@ export function SessionListProviderMark({
         onPointerLeave={closeHover}
         ref={keyboardOpen ? setFocusAnchor : undefined}
         registry={providerKindIconRegistry}
-        size="xs"
+        size="sm"
         tone="muted"
       />
       {tooltipAnchor !== null ? (

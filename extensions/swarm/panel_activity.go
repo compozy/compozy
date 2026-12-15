@@ -33,6 +33,7 @@ type panelMention struct {
 
 type swarmPanelSelection struct {
 	swarmID                                     string
+	member                                      string
 	replay                                      *panelPlayback
 	node                                        string
 	edge                                        panelMention

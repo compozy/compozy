@@ -407,6 +407,9 @@ func (l *loopGoalManagedInputLifecycle) submission(
 	claimed goalpkg.ClaimedPrompt,
 	budgetVersion int64,
 ) session.ManagedInputSubmission {
+	if operation.checkpoint.PromptKind != loopManagedPromptKindCompact {
+		l.binder.notifyGoalToolsChanged()
+	}
 	owner := operationOwner(operation)
 	meta := session.ManagedInputPromptMeta{
 		LoopRunID: owner.LoopRunID, NodeID: string(operation.key.NodeID), PromptID: owner.PromptID,

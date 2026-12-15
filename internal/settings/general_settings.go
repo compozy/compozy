@@ -22,6 +22,8 @@ type GeneralSettings struct {
 	Desktop *compozyconfig.DesktopConfig
 	// Timezone is defaults.timezone; nil leaves it unchanged and "" removes it.
 	Timezone *string
+	// Voice is [session.voice]; nil leaves it unchanged.
+	Voice *compozyconfig.SessionVoiceConfig
 }
 
 func generalSettingsFromConfig(cfg *compozyconfig.Config) GeneralSettings {
@@ -37,5 +39,6 @@ func generalSettingsFromConfig(cfg *compozyconfig.Config) GeneralSettings {
 		Terminal:         cfg.Terminal,
 		Desktop:          new(cfg.Desktop),
 		Timezone:         new(cfg.Defaults.Timezone),
+		Voice:            new(cfg.Session.Voice),
 	}
 }

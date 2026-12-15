@@ -2,6 +2,11 @@ import type { InfiniteData } from "@tanstack/react-query";
 
 import { isAgentEventPayload } from "./message-parts";
 import { isProviderErrorEvent, isProviderFailureMarker } from "./provider-error";
+import {
+  flattenPageEntries,
+  mergeTranscriptEntries,
+  normalizeTranscriptPageEntries,
+} from "./session-transcript-merge";
 
 import type {
   NormalizedSessionTranscriptEntry,
@@ -32,7 +37,11 @@ interface TranscriptFence {
 export function transcriptPageFromResponse(
   response: NormalizedSessionTranscriptResponse
 ): SessionTranscriptPage {
-  return { ...response, cursor: response.max_sequence };
+  return {
+    ...response,
+    entries: normalizeTranscriptPageEntries(response.entries),
+    cursor: response.max_sequence,
+  };
 }
 
 export function transcriptPageRequest(
@@ -74,15 +83,9 @@ export function flattenTranscriptEntries(
   if (data.pages.length === 1) return data.pages[0]!.entries;
   const cached = flattenedEntriesByData.get(data);
   if (cached) return cached;
-  const flattened = mergeTranscriptEntries(...data.pages.map(page => page.entries));
+  const flattened = flattenPageEntries(data.pages);
   flattenedEntriesByData.set(data, flattened);
   return flattened;
-}
-
-export function flattenTranscriptMessages(
-  data: SessionTranscriptData | undefined
-): SessionMessage[] {
-  return projectTranscriptMessages(flattenTranscriptEntries(data).map(entry => entry.message));
 }
 
 /** Reconcile an admitted input without advancing past assistant events still owned by the POST. */
@@ -128,6 +131,7 @@ interface ProviderFailurePart {
   kind: "marker" | "diagnostic" | "error";
 }
 
+const noFailureParts: readonly ProviderFailurePart[] = [];
 const failurePartsByContent = new WeakMap<
   NonNullable<SessionMessage["parts"]>,
   readonly ProviderFailurePart[]
@@ -135,10 +139,10 @@ const failurePartsByContent = new WeakMap<
 
 function providerFailureParts(message: SessionMessage): readonly ProviderFailurePart[] {
   const parts = message.parts;
-  if (!parts) return [];
+  if (!parts) return noFailureParts;
   const cached = failurePartsByContent.get(parts);
   if (cached) return cached;
-  const failures: ProviderFailurePart[] = [];
+  let failures: ProviderFailurePart[] | undefined;
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
     const event = compozyEventFromPart(part);
@@ -147,58 +151,59 @@ function providerFailureParts(message: SessionMessage): readonly ProviderFailure
     if (!marker && event.type !== "error") continue;
     const turnID = eventTurnID(part, event);
     if (!turnID) continue;
+    failures ??= [];
     failures.push({
       index,
       turnID,
       kind: marker ? "marker" : isProviderErrorEvent(event) ? "diagnostic" : "error",
     });
   }
-  failurePartsByContent.set(parts, failures);
-  return failures;
+  const result = failures ?? noFailureParts;
+  failurePartsByContent.set(parts, result);
+  return result;
 }
 
 /**
- * Turn ids that recorded a provider failure, split by which record should
- * survive projection: the daemon emits both a raw `error` event and a
+ * Collect failure turn IDs while extracting messages so ordinary updates
+ * need only one pass. The daemon emits both a raw `error` event and a
  * `provider_failure` marker for the same turn, and the transcript shows one.
  * The marker wins by default; an `error` carrying an actionable provider
  * diagnostic (auth lapse, rate limit) wins instead because it names the
  * provider, the next step, and the occurrence context the marker lacks.
  */
-function providerFailureTurnIDs(messages: readonly SessionMessage[]): {
-  markerTurnIDs: ReadonlySet<string>;
-  diagnosticTurnIDs: ReadonlySet<string>;
-} {
-  const markerTurnIDs = new Set<string>();
-  const diagnosticTurnIDs = new Set<string>();
-  for (const message of messages) {
+export function flattenTranscriptMessages(
+  data: SessionTranscriptData | undefined
+): SessionMessage[] {
+  const entries = flattenTranscriptEntries(data);
+  const messages: SessionMessage[] = [];
+  let markerTurnIDs: Set<string> | undefined;
+  let diagnosticTurnIDs: Set<string> | undefined;
+  for (const { message } of entries) {
+    messages.push(message);
+    if (message.parts?.length === 1 && message.parts[0]?.type !== "data-compozy-event") continue;
     for (const failure of providerFailureParts(message)) {
-      if (failure.kind === "marker") markerTurnIDs.add(failure.turnID);
-      else if (failure.kind === "diagnostic") diagnosticTurnIDs.add(failure.turnID);
+      if (failure.kind === "marker") (markerTurnIDs ??= new Set()).add(failure.turnID);
+      else if (failure.kind === "diagnostic") (diagnosticTurnIDs ??= new Set()).add(failure.turnID);
     }
   }
-  return { markerTurnIDs, diagnosticTurnIDs };
-}
-
-function projectTranscriptMessages(messages: readonly SessionMessage[]): SessionMessage[] {
-  const { markerTurnIDs, diagnosticTurnIDs } = providerFailureTurnIDs(messages);
-  if (markerTurnIDs.size === 0) return [...messages];
+  if (!markerTurnIDs) return messages;
 
   const projected: SessionMessage[] = [];
   for (const message of messages) {
     const parts = message.parts ?? [];
     if (parts.length === 0) continue;
-    const hidden = new Set<number>();
+    let hidden: Set<number> | undefined;
     for (const failure of providerFailureParts(message)) {
       if (
         markerTurnIDs.has(failure.turnID) &&
         (failure.kind === "error" ||
-          (failure.kind === "marker" && diagnosticTurnIDs.has(failure.turnID)))
+          (failure.kind === "marker" && diagnosticTurnIDs?.has(failure.turnID)))
       ) {
+        hidden ??= new Set<number>();
         hidden.add(failure.index);
       }
     }
-    if (hidden.size === 0) {
+    if (!hidden) {
       projected.push(message);
       continue;
     }
@@ -237,7 +242,7 @@ export function applyTranscriptSnapshot(
   const existingHead = data?.pages[0];
   const reset = snapshot.reset || !data || !existingHead;
   const entries = reset
-    ? mergeTranscriptEntries(snapshot.entries)
+    ? normalizeTranscriptPageEntries(snapshot.entries)
     : mergeTranscriptEntries(existingHead.entries, snapshot.entries);
   const head: SessionTranscriptPage = {
     cursor: reset
@@ -355,52 +360,15 @@ export function appendSyntheticTranscriptMessage(
   });
 }
 
-function mergeTranscriptEntries(
-  ...collections: readonly NormalizedSessionTranscriptEntry[][]
-): NormalizedSessionTranscriptEntry[] {
-  // Fast path: live tail deltas typically append or update a single entry at the end of
-  // an already-sorted head page, avoiding a full Map build and O(N log N) sort per token.
-  if (collections.length === 2) {
-    const base = collections[0]!;
-    const incoming = collections[1]!;
-    if (incoming.length === 0) return base;
-    if (incoming.length === 1) {
-      const entry = incoming[0]!;
-      const last = base[base.length - 1];
-      if (!last) return [entry];
-      if (entry.start_sequence > last.start_sequence) {
-        return [...base, entry];
-      }
-      if (entry.start_sequence === last.start_sequence) {
-        if (entry.sequence < last.sequence) return base;
-        const next = base.slice();
-        next[next.length - 1] = entry;
-        return next;
-      }
-    }
-  }
-  const entriesByStart = new Map<number, NormalizedSessionTranscriptEntry>();
-  for (const entries of collections) {
-    for (const entry of entries) {
-      const current = entriesByStart.get(entry.start_sequence);
-      if (!current || entry.sequence >= current.sequence) {
-        entriesByStart.set(entry.start_sequence, entry);
-      }
-    }
-  }
-  return [...entriesByStart.values()].sort(
-    (left, right) => left.start_sequence - right.start_sequence
-  );
-}
-
 function withBoundedTranscriptHead(
   data: SessionTranscriptData | undefined,
   head: SessionTranscriptPage
 ): SessionTranscriptData {
   const headLimit = Math.max(1, head.limit);
   const headSplit = Math.max(0, head.entries.length - headLimit);
-  let overflow = head.entries.slice(0, headSplit);
-  const boundedHead = { ...head, entries: head.entries.slice(headSplit) };
+  // Within the limit (the common live delta) the head keeps its entries array.
+  let overflow = headSplit === 0 ? [] : head.entries.slice(0, headSplit);
+  const boundedHead = headSplit === 0 ? head : { ...head, entries: head.entries.slice(headSplit) };
   const existingHistory = data?.pages.slice(1) ?? [];
   const history: SessionTranscriptPage[] = [];
 

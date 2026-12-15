@@ -79,6 +79,23 @@ describe("UT-062: move dialog view", () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
+  it("Should show why every destination refused the move before the picker opens", () => {
+    const onRetryPreflight = vi.fn();
+    const refusal = "The computers don’t share enough Git history.";
+    const { onSubmit } = renderDialog({
+      selectedId: null,
+      targets: [{ ...MOVE_TARGET_DEVBOX, refusal }, MOVE_TARGET_OFFLINE],
+      onRetryPreflight,
+    });
+    const reasons = within(screen.getByTestId("session-move-destination")).getByRole("alert");
+    expect(reasons).toHaveTextContent(MOVE_TARGET_DEVBOX.name);
+    expect(reasons).toHaveTextContent(refusal);
+    expect(reasons).toHaveTextContent("workstation is offline");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetryPreflight).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("Should not submit while an offline row is selected", () => {
     const { onSubmit } = renderDialog({
       selectedId: MOVE_TARGET_OFFLINE.computerId,
@@ -285,6 +302,21 @@ describe("UT-067: remove-worktree dialog", () => {
 });
 
 describe("UT-068: the card's computer list", () => {
+  it("Should explain an unavailable computer in the expanded list without a pointer", () => {
+    withUI(
+      <SessionMoveTargetList
+        onSelect={vi.fn()}
+        selectedId={null}
+        targets={[MOVE_TARGET_DEVBOX, MOVE_TARGET_OFFLINE]}
+      />
+    );
+    fireEvent.click(screen.getByTestId("session-move-unavailable-toggle"));
+    const row = screen.getByTestId(`session-move-target-${MOVE_TARGET_OFFLINE.computerId}`);
+    expect(row).toHaveTextContent("workstation is offline. Last seen 3 hours ago.");
+    expect(row).toHaveAttribute("aria-disabled", "true");
+    expect(within(row).queryByRole("radio")).toBeNull();
+  });
+
   it("Should select a computer through the radio group and filter a large fleet", async () => {
     const onSelect = vi.fn();
     withUI(

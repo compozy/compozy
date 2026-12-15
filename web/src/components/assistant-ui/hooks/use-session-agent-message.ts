@@ -8,19 +8,10 @@ import { useSteerProvenance } from "@/systems/session/hooks/use-steer-provenance
 import { userMessageAttachmentItems } from "@/systems/session/lib/session-attachment-items";
 import type { SessionMessageOrigin } from "@/systems/session/lib/session-message-payload";
 
-export function useSessionAgentMessage(origin: SessionMessageOrigin) {
+export function useSessionInputContent() {
   const message = useAuiState(state => state.message);
   const context = useSessionRuntimeRenderContext();
   const workspaceId = context?.workspaceId ?? "";
-  const sender = useSessionLabel({
-    sessionId: origin.sessionId,
-    workspaceId: origin.workspaceId,
-    currentWorkspaceId: workspaceId,
-    agentName: origin.agentName,
-    titleAtSend: origin.titleAtSend,
-  });
-  const onOpen = useSessionMessageOpen();
-  const steer = useSteerProvenance().forMessage(message);
   const computerId = useCurrentComputerId();
   const attachments = userMessageAttachmentItems(
     message.content,
@@ -29,5 +20,25 @@ export function useSessionAgentMessage(origin: SessionMessageOrigin) {
     context?.sessionId ?? "",
     computerId
   );
+  return { message, attachments };
+}
+
+export function useSessionSender(origin: SessionMessageOrigin) {
+  const workspaceId = useSessionRuntimeRenderContext()?.workspaceId ?? "";
+  const sender = useSessionLabel({
+    sessionId: origin.sessionId,
+    workspaceId: origin.workspaceId,
+    currentWorkspaceId: workspaceId,
+    agentName: origin.agentName,
+    titleAtSend: origin.titleAtSend,
+  });
+  const onOpen = useSessionMessageOpen();
+  return { sender, onOpen };
+}
+
+export function useSessionAgentMessage(origin: SessionMessageOrigin) {
+  const { message, attachments } = useSessionInputContent();
+  const { sender, onOpen } = useSessionSender(origin);
+  const steer = useSteerProvenance().forMessage(message);
   return { message, sender, onOpen, steer, attachments };
 }

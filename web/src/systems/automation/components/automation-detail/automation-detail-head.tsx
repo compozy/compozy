@@ -51,7 +51,7 @@ export function AutomationDetailHead({
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0 flex-1">
           <h1
-            className="max-w-[46ch] text-pretty text-detail-h1 font-medium tracking-detail-h1 text-fg-2"
+            className="max-w-[46ch] text-pretty wrap-anywhere text-detail-h1 font-medium tracking-detail-h1 text-fg-2"
             data-testid="automation-detail-sentence"
           >
             {view.sentence.map((segment, index) =>

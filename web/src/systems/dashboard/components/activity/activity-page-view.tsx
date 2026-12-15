@@ -173,8 +173,10 @@ function StartedBy({ row }: { row: ActivityRow }) {
   }
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate">{STARTER_LABEL[row.starter]}</span>
-      {row.source ? <span className="truncate text-eyebrow text-subtle">{row.source}</span> : null}
+      <span className="wrap-anywhere">{STARTER_LABEL[row.starter]}</span>
+      {row.source ? (
+        <span className="wrap-anywhere text-meta text-subtle">{row.source}</span>
+      ) : null}
     </span>
   );
 }
@@ -190,12 +192,14 @@ export function ActivityActionCell({
   detail: string;
 }) {
   return (
-    <TableCell>
-      <span className="flex min-w-0 items-center gap-2.5">
-        <Icon aria-hidden="true" className="size-4 shrink-0 text-subtle" />
+    <TableCell className="w-2/5 min-w-48 whitespace-normal">
+      <span className="flex min-w-0 items-start gap-2.5">
+        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-subtle" />
         <span className="flex min-w-0 flex-col">
-          <span className="truncate text-body text-fg">{action}</span>
-          <span className="truncate font-mono text-mono-id text-subtle">{detail}</span>
+          <span className="wrap-anywhere text-body text-fg">{action}</span>
+          <span className="select-text whitespace-pre-wrap wrap-anywhere font-mono text-mono-id text-subtle">
+            {detail}
+          </span>
         </span>
       </span>
     </TableCell>
@@ -210,7 +214,7 @@ export function ActivityLogHeader() {
         <TableHead>What</TableHead>
         <TableHead>Agent</TableHead>
         <TableHead>Started by</TableHead>
-        <TableHead className="text-right">Result</TableHead>
+        <TableHead className="text-end">Result</TableHead>
       </TableRow>
     </TableHeader>
   );
@@ -223,16 +227,16 @@ function Row({ row, agent }: { row: ActivityRow; agent: ActivityAgentMark }) {
     <TableRow>
       <TableCell className="w-16 font-mono text-mono-id text-subtle">{row.when}</TableCell>
       <ActivityActionCell action={row.action} detail={row.detail} icon={Icon} />
-      <TableCell>
-        <span className="inline-flex items-center gap-2">
+      <TableCell className="whitespace-normal">
+        <span className="inline-flex items-center gap-2 wrap-anywhere">
           {agent.avatar}
           {agent.label}
         </span>
       </TableCell>
-      <TableCell>
+      <TableCell className="whitespace-normal">
         <StartedBy row={row} />
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="text-end">
         <Pill size="sm" tone={result.tone}>
           {result.label}
         </Pill>
@@ -252,7 +256,7 @@ function Log({
   for (const row of rows) byDay.set(row.day, [...(byDay.get(row.day) ?? []), row]);
   return (
     <Panel bodyClassName="p-0">
-      <Table>
+      <Table className="min-w-[40rem]">
         <ActivityLogHeader />
         <TableBody>
           {[...byDay].map(([day, members]) => (

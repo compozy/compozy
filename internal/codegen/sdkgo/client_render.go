@@ -61,7 +61,11 @@ func renderClientFiles(
 	for _, group := range []struct {
 		prefix string
 		blocks []*jen.Statement
-	}{{"types", types}, {"operations", operations}} {
+	}{
+		{"types", types},
+		{"operations", operations},
+		{"codecs", renderClientCodecs(g, opts.PromptOrigin)},
+	} {
 		if err := renderClientChunks(files, group.prefix, group.blocks, opts); err != nil {
 			return nil, err
 		}

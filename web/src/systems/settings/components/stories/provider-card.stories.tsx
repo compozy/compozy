@@ -92,7 +92,7 @@ const meta: Meta<typeof ProviderCard> = {
     docs: {
       description: {
         component:
-          "Provider card per the settings redesign: logo well, name + Default pill, mono command, one humanized status line, plain-language sign-in summary. The whole card opens the inspector sheet.",
+          "The card opens provider details. Its switch changes availability independently.",
       },
     },
   },
@@ -107,12 +107,14 @@ type Story = StoryObj<typeof meta>;
 export const CardStates: Story = {
   args: {},
   render: () => (
-    <PanelSurface className="grid max-w-[1100px] gap-3 p-6 sm:grid-cols-3">
-      <ProviderCard onOpen={fn()} provider={claudeFixture} />
-      <ProviderCard onOpen={fn()} provider={needsSetupFixture} />
-      <ProviderCard onOpen={fn()} provider={needsSignInFixture} />
-      <ProviderCard onOpen={fn()} provider={unknownAuthFixture} />
-      <ProviderCard onOpen={fn()} provider={binaryMissingFixture} />
+    <PanelSurface className="w-full max-w-4xl p-6">
+      <ProviderCardGrid>
+        <ProviderCard onOpen={fn()} provider={claudeFixture} />
+        <ProviderCard onOpen={fn()} provider={needsSetupFixture} />
+        <ProviderCard onOpen={fn()} provider={needsSignInFixture} />
+        <ProviderCard onOpen={fn()} provider={unknownAuthFixture} />
+        <ProviderCard onOpen={fn()} provider={binaryMissingFixture} />
+      </ProviderCardGrid>
     </PanelSurface>
   ),
 };

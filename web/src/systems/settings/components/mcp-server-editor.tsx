@@ -157,7 +157,10 @@ export function MCPServerEditor({
           }
         />
 
-        <EntityDialogBody className="flex flex-col" data-testid="settings-mcp-servers-editor-body">
+        <EntityDialogBody
+          className="@container/editor flex flex-col"
+          data-testid="settings-mcp-servers-editor-body"
+        >
           <MCPNameSection
             error={shownErrors.name}
             isCreate={isCreate}
@@ -218,7 +221,7 @@ export function MCPServerEditor({
           leading={
             !isCreate && onRemove ? (
               <Button
-                className="-ml-2 text-destructive"
+                className="-ms-2 text-destructive"
                 data-testid="settings-mcp-servers-editor-remove"
                 disabled={isSaving}
                 onClick={onRemove}

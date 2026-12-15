@@ -87,7 +87,7 @@ import {
   stopSession,
   unarchiveSession,
 } from "../session-api";
-import { fetchSessionCommands } from "../session-command-api";
+import { fetchSessionCommands, invokeSessionCommand } from "../session-command-api";
 import { cancelSessionMonitor, fetchSessionMonitors } from "../session-monitor-api";
 import {
   fetchSessionProcesses,
@@ -248,6 +248,50 @@ describe("fetchSessionCommands", () => {
 
     await expectFetchRequest({
       path: "/api/workspaces/ws_alpha/sessions/sess-001/commands",
+    });
+  });
+});
+
+describe("invokeSessionCommand", () => {
+  it("posts the command arguments and returns the accepted receipt", async () => {
+    const receipt = {
+      session_id: "sess-001",
+      turn_id: "turn-9",
+      kind: "agent_command",
+      resolved_command: "compact",
+      advertised: false,
+      status: "accepted",
+    };
+    mockJsonResponse(receipt, { status: 202 });
+
+    await expect(
+      invokeSessionCommand(" ws_alpha ", " sess-001 ", "compress", {
+        args: "keep decisions",
+        allow_unadvertised: true,
+        expected_catalog_revision: "rev-7",
+      })
+    ).resolves.toEqual(receipt);
+
+    await expectFetchRequest({
+      body: {
+        args: "keep decisions",
+        allow_unadvertised: true,
+        expected_catalog_revision: "rev-7",
+      },
+      method: "POST",
+      path: "/api/workspaces/ws_alpha/sessions/sess-001/commands/compress/invoke",
+    });
+  });
+
+  it("throws the daemon refusal with its code", async () => {
+    mockJsonResponse(
+      { error: "command is not advertised", code: "command_not_advertised" },
+      { status: 409 }
+    );
+
+    await expect(invokeSessionCommand("ws_alpha", "sess-001", "deploy", {})).rejects.toMatchObject({
+      code: "command_not_advertised",
+      status: 409,
     });
   });
 });
@@ -1192,6 +1236,24 @@ describe("session input queue operations", () => {
       method: "PUT",
       path: "/api/workspaces/ws_alpha/sessions/sess-001/prompt/queue/input-001",
     });
+  });
+
+  it("Should distinguish a missing queue entry from a missing session", async () => {
+    const request = { idempotency_key: "idem-1", message_id: "message-1", text: input.text };
+    for (const mutate of [
+      () => replaceSessionInput(WORKSPACE_ID, "sess-001", input.id, request),
+      () => promoteSessionInputToSteer(WORKSPACE_ID, "sess-001", input.id, request),
+      () => cancelQueuedSessionPrompt(WORKSPACE_ID, "sess-001", input.id),
+    ]) {
+      mockJsonResponse({ error: "queue entry not found" }, { status: 404 });
+      const result = mutate();
+      await expect(result).rejects.toMatchObject({ status: 404 });
+      await expect(result).rejects.not.toBeInstanceOf(SessionNotFoundError);
+    }
+    mockJsonResponse({ error: "session not found" }, { status: 404 });
+    await expect(fetchSessionInputs(WORKSPACE_ID, "sess-001")).rejects.toBeInstanceOf(
+      SessionNotFoundError
+    );
   });
 
   it("promotes and cancels the exact queued entry", async () => {

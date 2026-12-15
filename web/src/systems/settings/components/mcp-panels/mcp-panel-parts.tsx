@@ -28,7 +28,7 @@ export function MCPCommandBlock({ children, testId }: { children: ReactNode; tes
       data-testid={testId}
       className="block rounded-md bg-sunken px-2.5 py-2 font-mono text-mono-id leading-relaxed break-all text-muted-foreground shadow-hairline-inset"
     >
-      {children}
+      <bdi dir="ltr">{children}</bdi>
     </code>
   );
 }

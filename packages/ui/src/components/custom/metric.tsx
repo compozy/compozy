@@ -83,28 +83,34 @@ function Metric({
           </span>
         ) : null}
         {labelCase === "eyebrow" ? (
-          <Eyebrow data-slot="metric-label" className="min-w-0 truncate text-muted-foreground">
+          <Eyebrow data-slot="metric-label" className="min-w-0 wrap-anywhere text-muted-foreground">
             {label}
           </Eyebrow>
         ) : (
           <span
             data-slot="metric-label"
-            className="block min-w-0 truncate text-form-label text-muted-foreground"
+            className="block min-w-0 wrap-anywhere text-form-label text-muted-foreground"
           >
             {label}
           </span>
         )}
         {trailing ? (
-          <span data-slot="metric-trailing" className="ml-auto inline-flex shrink-0 items-center">
+          <span
+            data-slot="metric-trailing"
+            className="ms-auto inline-flex max-w-full shrink-0 items-center"
+          >
             {trailing}
           </span>
         ) : null}
       </div>
-      <div data-slot="metric-value-row" className="flex min-w-0 items-baseline gap-2">
+      <div
+        data-slot="metric-value-row"
+        className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5"
+      >
         <span
           data-slot="metric-value"
           className={cn(
-            "min-w-0 truncate font-semibold tabular-nums",
+            "min-w-0 wrap-anywhere font-semibold tabular-nums",
             valueSizeClass,
             metricValueToneClass(tone)
           )}
@@ -114,7 +120,7 @@ function Metric({
         {detail !== undefined ? (
           <span
             data-slot="metric-detail"
-            className="shrink-0 truncate text-form-label leading-4 text-subtle"
+            className="min-w-0 wrap-anywhere text-form-label leading-4 text-subtle"
           >
             {detail}
           </span>
@@ -123,7 +129,7 @@ function Metric({
       {subtext !== undefined ? (
         <p
           data-slot="metric-subtext"
-          className="truncate text-small-body leading-5 text-muted-foreground"
+          className="wrap-anywhere text-small-body leading-5 text-muted-foreground"
         >
           {subtext}
         </p>

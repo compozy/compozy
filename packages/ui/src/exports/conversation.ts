@@ -103,6 +103,7 @@ export {
   ComponentBlock,
   type ComponentBlockProps,
 } from "../components/custom/component-block/component-block";
+export { ComponentBlockBoundary } from "../components/custom/component-block/component-block-boundary";
 export {
   ComponentBlockLimitNotice,
   ComponentBlockNotice,

@@ -24,6 +24,21 @@ function LiveToolGlyph({ part }: { part: SessionTimelineToolPart }) {
   });
 }
 
+const LIVE_TOOL_LINE =
+  "flex min-h-transcript-line min-w-0 items-center gap-1.5 px-1 text-small-body";
+const LIVE_TOOL_PREVIEW =
+  "min-w-0 truncate rounded-xs bg-hover px-1.5 py-px font-mono text-transcript-body text-muted-foreground";
+
+// Size the gap from the same line box and padded preview at every text scale.
+// A nonbreaking space provides a line box without retaining the previous label.
+export function SessionLiveToolSpace() {
+  return (
+    <div aria-hidden="true" className={cn(LIVE_TOOL_LINE, "invisible")}>
+      <span className={LIVE_TOOL_PREVIEW}>&nbsp;</span>
+    </div>
+  );
+}
+
 // The one live line: kind glyph in the 20px well, the verb shimmering (plain
 // subtle text when still — under reduced motion, or while the window is
 // paused — the word "Running" carries the state), then its object as the same
@@ -33,11 +48,7 @@ function LiveToolGlyph({ part }: { part: SessionTimelineToolPart }) {
 function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: boolean }) {
   const label = liveToolLabel(part.toolName, part.args, part.toolTitle);
   return (
-    <div
-      className="flex min-h-transcript-line min-w-0 items-center gap-1.5 px-1 text-small-body"
-      data-testid="live-tool-row"
-      data-live-kind={part.toolName}
-    >
+    <div className={LIVE_TOOL_LINE} data-testid="live-tool-row" data-live-kind={part.toolName}>
       <span className="flex size-5 shrink-0 items-center justify-center rounded-xs">
         <LiveToolGlyph part={part} />
       </span>
@@ -55,11 +66,7 @@ function LiveToolLine({ part, still }: { part: SessionTimelineToolPart; still: b
         >
           {label.verb}
         </span>
-        {label.preview ? (
-          <span className="min-w-0 truncate rounded-xs bg-hover px-1.5 py-px font-mono text-transcript-body text-muted-foreground">
-            {label.preview}
-          </span>
-        ) : null}
+        {label.preview ? <span className={LIVE_TOOL_PREVIEW}>{label.preview}</span> : null}
       </span>
     </div>
   );

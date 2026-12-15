@@ -20,7 +20,7 @@ type managerSubagentRuntime struct{ m *Manager }
 var _ subagentRuntime = managerSubagentRuntime{}
 
 func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subagentSnapshot, error) {
-	info, err := r.m.Status(ctx, id)
+	info, err := r.m.StoredStatus(ctx, id)
 	if err != nil {
 		return subagentSnapshot{}, err
 	}
@@ -32,11 +32,11 @@ func (r managerSubagentRuntime) Snapshot(ctx context.Context, id string) (subage
 		snap.Active = info.Liveness != nil && info.Liveness.Activity != nil && info.Liveness.Activity.TurnID != ""
 		snap.TurnID = child.CurrentTurnID()
 		if proc := child.processHandle(); proc != nil {
-			caps := proc.CapsSnapshot()
+			steerCap := proc.steerCapability()
 			_, supports := r.m.driver.(AgentSteerer)
 			snap.CanSteer = supports &&
-				(caps.SteerCapability == compozyconfig.SteerCapabilityExtension ||
-					caps.SteerCapability == compozyconfig.SteerCapabilityConcurrentPrompt)
+				(steerCap == compozyconfig.SteerCapabilityExtension ||
+					steerCap == compozyconfig.SteerCapabilityConcurrentPrompt)
 		}
 	}
 	if r.m.inputQueue != nil {
@@ -63,7 +63,7 @@ func (r managerSubagentRuntime) Spawn(ctx context.Context, opts *SpawnOpts) (str
 }
 func (r managerSubagentRuntime) Admit(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	text string,
 	resume bool,
 ) error {
@@ -80,7 +80,7 @@ func (r managerSubagentRuntime) Admit(
 			return err
 		}
 	}
-	parent, err := r.m.Status(ctx, row.ParentSessionID)
+	parent, err := r.m.StoredStatus(ctx, row.ParentSessionID)
 	if err != nil {
 		return err
 	}
@@ -120,7 +120,8 @@ func (r managerSubagentRuntime) Admit(
 	}
 	return nil
 }
-func (r managerSubagentRuntime) HasAdmission(ctx context.Context, row store.SessionSubagent) (bool, error) {
+
+func (r managerSubagentRuntime) HasAdmission(ctx context.Context, row *store.SessionSubagent) (bool, error) {
 	if row.ChildSessionID == nil {
 		return false, nil
 	}
@@ -135,19 +136,8 @@ func (r managerSubagentRuntime) HasAdmission(ctx context.Context, row store.Sess
 			}
 		}
 	}
-	found := false
-	err := r.walkTranscript(ctx, *row.ChildSessionID, func(entry transcript.Entry) bool {
-		var meta struct {
-			MessageID string `json:"message_id"`
-		}
-		if json.Unmarshal(entry.Message.Metadata, &meta) == nil && entry.Message.Role == transcript.UIRoleUser &&
-			meta.MessageID == row.ID {
-			found = true
-			return true
-		}
-		return false
-	})
-	return found, err
+	turn, err := r.m.persistedMessageTurn(ctx, *row.ChildSessionID, row.ID)
+	return turn != "", err
 }
 func (r managerSubagentRuntime) Stop(ctx context.Context, id string) error { return r.m.Stop(ctx, id) }
 
@@ -257,35 +247,12 @@ func subagentTurnCompleted(events []store.SessionEvent) (bool, error) {
 	return false, nil
 }
 
-func (r managerSubagentRuntime) walkTranscript(
-	ctx context.Context,
-	id string,
-	visit func(transcript.Entry) bool,
-) error {
-	query := transcript.PageQuery{Limit: 200}
-	for {
-		page, err := r.m.TranscriptPage(ctx, id, query)
-		if err != nil {
-			return err
-		}
-		for _, entry := range slices.Backward(page.Entries) {
-			if visit(entry) {
-				return nil
-			}
-		}
-		if !page.HasOlder {
-			return nil
-		}
-		query.BeforeSequence = page.NextBeforeSequence
-	}
-}
-
 func (r managerSubagentRuntime) QueueWake(
 	ctx context.Context,
 	wake store.SessionSubagentWake,
 	rows []store.SessionSubagent,
 ) (string, error) {
-	parent, err := r.m.Status(ctx, wake.ParentSessionID)
+	parent, err := r.m.StoredStatus(ctx, wake.ParentSessionID)
 	if err != nil {
 		return "", err
 	}
@@ -376,7 +343,7 @@ func (r managerSubagentRuntime) Steer(ctx context.Context, parent, turn, id, tex
 	return result, err
 }
 func (r managerSubagentRuntime) PublishParent(ctx context.Context, parent string) {
-	info, err := r.m.Status(ctx, parent)
+	info, err := r.m.StoredStatus(ctx, parent)
 	if err != nil {
 		r.m.logger.WarnContext(ctx, "subagent.catalog_publish", "parent_session_id", parent, "error", err)
 		return
@@ -391,58 +358,33 @@ func (r managerSubagentRuntime) SettleParent(ctx context.Context, parent string)
 	return nil
 }
 
-func (r managerSubagentRuntime) WakeInputStatus(ctx context.Context, wake store.SessionSubagentWake) (string, error) {
+func (r managerSubagentRuntime) WakeInput(
+	ctx context.Context, wake store.SessionSubagentWake,
+) (store.SessionInputQueueEntry, error) {
 	if wake.InputEntryID == "" {
-		return "", nil
+		return store.SessionInputQueueEntry{}, nil
 	}
 	entry, err := r.m.inputQueue.Get(ctx, wake.ParentSessionID, wake.InputEntryID)
 	if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) {
-		return "", nil
+		return store.SessionInputQueueEntry{}, nil
 	}
-	return entry.Status, err
+	return entry, err
 }
 
-// WakeTurnCompleted reports whether the turn a wake input started finished
-// without being canceled. Admission (input status sent) alone proves nothing:
-// a crash can end the turn before the agent consumed the wake.
-func (r managerSubagentRuntime) WakeTurnCompleted(ctx context.Context, wake store.SessionSubagentWake) (bool, error) {
-	if wake.InputEntryID == "" {
+func (r managerSubagentRuntime) WakeTurnCompleted(ctx context.Context, parent, turn string) (bool, error) {
+	if turn == "" {
 		return false, nil
 	}
-	entry, err := r.m.inputQueue.Get(ctx, wake.ParentSessionID, wake.InputEntryID)
-	if errors.Is(err, store.ErrSessionInputQueueEntryNotFound) || (err == nil && entry.TurnID == "") {
-		return false, nil
-	}
+	events, err := r.m.Events(ctx, parent, store.EventQuery{
+		TurnID: turn, Type: acp.EventTypeDone, TopLevelOnly: true, Limit: 1,
+	})
 	if err != nil {
 		return false, err
-	}
-	query := store.EventQuery{Limit: 200}
-	var events []store.SessionEvent
-	for {
-		page, err := r.m.Events(ctx, wake.ParentSessionID, query)
-		if err != nil {
-			return false, err
-		}
-		started := false
-		for _, event := range slices.Backward(page) {
-			if event.TurnID != entry.TurnID {
-				continue
-			}
-			events = append(events, event)
-			if event.Type == acp.EventTypeSyntheticReentry || event.Type == acp.EventTypeUserMessage {
-				started = true
-				break
-			}
-		}
-		if started || len(page) < query.Limit {
-			break
-		}
-		query.BeforeSequence = page[0].Sequence
 	}
 	return subagentTurnCompleted(events)
 }
 
-func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row store.SessionSubagent) error {
+func (r managerSubagentRuntime) ResumeChild(ctx context.Context, row *store.SessionSubagent) error {
 	resumed, err := r.m.ResumeInterruptedSession(ctx, *row.ChildSessionID)
 	if err == nil && !resumed {
 		return ErrRestartContinuationSkipped

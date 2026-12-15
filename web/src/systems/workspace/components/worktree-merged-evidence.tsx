@@ -65,13 +65,16 @@ function EvidenceText({
   staleLabel?: string;
 }) {
   return (
-    <span className="min-w-0 flex-1">
+    <span className="min-w-0 grow basis-40 wrap-anywhere rtl:text-right rtl:[unicode-bidi:plaintext]">
       {cleanup.summary ?? cleanup.forge_state}
       {cleanup.stale && staleLabel ? (
-        <span className="ml-1 text-micro text-faint">{`as of ${staleLabel}`}</span>
+        <span className="text-form-hint text-subtle">{` as of ${staleLabel}`}</span>
       ) : null}
       {cleanup.blocker ? (
-        <span className="mt-px block text-badge text-subtle" data-slot="worktree-cleanup-blocker">
+        <span
+          className="mt-px block text-form-hint text-subtle rtl:[unicode-bidi:plaintext]"
+          data-slot="worktree-cleanup-blocker"
+        >
           {cleanup.blocker}
         </span>
       ) : null}
@@ -101,7 +104,7 @@ export function WorktreeMergedEvidence({
   return (
     <div
       className={cn(
-        "flex items-center gap-2.5 rounded-lg bg-card px-3.5 py-2.5 text-small-body shadow-card",
+        "flex flex-wrap items-center gap-2.5 rounded-lg bg-card px-3.5 py-2.5 text-small-body shadow-card",
         ROW_TONE_CLASS[tone]
       )}
       {...evidenceDataAttrs(cleanup, tone)}

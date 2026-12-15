@@ -67,7 +67,14 @@ func TestComposedAssemblerFiltersProviderNativeSkillsAtStartup(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		after, err := provider.PromptAgentSessionFilteredSection(t.Context(), "exposures", agent, nil, filter)
+		after, err := promptSection(
+			t.Context(),
+			provider,
+			session.StartupPromptContext{SessionID: "exposures"},
+			agent,
+			nil,
+			filter,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +97,7 @@ func TestComposedAssemblerFiltersProviderNativeSkillsAtStartup(t *testing.T) {
 		if err := os.Remove(filepath.Join(nativeRoot, "skill-000")); err != nil {
 			t.Fatal(err)
 		}
-		if !filter(winner) {
+		if !filter(t.Context(), winner) {
 			t.Fatal("removed exposure must restore the injected skill")
 		}
 		if err := os.Symlink(
@@ -99,11 +106,11 @@ func TestComposedAssemblerFiltersProviderNativeSkillsAtStartup(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		if !filter(winner) {
+		if !filter(t.Context(), winner) {
 			t.Fatal("a different native homonym must not suppress the winning skill")
 		}
 		customFilter := policy.resolve(HarnessSessionContext{Provider: "custom", Workspace: root})
-		if !customFilter(winner) {
+		if !customFilter(t.Context(), winner) {
 			t.Fatal("providers without native skill discovery must retain the catalog")
 		}
 	})
@@ -135,30 +142,30 @@ func TestComposedAssemblerFiltersProviderNativeSkillsAtStartup(t *testing.T) {
 			RootDir:  filepath.Dir(source),
 			Origin:   compozyconfig.SkillSourceAgents,
 		}
-		if filter(winner) {
+		if filter(t.Context(), winner) {
 			t.Fatal("exact live native exposure was not suppressed")
 		}
 		if err := os.Remove(nativeRoot); err != nil {
 			t.Fatal(err)
 		}
-		if !filter(winner) {
+		if !filter(t.Context(), winner) {
 			t.Fatal("removed native root must restore injection")
 		}
 		if err := os.Symlink(replacement, nativeRoot); err != nil {
 			t.Fatal(err)
 		}
-		if !filter(winner) {
+		if !filter(t.Context(), winner) {
 			t.Fatal("repointed native root must restore injection")
 		}
 		if err := os.Symlink(source, filepath.Join(replacement, "review")); err != nil {
 			t.Fatal(err)
 		}
-		if filter(winner) {
+		if filter(t.Context(), winner) {
 			t.Fatal("restored exact native exposure was not suppressed")
 		}
 		unsafeName := *winner
 		unsafeName.Meta.Name = "../skills/review"
-		if !filter(&unsafeName) {
+		if !filter(t.Context(), &unsafeName) {
 			t.Fatal("a path-like name must not be treated as a native skill exposure")
 		}
 	})

@@ -62,7 +62,11 @@ export function HostedComputerMenu({
         <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-subtle" />
       </PopoverTrigger>
 
-      <PopoverContent align="start" className="w-[336px] overflow-hidden p-0" sideOffset={6}>
+      <PopoverContent
+        align="start"
+        className="w-[336px] max-w-[calc(100vw-2rem)] overflow-hidden p-0"
+        sideOffset={6}
+      >
         <PhoneComputerMenu
           currentComputerName={computer.name}
           onClose={() => setOpen(false)}

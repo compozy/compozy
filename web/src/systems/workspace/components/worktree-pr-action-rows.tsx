@@ -71,7 +71,7 @@ export function WorktreePrActionRows({ rows, submittingKey, onSelect }: Worktree
               {ICON[row.key]}
               <span>{row.label}</span>
               {row.blocked && row.reason ? (
-                <span className="ml-auto min-w-0 flex-1 truncate text-right text-micro text-faint">
+                <span className="ms-auto min-w-0 flex-1 text-end text-form-hint wrap-anywhere whitespace-normal text-subtle">
                   {row.reason}
                 </span>
               ) : null}

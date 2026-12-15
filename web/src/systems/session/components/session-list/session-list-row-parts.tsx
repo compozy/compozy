@@ -7,8 +7,7 @@ import { cn } from "@/lib/utils";
 import { ComputerMetaLabel } from "@/systems/computers/components/computer-chip";
 import { ProfileOwnerTag } from "@/systems/profiles/components/profile-owner-tag";
 import type { ProfileOwner } from "@/systems/profiles/lib/profile-scope";
-import { WorkspaceBadge } from "@/systems/workspace/components/workspace-badge";
-import type { WorkspaceBadgeIdentity } from "@/systems/workspace/lib/workspace-badge-identity";
+import { SessionRowLocationLine } from "./session-list-row-location";
 
 import type { useKeyboardFocusToken } from "../../hooks/use-keyboard-focus-token";
 import type { useSessionEntryPreload } from "../../hooks/use-session-entry-preload";
@@ -27,7 +26,7 @@ import type { SessionDescendantsEscalation } from "../../types";
 import { SessionUnrestrictedBadge } from "../session-unrestricted-badge";
 import {
   SESSION_ROW_END_SLOT_FRAME,
-  SESSION_ROW_META_FRAME,
+  SESSION_ROW_DETAILS_FRAME,
   SESSION_ROW_TARGET_FRAME,
   SESSION_ROW_TRAILING_FRAME,
   SESSION_ROW_WHO_FRAME,
@@ -40,6 +39,7 @@ export function SessionRowTarget({
   title,
   meta,
   location,
+  computer,
   emphasized,
   current,
   selected,
@@ -53,8 +53,9 @@ export function SessionRowTarget({
   session: SessionPayload;
   title: string;
   meta: RowMeta;
-  /** A Pinned row's location (#2136): its full path leads the tooltip and joins the name. */
+  /** The row's location: its full path leads the tooltip and joins the name. */
   location?: SessionRowLocation;
+  computer?: SessionRowComputerInfo;
   emphasized: boolean;
   current: boolean;
   selected: boolean;
@@ -69,18 +70,19 @@ export function SessionRowTarget({
   const inPinnedSection = useContext(SessionListPinnedSectionContext);
   const pinnedMark = Boolean(session.pinned_at) && !inPinnedSection;
   const path = location ? sessionRowLocationText(location) : undefined;
+  const host = computer?.offline ? computer.name + " (Offline)" : computer?.name;
   return (
     <button
       type="button"
       className={cn(
         SESSION_ROW_TARGET_FRAME,
         "outline-none after:absolute after:inset-0 after:rounded-md",
-        emphasized && "font-medium"
+        emphasized && "font-semibold"
       )}
       data-slot="session-row-target"
       data-sidebar-stop="session"
       data-session-id={session.id}
-      title={[path, formatAbsoluteTime(session.updated_at), meta.reason?.detail]
+      title={[path, host, formatAbsoluteTime(session.updated_at), meta.reason?.detail]
         .filter(Boolean)
         .join("\n")}
       data-status={session.badge}
@@ -110,65 +112,122 @@ export function SessionRowTarget({
         <span className="min-w-0 truncate">{title}</span>
       )}
       {path ? <span className="sr-only">, in {path}</span> : null}
+      {host ? <span className="sr-only">, on {host}</span> : null}
       <span className="sr-only">{meta.spoken}</span>
     </button>
   );
 }
 
-/**
- * Line 2: where and who (project badge, owner, agent face, provider mark), its
- * phrase, and the trailing cluster. The project name gives way before the phrase.
- */
-export function SessionRowMetaLine({
-  session,
-  model,
-  nextModel,
-  badge,
+// Each line sizes its own control. A wide subagent count must not shorten the project path.
+const DETAIL_LINE = "grid min-w-0 grid-cols-[minmax(1rem,1fr)_auto] items-center";
+const DETAIL_CONTROL = cn(SESSION_ROW_TRAILING_FRAME, "max-w-none ps-2");
+
+/** The row target already names the location, computer and attention state. */
+function SessionRowLocationDetails({
+  sessionId,
+  location,
   computer,
-  owner,
-  meta,
-  mark,
-  trailing,
-  className,
+  activity,
+  attention,
 }: {
-  session: SessionPayload;
-  model: string;
-  nextModel: string;
-  badge: WorkspaceBadgeIdentity | undefined;
-  computer: SessionRowComputerInfo | undefined;
-  owner: ProfileOwner | undefined;
-  meta: RowMeta;
-  mark: ReactNode;
-  trailing: ReactNode;
-  /** Moves the line down a row under a Pinned row's location line. */
-  className?: string;
+  sessionId: string;
+  location?: SessionRowLocation;
+  computer?: SessionRowComputerInfo;
+  activity?: ReactNode;
+  attention: ReactNode;
 }) {
+  if (!location && !computer && !activity) return null;
   return (
-    <span className={cn(SESSION_ROW_META_FRAME, className)}>
-      <span className={SESSION_ROW_WHO_FRAME}>
-        {badge ? (
-          <WorkspaceBadge
-            identity={badge}
-            className="max-w-40 shrink-[1000]"
-            data-testid={`session-row-project-${session.id}`}
+    <span className={cn(DETAIL_LINE, "col-span-full row-start-1")}>
+      <span aria-hidden="true" className="flex min-w-0 items-center gap-2">
+        {location ? (
+          <SessionRowLocationLine
+            location={location}
+            sessionId={sessionId}
+            compact={Boolean(activity || attention)}
           />
         ) : null}
         {computer ? (
           <ComputerMetaLabel
+            className="max-w-1/2 overflow-hidden text-eyebrow"
             iconKind={computer.iconKind}
             name={computer.name}
             offline={computer.offline}
             platform={computer.platform}
           />
         ) : null}
-        {owner ? <ProfileOwnerTag compact size="xs" owner={owner} /> : null}
-        {mark}
-        <SessionListRowWho model={model} nextModel={nextModel} session={session} meta={meta} />
+        {attention}
+      </span>
+      {activity ? <span className={DETAIL_CONTROL}>{activity}</span> : null}
+    </span>
+  );
+}
+
+export function SessionRowMetaLine({
+  session,
+  model,
+  nextModel,
+  location,
+  computer,
+  owner,
+  meta,
+  mark,
+  activity,
+  trailing,
+}: {
+  session: SessionPayload;
+  model: string;
+  nextModel: string;
+  location?: SessionRowLocation;
+  computer: SessionRowComputerInfo | undefined;
+  owner: ProfileOwner | undefined;
+  meta: RowMeta;
+  mark: ReactNode;
+  activity?: ReactNode;
+  trailing?: ReactNode;
+}) {
+  const showAttention = meta.shown.length > 0 && !activity && !computer && Boolean(location);
+  return (
+    <span className={cn(SESSION_ROW_DETAILS_FRAME, DETAIL_LINE)}>
+      <SessionRowControls hasActivity={Boolean(activity)} trailing={trailing}>
+        <SessionRowLocationDetails
+          sessionId={session.id}
+          location={location}
+          computer={computer}
+          activity={activity}
+          attention={
+            showAttention ? (
+              <SessionListRowWho
+                model=""
+                session={session}
+                meta={{ shown: meta.shown, notes: [] }}
+              />
+            ) : null
+          }
+        />
+      </SessionRowControls>
+      <span className="flex min-w-0 items-center gap-2">
+        <span className={SESSION_ROW_WHO_FRAME}>
+          {owner ? (
+            <span className="flex min-w-3.5 max-w-1/3 shrink-0 items-center gap-1.5">
+              <ProfileOwnerTag compact size="xs" owner={owner} className="shrink-0" />
+              <span aria-hidden="true" className="hidden truncate @[248px]/row:inline">
+                {owner.name}
+              </span>
+            </span>
+          ) : null}
+          {mark}
+          <SessionListRowWho
+            model={model}
+            nextModel={nextModel}
+            session={session}
+            meta={showAttention ? { shown: [], notes: meta.notes } : meta}
+          />
+        </span>
         {sessionIsUnrestricted(session) ? (
           <SessionUnrestrictedBadge data-testid={`session-row-unrestricted-${session.id}`} />
         ) : null}
       </span>
-      {trailing}
     </span>
   );
 }
@@ -182,18 +241,18 @@ export function SessionRowEndSlot({
   actions: ReactNode;
 }) {
   return (
-    <span className={SESSION_ROW_END_SLOT_FRAME}>
+    <span className={cn(SESSION_ROW_END_SLOT_FRAME, "pointer-coarse:flex pointer-coarse:gap-1")}>
       <Time
         iso={session.updated_at}
         mode="compact"
         className={cn(
-          "font-mono text-micro text-subtle transition-opacity duration-fast motion-reduce:transition-none",
+          "text-eyebrow text-subtle tabular-nums transition-opacity duration-fast motion-reduce:transition-none",
           actions !== null &&
-            "group-focus-within/session-row:opacity-0 group-hover/session-row:opacity-0 group-has-data-popup-open/session-row:opacity-0"
+            "group-focus-within/session-row:opacity-0 group-hover/session-row:opacity-0 group-has-data-popup-open/session-row:opacity-0 pointer-coarse:opacity-100!"
         )}
       />
       {actions !== null ? (
-        <span className="relative z-10 -my-1 opacity-0 transition-opacity duration-fast group-focus-within/session-row:opacity-100 group-hover/session-row:opacity-100 group-has-data-popup-open/session-row:opacity-100 motion-reduce:transition-none">
+        <span className="relative z-10 -my-1 opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast group-focus-within/session-row:opacity-100 group-hover/session-row:opacity-100 group-has-data-popup-open/session-row:opacity-100 motion-reduce:transition-none">
           {actions}
         </span>
       ) : null}
@@ -201,10 +260,27 @@ export function SessionRowEndSlot({
   );
 }
 
-/** The meta line's trailing cluster, lifted above the row target; none without controls. */
-export function SessionRowTrailing({ children }: { children: ReactNode }) {
-  if (children === undefined) return null;
-  return <span className={SESSION_ROW_TRAILING_FRAME}>{children}</span>;
+/** Keep the controls together in the DOM. Place the subagent count after the runtime in the grid. */
+function SessionRowControls({
+  children,
+  hasActivity,
+  trailing,
+}: {
+  children: ReactNode;
+  hasActivity: boolean;
+  trailing?: ReactNode;
+}) {
+  const both = Boolean(hasActivity && trailing);
+  return (
+    <span
+      className="contents"
+      role={both ? "group" : undefined}
+      aria-label={both ? "Child sessions and subagents" : undefined}
+    >
+      {children}
+      {trailing ? <span className={cn(DETAIL_CONTROL, "order-last")}>{trailing}</span> : null}
+    </span>
+  );
 }
 
 /** Line 1's status mark; running work below lifts it (#1926), the row's own subagents by default. */
@@ -226,7 +302,7 @@ export function SessionRowBadgeMark({
       waitingOn={sessionWaitingOn(session)}
       descendantsRunning={descendantsRunning}
       descendantsEscalation={descendantsEscalation}
-      className={badgeMarkClass(selection)}
+      className={cn("size-4", badgeMarkClass(selection))}
     />
   );
 }
@@ -255,7 +331,7 @@ export function SessionRowCheckbox({
       aria-label={`Select ${title}`}
       checked={selected}
       className={cn(
-        "absolute top-2 left-1 z-10 transition-opacity duration-fast motion-reduce:transition-none after:inset-0",
+        "absolute top-2.5 start-2 z-10 transition-opacity duration-fast motion-reduce:transition-none after:inset-0",
         selection.mode
           ? "opacity-100"
           : "pointer-events-none opacity-0 group-hover/session-row:pointer-events-auto group-hover/session-row:opacity-100 group-focus-within/session-row:pointer-events-auto group-focus-within/session-row:opacity-100"

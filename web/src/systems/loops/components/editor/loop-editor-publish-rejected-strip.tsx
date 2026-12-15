@@ -30,7 +30,7 @@ export function LoopEditorPublishRejectedStrip({
 }: LoopEditorPublishRejectedStripProps) {
   return (
     <div
-      className="flex flex-none flex-col gap-1.5 border-t border-destructive/40 bg-destructive-tint px-3.5 py-2"
+      className="flex max-h-48 flex-none flex-col gap-1.5 overflow-y-auto wrap-anywhere border-t border-destructive/40 bg-destructive-tint px-3.5 py-2"
       data-testid="loop-editor-publish-error"
       role="alert"
     >
@@ -38,13 +38,13 @@ export function LoopEditorPublishRejectedStrip({
         <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
         {message}
         {failureKind === "rejected" ? (
-          <span className="ml-auto font-mono text-mono-id text-subtle">
+          <span className="ms-auto font-mono text-mono-id text-subtle">
             422 · expected_version v{version ?? "?"} kept
           </span>
         ) : null}
       </p>
       {dockStale && issues.length > 0 ? (
-        <ul className="flex flex-col gap-0.5 pl-5.5" data-testid="loop-editor-publish-error-issues">
+        <ul className="flex flex-col gap-0.5 ps-5.5" data-testid="loop-editor-publish-error-issues">
           {withOccurrenceKeys(
             issues,
             issue =>

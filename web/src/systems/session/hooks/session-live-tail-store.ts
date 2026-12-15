@@ -295,12 +295,15 @@ export const sessionLiveTailLogic = createStoreLogic<SessionLiveTailContext, Ses
         ) {
           return;
         }
-        enqueue.effect(({ trigger }) => {
-          const handles = handlesByTrigger.get(trigger);
-          if (handles) scheduleSurfaceRefresh(handles, trigger, context.generation);
-        });
+        const shouldRefreshSurface = context.reconnectAttempt === 0;
+        if (shouldRefreshSurface) {
+          enqueue.effect(({ trigger }) => {
+            const handles = handlesByTrigger.get(trigger);
+            if (handles) scheduleSurfaceRefresh(handles, trigger, context.generation);
+          });
+        }
         return reconnectAfter(
-          { ...context, surfaceRefreshScheduled: true },
+          shouldRefreshSurface ? { ...context, surfaceRefreshScheduled: true } : context,
           enqueue,
           event.at,
           event.error

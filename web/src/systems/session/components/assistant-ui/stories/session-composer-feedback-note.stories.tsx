@@ -24,10 +24,8 @@ const disposition = (value: SessionSendOutcome): SessionComposerFeedback => ({
 });
 
 /**
- * The one-line answer inside the composer card after a busy send
- * (`sessions-stability-composer.html` §04–05): the glyph names the verb, the
- * bold phrase the outcome, the mono suffix the daemon's own delivery word or
- * entry id. Refusals lead with "Not sent" under the only tone on the row.
+ * The outcome leads the status. Reasons wrap in narrow composers and raw
+ * delivery metadata stays available on data-detail.
  */
 const meta: Meta<typeof SessionComposerFeedbackNote> = {
   title: "systems/session/components/assistant-ui/SessionComposerFeedbackNote",
@@ -35,7 +33,7 @@ const meta: Meta<typeof SessionComposerFeedbackNote> = {
   parameters: { layout: "centered" },
   decorators: [
     Story => (
-      <div className="flex w-[560px] flex-col gap-3 rounded-lg bg-canvas shadow-card px-3.5 py-3">
+      <div className="flex w-[560px] max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-lg bg-canvas shadow-card px-3.5 py-3">
         <Story />
       </div>
     ),

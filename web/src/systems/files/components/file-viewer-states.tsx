@@ -31,7 +31,11 @@ export function FileViewerOutsideState({ path, openIn }: { path: string; openIn?
       size="compact"
       icon={Ban}
       title="Outside this project"
-      description={<span className="font-mono break-all">{path}</span>}
+      description={
+        <bdi dir="ltr" className="font-mono break-all">
+          {path}
+        </bdi>
+      }
       action={openIn}
       data-testid="file-viewer-outside"
     />
@@ -50,7 +54,11 @@ export function FileViewerNotFoundState({
       size="compact"
       icon={FileX}
       title="File not found"
-      description={<span className="font-mono break-all">{path}</span>}
+      description={
+        <bdi dir="ltr" className="font-mono break-all">
+          {path}
+        </bdi>
+      }
       action={
         onRefreshTree ? (
           <Button type="button" variant="outline" size="sm" onClick={onRefreshTree}>

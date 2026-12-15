@@ -121,6 +121,16 @@ describe("feed block [UT-046]", () => {
     vi.useRealTimers();
   });
 
+  it("Should open a long read feed at the newest entry and keep earlier rows windowed", () => {
+    const { viewport } = renderFeed(messagesFeed(feedItems(1, 81)));
+    const list = viewport();
+    // Report the opening scroll to the virtualizer, as a browser would.
+    fireEvent.scroll(list);
+    expect(list.querySelector('[data-feed-number="80"]')).toBeInTheDocument();
+    expect(list.querySelector('[data-feed-number="1"]')).toBeNull();
+    expect(screen.queryByTestId("panel-feed-go-newest")).toBeNull();
+  });
+
   it("Should place the unread divider before the first item at or after unread_from", () => {
     renderFeed(messagesFeed(feedItems(1, 9), { unread_from: 6 }));
 
@@ -178,6 +188,110 @@ describe("feed block [UT-046]", () => {
     expect(feed.sendEvent).not.toHaveBeenCalledWith("range", expect.anything());
   });
 
+  it("Should trace only typed citations in either direction and return to the same unread feed", () => {
+    const block = messagesFeed(
+      [
+        { number: 12, author: "qa", spans: [{ type: "text", text: "See #77" }] },
+        {
+          number: 13,
+          author: "api",
+          spans: [
+            { type: "cite", ref: "12" },
+            { type: "cite", ref: "12" },
+          ],
+        },
+        { number: 14, author: "docs", spans: [{ type: "cite", ref: "13" }] },
+        {
+          number: 15,
+          author: "ops",
+          spans: [
+            { type: "text", text: "#13" },
+            { type: "mention", name: "api" },
+          ],
+        },
+      ],
+      { id: "swarm-messages", rail: true, unread_from: 14 }
+    );
+    const feed = renderFeed(block);
+    const viewport = feed.viewport();
+    const offset = viewport.scrollTop;
+    const trigger = within(viewport).getByRole("button", { name: "Trace citations for #13" });
+    expect(within(viewport).queryByRole("button", { name: "Trace citations for #15" })).toBeNull();
+    fireEvent.click(trigger);
+    const trace = screen.getByRole("region", { name: "Citation trace" });
+    expect(trace).toHaveFocus();
+    expect(trace).toHaveTextContent("4 loaded");
+    const outgoing = within(trace).getByRole("region", { name: "Cites" });
+    fireEvent.click(within(outgoing).getByRole("button", { name: "Trace #12 from qa" }));
+    expect(within(trace).getByRole("article")).toHaveTextContent("See #77");
+    expect(within(trace).queryByRole("button", { name: "Jump to #77" })).toBeNull();
+    fireEvent.keyDown(trace, { key: "Escape" });
+    const incoming = within(trace).getByRole("region", { name: "Cited by" });
+    fireEvent.click(within(incoming).getByRole("button", { name: "Trace #14 from docs" }));
+    fireEvent.click(within(trace).getByRole("button", { name: "Back" }));
+    expect(within(trace).getByRole("article")).toHaveTextContent("#13");
+    fireEvent.click(within(trace).getByRole("button", { name: "Close citation trace" }));
+    expect(trigger).toHaveFocus();
+    expect(feed.viewport()).toBe(viewport);
+    expect(viewport.scrollTop).toBe(offset);
+    expect(screen.getByTestId("panel-feed-unread-divider")).toHaveTextContent("2 unread");
+    expect(screen.queryByTestId("panel-feed-marked")).toBeNull();
+    expect(feed.sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("Should request a missing reference only on explicit jump and ignore unrelated feeds", () => {
+    const block = messagesFeed(feedItems(10, 13), { rail: true });
+    const feed = renderFeed(block);
+    expect(screen.queryByRole("button", { name: "Trace citations for #10" })).toBeNull();
+    feed.rerender({ ...block, id: "swarm-messages" });
+    fireEvent.click(screen.getByRole("button", { name: "Trace citations for #10" }));
+    const trace = screen.getByRole("region", { name: "Citation trace" });
+    expect(trace).toHaveTextContent("#8 outside loaded messages");
+    expect(feed.sendEvent).not.toHaveBeenCalled();
+    fireEvent.click(within(trace).getByRole("button", { name: "Jump to #8" }));
+    expect(screen.queryByRole("region", { name: "Citation trace" })).toBeNull();
+    expect(feed.sendEvent).toHaveBeenCalledWith("range", [
+      { block: "swarm-messages", first: 1, last: 9 },
+    ]);
+    expect(screen.getByTestId("panel-feed-marked")).toHaveTextContent("#8");
+  });
+
+  it("Should focus the feed without scrolling when the mounted trace button becomes disabled", () => {
+    const feed = renderFeed(messagesFeed(feedItems(1, 41), { id: "swarm-messages", rail: true }));
+    const viewport = feed.viewport();
+    fireEvent.scroll(viewport);
+    const offset = viewport.scrollTop;
+    expect(offset).toBeGreaterThan(0);
+    const trigger = within(viewport).getByRole("button", { name: "Trace citations for #30" });
+    fireEvent.click(trigger);
+    // Use native disabled-button focus behavior even if the primitive set a tab index.
+    trigger.removeAttribute("tabindex");
+    trigger.setAttribute("disabled", "");
+
+    fireEvent.keyDown(screen.getByRole("region", { name: "Citation trace" }), { key: "Escape" });
+
+    expect(trigger).toBeInTheDocument();
+    expect(trigger).toBeDisabled();
+    expect(screen.getByRole("region", { name: "Swarm messages" })).toHaveFocus();
+    expect(feed.viewport().scrollTop).toBe(offset);
+    expect(feed.sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("Should drop stale trace content and return focus to the feed when the page changes", () => {
+    const block = messagesFeed(feedItems(10, 13), { id: "swarm-messages", rail: true });
+    const feed = renderFeed(block);
+    fireEvent.click(screen.getByRole("button", { name: "Trace citations for #12" }));
+    const trace = screen.getByRole("region", { name: "Citation trace" });
+    expect(trace).toHaveTextContent("Entry 12");
+    feed.rerender(messagesFeed(feedItems(30, 33), { id: "swarm-messages", rail: true }));
+    expect(trace).toHaveTextContent("Message #12 is no longer loaded.");
+    expect(trace).not.toHaveTextContent("Entry 12");
+    fireEvent.keyDown(trace, { key: "Escape" });
+    expect(trace).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Swarm messages" })).toHaveFocus();
+    expect(feed.sendEvent).not.toHaveBeenCalled();
+  });
+
   it("Should ask the program for the range that holds a cited item outside the window", () => {
     const feed = renderFeed(messagesFeed(feedItems(10, 20)));
 
@@ -207,6 +321,56 @@ describe("feed block [UT-046]", () => {
     expect(viewport.scrollTop).toBeGreaterThan(0);
     expect(screen.queryByTestId("panel-feed-go-newest")).toBeNull();
     expect(feed.sendEvent).toHaveBeenCalledWith("focus", [{ block: "messages", read_through: 23 }]);
+  });
+
+  it("Should combine a member and a matching kind independently, even during search", () => {
+    const feed = renderFeed(
+      messagesFeed([{ number: 1, author: "done", kind: "done", text: "Ready to review" }], {
+        filters: [
+          { id: "kind:done", label: "Done" },
+          { id: "member:done", label: "done" },
+        ],
+      })
+    );
+
+    fireEvent.click(within(feed.viewport()).getByRole("button", { name: "done" }));
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("filter", [
+      { block: "messages", filters: ["member:done"] },
+    ]);
+    fireEvent.click(screen.getByTestId("panel-feed-search-open"));
+    const kind = screen.getByRole("button", { name: "Done" });
+    fireEvent.click(kind);
+    expect(kind).toHaveAttribute("aria-pressed", "true");
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("filter", [
+      { block: "messages", filters: ["member:done", "kind:done"] },
+    ]);
+    expect(screen.getByTestId("panel-feed-filter-bar")).toHaveTextContent("@done · Done");
+    fireEvent.click(kind);
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("filter", [
+      { block: "messages", filters: ["member:done"] },
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Everyone" }));
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("filter", [{ block: "messages", filters: [] }]);
+  });
+
+  it("Should clear a previous search even when Escape follows the clear button immediately", () => {
+    vi.useFakeTimers();
+    const feed = renderFeed(messagesFeed(feedItems(1, 4)));
+    const trigger = screen.getByTestId("panel-feed-search-open");
+    fireEvent.click(trigger);
+    const box = screen.getByRole("searchbox", { name: "Search" });
+    fireEvent.change(box, { target: { value: "Entry" } });
+    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("search", [
+      { block: "messages", query: "Entry" },
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear search field" }));
+    fireEvent.keyDown(box, { key: "Escape" });
+    act(() => vi.advanceTimersByTime(FEED_SEARCH_DEBOUNCE_MS));
+    expect(feed.sendEvent).toHaveBeenLastCalledWith("search", [{ block: "messages", query: "" }]);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(trigger).toHaveFocus();
   });
 
   it("Should send filter and search as program events, mark matches and show the program's count", () => {

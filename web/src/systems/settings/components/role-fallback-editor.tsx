@@ -133,7 +133,7 @@ export function RoleFallbackEditor({
                   </Button>
                 </div>
                 {error ? (
-                  <span className="pl-6 text-form-hint text-destructive" role="alert">
+                  <span className="ps-6 text-form-hint wrap-anywhere text-destructive" role="alert">
                     {error}
                   </span>
                 ) : null}

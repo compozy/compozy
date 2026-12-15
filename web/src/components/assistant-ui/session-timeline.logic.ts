@@ -19,6 +19,7 @@ export {
 // Persisted parts are never changed by presentation grouping.
 
 import { isAgentEventPayload } from "@/systems/session/lib/message-parts";
+import type { SessionTurnOutcomes } from "@/systems/session/lib/session-turn-outcomes";
 import { CLARIFY_EVENT_TYPE } from "@/systems/session/lib/clarify-event";
 import { MCP_RELOADED_EVENT_TYPE } from "@/systems/session/lib/session-mcp-reload-event";
 import {
@@ -31,7 +32,11 @@ import {
 import { foldSettledTurns } from "./session-timeline-fold";
 import type { SessionWorkGroupAnchor } from "./session-timeline-group-identity";
 import { markerClusterKey } from "./session-timeline-markers";
-import { attachApprovals, partitionAllowedPermissions } from "./session-timeline-permissions";
+import {
+  attachApprovals,
+  isGroupReceipt,
+  partitionAllowedPermissions,
+} from "./session-timeline-permissions";
 import {
   attachComponents,
   componentRow,
@@ -107,12 +112,8 @@ export interface DeriveSessionRowsOptions {
   expandedTurnIds?: ReadonlySet<string>;
   expandedChangedFilesIds?: ReadonlySet<string>;
   foldSettledTurns?: boolean;
-  /**
-   * When the daemon recorded each turn's end on an event projected into a later
-   * message (its quiesced receipt, the operator's cancel): the fold's duration
-   * reaches to it instead of stopping at the last call this message holds.
-   */
-  turnEndedAtMs?: ReadonlyMap<string, number>;
+  /** The end time and cause may arrive in a later message than the interrupted call. */
+  turnOutcomes?: SessionTurnOutcomes;
   /** Roster ids reported settled: only their cards fold; unconfirmed ones read as running (UT-W04). */
   settledSubagentIds?: ReadonlySet<string>;
 }
@@ -151,7 +152,7 @@ export function deriveSessionRows(
     cards.components
   );
   return options.foldSettledTurns
-    ? foldSettledTurns(rows, options, turnRecordedTimes(parts, options.turnEndedAtMs))
+    ? foldSettledTurns(rows, options, turnRecordedTimes(parts))
     : rows;
 }
 
@@ -160,8 +161,7 @@ export function deriveSessionRows(
 // turn's span — a fold reads "Worked for" over the turn's own recorded times,
 // never over the rows that happened to survive derivation.
 function turnRecordedTimes(
-  parts: readonly SessionTimelinePart[],
-  turnEndedAtMs: ReadonlyMap<string, number> | undefined
+  parts: readonly SessionTimelinePart[]
 ): ReadonlyMap<string, readonly number[]> {
   const times = new Map<string, number[]>();
   const record = (turnId: string, value: number) => {
@@ -173,9 +173,6 @@ function turnRecordedTimes(
     if (!part.turnId || !part.timestamp) continue;
     const value = Date.parse(part.timestamp);
     if (Number.isFinite(value)) record(part.turnId, value);
-  }
-  if (turnEndedAtMs) {
-    for (const [turnId, endedAt] of turnEndedAtMs) record(turnId, endedAt);
   }
   return times;
 }
@@ -221,7 +218,7 @@ function deriveBaseRows(
 ): SessionRow[] {
   const rows: SessionRow[] = [];
   const usedWorkGroupIds = new Set<string>();
-  const liveTailStartId = findLiveTailClusterStart(parts, options.activeTurnId);
+  const activeTail = activeTurnTail(parts, options.activeTurnId);
   let workCluster: SessionWorkEntry[] = [];
   let markerCluster: SessionTimelineDataPart[] = [];
   let markerKey: string | null = null;
@@ -231,7 +228,8 @@ function deriveBaseRows(
 
   const flushWorkCluster = () => {
     if (workCluster.length === 0) return;
-    rows.push(...workRowsFromCluster(workCluster, options, liveTailStartId, usedWorkGroupIds));
+    const atActiveTail = workCluster.at(-1) === activeTail;
+    rows.push(...workRowsFromCluster(workCluster, options, atActiveTail, usedWorkGroupIds));
     workCluster = [];
   };
 
@@ -249,7 +247,7 @@ function deriveBaseRows(
     if (part.kind === "data" && isProgressTick(part)) continue;
     const joinsProse = !separated;
     separated = false;
-    if (part.kind === "tool" || part.kind === "reasoning") {
+    if (part.kind === "tool" || part.kind === "reasoning" || isGroupReceipt(part)) {
       flushMarkerCluster();
       const previous = workCluster.at(-1);
       if (previous && previous.turnId !== part.turnId) {
@@ -381,7 +379,7 @@ function rowFromPart(
   }
 }
 
-function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDataRow {
+export function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDataRow {
   const first = parts[0]!;
   return {
     kind: "data",
@@ -394,42 +392,18 @@ function dataRowFromCluster(parts: SessionTimelineDataPart[]): SessionDataRow {
   };
 }
 
-/**
- * Find the same-turn work run that can still receive activity, ignoring internal
- * progress ticks and the working indicator. Earlier settled segments may fold.
- */
-function findLiveTailClusterStart(
+/** The last visible part identifies the active cluster even when a receipt ends it. */
+function activeTurnTail(
   parts: readonly SessionTimelinePart[],
   activeTurnId: string | undefined
-): string | null {
-  let index = parts.length - 1;
-  while (index >= 0) {
+): SessionTimelinePart | undefined {
+  if (!activeTurnId) return undefined;
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index]!;
-    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part))) {
-      index -= 1;
-      continue;
-    }
-    break;
+    if (part.kind === "working" || (part.kind === "data" && isProgressTick(part))) continue;
+    return part.turnId === activeTurnId ? part : undefined;
   }
-  const last = index >= 0 ? parts[index] : undefined;
-  if (!last || (last.kind !== "tool" && last.kind !== "reasoning")) return null;
-  const cluster: SessionWorkEntry[] = [last];
-  for (let scan = index - 1; scan >= 0; scan -= 1) {
-    const previous = parts[scan]!;
-    if (previous.kind === "data" && isProgressTick(previous)) continue;
-    if (
-      (previous.kind !== "tool" && previous.kind !== "reasoning") ||
-      previous.turnId !== last.turnId
-    )
-      break;
-    cluster.unshift(previous);
-  }
-  const hasRunning = cluster.some(part =>
-    part.kind === "tool" ? part.status === "running" : isStreamingState(part.state)
-  );
-  const activeTurn =
-    activeTurnId !== undefined && activeTurnId !== "" && last.turnId === activeTurnId;
-  return hasRunning || activeTurn ? (cluster[0]?.id ?? null) : null;
+  return undefined;
 }
 
 /**

@@ -127,7 +127,10 @@ export function DateTimePicker({
             {value ? formatValue(value) : placeholder}
           </span>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-auto p-0">
+        <PopoverContent
+          align="start"
+          className="max-h-(--available-height) w-auto overflow-y-auto overscroll-contain p-0"
+        >
           <div className="flex max-sm:flex-col">
             {presets && presets.length > 0 ? (
               <div

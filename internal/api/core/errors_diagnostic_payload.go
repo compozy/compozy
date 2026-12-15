@@ -150,14 +150,19 @@ func enrichWorkspaceBusyError(payload *contract.ErrorPayload, err error) {
 	}
 }
 
-func enrichOperationError(payload *contract.ErrorPayload, err error) {
-	if validation, ok := errors.AsType[compozyconfig.ValidationError](
-		err,
-	); ok &&
-		validation.Code == "shell_config_invalid" {
+func enrichShellConfigValidationError(payload *contract.ErrorPayload, err error) {
+	validation, ok := errors.AsType[compozyconfig.ValidationError](err)
+	if ok && validation.Code == "shell_config_invalid" {
 		payload.Code = validation.Code
 	}
-	switch {
+}
+
+func enrichOperationError(payload *contract.ErrorPayload, err error) {
+	if enrichAgentCommandError(payload, err) {
+		return
+	}
+	enrichShellConfigValidationError(payload, err)
+	switch queueCode := sessionQueueErrorCode(err); {
 	case errors.Is(err, session.ErrSessionNotFound), errors.Is(err, store.ErrSessionNotFound):
 		payload.Code = sessionNotFoundCode
 	case errors.Is(err, workspace.ErrWorkspaceReserved), errors.Is(err, session.ErrWorkspaceSelectionReserved):
@@ -185,10 +190,8 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 	case errors.Is(err, store.ErrSessionPromptIdempotencyConflict),
 		errors.Is(err, store.ErrSessionPromptMessageConflict), errors.Is(err, store.ErrSessionInputMutationConflict):
 		payload.Code = "send_conflict"
-	case errors.Is(err, store.ErrSessionInputQueueFull):
-		payload.Code = "queue_full"
-	case errors.Is(err, store.ErrSessionInputAgentAuthored):
-		payload.Code = "input_agent_authored"
+	case queueCode != "":
+		payload.Code = queueCode
 	case errors.Is(err, session.ErrSessionMessageHopLimit):
 		payload.Code = "message_hop_limit"
 	case errors.Is(err, session.ErrSessionMessageRateLimited):
@@ -199,6 +202,47 @@ func enrichOperationError(payload *contract.ErrorPayload, err error) {
 		payload.Code = "session_not_promptable"
 	default:
 		payload.Code = cmp.Or(subagentActionErrorCode(err), payload.Code)
+	}
+}
+
+func enrichAgentCommandError(payload *contract.ErrorPayload, err error) bool {
+	switch {
+	case errors.Is(err, session.ErrInvalidCommand):
+		payload.Code = "invalid_command"
+	case errors.Is(err, session.ErrCommandNotAgentScoped):
+		payload.Code = "command_not_agent_scoped"
+	case errors.Is(err, session.ErrCommandUnavailable):
+		payload.Code = "command_unavailable"
+		if unavailable, ok := errors.AsType[*session.CommandUnavailableError](err); ok &&
+			strings.TrimSpace(unavailable.Reason) != "" {
+			payload.Details = map[string]string{"unavailable_reason": unavailable.Reason}
+		}
+	case errors.Is(err, session.ErrCommandNotAdvertised):
+		payload.Code = "command_not_advertised"
+	case errors.Is(err, session.ErrCommandCatalogRevisionMismatch):
+		payload.Code = "catalog_revision_mismatch"
+	case errors.Is(err, session.ErrCommandRewritten):
+		payload.Code = "command_rewritten"
+	case errors.Is(err, session.ErrCommandAgentMismatch):
+		payload.Code = "command_agent_mismatch"
+	case errors.Is(err, session.ErrCommandIngressForbidden):
+		payload.Code = terminalTransportForbidden
+	default:
+		return false
+	}
+	return true
+}
+
+func sessionQueueErrorCode(err error) string {
+	switch {
+	case errors.Is(err, store.ErrSessionInputQueueFull):
+		return "queue_full"
+	case errors.Is(err, store.ErrSessionInputQueueChanged):
+		return "queue_changed"
+	case errors.Is(err, store.ErrSessionInputAgentAuthored):
+		return "input_agent_authored"
+	default:
+		return ""
 	}
 }
 

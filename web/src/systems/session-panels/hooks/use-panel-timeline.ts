@@ -37,10 +37,10 @@ export function usePanelTimeline(block: PanelBlock) {
     range && typeof block.playhead === "number"
       ? (block.playhead - range.from) / (range.to - range.from)
       : 1;
-  const replay = usePanelReplay(ratio => {
+  const replay = usePanelReplay((ratio, historicalJump) => {
     if (!range) return;
     const at = panelTimelineAt(range, ratio);
-    sendEvent?.(PANEL_REPLAY_HANDLER, panelReplayArgs(block.id, at, ratio >= 1));
+    sendEvent?.(PANEL_REPLAY_HANDLER, panelReplayArgs(block.id, at, ratio >= 1 && !historicalJump));
   }, initialRatio);
   return { range, initialRatio, replay };
 }

@@ -83,8 +83,8 @@ function ActivityRow({ event, quiet }: { event: HomeActivityEvent; quiet?: boole
       <span
         className={
           quiet
-            ? "min-w-0 truncate text-small-body text-muted-foreground"
-            : "min-w-0 truncate text-small-body font-medium text-fg-strong"
+            ? "min-w-0 wrap-anywhere text-small-body text-muted-foreground"
+            : "min-w-0 wrap-anywhere text-small-body font-medium text-fg-strong"
         }
       >
         {event.agent_name ? (
@@ -175,10 +175,10 @@ export function HomeActivityFeed({
             ))}
             {quiet.length > 0 ? (
               <Collapsible>
-                <CollapsibleTrigger className="group flex w-full items-center gap-2 px-4 py-2.5 text-left text-small-body text-subtle transition-colors duration-base hover:bg-surface-2 hover:text-muted-foreground focus-visible:shadow-focus-inset focus-visible:outline-none">
+                <CollapsibleTrigger className="group flex w-full items-center gap-2 px-4 py-2.5 text-start text-small-body text-subtle transition-colors duration-base hover:bg-surface-2 hover:text-muted-foreground focus-visible:shadow-focus-inset focus-visible:outline-none">
                   <ChevronRight
                     aria-hidden="true"
-                    className="size-3.5 text-faint transition-transform duration-base group-data-[panel-open]:rotate-90"
+                    className="size-3.5 shrink-0 text-subtle app-motion-safe:transition-transform duration-base rtl:rotate-180 group-data-[panel-open]:rotate-90 rtl:group-data-[panel-open]:rotate-90"
                   />
                   {quiet.length} quieter event{quiet.length === 1 ? "" : "s"} — tool calls and
                   config reads

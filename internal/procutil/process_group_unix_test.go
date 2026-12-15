@@ -625,7 +625,7 @@ func BenchmarkProcessScan(b *testing.B) {
 		{"tree", ScanProcessTree},
 		{"environment", ScanProcesses},
 	}
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		startScannedGroupHelper(b, 0)
 		roots := []int{os.Getpid()}
 		scans = append(scans, scanCase{"tree-scoped", func(ctx context.Context) (ProcessSnapshot, error) {

@@ -169,7 +169,7 @@ export function RuntimeSelector({
       >
         <div
           id={popup.popupId}
-          className="flex max-h-[inherit] flex-col"
+          className="flex max-h-[inherit] flex-col overflow-y-auto overscroll-contain"
           data-testid="runtime-selector-popup"
         >
           <SelectorSearch

@@ -21,17 +21,7 @@ type workspaceRegistryReader interface {
 	ListWorkspaces(context.Context) ([]workspacepkg.Workspace, error)
 }
 
-func workspaceHookDeclarations(
-	ctx context.Context,
-	registry workspaceRegistryReader,
-	workspaceResolver workspacepkg.RuntimeResolver,
-	logger *slog.Logger,
-) ([]hookspkg.HookDecl, error) {
-	workspaces, err := registeredWorkspaces(ctx, registry, workspaceResolver, logger)
-	if err != nil {
-		return nil, err
-	}
-
+func workspaceHookDeclarations(workspaces []workspacepkg.ResolvedWorkspace) ([]hookspkg.HookDecl, error) {
 	decls := make([]hookspkg.HookDecl, 0, len(workspaces))
 	for idx := range workspaces {
 		resolved := &workspaces[idx]
@@ -43,6 +33,10 @@ func workspaceHookDeclarations(
 	}
 
 	return decls, nil
+}
+
+type missingRootSkipWarningConsumer interface {
+	ConsumeMissingRootSkipWarning(workspaceID string) bool
 }
 
 func registeredWorkspaces(
@@ -63,15 +57,29 @@ func registeredWorkspaces(
 		return strings.Compare(strings.TrimSpace(left.ID), strings.TrimSpace(right.ID))
 	})
 
+	var skipWarnConsumer missingRootSkipWarningConsumer
+	if consumer, ok := workspaceResolver.(missingRootSkipWarningConsumer); ok {
+		skipWarnConsumer = consumer
+	}
 	resolvedWorkspaces := make([]workspacepkg.ResolvedWorkspace, 0, len(workspaces))
 	for _, workspace := range workspaces {
+		if workspace.ArchivedAt != nil {
+			continue
+		}
 		resolved, err := workspaceResolver.Resolve(ctx, workspace.ID)
 		switch {
 		case err == nil:
 			resolvedWorkspaces = append(resolvedWorkspaces, resolved)
 		case errors.Is(err, workspacepkg.ErrWorkspaceNotFound), workspacepkg.IsRootUnavailable(err):
 			if logger != nil {
-				logger.Warn(
+				level := slog.LevelWarn
+				if workspacepkg.IsRootUnavailable(err) && skipWarnConsumer != nil &&
+					!skipWarnConsumer.ConsumeMissingRootSkipWarning(workspace.ID) {
+					level = slog.LevelDebug
+				}
+				logger.Log(
+					ctx,
+					level,
 					"daemon: skipped workspace while rebuilding hooks",
 					hooksBridgeWorkspaceIDKey, workspace.ID,
 					"workspace_root", workspace.RootDir,

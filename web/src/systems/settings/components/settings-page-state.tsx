@@ -50,7 +50,7 @@ export function SettingsPageState({
 
   return (
     <div
-      className="flex flex-1 items-center justify-center p-6"
+      className="flex min-h-0 min-w-0 flex-1 items-center-safe justify-center overflow-y-auto overscroll-contain p-4"
       data-testid={`settings-page-${slug}-error`}
     >
       <Empty

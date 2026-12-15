@@ -51,10 +51,6 @@ func annotatedCatalogCountsSQL(query store.SessionCatalogRelationsQuery) (string
 	if err != nil {
 		return "", nil, fmt.Errorf("store: encode annotated root IDs: %w", err)
 	}
-	live, err := json.Marshal(query.ActiveColumns)
-	if err != nil {
-		return "", nil, fmt.Errorf("store: encode live session columns: %w", err)
-	}
 	where, args := store.BuildClauses(
 		store.ReadScopeClause("profile_id", query.ReadScope),
 		store.SessionWorkspaceClause(query.WorkspaceID),
@@ -65,33 +61,54 @@ func annotatedCatalogCountsSQL(query store.SessionCatalogRelationsQuery) (string
 	}
 	where = append(where, "annotation_namespace IS NOT NULL", "id IN (SELECT value FROM json_each(?))")
 	targets := store.AppendWhere(`SELECT id AS root_id, profile_id, workspace_id,
-		annotation_namespace AS owner, annotation_key AS group_key FROM sessions`, where)
-	board, boardArgs, err := sessionCatalogBoardSource(query.RepositoryKeys, query.DefaultBranches)
+		annotation_namespace AS owner, annotation_key AS group_key FROM `+relationSessions, where)
+	board, boardArgs, err := sessionCatalogBoardSourceFrom(
+		relationSessions,
+		query.RepositoryKeys,
+		query.DefaultBranches,
+	)
 	if err != nil {
 		return "", nil, err
 	}
-	// UNION deduplicates the walk if corrupt lineage contains a cycle.
+	args = append(args, string(roots))
+	liveCTE := ""
+	liveJoin := ""
+	bucketExpr := sessionCatalogBoardColumnExpression
+	if len(query.ActiveColumns) > 0 {
+		live, err := json.Marshal(query.ActiveColumns)
+		if err != nil {
+			return "", nil, fmt.Errorf("store: encode live session columns: %w", err)
+		}
+		liveCTE = ", live_cols(live_id, live_col) AS MATERIALIZED (SELECT key, value FROM json_each(?))"
+		liveJoin = " LEFT JOIN live_cols ON live_cols.live_id = walk.member_id"
+		bucketExpr = "CASE WHEN live_cols.live_col IS NOT NULL THEN live_cols.live_col ELSE " +
+			sessionCatalogBoardColumnExpression + " END"
+		args = append(args, string(live))
+	}
+	// Carry group identity through unannotated intermediates instead of joining
+	// every descendant back to targets. UNION still breaks cycles. Materialize
+	// just the two bucket fields so filtering live shadows never repeats board work.
 	statement := fmt.Sprintf(`
-WITH RECURSIVE targets AS (%s), walk(root_id, member_id, profile_id, workspace_id) AS (
- SELECT root_id, root_id, profile_id, workspace_id FROM targets
+WITH RECURSIVE targets AS MATERIALIZED (%s),
+walk(root_id, member_id, profile_id, workspace_id, owner, group_key) AS (
+ SELECT root_id, root_id, profile_id, workspace_id, owner, group_key FROM targets
  UNION
- SELECT walk.root_id, child.id, walk.profile_id, walk.workspace_id
- FROM walk JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = walk.member_id
+ SELECT walk.root_id, child.id, walk.profile_id, walk.workspace_id, walk.owner, walk.group_key
+ FROM walk CROSS JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = walk.member_id
  AND child.profile_id = walk.profile_id AND child.workspace_id = walk.workspace_id
  WHERE child.lineage_kind NOT IN ('%s', '%s', '%s')
-), buckets AS (
- SELECT walk.root_id, COALESCE(json_extract(?, '$.' || json_quote(sessions.id)), %s) AS bucket
- FROM walk JOIN %s ON sessions.id = walk.member_id
- JOIN targets ON targets.root_id = walk.root_id
- WHERE walk.member_id <> walk.root_id AND annotation_namespace = targets.owner AND annotation_key = targets.group_key
- AND archived_at IS NULL AND session_type <> 'triage' AND COALESCE(spawn_role, '') <> 'auto-title'
+)%s, buckets AS MATERIALIZED (
+ SELECT walk.root_id, %s AS bucket
+ FROM walk%s CROSS JOIN %s ON sessions.id = walk.member_id
+ WHERE walk.member_id <> walk.root_id AND annotation_namespace = walk.owner AND annotation_key = walk.group_key
+ AND archived_at IS NULL AND parked_at IS NULL AND session_type <> 'triage' AND COALESCE(spawn_role, '') <> 'auto-title'
  AND %s
 )
 SELECT root_id, '', 0 FROM targets
 UNION ALL
 SELECT root_id, bucket, COUNT(1) FROM buckets WHERE bucket <> '' GROUP BY root_id, bucket`,
 		targets, store.LineageKindContinue, store.LineageKindFork, store.LineageKindSide,
-		sessionCatalogBoardColumnExpression, board, sessionSideVisible,
+		liveCTE, bucketExpr, liveJoin, board, sessionSideVisible,
 	)
-	return statement, append(append(args, string(roots), string(live)), boardArgs...), nil
+	return statement, append(args, boardArgs...), nil
 }

@@ -13,6 +13,7 @@ import {
   EntityDialogHeader,
   Field,
   FieldError,
+  FieldDescription,
   FieldLabel,
   MonoId,
   SplitButton,
@@ -86,22 +87,32 @@ function CommitAgentAction({
 }) {
   if (onStagePrompt && promptStaged) {
     return (
-      <p className="text-badge text-subtle" data-slot="worktree-commit-agent-staged">
+      <p
+        role="status"
+        className="text-form-hint text-muted-foreground"
+        data-slot="worktree-commit-agent-staged"
+      >
         Prompt staged in the session composer.
       </p>
     );
   }
   if (onStagePrompt) {
     return (
-      <Button
-        data-slot="worktree-commit-agent-stage"
-        onClick={() => onStagePrompt(AGENT_MESSAGE_PROMPT)}
-        size="sm"
-        type="button"
-        variant="secondary"
-      >
-        Have the agent write it
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <Button
+          aria-describedby="worktree-commit-agent-hint"
+          data-slot="worktree-commit-agent-stage"
+          onClick={() => onStagePrompt(AGENT_MESSAGE_PROMPT)}
+          size="sm"
+          type="button"
+          variant="secondary"
+        >
+          Have the agent write it
+        </Button>
+        <FieldDescription id="worktree-commit-agent-hint" className="grow basis-44">
+          You review and send the prompt in the session.
+        </FieldDescription>
+      </div>
     );
   }
   if (!onStartSession) return null;
@@ -127,7 +138,8 @@ function CommitHookFeedback({
       {hookError ? <FieldError>{hookError}</FieldError> : null}
       {hookOutput ? (
         <pre
-          className="mt-1.5 max-h-24 overflow-y-auto rounded-md bg-sunken px-2.5 py-2 font-mono text-eyebrow leading-relaxed whitespace-pre-wrap text-subtle"
+          dir="ltr"
+          className="max-h-32 overflow-y-auto rounded-md bg-sunken px-3 py-2 font-mono text-eyebrow leading-relaxed whitespace-pre-wrap wrap-anywhere text-fg"
           data-slot="worktree-commit-hook-output"
         >
           {hookOutput}
@@ -141,11 +153,18 @@ function CommitBranch({ branch }: { branch?: string }) {
   if (!branch) return null;
   return (
     <span
-      className="mr-auto flex items-center gap-1.5 [&_svg]:size-3 [&_svg]:text-muted-foreground"
+      className="me-auto flex min-w-0 max-w-full items-start gap-1.5"
       data-slot="worktree-commit-branch"
     >
-      <GitBranchIcon aria-hidden="true" />
-      <MonoId copy={false} preserveCase size="sm" value={branch} />
+      <GitBranchIcon aria-hidden="true" className="mt-0.5 size-3 shrink-0 text-subtle" />
+      <MonoId
+        dir="ltr"
+        className="max-w-full wrap-anywhere text-muted-foreground [&>[data-slot=mono-id-value]]:whitespace-normal"
+        copy={false}
+        preserveCase
+        title={branch}
+        value={branch}
+      />
     </span>
   );
 }
@@ -184,7 +203,7 @@ export function WorktreeCommitDialog({
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
-        className={`grid-rows-[auto_minmax(0,1fr)_auto] ${dialogShellClass("sm")}`}
+        className={`grid-rows-[auto_minmax(6rem,1fr)_auto] ${dialogShellClass("sm")} overflow-y-auto overscroll-contain`}
         data-agent-staged={agentStagedState(onStagePrompt, onStartSession, promptStaged)}
         data-message={message === "" ? "empty" : undefined}
         data-slot="worktree-commit-dialog"
@@ -209,6 +228,7 @@ export function WorktreeCommitDialog({
             <FieldLabel htmlFor="worktree-commit-message">Commit message</FieldLabel>
             <Textarea
               autoFocus
+              dir="auto"
               disabled={isSubmitting}
               id="worktree-commit-message"
               onChange={event => setMessage(event.target.value)}
@@ -216,47 +236,49 @@ export function WorktreeCommitDialog({
               rows={4}
               value={message}
             />
+            <CommitHookFeedback hookError={hookError} hookOutput={hookOutput} />
             <CommitAgentAction
               onStagePrompt={onStagePrompt}
               onStartSession={onStartSession}
               promptStaged={promptStaged}
             />
-            <CommitHookFeedback hookError={hookError} hookOutput={hookOutput} />
           </Field>
         </EntityDialogBody>
         <DialogFooter
-          className="min-h-editor-footer items-center gap-3 max-[760px]:flex-col max-[760px]:items-stretch"
+          className="min-h-editor-footer flex-row flex-wrap items-center justify-end gap-x-3 gap-y-2"
           variant="ruled"
         >
           <CommitBranch branch={branch} />
-          <Button
-            disabled={isSubmitting}
-            onClick={() => onOpenChange(false)}
-            type="button"
-            variant="ghost"
-          >
-            Cancel
-          </Button>
-          <SplitButton
-            blocked={empty || !primary.enabled}
-            blockedReason={empty ? blockedReason : primary.blockedReason}
-            disabled={isSubmitting}
-            label={primaryLabel(primary, isSubmitting)}
-            menuLabel="Commit actions"
-            onAction={() => onCommit(primary, message)}
-          >
-            {alternatives.map(row => (
-              <DropdownMenuItem
-                data-action={row.action}
-                disabled={!row.enabled}
-                key={row.action}
-                onClick={() => onCommit(row, message)}
-                title={row.blockedReason}
-              >
-                {row.label}
-              </DropdownMenuItem>
-            ))}
-          </SplitButton>
+          <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 max-[760px]:[&_button]:min-h-button-cta-lg max-[760px]:[&_[data-slot=split-button-trigger]]:min-w-(--height-button-cta-lg)">
+            <Button
+              disabled={isSubmitting}
+              onClick={() => onOpenChange(false)}
+              type="button"
+              variant="ghost"
+            >
+              Cancel
+            </Button>
+            <SplitButton
+              blocked={empty || !primary.enabled}
+              blockedReason={empty ? blockedReason : primary.blockedReason}
+              disabled={isSubmitting}
+              label={primaryLabel(primary, isSubmitting)}
+              menuLabel="Commit actions"
+              onAction={() => onCommit(primary, message)}
+            >
+              {alternatives.map(row => (
+                <DropdownMenuItem
+                  data-action={row.action}
+                  disabled={!row.enabled}
+                  key={row.action}
+                  onClick={() => onCommit(row, message)}
+                  title={row.blockedReason}
+                >
+                  {row.label}
+                </DropdownMenuItem>
+              ))}
+            </SplitButton>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -16,7 +16,8 @@ import type { SkillSourceRootView, SkillSourceView } from "../lib/skill-sources-
 import { SettingsSkillSourceDiagnostics } from "./settings-skill-source-diagnostics";
 
 const SOURCE_ROW_CLASS = "flex min-w-0 flex-col border-b border-line last:border-b-0";
-const SOURCE_SUMMARY_CLASS = "flex min-h-11 min-w-0 items-center gap-2 px-3";
+const SOURCE_SUMMARY_CLASS =
+  "flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1";
 
 interface SettingsSkillSourceRowProps {
   source: SkillSourceView;
@@ -54,7 +55,7 @@ export function SettingsSkillSourceRow({
       <div className={SOURCE_SUMMARY_CLASS}>
         <CollapsibleTrigger
           className={cn(
-            "group/skill-source flex min-w-0 flex-1 items-center gap-2 py-2 text-left",
+            "group/skill-source flex min-w-[min(100%,--spacing(36))] flex-1 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-start",
             "rounded-sm focus-visible:shadow-focus-ring focus-visible:outline-none"
           )}
           data-testid={`${testId}-disclosure`}
@@ -64,10 +65,10 @@ export function SettingsSkillSourceRow({
             aria-hidden="true"
             className={cn(
               "size-3.5 shrink-0 -rotate-90 text-faint",
-              "transition-transform duration-base group-data-panel-open/skill-source:rotate-0"
+              "transition-transform duration-base motion-reduce:transition-none in-[html[data-reduce-motion=true]]:transition-none group-data-panel-open/skill-source:rotate-0"
             )}
           />
-          <span className="truncate text-body text-fg">{source.label}</span>
+          <span className="min-w-0 wrap-anywhere text-body text-fg">{source.label}</span>
           {source.isCustom ? <Pill size="xs">custom</Pill> : null}
           {source.hasUnreadableRoot ? (
             <Pill size="xs" tone="destructive" data-testid={`${testId}-unreadable`}>
@@ -80,7 +81,7 @@ export function SettingsSkillSourceRow({
             </Pill>
           ) : null}
         </CollapsibleTrigger>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {source.totalLabel !== null ? (
             <Pill size="xs" data-testid={`${testId}-count`}>
               {source.totalLabel}
@@ -130,10 +131,15 @@ function SkillSourceRootLine({ root, testId }: { root: SkillSourceRootView; test
   const rootTestId = `${testId}-root-${root.rootId}`;
   return (
     <div className="flex min-w-0 flex-col">
-      <div className="flex min-w-0 items-baseline gap-2 py-0.5" data-testid={rootTestId}>
+      <div
+        className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 py-1"
+        data-testid={rootTestId}
+      >
         <Folder aria-hidden="true" className="size-3 shrink-0 self-center text-faint" />
-        <span className="truncate font-mono text-eyebrow text-muted-foreground">{root.path}</span>
-        <span aria-hidden="true" className="flex-1" />
+        <span className="min-w-0 flex-1 basis-36 font-mono text-mono-id wrap-anywhere text-muted-foreground">
+          {root.path}
+        </span>
+
         {root.stateLabel !== null ? (
           <span
             className={cn("shrink-0 text-form-hint", STATE_LABEL_TONE[root.state])}
@@ -175,7 +181,7 @@ export function SettingsSkillSourceRowSkeletons({ rows }: { rows: readonly strin
               <Skeleton className="size-3.5 shrink-0 rounded-xs" />
               <SkeletonText className="w-36 text-body" />
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
               <Skeleton className="h-pill-xs w-14 rounded-pill" />
               <Skeleton className="h-switch-default w-switch-default rounded-pill" />
             </div>

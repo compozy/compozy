@@ -4,7 +4,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import type { Browser, Locator, Page } from "@playwright/test";
+import type { APIResponse, Browser, Locator, Page, Route } from "@playwright/test";
 
 import type { BrowserRuntime, WorkspacePayload } from "../fixtures/runtime";
 import {
@@ -19,6 +19,7 @@ import {
   paletteRow,
   paletteRowReason,
   sessionWindow,
+  setGlobalScope,
   switchWorkspace,
   windowID,
   windowPane,
@@ -396,6 +397,105 @@ test("Issue 1655: dock Files writes one history entry and one Back returns to th
     await expect(windowPane(appWindow(appPage, "loops")), pass).toHaveAttribute("data-focused", "");
   }
 });
+
+test("Issue 2255: Forward to focused Settings retains a later Vault focus across the Terminal reply", async ({
+  appPage,
+  runtime,
+}) => {
+  const project = await prepareProjectShell(appPage, runtime);
+  const shell = osShellSelectors(appPage);
+  const terminal = await prepareTerminalHistory(appPage, runtime, project.id);
+  const client = await browserClientId(appPage);
+  const focus = async (id: string) => {
+    const result = await executeWindowManagerCommand(
+      runtime,
+      "global",
+      {
+        commandId: "window.focus",
+        payload: { window_id: id, direction: "" },
+      },
+      client
+    );
+    expect(result.applied).toBe(true);
+    await expect(shell.window(id)).toHaveAttribute("data-focused", "");
+  };
+
+  await terminal.whileBinding(async () => {
+    await focus(terminal.settings);
+    await expect.poll(() => currentRoute(appPage)).toEqual(terminal.route);
+    await appPage.goForward({ waitUntil: "commit" });
+    await expect(appPage).toHaveURL(/\/settings\/general$/);
+    await expect(shell.window(terminal.settings)).toHaveAttribute("data-focused", "");
+    await focus(terminal.vault);
+    await expect(appPage).toHaveURL(/\/settings\/general$/);
+  });
+
+  await expect(appPage).toHaveURL(/\/vault$/);
+  await expect(shell.window(terminal.vault)).toHaveAttribute("data-focused", "");
+  await appPage.goBack({ waitUntil: "commit" });
+  await expect.poll(() => currentRoute(appPage)).toEqual(terminal.route);
+  await expect(shell.window(terminal.id)).toHaveAttribute("data-focused", "");
+  await expect(terminal.pane).toBeVisible();
+  await appPage.goForward({ waitUntil: "commit" });
+  await expect(appPage).toHaveURL(/\/vault$/);
+  await expect(shell.window(terminal.vault)).toHaveAttribute("data-focused", "");
+});
+
+for (const order of ["before", "after"] as const) {
+  test(`Issue 2255: a Terminal binding reply arriving ${order} a project tab click preserves its history`, async ({
+    appPage,
+    runtime,
+  }) => {
+    const project = await prepareProjectShell(appPage, runtime);
+    const shell = osShellSelectors(appPage);
+    const vault = await windowID(await openDockApp(appPage, "Vault", "vault"));
+    await expect(appPage).toHaveURL(/\/vault$/);
+    const settings = await openRoutingSettings(appPage, runtime, project.id);
+    const terminal = await prepareTerminalHistory(appPage, runtime, project.id);
+
+    await withHeldWindowReply(
+      appPage,
+      project.id,
+      { command: "window.focus", windowId: settings },
+      async () => {
+        await terminal.whileBinding(async () => {
+          await setGlobalScope(appPage, false);
+          await expect(shell.window(settings)).toHaveAttribute("data-focused", "");
+          await expect(appPage).toHaveURL(/\/settings\/general$/);
+          await runWindowManagerCLI(runtime, [
+            "window",
+            "focus",
+            "--workspace",
+            project.id,
+            "--revision",
+            String((await windowManagerSnapshot(runtime, project.id)).revision),
+            "--client",
+            await browserClientId(appPage),
+            "--id",
+            vault,
+          ]);
+          await expect(shell.window(vault)).toHaveAttribute("data-focused", "");
+          await expect(appPage).toHaveURL(/\/vault$/);
+          // The click starts activation, but its POST queues behind the Terminal command.
+          if (order === "after") await shell.tabOfWindow(settings).click();
+        });
+        if (order === "before") await shell.tabOfWindow(settings).click();
+      },
+      async () => {
+        await expect(shell.window(settings)).toHaveAttribute("data-focused", "");
+        await expect(appPage).toHaveURL(/\/vault$/);
+      }
+    );
+
+    await expect(appPage).toHaveURL(/\/settings\/general$/);
+    await appPage.goBack({ waitUntil: "commit" });
+    await expect(appPage).toHaveURL(/\/vault$/);
+    await expect(shell.window(vault)).toHaveAttribute("data-focused", "");
+    await appPage.goForward({ waitUntil: "commit" });
+    await expect(appPage).toHaveURL(/\/settings\/general$/);
+    await expect(shell.window(settings)).toHaveAttribute("data-focused", "");
+  });
+}
 
 test("E2E-007: window.navigate preserves detail and search across peers, reload, and restart", async ({
   appPage,
@@ -4227,6 +4327,175 @@ async function focusWindow(page: Page, win: ReturnType<Page["locator"]>) {
   const box = await head.boundingBox();
   if (!box) throw new Error("window head must have a visible bounding box before focusing");
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Hold one real browser reply after the daemon has applied the command and published its frame. */
+async function withHeldWindowReply(
+  page: Page,
+  workspaceId: string,
+  target:
+    | { command: "window.focus"; windowId: string }
+    | { command: "window.navigate"; windowId: string; route: WindowRoute },
+  trigger: () => Promise<unknown>,
+  whileHeld: (result: WindowManagerCommandResult) => Promise<void>
+) {
+  const { command, windowId } = target;
+  const commands = `**${windowManagerPath(workspaceId)}/commands*`;
+  const clientId = await browserClientId(page);
+  let accepting = true;
+  let held: Route | undefined;
+  let reply: APIResponse | undefined;
+  const intercept = (route: Route) => {
+    const request = route.request();
+    if (!accepting || held || request.method() !== "POST") return route.fallback();
+    const body = request.postDataJSON() as {
+      client_id: string;
+      command_id: string;
+      payload: { window_id?: string; route?: WindowRoute; instance_key?: string };
+    };
+    if (
+      body.client_id !== clientId ||
+      body.command_id !== command ||
+      body.payload.window_id !== windowId ||
+      (target.command === "window.navigate" &&
+        (body.payload.instance_key !== undefined ||
+          body.payload.route?.pathname !== target.route.pathname ||
+          body.payload.route?.search.workspace !== target.route.search.workspace))
+    ) {
+      return route.fallback();
+    }
+    held = route;
+  };
+  await page.route(commands, intercept);
+  try {
+    await trigger();
+    await expect
+      .poll(() => Boolean(held), { message: `Expected ${command} for ${windowId}` })
+      .toBe(true);
+    reply = await held!.fetch();
+    expect(reply.ok()).toBe(true);
+    const result = (await reply.json()) as WindowManagerCommandResult;
+    expect(result).toMatchObject({
+      applied: true,
+      snapshot: { workspace_id: workspaceId },
+      client: { client_id: clientId, focused_window_id: windowId },
+    });
+    await whileHeld(result);
+  } finally {
+    accepting = false;
+    // Unrouting first would send the paused POST a second time.
+    try {
+      if (held) {
+        if (reply) await held.fulfill({ response: reply });
+        else await held.abort();
+      }
+    } finally {
+      await Promise.all([page.unroute(commands, intercept), reply?.dispose()]);
+    }
+  }
+  // A command that expired while held would test a lost reply.
+  const delivered = await held!.request().response();
+  expect(await delivered?.json()).toMatchObject({ applied: true });
+}
+
+async function openRoutingSettings(page: Page, runtime: BrowserRuntime, workspaceId: string) {
+  const id = await windowID(await openDockApp(page, "Settings", "settings"));
+  // Wait for the /settings redirect to be persisted before leaving this tab.
+  await expect(page).toHaveURL(/\/settings\/general$/);
+  await expect
+    .poll(
+      async () => (await windowManagerSnapshot(runtime, workspaceId)).windows[id]?.route.pathname
+    )
+    .toBe("/settings/general");
+  return id;
+}
+
+async function prepareTerminalHistory(page: Page, runtime: BrowserRuntime, projectId: string) {
+  const [registration] = await Promise.all([
+    page.waitForResponse(
+      response =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `${windowManagerPath("global")}/clients`
+    ),
+    setGlobalScope(page, true),
+  ]);
+  expect(registration.ok()).toBe(true);
+  await expect(page.getByTestId("os-desk-empty")).toBeVisible();
+  const vault = await windowID(await openDockApp(page, "Vault", "vault"));
+  await expect(page).toHaveURL(/\/vault$/);
+
+  await page
+    .locator('[data-slot="os-dock"]:visible, [data-slot="os-dock-tabbar"]:visible')
+    .getByRole("button", { name: "Terminal" })
+    .click();
+  await page.getByRole("dialog").getByTestId(`terminal-launcher-new-${projectId}`).click();
+  const terminal = appWindow(page, "terminal");
+  await expect(terminal).toHaveAttribute("data-instance-key", /^term-/);
+  const instance = await terminal.getAttribute("data-instance-key");
+  if (!instance) throw new Error("The launcher must open a running terminal");
+  const id = await windowID(terminal);
+  const route = {
+    pathname: `/terminal/${encodeURIComponent(instance)}`,
+    search: { workspace: projectId },
+  };
+  const pane = terminal.getByTestId(`terminal-pane-${instance}`);
+  await expect(pane).toBeVisible();
+  await expect.poll(() => currentRoute(page)).toEqual(route);
+
+  const settings = await openRoutingSettings(page, runtime, "global");
+
+  // Keep Back's original, bound entry while the aggregate resolves an ID-only open.
+  // The focus frame makes Terminal visible before its HTTP reply. Its owner lookup
+  // queues a search-only navigation behind that reply.
+  const clientId = await browserClientId(page);
+  const backAndResolveOwner = () =>
+    withHeldWindowReply(
+      page,
+      "global",
+      { command: "window.focus", windowId: id },
+      () => page.goBack({ waitUntil: "commit" }),
+      async () => {
+        await expect(terminal).toHaveAttribute("data-focused", "");
+        await expect.poll(() => currentRoute(page)).toEqual(route);
+        await expect(pane).toBeVisible();
+        // The same pane locator matches before and after the aggregate launcher.
+        // Wait for the first viewer to detach so the old one cannot satisfy both waits.
+        const viewer = await pane.elementHandle();
+        try {
+          const unbound = { pathname: route.pathname, search: {} };
+          const result = await executeWindowManagerCommand(
+            runtime,
+            "global",
+            {
+              commandId: "window.navigate",
+              payload: { window_id: id, route: unbound },
+            },
+            clientId
+          );
+          expect(result.applied).toBe(true);
+          expect(result.snapshot.windows[id]?.instance_key).toBe(instance);
+          expect(result.snapshot.windows[id]?.route).toEqual(unbound);
+          await expect.poll(() => viewer.evaluate(node => node.isConnected)).toBe(false);
+          await expect(pane).toBeVisible();
+        } finally {
+          await viewer.dispose();
+        }
+      }
+    );
+  const whileBinding = (run: () => Promise<void>) =>
+    withHeldWindowReply(
+      page,
+      "global",
+      { command: "window.navigate", windowId: id, route },
+      backAndResolveOwner,
+      async result => {
+        expect(result.snapshot.windows[id]?.instance_key).toBe(instance);
+        expect(result.snapshot.windows[id]?.route).toEqual(route);
+        await expect.poll(() => currentRoute(page)).toEqual(route);
+        await run();
+      }
+    );
+  return { vault, settings, id, pane, route, whileBinding };
 }
 
 function windowManagerPath(workspaceId: string): string {

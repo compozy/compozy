@@ -8,6 +8,30 @@ import (
 	"strings"
 )
 
+// ResetCmdPalettePersonalizationParams carries the path, query, and header parameters.
+type ResetCmdPalettePersonalizationParams struct {
+	Workspace string  `url:"workspace"`
+	Profile   *string `url:"profile"`
+}
+
+// ResetCmdPalettePersonalization Reset command palette personalization
+func (c *Client) ResetCmdPalettePersonalization(ctx context.Context, params ResetCmdPalettePersonalizationParams) (*CmdPalettePersonalizationResetResponse, error) {
+	path := "/api/cmd-palette/personalization"
+	query := url.Values{}
+	query.Set("workspace", params.Workspace)
+	if params.Profile != nil {
+		query.Set("profile", *params.Profile)
+	}
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out CmdPalettePersonalizationResetResponse
+	if err := c.doContent(ctx, "DELETE", path, nil, nil, &out, "", ""); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // ResetOnboarding Clear the onboarding completion flag
 func (c *Client) ResetOnboarding(ctx context.Context) (*OnboardingStatusResponse, error) {
 	path := "/api/onboarding"
@@ -419,19 +443,4 @@ func (c *Client) RevokeAppToken(ctx context.Context, params RevokeAppTokenParams
 // RevokeRemoteDeviceParams carries the path, query, and header parameters.
 type RevokeRemoteDeviceParams struct {
 	ID string `url:"id"`
-}
-
-// RevokeRemoteDevice Revoke a device on this account
-func (c *Client) RevokeRemoteDevice(ctx context.Context, params RevokeRemoteDeviceParams) error {
-	path := "/api/remote/devices/{id}"
-	path = strings.ReplaceAll(path, "{id}", url.PathEscape(params.ID))
-	return c.doContent(ctx, "DELETE", path, nil, nil, nil, "", "")
-}
-
-// RevokeSessionToolGrantParams carries the path, query, and header parameters.
-type RevokeSessionToolGrantParams struct {
-	WorkspaceID string  `url:"workspace_id"`
-	SessionID   string  `url:"session_id"`
-	Grant       string  `url:"grant"`
-	Profile     *string `url:"profile"`
 }

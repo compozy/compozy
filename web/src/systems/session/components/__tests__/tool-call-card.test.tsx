@@ -189,6 +189,95 @@ describe("Session SessionToolCallRow — wraps <SessionToolCallRow> from @compoz
     expect(preview?.className).toContain("truncate");
   });
 
+  it("Should show a hosted send's delivery once and keep its exact input behind Tool details", async () => {
+    const user = userEvent.setup();
+    const args = {
+      session_id: "sess-peer",
+      message: "Review the billing notes.",
+      idempotency_key: "idem-send-1",
+    };
+    const message = makeToolMessage({
+      toolName: "mcp.compozy-hosted-tools.compozy__session_prompt",
+      toolInput: {
+        server: "compozy-hosted-tools",
+        tool: "compozy__session_prompt",
+        arguments: args,
+      },
+    });
+    const { rerender } = render(<SessionToolCallRow message={message} />);
+    expect(queryToolName()).toHaveTextContent("Sending a message");
+    expect(queryPreview()).toHaveTextContent(args.message);
+    rerender(
+      <SessionToolCallRow
+        message={{
+          ...message,
+          role: "tool_result",
+          toolResult: {
+            rawOutput: {
+              structuredContent: { prompt: { delivery: "held", reply_watch: { state: "armed" } } },
+            },
+          },
+        }}
+      />
+    );
+    expect(queryToolName()).toHaveTextContent("Sent a message");
+    expect(queryPreview()).toHaveTextContent("Held until it resumes");
+    await user.click(document.querySelector('[data-slot="tool-call-row-trigger"]') as HTMLElement);
+    expect(queryBody()).toHaveTextContent("To sess-peer · Reply requested");
+    expect(queryBody()).not.toHaveTextContent(args.idempotency_key);
+    await user.click(screen.getByRole("button", { name: "Tool details" }));
+    expect(queryBody()).toHaveTextContent(args.idempotency_key);
+    expect(screen.getByRole("button", { name: "Copy tool details" })).toBeInTheDocument();
+  });
+
+  it("Should distinguish a refused send from an admitted message", () => {
+    render(
+      <SessionToolCallRow
+        message={makeToolMessage({
+          role: "tool_result",
+          toolName: "compozy__session_prompt",
+          toolInput: { message: "Ship the notes" },
+          toolResult: {
+            rawOutput: { error: { code: "session_archived", message: "The session is archived." } },
+          },
+        })}
+      />
+    );
+    expect(queryToolName()).toHaveTextContent("Tried to send a message");
+    expect(queryPreview()).toHaveTextContent("The session is archived.");
+    expect(queryRoot()).toHaveAttribute("data-status", "absorbed");
+  });
+
+  it("Should distinguish a successful status read from the subagent outcome and a pending cancellation", () => {
+    const message = makeToolMessage({
+      role: "tool_result",
+      toolName: "mcp__compozy-hosted-tools__compozy__subagent_status",
+      toolInput: { subagent_id: "sub-1" },
+      toolResult: {
+        stdout: JSON.stringify({
+          status: "failed",
+          title: "Review billing",
+          error: "No workspace selected.",
+        }),
+      },
+    });
+    const view = render(<SessionToolCallRow message={message} defaultExpanded />);
+    expect(queryRoot()).toHaveAttribute("data-status", "success");
+    expect(queryPreview()).toHaveTextContent("Failed · Review billing");
+    expect(queryBody()).toHaveTextContent("No workspace selected.");
+    view.rerender(
+      <SessionToolCallRow
+        message={{
+          ...message,
+          toolName: "compozy__subagent_cancel",
+          toolResult: { rawOutput: { subagent_id: "sub-1", status: "cancel_requested" } },
+        }}
+      />
+    );
+    expect(queryToolName()).toHaveTextContent("Requested cancellation");
+    expect(queryPreview()).toHaveTextContent("Stopping…");
+  });
+
   it("Should keep an acknowledged empty delegation settled while the parent continues", () => {
     // Invariant: receiving a result ends its spinner even without output content.
     // Owner: tool-row presentation; canonical suite: this file.

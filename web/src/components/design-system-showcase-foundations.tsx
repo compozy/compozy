@@ -1,13 +1,21 @@
-import { Card, CardContent, CardHeader, CardTitle, Eyebrow, Pill, Section } from "@compozy/ui";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Eyebrow,
+  Logo,
+  Pill,
+  Section,
+} from "@compozy/ui";
 
 import { useComputedToken } from "@/hooks/use-computed-token";
 
 import { SectionLink } from "./design-system-showcase-section-link";
 import { sectionById } from "./design-system-showcase-sections";
-import { TOKEN_GROUPS } from "./design-system-showcase-tokens";
-import type { TokenSwatch } from "./design-system-showcase-tokens";
+import type { TokenGroup, TokenSwatch } from "./design-system-showcase-tokens";
 
-export function FoundationsTokenSection() {
+export function FoundationsTokenSection({ groups }: { groups: TokenGroup[] }) {
   return (
     <Section
       id="foundations"
@@ -16,21 +24,23 @@ export function FoundationsTokenSection() {
       right={<Pill mono>tokens.css · tokens-light.css</Pill>}
     >
       <div className="flex flex-col gap-6 pt-4">
-        {TOKEN_GROUPS.map(group => (
+        {groups.map(group => (
           <div
             key={group.id}
             data-testid={`token-group-${group.id}`}
             data-group={group.id}
             className="flex flex-col gap-3"
           >
-            <header className="flex items-end justify-between gap-4">
-              <div>
+            <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+              <div className="min-w-0 flex-1 basis-60">
                 <h3 className="text-item-title font-medium text-fg">{group.label}</h3>
                 <p className="mt-0.5 text-small-body text-muted-foreground">{group.caption}</p>
               </div>
-              <Eyebrow className="text-subtle">{group.swatches.length} tokens</Eyebrow>
+              <Eyebrow className="text-subtle">
+                {group.swatches.length} {group.swatches.length === 1 ? "token" : "tokens"}
+              </Eyebrow>
             </header>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))] gap-3">
               {group.swatches.map(swatch => (
                 <TokenCard key={swatch.token} swatch={swatch} />
               ))}
@@ -50,7 +60,7 @@ function TokenCard({ swatch }: { swatch: TokenSwatch }) {
       data-testid={`token-${swatch.token}`}
       data-token={swatch.token}
       data-kind={swatch.kind}
-      className="flex flex-col gap-3 rounded-lg bg-card p-3 shadow-card"
+      className="flex min-w-0 flex-col gap-3 wrap-anywhere rounded-lg bg-card p-3 shadow-card"
     >
       <TokenPreview swatch={swatch} value={value} />
       <div className="flex flex-col gap-0.5">
@@ -90,7 +100,7 @@ function TokenPreview({ swatch, value }: { swatch: TokenSwatch; value: string })
   return (
     <div
       aria-hidden="true"
-      className="flex h-14 w-full items-center justify-center rounded-md bg-surface-2"
+      className="flex min-h-14 w-full items-center justify-center rounded-md bg-surface-2 px-2 text-center"
     >
       <Eyebrow className="text-muted-foreground">{value}</Eyebrow>
     </div>
@@ -103,21 +113,18 @@ export function TypographySection() {
       id="typography"
       data-testid="section-typography"
       label={<SectionLink section={sectionById("typography")}>Foundations: Typography</SectionLink>}
-      right={<Pill mono>Figtree · Geist Mono · NuixyberNext</Pill>}
+      right={<Pill mono>Figtree · Geist Mono</Pill>}
     >
-      <div className="grid gap-3 pt-4 md:grid-cols-2">
+      <div className="grid gap-3 pt-4 @2xl/showcase:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Heading · Figtree 17/500</CardTitle>
+            <CardTitle>Heading · Figtree 15/500</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-3">
+          <CardContent className="flex min-w-0 flex-col gap-3 wrap-anywhere">
             <p className="text-heading font-medium tracking-tight">Runtime sessions overview</p>
-            <p className="text-body text-muted-foreground">
-              Body · Figtree 14.5px at 450, −0.01em. The default reading text; quiet secondary copy
-              uses muted, never a dimmed body.
-            </p>
+            <p className="text-body text-muted-foreground">Body · Figtree 13.5px at 450.</p>
             <p className="text-meta text-subtle">
-              Meta · Figtree 13px, helper text, captions, meta rows.
+              Meta · Figtree 12.5px for captions and supporting details.
             </p>
           </CardContent>
         </Card>
@@ -125,13 +132,11 @@ export function TypographySection() {
           <CardHeader>
             <CardTitle>Mono & wordmark</CardTitle>
           </CardHeader>
-          <CardContent className="flex flex-col gap-3">
+          <CardContent className="flex min-w-0 flex-col gap-3 wrap-anywhere">
             <Eyebrow className="text-muted-foreground">Eyebrow · Figtree 12/500/-0.005em</Eyebrow>
             <p className="font-mono text-meta text-fg">compozy · run_id_01hq8… · Geist Mono</p>
-            <div className="flex items-center gap-3">
-              <span className="font-wordmark text-display-2xl leading-none tracking-tight text-fg">
-                compozy
-              </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <Logo variant="lettering" className="h-6 max-w-full text-fg" />
               <Pill tone="neutral" size="sm" className="border-line">
                 Alpha
               </Pill>

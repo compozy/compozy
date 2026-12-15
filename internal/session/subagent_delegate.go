@@ -1,9 +1,11 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 	"unicode/utf8"
 
@@ -25,23 +27,22 @@ func (s *subagentService) delegationPermissions(
 	ctx context.Context,
 	parent *Info,
 	req SubagentRequest,
-) (compozyconfig.PermissionMode, store.SessionPermissionPolicy, error) {
-	limit, err := s.runtime.PermissionLimit(ctx, parent, req.Target)
-	if err != nil {
-		return "", store.SessionPermissionPolicy{}, err
-	}
+	limit SubagentPermissionLimit,
+) (compozyconfig.PermissionMode, store.SessionPermissionPolicy, *store.SessionPermissionPolicy, error) {
 	effectiveParent := *parent
 	effectiveParent.Lineage = store.CloneSessionLineage(store.NormalizeSessionLineage(parent.ID, parent.Lineage))
+	var resolvedParent *store.SessionPermissionPolicy
 	if resolver, ok := s.runtime.(MCPAuthorityResolver); ok {
-		policy, err := resolver.EffectiveMCPAuthority(ctx, parent.ID)
+		policy, err := resolver.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, parent), parent.ID)
 		if err != nil {
-			return "", store.SessionPermissionPolicy{}, err
+			return "", store.SessionPermissionPolicy{}, nil, err
 		}
 		effectiveParent.Lineage.PermissionPolicy = policy
+		resolvedParent = &policy
 	}
 	mode, policy, err := subagentPermissions(&effectiveParent, req, limit)
 	if err != nil {
-		return "", store.SessionPermissionPolicy{}, &SubagentError{
+		return "", store.SessionPermissionPolicy{}, nil, &SubagentError{
 			Code: "permission_escalation_denied", Message: err.Error(), Err: err,
 		}
 	}
@@ -54,7 +55,45 @@ func (s *subagentService) delegationPermissions(
 		policy.MCPServersMode = store.PermissionInherit
 		policy.MCPServers = nil
 	}
-	return mode, policy, nil
+	return mode, policy, resolvedParent, nil
+}
+
+func (s *subagentService) resolveDelegationTarget(
+	ctx context.Context,
+	parent *Info,
+	req SubagentRequest,
+) (
+	SubagentTarget,
+	compozyconfig.PermissionMode,
+	store.SessionPermissionPolicy,
+	*store.SessionPermissionPolicy,
+	error,
+) {
+	limit, err := s.runtime.PermissionLimit(ctx, parent, req.Target)
+	if err != nil {
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, nil, fmt.Errorf(
+			"session: resolve subagent permission limit: %w",
+			err,
+		)
+	}
+	mode, policy, resolvedParent, err := s.delegationPermissions(ctx, parent, req, limit)
+	if err != nil {
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, nil, fmt.Errorf(
+			"session: resolve subagent delegation policy: %w",
+			err,
+		)
+	}
+	target, err := s.runtime.Resolve(ctx, parent, req.Target)
+	if err != nil {
+		return SubagentTarget{}, "", store.SessionPermissionPolicy{}, nil, fmt.Errorf(
+			"session: resolve subagent target: %w",
+			err,
+		)
+	}
+	if req.Target.ACPOptions == nil {
+		target.ACPOptions = RestrictInheritedACPOptions(target.Provider, cmp.Or(mode, limit.Mode), target.ACPOptions)
+	}
+	return target, mode, policy, resolvedParent, nil
 }
 
 func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Subagent, error) {
@@ -83,19 +122,14 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 		if existing.RequestFingerprint != fingerprint {
 			return Subagent{}, invalidSubagent("idempotency_key reused with a different request.")
 		}
-		return s.replay(ctx, existing)
+		return s.replay(ctx, &existing)
 	}
 	if !errors.Is(lookupErr, store.ErrSubagentNotFound) {
 		unlock()
 		return Subagent{}, lookupErr
 	}
 	// A saved delegation replayed above outlives its target, so only new work resolves permissions.
-	mode, policy, err := s.delegationPermissions(ctx, snap.Info, req)
-	if err != nil {
-		unlock()
-		return Subagent{}, err
-	}
-	target, err := s.runtime.Resolve(ctx, snap.Info, req.Target)
+	target, mode, policy, resolvedParent, err := s.resolveDelegationTarget(ctx, snap.Info, req)
 	if err != nil {
 		unlock()
 		return Subagent{}, err
@@ -122,24 +156,25 @@ func (s *subagentService) Delegate(ctx context.Context, req SubagentRequest) (Su
 	}
 	if !created {
 		unlock()
-		return s.replay(ctx, row)
+		return s.replay(ctx, &row)
 	}
 	finishFlight := s.trackFlight(id)
 	defer finishFlight()
-	s.publish(ctx, row)
+	s.publish(ctx, &row)
 	s.runtime.PublishParent(ctx, row.ParentSessionID)
 	unlock()
-	opts := subagentSpawnOptions(row, target, mode, policy)
+	opts := subagentSpawnOptions(&row, target, mode, policy)
+	opts.resolvedParentAuthority = resolvedParent
 	if err := s.prepareIsolationOpts(ctx, req, snap.Info, &row, &opts); err != nil {
-		return s.failIsolatedDelegation(ctx, row, "", err)
+		return s.failIsolatedDelegation(ctx, &row, "", err)
 	}
-	return s.startDelegation(ctx, req, row, &opts, finishFlight)
+	return s.startDelegation(ctx, req, &row, &opts, finishFlight)
 }
 
 func (s *subagentService) startDelegation(
 	ctx context.Context,
 	req SubagentRequest,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	opts *SpawnOpts,
 	finishFlight func(),
 ) (Subagent, error) {
@@ -162,13 +197,13 @@ func (s *subagentService) startDelegation(
 	}
 	if store.IsSubagentStatusTerminal(current.Status) {
 		unlock()
-		return s.stopCanceledDelegation(ctx, row, current, child)
+		return s.stopCanceledDelegation(ctx, row, &current, child)
 	}
 
 	linked, linkErr := s.store.LinkChild(ctx, id, child, s.now().UTC())
 	err = linkErr
 	if err == nil {
-		row = linked
+		row = &linked
 	}
 	if err == nil {
 		s.publish(ctx, row)
@@ -194,17 +229,17 @@ func (s *subagentService) startDelegation(
 		return s.failDelegation(ctx, row, child, err)
 	} else if store.IsSubagentStatusTerminal(current.Status) {
 		if row.Isolation == SubagentIsolationWorktree {
-			return s.stopCanceledDelegation(ctx, row, current, child)
+			return s.stopCanceledDelegation(ctx, row, &current, child)
 		}
-		return presentSubagent(current), nil
+		return presentSubagent(&current), nil
 	}
 	if err = s.runtime.Admit(ctx, row, subagentFirstPrompt(row, req.Task), false); err != nil {
 		if current, readErr := s.store.GetSubagentByID(ctx, id); readErr == nil &&
 			store.IsSubagentStatusTerminal(current.Status) {
 			if row.Isolation == SubagentIsolationWorktree {
-				return s.stopCanceledDelegation(ctx, row, current, child)
+				return s.stopCanceledDelegation(ctx, row, &current, child)
 			}
-			return presentSubagent(current), nil
+			return presentSubagent(&current), nil
 		}
 		return s.failDelegation(ctx, row, child, err)
 	}
@@ -222,13 +257,13 @@ func (s *subagentService) startDelegation(
 
 func (s *subagentService) stopCanceledDelegation(
 	ctx context.Context,
-	row, current store.SessionSubagent,
+	row, current *store.SessionSubagent,
 	child string,
 ) (Subagent, error) {
 	if row.Isolation == SubagentIsolationWorktree {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
 		defer cancel()
-		if _, err := s.compensateIsolation(cleanup, &row, child); err != nil {
+		if _, err := s.compensateIsolation(cleanup, row, child); err != nil {
 			return Subagent{}, err
 		}
 	} else if err := s.runtime.Stop(ctx, child); err != nil {
@@ -239,7 +274,7 @@ func (s *subagentService) stopCanceledDelegation(
 
 func (s *subagentService) handleSubagentSpawnFailure(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	child string,
 	err error,
 ) (Subagent, error) {
@@ -275,7 +310,7 @@ func (s *subagentService) deleteOrphanChild(ctx context.Context, child string) {
 
 func (s *subagentService) failDelegation(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	child string,
 	cause error,
 ) (Subagent, error) {
@@ -300,7 +335,7 @@ func (s *subagentService) failDelegation(
 		// The retries may have spent the whole cleanup budget; publishing on a
 		// dead context skips the parent catalog upsert.
 		publishCtx, publishCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultLifecycleTimeout)
-		s.publishTerminal(publishCtx, settled)
+		s.publishTerminal(publishCtx, &settled)
 		publishCancel()
 	}
 	unlock()
@@ -314,10 +349,10 @@ func (s *subagentService) failDelegation(
 	if err != nil {
 		return Subagent{}, errors.Join(cause, err)
 	}
-	return presentSubagent(settled), nil
+	return presentSubagent(&settled), nil
 }
 
-func (s *subagentService) replay(ctx context.Context, row store.SessionSubagent) (Subagent, error) {
+func (s *subagentService) replay(ctx context.Context, row *store.SessionSubagent) (Subagent, error) {
 	if row.Status != store.SubagentStatusQueued {
 		return presentSubagent(row), nil
 	}
@@ -343,7 +378,7 @@ func (s *subagentService) replay(ctx context.Context, row store.SessionSubagent)
 
 func (s *subagentService) wait(
 	ctx context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 	timeout time.Duration,
 ) (Subagent, error) {
 	updates, cancel, err := s.SubscribeSubagentUpdates(ctx, row.ParentSessionID)
@@ -403,25 +438,33 @@ func (s *subagentService) reserveDelegation(
 		policyName = store.SubagentWakePolicySettledOnly
 	}
 	taskChars := int32(utf8.RuneCountInString(req.Task)) //nolint:gosec // a task is far below 2^31 runes
-	return s.store.ReserveSubagent(ctx, store.SessionSubagent{
+	row := store.SessionSubagent{
 		Isolation: req.Isolation, ID: id, WorkspaceID: req.Caller.WorkspaceID, ParentSessionID: req.Caller.SessionID,
 		ParentTurnID: req.Caller.TurnID, ParentToolCallID: req.Caller.ToolCallID,
 		Origin: store.SubagentOriginDelegated, IdempotencyKey: req.IdempotencyKey, RequestFingerprint: fingerprint,
 		Title: req.Title, Role: req.Role, TaskChars: taskChars, PendingTask: &req.Task,
+		Labels:       maps.Clone(req.Labels),
 		RuntimeAgent: target.Agent, RuntimeProvider: target.Provider, RuntimeModel: target.Model,
 		RuntimeEffort: target.ReasoningEffort, RuntimeSpeed: target.Speed, Depth: depth + 1,
 		Status: store.SubagentStatusQueued, WorkState: store.SubagentWorkStateWorking,
 		WakePolicy: policyName, Delivery: store.SubagentDeliveryNone, CreatedAt: now, UpdatedAt: now,
-	})
+	}
+	return s.store.ReserveSubagent(ctx, &row)
 }
 
 func (s *subagentService) delegationCaller(ctx context.Context, caller SubagentCaller) (subagentSnapshot, error) {
-	parent, err := s.runtime.Snapshot(ctx, caller.SessionID)
+	snap, err := s.runtime.Snapshot(ctx, caller.SessionID)
 	if err != nil {
 		return subagentSnapshot{}, err
 	}
-	if parent.Info != nil && isSideLineage(parent.Info.Lineage) {
+	if snap.Info != nil && isSideLineage(snap.Info.Lineage) {
 		return subagentSnapshot{}, ErrSideSpawnUnsupported
 	}
-	return s.caller(ctx, caller)
+	if snap.Info == nil || snap.Info.WorkspaceID != caller.WorkspaceID || !snap.Active ||
+		snap.Info.State != StateActive ||
+		snap.TurnID != caller.TurnID ||
+		caller.TurnID == "" {
+		return subagentSnapshot{}, ErrSubagentParentNotActive
+	}
+	return snap, nil
 }

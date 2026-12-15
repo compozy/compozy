@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { Button } from "../button";
 import { Toaster } from "../sonner";
@@ -58,6 +58,8 @@ export const Variants: Story = {
   ),
 };
 
+const onDismiss = fn().mockName("onDismiss");
+
 export const WithAction: Story = {
   args: {},
   render: () => (
@@ -67,6 +69,7 @@ export const WithAction: Story = {
           toast.message("Session archived.", {
             description: "It will be purged in 14 days.",
             action: { label: "Undo", onClick: () => toast.success("Session restored.") },
+            onDismiss,
           })
         }
       >

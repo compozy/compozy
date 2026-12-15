@@ -6,6 +6,9 @@ import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 import { createClientId } from "@/lib/client-id";
 import { awaitStoreRequest } from "@/lib/store-request";
 import {
+  canEditQueuedPrompt,
+  canSteerQueuedPrompt,
+  describeQueuedPromptRefusal,
   findUnconfirmedSend,
   queueCapFromInputs,
   queuedPromptsFromInputs,
@@ -190,22 +193,23 @@ export function useSessionBusyInputControls({
 
   return {
     /** Explicit clear-all; the strip confirms first and reports failure itself. */
-    handleClearQueue: () => clearInputs.mutateAsync(),
+    handleClearQueue: (expectedQueuedIds: string[]) => clearInputs.mutateAsync(expectedQueuedIds),
     handleDiscardUnconfirmedSend: (id: string) => {
       store.trigger.unconfirmedSendDiscarded({ id });
     },
     handleQueuePrompt,
     handleRemoveQueuedPrompt: (queueEntryId: string) => {
       cancelInput.mutate(queueEntryId, {
-        onError: () => {
-          console.error("Failed to remove a queued prompt");
-          toast.error("Couldn't remove queued prompt.");
+        onError: error => {
+          const refusal = describeQueuedPromptRefusal(error, "remove");
+          if (!refusal) console.error("Failed to remove a queued prompt");
+          toast.error(refusal ?? "Couldn't remove queued prompt.");
         },
       });
     },
     handleReplaceQueuedPrompt: (prompt: QueuedPrompt, message: string) => {
       const text = message.trim();
-      if (pending || text.length === 0) {
+      if (pending || text.length === 0 || !canEditQueuedPrompt(prompt)) {
         return Promise.reject(new Error("Pending input replacement is not available."));
       }
       return replaceInput.mutateAsync({
@@ -216,7 +220,7 @@ export function useSessionBusyInputControls({
     handleRetryUnconfirmedSend,
     handleSteerPrompt,
     handleSteerQueuedPrompt: (prompt: QueuedPrompt) => {
-      if (!promptControlsAvailable || pending) {
+      if (!promptControlsAvailable || pending || !canSteerQueuedPrompt(prompt)) {
         return;
       }
       promoteInput.mutate(
@@ -231,8 +235,9 @@ export function useSessionBusyInputControls({
         },
         {
           onError: error => {
-            console.error("Failed to steer a queued prompt", error);
-            toast.error("Couldn't steer queued prompt.");
+            const refusal = describeQueuedPromptRefusal(error, "steer");
+            if (!refusal) console.error("Failed to steer a queued prompt", error);
+            toast.error(refusal ?? "Couldn't steer queued prompt.");
           },
         }
       );

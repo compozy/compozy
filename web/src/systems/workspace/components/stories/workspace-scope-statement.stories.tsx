@@ -75,3 +75,17 @@ export const EditChip: Story = {
     variant: "chip",
   },
 };
+
+export const LongDestination: Story = {
+  args: {
+    variant: "chip",
+    kind: "create",
+    scope: "project",
+    destination: "customer-experience-internationalization-production",
+  },
+  render: args => (
+    <div className="w-60 max-w-full">
+      <WorkspaceScopeStatement {...args} />
+    </div>
+  ),
+};

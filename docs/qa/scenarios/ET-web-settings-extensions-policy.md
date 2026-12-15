@@ -19,3 +19,7 @@ overlaps: ET-045; ET-web-ext-policy-block
 Added by marketplace Task 07. The deleted hooks-extensions Web route is not a valid recovery path.
 
 2026-07-21: qa_status reset to untested — the opendesign redesigns restructured this scenario's web entry surface (task detail/run detail 3-tab IA, settings takeover shell, or providers page); the pass verdict predates that surface.
+
+### Contribution labels in compact Settings
+
+At 320px wide, inspect a dormant command with a long conflict identifier. Read the command, binding conflict and unavailable reason without losing the extension or view name. Repeat in a wide window. The warning about unverified code remains visible.

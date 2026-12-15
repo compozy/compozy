@@ -3,6 +3,7 @@ import { Boxes } from "@compozy/ui/icons";
 import {
   Button,
   cn,
+  ListGroup,
   ListingRow,
   ListingRowSkeleton,
   MonoId,
@@ -38,11 +39,11 @@ function KitInventoryItemRow({ item }: { item: ExtensionKitItem }) {
           <ListingRow.Title>{item.name}</ListingRow.Title>
         </ListingRow.Name>
         <ListingRow.Meta>
-          <MonoId value={item.id} />
+          <MonoId className="max-w-full" preserveCase title={item.id} value={item.id} />
         </ListingRow.Meta>
       </ListingRow.Main>
       <ListingRow.Trail>
-        <Pill form="plain" mono tone={item.live ? "success" : "neutral"}>
+        <Pill form="plain" size="sm" tone={item.live ? "success" : "neutral"}>
           <Pill.Dot />
           {item.live ? "live" : "shipped"}
         </Pill>
@@ -53,15 +54,11 @@ function KitInventoryItemRow({ item }: { item: ExtensionKitItem }) {
 
 function KitInventoryGroup({ group }: { group: ExtensionKitInventoryGroup }) {
   return (
-    <div>
-      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5">
-        <span className="eyebrow text-muted-foreground">{group.kind}</span>
-        <span className="font-mono text-eyebrow text-faint tabular-nums">{group.items.length}</span>
-      </div>
+    <ListGroup count={group.items.length} label={group.kind}>
       {group.items.map(item => (
         <KitInventoryItemRow item={item} key={`${item.kind}:${item.id}`} />
       ))}
-    </div>
+    </ListGroup>
   );
 }
 
@@ -69,15 +66,9 @@ function KitInventoryGroup({ group }: { group: ExtensionKitInventoryGroup }) {
 function KitInventorySkeleton() {
   return (
     <SkeletonRegion label="Loading kit inventory">
-      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1.5">
-        <span className="eyebrow">
-          <SkeletonText className="w-16" />
-        </span>
-        <span className="font-mono text-eyebrow">
-          <SkeletonText className="w-4" />
-        </span>
-      </div>
-      <ListingRowSkeleton count={3} trail="pill" />
+      <ListGroup count={<SkeletonText className="w-2" />} label={<SkeletonText className="w-16" />}>
+        <ListingRowSkeleton count={3} trail="pill" />
+      </ListGroup>
     </SkeletonRegion>
   );
 }
@@ -100,7 +91,7 @@ function KitInventoryContent({
         <p className="text-small-body font-medium text-destructive">
           Kit inventory could not be loaded
         </p>
-        <p className="text-eyebrow text-muted-foreground">{error.message}</p>
+        <p className="text-eyebrow wrap-anywhere text-muted-foreground">{error.message}</p>
         <Button onClick={onRetry} size="sm" type="button" variant="secondary">
           Retry
         </Button>

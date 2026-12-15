@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/compozy/compozy/internal/config"
@@ -70,16 +71,33 @@ func (r daemonWorktreeWorkspaceResolver) ResolveWorktreeWorkspace(
 	}, nil
 }
 
+func (daemonWorktreeWorkspaceResolver) IsWorkspaceRootMissing(err error) bool {
+	return errors.Is(err, workspacepkg.ErrWorkspaceRootMissing)
+}
+
 func (r daemonWorktreeWorkspaceResolver) ListWorktreeWorkspaces(ctx context.Context) ([]worktree.Workspace, error) {
 	if r.resolver == nil {
 		return nil, worktree.ErrNotFound
 	}
-	registered, err := r.resolver.List(ctx)
+	var (
+		registered []workspacepkg.Workspace
+		err        error
+	)
+	if lister, ok := r.resolver.(interface {
+		ListRegistrations(context.Context) ([]workspacepkg.Workspace, error)
+	}); ok {
+		registered, err = lister.ListRegistrations(ctx)
+	} else {
+		registered, err = r.resolver.List(ctx)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("daemon: list worktree workspaces: %w", err)
 	}
 	result := make([]worktree.Workspace, 0, len(registered))
 	for _, item := range registered {
+		if item.ArchivedAt != nil {
+			continue
+		}
 		result = append(result, worktree.Workspace{ID: item.ID, Name: item.Name, Root: item.RootDir})
 	}
 	return result, nil
@@ -302,11 +320,37 @@ func (r daemonWorktreeWorkspaceResolver) ListWorktreeTrashRoots(ctx context.Cont
 	}
 	roots := make(map[string]bool)
 	var resolveErr error
+	loadedBaseProfiles := false
 	for _, workspace := range workspaces {
+		workspaceRoot := workspace.Root
+		if workspaceRoot != "" {
+			if _, statErr := os.Stat(workspaceRoot); errors.Is(statErr, os.ErrNotExist) {
+				if loadedBaseProfiles {
+					continue
+				}
+				loadedBaseProfiles = true
+				workspaceRoot = ""
+			}
+		} else {
+			if loadedBaseProfiles {
+				continue
+			}
+			loadedBaseProfiles = true
+		}
 		for _, profileName := range profiles {
 			// Read layers directly: archived profiles cannot resolve active runtime workspaces.
 			cfg, err := config.LoadForHome(r.homePaths,
-				config.WithWorkspaceRoot(workspace.Root), config.WithProfile(profileName))
+				config.WithWorkspaceRoot(workspaceRoot), config.WithProfile(profileName))
+			if err != nil {
+				resolveErr = errors.Join(resolveErr, err)
+				continue
+			}
+			roots[cfg.Worktrees.ResolveRoot(r.homePaths)] = true
+		}
+	}
+	if len(workspaces) == 0 && !loadedBaseProfiles {
+		for _, profileName := range profiles {
+			cfg, err := config.LoadForHome(r.homePaths, config.WithProfile(profileName))
 			if err != nil {
 				resolveErr = errors.Join(resolveErr, err)
 				continue

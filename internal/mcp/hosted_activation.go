@@ -70,11 +70,11 @@ func (s *HostedService) ActivationCatalog(
 			} else {
 				response, err = s.projectionForGeneration(hostedCtx, record, registry, buildHostedProjection)
 			}
-			return response.Catalog, served, err
+			return cloneHostedCatalog(response.Catalog), served, err
 		}
 	}
 	response, err = buildHostedProjection(ctx, registry, record)
-	return response.Catalog, served, err
+	return cloneHostedCatalog(response.Catalog), served, err
 }
 
 // BoundActivationCatalog returns the exact advertised catalog captured by the initial bind.
@@ -89,11 +89,13 @@ func (s *HostedService) BoundActivationCatalog(sessionID string) (tools.Advertis
 	if record == nil || record.initialCatalog.Digest == "" {
 		return tools.AdvertisedCatalog{}, false
 	}
-	return tools.AdvertisedCatalog{
-		Digest:        record.initialCatalog.Digest,
-		Servers:       maps.Clone(record.initialCatalog.Servers),
-		ServerDigests: maps.Clone(record.initialCatalog.ServerDigests),
-	}, true
+	return cloneHostedCatalog(record.initialCatalog), true
+}
+
+func cloneHostedCatalog(catalog tools.AdvertisedCatalog) tools.AdvertisedCatalog {
+	catalog.Servers = maps.Clone(catalog.Servers)
+	catalog.ServerDigests = maps.Clone(catalog.ServerDigests)
+	return catalog
 }
 
 // ServedCatalogDigest reads the last accepted tools/list receipt without rebuilding its projection.

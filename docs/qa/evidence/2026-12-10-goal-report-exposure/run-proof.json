@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "head": "99c4b120487b96b877b067ab684d1d3be64ce084",
+  "binary": "built from the head with go build ./cmd/compozy (version 0.8.5, commit 99c4b120)",
+  "scenario": "LP-goal-command-judge",
+  "provider": "agy",
+  "model": "claude-opus-5-5",
+  "run": {
+    "id": "looprun-f4962b165c903ed9",
+    "loop_name": "goal-report-agy-qa",
+    "workspace_id": "ws_5bd053313157b480",
+    "status": "done",
+    "completion_state": "complete",
+    "terminal": {
+      "status": "done",
+      "cause": "verified",
+      "at": "2026-12-10T17:55:40.986284824Z"
+    },
+    "definition_digest": "sha256:237c3e2f4d4c383861b6e9418d644f764b524c98822378a87aa338b437732fe0",
+    "tokens_used": 100747,
+    "created_at": "2026-12-10T17:55:16.73708463Z",
+    "completed_at": "2026-12-10T17:55:40.986284824Z"
+  },
+  "session_id": "sess_fc9f0f37892e913699bf4ff37821cc84",
+  "goal_turn_id": "goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c",
+  "mcp_reload": {
+    "provider": "agy",
+    "reason": "native_fingerprint",
+    "outcome": "applied",
+    "session_id": "sess_fc9f0f37892e913699bf4ff37821cc84"
+  },
+  "goal_report_tool_events": [
+    {
+      "sequence": 10,
+      "type": "tool_call",
+      "status": "in_progress",
+      "tool_call_id": "toolu_vrtx_01WRs8WHz4aC1wp3PuiUNRHc",
+      "provider_tool_name": "mcp__compozy-hosted-tools__compozy__goal_report",
+      "tool_name": "mcp__compozy-hosted-tools__compozy__goal_report",
+      "goal_turn": 1,
+      "prompt_id": "goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c",
+      "tool_input": {
+        "Arguments": {
+          "status": "complete",
+          "summary": "First Goal work turn: compozy__goal_report was called before any other tool, with status complete."
+        },
+        "ServerName": "compozy-hosted-tools",
+        "ToolName": "compozy__goal_report"
+      },
+      "tool_result": null,
+      "timestamp": "2026-12-10T17:55:30.366370165Z"
+    },
+    {
+      "sequence": 11,
+      "type": "tool_result",
+      "status": "failed",
+      "tool_call_id": "toolu_vrtx_01WRs8WHz4aC1wp3PuiUNRHc",
+      "provider_tool_name": "mcp__compozy-hosted-tools__compozy__goal_report",
+      "tool_name": "mcp__compozy-hosted-tools__compozy__goal_report",
+      "goal_turn": 1,
+      "prompt_id": "goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c",
+      "tool_input": {
+        "Arguments": {
+          "status": "complete",
+          "summary": "First Goal work turn: compozy__goal_report was called before any other tool, with status complete."
+        },
+        "ServerName": "compozy-hosted-tools",
+        "ToolName": "compozy__goal_report"
+      },
+      "tool_result": {
+        "content": "schema_invalid: invalid tool request\nCause: \"$\": additional property is not allowed\nRecovery: Correct the indicated field using the tool's input schema and retry.",
+        "error": "schema_invalid: invalid tool request\nCause: \"$\": additional property is not allowed\nRecovery: Correct the indicated field using the tool's input schema and retry.",
+        "raw_output": "schema_invalid: invalid tool request\nCause: \"$\": additional property is not allowed\nRecovery: Correct the indicated field using the tool's input schema and retry."
+      },
+      "timestamp": "2026-12-10T17:55:30.382545417Z"
+    },
+    {
+      "sequence": 13,
+      "type": "tool_call",
+      "status": "in_progress",
+      "tool_call_id": "toolu_vrtx_01NXYwHNT1dYqfVyfwxDmPfn",
+      "provider_tool_name": "File ../../../.gemini/antigravity-cli/mcp/compozy-hosted-tools/compozy__goal_report.json",
+      "tool_name": "File ../../../.gemini/antigravity-cli/mcp/compozy-hosted-tools/compozy__goal_report.json",
+      "goal_turn": 1,
+      "prompt_id": "goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c",
+      "tool_input": {
+        "Path": "/home/carlos/.gemini/antigravity-cli/mcp/compozy-hosted-tools/compozy__goal_report.json"
+      },
+      "tool_result": null,
+      "timestamp": "2026-12-10T17:55:33.681280595Z"
+    },
+    {
+      "sequence": 14,
+      "type": "tool_result",
+      "status": "completed",
+      "tool_call_id": "toolu_vrtx_01NXYwHNT1dYqfVyfwxDmPfn",
+      "provider_tool_name": "File ../../../.gemini/antigravity-cli/mcp/compozy-hosted-tools/compozy__goal_report.json",
+      "tool_name": "File ../../../.gemini/antigravity-cli/mcp/compozy-hosted-tools/compozy__goal_report.json",
+      "goal_turn": 1,
+      "prompt_id": "goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c",
+      "tool_input": {
+        "Path": "/home/carlos/.gemini/antigravity-cli/mcp/compozy-hosted-tools/compozy__goal_report.json"
+      },
+      "tool_result": {
+        "content": "Showing lines 1-1 of 1\n1: {\"name\":\"compozy__goal_report\",\"description\":\"Goal Report\\n\\nRecord a completion or blocker intent for the caller session's current Goal prompt.\\n\\nCompozy canonical tool ID: compozy__goal_report\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"evidence\":{\"maxLength\":16384,\"type\":\"string\"},\"profile\":{\"type\":\"string\"},\"status\":{\"enum\":[\"complete\",\"blocked\"],\"type\":\"string\"},\"workspace\":{\"type\":\"string\"}},\"required\":[\"status\"],\"type\":\"object\"}}\n(no newline at end of file)",
+        "raw_output": "Showing lines 1-1 of 1\n1: {\"name\":\"compozy__goal_report\",\"description\":\"Goal Report\\n\\nRecord a completion or blocker intent for the caller session's current Goal prompt.\\n\\nCompozy canonical tool ID: compozy__goal_report\",\"parameters\":{\"additionalProperties\":false,\"properties\":{\"evidence\":{\"maxLength\":16384,\"type\":\"string\"},\"profile\":{\"type\":\"string\"},\"status\":{\"enum\":[\"complete\",\"blocked\"],\"type\":\"string\"},\"workspace\":{\"type\":\"string\"}},\"required\":[\"status\"],\"type\":\"object\"}}\n(no newline at end of file)"
+      },
+      "timestamp": "2026-12-10T17:55:33.682553418Z"
+    },
+    {
+      "sequence": 16,
+      "type": "tool_call",
+      "status": "in_progress",
+      "tool_call_id": "toolu_vrtx_01SLS3mpZ5ddR6YG3J1EbW2q",
+      "provider_tool_name": "mcp__compozy-hosted-tools__compozy__goal_report",
+      "tool_name": "mcp__compozy-hosted-tools__compozy__goal_report",
+      "goal_turn": 1,
+      "prompt_id": "goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c",
+      "tool_input": {
+        "Arguments": {
+          "evidence": "First Goal work turn: compozy__goal_report invoked with status complete and a short summary as the objective requires.",
+          "status": "complete"
+        },
+        "ServerName": "compozy-hosted-tools",
+        "ToolName": "compozy__goal_report"
+      },
+      "tool_result": null,
+      "timestamp": "2026-12-10T17:55:36.401504347Z"
+    },
+    {
+      "sequence": 17,
+      "type": "tool_result",
+      "status": "completed",
+      "tool_call_id": "toolu_vrtx_01SLS3mpZ5ddR6YG3J1EbW2q",
+      "provider_tool_name": "mcp__compozy-hosted-tools__compozy__goal_report",
+      "tool_name": "mcp__compozy-hosted-tools__compozy__goal_report",
+      "goal_turn": 1,
+      "prompt_id": "goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c",
+      "tool_input": {
+        "Arguments": {
+          "evidence": "First Goal work turn: compozy__goal_report invoked with status complete and a short summary as the objective requires.",
+          "status": "complete"
+        },
+        "ServerName": "compozy-hosted-tools",
+        "ToolName": "compozy__goal_report"
+      },
+      "tool_result": {
+        "content": "Goal report complete recorded\n{\"status\":\"complete\",\"evidence_ref\":\"sha256:c529dd4c86bf68fd35d615f3be900984acae2d2b63ae38369cf186236a3c7fed\",\"prompt_id\":\"goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c\",\"recorded_at\":\"2026-12-10T17:55:36.411234506Z\"}",
+        "raw_output": "Goal report complete recorded\n{\"status\":\"complete\",\"evidence_ref\":\"sha256:c529dd4c86bf68fd35d615f3be900984acae2d2b63ae38369cf186236a3c7fed\",\"prompt_id\":\"goal-prompt:5ce92729bf7f89684171a64e1479478955712ec243f9a017e3d53dc2833d757c\",\"recorded_at\":\"2026-12-10T17:55:36.411234506Z\"}"
+      },
+      "timestamp": "2026-12-10T17:55:36.419394002Z"
+    }
+  ],
+  "notes": [
+    "Goal turn 1 emitted the first compozy__goal_report tool call before any other tool.",
+    "The first call was rejected by the hosted tool input schema (unexpected summary field); the provider read the exposed schema file and retried in the same turn.",
+    "The retry completed and the tool result recorded the durable Goal report with an evidence_ref.",
+    "Run completion via the true command judge is not part of the acceptance; the tool_call and provider acceptance above are."
+  ]
+}

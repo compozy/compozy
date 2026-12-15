@@ -10,8 +10,7 @@ import {
 } from "../lib/session-inherited-transcript";
 import { sessionDetailOptions } from "../lib/query-options";
 import { sessionOriginKind } from "../lib/session-origin";
-import { toReadonlyThreadMessages } from "../lib/session-thread-repository";
-import { flattenTranscriptMessages } from "../lib/session-transcript-query";
+import { threadMessagesForTranscript } from "../lib/session-thread-repository";
 
 export type SessionInheritedTranscriptStatus =
   | "idle"
@@ -57,9 +56,7 @@ export function useSessionInheritedTranscript(
   } else if (expanded) status = "pending";
   const olderError = loaded && query.isFetchNextPageError;
   const olderUnavailable = olderError && isInheritedTranscriptUnavailable(query.error);
-  const messages = loaded
-    ? toReadonlyThreadMessages(flattenTranscriptMessages(query.data))
-    : NO_MESSAGES;
+  const messages = loaded ? threadMessagesForTranscript(query.data) : NO_MESSAGES;
   return {
     status,
     messages,

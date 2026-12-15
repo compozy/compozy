@@ -129,6 +129,38 @@ func TestToolsetCatalogExpansion(t *testing.T) {
 		_, err := NewToolsetCatalog(Toolset{ID: "compozy__root", Tools: []string{"*__search"}})
 		requireReason(t, err, ReasonIDInvalidFormat)
 	})
+
+	t.Run("Should exclude encoded MCP raw IDs from legacy raw_* single-pattern toolsets", func(t *testing.T) {
+		t.Parallel()
+
+		catalog, err := NewToolsetCatalog(Toolset{ID: "compozy__raw_only", Tools: []string{"mcp__github__raw_*"}})
+		if err != nil {
+			t.Fatalf("NewToolsetCatalog() error = %v", err)
+		}
+		expanded, err := catalog.Expand(
+			"compozy__raw_only",
+			[]ToolID{"mcp__github__raw_list", "mcp__github__raw__x5flist"},
+		)
+		if err != nil {
+			t.Fatalf("ToolsetCatalog.Expand() error = %v", err)
+		}
+		if got := joinToolIDs(expanded); got != "mcp__github__raw_list" {
+			t.Fatalf("expanded = %q, want %q", got, "mcp__github__raw_list")
+		}
+		_, err = catalog.Expand("compozy__raw_only", []ToolID{"mcp__github__raw__x5flist"})
+		requireReason(t, err, ReasonToolUnknown)
+	})
+
+	t.Run("Should reject single-pattern wildcard toolset matching no tools", func(t *testing.T) {
+		t.Parallel()
+
+		catalog, err := NewToolsetCatalog(Toolset{ID: "compozy__missing_ns", Tools: []string{"mcp__missing__*"}})
+		if err != nil {
+			t.Fatalf("NewToolsetCatalog() error = %v", err)
+		}
+		_, err = catalog.Expand("compozy__missing_ns", universe)
+		requireReason(t, err, ReasonToolUnknown)
+	})
 }
 
 func TestToolPatternParsing(t *testing.T) {

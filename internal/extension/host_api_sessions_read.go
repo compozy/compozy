@@ -5,12 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/compozy/compozy/internal/diagnostics"
 	extensioncontract "github.com/compozy/compozy/internal/extension/contract"
 	"github.com/compozy/compozy/internal/session"
-	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
 )
 
@@ -36,12 +34,8 @@ func (h *HostAPIHandler) handleSessionsRead(ctx context.Context, raw json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	profileID := strings.TrimSpace(info.ProfileID)
-	if profileID == "" {
-		profileID = store.DefaultProfileID
-	}
-	if profileID != hostAPIProfileID(ctx) {
-		return nil, notFoundRPCError("session", info.ID, session.ErrSessionNotFound)
+	if err := requireHostAPIPromptProfile(ctx, info); err != nil {
+		return nil, err
 	}
 	reader, ok := h.sessions.(hostAPITranscriptReader)
 	if !ok {
@@ -77,10 +71,22 @@ func sessionReadProjection(info *session.Info, page transcript.Page) extensionco
 		text := diagnostics.RedactAndBound(transcript.UIMessageText(message), sessionReadTextBytes)
 		if text != "" {
 			result.Messages = append(result.Messages, extensioncontract.SessionReadMessage{
-				Role: message.Role,
-				Text: text,
+				Origin: sessionReadOrigin(message),
+				Role:   message.Role,
+				Text:   text,
 			})
 		}
 	}
 	return result
+}
+
+func sessionReadOrigin(message transcript.UIMessage) *extensioncontract.SessionInputOrigin {
+	var meta struct {
+		Origin json.RawMessage `json:"origin"`
+	}
+	if message.Role != transcript.UIRoleUser || len(message.Metadata) == 0 ||
+		json.Unmarshal(message.Metadata, &meta) != nil {
+		return nil
+	}
+	return hostAPIInputOrigin(meta.Origin)
 }

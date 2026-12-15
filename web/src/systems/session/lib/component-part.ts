@@ -60,7 +60,11 @@ const INVALID_CODE: ComponentBlockErrorCode = "component_block_invalid";
 function transcriptBlock(value: unknown): TranscriptBlock | null {
   if (!isRecord(value) || value.block !== "v1" || !isRecord(value.root)) return null;
   if (typeof value.root.type !== "string") return null;
-  return value as unknown as TranscriptBlock;
+  const block = value as unknown as TranscriptBlock;
+  if (value.footer !== undefined && typeof value.footer !== "string") {
+    return { block: "v1", root: block.root };
+  }
+  return block;
 }
 
 /** The part, or `null` when the payload is not a component part this build can read. */

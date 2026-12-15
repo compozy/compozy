@@ -29,8 +29,8 @@ function Cell({ field, label, children, tone, unknown, detached }: CellProps) {
     <div
       className={cn(
         "flex min-w-0 flex-col gap-1 px-3.5 py-2.5",
-        "[&+&]:border-l [&+&]:border-line-soft",
-        "max-md:[&+&]:border-t max-md:[&+&]:border-l-0"
+        "[&+&]:border-s [&+&]:border-line-soft",
+        "@max-sm/status:w-full @max-sm/status:[&+&]:border-t @max-sm/status:[&+&]:border-s-0"
       )}
       data-detached={detached ? "" : undefined}
       data-field={field}
@@ -44,7 +44,7 @@ function Cell({ field, label, children, tone, unknown, detached }: CellProps) {
       <dd
         aria-label={unknown ? "not read" : undefined}
         className={cn(
-          "flex min-h-4.5 items-center gap-1.5 text-small-body font-medium text-fg",
+          "flex min-h-4.5 flex-wrap items-center wrap-anywhere gap-1.5 text-small-body font-medium text-fg",
           tone === "destructive" && "text-destructive",
           tone === "warning" && "text-warning",
           tone === "success" && "text-success",
@@ -63,7 +63,7 @@ function BranchCell({ status }: { status: WorktreeStatusPayload["status"] }) {
     return (
       <Cell detached field="branch" label="Branch">
         <span className="text-muted-foreground">pinned at </span>
-        <MonoId preserveCase size="sm" value={status.head_sha.slice(0, 7)} />
+        <MonoId dir="ltr" preserveCase size="sm" value={status.head_sha.slice(0, 7)} />
       </Cell>
     );
   }
@@ -76,7 +76,7 @@ function BranchCell({ status }: { status: WorktreeStatusPayload["status"] }) {
   }
   return (
     <Cell field="branch" label="Branch">
-      <MonoId copy copyLabel="Copy branch" preserveCase size="sm" value={status.branch} />
+      <MonoId dir="ltr" copy copyLabel="Copy branch" preserveCase size="sm" value={status.branch} />
     </Cell>
   );
 }
@@ -104,7 +104,7 @@ function DirtyCell({ status }: { status: WorktreeStatusPayload["status"] }) {
       ) : (
         <span>uncommitted</span>
       )}
-      <span className="text-eyebrow text-subtle">{`${status.dirty_files} files`}</span>
+      <span dir="ltr" className="text-eyebrow text-subtle">{`${status.dirty_files} files`}</span>
     </Cell>
   );
 }
@@ -132,9 +132,13 @@ function PrCell({
       <Cell field="pr" label={label} tone="success">
         <GitMergeIcon aria-hidden="true" className="size-3.5" />
         <span>{`Merged on ${forge.provider}`}</span>
-        {number ? <span className="text-eyebrow text-subtle">{number}</span> : null}
+        {number ? (
+          <span dir="ltr" className="text-eyebrow text-subtle">
+            {number}
+          </span>
+        ) : null}
         {staleLabel ? (
-          <span className="text-eyebrow text-faint">{`as of ${staleLabel}`}</span>
+          <span className="text-form-hint text-subtle">{`as of ${staleLabel}`}</span>
         ) : null}
       </Cell>
     );
@@ -147,7 +151,9 @@ function PrCell({
         </Pill>
       ) : null}
       <span className="text-muted-foreground">{forgeStatus.pr_state}</span>
-      {staleLabel ? <span className="text-eyebrow text-faint">{`as of ${staleLabel}`}</span> : null}
+      {staleLabel ? (
+        <span className="text-form-hint text-subtle">{`as of ${staleLabel}`}</span>
+      ) : null}
     </Cell>
   );
 }
@@ -172,7 +178,7 @@ export function WorktreeStatusStrip({
 
   return (
     <dl
-      className="flex flex-wrap items-center overflow-hidden rounded-lg bg-card shadow-card max-md:flex-col max-md:items-stretch"
+      className="@container/status flex flex-wrap items-center overflow-hidden rounded-lg bg-card shadow-card"
       data-slot="worktree-status-strip"
     >
       <BranchCell status={status} />
@@ -190,7 +196,7 @@ export function WorktreeStatusStrip({
           >
             <WorktreeAheadBehindSignal ahead={status.ahead} behind={status.behind} />
             {staleLabel ? (
-              <span className="text-eyebrow text-faint">{`as of ${staleLabel}`}</span>
+              <span className="text-form-hint text-subtle">{`as of ${staleLabel}`}</span>
             ) : null}
           </Cell>
         )
@@ -201,7 +207,7 @@ export function WorktreeStatusStrip({
       {status.read_error ? (
         <div
           aria-live="polite"
-          className="flex min-w-0 flex-col gap-1 border-l border-line-soft px-3.5 py-2.5 max-md:border-t max-md:border-l-0"
+          className="flex min-w-0 flex-col gap-1 border-s border-line-soft px-3.5 py-2.5 @max-sm/status:w-full @max-sm/status:border-t @max-sm/status:border-s-0"
           data-field="status"
           data-slot="worktree-status-cell"
           data-tone="destructive"
@@ -211,12 +217,12 @@ export function WorktreeStatusStrip({
             <Eyebrow>Status</Eyebrow>
           </dt>
           <dd
-            className="flex min-h-4.5 items-center gap-1.5 text-small-body font-medium text-destructive"
+            className="flex min-h-4.5 flex-wrap items-center wrap-anywhere gap-1.5 text-small-body font-medium text-destructive"
             data-slot="worktree-status-value"
           >
             <CircleAlertIcon aria-hidden="true" className="size-3.5" />
             <span>read failed</span>
-            <span className="text-eyebrow text-subtle">{status.read_error}</span>
+            <span className="text-form-hint wrap-anywhere text-subtle">{status.read_error}</span>
           </dd>
         </div>
       ) : null}

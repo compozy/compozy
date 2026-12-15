@@ -25,7 +25,7 @@ function recordField(record: Record<string, unknown>, key: string): Record<strin
 // carry the turn id and the only per-part timestamps the runtime emits inside
 // their payload, so surface both for turn grouping and the "Worked for Xs"
 // duration when text/tool parts have none.
-function partTurnId(
+export function partTurnId(
   part: Record<string, unknown>,
   fallbackTurnId: string | undefined
 ): string | undefined {

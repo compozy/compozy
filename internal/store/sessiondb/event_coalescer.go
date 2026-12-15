@@ -92,7 +92,7 @@ func coalesceSessionEventBatch(events []store.SessionEvent) ([]store.SessionEven
 			out = append(out, event)
 			continue
 		}
-		if pending != nil && pending.key == candidate.key &&
+		if pending != nil && pending.event.Archived == candidate.event.Archived && pending.key == candidate.key &&
 			pending.text.Len()+len(candidate.text) <= sessionEventCoalesceMaxTextBytes {
 			pending.append(candidate)
 			continue
@@ -123,16 +123,21 @@ func newCoalescibleSessionEvent(event store.SessionEvent) (coalescibleSessionEve
 	if !ok || strings.TrimSpace(text) == "" {
 		return coalescibleSessionEvent{}, false, nil
 	}
+	// This decode owns the map. Keep just the grouping fields until build
+	// writes the joined text and the last timestamp back into it.
+	timestamp := payloadTimestamp(payload, event.Timestamp)
+	delete(payload, sessionEventPayloadTextKey)
+	delete(payload, sessionEventPayloadTimestampKey)
 	key, err := coalesciblePayloadKey(event, payload)
 	if err != nil {
 		return coalescibleSessionEvent{}, false, err
 	}
 	return coalescibleSessionEvent{
 		event:     event,
-		payload:   clonePayloadMap(payload),
+		payload:   payload,
 		key:       key,
 		text:      text,
-		timestamp: payloadTimestamp(payload, event.Timestamp),
+		timestamp: timestamp,
 	}, true, nil
 }
 
@@ -167,10 +172,7 @@ func coalescibleCanonicalPayload(event store.SessionEvent, payload map[string]js
 }
 
 func coalesciblePayloadKey(event store.SessionEvent, payload map[string]json.RawMessage) (string, error) {
-	keyPayload := clonePayloadMap(payload)
-	delete(keyPayload, sessionEventPayloadTextKey)
-	delete(keyPayload, sessionEventPayloadTimestampKey)
-	data, err := json.Marshal(keyPayload)
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("store: marshal coalescible session event key: %w", err)
 	}
@@ -186,7 +188,7 @@ func coalesciblePayloadKey(event store.SessionEvent, payload map[string]json.Raw
 func newPendingCoalescedEvent(candidate coalescibleSessionEvent) *pendingCoalescedEvent {
 	pending := &pendingCoalescedEvent{
 		event:     candidate.event,
-		payload:   clonePayloadMap(candidate.payload),
+		payload:   candidate.payload,
 		key:       candidate.key,
 		timestamp: candidate.timestamp,
 	}
@@ -271,12 +273,4 @@ func setPayloadTime(payload map[string]json.RawMessage, key string, value time.T
 	}
 	payload[key] = data
 	return nil
-}
-
-func clonePayloadMap(src map[string]json.RawMessage) map[string]json.RawMessage {
-	dst := make(map[string]json.RawMessage, len(src))
-	for key, value := range src {
-		dst[key] = append(json.RawMessage(nil), value...)
-	}
-	return dst
 }

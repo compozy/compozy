@@ -9,10 +9,7 @@ import { sessionCatalogScopedFilters } from "../lib/session-catalog-scope";
 import { computerReadFilters } from "../lib/session-list-filter";
 import { sessionListSortParam } from "../lib/session-list-preferences";
 import { readCachedOfflineThreadsForComputer } from "../lib/session-offline-catalog";
-import {
-  selectNextTogetherComputer,
-  type TogetherFlatPageEntry,
-} from "../lib/session-list-together";
+import { mergeTogetherFlatRows, type TogetherFlatPageEntry } from "../lib/session-list-together";
 import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
 import type { SessionListViewModel } from "./session-list-view-types";
 import type { ComputerSessionsSource } from "./use-computer-sessions-sources";
@@ -240,7 +237,7 @@ export function useSessionListTogetherFlatPages({
     scope
   );
 
-  const nextToLoad = selectNextTogetherComputer(entries, view.sort);
+  const { rows, next: nextToLoad } = mergeTogetherFlatRows(entries, view.sort);
   const handleLoadMore = () => {
     if (!nextToLoad?.nextCursor || loadingMore) return;
     const continuation = slots.findIndex(
@@ -268,6 +265,7 @@ export function useSessionListTogetherFlatPages({
   return {
     answeredSources,
     entries,
+    rows,
     initialLoading,
     loadingMore,
     nextToLoad,

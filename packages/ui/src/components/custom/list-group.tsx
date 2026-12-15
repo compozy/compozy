@@ -54,15 +54,21 @@ function ListGroupHeader({ label, count, actions, className, ...props }: ListGro
     <div
       data-slot="list-group-header"
       className={cn(
-        "flex items-center justify-between gap-2 border-b border-line bg-canvas px-4 py-2",
+        "flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-line bg-canvas px-4 py-2",
         className
       )}
       {...props}
     >
-      <span data-slot="list-group-label" className="eyebrow text-muted-foreground">
+      <span
+        data-slot="list-group-label"
+        className="eyebrow min-w-0 wrap-anywhere text-muted-foreground"
+      >
         {label}
       </span>
-      <div data-slot="list-group-header-actions" className="flex shrink-0 items-center gap-2">
+      <div
+        data-slot="list-group-header-actions"
+        className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2"
+      >
         {hasContent(count) ? <Pill mono>{count}</Pill> : null}
         {actions}
       </div>

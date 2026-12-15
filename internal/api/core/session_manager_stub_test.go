@@ -43,9 +43,12 @@ type sessionManagerStub struct {
 	prompt              func(context.Context, string, string) (<-chan acp.AgentEvent, error)
 	promptSynthetic     func(context.Context, string, session.SyntheticPromptOpts) (<-chan acp.AgentEvent, error)
 	sendPrompt          func(context.Context, string, session.SendPromptOpts) (session.SendPromptResult, error)
+	requestAgentCommand func(
+		context.Context, string, session.AgentCommandRequest,
+	) (session.AgentCommandResult, error)
 	steerPrompt         func(context.Context, string, session.SteerPromptOpts) (session.SendPromptResult, error)
 	listPendingInputs   func(context.Context, string) ([]session.PendingInput, error)
-	clearPendingInputs  func(context.Context, string, session.PromptCaller) (session.ClearPendingInputsResult, error)
+	clearPendingInputs  func(context.Context, string, session.PromptCaller, ...string) (session.ClearPendingInputsResult, error)
 	replacePendingInput func(
 		context.Context, string, string, session.ReplacePendingInputOpts,
 	) (session.PendingInput, error)
@@ -359,8 +362,18 @@ func (s sessionManagerStub) SendPrompt(
 	return session.SendPromptResult{}, session.ErrSessionNotFound
 }
 
-func (s sessionManagerStub) SteerPrompt(
+func (s sessionManagerStub) RequestAgentCommand(
 	ctx context.Context,
+	id string,
+	request session.AgentCommandRequest,
+) (session.AgentCommandResult, error) {
+	if s.requestAgentCommand != nil {
+		return s.requestAgentCommand(ctx, id, request)
+	}
+	return session.AgentCommandResult{}, session.ErrSessionNotFound
+}
+
+func (s sessionManagerStub) SteerPrompt(ctx context.Context,
 	id string,
 	opts session.SteerPromptOpts,
 ) (session.SendPromptResult, error) {
@@ -395,9 +408,10 @@ func (s sessionManagerStub) ClearPendingInputs(
 	ctx context.Context,
 	id string,
 	caller session.PromptCaller,
+	expectedQueuedIDs ...string,
 ) (session.ClearPendingInputsResult, error) {
 	if s.clearPendingInputs != nil {
-		return s.clearPendingInputs(ctx, id, caller)
+		return s.clearPendingInputs(ctx, id, caller, expectedQueuedIDs...)
 	}
 	return session.ClearPendingInputsResult{}, nil
 }

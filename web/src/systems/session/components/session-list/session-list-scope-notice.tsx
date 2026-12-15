@@ -60,7 +60,7 @@ export function SessionListOfflineNotice({
           >
             <RefreshCw
               aria-hidden="true"
-              className={cn("size-3", reconnecting && "animate-spin")}
+              className={cn("size-3", reconnecting && "app-motion-safe:animate-spin")}
             />
             Reconnect
           </Button>

@@ -1,3 +1,4 @@
+import { useAuiState } from "@assistant-ui/react";
 import { Target } from "@compozy/ui/icons";
 import { createContext, memo, use } from "react";
 import type { ReactNode } from "react";
@@ -23,7 +24,8 @@ import {
 } from "./hooks/use-timeline-row-context";
 import { SessionAnswerText, SessionDataEventMarker } from "./session-message-parts";
 import { SessionChangedFilesRowView } from "./session-changed-files-row";
-import { SessionLiveToolRowView } from "./session-live-tool-row";
+import { SessionLiveToolRowView, SessionLiveToolSpace } from "./session-live-tool-row";
+import { betweenGroupedCalls } from "./session-timeline-work";
 import { SessionWorkEntryView } from "./session-work-entry";
 import { SessionToolGroupRow } from "./session-tool-group-row";
 import { isCompozyPermissionData } from "./session-timeline-permissions";
@@ -384,6 +386,7 @@ export function AssistantMessageTimeline({
   queueTraceCount?: number | null;
 }) {
   const { goal, openUI, rows, timelineStore } = useAssistantMessageTimeline();
+  const isLast = useAuiState(state => state.message.isLast);
 
   return (
     <TimelineRowContext.Provider value={timelineStore}>
@@ -394,6 +397,7 @@ export function AssistantMessageTimeline({
             ? rows
             : rows.map(row => (row.kind === "data" ? { ...row, count: queueTraceCount } : row))
         )}
+        {isLast && betweenGroupedCalls(rows) ? <SessionLiveToolSpace /> : null}
       </SessionOpenUIMessageContext>
     </TimelineRowContext.Provider>
   );

@@ -1,8 +1,9 @@
 import { useReducedMotionConfig } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { panelScrollBounds, panelScrollEdges, SCROLL_EPSILON_PX } from "../lib/panel-scroll";
+
 const FADE_CLEARANCE_PX = 24;
-const EDGE_EPSILON_PX = 1;
 const ACTIVE_TAB_SELECTOR =
   '[data-slot="tabs-trigger"][data-active], [data-slot="tabs-trigger"][aria-selected="true"]';
 
@@ -11,19 +12,9 @@ export interface PanelTabScrollEdges {
   canScrollRight: boolean;
 }
 
-function measureEdges(list: HTMLElement): PanelTabScrollEdges {
-  const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
-  if (maxScroll <= EDGE_EPSILON_PX) {
-    return { canScrollLeft: false, canScrollRight: false };
-  }
-  return {
-    canScrollLeft: list.scrollLeft > EDGE_EPSILON_PX,
-    canScrollRight: list.scrollLeft < maxScroll - EDGE_EPSILON_PX,
-  };
-}
-
 function scrollActiveIntoView(list: HTMLElement, behavior: ScrollBehavior): void {
-  if (list.scrollWidth <= list.clientWidth + EDGE_EPSILON_PX) {
+  const { min, max } = panelScrollBounds(list);
+  if (max - min <= SCROLL_EPSILON_PX) {
     if (list.scrollLeft !== 0) list.scrollLeft = 0;
     return;
   }
@@ -34,20 +25,22 @@ function scrollActiveIntoView(list: HTMLElement, behavior: ScrollBehavior): void
   const activeRect = active.getBoundingClientRect();
   const activeLeft = activeRect.left - listRect.left + list.scrollLeft;
   const activeRight = activeLeft + activeRect.width;
-  const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
-  const leftClearance = activeLeft > FADE_CLEARANCE_PX ? FADE_CLEARANCE_PX : 0;
-  const rightClearance = list.scrollWidth - activeRight > FADE_CLEARANCE_PX ? FADE_CLEARANCE_PX : 0;
+  const leftClearance = activeLeft - min > FADE_CLEARANCE_PX ? FADE_CLEARANCE_PX : 0;
+  const rightClearance =
+    max + list.clientWidth - activeRight > FADE_CLEARANCE_PX ? FADE_CLEARANCE_PX : 0;
 
   let target: number | null = null;
   if (activeRect.width >= list.clientWidth) {
-    target = activeLeft;
+    target = min < 0 ? activeRight - list.clientWidth : activeLeft;
   } else if (activeLeft < list.scrollLeft + leftClearance) {
-    target = Math.max(0, activeLeft - leftClearance);
+    target = activeLeft - leftClearance;
   } else if (activeRight > list.scrollLeft + list.clientWidth - rightClearance) {
-    target = Math.min(maxScroll, activeRight - list.clientWidth + rightClearance);
+    target = activeRight - list.clientWidth + rightClearance;
   }
 
-  if (target === null || Math.abs(target - list.scrollLeft) <= EDGE_EPSILON_PX) return;
+  if (target === null) return;
+  target = Math.max(min, Math.min(max, target));
+  if (Math.abs(target - list.scrollLeft) <= SCROLL_EPSILON_PX) return;
   if (behavior === "auto") {
     list.scrollLeft = target;
   } else {
@@ -72,7 +65,7 @@ export function usePanelTabScroll(
   });
 
   const commit = (list: HTMLElement) => {
-    const next = measureEdges(list);
+    const next = panelScrollEdges(list);
     setEdges(prev =>
       prev.canScrollLeft === next.canScrollLeft && prev.canScrollRight === next.canScrollRight
         ? prev

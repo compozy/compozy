@@ -34,10 +34,10 @@ export function OnboardingSetupFooter({
   return (
     <footer
       data-slot="onboarding-setup-footer"
-      className="flex h-setup-footer flex-none items-center gap-4 border-t border-line-soft px-4 max-md:h-auto max-md:flex-wrap max-md:py-3"
+      className="flex min-h-setup-footer flex-none flex-wrap items-center gap-x-4 gap-y-2 border-t border-line-soft px-4 py-2"
     >
       <div
-        className="flex min-w-0 flex-1 flex-col gap-0.5"
+        className="flex min-w-0 grow basis-48 flex-col gap-0.5 wrap-anywhere"
         data-tone={summary.tone}
         {...(danger ? { role: "alert", "data-testid": "onboarding-commit-error" } : {})}
       >
@@ -45,15 +45,12 @@ export function OnboardingSetupFooter({
         <span
           id={ONBOARDING_SUMMARY_ID}
           data-testid="onboarding-summary-value"
-          className={cn(
-            "truncate text-small-body",
-            danger ? "text-destructive" : "text-muted-foreground"
-          )}
+          className={cn("text-small-body", danger ? "text-destructive" : "text-muted-foreground")}
         >
           {summary.value}
         </span>
       </div>
-      <div className="flex flex-none items-center gap-2">
+      <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         {actions.canGoBack ? (
           <Button variant="ghost" size="lg" onClick={onBack} disabled={actions.busy}>
             Back

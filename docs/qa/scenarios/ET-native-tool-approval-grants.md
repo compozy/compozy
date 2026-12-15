@@ -25,6 +25,15 @@ output, revoke each row through a different management surface, then confirm the
 invocation prompts again. Under every tool mode, verify wider allows remain below the policy ceiling
 and that one-shot approval tokens, and ACP subprocess permissions remain unchanged.
 
+Web follow-up (untested). In Settings → General → Remembered decisions, open Add rule at
+desktop and narrow widths. Check that neither scope nor decision starts selected. Tab between
+groups, use the arrow keys to switch between One agent and Every agent, and confirm the Agent
+field appears only for One agent. Keep the policy limit and both decision consequences visible.
+Check that a pending save locks the draft and that a failed save announces the error without
+discarding input. Open Revoke for a cross-project read owned by User scope. Compare the owner,
+target project, profile, decision and agent to the original grant. The confirmation must identify
+the read scope even if a digest is present. Cancel and check the grant remains.
+
 QA impact 2026-07-15: new durable workspace-scoped native-tool approval decisions, management
 surfaces, and Web revoke flow. Planning flag only; no QA session ran in this implementation slice.
 

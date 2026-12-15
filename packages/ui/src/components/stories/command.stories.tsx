@@ -147,6 +147,7 @@ export const Palette: Story = {
 };
 
 export const KeyboardNavigation: Story = {
+  tags: ["play-fn"],
   parameters: {
     docs: {
       description: {
@@ -175,6 +176,15 @@ export const KeyboardNavigation: Story = {
     const canvas = within(canvasElement);
     const search = await canvas.findByRole("combobox", { name: "Search palette" });
     await userEvent.click(search);
+    const first = canvas.getByRole("option", { name: "Go to sessions" });
+    const second = canvas.getByRole("option", { name: "Go to agents" });
+    await waitFor(() => expect(first).toHaveAttribute("aria-selected", "true"));
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(second).toHaveAttribute("aria-selected", "true"));
+    await expect(first).toHaveAttribute("aria-selected", "false");
+    await expect(getComputedStyle(second).backgroundColor).not.toBe(
+      getComputedStyle(first).backgroundColor
+    );
     await userEvent.type(search, "agents");
     await waitFor(() => expect(canvas.getByText("Go to agents")).toBeInTheDocument());
     await expect(canvas.queryByText("Go to vault")).not.toBeInTheDocument();

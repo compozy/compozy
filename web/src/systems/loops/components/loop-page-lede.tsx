@@ -5,7 +5,7 @@ import { Pill, Skeleton, SkeletonText } from "@compozy/ui";
 import { placeholderSlots } from "../lib/placeholder-slots";
 
 // The lede's frame and type live here once, so the skeleton below and the real lede cannot drift.
-const LEDE_FRAME_CLASS = "flex flex-col gap-2 border-b border-line pt-4 pb-5";
+const LEDE_FRAME_CLASS = "flex flex-col gap-2 wrap-anywhere border-b border-line pt-4 pb-5";
 const LEDE_HEADING_CLASS = "text-detail-h1 font-medium tracking-detail-h1 text-fg-strong";
 const LEDE_META_CLASS =
   "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small-body text-subtle";

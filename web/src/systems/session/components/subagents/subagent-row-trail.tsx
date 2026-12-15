@@ -62,7 +62,7 @@ export function SubagentPullRequestLink({
           as={ArrowUpRight}
           size="xs"
           aria-hidden="true"
-          className="-ml-px text-faint opacity-0 transition-opacity duration-fast ease-out group-hover/pr-link:opacity-100 group-focus-visible/pr-link:opacity-100 motion-reduce:transition-none"
+          className="-ml-px text-faint opacity-0 pointer-coarse:opacity-100 transition-opacity duration-fast ease-out group-hover/pr-link:opacity-100 group-focus-visible/pr-link:opacity-100 motion-reduce:transition-none"
         />
       ) : null}
     </a>

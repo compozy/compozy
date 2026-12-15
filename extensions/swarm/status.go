@@ -114,6 +114,8 @@ type memberSummary struct {
 	BlockedOn       []string `json:"blocked_on,omitempty"`
 	OperatorStopped bool     `json:"operator_stopped,omitempty"`
 	blockedText     string
+	blockedSeq      int64
+	blockedAt       string
 	pending         int
 	providerError   string
 	lastTurnAt      string

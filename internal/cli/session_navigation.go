@@ -38,7 +38,7 @@ func newSessionSearchCommand(deps commandDeps) *cobra.Command {
 
 func newSessionOutlineCommand(deps commandDeps) *cobra.Command {
 	return &cobra.Command{
-		Use: "outline <id>", Short: "List sent messages and reply previews from retained session history",
+		Use: "outline <id>", Short: "List operator messages and reply previews from retained session history",
 		Example: "  compozy session outline sess_1234 -o json",
 		Args:    exactOneNonBlankArg(),
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -77,8 +77,9 @@ function Disclosure({
         type="button"
         className={cn(
           "group/disclosure flex items-center text-left font-medium text-muted-foreground",
-          "transition-colors duration-base hover:text-fg",
-          "focus-visible:shadow-focus-ring focus-visible:outline-none",
+          "transition-colors duration-fast hover:text-fg data-panel-open:text-fg",
+          "focus-visible:outline-none",
+          framed ? "focus-visible:shadow-focus-inset" : "focus-visible:shadow-focus-ring",
           size === "sm" ? "gap-1 text-meta" : "gap-2 text-small-body",
           framed ? "w-full px-4 py-3 hover:bg-surface-2" : "w-fit rounded-sm py-1",
           triggerClassName
@@ -88,7 +89,7 @@ function Disclosure({
         <ChevronRight
           aria-hidden="true"
           className={cn(
-            "shrink-0 text-faint transition-transform duration-base motion-reduce:transition-none",
+            "shrink-0 text-faint transition-transform duration-base ease-out group-data-panel-open/disclosure:text-muted-foreground motion-reduce:transition-none",
             "group-data-panel-open/disclosure:rotate-90",
             size === "sm" ? "size-3" : "size-3.5"
           )}

@@ -40,3 +40,8 @@ changes the effective level without changing the authored `permissions`. The age
 in `effective_runtime.permissions` with source `config_override`; this page still reads the authored
 level. Walk the page against an overridden agent once the Web shows the effective level; see
 ET-agent-permission-override.
+
+At 360px, tab through an exception in action, path, decision and remove order. Enter an invalid path
+and verify that the inline error and blocked Save reason remain visible. Widen the pane and check
+the four controls share a row. In the access panel check the unrestricted warning, read-only source
+explanation and tool fields at narrow and wide sizes. Leave permissions unchanged after the walk.

@@ -49,7 +49,7 @@ const meta: Meta<typeof SessionThread> = {
         sessionId={primarySessionFixture.id}
         workspaceId={storyWorkspaceId}
       >
-        <div className="flex h-[640px] w-full flex-col bg-background border border-line">
+        <div className="flex h-[640px] max-h-dvh w-full flex-col bg-background border border-line">
           <Story />
         </div>
       </SessionChatRuntimeProvider>
@@ -294,6 +294,59 @@ export const AgentSwitch: Story = {
   args: { ...baseArgs, ...composerToolbarArgs },
   parameters: agentSwitchParameters,
   render: args => <AgentSwitchHost {...args} />,
+};
+
+const inventoryFailure = [
+  "Could not load providers for this workspace. The model gateway did not respond.",
+  "The connection closed before the gateway returned the list of available models.",
+  "The workspace proxy retried the request three times and reached its timeout.",
+  "Provider endpoint: https://models.example.test/workspaces/platform/providers",
+  "Request ID: 4a6c8efde82c476b854346372ee51a0e24f7870d27d4479caf5de9a196ca1e34",
+  "Check the connection to the workspace and retry.",
+].join("\n");
+
+/** A long provider response scrolls independently of the draft and its actions. */
+export const LongAvailabilityError: Story = {
+  tags: ["play-fn"],
+  args: { ...baseArgs, ...composerToolbarArgs },
+  globals: { viewport: { value: "iphone14" } },
+  parameters: storybookMswParameters({
+    runtime: [
+      compozyApiMock.get("/api/providers", () =>
+        HttpResponse.json({ error: inventoryFailure }, { status: 500 })
+      ),
+    ],
+  }),
+  render: args => <AgentSwitchHost {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const error = await canvas.findByRole(
+      "region",
+      { name: "Runtime availability error" },
+      { timeout: 10000 }
+    );
+    await userEvent.type(canvas.getByLabelText("Session prompt"), "Review the release notes");
+    await expect(error.textContent).toBe(inventoryFailure);
+    await expect(error.scrollHeight).toBeGreaterThan(error.clientHeight);
+    await expect(error.scrollWidth).toBeLessThanOrEqual(error.clientWidth);
+    error.focus();
+    await expect(error).toHaveFocus();
+    error.scrollTop = error.scrollHeight;
+    await expect(error.scrollTop).toBeGreaterThan(0);
+    await userEvent.tab();
+    const retry = canvas.getByRole("button", { name: "Retry" });
+    await expect(retry).toHaveFocus();
+    const send = canvas.getByRole("button", { name: "Send message" });
+    await expect(send).toBeEnabled();
+    for (const action of [retry, send]) {
+      const bounds = action.getBoundingClientRect();
+      const target = canvasElement.ownerDocument.elementFromPoint(
+        bounds.left + bounds.width / 2,
+        bounds.top + bounds.height / 2
+      );
+      await expect(action.contains(target)).toBe(true);
+    }
+  },
 };
 
 /** The picker lists on-demand agents; the session's own agent is checked. */

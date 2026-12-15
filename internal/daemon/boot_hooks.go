@@ -78,9 +78,7 @@ func (d *Daemon) hookBindingProviders(
 		func(context.Context) ([]hookspkg.HookDecl, error) {
 			return hookCloneDeclarations(nativeDecls), nil
 		},
-		configDeclarationProvider(state.registry, state.workspaceResolver, state.logger),
-		agentDeclarationProvider(state.registry, state.workspaceResolver, state.logger),
-		skillDeclarationProvider(
+		workspaceDeclarationProvider(
 			state.skillsRegistry,
 			state.registry,
 			state.workspaceResolver,

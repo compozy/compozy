@@ -63,7 +63,7 @@ function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeco
             size={20}
             state="working"
           />
-          <span className="truncate">{title}</span>
+          <span className="min-w-0 wrap-anywhere">{title}</span>
         </div>
         <p className={HOME_RUN_SUBTITLE_CLASS}>
           {card.project ? (
@@ -73,7 +73,7 @@ function HomeSessionCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeco
               identity={card.project.badge}
             />
           ) : null}
-          <span className="min-w-0 truncate">{card.subtitle}</span>
+          <span className="min-w-0 line-clamp-2 wrap-anywhere">{card.subtitle}</span>
         </p>
       </div>
       <span className="text-meta tabular-nums text-muted-foreground">
@@ -113,7 +113,7 @@ function HomeLoopCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds
         <div className={HOME_RUN_TITLE_CLASS}>
           <StateGlyph state={card.loopStatus === "waiting" ? "attention" : "running"} />
           <Repeat2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate">{card.title}</span>
+          <span className="min-w-0 wrap-anywhere">{card.title}</span>
         </div>
         <p className={HOME_RUN_SUBTITLE_CLASS}>
           {card.project ? (
@@ -123,14 +123,14 @@ function HomeLoopCard({ card, nowSeconds }: { card: HomeRunCardModel; nowSeconds
               identity={card.project.badge}
             />
           ) : null}
-          <span className="min-w-0 truncate">{card.subtitle}</span>
+          <span className="min-w-0 line-clamp-2 wrap-anywhere">{card.subtitle}</span>
         </p>
       </div>
       <span className="flex items-center gap-3">
         {stepsTotal > 0 ? (
           <span
             aria-hidden="true"
-            className="h-1 w-14 overflow-hidden rounded-pill bg-surface-2 max-[760px]:hidden"
+            className="h-1 w-14 overflow-hidden rounded-pill bg-surface-2 @max-xl/home:hidden"
           >
             <span
               className="block h-full rounded-pill bg-viz-bar"
@@ -211,7 +211,10 @@ function HomeWorkingColumn({
 
 function HomeWorkingNowEmpty({ onStartSession }: { onStartSession: () => void }) {
   return (
-    <Surface className="flex items-center justify-between gap-3" data-slot="home-working-now-empty">
+    <Surface
+      className="flex flex-wrap items-center justify-between gap-3"
+      data-slot="home-working-now-empty"
+    >
       <p className="text-small-body text-subtle">No agents working right now.</p>
       <Button onClick={onStartSession} size="sm" variant="neutral">
         Start a session

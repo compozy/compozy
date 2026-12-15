@@ -127,8 +127,19 @@ type SessionPromptResult struct {
 	CanceledQueuedEntries int                        `json:"canceled_queued_entries,omitempty"`
 }
 
-// SessionInput is one durable operator input waiting for session dispatch.
+// SessionInputOrigin is the public sender identity without reply routing or installation details.
+type SessionInputOrigin struct {
+	Kind       string `json:"kind"`
+	Provenance string `json:"provenance,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
+}
+
+// SessionInput is one durable input waiting for session dispatch.
 type SessionInput struct {
+	Origin          *SessionInputOrigin                        `json:"origin,omitempty"`
+	OwnerKind       string                                     `json:"owner_kind,omitempty"`
+	SyntheticKind   string                                     `json:"synthetic_kind,omitempty"`
+	CoalescedWakes  int                                        `json:"coalesced_wakes,omitempty"`
 	SteerDelivery   store.SteerDeliveryMode                    `json:"steer_delivery,omitempty"`
 	ID              string                                     `json:"id"`
 	SessionID       string                                     `json:"session_id"`

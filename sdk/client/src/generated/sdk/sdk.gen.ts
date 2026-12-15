@@ -403,6 +403,9 @@ import type {
   DownloadTerminalRecordingData,
   DownloadTerminalRecordingErrors,
   DownloadTerminalRecordingResponses,
+  DownloadVoiceLocalModelData,
+  DownloadVoiceLocalModelErrors,
+  DownloadVoiceLocalModelResponses,
   DraftAgentInstructionsData,
   DraftAgentInstructionsErrors,
   DraftAgentInstructionsResponses,
@@ -833,6 +836,11 @@ import type {
   GetVaultSecretMetadataData,
   GetVaultSecretMetadataErrors,
   GetVaultSecretMetadataResponses,
+  GetVoiceLocalModelData,
+  GetVoiceLocalModelErrors,
+  GetVoiceLocalModelResponses,
+  GetVoiceStatusData,
+  GetVoiceStatusResponses,
   GetWindowManagerMigrationData,
   GetWindowManagerMigrationErrors,
   GetWindowManagerMigrationResponses,
@@ -869,6 +877,9 @@ import type {
   InvokeCmdPaletteCommandData,
   InvokeCmdPaletteCommandErrors,
   InvokeCmdPaletteCommandResponses,
+  InvokeSessionCommandData,
+  InvokeSessionCommandErrors,
+  InvokeSessionCommandResponses,
   InvokeSessionPanelActionData,
   InvokeSessionPanelActionErrors,
   InvokeSessionPanelActionResponses,
@@ -1406,6 +1417,9 @@ import type {
   ReadToolArtifactData,
   ReadToolArtifactErrors,
   ReadToolArtifactResponses,
+  ReadVoiceLocalModelFileData,
+  ReadVoiceLocalModelFileErrors,
+  ReadVoiceLocalModelFileResponses,
   ReadWorktreeFileBytesData,
   ReadWorktreeFileBytesErrors,
   ReadWorktreeFileBytesResponses,
@@ -1478,6 +1492,9 @@ import type {
   RemoveSessionWorkLinkData,
   RemoveSessionWorkLinkErrors,
   RemoveSessionWorkLinkResponses,
+  RemoveVoiceLocalModelData,
+  RemoveVoiceLocalModelErrors,
+  RemoveVoiceLocalModelResponses,
   RemoveWorktreeData,
   RemoveWorktreeErrors,
   RemoveWorktreeResponses,
@@ -1718,6 +1735,9 @@ import type {
   TerminateSessionProcessesData,
   TerminateSessionProcessesErrors,
   TerminateSessionProcessesResponses,
+  TranscribeVoiceData,
+  TranscribeVoiceErrors,
+  TranscribeVoiceResponses,
   TriggerAutomationJobData,
   TriggerAutomationJobErrors,
   TriggerAutomationJobResponses,
@@ -10342,7 +10362,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Get the full retained operator-message trail with reply previews for a Global session
+   * Get the full retained sent-message trail with reply previews for a Global session
    */
   public getGlobalSessionTranscriptOutline<ThrowOnError extends boolean = true>(
     options: Options<GetGlobalSessionTranscriptOutlineData, ThrowOnError>
@@ -10384,6 +10404,134 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/sessions/{session_id}/transcript/search",
       ...options,
+    });
+  }
+
+  /**
+   * Report whether composer dictation is configured
+   */
+  public getVoiceStatus<ThrowOnError extends boolean = true>(
+    options?: Options<GetVoiceStatusData, ThrowOnError>
+  ): RequestResult<GetVoiceStatusResponses, unknown, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetVoiceStatusResponses,
+      unknown,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice",
+      ...options,
+    });
+  }
+
+  /**
+   * Stop the download and delete the on-device dictation model
+   */
+  public removeVoiceLocalModel<ThrowOnError extends boolean = true>(
+    options?: Options<RemoveVoiceLocalModelData, ThrowOnError>
+  ): RequestResult<
+    RemoveVoiceLocalModelResponses,
+    RemoveVoiceLocalModelErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).delete<
+      RemoveVoiceLocalModelResponses,
+      RemoveVoiceLocalModelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice/local-model",
+      ...options,
+    });
+  }
+
+  /**
+   * Report the on-device dictation model download
+   */
+  public getVoiceLocalModel<ThrowOnError extends boolean = true>(
+    options?: Options<GetVoiceLocalModelData, ThrowOnError>
+  ): RequestResult<GetVoiceLocalModelResponses, GetVoiceLocalModelErrors, ThrowOnError, "data"> {
+    return (options?.client ?? this.client).get<
+      GetVoiceLocalModelResponses,
+      GetVoiceLocalModelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice/local-model",
+      ...options,
+    });
+  }
+
+  /**
+   * Start downloading the on-device dictation model, verified against pinned digests
+   */
+  public downloadVoiceLocalModel<ThrowOnError extends boolean = true>(
+    options?: Options<DownloadVoiceLocalModelData, ThrowOnError>
+  ): RequestResult<
+    DownloadVoiceLocalModelResponses,
+    DownloadVoiceLocalModelErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options?.client ?? this.client).post<
+      DownloadVoiceLocalModelResponses,
+      DownloadVoiceLocalModelErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice/local-model",
+      ...options,
+    });
+  }
+
+  /**
+   * Serve one verified file of the on-device dictation model
+   */
+  public readVoiceLocalModelFile<ThrowOnError extends boolean = true>(
+    options: Options<ReadVoiceLocalModelFileData, ThrowOnError>
+  ): RequestResult<
+    ReadVoiceLocalModelFileResponses,
+    ReadVoiceLocalModelFileErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).get<
+      ReadVoiceLocalModelFileResponses,
+      ReadVoiceLocalModelFileErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/voice/local-model/files/{file}",
+      ...options,
+    });
+  }
+
+  /**
+   * Transcribe one recording through the configured speech-to-text endpoint
+   */
+  public transcribeVoice<ThrowOnError extends boolean = true>(
+    options: Options<TranscribeVoiceData, ThrowOnError>
+  ): RequestResult<TranscribeVoiceResponses, TranscribeVoiceErrors, ThrowOnError, "data"> {
+    return (options.client ?? this.client).post<
+      TranscribeVoiceResponses,
+      TranscribeVoiceErrors,
+      ThrowOnError,
+      "data"
+    >({
+      ...formDataBodySerializer,
+      responseStyle: "data",
+      url: "/api/voice/transcriptions",
+      ...options,
+      headers: {
+        "Content-Type": null,
+        ...options.headers,
+      },
     });
   }
 
@@ -10841,6 +10989,33 @@ export class sessions extends HeyApiClient {
       responseStyle: "data",
       url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands",
       ...options,
+    });
+  }
+
+  /**
+   * Invoke one advertised agent command in a session
+   */
+  public invokeSessionCommand<ThrowOnError extends boolean = true>(
+    options: Options<InvokeSessionCommandData, ThrowOnError>
+  ): RequestResult<
+    InvokeSessionCommandResponses,
+    InvokeSessionCommandErrors,
+    ThrowOnError,
+    "data"
+  > {
+    return (options.client ?? this.client).post<
+      InvokeSessionCommandResponses,
+      InvokeSessionCommandErrors,
+      ThrowOnError,
+      "data"
+    >({
+      responseStyle: "data",
+      url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
     });
   }
 
@@ -12159,7 +12334,7 @@ export class sessions extends HeyApiClient {
   }
 
   /**
-   * Get the full retained operator-message trail with reply previews
+   * Get the full retained sent-message trail with reply previews
    */
   public getSessionTranscriptOutline<ThrowOnError extends boolean = true>(
     options: Options<GetSessionTranscriptOutlineData, ThrowOnError>

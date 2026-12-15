@@ -10,6 +10,11 @@ import (
 	"strings"
 )
 
+// GetAccountApprovalParams carries the path, query, and header parameters.
+type GetAccountApprovalParams struct {
+	ID string `url:"id"`
+}
+
 // GetAccountApproval Read an approval and its applied result
 func (c *Client) GetAccountApproval(ctx context.Context, params GetAccountApprovalParams) (*AccountApproval, error) {
 	path := "/api/account/approvals/{id}"

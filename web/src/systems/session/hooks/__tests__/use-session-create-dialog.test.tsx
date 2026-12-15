@@ -865,6 +865,8 @@ describe("useSessionCreateDialog", () => {
 
     it("Should cancel the worktree on Cancel and keep the dialog and staged prompt", async () => {
       const { result, rerender } = armSubmit();
+      act(() => result.current.onModeChange("advanced"));
+      act(() => result.current.onSessionNameChange("Investigate checkout latency"));
       act(() => result.current.submit());
       await act(async () => rerender());
 
@@ -872,9 +874,15 @@ describe("useSessionCreateDialog", () => {
 
       expect(mockCancel).toHaveBeenCalledTimes(1);
       expect(result.current.open).toBe(true);
+      expect(result.current.mode).toBe("advanced");
+      expect(result.current.sessionName).toBe("Investigate checkout latency");
       expect(result.current.pendingPrompt).toBe("Investigate the regression");
       expect(result.current.environment?.value).toEqual({ kind: "root" });
       expect(result.current.isAwaitingEnvironment).toBe(false);
+      expect(mockMutateAsync).not.toHaveBeenCalled();
+
+      mockMaterializationRef.current = { status: "ready", worktree: readyWorktree };
+      await act(async () => rerender());
       expect(mockMutateAsync).not.toHaveBeenCalled();
     });
 

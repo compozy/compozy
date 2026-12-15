@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -38,10 +37,12 @@ type MoveEstimate struct {
 	Branch, Head                      string
 	Bytes                             int64
 	Candidates                        []string
+	ShallowRoots                      []string            `json:",omitempty"`
+	ShallowParents                    map[string][]string `json:",omitempty"`
 	UnpushedCommits, Staged, Unstaged int
 }
 
-func (s *Service) EstimateMove(ctx context.Context, wt Worktree, limit int64) (MoveEstimate, error) {
+func (s *Service) EstimateMove(ctx context.Context, wt Worktree, limit int64, known []string) (MoveEstimate, error) {
 	git, err := s.moveSourceGit(ctx, wt)
 	if err != nil {
 		return MoveEstimate{}, err
@@ -56,16 +57,20 @@ func (s *Service) EstimateMove(ctx context.Context, wt Worktree, limit int64) (M
 		if err != nil {
 			return err
 		}
-		candidates := strings.Fields(refs)
-		slices.Sort(candidates)
+		// Remote-tracking tips may have advanced since preflight. Keep the commits
+		// negotiated with the destination on the paths we verify at admission.
+		candidates := append(strings.Fields(refs), known...)
+		estimate, err = git.moveHistory(ctx, capture.Head, candidates)
+		if err != nil {
+			return fmt.Errorf("estimate move history: %w", err)
+		}
 		bytes, err := git.inspectUnpushedObjects(ctx, capture.WorktreeCommit)
 		if err != nil {
 			return err
 		}
-		estimate = MoveEstimate{
-			Branch: capture.Branch, Head: capture.Head, Bytes: bytes, Candidates: slices.Compact(candidates),
-			UnpushedCommits: capture.UnpushedCommits, Staged: capture.Staged, Unstaged: capture.Unstaged,
-		}
+		estimate.Branch, estimate.Bytes = capture.Branch, bytes
+		estimate.UnpushedCommits = capture.UnpushedCommits
+		estimate.Staged, estimate.Unstaged = capture.Staged, capture.Unstaged
 		return checkMoveBundleSize(bytes, limit, true)
 	})
 	return estimate, err
@@ -80,13 +85,6 @@ func (s *Service) moveSourceGit(ctx context.Context, wt Worktree) (moveGit, erro
 		return moveGit{}, ErrMoveNotGit
 	} else if err != nil {
 		return moveGit{}, err
-	}
-	shallow, err := git.value(ctx, "rev-parse", "--is-shallow-repository")
-	if err != nil {
-		return moveGit{}, err
-	}
-	if shallow == "true" {
-		return moveGit{}, ErrMoveShallowRepository
 	}
 	if _, err := git.moveHeadBranch(ctx); gitExitedWithCode(err, 1) {
 		return moveGit{}, ErrMoveDetachedHead

@@ -28,7 +28,12 @@ export function MCPRuntimeModeSwitchView({
 }: MCPRuntimeModeSwitchViewProps) {
   const errorId = useId();
   return (
-    <span className={cn("flex shrink-0 flex-col items-end gap-1", className)}>
+    <span
+      className={cn(
+        "ms-auto flex min-w-0 max-w-full flex-col items-end gap-1 wrap-anywhere",
+        className
+      )}
+    >
       <label className="flex items-center gap-2 text-small-body text-muted-foreground">
         {label}
         <Switch
@@ -42,7 +47,7 @@ export function MCPRuntimeModeSwitchView({
         />
       </label>
       {error ? (
-        <span className="text-meta text-destructive" id={errorId} role="alert">
+        <span className="text-form-hint text-destructive" id={errorId} role="alert">
           {error}
         </span>
       ) : null}

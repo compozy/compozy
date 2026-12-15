@@ -1,6 +1,7 @@
 package session
 
 import (
+	"container/list"
 	"context"
 	"log/slog"
 	"sync"
@@ -163,7 +164,20 @@ type Manager struct {
 	instancePaused                func(context.Context, store.InstancePauseTrip) error
 	metadataCacheMu               sync.Mutex
 	metadataCache                 map[string]cachedSessionMetadata
+	metadataCacheOrder            *list.List
 	metadataCacheGeneration       uint64
+	metadataCacheMaxEntries       int
+	statusMetaCacheMu             sync.RWMutex
+	statusMetaCache               map[string]cachedStatusMeta
+	statusMetaCacheGen            uint64
+	statusMetaCacheMaxEntries     int
+	statusSummaryGen              atomic.Uint64
+	statusSummaryMu               sync.RWMutex
+	statusSummaryCache            cachedStatusSummary
+	extensionTurnCacheMu          sync.Mutex
+	extensionTurnCache            map[string]cachedExtensionTurn
+	extensionTurnCacheOrder       *list.List
+	extensionTurnCacheGen         uint64
 	restartInputsHeld             sync.Map
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration
@@ -201,21 +215,30 @@ type Manager struct {
 	moveAdmissionGates            map[string]*moveAdmissionGate
 	promptDrains                  map[chan struct{}]struct{}
 	activePromptRuns              map[string]PromptRunIdentity
-	pendingPromptAdmissions       map[string]int
-	spawnMu                       lifecycleMutex
-	managedInputMu                sync.Mutex
-	managedInputLeases            map[string]managedInputLease
-	goalCommandMu                 sync.RWMutex
-	supervisedRecoveryMu          sync.RWMutex
-	supervisedWorkRecovery        SupervisedWorkRecovery
-	promptAdmissionMu             sync.Mutex
-	promptAdmissionLocks          map[string]*promptAdmissionLock
-	resumeReplayMu                sync.Mutex
-	resumeReplays                 map[string]string
-	startLifecycle                sessionStartLifecycle
-	deriveFirstPrompts            map[string]*deriveFirstPromptRun
-	resumeLifecycle               sessionResumeLifecycle
-	processWatchLifecycle         sessionProcessWatchLifecycle
+	// asyncResumePublishBarrier is a test-only seam invoked inside the atomic
+	// async-resume publication while session.mu RLock is held, between the
+	// generation check and the active-run insertion. Production leaves it nil.
+	asyncResumePublishBarrier func()
+	// asyncResumeWaitEntered is a test-only seam invoked immediately before the
+	// async-resume admission blocks on the originating turn's teardown. Production
+	// leaves it nil; tests use it to synchronize without fixed sleeps.
+	asyncResumeWaitEntered  func()
+	pendingPromptAdmissions map[string]int
+	queuedInputSelectors    map[string]bool
+	spawnMu                 lifecycleMutex
+	managedInputMu          sync.Mutex
+	managedInputLeases      map[string]managedInputLease
+	goalCommandMu           sync.RWMutex
+	supervisedRecoveryMu    sync.RWMutex
+	supervisedWorkRecovery  SupervisedWorkRecovery
+	promptAdmissionMu       sync.Mutex
+	promptAdmissionLocks    map[string]*promptAdmissionLock
+	resumeReplayMu          sync.Mutex
+	resumeReplays           map[string]string
+	startLifecycle          sessionStartLifecycle
+	deriveFirstPrompts      map[string]*deriveFirstPromptRun
+	resumeLifecycle         sessionResumeLifecycle
+	processWatchLifecycle   sessionProcessWatchLifecycle
 
 	soulLocksMu           sync.Mutex
 	soulLocks             map[string]chan struct{}

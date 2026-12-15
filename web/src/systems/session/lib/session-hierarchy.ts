@@ -206,33 +206,38 @@ export function childSessionSignalState(
   return signal;
 }
 
-/** The folded summary of a child-session branch: the counts a closed branch must not hide. */
-export interface FoldedChildSummary {
+/** Counts and accessible text for the child branch. */
+export interface ChildSessionSummary {
+  activity: string;
+  idle: number;
   needsYou: number;
   working: number;
   text: string;
 }
 
-/**
- * The trailing summary of a folded branch with live children (`_uiux.md` S1 sessions rail):
- * "{n} sessions · {m} need you", else "{n} sessions · {w} working". A branch whose children
- * all rest has no summary and keeps its plain count.
- */
-export function foldedChildSummary(children: readonly SessionPayload[]): FoldedChildSummary | null {
+/** Summarize only reported states. A finished, failed or unknown child is not idle. */
+export function childSessionSummary(
+  children: readonly SessionPayload[]
+): ChildSessionSummary | null {
   let needsYou = 0;
   let working = 0;
+  let idle = 0;
   for (const child of children) {
     const { state } = sessionBadgeSignal(child.badge);
     if (state === "attention") needsYou += 1;
     else if (state === "running") working += 1;
+    else if (child.badge === "idle") idle += 1;
   }
-  if (needsYou === 0 && working === 0) return null;
-  const total = `${children.length} ${children.length === 1 ? "session" : "sessions"}`;
-  const tail =
-    needsYou > 0
-      ? `${needsYou} ${needsYou === 1 ? "needs you" : "need you"}`
-      : `${working} working`;
-  return { needsYou, working, text: `${total} · ${tail}` };
+  if (!needsYou && !working && !idle) return null;
+  const activity = [
+    needsYou && `${needsYou} ${needsYou === 1 ? "needs you" : "need you"}`,
+    working && `${working} working`,
+    idle && `${idle} idle`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const text = `${children.length} ${children.length === 1 ? "session" : "sessions"} · ${activity}`;
+  return { needsYou, working, idle, activity, text };
 }
 
 /**

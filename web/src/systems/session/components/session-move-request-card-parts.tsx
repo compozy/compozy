@@ -150,7 +150,7 @@ export function WritersReviewCard({
   return (
     <Dock
       aria-label="Move request"
-      className="max-h-[min(50dvh,430px)] overflow-hidden"
+      className="max-h-[min(50dvh,430px)] overflow-y-auto wrap-anywhere"
       data-status="writers-changed"
       data-testid="session-move-request"
       role="region"
@@ -160,10 +160,13 @@ export function WritersReviewCard({
         <Dock.Title className="min-w-0 flex-1">Move to {targetName} needs your review</Dock.Title>
         {countLabel ? <Dock.Count>{countLabel}</Dock.Count> : null}
       </Dock.Head>
-      <Dock.Body className="min-h-0 flex-1 overflow-y-auto">
+      <Dock.Body
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto focus-visible:shadow-focus-inset focus-visible:outline-none"
+      >
         <SessionMoveWritersReview notice={notice} writers={writers} />
       </Dock.Body>
-      <Dock.Actions className="justify-end border-t border-line-soft pt-3">
+      <Dock.Actions className="flex-wrap justify-end border-t border-line-soft pt-3">
         <Button onClick={onCancel} size="sm" type="button" variant="ghost">
           Cancel move
           <Dock.Key>Esc</Dock.Key>
@@ -215,7 +218,9 @@ export function ConfirmRouteBar({
           <span>{target.name}</span>
         </span>
         {target.projectPath ? (
-          <span className="truncate font-mono text-mono-id text-subtle">{target.projectPath}</span>
+          <span className="min-w-0 wrap-anywhere font-mono text-mono-id text-subtle">
+            {target.projectPath}
+          </span>
         ) : null}
       </div>
       {onBack ? (

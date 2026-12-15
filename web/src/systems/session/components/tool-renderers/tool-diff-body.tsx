@@ -57,9 +57,9 @@ export function ToolDiffBody({
           <button
             type="button"
             onClick={() => setShowFull(true)}
-            className="flex w-fit items-center gap-1 text-transcript-meta text-subtle transition-colors duration-base hover:text-fg"
+            className="flex min-h-6 w-fit max-w-full items-center gap-1 rounded-xs px-1 text-left text-transcript-meta text-subtle transition-colors duration-base hover:bg-hover hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none motion-reduce:transition-none"
           >
-            <ChevronsUpDown aria-hidden="true" className="size-3" />
+            <ChevronsUpDown aria-hidden="true" className="size-3 shrink-0" />
             Show full diff ({lines.length} lines)
           </button>
         ) : undefined

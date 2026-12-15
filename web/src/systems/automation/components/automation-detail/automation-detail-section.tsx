@@ -32,7 +32,7 @@ export function AutomationDetailSection({
     <Collapsible data-testid={testId} defaultOpen={defaultOpen}>
       <CollapsibleTrigger
         className={cn(
-          "group/section flex w-full items-center gap-2 rounded-xs pb-2.5 text-left",
+          "group/section flex w-full items-center gap-2 rounded-xs pb-2.5 text-start",
           "focus-visible:shadow-focus-ring focus-visible:outline-none"
         )}
       >
@@ -43,10 +43,12 @@ export function AutomationDetailSection({
             {count}
           </span>
         ) : null}
-        {gist ? <span className="min-w-0 truncate text-form-hint text-faint">{gist}</span> : null}
+        {gist ? (
+          <span className="min-w-0 wrap-anywhere text-form-hint text-subtle">{gist}</span>
+        ) : null}
         <ChevronDown
           aria-hidden="true"
-          className="ml-auto size-3.5 shrink-0 -rotate-90 text-subtle transition-transform duration-base ease-out group-data-panel-open/section:rotate-0"
+          className="ms-auto size-3.5 shrink-0 -rotate-90 text-subtle app-motion-safe:transition-transform duration-base ease-out group-data-panel-open/section:rotate-0"
         />
       </CollapsibleTrigger>
       <CollapsibleContent>{children}</CollapsibleContent>
@@ -70,7 +72,7 @@ export function AutomationDetailSectionSkeleton({
         <Eyebrow className="shrink-0 text-subtle">{label}</Eyebrow>
         <ChevronDown
           aria-hidden="true"
-          className="ml-auto size-3.5 shrink-0 -rotate-90 text-subtle"
+          className="ms-auto size-3.5 shrink-0 -rotate-90 text-subtle"
         />
       </div>
       {children}

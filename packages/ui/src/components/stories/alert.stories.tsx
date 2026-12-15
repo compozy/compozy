@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, within } from "storybook/test";
 
 import { TriangleAlertIcon } from "../../icons";
 import {
@@ -27,7 +28,7 @@ const meta: Meta<typeof Alert> = {
   },
   decorators: [
     Story => (
-      <div className="w-[480px] bg-background p-4 text-foreground">
+      <div className="w-[480px] max-w-[calc(100dvw-2rem)] bg-background p-4 text-foreground">
         <Story />
       </div>
     ),
@@ -76,6 +77,38 @@ export const Warning: Story = {
       <AlertDescription>Changes saved. Restart the daemon to apply them.</AlertDescription>
     </Alert>
   ),
+};
+
+/** English punctuation follows the sentence even when the surrounding alert reads right to left. */
+export const RightToLeft: Story = {
+  tags: ["play-fn"],
+  render: () => (
+    <Alert className="max-w-80" dir="rtl" variant="destructive">
+      <TriangleAlertIcon />
+      <AlertTitle>Connection lost.</AlertTitle>
+      <AlertDescription>The daemon did not respond within 30 seconds.</AlertDescription>
+      <AlertAction>
+        <Button size="sm" variant="outline">
+          Retry
+        </Button>
+      </AlertAction>
+    </Alert>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const line of [
+      canvas.getByText("Connection lost."),
+      canvas.getByText("The daemon did not respond within 30 seconds."),
+    ]) {
+      const text = line.firstChild;
+      if (!(text instanceof Text)) throw new Error("Expected a text node in the alert");
+      const period = line.ownerDocument.createRange();
+      period.setStart(text, text.length - 1);
+      period.setEnd(text, text.length);
+      const inset = line.getBoundingClientRect().right - period.getBoundingClientRect().right;
+      await expect(Math.abs(inset)).toBeLessThan(2);
+    }
+  },
 };
 
 export const Success: Story = {

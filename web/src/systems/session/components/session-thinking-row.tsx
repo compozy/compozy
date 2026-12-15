@@ -44,7 +44,7 @@ export interface SessionThinkingRowProps {
 }
 
 const ROW_CLASS =
-  "flex min-h-transcript-row min-w-0 items-center gap-2 px-1 py-0.5 text-transcript-meta text-subtle tabular-nums";
+  "flex min-h-transcript-row min-w-0 items-center gap-2 px-1 py-0.5 wrap-anywhere text-transcript-meta text-subtle tabular-nums";
 
 function SessionStatusSeparator() {
   return (
@@ -119,7 +119,7 @@ function WorkingStatusLine({
       className={ROW_CLASS}
     >
       <Dots reducedMotion={reducedMotion || !liveDataEnabled} />
-      <span className="flex min-w-0 flex-1 items-center">
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-y-1">
         <span className="shrink-0 whitespace-nowrap">
           {status.startedAtMs !== null ? (
             <>
@@ -135,17 +135,17 @@ function WorkingStatusLine({
           )}
         </span>
         {status.quietSinceMs !== null ? (
-          <>
+          <span className="inline-flex min-w-0 max-w-full items-center">
             <SessionStatusSeparator />
             <QuietFor
               quietSinceMs={status.quietSinceMs}
               enabled={liveDataEnabled}
               fallback={status.quietFor}
             />
-          </>
+          </span>
         ) : null}
         {status.activity ? (
-          <>
+          <span className="inline-flex min-w-0 max-w-full items-center">
             <SessionStatusSeparator />
             <span data-testid="session-working-activity" className="min-w-0 max-w-sm">
               <SessionSummaryDisclosure
@@ -155,23 +155,23 @@ function WorkingStatusLine({
                 className="max-w-full"
               />
             </span>
-          </>
+          </span>
         ) : null}
         {status.agentCount > 0 ? (
-          <>
+          <span className="inline-flex min-w-0 max-w-full items-center">
             <SessionStatusSeparator />
             <span data-testid="session-working-agents" className="shrink-0 whitespace-nowrap">
               {agentCountLabel(status.agentCount)}
             </span>
-          </>
+          </span>
         ) : null}
         {asOf ? (
-          <>
+          <span className="inline-flex min-w-0 max-w-full items-center">
             <SessionStatusSeparator />
             <span data-testid="session-working-as-of" className="shrink-0 whitespace-nowrap">
               as of {asOf}
             </span>
-          </>
+          </span>
         ) : null}
       </span>
     </div>

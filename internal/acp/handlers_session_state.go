@@ -51,6 +51,14 @@ func (p *AgentProcess) handleSessionUpdate(params json.RawMessage) error {
 	if err := json.Unmarshal(params, &notification); err != nil {
 		return fmt.Errorf("acp: decode session notification: %w", err)
 	}
+	// Feed the codex thread idle report to an adapter-started external turn so
+	// it can synthesize its missing terminal Done on ACP v1 (#2170). This runs
+	// only after the typed notification decode succeeds: an update whose SDK
+	// fields are invalid (e.g. a numeric title) must not mark the boundary idle
+	// and settle a turn the SDK rejects (#2220 review).
+	if envelope.SessionUpdate == sessionUpdateSessionInfo {
+		p.observeCodexThreadStatus(raw.Update)
+	}
 	if notification.Update.ConfigOptionUpdate != nil {
 		p.setConfigOptions(sessionConfigOptionsFromSDK(notification.Update.ConfigOptionUpdate.ConfigOptions))
 	}
@@ -111,7 +119,7 @@ func sessionStateUpdate(kind string) bool {
 	case EventTypeAvailableCommands,
 		sessionUpdateCurrentMode,
 		sessionUpdateConfigOption,
-		"session_info_update",
+		sessionUpdateSessionInfo,
 		sessionUpdateUsage:
 		return true
 	default:

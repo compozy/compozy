@@ -31,7 +31,7 @@ export function OsPaletteProgramBand({
     >
       <TriangleAlert aria-hidden="true" className="size-3.5" />
       <span>Some results may be out of date</span>
-      <Button className="ml-auto" size="sm" variant="secondary" onClick={onRetry}>
+      <Button className="ms-auto" size="sm" variant="secondary" onClick={onRetry}>
         Retry
       </Button>
     </div>
@@ -51,7 +51,7 @@ export function OsPaletteProgramFailure({
   const Icon = broken ? Unplug : TriangleAlert;
   return (
     <div
-      className="flex min-h-44 flex-col items-center justify-center gap-1 px-6 text-center text-small-body"
+      className="flex min-h-44 flex-col wrap-anywhere items-center justify-center gap-1 px-6 text-center text-small-body"
       data-program-frame={phase}
       role="status"
     >
@@ -66,7 +66,7 @@ export function OsPaletteProgramFailure({
       {broken ? (
         <span className="text-faint">Close and reopen the palette to try again</span>
       ) : null}
-      {!broken && error ? <span className="mt-1 text-faint">{error}</span> : null}
+      {!broken && error ? <span className="mt-1 text-muted-foreground">{error}</span> : null}
     </div>
   );
 }

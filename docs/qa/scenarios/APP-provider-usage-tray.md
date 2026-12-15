@@ -122,6 +122,11 @@ Key-based providers and settings:
 - with an OpenRouter or Vercel AI Gateway key bound to the profile, the row shows balance and cap
   amounts in native units; a z.ai key without a coding plan reads `No coding plan on this key`;
   a provider without a key reads `Signed out`;
+- In Settings → Provider usage, confirm the interval announces the visible stale-data check
+  when opening the usage popover. Open **About background refresh** by keyboard and by touch.
+  Only the manual Refresh instruction belongs in the hint. Dismiss with Escape or an outside
+  tap and verify the interval is unchanged. The effects of turning off collection and privacy
+  notices remain visible. This help interaction still needs a walkthrough.
 - Settings → Provider usage: the interval select offers 1m–1h and applies live; a provider switch
   off removes its row from the tray, popover, Usage app, and unfiltered CLI list (`list <id>` shows
   `disabled`); **Show provider usage** off removes the meter, and `compozy provider usage list`
@@ -255,3 +260,7 @@ and forbids QA daemons and real credentials.
 
 `TestCollectors`, `TestCollectorBoundaries`, `TestUsageService`, and `TestProviderUsageAliasSelector`
 cover the collector, publication, and routing in CI. The live account walkthrough is pending.
+
+### Reading limits in narrow panels
+
+In both LTR and RTL, check that expanded details align with the provider name and limit figures align at the end when space permits. In the tray popover and a narrow Usage window, tab through provider rows and expand a row by keyboard. Check that the focus outline stays inside the scroll area and the active row remains identifiable while focus moves to its action. Read the entire balance, cap, currency, expiry and reset text without hovering. Compare a long source or account label against the provider response. If Antigravity returns a provider-unavailable message, it appears once with Retry. Check that a different diagnostic still appears below the status.

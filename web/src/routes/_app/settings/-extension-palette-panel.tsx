@@ -29,16 +29,14 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
     <section
       aria-label={`${extension.name} palette contributions`}
       className={cn(
-        "overflow-hidden rounded-lg bg-card shadow-card",
+        "overflow-hidden rounded-lg bg-card wrap-anywhere shadow-card",
         unavailable && "text-muted-foreground"
       )}
       data-testid={`extension-palette-${extension.name}`}
     >
       <header className="flex items-start justify-between gap-3 border-b border-line-soft px-4 py-3">
         <div className="min-w-0">
-          <h3 className="truncate text-body font-medium text-fg">
-            {extensionDisplayName(extension.name)}
-          </h3>
+          <h3 className="text-body font-medium text-fg">{extensionDisplayName(extension.name)}</h3>
           <MonoId
             className="mt-0.5 block text-faint"
             preserveCase
@@ -60,13 +58,13 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
       <div className={cn(unavailable && "opacity-55")}>
         {palette.commands.map(command => (
           <div
-            className="flex min-h-10 items-center justify-between gap-4 border-b border-line-soft px-4 py-2 last:border-b-0"
+            className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-line-soft px-4 py-2 last:border-b-0"
             data-testid={`extension-palette-command-${command.id}`}
             key={command.id}
           >
-            <span className="min-w-0 truncate text-small-body text-fg">{command.title}</span>
+            <span className="min-w-0 grow basis-40 text-small-body text-fg">{command.title}</span>
             {command.default_dormant ? (
-              <div className="flex min-w-0 flex-col items-end gap-0.5 text-right">
+              <div className="ms-auto flex min-w-0 flex-col items-end gap-0.5 text-end">
                 <span className="inline-flex items-center gap-1 font-mono text-badge text-warning">
                   <TriangleAlert aria-hidden="true" className="size-3" />
                   dormant
@@ -78,7 +76,7 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
             ) : command.bindings.length > 0 ? (
               <ShortcutBindingKeys bindings={command.bindings} compact />
             ) : (
-              <span className="font-mono text-micro text-faint">unbound</span>
+              <span className="font-mono text-mono-id text-subtle">unbound</span>
             )}
           </div>
         ))}
@@ -92,11 +90,11 @@ export function ExtensionPalettePanel({ extension }: ExtensionPalettePanelProps)
           <div className={cn(unavailable && "opacity-55")}>
             {palette.views.map(view => (
               <div
-                className="flex min-h-10 items-center justify-between gap-4 border-b border-line-soft px-4 py-2 last:border-b-0"
+                className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-line-soft px-4 py-2 last:border-b-0"
                 data-testid={`extension-palette-view-${view.id}`}
                 key={view.id}
               >
-                <span className="min-w-0 truncate text-small-body text-fg">{view.title}</span>
+                <span className="min-w-0 grow basis-40 text-small-body text-fg">{view.title}</span>
                 <Pill size="xs">view</Pill>
               </div>
             ))}

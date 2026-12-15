@@ -27,6 +27,11 @@ export interface SessionLabelInput {
   titleAtSend?: string | null;
 }
 
+export interface SessionLabel extends SessionMessageParty {
+  /** An empty workspace ID can mean either a resolved User owner or a pending lookup. */
+  ownerResolved: boolean;
+}
+
 /**
  * Any session a message names (S1–S4), read through the canonical detail
  * cache like `useSubagentOrigin`: the current title (a rename shows the new
@@ -41,13 +46,15 @@ export function useSessionLabel({
   currentWorkspaceId,
   agentName,
   titleAtSend = null,
-}: SessionLabelInput): SessionMessageParty {
+}: SessionLabelInput): SessionLabel {
   const computerId = useCurrentComputerId();
   const owner = useQuery({
     ...sessionOwnerOptions(sessionId, computerId),
     enabled: workspaceId === "" && sessionId !== "",
   });
-  const resolvedWorkspaceId = workspaceId || ownerWorkspaceSelector(owner.data);
+  // A failed refetch can leave stale owner data in the cache.
+  const resolvedWorkspaceId =
+    workspaceId || ownerWorkspaceSelector(owner.isSuccess ? owner.data : undefined);
   const detail = useQuery({
     ...sessionDetailOptions(resolvedWorkspaceId, sessionId, computerId),
     enabled: resolvedWorkspaceId !== "" && sessionId !== "",
@@ -67,7 +74,7 @@ export function useSessionLabel({
     profile: detail.data?.profile_name,
   });
   const alwaysOn = useAlwaysOnIdentity(sessionId, computerId);
-  const labelRead = workspaceId === "" && !owner.data ? owner : detail;
+  const labelRead = resolvedWorkspaceId === "" ? owner : detail;
   const { title, pending } = sessionLabelTitle(
     { data: detail.data, error: labelRead.error, isError: labelRead.isError },
     sessionId,
@@ -76,6 +83,7 @@ export function useSessionLabel({
   );
   return {
     sessionId,
+    ownerResolved: resolvedWorkspaceId !== "",
     workspaceId: userDestination ? "" : resolvedWorkspaceId,
     ...alwaysOnParty(title, pending, alwaysOn),
     agentName: detail.data?.agent_name || agentName,
@@ -102,7 +110,8 @@ function alwaysOnParty(
   pending: boolean | undefined,
   alwaysOn: ReportAgent | null
 ): Pick<SessionMessageParty, "title" | "pending" | "alwaysOn"> {
-  if (alwaysOn) return { title: alwaysOn.label, alwaysOn };
+  // The cached agent list can still name a deleted session as its main.
+  if (alwaysOn && (pending || title !== null)) return { title: alwaysOn.label, alwaysOn };
   return pending ? { title, pending } : { title };
 }
 

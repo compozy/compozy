@@ -226,12 +226,13 @@ function goalPromptMeta(content: unknown): GoalPromptMeta | null {
 
 /** Choose an order-independent entry anchor for later streaming projections. */
 function canonicalWorkEntryId(row: Extract<SessionRow, { kind: "work" }>): string {
-  let anchor = row.entries[0] ? workEntryIdentity(row.entries[0]) : row.id;
-  for (const tool of row.entries.slice(1)) {
-    const identity = workEntryIdentity(tool);
-    if (identity < anchor) anchor = identity;
+  let anchor: string | undefined;
+  for (const entry of row.entries) {
+    if (entry.kind === "data") continue;
+    const identity = workEntryIdentity(entry);
+    if (anchor === undefined || identity < anchor) anchor = identity;
   }
-  return anchor;
+  return anchor ?? row.id;
 }
 
 /** Retain anchors for work disclosures, including those nested inside turn folds. */
@@ -284,14 +285,6 @@ function settleEndedTurn(
     parts: interrupted.size > 0 ? settled : parts,
     interrupted: interrupted.size > 0 ? interrupted : undefined,
   };
-}
-
-function turnEndsFromOutcomes(outcomes: SessionTurnOutcomes): ReadonlyMap<string, number> {
-  const ends = new Map<string, number>();
-  for (const [turnId, outcome] of outcomes) {
-    if (outcome.endedAtMs !== null) ends.set(turnId, outcome.endedAtMs);
-  }
-  return ends;
 }
 
 function unionTurnIds(
@@ -352,7 +345,7 @@ export function useAssistantMessageTimeline() {
     interruptedTurnIds: endings.interrupted,
     supersededTurnIds: endings.superseded,
     failedTurnIds: endings.failed,
-    turnEndedAtMs: turnEndsFromOutcomes(outcomes),
+    turnOutcomes: outcomes,
     expandedWorkGroupIds: expandedWorkGroups,
     workGroupAnchors,
     expandedChangedFilesIds: expandedChangedFiles,

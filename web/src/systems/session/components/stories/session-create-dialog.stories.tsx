@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { agentFixtures } from "@/systems/agent/mocks";
 import { workspaceDetailFixture } from "@/systems/workspace/mocks";
 
-import { SessionCreateDialog } from "../session-create-dialog";
+import { SessionCreateDialog, type SessionCreateDialogProps } from "../session-create-dialog";
 
 const workspace = workspaceDetailFixture.workspace;
 
@@ -14,6 +15,7 @@ const baseArgs = {
   mode: "simple" as const,
   onModeChange: fn(),
   agents: agentFixtures,
+  scope: "project" as const,
   destinationLabel: workspace.name,
   sessionRoot: workspace.root_dir,
   destinationReady: true,
@@ -23,6 +25,8 @@ const baseArgs = {
   onAgentChange: fn(),
   onSubmit: fn(),
   isSubmitting: false,
+  isAwaitingEnvironment: false,
+  onCancelEnvironment: fn(),
   submitError: null,
 };
 
@@ -101,6 +105,29 @@ export const Pending: Story = {
   args: { ...baseArgs, isSubmitting: true },
 };
 
+/** Cancel stops the worktree while preserving the draft. */
+export const CreatingEnvironment: Story = {
+  args: {
+    ...baseArgs,
+    mode: "advanced",
+    isAwaitingEnvironment: true,
+    environment: {
+      value: { kind: "new", name: "docs-refresh", previous: { kind: "root" } },
+      worktrees: [],
+      onChange: fn(),
+      materialization: {
+        status: "pending",
+        phase: "checkout",
+        start: fn(),
+        cancel: fn(),
+        recover: fn(),
+        retry: fn(),
+        reset: fn(),
+      },
+    },
+  },
+};
+
 /** VC-05: a creation failure remains attached to the dialog the operator can correct. */
 export const SubmitError: Story = {
   args: { ...baseArgs, submitError: "Session creation was not accepted. Try again." },
@@ -112,13 +139,22 @@ export const Mobile: Story = {
   globals: { viewport: { value: "iphone14" } },
 };
 
+function InteractiveDialog(args: SessionCreateDialogProps) {
+  const [mode, setMode] = useState(args.mode);
+  return <SessionCreateDialog {...args} mode={mode} onModeChange={setMode} />;
+}
+
 /** The toolbar remains keyboard-operable and exposes the Advanced fields on demand. */
 export const AdvancedKeyboard: Story = {
   args: baseArgs,
   tags: ["play-fn"],
+  render: args => <InteractiveDialog {...args} />,
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(await body.findByTestId("session-create-mode-advanced"));
+    const advanced = await body.findByTestId("session-create-mode-advanced");
+    advanced.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(advanced).toHaveAttribute("aria-pressed", "true");
     await expect(await body.findByTestId("session-create-name-input")).toBeVisible();
     await expect(await body.findByTestId("workspace-scope-statement")).toBeVisible();
   },

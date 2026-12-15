@@ -288,10 +288,10 @@ Agents operating inside the active binding have three dedicated tools:
 
 `compozy__goal_report` is a durable boundary intent, not immediate completion or proof of provider-side
 effect uniqueness. It is available to the current bound Goal prompt whether the Run started from a
-session, the catalog, HTTP, or a native tool. The daemon revalidates workspace, Run, prompt, control,
-and binding epochs when invoked. Evidence is limited to 16 KiB; `blocked` requires evidence. Retries
-with the same payload deduplicate, while conflicting or revoked reports fail with stable reason codes. Resolve each live descriptor with
-`compozy__tool_info` before calling it.
+session, the catalog, HTTP, or a native tool. Claiming that prompt adds `compozy__goal_report` to the session's callable tool list; settling or cancelling it removes the report tool. `compozy__goal_get` remains available while the Goal is visible, including terminal state until clear. The daemon revalidates workspace, Run, prompt,
+control, and binding epochs when invoked. Evidence is limited to 16 KiB; `blocked` requires
+evidence. Retries with the same payload deduplicate, while conflicting or revoked reports fail with
+stable reason codes. Resolve each live descriptor with `compozy__tool_info` before calling it.
 
 ## Configure defaults
 

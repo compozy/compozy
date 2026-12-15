@@ -42,7 +42,7 @@ function TabBarItem({
       className={cn(
         "relative grid size-rail-item shrink-0 place-items-center rounded-lg text-muted-foreground",
         "transition-[background-color,color,box-shadow] duration-base ease-spring",
-        "hover:bg-rail-hover hover:text-fg focus-visible:shadow-focus-ring focus-visible:outline-none",
+        "hover:bg-rail-hover hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none",
         item.active && "bg-rail-selected text-fg hover:bg-rail-selected"
       )}
       onFocus={() => {
@@ -56,7 +56,7 @@ function TabBarItem({
         <PillCount
           data-slot="os-dock-badge"
           count={item.badge}
-          className="absolute top-0.75 right-0.75 ring-2 ring-rail"
+          className="absolute top-0.75 end-0.75 ring-2 ring-rail"
         />
       ) : null}
       <span
@@ -129,7 +129,7 @@ export function OsDockTabBar({
       {trailing ? (
         <div
           data-slot="os-dock-tabbar-trailing"
-          className="flex shrink-0 items-center gap-1.5 border-l border-line py-2 pl-2"
+          className="flex shrink-0 items-center gap-1.5 border-s border-line py-2 ps-2"
           style={{
             paddingInlineEnd: "calc(var(--spacing) * 2 + env(safe-area-inset-right, 0px))",
           }}

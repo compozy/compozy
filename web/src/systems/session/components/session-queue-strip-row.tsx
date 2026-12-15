@@ -5,7 +5,12 @@ import { cn } from "@/lib/utils";
 import { Button, OwnerAvatar, Spinner } from "@compozy/ui";
 
 import {
+  canEditQueuedPrompt,
+  canSteerQueuedPrompt,
+  isOperatorQueuedPrompt,
+  queueDeliveryLabel,
   coalescedWakesLabel,
+  queuedWakeLabel,
   isQueuedPromptMutable,
   type QueuedPrompt,
   type QueuedPromptAttachmentSummary,
@@ -61,14 +66,16 @@ function SessionQueuedOwner({ owner }: { owner: QueuedPromptOwner }) {
     <span
       data-testid="composer-queued-owner"
       data-owner-kind={owner.kind}
-      className="inline-flex shrink-0 items-center gap-1.5 text-micro text-muted-foreground"
+      className="inline-flex min-w-0 max-w-1/3 items-center gap-1.5 text-micro text-muted-foreground"
     >
       {owner.kind === "agent" && owner.id ? (
         <AgentIdentityChip name={owner.id} size={20} />
       ) : (
         <>
           <OwnerAvatar ownerKind={tier} ownerId={label} name={label} size="sm" />
-          {label}
+          <span className="truncate" title={label}>
+            {label}
+          </span>
         </>
       )}
     </span>
@@ -109,12 +116,20 @@ function SessionQueuedState({
   return (
     <span
       data-testid={testId}
-      className="inline-flex shrink-0 items-center gap-1.5 text-micro text-subtle tabular-nums"
+      className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-micro text-subtle tabular-nums"
     >
       {spinning ? <Spinner className="size-3" /> : null}
       {children}
     </span>
   );
+}
+
+function SessionQueuedDelivery({ prompt }: { prompt: QueuedPrompt }) {
+  if (prompt.held === true) return <SessionQueuedHeld reason={prompt.heldReason} />;
+  const delivery = queueDeliveryLabel(prompt);
+  return delivery ? (
+    <SessionQueuedState testId="composer-queued-delivery">{delivery}</SessionQueuedState>
+  ) : null;
 }
 
 function SessionQueueRowFrame({
@@ -223,13 +238,19 @@ function SessionQueuedSessionMessageActions({
 }) {
   const suffix = party.pending ? "" : ` from ${title}`;
   return (
-    <div className="flex shrink-0 items-center gap-px">
-      <SessionQueuedSteer
-        prompt={prompt}
-        disabled={disabled}
-        label={`Steer message${suffix}`}
-        onSteer={onSteer}
-      />
+    <div
+      role="group"
+      aria-label={`Actions for message${suffix}`}
+      className="flex shrink-0 items-center gap-px"
+    >
+      {canSteerQueuedPrompt(prompt) ? (
+        <SessionQueuedSteer
+          prompt={prompt}
+          disabled={disabled}
+          label={`Steer message${suffix}`}
+          onSteer={onSteer}
+        />
+      ) : null}
       <SessionQueuedRemove
         label={`Remove message${suffix}`}
         disabled={disabled}
@@ -255,15 +276,7 @@ function SessionQueuedSessionMessageRow({
   actionsHidden,
   onSteer,
   onRemove,
-}: {
-  prompt: QueuedPrompt;
-  sender: SessionMessageOrigin;
-  held: boolean;
-  disabled: boolean;
-  actionsHidden: boolean;
-  onSteer: (prompt: QueuedPrompt) => void;
-  onRemove: (id: string) => void;
-}) {
+}: Omit<SessionQueueEntryRowProps, "onEdit"> & { sender: SessionMessageOrigin; held: boolean }) {
   // The viewing session's workspace: a sender in another one is named with its workspace (Gap 5).
   const viewWorkspaceId = useSessionRuntimeRenderContext()?.workspaceId || sender.workspaceId;
   const party = useSessionLabel({
@@ -275,7 +288,7 @@ function SessionQueuedSessionMessageRow({
   });
   const dispatching = prompt.status === "dispatching";
   const title = party.title ?? DELETED_SESSION_LABEL;
-  const actionable = isQueuedPromptMutable(prompt) && !dispatching && !actionsHidden;
+  const actionable = isQueuedPromptMutable(prompt) && !prompt.owner && !actionsHidden;
   return (
     <SessionQueueRowFrame
       data-status={prompt.status}
@@ -284,10 +297,12 @@ function SessionQueuedSessionMessageRow({
     >
       <SessionQueuePosition>#{prompt.position}</SessionQueuePosition>
       <ListPlus aria-hidden="true" className="size-3 shrink-0 text-faint" />
-      <SessionQueuedSender party={party} title={title} />
-      {prompt.attachments ? <SessionQueuedAttachmentWell summary={prompt.attachments} /> : null}
-      <SessionQueuedPreview text={prompt.text} className="min-w-16 basis-0" />
-      {held ? <SessionQueuedHeld /> : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <SessionQueuedSender party={party} title={title} />
+        <SessionQueuedPreview text={prompt.text} className="basis-full @lg/queue:basis-24" />
+        {prompt.attachments ? <SessionQueuedAttachmentWell summary={prompt.attachments} /> : null}
+        <SessionQueuedDelivery prompt={prompt} />
+      </div>
       {dispatching ? (
         <SessionQueuedState spinning testId="composer-queued-state">
           Sending…
@@ -319,13 +334,7 @@ export interface SessionQueueEntryRowProps {
   onRemove: (id: string) => void;
 }
 
-/**
- * One durable queue entry: position · glyph · owner (other actors only) ·
- * preview · state or verbs. Verbs exist only for the operator's own `queued`
- * rows — a dispatching row and another actor's row show state, never disabled
- * controls the runtime would not honor.
- */
-export function SessionQueueEntryRow({
+function SessionQueuedOperatorActions({
   prompt,
   disabled,
   actionsHidden,
@@ -333,6 +342,44 @@ export function SessionQueueEntryRow({
   onEdit,
   onRemove,
 }: SessionQueueEntryRowProps) {
+  if (actionsHidden || !isQueuedPromptMutable(prompt) || !isOperatorQueuedPrompt(prompt)) {
+    return null;
+  }
+  const label = `Actions for queued message ${prompt.position}`;
+  return (
+    <div role="group" aria-label={label} className="flex shrink-0 items-center gap-px">
+      {canSteerQueuedPrompt(prompt) ? (
+        <SessionQueuedSteer prompt={prompt} disabled={disabled} onSteer={onSteer} />
+      ) : null}
+      {onEdit && canEditQueuedPrompt(prompt) ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => onEdit(prompt)}
+          disabled={disabled}
+          data-testid="composer-queued-edit"
+          aria-label="Edit queued message"
+          className="text-faint hover:text-fg"
+        >
+          <Pencil aria-hidden="true" className="size-3" />
+        </Button>
+      ) : null}
+      <SessionQueuedRemove
+        label="Remove from queue"
+        disabled={disabled}
+        onRemove={() => onRemove(prompt.id)}
+      />
+    </div>
+  );
+}
+
+/**
+ * Session messages and operator entries have distinct actions. Automated
+ * entries and dispatching rows show their source and state without actions.
+ */
+export function SessionQueueEntryRow(props: SessionQueueEntryRowProps) {
+  const { prompt, disabled, actionsHidden, onSteer, onRemove } = props;
   const held = prompt.held === true;
   if (prompt.sender) {
     return (
@@ -348,8 +395,6 @@ export function SessionQueueEntryRow({
     );
   }
   const dispatching = prompt.status === "dispatching";
-  const mutable =
-    isQueuedPromptMutable(prompt) && prompt.owner === null && !dispatching && !actionsHidden;
   return (
     <SessionQueueRowFrame
       data-status={prompt.status}
@@ -358,44 +403,32 @@ export function SessionQueueEntryRow({
     >
       <SessionQueuePosition>#{prompt.position}</SessionQueuePosition>
       <ListPlus aria-hidden="true" className="size-3 shrink-0 text-faint" />
-      {/* A daemon wake (`synthetic`) says what it is in its text; it has no owner to name. */}
-      {prompt.owner && prompt.owner.kind !== "synthetic" ? (
-        <SessionQueuedOwner owner={prompt.owner} />
-      ) : null}
-      {prompt.attachments ? <SessionQueuedAttachmentWell summary={prompt.attachments} /> : null}
-      <SessionQueuedPreview
-        text={prompt.coalescedWakes ? coalescedWakesLabel(prompt.coalescedWakes) : prompt.text}
-      />
-      {held ? <SessionQueuedHeld /> : null}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+        {prompt.componentTitle ? (
+          <span className="max-w-1/3 truncate text-micro text-subtle" title={prompt.componentTitle}>
+            Via {prompt.componentTitle}
+          </span>
+        ) : null}
+        {prompt.owner?.kind === "synthetic" ? (
+          <SessionQueuedState testId="composer-queued-source">
+            {queuedWakeLabel(prompt.syntheticKind)}
+          </SessionQueuedState>
+        ) : prompt.owner ? (
+          <SessionQueuedOwner owner={prompt.owner} />
+        ) : null}
+        {prompt.attachments ? <SessionQueuedAttachmentWell summary={prompt.attachments} /> : null}
+        <SessionQueuedPreview
+          className="basis-24"
+          text={prompt.coalescedWakes ? coalescedWakesLabel(prompt.coalescedWakes) : prompt.text}
+        />
+        <SessionQueuedDelivery prompt={prompt} />
+      </div>
       {dispatching ? (
         <SessionQueuedState spinning testId="composer-queued-state">
           Sending…
         </SessionQueuedState>
       ) : null}
-      {mutable ? (
-        <div className="flex shrink-0 items-center gap-px">
-          <SessionQueuedSteer prompt={prompt} disabled={disabled} onSteer={onSteer} />
-          {onEdit ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => onEdit(prompt)}
-              disabled={disabled}
-              data-testid="composer-queued-edit"
-              aria-label="Edit queued message"
-              className="text-faint hover:text-fg"
-            >
-              <Pencil aria-hidden="true" className="size-3" />
-            </Button>
-          ) : null}
-          <SessionQueuedRemove
-            label="Remove from queue"
-            disabled={disabled}
-            onRemove={() => onRemove(prompt.id)}
-          />
-        </div>
-      ) : null}
+      <SessionQueuedOperatorActions {...props} />
     </SessionQueueRowFrame>
   );
 }
@@ -408,10 +441,7 @@ export interface SessionUnconfirmedRowProps {
 }
 
 /**
- * The only client-local row: a send whose acknowledgment was lost. No position
- * (it has none yet), the retained message id beside "Not confirmed", and Retry
- * replaying the same identity. Discard drops
- * the local row only; the daemon is never asked to forget anything.
+ * Retry replays the unconfirmed send's identity. Discard only drops the local row.
  */
 export function SessionUnconfirmedRow({
   send,
@@ -424,16 +454,18 @@ export function SessionUnconfirmedRow({
     <SessionQueueRowFrame data-local="unconfirmed" data-phase={send.phase}>
       <SessionQueuePosition>—</SessionQueuePosition>
       <ListPlus aria-hidden="true" className="size-3 shrink-0 text-faint" />
-      <SessionQueuedPreview text={send.text} />
-      {retrying ? (
-        <SessionQueuedState spinning testId="composer-queued-state">
-          Retrying…
-        </SessionQueuedState>
-      ) : (
-        <SessionQueuedState testId="composer-queued-state">
-          <span title={send.identity.messageId}>Not confirmed — retry or discard</span>
-        </SessionQueuedState>
-      )}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+        <SessionQueuedPreview text={send.text} className="basis-24" />
+        {retrying ? (
+          <SessionQueuedState spinning testId="composer-queued-state">
+            Retrying…
+          </SessionQueuedState>
+        ) : (
+          <SessionQueuedState testId="composer-queued-state">
+            <span title={send.identity.messageId}>Not confirmed — retry or discard</span>
+          </SessionQueuedState>
+        )}
+      </div>
       {retrying ? null : (
         <div className="flex shrink-0 items-center gap-px">
           <Button

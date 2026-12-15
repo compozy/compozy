@@ -10,6 +10,8 @@ import type { ReportAgent } from "../../lib/session-report-identity";
 export interface SessionMessageParty {
   sessionId: string;
   workspaceId: string;
+  /** A resolved User destination and an unknown owner both have an empty workspace ID. */
+  ownerResolved?: boolean;
   /**
    * `null` = deleted: the label reads "a deleted session" and is not a link —
    * unless `pending`, when the read has not answered yet and nothing is named.
@@ -44,6 +46,13 @@ export type SessionMessageOpen = (
 ) => void;
 
 export const DELETED_SESSION_LABEL = "a deleted session";
+
+/** Static parties can supply a workspace directly. User navigation requires a resolved owner. */
+export function canOpenSessionParty(party: SessionMessageParty): boolean {
+  return (
+    !party.pending && party.title !== null && (party.ownerResolved ?? party.workspaceId !== "")
+  );
+}
 
 /** Provider mark for the avatar; `null` draws the bot glyph. */
 export function sessionPartyMark(party: SessionMessageParty): string | null {

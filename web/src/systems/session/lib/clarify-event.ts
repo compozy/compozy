@@ -142,6 +142,35 @@ function isClarifyPart(
   return isEventPart && isClarifyEventData(part.data);
 }
 
+interface ClarifyStatusEntry {
+  requestId: string;
+  status: ClarifyStatus;
+}
+
+const EMPTY_CLARIFY_ENTRIES: readonly ClarifyStatusEntry[] = [];
+const EMPTY_CLARIFY_IDS: ReadonlySet<string> = new Set();
+
+// Runtime and durable message content arrays are immutable snapshots; caching per
+// content avoids re-running Zod `safeParse` on every historical message per chunk.
+const clarifyEntriesByContent = new WeakMap<readonly unknown[], readonly ClarifyStatusEntry[]>();
+const pendingClarifyByMessages = new WeakMap<readonly MessageLike[], ReadonlySet<string>>();
+
+function clarifyEntries(content: readonly unknown[]): readonly ClarifyStatusEntry[] {
+  const cached = clarifyEntriesByContent.get(content);
+  if (cached) return cached;
+  let entries: ClarifyStatusEntry[] | null = null;
+  for (const part of content) {
+    if (!isClarifyPart(part)) continue;
+    const view = parseClarifyEvent(part.data);
+    if (!view) continue;
+    if (entries === null) entries = [];
+    entries.push({ requestId: view.requestId, status: view.status });
+  }
+  const result = entries ?? EMPTY_CLARIFY_ENTRIES;
+  clarifyEntriesByContent.set(content, result);
+  return result;
+}
+
 /**
  * Request ids of clarify asks the transcript still shows as pending, in first-seen order. A
  * later lifecycle event for the same request supersedes the earlier one, so a settled question
@@ -150,19 +179,25 @@ function isClarifyPart(
 export function derivePendingClarifyRequestIds(
   messages: readonly MessageLike[]
 ): ReadonlySet<string> {
+  if (messages.length === 0) return EMPTY_CLARIFY_IDS;
+  const cached = pendingClarifyByMessages.get(messages);
+  if (cached) return cached;
   const statusByRequest = new Map<string, ClarifyStatus>();
   for (const message of messages) {
-    const content = Array.isArray(message.content) ? message.content : [];
-    for (const part of content) {
-      if (!isClarifyPart(part)) continue;
-      const view = parseClarifyEvent(part.data);
-      if (!view) continue;
-      statusByRequest.set(view.requestId, view.status);
+    if (!Array.isArray(message.content)) continue;
+    for (const entry of clarifyEntries(message.content)) {
+      statusByRequest.set(entry.requestId, entry.status);
     }
+  }
+  if (statusByRequest.size === 0) {
+    pendingClarifyByMessages.set(messages, EMPTY_CLARIFY_IDS);
+    return EMPTY_CLARIFY_IDS;
   }
   const pending = new Set<string>();
   for (const [requestId, status] of statusByRequest) {
     if (status === "pending") pending.add(requestId);
   }
-  return pending;
+  const result = pending.size === 0 ? EMPTY_CLARIFY_IDS : pending;
+  pendingClarifyByMessages.set(messages, result);
+  return result;
 }

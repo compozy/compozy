@@ -160,12 +160,22 @@ func composeSessionMCP(
 		),
 		LastReload:     runtime.LastReload,
 		PendingReload:  runtime.Pending,
-		CompozyServers: []session.MCPServerRow{},
-		RuntimeServers: session.RuntimeMCP{RuntimeMCP: runtime.Mode, Servers: []session.RuntimeMCPRow{}},
+		CompozyServers: make([]session.MCPServerRow, 0, len(items)),
+		RuntimeServers: session.RuntimeMCP{
+			RuntimeMCP: runtime.Mode,
+			Servers:    make([]session.RuntimeMCPRow, 0, len(runtime.Inventory.Servers)),
+		},
+	}
+	var allowedSet map[string]struct{}
+	if len(allowed) > 2 {
+		allowedSet = make(map[string]struct{}, len(allowed))
+		for _, name := range allowed {
+			allowedSet[name] = struct{}{}
+		}
 	}
 	for i := range items {
 		item := &items[i]
-		row := sessionMCPRow(item, allowed, catalog, runtime)
+		row := sessionMCPRow(item, allowed, allowedSet, catalog, runtime)
 		result.CompozyServers = append(result.CompozyServers, row)
 		switch row.State {
 		case "ready", "applies_next_message":
@@ -219,6 +229,7 @@ func runtimeMCPRowState(server *runtimemcp.Server, offInCompozy bool) string {
 func sessionMCPRow(
 	item *settingspkg.MCPServerItem,
 	allowed []string,
+	allowedSet map[string]struct{},
 	catalog toolspkg.SessionMCPCatalog,
 	runtime session.MCPRuntimeSnapshot,
 ) session.MCPServerRow {
@@ -254,11 +265,17 @@ func sessionMCPRow(
 	if item.AuthStatus != nil && item.AuthStatus.Status != "" {
 		_, authBlocked = runtimeStateFromMCPAuthStatus(*item.AuthStatus)
 	}
+	serverAllowed := false
+	if allowedSet != nil {
+		_, serverAllowed = allowedSet[item.Name]
+	} else {
+		serverAllowed = slices.Contains(allowed, item.Name)
+	}
 	switch {
 	case item.Approval.State == mcpApprovalWaiting:
 		row.State, row.Reason = mcpWaitingApproval, "Project server waiting for approval"
 		setSessionMCPPreview(&row, item)
-	case !slices.Contains(allowed, item.Name):
+	case !serverAllowed:
 		row.State, row.Reason = "not_available", "Limited by the parent session"
 	case authBlocked:
 		row.State, row.Reason = mcpNeedsSignIn, "Sign in to "+item.Name+" in CompozyOS"

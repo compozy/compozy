@@ -265,7 +265,7 @@ function useOsTabCommands() {
   return {
     activate: (tabId: string) => {
       const lead = leadOf(tabId);
-      if (lead) void coordinator.userFocus(lead.leadId);
+      if (lead) void coordinator.userFocus(lead.leadId, { viaTab: true });
     },
     /** Closes the whole tab: its one window through the operator guard, or every split member. */
     close: (tabId: string) => {

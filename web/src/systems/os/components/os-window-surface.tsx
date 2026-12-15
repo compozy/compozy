@@ -19,7 +19,12 @@ function OsWindowToolbar() {
   return (
     <div
       data-slot="os-window-toolbar"
-      className="no-scrollbar flex h-window-toolbar shrink-0 items-center gap-2.5 overflow-x-auto border-b border-line bg-canvas px-3 [&_[data-slot=listing-toolbar]]:w-full [&_[data-slot=listing-toolbar]]:flex-nowrap"
+      className={cn(
+        "no-scrollbar flex h-window-toolbar shrink-0 items-center gap-2.5 overflow-x-auto border-b border-line bg-canvas px-3",
+        "[&_[data-slot=listing-toolbar]]:w-full [&_[data-slot=listing-toolbar]:not([data-wrap=true])]:flex-nowrap",
+        // Reserve space for the body in short splits. Start alignment keeps the first row reachable.
+        "has-[>[data-wrap=true]]:h-auto has-[>[data-wrap=true]]:min-h-window-toolbar has-[>[data-wrap=true]]:max-h-[50%] has-[>[data-wrap=true]]:items-start has-[>[data-wrap=true]]:overflow-y-auto has-[>[data-wrap=true]]:py-2"
+      )}
     >
       {slot.toolbar}
     </div>

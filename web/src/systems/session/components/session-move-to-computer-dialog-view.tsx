@@ -24,6 +24,7 @@ import {
   type SessionMoveCapture,
   type SessionMoveComputer,
   type SessionMoveNote,
+  type SessionMovePermissionWarning,
   type SessionMoveProfileChoice,
   type SessionMoveTargetRow,
   type SessionMoveWriter,
@@ -70,6 +71,9 @@ export interface SessionMoveToComputerDialogViewProps {
   canSubmit?: boolean;
   /** Replaces the list with one reason (`_dx.md` §Errors). */
   sessionRefusal?: SessionMoveRefusal | null;
+  refusalDetails?: ReactNode;
+  onRetryPreflight?: () => void;
+  refreshing?: boolean;
   /** Shown with the empty state when no other computer is linked. */
   onOpenComputers?: () => void;
   profile?: SessionMoveProfileChoice | null;
@@ -120,11 +124,40 @@ function RefusalBody({ refusal }: { refusal: SessionMoveRefusal }) {
   );
 }
 
+function PermissionWarningsAlert({
+  warnings,
+  targetName,
+}: {
+  warnings: readonly SessionMovePermissionWarning[];
+  targetName: string;
+}) {
+  const names = warnings
+    .map(warning => warning.path)
+    .filter((path): path is string => Boolean(path));
+  const label = names.length > 0 ? names.join(", ") : "an extra workspace directory";
+  return (
+    <Alert data-testid="session-move-permission-warning" role="status" variant="warning">
+      <TriangleAlert aria-hidden="true" />
+      <AlertDescription>
+        {names.length > 1 ? "The extra directories " : "The extra directory "}
+        <span className="font-medium">{label}</span> can't be matched on {targetName}. They won't be
+        available in the moved session, and the move continues without them.
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function ChooseBody(
   props: SessionMoveToComputerDialogViewProps & { target: SessionMoveTargetRow | null }
 ) {
   const { target, targets, loading, sessionRefusal, onOpenComputers } = props;
-  if (sessionRefusal) return <RefusalBody refusal={sessionRefusal} />;
+  if (sessionRefusal)
+    return (
+      <>
+        <RefusalBody refusal={sessionRefusal} />
+        {props.refusalDetails}
+      </>
+    );
   if (!loading && targets.length === 0) {
     return (
       <Empty
@@ -155,6 +188,13 @@ function ChooseBody(
 
       {target ? (
         <SessionMoveHeadsUp notes={notes} sourceName={props.source.name} targetName={targetName} />
+      ) : null}
+
+      {target && (target.permissionWarnings?.length ?? 0) > 0 ? (
+        <PermissionWarningsAlert
+          warnings={target.permissionWarnings ?? []}
+          targetName={targetName}
+        />
       ) : null}
 
       <MoveTransferDetails {...props} target={target} />
@@ -258,6 +298,27 @@ function MoveWritersDetails({
   );
 }
 
+function movePrimaryAction(
+  props: SessionMoveToComputerDialogViewProps,
+  target: SessionMoveTargetRow | null
+) {
+  const primary = { label: props.primaryLabel, submit: props.onSubmit };
+  if (props.phase !== "choose") return { ...primary, blocked: false };
+
+  const allRefused = props.targets.length > 0 && props.targets.every(row => row.refusal !== null);
+  if (props.onRetryPreflight && (props.sessionRefusal || allRefused)) {
+    return {
+      label: "Try again",
+      submit: props.onRetryPreflight,
+      blocked: props.refreshing === true,
+    };
+  }
+  return {
+    ...primary,
+    blocked: props.sessionRefusal != null || target?.refusal !== null || props.canSubmit === false,
+  };
+}
+
 /**
  * The Continue on another computer dialog: calm from → to hero with a searchable computer picker
  * that scales to 10+ devices, warnings and release previews directly below the destination, a
@@ -271,16 +332,10 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
     if (pending && !next) return;
     onOpenChange(next);
   };
-  const blocked =
-    phase === "choose" &&
-    (props.sessionRefusal != null ||
-      target === null ||
-      target.refusal !== null ||
-      props.canSubmit === false);
+  const primary = movePrimaryAction(props, target);
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (blocked || pending) return;
-    props.onSubmit();
+    if (!pending && !primary.blocked) primary.submit();
   };
 
   return (
@@ -308,7 +363,7 @@ export function SessionMoveToComputerDialogView(props: SessionMoveToComputerDial
             ) : null}
           </EntityDialogBody>
           <MoveDialogFooter
-            blocked={blocked}
+            primary={primary}
             onClose={() => handleOpenChange(false)}
             props={props}
           />
@@ -361,11 +416,11 @@ function MoveDialogPhaseContent({
 
 function MoveDialogFooter({
   props,
-  blocked,
+  primary,
   onClose,
 }: {
   props: SessionMoveToComputerDialogViewProps;
-  blocked: boolean;
+  primary: ReturnType<typeof movePrimaryAction>;
   onClose: () => void;
 }) {
   const { phase, pending = false } = props;
@@ -390,8 +445,8 @@ function MoveDialogFooter({
       }
       isSaving={pending}
       onCancel={phase === "writers-changed" && props.onCancelMove ? props.onCancelMove : onClose}
-      primaryDisabled={blocked || pending}
-      primaryLabel={props.primaryLabel}
+      primaryDisabled={primary.blocked || pending}
+      primaryLabel={primary.label}
       primaryTestId="session-move-submit"
       primaryType="submit"
     />

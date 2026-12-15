@@ -18,16 +18,17 @@ overlaps: RT-computers-operator; ET-session-move-to-profile; ET-web-session-fork
 
 Preconditions:
 
-- **External dependency (blocks the walk):** the Compozy Cloud release that publishes
-  `signing_jwk` and `signing_kid` for every linked computer in the account computer list. Without
-  it, every preflight refuses with `move_source_key_unavailable`. Record the Cloud release in the
-  report before you start. Until it ships, this scenario stays `untested`; the multi-daemon
-  integration suite (IT-001–IT-016) and the web E2E (E2E-001–E2E-006) cover the logic with a Cloud
-  stub, and their results do not claim this walk.
+- **Cloud release:** the Compozy Cloud deployment must publish `signing_jwk` and `signing_kid` for
+  every linked computer in the account computer list. Without them, every preflight refuses with
+  `move_source_key_unavailable`. Record the deployed `cloud-v*` tag in the report before you start.
+  The multi-daemon integration suite (IT-001–IT-016) reads these fields from the real Cloud
+  handler. The web E2E (E2E-001–E2E-006) uses a Cloud stub. Neither result claims this walk.
 - Two real computers on one Compozy Pro account. Use a signed-in laptop as the controller.
   Start with the laptop unlinked and add a linked Linux devbox over SSH. Both run the release under test and report
-  `session_move/1` in `GET /api/status/identity` `capabilities`. The devbox has **Run agents here**
-  on and the provider signed in.
+  `session_move/1` and, for extra-directory token moves, `session_move/2` in `GET /api/status/identity` `capabilities`.
+  The devbox has **Run agents here**
+  on and the provider signed in. A target that reports only `session_move/1` refuses a move whose policy contains
+  `add-dir:` tokens with `move_unsupported_version` and an update prompt, while ordinary root-only moves still work.
 - A git project with an `https` or `ssh` `origin` registered on both computers, and a second
   project registered only on the laptop. An agent that can run a long command (acpmock or a real
   provider).
@@ -105,6 +106,10 @@ Walk:
 14. Profile isolation: move to devbox with **Profile on devbox** set to a non-default profile. The
     arrived session belongs to that profile, the devbox's other profiles show no new session, and the
     laptop copy stays in its own profile.
+    Repeat with another destination available. Start a child session after opening the dialog,
+    then select a different profile on devbox. Confirm the child controls appear. Stop the child
+    and retry. The selected profile should remain selected until you confirm the move.
+    If only that profile is unavailable, confirm the other computer remains selectable.
 15. Inherited conversation: fork or continue a laptop session with an attachment, add a message in
     the child, and move the child. On devbox, expand **Earlier conversation**. The inherited turns
     appear before the child's message, the attachment opens offline, and messages added to the
@@ -113,3 +118,61 @@ Walk:
     attachment still opens from **Earlier conversation** on the new computer while devbox is offline.
 17. On a signed-out fixture, delay the initial link response and select **Not now**.
     Release the response. Confirm the move dialog stays closed and Cloud rejects the returned code.
+18. Extra directories (`compozy workspace edit --add-dir`): register an extra directory for the
+    project on the laptop and make sure the session's permission policy includes it, then move to
+    devbox. Verify both the warning and the directories the moved agent can actually access.
+    - Matched: register a directory with the same base name under a different path on devbox. The
+      target row shows no warning, the stored move policy resolves the grant to the devbox path,
+      and the moved agent can read and write that directory from a terminal or file tool.
+    - Missing: do not register a matching base name on devbox. The row shows a non-blocking warning
+      naming the directory; the move stays eligible and completes, and the moved agent's launch
+      roots contain only the project root, so the unmatched directory is not accessible (a request
+      outside the roots is blocked or asks for approval per the session mode).
+    - Ambiguous: register two different directories with the same base name on devbox. The row
+      warns that the name is ambiguous; neither candidate is added to the stored policy or the
+      launch roots, and the agent cannot access either.
+    - Stale: remove the extra directory on the laptop after the session lineage already recorded
+      its absolute path, then move. The stale grant is carried and resolved like any other; it
+      does not refuse the move and is reported unavailable when devbox has no matching name.
+    - Add project: for a laptop-only project that has extra directories, choose **Add project and
+      move**. The missing-project row lists each unavailable extra directory as a warning before
+      submit; after the clone registers only the repository root, the move completes with just that
+      root in the launch roots.
+
+19. Start from a depth-one clone with a local commit, a staged file with further unstaged edits,
+    an untracked file and an ignored file. With the boundary commit available on devbox, move
+    the session. Compare HEAD, the index and working files and confirm the ignored file stayed
+    behind. The source remains shallow. Repeat with an offline origin and a target missing the
+    base commit. Only that target is unavailable. Restore Git access and select **Try again**.
+    Verify the picker refreshes without starting a move or stopping a process. When every
+    destination is unavailable, verify each reason is visible before opening the picker.
+    Repeat with only an intermediate commit shared. Advance the source remote-tracking
+    branch after preflight and verify the negotiated commit still permits the move. Then switch
+    to a branch with a different, missing shallow base during a pending turn. Confirm the
+    source and its processes stay running and the transfer reports missing Git history.
+20. In a managed worktree, leave a side chat open with a stopped provider and a delegated
+    subagent idle after delivering its result. Open the dialog. Verify both names and that
+    opening the dialog changes neither child. Close the side chat, confirm, then stop the
+    subagent and confirm. The picker returns without a move starting. Repeat with a spawned
+    child and a grandchild whose stop failed verification. Send input during the preview and
+    verify it reaches the child. Interrupt a child list request and select **Try again**.
+    Confirm **Stop session** and **Retry stop** individually. Leave a terminal running from
+    the stopped child and verify it appears in the process review. Cancel and confirm it
+    stays running. Start again and confirm only reviewed processes stop. A separate session
+    bound to the same checkout still blocks the move. Once that session releases the
+    checkout, start a move. While exporting, try resuming and prompting a stopped child.
+    Both actions must fail before the child starts. Cancel the move and verify that the
+    child can resume. Stop it again and repeat the transfer. After moving, the stopped child's
+    binding keeps the source worktree. Repeat from a remote source and check the local
+    computer's side chats and subagents are unchanged.
+21. Register the same project through a symlink and its real path. Verify that the root
+    requires no extra-directory capability and never grants a different directory with the
+    alias's name on the target. Retry a refusal after correcting the settings. Confirm that
+    the destination and process list refresh before the move starts.
+22. Queue a message during a running turn. Open the move dialog and select **Try again**
+    while the queue is still blocked. Let the turn end. Confirm the message runs and the
+    dialog shows the destination picker without another click. No move should start.
+    Repeat with a queued message and close the dialog while blocked. Confirm the periodic
+    preview requests stop. Once the queue drains, reopen and confirm the picker is available.
+
+In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.

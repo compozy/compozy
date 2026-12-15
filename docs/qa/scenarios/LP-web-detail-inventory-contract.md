@@ -17,3 +17,7 @@ overlaps: LP-toggle-loop-goal; TA-web-task-list-loop-subtask-nesting
 ---
 
 Added by the loops visual-contract parity pass (2026-08-14). The sort-control deletion is behavioral: ordering is now server truth (the route has no sort param). Walk needs nodes parked in all four states; deferred to the next seeded QA cycle — detail and inventory suites plus stories are green at 9a694ff2.
+
+### Compact layout follow-up
+
+Resize the window independently of the browser. In detail, confirm bindings and the inspector rail move below the main column. In the step inventory, confirm labels, row data and placeholders drop the same columns at the same widths. Check keyboard focus on the first and last rows.

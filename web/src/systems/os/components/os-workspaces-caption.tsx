@@ -25,12 +25,12 @@ export function OsWorkspacesCaption({ model, reducedMotion }: OsWorkspacesCaptio
     <div
       data-slot="os-workspaces-caption"
       data-testid="os-workspaces-caption"
-      className="mt-4 flex min-h-workspaces-caption flex-col items-center text-center shell-wide:min-h-workspaces-caption-wide"
+      className="mt-4 flex min-h-workspaces-caption w-full min-w-0 flex-col items-center text-center shell-wide:min-h-workspaces-caption-wide"
     >
       <div
         key={model.key}
         className={cn(
-          "flex flex-col items-center gap-workspaces-caption-gap",
+          "flex max-w-full min-w-0 flex-col items-center gap-workspaces-caption-gap wrap-anywhere",
           !reducedMotion && "os-wsov-cap-swap"
         )}
       >
@@ -39,7 +39,9 @@ export function OsWorkspacesCaption({ model, reducedMotion }: OsWorkspacesCaptio
           <span className="text-form-label text-muted-foreground">{model.meta}</span>
         ) : null}
         {model.path ? (
-          <span className="font-mono text-mono-id text-faint tabular-nums">{model.path}</span>
+          <span className="font-mono text-mono-id text-muted-foreground tabular-nums">
+            {model.path}
+          </span>
         ) : null}
       </div>
     </div>

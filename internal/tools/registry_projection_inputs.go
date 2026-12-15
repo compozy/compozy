@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -29,8 +29,15 @@ func (r *RuntimeRegistry) ExternalProjectionScopeKey(scope Scope) string {
 		} {
 			appendProjectionGenerationPart(&key, "", part)
 		}
-		fmt.Fprintf(&key, "%d/%t/%t/%t;", providerScope.Generation, providerScope.Operator,
-			providerScope.AllProfiles, providerScope.ProfileSwitchAuthorized)
+		var numBuf [24]byte
+		key.Write(strconv.AppendInt(numBuf[:0], providerScope.Generation, 10))
+		key.WriteByte('/')
+		key.WriteString(strconv.FormatBool(providerScope.Operator))
+		key.WriteByte('/')
+		key.WriteString(strconv.FormatBool(providerScope.AllProfiles))
+		key.WriteByte('/')
+		key.WriteString(strconv.FormatBool(providerScope.ProfileSwitchAuthorized))
+		key.WriteByte(';')
 	}
 	return key.String()
 }

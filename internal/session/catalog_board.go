@@ -12,14 +12,16 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
-func (m *Manager) catalogRepositoryKeys(ctx context.Context, query ListQuery) map[string]string {
+func (m *Manager) catalogRepositories(
+	ctx context.Context, query ListQuery,
+) (map[string]string, map[string][]string) {
 	m.mu.RLock()
-	reader, ok := m.pullRequestReader.(PullRequestRepositoryReader)
+	reader, ok := m.pullRequestReader.(pullRequestCatalogReader)
 	m.mu.RUnlock()
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	return reader.RepositoryKeys(ctx, query.ReadScope, catalogWorkspaceIDs(query))
+	return reader.CatalogRepositories(ctx, query.ReadScope, catalogWorkspaceIDs(query))
 }
 
 func (m *Manager) activeBoardSessionCatalogRows(
@@ -163,6 +165,7 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 	sessions := m.activeSessions()
 	infos := make([]*Info, 0, len(sessions))
 	excludedIDs := make([]string, 0)
+	var parents map[sideFamilyKey]sideFamilyEntry
 	for _, target := range sessions {
 		target.mu.RLock()
 		identity := Info{ProfileID: target.ProfileID, WorkspaceID: target.WorkspaceID, Lineage: target.Lineage}
@@ -174,24 +177,31 @@ func (m *Manager) activeCatalogSnapshotsWithSides(
 			target.mu.RUnlock()
 			continue
 		}
-		info := target.infoLocked()
+		info := target.infoSummaryLocked()
 		target.mu.RUnlock()
-		readCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
-		var hidden bool
-		var ancestryErr error
-		if !includeSides {
-			hidden, ancestryErr = m.sideFamilyMembership(
+		if !includeSides && store.HierarchyParentSessionID(info.Lineage) != "" {
+			if parents == nil {
+				parents = make(map[sideFamilyKey]sideFamilyEntry, len(sessions))
+				for _, s := range sessions {
+					s.mu.RLock()
+					parents[sideFamilyKey{s.ProfileID, s.ID}] = sideFamilyEntry{lineage: s.Lineage}
+					s.mu.RUnlock()
+				}
+			}
+			readCtx, cancel := context.WithTimeout(ctx, defaultLifecycleTimeout)
+			hidden, ancestryErr := m.sideFamilyMembershipIn(
 				readCtx,
 				info.ID,
 				info.WorkspaceID,
 				info.ProfileID,
 				info.Lineage,
+				parents,
 			)
-		}
-		cancel()
-		if hidden || ancestryErr != nil {
-			excludedIDs = append(excludedIDs, info.ID)
-			continue
+			cancel()
+			if hidden || ancestryErr != nil {
+				excludedIDs = append(excludedIDs, info.ID)
+				continue
+			}
 		}
 		m.projectPendingSessionStart(info)
 		infos = append(infos, info)
@@ -228,39 +238,34 @@ func (m *Manager) PopulateSessionRelations(ctx context.Context, info *Info) erro
 			children = append(children, candidate)
 		}
 	}
-	linked, err := m.SessionLinkedWork(ctx, children)
-	if err != nil {
-		return err
-	}
-	m.mu.RLock()
-	_, hasLinks := m.branchSnapshots.(WorkLinkStore)
-	m.mu.RUnlock()
-	if !hasLinks {
-		views, readErr := m.SessionPullRequests(ctx, children)
-		if readErr != nil {
-			return readErr
+	if len(children) > 0 {
+		linked, err := m.SessionLinkedWork(ctx, children)
+		if err != nil {
+			return err
 		}
-		for id, view := range views {
-			p := linked[id]
-			if view.PullRequest != nil {
-				p.Own = view.PullRequest.State
+		m.mu.RLock()
+		_, hasLinks := m.branchSnapshots.(WorkLinkStore)
+		m.mu.RUnlock()
+		if !hasLinks {
+			views, readErr := m.SessionPullRequests(ctx, children)
+			if readErr != nil {
+				return readErr
 			}
-			linked[id] = p
+			for id, view := range views {
+				p := linked[id]
+				if view.PullRequest != nil {
+					p.Own = view.PullRequest.State
+				}
+				linked[id] = p
+			}
+		}
+		for _, child := range children {
+			view := linked[child.ID]
+			child.BoardColumn = BoardColumnWithLinkedWork(BadgeForInfo(child), view.Own, view.DirectOpen, view.Pending)
 		}
 	}
-	for _, child := range children {
-		view := linked[child.ID]
-		child.BoardColumn = BoardColumnWithLinkedWork(BadgeForInfo(child), view.Own, view.DirectOpen, view.Pending)
-	}
-	return m.populateCatalogRelations(
-		ctx,
-		query,
-		[]*Info{info},
-		active,
-		m.catalogRepositoryKeys(ctx, query),
-		m.catalogDefaultBranches(ctx, query),
-		false,
-	)
+	repositories, defaults := m.catalogRepositories(ctx, query)
+	return m.populateCatalogRelations(ctx, query, []*Info{info}, active, repositories, defaults, false)
 }
 
 func (m *Manager) activeSessionFamily(info *Info) []*Info {
@@ -281,7 +286,7 @@ func (m *Manager) activeSessionFamily(info *Info) []*Info {
 			candidate.Lineage != nil && candidate.Lineage.ParentSessionID == info.ID
 		candidate.mu.RUnlock()
 		if related {
-			family = append(family, m.sessionInfoForRead(candidate))
+			family = append(family, m.sessionSummaryInfoForRead(candidate))
 		}
 	}
 	return family
@@ -292,14 +297,4 @@ func catalogWorkspaceIDs(query ListQuery) []string {
 		return []string{query.WorkspaceID}
 	}
 	return query.CatalogWorkspaceIDs()
-}
-
-func (m *Manager) catalogDefaultBranches(ctx context.Context, query ListQuery) map[string][]string {
-	m.mu.RLock()
-	reader, ok := m.pullRequestReader.(PullRequestDefaultBranchReader)
-	m.mu.RUnlock()
-	if !ok {
-		return nil
-	}
-	return reader.DefaultBranchNames(ctx, query.ReadScope, catalogWorkspaceIDs(query))
 }

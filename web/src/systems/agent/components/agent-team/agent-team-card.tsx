@@ -1,10 +1,15 @@
-import { useIntentPreload } from "@/hooks/use-intent-preload";
-/** The two ways to meet a teammate: a compact always-on card and a lighter on-demand card. */
-import { CatalogCard, Sparkline } from "@compozy/ui";
+import { CatalogCard, Sparkline, cn } from "@compozy/ui";
 
-import { agentLastCheckIn } from "../../lib/agent-profile";
+import { useIntentPreload } from "@/hooks/use-intent-preload";
+
 import type { AgentPulseRead } from "../../hooks/use-agent-pulse";
-import { agentOverallState, agentUsageLine, type AgentTeamMember } from "../../lib/agent-team";
+import { agentLastCheckIn } from "../../lib/agent-profile";
+import {
+  PULSE_DAYS,
+  agentOverallState,
+  agentUsageLine,
+  type AgentTeamMember,
+} from "../../lib/agent-team";
 import { AgentFleetNewSessionButton } from "../agent-fleet-new-session-button";
 import { AgentMark } from "../agent-mark";
 import {
@@ -26,13 +31,10 @@ export interface AgentTeamActions {
 /** The name is the card's link; its hit area stretches over the card, under the controls. */
 function CardName({
   member,
-  title,
   onOpen,
   onPreload,
 }: {
   member: AgentTeamMember;
-  /** Shown on hover anywhere over the card, since the link covers it. */
-  title?: string;
   onOpen: (member: AgentTeamMember) => void;
   onPreload?: (member: AgentTeamMember) => void | Promise<unknown>;
 }) {
@@ -40,47 +42,59 @@ function CardName({
   return (
     <button
       {...preload}
-      className="min-w-0 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring"
+      aria-description={member.origin}
+      className="min-w-0 max-w-full text-start outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:shadow-focus-ring"
       data-testid={`agent-fleet-row-link-${member.name}`}
       onClick={() => onOpen(member)}
-      title={title || undefined}
+      title={member.description || undefined}
       type="button"
     >
-      <CatalogCard.Title className="line-clamp-1 whitespace-normal">
+      <CatalogCard.Title className="line-clamp-2 text-heading font-semibold whitespace-normal wrap-anywhere">
         {member.label}
       </CatalogCard.Title>
     </button>
   );
 }
 
-/** Two weeks of reports at a glance; the count is in its label and, above the card link, on hover. */
+// Each grid row shares a divider, including when another card has several projects.
+const CARD_CLASS = "relative row-span-2 grid grid-cols-1 grid-rows-subgrid gap-0 p-0";
+const FOOTER_CLASS =
+  "mt-0 justify-between gap-x-3 gap-y-2 rounded-b-lg border-line bg-sunken/50 px-4 py-3";
+
 function CardPulse({ member, pulseRead }: { member: AgentTeamMember; pulseRead?: AgentPulseRead }) {
   const pulse = pulseRead?.pulse;
-  if (!pulse?.values.some(value => value > 0)) return null;
-  const recap = `${pulse.reports} ${pulse.reports === 1 ? "report" : "reports"} in 2 weeks`;
+  if (!pulse) return null;
+
+  const reports = `${pulse.reports} ${pulse.reports === 1 ? "report" : "reports"}`;
+  const recap = `${reports} in 2 weeks`;
+  const active = pulse.reports > 0;
   return (
-    <Sparkline
-      ariaLabel={`${member.label}'s activity over the last 2 weeks: ${recap}`}
-      className="relative z-1 w-14 shrink-0 gap-px"
-      height={16}
-      title={recap}
-      values={pulse.values}
-    />
+    <div className="flex max-w-full shrink-0 flex-col gap-1.5">
+      <Sparkline
+        aria-hidden={!active}
+        ariaLabel={
+          active ? `${member.label}'s activity over the last 2 weeks: ${recap}` : undefined
+        }
+        className={cn("w-24 max-w-full gap-0.5", active ? "relative z-1" : "*:min-h-1")}
+        height={active ? 24 : 4}
+        title={active ? recap : undefined}
+        values={pulse.dailyReports}
+      />
+      <span
+        aria-hidden="true"
+        className="text-eyebrow text-muted-foreground tabular-nums"
+        dir="auto"
+      >
+        <span className="font-medium text-fg">{reports}</span> · {PULSE_DAYS}d
+      </span>
+      {!active ? <span className="sr-only">{recap}</span> : null}
+    </div>
   );
 }
 
-/** Compact, so a team of dozens still fits a screen: who, what now, where. Detail lives on its page. */
-export function AgentAlwaysOnCard({
-  member,
-  actions,
-  pulseRead,
-}: {
-  member: AgentTeamMember;
-  actions: AgentTeamActions;
-  pulseRead?: AgentPulseRead;
-}) {
+function CardBody({ member, actions }: { member: AgentTeamMember; actions: AgentTeamActions }) {
   return (
-    <CatalogCard actionable className="relative gap-3" data-testid={`agent-card-${member.name}`}>
+    <div className="flex min-w-0 flex-col gap-3 p-4">
       <div className="flex min-w-0 items-center gap-3">
         <AgentMark
           appearance={member.appearance}
@@ -91,28 +105,49 @@ export function AgentAlwaysOnCard({
           state={agentOverallState(member)}
           surfaceClassName="ring-card"
         />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-w-0 items-center gap-2">
-            <CardName
-              member={member}
-              onOpen={actions.onOpen}
-              onPreload={actions.onPreload}
-              title={member.description}
-            />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <CardName member={member} onOpen={actions.onOpen} onPreload={actions.onPreload} />
             <AgentFlags member={member} />
           </div>
-          <CatalogCard.Description className="truncate">
-            {member.description}
-          </CatalogCard.Description>
+          {member.places.length > 0 ? (
+            <AgentNowLine inCard lastCheckIn={agentLastCheckIn(member.places)} member={member} />
+          ) : null}
         </div>
       </div>
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <AgentNowLine lastCheckIn={agentLastCheckIn(member.places)} member={member} />
+      {member.description ? (
+        <CatalogCard.Description className="line-clamp-2 text-fg-2">
+          {member.description}
+        </CatalogCard.Description>
+      ) : null}
+    </div>
+  );
+}
+
+export function AgentAlwaysOnCard({
+  member,
+  actions,
+  pulseRead,
+}: {
+  member: AgentTeamMember;
+  actions: AgentTeamActions;
+  pulseRead?: AgentPulseRead;
+}) {
+  const placed = member.places.length > 0;
+  return (
+    <CatalogCard actionable className={CARD_CLASS} data-testid={`agent-card-${member.name}`}>
+      <CardBody actions={actions} member={member} />
+      <CatalogCard.Actions className={cn(FOOTER_CLASS, "min-h-18")}>
         <CardPulse member={member} pulseRead={pulseRead} />
-      </div>
-      <CatalogCard.Actions className="relative z-1 mt-auto flex-nowrap justify-between">
-        <AgentPlaceChips member={member} />
-        <AgentAddPlaceButton add={actions.add} member={member} />
+        <div
+          className={cn(
+            "ms-auto flex max-w-full items-center gap-2",
+            placed && "min-w-0 flex-1 basis-24 justify-end"
+          )}
+        >
+          {placed ? <AgentPlaceChips inCard member={member} /> : null}
+          <AgentAddPlaceButton add={actions.add} inCard member={member} />
+        </div>
       </CatalogCard.Actions>
     </CatalogCard>
   );
@@ -126,32 +161,21 @@ export function AgentOnDemandCard({
   actions: AgentTeamActions;
 }) {
   return (
-    <CatalogCard actionable className="relative gap-3" data-testid={`agent-card-${member.name}`}>
-      <div className="flex min-w-0 items-center gap-3">
-        <AgentMark
-          appearance={member.appearance}
-          label={member.label}
-          provider={member.provider}
-          quietIdle
-          size={48}
-          state={agentOverallState(member)}
-          surfaceClassName="ring-card"
-        />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <CardName member={member} onOpen={actions.onOpen} onPreload={actions.onPreload} />
-            <AgentFlags member={member} />
-          </div>
-          <CatalogCard.Description className="line-clamp-2">
-            {member.description}
-          </CatalogCard.Description>
-        </div>
-      </div>
-      <CatalogCard.Actions className="relative z-1 mt-auto justify-between">
-        <span className="min-w-0 truncate text-eyebrow text-subtle">{agentUsageLine(member)}</span>
+    <CatalogCard actionable className={CARD_CLASS} data-testid={`agent-card-${member.name}`}>
+      <CardBody actions={actions} member={member} />
+      <CatalogCard.Actions className={FOOTER_CLASS}>
+        <span
+          className={cn(
+            "min-w-0 flex-1 text-meta text-pretty wrap-anywhere tabular-nums",
+            member.active > 0 ? "text-success" : "text-fg-2"
+          )}
+        >
+          <bdi>{agentUsageLine(member)}</bdi>
+        </span>
         <AgentFleetNewSessionButton
           agentName={member.name}
           disabled={actions.newSessionDisabled}
+          inCard
           onNewSession={actions.onNewSession}
         />
       </CatalogCard.Actions>

@@ -1,3 +1,6 @@
+"use client";
+
+import { useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 
 import { skeletonSlots } from "../lib/skeleton-slots";
@@ -6,8 +9,13 @@ import { cn } from "../lib/utils";
 // Compositor-only motion lives in tokens-runtime.css: `skeleton-shimmer` sweeps a
 // pseudo-element (transform) and `animate-skeleton-reveal` fades the block in after a
 // short delay (opacity). The host clips the sweep, hence `relative overflow-hidden`.
-const SKELETON_CLASS =
-  "relative overflow-hidden rounded-md bg-surface-2 animate-skeleton-reveal skeleton-shimmer";
+function skeletonClass(reduced: boolean | null) {
+  return cn(
+    "relative animate-skeleton-reveal overflow-hidden rounded-md bg-surface-2 motion-reduce:[animation-duration:0s]! in-data-[reduce-motion=true]:[animation-duration:0s]!",
+    // Keep the reveal delay even when a provider alone requests reduced motion.
+    reduced ? "[animation-duration:0s]!" : "skeleton-shimmer"
+  );
+}
 
 /**
  * One placeholder block. It lays out immediately but stays transparent for a short beat and
@@ -19,7 +27,8 @@ const SKELETON_CLASS =
  * A block carries no semantics: wrap the whole loading area in `SkeletonRegion`.
  */
 function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="skeleton" className={cn(SKELETON_CLASS, className)} {...props} />;
+  const reduced = useReducedMotionConfig();
+  return <div data-slot="skeleton" className={cn(skeletonClass(reduced), className)} {...props} />;
 }
 
 export interface SkeletonRegionProps extends React.ComponentProps<"div"> {
@@ -71,6 +80,8 @@ export interface SkeletonTextProps extends React.ComponentProps<"span"> {
  * collapse to nothing, or nothing in a block parent to fill it. It never outgrows its parent.
  */
 function SkeletonText({ lines = 1, lastLineWidth = 0.6, className, ...props }: SkeletonTextProps) {
+  const reduced = useReducedMotionConfig();
+  const barClass = skeletonClass(reduced);
   const slots = skeletonSlots("skeleton-text-line", lines);
   const lastWidth = `${Math.min(1, Math.max(0, lastLineWidth)) * 100}%`;
 
@@ -85,7 +96,7 @@ function SkeletonText({ lines = 1, lastLineWidth = 0.6, className, ...props }: S
         <span key={slot.id} data-slot="skeleton-text-line" className="flex h-lh items-center">
           <span
             data-slot="skeleton"
-            className={cn(SKELETON_CLASS, "block h-[0.6lh] w-full")}
+            className={cn(barClass, "block h-[0.6lh] w-full")}
             style={
               slot.position > 0 && slot.position === lines - 1 ? { width: lastWidth } : undefined
             }

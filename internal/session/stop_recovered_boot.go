@@ -4,31 +4,99 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/compozy/compozy/internal/store"
 )
 
 // RecoverPendingStops settles pending stops and records unverified exits before boot admits work.
 func (m *Manager) RecoverPendingStops(ctx context.Context) error {
-	if err := m.ReconcileInactiveSessions(ctx); err != nil {
+	reconciledIDs, err := m.reconcileInactiveSessions(ctx)
+	if err != nil {
 		return err
 	}
 	if err := m.SweepReplacementStops(ctx, m.now()); err != nil {
 		return err
 	}
-	infos, err := m.ListAll(ctx)
+	candidateIDs, err := m.pendingStopRecoveryCandidateIDs(ctx, reconciledIDs)
 	if err != nil {
 		return err
 	}
-	for _, info := range infos {
-		if info.ReplacedBySessionID != "" {
+	if len(candidateIDs) == 0 {
+		return nil
+	}
+	replacements, err := m.sessionReplacements(ctx)
+	if err != nil {
+		return err
+	}
+	candidates := make([]*Info, 0, len(candidateIDs))
+	for _, id := range candidateIDs {
+		if currentReplacementFromEdges(replacements, id) != "" {
 			continue
 		}
+		if _, active := m.Get(id); active {
+			continue
+		}
+		info, err := m.StoredStatus(ctx, id)
+		if err != nil {
+			if errors.Is(err, ErrSessionNotFound) {
+				continue
+			}
+			if errors.Is(err, ErrRecoveryPersistence) || ctx.Err() != nil {
+				return err
+			}
+			m.logger.Warn("session: skip unreadable pending stop metadata", "session_id", id, "error", err)
+			continue
+		}
+		candidates = append(candidates, info)
+	}
+	candidates, err = m.projectSessionMoves(ctx, candidates, true)
+	if err != nil {
+		return err
+	}
+	candidates = sortSessionInfos(candidates)
+	for _, info := range candidates {
 		if err := m.recoverPendingSessionStop(ctx, info); err != nil {
 			return fmt.Errorf("session: recover pending stop for %s: %w", info.ID, err)
 		}
 	}
 	return nil
+}
+
+func (m *Manager) pendingStopRecoveryCandidateIDs(ctx context.Context, reconciledIDs []string) ([]string, error) {
+	seen := make(map[string]struct{}, len(reconciledIDs))
+	candidates := make([]string, 0, len(reconciledIDs))
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		candidates = append(candidates, id)
+	}
+	for _, id := range reconciledIDs {
+		add(id)
+	}
+	for _, id := range m.pendingStopSettlementIDs() {
+		add(id)
+	}
+	if m.sessionCatalog != nil {
+		rows, err := m.sessionCatalog.ListSessions(ctx, store.SessionListQuery{
+			ReadScope: store.ReadScope{AllProfiles: true},
+			State:     string(StateStopping),
+			Archive:   store.SessionArchiveInclude,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("session: read stopping catalog for recovery: %w", err)
+		}
+		for index := range rows {
+			add(rows[index].ID)
+		}
+	}
+	slices.Sort(candidates)
+	return candidates, nil
 }
 
 func (m *Manager) recoverPendingSessionStop(ctx context.Context, info *Info) error {

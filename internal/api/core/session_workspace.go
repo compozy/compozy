@@ -256,9 +256,15 @@ func statusForSessionValidationError(err error) (int, bool) {
 		isReasoningEffortUnsupportedFailure(err),
 		errors.Is(err, compozyconfig.ErrAgentProviderRequired),
 		errors.Is(err, skills.ErrAgentLocalInvalid),
+		errors.Is(err, session.ErrCommandNotAgentScoped),
+		errors.Is(err, session.ErrCommandAgentMismatch),
 		errors.Is(err, session.ErrPromptImagesUnsupported),
 		errors.Is(err, session.ErrPromptFilesUnsupported):
 		return http.StatusUnprocessableEntity, true
+	case errors.Is(err, session.ErrInvalidCommand):
+		return http.StatusBadRequest, true
+	case errors.Is(err, session.ErrCommandIngressForbidden):
+		return http.StatusForbidden, true
 	default:
 		return 0, false
 	}
@@ -268,6 +274,10 @@ func statusForSessionConflictError(err error) (int, bool) {
 	switch {
 	case errors.Is(err, session.ErrCompactionUnsupported),
 		errors.Is(err, session.ErrPromptInProgress),
+		errors.Is(err, session.ErrCommandUnavailable),
+		errors.Is(err, session.ErrCommandNotAdvertised),
+		errors.Is(err, session.ErrCommandCatalogRevisionMismatch),
+		errors.Is(err, session.ErrCommandRewritten),
 		errors.Is(err, session.ErrSessionArchived),
 		errors.Is(err, session.ErrSessionProfileMoveOpen),
 		errors.Is(err, session.ErrSessionReparentRefused),
@@ -286,9 +296,12 @@ func statusForSessionConflictError(err error) (int, bool) {
 		errors.Is(err, store.ErrSessionWorktreeConflict),
 		errors.Is(err, session.ErrPromptNotInProgress),
 		errors.Is(err, session.ErrActiveTurnMismatch),
+		errors.Is(err, store.ErrSessionInputProtected),
+		errors.Is(err, store.ErrSessionInputHeld),
 		errors.Is(err, store.ErrSessionInputQueueEntryNotQueued),
 		errors.Is(err, store.ErrSessionInputMutationConflict),
 		errors.Is(err, store.ErrSessionInputAgentAuthored),
+		errors.Is(err, store.ErrSessionInputQueueChanged),
 		errors.Is(err, session.ErrSessionMessageHopLimit),
 		errors.Is(err, session.ErrPendingPermissionNotFound),
 		errors.Is(err, session.ErrPendingPermissionConflict),

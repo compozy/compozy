@@ -19,11 +19,12 @@ export function useSessionContext(
   sessionId: string,
   workspaceId: string,
   sessionState?: SessionState,
-  options: { enabled?: boolean } = {}
+  options: { enabled?: boolean; poll?: boolean } = {}
 ) {
   const computerId = useCurrentComputerId();
   const query = useQuery({
     ...sessionUsageOptions(workspaceId, sessionId, sessionState, computerId),
+    ...(options.poll === false ? { refetchInterval: false as const } : {}),
     enabled: (options.enabled ?? true) && !!sessionId && !!workspaceId,
   });
   const reset = useQuery(sessionContextResetOptions(workspaceId, sessionId, computerId));
@@ -59,10 +60,11 @@ export function useSessionUsageTurns(
   sessionId: string,
   workspaceId: string,
   sessionState?: SessionState,
-  options: { enabled?: boolean } = {}
+  options: { enabled?: boolean; poll?: boolean } = {}
 ) {
   return useQuery({
     ...sessionUsageTurnsOptions(workspaceId, sessionId, sessionState, useCurrentComputerId()),
+    ...(options.poll === false ? { refetchInterval: false as const } : {}),
     enabled: (options.enabled ?? true) && !!sessionId && !!workspaceId,
   });
 }

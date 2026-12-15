@@ -125,14 +125,14 @@ export function ComputerDetailsPanel({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h2
-              className="min-w-0 truncate text-item-title font-medium text-fg-strong"
+              className="min-w-0 line-clamp-2 wrap-anywhere text-item-title font-medium text-fg-strong"
               title={computer.name}
             >
               {computer.name}
             </h2>
             <ComputerStatusChip status={computer.status} />
           </div>
-          <p className="truncate text-meta text-muted-foreground">
+          <p className="wrap-anywhere text-meta text-muted-foreground">
             {computer.version ? `CompozyOS ${computer.version}` : "CompozyOS"}
             {computer.routeInUse
               ? ` · ${computer.routeInUse.label}`
@@ -141,7 +141,7 @@ export function ComputerDetailsPanel({
         </div>
         <Button
           aria-label="Close computer details"
-          className="-mt-0.5 -mr-1.5 shrink-0 text-subtle hover:text-fg"
+          className="-mt-0.5 -me-1.5 shrink-0 text-subtle hover:text-fg"
           onClick={() => onOpenChange?.(false)}
           size="icon-sm"
           type="button"
@@ -158,7 +158,7 @@ export function ComputerDetailsPanel({
         }}
         value={panel.activeTab}
       >
-        <TabsList className="shrink-0 overflow-x-auto px-5">
+        <TabsList className="max-w-full shrink-0 overflow-x-auto px-5">
           <TabsTrigger value="status">Status</TabsTrigger>
           <TabsTrigger count={panel.routes.length} value="routes">
             <span className="inline-flex items-center gap-1.5">
@@ -183,7 +183,7 @@ export function ComputerDetailsPanel({
           ) : null}
         </TabsList>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 [scrollbar-gutter:stable]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 wrap-anywhere [scrollbar-gutter:stable]">
           {panel.activeTab === "status" ? (
             <ComputerDetailsStatusTab
               computer={liveComputer}

@@ -711,13 +711,13 @@ func TestGlobalDBSessionDerivationReceipts(t *testing.T) {
 		}
 		if receipt, created, err := globalDB.ReserveSubagent(
 			ctx,
-			reserved,
+			&reserved,
 		); err != nil || created ||
 			receipt.ID != reserved.ID {
 			t.Fatalf("ReserveSubagent(replay) = %+v, %t, %v", receipt, created, err)
 		}
 		reserved.ID, reserved.IdempotencyKey = "subagent-after-replacement", "subagent-after-replacement"
-		_, _, err = globalDB.ReserveSubagent(ctx, reserved)
+		_, _, err = globalDB.ReserveSubagent(ctx, &reserved)
 		expectReplaced(err)
 		_, _, err = globalDB.ClaimSessionPromptAdmission(ctx, watchRequest("after-replacement"))
 		expectReplaced(err)

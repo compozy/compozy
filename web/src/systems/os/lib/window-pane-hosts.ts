@@ -207,10 +207,20 @@ export class WindowPaneHosts {
       if (sameOsWindowRoute(host.route, route)) continue;
       host.route = route;
       this.settler.releaseOwner(host);
-      if (host.rendered === false || !isRendered(host.element)) continue;
+      // A detached scroller can keep its entire previous page alive. Release it
+      // on navigation even when this pane is hidden or never scrolls again.
+      const rendered = host.rendered !== false && isRendered(host.element);
       for (const [container, offset] of host.offsets) {
-        // A hidden container kept no evidence of the new content: its offset stays dropped.
-        if (host.element.contains(container) && isRendered(container)) offset.route = route;
+        if (!host.element.contains(container)) host.offsets.delete(container);
+        else if (rendered && isRendered(container)) offset.route = route;
+      }
+      const focused = this.windowFocus.get(host.windowId);
+      if (focused && !host.element.contains(focused)) this.windowFocus.delete(host.windowId);
+      if (
+        this.lastFocus?.windowId === host.windowId &&
+        !host.element.contains(this.lastFocus.element)
+      ) {
+        this.lastFocus = null;
       }
     }
   }

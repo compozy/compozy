@@ -48,6 +48,9 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		if err := s.handlers.ShutdownTerminalStreams(ctx); err != nil {
 			errs = append(errs, fmt.Errorf("udsapi: shutdown terminal streams: %w", err))
 		}
+		if err := s.handlers.ShutdownCommandEventDrains(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("udsapi: shutdown command event drains: %w", err))
+		}
 	}
 	if listener != nil {
 		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {

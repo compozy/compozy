@@ -2112,7 +2112,10 @@ describe("WindowPaneHosts", () => {
       function Pane({ windowId }: { windowId: string }) {
         const member = useOsWindowMember(windowId);
         return (
-          <section onFocusCapture={member.handleFocusCapture}>
+          <section
+            onFocusCapture={member.handleFocusCapture}
+            onPointerEnter={member.handlePointerEnter}
+          >
             <textarea aria-label={`${windowId} composer`} />
             {/* An overlay the pane renders on the shell, as a hidden editor's question is. */}
             {createPortal(<button type="button">{`${windowId} overlay`}</button>, document.body)}
@@ -2196,6 +2199,50 @@ describe("WindowPaneHosts", () => {
       act(() => composer.focus());
       expect(userFocus).toHaveBeenCalledOnce();
       cleanup();
+    });
+
+    it("Should push the confirmed drawer route after pointer re-entry into the focused pane", async () => {
+      const { shell, composer, userFocus, cleanup } = renderPanes();
+      try {
+        const instanceKey = "sess-a";
+        const pane = windowFixture("window:primary", {
+          app: "session",
+          instanceKey,
+          route: { pathname: "/agents/coder/sessions/sess-a", search: {} },
+        });
+        act(() =>
+          shell.setRuntimeState({
+            windows: { ...shell.state.windows, [pane.id]: pane },
+            windowManagerConfig: { ...CONFIG, focusFollowsPointer: true },
+          })
+        );
+        shell.coordinator.completeHydration();
+        const route = { ...pane.route, search: { drawer: "open" } };
+        const opening = shell.coordinator.userRetarget(pane.id, {
+          app: pane.app,
+          instanceKey,
+          route,
+        });
+        fireEvent.pointerLeave(composer);
+        fireEvent.pointerEnter(composer);
+        expect(userFocus).not.toHaveBeenCalled();
+        expect(shell.history.navigate).not.toHaveBeenCalled();
+
+        act(() =>
+          shell.setRuntimeState({
+            windows: { ...shell.state.windows, [pane.id]: { ...pane, route } },
+          })
+        );
+        await expect(opening).resolves.toBe(true);
+        expect(shell.history.navigate).toHaveBeenCalledExactlyOnceWith(route);
+
+        fireEvent.pointerLeave(composer);
+        act(() => shell.setRuntimeState({ focusedId: "window:peer" }));
+        fireEvent.pointerEnter(composer);
+        expect(userFocus).toHaveBeenCalledExactlyOnceWith(pane.id);
+      } finally {
+        cleanup();
+      }
     });
 
     it("Should return the caret in the focused window without a focus command or history entry", () => {
@@ -2504,7 +2551,7 @@ describe("WindowPaneHosts", () => {
   });
 
   it("Should sweep scroll containers an in-window navigation removed [R13-04]", () => {
-    const { hosts, scroller, surface, first, scrollTo, cleanup } = setup();
+    const { hosts, content, scroller, surface, first, scrollTo, cleanup } = setup();
     hosts.place("w", first);
     scrollTo(30);
     // Page after page of new content, each scrolled once, while the pane stays shown.
@@ -2524,6 +2571,17 @@ describe("WindowPaneHosts", () => {
     // At most twice what the pane still holds (the floor of 16), never one entry per page.
     expect(retained.size).toBeLessThanOrEqual(17);
     expect(retained.has(scroller)).toBe(true);
+
+    // A single detached list can hold an entire sidebar. A route change releases
+    // it immediately, even if no further scroll ever reaches the next sweep.
+    content.route = { pathname: "/files", search: { path: "next" } };
+    hosts.syncRoutes();
+    expect([...retained.keys()]).toEqual([scroller]);
+    surface.hidden = true;
+    scroller.remove();
+    content.route = { pathname: "/files", search: { path: "final" } };
+    hosts.syncRoutes();
+    expect(retained.size).toBe(0);
     cleanup();
   });
 

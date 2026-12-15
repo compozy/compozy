@@ -15,12 +15,12 @@ import (
 
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/transcript"
 )
 
 type memorySubagents struct {
 	mu                   sync.Mutex
 	rows                 map[string]store.SessionSubagent
-	usageRuns            map[string]string
 	wakes                map[string]store.SessionSubagentWake
 	writes               int
 	worktreeCleanupErr   error
@@ -38,11 +38,12 @@ var _ store.SubagentStore = (*memorySubagents)(nil)
 
 func (d *memorySubagents) ReserveSubagent(
 	_ context.Context,
-	row store.SessionSubagent,
+	row *store.SessionSubagent,
 ) (store.SessionSubagent, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, old := range d.rows {
+	for key := range d.rows {
+		old := d.rows[key]
 		if old.ParentSessionID == row.ParentSessionID && old.IdempotencyKey == row.IdempotencyKey {
 			if old.RequestFingerprint != row.RequestFingerprint {
 				return old, false, store.ErrSubagentIdempotencyConflict
@@ -50,8 +51,8 @@ func (d *memorySubagents) ReserveSubagent(
 			return old, false, nil
 		}
 	}
-	d.rows[row.ID] = row
-	return row, true, nil
+	d.rows[row.ID] = *row
+	return *row, true, nil
 }
 func (d *memorySubagents) LinkChild(_ context.Context, id, child string, at time.Time) (store.SessionSubagent, error) {
 	d.mu.Lock()
@@ -104,7 +105,8 @@ func (d *memorySubagents) GetSubagent(_ context.Context, ws, id string) (store.S
 func (d *memorySubagents) GetSubagentByChild(_ context.Context, child string) (store.SessionSubagent, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.ChildSessionID != nil && *row.ChildSessionID == child {
 			return row, nil
 		}
@@ -118,7 +120,8 @@ func (d *memorySubagents) ListSubagents(_ context.Context, q store.SubagentListQ
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var page store.SubagentPage
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if (q.WorkspaceID == "" || q.WorkspaceID == row.WorkspaceID) &&
 			(q.ParentSessionID == "" || q.ParentSessionID == row.ParentSessionID) {
 			page.Items = append(page.Items, row)
@@ -133,7 +136,8 @@ func (d *memorySubagents) Summaries(_ context.Context, ids []string) (map[string
 	result := make(map[string]store.SubagentSummary)
 	for _, id := range ids {
 		sum := store.SubagentSummary{}
-		for _, row := range d.rows {
+		for key := range d.rows {
+			row := d.rows[key]
 			if row.ParentSessionID == id {
 				sum.Total++
 				if !store.IsSubagentStatusTerminal(row.Status) {
@@ -252,7 +256,7 @@ func (d *memorySubagents) FinalizeSubagent(
 }
 
 func (d *memorySubagents) RecordSubagentWorktreeFacts(
-	_ context.Context, observed store.SessionSubagent,
+	_ context.Context, observed *store.SessionSubagent,
 ) (store.SessionSubagent, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -317,7 +321,8 @@ func (d *memorySubagents) GetWake(
 		return wake, nil, store.ErrSubagentWakeNotFound
 	}
 	var rows []store.SessionSubagent
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.WakeMessageID != nil && *row.WakeMessageID == id && row.Delivery == store.SubagentDeliveryClaimed {
 			rows = append(rows, row)
 		}
@@ -367,7 +372,8 @@ func (d *memorySubagents) SettleWake(_ context.Context, id string, canceled bool
 	}
 	d.wakes[id] = wake
 	var rows []store.SessionSubagent
-	for key, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.WakeMessageID != nil && *row.WakeMessageID == id && row.Delivery == store.SubagentDeliveryClaimed {
 			row.Delivery = store.SubagentDeliveryDelivered
 			if canceled {
@@ -419,7 +425,8 @@ func (d *memorySubagents) Dispose(_ context.Context, f store.SubagentDisposeFilt
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var rows []store.SessionSubagent
-	for id, row := range d.rows {
+	for id := range d.rows {
+		row := d.rows[id]
 		selected := len(f.IDs) == 0
 		for _, want := range f.IDs {
 			selected = selected || want == id
@@ -451,7 +458,8 @@ func (d *memorySubagents) ListStaleReserved(_ context.Context, at time.Time) ([]
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var rows []store.SessionSubagent
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.Status == store.SubagentStatusQueued && row.CreatedAt.Before(at) {
 			rows = append(rows, row)
 		}
@@ -462,7 +470,8 @@ func (d *memorySubagents) ListUnfinalizedDelegated(_ context.Context) ([]store.S
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var rows []store.SessionSubagent
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.Origin == store.SubagentOriginDelegated && !store.IsSubagentStatusTerminal(row.Status) {
 			rows = append(rows, row)
 		}
@@ -484,7 +493,8 @@ func (d *memorySubagents) ListPending(_ context.Context, parentID string) ([]sto
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var rows []store.SessionSubagent
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.Delivery == store.SubagentDeliveryPending && (parentID == "" || row.ParentSessionID == parentID) {
 			rows = append(rows, row)
 		}
@@ -503,7 +513,10 @@ type subagentTestRuntime struct {
 	deleteSettles                   func(context.Context, string) error
 	terminationBudget               time.Duration
 	publishParent                   func(context.Context, string)
-	inputStatuses                   map[string]string
+	wakeInputs                      map[string]store.SessionInputQueueEntry
+	parentAtWakeInput               *subagentSnapshot
+	afterSnapshot                   func(subagentSnapshot) error
+	wakeTurnErr                     error
 	errorResume                     error
 	mu                              sync.Mutex
 	snapshots                       map[string]subagentSnapshot
@@ -522,19 +535,26 @@ type subagentTestRuntime struct {
 	steerErr                        error
 	spawnBlock                      chan struct{}
 	queueFull                       int
-	completedWakes                  map[string]bool
+	completedWakeTurns              map[string]bool
 	nativeTasks                     []store.SessionEvent
 	nativeTurnReads                 int
+	beforeNativeRead                func() error
 }
 
 var _ subagentRuntime = (*subagentTestRuntime)(nil)
 
 func (r *subagentTestRuntime) Snapshot(_ context.Context, id string) (subagentSnapshot, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	snap, ok := r.snapshots[id]
+	after := r.afterSnapshot
+	r.mu.Unlock()
 	if !ok {
 		return snap, ErrSessionNotFound
+	}
+	if after != nil {
+		if err := after(snap); err != nil {
+			return subagentSnapshot{}, err
+		}
 	}
 	return snap, nil
 }
@@ -581,7 +601,7 @@ func (r *subagentTestRuntime) Spawn(_ context.Context, opts *SpawnOpts) (string,
 	}
 	return id, nil
 }
-func (r *subagentTestRuntime) Admit(_ context.Context, row store.SessionSubagent, text string, resume bool) error {
+func (r *subagentTestRuntime) Admit(_ context.Context, row *store.SessionSubagent, text string, resume bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.errorAdmit != nil {
@@ -593,7 +613,7 @@ func (r *subagentTestRuntime) Admit(_ context.Context, row store.SessionSubagent
 	r.admitted[row.ID] = text
 	return nil
 }
-func (r *subagentTestRuntime) HasAdmission(_ context.Context, row store.SessionSubagent) (bool, error) {
+func (r *subagentTestRuntime) HasAdmission(_ context.Context, row *store.SessionSubagent) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_, ok := r.admitted[row.ID]
@@ -708,13 +728,29 @@ func (r *subagentTestRuntime) SettleParent(context.Context, string) error {
 	r.settles++
 	return nil
 }
+
+// A timeout must unwind recovery and release its locks before waiting for the
+// callback. Register this join after the fixture so it runs before teardown.
+func runSubagentLifecycleDuringRead(t *testing.T, callback func() error) error {
+	t.Helper()
+	var worker sync.WaitGroup
+	t.Cleanup(worker.Wait)
+	done := make(chan error, 1)
+	worker.Go(func() { done <- callback() })
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		return errors.New("parent lifecycle blocked during recovery read")
+	}
+}
+
 func newSubagentTestService(t *testing.T) (*subagentService, *memorySubagents, *subagentTestRuntime) {
 	t.Helper()
 	db := &memorySubagents{
-		rows:      make(map[string]store.SessionSubagent),
-		usageRuns: make(map[string]string),
-		wakes:     make(map[string]store.SessionSubagentWake),
-		rewrites:  make(map[string]string),
+		rows:     make(map[string]store.SessionSubagent),
+		wakes:    make(map[string]store.SessionSubagentWake),
+		rewrites: make(map[string]string),
 	}
 	runtime := &subagentTestRuntime{
 		snapshots: map[string]subagentSnapshot{
@@ -829,6 +865,38 @@ func (d *memorySubagents) UpdateNativeSubagentRuntime(
 	return row, changed, nil
 }
 
+func (d *memorySubagents) BindNativeSubagentRun(
+	_ context.Context, id, turn, runID string, seq int64, usage *store.SubagentUsage, at time.Time,
+) (store.SessionSubagent, bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	row := d.rows[id]
+	if row.Origin != store.SubagentOriginProviderNative || row.Status != store.SubagentStatusRunning ||
+		row.ParentTurnID != turn || seq < row.NativeResumeSeq || runID <= row.NativeRunID() {
+		return row, false, nil
+	}
+	if row.NativeRunID() != "" {
+		row.Usage = nil
+	}
+	if row.NativeResumeSeq > 0 {
+		row.NativeResumeSeq = seq
+	}
+	if usage != nil {
+		peak := *usage
+		if row.Usage != nil {
+			peak.TotalTokens = max(peak.TotalTokens, row.Usage.TotalTokens)
+			peak.ToolUses = max(peak.ToolUses, row.Usage.ToolUses)
+		}
+		row.Usage = &peak
+	}
+	row = row.WithNativeRunID(runID)
+	if at.After(row.UpdatedAt) {
+		row.UpdatedAt = at
+	}
+	d.rows[id] = row
+	return row, true, nil
+}
+
 func (d *memorySubagents) UpdateSubagentUsage(
 	_ context.Context,
 	id, runID string,
@@ -838,8 +906,9 @@ func (d *memorySubagents) UpdateSubagentUsage(
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	row := d.rows[id]
-	currentRun := d.usageRuns[id]
-	if row.Origin != store.SubagentOriginProviderNative || runID < currentRun {
+	currentRun := row.NativeRunID()
+	if row.Origin != store.SubagentOriginProviderNative || runID < currentRun ||
+		(row.Status == store.SubagentStatusInterrupted && currentRun != "" && runID != currentRun) {
 		return row, false, nil
 	}
 	if row.Usage != nil && (currentRun == "" || currentRun == runID) {
@@ -849,7 +918,7 @@ func (d *memorySubagents) UpdateSubagentUsage(
 			return row, false, nil
 		}
 	}
-	d.usageRuns[id] = runID
+	row = row.WithNativeRunID(runID)
 	row.Usage, row.UpdatedAt = &usage, at
 	d.rows[id] = row
 	return row, true, nil
@@ -875,9 +944,33 @@ func (d *memorySubagents) ListWakesByParent(
 	return out, nil
 }
 
+func storedNativeTaskFrame(
+	t *testing.T, seq int64, at time.Time, turn string, task acp.NativeTaskObservation,
+) store.SessionEvent {
+	t.Helper()
+	task.TaskID = task.ToolCallID
+	event := acp.AgentEvent{
+		Type:       acp.EventTypeNativeTask,
+		TurnID:     turn,
+		ToolCallID: task.ToolCallID,
+	}.WithNativeTask(
+		&task,
+	)
+	content, err := transcript.MarshalAgentEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.SessionEvent{Sequence: seq, TurnID: turn, Type: event.Type, Content: content, Timestamp: at}
+}
+
 func (r *subagentTestRuntime) NativeTurnEvents(
 	_ context.Context, _, turnID string, types []string, afterSequence int64, limit int,
 ) ([]store.SessionEvent, error) {
+	if r.beforeNativeRead != nil {
+		if err := r.beforeNativeRead(); err != nil {
+			return nil, err
+		}
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.nativeTurnReads++
@@ -922,9 +1015,10 @@ func (d *memorySubagents) ListNativeReplayCandidates(
 		return cmp.Or(b.SettledAt.Compare(*a.SettledAt), cmp.Compare(b.ID, a.ID))
 	}
 	var rows []store.SessionSubagent
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.Origin == store.SubagentOriginProviderNative && store.IsSubagentStatusTerminal(row.Status) &&
-			row.Status != store.SubagentStatusInterrupted && row.SettledAt != nil &&
+			row.SettledAt != nil &&
 			!row.SettledAt.Before(since) && (after.ID == "" ||
 			newestFirst(store.SessionSubagent{ID: after.ID, SettledAt: &after.SettledAt}, row) < 0) {
 			rows = append(rows, row)
@@ -934,11 +1028,36 @@ func (d *memorySubagents) ListNativeReplayCandidates(
 	return rows[:min(len(rows), limit)], nil
 }
 
-func (d *memorySubagents) ListUnfinalizedNative(context.Context) ([]store.SessionSubagent, error) {
+// Run a live transition on either side of the store snapshot, after the
+// earlier result scan and before the service receives the list.
+type nativeListingStore struct {
+	store.SubagentStore
+	before     bool
+	transition func() error
+}
+
+func (d *nativeListingStore) ListUnfinalizedNative(ctx context.Context) ([]store.SessionSubagent, error) {
+	if d.before {
+		if err := d.transition(); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := d.SubagentStore.ListUnfinalizedNative(ctx)
+	if err == nil && !d.before {
+		err = d.transition()
+	}
+	return rows, err
+}
+
+func (d *memorySubagents) ListUnfinalizedNative(ctx context.Context) ([]store.SessionSubagent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var rows []store.SessionSubagent
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.Origin == store.SubagentOriginProviderNative && !store.IsSubagentStatusTerminal(row.Status) {
 			rows = append(rows, row)
 		}
@@ -960,7 +1079,8 @@ func (d *memorySubagents) FailWake(
 	wake.State = store.SubagentWakeStateCanceled
 	d.wakes[id] = wake
 	var rows []store.SessionSubagent
-	for key, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.WakeMessageID == nil || *row.WakeMessageID != id || row.Delivery != store.SubagentDeliveryClaimed {
 			continue
 		}
@@ -973,17 +1093,24 @@ func (d *memorySubagents) FailWake(
 	}
 	return wake, rows, nil
 }
-func (r *subagentTestRuntime) WakeInputStatus(_ context.Context, wake store.SessionSubagentWake) (string, error) {
+
+func (r *subagentTestRuntime) WakeInput(
+	_ context.Context,
+	wake store.SessionSubagentWake,
+) (store.SessionInputQueueEntry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.inputStatuses[wake.InputEntryID], nil
+	if r.parentAtWakeInput != nil {
+		r.snapshots[wake.ParentSessionID] = *r.parentAtWakeInput
+	}
+	return r.wakeInputs[wake.InputEntryID], nil
 }
-func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, wake store.SessionSubagentWake) (bool, error) {
+func (r *subagentTestRuntime) WakeTurnCompleted(_ context.Context, _, turn string) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.completedWakes[wake.WakeMessageID], nil
+	return r.completedWakeTurns[turn], r.wakeTurnErr
 }
-func (r *subagentTestRuntime) ResumeChild(_ context.Context, row store.SessionSubagent) error {
+func (r *subagentTestRuntime) ResumeChild(_ context.Context, row *store.SessionSubagent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.errorResume != nil {
@@ -999,7 +1126,7 @@ func (r *subagentTestRuntime) ResumeChild(_ context.Context, row store.SessionSu
 	return nil
 }
 
-func (d *memorySubagents) AssociateSubagentWorktree(_ context.Context, row store.SessionSubagent) error {
+func (d *memorySubagents) AssociateSubagentWorktree(_ context.Context, row *store.SessionSubagent) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	old := d.rows[row.ID]
@@ -1027,7 +1154,8 @@ func (d *memorySubagents) ListSubagentWorktreeCleanupPending(context.Context) ([
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var rows []store.SessionSubagent
-	for _, row := range d.rows {
+	for key := range d.rows {
+		row := d.rows[key]
 		if row.WorktreeState().Cleanup == "pending" {
 			rows = append(rows, row)
 		}
@@ -1084,19 +1212,21 @@ func (w *subagentWorktreeStub) Observe(context.Context, string, string, string) 
 func (d *memorySubagents) ResumeNativeSubagent(
 	_ context.Context,
 	id, turn, runID string,
+	seq int64,
 	at time.Time,
 ) (store.SessionSubagent, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	row := d.rows[id]
-	currentRun := d.usageRuns[id]
+	currentRun := row.NativeRunID()
 	changed := row.Origin == store.SubagentOriginProviderNative && store.IsSubagentStatusTerminal(row.Status) &&
 		(runID == "" || runID >= currentRun) && row.SettledAt != nil &&
-		at.After(*row.SettledAt)
+		at.After(*row.SettledAt) && seq > row.NativeResumeSeq
 	if changed {
+		row.NativeResumeSeq = seq
 		if runID > currentRun {
 			row.Usage = nil
-			d.usageRuns[id] = runID
+			row = row.WithNativeRunID(runID)
 		}
 		row.Status, row.WorkState, row.ParentTurnID = store.SubagentStatusRunning, store.SubagentWorkStateWorking, turn
 		row.Result, row.Error, row.SettledAt = nil, nil, nil

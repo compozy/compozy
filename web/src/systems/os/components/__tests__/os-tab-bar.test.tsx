@@ -371,7 +371,7 @@ describe("OsTabBar", () => {
 
     fireEvent.click(screen.getByTestId("os-tab-tab:vault"));
 
-    expect(coordinator.userFocus).toHaveBeenCalledWith("w-vault");
+    expect(coordinator.userFocus).toHaveBeenCalledWith("w-vault", { viaTab: true });
   });
 
   it("Should close a single-window tab through the operator guard and a split as one tab", () => {
@@ -452,7 +452,9 @@ describe("OsTabBar", () => {
     // Moving focus never activates; Enter on the focused tab does.
     expect(coordinator.userFocus).not.toHaveBeenCalled();
     await user.keyboard("{ArrowRight}{Enter}");
-    expect(coordinator.userFocus).toHaveBeenCalledExactlyOnceWith("w-automations");
+    expect(coordinator.userFocus).toHaveBeenCalledExactlyOnceWith("w-automations", {
+      viaTab: true,
+    });
   });
 
   it("Should enter the bar on the active tab once focus has left it [R2-11]", async () => {
@@ -817,7 +819,7 @@ describe("OsTabBar", () => {
     await user.click(screen.getByRole("button", { name: "All 4 tabs" }));
     await user.click(await screen.findByRole("menuitem", { name: "Vault" }));
 
-    expect(coordinator.userFocus).toHaveBeenCalledWith("w-vault");
+    expect(coordinator.userFocus).toHaveBeenCalledWith("w-vault", { viaTab: true });
   });
 
   it("Should mark each session tab with its agent's face and keep the generic mark without one [#1709]", async () => {

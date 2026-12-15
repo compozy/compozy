@@ -219,10 +219,25 @@ export function applySessionMoveEventsToCache(
     { queryKey: lensRoot, predicate: query => query.queryKey.length === lensRoot.length + 1 },
     patch
   );
-  void queryClient.invalidateQueries({ queryKey: keys.byIdRoot(sessionId) });
-  void queryClient.invalidateQueries({ queryKey: keys.detail(workspaceId, sessionId) });
-  void queryClient.invalidateQueries({ queryKey: keys.workspaceLists(workspaceId) });
-  void queryClient.invalidateQueries({ queryKey: keys.workspaceLists("") });
+  void queryClient.invalidateQueries(
+    { queryKey: keys.byIdRoot(sessionId) },
+    { cancelRefetch: false }
+  );
+  void queryClient.invalidateQueries(
+    { queryKey: keys.detail(workspaceId, sessionId) },
+    { cancelRefetch: false }
+  );
+  void queryClient.invalidateQueries(
+    { queryKey: keys.workspaceLists(workspaceId) },
+    { cancelRefetch: false }
+  );
+  void queryClient.invalidateQueries(
+    { queryKey: keys.workspaceLists("") },
+    { cancelRefetch: false }
+  );
   // A hop anywhere can extend the chain an open moved copy resolved (C2): every banner rereads.
-  void queryClient.invalidateQueries({ queryKey: sessionMoveKeys.chains() });
+  void queryClient.invalidateQueries(
+    { queryKey: sessionMoveKeys.chains() },
+    { cancelRefetch: false }
+  );
 }

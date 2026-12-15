@@ -104,11 +104,12 @@ function MixedBashOutput({
       <BashOutputLines output={visibleOutput} stderr={visibleStderr} errorText={visibleError} />
       {overflow ? (
         <button
+          aria-expanded={expanded}
           type="button"
           onClick={onToggle}
-          className="flex w-fit items-center gap-1 text-transcript-meta text-subtle transition-colors hover:text-fg"
+          className="flex min-h-6 w-fit max-w-full items-center gap-1 rounded-xs px-1 text-left text-transcript-meta text-subtle transition-colors duration-base hover:bg-hover hover:text-fg focus-visible:shadow-focus-inset focus-visible:outline-none motion-reduce:transition-none"
         >
-          <ChevronsUpDown aria-hidden="true" className="size-3" />
+          <ChevronsUpDown aria-hidden="true" className="size-3 shrink-0" />
           {expanded ? "Collapse" : `Show full output (${totalLines} lines)`}
         </button>
       ) : null}

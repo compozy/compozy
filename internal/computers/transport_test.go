@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,7 +25,9 @@ import (
 	"github.com/jonboulle/clockwork"
 
 	"github.com/compozy/compozy/internal/agentidentity"
+	"github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/remoteproto"
+	"github.com/compozy/compozy/internal/store"
 )
 
 func TestTunnelTransport(t *testing.T) {
@@ -73,6 +76,84 @@ func TestTunnelTransport(t *testing.T) {
 		drop := link.check(t.Context(), clock.Now())
 		if drop.cause != "health_check_timeout" || !errors.Is(drop.err, ErrOffline) {
 			t.Fatalf("health check drop = (%q, %v), want an offline timeout", drop.cause, drop.err)
+		}
+	})
+	t.Run("Should keep the computer online when a request fails on a live tunnel", func(t *testing.T) {
+		t.Parallel()
+		registry, _ := connectBridgeProbe(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			switch req.URL.Path {
+			case "/api/dropped":
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					t.Errorf("hijack the bridged stream: %v", err)
+					return
+				}
+				if err := conn.Close(); err != nil {
+					t.Errorf("close the bridged stream: %v", err)
+				}
+			case "/api/stalled":
+				select {
+				case <-req.Context().Done():
+				case <-t.Context().Done():
+				}
+			}
+		}))
+		for _, tc := range []struct {
+			path     string
+			deadline time.Duration
+			want     *Failure
+		}{
+			{path: "/api/dropped", deadline: 30 * time.Second, want: ErrRequestFailed},
+			{path: "/api/stalled", deadline: 200 * time.Millisecond, want: ErrResponseTimeout},
+		} {
+			ctx, cancel := context.WithTimeout(t.Context(), tc.deadline)
+			response, err := registry.RoundTrip(
+				ctx, probeComputer, httptest.NewRequestWithContext(ctx, http.MethodGet, tc.path, nil),
+			)
+			cancel()
+			if response != nil {
+				if closeErr := response.Body.Close(); closeErr != nil {
+					t.Error(closeErr)
+				}
+			}
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("RoundTrip(%s) error = %v, want %s", tc.path, err, tc.want.Code)
+			}
+		}
+		view, err := registry.Get(t.Context(), probeComputer)
+		if err != nil || view.Status != Connected {
+			t.Fatalf("computer after failed requests = (%v, %v), want connected", view.Status, err)
+		}
+	})
+	t.Run("Should report the computer offline when its tunnel closes during a request", func(t *testing.T) {
+		t.Parallel()
+		arrived := make(chan struct{})
+		registry, link := connectBridgeProbe(t, http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+			close(arrived)
+			select {
+			case <-req.Context().Done():
+			case <-t.Context().Done():
+			}
+		}))
+		closerDone := make(chan struct{})
+		go func() {
+			defer close(closerDone)
+			select {
+			case <-arrived:
+				link.close()
+			case <-t.Context().Done():
+			}
+		}()
+		t.Cleanup(func() { <-closerDone })
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/stalled", nil)
+		response, err := registry.RoundTrip(t.Context(), probeComputer, request)
+		if response != nil {
+			if closeErr := response.Body.Close(); closeErr != nil {
+				t.Error(closeErr)
+			}
+		}
+		if !errors.Is(err, ErrOffline) {
+			t.Fatalf("RoundTrip() error = %v, want %s", err, ErrOffline.Code)
 		}
 	})
 	t.Run("Should remove local credentials and sign a fresh bound request", func(t *testing.T) {
@@ -176,6 +257,15 @@ func serveProbeTunnel(
 	clock clockwork.Clock, outerTLS bool, available func() bool,
 ) *httptest.Server {
 	t.Helper()
+	return serveProbeTunnelApp(t, descriptor, certificate, clock, outerTLS, available, nil)
+}
+
+// serveProbeTunnelApp serves the probe tunnel and, when app is set, routes /api/ requests to it.
+func serveProbeTunnelApp(
+	t *testing.T, descriptor remoteproto.Descriptor, certificate tls.Certificate,
+	clock clockwork.Clock, outerTLS bool, available func() bool, app http.Handler,
+) *httptest.Server {
+	t.Helper()
 	router := http.NewServeMux()
 	router.HandleFunc(remoteproto.DescriptorPath, func(w http.ResponseWriter, _ *http.Request) {
 		if !available() {
@@ -205,6 +295,10 @@ func serveProbeTunnel(
 		server := &http.Server{
 			ReadHeaderTimeout: time.Second,
 			Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if app != nil && strings.HasPrefix(req.URL.Path, "/api/") {
+					app.ServeHTTP(w, req)
+					return
+				}
 				if req.Method == http.MethodGet {
 					w.WriteHeader(http.StatusNoContent)
 					return
@@ -231,4 +325,109 @@ func serveProbeTunnel(
 	}
 	t.Cleanup(server.Close)
 	return server
+}
+
+// connectBridgeProbe links probeComputer over a direct route whose remote daemon serves app.
+func connectBridgeProbe(t *testing.T, app http.Handler) (*Registry, *connection) {
+	t.Helper()
+	clock := clockwork.NewFakeClockAt(time.Unix(1_795_000_000, 0))
+	pin, pair := tunnelCertificates(t, clock.Now())
+	host := serveProbeTunnelApp(t, remoteproto.Descriptor{
+		ComputerID: probeComputer, TLSRootSHA256: pin, Protocol: remoteproto.CurrentProtocol,
+	}, pair, clock, false, func() bool { return true }, app)
+	rows := []store.Computer{{
+		ID: probeComputer, AccountID: probeAccount, Enabled: true, TLSRootSHA: pin,
+		Routes: []store.ComputerRoute{
+			{ID: "direct", Kind: remoteproto.RouteDirect, Address: probeURL(t, host.URL).Host},
+		},
+	}}
+	registry := New(
+		t.Context(), &routingStore{computers: rows}, newRoutingAccount(t), &routingCloud{}, WithClock(clock),
+	)
+	t.Cleanup(registry.Close)
+	waitUnitRoute(t, registry, remoteproto.RouteDirect)
+	scope, err := registry.current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := scope.connection(t.Context(), probeComputer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return registry, link
+}
+
+func TestTunnelPatientTransport(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should outwait the longest transcription the remote daemon accepts", func(t *testing.T) {
+		t.Parallel()
+		if patientHeaderTimeout <= config.MaxSessionVoiceTimeout {
+			t.Fatalf(
+				"patientHeaderTimeout = %s, want more than %s",
+				patientHeaderTimeout,
+				config.MaxSessionVoiceTimeout,
+			)
+		}
+	})
+
+	t.Run("Should wait longer only for routes that answer after slow work", func(t *testing.T) {
+		t.Parallel()
+		released := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			// The reply waits like a transcription: no headers until the work is done.
+			select {
+			case <-released:
+			case <-time.After(300 * time.Millisecond):
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(func() {
+			close(released)
+			server.Close()
+		})
+		dialer := &net.Dialer{}
+		dial := func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, server.Listener.Addr().String())
+		}
+		transport, patient := tunnelTransports(dial, 50*time.Millisecond, 5*time.Second)
+		link := &tunnel{transport: transport, patient: patient}
+		t.Cleanup(func() {
+			transport.CloseIdleConnections()
+			patient.CloseIdleConnections()
+		})
+
+		roundTrip := func(method, path string) (*http.Response, error) {
+			request, err := http.NewRequestWithContext(t.Context(), method, server.URL+path, http.NoBody)
+			if err != nil {
+				t.Fatalf("NewRequest() error = %v", err)
+			}
+			return link.transportFor(request).RoundTrip(request)
+		}
+		for _, tc := range []struct {
+			method, path string
+			patient      bool
+		}{
+			{method: http.MethodPost, path: voiceTranscriptionPath, patient: true},
+			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/prompt", patient: true},
+			{method: http.MethodGet, path: "/api/voice"},
+			{method: http.MethodPost, path: "/api/workspaces/ws_one/sessions/sess_one/prompt/cancel"},
+		} {
+			response, err := roundTrip(tc.method, tc.path)
+			if response != nil {
+				if closeErr := response.Body.Close(); closeErr != nil {
+					t.Errorf("close %s response: %v", tc.path, closeErr)
+				}
+			}
+			if tc.patient {
+				if err != nil {
+					t.Fatalf("%s %s error = %v, want the patient transport to wait", tc.method, tc.path, err)
+				}
+				continue
+			}
+			if timeout, ok := errors.AsType[net.Error](err); !ok || !timeout.Timeout() {
+				t.Fatalf("%s %s error = %v, want the usual header timeout", tc.method, tc.path, err)
+			}
+		}
+	})
 }

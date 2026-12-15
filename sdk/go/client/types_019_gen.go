@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+// ProviderAuthProbeResult is a daemon API value.
+type ProviderAuthProbeResult struct {
+	ExitCode   int    `json:"exit_code"`
+	Stdout     string `json:"stdout,omitempty"`
+	Stderr     string `json:"stderr,omitempty"`
+	DurationMs int64  `json:"duration_ms"`
+}
+
 // ProviderAuthStatusPayload is a daemon API value.
 type ProviderAuthStatusPayload struct {
 	Mode        string                         `json:"mode"`
@@ -438,13 +446,4 @@ type RejectPolicy struct {
 type ReleaseCheckoutDifference struct {
 	Path   string `json:"path"`
 	Change string `json:"change"`
-}
-
-// ReleaseCheckoutIgnored is a daemon API value.
-type ReleaseCheckoutIgnored struct {
-	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
-	Count              int                           `json:"count"`
-	Bytes              int64                         `json:"bytes"`
-	BytesPartial       bool                          `json:"bytes_partial,omitzero"`
-	RegenerablePresent []string                      `json:"regenerable_present"`
 }

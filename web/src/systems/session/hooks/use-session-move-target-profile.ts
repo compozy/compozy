@@ -51,6 +51,7 @@ function targetPreflightState(
 }
 
 export interface UseSessionMoveTargetProfileInput {
+  enabled: boolean;
   sourceComputer: ComputerId;
   sessionId: string;
   /** The session-wide preflight over every computer. */
@@ -75,7 +76,10 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
       ? chosen.profileId
       : null;
   const profiles = useQuery(
-    profilesListOptions(targetId !== null, targetId !== null ? input.scope(targetId) : undefined)
+    profilesListOptions(
+      input.enabled && targetId !== null,
+      targetId !== null ? input.scope(targetId) : undefined
+    )
   );
   const targeted = useQuery(
     sessionMoveTargetPreflightOptions(
@@ -83,7 +87,7 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
       sessionId,
       targetId ?? "",
       profileId ?? "",
-      profileId !== null
+      input.enabled && profileId !== null && !preflight?.refusal
     )
   );
   const read = targetPreflightState(preflight, targetId, profileId, targeted);
@@ -95,5 +99,5 @@ export function useSessionMoveTargetProfile(input: UseSessionMoveTargetProfileIn
   const choice = sessionMoveProfileChoice(selected, options, next => {
     if (targetId !== null) setChosen({ targetId, profileId: next });
   });
-  return { ...read, choice };
+  return { ...read, choice, fetching: profileId !== null && targeted.isFetching };
 }

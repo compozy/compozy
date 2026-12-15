@@ -18,7 +18,7 @@ const meta: Meta<typeof ActionResultBanner> = {
   },
   decorators: [
     Story => (
-      <div className="w-[480px] bg-background p-4">
+      <div className="w-[480px] max-w-screen bg-background sm:p-4">
         <Story />
       </div>
     ),
@@ -94,5 +94,54 @@ export const Neutral: Story = {
       title="No changes to apply"
       description="The provider configuration matches the local snapshot."
     />
+  ),
+};
+
+/** A compact pane with a single action, a long destination, and a pair of decisions. */
+export const Narrow: Story = {
+  args: {},
+  parameters: { layout: "fullscreen" },
+  render: () => (
+    <div className="flex w-80 max-w-full flex-col gap-3">
+      <ActionResultBanner
+        title="Workspace saved"
+        tone="success"
+        icon={CircleCheckIcon}
+        actions={
+          <Button size="sm" variant="outline">
+            Undo
+          </Button>
+        }
+      />
+      <ActionResultBanner
+        title="This session belongs to marketing-operations."
+        tone="info"
+        actions={
+          <Button
+            className="h-auto min-h-button-sm max-w-full py-1 wrap-anywhere whitespace-normal"
+            size="sm"
+            variant="secondary"
+          >
+            Switch to marketing-operations
+          </Button>
+        }
+      />
+      <ActionResultBanner
+        title="The saved layout has changed"
+        description="Choose which layout to use."
+        tone="warning"
+        icon={TriangleAlertIcon}
+        actions={
+          <>
+            <Button size="sm" variant="neutral">
+              Replace current layout
+            </Button>
+            <Button size="sm" variant="outline">
+              Keep current layout
+            </Button>
+          </>
+        }
+      />
+    </div>
   ),
 };

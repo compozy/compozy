@@ -53,12 +53,16 @@ export function useRememberedProfileName(enabled = true): string | undefined {
 export function useActiveProfileView(enabled = true): ProfileView {
   // The reread only matters until the store holds a view: entering never replaces one. Past that,
   // only its answer wakes the caller, so a reread that changes nothing re-renders no shell (#1736).
+  const local = useSelector(profileViewStore, state => state.context.view);
   const remembered = useQuery({
     ...profileSelectionOptions(enabled),
+    // Opening a pane cannot change a concrete view. Leave the observer active for stream
+    // invalidation and reconnects. A new document and an unsettled choice still read on entry.
+    refetchOnMount: query =>
+      local?.kind !== "profile" || query.state.isInvalidated || query.state.status === "error",
     notifyOnChangeProps: () =>
       profileViewStore.getSnapshot().context.view === null ? ["data", "isFetching"] : ["data"],
   });
-  const local = useSelector(profileViewStore, state => state.context.view);
   const rememberedProfile = remembered.data?.profile;
   const remembering = remembered.isFetching;
   const viewHeld = local !== null;

@@ -2000,6 +2000,7 @@ export type ComputerMovePreflightTarget = {
   runtime?: ComputerMoveRuntime | null;
   setup_timeout?: string;
   status: string;
+  warnings?: Array<ComputerMoveWarning>;
 };
 
 export type ComputerMoveProfile = {
@@ -2102,6 +2103,11 @@ export type ComputerMoveStatusResponse = {
 export type ComputerMoveTargetInput = {
   computer: string;
   profile?: string;
+};
+
+export type ComputerMoveWarning = {
+  code: string;
+  path?: string;
 };
 
 export type ComputerMoveWorktreePayload = {
@@ -6515,6 +6521,7 @@ export type MoveAdmission = {
   runtime: MoveRuntime;
   setup_allowance_ms: number;
   target: MoveTarget;
+  target_add_dir_tokens_supported?: boolean;
   target_branch: string;
 };
 
@@ -6584,6 +6591,11 @@ export type MovePart = {
   sha256: string;
 };
 
+export type MovePermissionWarning = {
+  code: string;
+  path: string;
+};
+
 export type MovePreparedReceipt = {
   attempt: number;
   computer_id: string;
@@ -6648,6 +6660,7 @@ export type MoveTarget = {
 
 export type MoveTargetInspection = {
   missing_project?: boolean;
+  permission_warnings?: Array<MovePermissionWarning>;
   release_preview?: ReleasePreview | null;
 };
 
@@ -6850,10 +6863,19 @@ export type OptionalStringList = Array<string>;
 
 export type OutlineEntry = {
   at: string;
+  origin?: OutlineOrigin | null;
   preview: string;
   reply_preview: string;
   sequence: number;
   turn_id: string;
+};
+
+export type OutlineOrigin = {
+  agent_name?: string;
+  kind: string;
+  provenance?: string;
+  session_id?: string;
+  title_at_send?: string;
 };
 
 export type OutlineResult = {
@@ -7719,6 +7741,16 @@ export type PromptOriginMeta =
       kind: "component";
       provenance: string;
       title_at_send?: string;
+    }
+  | {
+      kind: "extension";
+      provenance: string;
+    }
+  | {
+      hop: number;
+      kind: "operator";
+      session_id: "";
+      workspace_id: "";
     };
 
 export type PromptRuntimeSelectionPayload = {
@@ -8134,6 +8166,7 @@ export type Redaction = {
     | "schema_invalid"
     | "secret_metadata"
     | "session_denied"
+    | "session_required"
     | "skill_definition_invalid"
     | "skill_resource_not_found"
     | "slow_consumer"
@@ -9190,6 +9223,24 @@ export type SessionChildrenPayload = {
   working: number;
 };
 
+export type SessionCommandInvokeRequest = {
+  allow_unadvertised?: boolean;
+  args?: string;
+  expected_catalog_revision?: string;
+  idempotency_key?: string;
+  message_id?: string;
+};
+
+export type SessionCommandInvokeResponse = {
+  advertised: boolean;
+  kind: string;
+  replayed?: boolean;
+  resolved_command: string;
+  session_id: string;
+  status: string;
+  turn_id: string;
+};
+
 export type SessionCommandPayload = {
   available: boolean;
   canonical_token: string;
@@ -9550,6 +9601,7 @@ export type SessionEventPayload = {
     | "hook_stopped"
     | "shutdown"
     | "session_move";
+  synthetic_kind?: string;
   task_id?: string;
   timestamp: string;
   turn_id: string;
@@ -9791,6 +9843,7 @@ export type SessionInputPayload = {
     | "pending_boundary"
     | "after_turn"
     | "interrupt_fallback";
+  synthetic_kind?: string;
   target_turn_id?: string;
   text: string;
 };
@@ -10782,6 +10835,7 @@ export type SettingsGeneralConfigPayload = {
   session_timeout: string;
   terminal: SettingsTerminalPayload;
   timezone?: string | null;
+  voice?: SettingsVoicePayload | null;
 };
 
 export type SettingsGeneralResponse = {
@@ -12007,6 +12061,14 @@ export type SettingsUpdateRuntimePayload = {
     | "canceled";
 };
 
+export type SettingsVoicePayload = {
+  endpoint: string;
+  language: string;
+  max_bytes: number;
+  model: string;
+  timeout: string;
+};
+
 /**
  * Deprecated: accepted and ignored; remove before v0.8.0.
  *
@@ -12563,6 +12625,9 @@ export type SubagentPayload = {
   error: string | null;
   hint?: string;
   isolation: string;
+  labels?: {
+    [key: string]: string;
+  };
   origin: string;
   parent_session_id: string;
   parent_turn_id: string;
@@ -13196,6 +13261,7 @@ export type ToolAvailabilityPayload = {
     | "schema_invalid"
     | "secret_metadata"
     | "session_denied"
+    | "session_required"
     | "skill_definition_invalid"
     | "skill_resource_not_found"
     | "slow_consumer"
@@ -13382,6 +13448,7 @@ export type ToolCallEventPayload = {
     | "schema_invalid"
     | "secret_metadata"
     | "session_denied"
+    | "session_required"
     | "skill_definition_invalid"
     | "skill_resource_not_found"
     | "slow_consumer"
@@ -13599,6 +13666,7 @@ export type ToolErrorPayload = {
     | "schema_invalid"
     | "secret_metadata"
     | "session_denied"
+    | "session_required"
     | "skill_definition_invalid"
     | "skill_resource_not_found"
     | "slow_consumer"
@@ -13731,6 +13799,7 @@ export type ToolPolicyDecisionPayload = {
     | "schema_invalid"
     | "secret_metadata"
     | "session_denied"
+    | "session_required"
     | "skill_definition_invalid"
     | "skill_resource_not_found"
     | "slow_consumer"
@@ -13876,6 +13945,7 @@ export type ToolsetPayload = {
     | "schema_invalid"
     | "secret_metadata"
     | "session_denied"
+    | "session_required"
     | "skill_definition_invalid"
     | "skill_resource_not_found"
     | "slow_consumer"
@@ -14295,6 +14365,23 @@ export type ViewPayload = {
   panel?: Panel;
   sections?: Array<Section>;
   view: string;
+};
+
+export type VoiceLocalModelResponse = {
+  downloaded_bytes: number;
+  error?: string;
+  state: string;
+  total_bytes: number;
+};
+
+export type VoiceStatusResponse = {
+  enabled: boolean;
+  language?: string;
+  max_bytes: number;
+};
+
+export type VoiceTranscriptionResponse = {
+  text: string;
 };
 
 export type WebhookDeliveryPayload = {
@@ -36614,6 +36701,192 @@ export type GetVaultSecretMetadataResponses = {
 export type GetVaultSecretMetadataResponse =
   GetVaultSecretMetadataResponses[keyof GetVaultSecretMetadataResponses];
 
+export type GetVoiceStatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice";
+};
+
+export type GetVoiceStatusResponses = {
+  /**
+   * Dictation availability
+   */
+  200: VoiceStatusResponse;
+};
+
+export type GetVoiceStatusResponse = GetVoiceStatusResponses[keyof GetVoiceStatusResponses];
+
+export type RemoveVoiceLocalModelData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice/local-model";
+};
+
+export type RemoveVoiceLocalModelErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type RemoveVoiceLocalModelError =
+  RemoveVoiceLocalModelErrors[keyof RemoveVoiceLocalModelErrors];
+
+export type RemoveVoiceLocalModelResponses = {
+  /**
+   * Model removed
+   */
+  200: VoiceLocalModelResponse;
+};
+
+export type RemoveVoiceLocalModelResponse =
+  RemoveVoiceLocalModelResponses[keyof RemoveVoiceLocalModelResponses];
+
+export type GetVoiceLocalModelData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice/local-model";
+};
+
+export type GetVoiceLocalModelErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type GetVoiceLocalModelError = GetVoiceLocalModelErrors[keyof GetVoiceLocalModelErrors];
+
+export type GetVoiceLocalModelResponses = {
+  /**
+   * Download state
+   */
+  200: VoiceLocalModelResponse;
+};
+
+export type GetVoiceLocalModelResponse =
+  GetVoiceLocalModelResponses[keyof GetVoiceLocalModelResponses];
+
+export type DownloadVoiceLocalModelData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/voice/local-model";
+};
+
+export type DownloadVoiceLocalModelErrors = {
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type DownloadVoiceLocalModelError =
+  DownloadVoiceLocalModelErrors[keyof DownloadVoiceLocalModelErrors];
+
+export type DownloadVoiceLocalModelResponses = {
+  /**
+   * Download running or already complete
+   */
+  202: VoiceLocalModelResponse;
+};
+
+export type DownloadVoiceLocalModelResponse =
+  DownloadVoiceLocalModelResponses[keyof DownloadVoiceLocalModelResponses];
+
+export type ReadVoiceLocalModelFileData = {
+  body?: never;
+  path: {
+    /**
+     * Manifest file name; its slashes are path segments
+     */
+    file: string;
+  };
+  query?: never;
+  url: "/api/voice/local-model/files/{file}";
+};
+
+export type ReadVoiceLocalModelFileErrors = {
+  /**
+   * Not a model file
+   */
+  404: ErrorPayload;
+  /**
+   * Model not downloaded
+   */
+  409: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+};
+
+export type ReadVoiceLocalModelFileError =
+  ReadVoiceLocalModelFileErrors[keyof ReadVoiceLocalModelFileErrors];
+
+export type ReadVoiceLocalModelFileResponses = {
+  /**
+   * File bytes
+   */
+  200: Blob | File;
+};
+
+export type ReadVoiceLocalModelFileResponse =
+  ReadVoiceLocalModelFileResponses[keyof ReadVoiceLocalModelFileResponses];
+
+export type TranscribeVoiceData = {
+  /**
+   * Multipart upload with one required binary file field
+   */
+  body: {
+    file: Blob | File;
+  };
+  path?: never;
+  query?: never;
+  url: "/api/voice/transcriptions";
+};
+
+export type TranscribeVoiceErrors = {
+  /**
+   * Invalid or empty recording upload
+   */
+  400: ErrorPayload;
+  /**
+   * Recording exceeds session.voice.max_bytes
+   */
+  413: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Speech-to-text endpoint failed
+   */
+  502: ErrorPayload;
+  /**
+   * Dictation is not configured
+   */
+  503: ErrorPayload;
+  /**
+   * Speech-to-text endpoint timed out
+   */
+  504: ErrorPayload;
+};
+
+export type TranscribeVoiceError = TranscribeVoiceErrors[keyof TranscribeVoiceErrors];
+
+export type TranscribeVoiceResponses = {
+  /**
+   * Recognized text
+   */
+  200: VoiceTranscriptionResponse;
+};
+
+export type TranscribeVoiceResponse = TranscribeVoiceResponses[keyof TranscribeVoiceResponses];
+
 export type DeliverGlobalWebhookData = {
   /**
    * JSON request body
@@ -42722,6 +42995,78 @@ export type GetSessionCommandsResponses = {
 export type GetSessionCommandsResponse =
   GetSessionCommandsResponses[keyof GetSessionCommandsResponses];
 
+export type InvokeSessionCommandData = {
+  /**
+   * JSON request body
+   */
+  body: SessionCommandInvokeRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Bare command name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke";
+};
+
+export type InvokeSessionCommandErrors = {
+  /**
+   * invalid_command, or session_not_promptable for a stopped session
+   */
+  400: ErrorPayload;
+  /**
+   * Operator human ingress required
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * session_busy, command_not_advertised, catalog_revision_mismatch, command_unavailable, or command_rewritten
+   */
+  409: ErrorPayload;
+  /**
+   * command_not_agent_scoped or command_agent_mismatch
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Command catalog unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type InvokeSessionCommandError =
+  InvokeSessionCommandErrors[keyof InvokeSessionCommandErrors];
+
+export type InvokeSessionCommandResponses = {
+  /**
+   * Command accepted
+   */
+  202: SessionCommandInvokeResponse;
+};
+
+export type InvokeSessionCommandResponse =
+  InvokeSessionCommandResponses[keyof InvokeSessionCommandResponses];
+
 export type CompactSessionData = {
   /**
    * JSON request body
@@ -45473,6 +45818,10 @@ export type ClearSessionInputsData = {
   };
   query?: {
     /**
+     * JSON array of exact queued IDs confirmed for removal, excluding dispatching entries. Omit for unconditional clear.
+     */
+    expected_queued_ids?: string;
+    /**
      * Act as this profile by name
      */
     profile?: string;
@@ -45482,6 +45831,10 @@ export type ClearSessionInputsData = {
 
 export type ClearSessionInputsErrors = {
   /**
+   * Invalid queued IDs
+   */
+  400: ErrorPayload;
+  /**
    * Forbidden
    */
   403: ErrorPayload;
@@ -45489,6 +45842,10 @@ export type ClearSessionInputsErrors = {
    * Session not found
    */
   404: ErrorPayload;
+  /**
+   * Queued IDs changed since confirmation
+   */
+  409: ErrorPayload;
   /**
    * Internal server error
    */

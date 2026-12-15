@@ -138,3 +138,5 @@ Statistics-free family traversal regression:
 - Verify `TestStoreSQLiteHelpers`: background maintenance creates missing index statistics,
   yields to an occupied writer, honors cancellation, and keeps checkpoint/shutdown behavior.
   These are storage/read-model checks; they do not claim a browser or live-provider walk.
+
+Open linked work at 320px with several pull requests and a long worktree name. Verify the full location and linking consequence appear together. On touch check that each PR number and its menu remain visible. Search for a long candidate title and cancel the picker.

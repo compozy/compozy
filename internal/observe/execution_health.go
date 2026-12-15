@@ -67,7 +67,10 @@ var (
 	_ schedulerPauseReader = (*globaldb.GlobalDB)(nil)
 )
 
-func (o *Observer) collectLoopExecutionHealth(ctx context.Context) (LoopExecutionHealth, error) {
+func (o *Observer) collectLoopExecutionHealthWithLiveSessions(
+	ctx context.Context,
+	liveSessions map[string]struct{},
+) (LoopExecutionHealth, error) {
 	if ctx == nil {
 		return LoopExecutionHealth{}, errors.New("observe: execution health context is required")
 	}
@@ -79,7 +82,7 @@ func (o *Observer) collectLoopExecutionHealth(ctx context.Context) (LoopExecutio
 	if err != nil {
 		return LoopExecutionHealth{}, fmt.Errorf("observe: list open loop executions: %w", err)
 	}
-	activeOrphans, err := o.countActiveOrphanExecutions(ctx, openExecutions)
+	activeOrphans, err := o.countActiveOrphanExecutions(ctx, openExecutions, liveSessions)
 	if err != nil {
 		return LoopExecutionHealth{}, err
 	}
@@ -117,7 +120,17 @@ func summarizeLoopExecutionHealth(
 	cfg ExecutionHealthConfig,
 	activeOrphans int,
 ) LoopExecutionHealth {
-	byStatus := make(map[execution.Status]int)
+	if len(execs) == 0 {
+		status := executionHealthStatusOK
+		if activeOrphans > 0 {
+			status = executionHealthStatusWarn
+		}
+		return LoopExecutionHealth{
+			Status:                 status,
+			ActiveOrphanExecutions: activeOrphans,
+		}
+	}
+	byStatus := make(map[execution.Status]int, 4)
 	queueDepth := 0
 	activeCount := 0
 	var oldestQueuedAt time.Time
@@ -140,7 +153,9 @@ func summarizeLoopExecutionHealth(
 	}
 
 	stuck := findStuckExecutions(execs, now, cfg)
-	sortStuckExecutions(stuck)
+	if len(stuck) > 1 {
+		sortStuckExecutions(stuck)
+	}
 
 	status := executionHealthStatusOK
 	if len(stuck) > 0 || activeOrphans > 0 {
@@ -167,7 +182,7 @@ func findStuckExecutions(
 	now time.Time,
 	cfg ExecutionHealthConfig,
 ) []StuckLoopExecution {
-	stuck := make([]StuckLoopExecution, 0)
+	var stuck []StuckLoopExecution
 	for i := range execs {
 		item := &execs[i]
 		threshold, age, ok := executionStuckAge(item, now, cfg)
@@ -236,12 +251,34 @@ func sortStuckExecutions(rows []StuckLoopExecution) {
 	})
 }
 
-func (o *Observer) countActiveOrphanExecutions(ctx context.Context, execs []execution.Execution) (int, error) {
-	liveSessions, err := o.liveSessionIDs(ctx)
-	if err != nil {
-		return 0, err
-	}
+func (o *Observer) countActiveOrphanExecutions(
+	ctx context.Context,
+	execs []execution.Execution,
+	liveSessions map[string]struct{},
+) (int, error) {
 	count := 0
+	needsLiveLookup := false
+	for i := range execs {
+		status := execs[i].Status.Normalize()
+		if status != execution.StatusStarting && status != execution.StatusRunning {
+			continue
+		}
+		if strings.TrimSpace(execs[i].SessionID) == "" {
+			count++
+			continue
+		}
+		needsLiveLookup = true
+	}
+	if !needsLiveLookup {
+		return count, nil
+	}
+	if liveSessions == nil {
+		var err error
+		liveSessions, err = o.liveSessionIDs(ctx)
+		if err != nil {
+			return 0, err
+		}
+	}
 	for i := range execs {
 		item := &execs[i]
 		status := item.Status.Normalize()
@@ -250,7 +287,6 @@ func (o *Observer) countActiveOrphanExecutions(ctx context.Context, execs []exec
 		}
 		sessionID := strings.TrimSpace(item.SessionID)
 		if sessionID == "" {
-			count++
 			continue
 		}
 		if _, ok := liveSessions[sessionID]; !ok {

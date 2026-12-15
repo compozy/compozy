@@ -6,6 +6,7 @@ import {
 } from "../hooks/use-session-move-dialog";
 import type { SessionPayload } from "../types";
 import { SessionMoveAccessDialog } from "./session-move-access-dialog";
+import { SessionMoveChildren } from "@/systems/session/components/session-move-children";
 import { SessionMoveReleaseBlock } from "./session-move-release-block";
 import { SessionMoveToComputerDialogView } from "./session-move-to-computer-dialog-view";
 
@@ -31,6 +32,7 @@ export function SessionMoveToComputerDialog({
   onOpenComputers,
 }: SessionMoveToComputerDialogProps) {
   const dialog = useSessionMoveDialog({
+    preflightEnabled: open,
     source,
     sourceComputer,
     onClose: () => onOpenChange(false),
@@ -50,6 +52,8 @@ export function SessionMoveToComputerDialog({
   return (
     <MoveDialogContent
       dialog={dialog}
+      source={source}
+      sourceComputer={sourceComputer}
       open={open && !dialog.progress?.moved}
       onOpenChange={onOpenChange}
       onOpenComputers={onOpenComputers}
@@ -72,17 +76,22 @@ function moveDialogSubmit(dialog: SessionMoveDialogState) {
 
 function MoveDialogContent({
   dialog,
+  source,
+  sourceComputer,
   open,
   onOpenChange,
   onOpenComputers,
-}: Pick<SessionMoveToComputerDialogProps, "open" | "onOpenChange" | "onOpenComputers"> & {
+}: Pick<
+  SessionMoveToComputerDialogProps,
+  "open" | "onOpenChange" | "onOpenComputers" | "source" | "sourceComputer"
+> & {
   dialog: SessionMoveDialogState;
 }) {
   const { model, phase, progress } = dialog;
   const hold = model.releaseHold;
   const { label, submit } = moveDialogSubmit(dialog);
   const refusal = dialog.preflightError
-    ? { message: dialog.preflightError, actionLabel: "Try again", onAction: dialog.retryPreflight }
+    ? { message: dialog.preflightError }
     : dialog.sessionRefusal;
   return (
     <SessionMoveToComputerDialogView
@@ -117,6 +126,18 @@ function MoveDialogContent({
       }
       selectedId={dialog.selectedId}
       sessionRefusal={refusal}
+      refusalDetails={
+        dialog.sessionRefusal?.code === "move_live_descendants" ? (
+          <SessionMoveChildren
+            key={dialog.preflightUpdatedAt}
+            source={source}
+            computerId={sourceComputer}
+            refresh={dialog.refreshPreflight}
+          />
+        ) : null
+      }
+      onRetryPreflight={dialog.retryPreflight ?? (() => void dialog.refreshPreflight())}
+      refreshing={dialog.isPreflightFetching}
       source={dialog.source}
       steps={progress?.steps}
       stepsNote={

@@ -30,7 +30,7 @@ function MarketplaceCategorySection({
     <Section
       aria-label={section.label}
       data-testid={`marketplace-category-${section.id}`}
-      headClassName="flex-row items-center justify-between pb-0 @md/section:items-center"
+      headClassName="flex-row flex-wrap items-center justify-between gap-y-1 pb-0 @md/section:items-center"
       label={section.label}
       right={
         // The primitive's link look on a real link: navigation keeps the link role.
@@ -43,7 +43,7 @@ function MarketplaceCategorySection({
         >
           View all
           <span className="tabular-nums">· {section.total}</span>
-          <ChevronRight aria-hidden="true" className="size-3" />
+          <ChevronRight aria-hidden="true" className="size-3 rtl:rotate-180" />
         </Link>
       }
       rightClassName="w-auto shrink-0 self-center"

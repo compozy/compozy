@@ -25,6 +25,7 @@ import {
 import { DESTINATION_COPY } from "@/systems/workspace";
 
 import { shortcutLabel } from "../../lib/window-manager-shortcuts";
+import type { DesktopIndicatorItem } from "../../lib/desktop-indicator-controls";
 import { OsMenuBar } from "../os-menubar";
 import { OsHydrationStatus } from "../os-hydration-status";
 import { DesktopShell } from "./_desktop";
@@ -180,6 +181,41 @@ export const WorkspaceAndWorktreeChip: Story = {
       worktreeSelection={{
         selectedWorktreeId: READY_WORKTREE.id,
         activeWorktree: READY_WORKTREE,
+        resolved: true,
+        fallback: null,
+      }}
+    />
+  ),
+};
+
+const NARROW_LONG_PROJECT = "customer-support-workflows-platform";
+const NARROW_LONG_WORKTREE = "feature/customer-support-workflows";
+
+const NARROW_SEVEN_DESKTOPS: DesktopIndicatorItem[] = [
+  { id: "control", name: "Control" },
+  { id: "build", name: "Build" },
+  { id: "review", name: "Review", needsYou: true },
+  { id: "research", name: "Research" },
+  { id: "release", name: "Release" },
+  { id: "incidents", name: "Incidents" },
+  { id: "archive", name: "Archive" },
+];
+
+/**
+ * Narrow viewport worst case (320/390 px): both the project and worktree names are long
+ * and seven desktops compete for the trailing strip. The names stack and truncate inside
+ * the focus outline, the bar never grows past the viewport, and the active indicator stays
+ * revealed. The e2e narrow-fit spec drives this story at fixed widths.
+ */
+export const NarrowLongNames: Story = {
+  args: { workspace: { name: NARROW_LONG_PROJECT } },
+  render: () => (
+    <MenubarFixture
+      workspaces={[{ ...WORKSPACES[0], name: NARROW_LONG_PROJECT }, WORKSPACES[1]]}
+      desktops={NARROW_SEVEN_DESKTOPS}
+      worktreeSelection={{
+        selectedWorktreeId: READY_WORKTREE.id,
+        activeWorktree: { ...READY_WORKTREE, name: NARROW_LONG_WORKTREE },
         resolved: true,
         fallback: null,
       }}

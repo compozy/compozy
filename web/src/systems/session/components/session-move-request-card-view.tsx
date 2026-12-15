@@ -170,7 +170,7 @@ function OpenMoveRequestCard({
   return (
     <Dock
       aria-label="Move request"
-      className="max-h-[min(50dvh,430px)] overflow-hidden"
+      className="max-h-[min(50dvh,430px)] overflow-y-auto wrap-anywhere"
       data-status={status}
       data-testid="session-move-request"
       role="region"
@@ -181,7 +181,10 @@ function OpenMoveRequestCard({
         {props.countLabel ? <Dock.Count>{props.countLabel}</Dock.Count> : null}
       </Dock.Head>
 
-      <Dock.Body className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+      <Dock.Body
+        tabIndex={0}
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto focus-visible:shadow-focus-inset focus-visible:outline-none"
+      >
         {status === "refused" && props.error ? (
           <MoveRefusalNotice
             error={props.error}
@@ -334,7 +337,12 @@ function MoveRequestDetails(
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent>
-        <Dock.Pre>{props.continuationPrompt}</Dock.Pre>
+        <Dock.Pre
+          tabIndex={0}
+          className="focus-visible:shadow-focus-inset focus-visible:outline-none"
+        >
+          {props.continuationPrompt}
+        </Dock.Pre>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -370,7 +378,7 @@ function MoveRequestActions({
       ) : null}
     </Dock.Status>
   ) : (
-    <Dock.Actions className="justify-end border-t border-line-soft pt-3">
+    <Dock.Actions className="flex-wrap justify-end border-t border-line-soft pt-3">
       {confirming && props.onBack ? (
         <Button
           className="mr-auto text-muted-foreground"

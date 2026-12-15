@@ -69,7 +69,7 @@ function HeaderAction({
           <Button
             type="button"
             variant="quiet"
-            size="icon-xs"
+            size="icon-sm"
             aria-label={label}
             data-testid={testId}
             disabled={disabled}
@@ -116,21 +116,23 @@ export function FileViewerHeader({
   return (
     <div
       data-testid="file-viewer-header"
-      className="flex h-9 shrink-0 items-center gap-2 border-b border-line-soft px-3"
+      className="flex min-h-9 min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-soft px-3 py-1"
     >
-      <p className="min-w-0 flex-1 truncate font-mono text-xs" title={path}>
-        <span className="text-muted-foreground">{directory}</span>
-        <span className="text-fg">{name}</span>
-      </p>
+      <div className="flex min-w-0 grow basis-44 items-center gap-2">
+        <p dir="ltr" className="flex min-w-0 flex-1 font-mono text-xs" title={path}>
+          <span className="min-w-0 truncate text-muted-foreground">{directory}</span>
+          <span className="max-w-full shrink-0 truncate font-medium text-fg">{name}</span>
+        </p>
+        {size !== undefined ? (
+          <span dir="ltr" className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {formatFileSize(size)}
+          </span>
+        ) : null}
+      </div>
       {mode && onModeChange ? (
         <FileViewerModeToggle mode={mode} onModeChange={onModeChange} />
       ) : null}
-      {size !== undefined ? (
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {formatFileSize(size)}
-        </span>
-      ) : null}
-      <div className="flex shrink-0 items-center gap-0.5">
+      <div className="ms-auto flex shrink-0 items-center gap-0.5">
         <HeaderAction label="Copy path" testId="file-viewer-copy-path" onClick={onCopyPath}>
           <Copy aria-hidden className="size-3.5" />
         </HeaderAction>
@@ -145,7 +147,10 @@ export function FileViewerHeader({
           disabled={refreshing}
           onClick={onRefresh}
         >
-          <RefreshCw aria-hidden className={cn("size-3.5", refreshing && "animate-spin")} />
+          <RefreshCw
+            aria-hidden
+            className={cn("size-3.5", refreshing && "app-motion-safe:animate-spin")}
+          />
         </HeaderAction>
         {openIn}
       </div>

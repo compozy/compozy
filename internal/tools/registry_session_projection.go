@@ -49,7 +49,7 @@ func (r *RuntimeRegistry) bootstrapRequiresDeferredDiscovery(
 	if !r.usePolicyInput {
 		return false, nil
 	}
-	inputs, err := r.policyInputsFor(ctx, scope)
+	inputs, err := r.policyInputsReadOnly(ctx, scope)
 	if err != nil {
 		return false, err
 	}
@@ -103,11 +103,16 @@ func (r *RuntimeRegistry) sessionProjection(
 			}
 		}
 	}
-	ids := make([]ToolID, 0, len(entries))
-	for _, entry := range entries {
-		ids = append(ids, entry.descriptor.ID)
+	var evaluator PolicyEvaluator
+	if includeEntry == nil {
+		evaluator, err = r.evaluatorForIndex(ctx, scope, index)
+	} else {
+		ids := make([]ToolID, 0, len(entries))
+		for _, entry := range entries {
+			ids = append(ids, entry.descriptor.ID)
+		}
+		evaluator, err = r.evaluatorFor(ctx, scope, ids)
 	}
-	evaluator, err := r.evaluatorFor(ctx, scope, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -115,12 +120,13 @@ func (r *RuntimeRegistry) sessionProjection(
 		_, ok := entry.provider.(ProjectionAvailabilityProvider)
 		return ok && len(entry.conflicts) == 0
 	})
+	capacity := projectionCapacity(evaluator, entries)
 	var allowed []sessionProjectionEntry
 	var views []ToolView
 	if batching {
-		allowed = make([]sessionProjectionEntry, 0, len(entries))
+		allowed = make([]sessionProjectionEntry, 0, capacity)
 	} else {
-		views = make([]ToolView, 0, len(entries))
+		views = make([]ToolView, 0, capacity)
 	}
 	for _, entry := range entries {
 		decision, err := evaluateIndexedDescriptor(ctx, scope, evaluator, entry.descriptor)
@@ -150,6 +156,23 @@ func (r *RuntimeRegistry) sessionProjection(
 		views = appendCallableProjectionView(ctx, views, entry, candidate.decision, availability)
 	}
 	return views, nil
+}
+
+// Tool views contain the full descriptor. A restricted session should not
+// retain room for every native tool in the registry. MCP and extensions can
+// inherit grants separately. This only sizes storage, never filters a view.
+func projectionCapacity(evaluator PolicyEvaluator, entries []*registryEntry) int {
+	policy, ok := evaluator.(*EffectivePolicyEvaluator)
+	if !ok || !policy.inputs.Session.Enforced || len(policy.sessionAllowed) >= len(entries) {
+		return len(entries)
+	}
+	n := len(policy.sessionAllowed)
+	for _, entry := range entries {
+		if isExternalDescriptor(&entry.descriptor) {
+			n++
+		}
+	}
+	return min(n, len(entries))
 }
 
 func appendCallableProjectionView(

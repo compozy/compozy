@@ -328,9 +328,13 @@ describe("session actions", () => {
     expect(invalidateSpy).toHaveBeenNthCalledWith(1, {
       queryKey: sessionKeys.detail(WORKSPACE_ID, createdSession.id),
     });
-    expect(invalidateSpy).toHaveBeenNthCalledWith(2, {
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenNthCalledWith(
+      2,
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
   });
 
   it("Should announce the project and profile after aggregate session creation", async () => {
@@ -1042,9 +1046,12 @@ describe("session actions", () => {
     expect(queryClient.getQueryState(sessionKeys.attentionSummary())?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(otherWorkspaceKey)?.isInvalidated).toBe(false);
 
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
     expect(onDeleteSuccess.mock.invocationCallOrder[0]).toBeLessThan(
       invalidateSpy.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY
     );
@@ -2370,9 +2377,12 @@ describe("session actions", () => {
       expect(setSessionParent).toHaveBeenCalledWith(WORKSPACE_ID, owned.id, "work", "sess-parent")
     );
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
-    });
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      {
+        queryKey: sessionKeys.workspaceLists(WORKSPACE_ID),
+      },
+      { cancelRefetch: false }
+    );
     const options = vi.mocked(toast.success).mock.calls.at(-1)?.[1] as {
       action: { label: string; onClick: () => void };
     };
@@ -2718,6 +2728,57 @@ describe("session actions", () => {
     ).toEqual({ inputs: [], queue: { cap: 10, entries: 2 } });
   });
 
+  it("Should show a dispatch first observed by clear when the queue has not refreshed", async () => {
+    const queryClient = new QueryClient();
+    const key = sessionKeys.inputQueue(WORKSPACE_ID, createdSession.id);
+    const queue = { cap: 10, entries: 1 };
+    queryClient.setQueryData<SessionInputsResponse>(key, { inputs: [queuedInput], queue });
+    const dispatching: SessionInputPayload = {
+      ...queuedInput,
+      id: "in-flight",
+      mode: "steer",
+      status: "dispatching",
+      queue_generation: 2,
+    };
+    vi.mocked(clearSessionInputs).mockResolvedValueOnce({
+      cleared_count: 1,
+      inputs: [dispatching, { ...queuedInput, status: "canceled" }],
+      queue_generation: 2,
+    });
+    const { result } = renderHook(() => useClearSessionInputs(WORKSPACE_ID, createdSession.id), {
+      wrapper: createWrapper(queryClient),
+    });
+    await act(async () => {
+      await result.current.mutateAsync([queuedInput.id]);
+    });
+    expect(queryClient.getQueryData(key)).toEqual({ inputs: [dispatching], queue });
+  });
+
+  it("Should not lose new arrivals or resurrect a finished dispatch on a late clear response", async () => {
+    const queryClient = new QueryClient();
+    const key = sessionKeys.inputQueue(WORKSPACE_ID, createdSession.id);
+    const next = { ...queuedInput, id: "new", queue_generation: 2 };
+    const latest = { inputs: [next], queue: { cap: 10, entries: 1 } };
+    vi.mocked(clearSessionInputs).mockImplementationOnce(async () => {
+      queryClient.setQueryData<SessionInputsResponse>(key, latest);
+      return {
+        cleared_count: 1,
+        inputs: [
+          { ...queuedInput, status: "canceled" },
+          { ...queuedInput, id: "in-flight", status: "dispatching" },
+        ],
+        queue_generation: 2,
+      };
+    });
+    const { result } = renderHook(() => useClearSessionInputs(WORKSPACE_ID, createdSession.id), {
+      wrapper: createWrapper(queryClient),
+    });
+    await act(async () => {
+      await result.current.mutateAsync([queuedInput.id]);
+    });
+    expect(queryClient.getQueryData(key)).toEqual(latest);
+  });
+
   it("useClearSessionInputs keeps what the daemon did not cancel and its queue summary", async () => {
     const dispatching: SessionInputPayload = {
       ...queuedInput,
@@ -2741,12 +2802,13 @@ describe("session actions", () => {
       wrapper: createWrapper(queryClient),
     });
     await act(async () => {
-      await result.current.mutateAsync();
+      await result.current.mutateAsync([queuedInput.id]);
     });
 
     expect(clearSessionInputs).toHaveBeenCalledWith(
       WORKSPACE_ID,
       createdSession.id,
+      [queuedInput.id],
       undefined,
       "local"
     );

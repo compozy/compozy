@@ -18,9 +18,9 @@ type sessionProjectionEntry struct {
 }
 
 type projectionAvailabilityBatch struct {
-	provider    ProjectionAvailabilityProvider
-	ids         []ToolID
-	descriptors []Descriptor
+	provider ProjectionAvailabilityProvider
+	ids      []ToolID
+	entries  []*registryEntry
 }
 
 func (r *RuntimeRegistry) projectionAvailabilities(
@@ -30,7 +30,7 @@ func (r *RuntimeRegistry) projectionAvailabilities(
 ) map[ToolID]Availability {
 	cache, cached := ctx.Value(policyResolutionKey{}).(*policyResolutionCache)
 	key := policyResolutionScope{registry: r, scope: scope}
-	availability := make(map[ToolID]Availability)
+	availability := make(map[ToolID]Availability, len(entries))
 	if cached {
 		cache.availabilityMu.Lock()
 		maps.Copy(availability, cache.availabilities[key])
@@ -64,7 +64,7 @@ func (r *RuntimeRegistry) projectionAvailabilities(
 		}
 		batch.ids = append(batch.ids, entry.descriptor.ID)
 		if _, mcp := provider.(*MCPProvider); mcp {
-			batch.descriptors = append(batch.descriptors, entry.descriptor)
+			batch.entries = append(batch.entries, entry)
 		}
 	}
 	if len(batches) == 0 {
@@ -72,12 +72,11 @@ func (r *RuntimeRegistry) projectionAvailabilities(
 	}
 	for _, providerIndex := range slices.Sorted(maps.Keys(batches)) {
 		batch := batches[providerIndex]
-		var resolved map[ToolID]Availability
 		if mcp, ok := batch.provider.(*MCPProvider); ok {
-			resolved = mcp.projectionAvailability(ctx, scope, batch.descriptors)
-		} else {
-			resolved = batch.provider.ProjectionAvailability(ctx, scope, batch.ids)
+			mcp.resolveProjectionAvailabilityInto(ctx, scope, batch.entries, availability)
+			continue
 		}
+		resolved := batch.provider.ProjectionAvailability(ctx, scope, batch.ids)
 		for _, id := range batch.ids {
 			value, found := resolved[id]
 			if !found {
@@ -119,14 +118,22 @@ func (r *RuntimeRegistry) policyProjectionWithHealth(
 	ctx context.Context, scope Scope, inputs PolicyInputs,
 ) ([]ToolView, bool, error) {
 	cache := &policyResolutionCache{values: map[policyResolutionScope]policyResolution{
-		{registry: r, scope: scope}: {inputs: clonePolicyInputs(inputs)},
+		{registry: r, scope: scope}: {inputs: inputs},
 	}}
 	ctx = context.WithValue(ctx, policyResolutionKey{}, cache)
 	index, err := r.buildIndex(ctx, scope)
 	if err != nil {
 		return nil, false, err
 	}
-	evaluator, err := r.evaluatorFor(ctx, scope, index.ids())
+	canCache := r.usePolicyInput && inputs.CheckIn == nil && !index.degraded && index.version != 0
+	var pKey policyCacheKey
+	if canCache {
+		pKey = policyCacheKey{indexVersion: index.version, policyKey: hashPolicyInputs(inputs)}
+		if cached, ok := r.policyCache.lookup(pKey); ok {
+			return cached.views, false, nil
+		}
+	}
+	evaluator, err := r.evaluatorForIndex(ctx, scope, index)
 	if err != nil {
 		return nil, false, err
 	}
@@ -144,6 +151,9 @@ func (r *RuntimeRegistry) policyProjectionWithHealth(
 			},
 		)
 	}
+	if canCache {
+		r.policyCache.store(pKey, views)
+	}
 	return views, index.degraded, nil
 }
 
@@ -154,7 +164,7 @@ func (r *RuntimeRegistry) DiagnosticProjection(ctx context.Context, scope Scope)
 	if err != nil {
 		return nil, err
 	}
-	evaluator, err := r.evaluatorFor(ctx, scope, index.ids())
+	evaluator, err := r.evaluatorForIndex(ctx, scope, index)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +224,15 @@ func (r *RuntimeRegistry) viewForAvailability(
 func (r *RuntimeRegistry) availabilityFor(ctx context.Context, scope Scope, entry *registryEntry) Availability {
 	if len(entry.conflicts) > 0 {
 		return r.uncachedAvailabilityFor(ctx, scope, entry)
+	}
+	// A registered native binding without a service check always has the
+	// default availability. No handle or per-read memo is needed for it.
+	// Conflicts above still take precedence, even during the same read.
+	if native, ok := entry.provider.(*NativeProvider); ok {
+		tool := native.tools[entry.descriptor.ID]
+		if tool != nil && tool.Call != nil && tool.Availability == nil {
+			return validateProjectionAvailability(Available())
+		}
 	}
 	if value, found := r.pinnedAvailability(ctx, scope, entry); found {
 		return value

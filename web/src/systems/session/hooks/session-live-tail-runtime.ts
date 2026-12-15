@@ -5,9 +5,7 @@ import { buildSessionStreamUrl, fetchSessionTranscript } from "../adapters/sessi
 import { normalizeTranscriptEntries } from "../lib/message-schemas";
 import { sessionKeys } from "../lib/query-keys";
 import {
-  invalidateSessionByIdReads,
-  invalidateSessionLiveQueries,
-  invalidateSessionOwnLiveQueries,
+  createSessionLiveQueryInvalidator,
   invalidateSessionUsageQueries,
 } from "../lib/session-query-invalidation";
 import {
@@ -161,7 +159,13 @@ export function createSessionLiveTailRuntime({
   workspaceId,
   catalogDeltaRefreshMs = SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS,
 }: CreateSessionLiveTailRuntimeOptions): SessionLiveTailRuntime {
-  let catalogRefreshedAt = Number.NEGATIVE_INFINITY;
+  const invalidateLive = createSessionLiveQueryInvalidator(
+    queryClient,
+    workspaceId,
+    sessionId,
+    computerId,
+    catalogDeltaRefreshMs
+  );
   const keys = sessionKeys.forComputer(computerId);
   const transcriptQueryKey = keys.transcript(workspaceId, sessionId);
   const readTranscript = () => queryClient.getQueryData<SessionTranscriptData>(transcriptQueryKey);
@@ -174,13 +178,9 @@ export function createSessionLiveTailRuntime({
   };
 
   const invalidateSessionSurfaces = (reason?: "delta") => {
-    const now = Date.now();
-    const catalogs = reason !== "delta" || now - catalogRefreshedAt >= catalogDeltaRefreshMs;
-    if (catalogs) catalogRefreshedAt = now;
-    const invalidation = catalogs
-      ? invalidateSessionLiveQueries(queryClient, workspaceId, sessionId, computerId)
-      : invalidateSessionOwnLiveQueries(queryClient, workspaceId, sessionId, computerId);
-    void invalidation.catch(error => reportInvalidationFailure("session live queries", error));
+    void invalidateLive(reason).catch(error =>
+      reportInvalidationFailure("session live queries", error)
+    );
   };
 
   const invalidateExact = (queryKey: readonly unknown[], surface: string) => {
@@ -265,19 +265,23 @@ export function createSessionLiveTailRuntime({
 
   const applyTerminal = (payload: SessionEventPayload | null, sequence: number) => {
     if (!payload) return;
-    queryClient.setQueryData<SessionPayload>(keys.detail(workspaceId, sessionId), existing =>
+    const patchTerminal = (existing: SessionPayload | undefined) =>
       existing
         ? {
             ...existing,
             failure: payload.failure ?? existing.failure,
-            state: "stopped",
+            state: "stopped" as const,
             stop_detail: payload.stop_detail ?? existing.stop_detail,
             stop_reason: payload.stop_reason ?? existing.stop_reason,
             updated_at: payload.timestamp || existing.updated_at,
           }
-        : existing
+        : existing;
+    queryClient.setQueryData<SessionPayload>(keys.detail(workspaceId, sessionId), patchTerminal);
+    const byIdRoot = keys.byIdRoot(sessionId);
+    queryClient.setQueriesData<SessionPayload>(
+      { queryKey: byIdRoot, predicate: query => query.queryKey.length === byIdRoot.length + 1 },
+      patchTerminal
     );
-    void invalidateSessionByIdReads(queryClient, sessionId, { computerId });
     const failureMessage = terminalFailureMessage(payload, sessionId);
     if (failureMessage) {
       queryClient.setQueryData<SessionTranscriptData>(transcriptQueryKey, existing =>

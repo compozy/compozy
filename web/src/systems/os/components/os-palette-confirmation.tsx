@@ -49,7 +49,7 @@ export function PaletteConfirmation({
       className="flex flex-col"
       data-testid="os-palette-confirmation"
     >
-      <div className="flex flex-col gap-2 px-5 pt-5 pb-4">
+      <div className="flex min-w-0 flex-col gap-2 wrap-anywhere px-5 pt-5 pb-4">
         <h3 className="text-item-title tracking-tight text-fg-strong" id="os-palette-confirm-title">
           {confirmation.title}
         </h3>
@@ -74,7 +74,7 @@ export function PaletteConfirmation({
           </p>
         )}
       </div>
-      <div className="flex justify-end gap-2 border-t border-line-soft px-5 py-3">
+      <div className="flex flex-wrap justify-end gap-2 border-t border-line-soft px-5 py-3">
         <Button
           data-testid="os-palette-confirm-cancel"
           ref={cancelRef}
@@ -86,6 +86,7 @@ export function PaletteConfirmation({
         </Button>
         {invalidated ? null : (
           <Button
+            className="h-auto min-h-control-compact max-w-full py-1 whitespace-normal wrap-anywhere"
             data-testid="os-palette-confirm-accept"
             size="sm"
             variant={destructive ? "destructive" : "default"}

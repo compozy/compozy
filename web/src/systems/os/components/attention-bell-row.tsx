@@ -170,7 +170,7 @@ function rowIsStale(row: OsAttentionRow): boolean {
 
 /** The row's frame: mark, two lines, trailing time. Shared by the live row and its placeholder. */
 const BELL_ROW_CLASS =
-  "grid w-full grid-cols-[--spacing(4.5)_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2.5 py-1.5";
+  "grid w-full min-w-0 grid-cols-[--spacing(4.5)_minmax(0,1fr)_auto] items-center gap-2.5 rounded-md px-2.5 py-1.5";
 
 export interface AttentionBellRowProps {
   row: OsAttentionRow;
@@ -195,7 +195,7 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
       type="button"
       className={cn(
         BELL_ROW_CLASS,
-        "text-left transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none",
+        "text-start transition-colors hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:shadow-focus-inset focus-visible:outline-none",
         stale && "opacity-60"
       )}
       data-testid={`os-attention-${row.kind}-${row.id}`}
@@ -205,11 +205,15 @@ export function AttentionBellRow({ row, onSelect }: AttentionBellRowProps) {
     >
       <RowMark row={row} />
       <span className="flex min-w-0 flex-col gap-px">
-        <span className="truncate text-small-body font-medium text-fg-strong">{row.title}</span>
-        <span className="flex min-w-0 items-center gap-1.5 text-eyebrow text-subtle">
-          <span className="truncate">{rowReason(row)}</span>
+        <span className="wrap-anywhere text-small-body font-medium text-fg-strong">
+          {row.title}
+        </span>
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-eyebrow text-muted-foreground">
+          <span className="min-w-0 wrap-anywhere">{rowReason(row)}</span>
           {workspace ? (
-            <span className="shrink-0 font-mono text-eyebrow text-faint">{workspace}</span>
+            <span className="min-w-0 wrap-anywhere font-mono text-eyebrow text-subtle">
+              {workspace}
+            </span>
           ) : null}
         </span>
       </span>

@@ -16,6 +16,70 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-session-thread-full-bleed
 ---
 
+## Live tools after an incoming message
+
+1. Fill the transcript past the viewport and follow the end. Have a peer session send a
+   message. Let the receiver complete two reads, pause, then start another read in the same run.
+2. Compare the incoming card and the completed group across the pause and the next call.
+   Their top edges should stay still within one CSS pixel. The pause has no running label.
+   Only the latest active tool group keeps room for the next call. Stop the turn and check
+   that the space and running label disappear. If the daemon forcibly closes the session,
+   the unfinished call should show as stopped even when the stop has its own turn ID.
+   Check that a crash reads as a failure and a timeout does not say you stopped the turn.
+   Repeat with a text reply and with a mid-turn steer.
+3. Scroll up to read earlier messages. Have a peer and Swarm send updates while tools run.
+   The viewport should stay put and Jump to latest should remain available. Repeat just inside
+   the 40 px band after an upward gesture. Send an operator prompt to resume following.
+4. Deliver three consecutive messages from the same peer. Each arrival should replace
+   the latest card without an empty interval or a duplicate. Expand the group and check
+   that all three messages are in order.
+5. While reading history, open a native subagent whose invocation is on an older page.
+   As the drawer loads pages, the same message should stay at the same viewport offset.
+   If a page arrives after sending a prompt, the new turn should stay anchored to that prompt.
+
+## Native approvals in tool groups
+
+1. Run two commands and two file reads in one turn. Interleave native approval receipts with
+   provider call IDs that differ from the approval IDs. Leave a fifth call running.
+2. Confirm one summary counts two commands and two reads. Only the running call sits below it.
+3. Expand the group. Both approvals should appear once in arrival order. Collapse it and let
+   the turn finish with a text answer. Reopen the turn and locate each receipt with Find.
+4. Repeat across a reply and a supervised terminal block. Each must still separate the runs.
+   Finish a call with empty output after the terminal. Its status stays neutral while the
+   turn streams and changes to success when the turn ends.
+5. Start a read and let an unmatched native approval arrive while the read runs. Confirm
+   that the approval follows the read before and after it finishes. Repeat with a second
+   read starting after the approval. Expand the group and confirm the approval stays
+   between the two reads whichever finishes first. The group counts two calls.
+
+The `NativeApprovals` and `NativeApprovalsExpanded` Storybook captures cover steps 1 and 2
+and the expanded list in step 3. The live provider and Find walk remains unverified.
+
+## Message trail across senders
+
+1. Open a wide session with the message trail enabled. Send a prompt, confirm a component
+   action, receive a peer message (`origin.kind = "session"`) and trigger a Swarm notice
+   (`origin.kind = "extension"`). Paste the notice text as a new operator prompt. Compare
+   the ticks in order with the retained transcript outline.
+2. Confirm that the peer message, Swarm notice, and synthetic wakes (`monitor`,
+   `session_reply`, `subagent`, `child_settled`) are excluded from the outline and rail,
+   while the direct operator prompts and confirmed component action appear in order with
+   operator-only ordinals and totals (`N of M`). Pasting the notice text as an operator
+   prompt creates an operator tick while the original notice stays excluded.
+3. Hover each tick, then use Tab and the arrow keys to verify previews, accessible names,
+   and jumps across reloaded unloaded history. Repeat in a session containing only peer,
+   extension, and synthetic messages (fewer than two operator messages): the trail stays
+   hidden.
+
+## Messaging tool transitions
+
+Watch a send whose target becomes available during streaming. The fallback tool row gives way
+to one sent card as soon as the typed part identifies the target. Expand an unprojected send,
+delegation, status and cancellation. Verify their target or task, delivery state, result or
+error and the underlying details. A cancellation request alone must not claim cancellation.
+Check nested sends stay inside the native subagent and the settled transcript keeps separate
+turns with identical prose after reload.
+
 2026-08-20 retry: skipped by explicit user instruction. No real-provider transcript was created or inspected.
 
 story: As a person supervising agent work I read a calm, text-first transcript where settled work collapses to semantic summaries and only failures and the live tail demand attention.
@@ -220,3 +284,22 @@ The reported visual jump was not reproduced in either environment before the
 fix; see the PR for the measurements.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Per-pane deck tabs are retired; the bounded-summary note now names the desktop tab bar's tabs, whose titles still truncate inside their own tighter bound. Wording only; the summary bounds this scenario verifies are unchanged. Status unchanged.
+### Narrow and keyboard review
+
+At 320 and 720 CSS pixels, open a tool with a long name and preview. Confirm the
+preview is announced with its trigger, the trigger points to the expanded body,
+and touch users can see the available actions before tapping. Tab into a wide
+Markdown table, a code block with a long caption and a diff. Scroll each without
+moving the session sideways. Copy the code and confirm the caption is excluded.
+With reduced motion enabled, check that running, typing and loading indicators
+remain visible without spinning or bouncing.
+
+In a 320px session, expand a tool group with a long read path, a mixed command result and a large payload. Check the filename, count and payload size, then focus the output, scroll with the keyboard and toggle Show all and Show less. Download must remain reachable. Inspect a failed artifact and a long activity detail. With reduced motion on, confirm the live label remains readable without spinning or pulsing.
+
+Render one short and one wide Markdown table. Tab past the short table into the wide one and scroll with the arrow keys. Widen the pane until both fit and check that neither adds a tab stop or a generic Table landmark. Narrow the pane again and check that a long composed tool name is readable before expansion, including on touch. In a right-to-left view, inspect a wrapped turn label and the copy button on code with and without a caption. Check both loading blocks and text lines with reduced motion. They must reserve space immediately, stay transparent through the loading delay and then appear without a fade or shimmer.
+
+In a right-to-left pane, inspect the same source wrapped and horizontally scrollable. Confirm that the closing tag and semicolon remain in source order. Copy stays on the left, clear of the first character. Expand changed files and check a path containing an Arabic filename. Review opens the original path. Both totals and individual rows show the addition first, with each sign before its count.
+
+Tab past code that fits, then narrow the pane or stream a longer line. Check keyboard scrolling in both directions as content grows. When the code fits again, only the copy action should take focus.
+
+qa-impact: 2026-12-14 message trail operator filter. `GET .../transcript/outline` (and the right-edge message trail, `compozy session outline`, and `compozy__session_outline`) now excludes non-operator `user` messages — session-origin messages (`compozy__session_prompt`, swarm wakes, subagent/spawn initial prompts), extension-origin notices (`origin.kind = "extension"`), unknown origin kinds, and any synthetic-tagged rows — while retaining direct operator messages, explicit `operator`-origin prompts, and operator-confirmed `component`-origin card messages so tick ordinals and totals (`N of M`) count operator messages only. Status unchanged.

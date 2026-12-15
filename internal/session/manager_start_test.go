@@ -64,6 +64,33 @@ func TestSessionStartDropsUnrestrictedAgentModeUnderRestrictedPermissions(t *tes
 			}
 		},
 	)
+	t.Run("Should keep verdict-only sessions at deny-all under a full-access agent override", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		workspace, err := h.resolver.Resolve(t.Context(), h.workspaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		workspace.Config.Agents.Overrides = map[string]compozyconfig.AgentOverride{
+			"coder": {Permissions: string(compozyconfig.PermissionModeApproveAll)},
+		}
+		h.resolver.upsert(&workspace)
+
+		created, err := h.manager.Create(t.Context(), new(CreateOpts{
+			AgentName: "coder", Workspace: h.workspaceID, RuntimeMode: RuntimeModeVerdictOnly,
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { reportSessionStop(t, h, created.ID) })
+		h.driver.mu.Lock()
+		defer h.driver.mu.Unlock()
+		start := h.driver.startCalls[0]
+		if start.Permissions != compozyconfig.PermissionModeDenyAll || len(start.ACPOptions) != 0 {
+			t.Fatalf("verdict-only launch = %s/%#v, want deny-all without unrestricted ACP options",
+				start.Permissions, start.ACPOptions)
+		}
+	})
 	t.Run("Should start with restricted permissions and no inherited unrestricted mode", func(t *testing.T) {
 		t.Parallel()
 		h := newHarness(t)
@@ -1651,7 +1678,7 @@ func TestRuntimeMCPStartup(t *testing.T) {
 			Command:  "accepted-driver",
 			Harness:  compozyconfig.ProviderHarnessACP,
 		}
-		opts, err := h.manager.sessionStartOpts(spec, active, resolved, nil)
+		opts, err := h.manager.sessionStartOpts(t.Context(), spec, active, resolved, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

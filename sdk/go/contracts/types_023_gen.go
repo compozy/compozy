@@ -4,6 +4,11 @@ package contracts
 
 import "time"
 
+type ShutdownRequest struct {
+	Reason     string `json:"reason"`
+	DeadlineMS int64  `json:"deadline_ms"`
+}
+
 type ShutdownResponse struct {
 	Acknowledged bool `json:"acknowledged"`
 }
@@ -274,14 +279,3 @@ const (
 )
 
 type StopReason string
-
-type StuckLoopExecution struct {
-	ExecutionID string              `json:"execution_id"`
-	LoopRunID   string              `json:"loop_run_id"`
-	Kind        LoopExecutionKind   `json:"kind"`
-	NodeID      string              `json:"node_id,omitempty"`
-	Status      LoopExecutionStatus `json:"status"`
-	OriginKind  OriginKind          `json:"origin_kind,omitempty"`
-	SessionID   string              `json:"session_id,omitempty"`
-	AgeMillis   int64               `json:"age_ms"`
-}

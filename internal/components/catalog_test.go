@@ -200,6 +200,9 @@ func TestOpenUICatalog(t *testing.T) {
 		if len(prompt) > catalogBudget || !strings.Contains(prompt, "- Card(title, children, subtitle, icon, badge)") {
 			t.Fatalf("catalog of %d bytes lost the built-in block or exceeded the budget", len(prompt))
 		}
+		if !strings.Contains(prompt, "and rows [{cells: {columnKey: value}}]") {
+			t.Fatal("catalog lost the keyed table row shape")
+		}
 		listed := strings.Count(prompt, "- Ext_Linear_Issue")
 		if listed < 2 || listed >= len(sources) {
 			t.Fatalf("listed %d of %d components", listed, len(sources))

@@ -62,7 +62,7 @@ export function TrendChart({
   const hover = useChartHover(count, bars, geo.empty);
   const { xPercent, flip, head } = trendPointer(model, labels, hover.cur);
   const { rootRef, plotRef, tipRef } = useTooltipNudge({
-    active: hover.active !== null,
+    active: tooltip && !geo.empty && hover.active !== null,
     xPercent,
     flip,
     tagged,

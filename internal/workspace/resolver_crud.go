@@ -128,6 +128,7 @@ func (r *Resolver) Update(ctx context.Context, id string, opts UpdateOptions) er
 		return fmt.Errorf("workspace: update workspace %q: %w", trimmedID, err)
 	}
 
+	r.clearMissingRoot(trimmedID, false, "")
 	r.Invalidate(trimmedID)
 	if err := r.notifyChangeHook(ctx, "update", trimmedID); err != nil {
 		restoreErr := r.rollbackUpdateWorkspace(ctx, previous)
@@ -214,19 +215,35 @@ func (r *Resolver) ResolveRegistration(ctx context.Context, idOrNameOrPath strin
 
 // resolveRegistration rechecks the canonical root and durable identity for every registration lookup.
 func (r *Resolver) resolveRegistration(ctx context.Context, ref string) (Workspace, Identity, error) {
+	ws, identity, _, err := r.resolveRegistrationObserved(ctx, ref)
+	return ws, identity, err
+}
+
+func (r *Resolver) resolveRegistrationObserved(
+	ctx context.Context,
+	ref string,
+) (Workspace, Identity, bool, error) {
 	if err := checkContext(ctx); err != nil {
-		return Workspace{}, Identity{}, err
+		return Workspace{}, Identity{}, false, err
+	}
+	if wsID, missing := r.checkMissingRoot(ref); missing {
+		return Workspace{ID: wsID}, Identity{}, true, ErrWorkspaceRootMissing
 	}
 	ws, err := r.lookupWorkspace(ctx, ref)
 	if err != nil {
-		return Workspace{}, Identity{}, err
+		return Workspace{}, Identity{}, false, err
 	}
 	refreshed, err := r.refreshRootDir(ctx, ws)
 	if err != nil {
-		return ws, Identity{}, err
+		if errors.Is(err, ErrWorkspaceRootMissing) {
+			firstTransition := r.recordMissingRoot(ref, ws)
+			return ws, Identity{}, !firstTransition, err
+		}
+		return ws, Identity{}, false, err
 	}
+	r.clearMissingRoot(refreshed.ID, true, refreshed.RootDir)
 	identity, err := ensureIdentityAtCanonicalRoot(ctx, refreshed.RootDir, r.now, NewWorkspaceID, r)
-	return refreshed, identity, err
+	return refreshed, identity, false, err
 }
 
 func (r *Resolver) nextWorkspaceName(ctx context.Context, rootDir string) (string, error) {

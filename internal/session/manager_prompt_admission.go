@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/compozy/compozy/internal/acp"
 	commandpkg "github.com/compozy/compozy/internal/command"
 	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/transcript"
@@ -164,11 +163,10 @@ func (m *Manager) submitAdmittedPromptByTarget(
 }
 
 func promptBudgetSender(req promptRequest) string {
-	origin := req.meta.Origin
-	if origin != nil && origin.Kind == acp.PromptOriginKindSession && req.meta.Synthetic == nil {
-		return origin.SessionID
+	if req.meta.Synthetic != nil {
+		return ""
 	}
-	return ""
+	return req.meta.Origin.DeliverySessionID()
 }
 
 func (m *Manager) dispatchAdmittedPrompt(
@@ -284,6 +282,9 @@ func (m *Manager) submitAdmittedDirectPrompt(
 	events, err := m.submitPromptRequest(ctx, req)
 	if err != nil {
 		if errors.Is(err, ErrPromptInProgress) && !committed {
+			if req.rejectIfBusy {
+				return SendPromptResult{}, err
+			}
 			if req.meta.Synthetic != nil && req.meta.Synthetic.Kind == restartContinuationKind {
 				return SendPromptResult{}, err
 			}
@@ -310,6 +311,9 @@ func (m *Manager) submitAdmittedBusyPrompt(
 	mode BusyInputMode,
 	admissionReq store.SessionPromptAdmissionRequest,
 ) (SendPromptResult, error) {
+	if req.rejectIfBusy {
+		return SendPromptResult{}, ErrPromptInProgress
+	}
 	switch mode {
 	case BusyInputModeQueue:
 		return m.enqueueAdmittedBusyPrompt(ctx, session, req.supersede, admissionReq)

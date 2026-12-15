@@ -1,4 +1,4 @@
-// Suite: Continue on another computer (`session-machine-handoff` E2E-001–E2E-006).
+// Suite: Continue on another computer (`session-machine-handoff` E2E-001–E2E-007).
 // Invariant: an operator moves a session between two linked Pro computers of one account from the
 // web; the window follows the session, the source copy stays readable and sealed, and refusals and
 // reviews happen before anything stops.
@@ -409,12 +409,27 @@ test.describe("Continue on another computer", () => {
         { timeout: 20_000 }
       );
       await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toHaveCount(0);
-      // Nothing started: the source keeps its composer.
-      await page.keyboard.press("Escape");
-      await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
+      const retry = dialog.getByRole("button", { name: "Try again" });
+      await expect(retry).toBeEnabled();
+      // An early retry still sees the blocked queue. Once "echo" runs the open
+      // dialog must recover without another click or a move starting.
+      const reread = page.waitForResponse(
+        response =>
+          new URL(response.url()).pathname === "/api/session-moves/preflight" && response.ok()
+      );
+      await retry.click();
+      await reread;
+      await expect(retry).toBeEnabled();
       await release();
       const error = await queued;
       if (error) throw error;
+      await expect(session.getByText("echo from the source", { exact: true })).toBeVisible({
+        timeout: MOVE_TIMEOUT,
+      });
+      await chooseTarget(page, dialog, target);
+      await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toBeEnabled();
+      await page.keyboard.press("Escape");
+      await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
     });
   });
 
@@ -448,5 +463,33 @@ test.describe("Continue on another computer", () => {
     await expect(session.getByTestId(`session-computer-chip-${target.id}`)).toBeVisible({
       timeout: MOVE_TIMEOUT,
     });
+  });
+
+  test("E2E-007 close an open side chat and review the destination without moving", async ({
+    page,
+    lab,
+  }) => {
+    const target = moveTarget(lab);
+    const binary = process.env.COMPOZY_TEST_DAEMON_BIN;
+    if (!binary) throw new Error("COMPOZY_TEST_DAEMON_BIN is required for side chats.");
+    const id = lab.session_id ?? "";
+    // Side chats require an existing conversation to inherit.
+    await cliSessionPrompt(lab, id, "echo", { timeout: TURN_TIMEOUT });
+    await execFileAsync(binary, ["session", "side", "open", id, "echo", "--json"], {
+      cwd: lab.controller.operator_home,
+      env: cliEnv(lab),
+      timeout: MOVE_TIMEOUT,
+    });
+    const session = await openSeededSession(page, lab);
+    const dialog = await openMoveDialog(page, session, id);
+    await dialog
+      .getByRole("button", { name: "Close side chat", exact: true })
+      .click({ timeout: 20_000 });
+    await expect(dialog.getByTestId("session-move-refusal")).toBeVisible();
+    await dialog.getByRole("button", { name: "Stop and close" }).click();
+    await chooseTarget(page, dialog, target);
+    await expect(dialog.getByRole("button", { name: `Move to ${target.name}` })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(session.getByRole("textbox", { name: "Session prompt" })).toBeVisible();
   });
 });

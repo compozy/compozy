@@ -6,7 +6,7 @@ persona: Ada
 journey: J-scope-work-by-profile
 expected: Aggregate listings tag every row with its owner and mute an archived one; scoped listings stay tag-free; worktree rows carry the owner tag in every profile; a deep link into another profile's session renders an owner banner with a one-tap switch instead of bouncing; empty listings name the active profile; the Home usage panel shows scoped figures per profile and a labeled per-profile breakdown under the aggregate.
 entry_points: Sessions, Tasks, Loop runs, Automation jobs and triggers, and Worktrees listings; /session/{id} deep link; Home usage panel; command palette session results
-qa_status: pass
+qa_status: untested
 bug_ids: BUG-20260826-profile-palette-session-owner; BUG-20260826-profile-palette-worktree-owner; BUG-20260826-session-cli-profile-scope
 fix_status: fixed
 retest_status: pass
@@ -21,9 +21,8 @@ Flagged by Profiles task 07. The final QA tasks own the real-user walk, evidence
 Walk:
 
 1. With three profiles — one of them archived — turn All profiles on and confirm every task, loop
-   run, automation job, and automation trigger row names its owner; session rows instead carry only
-   the owner's colored glyph at the start of their meta line, with the name available on hover and
-   to assistive tech. A child session in its root's profile carries no glyph of its own; a child
+   run, automation job, and automation trigger row names its owner; session rows show the owner's glyph at the start of the runtime line.
+   Wide rows include the name. Narrow rows keep the name on hover and in the accessible label. A child session in its root's profile carries no glyph of its own; a child
    owned by another profile does. Confirm the archived owner reads as archived rather than only
    appearing dimmer.
 2. Switch to a real profile and confirm the same listings carry no owner tags at all.
@@ -31,7 +30,10 @@ Walk:
    from a scoped list.
 4. Open a session belonging to another profile by its direct URL. Confirm the item is not bounced,
    that the banner names the owning profile, and that the switch action lands on that profile.
-   Confirm the surrounding listings did not widen.
+   Confirm the surrounding listings did not widen. At 320 × 480, check the owner banner before
+   switching. Both the title and the button must show the destination profile in full. The button
+   moves below the title when space runs out. Reach it with Tab and check that a pending switch
+   disables the button.
 5. Enter a profile with no work and confirm each empty listing names that profile rather than saying
    only that the list is empty.
 6. Open Home usage scoped to one profile and confirm the figures cover that profile only and no
@@ -70,3 +72,7 @@ owns scope, destination, failure and cache-reuse assertions.
 
 
 Issue #832 extension verified on 2026-10-19: focused E2E-032 proves owner-grouped folders, cross-profile drop rejection, owner-bound rename and reload persistence. Real Codex QA proves runtime/agent metadata for root and child rows, including never-bound, idle-released and stopped/unbound after daemon restart. Ordering and collapsed-folder navigation are covered by the owning unit suites. Evidence and exact scope: [issue #832 report](../reports/2026-10-19-issue-832-session-list.md).
+
+### Narrow owner guidance
+
+In a compact view with synthetic long profile names, read the foreign-owner explanation and switch label. Open a project with multiple suggested profiles, reach each Create action and Not now, and confirm the hint can scroll in a short window.

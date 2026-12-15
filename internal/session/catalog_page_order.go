@@ -15,7 +15,9 @@ func sessionCatalogPosition(info *store.SessionInfo, sortKey string) store.Sessi
 	}
 	if sortKey == ListSortName {
 		position.Name = new(
-			store.LowerSessionCatalogSearchText(sessionCatalogDisplayTitle(sessionInfoFromCatalog(info))),
+			store.LowerSessionCatalogSearchText(
+				sessionCatalogDisplayTitle(&Info{ID: position.ID, Name: info.Name, AgentName: info.AgentName}),
+			),
 		)
 		position.PrimaryAt = info.CreatedAt.UTC()
 	}
@@ -29,9 +31,9 @@ func sessionCatalogPosition(info *store.SessionInfo, sortKey string) store.Sessi
 		}
 	}
 	if sortKey == ListSortAttention {
-		attention := info.AttentionSnapshot()
 		position.AttentionRank = sessionCatalogAttentionRank(info)
-		if attention.AttentionChangedAt != nil && !attention.AttentionChangedAt.IsZero() {
+		if attention := info.Attention; attention != nil && attention.AttentionChangedAt != nil &&
+			!attention.AttentionChangedAt.IsZero() {
 			position.PrimaryAt = attention.AttentionChangedAt.UTC()
 		}
 		position.SecondaryAt = info.UpdatedAt.UTC()
@@ -42,7 +44,7 @@ func sessionCatalogPosition(info *store.SessionInfo, sortKey string) store.Sessi
 	}
 	if sortKey == ListSortNavigator {
 		band := 3
-		badge := BadgeForInfo(sessionInfoFromCatalog(info))
+		badge := sessionCatalogBadge(info)
 		switch ClassForBadge(badge) {
 		case AttentionNeedsYou:
 			band = 0
@@ -54,16 +56,36 @@ func sessionCatalogPosition(info *store.SessionInfo, sortKey string) store.Sessi
 			}
 		}
 		position.NavigatorBand = &band
-		attention := info.AttentionSnapshot()
-		if attention.AttentionChangedAt != nil {
+		if attention := info.Attention; attention != nil && attention.AttentionChangedAt != nil {
 			position.PrimaryAt = attention.AttentionChangedAt.UTC()
 		}
 	}
 	return position
 }
 
+// Sorting borrows the badge inputs without cloning the row's lineage, policy or runtime options.
+func sessionCatalogBadge(row *store.SessionInfo) Badge {
+	info := Info{
+		State:                  State(strings.TrimSpace(row.State)),
+		StopVerificationFailed: row.StopVerificationFailed,
+		Failure:                row.Failure,
+		Liveness:               row.Liveness,
+		RuntimeRecovery:        row.RuntimeRecoveryValue(),
+	}
+	if attention := row.Attention; attention != nil {
+		info.PendingPermissionCount = attention.PendingPermissionCount
+		info.PendingClarifyCount = attention.PendingClarifyCount
+		info.EndedEarlyTurnID = attention.EndedEarlyTurnID
+		info.LaterReturnedAt = attention.LaterReturnedAt
+		info.FailureSeenAt = attention.FailureSeenAt
+		info.LastSettledRevision = attention.LastSettledRevision
+		info.LastSeenRevision = attention.LastSeenRevision
+	}
+	return BadgeForInfo(&info)
+}
+
 func sessionCatalogAttentionRank(info *store.SessionInfo) store.SessionCatalogAttentionRank {
-	switch ClassForBadge(BadgeForInfo(sessionInfoFromCatalog(info))) {
+	switch ClassForBadge(sessionCatalogBadge(info)) {
 	case AttentionNeedsYou:
 		return store.SessionCatalogAttentionRankNeedsYou
 	case AttentionFinished:

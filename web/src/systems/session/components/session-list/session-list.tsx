@@ -271,7 +271,7 @@ function SessionListCore({
       >
         <SessionListSubagentActionsHost actions={subagentActions}>
           <div
-            className="flex min-h-0 flex-1 flex-col"
+            className="@container/sessions flex min-h-0 flex-1 flex-col"
             data-testid={`${testIdPrefix}-content`}
             onKeyDown={bulk.onKeyDown}
             ref={contentRef}

@@ -166,7 +166,7 @@ function SessionListComputerLiveBody({
 
   return (
     <div
-      className={cn("flex flex-col gap-0.5", offline && "opacity-70")}
+      className={cn("flex flex-col gap-1", offline && "opacity-70")}
       data-testid={`${testIdPrefix}-computer-${source.key}-body`}
     >
       {empty ? (

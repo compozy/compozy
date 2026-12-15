@@ -29,21 +29,40 @@ function PlaceChip({ place }: { place: AgentTeamPlace }) {
       tone={place.state === "needs-you" ? "attn" : "neutral"}
     >
       {tone ? <StatusDot size="sm" tone={tone} /> : null}
-      <span className="truncate">{place.label}</span>
+      <span className="truncate" title={place.label}>
+        {place.label}
+      </span>
     </Pill>
   );
 }
 
 /** Where it works: the busiest places by name, then a count, however many there are. */
-export function AgentPlaceChips({ member }: { member: AgentTeamMember }) {
+export function AgentPlaceChips({
+  member,
+  inCard = false,
+}: {
+  member: AgentTeamMember;
+  inCard?: boolean;
+}) {
   const places = [...member.places].sort((left, right) => placeOrder(left) - placeOrder(right));
   if (places.length === 0) {
-    return <span className="text-small-body text-subtle">Not working anywhere yet</span>;
+    return (
+      <span className="min-w-0 text-small-body text-pretty text-subtle">
+        Not working anywhere yet
+      </span>
+    );
   }
-  const rest = places.length - PLACES_SHOWN;
+  // Leave room for the count when more than two chips would stack in a narrow card.
+  const limit = inCard && places.length > 2 ? 1 : PLACES_SHOWN;
+  const rest = places.length - limit;
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
-      {places.slice(0, PLACES_SHOWN).map(place => (
+    <div
+      className={cn(
+        "flex min-w-0 flex-wrap items-center gap-1.5 @min-2xl/listing-row:max-w-60 @min-4xl/listing-row:max-w-96",
+        inCard && "relative z-1 justify-end"
+      )}
+    >
+      {places.slice(0, limit).map(place => (
         <PlaceChip key={place.scope} place={place} />
       ))}
       {rest > 0 ? (
@@ -68,10 +87,13 @@ export interface AgentAddPlaceActions {
 export function AgentAddPlaceButton({
   member,
   add,
+  inCard = false,
 }: {
   member: AgentTeamMember;
   add: AgentAddPlaceActions;
+  inCard?: boolean;
 }) {
+  const labeled = inCard && member.places.length === 0;
   const taken = new Set(member.places.map(place => place.scope));
   return (
     <AgentScopePicker
@@ -82,12 +104,16 @@ export function AgentAddPlaceButton({
       signedOut={add.signedOut.get(member.provider ?? "") ?? null}
       trigger={
         <Button
-          aria-label={`Add ${member.label} to a project`}
-          size="icon-sm"
+          aria-label={
+            labeled ? `Add to project (${member.label})` : `Add ${member.label} to a project`
+          }
+          className={inCard ? "relative z-1" : undefined}
+          size={labeled ? "sm" : "icon-sm"}
           type="button"
-          variant="quiet"
+          variant={inCard ? "secondary" : "quiet"}
         >
-          <Plus aria-hidden="true" />
+          <Plus aria-hidden="true" data-icon={labeled ? "inline-start" : undefined} />
+          {labeled ? "Add to project" : null}
         </Button>
       }
     />
@@ -97,11 +123,11 @@ export function AgentAddPlaceButton({
 export function AgentNowLine({
   member,
   lastCheckIn,
-  className,
+  inCard = false,
 }: {
   member: AgentTeamMember;
   lastCheckIn: string | null;
-  className?: string;
+  inCard?: boolean;
 }) {
   const { text, tone } = agentNowLine(member, lastCheckIn);
   const dot = AGENT_STATE_DOT[tone];
@@ -109,13 +135,22 @@ export function AgentNowLine({
   return (
     <span
       className={cn(
-        "flex min-w-0 items-center gap-2 text-small-body",
+        "flex min-w-0 items-center gap-2",
         live ? "text-fg" : "text-muted-foreground",
-        className
+        inCard ? "text-meta" : "text-small-body",
+        inCard && tone === "working" && "text-success",
+        inCard && tone === "needs-you" && "text-attn"
       )}
     >
-      {dot ? <StatusDot className="shrink-0" size="sm" tone={dot} /> : null}
-      <span className="min-w-0 truncate">{text}</span>
+      {dot && !inCard ? <StatusDot className="shrink-0" size="sm" tone={dot} /> : null}
+      <span
+        className={
+          tone === "needs-you" || tone === "paused" ? "wrap-anywhere" : "line-clamp-2 wrap-anywhere"
+        }
+        title={text}
+      >
+        {text}
+      </span>
     </span>
   );
 }
@@ -123,7 +158,16 @@ export function AgentNowLine({
 export function AgentFlags({ member }: { member: AgentTeamMember }) {
   return (
     <>
-      {member.origin ? <Pill size="xs">{member.origin}</Pill> : null}
+      {member.origin ? (
+        <Pill
+          className="h-auto min-h-pill-xs min-w-0 max-w-full rounded-md py-0.5 text-start leading-tight whitespace-normal"
+          size="xs"
+        >
+          <span className="min-w-0 wrap-anywhere" dir="auto">
+            {member.origin}
+          </span>
+        </Pill>
+      ) : null}
       {member.invalid ? (
         <Pill size="sm" tone="warning">
           Can't start

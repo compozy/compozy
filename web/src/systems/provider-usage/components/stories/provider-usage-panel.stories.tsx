@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, type ComponentProps } from "react";
-import { fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import { Popover, PopoverContent } from "@compozy/ui";
 
@@ -174,11 +174,58 @@ export const DetailExpanded: Story = {
   play: expandRows("Claude"),
 };
 
+/** English numeric runs retain their reading order while the layout mirrors. */
+export const DetailExpandedRtl: Story = {
+  args: { ...DetailExpanded.args, chrome: "window" },
+  tags: ["play-fn"],
+  render: args => (
+    <div dir="rtl" className="mx-auto flex h-dvh w-full max-w-sm flex-col bg-canvas p-3">
+      <ProviderUsagePanel {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const trigger = canvas.getByRole("button", { name: /^Claude/ });
+    await userEvent.click(trigger);
+    await expect(getComputedStyle(trigger).direction).toBe("rtl");
+    const values = [
+      canvas.getByText("88% used"),
+      canvas.getByText(/^88% used ·/),
+      canvas.getByText("$12.40 of $50.00"),
+      canvas.getByText(/^\d+ (?:min|hours?|days?) ago$/),
+    ];
+    for (const value of values) {
+      await expect(getComputedStyle(value).direction).toBe("ltr");
+    }
+  },
+};
+
 /** A signed-out row opened: the reason sits under the row, never in it. */
 export const SignedOutExpanded: Story = {
   args: SignedOut.args,
   tags: ["play-fn"],
   play: expandRows("Cursor"),
+};
+
+/** An unavailable provider reports one reason and keeps its recovery action visible. */
+export const ProviderUnavailable: Story = {
+  args: {
+    viewModel: rowsOf([
+      usageTarget({
+        provider_id: "agy",
+        provider_name: "Antigravity",
+        status: "error",
+        error: {
+          code: "provider_unavailable",
+          action: "retry",
+          message: "The provider is temporarily unavailable",
+          retry_after: null,
+        },
+      }),
+    ]),
+  },
+  tags: ["play-fn"],
+  play: expandRows("Antigravity"),
 };
 
 /** US-005.EC-3: daemon unreachable — cached rows under a banner, Refresh absent. */

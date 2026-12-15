@@ -5,7 +5,7 @@ import { cn, Collapsible, CollapsibleContent, CollapsibleTrigger, Eyebrow } from
 
 // The header's frame and icon well live here once, so `LoopSectionSkeleton` and the real section
 // stay the same height and the title lands on the same line.
-const SECTION_HEADER_CLASS = "flex min-h-6 items-center gap-2 pb-2";
+const SECTION_HEADER_CLASS = "flex min-h-6 flex-wrap items-center gap-2 pb-2";
 const SECTION_ICON_CLASS = "shrink-0 text-subtle [&_svg]:size-3.5";
 
 interface LoopSectionProps extends Omit<ComponentProps<typeof Collapsible>, "title"> {
@@ -34,20 +34,24 @@ export function LoopSection({
   return (
     <Collapsible className={cn("group/sec", className)} defaultOpen={defaultOpen} {...props}>
       <div className={SECTION_HEADER_CLASS}>
-        <CollapsibleTrigger className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        <CollapsibleTrigger className="flex min-h-7 min-w-0 flex-1 basis-44 items-center gap-2 rounded-xs text-start focus-visible:shadow-focus-ring focus-visible:outline-none">
           <span className={SECTION_ICON_CLASS}>{icon}</span>
           <Eyebrow className="text-subtle">{title}</Eyebrow>
           {gist ? (
-            <span className="min-w-0 shrink truncate text-form-hint text-faint">{gist}</span>
+            <span className="min-w-0 shrink wrap-anywhere text-form-hint text-subtle">{gist}</span>
           ) : null}
         </CollapsibleTrigger>
         {right ? <span className="shrink-0">{right}</span> : null}
-        <CollapsibleTrigger aria-hidden="true" className="shrink-0 text-faint" tabIndex={-1}>
+        <CollapsibleTrigger
+          aria-hidden="true"
+          className="grid size-7 shrink-0 place-items-center rounded-xs text-subtle hover:bg-surface-2"
+          tabIndex={-1}
+        >
           <ChevronDown
             aria-hidden="true"
             className={cn(
-              "size-3.5 shrink-0 transition-transform -rotate-90",
-              "group-data-open/sec:rotate-0 motion-reduce:transition-none"
+              "size-3.5 shrink-0 app-motion-safe:transition-transform -rotate-90",
+              "group-data-open/sec:rotate-0"
             )}
           />
         </CollapsibleTrigger>
@@ -82,14 +86,14 @@ export function LoopSectionSkeleton({
   return (
     <div className={className} {...props}>
       <div className={SECTION_HEADER_CLASS}>
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        <span className="flex min-h-7 min-w-0 flex-1 basis-44 items-center gap-2 text-start">
           <span className={SECTION_ICON_CLASS}>{icon}</span>
           <Eyebrow className="text-subtle">{title}</Eyebrow>
         </span>
         {right ? <span className="shrink-0">{right}</span> : null}
         <ChevronDown
           aria-hidden="true"
-          className={cn("size-3.5 shrink-0 text-faint", !open && "-rotate-90")}
+          className={cn("size-3.5 shrink-0 mx-1.5 text-subtle", !open && "-rotate-90")}
         />
       </div>
       {open ? children : null}

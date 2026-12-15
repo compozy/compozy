@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
+import { UIProvider } from "../custom/ui-provider";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../tabs";
 
 const meta: Meta<typeof Tabs> = {
@@ -10,7 +11,7 @@ const meta: Meta<typeof Tabs> = {
     docs: {
       description: {
         component:
-          "Page-head filter row. Counts use 11px sans with tabular numerals in compact neutral chips. Segmented-control surfaces use `<PillGroup>` instead.",
+          "Page-head filter row. Tabular counts sit beside their labels. Segmented-control surfaces use `<PillGroup>` instead.",
       },
     },
   },
@@ -42,13 +43,12 @@ export const Default: Story = {
   parameters: {
     docs: {
       description: {
-        story:
-          "Default lane row with 11px sans counts, tabular numerals, and compact neutral chips.",
+        story: "The selected tab uses a foreground underline and a brighter count.",
       },
     },
   },
   render: () => (
-    <Tabs defaultValue="all" className="w-xl">
+    <Tabs defaultValue="all" className="w-xl max-w-full">
       <TabsList>
         <TabsTrigger count={42} value="all">
           All
@@ -90,7 +90,7 @@ export const PendingCount: Story = {
     },
   },
   render: () => (
-    <Tabs defaultValue="all" className="w-xl">
+    <Tabs defaultValue="all" className="w-xl max-w-full">
       <TabsList>
         <TabsTrigger count={42} value="all">
           All
@@ -123,7 +123,7 @@ export const WithoutCounts: Story = {
     },
   },
   render: () => (
-    <Tabs defaultValue="overview" className="w-xl">
+    <Tabs defaultValue="overview" className="w-xl max-w-full">
       <TabsList>
         <TabsTrigger value="overview">Overview</TabsTrigger>
         <TabsTrigger value="usage">Usage</TabsTrigger>
@@ -142,13 +142,45 @@ export const WithoutCounts: Story = {
   ),
 };
 
+/** The narrow site picker uses wrapping, an auto-height list and explicit trigger heights. */
+export const Wrapped: Story = {
+  args: {},
+  render: () => (
+    <Tabs defaultValue="artifacts" className="w-48">
+      <TabsList className="h-auto w-fit flex-wrap gap-1 rounded-md border p-1">
+        {panels.map(panel => (
+          <TabsTrigger key={panel.value} value={panel.value} className="h-9 px-3.5">
+            {panel.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {panels.map(panel => (
+        <TabsContent key={panel.value} value={panel.value}>
+          {panel.body}
+        </TabsContent>
+      ))}
+    </Tabs>
+  ),
+};
+
+export const ReducedMotion: Story = {
+  ...Default,
+  decorators: [
+    Story => (
+      <UIProvider reducedMotion="always">
+        <Story />
+      </UIProvider>
+    ),
+  ],
+};
+
 export const Vertical: Story = {
   args: {},
   parameters: {
     docs: {
       description: {
         story:
-          "`orientation='vertical'` stacks the list down the left edge and aligns triggers to the start.",
+          "`orientation='vertical'` stacks the list along the leading edge and aligns triggers to the start.",
       },
     },
   },

@@ -88,6 +88,16 @@ export function maskedAttentionNote(session: SessionPayload, badge: string): str
   return questions === 1 ? "+1 question" : `+${questions} questions`;
 }
 
+const EMPTY_INTERACTIONS: ReadonlyMap<string, SessionInteractionRecord> = new Map();
+const expiredByRows = new WeakMap<
+  readonly SessionInteractionRecord[],
+  ReadonlyMap<string, SessionInteractionRecord>
+>();
+const resolvedByRows = new WeakMap<
+  readonly SessionInteractionRecord[],
+  ReadonlyMap<string, SessionInteractionRecord>
+>();
+
 /**
  * Settled decisions keyed by permission occurrence or clarification request id. Canceled and timed-out
  * rows also settle asks whose prompt stream closed before the final event arrived.
@@ -95,6 +105,9 @@ export function maskedAttentionNote(session: SessionPayload, badge: string): str
 export function expiredInteractionsByRequest(
   rows: readonly SessionInteractionRecord[]
 ): ReadonlyMap<string, SessionInteractionRecord> {
+  if (rows.length === 0) return EMPTY_INTERACTIONS;
+  const cached = expiredByRows.get(rows);
+  if (cached) return cached;
   const byRequest = new Map<string, SessionInteractionRecord>();
   for (const row of rows) {
     if (row.status !== "canceled" && row.status !== "timed_out") continue;
@@ -111,7 +124,9 @@ export function expiredInteractionsByRequest(
         row
       );
   }
-  return byRequest;
+  const result = byRequest.size === 0 ? EMPTY_INTERACTIONS : byRequest;
+  expiredByRows.set(rows, result);
+  return result;
 }
 
 export function permissionOccurrenceKey(
@@ -140,13 +155,18 @@ export function interactionExpiredByRestart(
 export function resolvedInteractionsByRequest(
   rows: readonly SessionInteractionRecord[]
 ): ReadonlyMap<string, SessionInteractionRecord> {
+  if (rows.length === 0) return EMPTY_INTERACTIONS;
+  const cached = resolvedByRows.get(rows);
+  if (cached) return cached;
   const byRequest = new Map<string, SessionInteractionRecord>();
   for (const row of rows) {
     if (row.kind !== "permission" || row.status !== "resolved") continue;
     const requestId = row.provider_request_id.trim();
     if (requestId) byRequest.set(requestId, row);
   }
-  return byRequest;
+  const result = byRequest.size === 0 ? EMPTY_INTERACTIONS : byRequest;
+  resolvedByRows.set(rows, result);
+  return result;
 }
 
 /**

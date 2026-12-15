@@ -136,3 +136,7 @@ the row and its definition are still present, the switch is unchecked, and the n
 status replaces Ready. The settings payload reports `off` with `probe: "skipped"`. Re-enable it
 and verify discovery resumes while the second fixture's state stays unchanged.
 See the [off-switch walk](../reports/2026-11-18-mcp-server-off-switch.md).
+
+### Narrow Settings window on a wide desktop
+
+At 320px, 480px and 960px of window width, compare loading and loaded lists. Distinguish two identically named servers by owner, inspect a long status reason and select the intended row. Read its source and endpoint, reach Edit and the available recovery action by keyboard, then open a runtime group with a long config path. The mode switch, error and disclosure remain independently operable. Repeat with reduced motion and right-to-left reading order.

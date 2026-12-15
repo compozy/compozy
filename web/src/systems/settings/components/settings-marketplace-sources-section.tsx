@@ -66,7 +66,7 @@ export function SettingsMarketplaceSourcesSection({
           role="alert"
         >
           <AlertCircle aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1">{query.error.message}</span>
+          <span className="min-w-0 flex-1 wrap-anywhere">{query.error.message}</span>
           <Button onClick={() => void query.refetch()} size="sm" type="button" variant="ghost">
             Retry
           </Button>

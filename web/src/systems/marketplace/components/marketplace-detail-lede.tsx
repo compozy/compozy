@@ -28,13 +28,15 @@ function MarketplaceDetailLede({ data }: MarketplaceDetailLedeProps) {
 
   return (
     <header
-      className="mb-6 flex items-start gap-3.5 border-b border-line pb-5"
+      className="mb-6 flex min-w-0 items-start gap-3.5 @max-sm/market-detail:flex-col border-b border-line pb-5"
       data-testid="marketplace-detail-lede"
     >
       <MarketplaceEntryLogo entry={entry} size="lg" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 @max-sm/market-detail:w-full">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <h1 className="text-detail-h1 font-medium tracking-detail-h1 text-fg">{entry.name}</h1>
+          <h1 className="wrap-anywhere text-detail-h1 font-medium tracking-detail-h1 text-fg">
+            {entry.name}
+          </h1>
           {entry.trust?.registry_tier === "unverified" ? (
             <Pill form="hollow" size="xs" tone="warning">
               unverified
@@ -43,7 +45,7 @@ function MarketplaceDetailLede({ data }: MarketplaceDetailLedeProps) {
           <ExtensionFormatBadge format={entry.format} />
         </div>
         {meta.length > 0 ? (
-          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-2 text-form-label text-subtle">
+          <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere text-form-label text-subtle">
             {meta.map((item, index) => (
               <Fragment key={item.key}>
                 {index > 0 ? (
@@ -55,14 +57,14 @@ function MarketplaceDetailLede({ data }: MarketplaceDetailLedeProps) {
           </div>
         ) : null}
         {description ? (
-          <p className="mt-2.5 max-w-prose text-small-body leading-relaxed text-muted-foreground">
+          <p className="mt-2.5 max-w-prose wrap-anywhere text-small-body leading-relaxed text-muted-foreground">
             {description}
           </p>
         ) : null}
         {blocked ? (
           <p className="mt-2 text-form-hint text-destructive">
             Blocked by extensions policy.
-            <Link className="ml-1 underline underline-offset-3" to="/settings/extensions">
+            <Link className="ms-1 underline underline-offset-3" to="/settings/extensions">
               Settings › Extensions
             </Link>
           </p>

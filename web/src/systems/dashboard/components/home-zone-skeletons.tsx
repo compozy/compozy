@@ -6,6 +6,7 @@ import type { HomeUsageWindow } from "../types";
 import { HomeAgentsHeader, HomePulseAxis } from "./home-zone-parts";
 import {
   HOME_ACTIVITY_ROW_CLASS,
+  HOME_AGENTS_DETAIL,
   HOME_AGENTS_NAME_CLASS,
   HOME_AGENTS_ROW_CLASS,
   HOME_KPI_LABELS,
@@ -34,7 +35,7 @@ import {
 
 /**
  * The four KPI tiles with their real labels and the figures left as text blocks. The usage tile
- * keeps room for its sparkline.
+ * places the sparkline beside its value.
  */
 export function HomeKpiStripSkeleton({ usageWindow }: { usageWindow: HomeUsageWindow }) {
   return (
@@ -43,9 +44,8 @@ export function HomeKpiStripSkeleton({ usageWindow }: { usageWindow: HomeUsageWi
         label => (
           <div className="min-w-0 rounded-lg" key={label}>
             <Metric
-              className="animate-skeleton-reveal"
+              className="animate-skeleton-reveal h-full"
               label={label}
-              labelCase="eyebrow"
               subtext={<SkeletonText className="w-28" />}
               value={<SkeletonText className="w-12" />}
             />
@@ -54,11 +54,10 @@ export function HomeKpiStripSkeleton({ usageWindow }: { usageWindow: HomeUsageWi
       )}
       <div className="min-w-0 rounded-lg">
         <Metric
-          className="animate-skeleton-reveal"
+          className="animate-skeleton-reveal h-full"
           label={homeUsageLabel(usageWindow)}
-          labelCase="eyebrow"
           subtext={<SkeletonText className="w-32" />}
-          trailing={
+          detail={
             <Skeleton className="w-16 rounded-xs" style={{ height: HOME_KPI_SPARKLINE_HEIGHT }} />
           }
           value={<SkeletonText className="w-16" />}
@@ -224,9 +223,9 @@ function HomeAgentRowSkeleton() {
         <Skeleton className="size-avatar-sm shrink-0 rounded-full" />
         <SkeletonText className="w-24" />
       </span>
-      <SkeletonText className="ml-auto w-4 text-small-body" />
-      <SkeletonText className="ml-auto w-5 text-small-body max-[760px]:hidden" />
-      <SkeletonText className="ml-auto w-4 text-small-body max-[760px]:hidden" />
+      <SkeletonText className="ms-auto w-4 text-small-body" />
+      <SkeletonText className={`ms-auto w-5 text-small-body ${HOME_AGENTS_DETAIL}`} />
+      <SkeletonText className={`ms-auto w-4 text-small-body ${HOME_AGENTS_DETAIL}`} />
       <span className="flex min-w-0 items-center gap-2.5">
         <Skeleton className="h-1 min-w-0 flex-1 rounded-pill" />
         <SkeletonText className="w-8 shrink-0 text-eyebrow" />
@@ -250,7 +249,7 @@ export function HomeAgentsPanelSkeleton() {
         className="animate-skeleton-reveal flex-1"
         foot={<Skeleton className="h-button-sm w-28" />}
       >
-        <div className="flex flex-1 flex-col">
+        <div className="@container/fleet flex flex-1 flex-col">
           <HomeAgentsHeader />
           <div className="flex flex-1 flex-col divide-y divide-line-soft">
             {LOADING_AGENTS.map(agent => (

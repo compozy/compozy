@@ -100,6 +100,18 @@ var (
 	ErrOffline = &Failure{
 		Status: http.StatusServiceUnavailable, Code: "computer_offline", Message: "The computer is offline.",
 	}
+	// ErrResponseTimeout reports a bridged request that timed out while the tunnel stayed open.
+	// It is not a 504: on the prompt route, a 504 tells the Web UI that the daemon refused the prompt.
+	// After a timeout, the remote computer can still have accepted the request.
+	ErrResponseTimeout = &Failure{
+		Status: http.StatusServiceUnavailable, Code: "computer_response_timeout",
+		Message: "The computer did not respond in time.",
+	}
+	// ErrRequestFailed reports a bridged request that failed while the tunnel stayed open.
+	ErrRequestFailed = &Failure{
+		Status: http.StatusBadGateway, Code: "computer_request_failed",
+		Message: "The computer did not complete the request.",
+	}
 	ErrHostedTLS = &Failure{
 		Status:  http.StatusServiceUnavailable,
 		Code:    "hosted_route_tls_failed",

@@ -28,6 +28,8 @@ const COMMITS: readonly BranchGraphCommit[] = [
     removed: 2,
     conflictCount: 2,
     detail: "Adds the export table view.",
+    trailer:
+      "Co-authored-by: Export Reviewer <web-export-accessibility-reviewer@integration.example.com>\nChange-Id: I92591a1e9b36fdadfadb152a9895bbffbd826914",
   },
   { id: "base", title: "Initial schema", status: "landed", sha: "a1b2c3d" },
 ];
@@ -87,6 +89,9 @@ describe("BranchGraph", () => {
     expect(screen.getByText("2 overlapping files")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy commit" })).toBeInTheDocument();
     expect(screen.getByText("Web worker")).toBeInTheDocument();
+    const trailer = screen.getByText(/Co-authored-by: Export Reviewer/);
+    expect(trailer).toBeVisible();
+    expect(trailer.textContent).toBe(COMMITS[1]!.trailer);
   });
 
   it("Should collapse the expanded commit on Escape", async () => {

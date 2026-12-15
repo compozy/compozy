@@ -10,7 +10,14 @@
 // Owning layer: ComponentBlockRow with its action scope over MSW at the fetch boundary.
 // Canonical suite: this file.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  type RenderOptions,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, type HttpHandler } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +29,11 @@ import { createStreamEventSource } from "@/lib/ticketed-event-source";
 import { compozyApiMock } from "@/storybook/openapi-msw";
 import { createMswFetch } from "@/test/msw-fetch";
 
-import type { SessionComponentPart } from "../../lib/component-part";
+import {
+  SESSION_COMPONENT_PART_NAME,
+  sessionComponentPart,
+  type SessionComponentPart,
+} from "../../lib/component-part";
 import { sessionDetailOptions } from "../../lib/query-options";
 import { SessionRuntimeRenderProvider } from "../../lib/session-runtime-render-context";
 import { primarySessionFixture } from "../../mocks/fixtures";
@@ -244,7 +255,7 @@ function showRow() {
   });
 }
 
-function renderRow(row: SessionComponentPart = part, readOnly = false) {
+function renderRow(row: SessionComponentPart = part, readOnly = false, options?: RenderOptions) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(
     sessionDetailOptions(WORKSPACE_ID, SESSION_ID).queryKey,
@@ -259,7 +270,8 @@ function renderRow(row: SessionComponentPart = part, readOnly = false) {
           </SessionThreadReadOnlyProvider>
         </SessionRuntimeRenderProvider>
       </UIProvider>
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    options
   );
 }
 
@@ -274,6 +286,40 @@ describe("ComponentBlockRow actions", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     observed.callback = null;
+  });
+
+  it("renders a saved card with the extension name when its footer is invalid", () => {
+    const snapshot = sessionComponentPart(SESSION_COMPONENT_PART_NAME, {
+      block_id: part.blockId,
+      origin: "tool",
+      status: "ok",
+      extension: "fixture",
+      block: {
+        block: "v1",
+        root: { type: "card", props: { title: "Saved issue" } },
+        footer: 42,
+      },
+    });
+    if (!snapshot) throw new Error("Could not decode the fixture component.");
+
+    renderRow(snapshot);
+
+    expect(screen.getByRole("heading", { name: "Saved issue" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "fixture" })).toBeVisible();
+  });
+
+  it("keeps an unexpected action scope failure inside the component row", () => {
+    const block = {
+      block: "v1",
+      root: { type: "actions", props: {} },
+    } as unknown as TranscriptBlock;
+    const onCaughtError = vi.fn();
+    renderRow({ ...part, block }, false, { onCaughtError });
+
+    expect(onCaughtError).toHaveBeenCalled();
+    expect(screen.getByTestId("component-block-row")).toHaveTextContent(
+      "Could not show this component."
+    );
   });
 
   // UT-040

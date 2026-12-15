@@ -11,12 +11,13 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// PendingInput is one daemon-owned operator input waiting for dispatch.
+// PendingInput is one durable input waiting for dispatch.
 type PendingInput struct {
 	HeldReason       string
 	HeldInstanceID   string
 	Held             bool
 	Origin           json.RawMessage
+	SyntheticKind    string
 	ID               string
 	SessionID        string
 	OwnerKind        string
@@ -93,6 +94,10 @@ type SendPromptOpts struct {
 	DeliveryContext   context.Context
 	Caller            PromptCaller
 	AllowCommands     bool
+	// ForceAgentCommand delivers the exact authored command text as an agent
+	// command, skipping skill and mention parsing. It is set only by the command
+	// admission path and still requires AllowCommands plus human ingress.
+	ForceAgentCommand bool
 	Attachments       []AttachmentMeta
 }
 

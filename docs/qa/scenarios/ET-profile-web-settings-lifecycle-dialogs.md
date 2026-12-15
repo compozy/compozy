@@ -159,3 +159,7 @@ QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Profile delete pla
 are deleted cleanly during profile removal without blocking delete and without touching other
 profiles. Verify the delete preview reports `archived_task_records` when present and removes them
 upon confirmation.
+
+### Compact profile lifecycle
+
+At 320px, compare active and archived lists with long names. Keep status, work count and available actions readable. Create a profile with an invalid name and check the field announces the error. Inspect rename paths, archive blockers, deletion counts and the automation list for reactivation. Read full identifiers and reach Cancel by keyboard without committing destructive actions.

@@ -21,11 +21,22 @@ const (
 	SignInAgentContinuation
 )
 
+type signInRouteKey struct {
+	method string
+	path   string
+}
+
+type signInRoutePolicy struct {
+	requirement SignInRequirement
+	stream      bool
+	maybeFollow bool
+}
+
 // SignInRoutes records the policy at registration using Gin's actual route
 // matrix, including every concrete method registered by Any.
 type SignInRoutes struct {
 	engine *gin.Engine
-	routes map[string]SignInRequirement
+	routes map[signInRouteKey]signInRoutePolicy
 	base   *BaseHandlers
 }
 
@@ -34,7 +45,7 @@ func NewSignInRoutes(router gin.IRouter, base *BaseHandlers) *SignInRoutes {
 	if !ok {
 		panic("invariant: sign-in routes require their listener's root engine")
 	}
-	table := &SignInRoutes{engine: engine, routes: make(map[string]SignInRequirement), base: base}
+	table := &SignInRoutes{engine: engine, routes: make(map[signInRouteKey]signInRoutePolicy), base: base}
 	router.Use(table.serve)
 	return table
 }
@@ -50,15 +61,19 @@ func (t *SignInRoutes) RequireSignedIn(requirement SignInRequirement, register f
 	}
 	before := t.engine.Routes()
 	// Gin's route ordering is by method/tree, not by registration order.
-	known := make(map[string]struct{}, len(before))
+	known := make(map[signInRouteKey]struct{}, len(before))
 	for _, route := range before {
-		known[route.Method+" "+route.Path] = struct{}{}
+		known[signInRouteKey{method: route.Method, path: route.Path}] = struct{}{}
 	}
 	register()
 	for _, route := range t.engine.Routes() {
-		key := route.Method + " " + route.Path
-		if _, exists := known[key]; !exists && t.routes[key] == 0 {
-			t.routes[key] = requirement
+		key := signInRouteKey{method: route.Method, path: route.Path}
+		if _, exists := known[key]; !exists && t.routes[key].requirement == 0 {
+			t.routes[key] = signInRoutePolicy{
+				requirement: requirement,
+				stream:      isOperatorStreamRoute(route.Method, route.Path),
+				maybeFollow: route.Method == http.MethodGet && strings.HasSuffix(route.Path, "/extensions/:name/logs"),
+			}
 		}
 	}
 }
@@ -103,9 +118,9 @@ func registerRemoteHostSettingsRoutes(routes gin.IRouter, handlers *BaseHandlers
 
 func (t *SignInRoutes) Validate() {
 	for _, route := range t.engine.Routes() {
-		key := route.Method + " " + route.Path
-		if t.routes[key] == 0 {
-			panic("invariant: route has no sign-in requirement: " + key)
+		key := signInRouteKey{method: route.Method, path: route.Path}
+		if t.routes[key].requirement == 0 {
+			panic("invariant: route has no sign-in requirement: " + route.Method + " " + route.Path)
 		}
 	}
 }
@@ -114,17 +129,16 @@ func (t *SignInRoutes) serve(c *gin.Context) {
 	if t.base == nil || t.base.Account == nil {
 		return
 	}
-	requirement := t.routes[c.Request.Method+" "+c.FullPath()]
-	if requirement == 0 || requirement == SignInAnonymous {
+	policy := t.routes[signInRouteKey{method: c.Request.Method, path: c.FullPath()}]
+	if policy.requirement == 0 || policy.requirement == SignInAnonymous {
 		return
 	}
-	if requirement == SignInAgentContinuation && t.base.runningAgentCaller(c) {
+	if policy.requirement == SignInAgentContinuation && t.base.runningAgentCaller(c) {
 		return
 	}
 	service := t.base.Account
-	lifetime := service.OperatorLifetime()
 	err := service.AdmitNewWork()
-	if err == nil && requirement == SignInAccount {
+	if err == nil && policy.requirement == SignInAccount {
 		current := service.Status()
 		switch {
 		case current.State != account.SignedIn && current.Gate != account.GateOff:
@@ -137,11 +151,52 @@ func (t *SignInRoutes) serve(c *gin.Context) {
 		RespondRemoteError(c, err)
 		return
 	}
-	// Prompt delivery is request-bound even when the execution outlives the stream.
-	if c.Request.Method == http.MethodGet || websocket.IsWebSocketUpgrade(c.Request) ||
-		strings.HasSuffix(c.FullPath(), "/prompt") {
-		t.bindOperatorStream(lifetime, c)
+	// Bind operator lifetime cancellation only on streaming, WebSocket, prompt, or
+	// proxied routes so ordinary short-lived JSON GET requests avoid cancel/AfterFunc churn.
+	if shouldBindOperatorStream(policy, c) {
+		t.bindOperatorStream(service.OperatorLifetime(), c)
 	}
+}
+
+func isOperatorStreamRoute(method, path string) bool {
+	if path == ComputerBridgeRoute || strings.HasSuffix(path, "/prompt") {
+		return true
+	}
+	if method != http.MethodGet {
+		return false
+	}
+	if strings.HasSuffix(path, "/stream") ||
+		strings.HasSuffix(path, "/catalog-stream") ||
+		strings.HasSuffix(path, "/log-tail") {
+		return true
+	}
+	return strings.Contains(path, "/loop-runs/") && strings.HasSuffix(path, "/events")
+}
+
+func shouldBindOperatorStream(policy signInRoutePolicy, c *gin.Context) bool {
+	if policy.stream {
+		return true
+	}
+	if policy.maybeFollow && isFollowStreamQuery(c) {
+		return true
+	}
+	if c.Request.Header.Get("Upgrade") != "" && websocket.IsWebSocketUpgrade(c.Request) {
+		return true
+	}
+	if c.Request.Method == http.MethodGet {
+		if accept := c.GetHeader("Accept"); accept != "" && strings.Contains(accept, "text/event-stream") {
+			return true
+		}
+	}
+	return false
+}
+
+func isFollowStreamQuery(c *gin.Context) bool {
+	if c.Request == nil || c.Request.URL == nil || c.Request.URL.RawQuery == "" {
+		return false
+	}
+	follow, err := ParseOptionalBool(c.Query("follow"))
+	return err == nil && follow
 }
 
 func (h *BaseHandlers) runningAgentCaller(c *gin.Context) bool {

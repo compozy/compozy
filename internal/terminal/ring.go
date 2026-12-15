@@ -3,6 +3,7 @@ package terminal
 import (
 	"bytes"
 	"sync"
+	"unicode/utf8"
 )
 
 const resetSequence = "\x1bc"
@@ -43,19 +44,40 @@ type retainedOutputSegment struct {
 	seq, end   uint64
 	kind       OutputSegmentKind
 	data       []byte
+	head       int
 	characters int
+	// Absolute cursors survive head moves and compaction of the backing slice.
+	oscScanned, dcsScanned uint64
+}
+
+func (s retainedOutputSegment) retained() []byte {
+	return s.data[s.head:]
+}
+
+func (s *retainedOutputSegment) appendBytes(input []byte) {
+	if len(input) > cap(s.data)-len(s.data) {
+		live := s.retained()
+		// Amortize compaction over discarded bytes, even when writes are tiny.
+		if s.head >= len(live)/8 && len(input) <= cap(s.data)-len(live) {
+			s.data = s.data[:copy(s.data, live)]
+		} else {
+			s.data = live
+		}
+		s.head = 0
+	}
+	s.data = append(s.data, input...)
 }
 
 func (s retainedOutputSegment) output() OutputSegment {
 	if s.kind == OutputSegmentBytes {
-		return OutputSegment{Kind: s.kind, Text: string(s.data)}
+		return OutputSegment{Kind: s.kind, Text: string(s.retained())}
 	}
 	return RedactedInputMarker(s.characters)
 }
 
 func (s retainedOutputSegment) cost() int {
 	if s.kind == OutputSegmentBytes {
-		return len(s.data)
+		return len(s.retained())
 	}
 	return len(RenderOutputSegment(s.output()))
 }
@@ -102,7 +124,7 @@ func (r *Ring) appendSegmentLocked(segment retainedOutputSegment) {
 		last := &r.segments[len(r.segments)-1]
 		if last.kind == OutputSegmentBytes && last.end == segment.seq {
 			last.end = segment.end
-			last.data = append(last.data, segment.data...)
+			last.appendBytes(segment.data)
 			r.bytes += cost
 			return
 		}
@@ -135,9 +157,9 @@ func (r *Ring) ReplayFrom(seq uint64) Replay {
 			continue
 		}
 		if segment.kind == OutputSegmentBytes && seq > segment.seq {
-			offset := min(seq-segment.seq, uint64(len(segment.data)))
+			offset := min(seq-segment.seq, uint64(len(segment.retained())))
 			// #nosec G115 -- offset is bounded by the segment data length.
-			segment.data = segment.data[int(offset):]
+			segment.head += int(offset)
 			segment.seq = seq
 		}
 		segments = append(segments, SequencedOutputSegment{
@@ -153,7 +175,7 @@ func (r *Ring) Snapshot() ([]byte, uint64) {
 	content := make([]byte, 0, r.bytes)
 	for _, segment := range r.segments {
 		if segment.kind == OutputSegmentBytes {
-			content = append(content, segment.data...)
+			content = append(content, segment.retained()...)
 		} else {
 			content = append(content, RenderOutputSegment(segment.output())...)
 		}
@@ -161,14 +183,15 @@ func (r *Ring) Snapshot() ([]byte, uint64) {
 	return content, r.next
 }
 
-func (r *Ring) SnapshotSegments() ([]OutputSegment, uint64) {
+// SnapshotSegments captures content, its cursor and truncation under the same read lock.
+func (r *Ring) SnapshotSegments() (segments []OutputSegment, seq uint64, truncated bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	segments := make([]OutputSegment, 0, len(r.segments))
+	segments = make([]OutputSegment, 0, len(r.segments))
 	for _, segment := range r.segments {
 		segments = append(segments, segment.output())
 	}
-	return segments, r.next
+	return segments, r.next, r.oldest > 0
 }
 
 func (r *Ring) Bounds() (oldest uint64, next uint64) {
@@ -189,17 +212,12 @@ func (r *Ring) trim() {
 			r.segments = r.segments[1:]
 			continue
 		}
-		data := first.data
-		cut := safeTrimIndex(data, excess)
-		if cut < 1 {
-			cut = excess
-		}
-		for cut < len(data) && data[cut]&0xc0 == 0x80 {
-			cut++
-		}
-		first.data = data[cut:]
+		data := first.retained()
+		cut := first.safeTrimIndex(excess)
+		first.head += cut
 		if len(data)-r.capacity > r.capacity {
-			first.data = bytes.Clone(first.data)
+			first.data = bytes.Clone(first.retained())
+			first.head = 0
 		}
 		// #nosec G115 -- cut is bounded by the segment text length.
 		first.seq += uint64(cut)
@@ -208,59 +226,115 @@ func (r *Ring) trim() {
 	}
 }
 
-func safeTrimIndex(data []byte, minimum int) int {
+func (s *retainedOutputSegment) safeTrimIndex(minimum int) int {
+	data := s.retained()
 	if minimum >= len(data) {
 		return len(data)
 	}
-	state := byte(0)
-	for index, value := range data {
-		state = nextEscapeState(state, value)
-		if index+1 >= minimum && state == 0 {
-			if newline := bytes.IndexByte(data[index+1:min(index+257, len(data))], '\n'); newline >= 0 {
-				return index + newline + 2
-			}
-			return index + 1
+	cut := trimBoundary(data, minimum, s)
+	window := data[cut:min(cut+256, len(data))]
+	for start := 0; start < len(window); {
+		newline := bytes.IndexByte(window[start:], '\n')
+		if newline < 0 {
+			break
 		}
+		// A terminator can lie beyond the line search window. Only the full
+		// segment can establish that a raw C1 introducer is orphaned.
+		next := trimBoundary(window[start:], newline, nil)
+		if next == newline {
+			return cut + start + newline + 1
+		}
+		start += next
 	}
-	// The retained suffix would otherwise begin inside an incomplete escape.
-	// Dropping the incomplete suffix preserves both the cap and replay safety.
-	return len(data)
+	return cut
 }
 
-func nextEscapeState(state, value byte) byte {
-	switch state {
-	case 0:
-		if value == 0x1b {
-			return 1
+// Skip a whole rune or control when the requested cut would expose only its suffix.
+func trimBoundary(data []byte, minimum int, segment *retainedOutputSegment) int {
+	prefix := data[:minimum]
+	if utf8.RuneStart(data[minimum]) && bytes.IndexByte(prefix, 0x1b) < 0 &&
+		bytes.IndexByte(prefix, 0x9d) < 0 && bytes.IndexByte(prefix, 0x90) < 0 && bytes.IndexByte(prefix, 0x9b) < 0 {
+		return minimum
+	}
+	offset := 0
+	for offset < minimum {
+		// At a unit boundary only ESC can start a multibyte unit in ASCII.
+		if b := data[offset]; b < utf8.RuneSelf && b != 0x1b {
+			offset++
+			continue
 		}
-	case 1:
-		switch value {
+		offset += replayUnitSize(data[offset:], segment)
+	}
+	return offset
+}
+
+func replayUnitSize(data []byte, segment *retainedOutputSegment) int {
+	value, width := utf8.DecodeRune(data)
+	if value == utf8.RuneError && width == 1 {
+		value = rune(data[0])
+	}
+	if value == 0x1b && len(data) > 1 && data[1] < utf8.RuneSelf {
+		width++
+		switch data[1] {
 		case ']':
-			return 2
+			value = 0x9d
 		case 'P':
-			return 3
+			value = 0x90
 		case '[':
-			return 4
-		}
-		return 0
-	case 2, 3:
-		if value == 0x07 {
-			return 0
-		}
-		if value == 0x1b {
-			return state + 4
-		}
-	case 4:
-		if value >= 0x40 && value <= 0x7e {
-			return 0
-		}
-	case 6, 7:
-		if value == '\\' {
-			return 0
-		}
-		if value != 0x1b {
-			return state - 4
+			value = 0x9b
+		default:
+			return width
 		}
 	}
-	return state
+	switch value {
+	case 0x9d, 0x90:
+		kind := byte('o')
+		if value == 0x90 {
+			kind = 'd'
+		}
+		if width == 1 && segment != nil {
+			return segment.rawControlSize(data, kind)
+		}
+		end, terminator := controlEnd(data[width:], kind)
+		if end < 0 {
+			return len(data)
+		}
+		return width + end + terminator
+	case 0x9b:
+		for width < len(data) {
+			b := data[width]
+			width++
+			if b >= 0x40 && b <= 0x7e {
+				break
+			}
+		}
+	}
+	return width
+}
+
+// A lone raw C1 byte can be a stray UTF-8 continuation. Keep the following
+// text when no terminator exists, scanning each suffix only once per kind.
+func (s *retainedOutputSegment) rawControlSize(data []byte, kind byte) int {
+	scanned := &s.oscScanned
+	if kind == 'd' {
+		scanned = &s.dcsScanned
+	}
+	if *scanned == s.end {
+		return 1
+	}
+	start := 1
+	if pending := s.end - *scanned; pending < uint64(len(data)) {
+		// #nosec G115 -- pending is smaller than the current suffix.
+		start = len(data) - int(pending)
+	}
+	// A later append can complete ESC \ or a rune containing a 0x9c byte.
+	_, partial := splitCompleteUTF8(data[max(start, len(data)-utf8.UTFMax+1):])
+	if end, size := controlEnd(data[start:len(data)-len(partial)], kind); end >= 0 {
+		return start + end + size
+	}
+	*scanned = s.end - uint64(len(partial))
+	if data[len(data)-1] == 0x1b {
+		*scanned = s.end - 1
+	}
+	return 1
 }

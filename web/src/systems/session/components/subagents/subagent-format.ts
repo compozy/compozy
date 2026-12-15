@@ -73,6 +73,11 @@ export interface SubagentCardLines {
  * result (or last progress). The status word lives in the trail, never here.
  */
 export function subagentCardLines(subagent: SubagentView): SubagentCardLines {
+  // A resumed child is working on a later message. The delegation's frozen
+  // result or failure still belongs in its details, not its current progress.
+  if (!isSubagentLive(subagent.status) && subagent.child_activity === "working") {
+    return { lineTwo: "Follow-up in progress", lineTwoTone: "default" };
+  }
   const failed = subagent.status === "failed";
   let text: string;
   if (isSubagentLive(subagent.status)) {

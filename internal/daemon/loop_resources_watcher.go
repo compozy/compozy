@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,6 +44,7 @@ func startLoopWatcher(
 		publisher:     publisher,
 		logger:        logger,
 		snapshots:     map[string]filesnap.Snapshot{},
+		rootStates:    map[string]*loopWatcherRootState{},
 	}
 	go func() {
 		defer close(done)
@@ -83,6 +85,14 @@ func workspaceLoopWatcherRoots(
 		}
 		roots := make([]string, 0, len(workspaces)*2)
 		for _, workspace := range workspaces {
+			if workspace.ArchivedAt != nil {
+				continue
+			}
+			if rootDir := strings.TrimSpace(workspace.RootDir); rootDir != "" {
+				if _, statErr := os.Stat(rootDir); errors.Is(statErr, fs.ErrNotExist) {
+					continue
+				}
+			}
 			for _, root := range compozyconfig.WorkspaceDiscoveryRoots(
 				workspace.RootDir,
 				workspace.AdditionalDirs,
@@ -99,6 +109,44 @@ func workspaceLoopWatcherRoots(
 	}
 }
 
+type loopWatcherRootState struct {
+	missing       bool
+	dirSnapshots  map[string]filesnap.Snapshot
+	fileSnapshots map[string]filesnap.Snapshot
+}
+
+func (s *loopWatcherRootState) unchanged(ctx context.Context, root string) bool {
+	if s == nil {
+		return false
+	}
+	if s.missing {
+		_, err := os.Stat(root)
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	if len(s.dirSnapshots) == 0 {
+		return false
+	}
+	for dir, expected := range s.dirSnapshots {
+		if ctx.Err() != nil {
+			return false
+		}
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() || !expected.Equal(filesnap.FromInfo(dir, info)) {
+			return false
+		}
+	}
+	for file, expected := range s.fileSnapshots {
+		if ctx.Err() != nil {
+			return false
+		}
+		info, err := os.Stat(file)
+		if err != nil || !expected.Equal(filesnap.FromInfo(file, info)) {
+			return false
+		}
+	}
+	return true
+}
+
 type loopWatcher struct {
 	interval      time.Duration
 	roots         []string
@@ -106,7 +154,11 @@ type loopWatcher struct {
 	publisher     loopResourcePublisher
 	logger        *slog.Logger
 	initialized   bool
+	fastPathReady bool
+	dirty         bool
+	lastRoots     []string
 	snapshots     map[string]filesnap.Snapshot
+	rootStates    map[string]*loopWatcherRootState
 }
 
 func (w *loopWatcher) start(ctx context.Context) {
@@ -139,50 +191,76 @@ func (w *loopWatcher) pollOnce(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	current, err := w.snapshotRoots(ctx)
+	roots, err := w.currentRoots(ctx)
+	if err != nil {
+		return err
+	}
+	if w.initialized && w.fastPathReady && !w.dirty && slices.Equal(roots, w.lastRoots) {
+		if w.allRootsUnchanged(ctx, roots) {
+			return nil
+		}
+	}
+	current, err := w.snapshotRootsFor(ctx, roots)
 	if err != nil {
 		return err
 	}
 	if !w.initialized {
 		w.snapshots = current
 		w.initialized = true
+		w.lastRoots = roots
+		w.fastPathReady = true
+		w.dirty = false
 		return nil
 	}
 	if !loopSnapshotsChanged(w.snapshots, current) {
+		w.lastRoots = roots
+		w.fastPathReady = true
+		w.dirty = false
 		return nil
 	}
+	w.dirty = true
+	w.fastPathReady = false
 	if err := w.publisher.Sync(ctx); err != nil {
 		return err
 	}
 	w.snapshots = current
+	w.lastRoots = roots
+	w.fastPathReady = true
+	w.dirty = false
 	return nil
 }
 
-func (w *loopWatcher) snapshotRoots(ctx context.Context) (map[string]filesnap.Snapshot, error) {
-	roots, err := w.currentRoots(ctx)
-	if err != nil {
-		return nil, err
+func (w *loopWatcher) allRootsUnchanged(ctx context.Context, roots []string) bool {
+	for _, root := range roots {
+		if ctx.Err() != nil {
+			return false
+		}
+		if !w.rootStates[root].unchanged(ctx, root) {
+			return false
+		}
 	}
+	return true
+}
+
+func (w *loopWatcher) snapshotRootsFor(ctx context.Context, roots []string) (map[string]filesnap.Snapshot, error) {
 	snapshots := map[string]filesnap.Snapshot{}
+	nextStates := make(map[string]*loopWatcherRootState, len(roots))
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		paths, err := scanLoopWatcherRoot(ctx, root)
-		if err != nil {
-			return nil, fmt.Errorf("loops: scan watcher root %q: %w", root, err)
-		}
-		for _, watchedPath := range paths {
-			snapshot, err := filesnap.FromPath(watchedPath)
+		state := w.rootStates[root]
+		if !state.unchanged(ctx, root) {
+			fresh, err := scanLoopWatcherRootState(ctx, root)
 			if err != nil {
-				if errors.Is(err, fs.ErrNotExist) {
-					continue
-				}
-				return nil, fmt.Errorf("loops: snapshot watcher file %q: %w", watchedPath, err)
+				return nil, fmt.Errorf("loops: scan watcher root %q: %w", root, err)
 			}
-			snapshots[watchedPath] = snapshot
+			state = fresh
 		}
+		nextStates[root] = state
+		maps.Copy(snapshots, state.fileSnapshots)
 	}
+	w.rootStates = nextStates
 	return snapshots, nil
 }
 
@@ -200,21 +278,24 @@ func (w *loopWatcher) currentRoots(ctx context.Context) ([]string, error) {
 	return normalizeLoopWatcherRoots(roots), nil
 }
 
-func scanLoopWatcherRoot(ctx context.Context, root string) ([]string, error) {
+func scanLoopWatcherRootState(ctx context.Context, root string) (*loopWatcherRootState, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	trimmed := strings.TrimSpace(root)
 	if trimmed == "" {
-		return nil, nil
+		return &loopWatcherRootState{missing: true}, nil
 	}
 	if _, err := os.Stat(trimmed); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
+			return &loopWatcherRootState{missing: true}, nil
 		}
 		return nil, err
 	}
-	paths := make([]string, 0)
+	state := &loopWatcherRootState{
+		dirSnapshots:  map[string]filesnap.Snapshot{},
+		fileSnapshots: map[string]filesnap.Snapshot{},
+	}
 	if err := filepath.WalkDir(trimmed, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -223,33 +304,36 @@ func scanLoopWatcherRoot(ctx context.Context, root string) ([]string, error) {
 			return walkErr
 		}
 		if entry.IsDir() {
+			info, err := os.Stat(path)
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
+				return err
+			}
+			state.dirSnapshots[path] = filesnap.FromInfo(path, info)
 			return nil
 		}
-		if looppkg.IsDefinitionFileName(entry.Name()) {
-			paths = append(paths, path)
+		if !looppkg.IsDefinitionFileName(entry.Name()) {
+			return nil
 		}
+		info, err := os.Stat(path)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return fmt.Errorf("loops: snapshot watcher file %q: %w", path, err)
+		}
+		state.fileSnapshots[path] = filesnap.FromInfo(path, info)
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	slices.Sort(paths)
-	return paths, nil
+	return state, nil
 }
 
 func loopSnapshotsChanged(previous, current map[string]filesnap.Snapshot) bool {
-	if len(previous) != len(current) {
-		return true
-	}
-	for path, currentSnapshot := range current {
-		previousSnapshot, ok := previous[path]
-		if !ok {
-			return true
-		}
-		if previousSnapshot.Size != currentSnapshot.Size || !previousSnapshot.ModTime.Equal(currentSnapshot.ModTime) {
-			return true
-		}
-	}
-	return false
+	return !filesnap.Equal(previous, current)
 }
 
 func normalizeLoopWatcherRoots(roots []string) []string {

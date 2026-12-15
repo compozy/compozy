@@ -13,14 +13,16 @@ export const SIDEBAR_TABS: ReadonlyArray<LaneTabsItem<LoopEditorSidebarTab>> = [
 ];
 
 /** The rail's frame and its tab strip. */
-export const SIDEBAR_CLASS = "flex min-h-0 flex-col border-l border-line bg-canvas";
+export const SIDEBAR_CLASS =
+  "flex min-h-0 min-w-0 flex-col border-s border-line bg-canvas @max-3xl/editor:col-span-full @max-3xl/editor:border-s-0 @max-3xl/editor:border-t";
 export const SIDEBAR_TABS_CLASS = "flex min-h-0 flex-1 flex-col gap-0";
 export const SIDEBAR_TABS_LIST_CLASS = "w-full shrink-0 border-b border-line px-4";
 
 /** The validation dock's frame and its always-visible bar. */
 export const DOCK_CLASS = "flex max-h-48 flex-none flex-col border-t border-line bg-sunken";
-export const DOCK_BAR_CLASS = "flex h-9 items-center gap-2 px-4";
+export const DOCK_BAR_CLASS =
+  "flex min-h-9 flex-wrap items-center gap-2 px-4 focus-visible:shadow-focus-inset focus-visible:outline-none";
 
 /** The editor's toolbar row. */
 export const EDITOR_TOOLBAR_CLASS =
-  "flex min-h-12 flex-none items-center gap-2.5 border-b border-line bg-canvas px-3.5";
+  "flex min-h-12 flex-none flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-line bg-canvas px-3.5 py-1.5";

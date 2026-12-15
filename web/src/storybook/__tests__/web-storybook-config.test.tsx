@@ -1,7 +1,10 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { HelpTip } from "@compozy/ui";
 
 const workerStart = vi.fn(async () => {});
 const setupWorker = vi.fn(() => ({ start: workerStart, use: vi.fn(), resetHandlers: vi.fn() }));
@@ -153,6 +156,15 @@ describe("web Storybook config", () => {
     await waitFor(() => {
       expect(activeWorkspaceStore.getSnapshot().context.selectedWorkspaceId).toBeTruthy();
     });
+  });
+
+  it("Should animate help inside the routed content to full opacity", async () => {
+    const user = userEvent.setup();
+    render(routerDecorator(() => <HelpTip label="About refresh">Refresh on demand.</HelpTip>));
+
+    await user.click(await screen.findByRole("button", { name: "About refresh" }));
+    const hint = await screen.findByText("Refresh on demand.");
+    await waitFor(() => expect(hint).toHaveStyle({ opacity: "1" }));
   });
 
   it("renders stories through the router decorator stub with a query client available", async () => {

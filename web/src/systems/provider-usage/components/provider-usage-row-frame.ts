@@ -5,7 +5,7 @@
  */
 export const PROVIDER_USAGE_LIST_FRAME = "flex flex-col gap-0.5";
 
-export const PROVIDER_USAGE_ROW_FRAME = "flex min-w-0 flex-col rounded-lg";
+export const PROVIDER_USAGE_ROW_FRAME = "@container/usage-row flex min-w-0 flex-col rounded-lg";
 
 export const PROVIDER_USAGE_ROW_TRIGGER_FRAME =
-  "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5";
+  "flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2 py-1.5";

@@ -136,7 +136,7 @@ func (m *Manager) injectSteeringInput(
 				"entry_id", entry.ID, "error", err)
 			return store.SteerDeliveryInterruptFallback, nil, nil
 		}
-		session.raiseTurnHop(entry.TargetTurnID, promptMetaHop(request.meta))
+		session.raiseTurnHopMeta(entry.TargetTurnID, request.meta)
 		text := entry.Text
 		if providerText != "" {
 			text = providerText
@@ -156,6 +156,13 @@ func (m *Manager) injectSteeringInput(
 				delivery = store.SteerDeliveryInjected
 			case acp.SteerAttemptPendingInjection:
 				delivery = store.SteerDeliveryPendingInjection
+			}
+			if delivery != store.SteerDeliveryInterruptFallback && isOperatorPromptMeta(request.meta) {
+				session.resetTurnHop(
+					entry.TargetTurnID,
+					entry.EventID,
+					delivery == store.SteerDeliveryPendingInjection,
+				)
 			}
 		} else if !errors.Is(steerErr, acp.ErrSteerTurnMismatch) {
 			m.sessionLogger(session).
@@ -393,4 +400,20 @@ func addSteerAuthoredEvidence(evidence map[string]any, entry *store.SessionInput
 	evidence["authored_text"] = entry.Text
 	evidence["input_event_id"] = entry.EventID
 	evidence["target_turn_id"] = entry.TargetTurnID
+
+	origin, err := decodePromptOrigin(entry.Origin)
+	if err != nil {
+		// Keep the delivery marker for a damaged row without publishing unvalidated sender metadata.
+		return
+	}
+	if origin == nil || origin.Kind == acp.PromptOriginKindOperator {
+		return
+	}
+	// Keep the public projection as JSON so marker redaction still visits nested fields.
+	display, err := encodePromptOrigin(origin.DisplayOrigin())
+	if err != nil {
+		// The projection contains only JSON-safe scalars. Never substitute the private origin if that changes.
+		return
+	}
+	evidence["origin"] = display
 }

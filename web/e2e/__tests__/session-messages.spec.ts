@@ -151,7 +151,84 @@ test("E2E-001: a session message renders as a left-aligned card from its sender,
   await expect(sessionWindow(appPage, senderId)).toBeVisible();
 });
 
-test("E2E-002: a queued session message shows its sender with Steer and Remove, no Edit, and Remove drops it", async ({
+test("an inbound card stays still as a grouped run starts its next tool", async ({
+  appPage,
+  browserArtifacts,
+  runtime,
+}) => {
+  const scene = await prepare(appPage, runtime);
+  const receiverId = await createSession(scene, receiverAgent, receiverTitle);
+  // Fill the scroller before opening it so the end pin actually moves with its content.
+  for (let turn = 0; turn < 6; turn += 1) {
+    await promptSession(scene, receiverId, "hello reviewer");
+  }
+  const receiver = await openSession(scene, receiverAgent, receiverId);
+  const ui = sessionWindowSelectors(receiver.window, appPage);
+  await expect(ui.chatView.getByText("Ready to review.").last()).toBeVisible();
+  const senderId = await createSender(scene, receiverId);
+
+  // A small upward gesture hands the viewport to the reader even inside the
+  // 40px band. Appending and measuring the incoming card must not move it.
+  const bottomGap = () =>
+    ui.chatView.evaluate(view => view.scrollHeight - view.clientHeight - view.scrollTop);
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await ui.chatView.hover();
+  await appPage.mouse.wheel(0, -24);
+  // Chromium can deliver a wheel gesture over several frames. Take the
+  // baseline only after the reader has moved and two samples agree.
+  let readingTop = -1;
+  await expect
+    .poll(async () => {
+      const { top, gap } = await ui.chatView.evaluate(view => ({
+        top: view.scrollTop,
+        gap: view.scrollHeight - view.clientHeight - view.scrollTop,
+      }));
+      const settled = top === readingTop && gap > 1 && gap < 40;
+      readingTop = top;
+      return settled;
+    })
+    .toBe(true);
+  await promptSession(scene, senderId, "request checks");
+
+  const card = ui.chatView.getByRole("article", { name: `Message from ${senderTitle}` });
+  const group = ui.chatView.getByTestId("work-summary-row");
+  const live = ui.chatView.getByTestId("live-tool");
+  await expect(group).toHaveAttribute("data-live", "true");
+  await expect(card).toBeAttached();
+  const afterDelivery = await ui.chatView.evaluate(view => view.scrollTop);
+  expect(Math.abs(afterDelivery - readingTop)).toBeLessThanOrEqual(1);
+
+  // Re-arm following for the settled-to-running transition.
+  await ui.chatView.hover();
+  await appPage.mouse.wheel(0, 2_000);
+  await expect.poll(bottomGap).toBeLessThanOrEqual(1);
+  await expect(card).toBeInViewport();
+  await expect(live).toHaveCount(0);
+  const position = () =>
+    card.evaluate(element => {
+      const viewport = element.closest<HTMLElement>('[data-testid="chat-view"]')!;
+      return {
+        top: element.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+        scroll: viewport.scrollTop,
+        gap: viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop,
+      };
+    });
+  const before = await position();
+  expect(before.scroll).toBeGreaterThan(0);
+  expect(Math.abs(before.gap)).toBeLessThanOrEqual(1);
+  await browserArtifacts.captureScreenshot("between-grouped-calls", appPage);
+
+  await expect(live).toBeVisible({ timeout: 15_000 });
+  await expect(group).toHaveAttribute("data-live", "true");
+  const after = await position();
+  expect(Math.abs(after.gap)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+  await browserArtifacts.captureScreenshot("next-grouped-call", appPage);
+  await ui.stopButton.click();
+  await expect(live).toHaveCount(0);
+});
+
+test("E2E-002: a queued message opens its sender, offers only Steer and Remove, and leaves the queue on removal", async ({
   appPage,
   runtime,
 }) => {
@@ -166,16 +243,23 @@ test("E2E-002: a queued session message shows its sender with Steer and Remove, 
 
   const sender = receiver.window.getByTestId("composer-queued-sender");
   await expect(sender).toContainText(`From${senderTitle}`);
+  await sender
+    .getByRole("button", { name: `Open ${senderTitle}`, exact: true })
+    .click({ modifiers: ["ControlOrMeta"] });
+  await expect(sessionWindow(appPage, senderId)).toBeVisible();
+  await expect(receiver.window).toBeVisible();
+
   const row = receiver.window
     .getByTestId("composer-queued-prompt-row")
     .filter({ has: appPage.getByTestId("composer-queued-sender") });
+  const actions = row.getByRole("group", { name: `Actions for message from ${senderTitle}` });
   // Agent-authored (#760): the operator may Steer or Remove it, never edit its text.
+  await expect(actions.getByRole("button")).toHaveCount(2);
   await expect(row.getByRole("button", { name: "Edit queued message" })).toHaveCount(0);
-  await expect(
-    row.getByRole("button", { name: `Steer message from ${senderTitle}` })
-  ).toBeVisible();
-  await expect(row.getByRole("button")).toHaveCount(2);
-  await row.getByRole("button", { name: `Remove message from ${senderTitle}` }).click();
+  const steer = actions.getByRole("button", { name: `Steer message from ${senderTitle}` });
+  await expect(steer).toBeVisible();
+  await expect(steer).toBeEnabled();
+  await actions.getByRole("button", { name: `Remove message from ${senderTitle}` }).click();
   await expect(sender).toHaveCount(0);
   await expect
     .poll(async () => {

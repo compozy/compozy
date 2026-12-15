@@ -250,6 +250,7 @@ export function useDesktopChrome(
     enabled: client.status === "registered",
     afterRevision: query.data?.revision ?? 0,
     onStatusChange: status => manager.setConnectionStatus(status),
+    onNavigationEvent: manager.navigationEvents.receive,
     onSnapshot: () => {
       manager.setLoadError(null);
       shell.coordinator.reportAuthoritativeState();
@@ -258,10 +259,13 @@ export function useDesktopChrome(
       manager.setClient(view);
       shell.coordinator.reportAuthoritativeState();
       if (view.globalShortcuts.length > 0) {
-        void queryClient.invalidateQueries({
-          queryKey: windowManagerKeys.config(configWorkspaceId, client.clientId, profileId),
-          exact: true,
-        });
+        void queryClient.invalidateQueries(
+          {
+            queryKey: windowManagerKeys.config(configWorkspaceId, client.clientId, profileId),
+            exact: true,
+          },
+          { cancelRefetch: false }
+        );
       }
     },
     onClientCommand: (command, reply) => {

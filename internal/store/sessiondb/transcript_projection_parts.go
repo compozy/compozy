@@ -145,18 +145,18 @@ func assembleProjectionParts(
 	rows []sqlcgen.ListTranscriptEntryPartsRow, count int64, complete bool,
 ) ([]transcript.UIMessagePart, error) {
 	parts := make([]transcript.UIMessagePart, 0, min(int64(len(rows)), max(0, count)))
-	var text strings.Builder
-	finishPart := func() {
+	var textStart, textBytes int
+	finishPart := func(end int) {
 		if len(parts) > 0 {
 			part := &parts[len(parts)-1]
-			part.Text = projectionString(text.String())
-			text.Reset()
+			part.Text = projectionText(rows[textStart:end], textBytes)
 			transcript.SetProjectedStreamState(part, complete)
 		}
 	}
-	for _, row := range rows {
+	for index, row := range rows {
 		if row.Field == partHeaderField && row.PartIndex == int64(len(parts)) {
-			finishPart()
+			finishPart(index)
+			textStart, textBytes = index+1, 0
 			var part transcript.UIMessagePart
 			if err := jsonv2.Unmarshal([]byte(row.Content), &part, json.DefaultOptionsV1()); err != nil {
 				return nil, err
@@ -167,19 +167,43 @@ func assembleProjectionParts(
 		if len(parts) == 0 || row.PartIndex != int64(len(parts)-1) {
 			return nil, fmt.Errorf("missing part header at index %d", row.PartIndex)
 		}
-		if err := applyProjectionPartField(&parts[len(parts)-1], &text, row); err != nil {
+		if row.Field == partTextField {
+			textBytes += len(row.Content)
+			continue
+		}
+		if err := applyProjectionPartField(&parts[len(parts)-1], row); err != nil {
 			return nil, err
 		}
 	}
-	finishPart()
+	finishPart(len(rows))
 	if int64(len(parts)) != count {
 		return nil, fmt.Errorf("found %d parts, expected %d", len(parts), count)
 	}
 	return parts, nil
 }
 
+// Size the joined text once per part. A single chunk already owns its
+// string. Validate UTF-8 only after joining, since a rune may span rows.
+func projectionText(fields []sqlcgen.ListTranscriptEntryPartsRow, size int) string {
+	if size == 0 {
+		return ""
+	}
+	last := fields[len(fields)-1]
+	if last.Field == partTextField && len(last.Content) == size {
+		return projectionString(last.Content)
+	}
+	var text strings.Builder
+	text.Grow(size)
+	for _, field := range fields {
+		if field.Field == partTextField {
+			text.WriteString(field.Content)
+		}
+	}
+	return projectionString(text.String())
+}
+
 func applyProjectionPartField(
-	part *transcript.UIMessagePart, text *strings.Builder, row sqlcgen.ListTranscriptEntryPartsRow,
+	part *transcript.UIMessagePart, row sqlcgen.ListTranscriptEntryPartsRow,
 ) error {
 	var raw json.RawMessage
 	if row.Content != "" && row.Field >= partInputField && row.Field <= partDataField {
@@ -201,8 +225,6 @@ func applyProjectionPartField(
 		part.Title = projectionString(row.Content)
 	case partErrorField:
 		part.ErrorText = projectionString(row.Content)
-	case partTextField:
-		text.WriteString(row.Content)
 	default:
 		return fmt.Errorf("unexpected field %d at part %d", row.Field, row.PartIndex)
 	}

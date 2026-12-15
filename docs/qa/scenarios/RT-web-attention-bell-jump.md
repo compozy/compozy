@@ -60,3 +60,5 @@ and `use-os-attention.test.tsx` (bell title). Not walked.
 QA 2026-11-18, PR #1820: targeted real-daemon CLI and Chromium journeys passed. Confirmed a failed User job in the bell, job-detail navigation, acknowledgement across refresh with retained run history, and the existing cross-project session-navigation and disconnected-source canaries. Coverage, fixture-provider use and limits are recorded in docs/qa/reports/2026-11-18-attention-pr1820.md.
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Task-approval bell rows were removed; Needs you now surfaces Loop requests, quarantined Loop nodes, session/automation attention, and retired `task.run.pre_claim` safety notices (skipped by Clear all until individually dismissed). Reset to `untested`.
+
+Check a long request title and workspace in a narrow bell. Read the reason and expiry, tab through the actions and verify the focus outline stays inside the scroll area. Check the same delivery in the toast stack.

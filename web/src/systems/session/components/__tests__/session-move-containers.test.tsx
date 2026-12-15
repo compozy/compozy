@@ -44,6 +44,7 @@ import {
   entriesSessionMoveEvents,
 } from "../../lib/session-move-events";
 import { sessionMoveKeys } from "../../lib/session-move-query-options";
+import { sideChatStoppedFixture } from "@/systems/session/mocks/side-chat-fixtures";
 import { primarySessionFixture } from "../../mocks/fixtures";
 import { computerMoveFixture, MOVE_WRITERS_PAYLOAD } from "../../mocks/session-move-fixtures";
 import type { SessionPayload } from "../../types";
@@ -242,6 +243,254 @@ function linkActivationResponse() {
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   });
 }
+
+describe("Recovering from move refusals", () => {
+  it("Should stop checking queued input on close and read fresh facts on reopen", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const user = userEvent.setup({ advanceTimers: delay => vi.advanceTimersByTime(delay) });
+    vi.mocked(previewSessionMove).mockResolvedValue({
+      ...preflight([]),
+      eligible: false,
+      refusal: { code: "move_queued_input", message: "Clear or send its queued messages first." },
+    });
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      { wrapper: providers(newQueryClient()) }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeEnabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_100);
+    });
+    expect(previewSessionMove).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_100);
+    });
+    expect(previewSessionMove).toHaveBeenCalledTimes(2);
+
+    vi.mocked(previewSessionMove).mockResolvedValue(preflight([devbox(PERSONAL)]));
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
+
+  it("Should retry a refused preflight without starting the move", async () => {
+    const user = userEvent.setup();
+    vi.mocked(previewSessionMove)
+      .mockResolvedValueOnce({
+        ...preflight([]),
+        eligible: false,
+        refusal: {
+          code: "move_policy_unsupported",
+          message: "Review permissions on the destination.",
+        },
+      })
+      .mockResolvedValue(preflight([devbox(PERSONAL)]));
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      {
+        wrapper: providers(newQueryClient()),
+      }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
+    expect(previewSessionMove).toHaveBeenCalledTimes(2);
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
+
+  it("Should close only confirmed children on the source and recheck after each action", async () => {
+    const user = userEvent.setup();
+    const actions: URL[] = [];
+    const side = sideChatStoppedFixture;
+    const agent = {
+      subagent_id: "sub-review",
+      parent_session_id: source.id,
+      child_session_id: "sess-review",
+      origin: "delegated",
+      status: "completed",
+      child_activity: "idle",
+      title: "Review changes",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/descendants"))
+          return Response.json({
+            sessions:
+              actions.length === 2
+                ? []
+                : [{ ...source, id: agent.child_session_id, type: "spawned" }],
+          });
+        if (url.pathname.endsWith("/sides"))
+          return Response.json({ sides: actions.length ? [] : [side] });
+        if (url.pathname.endsWith("/subagents"))
+          return Response.json({
+            subagents:
+              actions.length === 2
+                ? []
+                : [agent, { ...agent, subagent_id: "native", origin: "provider_native" }],
+          });
+        if (request.method === "POST" && url.pathname.endsWith("/archive")) {
+          actions.push(url);
+          return Response.json({ session: { ...source, id: side.id } });
+        }
+        if (request.method === "POST" && url.pathname.endsWith("/cancel")) {
+          actions.push(url);
+          return Response.json(
+            { subagent_id: agent.subagent_id, status: "completed" },
+            { status: 202 }
+          );
+        }
+        throw new Error("offline in this suite");
+      })
+    );
+    answerPreflight(() =>
+      actions.length === 2
+        ? preflight([devbox(PERSONAL)])
+        : {
+            ...preflight([]),
+            eligible: false,
+            refusal: {
+              code: "move_live_descendants",
+              message: "Close side chats and stop subagents.",
+            },
+          }
+    );
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      {
+        wrapper: providers(newQueryClient()),
+      }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    expect(await screen.findByText(side.name)).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Close side chat" })).toBeEnabled()
+    );
+    await user.click(screen.getByRole("button", { name: "Close side chat" }));
+    expect(actions).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Stop and close" }));
+    await waitFor(() => expect(screen.queryByText(side.name)).not.toBeInTheDocument());
+    expect(actions[0]?.pathname).toBe(
+      `/api/workspaces/${source.workspace_id}/sessions/${side.id}/archive`
+    );
+    expect(actions[0]?.searchParams.get("stop")).toBe("true");
+    expect(actions[0]?.searchParams.get("profile")).toBe(source.profile_name);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Stop subagent" })).toBeEnabled()
+    );
+    expect(screen.queryByRole("button", { name: "Stop session" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Stop subagent" }));
+    expect(actions).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Confirm stop" }));
+    expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
+    expect(actions[1]?.pathname).toBe(
+      `/api/workspaces/${source.workspace_id}/subagents/sub-review/cancel`
+    );
+    expect(actions[1]?.searchParams.get("profile")).toBe(source.profile_name);
+    expect(previewSessionMove).toHaveBeenCalledTimes(3);
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
+  it("Should stop a spawned child and retry an unverified grandchild without moving automatically", async () => {
+    const user = userEvent.setup();
+    const stops: URL[] = [];
+    let treeReads = 0;
+    const child = { ...source, id: "sess-spawn", name: "Build", type: "spawned" };
+    const grandchild = {
+      ...child,
+      id: "sess-nested",
+      name: "Worker",
+      lineage: { kind: "spawn", parent_session_id: child.id },
+      state: "stopping",
+      attention: "stop_verification_failed",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (request: Request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/descendants")) {
+          if (++treeReads === 1) return Response.json({ error: "offline" }, { status: 503 });
+          return Response.json({
+            sessions: [
+              { ...child, state: stops.length ? "stopped" : "active" },
+              ...(stops.length === 2 ? [] : [grandchild]),
+              {
+                ...child,
+                id: "sess-archived",
+                name: "Archived",
+                archived_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+          });
+        }
+        if (url.pathname.endsWith("/sides")) return Response.json({ sides: [] });
+        if (url.pathname.endsWith("/subagents")) return Response.json({ subagents: [] });
+        if (request.method === "POST" && url.pathname.endsWith("/stop")) {
+          expect(await request.json()).toEqual({ wait: true });
+          stops.push(url);
+          return Response.json({ verified: true, state: "stopped" });
+        }
+        throw new Error("offline in this suite");
+      })
+    );
+    answerPreflight(() =>
+      stops.length === 2
+        ? preflight([devbox(PERSONAL)])
+        : {
+            ...preflight([]),
+            eligible: false,
+            refusal: {
+              code: "move_live_descendants",
+              message: "Stop child sessions.",
+            },
+          }
+    );
+    render(
+      <SessionMoveToComputerHost>
+        <MoveHostLauncher />
+      </SessionMoveToComputerHost>,
+      { wrapper: providers(newQueryClient()) }
+    );
+    await user.click(screen.getByRole("button", { name: "Open move" }));
+    expect(await screen.findByText("Couldn’t load all child sessions. Try again.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Stop session" })).toBeEnabled());
+    expect(screen.queryByText("Archived")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Stop session" }));
+    expect(stops).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Confirm stop" }));
+    await waitFor(() => expect(screen.queryByText(child.name)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retry stop" })).toBeEnabled());
+    expect(screen.getByText("Couldn’t verify that this session stopped.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry stop" }));
+    expect(stops).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Confirm stop" }));
+    expect(await screen.findByRole("button", { name: "Move to devbox" })).toBeEnabled();
+    expect(stops.map(url => url.pathname)).toEqual(
+      [child, grandchild].map(
+        row => `/api/workspaces/${source.workspace_id}/sessions/${row.id}/stop`
+      )
+    );
+    expect(stops.map(url => url.searchParams.get("profile"))).toEqual([
+      source.profile_name,
+      source.profile_name,
+    ]);
+    expect(startSessionMove).not.toHaveBeenCalled();
+  });
+});
 
 describe("Link this computer from the move dialog", () => {
   it.each([true, false])(
@@ -778,7 +1027,13 @@ describe("UT-068: the open dialog reviews newly reported writers", () => {
     answerPreflight(() => preflight([]));
     vi.mocked(fetchSessionMove).mockResolvedValue(pending);
     const { result } = renderHook(
-      () => useSessionMoveDialog({ source: session, sourceComputer: "local", onClose: vi.fn() }),
+      () =>
+        useSessionMoveDialog({
+          preflightEnabled: true,
+          source: session,
+          sourceComputer: "local",
+          onClose: vi.fn(),
+        }),
       { wrapper: providers(client) }
     );
     await waitFor(() => expect(result.current.progress).not.toBeNull());
@@ -810,10 +1065,42 @@ describe("UT-068: the open dialog reviews newly reported writers", () => {
 describe("W10, W11: the chosen profile's preflight gates the start", () => {
   function renderDialog(client: QueryClient) {
     return renderHook(
-      () => useSessionMoveDialog({ source, sourceComputer: "local", onClose: vi.fn() }),
+      () =>
+        useSessionMoveDialog({
+          preflightEnabled: true,
+          source,
+          sourceComputer: "local",
+          onClose: vi.fn(),
+        }),
       { wrapper: providers(client) }
     );
   }
+
+  it("Should recover a child refusal on the chosen profile even when another computer is available", async () => {
+    const studio = { ...devbox(PERSONAL), computer_id: "cmp_studio", computer_name: "studio" };
+    const refusal = { code: "move_live_descendants", message: "Stop child sessions." };
+    let blocked = true;
+    answerPreflight(
+      () => preflight([devbox(PERSONAL), studio]),
+      () => (blocked ? { ...preflight([]), eligible: false, refusal } : preflight([devbox(WORK)]))
+    );
+    const { result } = renderDialog(newQueryClient());
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+    act(() => result.current.profile?.onChange(WORK.id));
+    await waitFor(() => expect(result.current.sessionRefusal).toEqual(refusal));
+    expect(result.current.model.canSubmit).toBe(false);
+    expect(result.current.retryPreflight).toBeDefined();
+    blocked = false;
+    act(() => result.current.retryPreflight?.());
+    await waitFor(() => expect(result.current.model.canSubmit).toBe(true));
+    expect(result.current.sessionRefusal).toBeNull();
+    expect(result.current.profile?.value).toBe(WORK.id);
+    expect(startSessionMove).not.toHaveBeenCalled();
+    act(() => result.current.submit());
+    await waitFor(() =>
+      expect(startBody()?.target).toEqual({ computer: DEVBOX, profile: WORK.id })
+    );
+  });
 
   it("Should refuse the chosen profile on an HTTP 200 refusal and start it once it recovers", async () => {
     let reads = 0;

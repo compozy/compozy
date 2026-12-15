@@ -4811,6 +4811,10 @@ func TestSessionNavigationCommands(t *testing.T) {
 					return contract.SessionTranscriptOutlineResponse{
 						Entries: []transcript.OutlineEntry{
 							{
+								Origin: &transcript.OutlineOrigin{
+									Kind:       "extension",
+									Provenance: "extension:swarm",
+								},
 								Sequence:     1,
 								TurnID:       "turn-1",
 								Preview:      "question",
@@ -4831,7 +4835,8 @@ func TestSessionNavigationCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(result.Entries) != 1 || result.Entries[0].ReplyPreview != "reply" ||
-			!result.Entries[0].At.Equal(fixedTestNow) {
+			!result.Entries[0].At.Equal(fixedTestNow) || result.Entries[0].Origin == nil ||
+			result.Entries[0].Origin.Provenance != "extension:swarm" {
 			t.Fatalf("outline JSON = %s", stdout)
 		}
 	})

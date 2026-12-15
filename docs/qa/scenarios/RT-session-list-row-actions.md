@@ -139,3 +139,5 @@ an archived one offers `Unarchive`. Delete on a subagent session resolves its ro
 `DELETE /subagents/:id`; it falls back to the session route when no roster row names the child.
 The subagent rail row's own menu is owned by ET-web-subagent-card. Automated owner: the
 `deleteSubagentOfChildSession` adapter case. Live walk pending.
+
+In a narrow sidebar using touch, verify each available menu is visible beside the timestamp before interaction. Expand a folder, pin a session and open its menu. Enter selection mode, hide some selected rows with a filter and check the hidden count and actions remain readable. Repeat with the keyboard.

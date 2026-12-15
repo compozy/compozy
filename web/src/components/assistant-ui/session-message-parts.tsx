@@ -1,7 +1,8 @@
 import { Activity } from "@compozy/ui/icons";
-import { use } from "react";
+import { use, useMemo } from "react";
 
 import { MessageMarkdown } from "@/systems/session/components/message-markdown";
+import { hasOpenUIFence } from "@/systems/session/lib/session-openui";
 import {
   SessionOpenUIActionScope,
   SessionOpenUIMessageContext,
@@ -50,7 +51,10 @@ interface SessionAnswerTextProps {
 
 function SessionOpenUIAnswerText({ partId, text, streaming }: SessionAnswerTextProps) {
   const host = useSessionOpenUIHost(partId, text);
-  const openUI = host ? { ...host, ActionScope: SessionOpenUIActionScope } : undefined;
+  const openUI = useMemo(
+    () => (host ? { ...host, ActionScope: SessionOpenUIActionScope } : undefined),
+    [host]
+  );
   return <SessionMessageText text={text} streaming={streaming} reveal openUI={openUI} />;
 }
 
@@ -60,7 +64,7 @@ function SessionOpenUIAnswerText({ partId, text, streaming }: SessionAnswerTextP
  */
 export function SessionAnswerText(props: SessionAnswerTextProps) {
   const message = use(SessionOpenUIMessageContext);
-  if (message) return <SessionOpenUIAnswerText {...props} />;
+  if (message && hasOpenUIFence(props.text)) return <SessionOpenUIAnswerText {...props} />;
   return <SessionMessageText text={props.text} streaming={props.streaming} reveal />;
 }
 

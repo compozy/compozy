@@ -232,6 +232,7 @@ const TOOL_LABELS: Record<string, ToolLabels> = {
     active: "Sending a message",
     past: "Sent a message",
     failure: "send a message",
+    tried: "Tried to send a message",
   },
   compozy__terminal_request_input: {
     active: "Requesting input…",
@@ -267,7 +268,9 @@ export function resolveRegisteredToolName(toolName: string): string {
   if (REGISTERED_TOOL_NAMES.has(trimmed)) {
     return trimmed;
   }
-  const canonical = canonicalCompozyToolName(trimmed);
+  const canonical = canonicalCompozyToolName(
+    trimmed.replace(/^mcp\.compozy-hosted-tools\.(?=compozy__)/u, "")
+  );
   if (REGISTERED_TOOL_NAMES.has(canonical)) {
     return canonical;
   }

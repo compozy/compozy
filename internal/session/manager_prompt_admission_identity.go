@@ -90,6 +90,15 @@ func (m *Manager) newPromptAdmissionRequest(
 	if err != nil {
 		return store.SessionPromptAdmissionRequest{}, err
 	}
+	var unattributedFingerprint string
+	if req.meta.Origin.IsExtension() && req.meta.Origin.InvocationSessionID == "" {
+		previous := req
+		previous.meta.Origin = nil
+		unattributedFingerprint, err = promptAdmissionFingerprint(operation, mode, previous)
+		if err != nil {
+			return store.SessionPromptAdmissionRequest{}, err
+		}
+	}
 	originMeta := acp.ClonePromptOriginMeta(req.meta.Origin)
 	if originMeta != nil && originMeta.NotifyOnComplete {
 		originMeta.ReplyWatchID = store.ReplyWatchID(req.target, req.messageID)
@@ -126,6 +135,7 @@ func (m *Manager) newPromptAdmissionRequest(
 		FingerprintVersion:       sessionPromptFingerprintVersion,
 		RequestFingerprint:       fingerprint,
 		LegacyRequestFingerprint: legacyFingerprint,
+		UnattributedFingerprint:  unattributedFingerprint,
 		Origin:                   origin,
 		Mode:                     string(mode),
 		AuthoredText:             req.authoredMessage,
@@ -190,12 +200,19 @@ func promptAdmissionFingerprintVersion(
 		AttachmentIDs:    attachmentIdentities,
 	}
 	if version == sessionPromptFingerprintVersion {
-		canonical.Actor = "operator"
-		if req.meta.Origin.IsComponent() {
+		switch {
+		case req.meta.Origin.IsComponent():
 			canonical.Actor = req.meta.Origin.Provenance
 			canonical.AuthoredText = req.authoredMessage
-		} else if req.meta.Origin.IsSessionMessage() {
+		case req.meta.Origin.IsExtension():
+			canonical.Actor = store.ExtensionPromptActor(
+				req.meta.Origin.Provenance,
+				req.meta.Origin.InvocationSessionID,
+			)
+		case req.meta.Origin.IsSessionMessage():
 			canonical.Actor = req.meta.Origin.Kind + ":" + req.meta.Origin.SessionID
+		default:
+			canonical.Actor = "operator"
 		}
 		canonical.NotifyOnComplete = new(req.notifyOnComplete)
 		if req.meta.Origin != nil {

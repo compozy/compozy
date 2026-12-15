@@ -171,8 +171,9 @@ func (g *SessionRepo) ListSessions(
 	}()
 
 	sessions = make([]store.SessionInfo, 0)
+	var reader sessionInfoScanner
 	for rows.Next() {
-		session, scanErr := scanSessionInfo(rows)
+		session, scanErr := reader.scan(rows)
 		if scanErr != nil {
 			return nil, scanErr
 		}

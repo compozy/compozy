@@ -61,7 +61,8 @@ export function useSessionWindowOpenSession({
         ...(target.computerId ? { computerId: target.computerId } : {}),
       });
     }
-    const search = manager.getState().windows[windowId]?.route?.search;
+    const current = manager.getState().windows[windowId];
+    const search = current?.route?.search;
     const currentComputer = normalizeComputerId(
       typeof search?.computer === "string" ? search.computer : undefined
     );
@@ -72,8 +73,18 @@ export function useSessionWindowOpenSession({
       target.sessionId === sessionId &&
       currentComputer === normalizeComputerId(target.computerId) &&
       drawer === drawerOpen
-    )
+    ) {
+      // The confirmed drawer can still be open while its close is queued. Let
+      // the coordinator compare explicit card gestures with the pending target.
+      if (options.drawer !== undefined && current?.instanceKey && !options.newWindow) {
+        void coordinator.userRetarget(windowId, {
+          app: "session",
+          instanceKey: current.instanceKey,
+          route: current.route,
+        });
+      }
       return;
+    }
     if (isRemoteComputerId(target.computerId)) {
       const remoteRoute = boundRoute({
         binding: ownerDataScope(target.workspaceId),

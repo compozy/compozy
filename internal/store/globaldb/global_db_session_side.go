@@ -20,7 +20,7 @@ const sessionSideHiddenIDs = `WITH RECURSIVE side_family(id, workspace_id, profi
    AND NOT EXISTS (SELECT 1 FROM sessions existing WHERE existing.id = receipt.child_session_id)
  UNION
  SELECT child.id, child.workspace_id, child.profile_id
- FROM sessions child JOIN side_family parent ON child.parent_session_id = parent.id
+ FROM side_family parent CROSS JOIN sessions child INDEXED BY idx_sessions_parent ON child.parent_session_id = parent.id
    AND child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
  WHERE child.lineage_kind NOT IN ('continue', 'fork')
 ) SELECT id FROM side_family`
@@ -69,8 +69,9 @@ func (g *SessionRepo) ListSessionSides(
 		}
 	}()
 	result = []store.SessionInfo{}
+	var reader sessionInfoScanner
 	for rows.Next() {
-		info, scanErr := scanSessionInfo(rows)
+		info, scanErr := reader.scan(rows)
 		if scanErr != nil {
 			return nil, fmt.Errorf("store: scan side chat list: %w", scanErr)
 		}

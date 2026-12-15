@@ -1,7 +1,13 @@
-import { MenubarContent, MenubarMenu, MenubarTrigger } from "@compozy/ui";
+import { useId } from "react";
+
+import { MenubarContent, MenubarGroup, MenubarMenu, MenubarTrigger } from "@compozy/ui";
+import { Command, FolderOpen } from "@compozy/ui/icons";
 
 import { usePaletteRegistry } from "../../hooks/use-palette-registry";
-import { dockApps } from "../../lib/app-registry";
+import { dockApps, type OsAppDefinition } from "../../lib/app-registry";
+import type { ResolvedPaletteCommand } from "../../lib/cmd-palette-types";
+import { dockIconForApp } from "../../lib/os-dock-model";
+import { DockIcon } from "../os-dock-icons";
 import { MenubarCommandGroups } from "./menubar-command-groups";
 import { MenubarCommandItem } from "./menubar-command-item";
 
@@ -10,6 +16,48 @@ export interface GoMenuProps {
   onOpenChange: (open: boolean) => void;
   /** Runs a registry command through the one dispatch seam. */
   onRun: (commandId: string) => void;
+}
+
+interface GoApp {
+  app: OsAppDefinition;
+  command: ResolvedPaletteCommand;
+}
+
+function GoAppCommands({ groups, onRun }: { groups: GoApp[][]; onRun: GoMenuProps["onRun"] }) {
+  const reasonId = useId();
+  const apps = groups.flat();
+  const reason = apps[0]?.command.reason;
+  const sharedReason =
+    apps.length > 1 &&
+    reason &&
+    apps.every(({ command }) => !command.available && command.reason === reason);
+
+  return (
+    <MenubarGroup>
+      {sharedReason ? (
+        <span
+          id={reasonId}
+          className="block max-w-64 px-2.5 py-1 text-meta wrap-anywhere text-muted-foreground"
+        >
+          {reason}
+        </span>
+      ) : null}
+      <MenubarCommandGroups
+        groups={groups.map(group => ({
+          id: group.map(({ app }) => app.id).join(","),
+          content: group.map(({ app, command }) => (
+            <MenubarCommandItem
+              commandId={command.id}
+              icon={<DockIcon name={dockIconForApp(app)} className="size-4" />}
+              key={app.id}
+              onRun={onRun}
+              sharedReasonId={sharedReason ? reasonId : undefined}
+            />
+          )),
+        }))}
+      />
+    </MenubarGroup>
+  );
 }
 
 /**
@@ -21,11 +69,13 @@ export interface GoMenuProps {
 export function GoMenu({ open, onOpenChange, onRun }: GoMenuProps) {
   const registry = usePaletteRegistry();
   const has = (commandId: string) => registry.byId.has(commandId);
-  const dockGroups = dockApps().reduce<ReturnType<typeof dockApps>>((groups, group) => {
-    const available = group.filter(app => has(`app.open.${app.id}`));
-    if (available.length > 0) groups.push(available);
-    return groups;
-  }, []);
+  const dockGroups = dockApps().flatMap(group => {
+    const commands = group.flatMap(app => {
+      const command = registry.byId.get(`app.open.${app.id}`);
+      return command ? [{ app, command }] : [];
+    });
+    return commands.length > 0 ? [commands] : [];
+  });
   return (
     <MenubarMenu open={open} onOpenChange={onOpenChange}>
       <MenubarTrigger>Go</MenubarTrigger>
@@ -35,27 +85,26 @@ export function GoMenu({ open, onOpenChange, onRun }: GoMenuProps) {
             {
               id: "palette",
               content: has("palette.open") ? (
-                <MenubarCommandItem commandId="palette.open" onRun={onRun} />
+                <MenubarCommandItem
+                  commandId="palette.open"
+                  icon={<Command aria-hidden="true" />}
+                  onRun={onRun}
+                />
               ) : null,
             },
-            ...dockGroups.map(group => ({
-              id: `apps:${group.map(app => app.id).join(",")}`,
-              content: (
-                <>
-                  {group.map(app => (
-                    <MenubarCommandItem
-                      commandId={`app.open.${app.id}`}
-                      key={app.id}
-                      onRun={onRun}
-                    />
-                  ))}
-                </>
-              ),
-            })),
+            {
+              id: "apps",
+              content:
+                dockGroups.length > 0 ? <GoAppCommands groups={dockGroups} onRun={onRun} /> : null,
+            },
             {
               id: "workspace",
               content: has("workspace.picker") ? (
-                <MenubarCommandItem commandId="workspace.picker" onRun={onRun} />
+                <MenubarCommandItem
+                  commandId="workspace.picker"
+                  icon={<FolderOpen aria-hidden="true" />}
+                  onRun={onRun}
+                />
               ) : null,
             },
           ]}

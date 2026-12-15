@@ -21,3 +21,6 @@ Replaces `TA-web-jobs-zero-inventory-suggestions` and `TA-web-triggers-zero-inve
 The event start has no suggestions by design: the daemon only proposes scheduled jobs, so the absence of event suggestions is runtime truth, not a gap. Walk loading, error, Global-scope and no-workspace states deliberately, as the predecessors did. Visual contract: `docs/design/opendesign/automations/automations-list.html` (empty-state artboards).
 
 QA impact 2026-12-09 (v0.9.0 loop-substrate / Tasks removal): Empty-state support copy no longer mentions tasks (`agent or a Loop`). Reset to `untested`.
+
+At 360 px content width, check that both starter actions fit and tab to each one. Open each editor
+and verify the corresponding starting choice is selected.

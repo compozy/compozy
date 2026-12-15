@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -21,8 +22,16 @@ const (
 	defaultMaxOpenConns               = 8
 	defaultMaxIdleConns               = 8
 	defaultSQLiteCacheKB              = -16384
-	maxSQLiteReadMapBytes             = 64 << 20
+	maxSQLiteReadMapBytes32           = 64 << 20
+	maxSQLiteReadMapBytes64           = 256 << 20
 )
+
+func maxSQLiteReadMapBytes() int64 {
+	if strconv.IntSize >= 64 {
+		return maxSQLiteReadMapBytes64
+	}
+	return maxSQLiteReadMapBytes32
+}
 
 func sqliteDSN(path string, extraPragmas ...string) string {
 	return sqliteDSNWithPragmas(path, true, extraPragmas...)
@@ -96,7 +105,7 @@ func sqliteReadPoolDSN(path string, queryOnly bool) string {
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		// SQLite can fetch mapped database pages without taking its global page-cache
 		// mutex. WAL frames and pages beyond this per-file limit still use the pager.
-		query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", maxSQLiteReadMapBytes))
+		query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", maxSQLiteReadMapBytes()))
 	}
 	if queryOnly {
 		query.Add("_pragma", "query_only(ON)")
@@ -133,7 +142,7 @@ func sqliteDSNWithPragmas(path string, runtimePragmas bool, extraPragmas ...stri
 		query.Add("_pragma", "temp_store(MEMORY)")
 		query.Add("_pragma", fmt.Sprintf("cache_size(%d)", defaultSQLiteCacheKB))
 		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
-			query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", maxSQLiteReadMapBytes))
+			query.Add("_pragma", fmt.Sprintf("mmap_size(%d)", maxSQLiteReadMapBytes()))
 		}
 	}
 	for _, pragma := range extraPragmas {

@@ -7,6 +7,7 @@ import {
   NativeSelect,
   NativeSelectOptGroup,
   NativeSelectOption,
+  ScrollArea,
   Switch,
 } from "@compozy/ui";
 
@@ -161,10 +162,10 @@ function OptionRow({
       data-option-id={option.id}
     >
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-small-body text-fg">{label}</span>
+        <span className="block wrap-anywhere text-small-body text-fg">{label}</span>
         {description ? (
           <span
-            className="block truncate text-form-hint text-subtle"
+            className="mt-0.5 block wrap-anywhere text-form-hint text-subtle"
             data-testid={`runtime-selector-option-${option.id}-description`}
             id={descriptionId}
           >
@@ -238,9 +239,10 @@ export function RuntimeAdvancedOptions({
         />
       </button>
       {expanded ? (
-        <div
+        <ScrollArea
           aria-disabled={controlsDisabled || undefined}
           className={cn("bg-sunken", controlsDisabled && "opacity-60")}
+          viewportClassName="h-auto max-h-40 overscroll-contain focus-visible:shadow-focus-inset"
           data-testid="runtime-selector-advanced-panel"
           id={panelId}
         >
@@ -259,7 +261,7 @@ export function RuntimeAdvancedOptions({
               This provider controls these settings.
             </p>
           ) : null}
-        </div>
+        </ScrollArea>
       ) : null}
     </section>
   );

@@ -21,8 +21,11 @@ type PromptOriginMeta struct {
 	InReplyTo        string `json:"in_reply_to,omitempty"`
 }
 
-// MarshalJSON emits only the provenance fields for component-origin input.
+// MarshalJSON omits session-only fields for extension and component input.
 func (m *PromptOriginMeta) MarshalJSON() ([]byte, error) {
+	if m.Kind == acp.PromptOriginKindExtension {
+		return json.Marshal(acp.PromptOriginMeta{Kind: m.Kind, Provenance: m.Provenance})
+	}
 	if m.Kind == acp.PromptOriginKindComponent {
 		return json.Marshal(struct {
 			Kind        string `json:"kind"`

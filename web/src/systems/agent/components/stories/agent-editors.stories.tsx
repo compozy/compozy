@@ -1,6 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { fn } from "storybook/test";
 
+import {
+  buildSettingsDraftFromAgent,
+  type AgentSettingsDraft,
+} from "../../lib/agent-settings-draft";
+import { AgentSettingsAccessSection } from "../agent-settings-access-section";
 import { primaryAgentFixture } from "../../mocks/fixtures";
 import {
   awaitingApprovalCheckInsModelFixture,
@@ -230,3 +236,22 @@ export const PermissionsExtensionOwned: Story = {
     />
   ),
 };
+
+function NarrowAccessPanel() {
+  const [draft, setDraft] = useState<AgentSettingsDraft>(() => ({
+    ...buildSettingsDraftFromAgent(agent),
+    layer: "user",
+    workspaceAccess: "unrestricted",
+  }));
+  return (
+    <div className="w-80 max-w-full">
+      <AgentSettingsAccessSection
+        disabled={false}
+        readOnly={false}
+        draft={draft}
+        onPatch={patch => setDraft(prev => ({ ...prev, ...patch }))}
+      />
+    </div>
+  );
+}
+export const NarrowAccess: Story = { render: () => <NarrowAccessPanel /> };

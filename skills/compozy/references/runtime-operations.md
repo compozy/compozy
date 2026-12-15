@@ -904,7 +904,11 @@ dropped and never interrupts. Promotion applies `input.pre_submit` and only inje
 runtime matches the live turn.
 A hop counts forwarding depth: answering the session that drives your current turn, or sending with
 `in_reply_to`, keeps the hop; a reply wake restores the hop you sent with; forwarding to another
-session adds one, and the ninth hop returns `message_hop_limit`. Each sender→target pair is also
+session adds one, and the ninth hop returns `message_hop_limit`. Operator input (a new prompt or a
+steer into the active turn) resets the turn's hop budget to 0 for messages sent afterwards. Inside
+an extension-owned coordinated group (such as Swarm), downward dispatches from a lead or parent to
+its members exclude hops contributed by those subordinates while still counting external hops and
+enforcing the rate budget. Each sender→target pair is also
 bounded by the rate budget; `message_rate_limited` names the limit, window and retry delay.
 `in_reply_to` never releases the sender's reply watch, so its completion wake still arrives.
 Queue list and session status include `queue: {entries, cap}`: `entries` counts every pending row
@@ -1890,8 +1894,11 @@ literally. An empty array is a valid no-match result. Results use stable message
 sequences in chronological order and never include another workspace's session.
 
 Use `compozy__session_outline` (`session_id`, optional `workspace`) for the full retained
-operator trail: `entries: [{sequence, turn_id, preview, reply_preview, at}]`, with 160-character
-previews. HTTP/UDS routes are `/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search`
+sent-message trail, including peer messages and extension notices. Each entry has
+`sequence`, `turn_id`, `preview`, `reply_preview`, and `at`. Previews are limited to 160 characters.
+Use optional `origin.kind` to distinguish `session` (with `session_id`), `extension` or
+`component` (with `provenance`), and `operator`. Leave unmarked entries unattributed.
+HTTP/UDS routes are `/api/workspaces/{workspace_id}/sessions/{session_id}/transcript/search`
 and `/transcript/outline`; CLI twins are `compozy session search <id> <query> --limit 50 -o json`
 and `compozy session outline <id> -o json`.
 For retained User history migrated from the former home registration, CLI selects `/api/sessions/{session_id}/transcript/search` or

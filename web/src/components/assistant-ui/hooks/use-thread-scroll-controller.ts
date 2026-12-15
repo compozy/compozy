@@ -15,7 +15,12 @@ import { isRenderedElement } from "@/lib/scroll-owner";
 import { estimateMessageSize, VIRTUAL_MESSAGE_ESTIMATE } from "../timeline-row-estimates";
 import { useOptionalThreadScrollStore, type ThreadScrollStore } from "./thread-scroll-context";
 import { firstVisibleRow, landMessageRow, lastVisibleRow } from "./thread-scroll-landing";
-import { threadScrollLogic, threadScrollMode } from "./thread-scroll-store";
+import {
+  anchoredPromptIndex,
+  threadScrollLogic,
+  threadScrollMode,
+  type ThreadScrollMessage,
+} from "./thread-scroll-store";
 import { pinToEnd, useThreadScrollGestures } from "./use-thread-scroll-gestures";
 import { observeRenderedElementOffset, useThreadScrollResume } from "./use-thread-scroll-resume";
 
@@ -24,11 +29,6 @@ const VIRTUAL_OVERSCAN = 6;
 const INITIAL_VIEWPORT_RECT = { width: 1_024, height: 640 };
 const LOAD_OLDER_CONTROL_KEY = "session-load-older-control";
 const COMPOSER_SHELL_SELECTOR = '[data-testid="composer-shell"]';
-
-interface ThreadScrollMessage {
-  id?: string;
-  role?: string;
-}
 
 export interface ThreadScrollControllerResult {
   captureHistoryAnchor: () => void;
@@ -54,13 +54,6 @@ export interface ThreadScrollControllerResult {
   store: ThreadScrollStore;
   virtualItems: VirtualItem[];
   virtualTotalSize: number;
-}
-
-function findLastUserIndex(messages: readonly ThreadScrollMessage[]): number {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.role === "user") return index;
-  }
-  return -1;
 }
 
 /**
@@ -163,6 +156,14 @@ export function useThreadScrollController(
     messagesRef.current = messages;
   });
   const historyAnchor = useSelector(store, snapshot => snapshot.context.historyAnchor);
+  // Find and the subagent drawer can prepend pages without a button click.
+  // Let the virtualizer preserve the same visible key for that commit only.
+  const previousFirstId = useSelector(store, snapshot => snapshot.context.firstMessageId);
+  const prepending =
+    previousFirstId !== null &&
+    messages[0]?.id !== previousFirstId &&
+    messages.some(message => message.id === previousFirstId);
+  const following = useSelector(store, snapshot => shouldMaintainEnd(snapshot.context.ownership));
   const showScrollToBottom = useSelector(store, snapshot => snapshot.context.showScrollToBottom);
   const snapGeneration = useSelector(store, snapshot => snapshot.context.snapGeneration);
   const foldSettleFrames = useSelector(
@@ -195,7 +196,9 @@ export function useThreadScrollController(
     // React 19 rejects TanStack Virtual's default flushSync notification while
     // the virtualizer is already measuring from its layout effect.
     useFlushSync: false,
-    anchorTo: "end",
+    // End anchoring compensates even a resize below the reader within the
+    // re-arm band. Keep normal above-viewport compensation after a gesture.
+    anchorTo: following || historyAnchor || prepending ? "end" : "start",
     followOnAppend: false,
     scrollEndThreshold: FOLLOW_REARM_BAND_PX,
     scrollToFn: (offset, options, instance) => {
@@ -207,6 +210,7 @@ export function useThreadScrollController(
       if (
         mode === "free-scrolling" &&
         scrollState.historyAnchor === null &&
+        !prepending &&
         options.adjustments == null
       ) {
         return;
@@ -231,7 +235,7 @@ export function useThreadScrollController(
   useLayoutEffect(() => {
     placeTurn.current = viewport => {
       const scrollState = store.getSnapshot().context;
-      const anchorIndex = scrollState.anchorIndex;
+      const anchorIndex = anchoredPromptIndex(scrollState, messages);
       if (threadScrollMode(scrollState) !== "anchoring-new-turn" || anchorIndex === null) {
         return false;
       }
@@ -412,12 +416,23 @@ export function useThreadScrollController(
     return () => observer.disconnect();
   }, [store, viewportRef]);
 
-  // Two frames after a disclosure toggles, end-maintenance may resume.
+  // A reply can finish during a disclosure's two-frame hold. Replay only a
+  // skipped message pin, never a disclosure alone or a reader's own scroll.
+  const deferredEndPin = useRef(false);
   useEffect(() => {
     if (foldSettleFrames === 0) return undefined;
-    const frame = requestAnimationFrame(() => store.trigger.frameElapsed());
+    const frame = requestAnimationFrame(() => {
+      store.trigger.frameElapsed();
+      const { ownership } = store.getSnapshot().context;
+      if (ownership.foldSettleFrames > 0 || !deferredEndPin.current) return;
+      deferredEndPin.current = false;
+      const viewport = viewportRef.current;
+      if (viewport && isRenderedElement(viewport) && shouldMaintainEnd(ownership)) {
+        pinToEnd(viewport, store);
+      }
+    });
     return () => cancelAnimationFrame(frame);
-  }, [foldSettleFrames, store]);
+  }, [foldSettleFrames, store, viewportRef]);
 
   // A steer during streaming: instant return to the end, never animated.
   useLayoutEffect(() => {
@@ -430,20 +445,20 @@ export function useThreadScrollController(
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport || messageCount === 0) return;
-    const lastUserIndex = findLastUserIndex(messages);
-    const lastUserId = lastUserIndex >= 0 ? (messages[lastUserIndex]?.id ?? null) : null;
-    store.trigger.messagesCommitted({ count: messageCount, lastUserId, lastUserIndex });
+    store.trigger.messagesCommitted({ messages });
     // Rows that arrive while the pane is hidden are booked; the resume on show places them.
     if (!isRenderedElement(viewport)) return;
-    const mode = threadScrollMode(store.getSnapshot().context);
-    if (mode === "anchoring-new-turn") {
+    const committed = store.getSnapshot().context;
+    if (threadScrollMode(committed) === "anchoring-new-turn") {
       placeTurn.current(viewport);
       return;
     }
 
-    if (mode === "following-end") {
+    if (shouldMaintainEnd(committed.ownership)) {
       virtualizer.scrollToEnd();
       store.trigger.programmaticScrollApplied({ scrollTop: viewport.scrollTop });
+    } else if (threadScrollMode(committed) === "following-end") {
+      deferredEndPin.current = true;
     }
   }, [leadingItemCount, messageCount, messages, store, viewportRef, virtualizer]);
 

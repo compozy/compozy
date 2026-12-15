@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, userEvent, within } from "storybook/test";
 import { HttpResponse } from "msw";
 import { useState } from "react";
 
@@ -7,6 +8,7 @@ import { primarySessionFixture } from "@/systems/session/mocks/fixtures";
 
 import { PanelBlockHostContext, type PanelBlockHost } from "../../contexts/panel-block-context";
 import {
+  RERUN_ACTION,
   SPEC_CYCLE_STATES,
   type SpecCycleState,
   specCycleStateTree,
@@ -145,3 +147,46 @@ export const NarrowOverview: Story = { args: { width: "420px" } };
 
 /** The widest split. */
 export const WideOverview: Story = { args: { width: "75%" } };
+
+/** Narrow extension controls keep full labels, values and the field's own error. */
+export const NarrowControls: Story = {
+  render: () => (
+    <div className="flex w-80 max-w-full flex-col gap-3 bg-canvas p-4">
+      <PanelBlockHostContext value={host}>
+        <PanelBlockList
+          blocks={[
+            {
+              type: "metric_grid",
+              metrics: [
+                { label: "Checks completed since the last release", value: "1,048,576" },
+                { label: "Target environment", value: "preproduction-europe" },
+              ],
+            },
+            {
+              type: "form",
+              fields: [{ id: "suite", type: "text", label: "Test suite", required: true }],
+              submit: {
+                action: {
+                  ...RERUN_ACTION,
+                  label: "Run the selected checks again in this environment",
+                },
+              },
+            },
+            {
+              type: "empty",
+              text: "No results for the selected environment yet",
+              hint: "Results appear when the first check finishes.",
+            },
+          ]}
+        />
+      </PanelBlockHostContext>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /Run the selected checks/ }));
+    await expect(canvas.getByRole("textbox", { name: /Test suite/ })).toHaveAccessibleDescription(
+      "Test suite is required."
+    );
+  },
+};

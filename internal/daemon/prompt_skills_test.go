@@ -439,7 +439,7 @@ func TestSkillsCatalogAugmenterFiltersBeforeCatalogSignature(t *testing.T) {
 			t.Fatalf("full catalog = %q, want native skill", full)
 		}
 		policy := ResolvedHarnessContext{Policy: ResolvedHarnessPolicy{
-			SkillInjectionFilter: func(skill *skillspkg.Skill) bool { return skill.Meta.Name != "native" },
+			SkillInjectionFilter: func(_ context.Context, skill *skillspkg.Skill) bool { return skill.Meta.Name != "native" },
 		}}
 		filtered, err := augmenter.AugmentWithPolicy(t.Context(), sess, "second", &policy)
 		if err != nil {

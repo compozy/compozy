@@ -9,7 +9,8 @@ import (
 )
 
 func promptOriginPayload(origin *acp.PromptOriginMeta) *contract.PromptOriginMeta {
-	redacted := transcript.RedactAgentEvent((acp.AgentEvent{}).WithPromptOrigin(origin)).PromptOrigin()
+	event := transcript.RedactAgentEvent((acp.AgentEvent{}).WithPromptOrigin(origin))
+	redacted := event.PromptOrigin().DisplayOrigin()
 	if redacted == nil {
 		return nil
 	}
@@ -21,12 +22,12 @@ func promptOriginPayload(origin *acp.PromptOriginMeta) *contract.PromptOriginMet
 	}
 }
 
-func sessionEventPromptOrigin(content string) *contract.PromptOriginMeta {
+func sessionEventInputMetadata(content string) (*contract.PromptOriginMeta, string) {
 	event, err := transcript.UnmarshalAgentEvent(content)
 	if err != nil {
-		return nil
+		return nil, ""
 	}
-	return promptOriginPayload(event.PromptOrigin())
+	return promptOriginPayload(event.PromptOrigin()), event.Synthetic.InputKind()
 }
 
 func storedPromptOriginPayload(raw json.RawMessage) *contract.PromptOriginMeta {

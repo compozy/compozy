@@ -149,6 +149,21 @@ func TestMarshalAgentEventExtractsToolResultShapeWithoutPersistingRaw(t *testing
 func TestBuildToolResultDecodesRawJSONObjectPayload(t *testing.T) {
 	t.Parallel()
 
+	t.Run("Should isolate raw output and patch bytes across redaction", func(t *testing.T) {
+		t.Parallel()
+
+		const output = `{"structuredPatch":{"ops":[]}}`
+		raw := json.RawMessage(output)
+		result := buildToolResult("Read", false, "", raw)
+		clear(raw)
+		redacted := redactTranscriptToolResult(result)
+		clear(redacted.RawOutput)
+		clear(redacted.StructuredPatch)
+		if string(result.RawOutput) != output || string(result.StructuredPatch) != `{"ops":[]}` {
+			t.Fatalf("tool result changed through shared bytes: %#v", result)
+		}
+	})
+
 	t.Run("ShouldDecodeRawJSONObjectPayload", func(t *testing.T) {
 		result := buildToolResult("Read", false, "", json.RawMessage(`{
 			"stdout":"workspace\n",

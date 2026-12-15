@@ -112,7 +112,7 @@ export function LaneChartSpanBar({
   const open = span.open === true;
   const title = span.label ?? span.tone;
   const timeRange = `${formatLaneClock(fromMs)} to ${open ? "now" : formatLaneClock(toMs)}`;
-  const detail = span.note ?? `${title} (${timeRange})`;
+  const detail = span.note || title;
   const box = barBox(open, a, b, totalBreaks);
   const glyph = SPAN_GLYPH[span.tone];
   return (
@@ -147,7 +147,7 @@ export function LaneChartSpanBar({
         {glyph ? (
           <StateGlyph
             aria-hidden="true"
-            className="mr-1 shrink-0"
+            className="me-1 shrink-0"
             size="sm"
             state={glyph}
             still={glyph !== "running"}
@@ -157,8 +157,8 @@ export function LaneChartSpanBar({
           <span className="min-w-0 truncate whitespace-nowrap">{span.label}</span>
         ) : null}
       </TooltipTrigger>
-      <TooltipContent>
-        {title}: {detail}
+      <TooltipContent className="max-w-64 wrap-anywhere whitespace-normal">
+        {span.note ? `${title}: ${span.note}` : `${title} (${timeRange})`}
       </TooltipContent>
     </Tooltip>
   );

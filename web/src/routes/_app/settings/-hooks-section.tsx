@@ -98,9 +98,9 @@ export function HooksSection({
             className="flex flex-wrap items-center gap-2"
             data-testid="settings-page-hooks-listbar"
           >
-            <span className="text-small-body text-subtle">
+            <bdi className="text-small-body text-subtle">
               Registered <span className="font-medium text-muted-foreground">{rows.length}</span>
-            </span>
+            </bdi>
             <SearchInput
               aria-label="Search hooks & events"
               containerClassName="w-56"
@@ -109,7 +109,7 @@ export function HooksSection({
               placeholder="Search hooks & events"
               value={query}
             />
-            <span className="ml-auto">
+            <span className="ms-auto">
               <PillGroup<HookStateFilter>
                 aria-label="Filter hooks by state"
                 items={[
@@ -169,14 +169,16 @@ function HookRowMeta({ row }: { row: HookDisplayRow }) {
         <span className="font-mono text-mono-id text-muted-foreground">{row.mode}</span>
         {matcherSummary ? (
           <span
-            className="truncate font-mono text-mono-id text-subtle"
+            className="min-w-0 font-mono text-mono-id wrap-anywhere whitespace-normal text-subtle"
             data-testid={`settings-page-hooks-row-${row.name}-matcher`}
           >
-            {matcherSummary}
+            <bdi dir="ltr">{matcherSummary}</bdi>
           </span>
         ) : null}
         {row.commandLine ? (
-          <span className="truncate font-mono text-mono-id text-subtle">{row.commandLine}</span>
+          <span className="min-w-0 font-mono text-mono-id wrap-anywhere whitespace-normal text-subtle">
+            <bdi dir="ltr">{row.commandLine}</bdi>
+          </span>
         ) : null}
       </span>
       {retirement ? (
@@ -184,7 +186,7 @@ function HookRowMeta({ row }: { row: HookDisplayRow }) {
           className={retirementClass}
           data-testid={`settings-page-hooks-row-${row.name}-retired`}
         >
-          {retirement.note}
+          <bdi>{retirement.note}</bdi>
         </span>
       ) : null}
     </ListingRow.Main>
@@ -251,7 +253,7 @@ function HookRow({
         <Webhook className="size-3.5" />
       </ListingRow.Icon>
       <HookRowMeta row={row} />
-      <ListingRow.Trail className="justify-end gap-2">
+      <ListingRow.Trail className="flex-wrap justify-end gap-2">
         <HookRowTrail canMutate={canMutate} onToggle={onToggle} pending={pending} row={row} />
       </ListingRow.Trail>
     </ListingRow>

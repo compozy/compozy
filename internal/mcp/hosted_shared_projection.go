@@ -77,9 +77,7 @@ func (s *HostedService) sharedStreamProjection(
 			return s.checkedSharedProjection(ctx, record, response, fence, key.builtAt)
 		}
 		buildRecord := record.clone()
-		buildRecord.digestMemo = &hostedProjectionDigestMemo{
-			views: flight.previous.Tools, digest: flight.previous.Digest,
-		}
+		buildRecord.digestMemo = &hostedProjectionDigestMemo{previous: flight.previous}
 		response, err := buildHostedProjection(listingCtx, registry, buildRecord)
 		if err == nil {
 			err = ctx.Err()
@@ -150,6 +148,9 @@ func (c *hostedSharedProjectionCache) begin(
 		c.entries = make(map[hostedVisibilityKey]hostedUnversionedProjection)
 		c.flights = make(map[hostedSharedFlightKey]*hostedProjectionFlight)
 	}
+	// Capture any previous response for this visibility class before evicting stale-fence entries
+	// so the rebuilding leader can reuse its digest memo when the underlying views are unchanged.
+	previous := c.entries[key.hostedVisibilityKey].response
 	for class, entry := range c.entries {
 		if entry.fence != key.fence || now.Before(entry.builtAt) ||
 			(!epochBacked && now.Sub(entry.builtAt) >= max(refresh, hostedSharedProjectionRetention)) {
@@ -163,7 +164,10 @@ func (c *hostedSharedProjectionCache) begin(
 	if flight := c.flights[key]; flight != nil {
 		return nil, flight, false
 	}
-	flight := &hostedProjectionFlight{done: make(chan struct{}), previous: entry.response}
+	if found {
+		previous = entry.response
+	}
+	flight := &hostedProjectionFlight{done: make(chan struct{}), previous: previous}
 	c.flights[key] = flight
 	return nil, flight, true
 }

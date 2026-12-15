@@ -40,6 +40,7 @@ import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lif
 import { SessionListCatalogNavigation } from "./session-list-controls";
 import { GroupLoadFailure } from "./session-list-group-note";
 import { SessionListGroupToggle } from "./session-list-group-toggle";
+import { SessionListThreadCatalog } from "./session-list-thread-catalog";
 import { SessionListThread, type SessionThreadRootLayout } from "./session-list-thread";
 
 export interface SessionListPinnedProps {
@@ -86,17 +87,17 @@ export function SessionListPinned(props: SessionListPinnedProps) {
     <section
       role="group"
       aria-labelledby={headerId}
-      className="pb-1"
+      className="shrink-0 pb-2 data-collapsed:pb-0"
       data-collapsed={collapsed ? "true" : undefined}
       data-testid={testId}
     >
-      <div className="flex min-h-7 min-w-0 items-center gap-1 rounded-sm">
+      <div className="sticky top-0 z-10 grid min-w-0 grid-cols-[minmax(0,1fr)_1.5rem] items-center gap-1 bg-sunken py-1 pe-1">
         <SessionListGroupToggle
           collapsed={collapsed}
           count={sessionListPinnedCount(pinned, filtering)}
+          sectionIcon={<Icon as={Pin} size="lg" className="text-subtle" aria-hidden="true" />}
           identity={
-            <span id={headerId} className="flex min-w-0 items-center gap-1.5 font-medium text-fg">
-              <Icon as={Pin} size="sm" className="shrink-0 text-faint" aria-hidden="true" />
+            <span id={headerId} className="min-w-0 truncate text-item-title font-semibold text-fg">
               Pinned
             </span>
           }
@@ -178,38 +179,44 @@ function SessionListPinnedRows({
   const listContent = (
     <SessionListLocationContext value={locationOf}>
       <SessionListBadgeContext value={badgeOf}>
-        <div className="flex flex-col gap-0.5">
-          {threads.map(thread => {
-            const computerId = sessionComputerOf(thread.session);
-            const rowKey = sessionRowKey({ computerId, sessionId: thread.session.id });
-            return (
-              <SessionListThread
-                key={rowKey}
-                session={thread.session}
-                childSessions={thread.childSessions}
-                currentSessionId={currentSessionId}
-                owner={ownerOf?.(thread.session)}
-                ownerOf={ownerOf}
-                collapsed={threadCollapsed(thread, collapsedThreads)}
-                foldsByDefault={thread.foldsByDefault}
-                revealed={threadRevealed(thread, collapsedThreads)}
-                threadFolds={collapsedThreads}
-                subagentThreads={subagentThreads}
-                onThreadBranchChange={onThreadBranchChange}
-                onSelectSession={session => {
-                  const targetComputer = sessionComputerOf(session, computerId);
-                  onSelectSession(
-                    isRemoteComputerId(targetComputer)
-                      ? { ...session, computerId: targetComputer }
-                      : session
-                  );
-                }}
-                sessionActions={sessionActions}
-                testIdPrefix={testIdPrefix}
-                layoutFor={layoutFor}
-              />
-            );
-          })}
+        <div className="flex flex-col gap-1">
+          <SessionListThreadCatalog
+            threads={threads}
+            collapsedThreads={collapsedThreads}
+            currentSessionId={currentSessionId}
+          >
+            {threads.map(thread => {
+              const computerId = sessionComputerOf(thread.session);
+              const rowKey = sessionRowKey({ computerId, sessionId: thread.session.id });
+              return (
+                <SessionListThread
+                  key={rowKey}
+                  session={thread.session}
+                  childSessions={thread.childSessions}
+                  currentSessionId={currentSessionId}
+                  owner={ownerOf?.(thread.session)}
+                  ownerOf={ownerOf}
+                  collapsed={threadCollapsed(thread, collapsedThreads)}
+                  foldsByDefault={thread.foldsByDefault}
+                  revealed={threadRevealed(thread, collapsedThreads)}
+                  threadFolds={collapsedThreads}
+                  subagentThreads={subagentThreads}
+                  onThreadBranchChange={onThreadBranchChange}
+                  onSelectSession={session => {
+                    const targetComputer = sessionComputerOf(session, computerId);
+                    onSelectSession(
+                      isRemoteComputerId(targetComputer)
+                        ? { ...session, computerId: targetComputer }
+                        : session
+                    );
+                  }}
+                  sessionActions={sessionActions}
+                  testIdPrefix={testIdPrefix}
+                  layoutFor={layoutFor}
+                />
+              );
+            })}
+          </SessionListThreadCatalog>
         </div>
       </SessionListBadgeContext>
     </SessionListLocationContext>

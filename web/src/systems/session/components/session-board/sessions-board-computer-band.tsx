@@ -26,7 +26,7 @@ import { SESSIONS_BOARD_LANE_COUNT } from "./sessions-board-frame";
 import { SessionsBoardSwimlane } from "./sessions-board-swimlane";
 import type { SessionsBoardRow } from "./sessions-board-view";
 
-/** A folded band's one line: all five columns' mark, name and exact facet count (`K3`, `K5`). */
+/** Each folded column's mark, name and exact facet count stay together as the band wraps. */
 function FoldedBoardBandCounts({
   boardCounts,
   needsYou,
@@ -39,7 +39,7 @@ function FoldedBoardBandCounts({
   if (!boardCounts) return null;
   return (
     <div
-      className="flex flex-wrap items-center gap-x-5 gap-y-1 pl-8 text-small-body text-muted-foreground"
+      className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 ps-4 text-small-body text-muted-foreground @xs/band:ps-8"
       data-testid={`${testIdPrefix}-folded-counts`}
     >
       {needsYou > 0 ? (
@@ -50,7 +50,7 @@ function FoldedBoardBandCounts({
         />
       ) : null}
       {SESSION_BOARD_COLUMNS.map(column => (
-        <span className="flex items-center gap-1.5" key={column.id}>
+        <span className="flex items-center gap-1.5 whitespace-nowrap" key={column.id}>
           <SessionsBoardColumnGlyph id={column.id} />
           {column.label}
           <span className="text-subtle tabular-nums">{boardCounts[column.id] ?? 0}</span>
@@ -106,28 +106,29 @@ function BandBody({
   const { source } = band;
   const testIdPrefix = `sessions-board-band-${source.key}`;
 
-  if (source.read === "connecting") {
+  if (source.read === "connecting" || source.read === "failed") {
     return (
-      <ScopedComputerSkeleton
-        className="ml-8 max-w-md"
-        computerId={source.key}
-        computerName={source.name}
-      />
-    );
-  }
-  if (source.read === "failed") {
-    return (
-      <ScopedComputerError
-        className="ml-8 w-max"
-        computerId={source.key}
-        computerName={source.name}
-        onRetry={source.retry}
-      />
+      <div className="min-w-0 ps-4 @xs/band:ps-8">
+        {source.read === "connecting" ? (
+          <ScopedComputerSkeleton
+            className="max-w-md"
+            computerId={source.key}
+            computerName={source.name}
+          />
+        ) : (
+          <ScopedComputerError
+            className="w-fit max-w-full"
+            computerId={source.key}
+            computerName={source.name}
+            onRetry={source.retry}
+          />
+        )}
+      </div>
     );
   }
   if (source.read !== "ok" && source.read !== "offline") {
     return (
-      <div className="pl-6">
+      <div className="min-w-0 ps-3 @xs/band:ps-6">
         <SessionListComputerStateNotice
           computerId={source.key}
           name={source.name}
@@ -155,9 +156,9 @@ function BandBody({
     !band.lanes?.some(lane => lane.group.hasResident)
   ) {
     return (
-      <div className="pl-6">
+      <div className="min-w-0 ps-3 @xs/band:ps-6">
         {localStrip}
-        <p className="m-0 text-small-body text-muted-foreground">
+        <p className="m-0 text-small-body wrap-anywhere text-muted-foreground rtl:text-right rtl:[unicode-bidi:plaintext]">
           No sessions on {source.name} yet.
         </p>
       </div>
@@ -167,7 +168,7 @@ function BandBody({
   const dim = source.read === "offline" ? "opacity-70" : undefined;
   if (band.lanes !== null) {
     return (
-      <div className={cn("flex flex-col gap-1 pl-6", dim)}>
+      <div className={cn("flex min-w-0 flex-col gap-1 ps-3 @xs/band:ps-6", dim)}>
         {band.lanes.map((lane, index) => (
           <SessionsBoardSwimlane
             {...row}
@@ -184,7 +185,7 @@ function BandBody({
     );
   }
   return (
-    <div className={cn("flex flex-col gap-2 pl-6", dim)}>
+    <div className={cn("flex min-w-0 flex-col gap-2 ps-3 @xs/band:ps-6", dim)}>
       {localStrip}
       <BandColumnsRow band={band} rank={rank} row={row} />
     </div>
@@ -207,23 +208,27 @@ export function SessionsBoardComputerBandView({
   const counted = isComputerCounted(source.read);
   const testId = `sessions-board-band-${source.key}`;
 
+  // Contain intrinsic width so only the columns extend the board's horizontal scroll range.
   return (
     <section
       aria-label={source.name}
-      className="flex flex-col gap-2 border-t border-line-soft pt-3 first:border-t-0 first:pt-0"
+      className="@container/band flex min-w-0 flex-col gap-2 border-t border-line-soft pt-3 first:border-t-0 first:pt-0"
       data-collapsed={collapsed ? "true" : undefined}
       data-testid={testId}
     >
       <button
         aria-expanded={!collapsed}
-        className="flex h-8 w-max items-center gap-2 rounded-sm px-1 hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
+        className="flex min-h-8 w-fit max-w-full items-center gap-2 rounded-sm px-1 py-1 text-start hover:bg-surface-2 focus-visible:shadow-focus-ring focus-visible:outline-none"
         data-testid={`${testId}-header`}
         onClick={onToggle}
         type="button"
       >
         <Icon
           as={ChevronRight}
-          className={cn("shrink-0 text-faint transition-transform", !collapsed && "rotate-90")}
+          className={cn(
+            "shrink-0 text-faint app-motion-safe:transition-transform app-motion-safe:duration-fast app-motion-safe:ease-out",
+            collapsed ? "rtl:rotate-180" : "rotate-90"
+          )}
           size="sm"
         />
         <ComputerPlatformIcon
@@ -233,18 +238,22 @@ export function SessionsBoardComputerBandView({
           size="sm"
           tone="muted"
         />
-        <span className="text-item-title font-medium text-fg">{source.name}</span>
-        <span
-          className={cn(
-            "text-eyebrow",
-            source.read === "incompatible"
-              ? "text-warning"
-              : source.read === "offline" || source.read === "offline_empty"
-                ? "text-faint"
-                : "text-subtle"
-          )}
-        >
-          {source.detail}
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <bdi className="min-w-0 text-item-title font-medium wrap-anywhere text-fg">
+            {source.name}
+          </bdi>
+          <bdi
+            className={cn(
+              "min-w-0 text-eyebrow wrap-anywhere",
+              source.read === "incompatible"
+                ? "text-warning"
+                : source.read === "offline" || source.read === "offline_empty"
+                  ? "text-faint"
+                  : "text-subtle"
+            )}
+          >
+            {source.detail}
+          </bdi>
         </span>
         {counted && source.count !== null ? (
           <span className={SESSIONS_BOARD_LANE_COUNT} data-testid={`${testId}-count`}>

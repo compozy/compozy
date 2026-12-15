@@ -340,12 +340,18 @@ CREATE INDEX idx_sessions_profile_catalog_archive_recent
 				profile_id, workspace_id, archived_at, state, updated_at DESC, created_at DESC, id DESC
 			);
 
-CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);
+CREATE INDEX idx_sessions_parent
+			ON sessions(parent_session_id, workspace_id, profile_id, lineage_kind, id, name, worktree_id, branch)
+			WHERE parent_session_id IS NOT NULL;
 CREATE INDEX idx_sessions_side ON sessions(lineage_kind) WHERE lineage_kind = 'side';
 CREATE INDEX idx_session_derivations_side ON session_derivations(kind) WHERE kind = 'side';
 
 CREATE INDEX idx_sessions_resumable
 			ON sessions(state, failure_kind, last_update_at, updated_at);
+
+CREATE INDEX idx_sessions_failure_summary
+			ON sessions(updated_at DESC, created_at DESC, id DESC, profile_id, failure_kind)
+			WHERE failure_kind IS NOT NULL AND failure_kind <> '';
 
 CREATE INDEX idx_sessions_root ON sessions(root_session_id);
 
@@ -484,6 +490,8 @@ CREATE TABLE session_subagents (
  usage_total_tokens INTEGER,
  usage_tool_uses INTEGER,
  usage_run_id TEXT NOT NULL DEFAULT '',
+ native_resume_seq INTEGER NOT NULL DEFAULT 0,
+ labels_json TEXT,
  FOREIGN KEY (workspace_id,parent_session_id) REFERENCES sessions(workspace_id,id) ON DELETE CASCADE,
  UNIQUE (parent_session_id,idempotency_key)
 );
@@ -495,6 +503,8 @@ CREATE INDEX idx_session_subagents_parent_delivery ON session_subagents(parent_s
 CREATE INDEX idx_session_subagents_provider_tool ON session_subagents(parent_session_id,provider_tool_call_id) WHERE origin = 'provider_native';
 
 CREATE INDEX idx_session_subagents_worktree_cleanup ON session_subagents(worktree_cleanup) WHERE worktree_cleanup = 'pending';
+CREATE INDEX idx_session_subagents_live ON session_subagents(origin, created_at, id) WHERE status IN ('queued', 'running', 'waiting');
+CREATE INDEX idx_session_subagents_delivery_pending ON session_subagents(created_at, id) WHERE delivery = 'pending';
 
 CREATE INDEX idx_token_usage_daily_activity ON token_usage_daily(profile_id, agent_name, workspace_id, day);
 

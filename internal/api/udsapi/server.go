@@ -27,6 +27,7 @@ import (
 	mcppkg "github.com/compozy/compozy/internal/mcp"
 	"github.com/compozy/compozy/internal/store"
 	toolspkg "github.com/compozy/compozy/internal/tools"
+	"github.com/compozy/compozy/internal/voice/localmodel"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
@@ -116,6 +117,7 @@ type Server struct {
 	moveCoordinator       *sessionmove.Coordinator
 	providerUsage         core.ProviderUsageService
 	marketplaceCatalog    core.MarketplaceCatalogService
+	voiceModels           *localmodel.Store
 	agentContext          core.AgentContextService
 	soulAuthoring         core.SoulAuthoringService
 	agentMemory           *agentmemory.Store

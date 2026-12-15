@@ -138,3 +138,5 @@ remains a failed result after the answer.
   choices become available for that target; successful deletions are not repeated.
 - Real PTY and pipe terminals close with their original kernel identity. On Linux a wrong
   token is rejected, while the original token remains valid across timestamp projection changes.
+
+In a short window, open the process and monitor lists. Check long command and watch labels, port and status metadata and the final row. Inspect Processes left running with long session names and ensure the total and Stop all remain visible. Dismiss without stopping anything.

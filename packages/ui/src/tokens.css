@@ -57,8 +57,9 @@
   --color-line: #262626;
   --color-line-soft: #202020;
   --color-line-strong: #383838;
-  /* Input focus border rides the cyan focus colour (brand v1.2). */
-  --color-line-focus: #3df2e0;
+  /* Input focus border rides the neutral grey focus colour: the faintest
+     grey that keeps the 3:1 focus contrast on every surface. */
+  --color-line-focus: #777777;
   /* Resting non-text indicator: a dot, ring or mark that alone carries state
      (inactive pager dot, queued ring). Clears 3:1 on every surface in the ramp;
      the hairlines above stay decorative boundaries. */
@@ -210,7 +211,7 @@
   --color-destructive-foreground: var(--color-fg-strong);
   --color-border: var(--color-line);
   --color-input: var(--color-line);
-  --color-ring: #3df2e0;
+  --color-ring: #777777;
   --color-chart-1: var(--color-brand);
   --color-chart-2: var(--color-success);
   --color-chart-3: var(--color-info);
@@ -450,8 +451,8 @@
      `:root` (dark) and tokens-light.css: Tailwind inlines a literal `--shadow-*`
      value into its `shadow-*` utility, so a per-theme override of the @theme
      name would never reach the utility. Focus indicator (`focus-ring` /
-     `focus-inset`) — EXCLUSIVE :focus-visible semantics: a 2 px cyan ring
-     (cyan ink on light) clears ≥3:1 on every surface-ramp background;
+     `focus-inset`) — EXCLUSIVE :focus-visible semantics: a 2 px neutral grey
+     ring (#777 dark, #808080 light) clears ≥3:1 on every surface-ramp background;
      outset by default, `-inset` for full-bleed rows / triggers. */
   --shadow-card: var(--theme-shadow-card);
   --shadow-elevated: var(--theme-shadow-elevated);
@@ -729,8 +730,8 @@
     0 1.5px 3px #0006;
   --theme-shadow-overlay: 0 24px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--color-line);
   --theme-shadow-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  --theme-shadow-focus-ring: 0 0 0 2px rgba(61, 242, 224, 1);
-  --theme-shadow-focus-inset: inset 0 0 0 2px rgba(61, 242, 224, 1);
+  --theme-shadow-focus-ring: 0 0 0 2px rgba(119, 119, 119, 1);
+  --theme-shadow-focus-inset: inset 0 0 0 2px rgba(119, 119, 119, 1);
 
   /* Brand gradients — always 45deg, bottom-left → top-right; deep is never in
      a gradient. Consumed via `bg-(image:--gradient-brand)`. */
