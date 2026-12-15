@@ -155,18 +155,6 @@ func (m *Manager) effectiveSpawnAuthority(
 	return m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, child), child.ID)
 }
 
-func (m *Manager) validateEffectiveSpawnSubset(ctx context.Context, parent *Info, opts *SpawnOpts) error {
-	ceiling, err := m.EffectiveMCPAuthority(WithMCPAuthoritySession(ctx, parent), parent.ID)
-	if err != nil {
-		return err
-	}
-	child, err := m.effectiveSpawnAuthority(ctx, parent, opts)
-	if err != nil {
-		return err
-	}
-	return ValidatePermissionSubset(ceiling, child)
-}
-
 func normalizeSpawnOpts(opts *SpawnOpts) (SpawnOpts, error) {
 	if opts == nil {
 		return SpawnOpts{}, spawnValidation("spawn options are required")

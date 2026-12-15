@@ -14,11 +14,12 @@ export function useSessionTerminalScope(): {
 } | null {
   const runtime = useSessionRuntimeRenderContext();
   const computerId = useCurrentComputerId();
+  const resolved = runtime?.sessionResolved === true;
   const { data: session } = useQuery({
     ...sessionDetailOptions(runtime?.workspaceId ?? "", runtime?.sessionId ?? "", computerId),
-    enabled: Boolean(runtime?.workspaceId && runtime?.sessionId),
+    enabled: !resolved && Boolean(runtime?.workspaceId && runtime?.sessionId),
+    refetchInterval: false,
   });
-  return runtime && session?.profile_name
-    ? { workspaceId: runtime.workspaceId, profile: session.profile_name, computerId }
-    : null;
+  const profile = resolved ? runtime?.sessionProfileName : session?.profile_name;
+  return runtime && profile ? { workspaceId: runtime.workspaceId, profile, computerId } : null;
 }

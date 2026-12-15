@@ -16,6 +16,7 @@
 - A tool descriptor's `remote_scope` is the scope required for a remote operator invocation. Send `workspace_id` to select a target workspace. The destination applies its operator policy. Supplying `session_id`, `agent_name`, `turn_id`, or `approval_token` returns `remote_caller_override_forbidden`.
 - The controller bridge accepts local operators. It returns `app_token_route_forbidden` for app tokens and `agent_scope_denied` for identified agent callers. The controller renews the device credential five minutes before expiry on the current tunnel.
 - Account, controller registry, agent-kernel, and computer link and unlink routes return `route_not_remote` through a tunnel. A second bridge hop returns `remote_bridge_not_transitive`.
+- A bridged request returns `computer_offline` only when the tunnel is closed. On an open tunnel, a timed-out request returns `computer_response_timeout` and another failure returns `computer_request_failed`. A prompt can wait up to 5 minutes 15 seconds while the target starts the agent runtime.
 - `compozy computer rename <name|id> <new-name>` renames an added computer on the account first and then here, through `PATCH /api/computers/{id}` with `name`. If Cloud refuses, the local name stays as it was. `compozy computer rename local <new-name>` renames this computer instead. Names are 1 to 128 bytes without control characters, and `local` is reserved.
 - `compozy computer remove <name|id>` removes the local entry. `--unlink` also frees the account slot. Use `compozy computer routes <name|id> remove <kind:address>` to remove a learned address.
 
@@ -33,7 +34,9 @@ computers, including back to this computer: `compozy session move-to-computer <s
 (`--computer` selects a remote source). It needs Compozy Pro, `session_move/1` in each computer's
 `GET /api/status/identity` `capabilities`, a connected target with `local_run_agents` on, and the
 source's `signing_jwk` and `signing_kid` in the account computer list
-(`move_source_key_unavailable` otherwise). The controller's device needs `sessions:operate`,
+(`move_source_key_unavailable` otherwise). Moving a session whose permission policy contains
+extra-directory grants additionally requires the target to advertise `session_move/2`; older
+targets refuse with `move_unsupported_version` instead of storing the portable `add-dir:` token. The controller's device needs `sessions:operate`,
 `terminal:operate` and `files:write` on the source and `sessions:operate` and `files:write` on the
 target (`move_scope_missing`). A browser on a hosted route can read move status only. Agents
 propose with `compozy__session_computer_move_propose` and never start a move. Flow, states and

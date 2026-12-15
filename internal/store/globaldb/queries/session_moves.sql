@@ -7,6 +7,25 @@ WHERE session_id = ? AND session_id <> ''
   AND (role = 'source' OR phase IN ('preparing', 'prepared', 'active'))
 ORDER BY created_at DESC, move_id DESC LIMIT 1;
 
+-- name: GetSessionMoveAncestor :one
+-- Follow the same workspace/profile hierarchy as ListSessionDescendants.
+-- A continued or forked session starts its own hierarchy.
+WITH RECURSIVE ancestors(id) AS (
+  SELECT s.id FROM sessions AS s
+  WHERE s.id = sqlc.arg(session_id) AND s.parent_session_id IS NOT NULL
+    AND s.lineage_kind NOT IN ('continue', 'fork')
+  UNION
+  SELECT parent.id FROM ancestors AS a
+  JOIN sessions AS child ON child.id = a.id
+  JOIN sessions AS parent ON parent.id = child.parent_session_id
+  WHERE child.workspace_id = parent.workspace_id AND child.profile_id = parent.profile_id
+    AND child.lineage_kind NOT IN ('continue', 'fork')
+)
+SELECT root.id FROM ancestors AS a JOIN sessions AS root ON root.id = a.id
+WHERE root.id <> sqlc.arg(session_id)
+  AND (COALESCE(root.parent_session_id, '') = '' OR root.lineage_kind IN ('continue', 'fork'))
+LIMIT 1;
+
 -- name: ListOpenSessionMoves :many
 SELECT * FROM session_moves
 WHERE phase NOT IN ('moved', 'active', 'aborted')

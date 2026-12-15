@@ -183,6 +183,12 @@ export function ToolCallRowLine({
         </span>
       ) : null}
       <span className="flex shrink-0 items-center gap-1 text-subtle">
+        {/* The status glyph leads the trailing cluster. The copy control and
+            chevron are opacity-0 at rest but stay in flow, so placing them
+            first reserved their width before the × and pushed it away from the
+            text (#2213). After the glyph they only occupy trailing space and
+            fade in on hover/focus without moving the glyph. */}
+        <ToolCallStatusIcon status={status} />
         {actions ? (
           <span
             data-slot="tool-call-row-actions"
@@ -205,7 +211,6 @@ export function ToolCallRowLine({
             )}
           />
         ) : null}
-        <ToolCallStatusIcon status={status} />
       </span>
     </>
   );

@@ -48,6 +48,8 @@ import { useSessionMoveRun } from "./use-session-move-run";
 import { useSessionMoveTargetProfile } from "./use-session-move-target-profile";
 
 export interface UseSessionMoveDialogInput {
+  /** Dismissing the dialog stops preview reads while an admitted move still follows arrival. */
+  preflightEnabled: boolean;
   source: SessionPayload;
   sourceComputer: ComputerId;
   /** The agent's proposal card this move confirms (S6), and the computer it named. */
@@ -357,7 +359,9 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const store = useStore(sessionMoveDialogLogic);
   const draft = useSelector(store, snapshot => snapshot.context);
   const computers = useSessionMoveComputers();
-  const preflight = useQuery(sessionMovePreflightOptions(sourceComputer, source.id));
+  const preflight = useQuery(
+    sessionMovePreflightOptions(sourceComputer, source.id, input.preflightEnabled)
+  );
   const moveId = draft.moveId ?? openSourceMoveId(source);
   const run = useSessionMoveRun(moveId);
 
@@ -366,6 +370,7 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   const chosenId =
     draft.choice ?? sessionMoveInitialTarget(baseRows, input.preferredTarget ?? null);
   const profile = useSessionMoveTargetProfile({
+    enabled: input.preflightEnabled,
     sourceComputer,
     sessionId: source.id,
     preflight: preflight.data,
@@ -385,7 +390,17 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   );
   useSessionMoveArrival(input, moveId);
   // W11: after a stale release preview, confirm waits until the fresh files and digest render.
-  const canStart = profile.ready && !profile.error && !preflight.isFetching && !preflight.isError;
+  const canStart =
+    profile.ready &&
+    !response?.refusal &&
+    !profile.error &&
+    !preflight.isFetching &&
+    !preflight.isError;
+  const refreshPreflight = () =>
+    Promise.all([
+      preflight.refetch({ cancelRefetch: false }),
+      profile.refetch({ cancelRefetch: false }),
+    ]);
   const actions = moveDialogActions({
     input,
     draft,
@@ -403,12 +418,12 @@ export function useSessionMoveDialog(input: UseSessionMoveDialogInput) {
   return {
     phase: view.phase,
     loading: preflight.isPending,
-    refreshPreflight: preflight.refetch,
-    isPreflightFetching: preflight.isFetching,
-    retryPreflight: preflight.isError
-      ? () => void preflight.refetch({ cancelRefetch: false })
-      : profile.error
-        ? () => void profile.refetch({ cancelRefetch: false })
+    refreshPreflight,
+    isPreflightFetching: preflight.isFetching || profile.fetching,
+    preflightUpdatedAt: preflight.dataUpdatedAt,
+    retryPreflight:
+      preflight.isError || response?.refusal || profile.error
+        ? () => void refreshPreflight()
         : undefined,
     ...moveDialogFeedback(view, response, status, preflight.error, profile.error, run),
     source: computers.computer(sourceComputer, response?.source_name),

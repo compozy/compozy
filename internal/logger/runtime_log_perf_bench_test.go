@@ -54,6 +54,16 @@ func BenchmarkRuntimeLogScoped(b *testing.B) {
 	}
 }
 
+func BenchmarkRuntimeLogChildDisabledDebug(b *testing.B) {
+	log := runtimeBenchmarkLogger(b).With("component", "session", "path", "/workspace/project").
+		WithGroup("workspace").With("id", "ws-0123456789abcdef")
+	ctx := b.Context()
+	b.ReportAllocs()
+	for b.Loop() {
+		log.DebugContext(ctx, "disabled debug message", "session_id", "sess-0123456789abcdef")
+	}
+}
+
 // BenchmarkRuntimeLogHookDispatch includes binding the scalar fields of Hooks.dispatchLogger.
 func BenchmarkRuntimeLogHookDispatch(b *testing.B) {
 	for _, tc := range []struct {

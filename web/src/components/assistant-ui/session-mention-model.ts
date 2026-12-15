@@ -1,6 +1,7 @@
 import type { Unstable_DirectiveFormatter, Unstable_TriggerItem } from "@assistant-ui/react";
 
 import { agentIdentityOf, humanizeAgentSlug } from "@/systems/agent/lib/agent-identity";
+import { isAgentCommandPrefix } from "@/systems/session/lib/agent-command-syntax";
 import type { AgentPayload } from "@/systems/agent";
 import type {
   SessionFileEntry,
@@ -8,6 +9,12 @@ import type {
   SessionMentionSourceStatus,
   SessionPayload,
 } from "@/systems/session";
+
+export {
+  isAgentCommandPrefix,
+  parseAgentCommandMessage,
+  type AgentCommandMessage,
+} from "@/systems/session/lib/agent-command-syntax";
 
 /** Directive type of every `@` mention chip; skills keep their own type. */
 export const MENTION_DIRECTIVE_TYPE = "session-mention";
@@ -44,6 +51,7 @@ export function detectMentionTrigger(text: string, cursor: number): SessionMenti
     if (WHITESPACE_RE.test(char)) return null;
     if (char !== MENTION_TRIGGER_CHARACTER) continue;
     if (index > 0 && !WHITESPACE_RE.test(upToCursor[index - 1]!)) continue;
+    if (isAgentCommandPrefix(text, index)) return null;
     return { offset: index, query: upToCursor.slice(index + 1) };
   }
   return null;

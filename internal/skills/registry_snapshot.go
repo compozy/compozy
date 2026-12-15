@@ -94,7 +94,7 @@ func mergedSkillList(globalSkills, workspaceSkills map[string]*Skill) []*Skill {
 			cloned := cloneSkill(skill)
 			if global := globalSkills[name]; global != nil {
 				cloned.Diagnostics.ShadowedDefinitions = append(
-					cloneSkillDefinitionRefs(cloned.Diagnostics.ShadowedDefinitions),
+					cloned.Diagnostics.ShadowedDefinitions,
 					shadowDefinitionRefsForWinner(global, time.Time{})...,
 				)
 			}
@@ -127,7 +127,33 @@ func mergedSkillLayers(layers ...map[string]*Skill) []*Skill {
 			merged[name] = winner
 		}
 	}
-	return cloneSortedSkillList(merged)
+	return sortedOwnedSkillList(merged)
+}
+
+func ownedSkillMapFromList(skills []*Skill) map[string]*Skill {
+	if len(skills) == 0 {
+		return map[string]*Skill{}
+	}
+	indexed := make(map[string]*Skill, len(skills))
+	for _, skill := range skills {
+		if skill == nil {
+			continue
+		}
+		indexed[strings.TrimSpace(skill.Meta.Name)] = skill
+	}
+	return indexed
+}
+
+func sortedOwnedSkillList(skillsByName map[string]*Skill) []*Skill {
+	if len(skillsByName) == 0 {
+		return nil
+	}
+	names := slices.Sorted(maps.Keys(skillsByName))
+	ordered := make([]*Skill, 0, len(names))
+	for _, name := range names {
+		ordered = append(ordered, skillsByName[name])
+	}
+	return ordered
 }
 
 func mergedSkillListWithDisabled(globalSkills, workspaceSkills map[string]*Skill, disabledSkills []string) []*Skill {

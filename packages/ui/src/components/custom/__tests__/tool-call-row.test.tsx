@@ -128,6 +128,37 @@ describe("ToolCallRow", () => {
     );
   });
 
+  it("places the status glyph before the hover-reveal controls so resting hidden controls do not gap it (#2213)", () => {
+    const { container } = render(
+      <ToolCallRow
+        toolName="Bash"
+        status="absorbed"
+        actions={<button type="button">Copy tool details</button>}
+      >
+        <ToolCallRow.Output source="exit 1" format="code" />
+      </ToolCallRow>
+    );
+
+    const status = statusGlyph(container);
+    const actions = container.querySelector('[data-slot="tool-call-row-actions"]');
+    const chevron = container.querySelector('[data-slot="tool-call-row-chevron"]');
+    expect(status).not.toBeNull();
+    expect(actions).not.toBeNull();
+    expect(chevron).not.toBeNull();
+
+    // The glyph is the first child of the trailing cluster. The copy control and
+    // chevron are opacity-0 at rest but stay in flow, so putting them first used
+    // to reserve ~50 px before the ×; they now sit after the glyph.
+    const cluster = status!.parentElement;
+    expect(cluster?.firstElementChild).toBe(status);
+    expect(
+      status!.compareDocumentPosition(actions as Node) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).not.toBe(0);
+    expect(
+      status!.compareDocumentPosition(chevron as Node) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).not.toBe(0);
+  });
+
   it("Should set role/tabIndex and the expand chevron only when an expandable body exists", () => {
     const { container, rerender } = render(<ToolCallRow toolName="Read" status="success" />);
     const staticRow = container.querySelector('[data-slot="tool-call-row-static"]');

@@ -46,12 +46,25 @@ type ComputerRequestAuth struct {
 }
 
 func computerView(row store.ControlComputer, now time.Time) Computer {
-	return Computer{
+	view := Computer{
 		ID: row.ID, AccountID: row.AccountID, Name: row.Name, Platform: row.Platform, Version: row.Version,
 		TLSRootSHA256: row.TLSRootSHA256, RemoteEnabled: row.RemoteEnabled, PlanLimited: row.PlanLimited,
 		Online:    row.RemoteEnabled && row.LinkID != "" && now.Before(row.LastControlAt.Add(remoteproto.LeaseTTL)),
 		Endpoints: row.Endpoints, LinkedAt: row.LinkedAt,
 	}
+	view.SigningJWK, view.SigningKID = publicSigningKey(row.Key)
+	return view
+}
+
+// publicSigningKey publishes the computer link key that signs session move
+// decisions. Target computers verify a move against this key. The projection
+// keeps only public members. It omits a stored key that is not valid.
+func publicSigningKey(key remoteproto.JWK) (*remoteproto.JWK, string) {
+	kid, err := key.Thumbprint()
+	if err != nil {
+		return nil, ""
+	}
+	return &remoteproto.JWK{Kty: key.Kty, Crv: key.Crv, X: key.X, Y: key.Y, Kid: kid}, kid
 }
 
 func (s *Service) LinkTokenAccount(ctx context.Context, raw string) (string, error) {

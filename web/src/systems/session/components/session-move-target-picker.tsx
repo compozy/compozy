@@ -34,7 +34,7 @@ export interface SessionMoveTargetPickerProps {
   className?: string;
 }
 
-function UnavailableRow({ target }: { target: SessionMoveTargetRow }) {
+export function UnavailableMoveTarget({ target }: { target: SessionMoveTargetRow }) {
   return (
     <div
       aria-disabled="true"
@@ -176,7 +176,7 @@ export function SessionMoveTargetPicker({
                 </CollapsibleTrigger>
                 <CollapsibleContent className="flex flex-col gap-0.5 pt-0.5">
                   {filteredUnavailable.map(target => (
-                    <UnavailableRow key={target.computerId} target={target} />
+                    <UnavailableMoveTarget key={target.computerId} target={target} />
                   ))}
                 </CollapsibleContent>
               </Collapsible>

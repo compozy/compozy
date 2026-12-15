@@ -12,9 +12,6 @@ func registerCmdPaletteRoutes(api operatorRouteGroups, handlers *Handlers) {
 	palette.GET("/views/:id", handlers.GetCmdPaletteView)
 	palette.GET("/views/:id/stream", handlers.StreamCmdPaletteView)
 	palette.POST("/views/:id/open", handlers.OpenCmdPaletteViewSession)
-	palette.GET("/view-sessions/:session/stream", handlers.StreamCmdPaletteViewSession)
-	palette.POST("/view-sessions/:session/events", handlers.AdmitCmdPaletteViewSessionEvent)
-	palette.DELETE("/view-sessions/:session", handlers.CloseCmdPaletteViewSession)
 	palette.POST("/usage", handlers.privilegedMutationGuard(), handlers.RecordCmdPaletteUsage)
 	palette.PUT("/pins/:id", handlers.privilegedMutationGuard(), handlers.PinCmdPaletteCommand)
 	palette.DELETE("/pins/:id", handlers.privilegedMutationGuard(), handlers.UnpinCmdPaletteCommand)
@@ -28,6 +25,13 @@ func registerCmdPaletteRoutes(api operatorRouteGroups, handlers *Handlers) {
 		handlers.privilegedMutationGuard(),
 		handlers.InvokeCmdPaletteCommand,
 	)
+
+	// Session panels open under the session scope. Their view controls use the same scope, and each
+	// view checks its owner and token, so a palette view still needs the settings scope to open.
+	views := api.group("/cmd-palette/view-sessions", remoteproto.ScopeSessions)
+	views.GET("/:session/stream", handlers.StreamCmdPaletteViewSession)
+	views.POST("/:session/events", handlers.AdmitCmdPaletteViewSessionEvent)
+	views.DELETE("/:session", handlers.CloseCmdPaletteViewSession)
 
 	approvals := api.group("/tools/approvals", remoteproto.ScopeSessions)
 	approvals.GET("/:id", handlers.GetPendingToolApproval)

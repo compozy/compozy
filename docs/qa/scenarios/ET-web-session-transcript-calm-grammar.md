@@ -16,6 +16,27 @@ last_report: docs/qa/reports/2026-10-02-untested.md
 overlaps: RT-session-message-reload, ET-tool-result-artifact-recovery, ET-web-session-thread-full-bleed
 ---
 
+## Live tools after an incoming message
+
+1. Fill the transcript past the viewport and follow the end. Have a peer session send a
+   message. Let the receiver complete two reads, pause, then start another read in the same run.
+2. Compare the incoming card and the completed group across the pause and the next call.
+   Their top edges should stay still within one CSS pixel. The pause has no running label.
+   Only the latest active tool group keeps room for the next call. Stop the turn and check
+   that the space and running label disappear. If the daemon forcibly closes the session,
+   the unfinished call should show as stopped even when the stop has its own turn ID.
+   Check that a crash reads as a failure and a timeout does not say you stopped the turn.
+   Repeat with a text reply and with a mid-turn steer.
+3. Scroll up to read earlier messages. Have a peer and Swarm send updates while tools run.
+   The viewport should stay put and Jump to latest should remain available. Repeat just inside
+   the 40 px band after an upward gesture. Send an operator prompt to resume following.
+4. Deliver three consecutive messages from the same peer. Each arrival should replace
+   the latest card without an empty interval or a duplicate. Expand the group and check
+   that all three messages are in order.
+5. While reading history, open a native subagent whose invocation is on an older page.
+   As the drawer loads pages, the same message should stay at the same viewport offset.
+   If a page arrives after sending a prompt, the new turn should stay anchored to that prompt.
+
 ## Native approvals in tool groups
 
 1. Run two commands and two file reads in one turn. Interleave native approval receipts with
@@ -37,14 +58,18 @@ and the expanded list in step 3. The live provider and Find walk remains unverif
 ## Message trail across senders
 
 1. Open a wide session with the message trail enabled. Send a prompt, confirm a component
-   action, receive a peer message and trigger a Swarm notice. Paste the notice as a new
-   operator prompt. Compare the ticks in order with the retained transcript outline.
-2. Hover each tick, then use Tab and the arrow keys. Each preview and accessible name should
-   identify the recorded source when available. The notice and the identical operator prompt
-   must have separate ticks. Older rows without origin keep their original preview and label.
-3. Click the peer tick and press Enter on the notice tick. Each jump lands on the corresponding
-   message, including after a reload with the target outside the loaded window. Repeat with
-   only peer and extension messages. The trail remains available with two or more messages.
+   action, receive a peer message (`origin.kind = "session"`) and trigger a Swarm notice
+   (`origin.kind = "extension"`). Paste the notice text as a new operator prompt. Compare
+   the ticks in order with the retained transcript outline.
+2. Confirm that the peer message, Swarm notice, and synthetic wakes (`monitor`,
+   `session_reply`, `subagent`, `child_settled`) are excluded from the outline and rail,
+   while the direct operator prompts and confirmed component action appear in order with
+   operator-only ordinals and totals (`N of M`). Pasting the notice text as an operator
+   prompt creates an operator tick while the original notice stays excluded.
+3. Hover each tick, then use Tab and the arrow keys to verify previews, accessible names,
+   and jumps across reloaded unloaded history. Repeat in a session containing only peer,
+   extension, and synthetic messages (fewer than two operator messages): the trail stays
+   hidden.
 
 ## Messaging tool transitions
 
@@ -259,7 +284,6 @@ The reported visual jump was not reproduced in either environment before the
 fix; see the PR for the measurements.
 
 qa-impact: 2026-11-13 window-tabs-split S10. Per-pane deck tabs are retired; the bounded-summary note now names the desktop tab bar's tabs, whose titles still truncate inside their own tighter bound. Wording only; the summary bounds this scenario verifies are unchanged. Status unchanged.
-
 ### Narrow and keyboard review
 
 At 320 and 720 CSS pixels, open a tool with a long name and preview. Confirm the
@@ -277,3 +301,5 @@ Render one short and one wide Markdown table. Tab past the short table into the 
 In a right-to-left pane, inspect the same source wrapped and horizontally scrollable. Confirm that the closing tag and semicolon remain in source order. Copy stays on the left, clear of the first character. Expand changed files and check a path containing an Arabic filename. Review opens the original path. Both totals and individual rows show the addition first, with each sign before its count.
 
 Tab past code that fits, then narrow the pane or stream a longer line. Check keyboard scrolling in both directions as content grows. When the code fits again, only the copy action should take focus.
+
+qa-impact: 2026-12-14 message trail operator filter. `GET .../transcript/outline` (and the right-edge message trail, `compozy session outline`, and `compozy__session_outline`) now excludes non-operator `user` messages — session-origin messages (`compozy__session_prompt`, swarm wakes, subagent/spawn initial prompts), extension-origin notices (`origin.kind = "extension"`), unknown origin kinds, and any synthetic-tagged rows — while retaining direct operator messages, explicit `operator`-origin prompts, and operator-confirmed `component`-origin card messages so tick ordinals and totals (`N of M`) count operator messages only. Status unchanged.

@@ -73,7 +73,7 @@ func (g *SessionRepo) SessionFailureSummary(
 		return result, err
 	}
 	where, args := store.BuildClauses(store.ReadScopeClause("profile_id", scope))
-	where = append(where, "trim(COALESCE(failure_kind, '')) <> ''")
+	where = append(where, "failure_kind IS NOT NULL AND failure_kind <> '' AND trim(failure_kind) <> ''")
 	tx, err := g.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return result, fmt.Errorf("store: begin failure summary: %w", err)
@@ -94,6 +94,9 @@ func (g *SessionRepo) SessionFailureSummary(
 	result, err = scanSessionFailureCounts(rows)
 	if err != nil {
 		return result, err
+	}
+	if result.Total == 0 {
+		return result, tx.Commit()
 	}
 	// dynamic-sql: select only the ten failure details within the same scoped snapshot.
 	rows, err = tx.QueryContext(

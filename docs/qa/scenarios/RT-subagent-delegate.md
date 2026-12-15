@@ -27,6 +27,11 @@ Spec: `.compozy/tasks/subagents/` (`_spec.md` Business Rules 1–18 and Delivery
 with real Claude and Codex providers; automated owners are IT-001…IT-032 and E2E-001, E2E-007,
 E2E-008, which use acpmock.
 
+From an approve-all Codex parent with `mode=agent-full-access`, delegate on the inherited
+runtime with `permission_mode=approve-reads` and omit ACP options. The child starts at approve-reads
+without the parent's full-access mode and keeps compatible inherited runtime options. A request
+that explicitly selects an unrestricted mode with narrower permissions is refused.
+
 1. **Golden path (real providers).** In a Claude session, prompt: "Ask Sol in Codex for a
    recommendation and the three biggest risks on <brief>; keep working meanwhile." Expect one
    `compozy__subagent_capabilities` call, one `compozy__subagent_delegate` with `mode` async and a Codex

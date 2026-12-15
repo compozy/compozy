@@ -101,7 +101,10 @@ function ToolbarToggle({
             >
               <Icon as={icon} size="lg" />
               {shownCount ? (
-                <span className="text-micro tabular-nums" data-testid={`${testId}-count`}>
+                <span
+                  className="text-eyebrow tabular-nums @max-[285px]/sessions:hidden"
+                  data-testid={`${testId}-count`}
+                >
                   {shownCount}
                 </span>
               ) : null}
@@ -110,6 +113,7 @@ function ToolbarToggle({
         />
         <TooltipContent align="start" side="bottom">
           {on ? copy.tooltipOn : copy.tooltipOff}
+          {shownCount ? " · " + shownCount : null}
         </TooltipContent>
       </Tooltip>
       <span aria-live="polite" className="sr-only">

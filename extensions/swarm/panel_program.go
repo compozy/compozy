@@ -68,6 +68,7 @@ func (p *provider) openScopedPanel(ctx context.Context, c call, req sdk.PanelOpe
 		view.tree = tree
 		view.input = view.input.forSwarm(tree.Header.ID)
 		p.panelViews.Store(req.ViewSession, view)
+		p.markWorkspaceActive(c.workspace)
 	}
 	return tree, err
 }
@@ -340,6 +341,18 @@ func (p *provider) refreshPanelViews(
 
 func (p *provider) queuePanelRefresh(workspace string) {
 	p.background.refresh(workspace)
+}
+
+func (p *provider) hasOpenPanelView(workspace string) bool {
+	found := false
+	p.panelViews.Range(func(_, value any) bool {
+		if view, ok := value.(*swarmPanelView); ok && view.scope.workspace == workspace {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 func retryPanelUpdate(ctx context.Context, limits runtimeOptions, publish func(context.Context) error) error {

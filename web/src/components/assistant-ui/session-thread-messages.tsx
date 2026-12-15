@@ -373,7 +373,7 @@ export function ThreadMessages({
 
   return (
     <ReadonlyThreadProvider messages={transcriptMessages}>
-      <SessionInboundGroupsProvider messages={transcriptMessages} onJump={onJumpToMessage}>
+      <SessionInboundGroupsProvider onJump={onJumpToMessage}>
         <ThreadMessageRows
           messageIds={transcriptMessages.map(message => message.id)}
           measureVirtualElement={measureVirtualElement}

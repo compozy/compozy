@@ -102,7 +102,7 @@ func (s *Service) subscribeSessionFrames(
 		s.viewSessionMu.Unlock()
 		return ViewFrame{}, nil, nil, nil, err
 	}
-	if !session.isTranscript() && (token.StreamToken == "" || token.StreamToken != session.streamToken) {
+	if invalidStreamProof(session, token) {
 		s.viewSessionMu.Unlock()
 		return ViewFrame{}, nil, nil, nil, ErrViewSessionForbidden
 	}
@@ -184,7 +184,8 @@ func (s *Service) CloseClientSessions(
 	}
 	s.viewSessionMu.Lock()
 	closed := s.detachViewSessionsLocked(func(session *viewSession) bool {
-		return !session.isTranscript() && (profileLens.IsAggregate() || session.profileLens.ID == profileLens.ID) &&
+		return !session.isTranscript() && session.owner.Kind != ViewOwnerRemoteDevice &&
+			(profileLens.IsAggregate() || session.profileLens.ID == profileLens.ID) &&
 			session.workspace == workspace && session.client == client
 	}, "client_disconnected")
 	s.viewSessionMu.Unlock()
@@ -272,6 +273,9 @@ func (s *Service) authorizeViewSession(
 		}
 		return session, nil
 	}
+	if session.owner.Kind == ViewOwnerRemoteDevice || token.Owner.Kind == ViewOwnerRemoteDevice {
+		return authorizeRemoteDeviceView(session, token, extensionOnly)
+	}
 	if extensionOnly || s.clients == nil || strings.TrimSpace(token.AttachmentToken) == "" {
 		return nil, ErrViewSessionForbidden
 	}
@@ -289,6 +293,28 @@ func (s *Service) authorizeViewSession(
 	s.viewSessionMu.Unlock()
 	if current != session {
 		return nil, ErrViewSessionGone
+	}
+	return session, nil
+}
+
+// invalidStreamProof reports a stream token that does not match the view. A remote device stream also
+// requires the device that opened the view, so a leaked stream URL does not reach it from another caller.
+func invalidStreamProof(session *viewSession, token *SessionToken) bool {
+	if session.isTranscript() {
+		return false
+	}
+	if token.StreamToken == "" || token.StreamToken != session.streamToken {
+		return true
+	}
+	remote := session.owner.Kind == ViewOwnerRemoteDevice || token.Owner.Kind == ViewOwnerRemoteDevice
+	return remote && token.Owner != session.owner
+}
+
+// authorizeRemoteDeviceView admits only the remote device that opened the view. A remote device
+// proves its identity on every bridged request; it has no client attachment.
+func authorizeRemoteDeviceView(session *viewSession, token *SessionToken, extensionOnly bool) (*viewSession, error) {
+	if extensionOnly || token.Owner != session.owner {
+		return nil, ErrViewSessionForbidden
 	}
 	return session, nil
 }

@@ -93,7 +93,7 @@ func ValidateCmdPaletteAlias(alias string) error {
 // CloneCmdPaletteConfig copies fallback targets and aliases without sharing maps.
 func CloneCmdPaletteConfig(source CmdPaletteConfig) CmdPaletteConfig {
 	return CmdPaletteConfig{
-		FallbackTargets: append([]string(nil), source.FallbackTargets...),
+		FallbackTargets: slices.Clone(source.FallbackTargets),
 		Personalization: source.Personalization,
 		Aliases:         maps.Clone(source.Aliases),
 	}

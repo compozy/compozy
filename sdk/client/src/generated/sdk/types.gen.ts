@@ -2000,6 +2000,7 @@ export type ComputerMovePreflightTarget = {
   runtime?: ComputerMoveRuntime | null;
   setup_timeout?: string;
   status: string;
+  warnings?: Array<ComputerMoveWarning>;
 };
 
 export type ComputerMoveProfile = {
@@ -2102,6 +2103,11 @@ export type ComputerMoveStatusResponse = {
 export type ComputerMoveTargetInput = {
   computer: string;
   profile?: string;
+};
+
+export type ComputerMoveWarning = {
+  code: string;
+  path?: string;
 };
 
 export type ComputerMoveWorktreePayload = {
@@ -6515,6 +6521,7 @@ export type MoveAdmission = {
   runtime: MoveRuntime;
   setup_allowance_ms: number;
   target: MoveTarget;
+  target_add_dir_tokens_supported?: boolean;
   target_branch: string;
 };
 
@@ -6584,6 +6591,11 @@ export type MovePart = {
   sha256: string;
 };
 
+export type MovePermissionWarning = {
+  code: string;
+  path: string;
+};
+
 export type MovePreparedReceipt = {
   attempt: number;
   computer_id: string;
@@ -6648,6 +6660,7 @@ export type MoveTarget = {
 
 export type MoveTargetInspection = {
   missing_project?: boolean;
+  permission_warnings?: Array<MovePermissionWarning>;
   release_preview?: ReleasePreview | null;
 };
 
@@ -9208,6 +9221,24 @@ export type SessionChildrenPayload = {
   total: number;
   waiting: number;
   working: number;
+};
+
+export type SessionCommandInvokeRequest = {
+  allow_unadvertised?: boolean;
+  args?: string;
+  expected_catalog_revision?: string;
+  idempotency_key?: string;
+  message_id?: string;
+};
+
+export type SessionCommandInvokeResponse = {
+  advertised: boolean;
+  kind: string;
+  replayed?: boolean;
+  resolved_command: string;
+  session_id: string;
+  status: string;
+  turn_id: string;
 };
 
 export type SessionCommandPayload = {
@@ -42963,6 +42994,78 @@ export type GetSessionCommandsResponses = {
 
 export type GetSessionCommandsResponse =
   GetSessionCommandsResponses[keyof GetSessionCommandsResponses];
+
+export type InvokeSessionCommandData = {
+  /**
+   * JSON request body
+   */
+  body: SessionCommandInvokeRequest;
+  path: {
+    /**
+     * Workspace id
+     */
+    workspace_id: string;
+    /**
+     * Session id
+     */
+    session_id: string;
+    /**
+     * Bare command name
+     */
+    name: string;
+  };
+  query?: {
+    /**
+     * Act as this profile by name
+     */
+    profile?: string;
+  };
+  url: "/api/workspaces/{workspace_id}/sessions/{session_id}/commands/{name}/invoke";
+};
+
+export type InvokeSessionCommandErrors = {
+  /**
+   * invalid_command, or session_not_promptable for a stopped session
+   */
+  400: ErrorPayload;
+  /**
+   * Operator human ingress required
+   */
+  403: ErrorPayload;
+  /**
+   * Session not found
+   */
+  404: ErrorPayload;
+  /**
+   * session_busy, command_not_advertised, catalog_revision_mismatch, command_unavailable, or command_rewritten
+   */
+  409: ErrorPayload;
+  /**
+   * command_not_agent_scoped or command_agent_mismatch
+   */
+  422: ErrorPayload;
+  /**
+   * Internal server error
+   */
+  500: ErrorPayload;
+  /**
+   * Command catalog unavailable
+   */
+  503: ErrorPayload;
+};
+
+export type InvokeSessionCommandError =
+  InvokeSessionCommandErrors[keyof InvokeSessionCommandErrors];
+
+export type InvokeSessionCommandResponses = {
+  /**
+   * Command accepted
+   */
+  202: SessionCommandInvokeResponse;
+};
+
+export type InvokeSessionCommandResponse =
+  InvokeSessionCommandResponses[keyof InvokeSessionCommandResponses];
 
 export type CompactSessionData = {
   /**

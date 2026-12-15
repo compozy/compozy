@@ -11,11 +11,14 @@ import (
 )
 
 type Workspace struct {
-	ID            string
-	Name          string
-	Root          string
-	Worktrees     config.WorktreesConfig
-	WorktreesRoot string
+	ID   string
+	Name string
+	Root string
+	// AdditionalDirs are the registered extra workspace directories (add_dirs),
+	// as absolute paths on this machine. Used to resolve portable move grants.
+	AdditionalDirs []string
+	Worktrees      config.WorktreesConfig
+	WorktreesRoot  string
 }
 
 type WorkspaceResolver interface {

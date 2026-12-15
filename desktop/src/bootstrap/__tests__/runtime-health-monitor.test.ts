@@ -270,6 +270,93 @@ describe("runtime health monitor", () => {
       monitor.stop();
     }
   });
+
+  it("Should drain unused response bodies on healthy and non-OK probes for keep-alive reuse", async () => {
+    vi.useFakeTimers();
+    const responses: Response[] = [];
+    let status = 200;
+    const monitor = new RuntimeHealthMonitor({
+      origin: ORIGIN,
+      intervalMs: 10,
+      failureThreshold: 3,
+      fetcher: async () => {
+        const res = new Response(JSON.stringify({ daemon: { pid: 1, version: "1.0.0" } }), {
+          status,
+        });
+        responses.push(res);
+        return res;
+      },
+      onDisconnected: async () => {},
+      onReconnected: async () => {},
+      onLost: async () => {},
+    });
+    monitor.start();
+    try {
+      await vi.advanceTimersByTimeAsync(10);
+      expect(responses).toHaveLength(1);
+      expect(responses[0]?.bodyUsed).toBe(true);
+
+      status = 503;
+      await vi.advanceTimersByTimeAsync(10);
+      expect(responses).toHaveLength(2);
+      expect(responses[1]?.bodyUsed).toBe(true);
+    } finally {
+      monitor.stop();
+    }
+  });
+
+  it("Should use the slower healthy interval until a failure switches to fast probing", async () => {
+    vi.useFakeTimers();
+    let up = true;
+    let probes = 0;
+    const events: string[] = [];
+    const monitor = new RuntimeHealthMonitor({
+      origin: ORIGIN,
+      intervalMs: 2_000,
+      healthyIntervalMs: 10_000,
+      failureThreshold: 2,
+      fetcher: async () => {
+        probes += 1;
+        if (!up) throw new Error("runtime unavailable");
+        return new Response(JSON.stringify({ daemon: { pid: 1, version: "1.0.0" } }), {
+          status: 200,
+        });
+      },
+      onDisconnected: async () => void events.push("disconnected"),
+      onReconnected: async () => void events.push("reconnected"),
+      onLost: async () => void events.push("lost"),
+    });
+    monitor.start();
+    try {
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(probes).toBe(0);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(probes).toBe(1);
+
+      up = false;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(probes).toBe(2);
+      expect(events).toEqual([]);
+
+      // After first failure, probing switches immediately to the 2s interval.
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(probes).toBe(3);
+      expect(events).toEqual(["disconnected"]);
+
+      up = true;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(probes).toBe(4);
+      expect(events).toEqual(["disconnected", "reconnected"]);
+
+      // Once healthy again, probing returns to the 10s interval.
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(probes).toBe(4);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(probes).toBe(5);
+    } finally {
+      monitor.stop();
+    }
+  });
 });
 
 // Invariant: a runtime counts as alive while the process bound to the window, a daemon holding

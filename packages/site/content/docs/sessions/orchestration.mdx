@@ -115,8 +115,11 @@ delivery. A message answering the session that started or joined your current tu
 its reply wake), or one sent with an `in_reply_to` that names a message that session sent you, keeps
 the turn's hop. A reply wake carries the hop you had when you sent the message, so an orchestrator
 that dispatches the next child after each completion stays at hop 1 however many stages it runs. A
-plain conversation between two sessions therefore stays at hop 1. A ninth forwarding
-hop returns `message_hop_limit`: ask the operator to continue in a fresh turn.
+plain conversation between two sessions therefore stays at hop 1. Operator input (a new prompt or a
+steer into the active turn) resets the hop budget to 0 for messages sent afterwards, and coordinated
+extension dispatches (such as a Swarm lead waking members) do not accumulate subordinate hops across
+rounds while external hops and the per sender→target rate budget still apply. A ninth forwarding
+hop returns `message_hop_limit`: ask the operator to continue or steer the session.
 
 Each sender→target pair has a rate budget, `session.messaging.rate_limit_messages` per
 `session.messaging.rate_limit_window` (30 per 10 minutes by default), counted from durable admissions.

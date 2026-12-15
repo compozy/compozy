@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/compozy/compozy/internal/reasoning"
@@ -48,13 +49,13 @@ func CloneRolesConfig(source *RolesConfig) RolesConfig {
 }
 
 func cloneRoleFallbacks(source []RoleFallback) []RoleFallback {
-	if len(source) == 0 {
+	if source == nil {
 		return nil
 	}
 	cloned := make([]RoleFallback, len(source))
 	for index, fallback := range source {
 		cloned[index] = fallback
-		cloned[index].SessionEnv = MergeSessionEnv(nil, fallback.SessionEnv)
+		cloned[index].SessionEnv = maps.Clone(fallback.SessionEnv)
 		cloned[index].ACPOptions = CloneACPOptionSelections(fallback.ACPOptions)
 	}
 	return cloned

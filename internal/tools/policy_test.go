@@ -1028,3 +1028,31 @@ func TestSessionToolGrantPolicy(t *testing.T) {
 		}
 	})
 }
+
+func TestOptionalWildcardPolicyPatternsAllowEmptyUniverseMatches(t *testing.T) {
+	t.Parallel()
+
+	allowPatterns, err := ParseToolPatterns([]string{"compozy__skill_view", "mcp__github__*"})
+	if err != nil {
+		t.Fatalf("ParseToolPatterns() error = %v", err)
+	}
+	inputs := DefaultPolicyInputs()
+	inputs.SystemPermissionMode = PermissionModeApproveAll
+	inputs.AllowTools = allowPatterns
+	inputs.Agent = AgentToolPolicy{Enforced: true, Tools: allowPatterns}
+
+	descriptor := validDescriptor()
+	descriptor.ID = "compozy__skill_view"
+
+	evaluator, err := NewEffectivePolicyEvaluator(inputs, ToolsetCatalog{}, []ToolID{descriptor.ID})
+	if err != nil {
+		t.Fatalf("NewEffectivePolicyEvaluator() error = %v, want nil when wildcard matches zero tools", err)
+	}
+	decision, err := evaluator.Evaluate(t.Context(), Scope{}, descriptor)
+	if err != nil {
+		t.Fatalf("Evaluate() error = %v", err)
+	}
+	if !decision.Callable {
+		t.Fatalf("Evaluate() decision = %+v, want callable native tool", decision)
+	}
+}

@@ -41,9 +41,8 @@ export { DISCARD_UNDO_MS, MAX_RECORDING_MS, MIN_RECORDING_MS, voiceRecordingSupp
 /**
  * Records dictation with MediaRecorder and sends it to the daemon, which forwards it to the
  * operator's speech-to-text endpoint. Long dictation is cut into parts at pauses and each part
- * is transcribed while recording continues, so finishing waits for the last part only. Each
- * part's final text reaches the draft once and never changes; no model runs here and nothing
- * reaches the agent: the text lands in the composer for review.
+ * is transcribed while recording continues, so finishing waits for the last part only. Each part's
+ * final text reaches the draft once, for review; no model runs here and nothing reaches the agent.
  */
 export function useVoiceDictation({
   transcribe,
@@ -481,6 +480,7 @@ export function useVoiceDictation({
 
   return {
     phase,
+    currentPhase: useCallback(() => phaseRef.current, []),
     recordedMs,
     segmentStartedAt,
     atLimit,

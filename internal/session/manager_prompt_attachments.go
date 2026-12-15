@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/compozy/compozy/internal/acp"
 )
 
 func (m *Manager) parseSendPromptRequest(
@@ -28,7 +30,9 @@ func (m *Manager) parseSendPromptRequest(
 		if err != nil {
 			return promptRequest{}, err
 		}
-		if opts.Origin.IsComponent() {
+		// A forced agent command owns its exact text: the operator's argument
+		// suffix keeps its bytes, so ordinary prompt trimming never applies.
+		if opts.Origin.IsComponent() || opts.ForceAgentCommand {
 			req.message = opts.Message
 			req.authoredMessage = opts.Message
 		}
@@ -53,6 +57,43 @@ func (m *Manager) parseAttachmentOnlyPromptRequest(
 	}
 	req.attachments = attachments
 	return req, nil
+}
+
+func (m *Manager) preparePromptRequestAttachments(
+	ctx context.Context,
+	session *Session,
+	proc *AgentProcess,
+	req promptRequest,
+) ([]acp.PromptAttachment, error) {
+	if err := validatePromptAttachmentCaps(req.attachments, proc.CapsSnapshot()); err != nil {
+		return nil, err
+	}
+	attachments, err := m.resolvePromptAttachments(
+		ctx,
+		session.WorkspaceID,
+		session.ID,
+		req.attachments,
+		proc.CapsSnapshot(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	if !defersPromptDispatchCommit(req) {
+		if err := commitPromptDispatch(ctx, req.commitDispatch); err != nil {
+			return nil, err
+		}
+	}
+	return attachments, nil
+}
+
+// defersPromptDispatchCommit reports that the pre-submit hook must accept the
+// message before the durable dispatch commit. Ordinary prompts, including
+// agent commands detected from plain text, keep their last-before-driver commit
+// so the reply watch survives a hook fault. Forced commands and maintenance
+// own exact command text, so a hook refusal must surface before the at-most-once
+// boundary.
+func defersPromptDispatchCommit(req promptRequest) bool {
+	return req.forceAgentCommand || req.delivery == PromptDeliveryMaintenance
 }
 
 func (m *Manager) canonicalizePromptRequestAttachments(

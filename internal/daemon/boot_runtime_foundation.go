@@ -191,7 +191,7 @@ func applyBootRuntimeProfile(
 	return nil
 }
 
-const agentConfigMaxStaleness = time.Second
+const agentConfigMaxStaleness = 3 * time.Second
 const agentConfigPollInterval = agentConfigMaxStaleness / 2
 
 func (d *Daemon) newBootWorkspaceResolver(state *bootState, registry Registry) (*workspacepkg.Resolver, error) {

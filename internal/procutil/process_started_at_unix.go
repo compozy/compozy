@@ -4,6 +4,7 @@ package procutil
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -21,7 +22,15 @@ func StartedAt(pid int) (time.Time, error) {
 	if pid <= 0 {
 		return time.Time{}, fmt.Errorf("procutil: invalid process pid %d", pid)
 	}
+	if observed, err := scanProcessIdentity(pid); err == nil && !observed.StartedAt.IsZero() {
+		return observed.StartedAt.UTC(), nil
+	} else if errors.Is(err, ErrProcessIdentityGone) {
+		return time.Time{}, fmt.Errorf("procutil: read process %d start time: %w", pid, err)
+	}
+	return startedAtWithPS(pid)
+}
 
+func startedAtWithPS(pid int) (time.Time, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), processStartLookupTimeout)
 	defer cancel()
 

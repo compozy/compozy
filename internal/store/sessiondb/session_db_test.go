@@ -2753,7 +2753,7 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 	})
 
 	t.Run(
-		"Should outline every retained message with its recorded sender even when the text matches",
+		"Should outline only operator-authored messages even when the text matches",
 		func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t)
@@ -2778,19 +2778,25 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 				t.Fatal(err)
 			}
 			outline, err := db.TranscriptOutline(ctx)
-			want := []*transcript.OutlineOrigin{
-				nil,
-				{Kind: "extension", Provenance: "extension:swarm"},
-				{Kind: "session", SessionID: "peer", AgentName: "coder", TitleAtSend: "Child"},
-				{Kind: "component", Provenance: "component:ext.fixture.answer", TitleAtSend: "Answer"},
-				{Kind: "operator"},
+			want := []struct {
+				turnID string
+				origin *transcript.OutlineOrigin
+			}{
+				{turnID: "turn-0", origin: nil},
+				{
+					turnID: "turn-3",
+					origin: &transcript.OutlineOrigin{
+						Kind: "component", Provenance: "component:ext.fixture.answer", TitleAtSend: "Answer",
+					},
+				},
+				{turnID: "turn-4", origin: &transcript.OutlineOrigin{Kind: "operator"}},
 			}
 			if err != nil || len(outline.Entries) != len(want) {
 				t.Fatalf("outline = %+v, %v", outline, err)
 			}
 			for i, entry := range outline.Entries {
-				if entry.TurnID != fmt.Sprintf("turn-%d", i) || entry.Preview != text ||
-					!reflect.DeepEqual(entry.Origin, want[i]) {
+				if entry.TurnID != want[i].turnID || entry.Preview != text ||
+					!reflect.DeepEqual(entry.Origin, want[i].origin) {
 					t.Fatalf("outline entry %d = %+v, origin = %+v, want %+v", i, entry, entry.Origin, want[i])
 				}
 			}
@@ -2883,6 +2889,274 @@ func TestSessionDBTranscriptProjection(t *testing.T) {
 		outline, err = db.TranscriptOutline(ctx)
 		if err != nil || len(outline.Entries) != 204 || outline.Entries[0].Sequence != 4 {
 			t.Fatalf("archive outline = %#v, %v", outline, err)
+		}
+	})
+
+	t.Run("Should include only operator-authored messages in transcript outline", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		owner := testSessionDBOwner("sess-outline-operator-only")
+		path := filepath.Join(t.TempDir(), SessionDatabaseName)
+		db, err := OpenSessionDB(ctx, owner, path)
+		if err != nil {
+			t.Fatalf("OpenSessionDB() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := db.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("Close() error = %v", closeErr)
+			}
+		})
+
+		at := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+		step := 0
+		appendTurn := func(turnID string, input acp.AgentEvent, replyText string) {
+			t.Helper()
+			input.SessionID = owner.SessionID
+			input.TurnID = turnID
+			input.Timestamp = at.Add(time.Duration(step) * time.Second)
+			step++
+			reply := acp.AgentEvent{
+				Type:      acp.EventTypeAgentMessage,
+				SessionID: owner.SessionID,
+				TurnID:    turnID,
+				Text:      replyText,
+				Timestamp: at.Add(time.Duration(step) * time.Second),
+			}
+			step++
+			done := acp.AgentEvent{
+				Type:       acp.EventTypeDone,
+				SessionID:  owner.SessionID,
+				TurnID:     turnID,
+				StopReason: string(acp.PromptStopReasonEndTurn),
+				Timestamp:  at.Add(time.Duration(step) * time.Second),
+			}
+			step++
+			if _, recordErr := db.RecordPersistedBatch(ctx, []SessionEvent{
+				canonicalStoreEvent(t, input, "coder"),
+				canonicalStoreEvent(t, reply, "coder"),
+				canonicalStoreEvent(t, done, "coder"),
+			}); recordErr != nil {
+				t.Fatalf("RecordPersistedBatch(%s) error = %v", turnID, recordErr)
+			}
+		}
+
+		// Direct operator prompt: kept.
+		appendTurn("turn-op-1", acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "First operator prompt",
+		}, "First operator reply")
+
+		// Inter-session prompt (e.g. compozy__session_prompt, swarm wake from lead, spawn/subagent): excluded.
+		appendTurn("turn-session-origin", (acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "[swarm sw_123] New messages from #429 (from: lead). Read them with ext__swarm__read.",
+		}).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind:        acp.PromptOriginKindSession,
+			SessionID:   "sess-lead",
+			WorkspaceID: testSessionDBWorkspaceID,
+			AgentName:   "lead",
+			TitleAtSend: "Lead",
+			Hop:         1,
+		}), "Swarm wake reply")
+
+		// Automated extension notice (e.g. Swarm notice or resumed wake): excluded.
+		appendTurn("turn-extension-origin", (acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "[swarm sw_123] New messages from #430 (from: lead). Read them with ext__swarm__read.",
+		}).WithPromptOrigin(acp.ExtensionPromptOrigin("swarm")), "Extension wake reply")
+
+		// Explicit operator-origin prompt via extension: kept.
+		appendTurn("turn-operator-origin", (acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "Explicit operator extension prompt",
+		}).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind: acp.PromptOriginKindOperator,
+		}), "Operator extension reply")
+
+		// Synthetic wakes (monitor, session_reply, subagent, child_settled): excluded.
+		appendTurn("turn-monitor-wake", acp.AgentEvent{
+			Type: acp.EventTypeSyntheticReentry,
+			Text: "[COMPOZY MONITOR - NOT USER INPUT]\nBuild finished",
+			Synthetic: &acp.PromptSyntheticMeta{
+				Kind:        acp.PromptSyntheticKindMonitor,
+				Reason:      "monitor_exit",
+				Summary:     "CI checks",
+				WakeEventID: "mon-1",
+			},
+		}, "Monitor wake reply")
+
+		appendTurn("turn-session-reply-wake", acp.AgentEvent{
+			Type: acp.EventTypeSyntheticReentry,
+			Text: "Child session completed with answer",
+			Synthetic: &acp.PromptSyntheticMeta{
+				Kind:             acp.PromptSyntheticKindSessionReply,
+				Reason:           "completed",
+				ChildSessionID:   "sess-child",
+				ChildWorkspaceID: testSessionDBWorkspaceID,
+				WakeEventID:      "watch-1",
+				Summary:          "Child report",
+				Hop:              1,
+			},
+		}, "Session reply wake reply")
+
+		appendTurn("turn-subagent-wake", acp.AgentEvent{
+			Type: acp.EventTypeSyntheticReentry,
+			Text: "Subagent settled",
+			Synthetic: &acp.PromptSyntheticMeta{
+				Kind:        "subagent",
+				SubagentIDs: []string{"sub-1"},
+				Reason:      "subagent_settled",
+			},
+		}, "Subagent wake reply")
+
+		appendTurn("turn-child-settled-wake", acp.AgentEvent{
+			Type: acp.EventTypeSyntheticReentry,
+			Text: "Child session settled",
+			Synthetic: &acp.PromptSyntheticMeta{
+				Kind:           "child_settled",
+				ChildSessionID: "sess-child",
+				Reason:         "completed",
+			},
+		}, "Child settled reply")
+
+		// Operator-confirmed component card prompt: kept.
+		appendTurn("turn-component-origin", (acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "Confirmed component card prompt",
+		}).WithPromptOrigin(&acp.PromptOriginMeta{
+			Kind:        acp.PromptOriginKindComponent,
+			Provenance:  "component:ext.fixture.card",
+			TitleAtSend: "Fixture card",
+		}), "Component prompt reply")
+
+		// Second direct operator prompt after injected entries: kept.
+		appendTurn("turn-op-2", acp.AgentEvent{
+			Type: acp.EventTypeUserMessage,
+			Text: "Second operator prompt",
+		}, "Second operator reply")
+
+		// Defensive non-operator rows with kind='user' in transcript_entries: excluded.
+		defensiveRows := []struct {
+			key  string
+			seq  int64
+			turn string
+			msg  string
+		}{
+			{
+				key:  "g0:s900",
+				seq:  900,
+				turn: "turn-unknown-origin",
+				msg: `{"id":"u-ext","role":"user","metadata":{"origin":{"kind":"automation"}},` +
+					`"parts":[{"type":"text","text":"unknown origin"}]}`,
+			},
+			{
+				key:  "g0:s901",
+				seq:  901,
+				turn: "turn-user-synthetic",
+				msg: `{"id":"u-syn","role":"user","metadata":{"synthetic":{"kind":"monitor","reason":"monitor_exit"}},` +
+					`"parts":[{"type":"text","text":"synthetic user row"}]}`,
+			},
+			{
+				key:  "g0:s902",
+				seq:  902,
+				turn: "turn-non-object-meta",
+				msg: `{"id":"u-meta","role":"user","metadata":["unexpected"],` +
+					`"parts":[{"type":"text","text":"non-object metadata"}]}`,
+			},
+			{
+				key:  "g0:s903",
+				seq:  903,
+				turn: "turn-normalized-component",
+				msg: `{"id":"u-norm-comp","role":"user","metadata":{"origin":{"kind":" component ",` +
+					`"provenance":"component:ext.fixture.card","title_at_send":"Fixture card"}},` +
+					`"parts":[{"type":"text","text":"Normalized component prompt"}]}`,
+			},
+		}
+		for _, row := range defensiveRows {
+			ts := at.Add(time.Duration(row.seq) * time.Second).Format(time.RFC3339Nano)
+			if _, execErr := db.db.ExecContext(ctx, `INSERT INTO events
+				(id,sequence,turn_id,type,agent_name,content,timestamp,transcript_entry_key)
+				VALUES (?,?,?,'user_message','coder','{}',?,?)`,
+				row.key, row.seq, row.turn, ts, row.key); execErr != nil {
+				t.Fatalf("insert defensive event %s: %v", row.key, execErr)
+			}
+			if _, execErr := db.db.ExecContext(ctx, `INSERT INTO transcript_entries
+				(entry_key,kind,logical_id,turn_id,base_message_id,message_id,
+				 start_sequence,updated_sequence,complete,message_json)
+				VALUES (?,'user',?,?,?,?,?,?,1,?)`,
+				row.key, row.key, row.turn, row.key, row.key, row.seq, row.seq, row.msg); execErr != nil {
+				t.Fatalf("insert defensive entry %s: %v", row.key, execErr)
+			}
+		}
+
+		assertOutline := func(label string, outline transcript.OutlineResult) {
+			t.Helper()
+			if len(outline.Entries) != 5 {
+				t.Fatalf("%s outline length = %d, want 5: %#v", label, len(outline.Entries), outline.Entries)
+			}
+			want := []struct {
+				turn, preview, reply string
+			}{
+				{"turn-op-1", "First operator prompt", "First operator reply"},
+				{"turn-operator-origin", "Explicit operator extension prompt", "Operator extension reply"},
+				{"turn-component-origin", "Confirmed component card prompt", "Component prompt reply"},
+				{"turn-op-2", "Second operator prompt", "Second operator reply"},
+				{"turn-normalized-component", "Normalized component prompt", ""},
+			}
+			for i, expected := range want {
+				got := outline.Entries[i]
+				if got.TurnID != expected.turn || got.Preview != expected.preview ||
+					got.ReplyPreview != expected.reply {
+					t.Fatalf("%s outline[%d] = %#v, want turn=%q preview=%q reply=%q",
+						label, i, got, expected.turn, expected.preview, expected.reply)
+				}
+			}
+			for i := 1; i < len(outline.Entries); i++ {
+				if outline.Entries[i-1].Sequence >= outline.Entries[i].Sequence {
+					t.Fatalf("%s outline sequences not strictly increasing: %#v", label, outline.Entries)
+				}
+			}
+		}
+
+		liveOutline, err := db.TranscriptOutline(ctx)
+		if err != nil {
+			t.Fatalf("SessionDB.TranscriptOutline() error = %v", err)
+		}
+		assertOutline("SessionDB", liveOutline)
+
+		readOnly, err := OpenSessionDBReadOnly(ctx, owner, path)
+		if err != nil {
+			t.Fatalf("OpenSessionDBReadOnly() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := readOnly.Close(testutil.Context(t)); closeErr != nil {
+				t.Errorf("ReadOnlySessionDB.Close() error = %v", closeErr)
+			}
+		})
+		readOnlyOutline, err := readOnly.TranscriptOutline(ctx)
+		if err != nil {
+			t.Fatalf("ReadOnlySessionDB.TranscriptOutline() error = %v", err)
+		}
+		assertOutline("ReadOnlySessionDB", readOnlyOutline)
+	})
+
+	t.Run("Should report projection corruption for invalid JSON in transcript outline", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db := openTestSessionDB(t, "sess-outline-corrupt-json")
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO events
+			(id,sequence,turn_id,type,agent_name,content,timestamp,transcript_entry_key)
+			VALUES ('ev-corrupt',1,'turn-corrupt','user_message','coder','{}','2026-12-14T12:00:00Z','g0:s1')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.db.ExecContext(ctx, `INSERT INTO transcript_entries
+			(entry_key,kind,logical_id,turn_id,base_message_id,message_id,
+			 start_sequence,updated_sequence,complete,message_json)
+			VALUES ('g0:s1','user','g0:s1','turn-corrupt','g0:s1','g0:s1',1,1,1,'{broken')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.TranscriptOutline(ctx); !errors.Is(err, transcript.ErrProjectionCorrupt) {
+			t.Fatalf("TranscriptOutline(corrupt json) error = %v, want ErrProjectionCorrupt", err)
 		}
 	})
 

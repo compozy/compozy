@@ -110,6 +110,7 @@ func (r *Resolver) unregisterWorkspace(ctx context.Context, workspaceID string) 
 			r.rollbackUnregisterPreparation(ctx, workspaceID, preparation),
 		)
 	}
+	r.clearMissingRoot(workspaceID, false, "")
 	r.Invalidate(workspaceID)
 	return r.finishUnregister(ctx, finalization)
 }

@@ -145,7 +145,10 @@ func (h *HostAPIHandler) hostAPIPromptOrigin(
 	}
 	// A tool-triggered notice still goes through the invoking session's delivery policy.
 	origin, err = manager.SessionMessageOrigin(ctx, session.MessageOriginRequest{
-		SenderSessionID: sender.ID, AgentName: sender.AgentName, TargetSessionID: target.ID,
+		SenderSessionID:      sender.ID,
+		AgentName:            sender.AgentName,
+		TargetSessionID:      target.ID,
+		CoordinatedNamespace: hostAPIExtensionNameFromContext(ctx),
 	})
 	if err != nil || !params.ExtensionNotice {
 		return origin, err

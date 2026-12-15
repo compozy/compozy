@@ -24,6 +24,12 @@ export interface SessionRuntimeRenderContextValue {
    * including one started outside this page — the CLI, another window, a reload.
    */
   sessionRunning?: boolean;
+  /** Owner profile name from the already-resolved session detail, when available. */
+  sessionProfileName?: string;
+  /** Whether the resolved session detail is archived. */
+  sessionArchived?: boolean;
+  /** True once the owning runtime has resolved the session payload. */
+  sessionResolved?: boolean;
   sessionId: string;
   workspaceId: string;
 }

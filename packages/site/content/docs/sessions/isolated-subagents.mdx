@@ -278,8 +278,9 @@ files or unpushed commits, is refused instead of deleted. See
   work to another session adds a hop; answering the session that started your turn, or sending with
   `in_reply_to` to the message's sender, keeps the hop, so a back-and-forth conversation does not
   climb. A send that would reach hop 9 fails with `message_hop_limit`: "Message chain limit reached
-  (8 hops). Ask the operator to continue." Steering a message into a running turn can't reset the
-  count. A subagent or task wake starts again at hop 0.
+  (8 hops). Ask the operator to continue." Agent steers into a running turn can't reset the count;
+  operator input (a new prompt or a steer into the active turn) resets the hop budget to 0, and a
+  subagent or monitor wake starts a new turn at hop 0.
 - **Each sender→target pair has a rate budget.** Too many messages to one session within
   `session.messaging.rate_limit_window` fail with `message_rate_limited` (HTTP 429) until the window
   allows more. Send milestone-level updates instead of streaming status. See

@@ -15,6 +15,7 @@ import {
   type SessionTimelinePart,
   type SessionTimelineToolPart,
 } from "../session-timeline.logic";
+import { betweenGroupedCalls } from "../session-timeline-work";
 import { rowContainsPart } from "../session-timeline-reveal";
 import { estimateMessageSize } from "../timeline-row-estimates";
 
@@ -596,6 +597,37 @@ describe("session timeline derivation", () => {
     });
     expect(lone.map(row => row.kind)).toEqual(["work", "live-tool"]);
     expect(lone[0]).toMatchObject({ kind: "work", summary: null, active: true });
+  });
+
+  const working = { kind: "working", id: "working", turnId: "turn-1" } as const;
+  const groupedThought = {
+    kind: "reasoning",
+    id: "thought",
+    turnId: "turn-1",
+    text: "Plan",
+  } as const;
+  const nextCall = tool(3, { status: "running", result: undefined });
+
+  it.each([
+    { stage: "a grouped pause", parts: [tool(1), tool(2), working], reserve: true },
+    { stage: "a single result", parts: [tool(1), working], reserve: false },
+    { stage: "the next live call", parts: [tool(1), tool(2), nextCall, working], reserve: false },
+    {
+      stage: "mixed reasoning",
+      parts: [groupedThought, tool(1), tool(2), working],
+      reserve: false,
+    },
+    {
+      stage: "a reply",
+      parts: [tool(1), tool(2), text("reply", "Done", "turn-1"), working],
+      reserve: false,
+    },
+    { stage: "turn completion", parts: [tool(1), tool(2)], reserve: false },
+  ])("Should determine live line reservation during $stage", ({ parts, reserve }) => {
+    const rows = deriveSessionRows(parts, {
+      activeTurnId: parts.at(-1)?.kind === "working" ? "turn-1" : undefined,
+    });
+    expect(betweenGroupedCalls(rows)).toBe(reserve);
   });
 
   it("Should keep the trailing run of the active turn open even when fully settled", () => {

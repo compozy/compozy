@@ -123,10 +123,10 @@ function useStreamTick(active: boolean): number {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!active) return undefined;
-    const timer = window.setInterval(
-      () => setTick(previous => previous + 1),
-      NAVIGATION_STREAM_REFRESH_MS
-    );
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      setTick(previous => previous + 1);
+    }, NAVIGATION_STREAM_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [active]);
   return tick;

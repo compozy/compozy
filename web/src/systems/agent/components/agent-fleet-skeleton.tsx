@@ -22,7 +22,7 @@ export function AgentFleetSkeleton({ view }: { view: ListingViewMode }) {
     >
       {view === "cards" ? (
         <div className={FLEET_CARDS_CLASS}>
-          <CatalogCardSkeleton count={FLEET_SKELETON_CARDS} descriptionLines={0} facts={false} />
+          <CatalogCardSkeleton count={FLEET_SKELETON_CARDS} facts={false} />
         </div>
       ) : (
         <div className={FLEET_ROWS_CLASS}>

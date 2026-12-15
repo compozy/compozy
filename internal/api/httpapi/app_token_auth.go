@@ -22,6 +22,9 @@ import (
 const appTokenOriginKey = "compozy.app_token_origin"
 
 // #nosec G101 -- this is a Gin request-context key, not credential material.
+const resolvedOwnOriginKey = "compozy.resolved_own_origin"
+
+// #nosec G101 -- this is a Gin request-context key, not credential material.
 const appTokenIDKey = "compozy.app_token_id"
 
 // AppAccessPolicy resolves a physical route to its canonical operation decisions.
@@ -58,13 +61,20 @@ func (s *Server) appTokenAuthMiddleware() gin.HandlerFunc {
 
 func (s *Server) admitAppTokenRequest(c *gin.Context, limiter *remotehost.AuthFailureLimiter) {
 	origin := strings.TrimSpace(c.GetHeader("Origin"))
-	_, ownOrigin := resolveAllowedOrigin(
-		origin,
-		requestorigin.RequestSchemeForTarget(c.Request, false),
-		c.Request.Host,
-		s.host,
-	)
-	foreign := origin != "" && !ownOrigin
+	foreign := false
+	if origin != "" {
+		allowedOrigin, ownOrigin := resolveAllowedOrigin(
+			origin,
+			requestorigin.RequestSchemeForTarget(c.Request, false),
+			c.Request.Host,
+			s.host,
+		)
+		if ownOrigin {
+			c.Set(resolvedOwnOriginKey, allowedOrigin)
+		} else {
+			foreign = true
+		}
+	}
 	secret := appTokenBearer(c.Request)
 	if !foreign && !apptoken.HasPrefix(secret) {
 		c.Next()
@@ -222,8 +232,15 @@ func (s *Server) serveAppTokenRequest(c *gin.Context, token apptoken.Token, fore
 }
 
 func appTokenBearer(request *http.Request) string {
-	parts := strings.Fields(request.Header.Get("Authorization"))
+	auth := strings.TrimSpace(request.Header.Get("Authorization"))
+	if auth == "" {
+		return ""
+	}
+	parts := strings.Fields(auth)
 	if len(parts) >= 2 && strings.EqualFold(parts[0], "Bearer") {
+		if len(parts) == 2 {
+			return parts[1]
+		}
 		return strings.Join(parts[1:], " ")
 	}
 	return ""

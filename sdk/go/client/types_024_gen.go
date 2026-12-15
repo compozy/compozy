@@ -4,6 +4,9 @@ package client
 
 import "time"
 
+// SessionHealthIneligibilityReason is a daemon API value.
+type SessionHealthIneligibilityReason string
+
 // SessionHealthPayload is a daemon API value.
 type SessionHealthPayload struct {
 	LifecycleState      SessionState                     `json:"lifecycle_state,omitempty"`

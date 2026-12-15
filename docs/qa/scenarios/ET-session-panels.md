@@ -4,7 +4,7 @@ area: ET
 title: Read and open an extension session panel
 persona: Bruno
 expected: An enabled panel follows its session annotation and resolves through the CLI, native tools, HTTP and UDS. Only the owning workspace and profile can reach the panel and its bound rows.
-entry_points: compozy session panel, compozy__session_panel_list, compozy__session_panel_read, session panel routes, web session head panel toggles
+entry_points: compozy session panel, compozy__session_panel_list, compozy__session_panel_read, session panel routes, GET/POST /c/{id}/api/workspaces/{workspace_id}/sessions/{session_id}/panels, web session head panel toggles
 qa_status: untested
 ---
 
@@ -168,3 +168,23 @@ to switch to without sending a panel open with the active profile's token.
 In a narrow extension panel, inspect long metric values, empty and error messages, and a long media caption. Submit a required field empty and verify its error is announced with the field, then correct it. Focus the composer, send once, and check the pending feedback. Keyboard through the member filters and read a long completed summary. Check that author names give way to entry numbers and timestamps.
 
 In a panel without work views, tab past a two-line completion summary. Narrow the pane until the paragraph scrolls. Focus it, read to the last line with the keyboard and widen the pane until Tab skips it again.
+
+## Remote computer host
+
+Install the same test extension on an enabled remote computer and start the
+annotated lead there. Use this computer as the controller.
+
+1. Open the remote lead from **All computers**. Verify the head toggle shows
+   the extension icon and badge, and the sidebar group row shows the extension
+   icon and count.
+2. Open the panel. Verify the panel list, open, events, stream, actions and
+   asset requests go to `/c/{id}/api/...`, and the open returns 201 with no
+   client attachment header.
+3. Switch tabs and run the confirmed action. Verify each event returns 202 on
+   the remote daemon and the tree updates from the remote stream.
+4. Send an event or a close for the remote view from another remote device, or
+   with a client attachment token of the remote daemon. Verify each returns 403
+   `session_forbidden`.
+5. Close the panel. Verify the remote daemon closes the view. Disconnect the
+   stream without a close and verify the remote daemon expires the view after
+   its grace period.

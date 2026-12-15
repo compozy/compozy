@@ -34,6 +34,8 @@ export interface VoiceDictationOptions {
 
 export interface VoiceDictation {
   phase: VoiceDictationPhase;
+  /** The phase right now, which may be ahead of the last render. */
+  currentPhase: () => VoiceDictationPhase;
   /** Milliseconds recorded before the current segment; pauses do not count. */
   recordedMs: number;
   /**

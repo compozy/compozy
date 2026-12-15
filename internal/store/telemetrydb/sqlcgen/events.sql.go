@@ -121,7 +121,7 @@ func (q *Queries) DeleteProfileEventSummaries(ctx context.Context, arg DeletePro
 
 const deleteWorkspaceEventSummaries = `-- name: DeleteWorkspaceEventSummaries :execrows
 DELETE FROM event_summaries WHERE seq IN (
-  SELECT e.seq FROM event_summaries AS e WHERE e.workspace_id = ?1
+  SELECT e.seq FROM event_summaries AS e WHERE e.workspace_id <> '' AND e.workspace_id = ?1
   LIMIT ?2
 )
 `
@@ -272,7 +272,7 @@ func (q *Queries) InsertEventSummary(ctx context.Context, arg InsertEventSummary
 	return err
 }
 
-const insertEventSummaryIfAbsent = `-- name: InsertEventSummaryIfAbsent :exec
+const insertEventSummaryIfAbsent = `-- name: InsertEventSummaryIfAbsent :execrows
 INSERT INTO event_summaries (
   profile_id,
   id, session_id, workspace_id, worktree_id, type, agent_name, content_json, task_id, run_id,
@@ -321,8 +321,8 @@ type InsertEventSummaryIfAbsentParams struct {
 	Timestamp            string
 }
 
-func (q *Queries) InsertEventSummaryIfAbsent(ctx context.Context, arg InsertEventSummaryIfAbsentParams) error {
-	_, err := q.db.ExecContext(ctx, insertEventSummaryIfAbsent,
+func (q *Queries) InsertEventSummaryIfAbsent(ctx context.Context, arg InsertEventSummaryIfAbsentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertEventSummaryIfAbsent,
 		arg.ProfileID,
 		arg.ID,
 		arg.SessionID,
@@ -351,5 +351,8 @@ func (q *Queries) InsertEventSummaryIfAbsent(ctx context.Context, arg InsertEven
 		arg.Summary,
 		arg.Timestamp,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

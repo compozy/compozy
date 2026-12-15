@@ -279,19 +279,20 @@ type MoveActivationReceipt struct {
 
 // MoveAdmission is a daemon API value.
 type MoveAdmission struct {
-	Protocol           string               `json:"protocol"`
-	ContinuationPrompt string               `json:"continuation_prompt"`
-	PromptOrigin       string               `json:"prompt_origin"`
-	RequestID          string               `json:"request_id,omitempty"`
-	Target             MoveTarget           `json:"target"`
-	AddProject         bool                 `json:"add_project,omitempty"`
-	ReleaseRetained    *MoveReleaseRetained `json:"release_retained,omitempty"`
-	ConfirmedWriters   []MoveWriter         `json:"confirmed_writers"`
-	KnownCommits       []string             `json:"known_commits"`
-	TargetBranch       string               `json:"target_branch"`
-	Runtime            MoveRuntime          `json:"runtime"`
-	PolicyDigest       string               `json:"policy_digest"`
-	SetupAllowanceMS   int64                `json:"setup_allowance_ms"`
+	Protocol                    string               `json:"protocol"`
+	ContinuationPrompt          string               `json:"continuation_prompt"`
+	PromptOrigin                string               `json:"prompt_origin"`
+	RequestID                   string               `json:"request_id,omitempty"`
+	Target                      MoveTarget           `json:"target"`
+	AddProject                  bool                 `json:"add_project,omitempty"`
+	ReleaseRetained             *MoveReleaseRetained `json:"release_retained,omitempty"`
+	ConfirmedWriters            []MoveWriter         `json:"confirmed_writers"`
+	KnownCommits                []string             `json:"known_commits"`
+	TargetBranch                string               `json:"target_branch"`
+	Runtime                     MoveRuntime          `json:"runtime"`
+	PolicyDigest                string               `json:"policy_digest"`
+	SetupAllowanceMS            int64                `json:"setup_allowance_ms"`
+	TargetAddDirTokensSupported bool                 `json:"target_add_dir_tokens_supported,omitempty"`
 }
 
 // MoveComputer is a daemon API value.
@@ -312,6 +313,8 @@ type MoveEstimate struct {
 	Head            string
 	Bytes           int64
 	Candidates      []string
+	ShallowRoots    []string            `json:",omitempty"`
+	ShallowParents  map[string][]string `json:",omitempty"`
 	UnpushedCommits int
 	Staged          int
 	Unstaged        int
@@ -383,6 +386,12 @@ type MovePart struct {
 	FileName     string `json:"file_name,omitempty"`
 }
 
+// MovePermissionWarning is a daemon API value.
+type MovePermissionWarning struct {
+	Code string `json:"code"`
+	Path string `json:"path"`
+}
+
 // MovePreparedReceipt is a daemon API value.
 type MovePreparedReceipt struct {
 	MoveID           string `json:"move_id"`
@@ -437,9 +446,4 @@ type MoveSessionSummary struct {
 type MoveSessionToLaterRequest struct {
 	Reason   string     `json:"reason,omitempty"`
 	ReturnAt *time.Time `json:"return_at,omitempty"`
-}
-
-// MoveSessionToProfileRequest is a daemon API value.
-type MoveSessionToProfileRequest struct {
-	TargetProfile string `json:"target_profile"`
 }
