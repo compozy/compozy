@@ -2389,6 +2389,50 @@ type SessionInputQueue struct {
 	UnattendedCounted        int64          `json:"unattended_counted"`
 }
 
+type SessionLabel struct {
+	ID         string         `json:"id"`
+	ProfileID  string         `json:"profile_id"`
+	GroupID    sql.NullString `json:"group_id"`
+	Name       string         `json:"name"`
+	NameKey    string         `json:"name_key"`
+	Color      string         `json:"color"`
+	Position   int64          `json:"position"`
+	ArchivedAt sql.NullString `json:"archived_at"`
+}
+
+type SessionLabelAssignment struct {
+	ProfileID string `json:"profile_id"`
+	SessionID string `json:"session_id"`
+	LabelID   string `json:"label_id"`
+}
+
+type SessionLabelCatalog struct {
+	ProfileID string `json:"profile_id"`
+	Revision  int64  `json:"revision"`
+}
+
+type SessionLabelDetachedValue struct {
+	ProfileID string `json:"profile_id"`
+	SessionID string `json:"session_id"`
+	LabelID   string `json:"label_id"`
+}
+
+type SessionLabelGroup struct {
+	ID        string `json:"id"`
+	ProfileID string `json:"profile_id"`
+	Name      string `json:"name"`
+	NameKey   string `json:"name_key"`
+	Mode      string `json:"mode"`
+	Position  int64  `json:"position"`
+}
+
+type SessionLabelState struct {
+	SessionID   string `json:"session_id"`
+	ProfileID   string `json:"profile_id"`
+	WorkspaceID string `json:"workspace_id"`
+	Revision    int64  `json:"revision"`
+}
+
 type SessionMonitor struct {
 	ID                 string        `json:"id"`
 	SessionID          string        `json:"session_id"`

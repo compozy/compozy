@@ -683,3 +683,114 @@ func workspaceFolderIDs(folders []store.WorkspaceFolder) []string {
 	}
 	return ids
 }
+
+func TestSessionLabels(t *testing.T) {
+	t.Parallel()
+	t.Run("Should retain a suspended selection through archive and block conflicting edits", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		db, scope := openSessionLayoutTestDB(t, "labels")
+		registerLayoutSession(ctx, t, db, scope.WorkspaceID, "outer")
+		registerLayoutSession(ctx, t, db, scope.WorkspaceID, "inner")
+		o := store.LabelOwner{ProfileID: scope.ProfileID, WorkspaceID: scope.WorkspaceID, SessionID: "inner"}
+		revision := "c0"
+		edit := func(e store.SessionLabelEdit) store.SessionLabelResult {
+			t.Helper()
+			e.ExpectedRevision = revision
+			r, err := db.EditLabelCatalog(ctx, o.ProfileID, e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			revision = r.Revision
+			return r
+		}
+		group := edit(store.SessionLabelEdit{Op: "create_group", Name: new("Area"), Mode: new("multiple")}).Group
+		a := edit(store.SessionLabelEdit{Op: "create_label", GroupID: &group.ID, Name: new("  Wéb ")}).Label
+		b := edit(store.SessionLabelEdit{Op: "create_label", GroupID: &group.ID, Name: new("API")}).Label
+		if a.NameKey != "wéb" || a.Color != "#64748B" {
+			t.Fatalf("label = %+v", a)
+		}
+		_, err := db.EditLabelCatalog(
+			ctx,
+			o.ProfileID,
+			store.SessionLabelEdit{Op: "create_label", Name: new("WE\u0301B"), ExpectedRevision: revision},
+		)
+		assertLabelFailure(t, err, "conflict")
+		change := store.RootLabelChange{CatalogRevision: revision, ExpectedRevision: "r0", Add: []string{a.ID, b.ID}}
+		first, err := db.ChangeRootLabels(ctx, o, change)
+		if err != nil || first.Revision != "r1" {
+			t.Fatalf("assign: %+v %v", first, err)
+		}
+		_, err = db.ChangeRootLabels(ctx, o, change)
+		assertLabelFailure(t, err, "stale")
+		change.ExpectedRevision = first.Revision
+		same, err := db.ChangeRootLabels(ctx, o, change)
+		if err != nil || same.Revision != first.Revision {
+			t.Fatalf("no-op: %+v %v", same, err)
+		}
+		move := func(l store.SessionLineage) {
+			t.Helper()
+			if err := db.UpdateSessionLineages(
+				ctx,
+				o.WorkspaceID,
+				[]store.SessionLineageUpdate{{SessionID: o.SessionID, Lineage: l}},
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		move(
+			store.SessionLineage{
+				ParentSessionID: "outer",
+				RootSessionID:   "outer",
+				SpawnDepth:      1,
+				Kind:            store.LineageKindProvenance,
+			},
+		)
+		_, err = db.RootLabels(ctx, o)
+		assertLabelFailure(t, err, "root_required")
+		_, err = db.ChangeRootLabels(ctx, o, change)
+		assertLabelFailure(t, err, "root_required")
+		edit(store.SessionLabelEdit{Op: "archive_label", LabelID: b.ID})
+		_, err = db.EditLabelCatalog(
+			ctx,
+			o.ProfileID,
+			store.SessionLabelEdit{
+				Op:               "update_group",
+				GroupID:          &group.ID,
+				Mode:             new("single"),
+				ExpectedRevision: revision,
+			},
+		)
+		conflict := assertLabelFailure(t, err, "conflict")
+		if conflict.Details["count"] != "1" || conflict.Details["session_1"] != "inner" {
+			t.Fatalf("details = %v", conflict.Details)
+		}
+		move(store.SessionLineage{RootSessionID: "inner"})
+		restored, err := db.RootLabels(ctx, o)
+		if err != nil || restored.Revision != "r3" || !reflect.DeepEqual(restored.LabelIDs, first.LabelIDs) {
+			t.Fatalf("restored %+v %v", restored, err)
+		}
+		change.CatalogRevision = revision
+		_, err = db.ChangeRootLabels(ctx, o, change)
+		assertLabelFailure(t, err, "stale")
+		change.ExpectedRevision = restored.Revision
+		_, err = db.ChangeRootLabels(ctx, o, change)
+		assertLabelFailure(t, err, "archived")
+		result := edit(store.SessionLabelEdit{Op: "delete_group", GroupID: &group.ID})
+		if result.Ungrouped == nil || *result.Ungrouped != 2 {
+			t.Fatalf("delete %+v", result)
+		}
+		archived, err := db.ReadLabelCatalog(ctx, o.ProfileID, true, 1, "")
+		if err != nil || len(archived.Labels) != 1 || archived.Labels[0].GroupID != nil {
+			t.Fatalf("archive %+v %v", archived, err)
+		}
+	})
+}
+func assertLabelFailure(t *testing.T, err error, kind string) *store.LabelError {
+	t.Helper()
+	e, ok := errors.AsType[*store.LabelError](err)
+	if !ok || e.Code != "session_label_"+kind {
+		t.Fatalf("expected label %s, got %v", kind, err)
+	}
+	return e
+}

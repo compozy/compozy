@@ -1,0 +1,238 @@
+package globaldb
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/compozy/compozy/internal/store/globaldb/sqlcgen"
+	"github.com/compozy/compozy/internal/workspaceaccess"
+)
+
+type labelEdge struct {
+	id, workspace, profile, source, kind, successor, revision string
+	parent, root                                              string
+	receipt, blocked, childOnly                               bool
+	resolving, resolved                                       bool
+}
+type labelGraph map[string]*labelEdge
+
+// The scope applies to each edge, including tombstones used to bridge a continued child.
+func readLabelGraph(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	q store.SessionCatalogPageQuery,
+	hidden []string,
+) (graph labelGraph, err error) {
+	where, args := store.BuildClauses(
+		store.ReadScopeClause("profile_id", q.ReadScope),
+		store.SessionWorkspaceClause(q.WorkspaceID),
+	)
+	scope := q
+	if q.Facets != nil {
+		scope.Facets = &store.SessionListFacets{
+			WorkspaceMatch:    q.Facets.WorkspaceMatch,
+			WorkspaceScopeIDs: q.Facets.WorkspaceScopeIDs,
+		}
+	}
+	where, args, err = appendSessionCatalogListFacets(where, args, &scope)
+	if err != nil {
+		return nil, err
+	}
+	structural := store.AppendWhere(`SELECT id,workspace_id,profile_id,COALESCE(parent_session_id,''),lineage_kind,
+ COALESCE((SELECT child_session_id FROM session_replacements WHERE source_session_id=sessions.id),''),
+ COALESCE((SELECT revision FROM session_label_state WHERE session_id=sessions.id),0),0,
+ session_type='triage' OR NOT (`+sessionSideVisible+`) OR NOT `+sessionCatalogVisibleMove+` OR `+sessionCatalogVerdictOnlyExpression+`
+ OR COALESCE(spawn_role,'')='auto-title', COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, where)
+	receipts := store.AppendWhere(
+		`SELECT child_session_id,workspace_id,profile_id,source_session_id,kind,'',0,1,0,0 FROM session_derivations`,
+		append(where, "kind='continue' AND child_deleted_at IS NOT NULL"),
+	)
+	// dynamic-sql: apply the same variable project and profile restrictions to both sources.
+	rows, err := exec.QueryContext(ctx, structural+" UNION ALL "+receipts, append(args, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("label edges: %w", err)
+	}
+	defer func() { joinCleanupError(&err, rows.Close()) }()
+	graph = make(labelGraph)
+	for rows.Next() {
+		e := &labelEdge{}
+		var rev int64
+		if err = rows.Scan(
+			&e.id,
+			&e.workspace,
+			&e.profile,
+			&e.source,
+			&e.kind,
+			&e.successor,
+			&rev,
+			&e.receipt,
+			&e.blocked,
+			&e.childOnly,
+		); err != nil {
+			return nil, err
+		}
+		if _, ok := graph[e.id]; ok {
+			return nil, errors.New("ambiguous label edge")
+		}
+		e.revision = "r" + strconv.FormatInt(rev, 10)
+		graph[e.id] = e
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range hidden {
+		if e := graph[id]; e != nil {
+			e.blocked = true
+		}
+	}
+	return graph, nil
+}
+func (g labelGraph) within(from *labelEdge, id string) *labelEdge {
+	e := g[id]
+	if e == nil || e.workspace != from.workspace || e.profile != from.profile || e.blocked {
+		return nil
+	}
+	return e
+}
+func (g labelGraph) resolve(id string) (string, error) {
+	e := g[id]
+	if e == nil || e.blocked || e.receipt || e.successor != "" {
+		return "", nil
+	}
+	if e.resolved {
+		return e.root, nil
+	}
+	if e.resolving {
+		return "", errors.New("cyclic label hierarchy")
+	}
+	e.resolving = true
+	defer func() { e.resolving = false; e.resolved = true }()
+	origin := e
+	for hops := 0; origin.kind == "continue"; hops++ {
+		if hops >= len(g) {
+			return "", errors.New("cyclic continuation")
+		}
+		origin = g.within(e, origin.source)
+		if origin == nil {
+			return "", nil
+		}
+	}
+	if origin.kind == "fork" || origin.source == "" {
+		if !e.childOnly {
+			e.root = id
+		}
+		return e.root, nil
+	}
+	parent := g.within(e, origin.source)
+	for hops := 0; parent != nil && parent.successor != ""; hops++ {
+		if hops >= len(g) {
+			return "", errors.New("cyclic replacement")
+		}
+		parent = g.within(e, parent.successor)
+	}
+	if parent == nil {
+		return "", nil
+	}
+	e.parent = parent.id
+	var err error
+	e.root, err = g.resolve(e.parent)
+	return e.root, err
+}
+func labelWorkspace(id string) string {
+	if id == "" {
+		return workspaceaccess.UserSelector
+	}
+	return id
+}
+func labelSelections(ctx context.Context, q *sqlcgen.Queries, ids []string) (map[string][]store.SessionLabel, error) {
+	b, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ReadSelectedLabels(ctx, string(b))
+	if err != nil {
+		return nil, err
+	}
+	result := map[string][]store.SessionLabel{}
+	for _, row := range rows {
+		l := labelDefinition(
+			sqlcgen.SessionLabel{
+				ID:         row.ID,
+				Name:       row.Name,
+				NameKey:    row.NameKey,
+				Color:      row.Color,
+				GroupID:    row.GroupID,
+				Position:   row.Position,
+				ArchivedAt: row.ArchivedAt,
+			},
+		)
+		result[row.SessionID] = append(result[row.SessionID], l)
+	}
+	return result, nil
+}
+
+func labelLineageRoots(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	workspace string,
+	updates []sqlcgen.UpdateSessionLineageHierarchyParams,
+) (map[string]bool, error) {
+	graph, err := readLabelGraph(
+		ctx,
+		exec,
+		store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{AllProfiles: true},
+			WorkspaceID: labelWorkspace(workspace),
+		},
+		nil,
+	)
+	if err != nil {
+		return nil, err
+	}
+	roots := map[string]bool{}
+	for _, v := range updates {
+		id, err := graph.resolve(v.ID)
+		if err != nil {
+			return nil, err
+		}
+		roots[v.ID] = id == v.ID
+	}
+	return roots, nil
+}
+
+func reconcileLabelLineage(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	workspace string,
+	updates []sqlcgen.UpdateSessionLineageHierarchyParams,
+	before map[string]bool,
+) error {
+	after, err := labelLineageRoots(ctx, exec, workspace, updates)
+	if err != nil {
+		return err
+	}
+	q := sqlcgen.New(exec)
+	for id, root := range after {
+		if root == before[id] {
+			continue
+		}
+		if err = q.AdvanceRootRevision(ctx, id); err != nil {
+			return err
+		}
+		copyValues, clearValues := q.SuspendRootSelection, q.ClearRootSelection
+		if root {
+			copyValues, clearValues = q.ResumeRootSelection, q.ClearRootSnapshot
+		}
+		if err = copyValues(ctx, id); err != nil {
+			return err
+		}
+		if err = clearValues(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
