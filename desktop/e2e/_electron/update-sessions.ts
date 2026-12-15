@@ -1,9 +1,9 @@
 import { mkdir, writeFile, appendFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { expect } from "@playwright/test";
 
-import { runCommand } from "./process";
+import { installAcpMockDriver } from "./go-fixtures";
 
 interface Session {
   id: string;
@@ -34,12 +34,7 @@ export interface UpdateWork {
 
 export async function prepareUpdateWork(home: string): Promise<void> {
   const driver = join(home, "acpmock-driver");
-  const built = await runCommand(
-    "go",
-    ["build", "-o", driver, "./internal/testutil/acpmock/cmd/acpmock-driver"],
-    { cwd: resolve("..") }
-  );
-  expect(built.exitCode, built.stderr).toBe(0);
+  await installAcpMockDriver(driver);
   const fixture = join(home, "update-work.json");
   const block = { kind: "driver_control", driver_control: { action: "block_until_cancel" } };
   const agents = ["update-parent", "update-worker"].map(name => ({
