@@ -51,13 +51,12 @@ func TestDaemonSwarmWakes(t *testing.T) {
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "/swarm:swarm Audit the billing workspace")
 		id, member := assertSwarmFeed(t, ctx, h, lead.ID)
 		waitSwarmReply(t, ctx, h, member, "Billing brief received.")
-		waitSwarmIdle(t, ctx, h, member)
 		sendSwarmFixturePrompt(t, ctx, h, member, "Prime the cursor")
 		db := openSwarmIntegrationDB(t, h)
 
+		waitForExtensionSessionIdle(t, ctx, h, member)
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send the idle member a message")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, idleWakeMessage, 3)
-		waitSwarmIdle(t, ctx, h, member)
 
 		release := startHeldSwarmTurn(t, ctx, h, member, gate)
 		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send two messages while the member is working")
@@ -67,7 +66,7 @@ func TestDaemonSwarmWakes(t *testing.T) {
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, busyWakeMessage, 4)
 		assertFeedResult(t, ctx, h, member, secondBusyMessage)
 
-		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message, read the feed and leave a note")
+		sendSwarmFixturePrompt(t, ctx, h, lead.ID, "Send a message after the member reads")
 		assertDeliveredWake(t, ctx, h, db, id, lead.ID, member, nextWakeMessage, 6)
 		assertSwarmLeadReply(ctx, t, h, db, lead.ID, member)
 	})
@@ -85,12 +84,11 @@ func assertSwarmLeadReply(
 			logSwarmReplyTools(ctx, t, h, lead, member)
 		}
 	}()
+	sendSwarmFixturePrompt(t, ctx, h, lead, "Read the feed and leave a note")
 	if got := swarmDBCount(t, db, cursor, lead); got != 6 || swarmDBCount(t, db, saved, 7, "lead", leadNote) != 1 {
 		t.Fatalf("expected a saved lead note at #7 after reading through #6, lead cursor = %d", got)
 	}
 
-	// The member's feed result can appear while its wake turn is still active.
-	waitForExtensionSessionIdle(t, ctx, h, member)
 	sendSwarmFixturePrompt(t, ctx, h, member, "Answer the lead")
 	if swarmDBCount(t, db, saved, 8, "api", memberReply) != 1 {
 		t.Fatal("member reply was not saved at #8")
@@ -280,11 +278,12 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 			},
 		},
 		{
-			Name: "next-post", Match: acpmock.TurnMatch{UserText: "Send a message, read the feed and leave a note"},
-			// Establish the lead's unread note in the same turn as the request it follows.
-			Steps: []acpmock.Step{
-				post("next", nextWakeMessage), native("read", "prime-lead", "{}"), post("lead-note", leadNote),
-			},
+			Name: "next-post", Match: acpmock.TurnMatch{UserText: "Send a message after the member reads"},
+			Steps: []acpmock.Step{post("next", nextWakeMessage)},
+		},
+		{
+			Name: "lead-note", Match: acpmock.TurnMatch{UserText: "Read the feed and leave a note"},
+			Steps: []acpmock.Step{native("read", "prime-lead", "{}"), post("lead-note", leadNote)},
 		},
 		{
 			Name: "member-reply", Match: acpmock.TurnMatch{UserText: "Answer the lead"},
@@ -307,6 +306,9 @@ func swarmWakeTurns(fifo string) []acpmock.TurnFixture {
 
 func sendSwarmFixturePrompt(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, session, text string) {
 	t.Helper()
+	// Each scripted command needs its own turn. Busy sessions can accept a steer
+	// without streaming the tool calls that the next assertion depends on.
+	waitForExtensionSessionIdle(t, ctx, h, session)
 	stream, err := h.PromptSession(ctx, session, text)
 	if err != nil {
 		t.Fatal(err)
@@ -332,6 +334,7 @@ func waitSwarmIdle(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness,
 
 func startHeldSwarmTurn(t *testing.T, ctx context.Context, h *e2etest.RuntimeHarness, member, fifo string) func() {
 	t.Helper()
+	waitForExtensionSessionIdle(t, ctx, h, member)
 	finished := make(chan error, 1)
 	go func() {
 		_, err := h.PromptSession(ctx, member, "Keep the older turn open")
