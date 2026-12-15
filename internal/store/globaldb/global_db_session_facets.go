@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -45,10 +46,6 @@ func (g *SessionRepo) SessionCatalogFacets(
 			return result, e
 		}
 		result.Labels.Revision = query.Labels.Revision
-		result.Labels.Eligible = make(map[string]bool, len(query.LabelEligible))
-		for _, id := range query.LabelEligible {
-			result.Labels.Eligible[id] = true
-		}
 		if query.Labels.GroupBy != "" {
 			// The summary row contains all distinct bucket totals. No page rows
 			// need hydration, and the ordinary chips use this same snapshot.
@@ -63,6 +60,28 @@ func (g *SessionRepo) SessionCatalogFacets(
 				return result, e
 			}
 			result.Labels.Buckets = page.Labels.Buckets
+		}
+		if query.Folder != "" {
+			query.LabelEligible, err = f.folderMembers(ctx, tx, query)
+			if err != nil {
+				return result, err
+			}
+			// The partition already applies to badges, approvals and Later.
+			query.Folder = ""
+		}
+		result.Labels.Eligible = make(map[string]bool, len(query.LabelEligible))
+		for _, id := range query.LabelEligible {
+			result.Labels.Eligible[id] = true
+		}
+	} else if query.Folder != "" && len(query.FacetOverlayIDs) > 0 {
+		members, e := readSessionCatalogFolderOverlay(ctx, tx, query)
+		if e != nil {
+			return result, e
+		}
+		result.Labels.Eligible = make(map[string]bool, len(query.FacetOverlayIDs))
+		for _, id := range query.FacetOverlayIDs {
+			_, filed := members[id]
+			result.Labels.Eligible[id] = filed != (query.Folder == store.SessionCatalogRootFolder)
 		}
 	}
 	query.Badges = nil
@@ -206,4 +225,34 @@ func sortedProfileCatalogFacets(profiles map[string]store.SessionCatalogFacets) 
 		func(a, b store.ProfileSessionCatalogFacets) int { return strings.Compare(a.ProfileID, b.ProfileID) },
 	)
 	return result
+}
+
+// folderMembers uses the same member or owner placement as the page, including
+// live sessions that will replace their durable badges in the manager.
+func (f *labelFilter) folderMembers(
+	ctx context.Context,
+	tx *sql.Tx,
+	q store.SessionCatalogPageQuery,
+) (ids []string, err error) {
+	raw, err := json.Marshal(f.ranks(q.LabelEligible))
+	if err != nil {
+		return nil, err
+	}
+	partition, args := labelFolderPartition(q)
+	// dynamic-sql: folder placement is shared with matchingRows.
+	rows, err := tx.QueryContext(ctx, `SELECT member FROM (
+ SELECT value->>'ID' AS member,value->>'Root' AS owner FROM json_each(?))`+partition, append([]any{string(raw)}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { joinCleanupError(&err, rows.Close()) }()
+	ids = []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

@@ -921,12 +921,19 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 			return folder.ID
 		}
 		a, b := file("Alpha", parent), file("Beta", other, child.ID)
+		priority, err := m.EditLabelCatalog(ctx, scope.ProfileID, store.SessionLabelEdit{
+			Op: "create_group", Name: new("Priority"), Mode: new("single"), ExpectedRevision: "c0",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		check := func(folder string, labels store.LabelQuery, total int, pages ...[]string) {
 			t.Helper()
 			q := ListQuery{
 				ReadScope: store.ReadScope{ProfileID: scope.ProfileID}, WorkspaceID: scope.WorkspaceID,
 				Folder: folder, Sort: ListSortCreated, Limit: 1, Labels: labels,
 			}
+			var expected store.SessionCatalogFacets
 			for i, want := range pages {
 				page, err := m.ListPage(ctx, q)
 				if err != nil {
@@ -940,6 +947,9 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 					return
 				}
 				for _, row := range page.Sessions {
+					badge := BadgeForInfo(row)
+					addSessionFacet(&expected, badge)
+					expected.Board.Add(string(BoardColumnFor(badge, "")), 1)
 					if row.ID == child.ID &&
 						(row.State != child.State || labels.Enabled() && page.Labels.Members[child.ID].RootID != parent) {
 						t.Errorf(
@@ -951,15 +961,39 @@ VALUES ('context-instance', ?, 'parent', 'ws-read-00', 'active', 'human', 'opera
 				}
 				q.Cursor = page.NextCursor
 			}
+			facets, err := m.CatalogFacets(ctx, q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if facets.Facets != expected ||
+				!slices.Equal(
+					facets.ByWorkspace,
+					[]store.WorkspaceSessionCatalogFacets{{WorkspaceID: scope.WorkspaceID, Facets: expected}},
+				) ||
+				!slices.Equal(
+					facets.ByProfile,
+					[]store.ProfileSessionCatalogFacets{{ProfileID: scope.ProfileID, Facets: expected}},
+				) {
+				t.Errorf("%s folder %s labels %+v facets %+v, workspace %+v, profile %+v, want %+v",
+					child.State, folder, labels, facets.Facets, facets.ByWorkspace, facets.ByProfile, expected)
+			}
+			if labels.GroupBy != "" {
+				if buckets := facets.Labels.Buckets; len(buckets) != 1 || buckets[0].LabelID != nil ||
+					buckets[0].Total != total {
+					t.Errorf("folder %s buckets %+v, want %d threads without priority", folder, buckets, total)
+				}
+			}
 		}
 		for _, state := range []State{StateStopped, StateActive} {
 			if state == StateActive {
 				child.State = state
 				m.sessions[child.ID] = child
 			}
-			threads := store.LabelQuery{View: "threads"}
-			check(a, threads, 1, []string{child.ID, parent})
-			check(b, threads, 1, []string{other})
+			for _, threads := range []store.LabelQuery{{View: "threads"}, {View: "threads", GroupBy: priority.Group.ID}} {
+				check(a, threads, 1, []string{child.ID, parent})
+				check(b, threads, 1, []string{other})
+				check(store.SessionCatalogRootFolder, threads, 1, []string{unfiled})
+			}
 			for _, labels := range []store.LabelQuery{{}, {Include: true}, {View: "rows"}} {
 				check(a, labels, 1, []string{parent})
 				check(b, labels, 2, []string{child.ID}, []string{other})
