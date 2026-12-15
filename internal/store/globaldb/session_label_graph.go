@@ -13,6 +13,8 @@ import (
 	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
+var errLabelCycle = errors.New("cyclic label hierarchy")
+
 type labelEdge struct {
 	id, workspace, profile, source, kind, successor, revision string
 	parent, root                                              string
@@ -133,7 +135,7 @@ func (g labelGraph) resolve(id string) (string, error) {
 		return e.root, nil
 	}
 	if e.resolving {
-		return "", errors.New("cyclic label hierarchy")
+		return "", errLabelCycle
 	}
 	e.resolving = true
 	defer func() { e.resolving = false; e.resolved = true }()
