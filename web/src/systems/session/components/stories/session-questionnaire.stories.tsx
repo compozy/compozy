@@ -4,17 +4,17 @@ import { expect, fn, userEvent, within } from "storybook/test";
 
 import { CenteredSurface } from "@/storybook/story-layout";
 
-import { useSessionQuestionnaireModel } from "../../hooks/use-session-questionnaire-model";
-import { questionnaireFromPending } from "../../lib/session-questionnaire";
+import { useSessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
+import { questionnaireFromPending } from "@/systems/session/lib/session-questionnaire";
 import {
   exportGuidePending,
   exportNotePending,
   exportSpecPending,
   releasePathPending,
-} from "../../mocks/session-questionnaire-fixtures";
-import type { AnswerClarificationBody, ClarificationPending } from "../../types";
-import { SessionQuestionnaireDockView } from "../session-questionnaire-dock";
-import { SessionQuestionnairePanelView } from "../session-questionnaire-panel";
+} from "@/systems/session/mocks/session-questionnaire-fixtures";
+import type { AnswerClarificationBody, ClarificationPending } from "@/systems/session/types";
+import { SessionQuestionnaireDockView } from "@/systems/session/components/session-questionnaire-dock";
+import { SessionQuestionnairePanelView } from "@/systems/session/components/session-questionnaire-panel";
 
 interface QuestionnaireStoryProps {
   pending: ClarificationPending;

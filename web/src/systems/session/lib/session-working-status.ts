@@ -10,7 +10,10 @@
 import { isSubagentLive } from "../components/subagents/subagent-format";
 import type { SubagentView } from "../components/subagents/types";
 import type { SessionPayload } from "../types";
-import { blockingQuestionPending, interactionBlocksAgent } from "./session-pending-interactions";
+import {
+  blockingQuestionPending,
+  interactionBlocksAgent,
+} from "@/systems/session/lib/session-pending-interactions";
 import { formatQuietDuration, formatQuietDurationWords } from "./session-quiet-warning";
 
 /** Live "Working for Xs" ladder: seconds under a minute, then `Xm Ys`, then `Xh Ym`. */

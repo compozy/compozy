@@ -146,7 +146,7 @@ export {
   type ClarifyStatus,
   derivePendingClarifyRequestIds,
   isClarifyEventData,
-} from "./lib/clarify-event";
+} from "@/systems/session/lib/clarify-event";
 export { isAgentEventPayload, isCompactionItemData, resolveToolResult } from "./lib/message-parts";
 export { isProviderErrorEvent } from "./lib/provider-error";
 export * from "./lib/session-display-title";
@@ -418,13 +418,13 @@ export {
   type PermissionReceiptProps,
 } from "./components/permission-data-part";
 export { PermissionDock, type PermissionDockProps } from "./components/permission-dock";
-export { SessionQuestionsPanelContext } from "./lib/session-questions-panel-context";
+export { SessionQuestionsPanelContext } from "@/systems/session/lib/session-questions-panel-context";
 export {
   SessionQuestionnaireDock,
   SessionQuestionnairePanel,
   type SessionQuestionnaireDockProps,
   type SessionQuestionnairePanelProps,
-} from "./components/session-questionnaire";
+} from "@/systems/session/components/session-questionnaire";
 export {
   SessionDecisionDock,
   type SessionDecisionDockProps,

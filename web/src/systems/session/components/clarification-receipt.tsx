@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronUp, Clock, RotateCcw, X } from "@compozy/ui/
 
 import { Button, Receipt } from "@compozy/ui";
 
-import { clarifyAnsweredItems, type ClarifyEventView } from "../lib/clarify-event";
+import { clarifyAnsweredItems, type ClarifyEventView } from "@/systems/session/lib/clarify-event";
 
 export interface ClarificationReceiptProps {
   view: ClarifyEventView;

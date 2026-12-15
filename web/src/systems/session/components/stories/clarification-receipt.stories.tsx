@@ -5,9 +5,9 @@ import { CenteredSurface } from "@/storybook/story-layout";
 import {
   exportSpecAnsweredEvent,
   exportSpecCanceledEvent,
-} from "../../mocks/session-questionnaire-fixtures";
-import type { ClarifyEventRequest, ClarifyEventView } from "../../lib/clarify-event";
-import { ClarificationReceipt } from "../clarification-receipt";
+} from "@/systems/session/mocks/session-questionnaire-fixtures";
+import type { ClarifyEventRequest, ClarifyEventView } from "@/systems/session/lib/clarify-event";
+import { ClarificationReceipt } from "@/systems/session/components/clarification-receipt";
 
 const request: ClarifyEventRequest = {
   request_id: "req-1",

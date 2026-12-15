@@ -1,6 +1,6 @@
 import { createStore } from "@xstate/store";
 
-import type { QuestionnaireDraftAnswer } from "../lib/session-questionnaire";
+import type { QuestionnaireDraftAnswer } from "@/systems/session/lib/session-questionnaire";
 
 /**
  * The operator's local work on one pending questionnaire. Answers stay here until an explicit

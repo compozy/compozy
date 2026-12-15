@@ -148,7 +148,7 @@ describe("right-region store upgrade [UT-040]", () => {
     window.localStorage.setItem(LEGACY_REVIEW_PANEL_STORAGE_KEY, review);
     window.localStorage.setItem(LEGACY_INSPECTOR_STORAGE_KEY, inspector);
 
-    const first = await import("../stores/right-region-store");
+    const first = await import("@/systems/session-panels/stores/right-region-store");
     expect(first.sessionRightRegion("sess-a")).toMatchObject({
       kind: "review",
       sizes: { review: "38.5%" },
@@ -170,7 +170,7 @@ describe("right-region store upgrade [UT-040]", () => {
       envelope({ "sess-a": REVIEW_FULL, "sess-z": REVIEW_FULL })
     );
     vi.resetModules();
-    const second = await import("../stores/right-region-store");
+    const second = await import("@/systems/session-panels/stores/right-region-store");
     const { rehydrateStore } = await import("@xstate/store/persist");
     await rehydrateStore(second.sessionRightRegionStore);
     expect(second.sessionRightRegion("sess-a").kind).toBe("inspector");
@@ -180,13 +180,13 @@ describe("right-region store upgrade [UT-040]", () => {
   // Invariant: the Questions panel follows a live questionnaire, so a reload never reopens it; the
   // rest of the session's region value survives.
   it("Should never restore an open Questions panel from storage", async () => {
-    const first = await import("../stores/right-region-store");
+    const first = await import("@/systems/session-panels/stores/right-region-store");
     first.sessionRightRegionStore.trigger.resized({ sessionId: "sess-q", size: "41%" });
     first.sessionRightRegionStore.trigger.opened({ sessionId: "sess-q", kind: "questions" });
     expect(first.sessionRightRegion("sess-q").kind).toBe("questions");
 
     vi.resetModules();
-    const second = await import("../stores/right-region-store");
+    const second = await import("@/systems/session-panels/stores/right-region-store");
     const { rehydrateStore } = await import("@xstate/store/persist");
     await rehydrateStore(second.sessionRightRegionStore);
     expect(second.sessionRightRegion("sess-q")).toMatchObject({

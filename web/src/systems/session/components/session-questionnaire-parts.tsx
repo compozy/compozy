@@ -8,7 +8,7 @@ import {
 
 import { Button, ConfirmDialog, Dock, cn } from "@compozy/ui";
 
-import type { SessionQuestionnaireModel } from "../hooks/use-session-questionnaire-model";
+import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
 
 interface ModelProps {
   model: SessionQuestionnaireModel;

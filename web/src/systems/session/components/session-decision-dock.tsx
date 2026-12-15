@@ -5,11 +5,11 @@ import { Dock } from "@compozy/ui";
 import { useSessionClarifications } from "../hooks/use-session-clarifications";
 import { useSessionRuntimeRenderContext } from "../hooks/use-session-runtime-render-context";
 import { useSessionDecisionMessages } from "../hooks/use-session-transcript-thread-messages";
-import { useSettledQuestionnaires } from "../hooks/use-session-questionnaire";
+import { useSettledQuestionnaires } from "@/systems/session/hooks/use-session-questionnaire";
 import { derivePendingPermissions } from "../lib/pending-permissions";
 import { permissionOccurrenceKey } from "../lib/session-pending-interactions";
 import { PermissionDock } from "./permission-dock";
-import { SessionQuestionnaireDock } from "./session-questionnaire";
+import { SessionQuestionnaireDock } from "@/systems/session/components/session-questionnaire";
 import { RelayedApprovalDock } from "./always-on/reports/relayed-approvals";
 
 export interface SessionDecisionDockProps {

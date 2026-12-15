@@ -2,15 +2,15 @@ import { ChevronDown, ChevronUp, PanelRight } from "@compozy/ui/icons";
 
 import { Button, Dock, cn } from "@compozy/ui";
 
-import type { SessionQuestionnaireModel } from "../hooks/use-session-questionnaire-model";
+import type { SessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
 import {
   QuestionnaireActions,
   QuestionnaireCancelDialog,
   QuestionnaireRequestStatus,
   QuestionnaireStatus,
   QuestionnaireSteps,
-} from "./session-questionnaire-parts";
-import { QuestionnaireQuestion } from "./session-questionnaire-question";
+} from "@/systems/session/components/session-questionnaire-parts";
+import { QuestionnaireQuestion } from "@/systems/session/components/session-questionnaire-question";
 
 export interface SessionQuestionnaireDockViewProps {
   model: SessionQuestionnaireModel;

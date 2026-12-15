@@ -4,8 +4,8 @@ import { Eyebrow, PageContent } from "@compozy/ui";
 
 import { definePrototype, type PrototypeProps } from "@protohq/cli";
 
-import { useSessionQuestionnaireModel } from "../hooks/use-session-questionnaire-model";
-import { questionnaireFromPending } from "../lib/session-questionnaire";
+import { useSessionQuestionnaireModel } from "@/systems/session/hooks/use-session-questionnaire-model";
+import { questionnaireFromPending } from "@/systems/session/lib/session-questionnaire";
 import {
   exportGuidePending,
   exportNoteAnsweredEvent,
@@ -15,16 +15,16 @@ import {
   exportSpecPending,
   questionnaireEventFixture,
   releasePathTimedOutEvent,
-} from "../mocks/session-questionnaire-fixtures";
+} from "@/systems/session/mocks/session-questionnaire-fixtures";
 import {
   EMPTY_QUESTIONNAIRE_DRAFT,
   sessionQuestionnaireStore,
-} from "../stores/session-questionnaire-store";
-import type { ClarifyEventView } from "../lib/clarify-event";
-import type { ClarificationPending } from "../types";
-import { ClarificationReceipt } from "./clarification-receipt";
-import { SessionQuestionnaireDockView } from "./session-questionnaire-dock";
-import { SessionQuestionnairePanelView } from "./session-questionnaire-panel";
+} from "@/systems/session/stores/session-questionnaire-store";
+import type { ClarifyEventView } from "@/systems/session/lib/clarify-event";
+import type { ClarificationPending } from "@/systems/session/types";
+import { ClarificationReceipt } from "@/systems/session/components/clarification-receipt";
+import { SessionQuestionnaireDockView } from "@/systems/session/components/session-questionnaire-dock";
+import { SessionQuestionnairePanelView } from "@/systems/session/components/session-questionnaire-panel";
 
 export const meta = definePrototype({
   title: "Session questions",
