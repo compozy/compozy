@@ -48,7 +48,11 @@ func TestSessionsValidateCommit(t *testing.T) {
 
 		entered := make(chan struct{})
 		releaseWrite := make(chan struct{})
-		var enterOnce sync.Once
+		var enterOnce, releaseOnce sync.Once
+		unblock := func() {
+			storage.setBeforeWrite(nil)
+			releaseOnce.Do(func() { close(releaseWrite) })
+		}
 		storage.setBeforeWrite(func(ctx context.Context) error {
 			enterOnce.Do(func() { close(entered) })
 			select {
@@ -74,6 +78,8 @@ func TestSessionsValidateCommit(t *testing.T) {
 
 		applyErr := make(chan error, 1)
 		var wg sync.WaitGroup
+		defer wg.Wait()
+		defer unblock()
 		wg.Go(func() {
 			changed, request, err := sessions.ApplyIncremental(t.Context(), msg)
 			if err == nil && (!changed || request != nil) {
@@ -81,12 +87,10 @@ func TestSessionsValidateCommit(t *testing.T) {
 			}
 			applyErr <- err
 		})
-		defer wg.Wait()
 
 		select {
 		case <-entered:
 		case <-time.After(2 * time.Second):
-			close(releaseWrite)
 			t.Fatal("reconcileSnapshot did not pause at write boundary")
 		}
 
@@ -95,7 +99,6 @@ func TestSessionsValidateCommit(t *testing.T) {
 		hasPending := sessions.admission.pending != nil
 		sessions.mu.RUnlock()
 		if !blocked || !hasPending {
-			close(releaseWrite)
 			t.Fatalf("in-flight admission state = (blocked=%t, pending=%t), want (true, true)", blocked, hasPending)
 		}
 
@@ -104,8 +107,7 @@ func TestSessionsValidateCommit(t *testing.T) {
 		wg.Go(func() { adminErr <- sessions.validateCommit(adminCtx) })
 		wg.Go(func() { memberErr <- sessions.validateCommit(memberCtx) })
 
-		storage.setBeforeWrite(nil)
-		close(releaseWrite)
+		unblock()
 
 		if err := <-applyErr; err != nil {
 			t.Fatalf("ApplyIncremental() error = %v", err)
@@ -218,6 +220,28 @@ func TestSessionsValidateCommit(t *testing.T) {
 		releaseAdmin()
 		if err := sessions.validateCommit(adminCtx); !errors.Is(err, context.Canceled) {
 			t.Fatalf("validateCommit(released) error = %v, want context.Canceled", err)
+		}
+
+		postReqCtx, releasePost := beginValidateRequest(
+			t,
+			sessions,
+			storage,
+			now,
+			"dev_admin",
+			snapshot.Devices[0].JKTs[0],
+			remoteproto.ScopeAdmin,
+			remoteproto.ScopeSessions,
+		)
+		detachedCtx := context.WithoutCancel(postReqCtx)
+		releasePost()
+		if err := sessions.validateCommit(detachedCtx); err != nil {
+			t.Fatalf("validateCommit(detached post-release) error = %v, want nil", err)
+		}
+		if _, err := sessions.RevokeDevice(t.Context(), "dev_admin"); err != nil {
+			t.Fatalf("RevokeDevice(dev_admin) error = %v", err)
+		}
+		if err := sessions.validateCommit(detachedCtx); !errors.Is(err, ErrDeviceRevoked) {
+			t.Fatalf("validateCommit(detached locally revoked) error = %v, want ErrDeviceRevoked", err)
 		}
 	})
 }

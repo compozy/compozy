@@ -617,7 +617,11 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 
 			entered := make(chan struct{})
 			release := make(chan struct{})
-			var enterOnce sync.Once
+			var enterOnce, releaseOnce sync.Once
+			unblock := func() {
+				gated.setBeforeWrite(nil)
+				releaseOnce.Do(func() { close(release) })
+			}
 			gated.setBeforeWrite(func(ctx context.Context) error {
 				enterOnce.Do(func() { close(entered) })
 				select {
@@ -639,6 +643,8 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 			)
 			applyErr := make(chan error, 1)
 			var wg sync.WaitGroup
+			defer wg.Wait()
+			defer unblock()
 			wg.Go(func() {
 				changed, request, err := f.sessions.ApplyIncremental(t.Context(), msg)
 				if err == nil && (!changed || request != nil) {
@@ -646,18 +652,17 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 				}
 				applyErr <- err
 			})
-			defer wg.Wait()
 
 			select {
 			case <-entered:
 			case <-time.After(2 * time.Second):
-				close(release)
 				t.Fatal("snapshot reconciliation did not pause at write boundary")
 			}
 
 			remoteOK(t, f.commitSweep(adminCtx))
-			remoteErrorIs(t, f.commitSweep(memberCtx), remotehost.ErrDeviceRevoked)
 			remoteErrorIs(t, context.Cause(memberCtx), remotehost.ErrDeviceRevoked)
+			remoteErrorIs(t, f.commitSweep(memberCtx), context.Canceled)
+			remoteErrorIs(t, f.commitSweep(context.WithoutCancel(memberCtx)), remotehost.ErrDeviceRevoked)
 
 			reconfigureErr := make(chan error, 1)
 			wg.Go(func() {
@@ -668,8 +673,7 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 				)
 			})
 
-			gated.setBeforeWrite(nil)
-			close(release)
+			unblock()
 			remoteOK(t, <-applyErr)
 			remoteOK(t, <-reconfigureErr)
 			remoteEqual(t, f.snapshot.SecurityEpoch+1, f.sessions.Snapshot().SecurityEpoch)
@@ -700,7 +704,9 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 		))
 		remoteErrorIs(t, err, writeErr)
 
-		remoteErrorIs(t, f.commitSweep(memberCtx), remotehost.ErrDeviceRevoked)
+		remoteErrorIs(t, context.Cause(memberCtx), remotehost.ErrDeviceRevoked)
+		remoteErrorIs(t, f.commitSweep(memberCtx), context.Canceled)
+		remoteErrorIs(t, f.commitSweep(context.WithoutCancel(memberCtx)), remotehost.ErrDeviceRevoked)
 		remoteErrorIs(t, f.commitSweep(adminCtx), remotehost.ErrSnapshotPending)
 
 		gated.setBeforeWrite(nil)
@@ -727,8 +733,9 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 		remoteOK(t, err)
 		remoteEqual(t, true, changed)
 
-		remoteErrorIs(t, f.commitSweep(memberCtx), remotehost.ErrDeviceRevoked)
 		remoteErrorIs(t, context.Cause(memberCtx), remotehost.ErrDeviceRevoked)
+		remoteErrorIs(t, f.commitSweep(memberCtx), context.Canceled)
+		remoteErrorIs(t, f.commitSweep(context.WithoutCancel(memberCtx)), remotehost.ErrDeviceRevoked)
 	})
 
 	t.Run("Should reject a commit when the caller loses a held scope in an advancing epoch", func(t *testing.T) {
@@ -749,8 +756,9 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 		remoteOK(t, err)
 		remoteEqual(t, true, changed)
 
-		remoteErrorIs(t, f.commitSweep(memberCtx), remotehost.ErrDeviceRevoked)
 		remoteErrorIs(t, context.Cause(memberCtx), remotehost.ErrDeviceRevoked)
+		remoteErrorIs(t, f.commitSweep(memberCtx), context.Canceled)
+		remoteErrorIs(t, f.commitSweep(context.WithoutCancel(memberCtx)), remotehost.ErrDeviceRevoked)
 	})
 
 	t.Run("Should reject a commit when the computer is unlinked in an advancing epoch", func(t *testing.T) {
@@ -768,8 +776,9 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 		remoteOK(t, err)
 		remoteEqual(t, true, changed)
 
-		remoteErrorIs(t, f.commitSweep(adminCtx), remotehost.ErrDeviceRevoked)
 		remoteErrorIs(t, context.Cause(adminCtx), remotehost.ErrDeviceRevoked)
+		remoteErrorIs(t, f.commitSweep(adminCtx), context.Canceled)
+		remoteErrorIs(t, f.commitSweep(context.WithoutCancel(adminCtx)), remotehost.ErrDeviceRevoked)
 	})
 
 	t.Run("Should reject a commit when an admin loses admin privilege before policy reconfigure", func(t *testing.T) {
@@ -785,6 +794,11 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 		remoteEqual(t, true, changed)
 
 		remoteErrorIs(t, f.sessions.Reconfigure(otherAdminCtx, true, nil), remotehost.ErrDeviceRevoked)
+		remoteErrorIs(
+			t,
+			f.sessions.Reconfigure(context.WithoutCancel(otherAdminCtx), true, nil),
+			remotehost.ErrDeviceRevoked,
+		)
 		remoteErrorIs(t, context.Cause(otherAdminCtx), remotehost.ErrDeviceRevoked)
 	})
 
@@ -801,7 +815,11 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 
 		entered := make(chan struct{})
 		release := make(chan struct{})
-		var enterOnce sync.Once
+		var enterOnce, releaseOnce sync.Once
+		unblock := func() {
+			gated.setBeforeWrite(nil)
+			releaseOnce.Do(func() { close(release) })
+		}
 		gated.setBeforeWrite(func(ctx context.Context) error {
 			enterOnce.Do(func() { close(entered) })
 			select {
@@ -814,6 +832,8 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 
 		revokeErr := make(chan error, 1)
 		var wg sync.WaitGroup
+		defer wg.Wait()
+		defer unblock()
 		wg.Go(func() {
 			count, err := f.sessions.RevokeDevice(t.Context(), "dev_member")
 			if err == nil && count != 1 {
@@ -821,20 +841,55 @@ func TestRemoteSessionCommitValidation(t *testing.T) {
 			}
 			revokeErr <- err
 		})
-		defer wg.Wait()
 
 		select {
 		case <-entered:
 		case <-time.After(2 * time.Second):
-			close(release)
 			t.Fatal("local device revocation did not pause at write boundary")
 		}
 
-		remoteErrorIs(t, f.commitSweep(memberCtx), remotehost.ErrDeviceRevoked)
+		remoteErrorIs(t, context.Cause(memberCtx), remotehost.ErrDeviceRevoked)
+		remoteErrorIs(t, f.commitSweep(memberCtx), context.Canceled)
+		remoteErrorIs(t, f.commitSweep(context.WithoutCancel(memberCtx)), remotehost.ErrDeviceRevoked)
 		remoteOK(t, f.commitSweep(adminCtx))
 
-		gated.setBeforeWrite(nil)
-		close(release)
+		unblock()
 		remoteOK(t, <-revokeErr)
+	})
+
+	t.Run("Should allow detached post-release commits until the caller device is revoked", func(t *testing.T) {
+		t.Parallel()
+		f := newSessionFixture(t, false, nil)
+		f.lease(t, 1)
+		mint, err := f.sessions.Mint(
+			t.Context(),
+			f.input(t, "dev_admin", remoteproto.ScopeAdmin, remoteproto.ScopeSessions),
+		)
+		remoteOK(t, err)
+		principal, err := f.authenticate(t, "dev_admin", mint)
+		remoteOK(t, err)
+		reqCtx, release, err := f.sessions.BeginRequest(t.Context(), principal, true)
+		remoteOK(t, err)
+		detachedCtx := context.WithoutCancel(reqCtx)
+		release()
+
+		remoteOK(t, f.commitSweep(detachedCtx))
+
+		changed, _, err := f.sessions.ApplyIncremental(t.Context(), remoteControlMsg(
+			t,
+			remoteproto.ControlScopesChanged,
+			f.snapshot.SecurityEpoch+1,
+			remoteproto.ScopesChanged{
+				DeviceID: "dev_member",
+				Scopes:   []remoteproto.Scope{remoteproto.ScopeSessions},
+			},
+		))
+		remoteOK(t, err)
+		remoteEqual(t, true, changed)
+		remoteOK(t, f.commitSweep(detachedCtx))
+
+		_, err = f.sessions.RevokeDevice(t.Context(), "dev_admin")
+		remoteOK(t, err)
+		remoteErrorIs(t, f.commitSweep(detachedCtx), remotehost.ErrDeviceRevoked)
 	})
 }

@@ -204,7 +204,12 @@ func (s *Sessions) blockPolicyCommits(ctx context.Context) (bool, error) {
 func (s *Sessions) RevokeDevice(ctx context.Context, device remoteproto.DeviceID) (int, error) {
 	s.serial.Lock()
 	defer s.serial.Unlock()
+	s.mu.Lock()
+	if s.locallyRevoked == nil {
+		s.locallyRevoked = make(map[remoteproto.DeviceID]bool)
+	}
 	s.locallyRevoked[device] = true
+	s.mu.Unlock()
 	return s.revokeLocked(ctx, ErrDeviceRevoked, func(session Session) bool { return session.DeviceID == device })
 }
 
@@ -360,12 +365,14 @@ func (s *Sessions) ApplySigningKeys(
 	if len(keys.Retired) == 0 {
 		return nil
 	}
+	s.mu.Lock()
 	if s.retiredSigningKeys == nil {
 		s.retiredSigningKeys = make(map[string]bool, len(keys.Retired))
 	}
 	for _, kid := range keys.Retired {
 		s.retiredSigningKeys[kid] = true
 	}
+	s.mu.Unlock()
 	_, err := s.revokeLocked(ctx, ErrDeviceRevoked, func(session Session) bool {
 		return session.SigningKeyID == "" || s.retiredSigningKeys[session.SigningKeyID]
 	})

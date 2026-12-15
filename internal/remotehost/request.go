@@ -118,10 +118,12 @@ func (s *Sessions) commitError(ctx context.Context) error {
 	if !ok || live == nil {
 		return ErrDeviceRevoked
 	}
-	if _, alive := s.live[live]; !alive {
-		if reason := live.closedReason(); reason != nil {
-			return reason
-		}
+	if reason := live.closedReason(); reason != nil {
+		return reason
+	}
+	if s.locallyRevoked[live.session.DeviceID] ||
+		s.retiredSigningKeys[live.session.SigningKeyID] ||
+		(live.session.SigningKeyID == "" && len(s.retiredSigningKeys) != 0) {
 		return ErrDeviceRevoked
 	}
 	if live.principal.epoch > s.admission.snapshot.SecurityEpoch {
