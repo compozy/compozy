@@ -6143,14 +6143,78 @@ func TestSessionLabelPopulation(t *testing.T) {
 	})
 	t.Run("Should fail closed for missing or cyclic parents and remove deleted root assignments", func(t *testing.T) {
 		t.Parallel()
-		ctx := t.Context()
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
 		f := newSessionLabelFixture(t)
+		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
 		label := f.label("Release", nil)
 		root := f.seed("parent", label)
 		child := f.seed("child")
+		f.seed("valid")
 		if _, err := f.db.DB().
-			ExecContext(ctx, "UPDATE sessions SET parent_session_id=CASE id WHEN 'parent' THEN 'child' ELSE 'parent' END,lineage_kind='spawn' WHERE id IN ('parent','child')"); err != nil {
+			ExecContext(ctx, `UPDATE sessions SET parent_session_id=CASE id WHEN 'parent' THEN 'child' ELSE 'parent' END,
+				root_session_id=CASE id WHEN 'parent' THEN 'child' ELSE 'parent' END,
+				lineage_kind='spawn',spawn_role='worker',spawn_depth=1 WHERE id IN ('parent','child')`); err != nil {
 			t.Fatal(err)
+		}
+		ordinary := store.SessionCatalogPageQuery{
+			ReadScope:   store.ReadScope{ProfileID: root.ProfileID},
+			WorkspaceID: root.WorkspaceID,
+			Sort:        "created",
+			Limit:       10,
+		}
+		for _, tc := range []struct {
+			name   string
+			labels store.LabelQuery
+		}{
+			{"threads", store.LabelQuery{View: "threads"}},
+			{"grouped", store.LabelQuery{View: "threads", GroupBy: group.ID, SortGroup: group.ID}},
+			{"negative", store.LabelQuery{Negative: []string{label}}},
+			{"unlabeled", store.LabelQuery{Unlabeled: true}},
+			{"selected", store.LabelQuery{View: "threads", Positive: []string{label}}},
+		} {
+			q := ordinary
+			q.Labels = tc.labels
+			q.Limit = 1
+			if q.Labels.SortGroup != "" {
+				q.Sort = "label"
+			}
+			if page, err := f.db.PageSessions(
+				ctx,
+				q,
+			); !errors.Is(err, errLabelCycle) || len(page.Sessions) > 0 ||
+				page.Total != 0 {
+				t.Errorf(
+					"%s page total %d, returned %d, err %v, want cyclic label hierarchy",
+					tc.name,
+					page.Total,
+					len(page.Sessions),
+					err,
+				)
+			}
+			if _, err := f.db.SessionCatalogFacets(ctx, q); !errors.Is(err, errLabelCycle) {
+				t.Errorf("%s facets error %v, want cyclic label hierarchy", tc.name, err)
+			}
+		}
+		unlabeled := ordinary
+		unlabeled.Labels = store.LabelQuery{Unlabeled: true}
+		unlabeled.LabelHidden = []string{root.SessionID}
+		checkValid := func(q store.SessionCatalogPageQuery) {
+			t.Helper()
+			page, err := f.db.PageSessions(ctx, q)
+			if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != "valid" {
+				t.Fatalf("unavailable parent changed unlabeled population %+v %v", page, err)
+			}
+			if facets, err := f.db.SessionCatalogFacets(ctx, q); err != nil || facets.Facets.All != 1 {
+				t.Fatalf("unavailable parent changed facets %+v %v", facets, err)
+			}
+		}
+		checkValid(unlabeled)
+		page, err := f.db.PageSessions(ctx, ordinary)
+		ids := sessionIDsFromInfos(page.Sessions)
+		slices.Sort(ids)
+		if err != nil || page.Total != 3 || !slices.Equal(ids, []string{"child", "parent", "valid"}) {
+			t.Fatalf("ordinary access during cycle %+v %v", page, err)
 		}
 		if _, err := f.db.ChangeRootLabels(
 			ctx,
@@ -6160,16 +6224,23 @@ func TestSessionLabelPopulation(t *testing.T) {
 			t.Fatal("cycle admitted mutation")
 		}
 		if _, err := f.db.DB().
-			ExecContext(ctx, "UPDATE sessions SET parent_session_id=NULL,lineage_kind='' WHERE id='parent'"); err != nil {
+			ExecContext(ctx, `UPDATE sessions SET parent_session_id=NULL,lineage_kind='',spawn_depth=0,spawn_role=NULL,root_session_id=id
+				WHERE id='parent'`); err != nil {
 			t.Fatal(err)
 		}
-		if r, err := f.db.RootLabels(ctx, root); err != nil || len(r.LabelIDs) != 1 {
+		if r, err := f.db.RootLabels(
+			ctx,
+			root,
+		); err != nil || r.Revision != "r1" ||
+			!slices.Equal(r.LabelIDs, []string{label}) {
 			t.Fatalf("cycle changed selection %+v %v", r, err)
 		}
 		if err := f.db.DeleteSession(ctx, root.SessionID); err != nil {
 			t.Fatal(err)
 		}
-		_, err := f.db.RootLabels(ctx, child)
+		unlabeled.LabelHidden = nil
+		checkValid(unlabeled)
+		_, err = f.db.RootLabels(ctx, child)
 		assertLabelFailure(t, err, "not_found")
 		var total int
 		if err := f.db.DB().

@@ -13,7 +13,8 @@ import (
 // and references to a replaced parent follow the surviving successor. Each
 // walk carries the potential owner through continuation receipts only. An
 // empty candidate follows a new parent, NULL disallows a child-only root.
-// UNION stops cycles. Only paths reaching an empty parent can produce owners.
+// UNION visits each state once. An empty node ends a resolved path, while a
+// NULL node ends a path at an unavailable edge. A cycle reaches neither.
 const displayParents = `
 , edges AS MATERIALIZED (
  SELECT id,ws,profile,source,kind,successor,receipt,child_only
@@ -31,11 +32,18 @@ const displayParents = `
        WHEN e.kind<>'continue' AND e.kind<>'fork' AND e.source<>'' THEN ''
        WHEN w.candidate IS NOT '' THEN w.candidate
        WHEN NOT e.child_only THEN e.id END
- FROM walk w JOIN edges e ON e.id=w.node AND e.ws=w.ws AND e.profile=w.profile
- WHERE w.node<>'' AND (e.receipt=0 OR w.candidate IS NOT '')
+ FROM walk w LEFT JOIN edges e ON e.id=w.node AND e.ws=w.ws AND e.profile=w.profile
+  AND (e.receipt=0 OR w.candidate IS NOT '')
   AND (e.kind<>'continue' OR e.source<>'')
+ WHERE w.node<>''
 ), owned AS MATERIALIZED (
  SELECT mid,candidate AS owner FROM walk WHERE node='' AND candidate<>''
+)`
+
+// Test the scoped walk before label predicates or pagination can hide a
+// corrupt component. Only the summary bit crosses the driver boundary.
+const labelCycleSQL = `EXISTS (
+ SELECT 1 FROM walk GROUP BY mid HAVING MAX(node IS NULL OR node='')=0
 )`
 
 func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []any, error) {

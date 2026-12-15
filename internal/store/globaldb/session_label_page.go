@@ -171,7 +171,9 @@ func (f *labelFilter) matchingRows(
  SELECT value->>'ID' AS mid,value->>'Root' AS owner,value->>'Bucket' AS bucket,value->>'Class' AS class,value->>'Rank' AS rank,value->>'Tie' AS tie FROM json_each(?)
  )`
 	bindings := []any{string(ranks)}
+	cycle := "0"
 	if f.sqlOwners {
+		cycle = labelCycleSQL
 		relation, bindings, err = f.ownerRelation(q)
 		if err != nil {
 			return nil, err
@@ -210,9 +212,9 @@ func (f *labelFilter) matchingRows(
  SELECT '', '', '', '', 0, previous,start,total,working,needs,(SELECT json_object('counts',json_group_object(bucket,size),
  'archived',json_group_array(json_object('id',l.id,'group_id',l.group_id,'name',l.name,'name_key',l.name_key,
  'color',l.color,'position',l.position,'archived',json('true'))) FILTER(WHERE l.archived_at IS NOT NULL))
- FROM buckets LEFT JOIN session_labels l ON l.id=bucket),0 AS member_order
+ FROM buckets LEFT JOIN session_labels l ON l.id=bucket),` + cycle + ` AS cyclic,0 AS member_order
  FROM boundary,counts
- UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',member_order FROM selected
+ UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',0,member_order FROM selected
  ORDER BY member_order`
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
 	return tx.QueryContext(ctx, statement, slices.Concat(bindings, []any{string(live)}, args)...)
@@ -285,6 +287,7 @@ func (f *labelFilter) cut(
 	for rows.Next() {
 		var id, root, unit, stamp, tuple, buckets string
 		var pin, ordinal, total, working, needs, memberOrder int
+		var cyclic bool
 		if err = rows.Scan(
 			&id,
 			&root,
@@ -297,11 +300,15 @@ func (f *labelFilter) cut(
 			&working,
 			&needs,
 			&buckets,
+			&cyclic,
 			&memberOrder,
 		); err != nil {
 			return nil, err
 		}
 		if memberOrder == 0 {
+			if cyclic {
+				return nil, errLabelCycle
+			}
 			if q.After != nil && (ordinal == 0 || q.After.LabelAnchor != labelTupleDigest(tuple)) {
 				return nil, listcursor.ErrInvalid
 			}
