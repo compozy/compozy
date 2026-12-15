@@ -474,3 +474,30 @@ func TestRuntimeHarnessPromptSessionRejectsNonStreamResponses(t *testing.T) {
 		})
 	}
 }
+
+func TestPrepareRuntimeLayoutDisablesBuiltinDiscoveryForACPMockConfig(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should disable builtin provider discovery when acpmock is configured in ConfigSeed", func(t *testing.T) {
+		t.Parallel()
+
+		layout := prepareRuntimeLayout(t, &RuntimeHarnessOptions{
+			ConfigSeed: ConfigSeedOptions{
+				DefaultProvider: acpmock.ProviderName,
+				Providers: map[string]compozyconfig.ProviderConfig{
+					acpmock.ProviderName: acpmock.ProviderConfig("/bin/true"),
+				},
+			},
+		})
+		for providerID := range compozyconfig.BuiltinProviders() {
+			provider, ok := layout.Config.Providers[providerID]
+			if !ok || provider.Models.Discovery.Enabled == nil || *provider.Models.Discovery.Enabled {
+				t.Fatalf(
+					"builtin provider %q discovery = %#v, want disabled",
+					providerID,
+					provider.Models.Discovery,
+				)
+			}
+		}
+	})
+}

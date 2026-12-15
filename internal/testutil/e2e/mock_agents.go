@@ -301,6 +301,17 @@ func registerMockAgent(
 	})
 }
 
+func usesMockAgentProvider(cfg *compozyconfig.Config) bool {
+	if cfg == nil {
+		return false
+	}
+	if strings.TrimSpace(cfg.Defaults.Provider) == acpmock.ProviderName {
+		return true
+	}
+	_, ok := cfg.Providers[acpmock.ProviderName]
+	return ok
+}
+
 func ensureMockAgentProviderConfig(t testing.TB, cfg *compozyconfig.Config) {
 	t.Helper()
 
