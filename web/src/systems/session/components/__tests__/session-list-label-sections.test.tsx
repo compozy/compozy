@@ -45,17 +45,25 @@ vi.mock("@/systems/workspace", async importOriginal => {
   };
 });
 
+let mockProfileScope: {
+  params: { profile: string } | { all_profiles: true };
+  key: string;
+  aggregate: boolean;
+  destination: string;
+  scopeLabel: string;
+} = {
+  params: { profile: "default" },
+  key: "profile:default",
+  aggregate: false,
+  destination: "default",
+  scopeLabel: "default",
+};
+
 vi.mock("@/systems/profiles", async importOriginal => {
   const actual = await importOriginal<typeof import("@/systems/profiles")>();
   return {
     ...actual,
-    useProfileReadScope: () => ({
-      params: { profile: "default" },
-      key: "profile:default",
-      aggregate: false,
-      destination: "default",
-      scopeLabel: "default",
-    }),
+    useProfileReadScope: () => mockProfileScope,
   };
 });
 
@@ -222,6 +230,13 @@ function makeSession(id: string, name: string) {
 describe("SessionListLabelSectionsBody", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockProfileScope = {
+      params: { profile: "default" },
+      key: "profile:default",
+      aggregate: false,
+      destination: "default",
+      scopeLabel: "default",
+    };
   });
 
   it("Should send sort='label' on head and section reads, hide empty buckets, preserve exact server counts across collapsed sections and limited pages, and page via cursor", async () => {
@@ -425,5 +440,336 @@ describe("SessionListLabelSectionsBody", () => {
     await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
     expect(screen.getByTestId("pinned-marker")).toBeInTheDocument();
     expect(screen.queryByText(/No matching sessions in Priority/i)).not.toBeInTheDocument();
+  });
+
+  it("Should display only used archived buckets with exact collapsed count from view.catalog and hide empty active/missing sections", async () => {
+    const user = userEvent.setup();
+    const calls: (SessionListFilters & { cursor?: string })[] = [];
+    const archivedRoot = makeSession("sess-arch-1", "Archived Urgent Root");
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      calls.push(req);
+      if (req.label_bucket === "ll-arch-urgent") {
+        return pageResponse([archivedRoot], {
+          page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return pageResponse([]);
+    });
+
+    const archivedFoldKey = sessionLabelFoldKey("list", GROUP_REF, "ll-arch-urgent");
+    renderBody({
+      view: {
+        catalog: sessionListCatalogFixture({
+          labelBuckets: [
+            { label_id: "ll-urgent", total: 0 },
+            { label_id: "ll-high", total: 0 },
+            { label_id: "ll-normal", total: 0 },
+            {
+              label_id: "ll-arch-urgent",
+              total: 1,
+              archived_label: {
+                id: "ll-arch-urgent",
+                name: "Archived Urgent",
+                name_key: "archived urgent",
+                color: "#EF4444",
+                group_id: "lg-prio",
+                position: 0,
+                archived: true,
+              },
+            },
+            { label_id: null, total: 0 },
+          ],
+          total: 1,
+        }),
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          groupBy: GROUP_REF,
+          folds: { [archivedFoldKey]: true },
+        },
+        toggleLabelFold: vi.fn(),
+      },
+    });
+
+    const archivedSection = await screen.findByTestId(
+      "session-sidebar-label-section-ll-arch-urgent"
+    );
+    expect(archivedSection).toHaveTextContent("Archived Urgent");
+    expect(archivedSection).toHaveTextContent("Archived");
+    expect(archivedSection).toHaveTextContent("1");
+    expect(screen.queryByTestId("session-sidebar-label-section-ll-urgent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-label-section-ll-high")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-label-section-none")).not.toBeInTheDocument();
+    // Collapsed used archived bucket + hidden empty buckets trigger zero reads.
+    expect(calls).toHaveLength(0);
+
+    // Unfolded render loads only the used archived bucket.
+    renderBody({
+      view: {
+        catalog: sessionListCatalogFixture({
+          labelBuckets: [
+            {
+              label_id: "ll-arch-urgent",
+              total: 1,
+              archived_label: {
+                id: "ll-arch-urgent",
+                name: "Archived Urgent",
+                name_key: "archived urgent",
+                color: "#EF4444",
+                group_id: "lg-prio",
+                position: 0,
+                archived: true,
+              },
+            },
+          ],
+          total: 1,
+        }),
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          groupBy: GROUP_REF,
+        },
+      },
+    });
+
+    await screen.findByTestId("session-sidebar-session-sess-arch-1");
+    expect(calls.every(c => c.label_bucket === "ll-arch-urgent")).toBe(true);
+    void user;
+  });
+
+  it("Should render a single No {group} fallback section with exact server count when the target computer lacks the grouping axis, and hide it when total is 0", async () => {
+    const missingGroupRef = {
+      computerId: "comp_other" as const,
+      profileId: "default",
+      id: "lg-remote-only",
+      fallbackGroupName: "Severity",
+      fallbackGroupNameKey: "severity",
+      fallbackGroupMode: "single" as const,
+    };
+    const localOnlySources: SessionLabelSourcesModel = {
+      ...buildLabelSources(),
+      sources: [
+        {
+          computerId: LOCAL_COMPUTER_ID,
+          computerName: "This computer",
+          profileId: "default",
+          profileName: "default",
+          revision: "c1",
+          status: "ok",
+          groups: [],
+          labels: [],
+        },
+      ],
+      bySourceKey: new Map([
+        [
+          sourceCatalogKey(LOCAL_COMPUTER_ID, "default"),
+          {
+            computerId: LOCAL_COMPUTER_ID,
+            computerName: "This computer",
+            profileId: "default",
+            profileName: "default",
+            revision: "c1",
+            status: "ok",
+            groups: [],
+            labels: [],
+          },
+        ],
+      ]),
+      facets: [],
+    };
+    const r1 = makeSession("sess-miss-1", "Unclassified Thread 1");
+    const calls: SessionListFilters[] = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      calls.push(req);
+      if (req.limit === 1) {
+        return pageResponse([r1], {
+          page: { has_more: true, limit: 1, total: 3, working: 0, needs_you: 0 },
+        });
+      }
+      return pageResponse([r1], {
+        page: { has_more: true, limit: 50, total: 3, working: 0, needs_you: 0 },
+      });
+    });
+
+    const { unmount } = renderBody({
+      view: {
+        groupFilters: {
+          pinned: "exclude",
+          include_labels: true,
+          label_catalog_revision: "c1",
+          label_view: "threads",
+        },
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          groupBy: missingGroupRef,
+        },
+        labelSources: localOnlySources,
+      },
+    });
+
+    const noneSection = await screen.findByTestId("session-sidebar-label-section-none");
+    expect(noneSection).toHaveTextContent("No Severity3");
+    await screen.findByTestId("session-sidebar-session-sess-miss-1");
+    // Head read requested skip_total=false without label_group_by.
+    expect(
+      calls.some(c => c.limit === 1 && c.skip_total === false && c.label_group_by === undefined)
+    ).toBe(true);
+    unmount();
+
+    // When server confirms total === 0, hide the empty No Severity section.
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue(
+      pageResponse([], {
+        page: { has_more: false, limit: 1, total: 0, working: 0, needs_you: 0 },
+      })
+    );
+    renderBody({
+      view: {
+        groupFilters: {
+          pinned: "exclude",
+          include_labels: true,
+          label_catalog_revision: "c1",
+          label_view: "threads",
+        },
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          groupBy: missingGroupRef,
+        },
+        labelSources: localOnlySources,
+      },
+    });
+
+    await screen.findByText(/No matching sessions in Severity/i);
+    expect(screen.queryByTestId("session-sidebar-label-section-none")).not.toBeInTheDocument();
+  });
+
+  it("Should fan out per-profile label section reads on All profiles without all_profiles=true and merge missing-axis profiles into No {group}", async () => {
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+    };
+
+    const defaultSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c3",
+      status: "ok",
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-urgent",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-prio",
+          position: 1,
+          archived: false,
+        },
+      ],
+    };
+    const personalSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "personal",
+      profileName: "Personal",
+      revision: "c1",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const multiSources: SessionLabelSourcesModel = {
+      sources: [defaultSource, personalSource],
+      bySourceKey: new Map([
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), defaultSource],
+        [sourceCatalogKey(LOCAL_COMPUTER_ID, "personal"), personalSource],
+      ]),
+      facets: buildSharedLabelFacets([defaultSource, personalSource]),
+      isLoading: false,
+      hasAnySupportedSource: true,
+      allUnsupported: false,
+      confirmedGroupInvalidation: () => ({ invalid: false }),
+    };
+
+    const defaultUrgent = makeSession("sess-def-u1", "Default Urgent");
+    const defaultUnlabeled = makeSession("sess-def-n1", "Default Unlabeled");
+    const personalRoot = makeSession("sess-per-1", "Personal Unclassified");
+    const calls: SessionListFilters[] = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      calls.push(req);
+      if (req.profile === "default") {
+        if (req.limit === 1) {
+          return pageResponse([defaultUrgent], {
+            label_buckets: [
+              { label_id: "ll-urgent", total: 1 },
+              { label_id: "ll-high", total: 0 },
+              { label_id: null, total: 1 },
+            ],
+            page: { has_more: true, limit: 1, total: 2, working: 0, needs_you: 0 },
+          });
+        }
+        if (req.label_bucket === "ll-urgent") {
+          return pageResponse([defaultUrgent], {
+            page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+          });
+        }
+        return pageResponse([defaultUnlabeled], {
+          page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.profile === "personal") {
+        return pageResponse([personalRoot], {
+          page: { has_more: false, limit: req.limit ?? 50, total: 2, working: 0, needs_you: 0 },
+        });
+      }
+      return pageResponse([]);
+    });
+
+    renderBody({
+      view: {
+        aggregate: true,
+        groupFilters: { pinned: "exclude", include_labels: true },
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          groupBy: GROUP_REF,
+        },
+        labelSources: multiSources,
+      },
+    });
+
+    const urgentSection = await screen.findByTestId("session-sidebar-label-section-ll-urgent");
+    expect(urgentSection).toHaveTextContent("Urgent1");
+    expect(screen.queryByTestId("session-sidebar-label-section-ll-high")).not.toBeInTheDocument();
+
+    // No Priority aggregates default's missing bucket (1) + personal's total (2) = 3.
+    const noneSection = await screen.findByTestId("session-sidebar-label-section-none");
+    expect(noneSection).toHaveTextContent("No Priority3");
+    await screen.findByTestId("session-sidebar-session-sess-def-u1");
+    await screen.findByTestId("session-sidebar-session-sess-def-n1");
+    await screen.findByTestId("session-sidebar-session-sess-per-1");
+
+    // Never sends all_profiles=true on any head or section read.
+    expect(calls.length).toBeGreaterThanOrEqual(4);
+    expect(calls.some(c => c.all_profiles === true)).toBe(false);
+    expect(calls.some(c => c.profile === "default")).toBe(true);
+    expect(calls.some(c => c.profile === "personal")).toBe(true);
   });
 });

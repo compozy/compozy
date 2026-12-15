@@ -47,7 +47,14 @@ export function translateLabelFiltersForTarget(options: {
   mode: "list" | "board";
   isPinnedQuery?: boolean;
   useCommonSortOrder?: boolean;
-}): { filters: SessionListFilters; enabled: boolean; impossible: boolean } {
+  /** Preserve `labelView.groupBy` as `label_group_by` for bucket-head reads. */
+  includeGroupBy?: boolean;
+}): {
+  filters: SessionListFilters;
+  enabled: boolean;
+  impossible: boolean;
+  missingGroupingAxis: boolean;
+} {
   const {
     baseFilters,
     computerId,
@@ -57,11 +64,15 @@ export function translateLabelFiltersForTarget(options: {
     mode,
     isPinnedQuery = false,
     useCommonSortOrder = false,
+    includeGroupBy = false,
   } = options;
   const stripped = stripLabelQueryParams(baseFilters);
+  const hasGroupByConstraint = includeGroupBy && !isPinnedQuery && labelView?.groupBy !== null;
   const hasConstraints =
     labelView !== undefined &&
-    (hasActiveLabelFilters(labelView) || (!isPinnedQuery && labelView.sortGroup !== null));
+    (hasActiveLabelFilters(labelView) ||
+      (!isPinnedQuery && labelView.sortGroup !== null) ||
+      hasGroupByConstraint);
 
   if (!hasConstraints) {
     const includeLabels =
@@ -70,22 +81,23 @@ export function translateLabelFiltersForTarget(options: {
       filters: includeLabels ? { ...stripped, include_labels: true } : stripped,
       enabled: true,
       impossible: false,
+      missingGroupingAxis: false,
     };
   }
 
   if (!labelSources || !profileId) {
-    return { filters: stripped, enabled: false, impossible: false };
+    return { filters: stripped, enabled: false, impossible: false, missingGroupingAxis: false };
   }
   const catalog = labelSources.bySourceKey.get(
     sourceCatalogKey(normalizeComputerId(computerId), profileId)
   );
   if (!catalog) {
-    return { filters: stripped, enabled: false, impossible: false };
+    return { filters: stripped, enabled: false, impossible: false, missingGroupingAxis: false };
   }
   const compiled = compileLabelReadForSource({
     view: isPinnedQuery
       ? { ...labelView, sortGroup: null, groupBy: null, columnGroup: null }
-      : { ...labelView, groupBy: null, columnGroup: null },
+      : { ...labelView, groupBy: includeGroupBy ? labelView.groupBy : null, columnGroup: null },
     facets: labelSources.facets,
     source: catalog,
     mode,
@@ -93,10 +105,20 @@ export function translateLabelFiltersForTarget(options: {
     isPinnedQuery,
   });
   if (compiled.impossible) {
-    return { filters: stripped, enabled: false, impossible: true };
+    return {
+      filters: stripped,
+      enabled: false,
+      impossible: true,
+      missingGroupingAxis: compiled.missingGroupingAxis,
+    };
   }
   if (compiled.blockedByCatalog) {
-    return { filters: stripped, enabled: false, impossible: false };
+    return {
+      filters: stripped,
+      enabled: false,
+      impossible: false,
+      missingGroupingAxis: compiled.missingGroupingAxis,
+    };
   }
   return {
     filters: {
@@ -106,5 +128,6 @@ export function translateLabelFiltersForTarget(options: {
     },
     enabled: true,
     impossible: false,
+    missingGroupingAxis: compiled.missingGroupingAxis,
   };
 }

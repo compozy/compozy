@@ -1,0 +1,908 @@
+// Suite: Session List label bucket-head wiring and single-computer multi-profile label reads.
+// Invariant:
+//   1. Real useSessionListView compiles label_group_by into a limit=1 bucket-head read so
+//      view.catalog.labelBuckets populates used archived buckets and hides empty sections.
+//   2. Single-computer multi-profile reads (All profiles or scoped remote with >= 2 profiles)
+//      fan out per concrete { profile } across catalog, pinned, groups, and totals without ever
+//      sending all_profiles=true under label constraints.
+//   3. Scoped remote computers with one profile defining a sort group preserve that remote's
+//      exact stored order without injecting local's opposing label_sort_order override.
+//   4. Failing a sibling profile catalog or page read keeps healthy siblings visible without
+//      broadening or surfacing stale rows from the failed profile.
+// Owning layer: hooks (systems/session/hooks)
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LOCAL_COMPUTER_ID, type ComputerId } from "@/lib/computer-scope";
+
+import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import type {
+  SessionLabelSourceCatalog,
+  SessionLabelViewState,
+} from "../../lib/session-labels-types";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
+import { primarySessionFixture } from "../../mocks/fixtures";
+import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../../types";
+import type { SessionLabelSourcesModel } from "../use-session-label-sources";
+import { useSessionListView } from "../use-session-list-view";
+
+vi.mock("../../adapters/session-catalog-api", () => ({
+  fetchSessionCatalogPage: vi.fn(),
+  fetchSessionFacets: vi.fn(),
+}));
+
+let mockProfileScope: {
+  params: { profile: string } | { all_profiles: true };
+  key: string;
+  aggregate: boolean;
+  destination: string;
+  scopeLabel: string;
+  ownerOf: () => undefined;
+} = {
+  params: { profile: "default" },
+  key: "profile:default",
+  aggregate: false,
+  destination: "default",
+  scopeLabel: "default",
+  ownerOf: () => undefined,
+};
+
+vi.mock("@/systems/profiles", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/profiles")>();
+  return {
+    ...actual,
+    useProfileReadScope: () => mockProfileScope,
+    useProfiles: () => ({ data: [], isLoading: false, isError: false, refetch: vi.fn() }),
+  };
+});
+
+vi.mock("@/systems/workspace", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/workspace")>();
+  return {
+    ...actual,
+    useActiveWorkspace: () => ({
+      dataScope: { kind: "all" as const },
+      registeredWorkspaces: [
+        { id: "ws-alpha", name: "Alpha" },
+        { id: "ws-beta", name: "Beta" },
+      ],
+    }),
+  };
+});
+
+vi.mock("@/systems/agent", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/agent")>();
+  return {
+    ...actual,
+    useAgentInstances: () => [],
+  };
+});
+
+let mockLabelView: SessionLabelViewState = DEFAULT_SESSION_LABEL_VIEW_STATE;
+
+vi.mock("../use-session-label-sources", async importOriginal => {
+  const actual = await importOriginal<typeof import("../use-session-label-sources")>();
+  return {
+    ...actual,
+    useSessionLabelViewState: () => ({
+      view: mockLabelView,
+      setView: vi.fn(),
+      clearFilters: vi.fn(),
+      toggleFold: vi.fn(),
+    }),
+  };
+});
+
+let mockWindowGroupBy: "none" | "project" = "none";
+
+vi.mock("../use-session-window-order", () => ({
+  useSessionWindowOrder: () => ({
+    sort: "updated" as const,
+    groupBy: mockWindowGroupBy,
+    computers: "all" as const,
+    computerScope: "all",
+    setSort: vi.fn(),
+    setGroupBy: vi.fn(),
+    setComputers: vi.fn(),
+    setComputerScope: vi.fn(),
+  }),
+}));
+
+vi.mock("../use-session-sidebar-state", () => ({
+  useSessionSidebarState: () => ({
+    shelf: "active" as const,
+    setShelf: vi.fn(),
+    filters: { type: null, agent: null, model: null, project: null, automation: false },
+    setFilters: vi.fn(),
+    showEmptyProjects: false,
+    setShowEmptyProjects: vi.fn(),
+    foldAll: false,
+    setFoldAll: vi.fn(),
+    openThreadIds: new Set<string>(),
+    folderFolds: new Set<string>(),
+  }),
+}));
+
+vi.mock("../use-session-folders", () => ({
+  useSessionFolders: () => ({
+    layout: undefined,
+    loading: false,
+    loadError: undefined,
+    pendingEdits: 0,
+  }),
+}));
+
+vi.mock("../use-workspace-layout", () => ({
+  useProjectFolderGroups: ({ groups }: { groups: unknown[] }) => ({
+    groups,
+    projectFolders: undefined,
+    loadError: undefined,
+  }),
+}));
+
+function makeSession(
+  id: string,
+  name: string,
+  overrides: Partial<SessionPayload> = {}
+): SessionPayload {
+  return {
+    ...primarySessionFixture,
+    id,
+    name,
+    label_root_id: id,
+    ...overrides,
+  };
+}
+
+function makePage(
+  sessions: SessionPayload[],
+  overrides: Partial<SessionCatalogPageResponse> = {}
+): SessionCatalogPageResponse {
+  return {
+    sessions,
+    page: {
+      has_more: false,
+      limit: 50,
+      total: sessions.length,
+      working: 0,
+      needs_you: 0,
+    },
+    ...overrides,
+  };
+}
+
+function makeFacets(
+  all: number,
+  needsYou: number,
+  working: number,
+  idle: number,
+  wsId = "ws-alpha"
+) {
+  const counts = {
+    all,
+    needs_you: needsYou,
+    working,
+    finished: 0,
+    idle,
+    terminal_approvals: 0,
+    instances_needing_attention: 0,
+    board: { needs_you: needsYou, working, waiting: 0, in_review: 0, done: idle },
+  };
+  return {
+    facets: counts,
+    by_workspace: [{ workspace_id: wsId, facets: counts }],
+    by_profile: [],
+    later: 0,
+  };
+}
+
+function makeSources(sources: SessionLabelSourceCatalog[]): SessionLabelSourcesModel {
+  return {
+    sources,
+    bySourceKey: new Map(
+      sources.map(src => [sourceCatalogKey(src.computerId, src.profileId), src])
+    ),
+    facets: buildSharedLabelFacets(sources),
+    isLoading: false,
+    hasAnySupportedSource: sources.some(src => src.status === "ok"),
+    allUnsupported: false,
+    confirmedGroupInvalidation: () => ({ invalid: false }),
+  };
+}
+
+function createWrapper() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+}
+
+function setWindowLabelView(
+  _computerScope: string,
+  _profileKey: string,
+  view: SessionLabelViewState
+) {
+  mockLabelView = view;
+}
+
+describe("useSessionListView label bucket head and multi-profile label reads", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockLabelView = DEFAULT_SESSION_LABEL_VIEW_STATE;
+    mockWindowGroupBy = "none";
+    mockProfileScope = {
+      params: { profile: "default" },
+      key: "profile:default",
+      aggregate: false,
+      destination: "default",
+      scopeLabel: "default",
+      ownerOf: () => undefined,
+    };
+  });
+
+  it("Should compile label_group_by into a limit=1 bucket-head read on useSessionListView so labelBuckets populate without unbucketed rows", async () => {
+    const localSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c5",
+      status: "ok",
+      groups: [
+        { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+      ],
+      labels: [
+        {
+          id: "ll-high",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-prio",
+          position: 0,
+          archived: false,
+        },
+      ],
+    };
+    const groupRef = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" };
+    setWindowLabelView("all", "profile:default", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      groupBy: groupRef,
+    });
+
+    const catalogCalls: SessionListFilters[] = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      catalogCalls.push(req);
+      if (req.pinned === "only") return makePage([]);
+      return makePage([makeSession("sess-arch-1", "Archived Root")], {
+        label_buckets: [
+          { label_id: "ll-high", total: 0 },
+          {
+            label_id: "ll-arch-1",
+            total: 1,
+            archived_label: {
+              id: "ll-arch-1",
+              name: "Legacy Urgent",
+              name_key: "legacy urgent",
+              color: "#EF4444",
+              group_id: "lg-prio",
+              position: 0,
+              archived: true,
+            },
+          },
+          { label_id: null, total: 0 },
+        ],
+        page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+      });
+    });
+    vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(1, 0, 0, 1));
+
+    const { result } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([localSource]),
+        }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.catalog?.labelBuckets).toHaveLength(3));
+    const headCalls = catalogCalls.filter(req => req.pinned !== "only");
+    expect(headCalls).toHaveLength(1);
+    expect(headCalls[0]?.label_group_by).toBe("lg-prio");
+    expect(headCalls[0]?.limit).toBe(1);
+    expect(headCalls[0]?.label_view).toBe("threads");
+    expect(result.current.catalog?.labelBuckets?.find(b => b.label_id === "ll-arch-1")?.total).toBe(
+      1
+    );
+  });
+
+  it("Should fan out per-profile reads for local All profiles under No labels without ever sending all_profiles=true", async () => {
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+      ownerOf: () => undefined,
+    };
+    const defaultSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const personalSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "personal",
+      profileName: "Personal",
+      revision: "c4",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    setWindowLabelView("all", "all-profiles", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    });
+
+    const pageCalls: SessionListFilters[] = [];
+    const facetCalls: SessionListFilters[] = [];
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      pageCalls.push(req);
+      if (req.pinned === "only") {
+        if (req.profile === "default") return makePage([makeSession("pin-def", "Default Pin")]);
+        if (req.profile === "personal") return makePage([makeSession("pin-per", "Personal Pin")]);
+        return makePage([]);
+      }
+      if (req.profile === "default") {
+        return makePage([
+          makeSession("sess-def-unlab", "Default Unlabeled", {
+            updated_at: "2026-12-15T10:00:00Z",
+          }),
+        ]);
+      }
+      if (req.profile === "personal") {
+        return makePage([
+          makeSession("sess-per-unlab", "Personal Unlabeled", {
+            updated_at: "2026-12-15T11:00:00Z",
+          }),
+        ]);
+      }
+      return makePage([]);
+    });
+
+    vi.mocked(fetchSessionFacets).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      facetCalls.push(req);
+      if (req.profile === "default") return makeFacets(2, 1, 0, 1, "ws-alpha");
+      if (req.profile === "personal") return makeFacets(3, 0, 2, 1, "ws-beta");
+      return makeFacets(0, 0, 0, 0);
+    });
+
+    const { result } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([defaultSource, personalSource]),
+        }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.catalog?.sessions).toHaveLength(2));
+    await waitFor(() => expect(result.current.pinned?.sessions).toHaveLength(2));
+    await waitFor(() =>
+      expect(result.current.totals).toEqual({ needsYou: 1, working: 2, idle: 2 })
+    );
+
+    expect(result.current.catalog?.sessions.map(s => s.id)).toEqual([
+      "sess-per-unlab",
+      "sess-def-unlab",
+    ]);
+    expect(result.current.pinned?.sessions.map(s => s.id)).toEqual(["pin-def", "pin-per"]);
+
+    // Zero scoped label reads may carry all_profiles=true.
+    expect(pageCalls.some(c => c.all_profiles === true)).toBe(false);
+    expect(
+      pageCalls.every(
+        c => c.unlabeled === true && (c.profile === "default" || c.profile === "personal")
+      )
+    ).toBe(true);
+    const labelFacetCalls = facetCalls.filter(c => c.unlabeled === true);
+    expect(labelFacetCalls.length).toBeGreaterThanOrEqual(2);
+    expect(labelFacetCalls.some(c => c.all_profiles === true)).toBe(false);
+  });
+
+  it("Should preserve a scoped remote computer's opposing Priority order across default + open-design and advance only the blocking cursor", async () => {
+    const remoteId = "comp_remote" as ComputerId;
+    const localSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "cl1",
+      status: "ok",
+      groups: [
+        {
+          id: "lg-local-prio",
+          name: "Priority",
+          name_key: "priority",
+          mode: "single",
+          position: 0,
+        },
+      ],
+      labels: [
+        {
+          id: "ll-l-u",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-local-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-l-h",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-local-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ll-l-n",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "lg-local-prio",
+          position: 2,
+          archived: false,
+        },
+        {
+          id: "ll-l-l",
+          name: "Low",
+          name_key: "low",
+          color: "#64748B",
+          group_id: "lg-local-prio",
+          position: 3,
+          archived: false,
+        },
+      ],
+    };
+    const remoteDefault: SessionLabelSourceCatalog = {
+      computerId: remoteId,
+      computerName: "Peer",
+      profileId: "default",
+      profileName: "default",
+      revision: "cr1",
+      status: "ok",
+      groups: [
+        {
+          id: "lg-remote-prio",
+          name: "Priority",
+          name_key: "priority",
+          mode: "single",
+          position: 0,
+        },
+      ],
+      labels: [
+        {
+          id: "ll-r-l",
+          name: "Low",
+          name_key: "low",
+          color: "#64748B",
+          group_id: "lg-remote-prio",
+          position: 0,
+          archived: false,
+        },
+        {
+          id: "ll-r-n",
+          name: "Normal",
+          name_key: "normal",
+          color: "#3B82F6",
+          group_id: "lg-remote-prio",
+          position: 1,
+          archived: false,
+        },
+        {
+          id: "ll-r-h",
+          name: "High",
+          name_key: "high",
+          color: "#F97316",
+          group_id: "lg-remote-prio",
+          position: 2,
+          archived: false,
+        },
+        {
+          id: "ll-r-u",
+          name: "Urgent",
+          name_key: "urgent",
+          color: "#EF4444",
+          group_id: "lg-remote-prio",
+          position: 3,
+          archived: false,
+        },
+      ],
+    };
+    const remoteOpenDesign: SessionLabelSourceCatalog = {
+      computerId: remoteId,
+      computerName: "Peer",
+      profileId: "open-design",
+      profileName: "Open Design",
+      revision: "cr2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+
+    // Sort anchor points to local's Priority while viewing scoped remote computer comp_remote.
+    setWindowLabelView("all", "profile:default", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-local-prio" },
+    });
+
+    const remoteCalls: (SessionListFilters & { cursor?: string })[] = [];
+    const lowRoot = makeSession("rem-low", "Remote Low", {
+      created_at: "2026-12-15T10:00:00Z",
+      label_sort_key: {
+        root_id: "rem-low",
+        created_at: "2026-12-15T10:00:00Z",
+        value_id: "ll-r-l",
+        archived: false,
+        position: 0,
+      },
+    });
+    const urgentRoot = makeSession("rem-urgent", "Remote Urgent", {
+      created_at: "2026-12-15T09:00:00Z",
+      label_sort_key: {
+        root_id: "rem-urgent",
+        created_at: "2026-12-15T09:00:00Z",
+        value_id: "ll-r-u",
+        archived: false,
+        position: 3,
+      },
+    });
+    const openDesignRoot = makeSession("rem-od", "Open Design Thread", {
+      created_at: "2026-12-15T08:00:00Z",
+      label_sort_key: {
+        root_id: "rem-od",
+        created_at: "2026-12-15T08:00:00Z",
+        value_id: null,
+        archived: false,
+        position: null,
+      },
+    });
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      remoteCalls.push(req);
+      if (req.pinned === "only") return makePage([]);
+      if (req.profile === "default") {
+        if (req.cursor === "cur-rem-2") {
+          return makePage([urgentRoot], {
+            page: { has_more: false, limit: 1, total: 2, working: 0, needs_you: 0 },
+          });
+        }
+        return makePage([lowRoot], {
+          page: {
+            has_more: true,
+            next_cursor: "cur-rem-2",
+            limit: 1,
+            total: 2,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      if (req.profile === "open-design") {
+        return makePage([openDesignRoot], {
+          page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      return makePage([]);
+    });
+    vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(1, 0, 0, 1));
+
+    const { result } = renderHook(
+      () =>
+        useSessionListView({
+          computerId: remoteId,
+          labelSourcesOverride: makeSources([localSource, remoteDefault, remoteOpenDesign]),
+        }),
+      { wrapper: createWrapper() }
+    );
+
+    // Page 1 stops at blocking cutoff (rem-low) because default has more rows before open-design.
+    await waitFor(() =>
+      expect(result.current.catalog?.sessions.map(s => s.id)).toEqual(["rem-low"])
+    );
+    expect(result.current.catalog?.hasMore).toBe(true);
+
+    // Remote default must NOT receive local's label_sort_order override; open-design gets label_sort_group="none".
+    const defaultCall = remoteCalls.find(c => c.profile === "default" && c.pinned !== "only");
+    const openDesignCall = remoteCalls.find(
+      c => c.profile === "open-design" && c.pinned !== "only"
+    );
+    expect(defaultCall?.label_sort_group).toBe("lg-remote-prio");
+    expect(defaultCall?.label_sort_order).toBeUndefined();
+    expect(defaultCall?.sort).toBe("label");
+    expect(openDesignCall?.label_sort_group).toBe("none");
+    expect(openDesignCall?.sort).toBe("label");
+    expect(remoteCalls.some(c => c.all_profiles === true)).toBe(false);
+
+    // Load more advances ONLY default's cursor, releasing rem-urgent then rem-od in remote's stored order.
+    act(() => {
+      result.current.catalog?.loadMore();
+    });
+    await waitFor(() =>
+      expect(result.current.catalog?.sessions.map(s => s.id)).toEqual([
+        "rem-low",
+        "rem-urgent",
+        "rem-od",
+      ])
+    );
+    expect(
+      remoteCalls.filter(c => c.profile === "open-design" && c.pinned !== "only")
+    ).toHaveLength(1);
+    expect(remoteCalls.some(c => c.profile === "default" && c.cursor === "cur-rem-2")).toBe(true);
+  });
+
+  it("Should preserve healthy sibling profile rows, pins, and totals when another profile catalog fails without broadening", async () => {
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+      ownerOf: () => undefined,
+    };
+    const healthyDefault: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const failedPersonal: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "personal",
+      profileName: "Personal",
+      revision: "",
+      status: "error",
+      error: "catalog unavailable",
+      groups: [],
+      labels: [],
+    };
+    setWindowLabelView("all", "all-profiles", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    });
+
+    const calls: SessionListFilters[] = [];
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      calls.push(req);
+      if (req.pinned === "only") return makePage([makeSession("pin-ok", "Healthy Pin")]);
+      return makePage([makeSession("sess-ok", "Healthy Root")]);
+    });
+    vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(1, 0, 1, 0));
+
+    const { result } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([healthyDefault, failedPersonal]),
+        }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() =>
+      expect(result.current.catalog?.sessions.map(s => s.id)).toEqual(["sess-ok"])
+    );
+    await waitFor(() => expect(result.current.pinned?.sessions.map(s => s.id)).toEqual(["pin-ok"]));
+    await waitFor(() =>
+      expect(result.current.totals).toEqual({ needsYou: 0, working: 1, idle: 0 })
+    );
+
+    // Only healthy default was queried; failed personal was neither queried nor broadened via all_profiles.
+    expect(calls.every(c => c.profile === "default" && c.all_profiles !== true)).toBe(true);
+  });
+
+  it("Should fan out per-profile project group facets under All profiles + No labels without all_profiles=true", async () => {
+    mockWindowGroupBy = "project";
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+      ownerOf: () => undefined,
+    };
+    const defaultSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const personalSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "personal",
+      profileName: "Personal",
+      revision: "c4",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    setWindowLabelView("all", "all-profiles", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    });
+
+    const facetCalls: SessionListFilters[] = [];
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue(makePage([]));
+    vi.mocked(fetchSessionFacets).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters;
+      facetCalls.push(req);
+      if (req.profile === "default") return makeFacets(2, 1, 0, 1, "ws-alpha");
+      if (req.profile === "personal") return makeFacets(3, 0, 2, 1, "ws-beta");
+      return makeFacets(0, 0, 0, 0);
+    });
+
+    const { result } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([defaultSource, personalSource]),
+        }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.groups).toHaveLength(2));
+    const totalsByWorkspace = new Map(
+      result.current.groups.map(group => [
+        group.scope.kind === "project" ? group.scope.workspaceId : "",
+        group.total,
+      ])
+    );
+    expect(totalsByWorkspace.get("ws-alpha")).toBe(2);
+    expect(totalsByWorkspace.get("ws-beta")).toBe(3);
+
+    const groupFacetCalls = facetCalls.filter(c => c.pinned === "exclude");
+    expect(groupFacetCalls).toHaveLength(2);
+    expect(groupFacetCalls.some(c => c.all_profiles === true)).toBe(false);
+    expect(groupFacetCalls.every(c => c.unlabeled === true)).toBe(true);
+  });
+
+  it("Should gate failed sibling page reads without surfacing stale rows while preserving healthy siblings and retry", async () => {
+    mockProfileScope = {
+      params: { all_profiles: true },
+      key: "all-profiles",
+      aggregate: true,
+      destination: "default",
+      scopeLabel: "All profiles",
+      ownerOf: () => undefined,
+    };
+    const defaultSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "default",
+      profileName: "default",
+      revision: "c2",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    const personalSource: SessionLabelSourceCatalog = {
+      computerId: LOCAL_COMPUTER_ID,
+      computerName: "This computer",
+      profileId: "personal",
+      profileName: "Personal",
+      revision: "c4",
+      status: "ok",
+      groups: [],
+      labels: [],
+    };
+    setWindowLabelView("all", "all-profiles", {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      unlabeled: true,
+    });
+
+    let personalPage1Calls = 0;
+    let personalCursorCalls = 0;
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      if (req.pinned === "only") return makePage([]);
+      if (req.profile === "default") {
+        return makePage([
+          makeSession("sess-def-healthy", "Healthy Default", {
+            updated_at: "2026-12-15T12:00:00Z",
+          }),
+        ]);
+      }
+      if (req.profile === "personal") {
+        if (req.cursor === "cur-per-2") {
+          personalCursorCalls += 1;
+          throw new Error("503 personal page 2 failure");
+        }
+        personalPage1Calls += 1;
+        if (personalPage1Calls === 1) {
+          return makePage(
+            [
+              makeSession("sess-per-p1", "Personal Page 1", {
+                updated_at: "2026-12-15T11:00:00Z",
+              }),
+            ],
+            {
+              page: {
+                has_more: true,
+                next_cursor: "cur-per-2",
+                limit: 1,
+                total: 2,
+                working: 0,
+                needs_you: 0,
+              },
+            }
+          );
+        }
+        return makePage([
+          makeSession("sess-per-rebuilt", "Personal Rebuilt Page 1", {
+            updated_at: "2026-12-15T11:30:00Z",
+          }),
+        ]);
+      }
+      return makePage([]);
+    });
+    vi.mocked(fetchSessionFacets).mockResolvedValue(makeFacets(1, 0, 0, 1));
+
+    const { result } = renderHook(
+      () =>
+        useSessionListView({
+          labelSourcesOverride: makeSources([defaultSource, personalSource]),
+        }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() =>
+      expect(result.current.catalog?.sessions.map(s => s.id)).toEqual([
+        "sess-def-healthy",
+        "sess-per-p1",
+      ])
+    );
+
+    // Trigger page 2 on personal -> fails; personal is removed from live merge without stale rows.
+    act(() => {
+      result.current.catalog?.loadMore();
+    });
+    await waitFor(() => expect(result.current.catalog?.failed).toBe(true));
+    expect(result.current.catalog?.sessions.map(s => s.id)).toEqual(["sess-def-healthy"]);
+    expect(personalCursorCalls).toBe(1);
+
+    // Retry rebuilds personal cleanly from page 1 without replaying the failed cursor.
+    act(() => {
+      result.current.catalog?.retry();
+    });
+    await waitFor(() => expect(result.current.catalog?.failed).toBe(false));
+    expect(personalCursorCalls).toBe(1);
+    expect(personalPage1Calls).toBe(2);
+    expect(result.current.catalog?.sessions.map(s => s.id)).toEqual([
+      "sess-def-healthy",
+      "sess-per-rebuilt",
+    ]);
+  });
+});
