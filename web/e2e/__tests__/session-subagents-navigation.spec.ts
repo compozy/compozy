@@ -598,9 +598,15 @@ test("E2E-009: ten subagents stay one sidebar row with a bounded branch and an i
     await browserArtifacts.captureScreenshot("session-paged-thread-roster", appPage);
   });
 
-  // E2E-005: pinned root under active label filter & label grouping keeps one instance of each member,
-  // preserves root labels on the pin, and offers no independent child label editor.
-  await test.step("E2E-005: label filter + label grouping preserves Pinned block and child non-editability", async () => {
+  // E2E-005: apply label filter + label grouping, pin the mother, unpin at the Active cut,
+  // reveal children past the branch cap (6), open the subagent roster, Load more, and verify
+  // one instance of each eligible member under the correct path with no child label editor.
+  await test.step("E2E-005: label filter + label grouping preserves Pinned block, unpins at Active cut, expands past branch cap and roster, and keeps child non-editable", async () => {
+    // Clear the earlier E2E-009 limit=2 route before configuring our exact Active-cut route.
+    await appPage.unroute(
+      url => url.pathname === "/api/sessions" && url.searchParams.get("pinned") === "exclude"
+    );
+
     const cat0 = await runtime.requestJSON<{ revision: string }>(
       "/api/session-labels?profile=default"
     );
@@ -629,34 +635,171 @@ test("E2E-009: ten subagents stay one sidebar row with a bounded branch and an i
         }),
       }
     );
-    const cur = await runtime.requestJSON<{ revision: string }>(
-      `/api/workspaces/${workspace.id}/sessions/${parent.id}/labels?profile=default`
-    );
-    await runtime.requestJSON(
-      `/api/workspaces/${workspace.id}/sessions/${parent.id}/labels?profile=default`,
-      {
-        method: "PATCH",
-        body: JSON.stringify({
-          expected_revision: cur.revision,
-          catalog_revision: high.revision,
-          add: [high.label.id],
-        }),
-      }
-    );
+
+    // Add 5 more direct children under parent (2 from E2E-009 + 5 = 7 > CHILD_BRANCH_LIMIT 6)
+    // and one newer High-labeled root so parent sits past a limit=1 Active page cut.
+    const extraChildren: SessionPayload[] = [];
+    for (let i = 3; i <= 7; i += 1) {
+      extraChildren.push(await createSession(runtime, workspace.id, childAgent, parent.id));
+    }
+    const newerHighRoot = await createSession(runtime, workspace.id, childAgent);
+
+    for (const rootId of [parent.id, newerHighRoot.id]) {
+      const cur = await runtime.requestJSON<{ revision: string }>(
+        `/api/workspaces/${workspace.id}/sessions/${rootId}/labels?profile=default`
+      );
+      await runtime.requestJSON(
+        `/api/workspaces/${workspace.id}/sessions/${rootId}/labels?profile=default`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            expected_revision: cur.revision,
+            catalog_revision: high.revision,
+            add: [high.label.id],
+          }),
+        }
+      );
+    }
 
     const liveSidebar = sessionWindow(appPage, parent.id).getByTestId("session-sidebar");
-    // Pin parent, verify Pinned section stays above label sections when grouped by Priority.
+    // Apply Filter → Labels → High (excludes unlabeled `other`).
+    await liveSidebar.getByTestId("session-sidebar-filter-trigger").click();
+    await appPage.getByRole("option", { name: "Labels", exact: true }).click();
+    await appPage
+      .getByTestId("session-label-filter-panel")
+      .getByRole("checkbox", { name: /^High\b/ })
+      .click();
+    await appPage.keyboard.press("Escape");
+    await appPage.keyboard.press("Escape");
+    await expect(liveSidebar.getByTestId("session-sidebar-filter-chips")).toContainText("High");
+    await expect(liveSidebar.getByTestId(`session-sidebar-session-${other.id}`)).toHaveCount(0);
+
+    // Group by → Priority.
+    await liveSidebar.getByTestId("session-sidebar-view-options-trigger").click();
+    await appPage.getByTestId("session-sidebar-group-by-label-priority").click();
+    await appPage.keyboard.press("Escape");
+    const highSection = liveSidebar.getByTestId(`session-sidebar-label-section-${high.label.id}`);
+    await expect(highSection).toBeVisible();
+
+    // Pin the mother (`parent`), verify Pinned section stays above label sections with one instance.
     await liveSidebar.getByTestId(`session-sidebar-session-${parent.id}`).hover();
     await liveSidebar.getByTestId(`session-row-pin-${parent.id}`).click();
     const pinned = liveSidebar.getByTestId("session-sidebar-pinned");
     await expect(pinned.getByTestId(`session-sidebar-session-${parent.id}`)).toBeVisible();
-
-    await liveSidebar.getByTestId("session-sidebar-view-options-trigger").click();
-    await appPage.getByTestId("session-sidebar-group-by-label-priority").click();
-    await appPage.keyboard.press("Escape");
-    await expect(pinned.getByTestId(`session-sidebar-session-${parent.id}`)).toBeVisible();
-    // Root appears once (in Pinned, not duplicated in regular label section).
+    await expect(pinned.locator(`#session-label-marks-${parent.id}`)).toContainText("High");
     await expect(liveSidebar.getByTestId(`session-sidebar-session-${parent.id}`)).toHaveCount(1);
+    await expect(
+      highSection.getByTestId(`session-sidebar-session-${newerHighRoot.id}`)
+    ).toBeVisible();
     await browserArtifacts.captureScreenshot("e2e-005-pinned-label-grouping", appPage);
+
+    // Enforce a 1-thread real server page cut on the High label section before unpinning parent,
+    // so newerHighRoot occupies page 1 and unpinned parent sits past the Active cut.
+    const activeCutRoute = async (route: import("@playwright/test").Route) => {
+      const url = new URL(route.request().url());
+      if (
+        url.pathname === "/api/sessions" &&
+        url.searchParams.get("pinned") === "exclude" &&
+        url.searchParams.get("label_bucket") === high.label.id
+      ) {
+        url.searchParams.set("limit", "1");
+        url.searchParams.set("sort", "created");
+        await route.continue({ url: url.toString() });
+        return;
+      }
+      await route.fallback();
+    };
+    await appPage.route("**/api/sessions**", activeCutRoute);
+
+    try {
+      const page1AfterUnpin = appPage.waitForResponse(response => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/sessions" &&
+          url.searchParams.get("pinned") === "exclude" &&
+          url.searchParams.get("label_bucket") === high.label.id &&
+          !url.searchParams.has("cursor") &&
+          response.ok()
+        );
+      });
+      await pinned.getByTestId(`session-sidebar-session-${parent.id}`).hover();
+      await pinned.getByTestId(`session-row-pin-${parent.id}`).click();
+      await page1AfterUnpin;
+      await expect(pinned).toHaveCount(0);
+
+      // Page 1 shows newerHighRoot; click Load more to pull unpinned parent past the Active cut.
+      await expect(
+        highSection.getByTestId(`session-sidebar-session-${newerHighRoot.id}`)
+      ).toBeVisible();
+      const loadMore = highSection.getByRole("button", { name: "Load more" });
+      await expect(loadMore).toBeVisible();
+      const nextPageRes = appPage.waitForResponse(response => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/sessions" &&
+          url.searchParams.get("label_bucket") === high.label.id &&
+          Boolean(url.searchParams.get("cursor")) &&
+          response.ok()
+        );
+      });
+      await loadMore.click();
+      await nextPageRes;
+
+      // Verify exactly one instance of each matching root in High, no duplicates.
+      await expect(
+        highSection.getByTestId(`session-sidebar-session-${newerHighRoot.id}`)
+      ).toHaveCount(1);
+      await expect(highSection.getByTestId(`session-sidebar-session-${parent.id}`)).toHaveCount(1);
+      await expect(liveSidebar.getByTestId(`session-sidebar-session-${parent.id}`)).toHaveCount(1);
+      await expect(loadMore).toHaveCount(0);
+
+      // Reveal children past the branch cap (7 direct children > CHILD_BRANCH_LIMIT 6).
+      const parentThread = highSection.getByTestId(`session-sidebar-thread-${parent.id}`);
+      const childrenToggle = parentThread.getByRole("button", {
+        name: "7 child sessions",
+        exact: true,
+      });
+      await expect(childrenToggle).toBeVisible();
+      if ((await childrenToggle.getAttribute("aria-expanded")) !== "true") {
+        await childrenToggle.click();
+      }
+      const showMoreChildren = parentThread.getByTestId(
+        `session-sidebar-children-more-${parent.id}`
+      );
+      await expect(showMoreChildren).toBeVisible();
+      await expect(showMoreChildren).toHaveText("Show 1 more");
+      await showMoreChildren.click();
+      await expect(showMoreChildren).toHaveText("Show less");
+
+      for (const child of extraChildren) {
+        await expect(parentThread.getByTestId(`session-sidebar-session-${child.id}`)).toBeVisible();
+        await expect(liveSidebar.getByTestId(`session-sidebar-session-${child.id}`)).toHaveCount(1);
+      }
+
+      // Verify child row has no independent label marks and no Labels editor in overflow menu.
+      const sampleChild = extraChildren[0]!;
+      await expect(liveSidebar.locator(`#session-label-marks-${sampleChild.id}`)).toHaveCount(0);
+      await parentThread.getByTestId(`session-sidebar-session-${sampleChild.id}`).hover();
+      await parentThread.getByTestId(`session-row-actions-${sampleChild.id}`).click();
+      const childMenuRename = appPage.getByRole("menuitem", { name: "Rename session" });
+      await expect(childMenuRename).toBeVisible();
+      await expect(appPage.getByRole("menuitem", { name: /^Labels/i })).toHaveCount(0);
+      await appPage.keyboard.press("Escape");
+      await expect(childMenuRename).toHaveCount(0);
+
+      // Open the subagent roster under the labeled, grouped, unpinned mother.
+      const subagentsToggle = parentThread.getByRole("button", {
+        name: "9 subagents",
+        exact: true,
+      });
+      await subagentsToggle.click();
+      const subagentBranch = parentThread.getByTestId(`session-sidebar-subagents-${parent.id}`);
+      await expect(
+        subagentBranch.getByRole("button", { name: /^Open Nav subagent/ }).first()
+      ).toBeVisible();
+      await browserArtifacts.captureScreenshot("e2e-005-unpinned-branch-cap-roster", appPage);
+    } finally {
+      await appPage.unroute("**/api/sessions**", activeCutRoute);
+    }
   });
 });
