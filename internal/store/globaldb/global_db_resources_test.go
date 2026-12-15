@@ -139,6 +139,7 @@ func TestResourceRecordRemovedKindsCleanupMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("upgrade v39 resource fixture error = %v", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		upgradedClosed := false
 		t.Cleanup(func() {
 			if upgradedClosed {

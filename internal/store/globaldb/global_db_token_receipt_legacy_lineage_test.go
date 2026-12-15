@@ -60,6 +60,7 @@ func TestTokenUsageReceiptSurvivesPreLineageMigrationOrdinaryDelete(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := db.Close(context.Background()); err != nil {
 				t.Errorf("close upgraded ledger: %v", err)

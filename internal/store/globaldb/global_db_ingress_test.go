@@ -551,6 +551,7 @@ func TestIngressBindingGatewayUpgrade(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := database.Close(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)

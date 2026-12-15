@@ -283,6 +283,7 @@ func TestDailyBudgetProjectionUpgradeSeedsOlderReceiptsExactlyOnce(t *testing.T)
 			return db, closeDB
 		}
 		db, closeDB := open()
+		ctx = globalMigrationTestContext(t)
 		stats := store.TokenStatsUpdate{
 			SessionID: "budget-upgrade-session", TurnID: "new-turn", AgentName: "writer", TotalTokens: new(int64(20)),
 			CostStatus: "estimated", CostSource: "builtin", CostAmount: new(0.2), CostCurrency: new("USD"),

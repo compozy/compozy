@@ -1701,7 +1701,7 @@ func TestInstanceWakeMigration(t *testing.T) {
 		if err := db.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
-		reopened, err := openGlobalMigrationUpgrade(t, path)
+		reopened, err := reopenGlobalMigrationDB(t.Context(), t, path)
 		if err != nil {
 			t.Fatal(err)
 		}

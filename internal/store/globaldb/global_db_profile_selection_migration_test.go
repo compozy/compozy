@@ -56,6 +56,7 @@ func TestGlobalDBProfileSelectionSeedMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("upgrade through 00140 error = %v", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if closeErr := upgraded.Close(testutil.Context(t)); closeErr != nil {
 				t.Errorf("close upgraded database error = %v", closeErr)

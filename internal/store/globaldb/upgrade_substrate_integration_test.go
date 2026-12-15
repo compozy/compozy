@@ -66,6 +66,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 				t.Fatalf("OpenGlobalDB(stable v0.8.4) error = %v", err)
 			}
 			defer closeGlobalDBForTest(t, db)
+			ctx = globalMigrationTestContext(t)
 
 			assertUpgradeFixtureAtStreamHead(t, db.DB())
 			assertUpgradeFixtureIntegrity(t, db.DB())
@@ -89,7 +90,8 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 				t.Fatalf("close after first upgrade: %v", err)
 			}
 
-			reopened, err := openGlobalMigrationUpgradeWithOptions(
+			reopened, err := reopenGlobalMigrationDB(
+				t.Context(),
 				t,
 				fixture.DBPath,
 				WithDaemonUpgradeAuthority(paths),
@@ -196,6 +198,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 				t.Fatalf("OpenGlobalDB(dirty post-00152) error = %v", err)
 			}
 			defer closeGlobalDBForTest(t, db)
+			ctx = globalMigrationTestContext(t)
 
 			if pendingInStep5 != 1 {
 				t.Fatalf(
@@ -226,6 +229,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 				t.Fatalf("OpenGlobalDB(pre-00152) error = %v", err)
 			}
 			defer closeGlobalDBForTest(t, db)
+			ctx = globalMigrationTestContext(t)
 
 			assertUpgradeFixtureAtStreamHead(t, db.DB())
 			// Home-root workspace migrated SQL rows to user scope ('') and queued registration removal
@@ -324,6 +328,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			t.Fatalf("OpenGlobalDB(pre-00190) error = %v", err)
 		}
 		defer closeGlobalDBForTest(t, db)
+		ctx = globalMigrationTestContext(t)
 
 		assertUpgradeFixtureAtStreamHead(t, db.DB())
 		assertRelocatedTelemetryMaxSeq(ctx, t, fixture.DBPath, fixture.EventSummaryMaxSeq)
@@ -380,6 +385,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 			t.Fatalf("OpenGlobalDB(Bucket 1B from 190) error = %v", err)
 		}
 		defer closeGlobalDBForTest(t, db1B)
+		ctx = globalMigrationTestContext(t)
 
 		assertUpgradeFixtureAtStreamHead(t, db1B.DB())
 		telBackups, err := filepath.Glob(filepath.Join(paths1B.BackupsDir, "compozy-00190-*.db.telemetry.db"))
@@ -499,6 +505,7 @@ func TestLoopSubstrateEndToEndUpgradeAcrossFixtures(t *testing.T) {
 				t.Fatalf("OpenGlobalDB(corrupt single terminal command) error = %v, want per-row quarantine", err)
 			}
 			defer closeGlobalDBForTest(t, upgraded)
+			ctx = globalMigrationTestContext(t)
 
 			// Invalid run was NOT copied into live loop_executions, and its node was quarantined.
 			if got := queryUpgradeFixtureCount(
