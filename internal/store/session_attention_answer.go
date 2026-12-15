@@ -27,6 +27,11 @@ const (
 	// that keeps its first rune, so the choice stays in the list and the
 	// marked indices keep their meaning.
 	pendingInteractionChoiceMinContentBytes = 32
+	// pendingInteractionDetailMaxContentBytes is the largest encoded budget a
+	// display-only detail — a choice description or a question's own text — may
+	// keep when the fit shortens it. The detail gives up its room before the
+	// answer the operator gave does.
+	pendingInteractionDetailMaxContentBytes = pendingDescriptionMaxBytes
 )
 
 // pendingInteractionAnswerMarkerBytes is the encoded size of the truncation
@@ -125,6 +130,11 @@ func pendingInteractionCreateRoom(payload PendingInteractionPayload, limit int) 
 // longer than the durable budget never fails the write that stores it, so the
 // operator's answer is still delivered. The payload is fitted first, so the
 // answer's own cost is always reserved and the companion is never dropped.
+// The payload keeps the room for the answer's own representation: the
+// truncation marker beside the companion, or the explicit loss record. The
+// companion therefore never disappears from the mirror silently — a shortened
+// copy carries the marker, and a companion the budget could not hold is
+// recorded as dropped.
 func PendingInteractionPayloadWithAnswer(
 	payload PendingInteractionPayload,
 	answerIndices []int,
@@ -135,55 +145,79 @@ func PendingInteractionPayloadWithAnswer(
 	updated.AnswerIndices = append([]int(nil), answerIndices...)
 	updated.AnswerText = ""
 	updated.AnswerTextTruncated = false
-	updated = fitPendingInteractionPayload(updated, pendingInteractionAnswerRoom(updated, limit), limit)
+	// The payload keeps the room for the answer's own representation: either
+	// the marked companion or the explicit loss record. The marker has
+	// priority over the companion's body, because a shortened copy must never
+	// read as a complete one.
+	updated = fitPendingInteractionPayload(
+		updated,
+		limit-pendingInteractionAnswerRepresentationBytes(updated, limit),
+		limit,
+	)
 	budget := pendingInteractionAnswerBudget(updated, limit)
-	if budget < pendingInteractionAnswerMarkerBytes {
-		// The marker's own bytes are reserved before the companion's body is
-		// sized, so a shortened copy always carries the marker. The fit
-		// shortens the payload's own labels when it can; a payload whose shape
-		// carries no shortenable label keeps the loss recorded below.
-		updated = fitPendingInteractionPayload(
-			updated,
-			pendingInteractionMarkerRoom(updated, limit),
-			limit,
-		)
-		budget = pendingInteractionAnswerBudget(updated, limit)
+	if budget >= pendingInteractionAnswerMarkerBytes {
+		// The marker fits, so the companion is stored whole or marked: a
+		// shortened copy never reads as a complete one.
+		updated.AnswerText = boundPendingInteractionContent(answerText, budget)
+		return updated
 	}
-	if budget < pendingInteractionAnswerMarkerBytes {
-		// Neither the note nor its marker fits the durable budget. The loss is
-		// recorded explicitly, so the mirror never carries an absent note that
-		// reads like a note the operator never gave.
-		dropped := updated
-		dropped.AnswerText = ""
-		dropped.AnswerTextTruncated = strings.TrimSpace(answerText) != ""
+	// The payload's own content leaves no room for the marker. The loss is
+	// recorded explicitly, so the mirror never carries an absent note that
+	// reads like a note the operator never gave. The loss record carries its
+	// own key, so the payload gives up the room for it.
+	dropped := updated
+	dropped.AnswerText = ""
+	dropped.AnswerTextTruncated = strings.TrimSpace(answerText) != ""
+	dropped = fitPendingInteractionPayload(
+		dropped,
+		limit-pendingInteractionLossOverhead(dropped, limit),
+		limit,
+	)
+	if pendingInteractionPayloadSize(dropped, limit) <= limit {
 		return dropped
 	}
-	updated.AnswerText = boundPendingInteractionContent(answerText, budget)
-	if updated.AnswerText == "" && strings.TrimSpace(answerText) != "" {
-		// The companion did not fit at all: the marker could not be written
-		// either. The loss is recorded explicitly, so the mirror never carries
-		// an absent note that reads like a note the operator never gave.
-		updated.AnswerTextTruncated = true
+	// The loss record does not fit either. The payload gives up its display-
+	// only room, so the record fits.
+	squeezed := squeezePendingInteractionPayload(dropped)
+	squeezed.AnswerText = ""
+	squeezed.AnswerTextTruncated = strings.TrimSpace(answerText) != ""
+	if pendingInteractionPayloadSize(squeezed, limit) <= limit {
+		return squeezed
 	}
+	// The loss record does not fit at all. The payload is kept as it is: a
+	// write that exceeds the durable limit loses the whole answer, which is
+	// worse than a mirror that carries no note.
 	return updated
 }
 
-// pendingInteractionMarkerRoom reports the encoded size a payload may keep so
-// the truncation marker alone still fits the durable limit: the answer's own
-// key, its quotes, and the marker's own bytes. The marker has priority over the
-// companion's body, because a shortened copy must never read as a complete one.
-func pendingInteractionMarkerRoom(payload PendingInteractionPayload, limit int) int {
-	return limit - pendingInteractionAnswerKeyOverhead(payload, limit) -
-		pendingInteractionAnswerQuoteBytes - pendingInteractionAnswerMarkerBytes
+// pendingInteractionAnswerRepresentationBytes reports the encoded bytes a
+// payload must keep free for the answer's own representation: the truncation
+// marker beside the companion, or the explicit loss record. The marker has
+// priority over the companion's body, because a shortened copy must never read
+// as a complete one.
+func pendingInteractionAnswerRepresentationBytes(payload PendingInteractionPayload, limit int) int {
+	marker := pendingInteractionAnswerKeyOverhead(payload, limit) +
+		pendingInteractionAnswerQuoteBytes + pendingInteractionAnswerMarkerBytes
+	return max(marker, pendingInteractionLossOverhead(payload, limit))
 }
 
-// pendingInteractionAnswerRoom reports the encoded size a payload that already
-// carries the marked indices may keep so the answer that resolves it still
-// fits the durable limit: the answer's own key, its quotes, and the room its
-// companion needs.
-func pendingInteractionAnswerRoom(payload PendingInteractionPayload, limit int) int {
-	return limit - pendingInteractionAnswerKeyOverhead(payload, limit) -
-		pendingInteractionAnswerQuoteBytes - pendingInteractionAnswerTextFloorBytes
+// pendingInteractionLossOverhead reports the encoded bytes the loss record
+// adds to a payload: its key, its colon, its separator and its value.
+func pendingInteractionLossOverhead(payload PendingInteractionPayload, limit int) int {
+	base := payload
+	base.AnswerText = ""
+	base.AnswerTextTruncated = false
+	encodedBase, err := json.Marshal(base)
+	if err != nil {
+		return limit
+	}
+	probe := base
+	probe.AnswerTextTruncated = true
+	encodedProbe, err := json.Marshal(probe)
+	if err != nil {
+		return limit
+	}
+	return len(encodedProbe) - len(encodedBase)
 }
 
 // pendingInteractionAnswerBudget reports how many encoded bytes the answer
@@ -206,15 +240,17 @@ func pendingInteractionAnswerBudget(payload PendingInteractionPayload, limit int
 // marked indices the operator can choose, the answer_text key, its quotes, and
 // the room the companion's floor needs. A question accepted with that room
 // reserved stays answerable, so the operator's answer never fails its own
-// commit.
+// commit. The room covers the answer's own representation — the truncation
+// marker beside the companion, or the explicit loss record — so an accepted
+// question never loses its companion silently.
 func pendingInteractionAnswerReserve(payload PendingInteractionPayload, limit int) int {
 	reserve := pendingInteractionAnswerIndicesOverhead(
 		payload,
 		pendingInteractionAnswerWorstCaseIndices(payload),
 		limit,
 	)
-	return reserve + pendingInteractionAnswerKeyOverhead(payload, limit) +
-		pendingInteractionAnswerQuoteBytes + pendingInteractionAnswerTextFloorBytes
+	return reserve + pendingInteractionAnswerRepresentationBytes(payload, limit) +
+		pendingInteractionAnswerTextFloorBytes
 }
 
 // pendingInteractionAnswerKeyOverhead reports the encoded bytes the
@@ -275,34 +311,6 @@ func pendingInteractionPayloadSize(payload PendingInteractionPayload, limit int)
 		return limit
 	}
 	return len(encoded)
-}
-
-// fitPendingInteractionPayload shortens the stored choice labels until the
-// payload fits target bytes of encoded value. The count and the order of the
-// choices stay the same, so the marked indices keep their meaning. A payload
-// without choices keeps the labels it has. A questionnaire's items carry their
-// labels, so they are shortened too: the item count and the item order stay
-// the same, so the marked indices keep their meaning.
-func fitPendingInteractionPayload(payload PendingInteractionPayload, target int, limit int) PendingInteractionPayload {
-	if pendingInteractionPayloadSize(payload, limit) <= target {
-		return payload
-	}
-	if len(payload.Choices) == 0 && len(payload.Questions) == 0 {
-		return payload
-	}
-	low, high := pendingInteractionChoiceMinContentBytes, PendingInteractionChoiceMaxBytes
-	best := trimPendingInteractionChoices(payload, pendingInteractionChoiceMinContentBytes)
-	for low <= high {
-		mid := (low + high + 1) / 2
-		candidate := trimPendingInteractionChoices(payload, mid)
-		if pendingInteractionPayloadSize(candidate, limit) <= target {
-			best = candidate
-			low = mid + 1
-		} else {
-			high = mid - 1
-		}
-	}
-	return best
 }
 
 // trimPendingInteractionChoices shortens every stored choice label to
