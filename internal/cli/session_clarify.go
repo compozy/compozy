@@ -130,7 +130,8 @@ func sessionQuestionnaireAnswerRequest(cmd *cobra.Command) (ClarificationAnswerR
 	if hasCancel && hasAnswers {
 		return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
 	}
-	if cmd.Flags().Changed(sessionClarifyChoiceFlag) || cmd.Flags().Changed(sessionClarifyTextFlag) {
+	if cmd.Flags().Changed(sessionClarifyChoiceFlag) || cmd.Flags().Changed(sessionClarifyChoicesFlag) ||
+		cmd.Flags().Changed(sessionClarifyTextFlag) {
 		return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
 	}
 	if hasCancel {

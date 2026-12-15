@@ -14,20 +14,18 @@ const KEY_OWNING_TARGETS = "input,textarea,select,[contenteditable=true],[role=d
  * a membership check stays constant-time over the choices.
  */
 export function useQuestionnaireDraft(model: SessionQuestionnaireModel) {
-  const { answer, current, update } = model;
+  const { answer, current, mark, update } = model;
   const marked = answer.choices ?? [];
   const markedSet = new Set(marked);
   // A multiple question toggles a mark and keeps the typed note; a single one
-  // picks exactly one choice.
+  // picks exactly one choice. The toggle merges with the draft's own state, so
+  // a mark never drops the note the operator wrote.
   const select = (choice: number) => {
     if (!current.multiple) {
       update({ text: answer.text, choice });
       return;
     }
-    const next = markedSet.has(choice)
-      ? marked.filter(index => index !== choice)
-      : [...marked, choice];
-    update({ text: answer.text, choices: next });
+    mark(choice, !markedSet.has(choice));
   };
   return { markedSet, select };
 }

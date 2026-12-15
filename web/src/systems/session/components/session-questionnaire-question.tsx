@@ -233,13 +233,15 @@ function QuestionnaireWrittenAnswer({
         )}
         data-testid="clarification-dock-text-input"
         disabled={model.submitting}
-        onChange={event =>
-          update(
-            current.multiple
-              ? { text: event.target.value, choices: answer.choices }
-              : { text: event.target.value }
-          )
-        }
+        onChange={event => {
+          // A multiple question's note merges with its marks, so a fast typist
+          // never loses a character to a stale render.
+          if (current.multiple) {
+            model.note(event.target.value);
+            return;
+          }
+          update({ text: event.target.value });
+        }}
         onKeyDown={event => {
           if (event.key === "ArrowUp" && !answer.text && choices.length) {
             event.preventDefault();

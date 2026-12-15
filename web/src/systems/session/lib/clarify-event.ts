@@ -217,7 +217,10 @@ export function clarifyAnswerLabel(view: ClarifyEventView): string | null {
       .map(index => view.request.choices?.[index])
       .filter((label): label is string => label !== undefined);
     if (labels.length > 0) {
-      return labels.join(", ");
+      // The companion note rides with the marked set, so the receipt shows the
+      // whole answer the operator gave.
+      const companion = answer.text.trim();
+      return companion === "" ? labels.join(", ") : `${labels.join(", ")} ${companion}`;
     }
   }
   const text = answer.text.trim();

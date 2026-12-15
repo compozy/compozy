@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -71,6 +72,24 @@ type ClarifyAnswer struct {
 	Canceled         bool                `json:"canceled,omitzero"`
 	Pending          bool                `json:"pending,omitzero"`
 	PendingRequestID string              `json:"pending_request_id,omitempty"`
+}
+
+// MarshalJSON keeps the advertised answer contract: choice_indices is always
+// an array, never null. A pending, canceled or batch answer carries no marked
+// set, and a nil slice would encode as null and break every consumer that
+// reads the field as the marked set.
+func (a ClarifyAnswer) MarshalJSON() ([]byte, error) {
+	type alias ClarifyAnswer
+	return json.Marshal(alias(a.withChoiceIndices()))
+}
+
+// withChoiceIndices returns the answer with an empty, non-nil marked set when
+// the answer carries none.
+func (a ClarifyAnswer) withChoiceIndices() ClarifyAnswer {
+	if a.ChoiceIndices == nil {
+		a.ChoiceIndices = []int{}
+	}
+	return a
 }
 
 // clarifyResolutionTextSeparator separates the rendered choice labels from the
@@ -189,6 +208,26 @@ type ClarifyAnswerResult struct {
 	InteractionID  string `json:"interaction_id,omitempty"`
 	RequestID      string `json:"request_id"`
 	ResolvedAnswer string `json:"resolved_answer,omitempty"`
+}
+
+// MarshalJSON keeps the result's own fields next to the embedded answer. The
+// embedded answer's marshaller is not promoted here, so the result spells out
+// the flattened shape instead of dropping its outcome and request identity.
+func (r ClarifyAnswerResult) MarshalJSON() ([]byte, error) {
+	type answer ClarifyAnswer
+	return json.Marshal(struct {
+		answer
+		Outcome        string `json:"outcome"`
+		InteractionID  string `json:"interaction_id,omitempty"`
+		RequestID      string `json:"request_id"`
+		ResolvedAnswer string `json:"resolved_answer,omitempty"`
+	}{
+		answer:         answer(r.ClarifyAnswer.withChoiceIndices()),
+		Outcome:        r.Outcome,
+		InteractionID:  r.InteractionID,
+		RequestID:      r.RequestID,
+		ResolvedAnswer: r.ResolvedAnswer,
+	})
 }
 
 // ClarifyAnswerRequest is the public answer mutation payload.
