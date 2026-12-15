@@ -39,27 +39,50 @@ func newMultiPatternMatcher(patterns []string) *multiPatternMatcher {
 	if len(patterns) == 0 {
 		return nil
 	}
-	m := &multiPatternMatcher{}
 	if len(patterns) <= wmDirectLimit {
-		direct := make([]string, 0, len(patterns))
-		directBytes := make([][]byte, 0, len(patterns))
-		for _, p := range patterns {
-			if p == "" {
-				continue
-			}
-			if m.overallMinLen == 0 || len(p) < m.overallMinLen {
-				m.overallMinLen = len(p)
-			}
-			direct = append(direct, p)
-			directBytes = append(directBytes, []byte(p))
-		}
-		if len(direct) == 0 {
-			return nil
-		}
-		m.direct = direct
-		m.directBytes = directBytes
+		return newDirectMultiPatternMatcher(patterns)
+	}
+	m := &multiPatternMatcher{}
+	long := m.partitionPatterns(patterns)
+	if len(long) == 0 {
 		return m
 	}
+	if len(long) <= wmDirectLimit {
+		m.setDirectPatterns(long)
+		return m
+	}
+	m.patterns = long
+	m.patternBytes = make([][]byte, len(long))
+	for idx, p := range long {
+		m.patternBytes[idx] = []byte(p)
+	}
+	m.wm = buildWMTable(long)
+	return m
+}
+
+func newDirectMultiPatternMatcher(patterns []string) *multiPatternMatcher {
+	m := &multiPatternMatcher{}
+	direct := make([]string, 0, len(patterns))
+	directBytes := make([][]byte, 0, len(patterns))
+	for _, p := range patterns {
+		if p == "" {
+			continue
+		}
+		if m.overallMinLen == 0 || len(p) < m.overallMinLen {
+			m.overallMinLen = len(p)
+		}
+		direct = append(direct, p)
+		directBytes = append(directBytes, []byte(p))
+	}
+	if len(direct) == 0 {
+		return nil
+	}
+	m.direct = direct
+	m.directBytes = directBytes
+	return m
+}
+
+func (m *multiPatternMatcher) partitionPatterns(patterns []string) []string {
 	long := make([]string, 0, len(patterns))
 	for _, p := range patterns {
 		if p == "" {
@@ -82,17 +105,18 @@ func newMultiPatternMatcher(patterns []string) *multiPatternMatcher {
 			long = append(long, p)
 		}
 	}
-	if len(long) == 0 {
-		return m
+	return long
+}
+
+func (m *multiPatternMatcher) setDirectPatterns(patterns []string) {
+	m.direct = patterns
+	m.directBytes = make([][]byte, len(patterns))
+	for i, p := range patterns {
+		m.directBytes[i] = []byte(p)
 	}
-	if len(long) <= wmDirectLimit {
-		m.direct = long
-		m.directBytes = make([][]byte, len(long))
-		for i, p := range long {
-			m.directBytes[i] = []byte(p)
-		}
-		return m
-	}
+}
+
+func buildWMTable(long []string) *wmTable {
 	minLen := len(long[0])
 	for _, p := range long[1:] {
 		if len(p) < minLen {
@@ -102,16 +126,13 @@ func newMultiPatternMatcher(patterns []string) *multiPatternMatcher {
 	if minLen > wmMaxWindow {
 		minLen = wmMaxWindow
 	}
-	m.patterns = long
-	m.patternBytes = make([][]byte, len(long))
 	table := &wmTable{minLen: minLen}
 	defaultShift := uint8(minLen - 1)
 	for i := range table.shift {
 		table.shift[i] = defaultShift
 	}
 	var counts [wmTableSize]uint32
-	for idx, p := range long {
-		m.patternBytes[idx] = []byte(p)
+	for _, p := range long {
 		for j := 0; j < minLen-1; j++ {
 			h := wmHash2(p[j], p[j+1])
 			d := uint8(minLen - 2 - j)
@@ -119,8 +140,7 @@ func newMultiPatternMatcher(patterns []string) *multiPatternMatcher {
 				table.shift[h] = d
 			}
 		}
-		h := wmHash2(p[minLen-2], p[minLen-1])
-		counts[h]++
+		counts[wmHash2(p[minLen-2], p[minLen-1])]++
 	}
 	var total uint32
 	for h := range wmTableSize {
@@ -137,8 +157,7 @@ func newMultiPatternMatcher(patterns []string) *multiPatternMatcher {
 		table.bucketPatterns[pos] = uint32(idx)
 		cursor[h] = pos + 1
 	}
-	m.wm = table
-	return m
+	return table
 }
 
 func wmHash2(b0, b1 byte) uint16 {
@@ -284,42 +303,34 @@ func containsSensitiveAssignmentStem(value string) bool {
 		return false
 	}
 	for i := 0; i <= n-3; i++ {
-		switch value[i] | 0x20 {
-		case 'k':
-			if hasASCIIFoldAt(value, i, "key") {
-				return true
-			}
-		case 't':
-			if hasASCIIFoldAt(value, i, "token") {
-				return true
-			}
-		case 's':
-			if hasASCIIFoldAt(value, i, "secret") {
-				return true
-			}
-		case 'p':
-			if hasASCIIFoldAt(value, i, "password") {
-				return true
-			}
-		case 'c':
-			c1 := value[i+1] | 0x20
-			if c1 == 'o' && hasASCIIFoldAt(value, i, "code") {
-				return true
-			}
-			if c1 == 'r' && hasASCIIFoldAt(value, i, "credential") {
-				return true
-			}
-		case 'a':
-			if (value[i+1]|0x20) == 'u' && hasASCIIFoldAt(value, i, "authorization") {
-				return true
-			}
-		case 'v':
-			if (value[i+1]|0x20) == 'e' && hasASCIIFoldAt(value, i, "verifier") {
-				return true
-			}
+		if sensitiveAssignmentStemAt(value, i) {
+			return true
 		}
 	}
 	return false
+}
+
+func sensitiveAssignmentStemAt(value string, i int) bool {
+	switch value[i] | 0x20 {
+	case 'k':
+		return hasASCIIFoldAt(value, i, "key")
+	case 't':
+		return hasASCIIFoldAt(value, i, "token")
+	case 's':
+		return hasASCIIFoldAt(value, i, "secret")
+	case 'p':
+		return hasASCIIFoldAt(value, i, "password")
+	case 'c':
+		c1 := value[i+1] | 0x20
+		return (c1 == 'o' && hasASCIIFoldAt(value, i, "code")) ||
+			(c1 == 'r' && hasASCIIFoldAt(value, i, "credential"))
+	case 'a':
+		return (value[i+1]|0x20) == 'u' && hasASCIIFoldAt(value, i, "authorization")
+	case 'v':
+		return (value[i+1]|0x20) == 'e' && hasASCIIFoldAt(value, i, "verifier")
+	default:
+		return false
+	}
 }
 
 func hasASCIIFoldAt(value string, pos int, lower string) bool {

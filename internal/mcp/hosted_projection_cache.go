@@ -222,89 +222,72 @@ func filterUnsafeMCPMetadata(response HostedProjectionResponse, record *hostedBi
 }
 
 func mcpToolViewMetadataSafe(snapshot *redact.SecretSnapshot, view *tools.ToolView) bool {
-	safeStr := func(v string) bool {
-		return v == "" || snapshot.ExactBinaryString(v) == v
-	}
 	d := &view.Descriptor
-	if !safeStr(string(d.ID)) ||
-		!safeStr(string(d.Backend.Kind)) ||
-		!safeStr(d.Backend.ExtensionID) ||
-		!safeStr(d.Backend.Handler) ||
-		!safeStr(d.Backend.MCPServer) ||
-		!safeStr(d.Backend.MCPTool) ||
-		!safeStr(d.Backend.NativeName) ||
-		!safeStr(d.Description) ||
-		!safeStr(d.InputSchemaDigest) ||
-		!safeStr(d.OutputSchemaDigest) ||
-		!safeStr(string(d.Source.Kind)) ||
-		!safeStr(d.Source.Owner) ||
-		!safeStr(d.Source.RawServerName) ||
-		!safeStr(d.Source.RawToolName) ||
-		!safeStr(d.Source.ResourceID) ||
-		!safeStr(d.Source.ResourceVersion) ||
-		!safeStr(d.Source.WorkspaceID) ||
-		!safeStr(d.Source.ProfileID) ||
-		!safeStr(d.Source.Scope) ||
-		!safeStr(string(d.Visibility)) ||
-		!safeStr(string(d.Risk)) {
+	scalarFields := [...]string{
+		string(d.ID), string(d.Backend.Kind), d.Backend.ExtensionID, d.Backend.Handler,
+		d.Backend.MCPServer, d.Backend.MCPTool, d.Backend.NativeName,
+		d.Description, d.InputSchemaDigest, d.OutputSchemaDigest,
+		string(d.Source.Kind), d.Source.Owner, d.Source.RawServerName, d.Source.RawToolName,
+		d.Source.ResourceID, d.Source.ResourceVersion, d.Source.WorkspaceID, d.Source.ProfileID, d.Source.Scope,
+		string(d.Visibility), string(d.Risk),
+		view.Decision.SystemPermissionMode, view.Decision.SessionPolicyResult, view.Decision.AgentPolicyResult,
+		view.Decision.RegistryPolicyResult, view.Decision.SourcePolicyResult,
+		view.Decision.AvailabilityResult, view.Decision.HookResult,
+	}
+	if !allStringsMetadataSafe(snapshot, scalarFields[:]) {
 		return false
 	}
 	if p := d.ToolPresentation; p != nil {
-		if !safeStr(p.DisplayTitle) || !safeStr(p.FriendlyVerb) || !safeStr(p.Preview) {
+		pres := [...]string{p.DisplayTitle, p.FriendlyVerb, p.Preview}
+		if !allStringsMetadataSafe(snapshot, pres[:]) {
 			return false
 		}
 	}
-	for _, s := range d.Backend.RequiresCapabilities {
-		if !safeStr(s) {
-			return false
-		}
-	}
-	for _, ts := range d.Toolsets {
-		if !safeStr(string(ts)) {
-			return false
-		}
-	}
-	for _, s := range d.Tags {
-		if !safeStr(s) {
-			return false
-		}
-	}
-	for _, s := range d.SearchHints {
-		if !safeStr(s) {
-			return false
-		}
-	}
-	if len(d.InputSchema) > 0 {
-		if unsafe, err := snapshot.NeedsBinaryJSONRedaction(d.InputSchema); err != nil || unsafe {
-			return false
-		}
-	}
-	if len(d.OutputSchema) > 0 {
-		if unsafe, err := snapshot.NeedsBinaryJSONRedaction(d.OutputSchema); err != nil || unsafe {
-			return false
-		}
-	}
-	for _, code := range view.Availability.ReasonCodes {
-		if !safeStr(string(code)) {
-			return false
-		}
-	}
-	dec := &view.Decision
-	if !safeStr(dec.SystemPermissionMode) ||
-		!safeStr(dec.SessionPolicyResult) ||
-		!safeStr(dec.AgentPolicyResult) ||
-		!safeStr(dec.RegistryPolicyResult) ||
-		!safeStr(dec.SourcePolicyResult) ||
-		!safeStr(dec.AvailabilityResult) ||
-		!safeStr(dec.HookResult) {
+	if !allStringsMetadataSafe(snapshot, d.Backend.RequiresCapabilities) ||
+		!allStringsMetadataSafe(snapshot, d.Tags) ||
+		!allStringsMetadataSafe(snapshot, d.SearchHints) ||
+		!allToolsetsMetadataSafe(snapshot, d.Toolsets) ||
+		!allReasonCodesMetadataSafe(snapshot, view.Availability.ReasonCodes) ||
+		!allReasonCodesMetadataSafe(snapshot, view.Decision.ReasonCodes) {
 		return false
 	}
-	for _, code := range dec.ReasonCodes {
-		if !safeStr(string(code)) {
+	return rawJSONSchemaMetadataSafe(snapshot, d.InputSchema) &&
+		rawJSONSchemaMetadataSafe(snapshot, d.OutputSchema)
+}
+
+func allStringsMetadataSafe(snapshot *redact.SecretSnapshot, values []string) bool {
+	for _, v := range values {
+		if v != "" && snapshot.ExactBinaryString(v) != v {
 			return false
 		}
 	}
 	return true
+}
+
+func allToolsetsMetadataSafe(snapshot *redact.SecretSnapshot, values []tools.ToolsetID) bool {
+	for _, ts := range values {
+		if s := string(ts); s != "" && snapshot.ExactBinaryString(s) != s {
+			return false
+		}
+	}
+	return true
+}
+
+func allReasonCodesMetadataSafe(snapshot *redact.SecretSnapshot, values []tools.ReasonCode) bool {
+	for _, code := range values {
+		if s := string(code); s != "" && snapshot.ExactBinaryString(s) != s {
+			return false
+		}
+	}
+	return true
+}
+
+func rawJSONSchemaMetadataSafe(snapshot *redact.SecretSnapshot, raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return true
+	}
+	unsafe, err := snapshot.NeedsBinaryJSONRedaction(raw)
+	return err == nil && !unsafe
 }
 
 func projectionRedactionRevision(registry tools.Registry) [sha256.Size]byte {

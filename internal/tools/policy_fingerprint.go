@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash"
 	"slices"
+	"strconv"
 	"sync"
 )
 
@@ -34,14 +35,27 @@ func (s *streamHasher) writeBool(v bool) {
 	s.writeByte(0)
 }
 
-func (s *streamHasher) writeInt64(v int64) {
-	binary.LittleEndian.PutUint64(s.buf[:8], uint64(v))
+func (s *streamHasher) writeUint64(v uint64) {
+	binary.LittleEndian.PutUint64(s.buf[:8], v)
 	_, _ = s.h.Write(s.buf[:8])
 }
 
+func (s *streamHasher) writeLen(n int) {
+	if n < 0 {
+		n = 0
+	}
+	s.writeUint64(uint64(n))
+}
+
+func (s *streamHasher) writeInt64(v int64) {
+	n := strconv.AppendInt(s.buf[:0], v, 16)
+	n = append(n, 0)
+	_, _ = s.h.Write(n)
+}
+
 func (s *streamHasher) writeString(str string) {
-	s.writeInt64(int64(len(str)))
-	for len(str) > 0 {
+	s.writeLen(len(str))
+	for str != "" {
 		n := copy(s.buf[:], str)
 		_, _ = s.h.Write(s.buf[:n])
 		str = str[n:]
@@ -49,42 +63,42 @@ func (s *streamHasher) writeString(str string) {
 }
 
 func (s *streamHasher) writeBytes(p []byte) {
-	s.writeInt64(int64(len(p)))
+	s.writeLen(len(p))
 	if len(p) > 0 {
 		_, _ = s.h.Write(p)
 	}
 }
 
 func (s *streamHasher) writeStrings(values []string) {
-	s.writeInt64(int64(len(values)))
+	s.writeLen(len(values))
 	for _, value := range values {
 		s.writeString(value)
 	}
 }
 
 func (s *streamHasher) writeToolIDs(values []ToolID) {
-	s.writeInt64(int64(len(values)))
+	s.writeLen(len(values))
 	for _, value := range values {
 		s.writeString(string(value))
 	}
 }
 
 func (s *streamHasher) writeToolsetIDs(values []ToolsetID) {
-	s.writeInt64(int64(len(values)))
+	s.writeLen(len(values))
 	for _, value := range values {
 		s.writeString(string(value))
 	}
 }
 
 func (s *streamHasher) writeToolPatterns(values []ToolPattern) {
-	s.writeInt64(int64(len(values)))
+	s.writeLen(len(values))
 	for _, value := range values {
 		s.writeString(value.String())
 	}
 }
 
 func (s *streamHasher) writeSourceGrants(grants []SourceGrant) {
-	s.writeInt64(int64(len(grants)))
+	s.writeLen(len(grants))
 	for _, grant := range grants {
 		s.writeString(string(grant.Kind))
 		s.writeString(grant.Owner)
@@ -130,18 +144,6 @@ func (s *streamHasher) writeAvailability(a Availability) {
 	for _, code := range a.ReasonCodes {
 		s.writeString(string(code))
 	}
-}
-
-func (s *streamHasher) writeSourceRef(ref SourceRef) {
-	s.writeString(string(ref.Kind))
-	s.writeString(ref.Owner)
-	s.writeString(ref.RawServerName)
-	s.writeString(ref.RawToolName)
-	s.writeString(ref.Scope)
-	s.writeString(ref.ProfileID)
-	s.writeString(ref.WorkspaceID)
-	s.writeString(ref.ResourceID)
-	s.writeString(ref.ResourceVersion)
 }
 
 func (s *streamHasher) sum() [sha256.Size]byte {
@@ -311,7 +313,10 @@ func DigestToolViews(views []ToolView) (string, error) {
 		Descriptor descriptorJSON `json:"descriptor"`
 		*ToolView
 	}
-	buf := toolViewDigestBufPool.Get().(*bytes.Buffer)
+	buf, ok := toolViewDigestBufPool.Get().(*bytes.Buffer)
+	if !ok || buf == nil {
+		buf = bytes.NewBuffer(make([]byte, 0, 4096))
+	}
 	buf.Reset()
 	defer func() {
 		if buf.Cap() <= 64*1024 {

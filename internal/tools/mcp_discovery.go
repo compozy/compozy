@@ -111,7 +111,7 @@ var descriptorJSONKeys = [...]string{
 	"requires_capabilities", "display_title", "friendly_verb", "preview", "description",
 	"input_schema", "output_schema", "input_schema_digest", "output_schema_digest",
 	"source", "owner", "raw_server_name", "raw_tool_name", "resource_id", "resource_version",
-	"workspace_id", "profile_id", "scope", "visibility", "risk", "read_only", "destructive",
+	"workspace_id", callScopeFieldProfileID, "scope", "visibility", "risk", "read_only", "destructive",
 	"open_world", "requires_interaction", "concurrency_safe", "toolsets", "tags", "search_hints",
 	"access", "check_in_writable",
 }
@@ -124,20 +124,51 @@ func (s *mcpDiscoverySnapshot) currentDescriptors() []Descriptor {
 
 func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []Descriptor {
 	revision := snapshot.MaterialFingerprint()
-	if revision == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		for i, view := range s.safeViews {
-			if view.descriptors != nil && view.revision == revision {
-				s.safeViews[0], s.safeViews[i] = view, s.safeViews[0]
-				return view.descriptors
-			}
-		}
+	if cached := s.cachedSafeViewAt(revision); cached != nil {
+		return cached
 	}
 	if s.descriptorCorpus == nil && len(s.descriptors) > 0 {
 		s.descriptorCorpus = buildMCPDescriptorCorpus(s.descriptors)
 	}
 	effRev, effOK := snapshot.EffectiveCorpusRevision(s.descriptorCorpus)
-	if effOK && effRev == [sha256.Size]byte{} {
-		if revision == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+	if effOK {
+		if matched := s.reuseEffectiveDescriptors(revision, effRev); matched != nil {
+			return matched
+		}
+	}
+	safe := s.rebuildSafeDescriptors(snapshot)
+	if revision != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+		return filterDescriptorsAgainstCurrentSecrets(safe)
+	}
+	s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, safe}
+	if effOK {
+		s.safeEffectiveRevision = effRev
+		s.safeEffectiveValid = true
+		s.safeEffectiveDescriptors = safe
+	}
+	return safe
+}
+
+func (s *mcpDiscoverySnapshot) cachedSafeViewAt(revision [sha256.Size]byte) []Descriptor {
+	if revision != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
+		return nil
+	}
+	for i, view := range s.safeViews {
+		if view.descriptors != nil && view.revision == revision {
+			s.safeViews[0], s.safeViews[i] = view, s.safeViews[0]
+			return view.descriptors
+		}
+	}
+	return nil
+}
+
+func (s *mcpDiscoverySnapshot) reuseEffectiveDescriptors(
+	revision [sha256.Size]byte,
+	effRev [sha256.Size]byte,
+) []Descriptor {
+	currentRev := redact.RegisteredSecretSnapshot().MaterialFingerprint()
+	if effRev == [sha256.Size]byte{} {
+		if revision == currentRev {
 			s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, s.descriptors}
 			return s.descriptors
 		}
@@ -148,21 +179,27 @@ func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []
 		if safe {
 			return s.descriptors
 		}
+		return nil
 	}
-	if effOK && s.safeEffectiveValid && effRev == s.safeEffectiveRevision && s.safeEffectiveDescriptors != nil {
-		if revision == redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-			s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, s.safeEffectiveDescriptors}
-			return s.safeEffectiveDescriptors
-		}
-		var stillSafe bool
-		redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
-			curEff, curOK := current.EffectiveCorpusRevision(s.descriptorCorpus)
-			stillSafe = curOK && curEff == effRev
-		})
-		if stillSafe {
-			return s.safeEffectiveDescriptors
-		}
+	if !s.safeEffectiveValid || effRev != s.safeEffectiveRevision || s.safeEffectiveDescriptors == nil {
+		return nil
 	}
+	if revision == currentRev {
+		s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, s.safeEffectiveDescriptors}
+		return s.safeEffectiveDescriptors
+	}
+	var stillSafe bool
+	redact.WithCurrentSecretSnapshot(func(current *redact.SecretSnapshot) {
+		curEff, curOK := current.EffectiveCorpusRevision(s.descriptorCorpus)
+		stillSafe = curOK && curEff == effRev
+	})
+	if stillSafe {
+		return s.safeEffectiveDescriptors
+	}
+	return nil
+}
+
+func (s *mcpDiscoverySnapshot) rebuildSafeDescriptors(snapshot *redact.SecretSnapshot) []Descriptor {
 	safe := make([]Descriptor, 0, len(s.descriptors))
 	for i, descriptor := range s.descriptors {
 		if safeMCPDescriptor(snapshot, descriptor) {
@@ -177,15 +214,6 @@ func (s *mcpDiscoverySnapshot) descriptorsAt(snapshot *redact.SecretSnapshot) []
 		if err == nil && safeMCPDescriptor(snapshot, descriptor) {
 			safe = append(safe, descriptor)
 		}
-	}
-	if revision != redact.RegisteredSecretSnapshot().MaterialFingerprint() {
-		return filterDescriptorsAgainstCurrentSecrets(safe)
-	}
-	s.safeViews[1], s.safeViews[0] = s.safeViews[0], mcpSafeDescriptors{revision, safe}
-	if effOK {
-		s.safeEffectiveRevision = effRev
-		s.safeEffectiveValid = true
-		s.safeEffectiveDescriptors = safe
 	}
 	return safe
 }
@@ -217,7 +245,7 @@ func filterDescriptorsAgainstCurrentSecrets(safe []Descriptor) []Descriptor {
 
 func buildMCPDescriptorCorpus(descriptors []Descriptor) *redact.BinaryCorpus {
 	var builder redact.BinaryCorpusBuilder
-	for _, key := range descriptorJSONKeys {
+	for _, key := range &descriptorJSONKeys {
 		builder.AddString(key)
 	}
 	for i := range descriptors {
@@ -289,10 +317,6 @@ func safeMCPDescriptor(snapshot *redact.SecretSnapshot, descriptor Descriptor) b
 func safeMCPMetadata(snapshot *redact.SecretSnapshot, raw []byte) bool {
 	unsafe, err := snapshot.NeedsBinaryJSONRedaction(raw)
 	return err == nil && !unsafe
-}
-
-func (p *MCPProvider) normalizeDiscovery(source SourceRef, discovered []MCPToolDescriptor) ([]Descriptor, error) {
-	return p.normalizeDiscoveryMode(source, discovered, true)
 }
 
 func (p *MCPProvider) normalizeDiscoveryMode(

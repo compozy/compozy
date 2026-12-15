@@ -80,94 +80,30 @@ func (r *RuntimeRegistry) buildUncachedIndex(
 	return r.buildFullIndex(ctx, scope, inputs)
 }
 
+type collectedProviderSlices struct {
+	providerSlices           []providerIndexSlice
+	sliceKeys                []descriptorSliceKey
+	retained                 [][]Descriptor
+	degraded                 bool
+	allImmutable             bool
+	anyAgentReadOnlyOverride bool
+	totalDynamic             int
+}
+
 func (r *RuntimeRegistry) buildFullIndex(
 	ctx context.Context,
 	scope Scope,
 	inputs PolicyInputs,
 ) (*registryIndex, error) {
-	providerSlices := make([]providerIndexSlice, 0, len(r.providers))
-	sliceKeys := make([]descriptorSliceKey, 0, len(r.providers))
-	retained := make([][]Descriptor, 0, len(r.providers))
-	degraded := false
-	allImmutable := true
-	anyAgentReadOnlyOverride := false
-	totalDynamic := 0
-
-	for providerIndex, provider := range r.providers {
-		if _, ok := provider.(*NativeProvider); ok {
-			continue
-		}
-		if mcp, ok := provider.(*MCPProvider); ok {
-			mcpSlices, err := r.listMCPProviderSlices(ctx, mcp, providerIndex, scope)
-			if err != nil {
-				if abortsAggregateListing(ctx) {
-					return nil, err
-				}
-				logIsolatedListingFailure(ctx, "provider", sourceKey(provider.ID()), err)
-				degraded = true
-				continue
-			}
-			degraded = degraded || !mcpSlices.complete
-			anyAgentReadOnlyOverride = anyAgentReadOnlyOverride || mcpSlices.hasAgentReadOnlyOverride
-			if !mcpSlices.allValid {
-				allImmutable = false
-			}
-			for _, part := range mcpSlices.slices {
-				if len(part) == 0 {
-					continue
-				}
-				providerSlices = append(providerSlices, providerIndexSlice{
-					provider:        provider,
-					providerIndex:   providerIndex,
-					descriptors:     part,
-					needsValidation: !mcpSlices.allValid,
-				})
-				sliceKeys = append(sliceKeys, descriptorSliceKey{
-					providerIndex: providerIndex,
-					ptr:           &part[0],
-					length:        len(part),
-				})
-				retained = append(retained, part)
-				totalDynamic += len(part)
-			}
-			continue
-		}
-		descriptors, complete, err := r.listProvider(ctx, provider, providerIndex, scope)
-		if err != nil {
-			if abortsAggregateListing(ctx) {
-				return nil, err
-			}
-			logIsolatedListingFailure(ctx, "provider", sourceKey(provider.ID()), err)
-			degraded = true
-			continue
-		}
-		degraded = degraded || !complete
-		if len(descriptors) == 0 {
-			continue
-		}
-		providerSlices = append(providerSlices, providerIndexSlice{
-			provider:      provider,
-			providerIndex: providerIndex,
-			descriptors:   descriptors,
-		})
-		if complete {
-			sliceKeys = append(sliceKeys, descriptorSliceKey{
-				providerIndex: providerIndex,
-				ptr:           &descriptors[0],
-				length:        len(descriptors),
-			})
-			retained = append(retained, descriptors)
-		} else {
-			allImmutable = false
-		}
-		totalDynamic += len(descriptors)
+	collected, err := r.collectDynamicProviderSlices(ctx, scope)
+	if err != nil {
+		return nil, err
 	}
-
 	var cacheKey indexCacheScopeKey
-	canCache := !degraded && allImmutable
+	canCache := !collected.degraded && collected.allImmutable
 	if canCache {
 		var overrideHash [sha256.Size]byte
-		if anyAgentReadOnlyOverride && len(inputs.MCPReadOnlyTools) > 0 {
+		if collected.anyAgentReadOnlyOverride && len(inputs.MCPReadOnlyTools) > 0 {
 			overrideHash = hashMCPReadOnlyOverrides(inputs.MCPReadOnlyTools)
 		}
 		cacheKey = indexCacheScopeKey{
@@ -175,24 +111,147 @@ func (r *RuntimeRegistry) buildFullIndex(
 			workspaceID:  scope.WorkspaceID,
 			overrideHash: overrideHash,
 		}
-		if cached := r.indexCache.lookup(cacheKey, sliceKeys); cached != nil {
+		if cached := r.indexCache.lookup(cacheKey, collected.sliceKeys); cached != nil {
 			r.descriptorMetadata.rememberIndex(scope.WorkspaceID, cached)
 			return cached, nil
 		}
 	}
 
-	totalEstimated := len(r.nativeBase.entries) + totalDynamic
+	totalEstimated := len(r.nativeBase.entries) + collected.totalDynamic
 	arena := make([]registryEntry, 0, totalEstimated)
 	index := &registryIndex{
 		entries:  make([]*registryEntry, 0, totalEstimated),
 		byID:     make(map[ToolID]*registryEntry, totalEstimated),
-		degraded: degraded,
+		degraded: collected.degraded,
 	}
+	r.populateFullIndexEntries(ctx, index, &arena, collected.providerSlices, inputs.MCPReadOnlyTools)
+	index.finalize(r)
+	if canCache && !index.degraded {
+		r.indexCache.store(cacheKey, collected.sliceKeys, collected.retained, index)
+	}
+	r.descriptorMetadata.rememberIndex(scope.WorkspaceID, index)
+	return index, nil
+}
 
+func (r *RuntimeRegistry) collectDynamicProviderSlices(
+	ctx context.Context,
+	scope Scope,
+) (collectedProviderSlices, error) {
+	collected := collectedProviderSlices{
+		providerSlices: make([]providerIndexSlice, 0, len(r.providers)),
+		sliceKeys:      make([]descriptorSliceKey, 0, len(r.providers)),
+		retained:       make([][]Descriptor, 0, len(r.providers)),
+		allImmutable:   true,
+	}
+	for providerIndex, provider := range r.providers {
+		if _, ok := provider.(*NativeProvider); ok {
+			continue
+		}
+		if mcp, ok := provider.(*MCPProvider); ok {
+			if err := r.collectMCPProviderSlices(ctx, scope, mcp, providerIndex, &collected); err != nil {
+				return collectedProviderSlices{}, err
+			}
+			continue
+		}
+		if err := r.collectOtherProviderSlices(ctx, scope, provider, providerIndex, &collected); err != nil {
+			return collectedProviderSlices{}, err
+		}
+	}
+	return collected, nil
+}
+
+func (r *RuntimeRegistry) collectMCPProviderSlices(
+	ctx context.Context,
+	scope Scope,
+	mcp *MCPProvider,
+	providerIndex int,
+	collected *collectedProviderSlices,
+) error {
+	mcpSlices, err := r.listMCPProviderSlices(ctx, mcp, providerIndex, scope)
+	if err != nil {
+		if abortsAggregateListing(ctx) {
+			return err
+		}
+		logIsolatedListingFailure(ctx, "provider", sourceKey(mcp.ID()), err)
+		collected.degraded = true
+		return nil
+	}
+	collected.degraded = collected.degraded || !mcpSlices.complete
+	collected.anyAgentReadOnlyOverride = collected.anyAgentReadOnlyOverride || mcpSlices.hasAgentReadOnlyOverride
+	if !mcpSlices.allValid {
+		collected.allImmutable = false
+	}
+	for _, part := range mcpSlices.slices {
+		if len(part) == 0 {
+			continue
+		}
+		collected.providerSlices = append(collected.providerSlices, providerIndexSlice{
+			provider:        mcp,
+			providerIndex:   providerIndex,
+			descriptors:     part,
+			needsValidation: !mcpSlices.allValid,
+		})
+		collected.sliceKeys = append(collected.sliceKeys, descriptorSliceKey{
+			providerIndex: providerIndex,
+			ptr:           &part[0],
+			length:        len(part),
+		})
+		collected.retained = append(collected.retained, part)
+		collected.totalDynamic += len(part)
+	}
+	return nil
+}
+
+func (r *RuntimeRegistry) collectOtherProviderSlices(
+	ctx context.Context,
+	scope Scope,
+	provider Provider,
+	providerIndex int,
+	collected *collectedProviderSlices,
+) error {
+	descriptors, complete, err := r.listProvider(ctx, provider, providerIndex, scope)
+	if err != nil {
+		if abortsAggregateListing(ctx) {
+			return err
+		}
+		logIsolatedListingFailure(ctx, "provider", sourceKey(provider.ID()), err)
+		collected.degraded = true
+		return nil
+	}
+	collected.degraded = collected.degraded || !complete
+	if len(descriptors) == 0 {
+		return nil
+	}
+	collected.providerSlices = append(collected.providerSlices, providerIndexSlice{
+		provider:      provider,
+		providerIndex: providerIndex,
+		descriptors:   descriptors,
+	})
+	if complete {
+		collected.sliceKeys = append(collected.sliceKeys, descriptorSliceKey{
+			providerIndex: providerIndex,
+			ptr:           &descriptors[0],
+			length:        len(descriptors),
+		})
+		collected.retained = append(collected.retained, descriptors)
+	} else {
+		collected.allImmutable = false
+	}
+	collected.totalDynamic += len(descriptors)
+	return nil
+}
+
+func (r *RuntimeRegistry) populateFullIndexEntries(
+	ctx context.Context,
+	index *registryIndex,
+	arena *[]registryEntry,
+	providerSlices []providerIndexSlice,
+	readOnlyOverrides map[string]bool,
+) {
 	if r.nativeBase.allNativeFirst {
 		for i := range r.nativeBase.entries {
-			arena = append(arena, r.nativeBase.entries[i])
-			entry := &arena[len(arena)-1]
+			*arena = append(*arena, r.nativeBase.entries[i])
+			entry := &(*arena)[len(*arena)-1]
 			if len(entry.conflicts) > 0 {
 				entry.conflicts = slices.Clone(entry.conflicts)
 			}
@@ -200,33 +259,26 @@ func (r *RuntimeRegistry) buildFullIndex(
 			index.entries = append(index.entries, entry)
 		}
 		for i := range providerSlices {
-			r.appendProviderSlice(ctx, index, &arena, &providerSlices[i], inputs.MCPReadOnlyTools)
+			r.appendProviderSlice(ctx, index, arena, &providerSlices[i], readOnlyOverrides)
 		}
-	} else {
-		dynByProvider := make(map[int][]int, len(providerSlices))
-		for i := range providerSlices {
-			pIdx := providerSlices[i].providerIndex
-			dynByProvider[pIdx] = append(dynByProvider[pIdx], i)
+		return
+	}
+	dynByProvider := make(map[int][]int, len(providerSlices))
+	for i := range providerSlices {
+		pIdx := providerSlices[i].providerIndex
+		dynByProvider[pIdx] = append(dynByProvider[pIdx], i)
+	}
+	for providerIndex, provider := range r.providers {
+		if native, ok := provider.(*NativeProvider); ok {
+			for _, id := range native.ids {
+				index.addArena(arena, native.tools[id].Descriptor, provider, providerIndex)
+			}
+			continue
 		}
-		for providerIndex, provider := range r.providers {
-			if native, ok := provider.(*NativeProvider); ok {
-				for _, id := range native.ids {
-					index.addArena(&arena, native.tools[id].Descriptor, provider, providerIndex)
-				}
-				continue
-			}
-			for _, sliceIdx := range dynByProvider[providerIndex] {
-				r.appendProviderSlice(ctx, index, &arena, &providerSlices[sliceIdx], inputs.MCPReadOnlyTools)
-			}
+		for _, sliceIdx := range dynByProvider[providerIndex] {
+			r.appendProviderSlice(ctx, index, arena, &providerSlices[sliceIdx], readOnlyOverrides)
 		}
 	}
-
-	index.finalize(r)
-	if canCache && !index.degraded {
-		r.indexCache.store(cacheKey, sliceKeys, retained, index)
-	}
-	r.descriptorMetadata.rememberIndex(scope.WorkspaceID, index)
-	return index, nil
 }
 
 func (r *RuntimeRegistry) appendProviderSlice(

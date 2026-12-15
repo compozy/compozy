@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"slices"
@@ -102,32 +101,20 @@ func (r *nativeToolPolicyResolver) applyHostedSessionToolPolicy(
 func hostedCeilingKey(tools, servers []string, intent string, root bool) string {
 	hasher := sha256.New()
 	var buf [256]byte
-	writeInt := func(n int) {
-		binary.LittleEndian.PutUint64(buf[:8], uint64(n))
-		_, _ = hasher.Write(buf[:8])
-	}
-	writeStr := func(s string) {
-		writeInt(len(s))
-		for len(s) > 0 {
-			n := copy(buf[:], s)
-			_, _ = hasher.Write(buf[:n])
-			s = s[n:]
-		}
-	}
 	if root {
 		buf[0] = 1
 	} else {
 		buf[0] = 0
 	}
 	_, _ = hasher.Write(buf[:1])
-	writeStr(intent)
-	writeInt(len(tools))
+	writeHashString(hasher, &buf, intent)
+	writeHashLen(hasher, &buf, len(tools))
 	for _, t := range tools {
-		writeStr(t)
+		writeHashString(hasher, &buf, t)
 	}
-	writeInt(len(servers))
+	writeHashLen(hasher, &buf, len(servers))
 	for _, s := range servers {
-		writeStr(s)
+		writeHashString(hasher, &buf, s)
 	}
 	var sum [sha256.Size]byte
 	hasher.Sum(sum[:0])

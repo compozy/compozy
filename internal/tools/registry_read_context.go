@@ -78,11 +78,6 @@ func retiredPolicyOwner(scope Scope) string {
 	}
 }
 
-func (r *RuntimeRegistry) policyInputsFor(ctx context.Context, scope Scope) (PolicyInputs, error) {
-	inputs, err := r.policyInputsReadOnly(ctx, scope)
-	return clonePolicyInputs(inputs), err
-}
-
 func (r *RuntimeRegistry) policyInputsReadOnly(ctx context.Context, scope Scope) (PolicyInputs, error) {
 	if cache, ok := ctx.Value(policyResolutionKey{}).(*policyResolutionCache); ok {
 		key := policyResolutionScope{registry: r, scope: scope}

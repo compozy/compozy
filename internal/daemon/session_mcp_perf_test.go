@@ -35,7 +35,12 @@ func TestEffectiveScopeToolsCacheAndInvalidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	mcpDescs := []toolspkg.MCPToolDescriptor{
-		{RawName: "read_one", Description: "Read one", ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{
+			RawName:     "read_one",
+			Description: "Read one",
+			ReadOnly:    true,
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+		},
 	}
 	exec := &sessionMCPExecutorStub{descriptors: mcpDescs}
 	srvA := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "srv_a", RawServerName: "srv_a", Scope: "user"}
@@ -103,9 +108,14 @@ func TestEffectiveScopeToolsCacheAndInvalidation(t *testing.T) {
 	customCalls := 0
 	resolver.scopeTools = func(_ context.Context, _ toolspkg.Scope, _ toolspkg.PolicyInputs) ([]toolspkg.ToolView, error) {
 		customCalls++
-		return []toolspkg.ToolView{{
-			Descriptor: toolspkg.Descriptor{ID: toolspkg.ToolID(fmt.Sprintf("compozy__custom_%d", customCalls)), Source: toolspkg.BuiltinSource()},
-		}}, nil
+		return []toolspkg.ToolView{
+			{
+				Descriptor: toolspkg.Descriptor{
+					ID:     toolspkg.ToolID(fmt.Sprintf("compozy__custom_%d", customCalls)),
+					Source: toolspkg.BuiltinSource(),
+				},
+			},
+		}, nil
 	}
 	custom1, customCached1, err := resolver.materializeMCPAuthorityWithTools(ctx, &planA)
 	if err != nil || customCached1 != nil || len(custom1.Tools) != 1 || custom1.Tools[0] != "compozy__custom_1" {

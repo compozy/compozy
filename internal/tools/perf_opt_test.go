@@ -28,11 +28,13 @@ func TestDigestToolViewsMatchesMarshalToolViews(t *testing.T) {
 						ToolPresentation:      NewToolPresentation("Alpha <1>", "read", "p&q"),
 						ToolExecutionMetadata: NewToolExecutionMetadata(true, ErrorCodeInvalidInput, 1024),
 						Backend:               BackendRef{Kind: BackendNativeGo, NativeName: "alpha"},
-						InputSchema:           json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"}}}`),
-						Source:                BuiltinSource(),
-						Visibility:            VisibilityModel,
-						Risk:                  RiskRead,
-						ReadOnly:              true,
+						InputSchema: json.RawMessage(
+							`{"type":"object","properties":{"q":{"type":"string"}}}`,
+						),
+						Source:     BuiltinSource(),
+						Visibility: VisibilityModel,
+						Risk:       RiskRead,
+						ReadOnly:   true,
 					},
 					Availability: Available(),
 					Decision: EffectiveToolDecision{
@@ -48,10 +50,15 @@ func TestDigestToolViewsMatchesMarshalToolViews(t *testing.T) {
 						Description: "Search docs",
 						Backend:     BackendRef{Kind: BackendMCP, MCPServer: "docs", MCPTool: "search"},
 						InputSchema: json.RawMessage(`{"type":"object"}`),
-						Source:      SourceRef{Kind: SourceMCP, Owner: "docs", RawServerName: "docs", RawToolName: "search"},
-						Visibility:  VisibilityModel,
-						Risk:        RiskRead,
-						ReadOnly:    true,
+						Source: SourceRef{
+							Kind:          SourceMCP,
+							Owner:         "docs",
+							RawServerName: "docs",
+							RawToolName:   "search",
+						},
+						Visibility: VisibilityModel,
+						Risk:       RiskRead,
+						ReadOnly:   true,
 					},
 					Availability: Unavailable(ReasonMCPAuthRequired),
 				},
@@ -109,7 +116,12 @@ func TestRuntimeRegistryCachesAndInvalidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	mcpDescs := []MCPToolDescriptor{
-		{RawName: "list_items", Description: "List items", ReadOnly: true, InputSchema: json.RawMessage(`{"type":"object"}`)},
+		{
+			RawName:     "list_items",
+			Description: "List items",
+			ReadOnly:    true,
+			InputSchema: json.RawMessage(`{"type":"object"}`),
+		},
 	}
 	exec := newFakeMCPExecutor(mcpDescs)
 	source := SourceRef{Kind: SourceMCP, Owner: "docs", RawServerName: "docs", Scope: "user", ResourceID: "res-1"}
@@ -201,7 +213,8 @@ func TestRuntimeRegistryCachesAndInvalidation(t *testing.T) {
 	sc1.CallableCounts["docs"] = 999
 	sc1.Advertised.Servers["docs"] = 999
 	sc2, err := registry.SessionMCPCatalog(registry.FreshReadContext(ctx), scope)
-	if err != nil || sc2.ToolCounts["docs"] != 1 || sc2.CallableCounts["docs"] != 1 || sc2.Advertised.Servers["docs"] != 1 {
+	if err != nil || sc2.ToolCounts["docs"] != 1 || sc2.CallableCounts["docs"] != 1 ||
+		sc2.Advertised.Servers["docs"] != 1 {
 		t.Fatalf("SessionMCPCatalog corrupted by caller mutation: %+v", sc2)
 	}
 }

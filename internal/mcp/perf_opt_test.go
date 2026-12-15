@@ -89,8 +89,8 @@ func TestCloneToolViewsSlabIsolation(t *testing.T) {
 	}
 
 	// Mutate and append to every slice/pointer on cloned[0] and verify neither src nor cloned[1] changes.
-	cloned[0].Descriptor.ToolPresentation.DisplayTitle = "MUTATED"
-	cloned[0].Descriptor.ToolExecutionMetadata.OutputViews.Compact.Schema[0] = '!'
+	cloned[0].Descriptor.DisplayTitle = "MUTATED"
+	cloned[0].Descriptor.OutputViews.Compact.Schema[0] = '!'
 	cloned[0].Descriptor.InputSchema[0] = '!'
 	cloned[0].Descriptor.InputSchema = append(cloned[0].Descriptor.InputSchema, 'X')
 	cloned[0].Descriptor.Tags[0] = "MUTATED"
@@ -100,10 +100,10 @@ func TestCloneToolViewsSlabIsolation(t *testing.T) {
 	cloned[0].Availability.ReasonCodes = append(cloned[0].Availability.ReasonCodes, tools.ReasonScopeMismatch)
 	cloned[0].Decision.ReasonCodes = append(cloned[0].Decision.ReasonCodes, tools.ReasonScopeMismatch)
 
-	if src[0].Descriptor.ToolPresentation.DisplayTitle != "One" {
+	if src[0].Descriptor.DisplayTitle != "One" {
 		t.Fatal("src presentation mutated")
 	}
-	if string(src[0].Descriptor.ToolExecutionMetadata.OutputViews.Compact.Schema) != `{"type":"object"}` {
+	if string(src[0].Descriptor.OutputViews.Compact.Schema) != `{"type":"object"}` {
 		t.Fatal("src execution metadata OutputViews mutated")
 	}
 	if string(src[0].Descriptor.InputSchema) != `{"type":"object"}` {
@@ -163,7 +163,7 @@ func TestFilterUnsafeMCPMetadataDirectEquivalence(t *testing.T) {
 				Descriptor: tools.Descriptor{
 					ID:          "mcp__srv__b64_leak",
 					Description: "clean",
-					InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","description":"%s"}`, b64Payload)),
+					InputSchema: json.RawMessage(fmt.Sprintf(`{"type":"object","description":%q}`, b64Payload)),
 					Source:      tools.SourceRef{Kind: tools.SourceMCP, Owner: "srv", RawServerName: "srv"},
 				},
 			},
@@ -204,7 +204,11 @@ func TestHostedSharedProjectionPreservesPreviousAcrossEpoch(t *testing.T) {
 	cache.finish(key1, resp, nil, true, true)
 
 	// Advance fence epoch: begin() must evict stale entry yet preserve resp as flight2.previous.
-	key2 := hostedSharedFlightKey{hostedVisibilityKey: visKey, fence: hostedProjectionFence{epoch: 2}, builtAt: now.Add(time.Second)}
+	key2 := hostedSharedFlightKey{
+		hostedVisibilityKey: visKey,
+		fence:               hostedProjectionFence{epoch: 2},
+		builtAt:             now.Add(time.Second),
+	}
 	cached, flight2, leader2 := cache.begin(key2, now.Add(time.Second), time.Second, true)
 	if cached != nil || !leader2 || flight2 == nil {
 		t.Fatalf("expected epoch-2 rebuild flight, got cached=%v leader=%v", cached != nil, leader2)

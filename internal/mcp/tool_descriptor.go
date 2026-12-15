@@ -100,7 +100,8 @@ func (e *CallExecutor) descriptorFromToolTracked(
 	if err != nil {
 		return toolspkg.MCPToolDescriptor{}, toolspkg.MCPToolDescriptor{}, false, err
 	}
-	return redacted, descriptor, mcpToolDescriptorChanged(&descriptor, &redacted), nil
+	changed := mcpToolDescriptorChanged(&descriptor, &redacted)
+	return redacted, descriptor, changed, nil
 }
 
 func mcpToolTitle(tool mcpsdk.Tool) string {
