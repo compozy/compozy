@@ -1,14 +1,10 @@
 import { useQueries } from "@tanstack/react-query";
-import { useState } from "react";
 
 import { normalizeComputerId, type ComputerId } from "@/lib/computer-scope";
 import type { DataScope } from "@/systems/workspace";
 
 import { sessionCatalogPagesRows } from "../lib/session-catalog-ancestors";
-import {
-  sessionCatalogPageQueryOptions,
-  sessionFacetsOptions,
-} from "../lib/session-catalog-options";
+import { sessionFacetsOptions } from "../lib/session-catalog-options";
 import { sourceCatalogKey } from "../lib/session-labels-model";
 import {
   buildCommonLabelRankMap,
@@ -31,7 +27,11 @@ import { sessionListPinnedFilters } from "../lib/session-list-pinned";
 import { sessionListSortParam, type SessionListSort } from "../lib/session-list-preferences";
 import type { SessionListShelf } from "../lib/session-list-shelf";
 import { sessionRowKeyFor } from "../lib/session-row-ref";
-import type { SessionCatalogPageResponse, SessionListFilters, SessionPayload } from "../types";
+import type { SessionListFilters, SessionPayload } from "../types";
+import {
+  isDeniedLabelQueryError,
+  useMultiProfileCursorPages,
+} from "./use-multi-profile-cursor-pages";
 import { scopedCatalogFilters, type useSessionCatalog } from "./use-session-catalog";
 import type { SessionLabelSourcesModel } from "./use-session-label-sources";
 import type { SessionListPinnedRead } from "./use-session-list-pinned-read";
@@ -141,32 +141,11 @@ export function useMultiProfileLabelCatalog({
   });
 
   const signature = JSON.stringify(specs.map(spec => [spec.sk, spec.src.revision, spec.filters]));
-  const [cursorState, setCursorState] = useState<{
-    sig: string;
-    bySource: Record<string, string[]>;
-  }>({ sig: signature, bySource: {} });
-  const activeCursors = cursorState.sig === signature ? cursorState.bySource : {};
-
-  const slotDefs = specs.flatMap(spec => {
-    const extraCursors = activeCursors[spec.sk] ?? [];
-    return [
-      { spec, cursor: undefined as string | undefined },
-      ...extraCursors.map(cursor => ({ spec, cursor })),
-    ];
-  });
-
-  const queries = useQueries({
-    queries: slotDefs.map(slot => ({
-      ...sessionCatalogPageQueryOptions(slot.spec.filters, slot.cursor, normalizedComputer),
-      enabled: enabled && scope !== null,
-    })),
-  });
-
-  const queryBySource = new Map<string, (typeof queries)[number][]>();
-  slotDefs.forEach((slot, index) => {
-    const list = queryBySource.get(slot.spec.sk) ?? [];
-    list.push(queries[index]!);
-    queryBySource.set(slot.spec.sk, list);
+  const paged = useMultiProfileCursorPages({
+    specs,
+    signature,
+    computerId: normalizedComputer,
+    enabled: enabled && scope !== null,
   });
 
   const rankMap = buildCommonLabelRankMap(
@@ -176,68 +155,43 @@ export function useMultiProfileLabelCatalog({
 
   const allUnits: ThreadUnit[] = [];
   const nextCursorBySource = new Map<string, string>();
-  const failedSourceKeys = new Set<string>();
   let blockingCutoff: ThreadUnit | null = null;
   let blockingSourceKey: string | null = null;
   let totalSum = 0;
   let allHaveTotal = specs.length > 0;
-  let loading = false;
-  let failed = false;
-  let loadMoreFailed = false;
-  let loadingMore = false;
 
-  for (const spec of specs) {
-    const sourceQueries = queryBySource.get(spec.sk) ?? [];
-    const firstQ = sourceQueries[0];
-    const lastQ = sourceQueries.at(-1);
-    const sourceErrored = sourceQueries.some(q => q.isError);
-    if (firstQ?.isLoading) loading = true;
-    if (firstQ?.isError) failed = true;
-    if (sourceQueries.length > 1 && lastQ?.isError) {
-      failed = true;
-      loadMoreFailed = true;
-    }
-    if (sourceQueries.length > 1 && lastQ?.isFetching) loadingMore = true;
-
-    // Never surface stale cached rows or stale continuation cursors from an errored source.
-    if (sourceErrored) {
-      failedSourceKeys.add(spec.sk);
+  for (const entry of paged.entries) {
+    if (entry.status !== "ok") {
       allHaveTotal = false;
       continue;
     }
-
-    const pages: SessionCatalogPageResponse[] = [];
-    for (const q of sourceQueries) {
-      if (q.data) pages.push(q.data);
-    }
-    const firstTotal = pages[0]?.page.total;
+    const firstTotal = entry.pages[0]?.page.total;
     if (typeof firstTotal === "number") totalSum += firstTotal;
     else allHaveTotal = false;
 
-    const rows = sessionCatalogPagesRows(pages);
-    const units = groupRowsIntoThreads(rows, spec.sk, root =>
+    const rows = sessionCatalogPagesRows(entry.pages);
+    const units = groupRowsIntoThreads(rows, entry.spec.sk, root =>
       labelView?.sortGroup
         ? commonLabelSortTuple({
             sortKey: root.label_sort_key,
             session: root,
             computerId: normalizedComputer,
-            profileId: spec.src.profileId,
+            profileId: entry.spec.src.profileId,
             rankMap,
-            sourceIndex: spec.sourceIndex,
+            sourceIndex: entry.spec.sourceIndex,
           })
         : null
     );
     allUnits.push(...units);
 
-    const lastPage = pages.at(-1);
-    if (lastPage?.page.has_more && lastPage.page.next_cursor) {
-      nextCursorBySource.set(spec.sk, lastPage.page.next_cursor);
+    if (entry.nextCursor) {
+      nextCursorBySource.set(entry.spec.sk, entry.nextCursor);
       const tail = units.at(-1);
       if (tail && (!blockingCutoff || compareThreadUnits(tail, blockingCutoff, sort) < 0)) {
         blockingCutoff = tail;
-        blockingSourceKey = spec.sk;
+        blockingSourceKey = entry.spec.sk;
       } else if (!blockingSourceKey) {
-        blockingSourceKey = spec.sk;
+        blockingSourceKey = entry.spec.sk;
       }
     }
   }
@@ -255,53 +209,28 @@ export function useMultiProfileLabelCatalog({
     working: undefined,
     needsYou: undefined,
     facets: undefined,
-    loading: enabled && loading && visibleSessions.length === 0,
+    loading: enabled && paged.loading && visibleSessions.length === 0,
     placeholder: false,
-    loadingMore: enabled && loadingMore,
-    failed: enabled && failed,
-    loadMoreFailed: enabled && loadMoreFailed,
+    loadingMore: enabled && paged.loadingMore,
+    failed: enabled && paged.retryableFailed,
+    loadMoreFailed: enabled && paged.loadMoreFailed,
     hasMore: enabled && hasMore,
-    paging: enabled && loadingMore,
+    paging: enabled && paged.loadingMore,
     loadMore: () => {
-      if (!enabled || loadingMore) return;
+      if (!enabled || paged.loadingMore) return;
       const targetKey = blockingSourceKey ?? [...nextCursorBySource.keys()][0];
       if (!targetKey) return;
       const nextCursor = nextCursorBySource.get(targetKey);
-      if (!nextCursor) return;
-      setCursorState(prev => {
-        const base = prev.sig === signature ? prev.bySource : {};
-        const existing = base[targetKey] ?? [];
-        if (existing.includes(nextCursor)) return prev;
-        return {
-          sig: signature,
-          bySource: { ...base, [targetKey]: [...existing, nextCursor] },
-        };
-      });
+      if (nextCursor) paged.pushCursor(targetKey, nextCursor);
     },
-    retry: () => {
-      // Rebuild failed profiles from page 1 without replaying saved cursors from the failed read.
-      if (failedSourceKeys.size > 0) {
-        setCursorState(prev => {
-          const base = prev.sig === signature ? prev.bySource : {};
-          const next: Record<string, string[]> = {};
-          for (const [key, cursors] of Object.entries(base)) {
-            if (!failedSourceKeys.has(key)) next[key] = cursors;
-          }
-          return { sig: signature, bySource: next };
-        });
-      }
-      for (const spec of specs) {
-        if (!failedSourceKeys.has(spec.sk)) continue;
-        const firstQ = queryBySource.get(spec.sk)?.[0];
-        if (firstQ) void firstQ.refetch();
-      }
-    },
+    retry: paged.retryFailed,
   };
 }
 
 /**
  * Per-profile Pinned read for one computer with multiple profiles under label constraints:
- * never sends `all_profiles=true`, and preserves healthy siblings when one profile fails.
+ * never sends `all_profiles=true`, pages per-profile cursors with full navigation (`catalog`),
+ * preserves subtrees under pins, and keeps healthy siblings visible on partial failure.
  */
 export function useMultiProfileLabelPinned({
   scope,
@@ -345,48 +274,60 @@ export function useMultiProfileLabelPinned({
       matchedWorkspaceIds
     );
     if (emptyRemoteMatch || scope === null) return [];
-    return [{ sk: sourceCatalogKey(normalizedComputer, src.profileId), filters: scoped }];
+    return [
+      {
+        sk: sourceCatalogKey(normalizedComputer, src.profileId),
+        revision: src.revision,
+        filters: scoped,
+      },
+    ];
   });
 
-  const queries = useQueries({
-    queries: specs.map(spec => ({
-      ...sessionCatalogPageQueryOptions(spec.filters, undefined, normalizedComputer),
-      enabled: enabled && scope !== null,
-    })),
+  const signature = JSON.stringify(specs.map(spec => [spec.sk, spec.revision, spec.filters]));
+  const paged = useMultiProfileCursorPages({
+    specs,
+    signature,
+    computerId: normalizedComputer,
+    enabled: enabled && scope !== null,
   });
 
   const seen = new Set<string>();
   const sessions: SessionPayload[] = [];
-  let loading = false;
-  let failed = false;
-  let more = false;
-  for (const q of queries) {
-    if (q.isLoading) loading = true;
-    if (q.isError) {
-      failed = true;
-      continue;
+  let nextSource: { sk: string; cursor: string } | null = null;
+  for (const entry of paged.entries) {
+    if (entry.status !== "ok") continue;
+    if (!nextSource && entry.nextCursor) {
+      nextSource = { sk: entry.spec.sk, cursor: entry.nextCursor };
     }
-    if (q.data?.page.has_more) more = true;
-    if (q.data) {
-      for (const row of sessionCatalogPagesRows([q.data])) {
-        const key = sessionRowKeyFor(row);
-        if (!seen.has(key)) {
-          seen.add(key);
-          sessions.push(row);
-        }
+    for (const row of sessionCatalogPagesRows(entry.pages)) {
+      const key = sessionRowKeyFor(row);
+      if (!seen.has(key)) {
+        seen.add(key);
+        sessions.push(row);
       }
     }
   }
 
+  const visibleSessions = pending ? [] : sessions;
+  const more = nextSource !== null;
+  const loadMore = () => {
+    if (!enabled || paged.loadingMore || !nextSource) return;
+    paged.pushCursor(nextSource.sk, nextSource.cursor);
+  };
+
   return {
-    sessions: pending ? [] : sessions,
-    loading: (loading && sessions.length === 0) || pending,
-    failed,
+    sessions: visibleSessions,
+    loading: (paged.loading && sessions.length === 0) || pending,
+    failed: paged.retryableFailed,
     more,
-    retry: () => {
-      for (const q of queries) {
-        if (q.isError) void q.refetch();
-      }
+    retry: paged.retryFailed,
+    catalog: {
+      sessions: visibleSessions,
+      paging: paged.loadingMore,
+      hasMore: more,
+      failed: paged.retryableFailed,
+      loadMore,
+      retry: paged.retryFailed,
     },
   };
 }
@@ -394,6 +335,8 @@ export function useMultiProfileLabelPinned({
 /**
  * Per-profile facets aggregation for one computer with multiple profiles under label constraints:
  * issues one concrete `{ profile }` facets read per eligible profile without `all_profiles=true`.
+ * Excludes denied (403) sources from Retry and surfaces recovery when healthy siblings return 0
+ * alongside a retryable profile failure.
  */
 export function useMultiProfileLabelFacets({
   baseFilters,
@@ -455,29 +398,36 @@ export function useMultiProfileLabelFacets({
 
   const healthyResponses: SessionFacetsData[] = [];
   let isLoading = false;
-  let isError = false;
+  let retryableFailed = false;
   for (const q of queries) {
     if (q.isLoading) isLoading = true;
     if (q.isError) {
-      isError = true;
+      if (!isDeniedLabelQueryError(q.error)) retryableFailed = true;
       continue;
     }
     if (q.data) healthyResponses.push(q.data);
   }
 
   const settledZero = specs.length === 0 && okCatalogs.length > 0 && !hasLoadingCatalog;
-  const data =
+  const merged =
     healthyResponses.length > 0 || settledZero
       ? mergeSessionFacetsResponses(healthyResponses)
       : undefined;
+  const zeroHealthyWithFailure =
+    retryableFailed && (healthyResponses.length === 0 || (merged?.facets.all ?? 0) === 0);
 
   return {
-    data,
+    data: merged,
     isLoading:
       (isLoading || (specs.length === 0 && hasLoadingCatalog)) && healthyResponses.length === 0,
-    isError: isError && healthyResponses.length === 0,
+    isError: zeroHealthyWithFailure,
     refetch: () => {
-      for (const q of queries) {
+      const retryable = queries.filter(q => q.isError && !isDeniedLabelQueryError(q.error));
+      const targets =
+        retryable.length > 0
+          ? retryable
+          : queries.filter(q => !(q.isError && isDeniedLabelQueryError(q.error)));
+      for (const q of targets) {
         void q.refetch();
       }
     },
