@@ -2097,118 +2097,112 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 		}
 	})
 
-	t.Run(
-		"Should omit cache TTL when a newer catalog is applied while a served receipt is in flight",
-		func(t *testing.T) {
-			t.Parallel()
-			updatedMetadata := hostedToolView("compozy__hosted_first")
-			updatedMetadata.Descriptor.Description = "Updated hosted tool instructions"
-			updatedMetadata.Descriptor.ToolPresentation = tools.NewToolPresentation("Updated First", "", "")
-			updatedMetadata.Descriptor.ReadOnly = false
-			cases := []struct {
-				name       string
-				second     tools.ToolView
-				sameDigest bool
-			}{
-				{name: "native", second: hostedToolView("compozy__hosted_second")},
-				{name: "external MCP", second: hostedBudgetTestView("sentry", "echo")},
-				{name: "tool metadata", second: updatedMetadata, sameDigest: true},
-			}
-			for _, tc := range cases {
-				ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
-				first := hostedToolView("compozy__hosted_first")
-				if tc.sameDigest {
-					before := tools.NewAdvertisedCatalog([]tools.ToolView{first})
-					after := tools.NewAdvertisedCatalog([]tools.ToolView{tc.second})
-					if before.Digest != after.Digest || before.NativeDigest != after.NativeDigest {
-						cancel()
-						t.Fatalf("%s: expected identical advertised digests, got %+v vs %+v", tc.name, before, after)
-					}
-				}
-				entered, release := make(chan struct{}), make(chan struct{})
-				releaseReceipt := sync.OnceFunc(func() { close(release) })
-				var firstCall atomic.Bool
-				client := &hostedProxyClientStub{beforeServed: func(ctx context.Context, _ HostedServedRequest) {
-					if firstCall.CompareAndSwap(false, true) {
-						close(entered)
-						select {
-						case <-release:
-						case <-ctx.Done():
-						}
-					}
-				}}
-				catalog := newHostedProxyCatalog(HostedProxyOptions{})
-				server := newHostedProxyTestServer()
-				server.AddReceivingMiddleware(
-					catalog.middleware(client, "bind-moved"),
-					privateToolListCacheMiddleware(),
-				)
-				catalog.apply(server, client, "bind-moved", HostedProjectionResponse{Tools: []tools.ToolView{first}})
-				session := connectHostedProxyClient(t, server)
-				firstResult := make(chan hostedListUpdate, 1)
-				go func() {
-					list, err := session.ListTools(ctx, nil)
-					firstResult <- hostedListUpdate{result: list, err: err}
-				}()
-				select {
-				case <-entered:
-				case <-ctx.Done():
-					releaseReceipt()
-					cancel()
-					t.Fatalf("%s: first tools/list did not start reporting its receipt", tc.name)
-				}
-				catalog.apply(
-					server,
-					client,
-					"bind-moved",
-					HostedProjectionResponse{Tools: []tools.ToolView{tc.second}},
-				)
-				releaseReceipt()
-				initial := <-firstResult
-				if initial.err != nil {
-					cancel()
-					t.Fatalf("%s: first ListTools() error = %v", tc.name, initial.err)
-				}
-				if got, want := sdkToolNames(
-					initial.result.Tools,
-				), []string{
-					first.Descriptor.ID.String(),
-				}; !slices.Equal(got, want) {
-					cancel()
-					t.Fatalf("%s: first tools = %#v, want %#v", tc.name, got, want)
-				}
-				if initial.result.TTLMs != 0 {
-					cancel()
-					t.Fatalf("%s: superseded first tools/list TTL = %d, want 0", tc.name, initial.result.TTLMs)
-				}
-				refreshed, err := session.ListTools(ctx, nil)
-				cancel()
-				if err != nil {
-					t.Fatalf("%s: second ListTools() error = %v", tc.name, err)
-				}
-				if got, want := sdkToolNames(
-					refreshed.Tools,
-				), []string{
-					tc.second.Descriptor.ID.String(),
-				}; !slices.Equal(got, want) {
-					t.Fatalf("%s: refreshed tools = %#v, want %#v", tc.name, got, want)
-				}
-				if got, want := refreshed.Tools[0].Description, hostedToolDescription(
-					tc.second.Descriptor,
-				); got != want {
-					t.Fatalf("%s: refreshed description = %q, want %q", tc.name, got, want)
-				}
-				if refreshed.TTLMs != hostedToolListCacheTTLMs {
-					t.Fatalf(
-						"%s: fresh tools/list TTL = %d, want %d",
-						tc.name,
-						refreshed.TTLMs,
-						hostedToolListCacheTTLMs,
-					)
-				}
-			}
+	updatedMetadata := hostedToolView("compozy__hosted_first")
+	updatedMetadata.Descriptor.Description = "Updated hosted tool instructions"
+	updatedMetadata.Descriptor.ToolPresentation = tools.NewToolPresentation("Updated First", "", "")
+	updatedMetadata.Descriptor.ReadOnly = false
+	for _, tc := range []struct {
+		name       string
+		second     tools.ToolView
+		sameDigest bool
+	}{
+		{
+			name:   "Should omit cache TTL when a native tool update lands while a served receipt is in flight",
+			second: hostedToolView("compozy__hosted_second"),
 		},
-	)
+		{
+			name:   "Should omit cache TTL when an external MCP tool update lands while a served receipt is in flight",
+			second: hostedBudgetTestView("sentry", "echo"),
+		},
+		{
+			name:       "Should omit cache TTL when tool metadata changes while a served receipt is in flight",
+			second:     updatedMetadata,
+			sameDigest: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			first := hostedToolView("compozy__hosted_first")
+			if tc.sameDigest {
+				before := tools.NewAdvertisedCatalog([]tools.ToolView{first})
+				after := tools.NewAdvertisedCatalog([]tools.ToolView{tc.second})
+				if before.Digest != after.Digest || before.NativeDigest != after.NativeDigest {
+					t.Fatalf("expected identical advertised digests, got %+v vs %+v", before, after)
+				}
+			}
+			entered, release := make(chan struct{}), make(chan struct{})
+			releaseReceipt := sync.OnceFunc(func() { close(release) })
+			var firstCall atomic.Bool
+			client := &hostedProxyClientStub{beforeServed: func(ctx context.Context, _ HostedServedRequest) {
+				if firstCall.CompareAndSwap(false, true) {
+					close(entered)
+					select {
+					case <-release:
+					case <-ctx.Done():
+					}
+				}
+			}}
+			catalog := newHostedProxyCatalog(HostedProxyOptions{})
+			server := newHostedProxyTestServer()
+			server.AddReceivingMiddleware(
+				catalog.middleware(client, "bind-moved"),
+				privateToolListCacheMiddleware(),
+			)
+			catalog.apply(server, client, "bind-moved", HostedProjectionResponse{Tools: []tools.ToolView{first}})
+			session := connectHostedProxyClient(t, server)
+			firstResult := make(chan hostedListUpdate, 1)
+			go func() {
+				list, err := session.ListTools(ctx, nil)
+				firstResult <- hostedListUpdate{result: list, err: err}
+			}()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				releaseReceipt()
+				t.Fatal("first tools/list did not start reporting its receipt")
+			}
+			catalog.apply(
+				server,
+				client,
+				"bind-moved",
+				HostedProjectionResponse{Tools: []tools.ToolView{tc.second}},
+			)
+			releaseReceipt()
+			initial := <-firstResult
+			if initial.err != nil {
+				t.Fatalf("first ListTools() error = %v", initial.err)
+			}
+			if got, want := sdkToolNames(initial.result.Tools), []string{first.Descriptor.ID.String()}; !slices.Equal(
+				got,
+				want,
+			) {
+				t.Fatalf("first tools = %#v, want %#v", got, want)
+			}
+			if initial.result.TTLMs != 0 {
+				t.Fatalf("superseded first tools/list TTL = %d, want 0", initial.result.TTLMs)
+			}
+			refreshed, err := session.ListTools(ctx, nil)
+			if err != nil {
+				t.Fatalf("second ListTools() error = %v", err)
+			}
+			if got, want := sdkToolNames(refreshed.Tools), []string{tc.second.Descriptor.ID.String()}; !slices.Equal(
+				got,
+				want,
+			) {
+				t.Fatalf("refreshed tools = %#v, want %#v", got, want)
+			}
+			if got, want := refreshed.Tools[0].Description, hostedToolDescription(
+				tc.second.Descriptor,
+			); got != want {
+				t.Fatalf("refreshed description = %q, want %q", got, want)
+			}
+			if refreshed.TTLMs != hostedToolListCacheTTLMs {
+				t.Fatalf("fresh tools/list TTL = %d, want %d", refreshed.TTLMs, hostedToolListCacheTTLMs)
+			}
+		})
+	}
 
 	t.Run("Should order tools/list behind a queued subscriptions/listen acknowledgment", func(t *testing.T) {
 		t.Parallel()
@@ -2334,7 +2328,10 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 			if !ok {
 				t.Fatalf("Read(%d) = %T, want *jsonrpc.Request", id, msg)
 			}
-			extra, _ := req.Extra.(*sdkmcp.RequestExtra)
+			extra, ok := req.Extra.(*sdkmcp.RequestExtra)
+			if !ok || extra == nil {
+				t.Fatalf("req.Extra(%d) = %T, want non-nil *sdkmcp.RequestExtra", id, req.Extra)
+			}
 			res, callErr := handler(t.Context(), mcpToolsListMethod, &sdkmcp.ListToolsRequest{Extra: extra})
 			if callErr != nil {
 				t.Fatalf("handler(%d) error = %v", id, callErr)
@@ -2403,6 +2400,44 @@ func TestHostedProxyServedCatalogReceipt(t *testing.T) {
 				got.CacheScope,
 				hostedToolListCacheTTLMs,
 			)
+		}
+
+		// Case 4: pending-map overflow conservatively zeroes TTL on evicted list responses while
+		// keeping normally tracked fresh responses cacheable and leaving non-list responses intact.
+		evicted := buildResponse(100)
+		var latest *jsonrpc.Response
+		for id := int64(101); id <= 100+hostedListPageLimit; id++ {
+			latest = buildResponse(id)
+		}
+		if err := conn.Write(t.Context(), evicted); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != 0 || got.CacheScope != "private" {
+			t.Fatalf(
+				"evicted list after overflow: TTLMs=%d CacheScope=%q, want 0 and private",
+				got.TTLMs,
+				got.CacheScope,
+			)
+		}
+		if err := conn.Write(t.Context(), latest); err != nil {
+			t.Fatal(err)
+		}
+		if got := decodeWrittenList(stub.lastWrite()); got.TTLMs != hostedToolListCacheTTLMs ||
+			got.CacheScope != "private" {
+			t.Fatalf(
+				"tracked fresh list after overflow: TTLMs=%d CacheScope=%q, want %d and private",
+				got.TTLMs,
+				got.CacheScope,
+				hostedToolListCacheTTLMs,
+			)
+		}
+		nonList := decode(`{"jsonrpc":"2.0","id":999,"result":{"content":[],"ttlMs":60000}}`)
+		if err := conn.Write(t.Context(), nonList); err != nil {
+			t.Fatal(err)
+		}
+		if resp, ok := stub.lastWrite().(*jsonrpc.Response); !ok ||
+			!strings.Contains(string(resp.Result), `"ttlMs":60000`) {
+			t.Fatalf("non-list response after overflow was modified: %#v", stub.lastWrite())
 		}
 	})
 }

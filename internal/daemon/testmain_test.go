@@ -28,7 +28,7 @@ func runDaemonTests(m *testing.M) (code int) {
 		return m.Run()
 	}
 	defer func() {
-		if err := mcpfixture.CleanupStdioBinary(); err != nil {
+		if err := mcpfixture.CleanupStdioBinary(context.Background()); err != nil {
 			reportDaemonTestMainError("cleanup stdio mcp fixture: %v", err)
 			if code == 0 {
 				code = 1

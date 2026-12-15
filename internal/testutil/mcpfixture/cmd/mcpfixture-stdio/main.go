@@ -17,38 +17,56 @@ func main() {
 	startMarker := flag.String("start-marker", "", "optional file path appended with a start line on launch")
 	flag.Parse()
 
-	if err := run(strings.TrimSpace(*profile), strings.TrimSpace(*startMarker)); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	ctx := context.Background()
+	if err := run(ctx, strings.TrimSpace(*profile), strings.TrimSpace(*startMarker)); err != nil {
+		// Best-effort stderr diagnostic before exiting with failure status.
+		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 }
 
-func run(profileName, startMarker string) error {
+func run(ctx context.Context, profileName, startMarker string) error {
 	if startMarker != "" {
-		if err := appendStartMarker(startMarker); err != nil {
-			return err
+		if err := appendStartMarker(ctx, startMarker); err != nil {
+			return fmt.Errorf("mcpfixture-stdio: record start marker: %w", err)
 		}
 	}
 	fixture, err := mcpfixture.New(mcpfixture.Profile(profileName))
 	if err != nil {
-		return err
+		return fmt.Errorf("mcpfixture-stdio: create fixture %q: %w", profileName, err)
 	}
-	return fixture.RunStdio(context.Background(), os.Stdin, os.Stdout)
+	if err := fixture.RunStdio(ctx, os.Stdin, os.Stdout); err != nil {
+		return fmt.Errorf("mcpfixture-stdio: serve stdio: %w", err)
+	}
+	return nil
 }
 
-func appendStartMarker(path string) (err error) {
+func appendStartMarker(ctx context.Context, path string) (err error) {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("mcpfixture-stdio: append start marker %q: %w", path, err)
+	}
 	cleaned := filepath.Clean(path)
-	root, err := os.OpenRoot(filepath.Dir(cleaned))
+	dir := filepath.Dir(cleaned)
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return err
+		return fmt.Errorf("mcpfixture-stdio: open marker directory %q: %w", dir, err)
 	}
 	defer func() {
-		err = errors.Join(err, root.Close())
+		if closeErr := root.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("mcpfixture-stdio: close marker directory %q: %w", dir, closeErr))
+		}
 	}()
 	file, err := root.OpenFile(filepath.Base(cleaned), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return err
+		return fmt.Errorf("mcpfixture-stdio: open marker file %q: %w", cleaned, err)
 	}
-	_, writeErr := file.WriteString("start\n")
-	return errors.Join(writeErr, file.Close())
+	var writeErr error
+	if _, err := file.WriteString("start\n"); err != nil {
+		writeErr = fmt.Errorf("mcpfixture-stdio: write marker file %q: %w", cleaned, err)
+	}
+	var closeErr error
+	if err := file.Close(); err != nil {
+		closeErr = fmt.Errorf("mcpfixture-stdio: close marker file %q: %w", cleaned, err)
+	}
+	return errors.Join(writeErr, closeErr)
 }

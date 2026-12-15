@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -29,6 +30,7 @@ type hostedListFreshness struct {
 	mu            sync.Mutex
 	catalog       uint64
 	notifications uint64
+	overflowed    bool
 	pending       map[string]hostedListVersion
 }
 
@@ -66,6 +68,7 @@ func (f *hostedListFreshness) snapshot(id string) hostedListVersion {
 			f.pending = make(map[string]hostedListVersion)
 		}
 		if _, exists := f.pending[id]; !exists && len(f.pending) >= hostedListPageLimit {
+			f.overflowed = true
 			clear(f.pending)
 		}
 		f.pending[id] = version
@@ -90,7 +93,7 @@ func (f *hostedListFreshness) consumeStale(id string) bool {
 	defer f.mu.Unlock()
 	version, ok := f.pending[id]
 	if !ok {
-		return false
+		return f.overflowed
 	}
 	delete(f.pending, id)
 	return f.catalog != version.catalog || f.notifications != version.notifications
@@ -122,6 +125,7 @@ func (f *hostedListFreshness) reset() {
 	}
 	f.mu.Lock()
 	clear(f.pending)
+	f.overflowed = false
 	f.mu.Unlock()
 }
 
@@ -142,6 +146,9 @@ func uncachedHostedListResponse(resp *jsonrpc.Response) *jsonrpc.Response {
 	}
 	var payload map[string]jsontext.Value
 	if err := json.Unmarshal(resp.Result, &payload); err != nil || payload == nil {
+		return resp
+	}
+	if _, hasTools := payload["tools"]; !hasTools {
 		return resp
 	}
 	rawTTL, hasTTL := payload["ttlMs"]
@@ -336,7 +343,10 @@ func (c hostedIdentityConnection) Write(ctx context.Context, message jsonrpc.Mes
 			c.subscriptions.complete(id)
 		}
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("mcp: write hosted identity message: %w", err)
+	}
+	return nil
 }
 
 func (c hostedIdentityConnection) Close() error {
@@ -346,7 +356,10 @@ func (c hostedIdentityConnection) Close() error {
 	if c.freshness != nil {
 		c.freshness.reset()
 	}
-	return c.Connection.Close()
+	if err := c.Connection.Close(); err != nil {
+		return fmt.Errorf("mcp: close hosted identity connection: %w", err)
+	}
+	return nil
 }
 
 func hostedSubscriptionCompletionID(message jsonrpc.Message) string {

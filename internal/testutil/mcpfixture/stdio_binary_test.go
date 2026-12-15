@@ -15,12 +15,26 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+const defaultStdioFixtureTestTimeout = 15 * time.Second
+
+func stdioFixtureTestContext(t *testing.T, timeout time.Duration) (context.Context, context.CancelFunc) {
+	t.Helper()
+	if timeout <= 0 {
+		timeout = defaultStdioFixtureTestTimeout
+		if raw := strings.TrimSpace(os.Getenv("COMPOZY_TEST_MCPFIXTURE_TIMEOUT")); raw != "" {
+			if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+				timeout = parsed
+			}
+		}
+	}
+	return context.WithTimeout(t.Context(), timeout)
+}
+
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if err := CleanupStdioBinary(); err != nil {
-		if _, writeErr := fmt.Fprintf(os.Stderr, "mcpfixture tests: cleanup stdio binary: %v\n", err); writeErr != nil {
-			panic(writeErr)
-		}
+	if err := CleanupStdioBinary(context.Background()); err != nil {
+		// Best-effort stderr diagnostic during test process exit; preserve nonzero exit status.
+		_, _ = fmt.Fprintf(os.Stderr, "mcpfixture tests: cleanup stdio binary: %v\n", err)
 		if code == 0 {
 			code = 1
 		}
@@ -39,7 +53,10 @@ func TestStdioBinary(t *testing.T) {
 		var wg sync.WaitGroup
 		for idx := range workers {
 			wg.Go(func() {
-				paths[idx], errs[idx] = DefaultStdioBinaryPath()
+				paths[idx], errs[idx] = DefaultStdioBinaryPath(
+					t.Context(),
+					WithStdioBuildTimeout(defaultStdioBinaryBuildTimeout),
+				)
 			})
 		}
 		wg.Wait()
@@ -64,10 +81,10 @@ func TestStdioBinary(t *testing.T) {
 	})
 
 	t.Run("Should serve stdio tools and append the start marker", func(t *testing.T) {
-		binary := RequireStdioBinary(t)
+		binary := RequireStdioBinary(t.Context(), t)
 		marker := filepath.Join(t.TempDir(), "starts")
 
-		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		ctx, cancel := stdioFixtureTestContext(t, 0)
 		defer cancel()
 
 		client := mcpsdk.NewClient(
@@ -112,9 +129,9 @@ func TestStdioBinary(t *testing.T) {
 	})
 
 	t.Run("Should remove the cached directory on CleanupStdioBinary", func(t *testing.T) {
-		built := RequireStdioBinary(t)
+		built := RequireStdioBinary(t.Context(), t)
 		dir := filepath.Dir(built)
-		if err := CleanupStdioBinary(); err != nil {
+		if err := CleanupStdioBinary(t.Context()); err != nil {
 			t.Fatalf("CleanupStdioBinary() error = %v", err)
 		}
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {

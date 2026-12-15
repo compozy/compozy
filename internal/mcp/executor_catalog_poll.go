@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	initialCatalogPollFailureBackoff = 2 * time.Second
-	catalogPollAttemptPrefix         = "catalog-poll\x00"
+	defaultInitialCatalogPollFailureBackoff = 2 * time.Second
+	catalogPollAttemptPrefix                = "catalog-poll\x00"
 )
 
 type mcpCatalogPoll struct {
@@ -46,13 +46,20 @@ func (e *CallExecutor) hasCatalogPoll(key string) bool {
 	return poll.interval != 0 || poll.failures > 0
 }
 
+func (e *CallExecutor) effectiveInitialCatalogPollBackoff() time.Duration {
+	if e != nil && e.initialCatalogPollBackoff > 0 {
+		return e.initialCatalogPollBackoff
+	}
+	return defaultInitialCatalogPollFailureBackoff
+}
+
 func (e *CallExecutor) catalogPollFailureDelay(previous mcpCatalogPoll) (time.Duration, int) {
 	if previous.interval > 0 {
 		return previous.interval, 0
 	}
 	failures := previous.failures + 1
 	limit := e.effectiveToolListTTL(0)
-	delay := min(initialCatalogPollFailureBackoff, limit)
+	delay := min(e.effectiveInitialCatalogPollBackoff(), limit)
 	for step := 1; step < failures && delay < limit; step++ {
 		if delay > limit/2 {
 			delay = limit

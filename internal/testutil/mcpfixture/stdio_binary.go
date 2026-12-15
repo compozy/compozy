@@ -16,6 +16,22 @@ import (
 
 const defaultStdioBinaryBuildTimeout = 45 * time.Second
 
+// StdioBinaryOption configures building the test-only stdio MCP fixture binary.
+type StdioBinaryOption func(*stdioBinaryConfig)
+
+type stdioBinaryConfig struct {
+	buildTimeout time.Duration
+}
+
+// WithStdioBuildTimeout overrides the default go build timeout for the stdio fixture binary.
+func WithStdioBuildTimeout(timeout time.Duration) StdioBinaryOption {
+	return func(cfg *stdioBinaryConfig) {
+		if timeout > 0 {
+			cfg.buildTimeout = timeout
+		}
+	}
+}
+
 var (
 	stdioBinaryMu   sync.Mutex
 	stdioBinaryDir  string
@@ -23,7 +39,20 @@ var (
 )
 
 // DefaultStdioBinaryPath builds once and returns the test-only stdio MCP fixture binary.
-func DefaultStdioBinaryPath() (string, error) {
+func DefaultStdioBinaryPath(ctx context.Context, opts ...StdioBinaryOption) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("mcpfixture: build stdio binary: %w", err)
+	}
+	cfg := stdioBinaryConfig{buildTimeout: defaultStdioBinaryBuildTimeout}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
 	stdioBinaryMu.Lock()
 	defer stdioBinaryMu.Unlock()
 
@@ -42,10 +71,14 @@ func DefaultStdioBinaryPath() (string, error) {
 	}
 	outputPath := filepath.Join(outputDir, stdioBinaryName())
 
-	buildCtx, cancel := context.WithTimeout(context.Background(), defaultStdioBinaryBuildTimeout)
+	buildCtx, cancel := context.WithTimeout(ctx, cfg.buildTimeout)
 	defer cancel()
 	if err := buildStdioBinary(buildCtx, repoRoot, outputPath); err != nil {
-		return "", errors.Join(err, os.RemoveAll(outputDir))
+		var cleanupErr error
+		if removeErr := os.RemoveAll(outputDir); removeErr != nil {
+			cleanupErr = fmt.Errorf("mcpfixture: remove failed stdio helper directory %q: %w", outputDir, removeErr)
+		}
+		return "", errors.Join(err, cleanupErr)
 	}
 
 	stdioBinaryDir = outputDir
@@ -54,7 +87,13 @@ func DefaultStdioBinaryPath() (string, error) {
 }
 
 // CleanupStdioBinary removes the temporary directory holding this process's cached stdio fixture binary.
-func CleanupStdioBinary() error {
+func CleanupStdioBinary(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("mcpfixture: cleanup stdio binary: %w", err)
+	}
 	stdioBinaryMu.Lock()
 	dir := stdioBinaryDir
 	stdioBinaryDir = ""
@@ -63,14 +102,17 @@ func CleanupStdioBinary() error {
 	if dir == "" {
 		return nil
 	}
-	return os.RemoveAll(dir)
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("mcpfixture: remove stdio helper directory %q: %w", dir, err)
+	}
+	return nil
 }
 
 // RequireStdioBinary resolves the stdio MCP fixture binary or fails the current test.
-func RequireStdioBinary(t testing.TB) string {
+func RequireStdioBinary(ctx context.Context, t testing.TB, opts ...StdioBinaryOption) string {
 	t.Helper()
 
-	binaryPath, err := DefaultStdioBinaryPath()
+	binaryPath, err := DefaultStdioBinaryPath(ctx, opts...)
 	if err != nil {
 		t.Fatalf("mcpfixture.DefaultStdioBinaryPath() error = %v", err)
 	}

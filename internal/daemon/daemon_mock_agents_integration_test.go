@@ -3061,7 +3061,7 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		marker := filepath.Join(t.TempDir(), "mcp-starts")
-		helperBinary := mcpfixture.RequireStdioBinary(t)
+		helperBinary := mcpfixture.RequireStdioBinary(t.Context(), t)
 		server := compozyconfig.MCPServer{
 			Name:    "sentry",
 			Command: helperBinary,

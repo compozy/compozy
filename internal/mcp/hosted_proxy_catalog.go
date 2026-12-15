@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"sync"
@@ -89,7 +90,7 @@ func (c *hostedProxyCatalog) middleware(client HostedProxyClient, bindID string)
 				return next(ctx, method, req)
 			}
 			if err := c.subscriptions.wait(ctx); err != nil {
-				return nil, err
+				return nil, fmt.Errorf("mcp: wait for hosted subscription acknowledgment: %w", err)
 			}
 			// Serialize snapshots and receipts so an older digest cannot overwrite a newer one.
 			c.listMu.Lock()

@@ -2262,6 +2262,20 @@ func TestMCPToolListCache(t *testing.T) {
 				) {
 					t.Fatalf("post-recovery failure expiry = %v, want %v", got, want)
 				}
+
+				custom := newTestMCPExecutor(
+					t,
+					compozyconfig.MCPServer{Name: "custom"},
+					WithInitialCatalogPollBackoff(500*time.Millisecond),
+				)
+				if got, count := custom.catalogPollFailureDelay(mcpCatalogPoll{}); got != 500*time.Millisecond ||
+					count != 1 {
+					t.Fatalf("custom initial failure delay = %v (count=%d), want 500ms (count=1)", got, count)
+				}
+				if got, count := custom.catalogPollFailureDelay(mcpCatalogPoll{failures: 1}); got != time.Second ||
+					count != 2 {
+					t.Fatalf("custom second failure delay = %v (count=%d), want 1s (count=2)", got, count)
+				}
 			})
 		},
 	)
@@ -2292,6 +2306,11 @@ func TestMCPToolListCache(t *testing.T) {
 
 		if _, err := executor.listResolvedTools(ctx, source, true); err == nil {
 			t.Fatal("first background poll succeeded, want failure")
+		} else {
+			requireReason(t, err, toolspkg.ReasonMCPUnreachable)
+			if !strings.Contains(err.Error(), "startup unavailable") {
+				t.Fatalf("first background poll error = %q, want substring %q", err.Error(), "startup unavailable")
+			}
 		}
 		if _, err := executor.listResolvedTools(ctx, source, true); err == nil {
 			t.Fatal("deferred background poll succeeded, want deferral")
