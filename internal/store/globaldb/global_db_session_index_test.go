@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -5819,13 +5820,26 @@ func TestSessionCatalogSummaries(t *testing.T) {
 
 type labelPageProbe struct {
 	globalSQLExecutor
-	reads      int
-	rankedSQL  string
-	rankedArgs []any
+	reads         int
+	rankedSQL     string
+	rankedArgs    []any
+	candidateSQL  string
+	candidateArgs []any
+	selectionIDs  []string
 }
 
 func (p *labelPageProbe) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	p.reads++
+	if strings.Contains(query, "ReadSelectedLabels") {
+		var ids []string
+		if err := json.Unmarshal([]byte(args[0].(string)), &ids); err != nil {
+			return nil, err
+		}
+		p.selectionIDs = append(p.selectionIDs, ids...)
+	}
+	if strings.Contains(query, "WITH RECURSIVE seeds") {
+		p.candidateSQL, p.candidateArgs = query, args
+	}
 	if strings.Contains(query, "dense_rank()") {
 		p.rankedSQL = query
 		p.rankedArgs = args
@@ -5845,30 +5859,37 @@ func TestSessionLabelPopulation(t *testing.T) {
 		ctx := t.Context()
 		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
 		high := f.label("High", &group.ID)
-		root := f.seed("oldest", high)
-		read := func() int {
+		root := f.seed("zz-selected", high)
+		projection := store.LabelQuery{Include: true}
+		filtered := store.LabelQuery{SortGroup: group.ID, Positive: []string{high}}
+		bucket := store.LabelQuery{SortGroup: group.ID, GroupBy: group.ID, Bucket: high}
+		read := func(labels store.LabelQuery, total int) int {
 			t.Helper()
 			tx, err := f.db.ReadDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 			if err != nil {
 				t.Fatal(err)
 			}
 			probe := &labelPageProbe{globalSQLExecutor: tx}
+			sort := "created"
+			if labels.SortGroup != "" {
+				sort = "label"
+			}
 			page, err := readLabelPage(
 				ctx,
 				probe,
 				store.SessionCatalogPageQuery{
 					ReadScope:   store.ReadScope{ProfileID: root.ProfileID},
 					WorkspaceID: root.WorkspaceID,
-					Sort:        "label",
+					Sort:        sort,
 					Limit:       1,
-					Labels:      store.LabelQuery{SortGroup: group.ID, Positive: []string{high}},
+					Labels:      labels,
 				},
 				time.Now().UTC(),
 			)
 			if closeErr := tx.Rollback(); closeErr != nil {
 				t.Fatal(closeErr)
 			}
-			if err != nil || page.Total != 1 || len(page.Sessions) != 1 || page.Sessions[0].ID != root.SessionID {
+			if err != nil || page.Total != total || len(page.Sessions) != 1 || page.Sessions[0].ID != root.SessionID {
 				t.Fatalf("bounded read %+v %v", page, err)
 			}
 			plan := explainQueryPlan(t, f.db.DB(), probe.rankedSQL, probe.rankedArgs...)
@@ -5876,16 +5897,38 @@ func TestSessionLabelPopulation(t *testing.T) {
 				strings.Contains(plan, "SCAN session_label_assignments") {
 				t.Fatalf("unexpected membership plan %s", plan)
 			}
+			if !slices.Equal(probe.selectionIDs, []string{root.SessionID}) {
+				t.Fatalf("materialized unrelated owner assignments for %+v: %v", labels, probe.selectionIDs)
+			}
+			if labels.SortGroup != "" {
+				edges := explainQueryPlan(t, f.db.DB(), probe.candidateSQL, probe.candidateArgs...)
+				if !strings.Contains(edges, "idx_session_label_assignments") ||
+					strings.Contains(edges, "SCAN session_label_assignments") {
+					t.Fatalf("expected indexed assignment candidates: %s", edges)
+				}
+			}
 			return probe.reads
 		}
-		before := read()
+		counts := func(total int) [3]int {
+			t.Helper()
+			return [3]int{read(projection, total), read(filtered, 1), read(bucket, 1)}
+		}
+		before := counts(1)
 		for i := range 32 {
 			f.seed(fmt.Sprintf("unrelated-%02d", i))
 		}
-		if after := read(); after != before || before == 0 {
-			t.Fatalf("reads before %d after %d", before, after)
+		if after := counts(33); after != before || slices.Contains(before[:], 0) {
+			t.Fatalf("reads before %v after %v", before, after)
 		}
-		t.Logf("ranked page used %d reads before and after adding 32 unrelated roots", before)
+		if _, err := f.db.DB().ExecContext(ctx, `UPDATE sessions SET parent_session_id='unrelated-00',
+			root_session_id='unrelated-00', lineage_kind='spawn', spawn_depth=1, spawn_role='worker'
+			WHERE id='unrelated-01'`); err != nil {
+			t.Fatal(err)
+		}
+		if after := counts(33); after != before {
+			t.Fatalf("reads grew after adding a child: %v to %v", before, after)
+		}
+		t.Logf("projection, filtered and bucket reads before and after adding 32 unrelated sessions: %v", before)
 	})
 	t.Run("Should bridge a deleted continuation only within the same workspace and profile", func(t *testing.T) {
 		t.Parallel()

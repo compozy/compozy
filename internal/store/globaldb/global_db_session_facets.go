@@ -40,7 +40,7 @@ func (g *SessionRepo) SessionCatalogFacets(
 	}
 	now := store.FormatTimestamp(g.now())
 	if query.Labels.Enabled() {
-		f, e := buildLabelFilter(ctx, tx, &query)
+		f, e := buildLabelFilter(ctx, tx, &query, false)
 		if e != nil {
 			return result, e
 		}

@@ -113,6 +113,10 @@ func (f *labelFilter) matchingRows(
 		return nil, err
 	}
 	q.LabelEligible = nil
+	if f.projectRows {
+		q.ExcludeIDs = append(slices.Clone(q.ExcludeIDs), q.LabelHidden...)
+		q.ExcludeVerdictOnly = true
+	}
 	// Apply one partition to both durable hits and their live replacements.
 	partition, folderArgs := labelFolderPartition(q)
 	q.Folder = ""
@@ -127,6 +131,12 @@ func (f *labelFilter) matchingRows(
 	badge := sessionCatalogBadgeExpression
 	if len(q.Columns) > 0 {
 		badge = "board_badge"
+	}
+	if f.projectRows {
+		where = append(where, "lower(trim(COALESCE(spawn_role,''))) <> 'auto-title'")
+	} else {
+		// Constrain the durable scan before evaluating per-session signals.
+		where = append(where, "id IN (SELECT mid FROM membership)")
 	}
 	matches := store.AppendWhere("SELECT id AS member,"+badge+" AS signal FROM "+source, where)
 	args = append(sourceArgs, args...)
@@ -153,6 +163,10 @@ func (f *labelFilter) matchingRows(
 		anchor = q.After.ID
 	}
 	args = append(args, anchor, q.Limit)
+	membership := "hits JOIN membership ON mid=member"
+	if f.projectRows {
+		membership = "(SELECT member,signal,member AS owner,'' AS bucket,0 AS class,0 AS rank,'' AS tie FROM hits)"
+	}
 	statement := `WITH membership AS MATERIALIZED (
  SELECT value->>'ID' AS mid,value->>'Root' AS owner,value->>'Bucket' AS bucket,value->>'Class' AS class,value->>'Rank' AS rank,value->>'Tie' AS tie FROM json_each(?)
  ),live AS MATERIALIZED (
@@ -162,7 +176,7 @@ func (f *labelFilter) matchingRows(
  ), hits AS (` + matches + `
  UNION ALL SELECT lid,signal FROM live WHERE matched=1),
  units AS (SELECT member,signal,owner,bucket,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
- FROM hits JOIN membership ON mid=member` + pinJoin + partition + `),
+ FROM ` + membership + pinJoin + partition + `),
  keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q.Sort) + ` FROM sessions),
  ranked AS (
  SELECT units.*,COALESCE(created,created_at) AS stamp,COALESCE(pri,disk_primary) AS primary_at,
@@ -219,7 +233,7 @@ func readLabelPage(
 	if err != nil {
 		return page, err
 	}
-	f, err := buildLabelFilter(ctx, tx, &q)
+	f, err := buildLabelFilter(ctx, tx, &q, true)
 	if err != nil {
 		return page, err
 	}
@@ -230,6 +244,11 @@ func readLabelPage(
 	ids, err := f.cut(rows, q, &page)
 	if err != nil {
 		return page, err
+	}
+	if f.projectRows {
+		if err = f.projectPageRows(ctx, tx, q, ids, &page); err != nil {
+			return page, err
+		}
 	}
 	if err = hydrateLabelPage(ctx, tx, ids, &page); err != nil {
 		return page, err
@@ -302,17 +321,12 @@ func (f *labelFilter) cut(
 				anchor.PinPosition = new(pin)
 			}
 		}
-		v := f.projection(id)
-		if key := f.winners[root]; key != nil {
-			key.CreatedAt = created
-			anchor.LabelKey = key
-		}
-		p.Members[id] = v
-		for e := f.graph[id]; e != nil && e.parent != "" && e.root != ""; e = f.graph[e.parent] {
-			if _, ok := p.Members[e.parent]; ok {
-				break
+		if !f.projectRows {
+			if key := f.winners[root]; key != nil {
+				key.CreatedAt = created
+				anchor.LabelKey = key
 			}
-			p.Members[e.parent] = f.projection(e.parent)
+			f.projectPath(id, p)
 		}
 		ids = append(ids, id)
 	}

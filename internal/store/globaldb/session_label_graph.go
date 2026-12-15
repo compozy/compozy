@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/compozy/compozy/internal/store"
@@ -26,6 +27,16 @@ func readLabelGraph(
 	exec globalSQLExecutor,
 	q store.SessionCatalogPageQuery,
 	hidden []string,
+) (labelGraph, error) {
+	return readScopedLabelGraph(ctx, exec, q, hidden, labelEdgeFilter{})
+}
+
+func readScopedLabelGraph(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	q store.SessionCatalogPageQuery,
+	hidden []string,
+	filter labelEdgeFilter,
 ) (graph labelGraph, err error) {
 	where, args := store.BuildClauses(
 		store.ReadScopeClause("profile_id", q.ReadScope),
@@ -42,17 +53,27 @@ func readLabelGraph(
 	if err != nil {
 		return nil, err
 	}
+	prefix, bindings := filter.walk(where, args)
+	edgeWhere := where[:len(where):len(where)]
+	receiptWhere := append(edgeWhere, "kind='continue' AND child_deleted_at IS NOT NULL")
+	if prefix != "" {
+		edgeWhere = append(edgeWhere, "(id,workspace_id,profile_id) IN (SELECT * FROM needed)")
+		receiptWhere = append(receiptWhere, "(child_session_id,workspace_id,profile_id) IN (SELECT * FROM needed)")
+	}
 	structural := store.AppendWhere(`SELECT id,workspace_id,profile_id,COALESCE(parent_session_id,''),lineage_kind,
  COALESCE((SELECT child_session_id FROM session_replacements WHERE source_session_id=sessions.id),''),
  COALESCE((SELECT revision FROM session_label_state WHERE session_id=sessions.id),0),0,
  session_type='triage' OR NOT (`+sessionSideVisible+`) OR NOT `+sessionCatalogVisibleMove+` OR `+sessionCatalogVerdictOnlyExpression+`
- OR lower(trim(COALESCE(spawn_role,'')))='auto-title', COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, where)
+ OR lower(trim(COALESCE(spawn_role,'')))='auto-title', COALESCE(spawn_role,'')='subagent' OR `+sessionCatalogAutomationRunExpression+` FROM sessions`, edgeWhere)
 	receipts := store.AppendWhere(
 		`SELECT child_session_id,workspace_id,profile_id,source_session_id,kind,'',0,1,0,0 FROM session_derivations`,
-		append(where, "kind='continue' AND child_deleted_at IS NOT NULL"),
+		receiptWhere,
 	)
 	// dynamic-sql: apply the same variable project and profile restrictions to both sources.
-	rows, err := exec.QueryContext(ctx, structural+" UNION ALL "+receipts, append(args, args...)...)
+	rows, err := exec.QueryContext(
+		ctx,
+		prefix+structural+" UNION ALL "+receipts,
+		slices.Concat(bindings, args, args)...)
 	if err != nil {
 		return nil, fmt.Errorf("label edges: %w", err)
 	}
