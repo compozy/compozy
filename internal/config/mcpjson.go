@@ -112,7 +112,7 @@ func LoadMCPServersJSONFile(path string) ([]MCPServer, error) {
 	if err != nil {
 		return nil, err
 	}
-	if cacheable {
+	if cacheable && state.matches() {
 		defaultMCPJSONCache.put(trimmed, state, servers)
 	}
 	return servers, nil

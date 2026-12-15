@@ -34,6 +34,107 @@ import type { SessionStreamEventSourceFactory } from "./use-session-live-tail";
  */
 export const PROMPT_POST_CONTROL_POLL_MS = 1_000;
 
+type RuntimeSessionDetailPlan = {
+  refetchInterval: number | false;
+  useDetailQuery: boolean;
+  useScopedControlPoll: boolean;
+};
+
+function resolveRuntimeSessionDetailPlan({
+  controlPolling,
+  hasProvidedSession,
+  hasScopedObserver,
+  liveTailEnabled,
+  liveTailSuppressed,
+}: {
+  controlPolling: boolean;
+  hasProvidedSession: boolean;
+  hasScopedObserver: boolean;
+  liveTailEnabled: boolean;
+  liveTailSuppressed: boolean;
+}): RuntimeSessionDetailPlan {
+  const activeControlPoll = controlPolling && !liveTailSuppressed;
+  const useScopedControlPoll = hasProvidedSession && activeControlPoll && hasScopedObserver;
+  const useDetailQuery = hasProvidedSession
+    ? activeControlPoll && !hasScopedObserver
+    : liveTailEnabled && !liveTailSuppressed;
+  return {
+    refetchInterval: controlPolling ? PROMPT_POST_CONTROL_POLL_MS : false,
+    useDetailQuery,
+    useScopedControlPoll,
+  };
+}
+
+function selectRuntimeSessionDetail({
+  detailData,
+  plan,
+  providedSession,
+  scopedData,
+}: {
+  detailData: SessionPayload | undefined;
+  plan: RuntimeSessionDetailPlan;
+  providedSession: SessionPayload | undefined;
+  scopedData: SessionPayload | undefined;
+}): SessionPayload | undefined {
+  if (plan.useScopedControlPoll && scopedData !== undefined) return scopedData;
+  if (plan.useDetailQuery && detailData !== undefined) return detailData;
+  return providedSession ?? detailData;
+}
+
+function useRuntimeSessionDetail({
+  computerId,
+  controlPolling,
+  liveTailEnabled,
+  liveTailSuppressed,
+  providedSession,
+  sessionId,
+  workspaceId,
+}: {
+  computerId: string | undefined;
+  controlPolling: boolean;
+  liveTailEnabled: boolean;
+  liveTailSuppressed: boolean;
+  providedSession: SessionPayload | undefined;
+  sessionId: string;
+  workspaceId: string;
+}) {
+  const queryClient = useQueryClient();
+  const profileParams = useProfileReadScopeParams();
+  const scopedScope = isRemoteComputerId(computerId)
+    ? ({ all_profiles: true } as const)
+    : profileParams;
+  const scopedOptions = sessionScopedDetailOptions(sessionId, scopedScope, {
+    computerId,
+    enabled: false,
+  });
+  const scopedEntry = queryClient
+    .getQueryCache()
+    .find({ queryKey: scopedOptions.queryKey, exact: true });
+  const plan = resolveRuntimeSessionDetailPlan({
+    controlPolling,
+    hasProvidedSession: providedSession !== undefined,
+    hasScopedObserver: (scopedEntry?.getObserversCount() ?? 0) > 0,
+    liveTailEnabled,
+    liveTailSuppressed,
+  });
+  const detailQuery = useQuery({
+    ...sessionDetailOptions(workspaceId, sessionId, computerId),
+    enabled: plan.useDetailQuery,
+    refetchInterval: plan.refetchInterval,
+  });
+  const scopedControlQuery = useQuery({
+    ...scopedOptions,
+    enabled: plan.useScopedControlPoll,
+    refetchInterval: PROMPT_POST_CONTROL_POLL_MS,
+  });
+  return selectRuntimeSessionDetail({
+    detailData: detailQuery.data,
+    plan,
+    providedSession,
+    scopedData: scopedControlQuery.data,
+  });
+}
+
 export function useSessionRuntimeExtensions({
   eventSourceFactory,
   liveTailEnabled,
@@ -52,8 +153,6 @@ export function useSessionRuntimeExtensions({
 }) {
   const aui = useAui();
   const computerId = useCurrentComputerId();
-  const queryClient = useQueryClient();
-  const profileParams = useProfileReadScopeParams();
   const hasLocalRuntimeTail = useSelector(
     promptDispatch,
     snapshot => snapshot.context.hasLocalRuntimeTail
@@ -69,37 +168,16 @@ export function useSessionRuntimeExtensions({
     snapshot => snapshot.context.streamResetGeneration
   );
   const controlPolling = liveTailEnabled && promptPending;
-  const scopedOptions = sessionScopedDetailOptions(
+  const sessionData = useRuntimeSessionDetail({
+    computerId,
+    controlPolling,
+    liveTailEnabled,
+    liveTailSuppressed,
+    providedSession,
     sessionId,
-    isRemoteComputerId(computerId) ? { all_profiles: true } : profileParams,
-    { computerId, enabled: false }
-  );
-  const hasScopedObserver =
-    providedSession !== undefined &&
-    (queryClient
-      .getQueryCache()
-      .find({ queryKey: scopedOptions.queryKey, exact: true })
-      ?.getObserversCount() ?? 0) > 0;
-  const useScopedControlPoll =
-    providedSession !== undefined && controlPolling && !liveTailSuppressed && hasScopedObserver;
-  const useDetailQuery =
-    (providedSession === undefined && liveTailEnabled && !liveTailSuppressed) ||
-    (providedSession !== undefined && controlPolling && !liveTailSuppressed && !hasScopedObserver);
-  const detailQuery = useQuery({
-    ...sessionDetailOptions(workspaceId, sessionId, computerId),
-    enabled: useDetailQuery,
-    ...(controlPolling ? { refetchInterval: PROMPT_POST_CONTROL_POLL_MS } : {}),
+    workspaceId,
   });
-  const scopedControlQuery = useQuery({
-    ...scopedOptions,
-    enabled: useScopedControlPoll,
-    refetchInterval: PROMPT_POST_CONTROL_POLL_MS,
-  });
-  const sessionData =
-    (useScopedControlPoll ? scopedControlQuery.data : undefined) ??
-    (useDetailQuery ? detailQuery.data : undefined) ??
-    providedSession ??
-    detailQuery.data;
+  const controlInterval = controlPolling ? PROMPT_POST_CONTROL_POLL_MS : false;
   const transcript = useMergedSessionRuntimeTranscript({
     eventSourceFactory,
     hasLocalRuntimeTail,
@@ -119,11 +197,11 @@ export function useSessionRuntimeExtensions({
     enabled:
       controlPolling ||
       (liveTailEnabled && !liveTailSuppressed && sessionData?.state === "stopped"),
-    intervalMs: controlPolling ? PROMPT_POST_CONTROL_POLL_MS : false,
+    intervalMs: controlInterval,
   });
   const clarifications = useSessionClarifications(workspaceId, sessionId, {
     enabled: liveTailEnabled,
-    refetchInterval: controlPolling ? PROMPT_POST_CONTROL_POLL_MS : false,
+    refetchInterval: controlInterval,
   });
   const inputs = useSessionInputs(workspaceId, sessionId, {
     enabled: liveTailEnabled,

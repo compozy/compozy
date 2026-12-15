@@ -6,8 +6,8 @@ import (
 )
 
 func cloneProviders(src map[string]ProviderConfig) map[string]ProviderConfig {
-	if len(src) == 0 {
-		return map[string]ProviderConfig{}
+	if src == nil {
+		return nil
 	}
 
 	cloned := make(map[string]ProviderConfig, len(src))
@@ -19,33 +19,15 @@ func cloneProviders(src map[string]ProviderConfig) map[string]ProviderConfig {
 }
 
 func cloneProvider(src ProviderConfig) ProviderConfig {
-	return ProviderConfig{
-		ReviewerMode:        src.ReviewerMode,
-		SessionEnv:          MergeSessionEnv(nil, src.SessionEnv),
-		AutoCompactWindow:   cloneAutoCompactWindow(src.AutoCompactWindow),
-		Command:             src.Command,
-		CommandIsBuiltin:    src.CommandIsBuiltin,
-		DisableACPClientFS:  src.DisableACPClientFS,
-		DisplayName:         src.DisplayName,
-		Models:              cloneProviderModelsConfig(src.Models),
-		Harness:             src.Harness,
-		RuntimeProvider:     src.RuntimeProvider,
-		Transport:           src.Transport,
-		BaseURL:             src.BaseURL,
-		AuthMode:            src.AuthMode,
-		EnvPolicy:           src.EnvPolicy,
-		HomePolicy:          src.HomePolicy,
-		RuntimeMCP:          src.RuntimeMCP,
-		NoneSecurity:        src.NoneSecurity,
-		AuthStatusCmd:       src.AuthStatusCmd,
-		AuthLoginCmd:        src.AuthLoginCmd,
-		AuthACPMethod:       src.AuthACPMethod,
-		SessionMCP:          cloneBoolRef(src.SessionMCP),
-		Enabled:             cloneBoolRef(src.Enabled),
-		SessionMCPTransport: src.SessionMCPTransport,
-		CredentialSlots:     cloneProviderCredentialSlots(src.CredentialSlots),
-		MCPServers:          cloneMCPServers(src.MCPServers),
-	}
+	cloned := src
+	cloned.SessionEnv = maps.Clone(src.SessionEnv)
+	cloned.AutoCompactWindow = cloneAutoCompactWindow(src.AutoCompactWindow)
+	cloned.Models = cloneProviderModelsConfig(src.Models)
+	cloned.SessionMCP = cloneBoolRef(src.SessionMCP)
+	cloned.Enabled = cloneBoolRef(src.Enabled)
+	cloned.CredentialSlots = slices.Clone(src.CredentialSlots)
+	cloned.MCPServers = cloneMCPServers(src.MCPServers)
+	return cloned
 }
 
 func cloneBoolRef(src *bool) *bool {
@@ -56,9 +38,6 @@ func cloneBoolRef(src *bool) *bool {
 }
 
 func cloneProviderCredentialSlots(src []ProviderCredentialSlot) []ProviderCredentialSlot {
-	if len(src) == 0 {
-		return nil
-	}
 	return slices.Clone(src)
 }
 
@@ -67,7 +46,7 @@ func cloneMCPServers(src []MCPServer) []MCPServer {
 }
 
 func cloneMCPServersWithCapacity(src []MCPServer, capacity int) []MCPServer {
-	if len(src) == 0 {
+	if src == nil && capacity == 0 {
 		return nil
 	}
 
@@ -84,37 +63,21 @@ func cloneMCPServersWithCapacity(src []MCPServer, capacity int) []MCPServer {
 }
 
 func cloneMCPServer(src MCPServer) MCPServer {
-	var disabled *bool
-	if src.Disabled != nil {
-		disabled = new(*src.Disabled)
-	}
-	return MCPServer{
-		Disabled:         disabled,
-		AgentPlugin:      src.AgentPlugin,
-		DefinitionSource: src.DefinitionSource,
-		InputValues:      maps.Clone(src.InputValues),
-		Name:             src.Name,
-		Reference:        src.Reference,
-		Owner:            src.Owner,
-		RuntimeName:      src.RuntimeName,
-		Transport:        src.Transport,
-		Command:          src.Command,
-		CWD:              src.CWD,
-		Args:             append([]string(nil), src.Args...),
-		Env:              mergeStringMaps(nil, src.Env),
-		SecretEnv:        mergeStringMaps(nil, src.SecretEnv),
-		URL:              src.URL,
-		Headers:          mergeStringMaps(nil, src.Headers),
-		SecretHeaders:    mergeStringMaps(nil, src.SecretHeaders),
-		Auth:             cloneMCPAuthConfig(src.Auth),
-		CatalogEntry:     src.CatalogEntry,
-		CatalogVersion:   src.CatalogVersion,
-		ReadOnlyTools:    append([]string(nil), src.ReadOnlyTools...),
-	}
+	cloned := src
+	cloned.Disabled = cloneBoolRef(src.Disabled)
+	cloned.ReadOnlyTools = slices.Clone(src.ReadOnlyTools)
+	cloned.InputValues = maps.Clone(src.InputValues)
+	cloned.Args = slices.Clone(src.Args)
+	cloned.Env = maps.Clone(src.Env)
+	cloned.SecretEnv = maps.Clone(src.SecretEnv)
+	cloned.Headers = maps.Clone(src.Headers)
+	cloned.SecretHeaders = maps.Clone(src.SecretHeaders)
+	cloned.Auth = cloneMCPAuthConfig(src.Auth)
+	return cloned
 }
 
 func cloneMCPAuthConfig(src MCPAuthConfig) MCPAuthConfig {
-	src.Scopes = append([]string(nil), src.Scopes...)
+	src.Scopes = slices.Clone(src.Scopes)
 	return src
 }
 

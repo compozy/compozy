@@ -21,6 +21,31 @@ function selectProfileName(session: SessionPayload): string {
   return session.profile_name;
 }
 
+function useOpenUIProfileState(
+  active: boolean,
+  render: ReturnType<typeof useSessionRuntimeRenderContext>,
+  workspaceId: string,
+  sessionId: string,
+  computerId: string | undefined
+) {
+  const profileResolved = render?.sessionResolved === true;
+  // Prefer the profile already resolved by the enclosing session runtime; fall back to
+  // a single non-polling detail read only when rendered inside an active openui fence without one.
+  const profile = useQuery({
+    ...sessionDetailOptions(workspaceId, sessionId, computerId),
+    select: selectProfileName,
+    enabled: active && !profileResolved && workspaceId !== "" && sessionId !== "",
+    refetchInterval: false,
+  });
+  return {
+    resolvedProfileName: profileResolved
+      ? (render?.sessionProfileName ?? "")
+      : (profile.data ?? ""),
+    profileReady: profileResolved || profile.isSuccess,
+    profileErrored: !profileResolved && profile.isError,
+  };
+}
+
 /**
  * The `openui` fence host of one assistant text part: the session library, the message's
  * snapshots, and a resolver that persists each extension node through the daemon. Text without
@@ -33,20 +58,13 @@ export function useSessionOpenUIHost(partId: string, text: string): OpenUIFenceH
   const active = message !== null && render !== null && hasOpenUIFence(text);
   const workspaceId = render?.workspaceId ?? "";
   const sessionId = render?.sessionId ?? "";
-  const profileResolved = render?.sessionResolved === true;
-  // Prefer the profile already resolved by the enclosing session runtime; fall back to
-  // a single non-polling detail read only when rendered inside an active openui fence without one.
-  const profile = useQuery({
-    ...sessionDetailOptions(workspaceId, sessionId, computerId),
-    select: selectProfileName,
-    enabled: active && !profileResolved && workspaceId !== "" && sessionId !== "",
-    refetchInterval: false,
-  });
-  const resolvedProfileName = profileResolved
-    ? (render?.sessionProfileName ?? "")
-    : (profile.data ?? "");
-  const profileReady = profileResolved || profile.isSuccess;
-  const profileErrored = !profileResolved && profile.isError;
+  const { resolvedProfileName, profileReady, profileErrored } = useOpenUIProfileState(
+    active,
+    render,
+    workspaceId,
+    sessionId,
+    computerId
+  );
   const library = useQuery(
     sessionComponentLibraryOptions(workspaceId, sessionId, resolvedProfileName, {
       enabled: active && profileReady,

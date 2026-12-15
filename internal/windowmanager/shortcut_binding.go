@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // ShortcutBinding is one action's ordered shortcut list. An empty binding disables the action.
@@ -79,7 +80,7 @@ func CloneShortcutMap(source map[string]ShortcutBinding) map[string]ShortcutBind
 	}
 	cloned := make(map[string]ShortcutBinding, len(source))
 	for action, binding := range source {
-		cloned[action] = append(ShortcutBinding(nil), binding...)
+		cloned[action] = slices.Clone(binding)
 	}
 	return cloned
 }

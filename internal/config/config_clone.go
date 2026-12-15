@@ -1,6 +1,9 @@
 package config
 
-import "maps"
+import (
+	"maps"
+	"slices"
+)
 
 // CloneConfig returns an ownership-safe copy of the complete runtime configuration.
 func CloneConfig(source *Config) Config {
@@ -19,24 +22,36 @@ func CloneConfig(source *Config) Config {
 	cloned.ModelCatalog.Sources.ModelsDev.Enabled = cloneBoolPtr(
 		source.ModelCatalog.Sources.ModelsDev.Enabled,
 	)
-	cloned.Agents.Overrides = maps.Clone(source.Agents.Overrides)
+	cloned.Agents.Overrides = cloneAgentOverrides(source.Agents.Overrides)
+	cloned.Agents.Heartbeat.TriageModels = maps.Clone(source.Agents.Heartbeat.TriageModels)
+	cloned.Agents.Heartbeat.Sources.EnvAllow = slices.Clone(source.Agents.Heartbeat.Sources.EnvAllow)
 	cloned.Observability.OTel = source.Observability.OTel.clone()
 	cloned.Roles = CloneRolesConfig(&source.Roles)
 	cloned.RoleSources = CloneRoleFieldSources(source.RoleSources)
-	cloned.Skills.Sources = cloneStrings(source.Skills.Sources)
-	cloned.Skills.CustomSources = cloneStrings(source.Skills.CustomSources)
-	cloned.Skills.DisabledSkills = cloneStrings(source.Skills.DisabledSkills)
-	cloned.Skills.AllowedMarketplaceHooks = cloneStrings(source.Skills.AllowedMarketplaceHooks)
-	cloned.Extensions.Resources.AllowedKinds = append(
-		cloned.Extensions.Resources.AllowedKinds[:0:0],
-		source.Extensions.Resources.AllowedKinds...,
-	)
-	cloned.Tools.Policy.TrustedSources = cloneStrings(source.Tools.Policy.TrustedSources)
-	cloned.Session.Move.IgnoredRegenerable = cloneStrings(source.Session.Move.IgnoredRegenerable)
-	cloned.Session.Attachments.AllowedMIME = cloneStrings(source.Session.Attachments.AllowedMIME)
+	cloned.Skills = cloneSkillsConfig(source.Skills)
+	cloned.Extensions.Resources.AllowedKinds = slices.Clone(source.Extensions.Resources.AllowedKinds)
+	cloned.Tools.Policy.TrustedSources = slices.Clone(source.Tools.Policy.TrustedSources)
+	cloned.Session.Move.IgnoredRegenerable = slices.Clone(source.Session.Move.IgnoredRegenerable)
+	cloned.Session.Attachments.AllowedMIME = slices.Clone(source.Session.Attachments.AllowedMIME)
+	if source.Session.Supervision.compatibilityQuietPolicy != nil {
+		cloned.Session.Supervision.compatibilityQuietPolicy = new(*source.Session.Supervision.compatibilityQuietPolicy)
+	}
 	cloned.Automation = cloneAutomationConfig(source.Automation)
 	cloned.Loops = cloneLoopsConfig(&source.Loops)
 	cloned.Remote = source.Remote.Clone()
 	cloned.Hooks.Declarations = cloneHookDecls(source.Hooks.Declarations)
+	cloned.Worktrees.CopyList = slices.Clone(source.Worktrees.CopyList)
+	return cloned
+}
+
+func cloneAgentOverrides(source map[string]AgentOverride) map[string]AgentOverride {
+	if source == nil {
+		return nil
+	}
+	cloned := make(map[string]AgentOverride, len(source))
+	for name, override := range source {
+		override.FallbackChain = cloneRoleFallbacks(override.FallbackChain)
+		cloned[name] = override
+	}
 	return cloned
 }

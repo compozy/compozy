@@ -280,9 +280,7 @@ func expandOptionalPolicyAtoms(
 			expanded[id] = struct{}{}
 			continue
 		}
-		if err := collectPatternMatches(pattern, universe, expanded); err != nil {
-			return nil, err
-		}
+		collectOptionalWildcardMatches(pattern, universe, expanded)
 	}
 	if len(toolsetIDs) == 0 {
 		return expanded, nil

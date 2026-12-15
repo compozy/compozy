@@ -157,28 +157,23 @@ func matchSinglePatternSlice(pattern ToolPattern, universe []ToolID) ([]ToolID, 
 		}
 		return nil, NewValidationError("tool", ReasonToolUnknown, fmt.Sprintf("unknown tool %q", id))
 	}
-	if pattern.wildcard && pattern.prefix == "" {
-		if len(universe) == 0 {
-			return []ToolID{}, nil
-		}
-		return slices.Clone(universe), nil
+	start, _ := slices.BinarySearch(universe, ToolID(pattern.prefix))
+	end := start
+	for end < len(universe) && strings.HasPrefix(string(universe[end]), pattern.prefix) {
+		end++
 	}
-	if pattern.wildcard {
-		start, _ := slices.BinarySearch(universe, ToolID(pattern.prefix))
-		end := start
-		for end < len(universe) && strings.HasPrefix(string(universe[end]), pattern.prefix) {
-			end++
-		}
-		if end == start {
-			return []ToolID{}, nil
-		}
-		return slices.Clone(universe[start:end]), nil
-	}
-	out := make([]ToolID, 0)
-	for _, id := range universe {
+	out := make([]ToolID, 0, end-start)
+	for _, id := range universe[start:end] {
 		if pattern.matchValidated(id) {
 			out = append(out, id)
 		}
+	}
+	if len(out) == 0 {
+		return nil, NewValidationError(
+			"tool_pattern",
+			ReasonToolUnknown,
+			fmt.Sprintf("pattern %q matched no tools", pattern),
+		)
 	}
 	return out, nil
 }
@@ -318,6 +313,19 @@ func (c ToolsetCatalog) contains(
 		matched = matched || contains
 	}
 	return matched, nil
+}
+
+func collectOptionalWildcardMatches(pattern ToolPattern, universe []ToolID, collector map[ToolID]struct{}) {
+	start, _ := slices.BinarySearch(universe, ToolID(pattern.prefix))
+	for i := start; i < len(universe); i++ {
+		id := universe[i]
+		if !strings.HasPrefix(string(id), pattern.prefix) {
+			break
+		}
+		if pattern.matchValidated(id) {
+			collector[id] = struct{}{}
+		}
+	}
 }
 
 func collectPatternMatches(pattern ToolPattern, universe []ToolID, collector map[ToolID]struct{}) error {

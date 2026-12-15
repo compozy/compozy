@@ -182,11 +182,20 @@ func LoadSkillsForHome(homePaths HomePaths) (SkillsConfig, error) {
 
 func cloneSkillsConfig(src SkillsConfig) SkillsConfig {
 	cloned := src
-	cloned.Sources = cloneStrings(src.Sources)
-	cloned.CustomSources = cloneStrings(src.CustomSources)
-	cloned.DisabledSkills = cloneStrings(src.DisabledSkills)
-	cloned.AllowedMarketplaceHooks = cloneStrings(src.AllowedMarketplaceHooks)
+	cloned.Sources = slices.Clone(src.Sources)
+	cloned.CustomSources = slices.Clone(src.CustomSources)
+	cloned.DisabledSkills = slices.Clone(src.DisabledSkills)
+	cloned.AllowedMarketplaceHooks = slices.Clone(src.AllowedMarketplaceHooks)
 	return cloned
+}
+
+func allCachedFilesMatch(files []cachedFileState) bool {
+	for _, f := range files {
+		if !f.matches() {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *configLoadCache) put(

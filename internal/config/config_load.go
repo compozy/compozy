@@ -207,7 +207,7 @@ func loadWithHomeCached(
 	if err != nil {
 		return Config{}, err
 	}
-	if cacheable && recorder != nil {
+	if cacheable && recorder != nil && allCachedFilesMatch(files) {
 		defaultConfigLoadCache.put(cacheKey, files, recorder.snapshot(), &cfg)
 	}
 	return cfg, nil
