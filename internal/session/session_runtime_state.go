@@ -329,6 +329,7 @@ func (s *Session) restoreRuntimeBindingLocked(snapshot *runtimeBindingSnapshot, 
 	if commands, exists := s.process.LatestAdvertisedCommands(); exists {
 		s.AdvertisedCommands = normalizeAdvertisedCommands(commands)
 	}
+	s.advertisedCommandsGen++
 	s.startupManifest = acp.CloneStartupManifest(snapshot.startupManifest)
 	s.nativeToolsUnavailable = snapshot.nativeToolsUnavailable
 	if !now.IsZero() {

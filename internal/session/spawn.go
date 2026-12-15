@@ -73,6 +73,9 @@ type SpawnOpts struct {
 	SessionEnv compozyconfig.SessionEnv
 	// ChainOwner declares who owns the fallback chain; see CreateOpts.ChainOwner.
 	ChainOwner ChainOwner
+	// resolvedParentAuthority carries a parent ceiling already computed by the caller
+	// (such as subagent delegation) so prepareSpawn does not recompute it.
+	resolvedParentAuthority *store.SessionPermissionPolicy
 }
 
 type permissionCategory struct {
@@ -112,7 +115,7 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 	}
 	defer unlock()
 
-	normalized, parent, lineage, err := m.prepareSpawn(ctx, opts)
+	normalized, parent, lineage, parentPolicy, childPolicy, err := m.prepareSpawnWithPolicies(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +160,9 @@ func (m *Manager) Spawn(ctx context.Context, opts *SpawnOpts) (*Session, error) 
 	if err != nil {
 		return nil, err
 	}
-	if hookErr := m.dispatchSpawnCreated(ctx, parent, child.Info()); hookErr != nil {
+	if hookErr := m.dispatchSpawnCreatedWithPolicies(
+		ctx, parent, child.Info(), parentPolicy, childPolicy,
+	); hookErr != nil {
 		return child, fmt.Errorf("session: dispatch spawn created hooks for %q: %w", child.ID, hookErr)
 	}
 	return child, nil
@@ -167,23 +172,95 @@ func (m *Manager) prepareSpawn(
 	ctx context.Context,
 	opts *SpawnOpts,
 ) (SpawnOpts, *Info, *store.SessionLineage, error) {
+	normalized, parent, lineage, _, _, err := m.prepareSpawnWithPolicies(ctx, opts)
+	return normalized, parent, lineage, err
+}
+
+func (m *Manager) prepareSpawnWithPolicies(
+	ctx context.Context,
+	opts *SpawnOpts,
+) (
+	SpawnOpts, *Info, *store.SessionLineage,
+	store.SessionPermissionPolicy, store.SessionPermissionPolicy, error,
+) {
+	var zeroPolicy store.SessionPermissionPolicy
+	normalized, parent, err := m.prepareSpawnParentAndWorkspace(ctx, opts)
+	if err != nil {
+		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+	}
+	parentPolicy, err := m.resolveSpawnParentAuthority(ctx, parent, &normalized)
+	if err != nil {
+		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+	}
+	var childPolicy store.SessionPermissionPolicy
+	var hasChildPolicy bool
+	normalized.PermissionPolicy, childPolicy, hasChildPolicy, err = m.resolveSpawnPermissionPolicyWithCeiling(
+		ctx, parent, &normalized, parentPolicy,
+	)
+	if err != nil {
+		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+	}
+	lineage, err := m.spawnLineage(ctx, parent, &normalized)
+	if err != nil {
+		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+	}
+	if !hasChildPolicy {
+		childPolicy, err = m.effectiveSpawnAuthority(ctx, parent, &normalized)
+		if err != nil {
+			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+		}
+	}
+	if err := ValidatePermissionSubset(parentPolicy, childPolicy); err != nil {
+		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+	}
+
+	expectedWorktreeID := normalized.InheritedWorktreeID
+	var authorityChanged bool
+	normalized, lineage, authorityChanged, err = m.dispatchSpawnPreCreateWithPolicies(
+		ctx, parent, &normalized, lineage, parentPolicy, childPolicy,
+	)
+	if err != nil {
+		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+	}
+	if strings.TrimSpace(normalized.InheritedWorktreeID) != expectedWorktreeID {
+		return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, spawnValidation("inherited worktree binding is immutable")
+	}
+	if authorityChanged {
+		normalized, err = m.validateSpawnWorkspace(ctx, parent, &normalized)
+		if err != nil {
+			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+		}
+		childPolicy, err = m.effectiveSpawnAuthority(ctx, parent, &normalized)
+		if err != nil {
+			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+		}
+		if err := ValidatePermissionSubset(parentPolicy, childPolicy); err != nil {
+			return SpawnOpts{}, nil, nil, zeroPolicy, zeroPolicy, err
+		}
+	}
+	return normalized, parent, lineage, parentPolicy, childPolicy, nil
+}
+
+func (m *Manager) prepareSpawnParentAndWorkspace(
+	ctx context.Context, opts *SpawnOpts,
+) (SpawnOpts, *Info, error) {
 	normalized, err := normalizeSpawnOpts(opts)
 	if err != nil {
-		return SpawnOpts{}, nil, nil, err
+		return SpawnOpts{}, nil, err
 	}
 	parent, err := m.spawnParent(ctx, normalized.ParentSessionID)
 	if err != nil {
-		return SpawnOpts{}, nil, nil, err
+		return SpawnOpts{}, nil, err
 	}
 	if isSideLineage(parent.Lineage) && !IsInternalSpawnRole(normalized.SpawnRole) {
-		return SpawnOpts{}, nil, nil, ErrSideSpawnUnsupported
+		return SpawnOpts{}, nil, ErrSideSpawnUnsupported
 	}
 	if parent.Type == SessionTypeTriage {
-		return SpawnOpts{}, nil, nil, acp.ErrPermissionDenied
+		return SpawnOpts{}, nil, acp.ErrPermissionDenied
 	}
 	if normalized.SpawnRole == store.SubagentSpawnRole {
 		if err := m.validateSubagentSpawn(ctx, parent, &normalized); err != nil {
-			return SpawnOpts{}, nil, nil, err
+			return SpawnOpts{}, nil, err
 		}
 	}
 	if normalized.Speed == "" {
@@ -195,46 +272,25 @@ func (m *Manager) prepareSpawn(
 	}
 	normalized, err = m.validateSpawnWorkspace(ctx, parent, &normalized)
 	if err != nil {
-		return SpawnOpts{}, nil, nil, err
+		return SpawnOpts{}, nil, err
 	}
-
-	normalized.PermissionPolicy, err = m.resolveSpawnPermissionPolicy(ctx, parent, &normalized)
-	if err != nil {
-		return SpawnOpts{}, nil, nil, err
-	}
-	lineage, err := m.spawnLineage(ctx, parent, &normalized)
-	if err != nil {
-		return SpawnOpts{}, nil, nil, err
-	}
-	if err := m.validateEffectiveSpawnSubset(ctx, parent, &normalized); err != nil {
-		return SpawnOpts{}, nil, nil, err
-	}
-
-	expectedWorktreeID := normalized.InheritedWorktreeID
-	normalized, lineage, err = m.dispatchSpawnPreCreate(ctx, parent, &normalized, lineage)
-	if err != nil {
-		return SpawnOpts{}, nil, nil, err
-	}
-	if strings.TrimSpace(normalized.InheritedWorktreeID) != expectedWorktreeID {
-		return SpawnOpts{}, nil, nil, spawnValidation("inherited worktree binding is immutable")
-	}
-	normalized, err = m.validateSpawnWorkspace(ctx, parent, &normalized)
-	if err != nil {
-		return SpawnOpts{}, nil, nil, err
-	}
-	if err := m.validateEffectiveSpawnSubset(ctx, parent, &normalized); err != nil {
-		return SpawnOpts{}, nil, nil, err
-	}
-	return normalized, parent, lineage, nil
+	return normalized, parent, nil
 }
 
 func (m *Manager) spawnParent(ctx context.Context, parentID string) (*Info, error) {
-	parent, err := m.Status(ctx, parentID)
+	parent, err := m.StoredStatus(ctx, parentID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: parent session %q: %w", ErrSpawnValidation, parentID, err)
 	}
 	if parent == nil {
 		return nil, fmt.Errorf("%w: parent session %q returned nil status", ErrSpawnValidation, parentID)
+	}
+	if _, err := m.projectSessionMoves(ctx, []*Info{parent}, false); err != nil {
+		return nil, fmt.Errorf("%w: parent session %q: %w", ErrSpawnValidation, parentID, err)
+	}
+	parent.ReplacedBySessionID, err = m.currentSessionReplacement(ctx, parent.ID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: parent session %q: %w", ErrSpawnValidation, parentID, err)
 	}
 	if parent.ReplacedBySessionID != "" {
 		return nil, &store.SessionReplacedError{SuccessorID: parent.ReplacedBySessionID}
@@ -375,7 +431,7 @@ func (m *Manager) spawnLineage(
 		rootID = parent.ID
 	}
 	if rootID != governance.rootID {
-		if _, statusErr := m.Status(ctx, rootID); statusErr != nil {
+		if _, statusErr := m.StoredStatus(ctx, rootID); statusErr != nil {
 			if !errors.Is(statusErr, ErrSessionNotFound) {
 				return nil, fmt.Errorf(
 					"%w: resolve child lineage root %q: %w",
@@ -400,74 +456,4 @@ func (m *Manager) spawnLineage(
 		SpawnBudget:      budget,
 		PermissionPolicy: opts.PermissionPolicy,
 	}), nil
-}
-
-func (m *Manager) validateSpawnCaps(
-	ctx context.Context,
-	parent *Info,
-	governance spawnGovernance,
-	budget store.SessionSpawnBudget,
-	targetWorkspaceID string,
-) error {
-	infos, err := m.ListAll(ctx)
-	if err != nil {
-		return fmt.Errorf("%w: count child sessions for %q: %w", ErrSpawnValidation, parent.ID, err)
-	}
-	activeChildren := 0
-	activeInWorkspace := 0
-	infosByID := make(map[string]*Info, len(infos))
-	for _, info := range infos {
-		if info != nil {
-			infosByID[info.ID] = info
-		}
-	}
-	lookup := func(sessionID string) (*Info, bool, error) {
-		info, ok := infosByID[sessionID]
-		return info, ok, nil
-	}
-	for _, info := range infos {
-		if info == nil || normalizeSessionType(info.Type) != SessionTypeSpawned ||
-			info.Lineage == nil || !isLiveSpawnState(info.State) {
-			continue
-		}
-		lineage := store.NormalizeSessionLineage(info.ID, info.Lineage)
-		// Subagents are bounded by the caller's turn, not the spawn budget.
-		if lineage.SpawnRole == store.SubagentSpawnRole {
-			continue
-		}
-		if lineage.ParentSessionID == parent.ID {
-			activeChildren++
-		}
-		if budget.MaxActivePerWorkspace > 0 && strings.TrimSpace(info.WorkspaceID) == targetWorkspaceID {
-			candidate, candidateErr := resolveSpawnGovernance(info, lookup)
-			if candidateErr != nil {
-				return candidateErr
-			}
-			if candidate.rootID == governance.rootID {
-				activeInWorkspace++
-			}
-		}
-	}
-	coordinatorBudget := spawnBudgetFromCoordinator(parent)
-	if activeChildren >= budget.MaxChildren {
-		limitErr := &SpawnLimitError{
-			Limit: SpawnLimitMaxChildren, Max: budget.MaxChildren, Live: activeChildren, Scope: parent.ID,
-			DefaultCap: LineageSpawnBudget(parent.Lineage).MaxChildren <= 0,
-		}
-		if coordinatorBudget {
-			limitErr.ConfigKey = coordinatorMaxChildrenConfigKey
-		}
-		return limitErr
-	}
-	if budget.MaxActivePerWorkspace > 0 && activeInWorkspace >= budget.MaxActivePerWorkspace {
-		limitErr := &SpawnLimitError{
-			Limit: SpawnLimitMaxActivePerWorkspace, Max: budget.MaxActivePerWorkspace,
-			Live: activeInWorkspace, Scope: targetWorkspaceID,
-		}
-		if coordinatorBudget {
-			limitErr.ConfigKey = coordinatorMaxActiveConfigKey
-		}
-		return limitErr
-	}
-	return nil
 }

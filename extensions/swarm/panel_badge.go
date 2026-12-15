@@ -9,27 +9,38 @@ import (
 )
 
 func (p *provider) refreshPanels(ctx context.Context, workspace string, host sessionHost) {
+	p.refreshPanelsWithCatalog(ctx, workspace, host, nil)
+}
+
+func (p *provider) refreshPanelsWithCatalog(
+	ctx context.Context, workspace string, host sessionHost, catalog map[string]contracts.AnnotatedSessionSummary,
+) bool {
 	db, err := p.stores.open(ctx, workspace)
 	if err != nil {
 		slog.DebugContext(ctx, "Could not open Swarm panel store", "workspace_id", workspace, "error", err)
-		return
+		return false
 	}
 	c := call{
 		db:        db,
 		host:      pacedHost{sessionHost: host, budget: &db.hostBudget, background: true},
 		workspace: workspace,
 	}
-	catalog, err := annotatedSessions(ctx, c, "")
+	allBadgesPublished := false
+	if catalog == nil {
+		catalog, err = annotatedSessions(ctx, c, "")
+	}
 	if err == nil {
-		p.refreshPanelBadges(ctx, c, catalog)
+		allBadgesPublished = p.refreshPanelBadges(ctx, c, catalog)
 	}
 	p.refreshPanelViews(ctx, workspace, catalog)
+	return allBadgesPublished
 }
 
 func (p *provider) refreshPanelBadges(
 	ctx context.Context, c call, catalog map[string]contracts.AnnotatedSessionSummary,
-) {
+) bool {
 	projected := make(map[string]statusResult)
+	allPublished := true
 	for sessionID, row := range catalog {
 		if row.Archived || row.Annotation.Namespace != Name || row.Annotation.Key == "" {
 			continue
@@ -39,6 +50,7 @@ func (p *provider) refreshPanelBadges(
 			var err error
 			r, err = readStatus(ctx, c.db, row.Annotation.Key)
 			if err != nil {
+				allPublished = false
 				continue
 			}
 			r.applySessionActivity(catalog)
@@ -55,8 +67,11 @@ func (p *provider) refreshPanelBadges(
 		if row.Annotation.Kind == roleLead && r.State != stateFinished {
 			params.OpenOnce = firstSwarmForLead(ctx, c.db, sessionID)
 		}
-		p.publishPanelBadge(ctx, c, params)
+		if !p.publishPanelBadge(ctx, c, params) {
+			allPublished = false
+		}
 	}
+	return allPublished
 }
 
 func firstSwarmForLead(ctx context.Context, db *swarmStore, sessionID string) bool {
@@ -67,17 +82,18 @@ func firstSwarmForLead(ctx context.Context, db *swarmStore, sessionID string) bo
 }
 
 // Reconciliation owns the cache. An unsuccessful publication is retried on the next refresh.
-func (p *provider) publishPanelBadge(ctx context.Context, c call, params contracts.PanelsBadgeParams) {
+func (p *provider) publishPanelBadge(ctx context.Context, c call, params contracts.PanelsBadgeParams) bool {
 	if p.panelBadges[params.SessionID] == params {
-		return
+		return true
 	}
 	err := c.host.Request(ctx, sdk.HostAPIMethod(contracts.HostAPIMethodPanelsBadge), params, &contracts.EmptyResult{})
 	if err != nil {
 		slog.DebugContext(ctx, "Could not publish Swarm badge", "session_id", params.SessionID, "error", err)
-		return
+		return false
 	}
 	if p.panelBadges == nil {
 		p.panelBadges = make(map[string]contracts.PanelsBadgeParams)
 	}
 	p.panelBadges[params.SessionID] = params
+	return true
 }

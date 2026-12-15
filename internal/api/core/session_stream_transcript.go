@@ -12,24 +12,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const transcriptCommandFullRefreshInterval = 15 * time.Second
+
 type transcriptStreamState struct {
-	subagentUpdates  <-chan session.SubagentUpdate
-	cursor           int64
-	usageCursor      int64
-	generation       int64
-	epoch            int64
-	commandRevision  string
-	commandCheckedAt time.Time
+	subagentUpdates       <-chan session.SubagentUpdate
+	cursor                int64
+	usageCursor           int64
+	generation            int64
+	epoch                 int64
+	commandRevision       string
+	commandCheckedAt      time.Time
+	commandFingerprint    uint64
+	commandFingerprintSet bool
 }
 
 func (h *BaseHandlers) streamTranscriptSessionEvents(
-	c *gin.Context,
-	writer FlushWriter,
-	sessionID string,
-	info *session.Info,
-	query store.EventQuery,
-	initial []store.SessionEvent,
-	options sessionStreamOptions,
+	c *gin.Context, writer FlushWriter, sessionID string, info *session.Info,
+	query store.EventQuery, initial []store.SessionEvent, options sessionStreamOptions,
 	subscription sessionEventStreamSubscription,
 ) {
 	defer subscription.cancelIfActive()
@@ -41,14 +40,7 @@ func (h *BaseHandlers) streamTranscriptSessionEvents(
 	defer cancel()
 
 	state, err := h.initializeTranscriptStream(
-		c.Request.Context(),
-		writer,
-		sessionID,
-		info,
-		query.AfterSequence,
-		query.Limit,
-		options,
-		initial,
+		c.Request.Context(), writer, sessionID, info, query.AfterSequence, query.Limit, options, initial,
 	)
 	if err != nil {
 		h.writeTranscriptStreamError(writer, fmt.Errorf("initialize transcript stream: %w", err))
@@ -67,6 +59,7 @@ func (h *BaseHandlers) streamTranscriptSessionEvents(
 		return
 	}
 	state.commandCheckedAt = time.Now()
+	state.commandFingerprint, state.commandFingerprintSet = h.transcriptCommandFingerprint(sessionID)
 	if info != nil && info.State == session.StateStopped {
 		h.logSSEWriteFailure("session_stopped", h.writeSessionStoppedEvent(writer, info))
 		return
@@ -79,14 +72,8 @@ func (h *BaseHandlers) streamTranscriptSessionEvents(
 }
 
 func (h *BaseHandlers) initializeTranscriptStream(
-	ctx context.Context,
-	writer FlushWriter,
-	sessionID string,
-	info *session.Info,
-	cursor int64,
-	limit int,
-	options sessionStreamOptions,
-	namedEvents []store.SessionEvent,
+	ctx context.Context, writer FlushWriter, sessionID string, info *session.Info,
+	cursor int64, limit int, options sessionStreamOptions, namedEvents []store.SessionEvent,
 ) (transcriptStreamState, error) {
 	usageCursor, err := h.writeUsageChangedEvents(ctx, writer, sessionID, cursor, namedEvents)
 	if err != nil {
@@ -151,13 +138,8 @@ func (h *BaseHandlers) initializeTranscriptStream(
 }
 
 func (h *BaseHandlers) refreshTranscriptStream(
-	ctx context.Context,
-	writer FlushWriter,
-	sessionID string,
-	info *session.Info,
-	state transcriptStreamState,
-	limit int,
-	namedEvents []store.SessionEvent,
+	ctx context.Context, writer FlushWriter, sessionID string, info *session.Info,
+	state transcriptStreamState, limit int, namedEvents []store.SessionEvent,
 ) (transcriptStreamState, *session.Info, error) {
 	state, err := h.refreshTranscriptCommands(ctx, writer, sessionID, state)
 	if err != nil {
@@ -166,22 +148,15 @@ func (h *BaseHandlers) refreshTranscriptStream(
 	if err := h.writeGoalSnapshotChangedEvents(ctx, writer, sessionID, state.cursor, namedEvents); err != nil {
 		return state, info, err
 	}
-	latest, err := h.Sessions.Status(ctx, sessionID)
+	latest, err := h.transcriptStreamSessionStatus(ctx, sessionID)
 	if err != nil {
 		return state, info, fmt.Errorf("query transcript stream status: %w", err)
 	}
 	if latest != nil && transcriptEpoch(latest) != state.epoch {
 		resetState, resetErr := h.resetTranscriptStream(
-			ctx,
-			writer,
-			sessionID,
-			latest,
-			limit,
-			contract.TranscriptSnapshotReasonEpochMismatch,
+			ctx, writer, sessionID, latest, limit, contract.TranscriptSnapshotReasonEpochMismatch,
 		)
-		resetState.subagentUpdates = state.subagentUpdates
-		resetState.commandRevision = state.commandRevision
-		resetState.commandCheckedAt = state.commandCheckedAt
+		resetState = preserveTranscriptStreamCommandState(resetState, state)
 		return resetState, latest, resetErr
 	}
 	if latest != nil {
@@ -203,9 +178,7 @@ func (h *BaseHandlers) refreshTranscriptStream(
 	}
 	if resetReason != "" {
 		resetState, resetErr := h.resetTranscriptStream(ctx, writer, sessionID, info, limit, resetReason)
-		resetState.subagentUpdates = state.subagentUpdates
-		resetState.commandRevision = state.commandRevision
-		resetState.commandCheckedAt = state.commandCheckedAt
+		resetState = preserveTranscriptStreamCommandState(resetState, state)
 		return resetState, info, resetErr
 	}
 
@@ -231,13 +204,52 @@ func (h *BaseHandlers) refreshTranscriptStream(
 	return state, info, nil
 }
 
+func preserveTranscriptStreamCommandState(next, prev transcriptStreamState) transcriptStreamState {
+	next.subagentUpdates = prev.subagentUpdates
+	next.commandRevision = prev.commandRevision
+	next.commandCheckedAt = prev.commandCheckedAt
+	next.commandFingerprint = prev.commandFingerprint
+	next.commandFingerprintSet = prev.commandFingerprintSet
+	return next
+}
+
+func (h *BaseHandlers) transcriptStreamSessionStatus(ctx context.Context, sessionID string) (*session.Info, error) {
+	if stored, ok := h.Sessions.(interface {
+		StoredStatus(context.Context, string) (*session.Info, error)
+	}); ok {
+		return stored.StoredStatus(ctx, sessionID)
+	}
+	return h.Sessions.Status(ctx, sessionID)
+}
+
+func (h *BaseHandlers) transcriptCommandFingerprint(sessionID string) (uint64, bool) {
+	if reader, ok := h.Sessions.(interface {
+		SessionCommandStateFingerprint(string) (uint64, bool)
+	}); ok {
+		return reader.SessionCommandStateFingerprint(sessionID)
+	}
+	return 0, false
+}
+
 func (h *BaseHandlers) refreshTranscriptCommands(
-	ctx context.Context,
-	writer FlushWriter,
-	sessionID string,
-	state transcriptStreamState,
+	ctx context.Context, writer FlushWriter, sessionID string, state transcriptStreamState,
 ) (transcriptStreamState, error) {
+	fp, hasFP := h.transcriptCommandFingerprint(sessionID)
+	if hasFP && state.commandFingerprintSet && fp != state.commandFingerprint {
+		return h.updateTranscriptCommands(ctx, writer, sessionID, state)
+	}
 	if time.Since(state.commandCheckedAt) < time.Second {
+		return state, nil
+	}
+	return h.maybeUpdateTranscriptCommands(ctx, writer, sessionID, state)
+}
+
+func (h *BaseHandlers) maybeUpdateTranscriptCommands(
+	ctx context.Context, writer FlushWriter, sessionID string, state transcriptStreamState,
+) (transcriptStreamState, error) {
+	fp, hasFP := h.transcriptCommandFingerprint(sessionID)
+	if hasFP && state.commandFingerprintSet && fp == state.commandFingerprint &&
+		time.Since(state.commandCheckedAt) < transcriptCommandFullRefreshInterval {
 		return state, nil
 	}
 	return h.updateTranscriptCommands(ctx, writer, sessionID, state)
@@ -246,22 +258,20 @@ func (h *BaseHandlers) refreshTranscriptCommands(
 func (h *BaseHandlers) updateTranscriptCommands(
 	ctx context.Context, writer FlushWriter, sessionID string, state transcriptStreamState,
 ) (transcriptStreamState, error) {
+	fp, hasFP := h.transcriptCommandFingerprint(sessionID)
 	revision, err := h.writeSessionCommandsChanged(ctx, writer, sessionID, state.commandRevision)
 	if err != nil {
 		return state, err
 	}
 	state.commandRevision = revision
 	state.commandCheckedAt = time.Now()
+	state.commandFingerprint = fp
+	state.commandFingerprintSet = hasFP
 	return state, nil
 }
 
 func (h *BaseHandlers) resetTranscriptStream(
-	ctx context.Context,
-	writer FlushWriter,
-	sessionID string,
-	info *session.Info,
-	limit int,
-	reason string,
+	ctx context.Context, writer FlushWriter, sessionID string, info *session.Info, limit int, reason string,
 ) (transcriptStreamState, error) {
 	snapshot, err := h.writeTranscriptSnapshot(ctx, writer, sessionID, info, limit, true, reason)
 	return transcriptStreamState{
@@ -273,12 +283,8 @@ func (h *BaseHandlers) resetTranscriptStream(
 }
 
 func (h *BaseHandlers) pollAndStreamSessionTranscript(
-	c *gin.Context,
-	writer FlushWriter,
-	sessionID string,
-	info *session.Info,
-	state transcriptStreamState,
-	limit int,
+	c *gin.Context, writer FlushWriter, sessionID string, info *session.Info,
+	state transcriptStreamState, limit int,
 ) {
 	ticker := time.NewTicker(h.PollInterval)
 	defer ticker.Stop()
@@ -303,7 +309,7 @@ func (h *BaseHandlers) pollAndStreamSessionTranscript(
 				return
 			}
 		case <-commandRefresh.C:
-			updated, err := h.updateTranscriptCommands(c.Request.Context(), writer, sessionID, state)
+			updated, err := h.maybeUpdateTranscriptCommands(c.Request.Context(), writer, sessionID, state)
 			if err != nil {
 				h.writeTranscriptStreamError(writer, err)
 				return
@@ -365,7 +371,7 @@ func (h *BaseHandlers) pushAndStreamSessionTranscript(
 				return
 			}
 		case <-commandRefresh.C:
-			updated, err := h.updateTranscriptCommands(c.Request.Context(), writer, sessionID, state)
+			updated, err := h.maybeUpdateTranscriptCommands(c.Request.Context(), writer, sessionID, state)
 			if err != nil {
 				h.writeTranscriptStreamError(writer, err)
 				return
@@ -419,26 +425,13 @@ func (h *BaseHandlers) prepareTranscriptWake(
 }
 
 func (h *BaseHandlers) refreshTranscriptWake(
-	ctx context.Context,
-	writer FlushWriter,
-	sessionID string,
-	info *session.Info,
-	state transcriptStreamState,
-	limit int,
-	event *store.SessionEvent,
+	ctx context.Context, writer FlushWriter, sessionID string, info *session.Info,
+	state transcriptStreamState, limit int, event *store.SessionEvent,
 ) (transcriptStreamState, *session.Info, bool) {
 	for {
 		previous := state
 		var err error
-		state, info, err = h.refreshTranscriptStream(
-			ctx,
-			writer,
-			sessionID,
-			info,
-			state,
-			limit,
-			nil,
-		)
+		state, info, err = h.refreshTranscriptStream(ctx, writer, sessionID, info, state, limit, nil)
 		if err != nil {
 			h.writeTranscriptStreamError(writer, err)
 			return state, info, false

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"container/list"
 	"context"
 	"log/slog"
 	"sync"
@@ -163,7 +164,20 @@ type Manager struct {
 	instancePaused                func(context.Context, store.InstancePauseTrip) error
 	metadataCacheMu               sync.Mutex
 	metadataCache                 map[string]cachedSessionMetadata
+	metadataCacheOrder            *list.List
 	metadataCacheGeneration       uint64
+	metadataCacheMaxEntries       int
+	statusMetaCacheMu             sync.RWMutex
+	statusMetaCache               map[string]cachedStatusMeta
+	statusMetaCacheGen            uint64
+	statusMetaCacheMaxEntries     int
+	statusSummaryGen              atomic.Uint64
+	statusSummaryMu               sync.RWMutex
+	statusSummaryCache            cachedStatusSummary
+	extensionTurnCacheMu          sync.Mutex
+	extensionTurnCache            map[string]cachedExtensionTurn
+	extensionTurnCacheOrder       *list.List
+	extensionTurnCacheGen         uint64
 	restartInputsHeld             sync.Map
 	daemonShutdown                atomic.Pointer[daemonShutdownStop]
 	daemonShutdownTurnGrace       time.Duration

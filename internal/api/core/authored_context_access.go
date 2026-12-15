@@ -123,35 +123,16 @@ func (h *BaseHandlers) sessionPayloadWithOptionalHealth(
 	info *session.Info,
 	includeHealth bool,
 ) (contract.SessionPayload, error) {
-	payload, err := SessionPayloadWithQueue(ctx, h.Sessions, info)
-	if err != nil {
-		return contract.SessionPayload{}, err
-	}
+	var healthReader SessionHealthReader
 	if includeHealth {
 		if h.SessionHealth == nil {
 			return contract.SessionPayload{}, errSessionHealthMissing
 		}
-		health, err := h.SessionHealth.GetSessionHealth(ctx, payload.ID)
-		if err != nil {
-			return contract.SessionPayload{}, err
-		}
-		payload.Badge = session.BadgeForHealth(info, health)
-		var prState session.PullRequestState
-		if payload.PullRequest != nil {
-			prState = payload.PullRequest.State
-		}
-		payload.BoardColumn = session.BoardColumnFor(payload.Badge, prState)
-		decorated := []contract.SessionPayload{payload}
-		if err := DecorateSessionLinkedWork(ctx, h.Sessions, []*session.Info{info}, decorated); err != nil {
-			return contract.SessionPayload{}, err
-		}
-		payload = decorated[0]
-		payload.WaitingOn = sessionPayloadWaitingOn(info, payload.Badge)
-		converted, err := contract.SessionHealthPayloadFromDomain(health)
-		if err != nil {
-			return contract.SessionPayload{}, err
-		}
-		payload.Health = &converted
+		healthReader = h.SessionHealth
+	}
+	payload, err := sessionPayloadWithQueue(ctx, h.Sessions, info, healthReader)
+	if err != nil {
+		return contract.SessionPayload{}, err
 	}
 	if bindings, ok := h.Sessions.(interface {
 		WorktreeBindingAvailability(context.Context, string) session.WorktreeBindingAvailability
@@ -205,11 +186,19 @@ func (h *BaseHandlers) heartbeatWakeEvents(
 func SessionPayloadWithQueue(ctx context.Context, reader interface {
 	InputQueueSummary(context.Context, string) (session.InputQueueSummary, error)
 }, info *session.Info) (contract.SessionPayload, error) {
+	return sessionPayloadWithQueue(ctx, reader, info, nil)
+}
+
+func sessionPayloadWithQueue(ctx context.Context, reader interface {
+	InputQueueSummary(context.Context, string) (session.InputQueueSummary, error)
+}, info *session.Info, healthReader SessionHealthReader) (contract.SessionPayload, error) {
 	// A payload displays authority; it must not run live MCP discovery per session.
 	ctx = toolspkg.WithCachedMCPProjection(ctx)
-	if authority, ok := reader.(session.MCPAuthorityResolver); ok {
-		if err := session.PopulateEffectiveMCPAuthority(ctx, authority, info); err != nil {
-			return contract.SessionPayload{}, err
+	if info != nil && (info.Lineage == nil || info.Lineage.EffectiveMCPServers == nil) {
+		if authority, ok := reader.(session.MCPAuthorityResolver); ok {
+			if err := session.PopulateEffectiveMCPAuthority(ctx, authority, info); err != nil {
+				return contract.SessionPayload{}, err
+			}
 		}
 	}
 	if relations, ok := reader.(interface {
@@ -224,8 +213,25 @@ func SessionPayloadWithQueue(ctx context.Context, reader interface {
 	if err != nil {
 		return contract.SessionPayload{}, err
 	}
+	if healthReader != nil {
+		health, healthErr := healthReader.GetSessionHealth(ctx, payload.ID)
+		if healthErr != nil {
+			return contract.SessionPayload{}, healthErr
+		}
+		converted, convErr := contract.SessionHealthPayloadFromDomain(health)
+		if convErr != nil {
+			return contract.SessionPayload{}, convErr
+		}
+		payload.Badge = session.BadgeForHealth(info, health)
+		payload.BoardColumn = session.BoardColumnFor(payload.Badge, "")
+		payload.WaitingOn = sessionPayloadWaitingOn(info, payload.Badge)
+		payload.Health = &converted
+	}
 	payloads := []contract.SessionPayload{payload}
 	if err := DecorateSessionPullRequests(ctx, reader, []*session.Info{info}, payloads); err != nil {
+		if healthReader != nil {
+			return contract.SessionPayload{}, err
+		}
 		slog.WarnContext(ctx, "session detail pull request unavailable", "session_id", info.ID, "error", err)
 	}
 	payload = payloads[0]

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/compozy/compozy/internal/config"
 	sdk "github.com/compozy/compozy/sdk/go"
 	"github.com/compozy/compozy/sdk/go/contracts"
 )
@@ -771,5 +772,95 @@ func testReconcileFinishSaga(t *testing.T) {
 	if !slices.Equal(host.retired, want) ||
 		number(t, c.db, "SELECT COUNT(*) FROM messages WHERE text LIKE '%Original final summary%'") != 1 {
 		t.Fatalf("finish replay repeated or skipped a lifecycle step: %v", host.retired)
+	}
+}
+
+func TestReconcileStoredWorkspacesSharesCatalogAndSkipsQuiescent(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	root := t.TempDir()
+	const (
+		workspace = "ws-quiescent"
+		profile   = "01J00000000000000000000000"
+	)
+	now := time.Date(2026, 4, 17, 12, 0, 0, 0, time.UTC)
+	opts := runtimeOptions{}.resolved()
+	p := &provider{
+		stores: &stores{
+			options: &opts,
+			paths:   config.HomePaths{ExtensionDataRoot: root},
+			profile: profile,
+			opened:  make(map[string]*swarmStore),
+		},
+		nowFunc: func() time.Time { return now },
+	}
+	t.Cleanup(func() {
+		if err := p.stores.close(); err != nil {
+			t.Error(err)
+		}
+	})
+
+	// Create a finished, usage-finalized swarm in the workspace store directory.
+	db, err := p.stores.open(ctx, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(
+		ctx,
+		`INSERT INTO swarms
+		(id, workspace_id, lead_session_id, objective, title, state, request_id,
+		limit_live_members, helpers_enabled, stall_minutes, created_at, finished_at, usage_finalized)
+		VALUES ('sw_done', ?, 'sess-lead', 'Done', 'Done', 'finished', 'req-done', 8, 1, 5, ?, ?, 1)`,
+		workspace,
+		now.Add(-time.Hour).Format(time.RFC3339Nano),
+		now.Add(-time.Minute).Format(time.RFC3339Nano),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	host := &testHost{}
+	listCalls := 0
+	host.onList = func(q contracts.SessionsListParams) (contracts.SessionsAnnotatedListResult, error) {
+		listCalls++
+		if q.Workspace != workspace || q.Archive != "include" {
+			t.Errorf("unexpected list params = %#v", q)
+		}
+		return contracts.SessionsAnnotatedListResult{Complete: true}, nil
+	}
+
+	// First tick: reconciles AND refreshes panels using ONE shared catalog call (no queued second refresh).
+	p.reconcileStoredWorkspaces(ctx, host)
+	if listCalls != 1 {
+		t.Fatalf("first tick ListAnnotatedSessions calls = %d, want 1", listCalls)
+	}
+	_, queuedPanels := p.background.drain()
+	if len(queuedPanels) != 0 {
+		t.Fatalf("first tick queued redundant panel refreshes = %v, want empty", queuedPanels)
+	}
+
+	// Second tick 30s later: workspace is quiescent, so zero HostAPI list calls happen.
+	now = now.Add(reconcileInterval)
+	p.reconcileStoredWorkspaces(ctx, host)
+	if listCalls != 1 {
+		t.Fatalf("quiescent tick ListAnnotatedSessions calls = %d, want still 1", listCalls)
+	}
+
+	// Session change notification clears quiescence immediately.
+	p.queueSessionChange(&sdk.SessionChangedNotification{
+		WorkspaceID: workspace,
+		SessionID:   "sess-lead",
+		Annotation:  contracts.SessionAnnotationPayload{Namespace: Name, Key: "sw_done"},
+	})
+	p.reconcileStoredWorkspaces(ctx, host)
+	if listCalls != 2 {
+		t.Fatalf("post-notification tick ListAnnotatedSessions calls = %d, want 2", listCalls)
+	}
+
+	// Advancing past quiescentReconcileTTL forces a periodic safety-net reconciliation.
+	now = now.Add(quiescentReconcileTTL + time.Second)
+	p.reconcileStoredWorkspaces(ctx, host)
+	if listCalls != 3 {
+		t.Fatalf("post-TTL tick ListAnnotatedSessions calls = %d, want 3", listCalls)
 	}
 }

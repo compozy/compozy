@@ -93,6 +93,15 @@ func (m *Manager) sideFamilyMembershipIn(
 }
 
 func (m *Manager) readSideParent(ctx context.Context, parent, workspaceID, profileID string) (sideFamilyEntry, error) {
+	if active, ok := m.Get(parent); ok && active != nil {
+		active.mu.RLock()
+		ws, prof, lineage := active.WorkspaceID, active.ProfileID, active.Lineage
+		active.mu.RUnlock()
+		if ws != workspaceID || prof != profileID {
+			return sideFamilyEntry{}, nil
+		}
+		return sideFamilyEntry{lineage: lineage}, nil
+	}
 	meta, err := m.readSessionMetaReadOnly(ctx, parent)
 	// A mismatched identity also matches ErrSessionNotFound. A corrupt parent must fail the read.
 	if errors.Is(err, errSessionMetaIdentityMismatch) {
