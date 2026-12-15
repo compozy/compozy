@@ -271,7 +271,7 @@ func (r *Registry) emitResourceWorkspaceProfileSkillSummaries(
 		if !ok || strings.TrimSpace(workspaceID) == "" || strings.TrimSpace(profileID) == "" {
 			continue
 		}
-		base := cloneSkillMapFromList(mergedSkillLayers(
+		base := ownedSkillMapFromList(mergedSkillLayers(
 			projection.globalSkills,
 			projection.profileSkills[profileID],
 			projection.workspaceSkills[workspaceID],

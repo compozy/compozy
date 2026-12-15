@@ -494,7 +494,7 @@ func TestNewHookBindingPublisherUsesResourceBackedSync(t *testing.T) {
 				t.Fatal(err)
 			}
 			decls, err = load(t.Context())
-			if err != nil || len(decls) != 2 || registry.reads != 2*len(rows) {
+			if err != nil || len(decls) != 2 || registry.reads != len(rows)+1 {
 				t.Fatalf("recovered root: %v, %d declarations, %d reads", err, len(decls), registry.reads)
 			}
 			if decls[0].Name != "config" || decls[1].Name != "agent" ||

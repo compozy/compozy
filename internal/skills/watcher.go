@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,11 +50,18 @@ type Watcher struct {
 	agentRootsProvider func(context.Context) ([]string, error)
 	configuredRoots    func() ([]string, []string)
 
-	mu               sync.Mutex
-	initialized      bool
-	snapshots        map[string]filesnap.Snapshot
-	discoveries      map[string]skillscan.DirectoryResult
-	agentDiscoveries map[string]watcherAgentDiscovery
+	mu                sync.Mutex
+	initialized       bool
+	fastPathReady     bool
+	dirty             bool
+	snapshots         map[string]filesnap.Snapshot
+	discoveries       map[string]skillscan.DirectoryResult
+	agentDiscoveries  map[string]watcherAgentDiscovery
+	rootStates        map[string]*watcherRootState
+	lastRoots         []string
+	lastAgentRoots    map[string]struct{}
+	pendingRoots      []string
+	pendingAgentRoots map[string]struct{}
 }
 
 // NewWatcher constructs a watcher that polls the registry's global skill
@@ -225,7 +233,28 @@ func (w *Watcher) detectChanges(ctx context.Context) (bool, map[string]filesnap.
 		return false, nil, nil, err
 	}
 
-	current, err := w.snapshotRoots(ctx)
+	roots, agentRoots, err := w.currentRoots(ctx)
+	if err != nil {
+		return false, nil, nil, err
+	}
+
+	w.mu.Lock()
+	canFastPath := w.initialized && w.fastPathReady && !w.dirty &&
+		slices.Equal(roots, w.lastRoots) &&
+		maps.Equal(agentRoots, w.lastAgentRoots)
+	w.mu.Unlock()
+
+	if canFastPath {
+		unchanged, err := w.allRootsUnchanged(ctx, roots, agentRoots)
+		if err != nil {
+			return false, nil, nil, err
+		}
+		if unchanged {
+			return false, nil, nil, nil
+		}
+	}
+
+	current, err := w.snapshotRootsFor(ctx, roots, agentRoots)
 	if err != nil {
 		return false, nil, nil, err
 	}
@@ -236,14 +265,26 @@ func (w *Watcher) detectChanges(ctx context.Context) (bool, map[string]filesnap.
 	if !w.initialized {
 		w.snapshots = current
 		w.initialized = true
+		w.lastRoots = roots
+		w.lastAgentRoots = agentRoots
+		w.fastPathReady = true
+		w.dirty = false
 		return false, nil, nil, nil
 	}
 
 	changes := diffSnapshots(w.snapshots, current)
 	if len(changes) == 0 {
+		w.lastRoots = roots
+		w.lastAgentRoots = agentRoots
+		w.fastPathReady = true
+		w.dirty = false
 		return false, nil, nil, nil
 	}
 
+	w.dirty = true
+	w.fastPathReady = false
+	w.pendingRoots = roots
+	w.pendingAgentRoots = agentRoots
 	return true, current, changes, nil
 }
 
@@ -256,6 +297,12 @@ func (w *Watcher) commitSnapshots(snapshots map[string]filesnap.Snapshot) {
 		w.snapshots = make(map[string]filesnap.Snapshot)
 	}
 	w.initialized = true
+	w.lastRoots = w.pendingRoots
+	w.lastAgentRoots = w.pendingAgentRoots
+	w.pendingRoots = nil
+	w.pendingAgentRoots = nil
+	w.fastPathReady = true
+	w.dirty = false
 }
 
 func (w *Watcher) currentRoots(ctx context.Context) ([]string, map[string]struct{}, error) {
