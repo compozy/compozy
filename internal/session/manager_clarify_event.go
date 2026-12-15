@@ -92,19 +92,19 @@ func (m *Manager) publishClarifyEvent(
 	if queued {
 		wake = func() { m.startNextQueuedInputPrompt(sessionID) }
 	}
-	if err := m.appendClarifyTranscriptEvent(ctx, active, event); err != nil {
+	if err := m.appendClarifyTranscriptEvent(ctx, event); err != nil {
 		return wake, m.handleClarifyTranscriptFailure(ctx, active, event, attentionCommitted, err)
 	}
 	return wake, nil
 }
 
 func (m *Manager) appendClarifyTranscriptEvent(
-	ctx context.Context, active *Session, event toolspkg.ClarifyEvent,
+	ctx context.Context, event toolspkg.ClarifyEvent,
 ) error {
 	sessionID := strings.TrimSpace(event.Request.SessionID)
 	payload, err := json.Marshal(clarifyEventWirePayload(event))
 	if err != nil {
-		return err
+		return fmt.Errorf("session: encode clarification payload: %w", err)
 	}
 	turnID := "clarify:" + event.Request.RequestID
 	content, err := transcript.MarshalAgentEvent(acp.AgentEvent{
@@ -115,7 +115,7 @@ func (m *Manager) appendClarifyTranscriptEvent(
 		Raw:       payload,
 	}.WithRequestID(event.Request.RequestID).WithResolvedBy(event.ResolvedBy))
 	if err != nil {
-		return err
+		return fmt.Errorf("session: encode clarification transcript event: %w", err)
 	}
 	persisted, inserted, err := m.appendDurableSessionEvent(ctx, sessionID, store.SessionEvent{
 		ID:        event.Request.RequestID + "-" + string(event.Status),
@@ -127,10 +127,10 @@ func (m *Manager) appendClarifyTranscriptEvent(
 		Timestamp: event.At.UTC(),
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("session: append durable clarification event: %w", err)
 	}
-	if inserted && active != nil {
-		m.publishSessionEvent(ctx, active, persisted)
+	if inserted {
+		m.publishSessionEventByID(ctx, sessionID, persisted)
 	}
 	return nil
 }

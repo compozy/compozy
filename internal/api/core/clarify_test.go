@@ -389,12 +389,17 @@ func TestQuestionnaireCoreAnswerBoundary(t *testing.T) {
 				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 			}
 			if tc.workspace != "ws-one" {
+				assertClarifyErrorContains(t, response, errWorkspaceScopedResourceNotFound.Error())
 				if broker.requestID != "" {
 					t.Fatal("foreign request reached broker")
 				}
 				return
 			}
-			if tc.status == 200 && !broker.answerRequest.Cancel {
+			if tc.status == http.StatusBadRequest {
+				assertClarifyErrorContains(t, response, toolspkg.ErrClarifyInvalid.Error(), "exactly one answer")
+				return
+			}
+			if !broker.answerRequest.Cancel {
 				a := broker.answerRequest.Answers
 				if len(a) != 2 || a[0].ChoiceIndex == nil || *a[0].ChoiceIndex != 0 || a[1].Text != "second" {
 					t.Fatalf("answers reordered: %#v", a)
@@ -406,8 +411,11 @@ func TestQuestionnaireCoreAnswerBoundary(t *testing.T) {
 
 func TestQuestionnaireRejectsIncompleteAgentAuthority(t *testing.T) {
 	t.Parallel()
-	for _, body := range []string{`{"cancel":true}`, `{"answers":[{"text":"one"},{"text":"two"}]}`} {
-		t.Run(body, func(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{"Should reject cancellation with incomplete agent credentials", `{"cancel":true}`},
+		{"Should reject a batch with incomplete agent credentials", `{"answers":[{"text":"one"},{"text":"two"}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			broker := &clarifyBrokerStub{}
 			router := newClarifyCoreRouter(broker)
@@ -415,13 +423,13 @@ func TestQuestionnaireRejectsIncompleteAgentAuthority(t *testing.T) {
 				t.Context(),
 				http.MethodPost,
 				"/api/workspaces/ws-one/sessions/session-one/clarifications/request-one/answer",
-				strings.NewReader(body),
+				strings.NewReader(tc.body),
 			)
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set(agentidentity.HeaderAgent, "coder")
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, request)
-			if response.Code < 400 || response.Code >= 500 || broker.requestID != "" {
+			if response.Code != http.StatusUnauthorized || broker.requestID != "" {
 				t.Fatalf(
 					"unauthorized request: status=%d broker=%q body=%s",
 					response.Code,
@@ -429,37 +437,41 @@ func TestQuestionnaireRejectsIncompleteAgentAuthority(t *testing.T) {
 					response.Body.String(),
 				)
 			}
+			assertClarifyErrorContains(t, response, agentidentity.EnvSessionID+" is required for agent commands")
 		})
 	}
 }
 
 func TestQuestionnairePendingMetadataMapping(t *testing.T) {
 	t.Parallel()
-	recommended := 0
-	question := toolspkg.ClarifyItem{
-		Question:           "First",
-		Description:        "Details",
-		Choices:            []string{"yes"},
-		ChoicesOnly:        true,
-		Recommended:        &recommended,
-		ChoiceDescriptions: []string{"Proceed"},
-	}
-	pending := toolspkg.ClarifyPending{
-		RequestID:          "r",
-		SessionID:          "s",
-		Question:           "First",
-		Mode:               toolspkg.ClarifyModeNonblocking,
-		Description:        "Details",
-		Recommended:        &recommended,
-		ChoiceDescriptions: []string{"Proceed"},
-		Questions:          []toolspkg.ClarifyItem{question},
-	}
-	payload := contract.ClarificationPendingPayloadFromDomain(pending)
-	if payload.Mode != pending.Mode || payload.Description != pending.Description || payload.Recommended == nil ||
-		*payload.Recommended != 0 ||
-		len(payload.Questions) != 1 ||
-		payload.Questions[0].Description != "Details" ||
-		payload.ChoiceDescriptions[0] != "Proceed" {
-		t.Fatalf("pending metadata lost: %#v", payload)
-	}
+	t.Run("Should map the mode and question metadata into the pending response", func(t *testing.T) {
+		t.Parallel()
+		recommended := 0
+		question := toolspkg.ClarifyItem{
+			Question:           "First",
+			Description:        "Details",
+			Choices:            []string{"yes"},
+			ChoicesOnly:        true,
+			Recommended:        &recommended,
+			ChoiceDescriptions: []string{"Proceed"},
+		}
+		pending := toolspkg.ClarifyPending{
+			RequestID:          "r",
+			SessionID:          "s",
+			Question:           "First",
+			Mode:               toolspkg.ClarifyModeNonblocking,
+			Description:        "Details",
+			Recommended:        &recommended,
+			ChoiceDescriptions: []string{"Proceed"},
+			Questions:          []toolspkg.ClarifyItem{question},
+		}
+		payload := contract.ClarificationPendingPayloadFromDomain(pending)
+		if payload.Mode != pending.Mode || payload.Description != pending.Description || payload.Recommended == nil ||
+			*payload.Recommended != 0 ||
+			len(payload.Questions) != 1 ||
+			payload.Questions[0].Description != "Details" ||
+			payload.ChoiceDescriptions[0] != "Proceed" {
+			t.Fatalf("pending metadata lost: %#v", payload)
+		}
+	})
 }

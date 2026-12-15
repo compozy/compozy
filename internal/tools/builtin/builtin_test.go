@@ -855,26 +855,27 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 			t.Fatal("clarification input must reject unknown fields")
 		}
 		schema := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
-		for _, tc := range []struct {
-			raw   string
-			valid bool
-		}{
-			{`{"question":"Where?"}`, true},
-			{`{"mode":"nonblocking","questions":[{"question":"When?","description":"Choose a date"}]}`, true},
-			{`{}`, false},
-			{`{"questions":[]}`, false},
-			{`{"question":"A","questions":[{"question":"B"}]}`, false},
-			{`{"questions":[{"question":"A","extra":true}]}`, false},
-			{`{"mode":"maybe","question":"A"}`, false},
-		} {
-			value, err := jsonschema.UnmarshalJSON(strings.NewReader(tc.raw))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := schema.Validate(value); (err == nil) != tc.valid {
-				t.Fatalf("Validate(%s) error = %v, want valid %t", tc.raw, err, tc.valid)
-			}
-		}
+		assertClarifySchemaCases(t, schema, []clarifySchemaCase{
+			{"Should accept a single question", `{"question":"Where?"}`, nil},
+			{
+				"Should accept optional questions with descriptions",
+				`{"mode":"nonblocking","questions":[{"question":"When?","description":"Choose a date"}]}`,
+				nil,
+			},
+			{"Should reject a missing question", `{}`, validationErrorKindIsNot},
+			{"Should reject an empty questionnaire", `{"questions":[]}`, validationErrorKindIsMinItems},
+			{
+				"Should reject a single question alongside a form",
+				`{"question":"A","questions":[{"question":"B"}]}`,
+				validationErrorKindIsNot,
+			},
+			{
+				"Should reject unknown item fields",
+				`{"questions":[{"question":"A","extra":true}]}`,
+				validationErrorKindIsAdditionalProperties,
+			},
+			{"Should reject unknown modes", `{"mode":"maybe","question":"A"}`, validationErrorKindIsEnum},
+		})
 		if got, want := input.Properties["choices"].MaxItems, toolspkg.MaxClarifyChoices; got != want {
 			t.Fatalf("clarify choices maxItems = %d, want %d", got, want)
 		}
@@ -2358,55 +2359,80 @@ func assertSessionPromptMutationSchema(t *testing.T, descriptor toolspkg.Descrip
 	assertSessionPromptMutationOutputSchema(t, descriptor.ID.String()+" output", descriptor.OutputSchema)
 }
 
-func assertSessionClarifyAnswerSchema(t *testing.T, descriptor toolspkg.Descriptor) {
-	t.Helper()
-	compiled := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
-	for _, testCase := range []struct {
-		name    string
-		payload string
-		valid   bool
-	}{
-		{name: "Should accept cancellation", payload: `{"session_id":"s","request_id":"r","cancel":true}`, valid: true},
-		{name: "Should accept ordered answers", payload: `{"session_id":"s","request_id":"r","answers":[{"choice_index":0},{"text":"second"}]}`, valid: true},
-		{name: "Should reject cancellation with answers", payload: `{"session_id":"s","request_id":"r","cancel":true,"answers":[{"text":"x"}]}`},
-		{name: "Should reject ambiguous batch items", payload: `{"session_id":"s","request_id":"r","answers":[{"choice_index":0,"text":"x"}]}`},
-		{name: "Should reject empty batches", payload: `{"session_id":"s","request_id":"r","answers":[]}`},
-		{name: "Should reject false cancellation", payload: `{"session_id":"s","request_id":"r","cancel":false}`},
+type clarifySchemaCase struct {
+	name, payload string
+	matchesKind   func(jsonschema.ErrorKind) bool
+}
 
-		{
-			name:    "Should accept one choice",
-			payload: `{"session_id":"sess-1","request_id":"clr-1","choice":1}`,
-			valid:   true,
-		},
-		{
-			name:    "Should accept one text answer",
-			payload: `{"session_id":"sess-1","request_id":"clr-1","text":"Use staging"}`,
-			valid:   true,
-		},
-		{
-			name:    "Should reject a missing answer",
-			payload: `{"session_id":"sess-1","request_id":"clr-1"}`,
-		},
-		{
-			name:    "Should reject choice and text together",
-			payload: `{"session_id":"sess-1","request_id":"clr-1","choice":1,"text":"Use staging"}`,
-		},
-	} {
-		t.Run(testCase.name, func(t *testing.T) {
+func assertClarifySchemaCases(t *testing.T, schema *jsonschema.Schema, cases []clarifySchemaCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			instance, err := jsonschema.UnmarshalJSON(strings.NewReader(testCase.payload))
+			instance, err := jsonschema.UnmarshalJSON(strings.NewReader(tc.payload))
 			if err != nil {
-				t.Fatalf("%s payload parse error = %v", descriptor.ID, err)
+				t.Fatalf("parse clarification fixture: %v", err)
 			}
-			err = compiled.Validate(instance)
-			if testCase.valid && err != nil {
-				t.Fatalf("%s input schema rejected payload: %v", descriptor.ID, err)
+			err = schema.Validate(instance)
+			if tc.matchesKind == nil {
+				if err != nil {
+					t.Fatalf("schema rejected valid payload: %v", err)
+				}
+				return
 			}
-			if !testCase.valid && err == nil {
-				t.Fatalf("%s input schema accepted forbidden payload", descriptor.ID)
+			validationErr, ok := errors.AsType[*jsonschema.ValidationError](err)
+			if !ok || !validationErrorContainsKind(validationErr, tc.matchesKind) {
+				t.Fatalf("unexpected validation result for %s: %v", tc.payload, err)
 			}
 		})
 	}
+}
+
+func assertSessionClarifyAnswerSchema(t *testing.T, descriptor toolspkg.Descriptor) {
+	t.Helper()
+	compiled := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
+	assertClarifySchemaCases(t, compiled, []clarifySchemaCase{
+		{"Should accept cancellation", `{"session_id":"s","request_id":"r","cancel":true}`, nil},
+		{
+			"Should accept ordered answers",
+			`{"session_id":"s","request_id":"r","answers":[{"choice_index":0},{"text":"second"}]}`,
+			nil,
+		},
+		{"Should accept a one-item form", `{"session_id":"s","request_id":"r","answers":[{"text":"x"}]}`, nil},
+		{
+			"Should reject cancellation with answers",
+			`{"session_id":"s","request_id":"r","cancel":true,"answers":[{"text":"x"}]}`,
+			validationErrorKindIsNot,
+		},
+		{
+			"Should reject ambiguous batch items",
+			`{"session_id":"s","request_id":"r","answers":[{"choice_index":0,"text":"x"}]}`,
+			validationErrorKindIsOneOf,
+		},
+		{
+			"Should reject empty batches",
+			`{"session_id":"s","request_id":"r","answers":[]}`,
+			validationErrorKindIsMinItems,
+		},
+		{
+			"Should reject false cancellation",
+			`{"session_id":"s","request_id":"r","cancel":false}`,
+			validationErrorKindIsConst,
+		},
+		{"Should accept one choice", `{"session_id":"sess-1","request_id":"clr-1","choice":1}`, nil},
+		{"Should accept one text answer", `{"session_id":"sess-1","request_id":"clr-1","text":"Use staging"}`, nil},
+		{"Should reject a missing answer", `{"session_id":"sess-1","request_id":"clr-1"}`, validationErrorKindIsNot},
+		{
+			"Should reject choice and text together",
+			`{"session_id":"sess-1","request_id":"clr-1","choice":1,"text":"Use staging"}`,
+			validationErrorKindIsNot,
+		},
+	})
+}
+
+func validationErrorKindIsConst(errorKind jsonschema.ErrorKind) bool {
+	_, ok := errorKind.(*jsonschemakind.Const)
+	return ok
 }
 
 func validationErrorContainsKind(

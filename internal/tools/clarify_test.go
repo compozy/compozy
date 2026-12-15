@@ -27,6 +27,7 @@ func TestClarifyAnswerRequestNormalizeWithChoices(t *testing.T) {
 		}
 	})
 }
+
 func TestClarifyQuestionnaire(t *testing.T) {
 	t.Parallel()
 	t.Run("Should validate the entire questionnaire and freeze ordered choices", func(t *testing.T) {
@@ -56,15 +57,22 @@ func TestClarifyQuestionnaire(t *testing.T) {
 			first.ChoiceDescriptions[0] != "Editable" {
 			t.Fatalf("normalized form = %#v", q)
 		}
-		for _, r := range []ClarifyAnswerRequest{
-			{Text: "partial"}, {Answers: []ClarifyItemAnswerRequest{{ChoiceIndex: new(1)}}},
-			{Answers: []ClarifyItemAnswerRequest{{Text: "no"}, {Text: "team"}}},
-			{Answers: []ClarifyItemAnswerRequest{{ChoiceIndex: new(0)}, {Text: "  "}}},
-			{Cancel: true, Answers: []ClarifyItemAnswerRequest{{ChoiceIndex: new(0)}, {Text: "team"}}},
+		for _, tc := range []struct {
+			name    string
+			request ClarifyAnswerRequest
+		}{
+			{"Should reject a single reply to a form", ClarifyAnswerRequest{Text: "partial"}},
+			{"Should reject a partial batch", ClarifyAnswerRequest{Answers: []ClarifyItemAnswerRequest{{ChoiceIndex: new(1)}}}},
+			{"Should reject text for a required choice", ClarifyAnswerRequest{Answers: []ClarifyItemAnswerRequest{{Text: "no"}, {Text: "team"}}}},
+			{"Should reject whitespace in a required answer", ClarifyAnswerRequest{Answers: []ClarifyItemAnswerRequest{{ChoiceIndex: new(0)}, {Text: "  "}}}},
+			{"Should reject cancellation with answers", ClarifyAnswerRequest{Cancel: true, Answers: []ClarifyItemAnswerRequest{{ChoiceIndex: new(0)}, {Text: "team"}}}},
 		} {
-			if _, err := r.Normalize(q); !errors.Is(err, ErrClarifyInvalid) {
-				t.Fatalf("request %#v: want invalid, got %v", r, err)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				if _, err := tc.request.Normalize(q); !errors.Is(err, ErrClarifyInvalid) {
+					t.Fatalf("request %#v: want invalid, got %v", tc.request, err)
+				}
+			})
 		}
 		r := ClarifyAnswerRequest{Answers: []ClarifyItemAnswerRequest{{ChoiceIndex: new(0)}, {Text: " team "}}}
 		a, err := r.Normalize(q)
@@ -76,18 +84,24 @@ func TestClarifyQuestionnaire(t *testing.T) {
 			t.Fatalf("resolution = %q", got)
 		}
 	})
-	t.Run("Should reject ambiguous and malformed forms before publishing", func(t *testing.T) {
-		t.Parallel()
-		for _, q := range []ClarifyQuestion{
-			{Question: "x", Mode: "partial"}, {Questions: []ClarifyItem{}}, {Question: "x", Questions: []ClarifyItem{{Question: "y"}}},
-			{Question: "x", Recommended: new(0)}, {Question: "x", ChoicesOnly: true},
-			{Question: "x", Choices: []string{"One"}, ChoiceDescriptions: []string{"A", "B"}},
-			{Questions: []ClarifyItem{{Question: "x"}, {Question: "y", Choices: []string{"a", " a "}}}},
-			{Questions: make([]ClarifyItem, MaxClarifyQuestions+1)},
-		} {
-			if _, err := q.Normalize(); !errors.Is(err, ErrClarifyInvalid) {
-				t.Fatalf("form %#v: want invalid, got %v", q, err)
+	for _, tc := range []struct {
+		name string
+		form ClarifyQuestion
+	}{
+		{"Should reject an unknown mode", ClarifyQuestion{Question: "x", Mode: "partial"}},
+		{"Should reject an empty form", ClarifyQuestion{Questions: []ClarifyItem{}}},
+		{"Should reject mixed question shapes", ClarifyQuestion{Question: "x", Questions: []ClarifyItem{{Question: "y"}}}},
+		{"Should reject an absent recommendation target", ClarifyQuestion{Question: "x", Recommended: new(0)}},
+		{"Should reject a choice requirement without choices", ClarifyQuestion{Question: "x", ChoicesOnly: true}},
+		{"Should reject unmatched choice descriptions", ClarifyQuestion{Question: "x", Choices: []string{"One"}, ChoiceDescriptions: []string{"A", "B"}}},
+		{"Should reject duplicate trimmed choices in a later item", ClarifyQuestion{Questions: []ClarifyItem{{Question: "x"}, {Question: "y", Choices: []string{"a", " a "}}}}},
+		{"Should reject too many questions", ClarifyQuestion{Questions: make([]ClarifyItem, MaxClarifyQuestions+1)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := tc.form.Normalize(); !errors.Is(err, ErrClarifyInvalid) {
+				t.Fatalf("form %#v: want invalid, got %v", tc.form, err)
 			}
-		}
-	})
+		})
+	}
 }

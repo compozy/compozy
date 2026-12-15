@@ -228,7 +228,7 @@ func updatePendingInteraction(
 		if err != nil {
 			return fmt.Errorf("store: encode answered clarification: %w", err)
 		}
-		if len(encoded) > store.PendingClarifyPayloadMaxBytes {
+		if len(encoded) > store.ResolvedClarifyPayloadMaxBytes {
 			return errors.New("store: clarification exceeds payload limit")
 		}
 		payloadJSON = string(encoded)

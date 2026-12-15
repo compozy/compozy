@@ -1027,6 +1027,8 @@ func equalClarifyStatuses(left, right []toolspkg.ClarifyStatus) bool {
 	return true
 }
 
+var _ clarifyAnswerPublisher = (*resumableClarifyPublisher)(nil)
+
 type resumableClarifyPublisher struct {
 	*clarifyPublisherStub
 	delivered chan string
@@ -1039,7 +1041,7 @@ func (p *resumableClarifyPublisher) PublishClarifyAnswer(
 	deliver func(),
 ) (func(), error) {
 	if err := p.PublishClarifyEvent(ctx, event); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("publish test clarification answer: %w", err)
 	}
 	deliver()
 	return func() { p.delivered <- scope.RunID }, nil
@@ -1077,10 +1079,11 @@ func TestClarifyQuestionnaireLifecycle(t *testing.T) {
 		) {
 			t.Fatalf("partial answer = %v", err)
 		}
-		publisher.failNext(toolspkg.ClarifyStatusCanceled, errors.New("persistence unavailable"))
+		persistErr := errors.New("persistence unavailable")
+		publisher.failNext(toolspkg.ClarifyStatusCanceled, persistErr)
 		cancel := toolspkg.ClarifyAnswerRequest{Cancel: true}
-		if _, err := bridge.Answer(t.Context(), scope, pending.RequestID, cancel); err == nil {
-			t.Fatal("failed write reported as cancellation")
+		if _, err := bridge.Answer(t.Context(), scope, pending.RequestID, cancel); !errors.Is(err, persistErr) {
+			t.Fatalf("cancellation error = %v, want %v", err, persistErr)
 		}
 		assertClarifyBlocked(t, result)
 		response, err := bridge.Answer(t.Context(), scope, pending.RequestID, cancel)
@@ -1105,6 +1108,11 @@ func TestClarifyQuestionnaireLifecycle(t *testing.T) {
 		t.Parallel()
 		pub := &resumableClarifyPublisher{newClarifyPublisherStub(), make(chan string, 1)}
 		bridge := newTestClarifyBridge(t, time.Minute, pub)
+		t.Cleanup(func() {
+			if err := bridge.Close(testutil.Context(t)); err != nil {
+				t.Errorf("close detached clarification bridge: %v", err)
+			}
+		})
 		scope := testClarifyScope()
 		scope.RunID, scope.Generation = "parent-run", 1
 		ctx, cancel := context.WithCancel(t.Context())
@@ -1154,9 +1162,6 @@ func TestClarifyQuestionnaireLifecycle(t *testing.T) {
 			}
 		default:
 			t.Fatal("no continuation wake")
-		}
-		if err := bridge.Close(t.Context()); err != nil {
-			t.Fatal(err)
 		}
 	})
 	t.Run("Should wait for an async provider response without returning a native pending sentinel", func(t *testing.T) {

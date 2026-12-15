@@ -3217,6 +3217,47 @@ func TestSessionAttentionLifecycleUpdateBumpsOrderingFenceAtomically(t *testing.
 }
 
 func TestPendingInteractionCanonicalTransactionRedactsAndRollsBackTogether(t *testing.T) {
+	t.Run("Should store a full questionnaire with twenty maximally escaped answers", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := openTestGlobalDB(t)
+		sid := registerAttentionSession(t, db, store.SessionAttention{})
+		now := time.Now().UTC()
+		detail := strings.Repeat("d", 1024)
+		text := strings.Repeat("<", 4000)
+		var payload store.PendingInteractionPayload
+		var answer store.PendingClarifyAnswer
+		for range 20 {
+			payload.Questions = append(payload.Questions, store.PendingClarifyItem{
+				Question: "What should we export?", Description: detail,
+				Choices:            []string{"One", "Two", "Three", "Four"},
+				ChoiceDescriptions: []string{detail, detail, detail, detail},
+			})
+			answer.Answers = append(answer.Answers, store.PendingClarifyItemAnswer{Text: text})
+		}
+		if _, err := db.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+			InteractionID: "form", SessionID: sid, ProviderRequestID: "full",
+			Kind: store.PendingInteractionKindClarify, Payload: payload, CreatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		commit, err := db.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+			InteractionID: "form", Status: store.PendingInteractionStatusResolved, Resolution: "Answered",
+			Answer: &answer, ResolvedBy: "operator", At: now.Add(time.Second),
+		})
+		if err != nil || commit.Interaction == nil || commit.Interaction.Payload.Answer == nil {
+			t.Fatalf("missing stored answers: %v", err)
+		}
+		got := commit.Interaction.Payload.Answer.Answers
+		if len(got) != 20 {
+			t.Fatalf("got %d stored answers, want 20", len(got))
+		}
+		for i, item := range got {
+			if item.Text != text {
+				t.Fatalf("answer %d lost text after JSON encoding", i)
+			}
+		}
+	})
 	for _, tc := range []struct {
 		name, kind, status, answer string
 	}{

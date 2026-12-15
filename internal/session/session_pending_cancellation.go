@@ -68,8 +68,7 @@ func (m *Manager) publishOrphanClarifyCancellation(ctx context.Context, interact
 	if interaction.ResolvedAt != nil {
 		at = *interaction.ResolvedAt
 	}
-	active, _ := m.Get(interaction.SessionID)
-	return m.appendClarifyTranscriptEvent(ctx, active, toolspkg.ClarifyEvent{
+	return m.appendClarifyTranscriptEvent(ctx, toolspkg.ClarifyEvent{
 		Status:     toolspkg.ClarifyStatusCanceled,
 		Request:    request,
 		ResolvedBy: interaction.ResolvedBy,

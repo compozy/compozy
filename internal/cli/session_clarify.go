@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -110,7 +111,7 @@ func sessionClarificationAnswerRequest(
 		if hasCancel {
 			cancel, err := cmd.Flags().GetBool("cancel")
 			if err != nil {
-				return ClarificationAnswerRequest{}, err
+				return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --cancel: %w", err)
 			}
 			if !cancel {
 				return ClarificationAnswerRequest{}, errors.New("cli: --cancel must be true")
@@ -119,7 +120,7 @@ func sessionClarificationAnswerRequest(
 		}
 		raw, err := cmd.Flags().GetString("answers")
 		if err != nil {
-			return ClarificationAnswerRequest{}, err
+			return ClarificationAnswerRequest{}, fmt.Errorf("cli: read --answers: %w", err)
 		}
 		return decodeQuestionnaireAnswers(raw)
 	}
@@ -147,7 +148,7 @@ func decodeQuestionnaireAnswers(raw string) (ClarificationAnswerRequest, error) 
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&answers); err != nil {
-		return ClarificationAnswerRequest{}, err
+		return ClarificationAnswerRequest{}, fmt.Errorf("cli: decode --answers: %w", err)
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return ClarificationAnswerRequest{}, errors.New("cli: --answers must contain one JSON array")

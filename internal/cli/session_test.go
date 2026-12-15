@@ -6536,21 +6536,22 @@ func TestSessionSideCommands(t *testing.T) {
 func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name   string
-		flags  []string
-		valid  bool
-		cancel bool
+		name    string
+		flags   []string
+		wantErr string
+		cancel  bool
 	}{
-		{"Should preserve ordered answers", []string{"--answers", `[{"choice_index":0},{"text":"second"}]`}, true, false},
-		{"Should cancel", []string{"--cancel"}, true, true},
-		{"Should reject ambiguous item", []string{"--answers", `[{"choice_index":0,"text":"x"}]`}, false, false},
-		{"Should reject negative item", []string{"--answers", `[{"choice_index":-1}]`}, false, false},
-		{"Should reject blank item", []string{"--answers", `[{"text":" " }]`}, false, false},
-		{"Should reject empty batch", []string{"--answers", "[]"}, false, false},
-		{"Should reject unknown fields", []string{"--answers", `[{"extra":1}]`}, false, false},
-		{"Should reject trailing JSON", []string{"--answers", `[{"text":"x"}] {}`}, false, false},
-		{"Should reject mixed forms", []string{"--cancel", "--text", "x"}, false, false},
-		{"Should reject false cancellation", []string{"--cancel=false"}, false, false},
+		{"Should preserve ordered answers", []string{"--answers", `[{"choice_index":0},{"text":"second"}]`}, "", false},
+		{"Should cancel", []string{"--cancel"}, "", true},
+		{"Should reject ambiguous item", []string{"--answers", `[{"choice_index":0,"text":"x"}]`}, "nonnegative choice_index or nonblank text", false},
+		{"Should reject negative item", []string{"--answers", `[{"choice_index":-1}]`}, "nonnegative choice_index or nonblank text", false},
+		{"Should reject blank item", []string{"--answers", `[{"text":" " }]`}, "nonnegative choice_index or nonblank text", false},
+		{"Should identify an empty answers flag", []string{"--answers", ""}, "decode --answers: EOF", false},
+		{"Should reject empty batch", []string{"--answers", "[]"}, "--answers requires 1 to 20 answers", false},
+		{"Should reject unknown fields", []string{"--answers", `[{"extra":1}]`}, "decode --answers: json: unknown field", false},
+		{"Should reject trailing JSON", []string{"--answers", `[{"text":"x"}] {}`}, "--answers must contain one JSON array", false},
+		{"Should reject mixed forms", []string{"--cancel", "--text", "x"}, "answer forms are mutually exclusive", false},
+		{"Should reject false cancellation", []string{"--cancel=false"}, "--cancel must be true", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -6573,11 +6574,17 @@ func TestSessionQuestionnaireAnswerPayloads(t *testing.T) {
 			)
 			args := append([]string{"session", "clarify", "answer", "sess-1", "req-1"}, tc.flags...)
 			_, _, err := executeRootCommand(t, deps, args...)
-			if (err == nil) != tc.valid {
-				t.Fatalf("error=%v valid=%v", err, tc.valid)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want %q", err, tc.wantErr)
+				}
+				if calls != 0 {
+					t.Fatalf("invalid input reached client %d times", calls)
+				}
+				return
 			}
-			if !tc.valid && calls != 0 {
-				t.Fatal("invalid input reached client")
+			if err != nil || calls != 1 {
+				t.Fatalf("submission calls = %d, error = %v, want one successful call", calls, err)
 			}
 		})
 	}

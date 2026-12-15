@@ -312,54 +312,58 @@ func (*hostAPIClarifyBrokerStub) Answer(
 
 func TestHostAPIQuestionnaireCancellation(t *testing.T) {
 	t.Parallel()
-	env := newHostAPITestEnv(t)
-	sess := env.createSession(t)
-	calls := 0
-	broker := &hostAPIClarifyBrokerStub{
-		askFn: func(_ context.Context, scope toolspkg.Scope, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
-			calls++
-			if scope.WorkspaceID != env.workspaceID || scope.SessionID != sess.ID {
-				t.Fatalf("wrong scope: %#v", scope)
-			}
-			if q.Mode != toolspkg.ClarifyModeBlocking || len(q.Questions) != 2 || q.Questions[0].Question != "First" ||
-				q.Questions[1].Description != "Explain" {
-				t.Fatalf("question metadata lost: %#v", q)
-			}
-			return toolspkg.ClarifyAnswer{Canceled: true}, nil
-		},
-	}
-	handler := NewHostAPIHandler(
-		env.sessions,
-		nil,
-		nil,
-		WithHostAPICapabilityChecker(env.checker),
-		WithHostAPIClarify(broker),
-		WithHostAPIRateLimit(1000, 1000),
-	)
-	env.grant("question-tool", []string{hostAPIClarifyAskPath}, nil)
-	id, finish, err := handler.BeginExtensionToolCall(
-		t.Context(),
-		GlobalInstanceKey("question-tool"),
-		toolspkg.ExtensionToolCallRequest{SessionID: sess.ID},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(finish)
-	result, err := callHostAPIClarify(
-		t,
-		handler,
-		"question-tool",
-		extensioncontract.ClarifyAskParams{
-			InvocationID: id,
-			Questions:    []toolspkg.ClarifyItem{{Question: "First"}, {Question: "Second", Description: "Explain"}},
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	answer, ok := result.(toolspkg.ClarifyAnswer)
-	if !ok || !answer.Canceled || calls != 1 {
-		t.Fatalf("cancellation lost: %#v calls=%d", result, calls)
-	}
+	t.Run("Should return questionnaire cancellation", func(t *testing.T) {
+		t.Parallel()
+		env := newHostAPITestEnv(t)
+		sess := env.createSession(t)
+		calls := 0
+		broker := &hostAPIClarifyBrokerStub{
+			askFn: func(_ context.Context, scope toolspkg.Scope, q toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error) {
+				calls++
+				if scope.WorkspaceID != env.workspaceID || scope.SessionID != sess.ID {
+					t.Fatalf("wrong scope: %#v", scope)
+				}
+				if q.Mode != toolspkg.ClarifyModeBlocking || len(q.Questions) != 2 ||
+					q.Questions[0].Question != "First" ||
+					q.Questions[1].Description != "Explain" {
+					t.Fatalf("question metadata lost: %#v", q)
+				}
+				return toolspkg.ClarifyAnswer{Canceled: true}, nil
+			},
+		}
+		handler := NewHostAPIHandler(
+			env.sessions,
+			nil,
+			nil,
+			WithHostAPICapabilityChecker(env.checker),
+			WithHostAPIClarify(broker),
+			WithHostAPIRateLimit(1000, 1000),
+		)
+		env.grant("question-tool", []string{hostAPIClarifyAskPath}, nil)
+		id, finish, err := handler.BeginExtensionToolCall(
+			t.Context(),
+			GlobalInstanceKey("question-tool"),
+			toolspkg.ExtensionToolCallRequest{SessionID: sess.ID},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(finish)
+		result, err := callHostAPIClarify(
+			t,
+			handler,
+			"question-tool",
+			extensioncontract.ClarifyAskParams{
+				InvocationID: id,
+				Questions:    []toolspkg.ClarifyItem{{Question: "First"}, {Question: "Second", Description: "Explain"}},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, ok := result.(toolspkg.ClarifyAnswer)
+		if !ok || !answer.Canceled || calls != 1 {
+			t.Fatalf("cancellation lost: %#v calls=%d", result, calls)
+		}
+	})
 }

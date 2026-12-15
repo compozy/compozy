@@ -3646,13 +3646,14 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 				Mode:        toolspkg.ClarifyModeNonblocking,
 				AskedAt:     h.manager.now(),
 			}
+			prefix := strings.Repeat("x", 120)
 			for range 20 {
 				request.Questions = append(
 					request.Questions,
 					toolspkg.ClarifyItem{
 						Question:           "Question",
 						Description:        strings.Repeat("Context ", 100),
-						Choices:            []string{"A", "B"},
+						Choices:            []string{prefix + "-staging", prefix + "-production"},
 						ChoiceDescriptions: []string{"First", "Second"},
 					},
 				)
@@ -3676,6 +3677,21 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
+			manager := h.manager
+			var live <-chan store.SessionEvent
+			if cancel {
+				manager = newManagerWithHarness(t, h, WithSessionCatalog(catalog), WithSessionInputQueueStore(catalog))
+				cleanupTestManager(t, manager)
+				if _, loaded := manager.Get(target.ID); loaded {
+					t.Fatal("orphaned session already loaded")
+				}
+				stream, unsubscribe, err := manager.SubscribeSessionEvents(ctx, target.ID, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer unsubscribe()
+				live = stream
+			}
 			submitted := toolspkg.ClarifyAnswerRequest{Cancel: cancel}
 			if !cancel {
 				for range 20 {
@@ -3685,6 +3701,7 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 					)
 				}
 				submitted.Answers[0].Text = strings.Repeat("Long response ", 700)
+				submitted.Answers[1] = toolspkg.ClarifyItemAnswerRequest{ChoiceIndex: new(1)}
 			}
 			scope := toolspkg.Scope{
 				SessionID:   target.ID,
@@ -3692,7 +3709,7 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 				AgentName:   target.Info().AgentName,
 				Operator:    true,
 			}
-			first, err := h.manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
+			first, err := manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3705,10 +3722,10 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 			}
 			if !cancel {
 				for i := range submitted.Answers {
-					submitted.Answers[i].Text = "Losing retry"
+					submitted.Answers[i] = toolspkg.ClarifyItemAnswerRequest{Text: "Losing retry"}
 				}
 			}
-			retry, err := h.manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
+			retry, err := manager.ResolveOrphanedClarification(ctx, scope, request.RequestID, submitted)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -3720,10 +3737,23 @@ func TestQuestionnaireOrphanResolution(t *testing.T) {
 				t.Fatal(queueErr)
 			}
 			if cancel {
+				select {
+				case event := <-live:
+					if event.ID != request.RequestID+"-canceled" || event.Type != EventTypeClarify {
+						t.Fatalf("unexpected live cancellation: %#v", event)
+					}
+				case <-testutil.Context(t).Done():
+					t.Fatal("unloaded session did not broadcast its cancellation")
+				}
+				select {
+				case duplicate := <-live:
+					t.Fatalf("retry published another event: %#v", duplicate)
+				default:
+				}
 				if len(queued) != 0 {
 					t.Fatalf("cancellation queued input: %#v", queued)
 				}
-				events, eventErr := h.manager.Events(ctx, target.ID, store.EventQuery{Type: EventTypeClarify})
+				events, eventErr := manager.Events(ctx, target.ID, store.EventQuery{Type: EventTypeClarify})
 				if eventErr != nil {
 					t.Fatal(eventErr)
 				}

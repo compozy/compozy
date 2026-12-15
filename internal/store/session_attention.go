@@ -21,9 +21,11 @@ const (
 	PendingInteractionStatusTimedOut = "timed_out"
 	PendingInteractionStatusCanceled = "canceled"
 
-	PendingInteractionTitleMaxBytes      = 200
-	PendingInteractionPayloadMaxBytes    = 4096
-	PendingClarifyPayloadMaxBytes        = 512 << 10
+	PendingInteractionTitleMaxBytes   = 200
+	PendingInteractionPayloadMaxBytes = 4096
+	PendingClarifyPayloadMaxBytes     = 512 << 10
+	// An answered form also holds up to 20 × 4,000 characters at six JSON bytes each, plus framing.
+	ResolvedClarifyPayloadMaxBytes       = PendingClarifyPayloadMaxBytes + (512 << 10)
 	pendingDescriptionMaxBytes           = 1024
 	PendingInteractionResolutionMaxBytes = 240
 	PendingInteractionChoiceMaxBytes     = 120
@@ -436,9 +438,15 @@ func normalizePendingInteractionPayload(payload PendingInteractionPayload) Pendi
 		result.Recommended = new(*payload.Recommended)
 	}
 	for _, item := range payload.Questions {
-		item.Question = diagnostics.RedactAndBound(item.Question, PendingInteractionTitleMaxBytes)
+		item.Question = strings.TrimSpace(diagnostics.Redact(item.Question))
 		item.Description = diagnostics.RedactAndBound(item.Description, pendingDescriptionMaxBytes)
-		item.Choices = sanitizePendingChoices(item.Choices, PendingInteractionChoiceMaxBytes)
+		// A retry resolves the winning index against these labels. Bound the whole form,
+		// not individual choices that may differ only at the end.
+		choices := make([]string, len(item.Choices))
+		for i, choice := range item.Choices {
+			choices[i] = strings.TrimSpace(diagnostics.Redact(choice))
+		}
+		item.Choices = choices
 		item.ChoiceDescriptions = sanitizePendingChoices(item.ChoiceDescriptions, pendingDescriptionMaxBytes)
 		if item.Recommended != nil {
 			item.Recommended = new(*item.Recommended)

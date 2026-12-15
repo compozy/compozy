@@ -75,8 +75,12 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		if _, err := upgraded.DB().ExecContext(ctx, insert, "two", "clarify", "r2", large, now); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := upgraded.DB().ExecContext(ctx, insert, "three", "permission", "r3", large, now); err == nil {
-			t.Fatal("permission accepted an oversized record")
+		if _, err := upgraded.DB().ExecContext(ctx, insert, "three", "permission", "r3", large, now); err == nil ||
+			!strings.Contains(
+				err.Error(),
+				"CHECK constraint failed: json_valid(payload_json) AND length(CAST(payload_json AS BLOB))",
+			) {
+			t.Fatalf("oversized permission error = %v, want the payload size constraint", err)
 		}
 	})
 	t.Run("Should add canonical attention state and preserve it across reopen", func(t *testing.T) {
