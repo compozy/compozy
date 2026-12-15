@@ -6523,7 +6523,14 @@ func TestManagerBoardCatalog(t *testing.T) {
 				if err := db.RegisterSession(ctx, new(sessionCatalogInfoFromRuntime(row.Info()))); err != nil {
 					t.Fatal(err)
 				}
+				if i == 66 {
+					row.State = StateActive
+					m.sessions[id] = row
+				}
 				source = id
+			}
+			if _, err := db.PinSession(ctx, workspace, root); err != nil {
+				t.Fatal(err)
 			}
 			check := func() {
 				t.Helper()
@@ -6553,6 +6560,35 @@ func TestManagerBoardCatalog(t *testing.T) {
 							sessionListFixtureIDs(page.Ancestors),
 							err,
 						)
+					}
+					for _, include := range []bool{false, true} {
+						q.Labels = store.LabelQuery{Include: include}
+						q.Pinned, q.Sort = PinnedOnly, ListSortPinned
+						pins, err := m.ListPage(ctx, q)
+						if err != nil || pins.Total != 1 || len(pins.Sessions) != 1 || pins.Sessions[0].ID != id ||
+							pins.Sessions[0].PinScope == nil || pins.Sessions[0].PinScope.RootID != root ||
+							(include && pins.Labels.Members[id].RootID != root) {
+							t.Errorf(
+								"%s labels=%v pinned %v total %d, err %v",
+								id,
+								include,
+								sessionListFixtureIDs(pins.Sessions),
+								pins.Total,
+								err,
+							)
+						}
+						q.Pinned, q.Sort = PinnedExclude, ListSortCreated
+						regular, err := m.ListPage(ctx, q)
+						if err != nil || regular.Total != 0 || len(regular.Sessions) != 0 {
+							t.Errorf(
+								"%s labels=%v ordinary %v total %d, err %v",
+								id,
+								include,
+								sessionListFixtureIDs(regular.Sessions),
+								regular.Total,
+								err,
+							)
+						}
 					}
 				}
 			}
