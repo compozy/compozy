@@ -14,35 +14,6 @@ import (
 	"github.com/compozy/compozy/internal/store"
 )
 
-// Only scoped identifiers, ranks and live signals take part in the population sort.
-type labelRank struct {
-	ID, Root, Tie, Bucket string
-	Class, Rank           int
-}
-
-func (f *labelFilter) ranks(ids []string) []labelRank {
-	ranks := make([]labelRank, 0, len(ids))
-	for _, id := range ids {
-		root := f.graph[id].root
-		r := labelRank{ID: id, Root: root}
-		if f.query.GroupBy != "" {
-			r.Bucket = f.bucket(f.values[root])
-		}
-		if k := f.winners[root]; k != nil {
-			if k.Position == nil {
-				r.Class = 2
-			} else {
-				r.Rank = *k.Position
-				if k.Archived {
-					r.Class = 1
-					r.Tie = *k.ValueID
-				}
-			}
-		}
-		ranks = append(ranks, r)
-	}
-	return ranks
-}
 func labelRankOrder(sort string) string {
 	switch sort {
 	case "label":
@@ -98,21 +69,32 @@ func labelFolderPartition(q store.SessionCatalogPageQuery) (string, []any) {
 	return " WHERE owner IN (SELECT session_id FROM session_placements WHERE folder_id=?)", []any{q.Folder}
 }
 
+const labelBucketSummary = `(SELECT json_object('counts',json_group_object(bucket,size),
+ 'archived',json_group_array(json_object('id',l.id,'group_id',l.group_id,'name',l.name,'name_key',l.name_key,
+ 'color',l.color,'position',l.position,'archived',json('true'))) FILTER(WHERE l.archived_at IS NOT NULL))
+ FROM buckets LEFT JOIN session_labels l ON l.id=bucket)`
+
+func (f *labelFilter) decodeBuckets(raw string) ([]store.SessionLabelBucket, error) {
+	var sizes struct {
+		Counts   map[string]int
+		Archived []store.SessionLabel
+	}
+	if err := json.Unmarshal([]byte(raw), &sizes); err != nil {
+		return nil, err
+	}
+	return f.buckets(sizes.Counts, sizes.Archived), nil
+}
+
 func (f *labelFilter) matchingRows(
 	ctx context.Context,
 	tx sessionCatalogRowQuerier,
 	q store.SessionCatalogPageQuery,
 	now string,
 ) (*sql.Rows, error) {
-	ranks, err := json.Marshal(f.ranks(q.LabelEligible))
-	if err != nil {
-		return nil, err
-	}
 	live, err := json.Marshal(q.LabelLive)
 	if err != nil {
 		return nil, err
 	}
-	q.LabelEligible = nil
 	if f.projectRows {
 		q.ExcludeIDs = append(slices.Clone(q.ExcludeIDs), q.LabelHidden...)
 		q.ExcludeVerdictOnly = true
@@ -134,9 +116,9 @@ func (f *labelFilter) matchingRows(
 	}
 	if f.projectRows {
 		where = append(where, "lower(trim(COALESCE(spawn_role,''))) <> 'auto-title'")
-	} else if !f.sqlOwners {
-		// Constrain the durable scan before evaluating per-session signals.
-		where = append(where, "id IN (SELECT mid FROM membership)")
+	} else if f.candidates != "" {
+		where = append(where, "id IN (SELECT value FROM json_each(?))")
+		args = append(args, f.candidates)
 	}
 	matches := store.AppendWhere("SELECT id AS member,"+badge+" AS signal FROM "+source, where)
 	args = append(sourceArgs, args...)
@@ -167,19 +149,18 @@ func (f *labelFilter) matchingRows(
 	if f.projectRows {
 		membership = "(SELECT member,signal,member AS owner,'' AS bucket,0 AS class,0 AS rank,'' AS tie FROM hits)"
 	}
-	relation := `membership AS MATERIALIZED (
- SELECT value->>'ID' AS mid,value->>'Root' AS owner,value->>'Bucket' AS bucket,value->>'Class' AS class,value->>'Rank' AS rank,value->>'Tie' AS tie FROM json_each(?)
- )`
-	bindings := []any{string(ranks)}
+	var relation string
+	var bindings []any
 	cycle := "0"
-	if f.sqlOwners {
-		cycle = labelCycleSQL
+	if !f.projectRows {
+		cycle = f.cycleCheck()
 		relation, bindings, err = f.ownerRelation(q)
 		if err != nil {
 			return nil, err
 		}
+		relation += ","
 	}
-	statement := "WITH RECURSIVE " + relation + `,live AS MATERIALIZED (
+	statement := "WITH RECURSIVE " + relation + `live AS MATERIALIZED (
  SELECT value->>'ID' AS lid,value->>'Badge' AS signal,value->>'Match' AS matched,
  value->>'Created' AS created,value->>'Primary' AS pri,value->>'Secondary' AS sec,
  value->>'Band' AS live_band,value->>'Title' AS live_title FROM json_each(?)
@@ -209,10 +190,7 @@ func (f *labelFilter) matchingRows(
  row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
  FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
  )
- SELECT '', '', '', '', 0, previous,start,total,working,needs,(SELECT json_object('counts',json_group_object(bucket,size),
- 'archived',json_group_array(json_object('id',l.id,'group_id',l.group_id,'name',l.name,'name_key',l.name_key,
- 'color',l.color,'position',l.position,'archived',json('true'))) FILTER(WHERE l.archived_at IS NOT NULL))
- FROM buckets LEFT JOIN session_labels l ON l.id=bucket),` + cycle + ` AS cyclic,0 AS member_order
+ SELECT '', '', '', '', 0, previous,start,total,working,needs,` + labelBucketSummary + `,` + cycle + ` AS cyclic,0 AS member_order
  FROM boundary,counts
  UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',0,member_order FROM selected
  ORDER BY member_order`
@@ -246,7 +224,7 @@ func readLabelPage(
 	if err != nil {
 		return page, err
 	}
-	f, err := buildLabelFilter(ctx, tx, &q, true)
+	f, err := buildLabelFilter(ctx, tx, &q)
 	if err != nil {
 		return page, err
 	}
@@ -258,10 +236,8 @@ func readLabelPage(
 	if err != nil {
 		return page, err
 	}
-	if f.projectRows || f.sqlOwners {
-		if err = f.projectPageRows(ctx, tx, q, ids, &page); err != nil {
-			return page, err
-		}
+	if err = f.projectPageRows(ctx, tx, q, ids, &page); err != nil {
+		return page, err
 	}
 	if err = hydrateLabelPage(ctx, tx, ids, &page); err != nil {
 		return page, err
@@ -313,14 +289,10 @@ func (f *labelFilter) cut(
 				return nil, listcursor.ErrInvalid
 			}
 			page.Total, page.Working, page.NeedsYou = total, working, needs
-			var sizes struct {
-				Counts   map[string]int
-				Archived []store.SessionLabel
-			}
-			if err := json.Unmarshal([]byte(buckets), &sizes); err != nil {
+			p.Buckets, err = f.decodeBuckets(buckets)
+			if err != nil {
 				return nil, err
 			}
-			p.Buckets = f.buckets(sizes.Counts, sizes.Archived)
 			cursorUnit = ordinal + q.Limit
 			continue
 		}
@@ -342,7 +314,7 @@ func (f *labelFilter) cut(
 				anchor.PinPosition = new(pin)
 			}
 		}
-		if f.sqlOwners {
+		if !f.projectRows {
 			p.Members[id] = store.LabelProjection{RootID: root}
 			if q.Sort == "label" {
 				if f.winners[root] == nil {
@@ -350,12 +322,6 @@ func (f *labelFilter) cut(
 				}
 				anchor.LabelKey = f.winners[root]
 			}
-		} else if !f.projectRows {
-			if key := f.winners[root]; key != nil {
-				key.CreatedAt = created
-				anchor.LabelKey = key
-			}
-			f.projectPath(id, p)
 		}
 		ids = append(ids, id)
 	}

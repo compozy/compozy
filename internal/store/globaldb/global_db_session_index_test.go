@@ -5876,9 +5876,6 @@ func (p *labelPageProbe) QueryContext(ctx context.Context, query string, args ..
 		}
 		p.selectionIDs = append(p.selectionIDs, ids...)
 	}
-	if strings.Contains(query, "WITH RECURSIVE seeds") {
-		p.candidateSQL, p.candidateArgs = query, args
-	}
 	if strings.Contains(query, "dense_rank()") {
 		p.rankedSQL = query
 		p.rankedArgs = args
@@ -5887,6 +5884,9 @@ func (p *labelPageProbe) QueryContext(ctx context.Context, query string, args ..
 }
 func (p *labelPageProbe) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	p.reads++
+	if strings.Contains(query, "WITH RECURSIVE seeds") && strings.Contains(query, "session_label_assignments") {
+		p.candidateSQL, p.candidateArgs = query, args
+	}
 	return p.globalSQLExecutor.QueryRowContext(ctx, query, args...)
 }
 
@@ -5905,7 +5905,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 		bucket := store.LabelQuery{SortGroup: group.ID, GroupBy: group.ID, Bucket: high}
 		grouped := store.LabelQuery{SortGroup: group.ID, GroupBy: group.ID, View: "threads"}
 		negative := store.LabelQuery{Negative: []string{low}, View: "threads"}
-		read := func(labels store.LabelQuery, total int) int {
+		readPage := func(labels store.LabelQuery, total int, pinned store.SessionPinnedFilter) int {
 			t.Helper()
 			tx, err := f.db.ReadDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 			if err != nil {
@@ -5913,7 +5913,9 @@ func TestSessionLabelPopulation(t *testing.T) {
 			}
 			probe := &labelPageProbe{globalSQLExecutor: tx}
 			sort := "created"
-			if labels.SortGroup != "" {
+			if pinned == store.SessionPinnedOnly {
+				sort = "pinned"
+			} else if labels.SortGroup != "" {
 				sort = "label"
 			}
 			page, err := readLabelPage(
@@ -5924,7 +5926,7 @@ func TestSessionLabelPopulation(t *testing.T) {
 					WorkspaceID: root.WorkspaceID,
 					Sort:        sort,
 					Limit:       1,
-					Labels:      labels,
+					Labels:      labels, Pinned: pinned,
 				},
 				time.Now().UTC(),
 			)
@@ -5962,6 +5964,10 @@ func TestSessionLabelPopulation(t *testing.T) {
 			}
 			return probe.reads
 		}
+		read := func(labels store.LabelQuery, total int) int {
+			t.Helper()
+			return readPage(labels, total, "")
+		}
 		counts := func(rows, threads, excluded int) [5]int {
 			t.Helper()
 			return [5]int{
@@ -5990,6 +5996,37 @@ func TestSessionLabelPopulation(t *testing.T) {
 		f.seed("unrelated-low", low)
 		if after := counts(34, 33, 1); after != before {
 			t.Fatalf("reads grew after adding an excluded owner: %v to %v", before, after)
+		}
+		// Cross the indexed candidate batch with matching owners. The same
+		// limit-one page must never send all assignments or ranks through Go.
+		for i := range 64 {
+			f.seed(fmt.Sprintf("unrelated-high-%02d", i), high)
+		}
+		if read(filtered, 65) != before[1] || read(bucket, 65) != before[2] {
+			t.Fatal("dense selection changed the number of SQL reads")
+		}
+		if _, err := f.db.PinSession(ctx, root.WorkspaceID, root.SessionID); err != nil {
+			t.Fatal(err)
+		}
+		readPage(projection, 1, store.SessionPinnedOnly)
+		q := store.SessionCatalogPageQuery{
+			ReadScope:       store.ReadScope{ProfileID: root.ProfileID},
+			WorkspaceID:     root.WorkspaceID,
+			Sort:            "label",
+			Limit:           1,
+			Labels:          grouped,
+			FacetOverlayIDs: []string{root.SessionID},
+			LabelLive: []store.LabelLiveRow{
+				{ID: root.SessionID, Profile: root.ProfileID, Workspace: root.WorkspaceID, Match: true},
+			},
+		}
+		facets, err := f.db.SessionCatalogFacets(ctx, q)
+		if err != nil || facets.Facets.All != 97 ||
+			!maps.Equal(facets.Labels.Eligible, map[string]bool{root.SessionID: true}) {
+			t.Fatalf("durable chips %d, live eligibility %+v, err %v", facets.Facets.All, facets.Labels.Eligible, err)
+		}
+		if b := facets.Labels.Buckets; len(b) != 3 || b[0].Total != 65 || b[1].Total != 1 || b[2].Total != 31 {
+			t.Fatalf("dense grouped totals %+v", b)
 		}
 		t.Logf("projection, filtered, bucket, grouped and negative-only reads before and after growth: %v", before)
 	})
