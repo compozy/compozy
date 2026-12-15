@@ -116,7 +116,11 @@ func TestWatcherIdleFastPathSidecarsMissingAgentRootsAndRetry(t *testing.T) {
 	if err := os.MkdirAll(restoredSkillDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(restoredSkillDir) error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(restoredSkillDir, "SKILL.md"), []byte("---\nname: beta\ndescription: beta\n---\n"), 0o644); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(restoredSkillDir, "SKILL.md"),
+		[]byte("---\nname: beta\ndescription: beta\n---\n"),
+		0o644,
+	); err != nil {
 		t.Fatalf("WriteFile(beta SKILL.md) error = %v", err)
 	}
 	if err := watcher.pollOnce(ctx); err != nil {

@@ -242,14 +242,6 @@ func (w *loopWatcher) allRootsUnchanged(ctx context.Context, roots []string) boo
 	return true
 }
 
-func (w *loopWatcher) snapshotRoots(ctx context.Context) (map[string]filesnap.Snapshot, error) {
-	roots, err := w.currentRoots(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return w.snapshotRootsFor(ctx, roots)
-}
-
 func (w *loopWatcher) snapshotRootsFor(ctx context.Context, roots []string) (map[string]filesnap.Snapshot, error) {
 	if w.rootStates == nil {
 		w.rootStates = map[string]*loopWatcherRootState{}
@@ -346,22 +338,6 @@ func scanLoopWatcherRootState(ctx context.Context, root string) (*loopWatcherRoo
 		return nil, err
 	}
 	return state, nil
-}
-
-func scanLoopWatcherRoot(ctx context.Context, root string) ([]string, error) {
-	state, err := scanLoopWatcherRootState(ctx, root)
-	if err != nil {
-		return nil, err
-	}
-	if len(state.fileSnapshots) == 0 {
-		return nil, nil
-	}
-	paths := make([]string, 0, len(state.fileSnapshots))
-	for path := range state.fileSnapshots {
-		paths = append(paths, path)
-	}
-	slices.Sort(paths)
-	return paths, nil
 }
 
 func loopSnapshotsChanged(previous, current map[string]filesnap.Snapshot) bool {

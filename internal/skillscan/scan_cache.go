@@ -58,7 +58,7 @@ func (r DirectoryResult) Unchanged(ctx context.Context, root string, trustedRoot
 	if trimmed == "" {
 		return false
 	}
-	absolute := trimmed
+	var absolute string
 	if !filepath.IsAbs(trimmed) {
 		var err error
 		absolute, err = filepath.Abs(trimmed)

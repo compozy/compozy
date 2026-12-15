@@ -173,21 +173,10 @@ func (r *Resolver) resolve(
 	}
 
 	now := r.now()
-
-	r.mu.Lock()
-	r.evictExpiredLocked(now)
-	if cached := r.cache[cacheKey]; cached != nil && cached.canReuse(ws, scan) {
-		cached.lastAccess = now
-		cached.validatedAt = now
-		cached.skillSources = scan.skillSources
+	if reused, ok := r.reuseValidatedCacheEntry(cacheKey, ws, identity.WorkspaceID, scan, now); ok {
 		cacheHit = true
-		resolved = cloneResolvedWorkspace(&cached.resolved)
-		resolved.Workspace = cloneWorkspace(ws)
-		resolved.WorkspaceID = identity.WorkspaceID
-		r.mu.Unlock()
-		return resolved, nil
+		return reused, nil
 	}
-	r.mu.Unlock()
 	if hadCachedConfig {
 		cfg, scan, err = r.refreshSkillScanConfig(ctx, ws, profileName, &skillsCfg, scan)
 		if err != nil {
@@ -201,21 +190,7 @@ func (r *Resolver) resolve(
 	}
 	resolved.WorkspaceID = identity.WorkspaceID
 	resolved.ProfileID = strings.TrimSpace(profileID)
-
-	r.mu.Lock()
-	r.evictExpiredLocked(now)
-	if generation == r.agentConfigGeneration {
-		r.cache[cacheKey] = &cachedEntry{
-			workspace:    cloneWorkspace(ws),
-			resolved:     cloneResolvedWorkspace(&resolved),
-			snapshots:    cloneSnapshots(scan.snapshots),
-			skillSources: scan.skillSources,
-			lastAccess:   now,
-			validatedAt:  now,
-		}
-	}
-	r.mu.Unlock()
-
+	r.storeResolvedCacheEntry(cacheKey, generation, ws, &resolved, scan, now)
 	return resolved, nil
 }
 

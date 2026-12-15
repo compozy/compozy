@@ -122,34 +122,39 @@ func (r *Resolver) PollAgentConfig(ctx context.Context) (bool, error) {
 	r.mu.RUnlock()
 
 	validatedAt := r.now()
+	current, changedKeys, changedPaths, captureErr, err := pollObservedAgentConfigPaths(ctx, observed)
+	if err != nil {
+		return false, err
+	}
+
+	changed := len(changedKeys) > 0
+	r.mu.Lock()
+	r.applyAgentConfigPollLocked(observed, current, changedKeys, changedPaths, generation, validatedAt, captureErr)
+	r.mu.Unlock()
+	if changed && r.invalidationHook != nil {
+		r.invalidationHook()
+	}
+	return changed, captureErr
+}
+
+func pollObservedAgentConfigPaths(
+	ctx context.Context,
+	observed map[string]*agentConfigObservation,
+) (
+	map[string]filesnap.Snapshot,
+	map[string]struct{},
+	map[string]struct{},
+	error,
+	error,
+) {
 	current := make(map[string]filesnap.Snapshot)
 	var changedKeys map[string]struct{}
 	var changedPaths map[string]struct{}
 	var captureErr error
 	for key, previous := range observed {
-		scopeChanged := false
-		for path, expected := range previous.snapshots {
-			if err := checkContext(ctx); err != nil {
-				return false, err
-			}
-			snap, found := current[path]
-			if !found {
-				var err error
-				snap, err = statDependencySnapshot(path)
-				if err != nil {
-					// An unreadable dependency is one state transition, not a new edit every tick.
-					snap = filesnap.Snapshot{Size: -2}
-					captureErr = errors.Join(captureErr, err)
-				}
-				current[path] = snap
-			}
-			if !expected.Equal(snap) {
-				scopeChanged = true
-				if changedPaths == nil {
-					changedPaths = make(map[string]struct{})
-				}
-				changedPaths[path] = struct{}{}
-			}
+		scopeChanged, err := pollObservedScopePaths(ctx, previous.snapshots, current, &changedPaths, &captureErr)
+		if err != nil {
+			return nil, nil, nil, nil, err
 		}
 		if scopeChanged {
 			if changedKeys == nil {
@@ -158,9 +163,52 @@ func (r *Resolver) PollAgentConfig(ctx context.Context) (bool, error) {
 			changedKeys[key] = struct{}{}
 		}
 	}
+	return current, changedKeys, changedPaths, captureErr, nil
+}
 
-	changed := len(changedKeys) > 0
-	r.mu.Lock()
+func pollObservedScopePaths(
+	ctx context.Context,
+	expectedSnapshots map[string]filesnap.Snapshot,
+	current map[string]filesnap.Snapshot,
+	changedPaths *map[string]struct{},
+	captureErr *error,
+) (bool, error) {
+	scopeChanged := false
+	for path, expected := range expectedSnapshots {
+		if err := checkContext(ctx); err != nil {
+			return false, err
+		}
+		snap, found := current[path]
+		if !found {
+			var err error
+			snap, err = statDependencySnapshot(path)
+			if err != nil {
+				// An unreadable dependency is one state transition, not a new edit every tick.
+				snap = filesnap.Snapshot{Size: -2}
+				*captureErr = errors.Join(*captureErr, err)
+			}
+			current[path] = snap
+		}
+		if !expected.Equal(snap) {
+			scopeChanged = true
+			if *changedPaths == nil {
+				*changedPaths = make(map[string]struct{})
+			}
+			(*changedPaths)[path] = struct{}{}
+		}
+	}
+	return scopeChanged, nil
+}
+
+func (r *Resolver) applyAgentConfigPollLocked(
+	observed map[string]*agentConfigObservation,
+	current map[string]filesnap.Snapshot,
+	changedKeys map[string]struct{},
+	changedPaths map[string]struct{},
+	generation uint64,
+	validatedAt time.Time,
+	captureErr error,
+) {
 	for key, previous := range observed {
 		if r.agentConfigObserved[key] != previous {
 			continue
@@ -188,15 +236,10 @@ func (r *Resolver) PollAgentConfig(ctx context.Context) (bool, error) {
 		obs.setLastAccess(previous.lastAccess())
 		r.agentConfigObserved[key] = obs
 	}
-	if changed {
+	if len(changedKeys) > 0 {
 		r.agentConfigGeneration++
 		r.invalidateChangedScopesLocked(changedKeys, changedPaths)
 	}
-	r.mu.Unlock()
-	if changed && r.invalidationHook != nil {
-		r.invalidationHook()
-	}
-	return changed, captureErr
 }
 
 func (r *Resolver) invalidateChangedScopesLocked(
