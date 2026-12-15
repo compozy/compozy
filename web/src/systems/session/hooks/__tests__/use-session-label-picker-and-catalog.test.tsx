@@ -40,6 +40,15 @@ const URGENT: SessionLabelPayload = {
   position: 0,
   archived: false,
 };
+const HIGH: SessionLabelPayload = {
+  id: "ll-high",
+  name: "High",
+  name_key: "high",
+  color: "#F97316",
+  group_id: "lg-prio",
+  position: 1,
+  archived: false,
+};
 const WEB: SessionLabelPayload = {
   id: "ll-web",
   name: "Web",
@@ -65,7 +74,7 @@ const CATALOG: SessionLabelCatalogResponse = {
     { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
     { id: "lg-area", name: "Area", name_key: "area", mode: "multiple", position: 1 },
   ],
-  labels: [URGENT, WEB, API],
+  labels: [URGENT, HIGH, WEB, API],
 };
 
 function makeWrapper(client: QueryClient) {
@@ -147,7 +156,7 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       { wrapper: makeWrapper(client) }
     );
 
-    await waitFor(() => expect(result.current.catalog.labels).toHaveLength(3));
+    await waitFor(() => expect(result.current.catalog.labels).toHaveLength(4));
     await waitFor(() => expect(rootGets).toBeGreaterThanOrEqual(1));
 
     // 1. First edit inside open picker succeeds: r0 -> r1 with Urgent.
@@ -344,5 +353,358 @@ describe("useSessionLabelPicker stale retry (#103) and bulk root invalidation (#
       await picker.current.applySingleChange([{ label: WEB, add: true }]);
     });
     expect(rootAPatches.at(-1)).toMatchObject({ expected_revision: "r2", add: [WEB.id] });
+  });
+
+  it("Should reconcile fresh catalog membership on single and bulk retry so moving a label out of a Single group never removes an unrelated group member", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    let currentCatalog: SessionLabelCatalogResponse = CATALOG;
+    const rootSingle: SessionRootLabelsResponse = {
+      root_id: "sess-move-1",
+      revision: "r0",
+      catalog_revision: "c3",
+      label_ids: [HIGH.id],
+    };
+    const rootBulk: SessionRootLabelsResponse = {
+      root_id: "sess-move-2",
+      revision: "r0",
+      catalog_revision: "c3",
+      label_ids: [HIGH.id],
+    };
+    const patchBodiesBySession = new Map<string, SessionRootLabelsPatchRequest[]>();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname === "/api/session-labels" && method === "GET") {
+        return jsonResp(currentCatalog);
+      }
+      const match = /^\/api\/workspaces\/ws-move\/sessions\/([^/]+)\/labels$/.exec(url.pathname);
+      if (match) {
+        const sid = match[1]!;
+        const state = sid === "sess-move-1" ? rootSingle : rootBulk;
+        if (method === "GET") return jsonResp({ ...state });
+        if (method === "PATCH") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as SessionRootLabelsPatchRequest;
+          const list = patchBodiesBySession.get(sid) ?? [];
+          list.push(body);
+          patchBodiesBySession.set(sid, list);
+          if (body.catalog_revision !== currentCatalog.revision) {
+            return jsonResp(
+              {
+                code: "session_label_stale",
+                error: "Catalog changed",
+                current_revision: state.revision,
+              },
+              409
+            );
+          }
+          const next = new Set(state.label_ids);
+          for (const id of body.remove ?? []) next.delete(id);
+          for (const id of body.add ?? []) next.add(id);
+          state.label_ids = [...next];
+          state.revision = `r${Number(state.revision.slice(1)) + 1}`;
+          return jsonResp({ ...state });
+        }
+      }
+      return jsonResp({ error: { message: `unexpected ${method} ${url.pathname}` } }, 404);
+    });
+
+    const target1 = {
+      ...primarySessionFixture,
+      id: "sess-move-1",
+      workspace_id: "ws-move",
+      profile_name: "default",
+      label_revision: "r0",
+      session_labels: [HIGH],
+    };
+    const target2 = {
+      ...primarySessionFixture,
+      id: "sess-move-2",
+      workspace_id: "ws-move",
+      profile_name: "default",
+      label_revision: "r0",
+      session_labels: [HIGH],
+    };
+
+    const { result: singlePicker } = renderHook(
+      () =>
+        useSessionLabelPicker({
+          targets: [target1],
+          computerId: LOCAL_COMPUTER_ID,
+          profileName: "default",
+          onClose: vi.fn(),
+        }),
+      { wrapper: makeWrapper(client) }
+    );
+    await waitFor(() => expect(singlePicker.current.catalog.revision).toBe("c3"));
+
+    // Move Urgent OUT of Single group Priority into Ungrouped on server (c3 -> c4) before first PATCH lands.
+    const urgentUngrouped: SessionLabelPayload = { ...URGENT, group_id: null };
+    currentCatalog = {
+      ...CATALOG,
+      revision: "c4",
+      labels: [urgentUngrouped, HIGH, WEB, API],
+    };
+    rootSingle.catalog_revision = "c4";
+    rootBulk.catalog_revision = "c4";
+
+    // Initial single PATCH with stale c3 fails 409 (and had attempted remove: [HIGH.id]).
+    await act(async () => {
+      await singlePicker.current.applySingleChange([{ label: URGENT, add: true }]);
+    });
+    expect(singlePicker.current.applyFailure?.retryPatch).toEqual([{ label: URGENT, add: true }]);
+
+    // Single Retry fetches fresh c4 + root: adds Urgent WITHOUT removing High!
+    await act(async () => {
+      await singlePicker.current.applySingleChange(
+        singlePicker.current.applyFailure!.retryPatch!,
+        singlePicker.current.applyFailure!.retryCatalogRevision,
+        { refetchBeforeApply: true }
+      );
+    });
+    const singleRetryPatch = patchBodiesBySession.get("sess-move-1")?.at(-1);
+    expect(singleRetryPatch).toMatchObject({
+      expected_revision: "r0",
+      catalog_revision: "c4",
+      add: [URGENT.id],
+    });
+    expect(singleRetryPatch?.remove ?? []).toEqual([]);
+    expect(rootSingle.label_ids).toEqual([HIGH.id, URGENT.id]);
+
+    // Bulk picker rendered with stale c3 catalog -> first bulk apply fails 409 -> bulk retry preserves High!
+    const bulkClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    currentCatalog = CATALOG;
+    rootBulk.catalog_revision = "c3";
+    const { result: bulkPicker } = renderHook(
+      () =>
+        useSessionLabelPicker({
+          targets: [target1, target2],
+          computerId: LOCAL_COMPUTER_ID,
+          profileName: "default",
+          onClose: vi.fn(),
+        }),
+      { wrapper: makeWrapper(bulkClient) }
+    );
+    await waitFor(() => expect(bulkPicker.current.catalog.revision).toBe("c3"));
+
+    currentCatalog = { ...CATALOG, revision: "c4", labels: [urgentUngrouped, HIGH, WEB, API] };
+    rootBulk.catalog_revision = "c4";
+
+    await act(async () => {
+      await bulkPicker.current.handleApplyBulk(undefined, [{ label: URGENT, add: true }]);
+    });
+    expect(bulkPicker.current.bulkFailures.some(f => f.sessionId === "sess-move-2")).toBe(true);
+
+    await act(async () => {
+      await bulkPicker.current.handleApplyBulk(
+        ["sess-move-2"],
+        bulkPicker.current.bulkRetryChanges
+      );
+    });
+    const bulkRetryPatch = patchBodiesBySession.get("sess-move-2")?.at(-1);
+    expect(bulkRetryPatch).toMatchObject({
+      expected_revision: "r0",
+      catalog_revision: "c4",
+      add: [URGENT.id],
+    });
+    expect(bulkRetryPatch?.remove ?? []).toEqual([]);
+    expect(rootBulk.label_ids).toEqual([HIGH.id, URGENT.id]);
+  });
+
+  it("Should send zero PATCH and keep recovery visible when retry refresh fails with cached data or when the added label was archived", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    let failRootRefresh = false;
+    let failCatalogRefresh = false;
+    let currentCatalog: SessionLabelCatalogResponse = CATALOG;
+    const serverState: SessionRootLabelsResponse = {
+      root_id: "sess-guard",
+      revision: "r0",
+      catalog_revision: "c3",
+      label_ids: [],
+    };
+    let patchCount = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname === "/api/session-labels" && method === "GET") {
+        if (failCatalogRefresh) return jsonResp({ error: { message: "catalog offline" } }, 503);
+        return jsonResp(currentCatalog);
+      }
+      if (url.pathname === "/api/workspaces/ws-guard/sessions/sess-guard/labels") {
+        if (method === "GET") {
+          if (failRootRefresh) return jsonResp({ error: { message: "root offline" } }, 503);
+          return jsonResp({ ...serverState });
+        }
+        if (method === "PATCH") {
+          patchCount += 1;
+          return jsonResp({ code: "session_label_stale", error: "Stale" }, 409);
+        }
+      }
+      return jsonResp({ error: { message: `unexpected ${method} ${url.pathname}` } }, 404);
+    });
+
+    const target = {
+      ...primarySessionFixture,
+      id: "sess-guard",
+      workspace_id: "ws-guard",
+      profile_name: "default",
+      label_revision: "r0",
+      session_labels: [],
+    };
+    const { result } = renderHook(
+      () =>
+        useSessionLabelPicker({
+          targets: [target],
+          computerId: LOCAL_COMPUTER_ID,
+          profileName: "default",
+          onClose: vi.fn(),
+        }),
+      { wrapper: makeWrapper(client) }
+    );
+    await waitFor(() => expect(result.current.catalog.revision).toBe("c3"));
+
+    // Initial PATCH fails 409 (patchCount = 1), priming cached root + catalog data.
+    await act(async () => {
+      await result.current.applySingleChange([{ label: URGENT, add: true }]);
+    });
+    expect(patchCount).toBe(1);
+    expect(result.current.applyFailure).not.toBeNull();
+
+    // 1. Root refresh fails while cached data exists -> ZERO PATCH sent, recovery stays visible.
+    failRootRefresh = true;
+    await act(async () => {
+      await result.current.applySingleChange(result.current.applyFailure!.retryPatch!, undefined, {
+        refetchBeforeApply: true,
+      });
+    });
+    expect(patchCount).toBe(1);
+    expect(result.current.applyFailure).not.toBeNull();
+
+    // 2. Catalog refresh fails while cached data exists -> ZERO PATCH sent, recovery stays visible.
+    failRootRefresh = false;
+    failCatalogRefresh = true;
+    await act(async () => {
+      await result.current.applySingleChange(result.current.applyFailure!.retryPatch!, undefined, {
+        refetchBeforeApply: true,
+      });
+    });
+    expect(patchCount).toBe(1);
+    expect(result.current.applyFailure).not.toBeNull();
+
+    // 3. Urgent archived/removed in fresh catalog c4 -> ZERO PATCH sent, recovery stays visible.
+    failCatalogRefresh = false;
+    currentCatalog = { ...CATALOG, revision: "c4", labels: [HIGH, WEB, API] };
+    serverState.catalog_revision = "c4";
+    await act(async () => {
+      await result.current.applySingleChange(result.current.applyFailure!.retryPatch!, undefined, {
+        refetchBeforeApply: true,
+      });
+    });
+    expect(patchCount).toBe(1);
+    expect(result.current.applyFailure?.message).toMatch(/no longer available/i);
+  });
+
+  it("Should preserve explicit removal of an already-assigned archived label on retry without clear_group", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const archivedLegacy: SessionLabelPayload = {
+      id: "ll-legacy",
+      name: "Legacy",
+      name_key: "legacy",
+      color: "#64748B",
+      group_id: "lg-prio",
+      position: 5,
+      archived: true,
+    };
+    const serverState: SessionRootLabelsResponse = {
+      root_id: "sess-arch-rm",
+      revision: "r1",
+      catalog_revision: "c3",
+      label_ids: [archivedLegacy.id],
+    };
+    const patchBodies: SessionRootLabelsPatchRequest[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input), "http://localhost");
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.pathname === "/api/session-labels" && method === "GET") {
+        // Active catalog omits archivedLegacy.
+        return jsonResp(CATALOG);
+      }
+      if (url.pathname === "/api/workspaces/ws-arch/sessions/sess-arch-rm/labels") {
+        if (method === "GET") return jsonResp({ ...serverState });
+        if (method === "PATCH") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as SessionRootLabelsPatchRequest;
+          patchBodies.push(body);
+          if (body.expected_revision !== serverState.revision) {
+            return jsonResp(
+              {
+                code: "session_label_stale",
+                error: "Stale",
+                current_revision: serverState.revision,
+              },
+              409
+            );
+          }
+          serverState.label_ids = serverState.label_ids.filter(
+            id => !(body.remove ?? []).includes(id)
+          );
+          serverState.revision = "r2";
+          return jsonResp({ ...serverState });
+        }
+      }
+      return jsonResp({ error: { message: `unexpected ${method} ${url.pathname}` } }, 404);
+    });
+
+    const target = {
+      ...primarySessionFixture,
+      id: "sess-arch-rm",
+      workspace_id: "ws-arch",
+      profile_name: "default",
+      label_revision: "r0",
+      session_labels: [archivedLegacy],
+    };
+    const { result } = renderHook(
+      () =>
+        useSessionLabelPicker({
+          targets: [target],
+          computerId: LOCAL_COMPUTER_ID,
+          profileName: "default",
+          onClose: vi.fn(),
+        }),
+      { wrapper: makeWrapper(client) }
+    );
+    await waitFor(() => expect(result.current.catalog.revision).toBe("c3"));
+
+    // Force an external revision bump so initial remove hits 409, then Retry succeeds with remove: ["ll-legacy"].
+    serverState.revision = "r2";
+    await act(async () => {
+      await result.current.applySingleChange([{ label: archivedLegacy, add: false }]);
+    });
+    expect(result.current.applyFailure?.retryPatch).toEqual([
+      { label: archivedLegacy, add: false },
+    ]);
+
+    await act(async () => {
+      await result.current.applySingleChange(result.current.applyFailure!.retryPatch!, undefined, {
+        refetchBeforeApply: true,
+      });
+    });
+    expect(result.current.applyFailure).toBeNull();
+    const retryBody = patchBodies.at(-1);
+    expect(retryBody).toEqual({
+      expected_revision: "r2",
+      catalog_revision: "c3",
+      remove: [archivedLegacy.id],
+    });
+    expect(serverState.label_ids).toEqual([]);
   });
 });

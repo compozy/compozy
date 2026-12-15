@@ -82,8 +82,9 @@ export function useSessionLabelCatalog({
     unsupported,
     forbidden,
     refetch: async () => {
-      await activeQuery.refetch();
+      const activeResult = await activeQuery.refetch();
       if (includeArchived) await archivedQuery.refetch();
+      return activeResult;
     },
     editCatalog: editMutation.mutateAsync,
     isEditing: editMutation.isPending,
