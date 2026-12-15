@@ -625,7 +625,6 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		paths := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
 		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
-		ctx := globalMigrationTestContext(t)
 
 		db, err := openGlobalMigrationUpgradeWithOptions(
 			t,
@@ -636,6 +635,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx := globalMigrationTestContext(t)
 		if err := db.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -660,7 +660,8 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		reopened, err := openGlobalMigrationUpgradeWithOptions(
+		reopened, err := reopenGlobalMigrationDB(
+			t.Context(),
 			t,
 			paths.DatabaseFile,
 			WithDaemonUpgradeAuthority(paths),
@@ -711,7 +712,6 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		paths := testUpgradeHomePaths(t)
 		seedGlobalPrefixAt(t, paths.DatabaseFile, "00236_schema.sql")
 		seedGlobalTelemetryAt(t, paths.DatabaseFile, 235)
-		ctx := globalMigrationTestContext(t)
 
 		db, err := openGlobalMigrationUpgradeWithOptions(
 			t,
@@ -722,6 +722,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx := globalMigrationTestContext(t)
 		if err := db.Close(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -749,7 +750,8 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err = openGlobalMigrationUpgradeWithOptions(
+		_, err = reopenGlobalMigrationDB(
+			t.Context(),
 			t,
 			paths.DatabaseFile,
 			WithDaemonUpgradeAuthority(paths),
@@ -1013,6 +1015,7 @@ func TestCopyThenSwapUpgradeGate(t *testing.T) {
 		if !errors.Is(err, ErrCorruptUpgradePublishRecord) {
 			t.Fatalf("OpenGlobalDB(copied home divergent journal) error = %v, want ErrCorruptUpgradePublishRecord", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		// Original home's telemetry and backup MUST remain untouched, and copied home's journal MUST be preserved.
 		if _, statErr := os.Stat(origLayout.liveTelemetry); statErr != nil {
 			t.Fatalf("opening copied home deleted original home telemetry: %v", statErr)

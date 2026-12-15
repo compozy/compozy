@@ -128,6 +128,7 @@ func TestMarketplaceCatalogManifestV2Migration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OpenGlobalDB(v2 migration) error = %v", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		if err := upgraded.Close(ctx); err != nil {
 			t.Fatalf("Close(upgraded) error = %v", err)
 		}

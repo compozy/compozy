@@ -75,6 +75,7 @@ func TestGlobalDBSessionProcessObservations(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			rows, err := upgraded.LoadProcessObservations(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -203,6 +204,7 @@ func TestGlobalDBSessionMonitorKindMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("upgrade through 00175 error = %v", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if closeErr := upgraded.Close(testutil.Context(t)); closeErr != nil {
 				t.Errorf("close upgraded database error = %v", closeErr)
@@ -452,6 +454,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)
@@ -494,6 +497,7 @@ func TestGlobalDBSessionMonitors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)

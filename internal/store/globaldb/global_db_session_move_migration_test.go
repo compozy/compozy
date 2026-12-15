@@ -131,7 +131,7 @@ func TestSessionMoveJournalProtocol(t *testing.T) {
 			t.Parallel()
 			ctx := globalMigrationTestContext(t)
 			path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-			db, err := openGlobalMigrationUpgrade(t, path)
+			db, err := reopenGlobalMigrationDB(t.Context(), t, path)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -157,7 +157,7 @@ func TestSessionMoveJournalProtocol(t *testing.T) {
 			if err := db.Close(ctx); err != nil {
 				t.Fatal(err)
 			}
-			db, err = openGlobalMigrationUpgrade(t, path)
+			db, err = reopenGlobalMigrationDB(t.Context(), t, path)
 			if err != nil {
 				t.Fatal(err)
 			}
