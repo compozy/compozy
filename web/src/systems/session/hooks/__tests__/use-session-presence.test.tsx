@@ -20,7 +20,14 @@ import {
   renewSessionPresence,
 } from "../../adapters/session-presence-api";
 import { SessionApiError } from "../../adapters/session-api-errors";
-import { useSessionPresence } from "../use-session-presence";
+import { primarySessionFixture } from "../../mocks/fixtures";
+import type { SessionPayload } from "../../types";
+import {
+  PRESENCE_LEASE_TTL_MS,
+  PRESENCE_RENEW_INTERVAL_MS,
+  PRESENCE_RETRY_INTERVAL_MS,
+  useSessionPresence,
+} from "../use-session-presence";
 
 let client: QueryClient;
 function wrapper({ children }: PropsWithChildren) {
@@ -147,7 +154,7 @@ describe("useSessionPresence", () => {
     renderHook(() => useSessionPresence("ws-alpha", "sess-alpha", true), { wrapper });
     await act(async () => Promise.resolve());
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(PRESENCE_RENEW_INTERVAL_MS + PRESENCE_RETRY_INTERVAL_MS);
     });
 
     expect(acquireSessionPresence).toHaveBeenCalledTimes(1);
@@ -167,7 +174,7 @@ describe("useSessionPresence", () => {
     renderHook(() => useSessionPresence("ws-alpha", "sess-alpha", true), { wrapper });
     await act(async () => Promise.resolve());
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(PRESENCE_RENEW_INTERVAL_MS + PRESENCE_RETRY_INTERVAL_MS);
     });
 
     expect(renewSessionPresence).toHaveBeenCalledTimes(1);
@@ -193,5 +200,126 @@ describe("useSessionPresence", () => {
       "sess-alpha",
       "lease-late"
     );
+  });
+
+  it("Should share one lease across concurrent watchers and release only when the last unmounts", async () => {
+    const first = renderHook(() => useSessionPresence("ws-alpha", "sess-shared", true), {
+      wrapper,
+    });
+    const second = renderHook(() => useSessionPresence("ws-alpha", "sess-shared", true), {
+      wrapper,
+    });
+    await act(async () => Promise.resolve());
+
+    expect(acquireSessionPresence).toHaveBeenCalledTimes(1);
+
+    first.unmount();
+    expect(releaseSessionPresence).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PRESENCE_RENEW_INTERVAL_MS);
+    });
+    expect(renewSessionPresence).toHaveBeenCalledTimes(1);
+
+    second.unmount();
+    expect(releaseSessionPresence).toHaveBeenCalledExactlyOnceWith(
+      "ws-alpha",
+      "sess-shared",
+      "lease-alpha"
+    );
+  });
+
+  it("Should acquire once then pause renewals for a stopped session without live subagents and resume when active", async () => {
+    const stopped: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-stopped",
+      workspace_id: "ws-alpha",
+      state: "stopped",
+      subagent_summary: { attention: 0, failed: 0, live: 0, most_urgent: "", total: 1 },
+    };
+    client.setQueryData(sessionKeys.byId("sess-stopped", "default"), stopped);
+
+    const { unmount } = renderHook(() => useSessionPresence("ws-alpha", "sess-stopped", true), {
+      wrapper,
+    });
+    await act(async () => Promise.resolve());
+    expect(acquireSessionPresence).toHaveBeenCalledTimes(1);
+
+    // No redundant renewals while stopped and idle across multiple TTLs.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PRESENCE_LEASE_TTL_MS * 4);
+    });
+    expect(renewSessionPresence).not.toHaveBeenCalled();
+
+    // Resuming the session immediately re-acquires presence and resumes renewals.
+    act(() => {
+      client.setQueryData(sessionKeys.byId("sess-stopped", "default"), {
+        ...stopped,
+        state: "active",
+      });
+    });
+    await act(async () => Promise.resolve());
+    expect(acquireSessionPresence).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PRESENCE_RENEW_INTERVAL_MS);
+    });
+    expect(renewSessionPresence).toHaveBeenCalledTimes(1);
+
+    unmount();
+  });
+
+  it("Should skip redundant release POST after a paused stopped-session lease has expired", async () => {
+    const stopped: SessionPayload = {
+      ...primarySessionFixture,
+      id: "sess-stopped-release",
+      workspace_id: "ws-alpha",
+      state: "stopped",
+      subagent_summary: { attention: 0, failed: 0, live: 0, most_urgent: "", total: 0 },
+    };
+    client.setQueryData(sessionKeys.detail("ws-alpha", "sess-stopped-release"), stopped);
+
+    const { unmount } = renderHook(
+      () => useSessionPresence("ws-alpha", "sess-stopped-release", true),
+      { wrapper }
+    );
+    await act(async () => Promise.resolve());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PRESENCE_LEASE_TTL_MS + 1_000);
+    });
+    unmount();
+    expect(releaseSessionPresence).not.toHaveBeenCalled();
+  });
+
+  it("Should pause renewals while the document is hidden and resume when visible again", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(document, "visibilityState");
+    let state: DocumentVisibilityState = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+    try {
+      const { unmount } = renderHook(() => useSessionPresence("ws-alpha", "sess-vis", true), {
+        wrapper,
+      });
+      await act(async () => Promise.resolve());
+      expect(acquireSessionPresence).toHaveBeenCalledTimes(1);
+
+      state = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PRESENCE_LEASE_TTL_MS * 2);
+      });
+      expect(renewSessionPresence).not.toHaveBeenCalled();
+
+      state = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+      await act(async () => Promise.resolve());
+      expect(acquireSessionPresence).toHaveBeenCalledTimes(2);
+      unmount();
+    } finally {
+      if (descriptor) Object.defineProperty(document, "visibilityState", descriptor);
+      else Reflect.deleteProperty(document, "visibilityState");
+    }
   });
 });

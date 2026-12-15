@@ -992,7 +992,10 @@ describe("useSessionCatalogStreams", () => {
         session_id: "",
       });
     });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.workspaceLayouts() });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: sessionKeys.workspaceLayouts() },
+      { cancelRefetch: false }
+    );
     expect(invalidate).not.toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionKeys.workspaceLists("") })
     );
@@ -1019,7 +1022,10 @@ describe("useSessionCatalogStreams", () => {
         session_id: "",
       });
     });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKeys.historyCleanup() });
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: sessionKeys.historyCleanup() },
+      { cancelRefetch: false }
+    );
     expect(invalidate).not.toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: sessionKeys.workspaceLists("") })
     );

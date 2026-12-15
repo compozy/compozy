@@ -5,7 +5,9 @@ import { fetchSessionInheritedTranscript } from "../adapters/session-api";
 import { SessionApiError } from "../adapters/session-api-errors";
 import type { SessionPayload } from "../types";
 import { sessionKeys } from "./query-keys";
+import { pruneInactiveSessionTranscripts } from "./session-cache-bounds";
 import { sessionOriginKind } from "./session-origin";
+import { SESSION_HEAVY_CACHE_POLICY } from "./session-query-policy";
 import {
   nextTranscriptPageParam,
   transcriptPageFromResponse,
@@ -153,9 +155,10 @@ export function sessionInheritedTranscriptOptions(
   sessionId: string,
   computerId?: ComputerId
 ) {
+  const queryKey = sessionKeys.forComputer(computerId).inheritedTranscript(workspaceId, sessionId);
   return infiniteQueryOptions({
-    queryKey: sessionKeys.forComputer(computerId).inheritedTranscript(workspaceId, sessionId),
-    queryFn: async ({ pageParam, signal }) => {
+    queryKey,
+    queryFn: async ({ client, pageParam, signal }) => {
       const response = await fetchSessionInheritedTranscript(
         workspaceId,
         sessionId,
@@ -166,6 +169,7 @@ export function sessionInheritedTranscriptOptions(
       if (!transcriptPageMatchesFence(response, pageParam)) {
         throw new Error("The source conversation changed while loading earlier messages");
       }
+      if (pageParam === undefined) pruneInactiveSessionTranscripts(client, queryKey);
       return transcriptPageFromResponse(response);
     },
     initialPageParam: undefined as SessionTranscriptPageParam,
@@ -173,6 +177,7 @@ export function sessionInheritedTranscriptOptions(
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
+    ...SESSION_HEAVY_CACHE_POLICY,
     enabled: sessionId !== "",
   });
 }

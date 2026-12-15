@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { shallowEqual } from "@xstate/store";
 import { useSelector, useStore } from "@xstate/store-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import {
   rescheduleSessionStreamBackedReads,
   retainSessionStreamLiveness,
 } from "../lib/session-stream-liveness";
+import type { SessionState } from "../types";
 import type { SessionTransportSnapshot } from "../lib/session-transport";
 import {
   createSessionLiveTailRuntime,
@@ -32,6 +33,10 @@ interface UseSessionLiveTailOptions {
   enabled?: boolean;
   eventSourceFactory?: SessionStreamEventSourceFactory;
   resetGeneration?: number;
+  /** Session state already resolved by an enclosing owner, avoiding a duplicate detail query. */
+  sessionState?: SessionState;
+  /** Skip the internal `sessionDetailOptions` observer when an enclosing owner supplies `sessionState`. */
+  skipDetailQuery?: boolean;
 }
 
 export function useSessionLiveTail({
@@ -40,6 +45,8 @@ export function useSessionLiveTail({
   enabled = true,
   eventSourceFactory,
   resetGeneration = 0,
+  sessionState: providedSessionState,
+  skipDetailQuery = false,
 }: UseSessionLiveTailOptions) {
   const computerId = useCurrentComputerId();
   const queryClient = useQueryClient();
@@ -47,10 +54,12 @@ export function useSessionLiveTail({
   const catalogDeltaRefreshMs = SESSION_BOARD_DRAWER_CATALOG_REFRESH_MS;
   const queryEnabled = sessionId.trim() !== "";
   const projectLiveEnabled = enabled && workspaceId.trim() !== "";
-  const sessionState = useQuery({
+  const fallbackSessionState = useQuery({
     ...sessionDetailOptions(workspaceId, sessionId, computerId),
-    enabled: queryEnabled && projectLiveEnabled,
+    enabled:
+      !skipDetailQuery && providedSessionState === undefined && queryEnabled && projectLiveEnabled,
   }).data?.state;
+  const sessionState = providedSessionState ?? fallbackSessionState;
   const transcriptQuery = useInfiniteQuery({
     ...sessionTranscriptOptions(workspaceId, sessionId, computerId),
     enabled: queryEnabled,
@@ -117,6 +126,15 @@ export function useSessionLiveTail({
       ? "error"
       : "success";
 
+  const { fetchNextPage, refetch } = transcriptQuery;
+  const loadOlder = useCallback(() => {
+    void fetchNextPage();
+  }, [fetchNextPage]);
+  const retry = useCallback(() => {
+    if (workspaceId.trim() === "") void refetch();
+    else store.trigger.manualRecoveryRequested();
+  }, [refetch, store, workspaceId]);
+
   return {
     messages: threadMessagesForTranscript(transcriptQuery.data),
     status: transcriptStatus,
@@ -125,13 +143,8 @@ export function useSessionLiveTail({
     error: transcriptQuery.error,
     hasOlder: transcriptQuery.hasNextPage,
     isFetchingOlder: transcriptQuery.isFetchingNextPage,
-    loadOlder: () => {
-      void transcriptQuery.fetchNextPage();
-    },
-    retry: () => {
-      if (workspaceId.trim() === "") void transcriptQuery.refetch();
-      else store.trigger.manualRecoveryRequested();
-    },
+    loadOlder,
+    retry,
     transport,
   };
 }

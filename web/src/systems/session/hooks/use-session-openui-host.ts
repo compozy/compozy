@@ -1,6 +1,6 @@
 import type { OpenUIFenceHost, OpenUIResolveRequest } from "@compozy/ui";
 import { useQuery } from "@tanstack/react-query";
-import { use } from "react";
+import { use, useCallback, useMemo } from "react";
 
 import { useCurrentComputerId } from "@/hooks/use-current-computer-id";
 
@@ -33,42 +33,69 @@ export function useSessionOpenUIHost(partId: string, text: string): OpenUIFenceH
   const active = message !== null && render !== null && hasOpenUIFence(text);
   const workspaceId = render?.workspaceId ?? "";
   const sessionId = render?.sessionId ?? "";
-  // The detail read is already live for an open session; `select` keeps rerenders to the profile.
+  const profileResolved = render?.sessionResolved === true;
+  // Prefer the profile already resolved by the enclosing session runtime; fall back to
+  // a single non-polling detail read only when rendered inside an active openui fence without one.
   const profile = useQuery({
     ...sessionDetailOptions(workspaceId, sessionId, computerId),
     select: selectProfileName,
+    enabled: active && !profileResolved && workspaceId !== "" && sessionId !== "",
+    refetchInterval: false,
   });
+  const resolvedProfileName = profileResolved
+    ? (render?.sessionProfileName ?? "")
+    : (profile.data ?? "");
+  const profileReady = profileResolved || profile.isSuccess;
+  const profileErrored = !profileResolved && profile.isError;
   const library = useQuery(
-    sessionComponentLibraryOptions(workspaceId, sessionId, profile.data ?? "", {
-      enabled: active && profile.isSuccess,
+    sessionComponentLibraryOptions(workspaceId, sessionId, resolvedProfileName, {
+      enabled: active && profileReady,
       computerId,
     })
   );
-  if (!active || message === null) return undefined;
-  const profileName = profile.data || undefined;
+  const profileName = resolvedProfileName || undefined;
   // The entry key must name a transcript entry: a live message that is not yet durable shows
   // skeletons until the transcript read reconciles it, so the daemon routes each snapshot.
-  const durable = render?.durableMessageIds.has(message.entryKey) === true;
-  const resolveExtensionNode = (request: OpenUIResolveRequest) =>
-    resolveSessionComponent(
-      sessionId,
-      profileName,
-      {
-        entry_key: message.entryKey,
-        fence_index: request.fenceIndex,
-        node_path: request.nodePath,
-        component: request.component,
-        props: request.props,
-      },
-      undefined,
-      computerId
-    ).then(resolvedRecordOutcome, refusedResolveOutcome);
-  return {
-    library: profile.isError || library.isError ? null : library.data,
-    snapshots: message.snapshots,
-    fenceIndexOffset: message.fenceOffsets.get(partId) ?? 0,
-    messageFences: message.fenceCodes,
-    ...(durable ? { resolveExtensionNode } : {}),
-    provenance: fenceComponentProvenance,
-  };
+  const entryKey = message?.entryKey ?? "";
+  const durable = active && entryKey !== "" && render?.durableMessageIds.has(entryKey) === true;
+  const resolveExtensionNode = useCallback(
+    (request: OpenUIResolveRequest) =>
+      resolveSessionComponent(
+        sessionId,
+        profileName,
+        {
+          entry_key: entryKey,
+          fence_index: request.fenceIndex,
+          node_path: request.nodePath,
+          component: request.component,
+          props: request.props,
+        },
+        undefined,
+        computerId
+      ).then(resolvedRecordOutcome, refusedResolveOutcome),
+    [computerId, entryKey, profileName, sessionId]
+  );
+  const fenceIndexOffset = message?.fenceOffsets.get(partId) ?? 0;
+  const resolvedLibrary = profileErrored || library.isError ? null : library.data;
+  const snapshots = message?.snapshots;
+  const messageFences = message?.fenceCodes;
+  return useMemo(() => {
+    if (!active || snapshots === undefined || messageFences === undefined) return undefined;
+    return {
+      library: resolvedLibrary,
+      snapshots,
+      fenceIndexOffset,
+      messageFences,
+      ...(durable ? { resolveExtensionNode } : {}),
+      provenance: fenceComponentProvenance,
+    };
+  }, [
+    active,
+    durable,
+    fenceIndexOffset,
+    messageFences,
+    resolveExtensionNode,
+    resolvedLibrary,
+    snapshots,
+  ]);
 }

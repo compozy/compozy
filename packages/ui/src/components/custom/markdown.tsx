@@ -123,6 +123,20 @@ const DEFAULT_MERGED_COMPONENTS: Partial<Components> = {
   ...MARKDOWN_PROSE_COMPONENTS,
 };
 
+const MERGED_MARKDOWN_COMPONENTS = new WeakMap<Partial<Components>, Partial<Components>>();
+
+function mergeMarkdownComponents(components: Partial<Components> | undefined): Partial<Components> {
+  if (!components) return DEFAULT_MERGED_COMPONENTS;
+  let merged = MERGED_MARKDOWN_COMPONENTS.get(components);
+  if (!merged) {
+    merged = { ...DEFAULT_MERGED_COMPONENTS, ...components };
+    MERGED_MARKDOWN_COMPONENTS.set(components, merged);
+  }
+  return merged;
+}
+
+const STREAMING_PROPS = { mode: "streaming", parseIncompleteMarkdown: true } as const;
+
 function MarkdownInner({
   children,
   compact = false,
@@ -134,12 +148,8 @@ function MarkdownInner({
   className,
   ...props
 }: MarkdownProps) {
-  const mergedComponents: Partial<Components> = components
-    ? { ...DEFAULT_MERGED_COMPONENTS, ...components }
-    : DEFAULT_MERGED_COMPONENTS;
-  const streamingProps = streaming
-    ? ({ mode: "streaming" as const, parseIncompleteMarkdown: true } as const)
-    : undefined;
+  const mergedComponents = mergeMarkdownComponents(components);
+  const streamingProps = streaming ? STREAMING_PROPS : undefined;
   return (
     <div
       data-slot="markdown"

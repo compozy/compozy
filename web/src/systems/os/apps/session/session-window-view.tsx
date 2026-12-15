@@ -124,6 +124,7 @@ export function SessionWindowView({
       <Suspense fallback={<SessionWindowLoadingFrame windowId={windowId} sessionId={id} />}>
         <SessionPromptRuntimeProvider canPrompt={canPromptSession(session)} session={session}>
           <SessionChatRuntimeProvider
+            session={session}
             sessionId={id}
             workspaceId={runtimeWorkspaceId}
             liveTailEnabled={liveTailEnabled}
