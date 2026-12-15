@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/api/contract"
-	"github.com/compozy/compozy/internal/store"
 	"github.com/compozy/compozy/internal/workspaceaccess"
 	"github.com/gin-gonic/gin"
 )
@@ -69,10 +68,6 @@ func (h *BaseHandlers) requireOperatorOrGrantedAgent(c *gin.Context, surface str
 			return true
 		}
 		if err == nil {
-			if surface == labelCatalogSurface {
-				respondLabelError(c, store.LabelFailure("forbidden", nil))
-				return false
-			}
 			c.JSON(http.StatusForbidden, contract.ErrorPayload{
 				Error: surface + " requires an operator or an agent allowed to reach All projects: " +
 					workspaceaccess.DenialMessage(decision),
@@ -80,10 +75,6 @@ func (h *BaseHandlers) requireOperatorOrGrantedAgent(c *gin.Context, surface str
 			})
 			return false
 		}
-	}
-	if surface == labelCatalogSurface {
-		respondLabelError(c, store.LabelFailure("forbidden", nil))
-		return false
 	}
 	c.JSON(
 		http.StatusForbidden,

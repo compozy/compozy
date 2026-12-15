@@ -29,7 +29,8 @@ func (q *LabelQuery) Normalize(sort string, scope ReadScope, pinned SessionPinne
 	if q.View == "" && sort == "label" {
 		q.View = "threads"
 	}
-	if (sort == "label") != (q.SortGroup != "") || q.Bucket != "" && q.GroupBy == "" || scope.AllProfiles && q.Scoped() ||
+	if (sort == "label") != (q.SortGroup != "") || q.Bucket != "" && q.GroupBy == "" ||
+		scope.AllProfiles && q.Scoped() ||
 		(q.View != "" && q.View != "threads" && q.View != "rows") ||
 		pinned == SessionPinnedOnly && (q.View == "threads" || sort == "label") ||
 		q.SortGroup == "none" && q.Revision == "" ||

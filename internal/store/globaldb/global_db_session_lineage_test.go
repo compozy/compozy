@@ -1016,3 +1016,108 @@ func TestGlobalDBEmptyMCPCeilingPersists(t *testing.T) {
 		assertEmpty()
 	}
 }
+
+func TestSessionLabelDormantRoots(t *testing.T) {
+	t.Parallel()
+	t.Run(
+		"Should keep nested selections dormant through reopen and roll back a failed restoration",
+		func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			f := newSessionLabelFixture(t)
+			a, b, c := f.label("Release", nil), f.label("Web", nil), f.label("API", nil)
+			outer, middle, inner := f.seed("outer", a), f.seed("middle", b), f.seed("inner", c)
+			move := func(owner store.LabelOwner, parent, root string, depth int) error {
+				l := store.SessionLineage{ParentSessionID: parent, RootSessionID: root, SpawnDepth: depth}
+				if parent != "" {
+					l.Kind = store.LineageKindProvenance
+				}
+				return f.db.UpdateSessionLineages(
+					ctx,
+					owner.WorkspaceID,
+					[]store.SessionLineageUpdate{{SessionID: owner.SessionID, Lineage: l}},
+				)
+			}
+			if err := move(inner, middle.SessionID, middle.SessionID, 1); err != nil {
+				t.Fatal(err)
+			}
+			if err := move(middle, outer.SessionID, outer.SessionID, 1); err != nil {
+				t.Fatal(err)
+			}
+			f.edit(store.SessionLabelEdit{Op: "update_label", LabelID: b, Name: new("Website")})
+			f.edit(store.SessionLabelEdit{Op: "archive_label", LabelID: b})
+			if _, err := f.db.ChangeRootLabels(
+				ctx,
+				outer,
+				store.RootLabelChange{
+					ExpectedRevision: "r1",
+					CatalogRevision:  f.revision,
+					Add:              []string{c},
+					Remove:           []string{a},
+				},
+			); err != nil {
+				t.Fatal(err)
+			}
+			var seq int
+			var name, path string
+			if err := f.db.DB().QueryRowContext(ctx, "PRAGMA database_list").Scan(&seq, &name, &path); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.db.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.db = openGlobalDBForTest(t, path)
+			for _, owner := range []store.LabelOwner{middle, inner} {
+				_, err := f.db.RootLabels(ctx, owner)
+				if got := assertLabelFailure(t, err, "root_required"); got.Details["root_id"] != outer.SessionID {
+					t.Fatalf("dormant %v", got)
+				}
+			}
+			if _, err := f.db.DB().
+				ExecContext(ctx, `CREATE TRIGGER reject_label_restore BEFORE INSERT ON session_label_assignments BEGIN SELECT RAISE(ABORT,'restore blocked'); END`); err != nil {
+				t.Fatal(err)
+			}
+			if err := move(middle, "", middle.SessionID, 0); err == nil {
+				t.Fatal("injected failure committed")
+			}
+			_, err := f.db.RootLabels(ctx, middle)
+			assertLabelFailure(t, err, "root_required")
+			if _, err := f.db.DB().ExecContext(ctx, "DROP TRIGGER reject_label_restore"); err != nil {
+				t.Fatal(err)
+			}
+			if err := move(middle, "", middle.SessionID, 0); err != nil {
+				t.Fatal(err)
+			}
+			_, err = f.db.RootLabels(ctx, inner)
+			if got := assertLabelFailure(t, err, "root_required"); got.Details["root_id"] != middle.SessionID {
+				t.Fatalf("inner %v", got)
+			}
+			if err := move(inner, "", inner.SessionID, 0); err != nil {
+				t.Fatal(err)
+			}
+			for owner, want := range map[store.LabelOwner]string{middle: b, inner: c, outer: c} {
+				got, err := f.db.RootLabels(ctx, owner)
+				if err != nil || len(got.LabelIDs) != 1 || got.LabelIDs[0] != want {
+					t.Fatalf("restored %+v %v", got, err)
+				}
+			}
+			page, err := f.db.PageSessions(
+				ctx,
+				store.SessionCatalogPageQuery{
+					ReadScope:   store.ReadScope{ProfileID: outer.ProfileID},
+					WorkspaceID: outer.WorkspaceID,
+					Sort:        "created",
+					Limit:       1,
+					Labels:      store.LabelQuery{View: "threads", Positive: []string{b}},
+				},
+			)
+			if err != nil || page.Total != 1 {
+				t.Fatalf("restored matches %+v %v", page, err)
+			}
+			labels := page.Labels.Members[middle.SessionID].Labels
+			if len(labels) != 1 || !labels[0].Archived || labels[0].Name != "Website" {
+				t.Fatalf("restored definition %+v", labels)
+			}
+		},
+	)
+}

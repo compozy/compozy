@@ -1,3 +1,22 @@
+## Session labels — 2026-12-15
+
+The session-labels specification's impact table owns the design. Delivery adds the following
+cross-surface details.
+
+- HTTP and UDS share profile catalog and root assignment routes. The CLI, generated clients
+  and OpenAPI expose guarded revisions, thread paging and Single group buckets. Existing
+  session list calls retain their page unit and cursor fields.
+- `compozy__session_label_catalog` and `compozy__session_labels_get` read definitions and
+  assignments. `compozy__session_label_manage` and `compozy__session_labels_update` mutate
+  them. `compozy__session_list` supports both views. Remote calls require `sessions:operate`.
+  No new configuration key, extension permission, hook, transcript event or MCP server.
+- Global migration 255 adds catalog, assignment and suspended selection tables. Profile
+  deletion previews include counts and revisions. Workspace and User authorization remain
+  independent of profile definition discovery. Copies do not reuse source IDs.
+- Settings, List and Board use `settings.labels`, existing catalog wakes and source-specific
+  revisions. See the official skill's runtime and native references, the Sessions and Board
+  guides and `docs/qa/scenarios/ET-session-labels.md` for the integrated walk.
+
 ## Session questionnaires — 2026-12-15
 
 - **Native tools and transports.** `compozy__clarify` accepts one question or an ordered batch

@@ -306,6 +306,7 @@ func TestProviderAbsorption(t *testing.T) {
 			"settings.extensions=/settings/extensions",
 			"settings.general=/settings/general",
 			"settings.hooks=/settings/hooks",
+			"settings.labels=/settings/labels",
 			"settings.layouts=/settings/layouts",
 			"settings.observability=/settings/observability",
 			"settings.palette=/settings/palette",
