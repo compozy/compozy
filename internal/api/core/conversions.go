@@ -1,7 +1,6 @@
 package core
 
 import (
-	toolspkg "github.com/compozy/compozy/internal/tools"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/compozy/compozy/internal/session"
 	speedpkg "github.com/compozy/compozy/internal/speed"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/workref"
 )
 
@@ -196,26 +196,37 @@ func PendingInteractionPayloadsFromStore(values []store.PendingInteraction) []co
 		value = store.SanitizePendingInteraction(value)
 		questions := make([]toolspkg.ClarifyItem, 0, len(value.Payload.Questions))
 		for _, item := range value.Payload.Questions {
-			questions = append(questions, toolspkg.ClarifyItem{Question: item.Question, Description: item.Description, Choices: item.Choices, ChoicesOnly: item.ChoicesOnly, Recommended: item.Recommended, ChoiceDescriptions: item.ChoiceDescriptions})
+			questions = append(questions, toolspkg.ClarifyItem{
+				Question:           item.Question,
+				Description:        item.Description,
+				Choices:            item.Choices,
+				ChoicesOnly:        item.ChoicesOnly,
+				Recommended:        item.Recommended,
+				ChoiceDescriptions: item.ChoiceDescriptions,
+			})
 		}
 		result = append(result, contract.PendingInteractionPayload{
-			Questions:         questions,
-			InteractionID:     strings.TrimSpace(value.InteractionID),
-			SessionID:         strings.TrimSpace(value.SessionID),
-			ExpiresAt:         cloneTimePtr(value.ExpiresAt),
-			Kind:              strings.TrimSpace(value.Kind),
-			ProviderRequestID: strings.TrimSpace(value.ProviderRequestID),
-			TurnID:            strings.TrimSpace(value.TurnID),
-			Title:             strings.TrimSpace(value.Title),
-			Choices:           append([]string(nil), value.Payload.Choices...),
-			Mode:              value.Payload.Mode, Description: value.Payload.Description, Recommended: value.Payload.Recommended, ChoiceDescriptions: value.Payload.ChoiceDescriptions, ChoicesOnly: value.Payload.ChoicesOnly,
-			Decisions:  append([]string(nil), value.Payload.Decisions...),
-			ToolID:     strings.TrimSpace(value.Payload.ToolID),
-			Status:     strings.TrimSpace(value.Status),
-			CreatedAt:  value.CreatedAt.UTC(),
-			ResolvedAt: cloneTimePtr(value.ResolvedAt),
-			Resolution: strings.TrimSpace(value.Resolution),
-			ResolvedBy: strings.TrimSpace(value.ResolvedBy),
+			Questions:          questions,
+			InteractionID:      strings.TrimSpace(value.InteractionID),
+			SessionID:          strings.TrimSpace(value.SessionID),
+			ExpiresAt:          cloneTimePtr(value.ExpiresAt),
+			Kind:               strings.TrimSpace(value.Kind),
+			ProviderRequestID:  strings.TrimSpace(value.ProviderRequestID),
+			TurnID:             strings.TrimSpace(value.TurnID),
+			Title:              strings.TrimSpace(value.Title),
+			Choices:            append([]string(nil), value.Payload.Choices...),
+			Mode:               value.Payload.Mode,
+			Description:        value.Payload.Description,
+			Recommended:        value.Payload.Recommended,
+			ChoiceDescriptions: value.Payload.ChoiceDescriptions,
+			ChoicesOnly:        value.Payload.ChoicesOnly,
+			Decisions:          append([]string(nil), value.Payload.Decisions...),
+			ToolID:             strings.TrimSpace(value.Payload.ToolID),
+			Status:             strings.TrimSpace(value.Status),
+			CreatedAt:          value.CreatedAt.UTC(),
+			ResolvedAt:         cloneTimePtr(value.ResolvedAt),
+			Resolution:         strings.TrimSpace(value.Resolution),
+			ResolvedBy:         strings.TrimSpace(value.ResolvedBy),
 		})
 	}
 	return result

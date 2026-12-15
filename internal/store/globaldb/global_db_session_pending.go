@@ -144,7 +144,7 @@ func transitionPendingInteraction(
 	if err := appendPendingInteractionReport(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
-	if err := updatePendingInteraction(ctx, exec, normalized); err != nil {
+	if err := updatePendingInteraction(ctx, exec, interaction, normalized); err != nil {
 		return store.SessionAttentionCommit{}, err
 	}
 	if normalized.Status == store.PendingInteractionStatusResolved &&
@@ -213,30 +213,23 @@ func enqueueInteractionContinuation(
 func updatePendingInteraction(
 	ctx context.Context,
 	exec globalSQLExecutor,
+	interaction store.PendingInteraction,
 	transition store.PendingInteractionTransition,
 ) error {
-	answerJSON := any(nil)
+	var payloadJSON any
 	if transition.Answer != nil {
-		interaction, err := getPendingInteraction(ctx, exec, transition.InteractionID)
-		if err != nil {
-			return err
+		if interaction.Kind != store.PendingInteractionKindClarify || transition.Status != store.PendingInteractionStatusResolved {
+			return errors.New("store: answers require a resolved clarification")
 		}
 		interaction.Payload.Answer = transition.Answer
-		combined, err := json.Marshal(interaction.Payload)
+		encoded, err := json.Marshal(interaction.Payload)
 		if err != nil {
-			return err
+			return fmt.Errorf("store: encode answered clarification: %w", err)
 		}
-		if len(combined) > store.PendingInteractionPayloadMaxBytes {
-			return fmt.Errorf("store: clarification payload exceeds size limit")
+		if len(encoded) > store.PendingClarifyPayloadMaxBytes {
+			return errors.New("store: clarification exceeds payload limit")
 		}
-		encoded, err := json.Marshal(transition.Answer)
-		if err != nil {
-			return err
-		}
-		if len(encoded) > store.PendingInteractionPayloadMaxBytes {
-			return fmt.Errorf("store: clarification answer exceeds payload limit")
-		}
-		answerJSON = string(encoded)
+		payloadJSON = string(encoded)
 	}
 	resolvedAt := any(nil)
 	if transition.Status != store.PendingInteractionStatusOrphaned {
@@ -244,10 +237,10 @@ func updatePendingInteraction(
 	}
 	// dynamic-sql: lifecycle status and resolution are mutated inside the canonical transaction.
 	result, err := exec.ExecContext(ctx, `UPDATE session_pending_interactions
-SET payload_json = CASE WHEN ? IS NULL THEN payload_json ELSE json_set(payload_json, '$.answer', json(?)) END,
+SET payload_json = COALESCE(?, payload_json),
 status = ?, resolved_at = ?, resolution = ?, resolved_by = ?
 WHERE interaction_id = ? AND status IN ('pending', 'orphaned')`,
-		answerJSON, answerJSON,
+		payloadJSON,
 		transition.Status,
 		resolvedAt,
 		transition.Resolution,

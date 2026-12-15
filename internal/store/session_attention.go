@@ -22,7 +22,10 @@ const (
 	PendingInteractionStatusCanceled = "canceled"
 
 	PendingInteractionTitleMaxBytes      = 200
-	PendingInteractionPayloadMaxBytes    = 524288
+	PendingInteractionPayloadMaxBytes    = 4096
+	PendingClarifyPayloadMaxBytes        = 512 << 10
+	pendingDescriptionMaxBytes           = 1024
+	pendingAnswerMaxBytes                = 8192
 	PendingInteractionResolutionMaxBytes = 240
 	PendingInteractionChoiceMaxBytes     = 120
 )
@@ -100,7 +103,7 @@ func (a SessionAttention) Unseen() bool {
 	return a.LastSettledRevision > a.LastSeenRevision
 }
 
-// PendingInteractionPayload is the allowlisted display-only interaction body.
+// PendingInteractionPayload is the allowlisted interaction body, including the canonical answer for idempotent retries.
 type PendingInteractionPayload struct {
 	Answer             *PendingClarifyAnswer `json:"answer,omitempty"`
 	Mode               string                `json:"mode,omitempty"`
@@ -244,8 +247,12 @@ func (r PendingInteractionCreate) Validate() error {
 	if err != nil {
 		return fmt.Errorf("store: encode pending interaction payload: %w", err)
 	}
-	if len(payload) > PendingInteractionPayloadMaxBytes {
-		return fmt.Errorf("store: pending interaction payload exceeds %d bytes", PendingInteractionPayloadMaxBytes)
+	limit := PendingInteractionPayloadMaxBytes
+	if normalized.Kind == PendingInteractionKindClarify {
+		limit = PendingClarifyPayloadMaxBytes
+	}
+	if len(payload) > limit {
+		return fmt.Errorf("store: pending interaction payload exceeds %d bytes", limit)
 	}
 	return nil
 }
@@ -404,32 +411,39 @@ func ValidPendingInteractionStatus(status string) bool {
 	}
 }
 
+func sanitizePendingChoices(choices []string, limit int) []string {
+	result := make([]string, len(choices))
+	for i, raw := range choices {
+		result[i] = diagnostics.RedactAndBound(raw, limit)
+	}
+	return result
+}
+
 func normalizePendingInteractionPayload(payload PendingInteractionPayload) PendingInteractionPayload {
 	result := PendingInteractionPayload{
-		Answer: sanitizePendingClarifyAnswer(payload.Answer),
-		Mode:   payload.Mode, ChoicesOnly: payload.ChoicesOnly, Recommended: payload.Recommended,
-		Description: diagnostics.RedactAndBound(payload.Description, 1024),
-		Action:      diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
-		Resource:    diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
-		Choices:     make([]string, 0, len(payload.Choices)),
-		Decisions:   make([]string, 0, len(payload.Decisions)),
-		ToolID:      diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
-		ToolKind:    diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
-	}
-	for _, choice := range payload.Choices {
-		result.Choices = append(result.Choices, diagnostics.RedactAndBound(choice, PendingInteractionChoiceMaxBytes))
+		Answer:             sanitizePendingClarifyAnswer(payload.Answer),
+		Mode:               payload.Mode,
+		ChoicesOnly:        payload.ChoicesOnly,
+		Description:        diagnostics.RedactAndBound(payload.Description, pendingDescriptionMaxBytes),
+		Action:             diagnostics.RedactAndBound(payload.Action, PendingInteractionTitleMaxBytes),
+		Resource:           diagnostics.RedactAndBound(payload.Resource, PendingInteractionTitleMaxBytes),
+		Choices:            sanitizePendingChoices(payload.Choices, PendingInteractionChoiceMaxBytes),
+		ChoiceDescriptions: sanitizePendingChoices(payload.ChoiceDescriptions, pendingDescriptionMaxBytes),
+		Decisions:          make([]string, 0, len(payload.Decisions)),
+		ToolID:             diagnostics.RedactAndBound(payload.ToolID, PendingInteractionTitleMaxBytes),
+		ToolKind:           diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
 	}
 	if payload.Recommended != nil {
 		result.Recommended = new(*payload.Recommended)
 	}
-	for _, description := range payload.ChoiceDescriptions {
-		result.ChoiceDescriptions = append(result.ChoiceDescriptions, diagnostics.RedactAndBound(description, 1024))
-	}
 	for _, item := range payload.Questions {
 		item.Question = diagnostics.RedactAndBound(item.Question, PendingInteractionTitleMaxBytes)
-		nested := normalizePendingInteractionPayload(PendingInteractionPayload{Description: item.Description, Choices: item.Choices, ChoicesOnly: item.ChoicesOnly, Recommended: item.Recommended, ChoiceDescriptions: item.ChoiceDescriptions})
-		item.Description, item.Choices, item.ChoiceDescriptions = nested.Description, nested.Choices, nested.ChoiceDescriptions
-		item.Recommended = nested.Recommended
+		item.Description = diagnostics.RedactAndBound(item.Description, pendingDescriptionMaxBytes)
+		item.Choices = sanitizePendingChoices(item.Choices, PendingInteractionChoiceMaxBytes)
+		item.ChoiceDescriptions = sanitizePendingChoices(item.ChoiceDescriptions, pendingDescriptionMaxBytes)
+		if item.Recommended != nil {
+			item.Recommended = new(*item.Recommended)
+		}
 		result.Questions = append(result.Questions, item)
 	}
 	seen := make(map[string]struct{}, len(payload.Decisions))
@@ -460,12 +474,12 @@ func sanitizePendingClarifyAnswer(answer *PendingClarifyAnswer) *PendingClarifyA
 	if answer == nil {
 		return nil
 	}
-	result := &PendingClarifyAnswer{Text: diagnostics.RedactAndBound(answer.Text, 8192)}
+	result := &PendingClarifyAnswer{Text: diagnostics.RedactAndBound(answer.Text, pendingAnswerMaxBytes)}
 	if answer.Choice != nil {
 		result.Choice = new(*answer.Choice)
 	}
 	for _, item := range answer.Answers {
-		normalized := PendingClarifyItemAnswer{Text: diagnostics.RedactAndBound(item.Text, 8192)}
+		normalized := PendingClarifyItemAnswer{Text: diagnostics.RedactAndBound(item.Text, pendingAnswerMaxBytes)}
 		if item.Choice != nil {
 			normalized.Choice = new(*item.Choice)
 		}

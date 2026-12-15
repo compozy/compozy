@@ -7,6 +7,55 @@ import (
 	"time"
 )
 
+// Record is a daemon API value.
+type Record struct {
+	ProfileID           string          `json:"profile_id"`
+	WorkspaceID         string          `json:"workspace_id"`
+	ID                  string          `json:"id"`
+	LoopRunID           string          `json:"loop_run_id"`
+	Kind                Kind            `json:"kind"`
+	Generation          *int64          `json:"generation"`
+	NodeID              *string         `json:"node_id"`
+	ItemIndex           *int64          `json:"item_index"`
+	Attempt             int64           `json:"attempt"`
+	Status              ExecutionStatus `json:"status"`
+	SessionID           *string         `json:"session_id"`
+	TokensUsed          int64           `json:"tokens_used"`
+	QueuedAt            time.Time       `json:"queued_at"`
+	StartedAt           *time.Time      `json:"started_at"`
+	EndedAt             *time.Time      `json:"ended_at"`
+	FailureKind         string          `json:"failure_kind"`
+	Error               *string         `json:"error"`
+	HasResult           bool            `json:"has_result"`
+	PreviousExecutionID *string         `json:"previous_execution_id"`
+}
+
+// Redaction is a daemon API value.
+type Redaction struct {
+	Path   string     `json:"path"`
+	Reason ReasonCode `json:"reason"`
+	Bytes  int64      `json:"bytes,omitempty"`
+}
+
+// Ref is a daemon API value.
+type Ref struct {
+	ID     string          `json:"id"`
+	Kind   string          `json:"kind,omitempty"`
+	Script string          `json:"script,omitempty"`
+	With   json.RawMessage `json:"with,omitempty"`
+}
+
+// RejectPolicy is a daemon API value.
+type RejectPolicy struct {
+	Route NodeID `json:"route"`
+}
+
+// ReleaseCheckoutDifference is a daemon API value.
+type ReleaseCheckoutDifference struct {
+	Path   string `json:"path"`
+	Change string `json:"change"`
+}
+
 // ReleaseCheckoutIgnored is a daemon API value.
 type ReleaseCheckoutIgnored struct {
 	Entries            []ReleaseCheckoutIgnoredEntry `json:"entries"`
@@ -390,59 +439,4 @@ type RestartActionResponse struct {
 	Status             RestartOperationStatus `json:"status"`
 	StatusURL          string                 `json:"status_url"`
 	ActiveSessionCount int                    `json:"active_session_count"`
-}
-
-// RestartActionStatus is a daemon API value.
-type RestartActionStatus struct {
-	OperationID        string                 `json:"operation_id"`
-	Status             RestartOperationStatus `json:"status"`
-	OldPID             int                    `json:"old_pid"`
-	OldStartedAt       time.Time              `json:"old_started_at"`
-	OldSocketPath      string                 `json:"old_socket_path"`
-	NewPID             int                    `json:"new_pid,omitzero"`
-	ActiveSessionCount int                    `json:"active_session_count"`
-	FailureReason      string                 `json:"failure_reason,omitempty"`
-	StartedAt          time.Time              `json:"started_at"`
-	UpdatedAt          time.Time              `json:"updated_at"`
-	CompletedAt        *time.Time             `json:"completed_at,omitempty"`
-	Progress           *RestartProgress       `json:"progress,omitempty"`
-}
-
-// RestartOperationStatus is a daemon API value.
-type RestartOperationStatus string
-
-// RestartProgress is a daemon API value.
-type RestartProgress struct {
-	Phase     RestartProgressPhase `json:"phase"`
-	Stage     string               `json:"stage"`
-	Completed int64                `json:"completed"`
-	Total     int64                `json:"total"`
-	UpdatedAt time.Time            `json:"updated_at"`
-}
-
-// RestartProgressPhase is a daemon API value.
-type RestartProgressPhase string
-
-// ResultContract is a daemon API value.
-type ResultContract struct {
-	FailureField string `json:"failure_field"`
-	MessageField string `json:"message_field,omitempty"`
-}
-
-// ResultPage is a daemon API value.
-type ResultPage struct {
-	DataBase64 string `json:"data_base64"`
-	Offset     int64  `json:"offset"`
-	NextOffset int64  `json:"next_offset"`
-	EOF        bool   `json:"eof"`
-	TotalBytes int64  `json:"total_bytes"`
-}
-
-// ResultTrust is a daemon API value.
-type ResultTrust string
-
-// ResultViewContract is a daemon API value.
-type ResultViewContract struct {
-	Schema json.RawMessage `json:"schema"`
-	Digest string          `json:"digest,omitempty"`
 }

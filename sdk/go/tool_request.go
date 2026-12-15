@@ -41,12 +41,11 @@ type rawToolRequest struct {
 }
 
 type clarifyAskWireParams struct {
-	InvocationID string   `json:"invocation_id"`
-	Question     string   `json:"question"`
-	Choices      []string `json:"choices,omitempty"`
+	InvocationID string `json:"invocation_id"`
+	ClarifyQuestion
 }
 
-// AskClarification blocks this tool call until an operator answers or the daemon timeout expires.
+// AskClarification blocks this tool call until the operator answers, cancels, or the wait expires.
 func (r ToolRequest[TInput]) AskClarification(
 	ctx context.Context,
 	question ClarifyQuestion,
@@ -59,9 +58,8 @@ func (r ToolRequest[TInput]) AskClarification(
 	}
 	var answer ClarifyAnswer
 	err := r.Host.Request(ctx, HostAPIMethodClarifyAsk, clarifyAskWireParams{
-		InvocationID: r.InvocationID,
-		Question:     question.Question,
-		Choices:      append([]string(nil), question.Choices...),
+		InvocationID:    r.InvocationID,
+		ClarifyQuestion: question,
 	}, &answer)
 	if err != nil {
 		return ClarifyAnswer{}, err

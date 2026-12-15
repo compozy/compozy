@@ -7,6 +7,32 @@ import (
 	"time"
 )
 
+// MarketplaceEntryResponse is a daemon API value.
+type MarketplaceEntryResponse struct {
+	Entry     MarketplaceListingPayload          `json:"entry"`
+	Extension *MarketplaceExtensionDetailPayload `json:"extension,omitzero"`
+}
+
+// MarketplaceExtensionDetailPayload is a daemon API value.
+type MarketplaceExtensionDetailPayload struct {
+	ResolvedRef  string                     `json:"resolved_ref,omitempty"`
+	Layout       string                     `json:"layout,omitempty"`
+	Inputs       []MarketplaceInputPayload  `json:"inputs"`
+	MCPServers   []MarketplaceServerPayload `json:"mcp_servers"`
+	Contents     ExtensionContentsPayload   `json:"contents"`
+	Diagnostics  []DiagnosticItem           `json:"diagnostics,omitempty"`
+	InstallSlug  string                     `json:"install_slug"`
+	ArtifactURL  string                     `json:"artifact_url,omitempty"`
+	DigestSHA256 string                     `json:"digest_sha256"`
+	Repository   string                     `json:"repository,omitempty"`
+}
+
+// MarketplaceInputBindingPayload is a daemon API value.
+type MarketplaceInputBindingPayload struct {
+	Type string `json:"type"`
+	Name string `json:"name"`
+}
+
 // MarketplaceInputPayload is a daemon API value.
 type MarketplaceInputPayload struct {
 	ID       string                         `json:"id"`
@@ -415,35 +441,4 @@ type MovePrerequisites struct {
 type MoveReleaseRetained struct {
 	WorktreeID    string `json:"worktree_id"`
 	PreviewDigest string `json:"preview_digest"`
-}
-
-// MoveRuntime is a daemon API value.
-type MoveRuntime struct {
-	Provider        string `json:"provider"`
-	Model           string `json:"model"`
-	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-	Speed           Speed  `json:"speed,omitempty"`
-	Fallback        bool   `json:"fallback,omitempty"`
-	RequestedModel  string `json:"requested_model,omitempty"`
-}
-
-// MoveSessionRequest is a daemon API value.
-type MoveSessionRequest struct {
-	FolderID string `json:"folder_id,omitempty"`
-}
-
-// MoveSessionSummary is a daemon API value.
-type MoveSessionSummary struct {
-	PermissionMode   PermissionMode          `json:"permission_mode,omitempty"`
-	Title            string                  `json:"title"`
-	AgentName        string                  `json:"agent_name"`
-	Folder           string                  `json:"folder,omitempty"`
-	PermissionPolicy SessionPermissionPolicy `json:"permission_policy"`
-	Runtime          MoveRuntime             `json:"runtime"`
-}
-
-// MoveSessionToLaterRequest is a daemon API value.
-type MoveSessionToLaterRequest struct {
-	Reason   string     `json:"reason,omitempty"`
-	ReturnAt *time.Time `json:"return_at,omitempty"`
 }

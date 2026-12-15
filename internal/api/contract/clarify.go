@@ -42,15 +42,20 @@ type ClarificationsResponse struct {
 
 // ClarificationPendingPayloadFromDomain removes internal workspace ownership from the response body.
 func ClarificationPendingPayloadFromDomain(pending toolspkg.ClarifyPending) ClarificationPendingPayload {
+	pending = pending.Clone()
 	payload := ClarificationPendingPayload{
-		Mode: pending.Mode, Description: pending.Description, Recommended: pending.Recommended, ChoiceDescriptions: pending.ChoiceDescriptions, Questions: pending.Questions,
-		RequestID:   pending.RequestID,
-		SessionID:   pending.SessionID,
-		AgentName:   pending.AgentName,
-		Question:    pending.Question,
-		Choices:     append([]string(nil), pending.Choices...),
-		ChoicesOnly: pending.ChoicesOnly,
-		AskedAt:     pending.AskedAt,
+		Mode:               pending.Mode,
+		Description:        pending.Description,
+		Recommended:        pending.Recommended,
+		ChoiceDescriptions: pending.ChoiceDescriptions,
+		Questions:          pending.Questions,
+		RequestID:          pending.RequestID,
+		SessionID:          pending.SessionID,
+		AgentName:          pending.AgentName,
+		Question:           pending.Question,
+		Choices:            pending.Choices,
+		ChoicesOnly:        pending.ChoicesOnly,
+		AskedAt:            pending.AskedAt,
 	}
 	// A zero domain deadline is the unbounded marker and stays null on the wire.
 	if !pending.Deadline.IsZero() {

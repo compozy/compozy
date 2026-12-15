@@ -843,8 +843,7 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 			t.Fatal("clarify RequiresInteraction = true, want false")
 		}
 		var input struct {
-			Required             []string `json:"required"`
-			AdditionalProperties bool     `json:"additionalProperties"`
+			AdditionalProperties bool `json:"additionalProperties"`
 			Properties           map[string]struct {
 				MaxItems int `json:"maxItems"`
 			} `json:"properties"`
@@ -852,12 +851,39 @@ func TestBuiltinNativeDescriptors(t *testing.T) {
 		if err := json.Unmarshal(descriptor.InputSchema, &input); err != nil {
 			t.Fatalf("clarify input schema unmarshal error = %v", err)
 		}
-		if !slices.Equal(input.Required, []string{"question"}) || input.AdditionalProperties {
-			t.Fatalf("clarify input schema = %s, want closed question contract", descriptor.InputSchema)
+		if input.AdditionalProperties {
+			t.Fatal("clarification input must reject unknown fields")
+		}
+		schema := compileNativeSchema(t, descriptor, descriptor.InputSchema, "input")
+		for _, tc := range []struct {
+			raw   string
+			valid bool
+		}{
+			{`{"question":"Where?"}`, true},
+			{`{"mode":"nonblocking","questions":[{"question":"When?","description":"Choose a date"}]}`, true},
+			{`{}`, false},
+			{`{"questions":[]}`, false},
+			{`{"question":"A","questions":[{"question":"B"}]}`, false},
+			{`{"questions":[{"question":"A","extra":true}]}`, false},
+			{`{"mode":"maybe","question":"A"}`, false},
+		} {
+			value, err := jsonschema.UnmarshalJSON(strings.NewReader(tc.raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schema.Validate(value); (err == nil) != tc.valid {
+				t.Fatalf("Validate(%s) error = %v, want valid %t", tc.raw, err, tc.valid)
+			}
 		}
 		if got, want := input.Properties["choices"].MaxItems, toolspkg.MaxClarifyChoices; got != want {
 			t.Fatalf("clarify choices maxItems = %d, want %d", got, want)
 		}
+		if got := input.Properties["questions"].MaxItems; got != toolspkg.MaxClarifyQuestions {
+			t.Fatalf("question count = %d, want %d", got, toolspkg.MaxClarifyQuestions)
+		}
+		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"text":"","fallback":false,"answers":[{"choice":0,"text":""},{"choice":null,"text":"yes"}]}`)
+		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"text":"","fallback":false,"pending":true,"pending_request_id":"one"}`)
+		assertNativeOutputSchemaAccepts(t, descriptor, `{"choice":null,"text":"","fallback":false,"canceled":true}`)
 	})
 
 	t.Run("Should accept profile-owned tool approval output contracts", func(t *testing.T) {

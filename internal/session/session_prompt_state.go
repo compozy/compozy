@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/compozy/compozy/internal/acp"
+	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // beginExclusivePromptSetupForRequest claims a turn and starts its tool set under the session lock.
@@ -115,12 +117,16 @@ func (s *Session) turnAwaitsAgentLocked() bool {
 	if !s.isPromptingLocked() {
 		return false
 	}
-	for _, interaction := range s.PendingInteractions {
-		if interaction.Payload.Mode != "nonblocking" {
-			return false
+	return !hasBlockingInteraction(s.PendingInteractions)
+}
+
+func hasBlockingInteraction(interactions []store.PendingInteraction) bool {
+	for _, interaction := range interactions {
+		if interaction.Kind != store.PendingInteractionKindClarify || interaction.Payload.Mode != toolspkg.ClarifyModeNonblocking {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 func (s *Session) isCurrentPromptAgentWaiting() bool {

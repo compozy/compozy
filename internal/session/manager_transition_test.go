@@ -3691,11 +3691,18 @@ func TestQuestionnaireActiveContinuation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer func() { close(source); drainPromptEvents(t, output) }()
 		run, err := h.manager.ActivePromptRun(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer func() {
+			h.driver.mu.Lock()
+			h.driver.promptHook = nil
+			h.driver.mu.Unlock()
+			source <- acp.AgentEvent{Type: acp.EventTypeDone, TurnID: run.TurnID, PromptStopReason: acp.PromptStopReasonEndTurn}
+			close(source)
+			drainPromptEvents(t, output)
+		}()
 		request := toolspkg.ClarifyPending{RequestID: "active-question", SessionID: target.ID, WorkspaceID: h.workspaceID, AgentName: target.Info().AgentName, Question: "Details?", Mode: toolspkg.ClarifyModeNonblocking, AskedAt: h.manager.now()}
 		if err := h.manager.PublishClarifyEvent(ctx, toolspkg.ClarifyEvent{Status: toolspkg.ClarifyStatusPending, Request: request, At: request.AskedAt}); err != nil {
 			t.Fatal(err)
@@ -3714,6 +3721,7 @@ func TestQuestionnaireActiveContinuation(t *testing.T) {
 		if err != nil || wake == nil {
 			t.Fatalf("wake=%v error=%v", wake != nil, err)
 		}
+		wake()
 		queued, err := catalog.ListPendingSessionInputs(ctx, target.ID)
 		if err != nil || len(queued) != 1 || queued[0].Text != "Details?\nResponse: "+strings.TrimSpace(answer.Text) {
 			t.Fatalf("queue=%#v error=%v", queued, err)

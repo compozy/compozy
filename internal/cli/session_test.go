@@ -15,14 +15,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/compozy/compozy/internal/workspaceaccess"
-
 	"github.com/compozy/compozy/internal/acp"
 	"github.com/compozy/compozy/internal/agentidentity"
 	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/compozy/compozy/internal/transcript"
+	"github.com/compozy/compozy/internal/workspaceaccess"
 )
 
 func TestParseSinceFlagRFC3339(t *testing.T) {
@@ -2268,6 +2268,25 @@ func TestSessionRepairPassesFlagsAndRendersJSON(t *testing.T) {
 
 func TestSessionClarifyPendingUsesLiveDaemonProjection(t *testing.T) {
 	t.Parallel()
+
+	t.Run("Should show every question and associate choices with the correct item", func(t *testing.T) {
+		t.Parallel()
+		bundle := sessionClarificationsBundle(ClarificationsRecord{Clarifications: []ClarificationPendingRecord{{
+			RequestID: "req-2", AgentName: "coder", Mode: toolspkg.ClarifyModeNonblocking,
+			Question: "Where?", Questions: []toolspkg.ClarifyItem{
+				{Question: "Where?", Description: "Enter a city."},
+				{Question: "When?", Choices: []string{"Now", "Later"}},
+			},
+		}}})
+		for _, render := range []func() (string, error){bundle.human, bundle.toon} {
+			output, err := render()
+			if err != nil || !strings.Contains(output, "[Optional] 1. Where?") ||
+				!strings.Contains(output, "Enter a city.") || !strings.Contains(output, "2. When?") ||
+				!strings.Contains(output, "2. Now | Later") {
+				t.Fatalf("pending questionnaire = %q, error = %v", output, err)
+			}
+		}
+	})
 
 	want := ClarificationsRecord{Clarifications: []ClarificationPendingRecord{{
 		RequestID: "req-1",

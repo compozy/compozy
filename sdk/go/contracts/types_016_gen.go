@@ -7,6 +7,37 @@ import (
 	"time"
 )
 
+type PanelSpan struct {
+	Type       string   `json:"type,omitempty"`
+	Text       string   `json:"text,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Ref        string   `json:"ref,omitempty"`
+	ID         string   `json:"id,omitempty"`
+	URL        string   `json:"url,omitempty"`
+	Lane       string   `json:"lane,omitempty"`
+	From       int64    `json:"from,omitzero"`
+	To         int64    `json:"to,omitzero"`
+	Tone       string   `json:"tone,omitempty"`
+	Label      string   `json:"label,omitempty"`
+	ShortLabel string   `json:"short_label,omitempty"`
+	Status     string   `json:"status,omitempty"`
+	DurationMS *int64   `json:"duration_ms,omitempty"`
+	Deps       []string `json:"deps,omitempty"`
+	Owner      string   `json:"owner,omitempty"`
+	Detail     string   `json:"detail,omitempty"`
+	Rounds     *int     `json:"rounds,omitempty"`
+}
+
+type PanelStage struct {
+	ID       string   `json:"id"`
+	Label    string   `json:"label"`
+	Status   string   `json:"status"`
+	Meta     string   `json:"meta,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
+	Duration string   `json:"duration,omitempty"`
+	Progress *float64 `json:"progress,omitempty"`
+}
+
 type PanelState struct {
 	Word string `json:"word"`
 	Tone string `json:"tone"`
@@ -57,21 +88,27 @@ type PayloadBase struct {
 }
 
 type PendingInteractionPayload struct {
-	ExpiresAt         *time.Time `json:"expires_at,omitempty"`
-	SessionID         string     `json:"session_id"`
-	InteractionID     string     `json:"interaction_id"`
-	Kind              string     `json:"kind"`
-	ProviderRequestID string     `json:"provider_request_id"`
-	TurnID            string     `json:"turn_id,omitempty"`
-	Title             string     `json:"title,omitempty"`
-	Choices           []string   `json:"choices,omitempty"`
-	Decisions         []string   `json:"decisions,omitempty"`
-	ToolID            string     `json:"tool_id,omitempty"`
-	Status            string     `json:"status"`
-	CreatedAt         time.Time  `json:"created_at"`
-	ResolvedAt        *time.Time `json:"resolved_at,omitempty"`
-	Resolution        string     `json:"resolution,omitempty"`
-	ResolvedBy        string     `json:"resolved_by,omitempty"`
+	Mode               string        `json:"mode,omitempty"`
+	ChoicesOnly        bool          `json:"choices_only,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
+	ExpiresAt          *time.Time    `json:"expires_at,omitempty"`
+	SessionID          string        `json:"session_id"`
+	InteractionID      string        `json:"interaction_id"`
+	Kind               string        `json:"kind"`
+	ProviderRequestID  string        `json:"provider_request_id"`
+	TurnID             string        `json:"turn_id,omitempty"`
+	Title              string        `json:"title,omitempty"`
+	Choices            []string      `json:"choices,omitempty"`
+	Decisions          []string      `json:"decisions,omitempty"`
+	ToolID             string        `json:"tool_id,omitempty"`
+	Status             string        `json:"status"`
+	CreatedAt          time.Time     `json:"created_at"`
+	ResolvedAt         *time.Time    `json:"resolved_at,omitempty"`
+	Resolution         string        `json:"resolution,omitempty"`
+	ResolvedBy         string        `json:"resolved_by,omitempty"`
 }
 
 type PermissionDeniedPatch struct{}
@@ -244,10 +281,3 @@ type ProbeResult struct {
 	CheckedAt  time.Time `json:"checked_at"`
 	DurationMS int64     `json:"duration_ms"`
 }
-
-type ProfileLens struct {
-	ID   ProfileLensID `json:"profile_lens_id"`
-	Name string        `json:"profile_name"`
-}
-
-type ProfileLensID string

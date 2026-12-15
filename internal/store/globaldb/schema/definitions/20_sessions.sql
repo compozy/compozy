@@ -153,7 +153,7 @@ CREATE TABLE session_pending_interactions (
 		turn_id TEXT NOT NULL DEFAULT '',
 		title TEXT NOT NULL DEFAULT '' CHECK (length(CAST(title AS BLOB)) <= 200),
 		payload_json TEXT NOT NULL DEFAULT '{}'
-			CHECK (json_valid(payload_json) AND length(CAST(payload_json AS BLOB)) <= 4096),
+			CHECK (json_valid(payload_json) AND length(CAST(payload_json AS BLOB)) <= CASE WHEN kind = 'clarify' THEN 524288 ELSE 4096 END),
 		status TEXT NOT NULL CHECK (status IN ('pending', 'orphaned', 'resolved', 'timed_out', 'canceled')),
 		created_at TEXT NOT NULL,
 		expires_at TEXT,

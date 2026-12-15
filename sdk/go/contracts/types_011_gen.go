@@ -4,6 +4,22 @@ package contracts
 
 import "time"
 
+type InputAttachmentMetadata struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	MIME  string `json:"mime"`
+	Bytes int64  `json:"bytes"`
+	Kind  string `json:"kind"`
+}
+
+type InputMentionKind string
+
+const (
+	InputMentionKindFile    InputMentionKind = "file"
+	InputMentionKindFolder  InputMentionKind = "folder"
+	InputMentionKindSession InputMentionKind = "session"
+)
+
 type InputMentionMetadata struct {
 	Kind   InputMentionKind `json:"kind"`
 	Token  string           `json:"token"`
@@ -289,17 +305,4 @@ type LoopExecutionPage struct {
 	Limit      int    `json:"limit"`
 	HasMore    bool   `json:"has_more"`
 	NextCursor string `json:"next_cursor"`
-}
-
-type LoopExecutionParams struct {
-	WorkspaceID string `json:"workspace_id,omitempty"`
-	RunID       string `json:"run_id"`
-	ExecutionID string `json:"execution_id"`
-}
-
-type LoopExecutionPreClaimPatch struct {
-	Deny                    bool     `json:"deny,omitempty"`
-	DenyReason              string   `json:"deny_reason,omitempty"`
-	AddRequiredCapabilities []string `json:"add_required_capabilities,omitempty"`
-	PriorityMin             *int     `json:"priority_min,omitzero"`
 }

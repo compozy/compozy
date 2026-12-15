@@ -184,6 +184,7 @@ func (m *Manager) resolveOrphanedPermission(
 		interaction,
 		decision,
 		resolvedByFromContext(ctx, "operator:control"),
+		nil,
 	)
 	if err != nil {
 		return ApprovalResult{}, err
@@ -256,7 +257,12 @@ func (m *Manager) ResolveOrphanedClarification(
 			winner = restoredClarifyAnswer(commit.Interaction.Payload.Answer)
 			winner.Canceled = commit.Interaction.Status == store.PendingInteractionStatusCanceled
 		}
-		return toolspkg.ClarifyAnswerResult{ClarifyAnswer: winner, Outcome: commit.Outcome, InteractionID: interaction.InteractionID, RequestID: interaction.ProviderRequestID}, nil
+		return toolspkg.ClarifyAnswerResult{
+			ClarifyAnswer: winner,
+			Outcome:       commit.Outcome,
+			InteractionID: interaction.InteractionID,
+			RequestID:     interaction.ProviderRequestID,
+		}, nil
 	}
 	resolution, err := m.resolveOrphanedInteraction(
 		ctx,
@@ -306,7 +312,7 @@ func (m *Manager) resolveOrphanedInteraction(
 	interaction store.PendingInteraction,
 	resolution string,
 	resolvedBy string,
-	answers ...*store.PendingClarifyAnswer,
+	answer *store.PendingClarifyAnswer,
 ) (PendingInteractionResolution, error) {
 	if interaction.Status == store.PendingInteractionStatusPending {
 		return PendingInteractionResolution{}, errPendingInteractionNotOrphaned
@@ -317,9 +323,7 @@ func (m *Manager) resolveOrphanedInteraction(
 		Resolution:    resolution,
 		ResolvedBy:    resolvedBy,
 		At:            m.now().UTC(),
-	}
-	if len(answers) > 0 {
-		transition.Answer = answers[0]
+		Answer:        answer,
 	}
 	if interaction.Status == store.PendingInteractionStatusOrphaned {
 		insert, err := m.prepareInteractionContinuation(ctx, interaction, resolution)

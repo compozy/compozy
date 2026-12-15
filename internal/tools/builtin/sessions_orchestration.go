@@ -57,7 +57,8 @@ func sessionOrchestrationDescriptors() []toolspkg.Descriptor {
 		),
 		orchestrationDescriptor(
 			toolspkg.ToolIDSessionClarifyAnswer, "session_clarify_answer", "Session Clarify Answer",
-			"Answer one pending clarification on another session authorized by workspace access policy.",
+			"Answer or cancel another authorized session's pending question. Use a one-based choice, text, "+
+				"ordered answers with zero-based choice_index or text, or cancel alone.",
 			sessionClarifyAnswerInputSchema, sessionClarifyAnswerOutputSchema, toolspkg.RiskMutating, false, false,
 		),
 		orchestrationDescriptor(
@@ -257,7 +258,11 @@ const sessionClarifyAnswerInputSchema = `{
 "cancel":{"type":"boolean","const":true},
 "answers":{"type":"array","minItems":1,"maxItems":20,"items":{"type":"object","properties":{"choice_index":{"type":"integer","minimum":0},"text":{"type":"string","minLength":1,"maxLength":4000}},"oneOf":[{"required":["choice_index"]},{"required":["text"]}],"additionalProperties":false}}
 },
-"oneOf":[{"required":["choice"]},{"required":["text"]},{"required":["cancel"]},{"required":["answers"]}],
+"not":{"anyOf":[
+ {"not":{"anyOf":[{"required":["choice"]},{"required":["text"]},{"required":["cancel"]},{"required":["answers"]}]}},
+ {"required":["choice","text"]},{"required":["choice","cancel"]},{"required":["choice","answers"]},
+ {"required":["text","cancel"]},{"required":["text","answers"]},{"required":["cancel","answers"]}
+]},
 "additionalProperties":false
 }`
 

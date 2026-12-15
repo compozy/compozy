@@ -184,13 +184,13 @@ func (m *Manager) commitApplyClarifyAttentionEvent(
 		question := event.Request.AsQuestion()
 		transition.Resolution = event.Answer.Resolution(question)
 		transition.Answer = storedClarifyAnswer(*event.Answer)
-		transition.ResolvedBy = event.ResolvedBy
 		if trackedAnswer {
 			if info.State == StateStopping || info.State == StateStopped {
 				return store.SessionAttentionCommit{}, false, toolspkg.ErrClarifyCanceled
 			}
 			run, active := m.activePromptRunSnapshot(target.ID)
-			if event.Request.Mode == toolspkg.ClarifyModeNonblocking || !active || run.RunID != askingScope.RunID || run.Generation != askingScope.Generation {
+			sameRun := active && run.RunID == askingScope.RunID && run.Generation == askingScope.Generation
+			if event.Request.Mode == toolspkg.ClarifyModeNonblocking || !sameRun {
 				transition.ContinuationInput, err = m.prepareInteractionContinuation(
 					ctx,
 					*interaction,

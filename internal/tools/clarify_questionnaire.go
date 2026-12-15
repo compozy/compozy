@@ -1,0 +1,163 @@
+package tools
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+)
+
+const (
+	MaxClarifyQuestions    = 20
+	ClarifyModeBlocking    = "blocking"
+	ClarifyModeNonblocking = "nonblocking"
+)
+
+// ClarifyItem describes a single field in a form. Choice indices are zero-based.
+type ClarifyItem struct {
+	Question           string   `json:"question"`
+	Description        string   `json:"description,omitempty"`
+	Choices            []string `json:"choices,omitempty"`
+	ChoicesOnly        bool     `json:"choices_only,omitzero"`
+	Recommended        *int     `json:"recommended,omitzero"`
+	ChoiceDescriptions []string `json:"choice_descriptions,omitempty"`
+}
+
+type ClarifyItemAnswerRequest struct {
+	ChoiceIndex *int   `json:"choice_index,omitzero"`
+	Text        string `json:"text,omitempty"`
+}
+
+type ClarifyItemAnswer struct {
+	Choice *int   `json:"choice"`
+	Text   string `json:"text"`
+}
+
+func cloneIndex(index *int) *int {
+	if index == nil {
+		return nil
+	}
+	return new(*index)
+}
+
+func (item ClarifyItem) clone() ClarifyItem {
+	item.Choices = slices.Clone(item.Choices)
+	item.Recommended = cloneIndex(item.Recommended)
+	item.ChoiceDescriptions = slices.Clone(item.ChoiceDescriptions)
+	return item
+}
+
+func (item ClarifyItem) normalize() (ClarifyItem, error) {
+	item = item.clone()
+	item.Question = strings.TrimSpace(item.Question)
+	item.Description = strings.TrimSpace(item.Description)
+	n := len(item.Choices)
+	switch {
+	case item.Question == "":
+		return ClarifyItem{}, fmt.Errorf("%w: question is required", ErrClarifyInvalid)
+	case n > MaxClarifyChoices:
+		return ClarifyItem{}, fmt.Errorf("%w: choices must contain at most %d items: %d", ErrClarifyInvalid, MaxClarifyChoices, n)
+	case item.ChoicesOnly && n == 0:
+		return ClarifyItem{}, fmt.Errorf("%w: choices_only requires choices", ErrClarifyInvalid)
+	case item.Recommended != nil && (*item.Recommended < 0 || *item.Recommended >= n):
+		return ClarifyItem{}, fmt.Errorf("%w: recommended must index a listed choice", ErrClarifyInvalid)
+	case len(item.ChoiceDescriptions) != 0 && len(item.ChoiceDescriptions) != n:
+		return ClarifyItem{}, fmt.Errorf("%w: choice_descriptions must match choices", ErrClarifyInvalid)
+	}
+	for i, raw := range item.Choices {
+		label := strings.TrimSpace(raw)
+		if label == "" {
+			return ClarifyItem{}, fmt.Errorf("%w: choices[%d] is required", ErrClarifyInvalid, i)
+		}
+		if slices.Contains(item.Choices[:i], label) {
+			return ClarifyItem{}, fmt.Errorf("%w: choices[%d] duplicates %q", ErrClarifyInvalid, i, label)
+		}
+		item.Choices[i] = label
+	}
+	for i, detail := range item.ChoiceDescriptions {
+		item.ChoiceDescriptions[i] = strings.TrimSpace(detail)
+	}
+	return item, nil
+}
+
+// Normalize validates the whole form before any pending request is published.
+func (q ClarifyQuestion) Normalize() (ClarifyQuestion, error) {
+	switch q.Mode {
+	case "":
+		q.Mode = ClarifyModeBlocking
+	case ClarifyModeBlocking, ClarifyModeNonblocking:
+	default:
+		return ClarifyQuestion{}, fmt.Errorf("%w: mode must be blocking or nonblocking", ErrClarifyInvalid)
+	}
+	if q.Questions == nil {
+		item, err := (ClarifyItem{Question: q.Question, Description: q.Description, Choices: q.Choices,
+			ChoicesOnly: q.ChoicesOnly, Recommended: q.Recommended, ChoiceDescriptions: q.ChoiceDescriptions}).normalize()
+		if err != nil {
+			return ClarifyQuestion{}, err
+		}
+		return ClarifyQuestion{Mode: q.Mode, Question: item.Question, Description: item.Description, Choices: item.Choices,
+			ChoicesOnly: item.ChoicesOnly, Recommended: item.Recommended, ChoiceDescriptions: item.ChoiceDescriptions}, nil
+	}
+	if q.Question != "" || q.Description != "" || q.Choices != nil || q.ChoicesOnly || q.Recommended != nil || q.ChoiceDescriptions != nil {
+		return ClarifyQuestion{}, fmt.Errorf("%w: use either a question or a questions array", ErrClarifyInvalid)
+	}
+	if len(q.Questions) == 0 || len(q.Questions) > MaxClarifyQuestions {
+		return ClarifyQuestion{}, fmt.Errorf("%w: questions must contain 1 to %d items", ErrClarifyInvalid, MaxClarifyQuestions)
+	}
+	items := make([]ClarifyItem, len(q.Questions))
+	for i, item := range q.Questions {
+		field, err := item.normalize()
+		if err != nil {
+			return ClarifyQuestion{}, fmt.Errorf("questions[%d]: %w", i, err)
+		}
+		items[i] = field
+	}
+	return ClarifyQuestion{Mode: q.Mode, Questions: items}, nil
+}
+
+// AsQuestion strips the display title of a batch and isolates its editable metadata.
+func (p ClarifyPending) AsQuestion() ClarifyQuestion {
+	p = p.Clone()
+	if len(p.Questions) > 0 {
+		return ClarifyQuestion{Mode: p.Mode, Questions: p.Questions}
+	}
+	return ClarifyQuestion{Mode: p.Mode, Question: p.Question, Description: p.Description, Choices: p.Choices,
+		ChoicesOnly: p.ChoicesOnly, Recommended: p.Recommended, ChoiceDescriptions: p.ChoiceDescriptions}
+}
+
+func (r ClarifyAnswerRequest) normalizeBatch(items []ClarifyItem) (ClarifyAnswer, error) {
+	if len(items) == 0 || len(items) != len(r.Answers) || r.ChoiceIndex != nil || r.Text != "" {
+		return ClarifyAnswer{}, fmt.Errorf("%w: submit exactly one answer for each question in order", ErrClarifyInvalid)
+	}
+	answers := make([]ClarifyItemAnswer, len(items))
+	for i, item := range items {
+		answer, err := (ClarifyAnswerRequest{ChoiceIndex: r.Answers[i].ChoiceIndex, Text: r.Answers[i].Text}).Normalize(
+			ClarifyQuestion{Choices: item.Choices, ChoicesOnly: item.ChoicesOnly})
+		if err != nil {
+			return ClarifyAnswer{}, fmt.Errorf("answers[%d]: %w", i, err)
+		}
+		answers[i] = ClarifyItemAnswer{Choice: answer.Choice, Text: answer.Text}
+	}
+	return ClarifyAnswer{Answers: answers}, nil
+}
+
+func questionnaireResolution(items []ClarifyItem, answers []ClarifyItemAnswer) string {
+	if len(items) != len(answers) {
+		return ""
+	}
+	lines := make([]string, len(items))
+	for i, item := range items {
+		answer := ClarifyAnswer{Choice: answers[i].Choice, Text: answers[i].Text}
+		lines[i] = fmt.Sprintf("%d. %s %s", i+1, item.Question, answer.Resolution(ClarifyQuestion{Choices: item.Choices}))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Clone keeps a published answer independent of the broker and its caller.
+func (a ClarifyAnswer) Clone() ClarifyAnswer {
+	a.Choice = cloneIndex(a.Choice)
+	a.Answers = slices.Clone(a.Answers)
+	for i, item := range a.Answers {
+		a.Answers[i].Choice = cloneIndex(item.Choice)
+	}
+	return a
+}

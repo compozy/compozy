@@ -11,6 +11,6 @@ type ClarifyAskParams struct {
 	ChoicesOnly        bool                   `json:"choices_only,omitempty"`
 
 	InvocationID string   `json:"invocation_id"`
-	Question     string   `json:"question"`
+	Question     string   `json:"question,omitempty"`
 	Choices      []string `json:"choices,omitempty"`
 }

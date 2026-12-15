@@ -191,13 +191,22 @@ type Chip struct {
 }
 
 type ClarifyAnswer struct {
-	Choice   *int   `json:"choice"`
-	Text     string `json:"text"`
-	Fallback bool   `json:"fallback"`
+	Choice           *int                `json:"choice"`
+	Text             string              `json:"text"`
+	Fallback         bool                `json:"fallback"`
+	Answers          []ClarifyItemAnswer `json:"answers,omitempty"`
+	Canceled         bool                `json:"canceled,omitzero"`
+	Pending          bool                `json:"pending,omitzero"`
+	PendingRequestID string              `json:"pending_request_id,omitempty"`
 }
 
 type ClarifyAskParams struct {
-	InvocationID string   `json:"invocation_id"`
-	Question     string   `json:"question"`
-	Choices      []string `json:"choices,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
+	ChoicesOnly        bool          `json:"choices_only,omitempty"`
+	InvocationID       string        `json:"invocation_id"`
+	Question           string        `json:"question,omitempty"`
+	Choices            []string      `json:"choices,omitempty"`
 }

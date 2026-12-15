@@ -37,61 +37,34 @@ const (
 	ClarifyStatusCanceled ClarifyStatus = "canceled"
 )
 
-// ClarifyQuestion is the model-authored request accepted by the broker.
+// ClarifyQuestion accepts one question or a questionnaire in display order.
 type ClarifyQuestion struct {
-	Question string   `json:"question"`
-	Choices  []string `json:"choices,omitempty"`
-	// ChoicesOnly refuses free-text answers. A provider select field without a
-	// custom-text companion sets it: such a provider can only accept a listed choice.
-	ChoicesOnly bool `json:"-"`
-}
-
-// Normalize validates and isolates one clarification question.
-func (q ClarifyQuestion) Normalize() (ClarifyQuestion, error) {
-	normalized := ClarifyQuestion{Question: strings.TrimSpace(q.Question)}
-	if normalized.Question == "" {
-		return ClarifyQuestion{}, fmt.Errorf("%w: question is required", ErrClarifyInvalid)
-	}
-	if len(q.Choices) > MaxClarifyChoices {
-		return ClarifyQuestion{}, fmt.Errorf(
-			"%w: choices must contain at most %d items: %d",
-			ErrClarifyInvalid,
-			MaxClarifyChoices,
-			len(q.Choices),
-		)
-	}
-	if len(q.Choices) == 0 {
-		return normalized, nil
-	}
-	normalized.ChoicesOnly = q.ChoicesOnly
-	normalized.Choices = make([]string, 0, len(q.Choices))
-	for index, raw := range q.Choices {
-		choice := strings.TrimSpace(raw)
-		if choice == "" {
-			return ClarifyQuestion{}, fmt.Errorf("%w: choices[%d] is required", ErrClarifyInvalid, index)
-		}
-		if slices.Contains(normalized.Choices, choice) {
-			return ClarifyQuestion{}, fmt.Errorf(
-				"%w: choices[%d] duplicates %q",
-				ErrClarifyInvalid,
-				index,
-				choice,
-			)
-		}
-		normalized.Choices = append(normalized.Choices, choice)
-	}
-	return normalized, nil
+	Mode               string        `json:"mode,omitempty"`
+	Question           string        `json:"question,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Choices            []string      `json:"choices,omitempty"`
+	ChoicesOnly        bool          `json:"choices_only,omitzero"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
 }
 
 // ClarifyAnswer is the frozen answer returned to native and extension callers.
 type ClarifyAnswer struct {
-	Choice   *int   `json:"choice"`
-	Text     string `json:"text"`
-	Fallback bool   `json:"fallback"`
+	Choice           *int                `json:"choice"`
+	Text             string              `json:"text"`
+	Fallback         bool                `json:"fallback"`
+	Answers          []ClarifyItemAnswer `json:"answers,omitempty"`
+	Canceled         bool                `json:"canceled,omitzero"`
+	Pending          bool                `json:"pending,omitzero"`
+	PendingRequestID string              `json:"pending_request_id,omitempty"`
 }
 
 // Resolution returns the operator-visible value represented by a normalized answer.
 func (a ClarifyAnswer) Resolution(question ClarifyQuestion) string {
+	if len(a.Answers) > 0 {
+		return questionnaireResolution(question.Questions, a.Answers)
+	}
 	if a.Choice != nil && *a.Choice >= 0 && *a.Choice < len(question.Choices) {
 		return strings.TrimSpace(question.Choices[*a.Choice])
 	}
@@ -109,12 +82,23 @@ type ClarifyAnswerResult struct {
 
 // ClarifyAnswerRequest is the public answer mutation payload.
 type ClarifyAnswerRequest struct {
-	ChoiceIndex *int   `json:"choice_index,omitzero"`
-	Text        string `json:"text,omitempty"`
+	ChoiceIndex *int                       `json:"choice_index,omitzero"`
+	Text        string                     `json:"text,omitempty"`
+	Cancel      bool                       `json:"cancel,omitzero"`
+	Answers     []ClarifyItemAnswerRequest `json:"answers,omitempty"`
 }
 
 // Normalize validates an answer against the original question.
 func (r ClarifyAnswerRequest) Normalize(question ClarifyQuestion) (ClarifyAnswer, error) {
+	if r.Cancel {
+		if r.ChoiceIndex != nil || r.Text != "" || r.Answers != nil {
+			return ClarifyAnswer{}, fmt.Errorf("%w: cancel cannot include answers", ErrClarifyInvalid)
+		}
+		return ClarifyAnswer{Canceled: true}, nil
+	}
+	if len(question.Questions) > 0 || r.Answers != nil {
+		return r.normalizeBatch(question.Questions)
+	}
 	hasChoice := r.ChoiceIndex != nil
 	text := strings.TrimSpace(r.Text)
 	hasText := text != ""
@@ -160,15 +144,26 @@ type ClarifyPending struct {
 	Question    string   `json:"question"`
 	Choices     []string `json:"choices,omitempty"`
 	// ChoicesOnly prevents the operator from offering free text.
-	ChoicesOnly bool      `json:"-"`
-	AskedAt     time.Time `json:"asked_at"`
-	Deadline    time.Time `json:"deadline"`
+	ChoicesOnly        bool          `json:"-"`
+	Mode               string        `json:"mode,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
+	AskedAt            time.Time     `json:"asked_at"`
+	Deadline           time.Time     `json:"deadline"`
 }
 
 // Clone returns an isolated pending projection.
 func (p ClarifyPending) Clone() ClarifyPending {
 	cloned := p
-	cloned.Choices = append([]string(nil), p.Choices...)
+	cloned.Choices = slices.Clone(p.Choices)
+	cloned.Recommended = cloneIndex(p.Recommended)
+	cloned.ChoiceDescriptions = slices.Clone(p.ChoiceDescriptions)
+	cloned.Questions = slices.Clone(p.Questions)
+	for i, item := range cloned.Questions {
+		cloned.Questions[i] = item.clone()
+	}
 	return cloned
 }
 
@@ -199,11 +194,12 @@ func (e ClarifyEvent) Validate() error {
 			return errors.New("tools: pending clarification event cannot carry an answer")
 		}
 	case ClarifyStatusResolved:
-		if e.Answer == nil || e.Answer.Fallback {
+		if e.Answer == nil || e.Answer.Fallback || e.Answer.Pending || e.Answer.Canceled {
 			return errors.New("tools: resolved clarification event requires a non-fallback answer")
 		}
 	case ClarifyStatusTimedOut:
-		if e.Answer == nil || e.Answer.Choice != nil || e.Answer.Text != "" || !e.Answer.Fallback {
+		if e.Answer == nil || e.Answer.Choice != nil || e.Answer.Text != "" || !e.Answer.Fallback ||
+			len(e.Answer.Answers) != 0 || e.Answer.Pending || e.Answer.Canceled {
 			return errors.New("tools: timed-out clarification event requires the exact fallback sentinel")
 		}
 		if e.Request.Deadline.IsZero() {

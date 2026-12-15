@@ -39,7 +39,7 @@ var (
 	ErrElicitationUnsupported = errors.New("acp: elicitation form is not representable")
 )
 
-// ElicitationAsker delivers one provider question to the operator. It blocks
+// ElicitationAsker delivers a provider form to the operator. It blocks
 // until the operator answers, the context ends, or the session cannot answer.
 type ElicitationAsker func(ctx context.Context, question toolspkg.ClarifyQuestion) (toolspkg.ClarifyAnswer, error)
 

@@ -55,11 +55,15 @@ func (b *clarifyBridge) completeExplicit(
 	if handle.terminal || !handle.ready.Load() {
 		return nil, fmt.Errorf("%w: %s", toolspkg.ErrClarifyNotFound, handle.pending.RequestID)
 	}
-	wake, err := b.publish(ctx, handle, toolspkg.ClarifyStatusResolved, &answer, func() {
+	status, payload := toolspkg.ClarifyStatusResolved, &answer
+	if answer.Canceled {
+		status, payload = toolspkg.ClarifyStatusCanceled, nil
+	}
+	wake, err := b.publish(ctx, handle, status, payload, func() {
 		b.release(handle, clarifyResult{answer: answer})
 	})
 	if err != nil {
-		return nil, fmt.Errorf("daemon: persist resolved clarification: %w", err)
+		return nil, fmt.Errorf("daemon: persist terminal clarification: %w", err)
 	}
 	return wake, nil
 }
@@ -135,6 +139,9 @@ func (b *clarifyBridge) publish(
 		Request: handle.pending.Clone(),
 		Answer:  cloneClarifyAnswer(answer),
 		At:      b.now().UTC(),
+	}
+	if status == toolspkg.ClarifyStatusCanceled && deliverAnswer != nil {
+		event.ResolvedBy = "operator"
 	}
 	if err := event.Validate(); err != nil {
 		return nil, fmt.Errorf("validate clarification event: %w", err)
@@ -230,11 +237,7 @@ func cloneClarifyAnswer(answer *toolspkg.ClarifyAnswer) *toolspkg.ClarifyAnswer 
 	if answer == nil {
 		return nil
 	}
-	cloned := *answer
-	if answer.Choice != nil {
-		cloned.Choice = new(*answer.Choice)
-	}
-	return &cloned
+	return new(answer.Clone())
 }
 
 func (b *clarifyBridge) CancelSession(sessionID string) {

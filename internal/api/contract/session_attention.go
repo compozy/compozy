@@ -1,8 +1,9 @@
 package contract
 
 import (
-	toolspkg "github.com/compozy/compozy/internal/tools"
 	"time"
+
+	toolspkg "github.com/compozy/compozy/internal/tools"
 )
 
 // SessionPresenceRequest acquires, renews, or releases one operator presence lease.

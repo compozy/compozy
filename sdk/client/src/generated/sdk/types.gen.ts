@@ -1674,6 +1674,8 @@ export type Chip = {
 };
 
 export type ClarificationAnswerRequest = {
+  answers?: Array<ClarifyItemAnswerRequest>;
+  cancel?: boolean;
   choice_index?: number | null;
   text?: string;
 };
@@ -1681,10 +1683,15 @@ export type ClarificationAnswerRequest = {
 export type ClarificationPendingPayload = {
   agent_name: string;
   asked_at: string;
+  choice_descriptions?: Array<string>;
   choices?: Array<string>;
   choices_only: boolean;
   deadline: string | null;
+  description?: string;
+  mode?: string;
   question: string;
+  questions?: Array<ClarifyItem>;
+  recommended?: number | null;
   request_id: string;
   session_id: string;
 };
@@ -1693,10 +1700,37 @@ export type ClarificationsResponse = {
   clarifications: Array<ClarificationPendingPayload>;
 };
 
-export type ClarifyAnswer = {
+export type ClarifyAnswerResult = {
+  answers?: Array<ClarifyItemAnswer>;
+  canceled?: boolean;
   choice: number | null;
   fallback: boolean;
+  interaction_id?: string;
+  outcome: string;
+  pending?: boolean;
+  pending_request_id?: string;
+  request_id: string;
+  resolved_answer?: string;
   text: string;
+};
+
+export type ClarifyItem = {
+  choice_descriptions?: Array<string>;
+  choices?: Array<string>;
+  choices_only?: boolean;
+  description?: string;
+  question: string;
+  recommended?: number | null;
+};
+
+export type ClarifyItemAnswer = {
+  choice: number | null;
+  text: string;
+};
+
+export type ClarifyItemAnswerRequest = {
+  choice_index?: number | null;
+  text?: string;
 };
 
 export type CloseSessionComponentLiveResponse = {
@@ -7534,13 +7568,19 @@ export type PatchOp = {
 };
 
 export type PendingInteractionPayload = {
+  choice_descriptions?: Array<string>;
   choices?: Array<string>;
+  choices_only?: boolean;
   created_at: string;
   decisions?: Array<string>;
+  description?: string;
   expires_at?: string | null;
   interaction_id: string;
   kind: string;
+  mode?: string;
   provider_request_id: string;
+  questions?: Array<ClarifyItem>;
+  recommended?: number | null;
   resolution?: string;
   resolved_at?: string | null;
   resolved_by?: string;
@@ -42884,7 +42924,7 @@ export type AnswerSessionClarificationResponses = {
   /**
    * OK
    */
-  200: ClarifyAnswer;
+  200: ClarifyAnswerResult;
 };
 
 export type AnswerSessionClarificationResponse =

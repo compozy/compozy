@@ -6028,6 +6028,15 @@
       },
       "ClarificationAnswerRequest": {
         "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/ClarifyItemAnswerRequest"
+            },
+            "type": "array"
+          },
+          "cancel": {
+            "type": "boolean"
+          },
           "choice_index": {
             "nullable": true,
             "type": "integer"
@@ -6047,6 +6056,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "choice_descriptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "choices": {
             "items": {
               "type": "string"
@@ -6061,8 +6076,24 @@
             "nullable": true,
             "type": "string"
           },
+          "description": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
           "question": {
             "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/ClarifyItem"
+            },
+            "type": "array"
+          },
+          "recommended": {
+            "nullable": true,
+            "type": "integer"
           },
           "request_id": {
             "type": "string"
@@ -6096,14 +6127,41 @@
         ],
         "type": "object"
       },
-      "ClarifyAnswer": {
+      "ClarifyAnswerResult": {
         "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/ClarifyItemAnswer"
+            },
+            "type": "array"
+          },
+          "canceled": {
+            "type": "boolean"
+          },
           "choice": {
             "nullable": true,
             "type": "integer"
           },
           "fallback": {
             "type": "boolean"
+          },
+          "interaction_id": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "pending_request_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "resolved_answer": {
+            "type": "string"
           },
           "text": {
             "type": "string"
@@ -6112,8 +6170,71 @@
         "required": [
           "choice",
           "fallback",
+          "outcome",
+          "request_id",
           "text"
         ],
+        "type": "object"
+      },
+      "ClarifyItem": {
+        "properties": {
+          "choice_descriptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "choices_only": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "recommended": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "type": "object"
+      },
+      "ClarifyItemAnswer": {
+        "properties": {
+          "choice": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ClarifyItemAnswerRequest": {
+        "properties": {
+          "choice_index": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "CloseSessionComponentLiveResponse": {
@@ -27374,11 +27495,20 @@
       },
       "PendingInteractionPayload": {
         "properties": {
+          "choice_descriptions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "choices": {
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "choices_only": {
+            "type": "boolean"
           },
           "created_at": {
             "format": "date-time",
@@ -27389,6 +27519,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "description": {
+            "type": "string"
           },
           "expires_at": {
             "format": "date-time",
@@ -27401,8 +27534,21 @@
           "kind": {
             "type": "string"
           },
+          "mode": {
+            "type": "string"
+          },
           "provider_request_id": {
             "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/ClarifyItem"
+            },
+            "type": "array"
+          },
+          "recommended": {
+            "nullable": true,
+            "type": "integer"
           },
           "resolution": {
             "type": "string"
@@ -110198,7 +110344,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ClarifyAnswer"
+                  "$ref": "#/components/schemas/ClarifyAnswerResult"
                 }
               }
             },
@@ -110245,7 +110391,7 @@
             "description": "Clarification broker is unavailable or the input queue is full"
           }
         },
-        "summary": "Answer a live session clarification",
+        "summary": "Answer or cancel a live session questionnaire",
         "tags": [
           "sessions"
         ],

@@ -3,11 +3,11 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	toolspkg "github.com/compozy/compozy/internal/tools"
 	"io"
 	"strconv"
 	"strings"
 
+	toolspkg "github.com/compozy/compozy/internal/tools"
 	"github.com/spf13/cobra"
 )
 
@@ -54,13 +54,19 @@ func newSessionClarifyAnswerCommand(deps commandDeps) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "answer <session-id> <request-id>",
-		Short: "Answer one live session question",
+		Short: "Answer or cancel a session questionnaire",
 		Args:  exactTwoNonBlankArgs(),
 		Example: `  # Answer with the first offered choice
   compozy session clarify answer sess_123 req_123 --choice 1
 
   # Answer a free-text question
-  compozy session clarify answer sess_123 req_123 --text "Use the staging workspace"`,
+  compozy session clarify answer sess_123 req_123 --text "Use the staging workspace"
+
+  # Submit a complete questionnaire in order
+  compozy session clarify answer sess_123 req_123 --answers '[{"choice_index":0},{"text":"Use staging"}]'
+
+  # Dismiss without answering
+  compozy session clarify answer sess_123 req_123 --cancel`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			request, err := sessionClarificationAnswerRequest(cmd, choice, text)
 			if err != nil {
@@ -101,31 +107,20 @@ func sessionClarificationAnswerRequest(
 			return ClarificationAnswerRequest{}, errors.New("cli: answer forms are mutually exclusive")
 		}
 		if hasCancel {
-			cancel, _ := cmd.Flags().GetBool("cancel")
+			cancel, err := cmd.Flags().GetBool("cancel")
+			if err != nil {
+				return ClarificationAnswerRequest{}, err
+			}
 			if !cancel {
 				return ClarificationAnswerRequest{}, errors.New("cli: --cancel must be true")
 			}
 			return ClarificationAnswerRequest{Cancel: true}, nil
 		}
-		raw, _ := cmd.Flags().GetString("answers")
-		var answers []toolspkg.ClarifyItemAnswerRequest
-		decoder := json.NewDecoder(strings.NewReader(raw))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&answers); err != nil {
+		raw, err := cmd.Flags().GetString("answers")
+		if err != nil {
 			return ClarificationAnswerRequest{}, err
 		}
-		if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-			return ClarificationAnswerRequest{}, errors.New("cli: --answers must contain one JSON array")
-		}
-		if len(answers) < 1 || len(answers) > 20 {
-			return ClarificationAnswerRequest{}, errors.New("cli: --answers requires 1 to 20 answers")
-		}
-		for _, answer := range answers {
-			if (answer.ChoiceIndex != nil) == (strings.TrimSpace(answer.Text) != "") || (answer.ChoiceIndex != nil && *answer.ChoiceIndex < 0) {
-				return ClarificationAnswerRequest{}, errors.New("cli: each answer requires a nonnegative choice_index or nonblank text")
-			}
-		}
-		return ClarificationAnswerRequest{Answers: answers}, nil
+		return decodeQuestionnaireAnswers(raw)
 	}
 	hasChoice := cmd.Flags().Changed(sessionClarifyChoiceFlag)
 	hasText := cmd.Flags().Changed(sessionClarifyTextFlag)
@@ -146,6 +141,54 @@ func sessionClarificationAnswerRequest(
 	return ClarificationAnswerRequest{Text: text}, nil
 }
 
+func decodeQuestionnaireAnswers(raw string) (ClarificationAnswerRequest, error) {
+	var answers []toolspkg.ClarifyItemAnswerRequest
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&answers); err != nil {
+		return ClarificationAnswerRequest{}, err
+	}
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return ClarificationAnswerRequest{}, errors.New("cli: --answers must contain one JSON array")
+	}
+	if len(answers) < 1 || len(answers) > toolspkg.MaxClarifyQuestions {
+		return ClarificationAnswerRequest{}, errors.New("cli: --answers requires 1 to 20 answers")
+	}
+	for _, answer := range answers {
+		if (answer.ChoiceIndex != nil) == (strings.TrimSpace(answer.Text) != "") || (answer.ChoiceIndex != nil && *answer.ChoiceIndex < 0) {
+			return ClarificationAnswerRequest{}, errors.New("cli: each answer requires a nonnegative choice_index or nonblank text")
+		}
+	}
+	return ClarificationAnswerRequest{Answers: answers}, nil
+}
+
+func clarificationColumns(item ClarificationPendingRecord) (string, string) {
+	label := item.Question
+	if item.Description != "" {
+		label += " — " + item.Description
+	}
+	choices := strings.Join(item.Choices, " | ")
+	if len(item.Questions) > 0 {
+		questions := make([]string, len(item.Questions))
+		options := make([]string, 0, len(item.Questions))
+		for i, question := range item.Questions {
+			number := strconv.Itoa(i+1) + ". "
+			questions[i] = number + question.Question
+			if question.Description != "" {
+				questions[i] += " — " + question.Description
+			}
+			if len(question.Choices) > 0 {
+				options = append(options, number+strings.Join(question.Choices, " | "))
+			}
+		}
+		label, choices = strings.Join(questions, " / "), strings.Join(options, " / ")
+	}
+	if item.Mode == toolspkg.ClarifyModeNonblocking {
+		label = "[Optional] " + label
+	}
+	return label, choices
+}
+
 func sessionClarificationsBundle(response ClarificationsRecord) outputBundle {
 	return listBundle(
 		response,
@@ -155,20 +198,22 @@ func sessionClarificationsBundle(response ClarificationsRecord) outputBundle {
 		"clarifications",
 		[]string{sessionRequestIDKey, "agent_name", "question", "choices", "deadline"},
 		func(item ClarificationPendingRecord) []string {
+			label, choices := clarificationColumns(item)
 			return []string{
 				item.RequestID,
 				item.AgentName,
-				item.Question,
-				stringOrDash(strings.Join(item.Choices, " | ")),
+				label,
+				stringOrDash(choices),
 				stringOrDash(formatTimePtr(item.Deadline)),
 			}
 		},
 		func(item ClarificationPendingRecord) []string {
+			label, choices := clarificationColumns(item)
 			return []string{
 				item.RequestID,
 				item.AgentName,
-				item.Question,
-				strings.Join(item.Choices, " | "),
+				label,
+				choices,
 				formatTimePtr(item.Deadline),
 			}
 		},
@@ -179,6 +224,12 @@ func sessionClarificationAnswerBundle(answer ClarificationAnswerRecord) outputBu
 	return outputBundle{
 		jsonValue: answer,
 		human: func() (string, error) {
+			if answer.Canceled {
+				return renderHumanSection("Session Question Canceled", []keyValue{
+					{Label: cliOutcomeValue, Value: stringOrDash(answer.Outcome)},
+					{Label: "Request", Value: stringOrDash(answer.RequestID)},
+				}), nil
+			}
 			return renderHumanSection("Session Question Answered", []keyValue{
 				{Label: cliOutcomeValue, Value: stringOrDash(answer.Outcome)},
 				{Label: "Request", Value: stringOrDash(answer.RequestID)},

@@ -331,18 +331,25 @@ type ToolCaller = contracts.ToolCaller
 // ExtensionToolWorkspaceScope is daemon-authenticated invocation context.
 type ExtensionToolWorkspaceScope = contracts.ExtensionToolWorkspaceScope
 
-// ClarifyQuestion is one bounded question authored by an extension-host tool.
+// ClarifyQuestion asks one question or presents Questions as a single ordered form.
 type ClarifyQuestion struct {
-	Question string   `json:"question"`
-	Choices  []string `json:"choices,omitempty"`
+	Question           string        `json:"question,omitempty"`
+	Description        string        `json:"description,omitempty"`
+	Choices            []string      `json:"choices,omitempty"`
+	ChoiceDescriptions []string      `json:"choice_descriptions,omitempty"`
+	ChoicesOnly        bool          `json:"choices_only,omitzero"`
+	Recommended        *int          `json:"recommended,omitzero"`
+	Questions          []ClarifyItem `json:"questions,omitempty"`
 }
 
-// ClarifyAnswer is the exact operator answer returned to the blocked tool call.
-type ClarifyAnswer struct {
-	Choice   *int   `json:"choice"`
-	Text     string `json:"text"`
-	Fallback bool   `json:"fallback"`
-}
+// ClarifyItem is one field in an extension questionnaire.
+type ClarifyItem = contracts.ClarifyItem
+
+// ClarifyItemAnswer carries a zero-based choice or the operator's text.
+type ClarifyItemAnswer = contracts.ClarifyItemAnswer
+
+// ClarifyAnswer distinguishes operator cancellation from timeout and ordered answers.
+type ClarifyAnswer = contracts.ClarifyAnswer
 
 // ExtensionToolCallResponse wraps a tool result.
 type ExtensionToolCallResponse struct {
