@@ -5859,10 +5859,13 @@ func TestSessionLabelPopulation(t *testing.T) {
 		ctx := t.Context()
 		group := f.edit(store.SessionLabelEdit{Op: "create_group", Name: new("Priority"), Mode: new("single")}).Group
 		high := f.label("High", &group.ID)
+		low := f.label("Low", &group.ID)
 		root := f.seed("zz-selected", high)
 		projection := store.LabelQuery{Include: true}
 		filtered := store.LabelQuery{SortGroup: group.ID, Positive: []string{high}}
 		bucket := store.LabelQuery{SortGroup: group.ID, GroupBy: group.ID, Bucket: high}
+		grouped := store.LabelQuery{SortGroup: group.ID, GroupBy: group.ID, View: "threads"}
+		negative := store.LabelQuery{Negative: []string{low}, View: "threads"}
 		read := func(labels store.LabelQuery, total int) int {
 			t.Helper()
 			tx, err := f.db.ReadDB().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -5900,7 +5903,18 @@ func TestSessionLabelPopulation(t *testing.T) {
 			if !slices.Equal(probe.selectionIDs, []string{root.SessionID}) {
 				t.Fatalf("materialized unrelated owner assignments for %+v: %v", labels, probe.selectionIDs)
 			}
-			if labels.SortGroup != "" {
+			for _, arg := range probe.rankedArgs {
+				if value, ok := arg.(string); ok && strings.Contains(value, "unrelated-") {
+					t.Fatalf("round-tripped an unrelated rank for %+v", labels)
+				}
+			}
+			if labels.GroupBy != "" && labels.Bucket == "" {
+				b := page.Labels.Buckets
+				if len(b) != 3 || b[0].Total != 1 || b[1].Total+b[2].Total != total-1 {
+					t.Fatalf("grouped counts %+v for %d owners", b, total)
+				}
+			}
+			if len(labels.Positive) > 0 || labels.Bucket != "" {
 				edges := explainQueryPlan(t, f.db.DB(), probe.candidateSQL, probe.candidateArgs...)
 				if !strings.Contains(edges, "idx_session_label_assignments") ||
 					strings.Contains(edges, "SCAN session_label_assignments") {
@@ -5909,15 +5923,21 @@ func TestSessionLabelPopulation(t *testing.T) {
 			}
 			return probe.reads
 		}
-		counts := func(total int) [3]int {
+		counts := func(rows, threads, excluded int) [5]int {
 			t.Helper()
-			return [3]int{read(projection, total), read(filtered, 1), read(bucket, 1)}
+			return [5]int{
+				read(projection, rows),
+				read(filtered, 1),
+				read(bucket, 1),
+				read(grouped, threads),
+				read(negative, threads-excluded),
+			}
 		}
-		before := counts(1)
+		before := counts(1, 1, 0)
 		for i := range 32 {
 			f.seed(fmt.Sprintf("unrelated-%02d", i))
 		}
-		if after := counts(33); after != before || slices.Contains(before[:], 0) {
+		if after := counts(33, 33, 0); after != before || slices.Contains(before[:], 0) {
 			t.Fatalf("reads before %v after %v", before, after)
 		}
 		if _, err := f.db.DB().ExecContext(ctx, `UPDATE sessions SET parent_session_id='unrelated-00',
@@ -5925,10 +5945,14 @@ func TestSessionLabelPopulation(t *testing.T) {
 			WHERE id='unrelated-01'`); err != nil {
 			t.Fatal(err)
 		}
-		if after := counts(33); after != before {
+		if after := counts(33, 32, 0); after != before {
 			t.Fatalf("reads grew after adding a child: %v to %v", before, after)
 		}
-		t.Logf("projection, filtered and bucket reads before and after adding 32 unrelated sessions: %v", before)
+		f.seed("unrelated-low", low)
+		if after := counts(34, 33, 1); after != before {
+			t.Fatalf("reads grew after adding an excluded owner: %v to %v", before, after)
+		}
+		t.Logf("projection, filtered, bucket, grouped and negative-only reads before and after growth: %v", before)
 	})
 	t.Run("Should bridge a deleted continuation only within the same workspace and profile", func(t *testing.T) {
 		t.Parallel()
@@ -5972,8 +5996,33 @@ func TestSessionLabelPopulation(t *testing.T) {
 		if err != nil || len(page.Sessions) != 3 || page.Labels.Members["final"].RootID != "R" {
 			t.Fatalf("receipt page %+v %v", page, err)
 		}
+		broad := store.SessionCatalogPageQuery{
+			ReadScope: store.ReadScope{ProfileID: root.ProfileID}, WorkspaceID: root.WorkspaceID,
+			Sort: "created", Limit: 1, Labels: store.LabelQuery{View: "threads"},
+		}
+		page, err = f.db.PageSessions(ctx, broad)
+		if err != nil || page.Total != 1 || len(page.Sessions) != 3 || page.Labels.Members["final"].RootID != "R" {
+			t.Fatalf("all-thread receipt projection %+v %v", page, err)
+		}
+		broad.Labels.Negative = []string{high}
+		if denied, e := f.db.PageSessions(ctx, broad); e != nil || denied.Total != 0 || len(denied.Sessions) != 0 {
+			t.Fatalf("excluded owner admitted a descendant %+v %v", denied, e)
+		}
+		broad.Labels.Negative = nil
+		broad.LabelHidden = []string{"R"}
+		if denied, e := f.db.PageSessions(ctx, broad); e != nil || denied.Total != 0 || len(denied.Sessions) != 0 {
+			t.Fatalf("hidden owner admitted a descendant %+v %v", denied, e)
+		}
+		broad.LabelHidden = nil
 		other := registerWorkspaceForGlobalTests(t, f.db, "second", t.TempDir())
 		exec("UPDATE session_derivations SET workspace_id=? WHERE child_session_id='gone'", other)
+		if scoped, e := f.db.PageSessions(
+			ctx,
+			broad,
+		); e != nil || scoped.Total != 1 || len(scoped.Sessions) != 2 ||
+			scoped.Labels.Members["final"].RootID != "" {
+			t.Fatalf("foreign receipt changed the authorized population %+v %v", scoped, e)
+		}
 		_, err = f.db.ChangeRootLabels(
 			ctx,
 			final,
@@ -6044,6 +6093,17 @@ func TestSessionLabelPopulation(t *testing.T) {
 					want,
 				)
 			}
+		}
+		broad := q
+		broad.Limit = 5
+		broad.Labels = store.LabelQuery{View: "threads"}
+		all, err := f.db.PageSessions(ctx, broad)
+		if err != nil || all.Total != 3 || len(all.Sessions) != 7 || all.Labels.Members["F"].RootID != "F" ||
+			all.Labels.Members["T"].RootID != "T" ||
+			all.Labels.Members["K"].RootID != "R" ||
+			all.Labels.Members["S"].RootID != "R" ||
+			all.Labels.Members["H"].RootID != "" {
+			t.Fatalf("displayed owners and hidden side family %+v %v", all, err)
 		}
 		check(q, "C", "G", "K", "R", "S")
 		q.Pinned = store.SessionPinnedExclude

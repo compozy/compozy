@@ -16,7 +16,7 @@ import (
 type labelEdge struct {
 	id, workspace, profile, source, kind, successor, revision string
 	parent, root                                              string
-	receipt, blocked, childOnly                               bool
+	receipt, blocked, childOnly, liveOnly                     bool
 	resolving, resolved                                       bool
 }
 type labelGraph map[string]*labelEdge
@@ -31,13 +31,7 @@ func readLabelGraph(
 	return readScopedLabelGraph(ctx, exec, q, hidden, labelEdgeFilter{})
 }
 
-func readScopedLabelGraph(
-	ctx context.Context,
-	exec globalSQLExecutor,
-	q store.SessionCatalogPageQuery,
-	hidden []string,
-	filter labelEdgeFilter,
-) (graph labelGraph, err error) {
+func labelEdgesSQL(q store.SessionCatalogPageQuery, filter labelEdgeFilter) (string, []any, error) {
 	where, args := store.BuildClauses(
 		store.ReadScopeClause("profile_id", q.ReadScope),
 		store.SessionWorkspaceClause(q.WorkspaceID),
@@ -49,9 +43,9 @@ func readScopedLabelGraph(
 			WorkspaceScopeIDs: q.Facets.WorkspaceScopeIDs,
 		}
 	}
-	where, args, err = appendSessionCatalogListFacets(where, args, &scope)
+	where, args, err := appendSessionCatalogListFacets(where, args, &scope)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	prefix, bindings := filter.walk(where, args)
 	edgeWhere := where[:len(where):len(where)]
@@ -69,11 +63,22 @@ func readScopedLabelGraph(
 		`SELECT child_session_id,workspace_id,profile_id,source_session_id,kind,'',0,1,0,0 FROM session_derivations`,
 		receiptWhere,
 	)
-	// dynamic-sql: apply the same variable project and profile restrictions to both sources.
-	rows, err := exec.QueryContext(
-		ctx,
-		prefix+structural+" UNION ALL "+receipts,
-		slices.Concat(bindings, args, args)...)
+	return prefix + structural + " UNION ALL " + receipts, slices.Concat(bindings, args, args), nil
+}
+
+func readScopedLabelGraph(
+	ctx context.Context,
+	exec globalSQLExecutor,
+	q store.SessionCatalogPageQuery,
+	hidden []string,
+	filter labelEdgeFilter,
+) (graph labelGraph, err error) {
+	statement, bindings, err := labelEdgesSQL(q, filter)
+	if err != nil {
+		return nil, err
+	}
+	// dynamic-sql: project and profile restrictions apply to sessions and receipts alike.
+	rows, err := exec.QueryContext(ctx, statement, bindings...)
 	if err != nil {
 		return nil, fmt.Errorf("label edges: %w", err)
 	}

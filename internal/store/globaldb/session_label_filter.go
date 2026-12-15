@@ -12,6 +12,7 @@ import (
 
 type labelFilter struct {
 	projectRows bool
+	sqlOwners   bool
 	query       store.LabelQuery
 	catalog     labelCatalog
 	graph       labelGraph
@@ -78,7 +79,11 @@ func buildLabelFilter(
 		}
 	}
 	f.projectRows = page && !q.Labels.Scoped() && q.Labels.View != "threads" && q.Sort != "pinned"
-	if f.projectRows && len(q.LabelLive) == 0 {
+	// Broad populations have no selective index seed. Resolve them in SQLite
+	// so only the selected page and its owner paths cross the driver boundary.
+	f.sqlOwners = page && (q.Labels.Scoped() || q.Labels.View == "threads") &&
+		len(q.Labels.Positive) == 0 && (q.Labels.Bucket == "" || q.Labels.Bucket == "none")
+	if (f.projectRows || f.sqlOwners) && len(q.LabelLive) == 0 {
 		f.graph = labelGraph{}
 		return f, nil
 	}
@@ -112,6 +117,7 @@ func buildLabelFilter(
 				workspace: v.Workspace,
 				kind:      v.Kind,
 				childOnly: v.ChildOnly,
+				liveOnly:  true,
 				revision:  "r0",
 			}
 		}
@@ -131,7 +137,7 @@ func buildLabelFilter(
 			roots = append(roots, id)
 		}
 	}
-	if f.projectRows {
+	if f.projectRows || f.sqlOwners {
 		// Only live hits require early membership. Durable rows use the same
 		// visibility predicates in SQL and resolve their labels after paging.
 		q.LabelLive = slices.Clone(q.LabelLive)
@@ -275,28 +281,16 @@ func (f *labelFilter) sortKey(root string, values []store.SessionLabel) *store.S
 	}
 	return k
 }
-func (f *labelFilter) buckets(counts map[string]int) []store.SessionLabelBucket {
+func (f *labelFilter) buckets(counts map[string]int, used []store.SessionLabel) []store.SessionLabelBucket {
 	group := f.query.GroupBy
 	if group == "" {
 		return nil
-	}
-	archive := map[string]store.SessionLabel{}
-	for _, values := range f.values {
-		for _, v := range values {
-			if v.Group() == group && v.Archived && counts[v.ID] > 0 {
-				archive[v.ID] = v
-			}
-		}
 	}
 	var result []store.SessionLabelBucket
 	for _, v := range f.catalog.labels {
 		if v.GroupID.String == group {
 			result = append(result, store.SessionLabelBucket{LabelID: new(v.ID), Total: counts[v.ID]})
 		}
-	}
-	var used []store.SessionLabel
-	for _, v := range archive {
-		used = append(used, v)
 	}
 	slices.SortFunc(used, func(a, b store.SessionLabel) int {
 		return cmp.Or(cmp.Compare(a.Position, b.Position), cmp.Compare(a.ID, b.ID))
