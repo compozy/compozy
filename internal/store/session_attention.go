@@ -24,7 +24,12 @@ const (
 	PendingInteractionTitleMaxBytes      = 200
 	PendingInteractionPayloadMaxBytes    = 4096
 	PendingInteractionResolutionMaxBytes = 240
-	PendingInteractionChoiceMaxBytes     = 120
+	// PendingInteractionChoiceMaxBytes bounds one stored choice label by its
+	// JSON-encoded size, the quotes excluded. The durable payload budget is an
+	// encoded budget, so the bound is measured on the encoded form: a label
+	// whose characters expand when it is encoded is shortened to what the
+	// payload can carry, instead of pushing the whole payload past the limit.
+	PendingInteractionChoiceMaxBytes = 120
 	// PendingInteractionAnswerTextMaxBytes bounds the winning answer's free-text
 	// companion. It is the structured winner's own limit, not the display limit
 	// of the resolution: the companion travels with the winning choice set, so a
@@ -208,6 +213,11 @@ func (r PendingInteractionCreate) Normalize() PendingInteractionCreate {
 	r.TurnID = strings.TrimSpace(r.TurnID)
 	r.Title = diagnostics.RedactAndBound(r.Title, PendingInteractionTitleMaxBytes)
 	r.Payload = normalizePendingInteractionPayload(r.Payload)
+	// A question accepted without room for its answer loses the operator's
+	// answer at commit time: the payload write rejects an encoded payload above
+	// the durable limit. The choice labels are shortened so the question keeps
+	// the room its answer needs.
+	r.Payload = FitPendingInteractionPayloadForAnswer(r.Payload)
 	if !r.CreatedAt.IsZero() {
 		r.CreatedAt = r.CreatedAt.UTC()
 	}
@@ -415,7 +425,10 @@ func normalizePendingInteractionPayload(payload PendingInteractionPayload) Pendi
 		ToolKind:   diagnostics.RedactAndBound(payload.ToolKind, PendingInteractionTitleMaxBytes),
 	}
 	for _, choice := range payload.Choices {
-		if normalized := diagnostics.RedactAndBound(choice, PendingInteractionChoiceMaxBytes); normalized != "" {
+		if normalized := boundPendingInteractionChoiceLabel(
+			choice,
+			PendingInteractionChoiceMaxBytes,
+		); normalized != "" {
 			result.Choices = append(result.Choices, normalized)
 		}
 	}

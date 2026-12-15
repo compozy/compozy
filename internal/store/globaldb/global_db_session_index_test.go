@@ -3514,6 +3514,110 @@ func TestInteractionResolutionCouplesQueueAndIsIdempotent(t *testing.T) {
 		t.Parallel()
 		assertPendingInteractionCommitsALongWinningAnswer(t)
 	})
+	t.Run("Should commit the answer of a question that fills the payload limit", func(t *testing.T) {
+		t.Parallel()
+		assertPendingInteractionCommitsAnAnswerOfANearLimitQuestion(t)
+	})
+	t.Run("Should accept a question with eight escapable choice labels", func(t *testing.T) {
+		t.Parallel()
+		assertPendingInteractionAcceptsEscapableChoiceLabels(t)
+	})
+}
+
+// assertPendingInteractionCommitsAnAnswerOfANearLimitQuestion proves a question
+// whose payload already fills the durable limit keeps its answer. The payload
+// write rejects an encoded payload above the limit, so a question accepted
+// without room for its answer loses the operator's answer at commit time.
+func assertPendingInteractionCommitsAnAnswerOfANearLimitQuestion(t *testing.T) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	globalDB := openTestGlobalDB(t)
+	sessionID := registerAttentionSession(t, globalDB, store.SessionAttention{})
+	now := time.Date(2026, 8, 15, 18, 9, 0, 0, time.UTC)
+	choices := make([]string, 0, 8)
+	for range 8 {
+		choices = append(choices, strings.Repeat("c", 505))
+	}
+	if _, err := globalDB.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "int-near-limit", SessionID: sessionID,
+		Kind: store.PendingInteractionKindClarify, ProviderRequestID: "request-near-limit",
+		Title: "Which checks?", CreatedAt: now,
+		Payload: store.PendingInteractionPayload{
+			Choices:  choices,
+			Multiple: true,
+		},
+	}); err != nil {
+		t.Fatalf("CreatePendingInteraction() error = %v", err)
+	}
+	commit, err := globalDB.TransitionPendingInteraction(ctx, store.PendingInteractionTransition{
+		InteractionID: "int-near-limit", Status: store.PendingInteractionStatusResolved,
+		Resolution: "c", ResolvedBy: "operator:test", At: now.Add(time.Second),
+		AnswerIndices: []int{0, 1, 2, 3, 4, 5, 6, 7}, AnswerText: strings.Repeat("a", 5000),
+	})
+	if err != nil {
+		t.Fatalf("TransitionPendingInteraction(resolved) error = %v, want the answer committed", err)
+	}
+	if commit.Interaction == nil || commit.Interaction.Status != store.PendingInteractionStatusResolved {
+		t.Fatalf("commit = %#v, want the resolved interaction", commit)
+	}
+	listed, err := globalDB.ListPendingInteractions(
+		ctx,
+		sessionID,
+		[]string{store.PendingInteractionStatusResolved},
+	)
+	if err != nil {
+		t.Fatalf("ListPendingInteractions() error = %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("listed interactions = %d, want 1", len(listed))
+	}
+	if len(listed[0].Payload.AnswerIndices) != 8 {
+		t.Fatalf("stored answer indices = %#v, want the winning set", listed[0].Payload.AnswerIndices)
+	}
+	if listed[0].Payload.AnswerText == "" {
+		t.Fatal("stored answer companion is empty, want the accepted text")
+	}
+}
+
+// assertPendingInteractionAcceptsEscapableChoiceLabels proves a question with
+// eight escapable choice labels reaches the operator. The durable budget is an
+// encoded budget, so a label whose characters expand when the encoder escapes
+// them must not push the question past the limit.
+func assertPendingInteractionAcceptsEscapableChoiceLabels(t *testing.T) {
+	t.Helper()
+	ctx := testutil.Context(t)
+	globalDB := openTestGlobalDB(t)
+	sessionID := registerAttentionSession(t, globalDB, store.SessionAttention{})
+	now := time.Date(2026, 8, 15, 18, 9, 0, 0, time.UTC)
+	choices := make([]string, 0, 8)
+	for range 8 {
+		choices = append(choices, strings.Repeat("<", store.PendingInteractionChoiceMaxBytes))
+	}
+	if _, err := globalDB.CreatePendingInteraction(ctx, store.PendingInteractionCreate{
+		InteractionID: "int-escaped", SessionID: sessionID,
+		Kind: store.PendingInteractionKindClarify, ProviderRequestID: "request-escaped",
+		Title: "Which checks?", CreatedAt: now,
+		Payload: store.PendingInteractionPayload{
+			Choices:  choices,
+			Multiple: true,
+		},
+	}); err != nil {
+		t.Fatalf("CreatePendingInteraction() error = %v, want the question accepted", err)
+	}
+	listed, err := globalDB.ListPendingInteractions(ctx, sessionID, nil)
+	if err != nil {
+		t.Fatalf("ListPendingInteractions() error = %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("listed interactions = %d, want 1", len(listed))
+	}
+	if len(listed[0].Payload.Choices) != len(choices) {
+		t.Fatalf(
+			"stored choices = %d, want the %d the operator sees",
+			len(listed[0].Payload.Choices),
+			len(choices),
+		)
+	}
 }
 
 // assertPendingInteractionRedactsTheWinningAnswer proves a credential typed

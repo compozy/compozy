@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The winning answer's companion is the structured winner's text, not display
@@ -59,6 +60,73 @@ func TestBoundPendingInteractionAnswerText(t *testing.T) {
 			)
 		}
 	})
+
+	t.Run("Should keep one marker when an already marked companion is trimmed again", func(t *testing.T) {
+		t.Parallel()
+		marked := BoundPendingInteractionAnswerText(
+			strings.Repeat("a", PendingInteractionAnswerTextMaxBytes*2),
+			PendingInteractionAnswerTextMaxBytes,
+		)
+		if !strings.HasSuffix(marked, pendingInteractionAnswerTruncationSuffix) {
+			t.Fatalf("marked companion = %q, want the truncation marker", marked)
+		}
+		trimmed := BoundPendingInteractionAnswerText(marked, 400)
+		if !strings.HasSuffix(trimmed, pendingInteractionAnswerTruncationSuffix) {
+			t.Fatalf("trimmed companion = %q, want the truncation marker kept", trimmed)
+		}
+		if count := strings.Count(trimmed, pendingInteractionAnswerTruncationSuffix); count != 1 {
+			t.Fatalf("trimmed companion carries %d markers, want exactly one", count)
+		}
+		encoded, err := json.Marshal(trimmed)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		if len(encoded) > 400 {
+			t.Fatalf("encoded companion = %d bytes, want at most 400", len(encoded))
+		}
+	})
+}
+
+// The truncation search runs under the session's interaction lock and inside
+// the durable transaction, so a search that never terminates wedges the whole
+// session. The search used to advance no bound when the cut landed inside a
+// rune, so a multibyte companion looped forever. The test bounds the call so
+// a regression fails instead of hanging the suite.
+func TestBoundPendingInteractionAnswerTextTerminatesOnMultibyteText(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		text string
+	}{
+		{name: "Should terminate on a two-byte companion", text: strings.Repeat("é", 1024)},
+		{name: "Should terminate on a longer two-byte companion", text: strings.Repeat("é", 1200)},
+		{name: "Should terminate on a three-byte companion", text: strings.Repeat("中", 1000)},
+		{name: "Should terminate on a four-byte companion", text: strings.Repeat("😀", 800)},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			done := make(chan string, 1)
+			go func() {
+				done <- BoundPendingInteractionAnswerText(
+					testCase.text,
+					PendingInteractionAnswerTextMaxBytes,
+				)
+			}()
+			select {
+			case got := <-done:
+				if !strings.HasSuffix(got, pendingInteractionAnswerTruncationSuffix) {
+					t.Fatalf("bound companion = %q, want the truncation marker", got)
+				}
+				if !strings.HasPrefix(got, testCase.text[:min(len(testCase.text), 8)]) {
+					t.Fatalf("bound companion = %q, want the accepted prefix", got)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("the truncation search did not terminate on a multibyte companion")
+			}
+		})
+	}
 }
 
 // A payload carrying a long answer must still fit the durable limit: the
@@ -108,6 +176,56 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 			t.Fatalf("answer companion = %q, want the accepted text", updated.AnswerText)
 		}
 	})
+
+	t.Run("Should keep the answer's own cost inside the payload limit", func(t *testing.T) {
+		t.Parallel()
+		// A question whose payload already fills the durable limit used to lose
+		// its answer: the answer's own overhead was never reserved, so the write
+		// rejected the payload and the operator's answer was dropped.
+		payload := PendingInteractionPayload{
+			Choices:  []string{strings.Repeat("c", 505), strings.Repeat("c", 505)},
+			Multiple: true,
+		}
+		updated := PendingInteractionPayloadWithAnswer(payload, []int{0, 1}, strings.Repeat("a", 5000))
+		encoded, err := json.Marshal(updated)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		if len(encoded) > PendingInteractionPayloadMaxBytes {
+			t.Fatalf(
+				"encoded payload = %d bytes, want at most %d",
+				len(encoded),
+				PendingInteractionPayloadMaxBytes,
+			)
+		}
+		if len(updated.AnswerIndices) != 2 {
+			t.Fatalf("answer indices = %#v, want the marked set", updated.AnswerIndices)
+		}
+	})
+
+	t.Run("Should keep the companion when the question fills the payload limit", func(t *testing.T) {
+		t.Parallel()
+		choices := make([]string, 0, 8)
+		for range 8 {
+			choices = append(choices, strings.Repeat("c", 505))
+		}
+		payload := PendingInteractionPayload{Choices: choices, Multiple: true}
+		updated := PendingInteractionPayloadWithAnswer(payload, []int{0, 1, 2, 3, 4, 5, 6, 7}, "the note")
+		encoded, err := json.Marshal(updated)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		if len(encoded) > PendingInteractionPayloadMaxBytes {
+			t.Fatalf(
+				"encoded payload = %d bytes, want at most %d",
+				len(encoded),
+				PendingInteractionPayloadMaxBytes,
+			)
+		}
+		if updated.AnswerText == "" {
+			t.Fatal("answer companion is empty, want the operator's note")
+		}
+	})
 }
 
 // The read surface must not apply the display limit to the structured winner:
@@ -116,13 +234,20 @@ func TestPendingInteractionPayloadWithAnswerFitsThePayloadLimit(t *testing.T) {
 func TestNormalizePendingInteractionPayloadKeepsTheStructuredWinner(t *testing.T) {
 	t.Parallel()
 
-	long := strings.Repeat("b", PendingInteractionResolutionMaxBytes+120)
-	normalized := normalizePendingInteractionPayload(PendingInteractionPayload{
-		AnswerText: long,
+	t.Run("Should keep a companion longer than the display limit", func(t *testing.T) {
+		t.Parallel()
+		long := strings.Repeat("b", PendingInteractionResolutionMaxBytes+120)
+		normalized := normalizePendingInteractionPayload(PendingInteractionPayload{
+			AnswerText: long,
+		})
+		if len(normalized.AnswerText) != len(long) {
+			t.Fatalf(
+				"answer companion = %d bytes, want the accepted %d bytes",
+				len(normalized.AnswerText),
+				len(long),
+			)
+		}
 	})
-	if len(normalized.AnswerText) != len(long) {
-		t.Fatalf("answer companion = %d bytes, want the accepted %d bytes", len(normalized.AnswerText), len(long))
-	}
 }
 
 // The transition normalizes the winning companion the same way the read
@@ -130,14 +255,77 @@ func TestNormalizePendingInteractionPayloadKeepsTheStructuredWinner(t *testing.T
 func TestPendingInteractionTransitionNormalizesTheAnswerText(t *testing.T) {
 	t.Parallel()
 
-	transition := PendingInteractionTransition{
-		InteractionID: "int-1",
-		Status:        PendingInteractionStatusResolved,
-		Resolution:    "Lint",
-		ResolvedBy:    "operator:test",
-		AnswerText:    "token=super-secret-value",
-	}.Normalize()
-	if strings.Contains(transition.AnswerText, "super-secret-value") {
-		t.Fatalf("normalized answer companion = %q, want the secret redacted", transition.AnswerText)
-	}
+	t.Run("Should redact the companion before it can reach persistence", func(t *testing.T) {
+		t.Parallel()
+		transition := PendingInteractionTransition{
+			InteractionID: "int-1",
+			Status:        PendingInteractionStatusResolved,
+			Resolution:    "Lint",
+			ResolvedBy:    "operator:test",
+			AnswerText:    "token=super-secret-value",
+		}.Normalize()
+		if strings.Contains(transition.AnswerText, "super-secret-value") {
+			t.Fatalf("normalized answer companion = %q, want the secret redacted", transition.AnswerText)
+		}
+	})
+}
+
+// The durable payload budget is an encoded budget. A choice label whose
+// characters expand when the encoder escapes them used to be measured in raw
+// bytes, so a question with six or more escapable labels was rejected at
+// create time and never reached the operator.
+func TestPendingInteractionChoiceLabelsAreBoundedByTheirEncodedSize(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should accept eight escapable choice labels", func(t *testing.T) {
+		t.Parallel()
+		choices := make([]string, 0, 8)
+		for range 8 {
+			choices = append(choices, strings.Repeat("<", PendingInteractionChoiceMaxBytes))
+		}
+		normalized := normalizePendingInteractionPayload(PendingInteractionPayload{
+			Choices:  choices,
+			Multiple: true,
+		})
+		if len(normalized.Choices) != len(choices) {
+			t.Fatalf("stored choices = %d, want the %d the operator sees", len(normalized.Choices), len(choices))
+		}
+		encoded, err := json.Marshal(normalized)
+		if err != nil {
+			t.Fatalf("json.Marshal() error = %v", err)
+		}
+		if len(encoded) > PendingInteractionPayloadMaxBytes {
+			t.Fatalf(
+				"encoded payload = %d bytes, want at most %d",
+				len(encoded),
+				PendingInteractionPayloadMaxBytes,
+			)
+		}
+	})
+
+	t.Run("Should keep every choice label inside its encoded bound", func(t *testing.T) {
+		t.Parallel()
+		choices := make([]string, 0, 8)
+		for range 8 {
+			choices = append(choices, strings.Repeat("<", PendingInteractionChoiceMaxBytes))
+		}
+		normalized := normalizePendingInteractionPayload(PendingInteractionPayload{
+			Choices:  choices,
+			Multiple: true,
+		})
+		for index, choice := range normalized.Choices {
+			encoded, err := json.Marshal(choice)
+			if err != nil {
+				t.Fatalf("json.Marshal() error = %v", err)
+			}
+			if len(encoded) > PendingInteractionChoiceMaxBytes+pendingInteractionAnswerQuoteBytes {
+				t.Fatalf(
+					"encoded choice[%d] = %d bytes, want at most %d",
+					index,
+					len(encoded),
+					PendingInteractionChoiceMaxBytes+pendingInteractionAnswerQuoteBytes,
+				)
+			}
+		}
+	})
 }
