@@ -39,6 +39,7 @@ type noticeEvent struct {
 	rowID                      int64
 	key, message, target, code string
 	covered, cursor, done      int
+	assignmentOpen             bool
 }
 
 func pendingNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEvent, error) {
@@ -46,7 +47,7 @@ func pendingNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEv
 	rows, err := tx.QueryContext(ctx, `SELECT e.rowid, e.event_key, e.message, COALESCE(o.target_name, ''),
 		COALESCE(o.last_error, o.state, ''),
 		COALESCE(o.covered_seq, 0), COALESCE(m.read_seq, 0),
-		CASE WHEN m.assignment_state = 'finished' THEN COALESCE(m.done_summary_seq, 0) ELSE 0 END
+		COALESCE(m.done_summary_seq, 0), COALESCE(m.assignment_state = 'open', 0)
 		FROM provider_notice_events e
 		LEFT JOIN outbox o ON o.swarm_id = e.swarm_id AND o.id = CASE
 			WHEN e.event_key GLOB 'wake:*' THEN CAST(substr(e.event_key, ?) AS INTEGER)
@@ -69,6 +70,7 @@ func pendingNoticeEvents(ctx context.Context, tx *sql.Tx, id string) ([]noticeEv
 			&event.covered,
 			&event.cursor,
 			&event.done,
+			&event.assignmentOpen,
 		); err != nil {
 			return nil, fmt.Errorf("swarm %s: scan notice event: %w", id, errors.Join(err, rows.Close()))
 		}
@@ -110,6 +112,9 @@ func formatNoticeBatch(id string, events []noticeEvent) string {
 			}
 			if event.done > earliest {
 				body = fmt.Appendf(body, ", %s reported done at #%d", event.target, event.done)
+				if event.assignmentOpen {
+					body = append(body, ", assignment reopened"...)
+				}
 			}
 			readFeed = readFeed || event.target == roleLead && latest > event.cursor
 			body = append(body, ')')

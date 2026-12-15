@@ -305,6 +305,9 @@ that Swarm withdraws the original queued notice without sending it again.
     Let a member report completion between a lost wake and a lost follow-up
     from a peer. Confirm that the batch lists both message numbers and the
     intervening completion without implying that the peer's request is done.
+    Repeat with a follow-up from the lead. Verify that the notice retains
+    the earlier completion and says the assignment reopened. A batch covering
+    only the new request must omit the older completion.
     Have the lead post a blocked note without mentions and stand by. Verify
     no reminder about its own note. Have a member mention the lead. Verify
     the pointer names the first unread author other than the lead. Read an
