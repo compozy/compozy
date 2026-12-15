@@ -123,7 +123,6 @@ describe("LoopsWindow", () => {
     expect(container.querySelector('[data-slot="topbar-back"]')).toBeNull();
 
     await act(async () => {
-      state.runFormPromise = null;
       gate.resolve();
       await gate.promise;
     });
@@ -162,7 +161,6 @@ describe("LoopsWindow", () => {
     ).not.toBeNull();
 
     await act(async () => {
-      state.runsPromise = null;
       gate.resolve();
       await gate.promise;
     });
