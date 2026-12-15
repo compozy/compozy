@@ -687,6 +687,57 @@ func TestIntegrationUnifiedPartition(t *testing.T) {
 			}
 		},
 	)
+	t.Run(
+		"Should make selective split decisions independent of package slice order",
+		func(t *testing.T) {
+			t.Parallel()
+			tests := map[string][]string{
+				"pkg/v": {"TestOne", "TestTwo"},
+				"pkg/a": {"TestOnly"},
+				"pkg/b": {"TestOnly"},
+				"pkg/c": {"TestOnly"},
+			}
+			census := &goTestCensus{
+				DefaultPackageSeconds:   1,
+				DefaultSplitTestSeconds: 1,
+				Packages: map[string]float64{
+					"pkg/v": 1.0,
+					"pkg/a": 0.1,
+					"pkg/b": 0.1,
+					"pkg/c": 4.8,
+				},
+			}
+			orderA := []string{"pkg/v", "pkg/a", "pkg/b", "pkg/c"}
+			orderB := []string{"pkg/v", "pkg/c", "pkg/a", "pkg/b"}
+			orderASnapshot := slices.Clone(orderA)
+			orderBSnapshot := slices.Clone(orderB)
+			seen := map[string]int{}
+			for index := range 3 {
+				invA := partitionIntegrationInvocations(orderA, tests, census, goTestShard{index: index, total: 3})
+				invB := partitionIntegrationInvocations(orderB, tests, census, goTestShard{index: index, total: 3})
+				if !slices.EqualFunc(invA, invB, func(left, right goUnitTestInvocation) bool {
+					return slices.Equal(left.packages, right.packages) && slices.Equal(left.tests, right.tests)
+				}) {
+					t.Fatalf("shard %d diverged across package orders: %+v vs %+v", index, invA, invB)
+				}
+				for _, invocation := range invA {
+					for _, test := range invocation.tests {
+						seen[invocation.packages[0]+"#"+test]++
+					}
+				}
+			}
+			if !slices.Equal(orderA, orderASnapshot) || !slices.Equal(orderB, orderBSnapshot) {
+				t.Fatalf("partitionIntegrationInvocations mutated input package slice")
+			}
+			for pkg, names := range tests {
+				for _, test := range names {
+					if seen[pkg+"#"+test] != 1 {
+						t.Fatalf("test %s#%s executed %d times across shards, want 1", pkg, test, seen[pkg+"#"+test])
+					}
+				}
+			}
+		},
+	)
 }
 
 // Invariant: integration selection runs tagged-only tests, including external

@@ -314,6 +314,65 @@ func TestGoTestObservation(t *testing.T) {
 		},
 	)
 
+	t.Run(
+		"Should roll up parallel subtests with slashes in their names to their nearest running parent",
+		func(t *testing.T) {
+			t.Parallel()
+			observed := newGoTestObservation()
+			for _, event := range []gotestsumEvent{
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSlash"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSlash/group"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSlash/group/Should_classify_sdk/go/main.go"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestSlash/group/Should_classify_sdk/go/main.go"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestSlash/group/Should_classify_magefiles/main.go"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestSlash/group/Should_classify_magefiles/main.go"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestSlash/group/Should_classify_sdk/go/main.go"},
+				{
+					Action:  "pass",
+					Package: goSplitTestPackage,
+					Test:    "TestSlash/group/Should_classify_sdk/go/main.go",
+					Elapsed: 6,
+				},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestSlash/group/Should_classify_magefiles/main.go"},
+				{
+					Action:  "pass",
+					Package: goSplitTestPackage,
+					Test:    "TestSlash/group/Should_classify_magefiles/main.go",
+					Elapsed: 10,
+				},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestSlash/group", Elapsed: 0},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestSlash", Elapsed: 0},
+			} {
+				observed.recordEvent(event)
+			}
+			wantSlash := 16.0 / goUnitTestParallelism
+			if got := observed.splitTests["TestSlash"]; got != wantSlash {
+				t.Fatalf("slash-name parallel timing = %v, want %v", got, wantSlash)
+			}
+
+			// A paused parallel sibling whose name is a slash prefix of a later
+			// sibling must not capture the sibling's timing under its own key.
+			for _, event := range []gotestsumEvent{
+				{Action: "run", Package: goSplitTestPackage, Test: "TestRoutes"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals"},
+				{Action: "run", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals/stream"},
+				{Action: "pause", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals/stream"},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals", Elapsed: 8},
+				{Action: "cont", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals/stream"},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestRoutes/GET_/api/terminals/stream", Elapsed: 12},
+				{Action: "pass", Package: goSplitTestPackage, Test: "TestRoutes", Elapsed: 0},
+			} {
+				observed.recordEvent(event)
+			}
+			wantRoutes := 20.0 / goUnitTestParallelism
+			if got := observed.splitTests["TestRoutes"]; got != wantRoutes {
+				t.Fatalf("paused-sibling slash-prefix timing = %v, want %v", got, wantRoutes)
+			}
+		},
+	)
+
 	t.Run("Should fold observations into the census with median defaults", func(t *testing.T) {
 		t.Parallel()
 		census := &goTestCensus{
@@ -517,6 +576,35 @@ func TestIntegrationObservationIdentity(t *testing.T) {
 		observed.recordEvent(gotestsumEvent{Action: "pass", Package: pkg, Elapsed: 0.01})
 		if len(observed.packages) != 0 {
 			t.Fatalf("cached integration package recorded: %+v", observed.packages)
+		}
+	})
+	t.Run("Should roll up slash-named parallel integration subtests to their real parent", func(t *testing.T) {
+		t.Parallel()
+		pkg := compozyModulePath + "scripts"
+		observed := newGoTestObservation()
+		observed.lane = "integration"
+		for _, event := range []gotestsumEvent{
+			{Action: "run", Package: pkg, Test: "TestGateEvidenceBehavior"},
+			{Action: "run", Package: pkg, Test: "TestGateEvidenceBehavior/Should_select_lanes"},
+			{
+				Action:  "run",
+				Package: pkg,
+				Test:    "TestGateEvidenceBehavior/Should_select_lanes/Should_classify_sdk/go/main.go",
+			},
+			{
+				Action:  "pass",
+				Package: pkg,
+				Test:    "TestGateEvidenceBehavior/Should_select_lanes/Should_classify_sdk/go/main.go",
+				Elapsed: 8,
+			},
+			{Action: "pass", Package: pkg, Test: "TestGateEvidenceBehavior/Should_select_lanes", Elapsed: 0},
+			{Action: "pass", Package: pkg, Test: "TestGateEvidenceBehavior", Elapsed: 0},
+		} {
+			observed.recordEvent(event)
+		}
+		want := 8.0 / goUnitTestParallelism
+		if got := observed.splitTests[pkg+"#TestGateEvidenceBehavior"]; got != want {
+			t.Fatalf("integration slash-name weight = %v, want %v", got, want)
 		}
 	})
 }

@@ -146,6 +146,8 @@ func partitionIntegrationInvocations(
 	census *goTestCensus,
 	shard goTestShard,
 ) []goUnitTestInvocation {
+	packages = slices.Clone(packages)
+	slices.Sort(packages)
 	packageWeights := make(map[string]float64, len(packages))
 	totalWeight := 0.0
 	for _, packagePath := range packages {

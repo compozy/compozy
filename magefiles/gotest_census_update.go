@@ -88,6 +88,9 @@ type goTestObservation struct {
 	splitTests        map[string]float64
 	subtestSeconds    map[string]float64
 	completedSubtests map[string]struct{}
+	activeSubtests    map[string]struct{}
+	runningSubtests   map[string]struct{}
+	subtestParents    map[string]string
 	cachedPackages    map[string]bool
 }
 
@@ -105,6 +108,9 @@ func newGoTestObservation() *goTestObservation {
 		splitTests:        make(map[string]float64),
 		subtestSeconds:    make(map[string]float64),
 		completedSubtests: make(map[string]struct{}),
+		activeSubtests:    make(map[string]struct{}),
+		runningSubtests:   make(map[string]struct{}),
+		subtestParents:    make(map[string]string),
 		cachedPackages:    make(map[string]bool),
 	}
 }
@@ -112,6 +118,9 @@ func newGoTestObservation() *goTestObservation {
 func (o *goTestObservation) readGotestsumJSONFile(path string) error {
 	clear(o.subtestSeconds)
 	clear(o.completedSubtests)
+	clear(o.activeSubtests)
+	clear(o.runningSubtests)
+	clear(o.subtestParents)
 	clear(o.cachedPackages)
 	file, err := os.Open(path)
 	if err != nil {
@@ -183,62 +192,122 @@ func isCachedPackageOutput(output string) bool {
 // combined child work by the lane's parallelism as a lower bound on suite cost.
 func (o *goTestObservation) recordSplitTest(event gotestsumEvent, keyPrefix string) {
 	fullKey := event.Package + "#" + event.Test
+	switch event.Action {
+	case "pause":
+		delete(o.runningSubtests, fullKey)
+		return
+	case "cont":
+		if _, active := o.activeSubtests[fullKey]; active {
+			o.runningSubtests[fullKey] = struct{}{}
+		}
+		return
+	}
 	lastSlash := strings.LastIndex(event.Test, "/")
 	if lastSlash < 0 {
-		if event.Action == "run" || event.Action == "skip" {
-			o.clearTestSubtests(fullKey)
-			return
-		}
-		if event.Action != "pass" && event.Action != "fail" {
-			return
-		}
+		o.recordTopLevelSplitTest(event, fullKey, keyPrefix)
+		return
+	}
+	o.recordSubtest(event, fullKey, lastSlash)
+}
+
+func (o *goTestObservation) recordTopLevelSplitTest(event gotestsumEvent, fullKey, keyPrefix string) {
+	switch event.Action {
+	case "run":
+		o.clearTestSubtests(fullKey)
+		o.activeSubtests[fullKey] = struct{}{}
+		o.runningSubtests[fullKey] = struct{}{}
+	case "skip":
+		o.clearTestSubtests(fullKey)
+	case "pass", "fail":
 		seconds := max(event.Elapsed, o.subtestSeconds[fullKey]/goUnitTestParallelism)
 		o.clearTestSubtests(fullKey)
 		if seconds > 0 {
 			targetKey := keyPrefix + event.Test
 			o.splitTests[targetKey] = max(o.splitTests[targetKey], seconds)
 		}
-		return
 	}
-	if event.Action != "pass" && event.Action != "fail" {
-		return
+}
+
+func (o *goTestObservation) recordSubtest(event gotestsumEvent, fullKey string, lastSlash int) {
+	switch event.Action {
+	case "run":
+		o.subtestParents[fullKey] = o.resolveSubtestParent(event.Package, event.Test, lastSlash)
+		o.activeSubtests[fullKey] = struct{}{}
+		o.runningSubtests[fullKey] = struct{}{}
+	case "skip":
+		delete(o.activeSubtests, fullKey)
+		delete(o.runningSubtests, fullKey)
+		delete(o.subtestParents, fullKey)
+		delete(o.subtestSeconds, fullKey)
+	case "pass", "fail":
+		delete(o.activeSubtests, fullKey)
+		delete(o.runningSubtests, fullKey)
+		parentKey, tracked := o.subtestParents[fullKey]
+		delete(o.subtestParents, fullKey)
+		if !tracked {
+			parentKey = event.Package + "#" + event.Test[:lastSlash]
+		}
+		if _, alreadyCompleted := o.completedSubtests[parentKey]; alreadyCompleted {
+			return
+		}
+		effective := max(event.Elapsed, o.subtestSeconds[fullKey])
+		delete(o.subtestSeconds, fullKey)
+		o.completedSubtests[fullKey] = struct{}{}
+		o.subtestSeconds[parentKey] += effective
 	}
-	parentKey := event.Package + "#" + event.Test[:lastSlash]
-	if _, alreadyCompleted := o.completedSubtests[parentKey]; alreadyCompleted {
-		return
+}
+
+// Go allows literal slashes inside a single t.Run name. Resolve a subtest's
+// parent from the active run tree: prefer the nearest currently-running
+// (unpaused) ancestor so a paused parallel sibling whose name is a slash prefix
+// cannot steal a sibling's timing, falling back to any active ancestor and
+// finally the syntactic prefix for synthetic streams without run events.
+func (o *goTestObservation) resolveSubtestParent(packagePath, testName string, lastSlash int) string {
+	var activeFallback string
+	for idx := lastSlash; idx >= 0; idx = strings.LastIndex(testName[:idx], "/") {
+		candidate := packagePath + "#" + testName[:idx]
+		if _, running := o.runningSubtests[candidate]; running {
+			return candidate
+		}
+		if activeFallback == "" {
+			if _, active := o.activeSubtests[candidate]; active {
+				activeFallback = candidate
+			}
+		}
 	}
-	effective := max(event.Elapsed, o.subtestSeconds[fullKey])
-	delete(o.subtestSeconds, fullKey)
-	o.completedSubtests[fullKey] = struct{}{}
-	o.subtestSeconds[parentKey] += effective
+	if activeFallback != "" {
+		return activeFallback
+	}
+	return packagePath + "#" + testName[:lastSlash]
 }
 
 func (o *goTestObservation) clearTestSubtests(rootKey string) {
 	delete(o.subtestSeconds, rootKey)
 	delete(o.completedSubtests, rootKey)
+	delete(o.activeSubtests, rootKey)
+	delete(o.runningSubtests, rootKey)
+	delete(o.subtestParents, rootKey)
 	prefix := rootKey + "/"
-	for key := range o.subtestSeconds {
-		if strings.HasPrefix(key, prefix) {
-			delete(o.subtestSeconds, key)
-		}
-	}
-	for key := range o.completedSubtests {
-		if strings.HasPrefix(key, prefix) {
-			delete(o.completedSubtests, key)
-		}
-	}
+	deletePrefixedKeys(o.subtestSeconds, prefix)
+	deletePrefixedKeys(o.completedSubtests, prefix)
+	deletePrefixedKeys(o.activeSubtests, prefix)
+	deletePrefixedKeys(o.runningSubtests, prefix)
+	deletePrefixedKeys(o.subtestParents, prefix)
 }
 
 func (o *goTestObservation) clearPackageSubtests(packagePath string) {
 	prefix := packagePath + "#"
-	for key := range o.subtestSeconds {
+	deletePrefixedKeys(o.subtestSeconds, prefix)
+	deletePrefixedKeys(o.completedSubtests, prefix)
+	deletePrefixedKeys(o.activeSubtests, prefix)
+	deletePrefixedKeys(o.runningSubtests, prefix)
+	deletePrefixedKeys(o.subtestParents, prefix)
+}
+
+func deletePrefixedKeys[V any](entries map[string]V, prefix string) {
+	for key := range entries {
 		if strings.HasPrefix(key, prefix) {
-			delete(o.subtestSeconds, key)
-		}
-	}
-	for key := range o.completedSubtests {
-		if strings.HasPrefix(key, prefix) {
-			delete(o.completedSubtests, key)
+			delete(entries, key)
 		}
 	}
 }

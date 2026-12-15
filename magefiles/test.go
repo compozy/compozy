@@ -176,9 +176,11 @@ func goIntegrationInvocationArgs(
 ) []string {
 	args := gotestsumInvocationArgs(jsonFileDir, invocationIndex, invocation.packages...)
 	args = append(args, goIntegrationTestSafetyArgs()...)
-	// Passing -p 1 to a single-package `go test` throttles compilation to one
-	// core even though only one test binary can execute; reserve -p for
-	// multi-package invocations.
+	// TestIntegration runs invocations sequentially, so a single-package
+	// invocation already executes at most one test binary at a time. Passing -p
+	// (including CI's COMPOZY_GO_TEST_P=1) to a single-package `go test` only
+	// throttles dependency compilation to one core; reserve -p for multi-package
+	// invocations (use GOMAXPROCS when capping compiler parallelism).
 	if len(invocation.packages) > 1 {
 		args = append(args, "-p", packageLimit)
 	}
