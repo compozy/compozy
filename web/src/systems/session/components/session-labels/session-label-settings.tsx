@@ -232,7 +232,7 @@ function SessionLabelSettingsBody({
         </div>
       ) : null}
 
-      {vm.error && !vm.draft ? (
+      {vm.error && !vm.draft && !vm.stale ? (
         <p role="alert" className="text-small-body text-destructive">
           {vm.error}
         </p>

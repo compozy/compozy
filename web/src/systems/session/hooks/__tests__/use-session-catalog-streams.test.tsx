@@ -22,6 +22,7 @@ import { primarySessionFixture } from "../../mocks/fixtures";
 import { filesKeys } from "@/systems/files";
 
 import { sessionKeys } from "../../lib/query-keys";
+import { sessionCatalogOptions } from "../../lib/session-catalog-options";
 import { sessionChangesKeys } from "../../lib/session-changes-query";
 import { sessionRightRegionStore } from "@/systems/session-panels/right-region";
 import {
@@ -2112,5 +2113,89 @@ describe("useSessionCatalogStreams", () => {
     );
 
     expect(factory).toHaveBeenCalledTimes(1);
+  });
+
+  it("Should preserve a loaded second page on duplicate, out-of-order and reconnect label wakes without broadening on refresh failure (UT-003)", async () => {
+    vi.useFakeTimers();
+    const queryClient = createQueryClient();
+    const sources: FakeCatalogEventSource[] = [];
+    const factory = (url: string) => {
+      const source = new FakeCatalogEventSource(url);
+      sources.push(source);
+      return source;
+    };
+
+    const page1 = {
+      sessions: [{ ...sessionWithState("active"), id: "s-p1", name: "Page 1 root" }],
+      page: { has_more: true, next_cursor: "cur-2", limit: 1, total: 2 },
+    };
+    const page2 = {
+      sessions: [{ ...sessionWithState("stopped"), id: "s-p2", name: "Page 2 root" }],
+      page: { has_more: false, next_cursor: "", limit: 1, total: 2 },
+    };
+    let catalogCall = 0;
+    const key = sessionCatalogOptions({
+      workspace_id: WORKSPACE_ID,
+      profile: "default",
+      include_labels: true,
+    }).queryKey;
+    queryClient.setQueryData(key, {
+      pageParams: [undefined, "cur-2"],
+      pages: [page1, page2],
+    });
+
+    const { result, unmount } = renderHook(
+      () => {
+        useSessionCatalogStreams({ eventSourceFactory: factory });
+        return useInfiniteQuery({
+          queryKey: key,
+          initialPageParam: undefined as string | undefined,
+          queryFn: async ({ pageParam }) => {
+            catalogCall += 1;
+            if (catalogCall > 2) throw new Error("catalog offline");
+            return pageParam === "cur-2" ? page2 : page1;
+          },
+          getNextPageParam: last => (last.page.has_more ? last.page.next_cursor : undefined),
+          staleTime: 60_000,
+        });
+      },
+      { wrapper: wrapper(queryClient) }
+    );
+
+    const stream = sources[0]!;
+    act(() => stream.emit("open"));
+
+    // Duplicate + out-of-order label catalog wakes for default profile refresh while keeping BOTH pages.
+    act(() => {
+      stream.emit("session_catalog_changed", { kind: "label_catalog", profile_name: "default" });
+      stream.emit("session_catalog_changed", { kind: "label_catalog", profile_name: "default" });
+      stream.emit("session_catalog_changed", { kind: "label_catalog", profile_name: "other" });
+    });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(catalogCall).toBeGreaterThanOrEqual(2);
+    expect(result.current.data?.pages).toHaveLength(2);
+    expect(result.current.data?.pages.flatMap(p => p.sessions.map(s => s.id))).toEqual([
+      "s-p1",
+      "s-p2",
+    ]);
+
+    // Reconnect wake fails to refresh -> existing 2 pages stay intact (never empty or broadened).
+    act(() => {
+      stream.emit("error");
+      stream.emit("open");
+      stream.emit("session_catalog_changed", {
+        kind: "upserted",
+        workspace_id: WORKSPACE_ID,
+        session_id: "s-p1",
+      });
+    });
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(catalogCall).toBeGreaterThanOrEqual(3);
+    expect(result.current.data?.pages).toHaveLength(2);
+    expect(result.current.data?.pages[0]?.sessions[0]?.id).toBe("s-p1");
+    expect(result.current.data?.pages[1]?.sessions[0]?.id).toBe("s-p2");
+
+    unmount();
+    queryClient.clear();
   });
 });
