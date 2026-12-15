@@ -72,15 +72,15 @@ func testCmdPaletteViewSessionBackpressure(t *testing.T, resync bool) {
 		publishTransportFrame(t, ctx, service, extension, revision)
 	}
 	close(writer.resume)
-	if replay := writer.readFrame(t); replay.Revision != "initial" || replay.Resync {
+	if replay := writer.readFrame(streamCtx, t); replay.Revision != "initial" || replay.Resync {
 		t.Fatalf("replay = %+v, want unmarked initial frame", replay)
 	}
 	if resync {
-		if latest := writer.readFrame(t); latest.Revision != "100" || !latest.Resync {
+		if latest := writer.readFrame(streamCtx, t); latest.Revision != "100" || !latest.Resync {
 			t.Fatalf("overflow frame = %+v, want marked revision 100", latest)
 		}
 		publishTransportFrame(t, ctx, service, extension, 101)
-		if next := writer.readFrame(t); next.Revision != "101" || next.Resync {
+		if next := writer.readFrame(streamCtx, t); next.Revision != "101" || next.Resync {
 			t.Fatalf("frame after overflow = %+v, want ordinary revision 101", next)
 		}
 		stopStream()
@@ -91,7 +91,7 @@ func testCmdPaletteViewSessionBackpressure(t *testing.T, resync bool) {
 	}
 	if !resync {
 		for revision := 1; revision <= 16; revision++ {
-			frame := writer.readFrame(t)
+			frame := writer.readFrame(streamCtx, t)
 			if frame.Revision != fmt.Sprint(revision) || frame.Resync {
 				t.Fatalf("legacy overflow frame = %+v, want ordinary revision %d", frame, revision)
 			}
@@ -181,7 +181,7 @@ func awaitViewStream(t *testing.T, ctx context.Context, signal <-chan struct{}) 
 	}
 }
 
-func (w *pausedViewStream) readFrame(t *testing.T) cmdpalette.ViewFrame {
+func (w *pausedViewStream) readFrame(ctx context.Context, t *testing.T) cmdpalette.ViewFrame {
 	t.Helper()
 	for {
 		select {
@@ -199,8 +199,8 @@ func (w *pausedViewStream) readFrame(t *testing.T) cmdpalette.ViewFrame {
 				t.Fatal("view frame has no session")
 			}
 			return frame
-		case <-w.ctx.Done():
-			t.Fatalf("read view stream frame: %v", w.ctx.Err())
+		case <-ctx.Done():
+			t.Fatalf("read view stream frame: %v", ctx.Err())
 		}
 	}
 }
