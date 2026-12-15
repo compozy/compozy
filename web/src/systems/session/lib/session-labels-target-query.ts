@@ -99,7 +99,11 @@ export function translateLabelFiltersForTarget(options: {
     return { filters: stripped, enabled: false, impossible: false };
   }
   return {
-    filters: { ...stripped, ...compiled.params },
+    filters: {
+      ...stripped,
+      ...compiled.params,
+      ...(compiled.params.label_sort_group ? { sort: "label" as const } : {}),
+    },
     enabled: true,
     impossible: false,
   };

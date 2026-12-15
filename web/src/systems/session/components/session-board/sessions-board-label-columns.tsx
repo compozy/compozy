@@ -170,7 +170,7 @@ export function SessionsBoardLabelColumns({
               onDropOnColumn={() => {
                 model.setHoverColumnKey(null);
                 if (model.draggingCard && activePlan) {
-                  void model.executeTransition(model.draggingCard, activePlan);
+                  void model.executeTransition(model.draggingCard, activePlan, column);
                 }
                 model.setDraggingCard(null);
               }}
@@ -181,7 +181,7 @@ export function SessionsBoardLabelColumns({
               }}
               planMoveForCard={model.planFor}
               onMoveCard={(card, target) =>
-                void model.executeTransition(card, model.planFor(card, target))
+                void model.executeTransition(card, model.planFor(card, target), target)
               }
             />
           );

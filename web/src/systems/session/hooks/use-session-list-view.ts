@@ -350,13 +350,17 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
   const effectiveFilterParams = labels.mergeMainFilters(filterParams);
   const effectiveGroupFilters = labels.mergeMainFilters(groupFilters);
   const effectivePinnedFilters = labels.mergePinnedFilters(groupFilters);
+  const effectiveLens: ProfileScopeParams =
+    labels.hasLabelConstraint && labels.resolvedProfile
+      ? { profile: labels.resolvedProfile }
+      : lens;
   const labelReadEnabled = !labels.mainCompiled.blockedByCatalog && !labels.mainCompiled.impossible;
   const listed = sessionListShelfReadsRows(enabled && labelReadEnabled, shelf);
   const remoteComputerId = remote ? computerId : undefined;
   const grouping = useSessionListGroups({
     groupBy,
     scope,
-    lens,
+    lens: effectiveLens,
     workspaces,
     shelf,
     showAutomation,
@@ -381,7 +385,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     shelf,
     pending,
     computerId,
-    lens,
+    lens: effectiveLens,
     matchedWorkspaceIds: options.matchedWorkspaceIds,
     allowReorder: !options.multiComputer && !readOnly,
   });
@@ -395,6 +399,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     enabled: enabled && !readOnly,
     computerId,
   });
+  const hasLabelGrouping = labels.labelState.view.groupBy !== null;
   const folders = useSessionFolders(
     sessionFoldersInput({ pair, remote, enabled, flat, readOnly, computerId }, profile.destination)
   );
@@ -402,7 +407,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     {
       scope,
       pair,
-      lens,
+      lens: effectiveLens,
       computerId: remoteComputerId,
       matchedWorkspaceIds: options.matchedWorkspaceIds,
     },
@@ -414,7 +419,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
       labelSources: labels.labelSources,
     },
     folders,
-    listed && flat,
+    listed && (flat || hasLabelGrouping),
     search
   );
   const totals = useSessionListTotals({
@@ -445,7 +450,7 @@ export function useSessionListView(options: UseSessionListViewOptions = {}): Ses
     matchedWorkspaceIds: options.matchedWorkspaceIds,
   });
   const awaiting = awaitingReads<NonNullable<SessionListViewModel["catalog"]>>(
-    flat ? settledSearchCatalog(catalog, search === remoteSearch) : undefined,
+    flat || hasLabelGrouping ? settledSearchCatalog(catalog, search === remoteSearch) : undefined,
     grouping.loading,
     pending
   );

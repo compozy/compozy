@@ -1,0 +1,429 @@
+// Suite: Label-grouped Session List sections — sort/group contract, exact server counts,
+//        empty-section hiding, error recovery with retry, and per-section cursor paging (#61, #64).
+// Invariant: Combining label sort with label grouping sends sort="label" on both head and section
+//            reads; bucket totals come from server label_buckets / page.total (never limited page
+//            lengths); collapsed sections preserve server counts; empty buckets stay hidden; head
+//            and section read errors surface Retry instead of silent empty state.
+// Owning layer: component (systems/session/components/session-list)
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LOCAL_COMPUTER_ID } from "@/lib/computer-scope";
+
+import { fetchSessionCatalogPage } from "../../adapters/session-catalog-api";
+import type { SessionLabelSourcesModel } from "../../hooks/use-session-label-sources";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import {
+  DEFAULT_SESSION_LABEL_VIEW_STATE,
+  sessionLabelFoldKey,
+} from "../../lib/session-labels-view-state";
+import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
+import { primarySessionFixture } from "../../mocks/fixtures";
+import {
+  sessionListCatalogFixture,
+  sessionListViewFixture,
+} from "../../mocks/session-list-view-fixtures";
+import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
+import type { SessionCatalogPageResponse, SessionListFilters } from "../../types";
+import { SessionListLabelSectionsBody } from "../session-list/session-list-label-sections";
+
+vi.mock("../../adapters/session-catalog-api", () => ({
+  fetchSessionCatalogPage: vi.fn(),
+  fetchSessionFacets: vi.fn(),
+}));
+
+vi.mock("@/systems/workspace", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/workspace")>();
+  return {
+    ...actual,
+    useActiveWorkspace: () => ({
+      dataScope: { kind: "all" as const },
+      registeredWorkspaces: [],
+    }),
+  };
+});
+
+vi.mock("@/systems/profiles", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/profiles")>();
+  return {
+    ...actual,
+    useProfileReadScope: () => ({
+      params: { profile: "default" },
+      key: "profile:default",
+      aggregate: false,
+      destination: "default",
+      scopeLabel: "default",
+    }),
+  };
+});
+
+const GROUP_REF = { computerId: LOCAL_COMPUTER_ID, profileId: "default", id: "lg-prio" };
+const EMPTY_SET = new Set<string>();
+const NO_FOLDERS = {
+  folders: [],
+  enabled: false,
+  loading: false,
+  dnd: {
+    enabled: false,
+    manual: false,
+    reorderable: false,
+    dragging: null,
+    dropTarget: null,
+    sessionRow: () => ({}),
+    folderRow: () => ({}),
+    unfolderedZone: () => ({}),
+    clear: vi.fn(),
+  },
+  moveSession: vi.fn(),
+  reorderFolders: vi.fn(),
+  reorderSessions: vi.fn(),
+  create: vi.fn(),
+  rename: vi.fn(),
+  remove: vi.fn(),
+  dialog: null,
+  setDialog: vi.fn(),
+} as unknown as Parameters<typeof SessionListLabelSectionsBody>[0]["folders"];
+
+function buildLabelSources(): SessionLabelSourcesModel {
+  const source: SessionLabelSourceCatalog = {
+    computerId: LOCAL_COMPUTER_ID,
+    computerName: "This computer",
+    profileId: "default",
+    profileName: "default",
+    revision: "c3",
+    status: "ok",
+    groups: [
+      {
+        id: "lg-prio",
+        name: "Priority",
+        name_key: "priority",
+        mode: "single",
+        position: 0,
+      },
+    ],
+    labels: [
+      {
+        id: "ll-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "lg-prio",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "ll-high",
+        name: "High",
+        name_key: "high",
+        color: "#F97316",
+        group_id: "lg-prio",
+        position: 1,
+        archived: false,
+      },
+      {
+        id: "ll-normal",
+        name: "Normal",
+        name_key: "normal",
+        color: "#3B82F6",
+        group_id: "lg-prio",
+        position: 2,
+        archived: false,
+      },
+    ],
+  };
+  const facets = buildSharedLabelFacets([source]);
+  return {
+    sources: [source],
+    bySourceKey: new Map([[sourceCatalogKey(LOCAL_COMPUTER_ID, "default"), source]]),
+    facets,
+    isLoading: false,
+    hasAnySupportedSource: true,
+    allUnsupported: false,
+    confirmedGroupInvalidation: () => ({ invalid: false }),
+  };
+}
+
+function pageResponse(
+  sessions: SessionCatalogPageResponse["sessions"],
+  overrides: Partial<SessionCatalogPageResponse> = {}
+): SessionCatalogPageResponse {
+  return {
+    sessions,
+    page: {
+      has_more: false,
+      limit: 50,
+      total: sessions.length,
+      working: 0,
+      needs_you: 0,
+    },
+    ...overrides,
+  };
+}
+
+function renderBody(
+  overrides: Omit<Partial<Parameters<typeof SessionListLabelSectionsBody>[0]>, "view"> & {
+    view?: Partial<Parameters<typeof SessionListLabelSectionsBody>[0]["view"]>;
+  } = {}
+) {
+  const { view: viewOverrides, ...restOverrides } = overrides;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = sessionListViewFixture({
+    sort: "created",
+    groupBy: "project",
+    allProjects: true,
+    groupFilters: {
+      pinned: "exclude",
+      include_labels: true,
+      label_sort_group: "lg-prio",
+      label_group_by: "lg-prio",
+      label_catalog_revision: "c3",
+      label_view: "threads",
+    },
+    labelView: {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      sortGroup: GROUP_REF,
+      groupBy: GROUP_REF,
+    },
+    labelSources: buildLabelSources(),
+    ...viewOverrides,
+  });
+
+  const rendered = render(
+    <QueryClientProvider client={client}>
+      <SessionListLabelSectionsBody
+        embedded={false}
+        testIdPrefix="session-sidebar"
+        pinnedSection={restOverrides.pinnedSection ?? null}
+        threads={[]}
+        folders={NO_FOLDERS}
+        filtering={false}
+        normalizedFilter=""
+        collapsedThreads={EMPTY_SET}
+        subagentThreads={{ has: () => false }}
+        onThreadBranchChange={vi.fn()}
+        onSelectSession={vi.fn()}
+        onNewSession={vi.fn()}
+        onProjectFolderDialog={vi.fn()}
+        sessionActions={sessionLifecycleActionsFixture()}
+        {...restOverrides}
+        view={view}
+      />
+    </QueryClientProvider>
+  );
+  return { ...rendered, client, view };
+}
+
+function makeSession(id: string, name: string) {
+  return { ...primarySessionFixture, id, name };
+}
+
+describe("SessionListLabelSectionsBody", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("Should send sort='label' on head and section reads, hide empty buckets, preserve exact server counts across collapsed sections and limited pages, and page via cursor", async () => {
+    const user = userEvent.setup();
+    const calls: (SessionListFilters & { cursor?: string })[] = [];
+    const urgent1 = makeSession("sess-u1", "Urgent Root 1");
+    const none1 = makeSession("sess-n1", "Unlabeled Root 1");
+    const none2 = makeSession("sess-n2", "Unlabeled Root 2");
+    const none3 = makeSession("sess-n3", "Unlabeled Root 3");
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      const req = (filters ?? {}) as SessionListFilters & { cursor?: string };
+      calls.push(req);
+      if (!req.label_bucket) {
+        return pageResponse([urgent1], {
+          label_buckets: [
+            { label_id: "ll-urgent", total: 2 },
+            { label_id: "ll-high", total: 0 },
+            { label_id: "ll-normal", total: 1 },
+            { label_id: null, total: 3 },
+          ],
+          page: { has_more: true, limit: 1, total: 6, working: 0, needs_you: 0 },
+        });
+      }
+      if (req.label_bucket === "ll-urgent") {
+        return pageResponse([urgent1], {
+          page: {
+            has_more: true,
+            next_cursor: "cur-u2",
+            limit: 1,
+            total: 2,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      if (req.label_bucket === "none") {
+        if (req.cursor === "cur-none-2") {
+          return pageResponse([none3], {
+            page: { has_more: false, limit: 2, total: 3, working: 0, needs_you: 0 },
+          });
+        }
+        return pageResponse([none1, none2], {
+          page: {
+            has_more: true,
+            next_cursor: "cur-none-2",
+            limit: 2,
+            total: 3,
+            working: 0,
+            needs_you: 0,
+          },
+        });
+      }
+      return pageResponse([]);
+    });
+
+    // Fold Normal so we verify collapsed sections retain their exact server count (1, not 0).
+    const normalFoldKey = sessionLabelFoldKey("list", GROUP_REF, "ll-normal");
+    renderBody({
+      view: {
+        labelView: {
+          ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+          sortGroup: GROUP_REF,
+          groupBy: GROUP_REF,
+          folds: { [normalFoldKey]: true },
+        },
+      },
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("session-sidebar-label-section-ll-urgent")).toBeInTheDocument()
+    );
+
+    // Empty High bucket (total=0) is hidden in List mode (_uiux.md §E).
+    expect(screen.queryByTestId("session-sidebar-label-section-ll-high")).not.toBeInTheDocument();
+
+    // Collapsed Normal section keeps exact server count (1), never falls back to 0.
+    expect(screen.getByTestId("session-sidebar-label-section-ll-normal")).toHaveTextContent(
+      "Normal1"
+    );
+
+    // Urgent has 1 row loaded on page 1, but displays exact server total (2).
+    expect(screen.getByTestId("session-sidebar-label-section-ll-urgent")).toHaveTextContent(
+      "Urgent2"
+    );
+
+    // No Priority has 2 of 3 rows loaded and shows exact server total (3) + Load more.
+    await screen.findByTestId("session-sidebar-session-sess-u1");
+    await screen.findByTestId("session-sidebar-session-sess-n1");
+    const noneSection = screen.getByTestId("session-sidebar-label-section-none");
+    expect(noneSection).toHaveTextContent("No Priority3");
+    expect(screen.getByTestId("session-sidebar-session-sess-n2")).toBeInTheDocument();
+    expect(screen.queryByTestId("session-sidebar-session-sess-n3")).not.toBeInTheDocument();
+
+    // Every single request sent sort="label" alongside label_sort_group (never omitted).
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    for (const req of calls) {
+      expect(req.label_sort_group).toBe("lg-prio");
+      expect(req.sort).toBe("label");
+    }
+
+    // Per-section Load more fetches cursor page and appends 3rd row.
+    const loadMoreBtn = within(noneSection).getByRole("button", { name: "Load more" });
+    await user.click(loadMoreBtn);
+    await waitFor(() =>
+      expect(screen.getByTestId("session-sidebar-session-sess-n3")).toBeInTheDocument()
+    );
+    expect(calls.some(c => c.label_bucket === "none" && c.cursor === "cur-none-2")).toBe(true);
+  });
+
+  it("Should render head and per-section Retry controls instead of silent empty state and recover on retry", async () => {
+    const user = userEvent.setup();
+    let headAttempts = 0;
+    let urgentAttempts = 0;
+    const urgent1 = makeSession("sess-u-recover", "Recovered Urgent");
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (!filters?.label_bucket) {
+        headAttempts += 1;
+        if (headAttempts === 1) {
+          throw new Error("503 head failure");
+        }
+        return pageResponse([urgent1], {
+          label_buckets: [{ label_id: "ll-urgent", total: 1 }],
+          page: { has_more: false, limit: 1, total: 1, working: 0, needs_you: 0 },
+        });
+      }
+      urgentAttempts += 1;
+      if (urgentAttempts === 1) {
+        throw new Error("503 bucket failure");
+      }
+      return pageResponse([urgent1], {
+        page: { has_more: false, limit: 50, total: 1, working: 0, needs_you: 0 },
+      });
+    });
+
+    renderBody();
+
+    // Head bucket read failure surfaces Retry (never silent empty state).
+    const headRetry = await screen.findByTestId("session-sidebar-label-groups-retry");
+    await user.click(headRetry);
+
+    // After head succeeds, Urgent section fails first load -> surfaces section Retry, keeping count 1.
+    const sectionRetry = await screen.findByTestId("session-sidebar-label-section-retry-ll-urgent");
+    expect(screen.getByTestId("session-sidebar-label-section-ll-urgent")).toHaveTextContent(
+      "Urgent1"
+    );
+    await user.click(sectionRetry);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("session-sidebar-session-sess-u-recover")).toBeInTheDocument()
+    );
+  });
+
+  it("Should reuse view.catalog head state without issuing a duplicate head request and delegate retry", async () => {
+    const user = userEvent.setup();
+    const retry = vi.fn();
+
+    renderBody({
+      view: {
+        catalog: sessionListCatalogFixture({
+          failed: true,
+          retry,
+        }),
+      },
+    });
+
+    const headRetry = await screen.findByTestId("session-sidebar-label-groups-retry");
+    await user.click(headRetry);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(fetchSessionCatalogPage).not.toHaveBeenCalled();
+  });
+
+  it("Should suppress the empty-group message when pinned rows are visible above", async () => {
+    vi.mocked(fetchSessionCatalogPage).mockResolvedValue(
+      pageResponse([], {
+        label_buckets: [
+          { label_id: "ll-urgent", total: 0 },
+          { label_id: null, total: 0 },
+        ],
+        page: { has_more: false, limit: 1, total: 0, working: 0, needs_you: 0 },
+      })
+    );
+
+    renderBody({
+      pinnedSection: <div data-testid="pinned-marker">Pinned item</div>,
+      view: {
+        pinned: {
+          sessions: [makeSession("sess-pin", "Pinned Root")],
+          total: 1,
+          loading: false,
+          failed: false,
+          hasMore: false,
+          paging: false,
+          loadMore: vi.fn(),
+          retry: vi.fn(),
+        } as unknown as Parameters<typeof SessionListLabelSectionsBody>[0]["view"]["pinned"],
+      },
+    });
+
+    await waitFor(() => expect(fetchSessionCatalogPage).toHaveBeenCalled());
+    expect(screen.getByTestId("pinned-marker")).toBeInTheDocument();
+    expect(screen.queryByText(/No matching sessions in Priority/i)).not.toBeInTheDocument();
+  });
+});

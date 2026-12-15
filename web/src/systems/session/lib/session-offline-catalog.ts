@@ -101,6 +101,9 @@ export function readCachedOfflineThreadsForComputer(
     wanted.label_bucket !== undefined;
   const allowIndependentPinned = wanted.pinned === "only";
   for (const [id, session] of candidates) {
+    if (wanted.profile && session.profile_name && session.profile_name !== wanted.profile) {
+      continue;
+    }
     if (!hasPermittedCachedAncestry(session, cachedById, allowIndependentPinned)) continue;
     if (hasLabelConstraint) {
       const rootId =
@@ -186,7 +189,7 @@ function cachedAncestors(
 
 function compatibleOfflinePopulation(cached: SessionListFilters, wanted: SessionListFilters) {
   if (cached.q && cached.q !== wanted.q) return false;
-  if (wanted.profile && cached.profile !== wanted.profile) return false;
+  if (wanted.profile && cached.profile !== wanted.profile && !cached.all_profiles) return false;
   if (wanted.folder && cached.folder !== wanted.folder) return false;
   if (wanted.workspace_id && cached.workspace_id !== wanted.workspace_id) return false;
   if (wanted.workspace_ids?.length) {
