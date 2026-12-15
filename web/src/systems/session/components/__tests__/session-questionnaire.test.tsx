@@ -21,6 +21,8 @@ import {
   useSessionRightRegion,
 } from "@/systems/session-panels/right-region";
 
+import { createDeferred } from "@/test/event-recorder";
+
 import { SessionApiError } from "../../adapters/session-api";
 import {
   answerSessionClarification,
@@ -266,7 +268,7 @@ describe("SessionQuestionnaire", () => {
 
   it("Should share a pending send, its error and retry across the dock and panel", async () => {
     const user = userEvent.setup();
-    const send = Promise.withResolvers<Awaited<ReturnType<typeof answerSessionClarification>>>();
+    const send = createDeferred<Awaited<ReturnType<typeof answerSessionClarification>>>();
     vi.mocked(answerSessionClarification).mockReturnValueOnce(send.promise);
     renderQuestionnaire([releasePathPending]);
 
@@ -293,7 +295,7 @@ describe("SessionQuestionnaire", () => {
 
   it("Should finish a cancellation after the sending panel unmounts", async () => {
     const user = userEvent.setup();
-    const cancel = Promise.withResolvers<Awaited<ReturnType<typeof answerSessionClarification>>>();
+    const cancel = createDeferred<Awaited<ReturnType<typeof answerSessionClarification>>>();
     vi.mocked(answerSessionClarification).mockReturnValueOnce(cancel.promise);
     renderQuestionnaire([releasePathPending]);
 
