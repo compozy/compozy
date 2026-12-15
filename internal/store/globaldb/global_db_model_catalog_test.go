@@ -206,6 +206,7 @@ func TestGlobalDBModelCatalogExecutionContextMigration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("OpenGlobalDB(00096 upgrade) error = %v", err)
 			}
+			ctx = globalMigrationTestContext(t)
 			if err := upgraded.Close(ctx); err != nil {
 				t.Fatalf("GlobalDB.Close(upgrade) error = %v", err)
 			}

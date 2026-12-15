@@ -694,7 +694,7 @@ func TestInstanceReports(t *testing.T) {
 		if err := errors.Join(ackErr, upgraded.Close(ctx)); err != nil {
 			t.Fatal(err)
 		}
-		reopened, err := openGlobalMigrationUpgrade(t, path)
+		reopened, err := reopenGlobalMigrationDB(t, path)
 		if err != nil {
 			t.Fatal(err)
 		}

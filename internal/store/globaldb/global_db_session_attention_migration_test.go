@@ -56,6 +56,7 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(testutil.Context(t)); err != nil {
 				t.Error(err)
@@ -185,7 +186,7 @@ func TestGlobalDBSessionAttentionMigration(t *testing.T) {
 		}
 		upgradedClosed = true
 
-		reopened, err := openGlobalMigrationUpgrade(t, path)
+		reopened, err := reopenGlobalMigrationDB(t, path)
 		if err != nil {
 			t.Fatalf("reopen migrated database error = %v", err)
 		}
@@ -239,6 +240,7 @@ func TestPermissionInitiatorMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(context.Background()); err != nil {
 				t.Error(err)

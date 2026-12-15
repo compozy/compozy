@@ -69,6 +69,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			rows, readErr := db.ListSessions(ctx, store.SessionListQuery{
 				ID: "retained", ReadScope: store.ReadScope{ProfileID: store.DefaultProfileID},
 			})
@@ -138,6 +139,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("upgrade through 00122 error = %v", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		upgradedClosed := false
 		t.Cleanup(func() {
 			if upgradedClosed {
@@ -175,7 +177,7 @@ func TestGlobalDBSessionLineageMigration(t *testing.T) {
 		}
 		upgradedClosed = true
 
-		reopened, err := openGlobalMigrationUpgrade(t, path)
+		reopened, err := reopenGlobalMigrationDB(t, path)
 		if err != nil {
 			t.Fatalf("reopen migrated database error = %v", err)
 		}
@@ -313,6 +315,7 @@ func TestSideLineageMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := upgraded.Close(context.WithoutCancel(t.Context())); err != nil {
 				t.Error(err)
@@ -516,6 +519,7 @@ func TestGlobalDBSessionAnnotationMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ctx = globalMigrationTestContext(t)
 			t.Cleanup(func() {
 				if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
 					t.Error(err)
@@ -633,6 +637,7 @@ func TestGlobalDBSessionStopFactsMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := db.Close(context.WithoutCancel(t.Context())); err != nil {
 				t.Error(err)
@@ -673,6 +678,7 @@ func TestGlobalDBSessionToolGrantMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		ctx = globalMigrationTestContext(t)
 		t.Cleanup(func() {
 			if err := db.Close(context.WithoutCancel(ctx)); err != nil {
 				t.Error(err)

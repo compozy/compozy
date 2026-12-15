@@ -36,6 +36,7 @@ func TestGlobalDBAlwaysOnMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("upgrade through 00186 error = %v", err)
 		}
+		ctx = globalMigrationTestContext(t)
 		assertAlwaysOnMigrationRows(ctx, t, upgraded.db)
 		assertGlobalMigrationIntegrity(ctx, t, upgraded.db)
 		if _, err := upgraded.db.ExecContext(ctx, `INSERT INTO agent_heartbeat_wake_events (
@@ -48,7 +49,7 @@ func TestGlobalDBAlwaysOnMigration(t *testing.T) {
 			t.Fatalf("close upgraded database error = %v", err)
 		}
 
-		reopened, err := openGlobalMigrationUpgrade(t, path)
+		reopened, err := reopenGlobalMigrationDB(t, path)
 		if err != nil {
 			t.Fatalf("reopen migrated database error = %v", err)
 		}
@@ -87,7 +88,7 @@ func TestGlobalDBAlwaysOnMigration(t *testing.T) {
 		t.Parallel()
 
 		path := filepath.Join(t.TempDir(), GlobalDatabaseName)
-		db, err := openGlobalMigrationUpgrade(t, path)
+		db, err := reopenGlobalMigrationDB(t, path)
 		if err != nil {
 			t.Fatalf("open empty database error = %v", err)
 		}
@@ -95,7 +96,7 @@ func TestGlobalDBAlwaysOnMigration(t *testing.T) {
 		if err := db.Close(ctx); err != nil {
 			t.Fatalf("close empty database error = %v", err)
 		}
-		reopened, err := openGlobalMigrationUpgrade(t, path)
+		reopened, err := reopenGlobalMigrationDB(t, path)
 		if err != nil {
 			t.Fatalf("reopen empty database error = %v", err)
 		}
