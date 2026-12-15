@@ -20,7 +20,8 @@ import {
   EMPTY_QUESTIONNAIRE_DRAFT,
   sessionQuestionnaireStore,
 } from "../stores/session-questionnaire-store";
-import type { ClarificationPending, ClarifyEventView } from "../types";
+import type { ClarifyEventView } from "../lib/clarify-event";
+import type { ClarificationPending } from "../types";
 import { ClarificationReceipt } from "./clarification-receipt";
 import { SessionQuestionnaireDockView } from "./session-questionnaire-dock";
 import { SessionQuestionnairePanelView } from "./session-questionnaire-panel";

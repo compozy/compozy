@@ -6,7 +6,7 @@ import {
   exportSpecAnsweredEvent,
   exportSpecCanceledEvent,
 } from "../../mocks/session-questionnaire-fixtures";
-import type { ClarifyEventRequest, ClarifyEventView } from "../../types";
+import type { ClarifyEventRequest, ClarifyEventView } from "../../lib/clarify-event";
 import { ClarificationReceipt } from "../clarification-receipt";
 
 const request: ClarifyEventRequest = {

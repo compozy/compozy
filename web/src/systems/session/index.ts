@@ -10,8 +10,6 @@ export type {
   SessionInteractionRecord,
   SessionInteractionStatus,
   SessionInteractionsResponse,
-  ClarifyEventView,
-  ClarifyStatus,
   CreateSessionParams,
   FetchSessionEventsParams,
   PermissionDecision,
@@ -143,7 +141,12 @@ export type { SessionPromptCapability } from "./lib/session-prompt-capability";
 // Attachment surface — byte URLs, prompt parts, item shaping, cards; ./attachments is the public list.
 export * from "./attachments";
 export { formatMessageTimestamp, formatMessageTimestampFull } from "./lib/format-timestamp";
-export { derivePendingClarifyRequestIds, isClarifyEventData } from "./lib/clarify-event";
+export {
+  type ClarifyEventView,
+  type ClarifyStatus,
+  derivePendingClarifyRequestIds,
+  isClarifyEventData,
+} from "./lib/clarify-event";
 export { isAgentEventPayload, isCompactionItemData, resolveToolResult } from "./lib/message-parts";
 export { isProviderErrorEvent } from "./lib/provider-error";
 export * from "./lib/session-display-title";

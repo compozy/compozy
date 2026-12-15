@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useSelector } from "@xstate/store-react";
 
 import { useSessionRightRegion } from "@/systems/session-panels/right-region";
@@ -7,7 +6,10 @@ import { ClarificationNotAnswerableError, SessionApiError } from "../adapters/se
 import { QUESTIONNAIRE_CANCEL_BODY, questionnaireFromPending } from "../lib/session-questionnaire";
 import { sessionQuestionnaireStore } from "../stores/session-questionnaire-store";
 import type { AnswerClarificationBody, ClarificationPending } from "../types";
-import { useAnswerSessionClarification } from "./use-session-clarifications";
+import {
+  useAnswerSessionClarification,
+  useClarificationSubmission,
+} from "./use-session-clarifications";
 import { useSessionQuestionnaireModel } from "./use-session-questionnaire-model";
 
 /** The question already settled (answered elsewhere, timed out, canceled) or no longer exists. */
@@ -59,29 +61,22 @@ export function useSessionQuestionnaire({
 }: UseSessionQuestionnaireOptions) {
   const answerMutation = useAnswerSessionClarification(workspaceId, sessionId);
   const region = useSessionRightRegion(panelAvailable ? sessionId : "");
-  const [sending, setSending] = useState<"answer" | "cancel" | null>(null);
   const questionnaire = questionnaireFromPending(clarification);
   const requestId = questionnaire.requestId;
+  const submission = useClarificationSubmission(workspaceId, sessionId, requestId);
   const panelOpen = panelAvailable && region.value.kind === "questions";
 
   const settle = () => {
     sessionQuestionnaireStore.trigger.settled({ requestId });
-    if (panelOpen) region.close("questions");
     onResolved?.();
   };
 
-  const send = (body: AnswerClarificationBody, kind: "answer" | "cancel") => {
-    if (answerMutation.isPending) return;
-    setSending(kind);
-    answerMutation.mutate(
-      { requestId, body },
-      {
-        onSuccess: settle,
-        onError: error => {
-          if (isClarificationTerminalGone(error)) settle();
-        },
-      }
-    );
+  const send = (body: AnswerClarificationBody) => {
+    if (submission.isSending()) return;
+    // A panel that closes during submission must still settle the shared draft.
+    void answerMutation.mutateAsync({ requestId, body }).then(settle, error => {
+      if (isClarificationTerminalGone(error)) settle();
+    });
   };
 
   return useSessionQuestionnaireModel({
@@ -90,13 +85,13 @@ export function useSessionQuestionnaire({
     panelOpen,
     onOpenPanel: panelAvailable ? () => region.open("questions") : null,
     onClosePanel: () => region.close("questions"),
-    onSubmit: body => send(body, "answer"),
-    onCancel: () => send(QUESTIONNAIRE_CANCEL_BODY, "cancel"),
-    submitting: answerMutation.isPending,
-    submittingKind: answerMutation.isPending ? sending : null,
+    onSubmit: send,
+    onCancel: () => send(QUESTIONNAIRE_CANCEL_BODY),
+    submitting: submission.pending,
+    submittingKind: submission.pending ? submission.kind : null,
     errorMessage: retryableErrorMessage(
-      answerMutation.error,
-      sending,
+      submission.error,
+      submission.kind,
       questionnaire.questions.length === 1
     ),
   });

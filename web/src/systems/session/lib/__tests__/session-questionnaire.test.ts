@@ -15,6 +15,7 @@ import {
   questionnaireAnswerBody,
   questionnaireAnswerValue,
   questionnaireFromPending,
+  questionnaireNavigation,
 } from "../session-questionnaire";
 
 describe("questionnaireFromPending", () => {
@@ -106,5 +107,33 @@ describe("questionnaireAnswerBody", () => {
     expect(last.choicesOnly).toBe(true);
     expect(questionnaireAnswerValue(last, { text: "Somewhere else" })).toBe("");
     expect(questionnaireAnswerValue(last, { choice: 1, text: "" })).toBe("For all projects");
+  });
+});
+
+describe("questionnaireNavigation", () => {
+  it("Should open the last unanswered question from the overview before offering Send", () => {
+    const values = ["PDF", "", "Today"];
+    expect(questionnaireNavigation(values, 1, true, false)).toMatchObject({
+      next: 1,
+      complete: false,
+      action: "Next unanswered",
+    });
+    expect(questionnaireNavigation(values, 1, true, true)).toMatchObject({
+      next: null,
+      complete: false,
+      action: "Send answers",
+    });
+    expect(questionnaireNavigation(["PDF", "Review", "Today"], 1, true, false)).toMatchObject({
+      next: null,
+      complete: true,
+      action: "Send answers",
+    });
+  });
+
+  it("Should advance in order in the carousel and wrap to unanswered items in the panel", () => {
+    const values = ["", "Review", "Today", ""];
+    expect(questionnaireNavigation(values, 1, false, true).next).toBe(2);
+    expect(questionnaireNavigation(values, 1, true, true).next).toBe(3);
+    expect(questionnaireNavigation(values, 3, true, true).next).toBe(0);
   });
 });

@@ -1,11 +1,6 @@
 import { z } from "zod";
 
-import type {
-  AgentEventPayload,
-  ClarifyEventAnswer,
-  ClarifyEventView,
-  ClarifyStatus,
-} from "../types";
+import type { AgentEventPayload } from "../types";
 
 /** The durable `clarify` transcript event type discriminator. */
 export const CLARIFY_EVENT_TYPE = "clarify";
@@ -50,6 +45,55 @@ const clarifyEventSchema = z.object({
   answer: clarifyAnswerSchema.nullish(),
   at: z.string().optional(),
 });
+
+export type ClarifyStatus = z.infer<typeof clarifyStatusSchema>;
+
+/** One answer of a questionnaire, in question order: a zero-based choice or written text. */
+interface ClarifyEventItemAnswer {
+  choice: number | null;
+  text: string;
+}
+
+interface ClarifyEventAnswer extends ClarifyEventItemAnswer {
+  fallback: boolean;
+  /** A questionnaire's answers, in question order; empty for a single question. */
+  answers: ClarifyEventItemAnswer[];
+}
+
+/** One question of a questionnaire as the durable event recorded it. */
+interface ClarifyEventItem {
+  question: string;
+  description?: string;
+  choices?: string[];
+}
+
+export interface ClarifyEventRequest {
+  request_id: string;
+  workspace_id?: string;
+  session_id?: string;
+  agent_name?: string;
+  /** The single question, or the first title of a questionnaire. */
+  question: string;
+  choices?: string[];
+  /** `blocking` (the default) or `nonblocking`. */
+  mode?: string;
+  /** A questionnaire's questions; absent for a single question. */
+  questions?: ClarifyEventItem[];
+  asked_at?: string;
+  deadline?: string | null;
+}
+
+/**
+ * Parsed view of a durable `clarify` transcript event. The pending card renders from the live GET,
+ * never from this payload; terminal receipts are truthful historical evidence read from it.
+ */
+export interface ClarifyEventView {
+  status: ClarifyStatus;
+  requestId: string;
+  request: ClarifyEventRequest;
+  answer: ClarifyEventAnswer | null;
+  at?: string;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

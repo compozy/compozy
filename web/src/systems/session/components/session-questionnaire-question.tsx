@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef } from "react";
+import { type Ref, useEffect, useEffectEvent, useId, useRef } from "react";
 import { Check, PenLine } from "@compozy/ui/icons";
 
 import {
@@ -13,12 +13,80 @@ import {
 } from "@compozy/ui";
 
 import type { SessionQuestionnaireModel } from "../hooks/use-session-questionnaire-model";
+import type { QuestionnaireChoice } from "../lib/session-questionnaire";
 
 /** Digit keys select the first nine choices. */
 const CHOICE_KEY_LIMIT = 9;
 
 /** Focus in these targets owns its keys: digits stay text, Escape stays with the control. */
 const KEY_OWNING_TARGETS = "input,textarea,select,[contenteditable=true],[role=dialog],[role=menu]";
+
+interface QuestionnaireOptionProps {
+  choice: QuestionnaireChoice;
+  index: number;
+  selected: boolean;
+  compact: boolean;
+  onSelect: () => void;
+}
+
+function QuestionnaireOption({
+  choice,
+  index,
+  selected,
+  compact,
+  onSelect,
+}: QuestionnaireOptionProps) {
+  const { label, detail, recommended } = choice;
+  const keyed = index < CHOICE_KEY_LIMIT;
+  return (
+    <ChoiceRow
+      aria-keyshortcuts={keyed ? String(index + 1) : undefined}
+      aria-pressed={selected}
+      className={cn("items-start gap-2.5 px-1.5", compact ? "min-h-8 py-1" : "min-h-9 py-1.5")}
+      data-choice-index={index}
+      data-recommended={recommended || undefined}
+      data-testid="clarification-dock-choice"
+      title={detail}
+      onClick={onSelect}
+    >
+      <ChoiceKey
+        aria-hidden="true"
+        className={cn(
+          "size-5 border-line-strong bg-surface-2 text-muted-foreground",
+          selected && "border-fg bg-fg text-canvas"
+        )}
+      >
+        {selected ? <Check className="size-3.5" /> : keyed ? index + 1 : null}
+      </ChoiceKey>
+      <span
+        className={cn(
+          "flex min-w-0 flex-1 flex-col gap-0.5",
+          !compact &&
+            "[@media(max-height:780px)]:@xl:flex-row [@media(max-height:780px)]:@xl:items-baseline [@media(max-height:780px)]:@xl:gap-3"
+        )}
+      >
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body font-medium wrap-anywhere">
+          {label}
+          {recommended ? (
+            <Pill className="font-normal" size="xs">
+              Recommended
+            </Pill>
+          ) : null}
+        </span>
+        {detail ? (
+          <span
+            className={cn(
+              "text-meta text-muted-foreground",
+              !compact && "[@media(max-height:780px)]:@max-xl:sr-only"
+            )}
+          >
+            {detail}
+          </span>
+        ) : null}
+      </span>
+    </ChoiceRow>
+  );
+}
 
 /**
  * The current question: title (card only), description, the agent's choices with their details and
@@ -31,9 +99,7 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
   const group = useRef<HTMLDivElement>(null);
   const descriptionId = useId();
   const choices = current.choices;
-  const custom = answer.choice === undefined;
   const compact = view === "panel";
-  const freeText = !current.choicesOnly;
   const select = (choice: number) => update({ text: answer.text, choice });
 
   // A draft stays local until the explicit send. Digits from the composer or an editor never select.
@@ -115,108 +181,93 @@ export function QuestionnaireQuestion({ model }: { model: SessionQuestionnaireMo
             else rows[to]?.focus();
           }}
         >
-          {choices.map(({ label, detail, recommended }, index) => {
-            const selected = answer.choice === index;
-            const keyed = index < CHOICE_KEY_LIMIT;
-            return (
-              <ChoiceRow
-                aria-keyshortcuts={keyed ? String(index + 1) : undefined}
-                aria-pressed={selected}
-                className={cn(
-                  "items-start gap-2.5 px-1.5",
-                  compact ? "min-h-8 py-1" : "min-h-9 py-1.5"
-                )}
-                data-choice-index={index}
-                data-recommended={recommended || undefined}
-                data-testid="clarification-dock-choice"
-                key={label}
-                title={detail}
-                onClick={() => select(index)}
-              >
-                <ChoiceKey
-                  aria-hidden="true"
-                  className={cn(
-                    "size-5 border-line-strong bg-surface-2 text-muted-foreground",
-                    selected && "border-fg bg-fg text-canvas"
-                  )}
-                >
-                  {selected ? <Check className="size-3.5" /> : keyed ? index + 1 : null}
-                </ChoiceKey>
-                <span
-                  className={cn(
-                    "flex min-w-0 flex-1 flex-col gap-0.5",
-                    !compact &&
-                      "[@media(max-height:780px)]:@xl:flex-row [@media(max-height:780px)]:@xl:items-baseline [@media(max-height:780px)]:@xl:gap-3"
-                  )}
-                >
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body font-medium wrap-anywhere">
-                    {label}
-                    {recommended ? (
-                      <Pill className="font-normal" size="xs">
-                        Recommended
-                      </Pill>
-                    ) : null}
-                  </span>
-                  {detail ? (
-                    <span
-                      className={cn(
-                        "text-meta text-muted-foreground",
-                        !compact && "[@media(max-height:780px)]:@max-xl:sr-only"
-                      )}
-                    >
-                      {detail}
-                    </span>
-                  ) : null}
-                </span>
-              </ChoiceRow>
-            );
-          })}
+          {choices.map((choice, index) => (
+            <QuestionnaireOption
+              key={choice.label}
+              choice={choice}
+              index={index}
+              selected={answer.choice === index}
+              compact={compact}
+              onSelect={() => select(index)}
+            />
+          ))}
         </ChoiceList>
       ) : null}
-      {!freeText ? null : !custom && answer.text ? (
-        <Button
-          className="justify-start gap-2"
-          data-testid="clarification-dock-use-text"
-          onClick={() => update({ text: answer.text })}
-          variant="quiet"
-        >
-          <PenLine aria-hidden="true" className="size-3.5" /> Use my answer
-          <span className="min-w-0 truncate text-muted-foreground">{answer.text}</span>
-        </Button>
-      ) : (
-        <ChoiceFree className="relative mt-0">
-          <PenLine
-            aria-hidden="true"
-            className="pointer-events-none absolute top-2.5 left-3 size-3.5 text-subtle"
-          />
-          <ChoiceFreeTextarea
-            aria-describedby={current.description ? descriptionId : undefined}
-            aria-label={choices.length ? "Write your own answer" : current.title}
-            className={cn(
-              "field-sizing-content max-h-28 min-h-9 resize-none pr-3 pl-9",
-              !choices.length && "min-h-20"
-            )}
-            data-testid="clarification-dock-text-input"
-            onChange={event => update({ text: event.target.value })}
-            onKeyDown={event => {
-              if (event.key === "ArrowUp" && !answer.text && choices.length) {
-                event.preventDefault();
-                group.current?.querySelectorAll("button")[choices.length - 1]?.focus();
-                return;
-              }
-              // Enter runs the primary action (Next or Send); Shift+Enter keeps a line break.
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                model.advance();
-              }
-            }}
-            placeholder="Write your own answer…"
-            ref={ownWords}
-            rows={choices.length ? 1 : 3}
-            value={custom ? answer.text : ""}
-          />
-        </ChoiceFree>
+      {!current.choicesOnly && (
+        <QuestionnaireWrittenAnswer
+          model={model}
+          ref={ownWords}
+          descriptionId={descriptionId}
+          focusLastChoice={() =>
+            group.current?.querySelectorAll("button")[choices.length - 1]?.focus()
+          }
+        />
       )}
     </div>
+  );
+}
+
+interface QuestionnaireWrittenAnswerProps {
+  model: SessionQuestionnaireModel;
+  ref: Ref<HTMLTextAreaElement>;
+  descriptionId: string;
+  focusLastChoice: () => void;
+}
+
+function QuestionnaireWrittenAnswer({
+  model,
+  ref,
+  descriptionId,
+  focusLastChoice,
+}: QuestionnaireWrittenAnswerProps) {
+  const { answer, current, update } = model;
+  const { choices } = current;
+  const custom = answer.choice === undefined;
+  if (!custom && answer.text) {
+    return (
+      <Button
+        className="justify-start gap-2"
+        data-testid="clarification-dock-use-text"
+        onClick={() => update({ text: answer.text })}
+        variant="quiet"
+      >
+        <PenLine aria-hidden="true" className="size-3.5" /> Use my answer
+        <span className="min-w-0 truncate text-muted-foreground">{answer.text}</span>
+      </Button>
+    );
+  }
+  return (
+    <ChoiceFree className="relative mt-0">
+      <PenLine
+        aria-hidden="true"
+        className="pointer-events-none absolute top-2.5 left-3 size-3.5 text-subtle"
+      />
+      <ChoiceFreeTextarea
+        aria-describedby={current.description ? descriptionId : undefined}
+        aria-label={choices.length ? "Write your own answer" : current.title}
+        className={cn(
+          "field-sizing-content max-h-28 min-h-9 resize-none pr-3 pl-9",
+          !choices.length && "min-h-20"
+        )}
+        data-testid="clarification-dock-text-input"
+        onChange={event => update({ text: event.target.value })}
+        onKeyDown={event => {
+          if (event.key === "ArrowUp" && !answer.text && choices.length) {
+            event.preventDefault();
+            focusLastChoice();
+            return;
+          }
+          // Enter runs the primary action (Next or Send); Shift+Enter keeps a line break.
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            model.advance();
+          }
+        }}
+        placeholder="Write your own answer…"
+        ref={ref}
+        rows={choices.length ? 1 : 3}
+        value={custom ? answer.text : ""}
+      />
+    </ChoiceFree>
   );
 }

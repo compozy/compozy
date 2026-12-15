@@ -88,6 +88,31 @@ export function questionnaireAnswerValue(
   return question.choices[draft.choice]?.label ?? "";
 }
 
+/** The final unanswered field shows Send, disabled until the user fills it in.
+ * In the panel overview, take the operator to the first missing answer instead.
+ */
+export function questionnaireNavigation(
+  values: readonly string[],
+  index: number,
+  inPanel: boolean,
+  expanded: boolean
+) {
+  const total = values.length;
+  const count = values.filter(Boolean).length;
+  const complete = count === total;
+  if (complete || ((!inPanel || expanded) && count === total - 1 && !values[index])) {
+    return { count, complete, next: null, action: total === 1 ? "Send answer" : "Send answers" };
+  }
+  if (!inPanel && index < total - 1) {
+    return { count, complete, next: index + 1, action: "Next" };
+  }
+  const following = values.findIndex(
+    (value, position) => !value && (!expanded || position > index)
+  );
+  const next = following === -1 ? values.indexOf("") : following;
+  return { count, complete, next, action: "Next unanswered" };
+}
+
 function itemAnswer(question: QuestionnaireQuestion, draft: QuestionnaireDraftAnswer | undefined) {
   if (draft?.choice !== undefined && question.choices[draft.choice]) {
     return { choice_index: draft.choice };

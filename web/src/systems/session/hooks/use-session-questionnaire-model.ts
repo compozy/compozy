@@ -6,6 +6,7 @@ import { formatClarifyDeadline } from "../lib/clarify-event";
 import {
   questionnaireAnswerBody,
   questionnaireAnswerValue,
+  questionnaireNavigation,
   type Questionnaire,
   type QuestionnaireDraftAnswer,
 } from "../lib/session-questionnaire";
@@ -71,9 +72,14 @@ export function useSessionQuestionnaireModel({
   const values = questions.map(question =>
     questionnaireAnswerValue(question, draft.answers[question.key])
   );
-  const count = values.filter(Boolean).length;
-  const complete = count === total;
   const expanded = draft.expanded;
+  const { count, complete, next, action } = questionnaireNavigation(
+    values,
+    index,
+    panelOpen,
+    expanded
+  );
+  const showSend = next === null;
 
   const goTo = (next: number) => {
     if (next < 0 || next >= total) return;
@@ -88,16 +94,10 @@ export function useSessionQuestionnaireModel({
     onCancel();
   };
 
-  const nextMissing = values.findIndex((value, i) => (!expanded || i > index) && !value);
-  const missing = nextMissing === -1 ? values.indexOf("") : nextMissing;
-  const showNextMissing = index === total - 1 || view === "panel";
-  const next = showNextMissing ? missing : index + 1;
-  const showSend =
-    complete || ((view !== "panel" || expanded) && count === total - 1 && !values[index]);
   const advance = () => {
     if (submitting) return;
-    if (!complete) {
-      if (!showSend) goTo(next);
+    if (next !== null) {
+      goTo(next);
       return;
     }
     const body = questionnaireAnswerBody(questionnaire, draft.answers);
@@ -141,13 +141,7 @@ export function useSessionQuestionnaireModel({
     advance,
     canAdvance: !submitting && (!showSend || complete),
     showSend,
-    action: showSend
-      ? total === 1
-        ? "Send answer"
-        : "Send answers"
-      : showNextMissing
-        ? "Next unanswered"
-        : "Next",
+    action,
   };
 }
 

@@ -264,6 +264,52 @@ describe("SessionQuestionnaire", () => {
     });
   });
 
+  it("Should share a pending send, its error and retry across the dock and panel", async () => {
+    const user = userEvent.setup();
+    const send = Promise.withResolvers<Awaited<ReturnType<typeof answerSessionClarification>>>();
+    vi.mocked(answerSessionClarification).mockReturnValueOnce(send.promise);
+    renderQuestionnaire([releasePathPending]);
+
+    await screen.findByTestId("clarification-dock-choices");
+    await user.click(choice(0));
+    await user.click(screen.getByTestId("clarification-dock-submit"));
+    await user.click(screen.getByTestId("clarification-dock-open-panel"));
+    const panel = within(await screen.findByRole("region", { name: "Questions panel" }));
+    expect(panel.getByTestId("clarification-dock-status")).toHaveTextContent("Sending your answer");
+    expect(panel.getByTestId("clarification-dock-submit")).toBeDisabled();
+    expect(panel.getByTestId("clarification-dock-cancel")).toBeDisabled();
+    expect(answerSessionClarification).toHaveBeenCalledTimes(1);
+
+    send.reject(new SessionApiError("broker unavailable", 503, SESSION_ID));
+    const message = "Couldn't send your answer. Try again.";
+    expect(await panel.findByRole("alert")).toHaveTextContent(message);
+    await user.click(panel.getByRole("button", { name: "Close Questions panel" }));
+    expect(await screen.findByTestId("clarification-dock-error")).toHaveTextContent(message);
+    expect(choice(0)).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByTestId("clarification-dock-submit"));
+    await waitFor(() => expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument());
+    expect(answerSessionClarification).toHaveBeenCalledTimes(2);
+  });
+
+  it("Should finish a cancellation after the sending panel unmounts", async () => {
+    const user = userEvent.setup();
+    const cancel = Promise.withResolvers<Awaited<ReturnType<typeof answerSessionClarification>>>();
+    vi.mocked(answerSessionClarification).mockReturnValueOnce(cancel.promise);
+    renderQuestionnaire([releasePathPending]);
+
+    await user.click(await screen.findByTestId("clarification-dock-open-panel"));
+    await user.click(screen.getByTestId("clarification-dock-cancel"));
+    await user.click(screen.getByRole("button", { name: "Close Questions panel" }));
+    expect(await screen.findByTestId("clarification-dock-status")).toHaveTextContent("Canceling");
+    expect(screen.getByTestId("clarification-dock-cancel")).toBeDisabled();
+    cancel.resolve({ canceled: true, choice: null, text: "", fallback: false });
+    await waitFor(() => expect(screen.queryByTestId("clarification-dock")).not.toBeInTheDocument());
+    expect(answerSessionClarification).toHaveBeenCalledTimes(1);
+    expect(answerSessionClarification).toHaveBeenCalledWith(
+      ...answered({ cancel: true }, releasePathPending.request_id)
+    );
+  });
+
   it("Should collapse to one line and expand again with the drafts kept", async () => {
     const user = userEvent.setup();
     renderQuestionnaire([threeQuestions]);

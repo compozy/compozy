@@ -322,7 +322,13 @@ describe("Extension", () => {
         expect(trustedWorkspace).toEqual({ id: "workspace-1", root: "/workspace/one" });
         expect(invocationId).toBe("invocation-1");
         expect(caller).toEqual({ kind: "agent_session", session_id: "session-1" });
-        const answer = await askClarification({ question: "Deploy?", description: "Deployment target", recommended: 0, choice_descriptions: ["Proceed", "Stop"], choices: ["yes", "no"] });
+        const answer = await askClarification({
+          question: "Deploy?",
+          description: "Deployment target",
+          recommended: 0,
+          choice_descriptions: ["Proceed", "Stop"],
+          choices: ["yes", "no"],
+        });
         return {
           content: [{ type: "text", text: `found ${input.query}: ${answer.text}` }],
           truncated: false,

@@ -1,4 +1,5 @@
-import type { ClarificationPending, ClarifyEventView } from "../types";
+import type { ClarifyEventView } from "../lib/clarify-event";
+import type { ClarificationPending } from "../types";
 
 /** One questionnaire item as the pending clarification read carries it. */
 export type QuestionnaireItemFixture = NonNullable<ClarificationPending["questions"]>[number];

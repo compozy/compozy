@@ -78,6 +78,63 @@ function CollapsedDock({ model, countLabel }: SessionQuestionnaireDockViewProps)
   );
 }
 
+function QuestionnaireDockHeader({ model, countLabel }: SessionQuestionnaireDockViewProps) {
+  const { index, total } = model;
+  return (
+    <div className="shrink-0 px-2 pt-2 @xs:px-4 @xs:pt-3">
+      <Dock.Head className="flex-wrap gap-x-1 gap-y-0 @xs:flex-nowrap @xs:gap-2">
+        <QuestionnaireRequestStatus model={model} />
+        {total > 1 ? (
+          <Dock.Count
+            className="shrink-0 text-meta whitespace-nowrap text-muted-foreground @xs:border-l @xs:border-line-strong @xs:pl-2"
+            data-testid="clarification-dock-progress"
+          >
+            {index + 1} of {total}
+          </Dock.Count>
+        ) : null}
+        {countLabel ? (
+          <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
+        ) : null}
+        {model.deadlineHint ? (
+          <Dock.Deadline
+            className="hidden text-subtle @md:inline"
+            data-testid="clarification-dock-deadline"
+          >
+            times out {model.deadlineHint}
+          </Dock.Deadline>
+        ) : null}
+        {model.canOpenPanel ? (
+          <Button
+            aria-label={
+              total > 1 ? "View all questions in side panel" : "Open question in side panel"
+            }
+            className="ml-auto shrink-0"
+            data-testid="clarification-dock-open-panel"
+            onClick={model.openPanel}
+            size="sm"
+            variant="quiet"
+          >
+            <PanelRight aria-hidden="true" />
+            <span className="hidden @xs:inline">{total > 1 ? "View all" : "Open in panel"}</span>
+          </Button>
+        ) : null}
+        <Button
+          aria-expanded
+          aria-label="Collapse questions"
+          className={cn(!model.canOpenPanel && "ml-auto")}
+          data-testid="clarification-dock-toggle"
+          onClick={() => model.setCollapsed(true)}
+          size="icon-sm"
+          variant="quiet"
+        >
+          <ChevronDown aria-hidden="true" />
+        </Button>
+      </Dock.Head>
+      <QuestionnaireSteps model={model} />
+    </div>
+  );
+}
+
 /**
  * The pending questionnaire above the composer: status, progress, one question at a time, and an
  * explicit send. It collapses to one line and hands off to the Questions panel in one click. The
@@ -103,59 +160,7 @@ export function SessionQuestionnaireDockView({
           data-testid="clarification-dock"
           role="region"
         >
-          <div className="shrink-0 px-2 pt-2 @xs:px-4 @xs:pt-3">
-            <Dock.Head className="flex-wrap gap-x-1 gap-y-0 @xs:flex-nowrap @xs:gap-2">
-              <QuestionnaireRequestStatus model={model} />
-              {total > 1 ? (
-                <Dock.Count
-                  className="shrink-0 text-meta whitespace-nowrap text-muted-foreground @xs:border-l @xs:border-line-strong @xs:pl-2"
-                  data-testid="clarification-dock-progress"
-                >
-                  {index + 1} of {total}
-                </Dock.Count>
-              ) : null}
-              {countLabel ? (
-                <Dock.Count data-testid="clarification-dock-count">{countLabel}</Dock.Count>
-              ) : null}
-              {model.deadlineHint ? (
-                <Dock.Deadline
-                  className="hidden text-subtle @md:inline"
-                  data-testid="clarification-dock-deadline"
-                >
-                  times out {model.deadlineHint}
-                </Dock.Deadline>
-              ) : null}
-              {model.canOpenPanel ? (
-                <Button
-                  aria-label={
-                    total > 1 ? "View all questions in side panel" : "Open question in side panel"
-                  }
-                  className="ml-auto shrink-0"
-                  data-testid="clarification-dock-open-panel"
-                  onClick={model.openPanel}
-                  size="sm"
-                  variant="quiet"
-                >
-                  <PanelRight aria-hidden="true" />
-                  <span className="hidden @xs:inline">
-                    {total > 1 ? "View all" : "Open in panel"}
-                  </span>
-                </Button>
-              ) : null}
-              <Button
-                aria-expanded
-                aria-label="Collapse questions"
-                className={cn(!model.canOpenPanel && "ml-auto")}
-                data-testid="clarification-dock-toggle"
-                onClick={() => model.setCollapsed(true)}
-                size="icon-sm"
-                variant="quiet"
-              >
-                <ChevronDown aria-hidden="true" />
-              </Button>
-            </Dock.Head>
-            <QuestionnaireSteps model={model} />
-          </div>
+          <QuestionnaireDockHeader countLabel={countLabel} model={model} />
           <div
             className="min-h-18 flex-1 overflow-x-hidden overflow-y-auto px-2 pt-2 pb-3 @xs:px-4"
             key={current.key}
