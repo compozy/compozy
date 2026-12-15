@@ -293,6 +293,34 @@ defect that the reconciliation review surfaced, and each is now covered by an au
   through the CLI or the API shows the marked labels *and* the note. A competing answer to the same
   request returns the winning set and its note.
 
+Durable-mirror review 2026-12-15 (the operator's note never vanishes from the mirror): the durable
+`answer_text` mirror dropped the operator's free-text companion silently when the last bytes of
+the durable budget could not hold the truncation marker. The note did not reach the operator — the
+canonical answer and the stored resolution still carried it — but the durable mirror read like the
+operator had never written a note, which is exactly what the marker exists to prevent. The mirror
+now keeps the room for the answer's own representation before the companion's body is sized.
+
+- **A shortened note carries the marker.** Read the stored payload of a resolved clarification whose
+  question fills the durable budget and confirm the stored note ends with exactly one truncation
+  marker. A shortened copy must never read as a complete one.
+- **A dropped note is recorded, not absent.** A question whose shape leaves no room for the note
+  nor for the marker stores `answer_text_truncated`, and the session's stored winner reports the
+  same marker. Confirm the reader can tell a dropped note from a note the operator never gave.
+- **A note the operator never gave records nothing.** A clarification answered with a choice alone
+  stores no companion and no loss record.
+- **A questionnaire keeps the room for its answer.** A questionnaire's labels live inside its items,
+  so the create-time fit could not shorten them and the question was accepted with no room for its
+  answer. Confirm a questionnaire whose items fill the durable budget still keeps its marked set and
+  its note at commit.
+
+Automated evidence: `internal/store/session_attention_answer_truncation_test.go` covers the exact
+budget band (the companion's budget between zero and the marker's own size), the payload at the
+limit, the recorded loss, the note the operator never gave, and the questionnaire fit; the
+durable mirror's own contracts (the multibyte truncation, the single marker, the encoded choice
+bound and the reserved answer room) keep their own suites in
+`internal/store/session_attention_answer_test.go`. The scenario stays `untested`: no browser walk
+is claimed.
+
 QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
 issuing turn ends. The card stays answerable once the original turn has finished; answering it
 makes codex-acp start a continuation turn inside its app-server on the same ACP session. Walk

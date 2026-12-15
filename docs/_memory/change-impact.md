@@ -89,6 +89,19 @@
   marked set in a questionnaire answer, with its optional note, and refuses `--choices` beside
   `--cancel` or `--answers`; and the resolved receipt shows the note that arrived beside the marked
   set.
+- **Correction from the durable-mirror review (N1).** The durable `answer_text` mirror dropped the
+  operator's free-text companion silently in the last bytes of the durable budget: the truncation
+  marker did not fit either, so the mirror carried an absent note that read like a note the
+  operator never gave. The mirror now keeps the room for the answer's own representation before the
+  companion's body is sized, so a shortened copy always carries the marker; a companion the budget
+  could not hold at all is recorded explicitly in the new `answer_text_truncated` field, and the
+  session's stored winner reports the same marker, so no text of the operator's disappears from the
+  durable mirror without the reader being able to see it. Two root causes fed the band: the
+  create-time fit could not shorten a **questionnaire's** labels (they live inside its items), and
+  the payload's display-only details — the mode, the description, the choice descriptions and the
+  question's own text — gave up their room only after the labels, never before the answer. The fit
+  now shortens a questionnaire's labels like the single-question ones, and the display-only details
+  give up their room before the operator's note does.
 
 ## Session questionnaires — 2026-12-15
 
