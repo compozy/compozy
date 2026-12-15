@@ -96,7 +96,6 @@ func openDaemonTestGlobalDBAtPath(ctx context.Context, path string) (*globaldb.G
 }
 
 func reportDaemonTestMainError(format string, args ...any) {
-	if _, err := fmt.Fprintf(os.Stderr, "daemon tests: "+format+"\n", args...); err != nil {
-		panic(err)
-	}
+	// Best-effort stderr diagnostic during test process setup/teardown; callers still return exit code 1.
+	_, _ = fmt.Fprintf(os.Stderr, "daemon tests: "+format+"\n", args...)
 }
