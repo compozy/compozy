@@ -258,5 +258,123 @@ func TestSQLiteStatementCache(t *testing.T) {
 		if _, kind := classifySQLiteStatement(`ATTACH DATABASE 'x.db' AS x`); kind != sqlStmtSchemaChange {
 			t.Fatalf("ATTACH kind = %v, want schema change", kind)
 		}
+		if _, kind := classifySQLiteStatement(`SELECT /* unterminated`); kind != sqlStmtBypass {
+			t.Fatalf("unterminated block comment kind = %v, want bypass", kind)
+		}
+		if got, kind := classifySQLiteStatement(`SELECT '/*' FROM t;`); kind != sqlStmtCacheable ||
+			got != `SELECT '/*' FROM t` {
+			t.Fatalf("quoted block comment = (%q, %v), want cacheable", got, kind)
+		}
+	})
+
+	t.Run("Should clean up raw query aliases on eviction and schema flush", func(t *testing.T) {
+		t.Parallel()
+
+		db, counting, cached := openCountingCachedSQLite(t, 1)
+		ctx := t.Context()
+		const q1 = "-- name: One :one\nSELECT 1;\n"
+		const q2 = "-- name: Two :one\nSELECT 2;\n"
+		var n int
+		if err := db.QueryRowContext(ctx, q1).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("q1 = (%d, %v), want (1, nil)", n, err)
+		}
+		cached.mu.Lock()
+		aliasCountAfterQ1 := len(cached.aliases)
+		cached.mu.Unlock()
+		if aliasCountAfterQ1 != 1 {
+			t.Fatalf("aliases after q1 = %d, want 1", aliasCountAfterQ1)
+		}
+		// Second hit reuses raw alias without preparing again.
+		if err := db.QueryRowContext(ctx, q1).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("q1 second = (%d, %v), want (1, nil)", n, err)
+		}
+		if got := counting.prepares.Load(); got != 1 {
+			t.Fatalf("prepares after q1 reuse = %d, want 1", got)
+		}
+		// Evict q1 with q2; q1's alias must be removed so aliases stays bounded.
+		if err := db.QueryRowContext(ctx, q2).Scan(&n); err != nil || n != 2 {
+			t.Fatalf("q2 = (%d, %v), want (2, nil)", n, err)
+		}
+		cached.mu.Lock()
+		aliasCountAfterEvict := len(cached.aliases)
+		_, q1AliasPresent := cached.aliases[q1]
+		cached.mu.Unlock()
+		if aliasCountAfterEvict != 1 || q1AliasPresent {
+			t.Fatalf("aliases after eviction = %d (q1Present=%v), want 1 (q1Present=false)",
+				aliasCountAfterEvict, q1AliasPresent)
+		}
+		// Schema change flushes both entries and aliases.
+		if _, err := db.ExecContext(ctx, `CREATE TABLE alias_flush (id INTEGER PRIMARY KEY)`); err != nil {
+			t.Fatalf("CREATE TABLE error = %v", err)
+		}
+		cached.mu.Lock()
+		aliasCountAfterFlush := len(cached.aliases)
+		cached.mu.Unlock()
+		if aliasCountAfterFlush != 0 {
+			t.Fatalf("aliases after DDL flush = %d, want 0", aliasCountAfterFlush)
+		}
+	})
+}
+
+func BenchmarkSQLiteStatementCache(b *testing.B) {
+	path := filepath.Join(b.TempDir(), "stmt-cache-bench.db")
+	connector, err := sqlite.NewConnector(sqliteDSN(path))
+	if err != nil {
+		b.Fatal(err)
+	}
+	raw, err := connector.Connect(b.Context())
+	if err != nil {
+		b.Fatal(err)
+	}
+	cached := WrapSQLiteConnWithStatementCache(raw, defaultSQLiteStmtCacheLimit).(*stmtCacheConn)
+	db := sql.OpenDB(&singleConnConnector{conn: cached, drv: connector.Driver()})
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	b.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			b.Error(err)
+		}
+	})
+
+	ctx := b.Context()
+	if _, err := db.ExecContext(ctx, `CREATE TABLE bench_items (id INTEGER PRIMARY KEY, val TEXT NOT NULL)`); err != nil {
+		b.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO bench_items (id, val) VALUES (1, 'hello')`); err != nil {
+		b.Fatal(err)
+	}
+
+	const longSQL = "-- name: ReadBenchItem :one\n" +
+		"SELECT id, val, val, val, val, val, val, val, val, val FROM bench_items " +
+		"WHERE id = ? AND val <> 'unused_sentinel_padding_for_realistic_catalog_query_length_0123456789' " +
+		"AND val <> 'unused_sentinel_padding_for_realistic_catalog_query_length_abcdefghij' " +
+		"AND val <> 'unused_sentinel_padding_for_realistic_catalog_query_length_klmnopqrst';\n"
+
+	// Warm statement cache.
+	var id int
+	var v1, v2, v3, v4, v5, v6, v7, v8, v9 string
+	if err := db.QueryRowContext(ctx, longSQL, 1).Scan(&id, &v1, &v2, &v3, &v4, &v5, &v6, &v7, &v8, &v9); err != nil {
+		b.Fatal(err)
+	}
+
+	b.Run("ClassifySQLiteStatement", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_, kind := classifySQLiteStatement(longSQL)
+			if kind != sqlStmtCacheable {
+				b.Fatalf("kind = %v", kind)
+			}
+		}
+	})
+
+	b.Run("CachedQueryRow", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := db.QueryRowContext(ctx, longSQL, 1).Scan(
+				&id, &v1, &v2, &v3, &v4, &v5, &v6, &v7, &v8, &v9,
+			); err != nil {
+				b.Fatal(err)
+			}
+		}
 	})
 }

@@ -311,6 +311,10 @@ func (m *SessionMeta) clearEmptyRuntimeBindingState() {
 
 // Validate ensures the metadata file remains aligned with the session index schema.
 func (m *SessionMeta) Validate() error {
+	return m.validate(false)
+}
+
+func (m *SessionMeta) validate(lineageNormalized bool) error {
 	if m == nil {
 		return errors.New("store: session meta is required")
 	}
@@ -331,8 +335,16 @@ func (m *SessionMeta) Validate() error {
 			return err
 		}
 	}
-	if err := ValidateSessionLineage(m.ID, m.Lineage); err != nil {
-		return err
+	if m.Lineage != nil {
+		var err error
+		if lineageNormalized {
+			err = validateNormalizedSessionLineage(m.ID, m.Lineage)
+		} else {
+			err = ValidateSessionLineage(m.ID, m.Lineage)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	if err := ValidateSessionLineageForType(m.SessionType, m.Lineage); err != nil {
 		return err
@@ -372,6 +384,9 @@ func (m *SessionMeta) Validate() error {
 
 // validateSessionAdvertisedCommands rejects invalid or duplicate advertised commands.
 func validateSessionAdvertisedCommands(commands []SessionAdvertisedCommand) error {
+	if len(commands) == 0 {
+		return nil
+	}
 	seenCommands := make(map[string]struct{}, len(commands))
 	for _, command := range commands {
 		if err := command.Validate(); err != nil {
@@ -430,21 +445,18 @@ func validateSessionCreationMetadata(meta *SessionMeta) error {
 	if err := identity.Validate(); err != nil {
 		return err
 	}
-	profileRef, err := meta.CreationProfile.Ref()
+	canonicalProfile, err := meta.CreationProfile.CanonicalJSON()
 	if err != nil {
 		return err
 	}
-	if profileRef != identity.CreationProfileRef {
+	if profileRefFromCanonical(canonicalProfile) != identity.CreationProfileRef {
 		return fmt.Errorf("store: session creation profile ref does not match profile body")
 	}
-	policyDigest, err := meta.CreationProfile.PolicySpecDigest()
-	if err != nil {
-		return err
-	}
+	policyDigest := policySpecDigestFromCanonical(canonicalProfile)
 	if policyDigest != identity.PolicySpecDigest {
 		return fmt.Errorf("store: session policy digest does not match profile body")
 	}
-	creationDigest, err := meta.CreationProfile.CreationDigest(*meta.CreationOptions)
+	creationDigest, err := creationDigestFromPolicy(meta.CreationProfile.Version, policyDigest, *meta.CreationOptions)
 	if err != nil {
 		return err
 	}
