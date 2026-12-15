@@ -2,10 +2,12 @@ package globaldb
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/compozy/compozy/internal/listcursor"
 	"github.com/compozy/compozy/internal/store"
@@ -13,8 +15,8 @@ import (
 
 // Only scoped identifiers, ranks and live signals take part in the population sort.
 type labelRank struct {
-	ID, Root, Tie string
-	Class, Rank   int
+	ID, Root, Tie, Bucket string
+	Class, Rank           int
 }
 
 func (f *labelFilter) ranks(ids []string) []labelRank {
@@ -22,6 +24,9 @@ func (f *labelFilter) ranks(ids []string) []labelRank {
 	for _, id := range ids {
 		root := f.graph[id].root
 		r := labelRank{ID: id, Root: root}
+		if f.query.GroupBy != "" {
+			r.Bucket = f.bucket(f.values[root])
+		}
 		if k := f.winners[root]; k != nil {
 			if k.Position == nil {
 				r.Class = 2
@@ -128,23 +133,52 @@ func (f *labelFilter) matchingRows(
 			args = append(args, folder)
 		}
 	}
+	order := labelRankOrder(q.Sort)
+	if q.Sort == "label" && q.Labels.View == "rows" {
+		order += ", member=owner DESC, member DESC"
+	}
+	tuple := strings.ReplaceAll(order, " DESC", "")
+	anchor := ""
+	if q.After != nil {
+		anchor = q.After.ID
+	}
+	args = append(args, anchor, q.Limit)
 	statement := `WITH membership AS MATERIALIZED (
- SELECT value->>'ID' AS mid,value->>'Root' AS owner,value->>'Class' AS class,value->>'Rank' AS rank,value->>'Tie' AS tie FROM json_each(?)
+ SELECT value->>'ID' AS mid,value->>'Root' AS owner,value->>'Bucket' AS bucket,value->>'Class' AS class,value->>'Rank' AS rank,value->>'Tie' AS tie FROM json_each(?)
  ),live AS MATERIALIZED (
  SELECT value->>'ID' AS lid,value->>'Badge' AS signal,value->>'Match' AS matched,
  value->>'Created' AS created,value->>'Primary' AS pri,value->>'Secondary' AS sec,
  value->>'Band' AS live_band,value->>'Title' AS live_title FROM json_each(?)
  ), hits AS (` + matches + `
  UNION ALL SELECT lid,signal FROM live WHERE matched=1),
- units AS (SELECT member,signal,owner,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
+ units AS (SELECT member,signal,owner,bucket,class,rank,tie,` + unit + ` AS unit,` + key + ` AS sort_id,` + pin + `
  FROM hits JOIN membership ON mid=member` + pinJoin + partition + `),
  keys AS (SELECT id,created_at,updated_at,` + labelSortColumns(q.Sort) + ` FROM sessions),
  ranked AS (
  SELECT units.*,COALESCE(created,created_at) AS stamp,COALESCE(pri,disk_primary) AS primary_at,
  COALESCE(sec,updated_at) AS secondary_at,COALESCE(live_band,disk_band) AS band,
  COALESCE(live_title,disk_title) AS title,folder_rank,manual_rank FROM units
- LEFT JOIN keys ON id=sort_id LEFT JOIN live ON lid=sort_id)
- SELECT member,owner,unit,stamp,signal,pin_position FROM ranked ORDER BY ` + labelRankOrder(q.Sort) + `, member=unit DESC, member=owner DESC,member DESC`
+ LEFT JOIN keys ON id=sort_id LEFT JOIN live ON lid=sort_id),
+ numbered AS MATERIALIZED (
+ SELECT *,dense_rank() OVER(ORDER BY ` + order + `) AS ordinal,json_array(` + tuple + `) AS anchor FROM ranked
+ ), boundary AS (
+ SELECT COALESCE(MAX(ordinal),0) AS start,COALESCE(MAX(anchor),'') AS previous FROM numbered WHERE unit=?
+ ), counts AS (
+ SELECT COALESCE(MAX(ordinal),0) AS total,
+ COUNT(DISTINCT unit) FILTER (WHERE signal='running') AS working,
+ COUNT(DISTINCT unit) FILTER (WHERE signal IN ('needs-attention','waiting-for-auth','waiting-for-input','failed')) AS needs
+ FROM numbered
+ ), buckets AS (
+ SELECT bucket,count(DISTINCT owner) AS size FROM numbered WHERE bucket<>'' GROUP BY bucket
+ ), selected AS (
+ SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,
+ row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
+ FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
+ )
+ SELECT '', '', '', '', 0, previous,start,total,working,needs,(SELECT json_group_object(bucket,size) FROM buckets),0
+ FROM boundary,counts
+ UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',member_order FROM selected
+ ORDER BY 12`
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
 	return tx.QueryContext(ctx, statement, append([]any{string(ranks), string(live)}, args...)...)
 }
@@ -190,43 +224,41 @@ func (f *labelFilter) cut(
 	if q.Labels.View == "threads" {
 		p.Unit = "thread"
 	}
-	roots := map[string]bool{}
-	working, needs := map[string]bool{}, map[string]bool{}
-	units := map[string]bool{}
-	after := q.After == nil
 	var anchor *store.SessionCatalogPosition
-	var count int
+	var cursorUnit int
 	for rows.Next() {
-		var id, root, unit, stamp, badge string
-		var pin int
-		if err = rows.Scan(&id, &root, &unit, &stamp, &badge, &pin); err != nil {
+		var id, root, unit, stamp, tuple, buckets string
+		var pin, ordinal, total, working, needs, memberOrder int
+		if err = rows.Scan(
+			&id,
+			&root,
+			&unit,
+			&stamp,
+			&pin,
+			&tuple,
+			&ordinal,
+			&total,
+			&working,
+			&needs,
+			&buckets,
+			&memberOrder,
+		); err != nil {
 			return nil, err
 		}
-		roots[root] = true
-		switch badge {
-		case "running":
-			working[unit] = true
-		case "needs-attention", "waiting-for-auth", "waiting-for-input", "failed":
-			needs[unit] = true
-		}
-		first := !units[unit]
-		units[unit] = true
-		if !after {
-			if unit == q.After.ID {
-				after = true
+		if memberOrder == 0 {
+			if q.After != nil && (ordinal == 0 || q.After.LabelAnchor != labelTupleDigest(tuple)) {
+				return nil, listcursor.ErrInvalid
 			}
+			page.Total, page.Working, page.NeedsYou = total, working, needs
+			var sizes map[string]int
+			if err := json.Unmarshal([]byte(buckets), &sizes); err != nil {
+				return nil, err
+			}
+			p.Buckets = f.buckets(sizes)
+			cursorUnit = ordinal + q.Limit
 			continue
 		}
-		if q.After != nil && unit == q.After.ID {
-			continue
-		}
-		if first {
-			count++
-		}
-		if count > q.Limit {
-			p.Next = anchor
-			continue
-		}
+		first := anchor == nil || anchor.ID != unit
 		created, parseErr := store.ParseTimestamp(stamp)
 		if parseErr != nil {
 			return nil, parseErr
@@ -237,7 +269,7 @@ func (f *labelFilter) cut(
 				CreatedAt:    created,
 				PrimaryAt:    created,
 				SecondaryAt:  created,
-				LabelVersion: f.catalog.version(),
+				LabelVersion: f.catalog.version(), LabelAnchor: labelTupleDigest(tuple),
 			}
 			if q.Sort == "pinned" {
 				anchor.PinRootID = unit
@@ -262,15 +294,14 @@ func (f *labelFilter) cut(
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	if !after {
-		return nil, listcursor.ErrInvalid
+	if page.Total > cursorUnit {
+		p.Next = anchor
 	}
-	page.Total = len(units)
-	page.Working = len(working)
-	page.NeedsYou = len(needs)
-	p.Buckets = f.buckets(roots)
 	return ids, nil
 }
+
+// Keep names and other sort data out of the cursor. A changed anchor invalidates the page.
+func labelTupleDigest(tuple string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(tuple))) }
 
 func (g *SessionRepo) hydrateLabelPage(
 	ctx context.Context,

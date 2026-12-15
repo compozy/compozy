@@ -752,3 +752,79 @@ func (w workspaceAccessIntegrationWakeDelivery) EnqueueSyntheticWake(ctx context
 	}
 	return row, err
 }
+
+func TestSessionLabelWorkspaceAuthority(t *testing.T) {
+	t.Parallel()
+	t.Run("Should permit discovery without granting catalog edits or a different project's roots", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t)
+		m, owner := newWorkspaceAccessIntegrationSession(t, nil, compozyconfig.PermissionModeApproveReads)
+		p := store.DefaultProfileID
+		label, err := m.EditLabelCatalog(
+			ctx,
+			p,
+			store.SessionLabelEdit{Op: "create_label", ExpectedRevision: "c0", Name: new("Private")},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source, err := newWorkspaceAccessModeSource(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policy, err := workspaceaccess.New(
+			workspaceaccess.Deps{
+				Facts:   source,
+				Consent: newWorkspaceAccessConsentCache(),
+				Audit:   workspaceAccessIntegrationAuditStub{},
+				Log:     slog.New(slog.DiscardHandler),
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry := newDaemonNativeRegistryWithPolicyResolverAndWorkspaceAccess(
+			t,
+			&daemonNativeToolsDeps{Sessions: m, Workspaces: nativeTestWorkspaceService(t), WorkspaceAccess: policy},
+			toolspkg.NewStaticPolicyInputResolver(nativeApproveAllPolicyInputs()),
+			policy,
+		)
+		scope := toolspkg.Scope{SessionID: owner.ID, WorkspaceID: owner.WorkspaceID, ProfileID: p, AgentName: "coder"}
+		call := func(id toolspkg.ToolID, raw string) error {
+			t.Helper()
+			_, err := registry.Call(ctx, scope, toolspkg.CallRequest{ToolID: id, Input: json.RawMessage(raw)})
+			return err
+		}
+		if err := call(toolspkg.ToolIDSessionLabelCatalog, "{}"); err != nil {
+			t.Fatal(err)
+		}
+		if err := call(
+			toolspkg.ToolIDSessionLabelManage,
+			`{"expected_revision":"c1","op":"create_label","name":"Rejected"}`,
+		); err == nil ||
+			!strings.Contains(err.Error(), "session_label_forbidden") {
+			t.Fatalf("management %v", err)
+		}
+		for _, workspace := range []string{workspaceAccessIntegrationTarget, "@user", owner.WorkspaceID} {
+			err := call(
+				toolspkg.ToolIDSessionLabelsUpdate,
+				fmt.Sprintf(
+					`{"session_id":%q,"workspace":%q,"catalog_revision":"c1","expected_revision":"r0","add":[%q]}`,
+					owner.ID,
+					workspace,
+					label.Label.ID,
+				),
+			)
+			if (workspace == owner.WorkspaceID) != (err == nil) {
+				t.Fatalf("scope %s %v", workspace, err)
+			}
+		}
+		state, err := m.RootLabels(
+			ctx,
+			store.LabelOwner{ProfileID: p, SessionID: owner.ID, WorkspaceID: owner.WorkspaceID},
+		)
+		if err != nil || state.Revision != "r1" || state.CatalogRevision != "c1" || len(state.LabelIDs) != 1 {
+			t.Fatalf("state %+v %v", state, err)
+		}
+	})
+}

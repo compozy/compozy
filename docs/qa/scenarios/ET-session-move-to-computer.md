@@ -176,3 +176,10 @@ Walk:
     preview requests stop. Once the queue drains, reopen and confirm the picker is available.
 
 In a narrow pane, expand unavailable destinations in the move dialog and in an agent suggestion. Read each reason without hovering. Inspect long project paths, the derived branch and each running command. Before releasing a checkout, compare two changed files with the same basename in different directories, then scroll to the last row with the keyboard and cancel. Repeat with ignored files. Tab should reach each overflowing list once and skip lists that fit. Check that assistive technology still announces each list and its items.
+
+## Session labels
+
+Give the source a Priority value. Create an identically named value on the destination.
+After transfer, inspect the destination root with `session labels get`. It starts empty.
+Verify that the archived source retains its label and that editing the destination never
+changes the source. Repeat the read using a device without `sessions:operate` and verify denial.

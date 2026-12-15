@@ -45,6 +45,9 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, err)
 		return
 	}
+	if query.Labels.Enabled() && !h.requireLabelListGrant(c) {
+		return
+	}
 	if query.ExcludeInstanceMain {
 		instances, err := h.instanceFacets(c, query, false)
 		if err != nil {

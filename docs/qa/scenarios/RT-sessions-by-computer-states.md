@@ -41,3 +41,13 @@ At 512 px, short names and states fit on one line. Repeat with a long, unbroken 
 confirm the text wraps without horizontal scrolling or covering an action. Tab through the disclosure,
 **Retry** and **Reconnect** controls. Check that focus stays visible, the disclosure only folds its
 own section, and counts and state icons remain visible when present.
+
+## Session labels
+
+Use opposite Priority orders on two computers. In Together, compare the first thread
+at limit one with the configured shared order. Disconnect one source. Compatible cached rows
+remain partial and read-only and contribute no live counts or cursors. Revoke access and
+verify that cached rows disappear. Reconnect with access restored, refresh definitions,
+counts and first pages, then edit. Test an older peer without the catalog route separately
+from a denied or failed read. Keep ordinary browsing available and reject an unfiltered
+fallback under an active label filter. See [the integrated label walk](ET-session-labels.md).

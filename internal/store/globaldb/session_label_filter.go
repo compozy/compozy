@@ -214,7 +214,8 @@ func (f *labelFilter) sortKey(root string, values []store.SessionLabel) *store.S
 		if !l.Archived {
 			rank = f.order[l.ID]
 		}
-		if k.Position == nil || k.Archived && !l.Archived || l.Archived == k.Archived && rank < *k.Position {
+		if k.Position == nil || k.Archived && !l.Archived ||
+			l.Archived == k.Archived && (rank < *k.Position || rank == *k.Position && l.ID < *k.ValueID) {
 			k.Position = new(rank)
 			k.Archived = l.Archived
 			k.ValueID = new(l.ID)
@@ -222,17 +223,15 @@ func (f *labelFilter) sortKey(root string, values []store.SessionLabel) *store.S
 	}
 	return k
 }
-func (f *labelFilter) buckets(roots map[string]bool) []store.SessionLabelBucket {
+func (f *labelFilter) buckets(counts map[string]int) []store.SessionLabelBucket {
 	group := f.query.GroupBy
 	if group == "" {
 		return nil
 	}
-	counts := map[string]int{}
 	archive := map[string]store.SessionLabel{}
-	for id := range roots {
-		counts[f.bucket(f.values[id])]++
-		for _, v := range f.values[id] {
-			if v.Group() == group && v.Archived {
+	for _, values := range f.values {
+		for _, v := range values {
+			if v.Group() == group && v.Archived && counts[v.ID] > 0 {
 				archive[v.ID] = v
 			}
 		}

@@ -1444,6 +1444,22 @@ func TestCreateSessionHandlerAllowsMissingAgent(t *testing.T) {
 	}
 }
 
+func TestSessionLabelCapability(t *testing.T) {
+	t.Parallel()
+	t.Run("Should report unavailable label storage separately from an empty catalog", func(t *testing.T) {
+		t.Parallel()
+		router := newTestRouter(t, newTestHandlers(t, &stubSessionManager{}, stubObserver{}, newTestHomePaths(t)))
+		resp := performRequest(t, router, http.MethodGet, "/api/session-labels", nil)
+		var failure struct {
+			Code string `json:"code"`
+		}
+		decodeJSONResponse(t, resp, &failure)
+		if resp.Code != http.StatusServiceUnavailable || failure.Code != "session_labels_unavailable" {
+			t.Fatalf("response %d %+v", resp.Code, failure)
+		}
+	})
+}
+
 func TestListSessionsHandlerReturnsAllSessions(t *testing.T) {
 	homePaths := newTestHomePaths(t)
 	manager := &stubSessionManager{

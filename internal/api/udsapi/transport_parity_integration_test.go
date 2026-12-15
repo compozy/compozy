@@ -4157,6 +4157,65 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 			t.Fatal(err)
 		}
 		root := transportHarnessSessionPath(t, h, created.ID, "/labels")
+		child, err := h.CreateSession(
+			ctx,
+			compozycontract.CreateSessionRequest{
+				AgentName:       created.AgentName,
+				WorkspacePath:   h.WorkspaceRoot,
+				ParentSessionID: created.ID,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		childPath := transportHarnessSessionPath(t, h, child.ID, "/labels")
+		for _, route := range []struct {
+			client *http.Client
+			url    func(string) string
+		}{{h.HTTPClient, h.HTTPURL}, {h.UDSClient, h.UDSURL}} {
+			for _, method := range []string{http.MethodGet, http.MethodPatch} {
+				body := []byte(nil)
+				if method == http.MethodPatch {
+					body = []byte(`{"catalog_revision":"c0","expected_revision":"r0","add":["missing"]}`)
+				}
+				resp := mustUnixRequest(t, route.client, method, route.url(childPath), body, nil)
+				var refusal compozycontract.ErrorPayload
+				decodeErr := json.NewDecoder(resp.Body).Decode(&refusal)
+				if err := resp.Body.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if decodeErr != nil || resp.StatusCode != 409 || refusal.Code != "session_label_root_required" ||
+					refusal.Details["root_id"] != created.ID {
+					t.Fatalf("child %s status %d %+v %v", method, resp.StatusCode, refusal, decodeErr)
+				}
+			}
+		}
+		headers := map[string]string{
+			agentidentity.HeaderSessionID: created.ID,
+			agentidentity.HeaderAgent:     created.AgentName,
+		}
+		for _, action := range []struct {
+			method, path string
+			status       int
+		}{{http.MethodGet, "/api/session-labels", 200}, {http.MethodPost, "/api/session-labels/edits", 403}} {
+			resp := mustUnixRequest(
+				t,
+				h.UDSClient,
+				action.method,
+				h.UDSURL(action.path),
+				[]byte(`{"op":"create_label","expected_revision":"c0","name":"Rejected"}`),
+				headers,
+			)
+			body, err := io.ReadAll(resp.Body)
+			if closeErr := resp.Body.Close(); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if err != nil || resp.StatusCode != action.status ||
+				action.status == 403 && !bytes.Contains(body, []byte("session_label_forbidden")) {
+				t.Fatalf("agent %s status %d %s %v", action.path, resp.StatusCode, body, err)
+			}
+		}
+
 		cli := func(v any, args ...string) {
 			t.Helper()
 			if err := h.CLI.RunJSON(ctx, v, append(args, "-o", "json")...); err != nil {
@@ -4280,7 +4339,8 @@ func TestUDSTransportSessionLabels(t *testing.T) {
 			}
 			if page.Page.Unit != "thread" || page.LabelCatalogRevision != catalog.Revision ||
 				len(page.LabelBuckets) != 3 ||
-				len(page.Sessions) != 1 ||
+				len(page.Sessions) != 2 ||
+				page.Sessions[1].LabelRootID != created.ID ||
 				page.Sessions[0].LabelRootID != created.ID ||
 				page.Sessions[0].LabelSortKey == nil ||
 				page.Sessions[0].LabelSortKey.Position == nil ||

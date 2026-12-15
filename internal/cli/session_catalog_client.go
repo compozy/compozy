@@ -56,6 +56,15 @@ type SessionListPage struct {
 }
 
 func (c *daemonClient) ListSessions(ctx context.Context, query SessionListQuery) (SessionListPage, error) {
+	if query.Labels.Enabled() && c.target.computerID != "" && !profileQueryValues(ctx, nil).Has("all_profiles") {
+		catalog, err := c.labelCatalog(ctx, false, 0, "")
+		if err != nil {
+			return SessionListPage{}, err
+		}
+		if catalog.Revision == "" {
+			return SessionListPage{}, fmt.Errorf("cli: remote label catalog omitted revision")
+		}
+	}
 	var response contract.SessionCatalogResponse
 	if err := c.doJSON(ctx, http.MethodGet, "/api/sessions", sessionListValues(query), nil, &response); err != nil {
 		return SessionListPage{}, err

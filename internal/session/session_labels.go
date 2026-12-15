@@ -56,6 +56,11 @@ func (m *Manager) ChangeRootLabels(
 	if !ok {
 		return store.RootLabels{}, store.LabelFailure("unavailable", nil)
 	}
+	ctx, release, err := m.guardMove(ctx, o.SessionID, moveMetadata)
+	if err != nil {
+		return store.RootLabels{}, err
+	}
+	defer release()
 	r, err := s.ChangeRootLabels(ctx, o, v)
 	if err == nil && r.Revision != v.ExpectedRevision {
 		m.publishSessionCatalogEvent(
