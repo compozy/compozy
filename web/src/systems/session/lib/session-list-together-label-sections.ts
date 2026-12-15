@@ -27,6 +27,8 @@ export interface TogetherLabelHeadSourceInput {
 }
 
 export interface TogetherLabelSectionBucket extends TogetherLabelBucketSummary {
+  /** Per-source server head counts keyed by `sourceCatalogKey(computerId, profileId)`. */
+  totalBySource: ReadonlyMap<string, number>;
   /** Stable DOM testid suffix (`"none"` for missing, else anchor/source-qualified ID). */
   sectionTestId: string;
   /** Fold key bucket identifier passed to `sessionLabelFoldKey`. */
@@ -152,6 +154,26 @@ export function resolveTogetherLabelBuckets(options: {
     return filtered;
   }
 
+  const missingTotalBySource = new Map<string, number>();
+  const labelTotalBySourceAndId = new Map<string, number>();
+  for (const src of sources) {
+    const sk = sourceCatalogKey(src.computerId, src.profileId);
+    if (eligibleSourceKeys && !eligibleSourceKeys.has(sk)) continue;
+    if (!src.hasGroup) {
+      const count = src.missingAxisTotal ?? 0;
+      if (count > 0) missingTotalBySource.set(sk, (missingTotalBySource.get(sk) ?? 0) + count);
+      continue;
+    }
+    for (const bucket of src.buckets ?? []) {
+      if (bucket.total <= 0) continue;
+      if (bucket.label_id === null) {
+        missingTotalBySource.set(sk, (missingTotalBySource.get(sk) ?? 0) + bucket.total);
+      } else {
+        labelTotalBySourceAndId.set(`${sk}\u0000${bucket.label_id}`, bucket.total);
+      }
+    }
+  }
+
   if (!facet || !facet.group) {
     const missingTotal = sources.reduce(
       (sum, src) => sum + (src.hasGroup ? 0 : (src.missingAxisTotal ?? 0)),
@@ -175,6 +197,7 @@ export function resolveTogetherLabelBuckets(options: {
       {
         key: "none",
         labelIdBySource,
+        totalBySource: new Map(missingTotalBySource),
         name: `No ${fallbackGroupName ?? "label"}`,
         color: null,
         archived: false,
@@ -231,9 +254,18 @@ export function resolveTogetherLabelBuckets(options: {
           ? firstSource.computerName
           : undefined;
 
+    const filteredSources = filterEligibleSources(bucket.labelIdBySource);
+    const totalBySource = new Map<string, number>();
+    for (const [sk, labelId] of filteredSources) {
+      if (!labelId) continue;
+      const count = labelTotalBySourceAndId.get(`${sk}\u0000${labelId}`) ?? 0;
+      if (count > 0) totalBySource.set(sk, count);
+    }
+
     activeAndKnown.push({
       ...bucket,
-      labelIdBySource: filterEligibleSources(bucket.labelIdBySource),
+      labelIdBySource: filteredSources,
+      totalBySource,
       name: choice ? choice.label.name : bucket.name,
       sectionTestId,
       foldBucketId: bucket.key,
@@ -271,9 +303,13 @@ export function resolveTogetherLabelBuckets(options: {
       const key = `${cid}:${src.profileId}:${labelId}`;
       const offlineCount = offlineBucketCounts?.get(key) ?? 0;
       const sectionTestId = allocateTestId(labelId, `${cid}-${labelId}`);
+      const archivedSources = filterEligibleSources(new Map([[sk, labelId]]));
+      const archivedTotals = new Map<string, number>();
+      if (archivedSources.has(sk) && bucket.total > 0) archivedTotals.set(sk, bucket.total);
       archivedExtras.push({
         key,
-        labelIdBySource: filterEligibleSources(new Map([[sk, labelId]])),
+        labelIdBySource: archivedSources,
+        totalBySource: archivedTotals,
         name: archivedLabel.name,
         color: archivedLabel.color,
         archived: true,
@@ -298,9 +334,15 @@ export function resolveTogetherLabelBuckets(options: {
           if (!missingSources.has(sk)) missingSources.set(sk, null);
         }
       }
+      const missingTotals = new Map<string, number>();
+      for (const sk of missingSources.keys()) {
+        const count = missingTotalBySource.get(sk) ?? 0;
+        if (count > 0) missingTotals.set(sk, count);
+      }
       result.push({
         ...missingEntry,
         labelIdBySource: missingSources,
+        totalBySource: missingTotals,
         sectionTestId: "none",
         foldBucketId: null,
         isMissing: true,
@@ -312,22 +354,39 @@ export function resolveTogetherLabelBuckets(options: {
   return result;
 }
 
+/**
+ * Computes the live section header total after removing any profile whose section page read
+ * failed or was denied (`_spec.md:225`), using only healthy server-reported per-source counts.
+ */
+export function togetherBucketEffectiveTotal(
+  bucket: TogetherLabelSectionBucket,
+  unavailableSpecKeys?: ReadonlySet<string>
+): number {
+  if (!unavailableSpecKeys || unavailableSpecKeys.size === 0) return bucket.total;
+  let excluded = 0;
+  for (const sk of unavailableSpecKeys) {
+    excluded += bucket.totalBySource.get(sk) ?? 0;
+  }
+  return Math.max(0, bucket.total - excluded);
+}
+
 /** Accessible label for a Together label section header, naming source when unique or archived. */
 export function formatTogetherBucketAriaLabel(
   bucket: TogetherLabelSectionBucket,
   facet: SharedLabelFacet | undefined,
-  multiSource: boolean
+  multiSource: boolean,
+  displayTotal = bucket.total
 ): string {
-  if (bucket.isMissing) return `${bucket.name}, ${bucket.total}`;
+  if (bucket.isMissing) return `${bucket.name}, ${displayTotal}`;
   const choice = facet?.options.find(
     option =>
       `${option.anchor.computerId}:${option.anchor.profileId}:${option.anchor.id}` === bucket.key
   );
   if (choice) {
-    return `${formatSharedChoiceTitle(choice, multiSource)}, ${bucket.total}`;
+    return `${formatSharedChoiceTitle(choice, multiSource)}, ${displayTotal}`;
   }
   const parts = [bucket.name];
   if (bucket.archived) parts.push("Archived");
   if (bucket.sourceQualification) parts.push(bucket.sourceQualification);
-  return `${parts.join(" · ")}, ${bucket.total}`;
+  return `${parts.join(" · ")}, ${displayTotal}`;
 }
