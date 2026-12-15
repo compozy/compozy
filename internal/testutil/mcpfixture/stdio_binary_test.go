@@ -1,0 +1,102 @@
+package mcpfixture
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// Invariant: RequireStdioBinary builds one cached lightweight stdio fixture binary that records
+// launches and serves deterministic MCP tools over stdio.
+// Owner: internal/testutil/mcpfixture; canonical suite: stdio_binary_test.go.
+func TestStdioBinary(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Should share one cached helper binary across concurrent callers", func(t *testing.T) {
+		t.Parallel()
+		const workers = 4
+		paths := make([]string, workers)
+		errs := make([]error, workers)
+		var wg sync.WaitGroup
+		for idx := range workers {
+			wg.Go(func() {
+				paths[idx], errs[idx] = DefaultStdioBinaryPath()
+			})
+		}
+		wg.Wait()
+
+		var built string
+		for idx := range workers {
+			if errs[idx] != nil {
+				t.Fatalf("DefaultStdioBinaryPath()[%d] error = %v", idx, errs[idx])
+			}
+			if paths[idx] == "" {
+				t.Fatalf("DefaultStdioBinaryPath()[%d] returned empty path", idx)
+			}
+			if built == "" {
+				built = paths[idx]
+			} else if paths[idx] != built {
+				t.Fatalf("DefaultStdioBinaryPath()[%d] = %q, want shared %q", idx, paths[idx], built)
+			}
+		}
+		if _, err := os.Stat(built); err != nil {
+			t.Fatalf("os.Stat(%q) error = %v", built, err)
+		}
+	})
+
+	t.Run("Should serve stdio tools and append the start marker", func(t *testing.T) {
+		t.Parallel()
+		binary := RequireStdioBinary(t)
+		marker := filepath.Join(t.TempDir(), "starts")
+
+		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+		defer cancel()
+
+		client := mcpsdk.NewClient(
+			&mcpsdk.Implementation{Name: "mcpfixture-test", Version: "1.0.0"},
+			&mcpsdk.ClientOptions{Capabilities: &mcpsdk.ClientCapabilities{}},
+		)
+		session, err := client.Connect(
+			ctx,
+			&mcpsdk.CommandTransport{Command: exec.CommandContext(ctx, binary, "--start-marker", marker)},
+			nil,
+		)
+		if err != nil {
+			t.Fatalf("client.Connect() error = %v", err)
+		}
+		t.Cleanup(func() {
+			if closeErr := session.Close(); closeErr != nil {
+				t.Errorf("session.Close() error = %v", closeErr)
+			}
+		})
+
+		listed, err := session.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatalf("session.ListTools() error = %v", err)
+		}
+		foundEcho := false
+		for _, tool := range listed.Tools {
+			if tool.Name == "echo" {
+				foundEcho = true
+			}
+		}
+		if !foundEcho {
+			t.Fatalf("listed tools = %+v, want echo", listed.Tools)
+		}
+
+		raw, err := os.ReadFile(marker)
+		if err != nil {
+			t.Fatalf("os.ReadFile(%q) error = %v", marker, err)
+		}
+		if got := strings.TrimSpace(string(raw)); got != "start" {
+			t.Fatalf("start marker = %q, want %q", got, "start")
+		}
+	})
+}

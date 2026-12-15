@@ -3030,19 +3030,16 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		t.Parallel()
 		root := t.TempDir()
 		marker := filepath.Join(t.TempDir(), "mcp-starts")
+		helperBinary := mcpfixture.RequireStdioBinary(t)
 		server := compozyconfig.MCPServer{
 			Name:    "sentry",
-			Command: os.Args[0],
-			Args:    []string{"-test.run=^TestMCPConsentStdioHelperProcess$"},
-			Env: map[string]string{
-				"COMPOZY_TEST_DAEMON_EXTENSION_HELPER": "1",
-				"COMPOZY_TEST_CONSENT_STARTS":          marker,
-			},
+			Command: helperBinary,
+			Args:    []string{"--start-marker", marker},
 		}
 		data, err := json.Marshal(
 			map[string]any{
 				"mcpServers": map[string]any{
-					"sentry": map[string]any{"command": server.Command, "args": server.Args, "env": server.Env},
+					"sentry": map[string]any{"command": server.Command, "args": server.Args},
 				},
 			},
 		)
@@ -3217,25 +3214,6 @@ func TestDaemonWorkspaceMCPExecutionConsent(t *testing.T) {
 		assertListed(true)
 		assertSessionMCPConsentReadParity(t, ctx, harness, client, allowedSession.ID, "ready")
 	})
-}
-
-func TestMCPConsentStdioHelperProcess(t *testing.T) {
-	path := os.Getenv("COMPOZY_TEST_CONSENT_STARTS")
-	if os.Getenv("COMPOZY_TEST_DAEMON_EXTENSION_HELPER") != "1" || path == "" {
-		return
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err == nil {
-		_, err = file.WriteString("start\n")
-		err = errors.Join(err, file.Close())
-	}
-	if err == nil {
-		err = mcpfixture.MustNew(mcpfixture.ProfileModern2026).RunStdio(context.Background(), os.Stdin, os.Stdout)
-	}
-	if err != nil {
-		os.Exit(2)
-	}
-	os.Exit(0)
 }
 
 // Invariant (IT-013): failed approval persistence leaves the authored definition

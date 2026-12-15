@@ -3,9 +3,15 @@ package mcp
 import (
 	"context"
 	"maps"
+	"strings"
 	"time"
 
 	"github.com/compozy/compozy/internal/tools"
+)
+
+const (
+	initialCatalogPollFailureBackoff = 2 * time.Second
+	catalogPollAttemptPrefix         = "catalog-poll\x00"
 )
 
 type mcpCatalogPoll struct {
@@ -13,6 +19,7 @@ type mcpCatalogPoll struct {
 	interval   time.Duration
 	expiresAt  time.Time
 	failure    tools.ReasonCode
+	failures   int
 	updatedAt  time.Time
 }
 
@@ -32,7 +39,29 @@ func (e *CallExecutor) catalogPoll(key string) mcpCatalogPoll {
 	return e.toolCache.polls[key]
 }
 
-func catalogPollAttemptKey(binding string) string { return "catalog-poll\x00" + binding }
+func catalogPollAttemptKey(binding string) string { return catalogPollAttemptPrefix + binding }
+
+func (e *CallExecutor) hasCatalogPoll(key string) bool {
+	poll := e.catalogPoll(key)
+	return poll.interval != 0 || poll.failures > 0
+}
+
+func (e *CallExecutor) catalogPollFailureDelay(previous mcpCatalogPoll) (time.Duration, int) {
+	if previous.interval > 0 {
+		return previous.interval, 0
+	}
+	failures := previous.failures + 1
+	limit := e.effectiveToolListTTL(0)
+	delay := min(initialCatalogPollFailureBackoff, limit)
+	for step := 1; step < failures && delay < limit; step++ {
+		if delay > limit/2 {
+			delay = limit
+			break
+		}
+		delay *= 2
+	}
+	return delay, failures
+}
 
 func (e *CallExecutor) recordCatalogListing(key, pollKey string, interval time.Duration, fallback bool, now time.Time) {
 	e.toolCache.mu.Lock()
@@ -58,18 +87,37 @@ func (e *CallExecutor) recordCatalogPollFailure(
 	if e.toolCache.polls[key] != previous {
 		return
 	}
-	interval := previous.interval
-	if interval == 0 {
-		interval = e.effectiveToolListTTL(0)
-	}
+	delay, failures := e.catalogPollFailureDelay(previous)
 	reason, _ := tools.ReasonOf(err)
 	if reason == "" {
 		reason = tools.ReasonBackendUnhealthy
 	}
 	now := time.Now()
 	e.storeCatalogPollLocked(key, mcpCatalogPoll{
-		interval: interval, expiresAt: now.Add(interval), failure: reason, updatedAt: now,
+		interval:  previous.interval,
+		expiresAt: now.Add(delay),
+		failure:   reason,
+		failures:  failures,
+		updatedAt: now,
 	})
+}
+
+// ClearCatalogPolls drops cached poll deferrals and fences in-flight failed polls.
+func (e *CallExecutor) ClearCatalogPolls() {
+	if e == nil {
+		return
+	}
+	e.toolCache.publicationMu.Lock()
+	defer e.toolCache.publicationMu.Unlock()
+	for binding, attempt := range e.toolCache.attempts {
+		if strings.HasPrefix(binding, catalogPollAttemptPrefix) {
+			attempt.check++
+			e.toolCache.attempts[binding] = attempt
+		}
+	}
+	e.toolCache.mu.Lock()
+	defer e.toolCache.mu.Unlock()
+	clear(e.toolCache.polls)
 }
 
 func (e *CallExecutor) storeCatalogPollLocked(key string, poll mcpCatalogPoll) {

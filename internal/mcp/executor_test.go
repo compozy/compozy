@@ -2179,6 +2179,152 @@ func TestMCPToolListCache(t *testing.T) {
 		})
 	})
 
+	// Invariant: failed initial discovery backs off exponentially instead of waiting the full healthy
+	// TTL, and healthy listings retain their normal TTL after recovery.
+	// Owner: MCP executor fallback discovery; canonical suite: TestMCPToolListCache.
+	t.Run(
+		"Should back off failed initial discovery exponentially and preserve the healthy TTL after recovery",
+		func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				executor := newTestMCPExecutor(t, compozyconfig.MCPServer{Name: "fixture", Command: "fixture"})
+				const key = "initial-poll-key"
+				attemptKey := catalogPollAttemptKey(key)
+				wantDelays := []time.Duration{
+					2 * time.Second,
+					4 * time.Second,
+					8 * time.Second,
+					16 * time.Second,
+					32 * time.Second,
+					64 * time.Second,
+					defaultMCPToolListTTL,
+					defaultMCPToolListTTL,
+				}
+				for idx, wantDelay := range wantDelays {
+					before := time.Now()
+					previous := executor.catalogPoll(key)
+					attempt := executor.beginToolList(attemptKey, false)
+					executor.recordCatalogPollFailure(key, previous, attempt, errors.New("startup timed out"))
+					executor.finishToolList(attemptKey)
+
+					poll := executor.catalogPoll(key)
+					if poll.interval != 0 {
+						t.Fatalf("failure %d interval = %v, want 0", idx+1, poll.interval)
+					}
+					if poll.failures != idx+1 {
+						t.Fatalf("failure %d count = %d, want %d", idx+1, poll.failures, idx+1)
+					}
+					if got, want := poll.expiresAt, before.Add(wantDelay); !got.Equal(want) {
+						t.Fatalf("failure %d expiry = %v, want %v (%v delay)", idx+1, got, want, wantDelay)
+					}
+					time.Sleep(wantDelay)
+				}
+
+				recoveredAt := time.Now()
+				listingAttempt := executor.beginToolList("listing-key", true)
+				executor.publishToolList(
+					"listing-key",
+					key,
+					listingAttempt,
+					true,
+					mcpToolListCacheEntry{discovery: ToolDiscovery{ProtocolVersion: mcpfixture.ModernProtocolVersion}},
+					0,
+					"projection-key",
+					false,
+					false,
+					nil,
+					nil,
+				)
+				executor.finishToolList("listing-key")
+
+				recovered := executor.catalogPoll(key)
+				if recovered.interval != defaultMCPToolListTTL || recovered.failures != 0 || recovered.failure != "" {
+					t.Fatalf("recovered poll = %+v, want healthy %v interval", recovered, defaultMCPToolListTTL)
+				}
+				if got, want := recovered.expiresAt, recoveredAt.Add(defaultMCPToolListTTL); !got.Equal(want) {
+					t.Fatalf("recovered expiry = %v, want %v", got, want)
+				}
+
+				time.Sleep(defaultMCPToolListTTL)
+				failedAfterHealthyAt := time.Now()
+				attempt := executor.beginToolList(attemptKey, false)
+				executor.recordCatalogPollFailure(key, recovered, attempt, errors.New("post-recovery failure"))
+				executor.finishToolList(attemptKey)
+
+				afterHealthy := executor.catalogPoll(key)
+				if afterHealthy.interval != defaultMCPToolListTTL || afterHealthy.failures != 0 {
+					t.Fatalf("post-recovery failure poll = %+v, want healthy interval retained", afterHealthy)
+				}
+				if got, want := afterHealthy.expiresAt, failedAfterHealthyAt.Add(
+					defaultMCPToolListTTL,
+				); !got.Equal(
+					want,
+				) {
+					t.Fatalf("post-recovery failure expiry = %v, want %v", got, want)
+				}
+			})
+		},
+	)
+
+	// Invariant: ClearCatalogPolls drops cached failure deferrals immediately and fences in-flight
+	// failures so newly admitted servers can discover without waiting for backoff.
+	// Owner: MCP executor fallback discovery; canonical suite: TestMCPToolListCache.
+	t.Run("Should clear cached poll deferrals and fence in-flight failures on ClearCatalogPolls", func(t *testing.T) {
+		t.Parallel()
+		var lists atomic.Int32
+		upstream := newFakeSDKServer(nil)
+		upstream.AddReceivingMiddleware(func(next mcpsdk.MethodHandler) mcpsdk.MethodHandler {
+			return func(ctx context.Context, method string, request mcpsdk.Request) (mcpsdk.Result, error) {
+				if method != mcpToolsListMethod {
+					return next(ctx, method, request)
+				}
+				if lists.Add(1) == 1 {
+					return nil, &jsonrpc.Error{Code: -32000, Message: "startup unavailable"}
+				}
+				return &mcpsdk.ListToolsResult{Tools: syntheticMCPTools(1)}, nil
+			}
+		})
+		server := newTestMCPHTTPServer(upstream)
+		t.Cleanup(server.Close)
+		executor := newTestMCPExecutor(t, compozyconfig.MCPServer{Name: "fixture", URL: server.URL})
+		source := toolspkg.SourceRef{Kind: toolspkg.SourceMCP, Owner: "fixture", ProfileID: "first"}
+		ctx := testContext(t)
+
+		if _, err := executor.listResolvedTools(ctx, source, true); err == nil {
+			t.Fatal("first background poll succeeded, want failure")
+		}
+		if _, err := executor.listResolvedTools(ctx, source, true); err == nil {
+			t.Fatal("deferred background poll succeeded, want deferral")
+		} else if _, deferred := errors.AsType[*toolspkg.MCPCatalogPollDeferred](err); !deferred || lists.Load() != 1 {
+			t.Fatalf("deferred poll = %v, lists = %d, want deferral after 1 list", err, lists.Load())
+		}
+
+		executor.ClearCatalogPolls()
+		discovery, err := executor.listResolvedTools(ctx, source, true)
+		if err != nil || len(discovery.Descriptors) != 1 || lists.Load() != 2 {
+			t.Fatalf("post-clear discovery = %d tools, %v, lists = %d", len(discovery.Descriptors), err, lists.Load())
+		}
+		discovery, err = executor.listResolvedTools(ctx, source, true)
+		if err != nil || len(discovery.Descriptors) != 1 || lists.Load() != 2 {
+			t.Fatalf(
+				"cached post-clear discovery = %d tools, %v, lists = %d",
+				len(discovery.Descriptors),
+				err,
+				lists.Load(),
+			)
+		}
+
+		const inFlightKey = "in-flight-approval-key"
+		attemptKey := catalogPollAttemptKey(inFlightKey)
+		attempt := executor.beginToolList(attemptKey, false)
+		defer executor.finishToolList(attemptKey)
+		executor.ClearCatalogPolls()
+		executor.recordCatalogPollFailure(inFlightKey, mcpCatalogPoll{}, attempt, errors.New("stale failure"))
+		if poll := executor.catalogPoll(inFlightKey); !poll.expiresAt.IsZero() {
+			t.Fatalf("fenced failure installed expiry %v", poll.expiresAt)
+		}
+	})
+
 	// Invariant: retired subscriptions cannot invalidate an active binding, even on the first failed poll.
 	// Owner: executor HTTP catalog cache; canonical suite: TestMCPToolListCache.
 	t.Run("Should fence subscription callbacks and failed polls across replacement", func(t *testing.T) {

@@ -58,6 +58,9 @@ func (s *bootState) invalidateMCPApprovals(profileID, workspaceID string) {
 	s.mcpApprovals.mu.Lock()
 	delete(s.mcpApprovals.scopes, mcpApprovalScope{profileID, workspaceID})
 	s.mcpApprovals.mu.Unlock()
+	if clearer, ok := s.mcpAuthStatus.(interface{ ClearCatalogPolls() }); ok {
+		clearer.ClearCatalogPolls()
+	}
 	if s.toolProjectionEpoch != nil {
 		s.toolProjectionEpoch.Advance()
 	}
