@@ -1,0 +1,126 @@
+// Suite: SessionWindowEmpty derive & label-picker host ownership (#68, #70).
+// Invariant: Initial /sessions without a selected session mounts OsSessionsDeriveHost once so
+//            root label marks and row menus can open the label picker; when an enclosing
+//            SessionDeriveContext already exists (e.g. inside SessionBoardWindow), no duplicate
+//            host is mounted.
+// Owning layer: OS session app (systems/os/apps/session)
+import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { SessionDeriveContext } from "@/systems/session";
+
+const hostSpy = vi.fn();
+let mockScope: { kind: "project"; workspaceId: string } | { kind: "all" } | null = {
+  kind: "project",
+  workspaceId: "ws-empty-test",
+};
+
+vi.mock("@compozy/ui", async importOriginal => {
+  const actual = await importOriginal<typeof import("@compozy/ui")>();
+  return {
+    ...actual,
+    useTopbarSlot: vi.fn(),
+  };
+});
+
+vi.mock("@/systems/workspace", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/workspace")>();
+  return {
+    ...actual,
+    useDataScope: () => mockScope,
+  };
+});
+
+vi.mock("../../../hooks/use-os-app-launcher", () => ({
+  useOsAppLauncher: () => ({ openSettingsSection: vi.fn() }),
+}));
+
+vi.mock("../use-session-window-sidebar", () => ({
+  useSessionWindowSidebar: () => ({
+    open: true,
+    toggle: vi.fn(),
+    sessions: [],
+    disconnected: false,
+    collapsedThreadIds: new Set<string>(),
+    subagentThreadIds: { has: () => false },
+    view: {},
+    onThreadBranchChange: vi.fn(),
+    onSelectSession: vi.fn(),
+    onNewSession: vi.fn(),
+    sessionActions: {},
+    rowProcessDialog: { open: false },
+    rowLaterDialog: { open: false },
+    rowRenameDialog: { open: false, session: null },
+  }),
+}));
+
+vi.mock("@/systems/session", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/systems/session")>();
+  return {
+    ...actual,
+    SessionPanelToggle: () => null,
+    SessionWindowViewControls: () => null,
+    useSessionWindowViewState: () => ({ view: "list", setView: vi.fn() }),
+    SessionSidebarLayout: ({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) => (
+      <div>
+        {sidebar}
+        {children}
+      </div>
+    ),
+    SessionSidebar: () => <div data-testid="mock-empty-sidebar" />,
+  };
+});
+
+vi.mock("../../../components/os-sessions-derive-host", () => ({
+  OsSessionsDeriveHost: ({
+    workspaceId,
+    children,
+  }: {
+    workspaceId: string | null;
+    children: (state: { deriveOpen: boolean }) => ReactNode;
+  }) => {
+    hostSpy(workspaceId);
+    return <div data-testid="os-sessions-derive-host">{children({ deriveOpen: false })}</div>;
+  },
+}));
+
+import { SessionWindowEmpty } from "../session-window-empty";
+
+describe("SessionWindowEmpty", () => {
+  beforeEach(() => {
+    hostSpy.mockClear();
+    mockScope = { kind: "project", workspaceId: "ws-empty-test" };
+  });
+
+  it("Should mount OsSessionsDeriveHost with the active project workspaceId when no host encloses it", () => {
+    render(<SessionWindowEmpty windowId="win-empty-1" />);
+
+    expect(hostSpy).toHaveBeenCalledTimes(1);
+    expect(hostSpy).toHaveBeenCalledWith("ws-empty-test");
+    expect(screen.getByTestId("os-sessions-derive-host")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-empty-sidebar")).toBeInTheDocument();
+    expect(screen.getByTestId("session-window-empty")).toBeInTheDocument();
+  });
+
+  it("Should pass null workspaceId to OsSessionsDeriveHost under All projects scope", () => {
+    mockScope = { kind: "all" };
+    render(<SessionWindowEmpty windowId="win-empty-all" />);
+
+    expect(hostSpy).toHaveBeenCalledTimes(1);
+    expect(hostSpy).toHaveBeenCalledWith(null);
+  });
+
+  it("Should not mount a duplicate OsSessionsDeriveHost when an enclosing SessionDeriveContext exists", () => {
+    render(
+      <SessionDeriveContext value={vi.fn()}>
+        <SessionWindowEmpty windowId="win-empty-nested" />
+      </SessionDeriveContext>
+    );
+
+    expect(hostSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("os-sessions-derive-host")).not.toBeInTheDocument();
+    expect(screen.getByTestId("mock-empty-sidebar")).toBeInTheDocument();
+    expect(screen.getByTestId("session-window-empty")).toBeInTheDocument();
+  });
+});
