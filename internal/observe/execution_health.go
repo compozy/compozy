@@ -67,10 +67,6 @@ var (
 	_ schedulerPauseReader = (*globaldb.GlobalDB)(nil)
 )
 
-func (o *Observer) collectLoopExecutionHealth(ctx context.Context) (LoopExecutionHealth, error) {
-	return o.collectLoopExecutionHealthWithLiveSessions(ctx, nil)
-}
-
 func (o *Observer) collectLoopExecutionHealthWithLiveSessions(
 	ctx context.Context,
 	liveSessions map[string]struct{},

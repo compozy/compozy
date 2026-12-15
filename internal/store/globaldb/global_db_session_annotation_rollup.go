@@ -81,7 +81,8 @@ func annotatedCatalogCountsSQL(query store.SessionCatalogRelationsQuery) (string
 		}
 		liveCTE = ", live_cols(live_id, live_col) AS MATERIALIZED (SELECT key, value FROM json_each(?))"
 		liveJoin = " LEFT JOIN live_cols ON live_cols.live_id = walk.member_id"
-		bucketExpr = "CASE WHEN live_cols.live_col IS NOT NULL THEN live_cols.live_col ELSE " + sessionCatalogBoardColumnExpression + " END"
+		bucketExpr = "CASE WHEN live_cols.live_col IS NOT NULL THEN live_cols.live_col ELSE " +
+			sessionCatalogBoardColumnExpression + " END"
 		args = append(args, string(live))
 	}
 	// Carry group identity through unannotated intermediates instead of joining

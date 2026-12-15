@@ -425,7 +425,12 @@ func BenchmarkSpeedConfigHotPaths(b *testing.B) {
 	options := []SessionConfigOption{
 		{ID: "mode", Category: "mode", Kind: SessionConfigOptionKindSelect, CurrentValueID: "code"},
 		{ID: "model", Category: "model", Kind: SessionConfigOptionKindSelect, CurrentValueID: "opus"},
-		{ID: "reasoning_effort", Category: "thought_level", Kind: SessionConfigOptionKindSelect, CurrentValueID: "high"},
+		{
+			ID:             "reasoning_effort",
+			Category:       "thought_level",
+			Kind:           SessionConfigOptionKindSelect,
+			CurrentValueID: "high",
+		},
 		{
 			ID:             "fast-mode",
 			Label:          "Fast Mode",
