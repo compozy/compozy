@@ -116,3 +116,13 @@ settings after the rename completed. A load whose profile layer directory is abs
 never cached and never served from the cache. Automated coverage lives in
 `internal/profile/rename_name_lock_test.go` and `internal/config/profile_layer_cache_test.go`; the
 live walk of this addition remains owned by the next QA cycle.
+
+QA impact 2026-12-15 (profile-runtime skills scope): the shared skills registry outlives one
+profile — every workspace and session reads from it. Its creation is therefore gated on the
+profile-free base, never on the remembered profile's layer. A remembered profile that sets
+`[skills] enabled = false` must not leave the installation without a registry: the live updates
+that follow a profile switch cannot rebuild a registry that was never created, so the skills of
+every other profile would stay lost. The profile's own choice now reaches only the scopes
+resolved under that profile, and a scope without a configuration layer inherits the shared base.
+Automated coverage lives in `internal/daemon/boot_skills_profile_scope_test.go`; the live walk of
+this addition remains owned by the next QA cycle.

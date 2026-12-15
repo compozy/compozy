@@ -98,6 +98,10 @@ func (r *Registry) ForAgentDefSession(
 	if err != nil {
 		return nil, err
 	}
+	// The scope's own layer decides whether its skills are on, exactly as it does for the
+	// workspace projection: a profile that turned skills off reaches only the scopes resolved
+	// under that profile.
+	baseSkills = applyProfileSkillsScope(baseSkills, resolved)
 	skillsByName := ownedSkillMapFromList(baseSkills)
 	if strings.TrimSpace(agent.SourcePath) == "" {
 		protectBundledRuntimeSkillMap(skillsByName, r.bundledRuntimeSkillsSnapshot())

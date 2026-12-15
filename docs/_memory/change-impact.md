@@ -52,6 +52,15 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   caching it would keep serving the global settings after the rename completed. A profile whose
   directory exists keeps its cached view, so the cache still serves the profile's layer without
   rereading it. No SQLite shape, secret, or workspace-boundary change.
+- **Shared skills registry (profile-runtime skills scope):** the shared registry outlives one
+  profile, so its creation is gated on the profile-free base and never on the remembered
+  profile's layer. A profile with `[skills] enabled = false` therefore reaches only the scopes
+  resolved under that profile: the registry still exists, and every other profile keeps its
+  skills. The live updates that follow a profile switch cannot rebuild a registry that was never
+  created, so the base that decides the registry's existence must not carry a profile's choice.
+  A scope that carries no configuration layer of its own inherits the shared base, so a scope
+  that was never loaded never reads as "skills are off"; the skills section records whether it
+  came from a real layer. No SQLite shape, secret, or workspace-boundary change.
 - **Web / Docs / official skill:** `/docs/profiles/selection` documents that the remembered
   profile is also a config layer for effective runtime reads. `ET-profile-selection-precedence`
   records the redaction, skills-isolation and cancellation additions; no route, flag or payload
@@ -85,6 +94,11 @@ Owner: profile-runtime, branch `spec/profile-runtime`.
   `internal/config/profile_layer_cache_test.go` proves a load whose profile layer directory is
   absent never enters the cache and never serves the empty view, that a present profile layer
   stays cached, and that a removed profile layer stops being served.
+- **Shared skills registry (profile-runtime skills scope):**
+  `internal/daemon/boot_skills_profile_scope_test.go` proves a profile with
+  `skills.enabled = false` keeps its own skills disabled while another profile keeps them
+  enabled, that the boot still creates the shared registry when the remembered profile turns
+  skills off, and that a scope without a configuration layer keeps the shared base.
 
 ## Continue on another computer (session-machine-handoff) — 2026-12-09
 

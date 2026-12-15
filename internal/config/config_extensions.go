@@ -16,6 +16,27 @@ type SkillsConfig struct {
 	DisabledSkills          []string      `toml:"disabled_skills,omitempty"`
 	PollInterval            time.Duration `toml:"poll_interval"`
 	AllowedMarketplaceHooks []string      `toml:"allowed_marketplace_hooks,omitempty"`
+	// loaded marks a section that came from a real configuration layer. A zero-value section
+	// belongs to a scope that carries no layer of its own, and its Enabled field says
+	// nothing about that scope — only a loaded section states a choice.
+	loaded bool
+}
+
+// MarkSkillsLoaded records that the section came from a real configuration layer.
+func (c *SkillsConfig) MarkSkillsLoaded() {
+	if c == nil {
+		return
+	}
+	c.loaded = true
+}
+
+// SkillsLoaded reports whether the section came from a real configuration layer.
+//
+// A scope whose configuration was never loaded — a synthetic resolved scope, for instance —
+// must not read as "skills are off" just because its section is the zero value. The switch
+// only means something where a layer declared it.
+func (c SkillsConfig) SkillsLoaded() bool {
+	return c.loaded
 }
 
 func (c SkillsConfig) EffectivePollInterval() time.Duration {
