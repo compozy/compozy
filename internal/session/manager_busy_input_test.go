@@ -3658,6 +3658,100 @@ func TestManagerBusyInputManagedLifecycle(t *testing.T) {
 		}
 	})
 
+	t.Run("Should ignore non-ACP session lifecycle and hook events sharing the managed turn", func(t *testing.T) {
+		t.Parallel()
+
+		h := newHarness(t)
+		sess := createSession(t, h)
+		t.Cleanup(func() {
+			if err := h.manager.Stop(testutil.Context(t), sess.ID); err != nil {
+				t.Errorf("Stop() error = %v", err)
+			}
+		})
+		ctx := testutil.Context(t)
+		promptID := "goal-prompt-mcp-lifecycle"
+		sess.setCurrentTurnID(promptID)
+		if err := h.manager.RecordMCPChanged(ctx, sess.ID, MCPSummary{}); err != nil {
+			t.Fatalf("RecordMCPChanged(pre) error = %v", err)
+		}
+		if err := sess.recorderHandle().Record(ctx, store.SessionEvent{
+			ID:        "ev-mcp-reloaded-pre",
+			SessionID: sess.ID,
+			AgentName: sess.AgentName,
+			TurnID:    promptID,
+			Type:      EventTypeMCPReloaded,
+			Content:   `{"outcome":"applied"}`,
+			Timestamp: h.manager.now(),
+		}); err != nil {
+			t.Fatalf("Record(mcp_reloaded pre) error = %v", err)
+		}
+		for _, event := range []acp.AgentEvent{
+			{Type: acp.EventTypeSyntheticReentry, TurnID: promptID, Text: "managed objective"},
+			{Type: acp.EventTypeAgentMessage, TurnID: promptID, Text: "reply"},
+			{
+				Type:             acp.EventTypeDone,
+				TurnID:           promptID,
+				StopReason:       string(acp.PromptStopReasonEndTurn),
+				PromptStopReason: acp.PromptStopReasonEndTurn,
+				Usage:            &acp.TokenUsage{TotalTokens: new(int64(5))},
+			},
+		} {
+			if err := h.manager.recordEvent(ctx, sess, event); err != nil {
+				t.Fatalf("recordEvent(%s) error = %v", event.Type, err)
+			}
+		}
+		if err := h.manager.RecordMCPChanged(ctx, sess.ID, MCPSummary{Usable: 1, PendingReload: true}); err != nil {
+			t.Fatalf("RecordMCPChanged(post) error = %v", err)
+		}
+		for _, raw := range []store.SessionEvent{
+			{
+				ID:        "ev-hook-complete-post",
+				SessionID: sess.ID,
+				AgentName: sess.AgentName,
+				TurnID:    promptID,
+				Type:      eventspkg.HookDispatchComplete,
+				Content:   `{"type":"hook.dispatch.complete"}`,
+				Timestamp: h.manager.now(),
+			},
+			{
+				ID:        "ev-supervision-warning-post",
+				SessionID: sess.ID,
+				AgentName: sess.AgentName,
+				TurnID:    promptID,
+				Type:      eventspkg.SessionSupervisionWarning,
+				Content:   `{"phase":"quiet"}`,
+				Timestamp: h.manager.now(),
+			},
+		} {
+			if err := sess.recorderHandle().Record(ctx, raw); err != nil {
+				t.Fatalf("Record(%s) error = %v", raw.Type, err)
+			}
+		}
+
+		submission := ManagedInputSubmission{
+			Owner:         ManagedInputOwner{PromptID: promptID},
+			DispatchToken: "dispatch-mcp-lifecycle",
+		}
+		terminal, err := h.manager.managedInputTerminal(ctx, sess, submission)
+		if err != nil {
+			t.Fatalf("managedInputTerminal() error = %v", err)
+		}
+		if terminal.EventEndSeq != terminal.EventStartSeq+2 || terminal.Text != "reply" ||
+			terminal.Outcome != managedInputOutcomeCompleted || terminal.StopReason != acp.PromptStopReasonEndTurn ||
+			!terminal.TokensReported || terminal.TokensUsed != 5 {
+			t.Fatalf("managed terminal = %#v", terminal)
+		}
+
+		if err := h.manager.recordEvent(ctx, sess, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, TurnID: promptID, Text: "late",
+		}); err != nil {
+			t.Fatalf("recordEvent(late) error = %v", err)
+		}
+		if _, err := h.manager.managedInputTerminal(ctx, sess, submission); err == nil {
+			t.Fatal("managedInputTerminal(late agent_message) error = nil, want error")
+		}
+	})
+
 	t.Run("Should reconcile revocation before canceling only the exact managed lease", func(t *testing.T) {
 		t.Parallel()
 

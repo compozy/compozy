@@ -528,6 +528,93 @@ func TestReadManagedGoalPromptOutputShouldIgnoreOnlyCorrelatedAuxiliaryEvents(t 
 		}
 	})
 
+	t.Run("Should ignore non-ACP session lifecycle and hook events during read and recovery", func(t *testing.T) {
+		t.Parallel()
+
+		promptID := "goal-prompt-mcp-lifecycle"
+		ts := time.Date(2026, 7, 10, 21, 35, 0, 0, time.UTC)
+		events := []store.SessionEvent{
+			{
+				Sequence: 50, SessionID: "session-recovery", TurnID: promptID,
+				Type: session.EventTypeMCPChanged, Timestamp: ts,
+				Content: `{"mcp_summary":{"usable":0,"attention":0,"pending_reload":false}}`,
+			},
+			{
+				Sequence: 51, SessionID: "session-recovery", TurnID: promptID,
+				Type: session.EventTypeMCPReloaded, Timestamp: ts.Add(time.Second),
+				Content: `{"outcome":"applied"}`,
+			},
+			managedGoalRecoveryEvent(t, 52, promptID, acp.AgentEvent{
+				Type: acp.EventTypeSyntheticReentry, Text: "managed objective",
+			}),
+			managedGoalRecoveryEvent(t, 53, promptID, acp.AgentEvent{
+				Type: acp.EventTypeAgentMessage, Text: `{"status":"complete"}`,
+			}),
+			managedGoalRecoveryEvent(t, 54, promptID, acp.AgentEvent{
+				Type:             acp.EventTypeDone,
+				PromptStopReason: acp.PromptStopReasonEndTurn,
+				Usage:            &acp.TokenUsage{TotalTokens: new(int64(4))},
+			}),
+			{
+				Sequence: 55, SessionID: "session-recovery", TurnID: promptID,
+				Type: session.EventTypeMCPChanged, Timestamp: ts.Add(2 * time.Second),
+				Content: `{"mcp_summary":{"usable":1,"attention":0,"pending_reload":true}}`,
+			},
+			{
+				Sequence: 56, SessionID: "session-recovery", TurnID: promptID,
+				Type: eventspkg.HookDispatchComplete, Timestamp: ts.Add(3 * time.Second),
+				Content: `{"type":"hook.dispatch.complete"}`,
+			},
+			managedGoalRecoveryEvent(t, 57, promptID, acp.AgentEvent{
+				Type:  acp.EventTypeUsage,
+				Usage: &acp.TokenUsage{TotalTokens: new(int64(11))},
+			}),
+			managedGoalRecoveryEvent(t, 58, promptID, acp.AgentEvent{
+				Type: acp.EventTypeAvailableCommands,
+			}),
+		}
+		reader := staticLoopSessionEventReader{events: events}
+		entry := &store.SessionInputQueueEntry{SessionID: "session-recovery", PromptID: promptID}
+		result := looppkg.ActionPromptResult{PromptID: promptID, EventStartSeq: 52, EventEndSeq: 54}
+
+		text, structured, err := readManagedGoalPromptOutput(t.Context(), reader, entry, result)
+		if err != nil {
+			t.Fatalf("readManagedGoalPromptOutput() error = %v", err)
+		}
+		if text != `{"status":"complete"}` || string(structured) != text {
+			t.Fatalf("managed Goal output = text:%q structured:%s", text, structured)
+		}
+
+		recovered, _, found, err := reconstructManagedGoalPromptResult(
+			t.Context(), reader, "session-recovery", promptID,
+		)
+		if err != nil {
+			t.Fatalf("reconstructManagedGoalPromptResult() error = %v", err)
+		}
+		if !found || recovered.EventStartSeq != 52 || recovered.EventEndSeq != 54 ||
+			recovered.Text != text || string(recovered.Structured) != text ||
+			!recovered.TokensReported || recovered.TokensUsed != 11 ||
+			recovered.Outcome != looppkg.ActionPromptOutcomeCompleted ||
+			recovered.StopReason != looppkg.ActionStopEndTurn {
+			t.Fatalf("recovered Goal result = %#v found=%t", recovered, found)
+		}
+
+		withLate := append(events, managedGoalRecoveryEvent(t, 59, promptID, acp.AgentEvent{
+			Type: acp.EventTypeAgentMessage, Text: "late",
+		}))
+		lateReader := staticLoopSessionEventReader{events: withLate}
+		if _, _, err := readManagedGoalPromptOutput(t.Context(), lateReader, entry, result); !errors.Is(
+			err, looppkg.ErrTransitionConflict,
+		) {
+			t.Fatalf("readManagedGoalPromptOutput(late) error = %v, want transition conflict", err)
+		}
+		if lateResult, _, lateFound, lateErr := reconstructManagedGoalPromptResult(
+			t.Context(), lateReader, "session-recovery", promptID,
+		); lateErr != nil || lateFound || lateResult.PromptID != "" {
+			t.Fatalf("reconstructManagedGoalPromptResult(late) = %#v found=%t err=%v", lateResult, lateFound, lateErr)
+		}
+	})
+
 	t.Run("Should reject a result-bearing event after the terminal frame", func(t *testing.T) {
 		t.Parallel()
 

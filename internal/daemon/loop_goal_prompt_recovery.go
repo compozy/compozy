@@ -15,7 +15,6 @@ import (
 	goalpkg "github.com/compozy/compozy/internal/loop/goal"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/compozy/compozy/internal/store"
-	"github.com/compozy/compozy/internal/transcript"
 )
 
 type loopGoalPromptRecoveryStore interface {
@@ -181,19 +180,27 @@ type recoveredManagedGoalPromptAccumulator struct {
 }
 
 func (a *recoveredManagedGoalPromptAccumulator) accept(event store.SessionEvent) (bool, error) {
-	if event.TurnID != a.result.PromptID || event.Sequence <= 0 ||
-		(a.previousSequence > 0 && event.Sequence <= a.previousSequence) {
+	if !isOrderedManagedGoalEvent(event, a.result.PromptID, a.previousSequence) {
 		return false, nil
 	}
 	a.previousSequence = event.Sequence
-	agentEvent, err := transcript.UnmarshalAgentEvent(event.Content)
+	agentEvent, included, err := session.DecodeManagedInputProofEvent(event)
 	if err != nil {
 		return false, fmt.Errorf("daemon: decode Goal prompt event sequence %d: %w", event.Sequence, err)
 	}
-	if isManagedGoalProofAuxiliaryEvent(agentEvent.Type) {
+	if !included {
 		return true, nil
 	}
 	if a.hasTerminal {
+		if agentEvent.Type == acp.EventTypeUsage {
+			if err := a.observeUsage(event.Sequence, agentEvent.Usage); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		if isManagedGoalTrailingMetadata(agentEvent.Type) {
+			return true, nil
+		}
 		return false, nil
 	}
 	if a.result.EventStartSeq == 0 {

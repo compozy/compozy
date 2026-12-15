@@ -176,42 +176,9 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 
-	// Subtests share one runtime and are intentionally sequential.
-	var rejectionSessionID string
-	var rejectionSnapshot compozycontract.GoalSnapshot
-	var judgeSessionIDsBeforeRestart []string
+	// Subtests 1-5 share one runtime and are intentionally sequential; the restart subtest owns its own runtime.
 	t.Run("Should retry rejected Goal turns through approval", func(t *testing.T) {
-		rejectionSession := createFixtureBackedSession(t, ctx, harness, "goal-rejections", "goal-rejections")
-		rejectionSessionID = rejectionSession.ID
-		status := startGoalThroughHTTPAndDisconnect(
-			ctx,
-			t,
-			harness,
-			rejectionSession.ID,
-			"Complete after two evidence-backed revisions",
-		)
-		if status != http.StatusAccepted {
-			t.Fatalf("HTTP disconnected Goal start status = %d, want %d", status, http.StatusAccepted)
-		}
-		rejectionSnapshot = waitForGoalSnapshot(
-			ctx,
-			t,
-			harness,
-			rejectionSession.ID,
-			func(goal *compozycontract.GoalSnapshot) bool {
-				if goal != nil && goal.RunStatus == compozycontract.LoopRunStatusNeedsApproval {
-					events, eventsErr := harness.SessionEvents(ctx, rejectionSession.ID)
-					t.Fatalf(
-						"rejection Goal unexpectedly requires approval: snapshot=%#v cause=%v events=%#v events_error=%v",
-						*goal,
-						goalReasonValue(goal.Cause),
-						events.Events,
-						eventsErr,
-					)
-				}
-				return goal != nil && goal.RunStatus == compozycontract.LoopRunStatusDone && goal.Status == "complete"
-			},
-		)
+		rejectionSessionID, rejectionSnapshot := runRejectedGoalToApproval(ctx, t, harness)
 		run, err := getGoalLoopRun(ctx, harness, rejectionSnapshot.RunID)
 		if err != nil {
 			t.Fatalf("read Goal run: %v", err)
@@ -219,17 +186,6 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 		if got := run.Run.IterationCap; got != goalCommandTestIterationCap {
 			t.Fatalf("Goal generation cap = %d, want workspace cap %d", got, goalCommandTestIterationCap)
 		}
-		rejectionTurns := waitForGoalTurns(
-			ctx,
-			t,
-			harness,
-			rejectionSnapshot.RunID,
-			func(page compozycontract.GoalTurnPage) bool {
-				return len(page.Turns) == 3 && page.Turns[2].ResultStatus != nil
-			},
-		)
-		assertGoalJudgeOutcomes(t, rejectionTurns, []string{"rejected", "rejected", "approved"})
-		waitForStoppedGoalJudgeSessions(ctx, t, harness, "goal-rejections", 3)
 		audit, err := listGoalRuntimeSessions(ctx, harness)
 		if err != nil {
 			t.Fatal(err)
@@ -238,7 +194,7 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 			if judge.AgentName != "goal-rejections" {
 				continue
 			}
-			if judge.Lineage == nil || judge.Lineage.ParentSessionID != rejectionSession.ID ||
+			if judge.Lineage == nil || judge.Lineage.ParentSessionID != rejectionSessionID ||
 				judge.Lineage.SpawnRole != "" || judge.Lineage.Kind != "provenance" || judge.StopReason != store.StopCompleted || (judge.Escalated != nil && *judge.Escalated) {
 				t.Fatalf("judge ownership/completion = %#v", judge)
 			}
@@ -303,7 +259,7 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 			},
 		)
 		assertMonotonicGoalTurns(t, pauseTurns)
-		waitForStoppedGoalJudgeSessions(ctx, t, harness, "goal-pause", countGoalVerdicts(pauseTurns))
+		waitForStoppedGoalJudgeSessions(ctx, t, harness, "goal-pause", pauseSession.ID, countGoalVerdicts(pauseTurns))
 	})
 
 	t.Run("Should recover from refusal through explicit approval", func(t *testing.T) {
@@ -353,7 +309,7 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 			},
 		)
 		assertMonotonicGoalTurns(t, approvalTurns)
-		waitForStoppedGoalJudgeSessions(ctx, t, harness, "goal-approval", 1)
+		waitForStoppedGoalJudgeSessions(ctx, t, harness, "goal-approval", approvalSession.ID, 1)
 	})
 
 	// Invariant: session Stop pauses a Goal; removal cancels it and retains the independent run audit.
@@ -468,7 +424,7 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 		waitForGoalTurns(ctx, t, harness, clearRunID, func(page compozycontract.GoalTurnPage) bool {
 			return len(page.Turns) == 1 && page.Turns[0].ResultStatus == nil
 		})
-		waitForActiveGoalJudgeSession(ctx, t, harness, "goal-clear")
+		waitForActiveGoalJudgeSession(ctx, t, harness, "goal-clear", clearSession.ID)
 		staleStatus, stale := callGoalCommandUDS(
 			ctx,
 			t,
@@ -511,7 +467,7 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 		if len(afterClear.Turns) != len(clearedTurns.Turns) {
 			t.Fatalf("Goal turns after clear = %d, want stable %d", len(afterClear.Turns), len(clearedTurns.Turns))
 		}
-		waitForStoppedGoalJudgeSessions(ctx, t, harness, "goal-clear", 1)
+		waitForStoppedGoalJudgeSessions(ctx, t, harness, "goal-clear", clearSession.ID, 1)
 		judgePage, err := listGoalRuntimeSessions(ctx, harness)
 		if err != nil {
 			t.Fatalf("list stopped Goal judge sessions error = %v", err)
@@ -519,7 +475,7 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 		judgeSessions := goalJudgeSessions(judgePage.Sessions)
 		clearJudgeCount := 0
 		for _, item := range judgeSessions {
-			if item.AgentName != "goal-clear" {
+			if !isGoalJudgeSessionForParent(item, "goal-clear", clearSession.ID) {
 				continue
 			}
 			clearJudgeCount++
@@ -530,18 +486,40 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 		if clearJudgeCount != 1 {
 			t.Fatalf("cleared Goal judge count = %d, want 1", clearJudgeCount)
 		}
-		judgeSessionIDsBeforeRestart = goalJudgeSessionIDs(judgeSessions)
 	})
 
+	stopSharedCtx, stopSharedCancel := context.WithTimeout(t.Context(), 10*time.Second)
+	if err := harness.Stop(stopSharedCtx); err != nil {
+		stopSharedCancel()
+		t.Fatalf("Stop(shared Goal runtime before restart subtest) error = %v", err)
+	}
+	stopSharedCancel()
+
 	t.Run("Should preserve Goal snapshot and turns across restart", func(t *testing.T) {
+		restartHome := e2etest.NewHomePaths(t)
+		restartWorkspace := t.TempDir()
+		restartOptions := goalCommandRuntimeOptions(t, restartHome, restartWorkspace)
+		beforeRestart := e2etest.StartRuntimeHarness(t, &restartOptions)
+
+		rejectionSessionID, rejectionSnapshot := runRejectedGoalToApproval(ctx, t, beforeRestart)
+		judgePage, err := listGoalRuntimeSessions(ctx, beforeRestart)
+		if err != nil {
+			t.Fatalf("list Goal judge sessions before restart error = %v", err)
+		}
+		judgeSessionIDsBeforeRestart := goalJudgeSessionIDs(judgePage.Sessions)
+		if len(judgeSessionIDsBeforeRestart) != 3 {
+			t.Fatalf("Goal judge session count before restart = %d (%#v), want 3",
+				len(judgeSessionIDsBeforeRestart), judgeSessionIDsBeforeRestart)
+		}
+
 		stopCtx, stopCancel := context.WithTimeout(t.Context(), 10*time.Second)
-		if err := harness.Stop(stopCtx); err != nil {
+		if err := beforeRestart.Stop(stopCtx); err != nil {
 			stopCancel()
 			t.Fatalf("Stop(before Goal restart) error = %v", err)
 		}
 		stopCancel()
 
-		restarted := e2etest.StartRuntimeHarness(t, &options)
+		restarted := e2etest.StartRuntimeHarness(t, &restartOptions)
 		restartedSnapshot := waitForGoalSnapshot(
 			ctx,
 			t,
@@ -596,6 +574,56 @@ func TestDaemonE2EGoalCommandsShouldSurviveControlsDisconnectAndRestart(t *testi
 		}
 		assertGoalJudgeOutcomes(t, retained, []string{"rejected", "rejected", "approved"})
 	})
+}
+
+func runRejectedGoalToApproval(
+	ctx context.Context,
+	t testing.TB,
+	harness *e2etest.RuntimeHarness,
+) (string, compozycontract.GoalSnapshot) {
+	t.Helper()
+	rejectionSession := createFixtureBackedSession(t, ctx, harness, "goal-rejections", "goal-rejections")
+	status := startGoalThroughHTTPAndDisconnect(
+		ctx,
+		t,
+		harness,
+		rejectionSession.ID,
+		"Complete after two evidence-backed revisions",
+	)
+	if status != http.StatusAccepted {
+		t.Fatalf("HTTP disconnected Goal start status = %d, want %d", status, http.StatusAccepted)
+	}
+	rejectionSnapshot := waitForGoalSnapshot(
+		ctx,
+		t,
+		harness,
+		rejectionSession.ID,
+		func(goal *compozycontract.GoalSnapshot) bool {
+			if goal != nil && goal.RunStatus == compozycontract.LoopRunStatusNeedsApproval {
+				events, eventsErr := harness.SessionEvents(ctx, rejectionSession.ID)
+				t.Fatalf(
+					"rejection Goal unexpectedly requires approval: snapshot=%#v cause=%v events=%#v events_error=%v",
+					*goal,
+					goalReasonValue(goal.Cause),
+					events.Events,
+					eventsErr,
+				)
+			}
+			return goal != nil && goal.RunStatus == compozycontract.LoopRunStatusDone && goal.Status == "complete"
+		},
+	)
+	rejectionTurns := waitForGoalTurns(
+		ctx,
+		t,
+		harness,
+		rejectionSnapshot.RunID,
+		func(page compozycontract.GoalTurnPage) bool {
+			return len(page.Turns) == 3 && page.Turns[2].ResultStatus != nil
+		},
+	)
+	assertGoalJudgeOutcomes(t, rejectionTurns, []string{"rejected", "rejected", "approved"})
+	waitForStoppedGoalJudgeSessions(ctx, t, harness, "goal-rejections", rejectionSession.ID, 3)
+	return rejectionSession.ID, rejectionSnapshot
 }
 
 func goalCommandRuntimeOptions(
@@ -807,11 +835,24 @@ func listGoalRuntimeSessions(
 	return response, err
 }
 
+func isGoalJudgeSessionForParent(
+	item compozycontract.SessionPayload,
+	agentName string,
+	parentSessionID string,
+) bool {
+	return item.Type == session.SessionTypeSystem &&
+		strings.HasPrefix(item.Name, "loop gate ") &&
+		item.AgentName == agentName &&
+		item.Lineage != nil &&
+		item.Lineage.ParentSessionID == parentSessionID
+}
+
 func waitForStoppedGoalJudgeSessions(
 	ctx context.Context,
 	t testing.TB,
 	harness *e2etest.RuntimeHarness,
 	agentName string,
+	parentSessionID string,
 	want int,
 ) {
 	t.Helper()
@@ -826,8 +867,7 @@ func waitForStoppedGoalJudgeSessions(
 		if err == nil {
 			last = last[:0]
 			for _, item := range page.Sessions {
-				if item.Type != session.SessionTypeSystem || !strings.HasPrefix(item.Name, "loop gate ") ||
-					item.AgentName != agentName {
+				if !isGoalJudgeSessionForParent(item, agentName, parentSessionID) {
 					continue
 				}
 				last = append(last, item)
@@ -842,16 +882,18 @@ func waitForStoppedGoalJudgeSessions(
 		select {
 		case <-ctx.Done():
 			t.Fatalf(
-				"wait for stopped Goal judge session context error = %v; agent=%s last=%#v err=%v",
+				"wait for stopped Goal judge session context error = %v; agent=%s parent=%s last=%#v err=%v",
 				ctx.Err(),
 				agentName,
+				parentSessionID,
 				last,
 				lastErr,
 			)
 		case <-deadline.C:
 			t.Fatalf(
-				"timed out waiting for stopped Goal judge sessions; agent=%s want=%d last=%#v err=%v",
+				"timed out waiting for stopped Goal judge sessions; agent=%s parent=%s want=%d last=%#v err=%v",
 				agentName,
+				parentSessionID,
 				want,
 				last,
 				lastErr,
@@ -866,6 +908,7 @@ func waitForActiveGoalJudgeSession(
 	t testing.TB,
 	harness *e2etest.RuntimeHarness,
 	agentName string,
+	parentSessionID string,
 ) {
 	t.Helper()
 	deadline := time.NewTimer(10 * time.Second)
@@ -879,8 +922,7 @@ func waitForActiveGoalJudgeSession(
 		if err == nil {
 			last = last[:0]
 			for _, item := range page.Sessions {
-				if item.Type == session.SessionTypeSystem && strings.HasPrefix(item.Name, "loop gate ") &&
-					item.AgentName == agentName {
+				if isGoalJudgeSessionForParent(item, agentName, parentSessionID) {
 					last = append(last, item)
 					if item.State == session.StateActive {
 						return
@@ -894,16 +936,18 @@ func waitForActiveGoalJudgeSession(
 		select {
 		case <-ctx.Done():
 			t.Fatalf(
-				"wait for active Goal judge context error = %v; agent=%s last=%#v err=%v",
+				"wait for active Goal judge context error = %v; agent=%s parent=%s last=%#v err=%v",
 				ctx.Err(),
 				agentName,
+				parentSessionID,
 				last,
 				lastErr,
 			)
 		case <-deadline.C:
 			t.Fatalf(
-				"timed out waiting for active Goal judge; agent=%s last=%#v err=%v",
+				"timed out waiting for active Goal judge; agent=%s parent=%s last=%#v err=%v",
 				agentName,
+				parentSessionID,
 				last,
 				lastErr,
 			)
