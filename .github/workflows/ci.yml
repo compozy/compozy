@@ -211,7 +211,9 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           verify-modules: "true"
+          build-cache-job: go-build
           save-cache: ${{ env.SAVE_CACHE }}
+          save-build-cache: "false"
 
       - name: Set up Bun
         uses: ./.github/actions/setup-bun
@@ -347,7 +349,7 @@ jobs:
           install-gotestsum: "true"
           go-version: ${{ env.GO_VERSION }}
           install-vxc: "true"
-          save-cache: ${{ env.SAVE_CACHE }}
+          build-cache-job: go-race
 
       # vxlint never evicts typed entries, so the cache starts cold each ISO
       # week instead of growing across main saves.
@@ -423,6 +425,7 @@ jobs:
       COMPOZY_GO_TEST_SHARD_INDEX: ${{ matrix.shard_index }}
       COMPOZY_GO_TEST_SHARD_TOTAL: "8"
       COMPOZY_GO_TEST_JSONFILE_DIR: /tmp/gotest-json
+      COMPOZY_GO_TEST_UNCACHED: "1"
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     steps:
@@ -433,8 +436,8 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           install-gotestsum: "true"
-          cache-key-suffix: -${{ matrix.shard_index }}
-          save-cache: ${{ env.SAVE_CACHE }}
+          build-cache-job: go-race
+          save-cache: ${{ env.SAVE_CACHE == 'true' && matrix.shard_index == '0' }}
 
       - name: Build ACP mock fixture driver
         timeout-minutes: 5
@@ -488,13 +491,15 @@ jobs:
 
   # Main, merge groups, nightly and ci:full PRs own full integration here.
   # Release PRs call the same reusable workflow from Release, gating dry-run.
+  # Integration shards restore the canonical go-race build cache instead of
+  # saving nine per-shard entries that overflow GitHub's 10 GB cache cap.
   go-integration:
     name: Go integration
     needs: changes
     if: needs.changes.outputs.heavy == 'true' && needs.changes.outputs.backend == 'true' && needs.changes.outputs.release_pr != 'true'
     uses: ./.github/workflows/go-integration.yml
     with:
-      save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      save-cache: false
 
   cloud-staging:
     name: Deploy cloud to staging
@@ -533,7 +538,7 @@ jobs:
         with:
           install-gotestsum: "true"
           go-version: ${{ env.GO_VERSION }}
-          save-cache: ${{ env.SAVE_CACHE }}
+          build-cache-job: go-race
 
       - name: Run Go SDK verification once
         run: |
@@ -542,6 +547,7 @@ jobs:
           go run github.com/magefile/mage@v1.17.2 testSDKGo
         env:
           CGO_ENABLED: 1
+          COMPOZY_GO_TEST_UNCACHED: "1"
 
       - uses: ./.github/actions/report-flakes
         if: always()
@@ -561,6 +567,7 @@ jobs:
         uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-build
           save-cache: ${{ env.SAVE_CACHE }}
 
       - name: Run Go build and boundary verification
@@ -716,7 +723,7 @@ jobs:
         uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
-          save-cache: ${{ env.SAVE_CACHE }}
+          build-cache-job: go-build
 
       - name: Set up Bun
         uses: ./.github/actions/setup-bun
@@ -771,6 +778,7 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ env.GO_VERSION }}
+          build-cache-job: go-terminal-windows
       - uses: ./.github/actions/setup-bun
         with:
           install-playwright: "false"
@@ -855,7 +863,7 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           install-gotestsum: "true"
-          build-cache-job: go-build
+          build-cache-job: go-race
 
       - name: Set up Bun (runtime build dependencies)
         uses: ./.github/actions/setup-bun
