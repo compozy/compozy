@@ -88,29 +88,29 @@ func (r *Resolver) configForSkillScan(
 	ws Workspace,
 	profileName string,
 	cacheKey string,
-) (compozyconfig.Config, bool, error) {
+) (compozyconfig.Config, compozyconfig.SkillsConfig, bool, error) {
 	r.mu.RLock()
 	cached := r.cache[cacheKey]
-	var cfg compozyconfig.Config
+	var skillsCfg compozyconfig.SkillsConfig
 	if cached != nil {
-		cfg = compozyconfig.CloneConfig(&cached.resolved.Config)
+		skillsCfg = cloneSkillsConfig(cached.resolved.Config.Skills)
 	}
 	r.mu.RUnlock()
 	if cached != nil {
-		return cfg, true, nil
+		return compozyconfig.Config{}, skillsCfg, true, nil
 	}
 	loaded, err := r.loadWorkspaceConfig(ws.RootDir, profileName)
 	if err != nil {
-		return compozyconfig.Config{}, false, fmt.Errorf("workspace: load config for %q: %w", ws.RootDir, err)
+		return compozyconfig.Config{}, compozyconfig.SkillsConfig{}, false, fmt.Errorf("workspace: load config for %q: %w", ws.RootDir, err)
 	}
-	return loaded, false, nil
+	return loaded, loaded.Skills, false, nil
 }
 
 func (r *Resolver) refreshSkillScanConfig(
 	ctx context.Context,
 	ws Workspace,
 	profileName string,
-	cached *compozyconfig.Config,
+	cachedSkills *compozyconfig.SkillsConfig,
 	scan workspaceScan,
 ) (compozyconfig.Config, workspaceScan, error) {
 	loaded, err := r.loadWorkspaceConfig(ws.RootDir, profileName)
@@ -121,7 +121,7 @@ func (r *Resolver) refreshSkillScanConfig(
 			err,
 		)
 	}
-	if cached != nil && sameSkillSourceConfig(cached.Skills, loaded.Skills) {
+	if cachedSkills != nil && sameSkillSourceConfig(*cachedSkills, loaded.Skills) {
 		return loaded, scan, nil
 	}
 	refreshed, err := r.scanWorkspace(ctx, ws, profileName, &loaded.Skills)

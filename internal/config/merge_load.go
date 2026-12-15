@@ -25,22 +25,38 @@ var warnWorkspaceToolConsentPolicy = sync.OnceFunc(func() {
 
 // ApplyConfigOverlayFile deep-merges an optional TOML config file into dst.
 func ApplyConfigOverlayFile(path string, dst *Config) error {
+	return applyGlobalConfigOverlayFileTracked(path, dst, nil)
+}
+
+func applyGlobalConfigOverlayFileTracked(path string, dst *Config, cacheable *bool) error {
 	if dst == nil {
 		return errors.New("config: destination config is required")
 	}
 
-	overlay, err := loadConfigOverlayFile(path)
+	overlay, migrated, err := loadPersistedConfigOverlayTracked(path, loadConfigOverlayBytes, false)
 	if err != nil {
 		return err
 	}
+	if migrated && cacheable != nil {
+		*cacheable = false
+	}
 
-	if err := applyConfigOverlay(dst, &overlay, RoleFieldSourceGlobal); err != nil {
+	if err := applyConfigOverlayTracked(dst, &overlay, RoleFieldSourceGlobal, cacheable); err != nil {
 		return err
 	}
 	return nil
 }
 
 func applyConfigOverlay(dst *Config, overlay *configOverlay, roleSource string) error {
+	return applyConfigOverlayTracked(dst, overlay, roleSource, nil)
+}
+
+func applyConfigOverlayTracked(
+	dst *Config,
+	overlay *configOverlay,
+	roleSource string,
+	cacheable *bool,
+) error {
 	if roleSource != RoleFieldSourceGlobal {
 		// Listener and device policy belong to the installation's operator.
 		overlay.Remote = remoteOverlay{}
@@ -53,10 +69,16 @@ func applyConfigOverlay(dst *Config, overlay *configOverlay, roleSource string) 
 	if roleSource != RoleFieldSourceGlobal && overlay.Defaults.Timezone != nil {
 		slog.Warn("config: defaults.timezone is a user setting; overlay ignored")
 		overlay.Defaults.Timezone = nil
+		if cacheable != nil {
+			*cacheable = false
+		}
 	}
 	if roleSource != RoleFieldSourceGlobal && overlay.Agents.Heartbeat.Sources.present() {
 		slog.Warn("config: [agents.heartbeat.sources] is daemon-wide; overlay ignored")
 		overlay.Agents.Heartbeat.Sources = heartbeatSourcesOverlay{}
+		if cacheable != nil {
+			*cacheable = false
+		}
 	}
 	if err := rejectWorkspaceProviderEnabled(overlay, roleSource); err != nil {
 		return err
