@@ -54,8 +54,8 @@ export function useSessionLabelSettings({
 
   const defaultProfile =
     initialProfile?.trim() ||
-    profileScope.selectedProfile?.trim() ||
-    profileScope.activeProfile?.trim() ||
+    profileScope.scopeLabel?.trim() ||
+    profileScope.destination?.trim() ||
     "default";
 
   const [selectedComputer, setSelectedComputer] = useState<ComputerId>(() =>

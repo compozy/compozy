@@ -143,7 +143,7 @@ export function useSessionLabelSources({
       const list: LabelCatalogSourcePlan[] = [];
       for (const source of multiSources) {
         if (source.isLocal) {
-          if (profileScope.mode === "all") {
+          if (profileScope.aggregate) {
             const activeLocal = localProfiles.filter(p => !p.archived_at);
             if (activeLocal.length > 0) {
               for (const profile of activeLocal) {
@@ -160,14 +160,14 @@ export function useSessionLabelSources({
               list.push({
                 computerId: LOCAL_COMPUTER_ID,
                 computerName: source.name,
-                profileId: profileScope.activeProfile || "default",
-                profileName: profileScope.activeProfile || "default",
+                profileId: profileScope.destination || "default",
+                profileName: profileScope.destination || "default",
                 offline: false,
                 canManage: true,
               });
             }
           } else {
-            const prof = profileScope.selectedProfile || profileScope.activeProfile || "default";
+            const prof = profileScope.scopeLabel || profileScope.destination || "default";
             list.push({
               computerId: LOCAL_COMPUTER_ID,
               computerName: source.name,
@@ -179,7 +179,7 @@ export function useSessionLabelSources({
           }
           continue;
         }
-        const remoteProfiles = (source.profiles ?? []).filter(p => !p.archived_at);
+        const remoteProfiles = (source.profiles ?? []).filter(p => !p.archived);
         if (remoteProfiles.length > 0) {
           for (const profile of remoteProfiles) {
             list.push({
@@ -206,7 +206,7 @@ export function useSessionLabelSources({
     }
 
     // Single local computer path.
-    if (profileScope.mode === "all") {
+    if (profileScope.aggregate) {
       const activeLocal = localProfiles.filter(p => !p.archived_at);
       if (activeLocal.length > 0) {
         return activeLocal.map(profile => ({
@@ -219,7 +219,7 @@ export function useSessionLabelSources({
         }));
       }
     }
-    const active = profileScope.selectedProfile || profileScope.activeProfile || "default";
+    const active = profileScope.scopeLabel || profileScope.destination || "default";
     return [
       {
         computerId: LOCAL_COMPUTER_ID,

@@ -84,7 +84,7 @@ function parseSessionCatalogEvent(
   | SessionCatalogEventPayload
   | "workspace_layout"
   | "history_cleanup"
-  | { kind: "label_catalog"; profile_name?: string }
+  | { labelCatalog: true; profile_name?: string }
   | undefined {
   if (!(event instanceof MessageEvent) || typeof event.data !== "string") return undefined;
   try {
@@ -96,7 +96,7 @@ function parseSessionCatalogEvent(
       return payload.kind;
     if (payload.kind === "label_catalog") {
       return {
-        kind: "label_catalog",
+        labelCatalog: true,
         profile_name: typeof payload.profile_name === "string" ? payload.profile_name : undefined,
       };
     }
@@ -265,7 +265,7 @@ function openSessionCatalogStream(
       void queryClient.invalidateQueries({ queryKey: sessionKeys.historyCleanup() });
       return;
     }
-    if (payload && typeof payload === "object" && payload.kind === "label_catalog") {
+    if (payload && typeof payload === "object" && "labelCatalog" in payload) {
       // Profile-scoped label definition wake (`_spec.md` §Mutation and lifetime protocol):
       // refresh the affected profile's catalog and session lists without touching transcripts.
       markLive();

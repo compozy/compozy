@@ -27,7 +27,7 @@ export const Default: Story = {
   parameters: {
     ...appRouteParameters("/settings/labels"),
     ...storybookMswParameters({
-      labels: [
+      session: [
         http.get("*/api/session-labels", () =>
           HttpResponse.json({
             revision: "c3",
@@ -91,7 +91,7 @@ export const Empty: Story = {
   parameters: {
     ...appRouteParameters("/settings/labels"),
     ...storybookMswParameters({
-      labels: [
+      session: [
         http.get("*/api/session-labels", () =>
           HttpResponse.json({ revision: "c0", groups: [], labels: [] })
         ),

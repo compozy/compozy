@@ -10,10 +10,15 @@ import {
 } from "../lib/session-labels-model";
 import {
   SESSION_LABEL_SWATCHES,
-  type SessionLabelGroupPayload,
   type SessionLabelPayload,
   type SessionRootLabelsPatchRequest,
 } from "../lib/session-labels-types";
+import {
+  buildRootLabelsPatchBody,
+  previewLabelIds,
+  type LabelApplyFailure,
+  type LabelPendingChange,
+} from "../lib/session-label-picker-model";
 import type { SessionPayload } from "../types";
 import {
   useSessionLabelCatalog,
@@ -23,78 +28,7 @@ import {
 } from "./use-session-label-catalog";
 import type { SessionLabelDraft } from "../components/session-labels/session-label-fields";
 
-export interface LabelPendingChange {
-  label: SessionLabelPayload;
-  add: boolean;
-}
-
-export interface LabelApplyFailure {
-  message: string;
-  retryCatalogRevision?: string;
-  retryPatch?: LabelPendingChange[];
-}
-
-function previewIds(
-  currentIds: readonly string[],
-  edits: readonly LabelPendingChange[],
-  groups: readonly SessionLabelGroupPayload[],
-  labels: readonly SessionLabelPayload[]
-): string[] {
-  const singleGroupIds = new Set<string>();
-  for (const group of groups) {
-    if (group.mode === "single") singleGroupIds.add(group.id);
-  }
-  const nextSet = new Set(currentIds);
-  for (const edit of edits) {
-    if (!edit.add) {
-      nextSet.delete(edit.label.id);
-      continue;
-    }
-    if (edit.label.group_id && singleGroupIds.has(edit.label.group_id)) {
-      for (const label of labels) {
-        if (label.group_id === edit.label.group_id) nextSet.delete(label.id);
-      }
-    }
-    nextSet.add(edit.label.id);
-  }
-  return [...nextSet];
-}
-
-function buildPatchBody(
-  beforeIds: readonly string[],
-  afterIds: readonly string[],
-  expectedRevision: string,
-  catalogRevision: string,
-  groups: readonly SessionLabelGroupPayload[],
-  labels: readonly SessionLabelPayload[]
-): SessionRootLabelsPatchRequest | null {
-  const before = new Set(beforeIds);
-  const after = new Set(afterIds);
-  const add = afterIds.filter(id => !before.has(id));
-  const remove = beforeIds.filter(id => !after.has(id));
-  if (add.length === 0 && remove.length === 0) return null;
-
-  if (add.length === 0 && remove.length === 1) {
-    const removedLabel = labels.find(l => l.id === remove[0]);
-    if (
-      removedLabel?.group_id &&
-      groups.some(g => g.id === removedLabel.group_id && g.mode === "single")
-    ) {
-      return {
-        expected_revision: expectedRevision,
-        catalog_revision: catalogRevision,
-        clear_group: removedLabel.group_id,
-      };
-    }
-  }
-
-  return {
-    expected_revision: expectedRevision,
-    catalog_revision: catalogRevision,
-    ...(add.length > 0 ? { add } : {}),
-    ...(remove.length > 0 ? { remove } : {}),
-  };
-}
+export type { LabelApplyFailure, LabelPendingChange };
 
 export interface UseSessionLabelPickerOptions {
   targets: readonly SessionPayload[];
@@ -175,7 +109,7 @@ export function useSessionLabelPicker({
 
   const previewTargetIdSets = useMemo(() => {
     const lists = bulk
-      ? currentTargetIds.map(ids => previewIds(ids, pendingChanges, catalog.groups, allLabels))
+      ? currentTargetIds.map(ids => previewLabelIds(ids, pendingChanges, catalog.groups, allLabels))
       : currentTargetIds;
     return lists.map(ids => new Set(ids));
   }, [allLabels, bulk, catalog.groups, currentTargetIds, pendingChanges]);
@@ -242,12 +176,12 @@ export function useSessionLabelPicker({
       if (!first) return;
       const before = currentTargetIds[0] ?? [];
       const beforeSet = new Set(before);
-      const after = previewIds(before, edits, catalog.groups, allLabels);
+      const after = previewLabelIds(before, edits, catalog.groups, allLabels);
       const expectedRevision =
         latestSingleRevision ?? singleRootQuery.data?.revision ?? first.label_revision ?? "r0";
       const catalogRevision =
         overrideCatalogRevision ?? singleRootQuery.data?.catalog_revision ?? catalog.revision;
-      const body = buildPatchBody(
+      const body = buildRootLabelsPatchBody(
         before,
         after,
         expectedRevision,
@@ -339,8 +273,8 @@ export function useSessionLabelPicker({
 
       for (const target of activeTargets) {
         const before = (target.session_labels ?? []).map(l => l.id);
-        const after = previewIds(before, changesToApply, catalog.groups, allLabels);
-        const body = buildPatchBody(
+        const after = previewLabelIds(before, changesToApply, catalog.groups, allLabels);
+        const body = buildRootLabelsPatchBody(
           before,
           after,
           target.label_revision ?? "r0",

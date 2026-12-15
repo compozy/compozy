@@ -1,9 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 
 import { normalizeComputerId } from "@/lib/computer-scope";
+import type { SettingsSectionPageProps } from "@/systems/os/apps/settings/settings-window";
 import { SessionLabelSettings } from "@/systems/session";
 import { useSettingsTopbar } from "@/systems/settings";
-import type { SettingsSectionPageProps } from "@/systems/os/apps/settings/settings-window";
 
 /** Settings → Labels (`/settings/labels`). */
 export function LabelsSettingsPage({ labelOwner }: SettingsSectionPageProps) {
@@ -17,9 +17,9 @@ export function LabelsSettingsPage({ labelOwner }: SettingsSectionPageProps) {
       onOpenSession={(sessionId, owner) => {
         const computer = normalizeComputerId(owner.computerId);
         void navigate({
-          to: "/sessions/$sessionId",
-          params: { sessionId },
-          search: computer !== "local" ? { computer } : undefined,
+          to: "/session/$id",
+          params: { id: sessionId },
+          search: computer !== "local" ? { computer } : {},
         });
       }}
     />

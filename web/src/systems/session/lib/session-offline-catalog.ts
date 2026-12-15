@@ -101,7 +101,8 @@ export function readCachedOfflineThreadsForComputer(
     wanted.label_bucket !== undefined;
   for (const [id, session] of candidates) {
     if (hasLabelConstraint) {
-      const rootId = session.label_root_id ?? (!session.parent_session_id ? session.id : undefined);
+      const rootId =
+        session.label_root_id ?? (!sessionListParentId(session) ? session.id : undefined);
       const rootSession = rootId ? cachedById.get(rootId) : undefined;
       if (!matchesOfflineLabelPredicates(rootSession, wanted, offlineCatalog)) continue;
     }

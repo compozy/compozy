@@ -464,6 +464,28 @@ function MarketplaceSkeleton() {
   );
 }
 
+function LabelsSkeleton() {
+  return (
+    <SettingsPageSkeleton testId={pageTestId("labels")}>
+      <SettingsGroupSkeleton
+        action
+        rows={[
+          { id: "a", control: "button" },
+          { id: "b", control: "button" },
+          { id: "c", control: "button" },
+        ]}
+      />
+      <SettingsGroupSkeleton
+        action
+        rows={[
+          { id: "d", control: "button" },
+          { id: "e", control: "button" },
+        ]}
+      />
+    </SettingsPageSkeleton>
+  );
+}
+
 const SECTION_SKELETONS: Record<SettingsSectionSlug, ComponentType> = {
   general: GeneralSkeleton,
   terminal: TerminalSkeleton,
@@ -473,6 +495,7 @@ const SECTION_SKELETONS: Record<SettingsSectionSlug, ComponentType> = {
   shortcuts: ShortcutsSkeleton,
   palette: PaletteSkeleton,
   profiles: ProfilesSkeleton,
+  labels: LabelsSkeleton,
   providers: ProvidersSkeleton,
   "provider-usage": ProviderUsageSkeleton,
   roles: RolesSkeleton,
