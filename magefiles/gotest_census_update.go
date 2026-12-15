@@ -83,28 +83,36 @@ func TestCensusUpdate(jsonDir string) error {
 }
 
 type goTestObservation struct {
-	lane           string
-	packages       map[string]float64
-	splitTests     map[string]float64
-	subtestSeconds map[string]float64
+	lane              string
+	packages          map[string]float64
+	splitTests        map[string]float64
+	subtestSeconds    map[string]float64
+	completedSubtests map[string]struct{}
+	cachedPackages    map[string]bool
 }
 
 type gotestsumEvent struct {
 	Action  string  `json:"Action"`
 	Package string  `json:"Package"`
 	Test    string  `json:"Test"`
+	Output  string  `json:"Output"`
 	Elapsed float64 `json:"Elapsed"`
 }
 
 func newGoTestObservation() *goTestObservation {
 	return &goTestObservation{
-		packages:       make(map[string]float64),
-		splitTests:     make(map[string]float64),
-		subtestSeconds: make(map[string]float64),
+		packages:          make(map[string]float64),
+		splitTests:        make(map[string]float64),
+		subtestSeconds:    make(map[string]float64),
+		completedSubtests: make(map[string]struct{}),
+		cachedPackages:    make(map[string]bool),
 	}
 }
 
 func (o *goTestObservation) readGotestsumJSONFile(path string) error {
+	clear(o.subtestSeconds)
+	clear(o.completedSubtests)
+	clear(o.cachedPackages)
 	file, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("open gotestsum JSON file %q: %w", path, err)
@@ -130,54 +138,108 @@ func (o *goTestObservation) readGotestsumJSONFile(path string) error {
 }
 
 func (o *goTestObservation) recordEvent(event gotestsumEvent) {
-	if event.Package == goSplitTestPackage && o.lane != "integration" {
-		o.recordSplitTest(event)
+	if event.Test == "" {
+		o.recordPackageEvent(event)
 		return
 	}
-	if event.Action != "pass" && event.Action != "fail" {
+	if o.lane == "integration" {
+		o.recordSplitTest(event, event.Package+"#")
 		return
 	}
-	if event.Elapsed <= 0 {
-		return
+	if event.Package == goSplitTestPackage {
+		o.recordSplitTest(event, "")
 	}
-	if o.lane == "integration" && event.Test != "" {
-		if !strings.Contains(event.Test, "/") {
-			key := event.Package + "#" + event.Test
-			o.splitTests[key] = max(o.splitTests[key], event.Elapsed)
-		}
-		return
-	}
-	if event.Test != "" {
-		return
-	}
-	o.packages[event.Package] = max(o.packages[event.Package], event.Elapsed)
 }
 
-// Go excludes parallel children from a parent's elapsed time. Their combined
-// work divided by the lane's parallelism is a lower bound on the suite cost.
-// Use the larger measurement so sequential children are never counted twice.
-func (o *goTestObservation) recordSplitTest(event gotestsumEvent) {
-	if event.Test == "" {
-		return
+func (o *goTestObservation) recordPackageEvent(event gotestsumEvent) {
+	switch event.Action {
+	case "start":
+		delete(o.cachedPackages, event.Package)
+		o.clearPackageSubtests(event.Package)
+	case "output":
+		if isCachedPackageOutput(event.Output) {
+			o.cachedPackages[event.Package] = true
+		}
+	case "pass", "fail":
+		cached := o.cachedPackages[event.Package]
+		delete(o.cachedPackages, event.Package)
+		o.clearPackageSubtests(event.Package)
+		if cached || event.Elapsed <= 0 {
+			return
+		}
+		if o.lane != "integration" && event.Package == goSplitTestPackage {
+			return
+		}
+		o.packages[event.Package] = max(o.packages[event.Package], event.Elapsed)
 	}
-	parent, child, nested := strings.Cut(event.Test, "/")
-	if !nested && (event.Action == "run" || event.Action == "skip") {
-		delete(o.subtestSeconds, parent)
+}
+
+func isCachedPackageOutput(output string) bool {
+	return strings.HasPrefix(output, "ok") && strings.Contains(output, "\t(cached)")
+}
+
+// Go excludes parallel children from a parent's elapsed time. Roll up nested
+// subtests bottom-up without double-counting sequential parents, then divide
+// combined child work by the lane's parallelism as a lower bound on suite cost.
+func (o *goTestObservation) recordSplitTest(event gotestsumEvent, keyPrefix string) {
+	fullKey := event.Package + "#" + event.Test
+	lastSlash := strings.LastIndex(event.Test, "/")
+	if lastSlash < 0 {
+		if event.Action == "run" || event.Action == "skip" {
+			o.clearTestSubtests(fullKey)
+			return
+		}
+		if event.Action != "pass" && event.Action != "fail" {
+			return
+		}
+		seconds := max(event.Elapsed, o.subtestSeconds[fullKey]/goUnitTestParallelism)
+		o.clearTestSubtests(fullKey)
+		if seconds > 0 {
+			targetKey := keyPrefix + event.Test
+			o.splitTests[targetKey] = max(o.splitTests[targetKey], seconds)
+		}
 		return
 	}
 	if event.Action != "pass" && event.Action != "fail" {
 		return
 	}
-	if nested {
-		if !strings.Contains(child, "/") {
-			o.subtestSeconds[parent] += event.Elapsed
-		}
+	parentKey := event.Package + "#" + event.Test[:lastSlash]
+	if _, alreadyCompleted := o.completedSubtests[parentKey]; alreadyCompleted {
 		return
 	}
-	seconds := max(event.Elapsed, o.subtestSeconds[parent]/goUnitTestParallelism)
-	delete(o.subtestSeconds, parent)
-	if seconds > 0 {
-		o.splitTests[parent] = max(o.splitTests[parent], seconds)
+	effective := max(event.Elapsed, o.subtestSeconds[fullKey])
+	delete(o.subtestSeconds, fullKey)
+	o.completedSubtests[fullKey] = struct{}{}
+	o.subtestSeconds[parentKey] += effective
+}
+
+func (o *goTestObservation) clearTestSubtests(rootKey string) {
+	delete(o.subtestSeconds, rootKey)
+	delete(o.completedSubtests, rootKey)
+	prefix := rootKey + "/"
+	for key := range o.subtestSeconds {
+		if strings.HasPrefix(key, prefix) {
+			delete(o.subtestSeconds, key)
+		}
+	}
+	for key := range o.completedSubtests {
+		if strings.HasPrefix(key, prefix) {
+			delete(o.completedSubtests, key)
+		}
+	}
+}
+
+func (o *goTestObservation) clearPackageSubtests(packagePath string) {
+	prefix := packagePath + "#"
+	for key := range o.subtestSeconds {
+		if strings.HasPrefix(key, prefix) {
+			delete(o.subtestSeconds, key)
+		}
+	}
+	for key := range o.completedSubtests {
+		if strings.HasPrefix(key, prefix) {
+			delete(o.completedSubtests, key)
+		}
 	}
 }
 
