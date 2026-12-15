@@ -2,14 +2,11 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	compozyconfig "github.com/compozy/compozy/internal/config"
 	"github.com/compozy/compozy/internal/session"
@@ -19,40 +16,6 @@ import (
 )
 
 var _ session.MCPAuthorityResolver = (*nativeToolPolicyResolver)(nil)
-
-const scopeToolsCacheCapacity = 64
-
-type scopeToolsCacheKey struct {
-	snapshotID uint64
-	hash       [sha256.Size]byte
-}
-
-type scopeToolsCacheEntry struct {
-	normalizedTools  []string
-	validatedToolIDs []toolspkg.ToolID
-	toolsValid       bool
-}
-
-var (
-	scopeToolsCacheMu sync.RWMutex
-	scopeToolsCache   = make(map[scopeToolsCacheKey]*scopeToolsCacheEntry, scopeToolsCacheCapacity)
-)
-
-func lookupScopeToolsCache(key scopeToolsCacheKey) *scopeToolsCacheEntry {
-	scopeToolsCacheMu.RLock()
-	entry := scopeToolsCache[key]
-	scopeToolsCacheMu.RUnlock()
-	return entry
-}
-
-func storeScopeToolsCache(key scopeToolsCacheKey, entry *scopeToolsCacheEntry) {
-	scopeToolsCacheMu.Lock()
-	defer scopeToolsCacheMu.Unlock()
-	if len(scopeToolsCache) >= scopeToolsCacheCapacity {
-		clear(scopeToolsCache)
-	}
-	scopeToolsCache[key] = entry
-}
 
 func cloneSessionPermissionPolicy(policy store.SessionPermissionPolicy) store.SessionPermissionPolicy {
 	var ceiling *[]string
@@ -253,27 +216,6 @@ func (r *nativeToolPolicyResolver) effectiveScopeToolsCached(
 	return nil, entry, nil
 }
 
-func buildScopeToolsCacheEntry(normalizedTools []string) *scopeToolsCacheEntry {
-	ids := make([]toolspkg.ToolID, 0, len(normalizedTools))
-	valid := true
-	for _, raw := range normalizedTools {
-		id := toolspkg.ToolID(raw)
-		if err := id.Validate(); err != nil {
-			valid = false
-			break
-		}
-		ids = append(ids, id)
-	}
-	if !valid {
-		ids = nil
-	}
-	return &scopeToolsCacheEntry{
-		normalizedTools:  normalizedTools,
-		validatedToolIDs: ids,
-		toolsValid:       valid,
-	}
-}
-
 func computeEffectiveScopeTools(
 	views []toolspkg.ToolView,
 	names map[string]string,
@@ -290,36 +232,46 @@ func computeEffectiveScopeTools(
 	if policy.ToolsMode == store.PermissionList {
 		return listedMCPAuthorityTools(policy, views, names, allowedServers)
 	}
-	var ids []string
+	ids := seedScopeToolIDs(views, policy.Tools, root)
+	return appendAllowedScopeViewIDs(ids, views, names, allowedServers, root)
+}
+
+func seedScopeToolIDs(views []toolspkg.ToolView, policyTools []string, root bool) []string {
 	if root {
-		ids = make([]string, 0, len(views))
-	} else {
-		var denied map[string]struct{}
-		for i := range views {
-			view := &views[i]
-			if view.Decision.AgentPolicyResult == hookPermissionDecisionDenied ||
-				view.Decision.RegistryPolicyResult == hookPermissionDecisionDenied {
-				if denied == nil {
-					denied = make(map[string]struct{})
-				}
-				denied[view.Descriptor.ID.String()] = struct{}{}
+		return make([]string, 0, len(views))
+	}
+	var denied map[string]struct{}
+	for i := range views {
+		if viewPolicyDenied(&views[i]) {
+			if denied == nil {
+				denied = make(map[string]struct{})
 			}
-		}
-		ids = make([]string, 0, len(policy.Tools)+len(views))
-		for _, id := range policy.Tools {
-			if !strings.HasPrefix(id, "compozy__") {
-				continue
-			}
-			if _, isDenied := denied[id]; isDenied {
-				continue
-			}
-			ids = append(ids, id)
+			denied[views[i].Descriptor.ID.String()] = struct{}{}
 		}
 	}
+	ids := make([]string, 0, len(policyTools)+len(views))
+	for _, id := range policyTools {
+		if !strings.HasPrefix(id, "compozy__") {
+			continue
+		}
+		if _, isDenied := denied[id]; isDenied {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func appendAllowedScopeViewIDs(
+	ids []string,
+	views []toolspkg.ToolView,
+	names map[string]string,
+	allowedServers map[string]struct{},
+	root bool,
+) []string {
 	for i := range views {
 		view := &views[i]
-		if view.Decision.AgentPolicyResult == hookPermissionDecisionDenied ||
-			view.Decision.RegistryPolicyResult == hookPermissionDecisionDenied {
+		if viewPolicyDenied(view) {
 			continue
 		}
 		source := view.Descriptor.Source
@@ -343,61 +295,9 @@ func computeEffectiveScopeTools(
 	return ids
 }
 
-func hashScopeToolsKey(
-	root bool,
-	policy store.SessionPermissionPolicy,
-	names map[string]string,
-) [sha256.Size]byte {
-	hasher := sha256.New()
-	var buf [256]byte
-	writeInt := func(n int) {
-		binary.LittleEndian.PutUint64(buf[:8], uint64(n))
-		_, _ = hasher.Write(buf[:8])
-	}
-	writeStr := func(s string) {
-		writeInt(len(s))
-		for len(s) > 0 {
-			n := copy(buf[:], s)
-			_, _ = hasher.Write(buf[:n])
-			s = s[n:]
-		}
-	}
-	if root {
-		buf[0] = 1
-	} else {
-		buf[0] = 0
-	}
-	_, _ = hasher.Write(buf[:1])
-	writeStr(string(policy.ToolsMode))
-	writeInt(len(policy.MCPServers))
-	for _, s := range policy.MCPServers {
-		writeStr(s)
-	}
-	if policy.ToolsMode == store.PermissionList || !root {
-		writeInt(len(policy.Tools))
-		for _, t := range policy.Tools {
-			writeStr(t)
-		}
-	} else {
-		writeInt(0)
-	}
-	if len(names) == 0 {
-		writeInt(0)
-	} else {
-		keys := make([]string, 0, len(names))
-		for k := range names {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		writeInt(len(keys))
-		for _, k := range keys {
-			writeStr(k)
-			writeStr(names[k])
-		}
-	}
-	var sum [sha256.Size]byte
-	hasher.Sum(sum[:0])
-	return sum
+func viewPolicyDenied(view *toolspkg.ToolView) bool {
+	return view.Decision.AgentPolicyResult == hookPermissionDecisionDenied ||
+		view.Decision.RegistryPolicyResult == hookPermissionDecisionDenied
 }
 
 func mcpAuthoritySourceName(source toolspkg.SourceRef, names map[string]string) string {

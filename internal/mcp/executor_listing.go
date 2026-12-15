@@ -72,10 +72,9 @@ func (e *CallExecutor) normalizeToolListingAt(
 ) (ToolDiscovery, *redact.BinaryCorpus, error) {
 	cached, exists := e.toolCache.normalizations[key]
 	revision := snapshot.MaterialFingerprint()
-	if exists && cached.matchesInputs(source, resolved, protocolVersion, raw) &&
+	if exists && cached != nil && cached.matchesInputs(source, resolved, protocolVersion, raw) &&
 		cached.matchesSnapshot(snapshot, revision) {
 		cached.usedAt = time.Now()
-		e.toolCache.normalizations[key] = cached
 		return cached.discovery.clone(), cached.outputCorpus, nil
 	}
 	ordered := slices.Clone(raw)
@@ -92,10 +91,9 @@ func (e *CallExecutor) normalizeToolListingAt(
 		return ToolDiscovery{}, nil, fmt.Errorf("mcp: encode tool listing: %w", err)
 	}
 	fingerprint := sha256.Sum256(encoded)
-	if exists && cached.fingerprint == fingerprint && cached.matchesSnapshot(snapshot, revision) {
+	if exists && cached != nil && cached.fingerprint == fingerprint && cached.matchesSnapshot(snapshot, revision) {
 		cached.raw = raw
 		cached.usedAt = time.Now()
-		e.toolCache.normalizations[key] = cached
 		return cached.discovery.clone(), cached.outputCorpus, nil
 	}
 	discovery, preRedaction, anyRedacted, err := e.descriptorsFromToolsTracked(
@@ -109,32 +107,9 @@ func (e *CallExecutor) normalizeToolListingAt(
 		return ToolDiscovery{}, nil, err
 	}
 	outputCorpus := buildToolDiscoveryCorpus(&discovery)
-	rawCorpus := outputCorpus
-	if anyRedacted {
-		if discovery.Diagnostic == "" {
-			rawCorpus = buildRawToolDescriptorsCorpus(protocolVersion, preRedaction)
-		} else {
-			rawCorpus = nil
-		}
-	} else if discovery.Diagnostic != "" {
-		rawCorpus = nil
-	}
+	rawCorpus := selectRawDiscoveryCorpus(&discovery, outputCorpus, protocolVersion, preRedaction, anyRedacted)
 	effectiveRevision, hasEffective := snapshot.EffectiveCorpusRevision(rawCorpus)
-	if e.toolCache.normalizations == nil {
-		e.toolCache.normalizations = make(map[string]mcpToolNormalization)
-	}
-	// Retain at most one bounded set of source revisions, including raw input for secret changes.
-	if !exists && len(e.toolCache.normalizations) >= e.toolCache.normalizationCapacity {
-		var oldest string
-		var usedAt time.Time
-		for candidate, entry := range e.toolCache.normalizations {
-			if oldest == "" || entry.usedAt.Before(usedAt) {
-				oldest, usedAt = candidate, entry.usedAt
-			}
-		}
-		delete(e.toolCache.normalizations, oldest)
-	}
-	e.toolCache.normalizations[key] = mcpToolNormalization{
+	e.storeToolNormalization(key, exists, &mcpToolNormalization{
 		fingerprint: fingerprint, revision: revision,
 		effectiveRevision: effectiveRevision, hasEffective: hasEffective,
 		rawCorpus: rawCorpus, outputCorpus: outputCorpus,
@@ -143,8 +118,42 @@ func (e *CallExecutor) normalizeToolListingAt(
 		runtimeName: resolved.Server.EffectiveRuntimeName(), owner: resolved.Server.Owner,
 		catalog:   resolved.Server.CatalogEntry,
 		discovery: discovery.clone(), usedAt: time.Now(),
-	}
+	})
 	return discovery, outputCorpus, nil
+}
+
+func selectRawDiscoveryCorpus(
+	discovery *ToolDiscovery,
+	outputCorpus *redact.BinaryCorpus,
+	protocolVersion string,
+	preRedaction []tools.MCPToolDescriptor,
+	anyRedacted bool,
+) *redact.BinaryCorpus {
+	if discovery.Diagnostic != "" {
+		return nil
+	}
+	if anyRedacted {
+		return buildRawToolDescriptorsCorpus(protocolVersion, preRedaction)
+	}
+	return outputCorpus
+}
+
+func (e *CallExecutor) storeToolNormalization(key string, exists bool, entry *mcpToolNormalization) {
+	if e.toolCache.normalizations == nil {
+		e.toolCache.normalizations = make(map[string]*mcpToolNormalization)
+	}
+	// Retain at most one bounded set of source revisions, including raw input for secret changes.
+	if !exists && len(e.toolCache.normalizations) >= e.toolCache.normalizationCapacity {
+		var oldest string
+		var usedAt time.Time
+		for candidate, existing := range e.toolCache.normalizations {
+			if oldest == "" || existing.usedAt.Before(usedAt) {
+				oldest, usedAt = candidate, existing.usedAt
+			}
+		}
+		delete(e.toolCache.normalizations, oldest)
+	}
+	e.toolCache.normalizations[key] = entry
 }
 
 func compareMCPToolNames(left, right *mcpsdk.Tool) int {

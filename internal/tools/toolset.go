@@ -240,7 +240,7 @@ func (c ToolsetCatalog) expand(
 			}
 		}
 		if len(precompiled.nested) > 0 {
-			nextPath := append(path, id)
+			nextPath := append(append([]ToolsetID(nil), path...), id)
 			for _, nestedID := range precompiled.nested {
 				if err := c.expand(nestedID, universe, collector, nextPath, visiting); err != nil {
 					return err

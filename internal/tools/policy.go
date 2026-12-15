@@ -165,14 +165,6 @@ func NewEffectivePolicyEvaluator(
 	return newEffectivePolicyEvaluator(inputs, toolsets, normalizeToolUniverse(universe))
 }
 
-func newEffectivePolicyEvaluatorWithNormalizedUniverse(
-	inputs PolicyInputs,
-	toolsets ToolsetCatalog,
-	normalizedUniverse []ToolID,
-) (*EffectivePolicyEvaluator, error) {
-	return newEffectivePolicyEvaluator(inputs, toolsets, normalizedUniverse)
-}
-
 func newEffectivePolicyEvaluator(
 	inputs PolicyInputs,
 	toolsets ToolsetCatalog,
@@ -288,7 +280,9 @@ func expandOptionalPolicyAtoms(
 			expanded[id] = struct{}{}
 			continue
 		}
-		collectPatternMatches(pattern, universe, expanded)
+		if err := collectPatternMatches(pattern, universe, expanded); err != nil {
+			return nil, err
+		}
 	}
 	if len(toolsetIDs) == 0 {
 		return expanded, nil

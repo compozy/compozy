@@ -99,6 +99,23 @@ func (e *CallExecutor) descriptorsFromToolsTracked(
 		descriptors = append(descriptors, descriptor)
 		counts[descriptor.ID]++
 	}
+	toolCount, skipped, examples := finalizeMCPToolDiscoveryCounts(descriptors, counts, skipped, examples)
+	warnUnknownMCPReadOnlyOverrides(server, tools)
+	result := ToolDiscovery{Descriptors: descriptors, ToolCount: toolCount, ProtocolVersion: protocolVersion}
+	if skipped > 0 {
+		result.Diagnostic = redactMCPDiagnosticString(fmt.Sprintf(
+			"Skipped %d MCP tool entries. %s.", skipped, strings.Join(examples, ". "),
+		))
+	}
+	return result, preRedaction, anyRedacted, nil
+}
+
+func finalizeMCPToolDiscoveryCounts(
+	descriptors []toolspkg.MCPToolDescriptor,
+	counts map[toolspkg.ToolID]int,
+	skipped int,
+	examples []string,
+) (int, int, []string) {
 	toolCount := 0
 	// The registry needs ambiguous entries to quarantine their IDs across all visible sources.
 	for _, descriptor := range descriptors {
@@ -114,6 +131,10 @@ func (e *CallExecutor) descriptorsFromToolsTracked(
 			))
 		}
 	}
+	return toolCount, skipped, examples
+}
+
+func warnUnknownMCPReadOnlyOverrides(server compozyconfig.MCPServer, tools []*mcpsdk.Tool) {
 	for _, name := range server.ReadOnlyTools {
 		found := false
 		for _, tool := range tools {
@@ -126,13 +147,6 @@ func (e *CallExecutor) descriptorsFromToolsTracked(
 			slog.Warn("mcp_read_only_override_unknown_tool", "server", server.Name, "tool", name)
 		}
 	}
-	result := ToolDiscovery{Descriptors: descriptors, ToolCount: toolCount, ProtocolVersion: protocolVersion}
-	if skipped > 0 {
-		result.Diagnostic = redactMCPDiagnosticString(fmt.Sprintf(
-			"Skipped %d MCP tool entries. %s.", skipped, strings.Join(examples, ". "),
-		))
-	}
-	return result, preRedaction, anyRedacted, nil
 }
 
 func validateMCPTransportToolName(server compozyconfig.MCPServer, protocolVersion, name string) error {

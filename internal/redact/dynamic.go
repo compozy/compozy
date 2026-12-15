@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
+	"hash"
 	"slices"
 	"strings"
 	"sync"
@@ -153,7 +154,7 @@ func (s *SecretSnapshot) getEncodings() []string {
 }
 
 func (s *SecretSnapshot) containsEncodingString(text string) bool {
-	if s == nil || len(s.secretEncodings) == 0 || len(text) == 0 {
+	if s == nil || len(s.secretEncodings) == 0 || text == "" {
 		return false
 	}
 	if len(s.secretEncodings) <= 2 {
@@ -278,14 +279,7 @@ func (r *dynamicSecretRegistry) storeSnapshotLocked() {
 		if !hasBracketSecret && (strings.IndexByte(secret, '[') >= 0 || strings.IndexByte(secret, ']') >= 0) {
 			hasBracketSecret = true
 		}
-		binary.LittleEndian.PutUint64(buf[:8], uint64(len(secret)))
-		// The concrete SHA-256 writer never returns an error.
-		_, _ = material.Write(buf[:8])
-		for rest := secret; len(rest) > 0; {
-			n := copy(buf[:], rest)
-			_, _ = material.Write(buf[:n])
-			rest = rest[n:]
-		}
+		writeLengthPrefixedStringHash(material, &buf, secret)
 	}
 	minValueLen := len(secrets[len(secrets)-1])
 	var matSum [sha256.Size]byte
@@ -346,33 +340,17 @@ func (s *SecretSnapshot) EffectiveCorpusRevision(corpus *BinaryCorpus) ([sha256.
 	var buf [256]byte
 	matchedAny := false
 	for i, secret := range s.values {
-		matched := (plainHit && strings.Contains(corpus.plain, secret)) ||
-			(decodedHit && bytes.Contains(corpus.decoded, valueBytes[i]))
-		if !matched && encHit {
-			for _, enc := range s.secretEncodings[i] {
-				if enc != "" && strings.Contains(corpus.plain, enc) {
-					matched = true
-					break
-				}
-			}
-		}
+		matched := s.secretMatchesCorpus(i, secret, valueBytes, corpus, plainHit, decodedHit, encHit)
 		// Replacing a matched secret inserts Marker ("[REDACTED]"); a secret containing '[' or ']'
 		// could then match across a newly introduced marker boundary, so include it whenever any
 		// secret matches this corpus.
-		if !matched && !(s.hasBracketSecret &&
-			(strings.IndexByte(secret, '[') >= 0 || strings.IndexByte(secret, ']') >= 0)) {
+		if !matched && (!s.hasBracketSecret || !secretHasBracket(secret)) {
 			continue
 		}
 		if matched {
 			matchedAny = true
 		}
-		binary.LittleEndian.PutUint64(buf[:8], uint64(len(secret)))
-		_, _ = hasher.Write(buf[:8])
-		for rest := secret; len(rest) > 0; {
-			n := copy(buf[:], rest)
-			_, _ = hasher.Write(buf[:n])
-			rest = rest[n:]
-		}
+		writeLengthPrefixedStringHash(hasher, &buf, secret)
 	}
 	if !matchedAny {
 		return [sha256.Size]byte{}, true
@@ -380,6 +358,43 @@ func (s *SecretSnapshot) EffectiveCorpusRevision(corpus *BinaryCorpus) ([sha256.
 	var sum [sha256.Size]byte
 	hasher.Sum(sum[:0])
 	return sum, true
+}
+
+func (s *SecretSnapshot) secretMatchesCorpus(
+	idx int,
+	secret string,
+	valueBytes [][]byte,
+	corpus *BinaryCorpus,
+	plainHit, decodedHit, encHit bool,
+) bool {
+	if plainHit && strings.Contains(corpus.plain, secret) {
+		return true
+	}
+	if decodedHit && bytes.Contains(corpus.decoded, valueBytes[idx]) {
+		return true
+	}
+	if encHit {
+		for _, enc := range s.secretEncodings[idx] {
+			if enc != "" && strings.Contains(corpus.plain, enc) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func secretHasBracket(secret string) bool {
+	return strings.IndexByte(secret, '[') >= 0 || strings.IndexByte(secret, ']') >= 0
+}
+
+func writeLengthPrefixedStringHash(hasher hash.Hash, buf *[256]byte, secret string) {
+	binary.LittleEndian.PutUint64(buf[:8], uint64(len(secret)))
+	_, _ = hasher.Write(buf[:8])
+	for rest := secret; rest != ""; {
+		n := copy(buf[:], rest)
+		_, _ = hasher.Write(buf[:n])
+		rest = rest[n:]
+	}
 }
 
 func (r *dynamicSecretRegistry) valuesSnapshot() []string {

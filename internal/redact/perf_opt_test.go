@@ -1,7 +1,6 @@
 package redact
 
 import (
-	"bytes"
 	"encoding/base64"
 	"fmt"
 	"strings"
@@ -145,7 +144,9 @@ func BenchmarkNeedsBinaryJSONRedaction(b *testing.B) {
 		}
 	})
 	snapshot := RegisteredSecretSnapshot()
-	schema := []byte(`{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string","description":"Search titles and document contents."},"filters":{"type":"object","properties":{"owners":{"type":"array","items":{"type":"string"}},"state":{"type":"string","enum":["open","closed","all"]}}},"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100}}}`)
+	schema := []byte(
+		`{"type":"object","additionalProperties":false,"required":["query"],"properties":{"query":{"type":"string","description":"Search titles and document contents."},"filters":{"type":"object","properties":{"owners":{"type":"array","items":{"type":"string"}},"state":{"type":"string","enum":["open","closed","all"]}}},"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":100}}}`,
+	)
 	b.ReportAllocs()
 	for b.Loop() {
 		unsafe, err := snapshot.NeedsBinaryJSONRedaction(schema)
@@ -153,5 +154,4 @@ func BenchmarkNeedsBinaryJSONRedaction(b *testing.B) {
 			b.Fatalf("NeedsBinaryJSONRedaction = (%v, %v), want (false, nil)", unsafe, err)
 		}
 	}
-	_ = bytes.Equal(schema, schema)
 }

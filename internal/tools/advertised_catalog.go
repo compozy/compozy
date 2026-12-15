@@ -120,7 +120,7 @@ func digestAdvertisedTools(atoms []string) string {
 		if i > 0 {
 			_, _ = hasher.Write(newline)
 		}
-		for len(atom) > 0 {
+		for atom != "" {
 			n := copy(buf[:], atom)
 			_, _ = hasher.Write(buf[:n])
 			atom = atom[n:]
@@ -187,40 +187,81 @@ func (r *RuntimeRegistry) advertisedProjection(
 	if err != nil {
 		return nil, err
 	}
-	immutable, _ := ctx.Value(immutableProjectionKey{}).(bool)
-	cacheable := immutable && r.usePolicyInput && !index.degraded && index.version != 0
-	var planKey hostedPolicyKey
+	planKey, cacheable, err := r.hostedCachePlanKey(ctx, scope, index, includeNative)
+	if err != nil {
+		return nil, err
+	}
 	if cacheable {
-		inputs, err := r.policyInputsReadOnly(ctx, scope)
-		if err != nil {
-			return nil, err
-		}
-		if inputs.CheckIn != nil {
-			cacheable = false
-		} else {
-			planKey = hostedPolicyKey{
-				indexVersion:         index.version,
-				policyKey:            hashPolicyInputs(inputs),
-				includeNative:        includeNative,
-				noComputerForwarding: includeNative && computerForwardingDisabled(ctx),
-			}
-			if plan := r.hostedCache.lookupPlan(planKey); plan != nil && !plan.hasOtherExternal {
-				availHash, nativeValues, mcpValues := plan.resolveAvailabilities(ctx, r, scope)
-				if cached := plan.lookupVariant(availHash); cached != nil {
-					return cached.views, nil
-				}
-				views := plan.buildViews(ctx, nativeValues, mcpValues)
-				entry := &hostedCacheEntry{views: views}
-				plan.storeVariant(availHash, entry)
-				registerHostedCacheEntry(entry)
-				return views, nil
-			}
+		if plan := r.hostedCache.lookupPlan(planKey); plan != nil && !plan.hasOtherExternal {
+			return r.resolveHostedPlanViews(ctx, scope, plan), nil
 		}
 	}
 	evaluator, err := r.evaluatorForIndex(ctx, scope, index)
 	if err != nil {
 		return nil, err
 	}
+	candidates, err := collectAdvertisedCandidates(ctx, scope, index, evaluator, includeNative)
+	if err != nil {
+		return nil, err
+	}
+	if cacheable {
+		plan := buildHostedPolicyPlan(candidates)
+		if !plan.hasOtherExternal {
+			plan = r.hostedCache.storePlan(planKey, plan)
+			return r.resolveHostedPlanViews(ctx, scope, plan), nil
+		}
+	}
+	return r.buildAdvertisedViewsUncached(ctx, scope, candidates), nil
+}
+
+func (r *RuntimeRegistry) hostedCachePlanKey(
+	ctx context.Context,
+	scope Scope,
+	index *registryIndex,
+	includeNative bool,
+) (hostedPolicyKey, bool, error) {
+	immutable, ok := ctx.Value(immutableProjectionKey{}).(bool)
+	if !ok || !immutable || !r.usePolicyInput || index.degraded || index.version == 0 {
+		return hostedPolicyKey{}, false, nil
+	}
+	inputs, err := r.policyInputsReadOnly(ctx, scope)
+	if err != nil {
+		return hostedPolicyKey{}, false, err
+	}
+	if inputs.CheckIn != nil {
+		return hostedPolicyKey{}, false, nil
+	}
+	return hostedPolicyKey{
+		indexVersion:         index.version,
+		policyKey:            hashPolicyInputs(inputs),
+		includeNative:        includeNative,
+		noComputerForwarding: includeNative && computerForwardingDisabled(ctx),
+	}, true, nil
+}
+
+func (r *RuntimeRegistry) resolveHostedPlanViews(
+	ctx context.Context,
+	scope Scope,
+	plan *hostedPolicyPlan,
+) []ToolView {
+	availHash, nativeValues, mcpValues := plan.resolveAvailabilities(ctx, r, scope)
+	if cached := plan.lookupVariant(availHash); cached != nil {
+		return cached.views
+	}
+	views := plan.buildViews(ctx, nativeValues, mcpValues)
+	entry := &hostedCacheEntry{views: views}
+	plan.storeVariant(availHash, entry)
+	registerHostedCacheEntry(entry)
+	return views
+}
+
+func collectAdvertisedCandidates(
+	ctx context.Context,
+	scope Scope,
+	index *registryIndex,
+	evaluator PolicyEvaluator,
+	includeNative bool,
+) ([]sessionProjectionEntry, error) {
 	candidates := make([]sessionProjectionEntry, 0, len(index.entries))
 	for _, entry := range index.entries {
 		if len(entry.conflicts) > 0 || (!includeNative && !isExternalDescriptor(&entry.descriptor)) {
@@ -234,21 +275,14 @@ func (r *RuntimeRegistry) advertisedProjection(
 			candidates = append(candidates, sessionProjectionEntry{entry: entry, decision: decision})
 		}
 	}
-	if cacheable {
-		plan := buildHostedPolicyPlan(candidates)
-		if !plan.hasOtherExternal {
-			plan = r.hostedCache.storePlan(planKey, plan)
-			availHash, nativeValues, mcpValues := plan.resolveAvailabilities(ctx, r, scope)
-			if cached := plan.lookupVariant(availHash); cached != nil {
-				return cached.views, nil
-			}
-			views := plan.buildViews(ctx, nativeValues, mcpValues)
-			entry := &hostedCacheEntry{views: views}
-			plan.storeVariant(availHash, entry)
-			registerHostedCacheEntry(entry)
-			return views, nil
-		}
-	}
+	return candidates, nil
+}
+
+func (r *RuntimeRegistry) buildAdvertisedViewsUncached(
+	ctx context.Context,
+	scope Scope,
+	candidates []sessionProjectionEntry,
+) []ToolView {
 	batched := r.projectionAvailabilities(ctx, scope, candidates)
 	views := make([]ToolView, 0, len(candidates))
 	for _, candidate := range candidates {
@@ -269,7 +303,7 @@ func (r *RuntimeRegistry) advertisedProjection(
 			Availability: availability, Decision: candidate.decision,
 		})
 	}
-	return views, nil
+	return views
 }
 
 func advertisedEntitlement(a Availability) bool {

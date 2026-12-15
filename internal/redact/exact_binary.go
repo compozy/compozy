@@ -39,7 +39,11 @@ var jsontextPermissivePool = sync.Pool{
 }
 
 func acquireJSONTextDecoder(raw []byte) *pooledJSONTextDecoder {
-	p := jsontextStrictPool.Get().(*pooledJSONTextDecoder)
+	p, ok := jsontextStrictPool.Get().(*pooledJSONTextDecoder)
+	if !ok || p == nil {
+		p = &pooledJSONTextDecoder{}
+		p.dec = jsontext.NewDecoder(&p.reader)
+	}
 	p.reader.Reset(raw)
 	p.dec.Reset(&p.reader)
 	return p
@@ -51,7 +55,15 @@ func releaseJSONTextDecoder(p *pooledJSONTextDecoder) {
 }
 
 func acquirePermissiveJSONTextDecoder(raw []byte) *pooledJSONTextDecoder {
-	p := jsontextPermissivePool.Get().(*pooledJSONTextDecoder)
+	p, ok := jsontextPermissivePool.Get().(*pooledJSONTextDecoder)
+	if !ok || p == nil {
+		p = &pooledJSONTextDecoder{}
+		p.dec = jsontext.NewDecoder(
+			&p.reader,
+			jsontext.AllowDuplicateNames(true),
+			jsontext.AllowInvalidUTF8(true),
+		)
+	}
 	p.reader.Reset(raw)
 	p.dec.Reset(
 		&p.reader,
@@ -250,7 +262,7 @@ func hasEncodedMarker(value string) bool {
 
 func exactDataURIMatches(value string, match func([]byte) bool) bool {
 	const prefix = "data:"
-	if len(value) < len(prefix)+1 || (value[0] != 'd' && value[0] != 'D') ||
+	if len(value) <= len(prefix) || (value[0] != 'd' && value[0] != 'D') ||
 		!strings.EqualFold(value[:len(prefix)], prefix) {
 		return false
 	}

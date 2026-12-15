@@ -44,7 +44,7 @@ var toolDiscoveryJSONKeys = [...]string{
 	"resource_id", "resource_version", "workspace_id", "profile_id", "scope",
 }
 
-func (cached mcpToolNormalization) matchesInputs(
+func (cached *mcpToolNormalization) matchesInputs(
 	source tools.SourceRef, resolved *ResolvedServer, protocolVersion string, raw []*mcpsdk.Tool,
 ) bool {
 	return cached.source == source && slices.Equal(cached.raw, raw) &&

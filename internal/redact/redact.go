@@ -86,6 +86,11 @@ func exactRedactStringCanonical(value string) string {
 			redacted = gatewaySecretPattern.ReplaceAllString(redacted, "${1}"+Marker)
 		}
 	}
+	redacted = redactCanonicalStructuredTokens(redacted, mask, hasColonOrEqual)
+	return redacted
+}
+
+func redactCanonicalStructuredTokens(redacted string, mask uint8, hasColonOrEqual bool) string {
 	if (mask&(exactTriggerColon|exactTriggerSlash|exactTriggerAt)) ==
 		(exactTriggerColon|exactTriggerSlash|exactTriggerAt) &&
 		strings.Contains(redacted, "://") {

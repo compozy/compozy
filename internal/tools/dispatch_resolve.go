@@ -92,7 +92,8 @@ func (r *RuntimeRegistry) resolveDispatchEntry(
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		return index.byID[id], index, index.ids(), nil
+		ids := index.ids()
+		return index.byID[id], index, ids, nil
 	}
 	isMCPTool := strings.HasPrefix(string(id), mcpNamespace+"__")
 	var mcpOwner string
