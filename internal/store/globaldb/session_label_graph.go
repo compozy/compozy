@@ -33,7 +33,7 @@ func readLabelGraph(
 	return readScopedLabelGraph(ctx, exec, q, hidden, labelEdgeFilter{})
 }
 
-func labelEdgesSQL(q store.SessionCatalogPageQuery, filter labelEdgeFilter) (string, []any, error) {
+func labelEdgeScope(q store.SessionCatalogPageQuery) ([]string, []any, error) {
 	where, args := store.BuildClauses(
 		store.ReadScopeClause("profile_id", q.ReadScope),
 		store.SessionWorkspaceClause(q.WorkspaceID),
@@ -45,14 +45,22 @@ func labelEdgesSQL(q store.SessionCatalogPageQuery, filter labelEdgeFilter) (str
 			WorkspaceScopeIDs: q.Facets.WorkspaceScopeIDs,
 		}
 	}
-	where, args, err := appendSessionCatalogListFacets(where, args, &scope)
+	return appendSessionCatalogListFacets(where, args, &scope)
+}
+
+func labelEdgesSQL(q store.SessionCatalogPageQuery, filter labelEdgeFilter) (string, []any, error) {
+	where, args, err := labelEdgeScope(q)
 	if err != nil {
 		return "", nil, err
 	}
 	prefix, bindings := filter.walk(where, args)
 	edgeWhere := where[:len(where):len(where)]
 	receiptWhere := append(edgeWhere, "kind='continue' AND child_deleted_at IS NOT NULL")
-	if prefix != "" {
+	if filter.ids != "" {
+		edgeWhere = append(edgeWhere, "id IN (SELECT value FROM json_each(?))")
+		receiptWhere = append(receiptWhere, "child_session_id IN (SELECT value FROM json_each(?))")
+		args = append(args, filter.ids)
+	} else if prefix != "" {
 		edgeWhere = append(edgeWhere, "(id,workspace_id,profile_id) IN (SELECT * FROM needed)")
 		receiptWhere = append(receiptWhere, "(child_session_id,workspace_id,profile_id) IN (SELECT * FROM needed)")
 	}

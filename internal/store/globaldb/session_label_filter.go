@@ -11,15 +11,14 @@ import (
 )
 
 type labelFilter struct {
+	candidates  string
 	projectRows bool
-	sqlOwners   bool
 	query       store.LabelQuery
 	catalog     labelCatalog
 	graph       labelGraph
 	values      map[string][]store.SessionLabel
 	sets        map[string][]string
 	order       map[string]int
-	eligible    map[string]bool
 	winners     map[string]*store.SessionLabelSortKey
 }
 
@@ -52,17 +51,15 @@ func buildLabelFilter(
 	ctx context.Context,
 	tx globalSQLExecutor,
 	q *store.SessionCatalogPageQuery,
-	page bool,
 ) (*labelFilter, error) {
 	if err := q.Labels.Normalize(q.Sort, q.ReadScope, q.Pinned); err != nil {
 		return nil, err
 	}
 	f := &labelFilter{
-		query:    q.Labels,
-		sets:     map[string][]string{},
-		order:    map[string]int{},
-		eligible: map[string]bool{},
-		winners:  map[string]*store.SessionLabelSortKey{},
+		query:   q.Labels,
+		sets:    map[string][]string{},
+		order:   map[string]int{},
+		winners: map[string]*store.SessionLabelSortKey{},
 	}
 	sqlq := sqlcgen.New(tx)
 	if !q.ReadScope.AllProfiles {
@@ -78,18 +75,23 @@ func buildLabelFilter(
 			return nil, err
 		}
 	}
-	f.projectRows = page && !q.Labels.Scoped() && q.Labels.View != "threads" && q.Sort != "pinned"
-	// Broad populations have no selective index seed. Resolve them in SQLite
-	// so only the selected page and its owner paths cross the driver boundary.
-	f.sqlOwners = page && (q.Labels.Scoped() || q.Labels.View == "threads") &&
-		len(q.Labels.Positive) == 0 && (q.Labels.Bucket == "" || q.Labels.Bucket == "none")
-	if (f.projectRows || f.sqlOwners) && len(q.LabelLive) == 0 {
-		f.graph = labelGraph{}
-		return f, nil
-	}
-	filter, err := f.edgeFilter(q)
-	if err != nil {
+	// Ordinary and pinned projections select members before reading labels.
+	// For filtered reads SQLite resolves all matching owners in one relation.
+	f.projectRows = !q.Labels.Scoped() && q.Labels.View != "threads"
+	if err := f.selectCandidates(ctx, tx, q); err != nil {
 		return nil, err
+	}
+	filter := labelEdgeFilter{ids: f.candidates}
+	if f.candidates == "" {
+		if len(q.LabelLive) == 0 {
+			f.graph = labelGraph{}
+			return f, nil
+		}
+		var err error
+		filter, err = f.edgeFilter(q, false)
+		if err != nil {
+			return nil, err
+		}
 	}
 	graph, err := readScopedLabelGraph(ctx, tx, *q, q.LabelHidden, filter)
 	if err != nil {
@@ -127,47 +129,15 @@ func buildLabelFilter(
 			e.blocked = true
 		}
 	}
-	roots := []string{}
-	for id := range graph {
-		root, err := graph.resolve(id)
-		if err != nil {
-			return nil, err
-		}
-		if root == id {
-			roots = append(roots, id)
-		}
-	}
-	if f.projectRows || f.sqlOwners {
-		// Only live hits require early membership. Durable rows use the same
-		// visibility predicates in SQL and resolve their labels after paging.
-		q.LabelLive = slices.Clone(q.LabelLive)
-		for i, v := range q.LabelLive {
-			e := graph[v.ID]
-			q.LabelLive[i].Match = v.Match && !v.Blocked && e != nil && !e.blocked && !e.receipt && e.successor == ""
-		}
-		return f, nil
-	}
-	f.values, err = labelSelections(ctx, sqlq, roots)
-	if err != nil {
-		return nil, err
-	}
-	for _, root := range roots {
-		values := f.values[root]
-		if f.matches(values) {
-			f.eligible[root] = true
-			f.winners[root] = f.sortKey(root, values)
-		}
-	}
-	q.LabelEligible = []string{}
-	for id, e := range graph {
-		if f.eligible[e.root] ||
-			e.root == "" && !f.query.Scoped() && f.query.View != "threads" && !e.blocked && !e.receipt &&
-				e.successor == "" {
-			q.LabelEligible = append(q.LabelEligible, id)
-		}
+	// Only the active overlay needs Go-side eligibility before the SQL cut.
+	q.LabelLive = slices.Clone(q.LabelLive)
+	for i, v := range q.LabelLive {
+		e := graph[v.ID]
+		q.LabelLive[i].Match = v.Match && !v.Blocked && e != nil && !e.blocked && !e.receipt && e.successor == ""
 	}
 	return f, nil
 }
+
 func (f *labelFilter) validate(ctx context.Context) error {
 	q, c := f.query, f.catalog
 	if q.Revision != "" {
@@ -234,30 +204,6 @@ func (f *labelFilter) validate(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-func (f *labelFilter) matches(labels []store.SessionLabel) bool {
-	if f.query.Unlabeled && len(labels) > 0 {
-		return false
-	}
-	hit := map[string]bool{}
-	for _, l := range labels {
-		if slices.Contains(f.query.Negative, l.ID) || slices.Contains(f.query.Without, l.Group()) {
-			return false
-		}
-		if slices.Contains(f.sets[l.Group()], l.ID) {
-			hit[l.Group()] = true
-		}
-	}
-	bucket := f.query.Bucket
-	return len(hit) == len(f.sets) && (bucket == "" || f.bucket(labels) == bucket)
-}
-func (f *labelFilter) bucket(labels []store.SessionLabel) string {
-	for _, v := range labels {
-		if v.Group() == f.query.GroupBy {
-			return v.ID
-		}
-	}
-	return "none"
 }
 func (f *labelFilter) sortKey(root string, values []store.SessionLabel) *store.SessionLabelSortKey {
 	if f.query.SortGroup == "" {

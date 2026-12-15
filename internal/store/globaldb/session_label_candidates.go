@@ -34,6 +34,7 @@ const labelDescendantsSQL = `
  JOIN sessions target ON target.id=r.source_session_id AND target.workspace_id=w.workspace_id AND target.profile_id=w.profile_id`
 
 type labelEdgeFilter struct {
+	ids     string
 	seeds   string
 	args    []any
 	descend bool
@@ -62,12 +63,12 @@ func (filter labelEdgeFilter) walk(where []string, args []any) (string, []any) {
 	return sql + ") ", slices.Concat(filter.args, args, args)
 }
 
-func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery) (labelEdgeFilter, error) {
+func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery, candidates bool) (labelEdgeFilter, error) {
 	ids := f.query.Positive
 	if bucket := f.query.Bucket; bucket != "" && bucket != "none" {
 		ids = []string{bucket}
 	}
-	if !f.projectRows && !f.sqlOwners && len(ids) == 0 {
+	if candidates && len(ids) == 0 {
 		return labelEdgeFilter{}, nil
 	}
 	live := make([]string, 0, 2*len(q.LabelLive))
@@ -82,7 +83,7 @@ func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery) (labelEdgeFil
 		return labelEdgeFilter{}, err
 	}
 	filter := labelEdgeFilter{seeds: "SELECT value FROM json_each(?)", args: []any{string(raw)}}
-	if f.projectRows || f.sqlOwners {
+	if !candidates {
 		return filter, nil
 	}
 	// A positive set or a concrete bucket supplies a necessary condition.
@@ -96,6 +97,29 @@ func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery) (labelEdgeFil
 	filter.descend = true
 	filter.args = append(filter.args, q.ReadScope.ProfileID, string(values))
 	return filter, nil
+}
+
+// Keep small indexed families selective. If the walk exceeds one batch,
+// discard the hint and let the scoped SQL relation resolve all owners.
+// The probe never truncates membership and stays in the page transaction.
+func (f *labelFilter) selectCandidates(
+	ctx context.Context,
+	tx globalSQLExecutor,
+	q *store.SessionCatalogPageQuery,
+) error {
+	filter, err := f.edgeFilter(q, true)
+	if err != nil || filter.seeds == "" {
+		return err
+	}
+	where, args, err := labelEdgeScope(*q)
+	if err != nil {
+		return err
+	}
+	prefix, bindings := filter.walk(where, args)
+	const batch = 64
+	// dynamic-sql: bounded probe of the same scoped lineage walk used for projections.
+	return tx.QueryRowContext(ctx, prefix+`SELECT CASE WHEN COUNT(*) > ? THEN '' ELSE json_group_array(id) END
+ FROM (SELECT id FROM needed LIMIT ?)`, append(bindings, batch, batch+1)...).Scan(&f.candidates)
 }
 
 func (f *labelFilter) projectPageRows(
@@ -136,7 +160,7 @@ func (f *labelFilter) projectPageRows(
 		if err != nil {
 			return err
 		}
-		if f.sqlOwners && (root == "" || page.Labels.Members[id].RootID != root) {
+		if !f.projectRows && (root == "" || page.Labels.Members[id].RootID != root) {
 			return errors.New("inconsistent label owner for selected member")
 		}
 		if root != "" && !seen[root] {

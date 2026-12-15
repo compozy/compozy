@@ -46,7 +46,34 @@ const labelCycleSQL = `EXISTS (
  SELECT 1 FROM walk GROUP BY mid HAVING MAX(node IS NULL OR node='')=0
 )`
 
-func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []any, error) {
+func (f *labelFilter) cycleCheck() string {
+	if f.candidates != "" {
+		// The bounded graph has already been checked by resolve.
+		return "0"
+	}
+	return labelCycleSQL
+}
+
+// Small indexed families fit in the graph used for page projection. Resolve
+// their paths once, then use the same SQL predicates and ranking as broad reads.
+func (f *labelFilter) ownerPaths(q store.SessionCatalogPageQuery) (string, []any, error) {
+	if f.candidates != "" {
+		owners := make(map[string]string, len(f.graph))
+		for id := range f.graph {
+			root, err := f.graph.resolve(id)
+			if err != nil {
+				return "", nil, err
+			}
+			if root != "" {
+				owners[id] = root
+			}
+		}
+		raw, err := json.Marshal(owners)
+		if err != nil {
+			return "", nil, err
+		}
+		return "owned(mid,owner) AS MATERIALIZED (SELECT key,value FROM json_each(?))", []any{string(raw)}, nil
+	}
 	edges, args, err := labelEdgesSQL(q, labelEdgeFilter{})
 	if err != nil {
 		return "", nil, err
@@ -71,7 +98,36 @@ func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []
 	}
 	relation := "disk(id,ws,profile,source,kind,successor,revision,receipt,blocked,child_only) AS MATERIALIZED (" + edges + ")" + displayParents
 	args = append(args, string(blocked), string(overlay))
+	return relation, args, nil
+}
+
+func (f *labelFilter) ownerRelation(q store.SessionCatalogPageQuery) (string, []any, error) {
+	relation, args, err := f.ownerPaths(q)
+	if err != nil {
+		return "", nil, err
+	}
+	if f.projectRows {
+		// A projected row keeps its own placement even without a visible owner.
+		return relation + ", membership AS MATERIALIZED (SELECT id AS mid,id AS owner,'' AS bucket FROM edges WHERE receipt=0 AND successor='')", args, nil
+	}
 	roots := []string{"mid=owner"}
+	// Each group is an independent condition. Its values are alternatives.
+	for _, ids := range f.sets {
+		values, err := json.Marshal(ids)
+		if err != nil {
+			return "", nil, err
+		}
+		roots = append(roots, `EXISTS (SELECT 1 FROM session_label_assignments a
+ WHERE a.session_id=owned.owner AND a.label_id IN (SELECT value FROM json_each(?)))`)
+		args = append(args, string(values))
+	}
+	if bucket := f.query.Bucket; bucket != "" && bucket != "none" {
+		roots = append(
+			roots,
+			"EXISTS (SELECT 1 FROM session_label_assignments a WHERE a.session_id=owned.owner AND a.label_id=?)",
+		)
+		args = append(args, bucket)
+	}
 	if f.query.Unlabeled {
 		roots = append(roots, "NOT EXISTS (SELECT 1 FROM session_label_assignments a WHERE a.session_id=owned.owner)")
 	}
