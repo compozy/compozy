@@ -44,6 +44,12 @@ import { SESSION_LIST_MANUAL_SORT_NOTE, useSessionListView } from "../use-sessio
 import { sessionListShelfStore } from "../../lib/session-list-shelf";
 import { useSessionSidebarState } from "../use-session-sidebar-state";
 import { useWorkspaceWorkingSessions } from "../use-workspace-working-sessions";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SessionListLabelSectionsBody } from "../../components/session-list/session-list-label-sections";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
+import { sessionListViewFixture } from "../../mocks/session-list-view-fixtures";
+import { sessionLifecycleActionsFixture } from "../../mocks/session-row-fixtures";
 
 // The instance row isn't under test here, and these suites count catalog reads.
 vi.mock("@/systems/agent/adapters/agent-instance-api", async importOriginal => ({
@@ -1265,5 +1271,107 @@ describe("remote computer session-list pipeline (T-F5)", () => {
       expect.objectContaining(filterParams),
       expect.any(AbortSignal)
     );
+  });
+
+  it("Should preserve selected label group while catalog loads and restore prior manual order/folds only after confirmed invalidation (UT-006)", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const setLabelView = vi.fn();
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const labelView = {
+      ...DEFAULT_SESSION_LABEL_VIEW_STATE,
+      groupBy: groupRef,
+      folds: { "list:local:default:lg-prio:ll-urgent": true },
+    };
+
+    const baseProps = {
+      embedded: false,
+      testIdPrefix: "test",
+      pinnedSection: null,
+      threads: [],
+      folders: {
+        folders: [],
+        enabled: false,
+        loading: false,
+        dnd: {
+          enabled: false,
+          manual: false,
+          reorderable: false,
+          dragging: null,
+          dropTarget: null,
+          sessionRow: () => ({}),
+          folderRow: () => ({}),
+          unfolderedZone: () => ({}),
+          clear: vi.fn(),
+        },
+        moveSession: vi.fn(),
+        reorderFolders: vi.fn(),
+        reorderSessions: vi.fn(),
+        create: vi.fn(),
+        rename: vi.fn(),
+        remove: vi.fn(),
+        dialog: null,
+        setDialog: vi.fn(),
+      } as unknown as Parameters<typeof SessionListLabelSectionsBody>[0]["folders"],
+      filtering: false,
+      normalizedFilter: "",
+      onProjectFolderDialog: vi.fn(),
+      collapsedThreads: new Set<string>(),
+      subagentThreads: { has: () => false },
+      onThreadBranchChange: vi.fn(),
+      onSelectSession: vi.fn(),
+      onNewSession: vi.fn(),
+      sessionActions: sessionLifecycleActionsFixture(),
+    };
+
+    // 1. While catalog is loading, preserve labelView.groupBy (do NOT prune) and show skeleton.
+    const loadingView = {
+      ...sessionListViewFixture(),
+      labelView,
+      setLabelView,
+      labelSources: {
+        sources: [],
+        facets: [],
+        bySourceKey: new Map(),
+        isLoading: true,
+        hasAnySupportedSource: true,
+        allUnsupported: false,
+        confirmedGroupInvalidation: () => ({ invalid: false }),
+      },
+    };
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <SessionListLabelSectionsBody {...baseProps} view={loadingView} />
+      </QueryClientProvider>
+    );
+    expect(setLabelView).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("test-label-group-invalid")).not.toBeInTheDocument();
+
+    // 2. After confirmed invalidation (archived or switched to Multiple), show notice & restore prior grouping/folds.
+    const invalidatedView = {
+      ...loadingView,
+      labelSources: {
+        ...loadingView.labelSources,
+        isLoading: false,
+        confirmedGroupInvalidation: () => ({
+          invalid: true,
+          reason: "Priority changed to Multiple and can no longer group List sections.",
+        }),
+      },
+    };
+    rerender(
+      <QueryClientProvider client={client}>
+        <SessionListLabelSectionsBody {...baseProps} view={invalidatedView} />
+      </QueryClientProvider>
+    );
+    expect(screen.getByTestId("test-label-group-invalid")).toHaveTextContent(
+      /Priority changed to Multiple/i
+    );
+    await user.click(screen.getByRole("button", { name: /Restore grouping/i }));
+    expect(setLabelView).toHaveBeenCalledWith({
+      ...labelView,
+      groupBy: null,
+    });
+    client.clear();
   });
 });

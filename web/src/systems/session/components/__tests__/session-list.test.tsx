@@ -7028,4 +7028,131 @@ describe("SessionList loading", () => {
     fetchMock.mockRestore();
     qc.clear();
   });
+
+  it("Should open root picker via Shift+F10 context menu and return focus to initiating control on Escape (UT-001)", async () => {
+    const user = userEvent.setup();
+    const root: SessionPayload = {
+      ...primarySessionFixture,
+      id: "root-kb",
+      name: "Keyboard root",
+      workspace_id: "ws-1",
+      profile_name: "default",
+      label_root_id: "root-kb",
+      label_revision: "r1",
+      session_labels: [],
+    };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/session-labels")) {
+        return new Response(
+          JSON.stringify({
+            revision: "c1",
+            groups: [
+              { id: "g-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+            ],
+            labels: [
+              {
+                id: "l-high",
+                name: "High",
+                name_key: "high",
+                color: "#F97316",
+                group_id: "g-prio",
+                position: 0,
+                archived: false,
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    });
+
+    function Harness() {
+      const [pickerReq, setPickerReq] = useState<{
+        targets: readonly SessionPayload[];
+        returnFocus?: () => HTMLElement | null;
+      } | null>(null);
+      return (
+        <QueryClientProvider client={qc}>
+          <UIProvider reducedMotion="never" skipAnimations>
+            <SessionLabelPickerContext
+              value={req =>
+                setPickerReq({
+                  targets: req.targets,
+                  returnFocus: req.anchorElement,
+                })
+              }
+            >
+              <SessionSidebar
+                open
+                sessions={[root]}
+                collapsedThreadIds={[]}
+                subagentThreadIds={[]}
+                onThreadBranchChange={vi.fn()}
+                disconnected={false}
+                view={view}
+                onSelectSession={vi.fn()}
+                onNewSession={vi.fn()}
+                sessionActions={{
+                  pendingAction: null,
+                  pendingSessionIds: [],
+                  onStop: vi.fn(),
+                  onRename: vi.fn(),
+                  onArchive: vi.fn(),
+                  onUnarchive: vi.fn(),
+                  onDelete: vi.fn(),
+                  onStopMany: vi.fn(),
+                  onArchiveMany: vi.fn(),
+                  onUnarchiveMany: vi.fn(),
+                  onMoveToLater: vi.fn(),
+                  onMoveToLaterMany: vi.fn(),
+                  onBackFromLater: vi.fn(),
+                  onBackFromLaterMany: vi.fn(),
+                  onMarkSeen: vi.fn(),
+                  onMarkSeenMany: vi.fn(),
+                  onMakeTopLevelMany: vi.fn(),
+                  onMoveUnderMany: vi.fn(),
+                  onDeleteMany: vi.fn(),
+                }}
+              />
+              {pickerReq ? (
+                <SessionLabelPicker
+                  open
+                  onOpenChange={open => {
+                    if (!open) {
+                      const target = pickerReq.returnFocus?.();
+                      setPickerReq(null);
+                      target?.focus();
+                    }
+                  }}
+                  targets={pickerReq.targets}
+                />
+              ) : null}
+            </SessionLabelPickerContext>
+          </UIProvider>
+        </QueryClientProvider>
+      );
+    }
+
+    render(<Harness />);
+    const rowBtn = screen.getByTestId("session-sidebar-session-root-kb");
+    rowBtn.focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    const labelsItem = await screen.findByRole("menuitem", { name: /^Labels…$/i });
+    await user.click(labelsItem);
+
+    // Picker opens and shows catalog search + High label.
+    expect(await screen.findByText("High")).toBeInTheDocument();
+
+    // Pressing Escape closes the picker and returns focus to the initiating row control.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByText("High")).not.toBeInTheDocument());
+    expect(document.activeElement).toBe(screen.getByTestId("session-row-actions-root-kb"));
+
+    fetchMock.mockRestore();
+    qc.clear();
+  });
 });

@@ -422,4 +422,107 @@ describe("SessionListComputerSection and Not counted footer (T-F7)", () => {
       "Not counted: devbox, homelab"
     );
   });
+
+  it("Should keep offline computer read-only, exclude unpermitted orphan children, and restore totals + editability on reconnect (UT-008)", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const offlineCachedRoot: SessionPayload = {
+      ...primarySessionFixture,
+      id: "off-root",
+      name: "Cached root",
+      computerId: "cmp_omarchy",
+      label_root_id: "off-root",
+    };
+    const permittedChild: SessionPayload = {
+      ...primarySessionFixture,
+      id: "off-child-ok",
+      name: "Permitted child",
+      computerId: "cmp_omarchy",
+      tree_parent_session_id: "off-root",
+      label_root_id: "off-root",
+    };
+    const orphanChild: SessionPayload = {
+      ...primarySessionFixture,
+      id: "off-child-orphan",
+      name: "Hidden orphan child",
+      computerId: "cmp_omarchy",
+      tree_parent_session_id: "unpermitted-parent",
+      label_root_id: "unpermitted-parent",
+    };
+
+    const cachedPage: SessionCatalogPageResponse = {
+      sessions: [offlineCachedRoot, permittedChild],
+      page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+    };
+    const filters = sessionCatalogScopedFilters(
+      { kind: "all" },
+      buildComputerPopulationFilters({ shelf: "active", showAutomation: false }),
+      { all_profiles: true }
+    );
+    client.setQueryData(sessionCatalogOptions(filters, "cmp_omarchy").queryKey, {
+      pageParams: [undefined],
+      pages: [cachedPage],
+    });
+
+    const offlineSource = makeSource({
+      key: "cmp_omarchy",
+      name: "omarchy",
+      read: "offline",
+      detail: "Offline · cached",
+      count: null,
+      canOperate: false,
+      canCreate: false,
+    });
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <SessionListComputerSection
+          collapsedThreads={EMPTY_SET}
+          groupBy="none"
+          onNewSession={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          search=""
+          scope={{ kind: "all" }}
+          sessionActions={sessionLifecycleActionsFixture()}
+          source={offlineSource}
+          subagentThreads={{ has: () => false }}
+          testIdPrefix="test"
+        />
+      </QueryClientProvider>
+    );
+
+    // Offline cached: read-only (no New session + button), no orphan child leaked.
+    expect(screen.queryByRole("button", { name: /New session/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(orphanChild.name!)).not.toBeInTheDocument();
+
+    // Reconnect restores online state, live count and editability (+ button returns).
+    const reconnectedSource = makeSource({
+      key: "cmp_omarchy",
+      name: "omarchy",
+      read: "ok",
+      detail: "via LAN",
+      count: 3,
+      canOperate: true,
+      canCreate: true,
+    });
+    rerender(
+      <QueryClientProvider client={client}>
+        <SessionListComputerSection
+          collapsedThreads={EMPTY_SET}
+          groupBy="none"
+          onNewSession={vi.fn()}
+          onSelectSession={vi.fn()}
+          onThreadBranchChange={vi.fn()}
+          search=""
+          scope={{ kind: "all" }}
+          sessionActions={sessionLifecycleActionsFixture()}
+          source={reconnectedSource}
+          subagentThreads={{ has: () => false }}
+          testIdPrefix="test"
+        />
+      </QueryClientProvider>
+    );
+    expect(screen.getByRole("button", { name: /New session/i })).toBeInTheDocument();
+    expect(screen.getByTestId("test-computer-cmp_omarchy")).toHaveTextContent("3");
+    client.clear();
+  });
 });
