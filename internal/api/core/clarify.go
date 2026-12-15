@@ -70,13 +70,18 @@ func (h *BaseHandlers) AnswerSessionClarification(c *gin.Context) {
 			Operator:    true,
 		},
 		requestID,
-		toolspkg.ClarifyAnswerRequest{ChoiceIndex: request.ChoiceIndex, Text: request.Text, Cancel: request.Cancel, Answers: request.Answers},
+		toolspkg.ClarifyAnswerRequest{
+			ChoiceIndex: request.ChoiceIndex,
+			Text:        request.Text,
+			Cancel:      request.Cancel,
+			Answers:     request.Answers,
+		},
 	)
 	if err != nil {
 		h.respondError(c, statusForClarifyError(err), err)
 		return
 	}
-	c.JSON(http.StatusOK, answer)
+	c.JSON(http.StatusOK, contract.ClarificationAnswerPayloadFromDomain(answer))
 }
 
 func statusForClarifyError(err error) int {

@@ -151,6 +151,19 @@ type Chip struct {
 	Fallback string            `json:"fallback,omitempty"`
 }
 
+// ClarificationAnswerPayload is a daemon API value.
+type ClarificationAnswerPayload struct {
+	Choice         *int                `json:"choice"`
+	Text           string              `json:"text"`
+	Fallback       bool                `json:"fallback"`
+	Answers        []ClarifyItemAnswer `json:"answers,omitempty"`
+	Canceled       bool                `json:"canceled,omitzero"`
+	Outcome        string              `json:"outcome,omitempty"`
+	InteractionID  string              `json:"interaction_id,omitempty"`
+	RequestID      string              `json:"request_id,omitempty"`
+	ResolvedAnswer string              `json:"resolved_answer,omitempty"`
+}
+
 // ClarificationAnswerRequest is a daemon API value.
 type ClarificationAnswerRequest struct {
 	Cancel      bool                       `json:"cancel,omitempty"`
@@ -179,21 +192,6 @@ type ClarificationPendingPayload struct {
 // ClarificationsResponse is a daemon API value.
 type ClarificationsResponse struct {
 	Clarifications []ClarificationPendingPayload `json:"clarifications"`
-}
-
-// ClarifyAnswerResult is a daemon API value.
-type ClarifyAnswerResult struct {
-	Choice           *int                `json:"choice"`
-	Text             string              `json:"text"`
-	Fallback         bool                `json:"fallback"`
-	Answers          []ClarifyItemAnswer `json:"answers,omitempty"`
-	Canceled         bool                `json:"canceled,omitzero"`
-	Pending          bool                `json:"pending,omitzero"`
-	PendingRequestID string              `json:"pending_request_id,omitempty"`
-	Outcome          string              `json:"outcome"`
-	InteractionID    string              `json:"interaction_id,omitempty"`
-	RequestID        string              `json:"request_id"`
-	ResolvedAnswer   string              `json:"resolved_answer,omitempty"`
 }
 
 // ClarifyItem is a daemon API value.

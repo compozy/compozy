@@ -6127,7 +6127,7 @@
         ],
         "type": "object"
       },
-      "ClarifyAnswerResult": {
+      "ClarifyAnswer": {
         "properties": {
           "answers": {
             "items": {
@@ -6151,12 +6151,6 @@
           "outcome": {
             "type": "string"
           },
-          "pending": {
-            "type": "boolean"
-          },
-          "pending_request_id": {
-            "type": "string"
-          },
           "request_id": {
             "type": "string"
           },
@@ -6170,8 +6164,6 @@
         "required": [
           "choice",
           "fallback",
-          "outcome",
-          "request_id",
           "text"
         ],
         "type": "object"
@@ -110344,7 +110336,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ClarifyAnswerResult"
+                  "$ref": "#/components/schemas/ClarifyAnswer"
                 }
               }
             },

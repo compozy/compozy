@@ -1,9 +1,6 @@
 package spec
 
-import (
-	"github.com/compozy/compozy/internal/api/contract"
-	toolspkg "github.com/compozy/compozy/internal/tools"
-)
+import "github.com/compozy/compozy/internal/api/contract"
 
 func supplementalOperationSpecs() []OperationSpec {
 	specs := sessionCatalogOperations()
@@ -47,7 +44,7 @@ func clarifyOperationSpecs() []OperationSpec {
 			},
 			RequestBody: contract.ClarificationAnswerRequest{},
 			Responses: []ResponseSpec{
-				{Status: 200, Description: "OK", Body: toolspkg.ClarifyAnswerResult{}},
+				{Status: 200, Description: "OK", Body: contract.ClarificationAnswerPayload{}},
 				{Status: 400, Description: "Invalid clarification answer", Body: contract.ErrorPayload{}},
 				{Status: 404, Description: "Session or clarification not found", Body: contract.ErrorPayload{}},
 				{Status: 409, Description: "Clarification is no longer answerable", Body: contract.ErrorPayload{}},

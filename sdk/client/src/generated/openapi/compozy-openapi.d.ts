@@ -10742,16 +10742,14 @@ export interface components {
     ClarificationsResponse: {
       clarifications: components["schemas"]["ClarificationPendingPayload"][];
     };
-    ClarifyAnswerResult: {
+    ClarifyAnswer: {
       answers?: components["schemas"]["ClarifyItemAnswer"][];
       canceled?: boolean;
       choice: number | null;
       fallback: boolean;
       interaction_id?: string;
-      outcome: string;
-      pending?: boolean;
-      pending_request_id?: string;
-      request_id: string;
+      outcome?: string;
+      request_id?: string;
       resolved_answer?: string;
       text: string;
     };
@@ -62612,7 +62610,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ClarifyAnswerResult"];
+          "application/json": components["schemas"]["ClarifyAnswer"];
         };
       };
       /** @description Invalid clarification answer */

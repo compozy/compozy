@@ -1700,16 +1700,14 @@ export type ClarificationsResponse = {
   clarifications: Array<ClarificationPendingPayload>;
 };
 
-export type ClarifyAnswerResult = {
+export type ClarifyAnswer = {
   answers?: Array<ClarifyItemAnswer>;
   canceled?: boolean;
   choice: number | null;
   fallback: boolean;
   interaction_id?: string;
-  outcome: string;
-  pending?: boolean;
-  pending_request_id?: string;
-  request_id: string;
+  outcome?: string;
+  request_id?: string;
   resolved_answer?: string;
   text: string;
 };
@@ -42924,7 +42922,7 @@ export type AnswerSessionClarificationResponses = {
   /**
    * OK
    */
-  200: ClarifyAnswerResult;
+  200: ClarifyAnswer;
 };
 
 export type AnswerSessionClarificationResponse =

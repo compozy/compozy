@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/compozy/compozy/internal/actor"
+	"github.com/compozy/compozy/internal/api/contract"
 	"github.com/compozy/compozy/internal/loop/execution"
 	"github.com/compozy/compozy/internal/session"
 	"github.com/getkin/kin-openapi/openapi3"
@@ -204,6 +205,9 @@ func fixedSchemaComponentName(typeOf reflect.Type) string {
 		return "LoopExecution" + typeOf.Name()
 	}
 	switch typeOf {
+	case reflect.TypeFor[contract.ClarificationAnswerPayload]():
+		// Preserve the generated SDK type across the addition of questionnaire results.
+		return "ClarifyAnswer"
 	case reflect.TypeFor[session.MCP]():
 		return "SessionMCP"
 	case reflect.TypeFor[session.RuntimeMCP]():

@@ -14,8 +14,28 @@ type ClarificationAnswerRequest struct {
 	Text        string                              `json:"text,omitempty"`
 }
 
-// ClarificationAnswerPayload is the exact public clarification result.
-type ClarificationAnswerPayload = toolspkg.ClarifyAnswerResult
+// ClarificationAnswerPayload retains the original answer fields on both transports.
+// Older clients only know choice, text and fallback. Pending IDs belong to asks.
+type ClarificationAnswerPayload struct {
+	Choice         *int                         `json:"choice"`
+	Text           string                       `json:"text"`
+	Fallback       bool                         `json:"fallback"`
+	Answers        []toolspkg.ClarifyItemAnswer `json:"answers,omitempty"`
+	Canceled       bool                         `json:"canceled,omitzero"`
+	Outcome        string                       `json:"outcome,omitempty"`
+	InteractionID  string                       `json:"interaction_id,omitempty"`
+	RequestID      string                       `json:"request_id,omitempty"`
+	ResolvedAnswer string                       `json:"resolved_answer,omitempty"`
+}
+
+// ClarificationAnswerPayloadFromDomain projects the broker result onto the public answer endpoint.
+func ClarificationAnswerPayloadFromDomain(result toolspkg.ClarifyAnswerResult) ClarificationAnswerPayload {
+	return ClarificationAnswerPayload{
+		Choice: result.Choice, Text: result.Text, Fallback: result.Fallback, Answers: result.Answers,
+		Canceled: result.Canceled, Outcome: result.Outcome, InteractionID: result.InteractionID,
+		RequestID: result.RequestID, ResolvedAnswer: result.ResolvedAnswer,
+	}
+}
 
 // ClarificationPendingPayload is the public live pending projection (nil Deadline is unbounded).
 type ClarificationPendingPayload struct {

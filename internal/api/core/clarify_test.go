@@ -370,8 +370,21 @@ func TestQuestionnaireCoreAnswerBoundary(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			broker := &clarifyBrokerStub{question: toolspkg.ClarifyQuestion{Questions: []toolspkg.ClarifyItem{{Question: "First", Choices: []string{"yes"}}, {Question: "Second"}}}}
-			response := performClarifyCoreRequest(t, newClarifyCoreRouter(broker), http.MethodPost, "/api/workspaces/"+tc.workspace+"/sessions/session-one/clarifications/request-one/answer", []byte(tc.body))
+			broker := &clarifyBrokerStub{
+				question: toolspkg.ClarifyQuestion{
+					Questions: []toolspkg.ClarifyItem{
+						{Question: "First", Choices: []string{"yes"}},
+						{Question: "Second"},
+					},
+				},
+			}
+			response := performClarifyCoreRequest(
+				t,
+				newClarifyCoreRouter(broker),
+				http.MethodPost,
+				"/api/workspaces/"+tc.workspace+"/sessions/session-one/clarifications/request-one/answer",
+				[]byte(tc.body),
+			)
 			if response.Code != tc.status {
 				t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 			}
@@ -398,13 +411,23 @@ func TestQuestionnaireRejectsIncompleteAgentAuthority(t *testing.T) {
 			t.Parallel()
 			broker := &clarifyBrokerStub{}
 			router := newClarifyCoreRouter(broker)
-			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/workspaces/ws-one/sessions/session-one/clarifications/request-one/answer", strings.NewReader(body))
+			request := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/api/workspaces/ws-one/sessions/session-one/clarifications/request-one/answer",
+				strings.NewReader(body),
+			)
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set(agentidentity.HeaderAgent, "coder")
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, request)
 			if response.Code < 400 || response.Code >= 500 || broker.requestID != "" {
-				t.Fatalf("unauthorized request: status=%d broker=%q body=%s", response.Code, broker.requestID, response.Body.String())
+				t.Fatalf(
+					"unauthorized request: status=%d broker=%q body=%s",
+					response.Code,
+					broker.requestID,
+					response.Body.String(),
+				)
 			}
 		})
 	}
@@ -413,10 +436,30 @@ func TestQuestionnaireRejectsIncompleteAgentAuthority(t *testing.T) {
 func TestQuestionnairePendingMetadataMapping(t *testing.T) {
 	t.Parallel()
 	recommended := 0
-	question := toolspkg.ClarifyItem{Question: "First", Description: "Details", Choices: []string{"yes"}, ChoicesOnly: true, Recommended: &recommended, ChoiceDescriptions: []string{"Proceed"}}
-	pending := toolspkg.ClarifyPending{RequestID: "r", SessionID: "s", Question: "First", Mode: toolspkg.ClarifyModeNonblocking, Description: "Details", Recommended: &recommended, ChoiceDescriptions: []string{"Proceed"}, Questions: []toolspkg.ClarifyItem{question}}
+	question := toolspkg.ClarifyItem{
+		Question:           "First",
+		Description:        "Details",
+		Choices:            []string{"yes"},
+		ChoicesOnly:        true,
+		Recommended:        &recommended,
+		ChoiceDescriptions: []string{"Proceed"},
+	}
+	pending := toolspkg.ClarifyPending{
+		RequestID:          "r",
+		SessionID:          "s",
+		Question:           "First",
+		Mode:               toolspkg.ClarifyModeNonblocking,
+		Description:        "Details",
+		Recommended:        &recommended,
+		ChoiceDescriptions: []string{"Proceed"},
+		Questions:          []toolspkg.ClarifyItem{question},
+	}
 	payload := contract.ClarificationPendingPayloadFromDomain(pending)
-	if payload.Mode != pending.Mode || payload.Description != pending.Description || payload.Recommended == nil || *payload.Recommended != 0 || len(payload.Questions) != 1 || payload.Questions[0].Description != "Details" || payload.ChoiceDescriptions[0] != "Proceed" {
+	if payload.Mode != pending.Mode || payload.Description != pending.Description || payload.Recommended == nil ||
+		*payload.Recommended != 0 ||
+		len(payload.Questions) != 1 ||
+		payload.Questions[0].Description != "Details" ||
+		payload.ChoiceDescriptions[0] != "Proceed" {
 		t.Fatalf("pending metadata lost: %#v", payload)
 	}
 }

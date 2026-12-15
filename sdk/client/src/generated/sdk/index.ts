@@ -557,7 +557,7 @@ export type {
   ClarificationAnswerRequest,
   ClarificationPendingPayload,
   ClarificationsResponse,
-  ClarifyAnswerResult,
+  ClarifyAnswer,
   ClarifyItem,
   ClarifyItemAnswer,
   ClarifyItemAnswerRequest,
