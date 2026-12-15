@@ -75,26 +75,31 @@ func (s *Sessions) ApplyLease(ctx context.Context, lease remoteproto.Entitlement
 }
 
 func (s *Sessions) reconcileSnapshot(ctx context.Context, next remoteproto.SecuritySnapshot) error {
-	s.blockCommits()
 	s.snapshotBlocked = true
 	if !next.Linked {
-		s.endRequests(func(Session) error { return ErrDeviceRevoked })
+		s.blockAndEndRequests(nil, func(Session) error { return ErrDeviceRevoked })
 		return s.store.WriteRemote(ctx, func(ctx context.Context, tx Tx) error { return tx.ClearLink(ctx) })
 	}
 	policy := s.policy
 	state := admissionState{snapshot: next, policy: policy}
-	s.endRequests(func(session Session) error {
+	s.blockAndEndRequests(&next, func(session Session) error {
 		if !state.allows(session) {
 			return ErrDeviceRevoked
 		}
 		return nil
 	})
-	return s.revokeMatching(ctx, func(_ context.Context, _ Tx, session Session) (error, error) {
+	err := s.revokeMatching(ctx, func(_ context.Context, _ Tx, session Session) (error, error) {
 		if !state.allows(session) {
 			return ErrDeviceRevoked, nil
 		}
 		return nil, nil
 	}, func(ctx context.Context, tx Tx) error { return tx.SaveSnapshot(ctx, next, s.now()) })
+	if err != nil {
+		s.mu.Lock()
+		s.admission.pending = nil
+		s.mu.Unlock()
+	}
+	return err
 }
 
 func (s *Sessions) applyEntitlement(ctx context.Context) error {
@@ -192,6 +197,7 @@ func (s *Sessions) blockPolicyCommits(ctx context.Context) (bool, error) {
 	}
 	blocked := s.admission.blocked
 	s.admission.blocked = true
+	s.admission.pending = nil
 	return blocked, nil
 }
 
@@ -222,12 +228,6 @@ func (s *Sessions) revoke(ctx context.Context, reason error, match func(Session)
 }
 
 func (s *Sessions) revokeLocked(ctx context.Context, reason error, match func(Session) bool) (int, error) {
-	blocked := s.blockCommits()
-	defer func() {
-		s.mu.Lock()
-		s.admission.blocked = blocked
-		s.mu.Unlock()
-	}()
 	closed := s.endRequests(func(session Session) error {
 		if match(session) {
 			return reason
@@ -316,18 +316,18 @@ func (s *Sessions) Stop() {
 	s.signalSnapshotLocked()
 }
 
-func (s *Sessions) blockCommits() bool {
+func (s *Sessions) blockCommits() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	blocked := s.admission.blocked
 	s.admission.blocked = true
-	return blocked
+	s.admission.pending = nil
 }
 
 func (s *Sessions) publishLocked() {
 	lease, _ := s.security.CurrentLease(s.now())
 	s.mu.Lock()
 	s.admission.snapshot = s.security.Snapshot()
+	s.admission.pending = nil
 	s.admission.lease = lease
 	s.admission.policy = s.policy
 	s.admission.blocked = false

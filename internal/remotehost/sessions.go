@@ -56,6 +56,7 @@ type sessionPolicy struct {
 
 type admissionState struct {
 	snapshot remoteproto.SecuritySnapshot
+	pending  *remoteproto.SecuritySnapshot
 	lease    remoteproto.EntitlementLease
 	policy   sessionPolicy
 	blocked  bool
@@ -327,13 +328,26 @@ func (s admissionState) entitled(route remoteproto.RouteKind, now time.Time) err
 }
 
 func (s admissionState) check(session Session, now time.Time) error {
+	return s.checkState(session, now, false)
+}
+
+func (s admissionState) checkCommit(session Session, now time.Time) error {
+	return s.checkState(session, now, true)
+}
+
+func (s admissionState) checkState(session Session, now time.Time, allowPending bool) error {
+	if allowPending && s.pending != nil {
+		if !s.pending.Linked || !s.pending.Allows(session.DeviceID, session.JKT, session.Scopes) {
+			return ErrDeviceRevoked
+		}
+	}
 	if s.snapshot.Linked && !s.allows(session) {
 		return ErrDeviceRevoked
 	}
 	if !now.Before(session.ExpiresAt) {
 		return ErrSessionExpired
 	}
-	if s.blocked {
+	if s.blocked && (!allowPending || s.pending == nil) {
 		return ErrSnapshotPending
 	}
 	if err := s.entitled(session.Route, now); err != nil {
