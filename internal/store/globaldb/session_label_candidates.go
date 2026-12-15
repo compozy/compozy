@@ -3,6 +3,7 @@ package globaldb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/compozy/compozy/internal/store"
@@ -66,7 +67,7 @@ func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery) (labelEdgeFil
 	if bucket := f.query.Bucket; bucket != "" && bucket != "none" {
 		ids = []string{bucket}
 	}
-	if !f.projectRows && len(ids) == 0 {
+	if !f.projectRows && !f.sqlOwners && len(ids) == 0 {
 		return labelEdgeFilter{}, nil
 	}
 	live := make([]string, 0, 2*len(q.LabelLive))
@@ -81,7 +82,7 @@ func (f *labelFilter) edgeFilter(q *store.SessionCatalogPageQuery) (labelEdgeFil
 		return labelEdgeFilter{}, err
 	}
 	filter := labelEdgeFilter{seeds: "SELECT value FROM json_each(?)", args: []any{string(raw)}}
-	if f.projectRows {
+	if f.projectRows || f.sqlOwners {
 		return filter, nil
 	}
 	// A positive set or a concrete bucket supplies a necessary condition.
@@ -104,8 +105,7 @@ func (f *labelFilter) projectPageRows(
 	ids []string,
 	page *store.SessionCatalogPage,
 ) error {
-	// Durable rows were not needed for membership. Fetch their
-	// revisions and the selected paths' values from the same read snapshot.
+	// Fetch only selected paths from the same snapshot used for ranking.
 	var missing []string
 	for _, id := range ids {
 		if f.graph[id] == nil {
@@ -130,12 +130,17 @@ func (f *labelFilter) projectPageRows(
 		}
 	}
 	roots := make([]string, 0, len(ids))
+	seen := map[string]bool{}
 	for _, id := range ids {
 		root, err := f.graph.resolve(id)
 		if err != nil {
 			return err
 		}
-		if root != "" {
+		if f.sqlOwners && (root == "" || page.Labels.Members[id].RootID != root) {
+			return errors.New("inconsistent label owner for selected member")
+		}
+		if root != "" && !seen[root] {
+			seen[root] = true
 			roots = append(roots, root)
 		}
 	}
@@ -144,6 +149,13 @@ func (f *labelFilter) projectPageRows(
 		return err
 	}
 	f.values = values
+	for _, root := range roots {
+		if key := f.winners[root]; key != nil {
+			created := key.CreatedAt
+			*key = *f.sortKey(root, values[root])
+			key.CreatedAt = created
+		}
+	}
 	for _, id := range ids {
 		f.projectPath(id, &page.Labels)
 	}

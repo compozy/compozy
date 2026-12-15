@@ -134,7 +134,7 @@ func (f *labelFilter) matchingRows(
 	}
 	if f.projectRows {
 		where = append(where, "lower(trim(COALESCE(spawn_role,''))) <> 'auto-title'")
-	} else {
+	} else if !f.sqlOwners {
 		// Constrain the durable scan before evaluating per-session signals.
 		where = append(where, "id IN (SELECT mid FROM membership)")
 	}
@@ -167,9 +167,17 @@ func (f *labelFilter) matchingRows(
 	if f.projectRows {
 		membership = "(SELECT member,signal,member AS owner,'' AS bucket,0 AS class,0 AS rank,'' AS tie FROM hits)"
 	}
-	statement := `WITH membership AS MATERIALIZED (
+	relation := `membership AS MATERIALIZED (
  SELECT value->>'ID' AS mid,value->>'Root' AS owner,value->>'Bucket' AS bucket,value->>'Class' AS class,value->>'Rank' AS rank,value->>'Tie' AS tie FROM json_each(?)
- ),live AS MATERIALIZED (
+ )`
+	bindings := []any{string(ranks)}
+	if f.sqlOwners {
+		relation, bindings, err = f.ownerRelation(q)
+		if err != nil {
+			return nil, err
+		}
+	}
+	statement := "WITH RECURSIVE " + relation + `,live AS MATERIALIZED (
  SELECT value->>'ID' AS lid,value->>'Badge' AS signal,value->>'Match' AS matched,
  value->>'Created' AS created,value->>'Primary' AS pri,value->>'Secondary' AS sec,
  value->>'Band' AS live_band,value->>'Title' AS live_title FROM json_each(?)
@@ -199,12 +207,15 @@ func (f *labelFilter) matchingRows(
  row_number() OVER (ORDER BY ordinal,member=unit DESC,member=owner DESC,primary_at DESC,secondary_at DESC,stamp DESC,member DESC) AS member_order
  FROM numbered,boundary WHERE ordinal>start AND ordinal<=start+?
  )
- SELECT '', '', '', '', 0, previous,start,total,working,needs,(SELECT json_group_object(bucket,size) FROM buckets),0 AS member_order
+ SELECT '', '', '', '', 0, previous,start,total,working,needs,(SELECT json_object('counts',json_group_object(bucket,size),
+ 'archived',json_group_array(json_object('id',l.id,'group_id',l.group_id,'name',l.name,'name_key',l.name_key,
+ 'color',l.color,'position',l.position,'archived',json('true'))) FILTER(WHERE l.archived_at IS NOT NULL))
+ FROM buckets LEFT JOIN session_labels l ON l.id=bucket),0 AS member_order
  FROM boundary,counts
  UNION ALL SELECT member,owner,unit,stamp,pin_position,anchor,ordinal,0,0,0,'',member_order FROM selected
  ORDER BY member_order`
 	// dynamic-sql: existing row predicates, pin scopes, workspace partitions and order are structural.
-	return tx.QueryContext(ctx, statement, append([]any{string(ranks), string(live)}, args...)...)
+	return tx.QueryContext(ctx, statement, slices.Concat(bindings, []any{string(live)}, args)...)
 }
 
 func (g *SessionRepo) pageLabels(
@@ -245,7 +256,7 @@ func readLabelPage(
 	if err != nil {
 		return page, err
 	}
-	if f.projectRows {
+	if f.projectRows || f.sqlOwners {
 		if err = f.projectPageRows(ctx, tx, q, ids, &page); err != nil {
 			return page, err
 		}
@@ -295,11 +306,14 @@ func (f *labelFilter) cut(
 				return nil, listcursor.ErrInvalid
 			}
 			page.Total, page.Working, page.NeedsYou = total, working, needs
-			var sizes map[string]int
+			var sizes struct {
+				Counts   map[string]int
+				Archived []store.SessionLabel
+			}
 			if err := json.Unmarshal([]byte(buckets), &sizes); err != nil {
 				return nil, err
 			}
-			p.Buckets = f.buckets(sizes)
+			p.Buckets = f.buckets(sizes.Counts, sizes.Archived)
 			cursorUnit = ordinal + q.Limit
 			continue
 		}
@@ -321,7 +335,15 @@ func (f *labelFilter) cut(
 				anchor.PinPosition = new(pin)
 			}
 		}
-		if !f.projectRows {
+		if f.sqlOwners {
+			p.Members[id] = store.LabelProjection{RootID: root}
+			if q.Sort == "label" {
+				if f.winners[root] == nil {
+					f.winners[root] = &store.SessionLabelSortKey{RootID: root, CreatedAt: created}
+				}
+				anchor.LabelKey = f.winners[root]
+			}
+		} else if !f.projectRows {
 			if key := f.winners[root]; key != nil {
 				key.CreatedAt = created
 				anchor.LabelKey = key
