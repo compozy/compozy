@@ -304,6 +304,10 @@ func (n *daemonNativeTools) sessionLayoutToolBindings(
 	availability *toolspkg.NativeAvailabilityGroup,
 ) map[toolspkg.ToolID]nativeToolBinding {
 	return map[toolspkg.ToolID]nativeToolBinding{
+		toolspkg.ToolIDSessionLabelCatalog: {call: n.sessionLabels, availability: availability},
+		toolspkg.ToolIDSessionLabelManage:  {call: n.sessionLabels, availability: availability},
+		toolspkg.ToolIDSessionLabelsGet:    {call: n.sessionLabels, availability: availability},
+		toolspkg.ToolIDSessionLabelsUpdate: {call: n.sessionLabels, availability: availability},
 		toolspkg.ToolIDSessionFolderList: {
 			call:         n.sessionLayoutTool(sessionFolderList),
 			availability: availability,

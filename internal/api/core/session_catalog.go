@@ -56,6 +56,10 @@ func (h *BaseHandlers) ListSessions(c *gin.Context) {
 	query.Folder = strings.TrimSpace(c.Query("folder"))
 	page, err := pager.ListPage(c.Request.Context(), query)
 	if err != nil {
+		if _, ok := errors.AsType[*store.LabelError](err); ok {
+			respondLabelError(c, err)
+			return
+		}
 		status := http.StatusInternalServerError
 		if errors.Is(err, session.ErrListQueryInvalid) || errors.Is(err, session.ErrListCursorInvalid) {
 			status = http.StatusBadRequest
@@ -94,16 +98,19 @@ func (h *BaseHandlers) sessionCatalogPageResponse(
 	if !skipTotal {
 		total = &page.Total
 	}
+	ApplySessionLabels(payloads, page.Labels)
+	ApplySessionLabels(ancestors, page.Labels)
 	return contract.SessionCatalogResponse{
+		LabelCatalogRevision: page.Labels.Revision, LabelBuckets: page.Labels.Buckets,
 		Sessions:  payloads,
 		Ancestors: ancestors,
 		Page: contract.SessionCatalogPagePayload{
-			NextCursor: page.NextCursor,
-			HasMore:    page.HasMore,
-			Total:      total,
-			Working:    page.Working,
-			NeedsYou:   page.NeedsYou,
-			Limit:      page.Limit,
+			Unit: page.Labels.Unit, NextCursor: page.NextCursor,
+			HasMore:  page.HasMore,
+			Total:    total,
+			Working:  page.Working,
+			NeedsYou: page.NeedsYou,
+			Limit:    page.Limit,
 		},
 	}, nil
 }
@@ -151,7 +158,12 @@ func (h *BaseHandlers) parseSessionListQuery(c *gin.Context) (session.ListQuery,
 	if err != nil {
 		return session.ListQuery{}, false, err
 	}
+	labels, err := parseLabelQuery(c)
+	if err != nil {
+		return session.ListQuery{}, false, err
+	}
 	query := session.ListQuery{
+		Labels: labels, Folder: strings.TrimSpace(c.Query("folder")),
 		ExcludeFinishedAutomation: board.excludeFinishedAutomation,
 		ExcludeAutomation:         board.excludeAutomation,
 

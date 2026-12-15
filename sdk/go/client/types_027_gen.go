@@ -4,11 +4,6 @@ package client
 
 import "time"
 
-// SettingsExtensionDevPayload is a daemon API value.
-type SettingsExtensionDevPayload struct {
-	WatchInterval string `json:"watch_interval"`
-}
-
 // SettingsExtensionGitHubSourcePayload is a daemon API value.
 type SettingsExtensionGitHubSourcePayload struct {
 	Enabled bool   `json:"enabled"`

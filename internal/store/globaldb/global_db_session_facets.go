@@ -36,6 +36,18 @@ func (g *SessionRepo) SessionCatalogFacets(
 		joinCleanupError(&err, rollbackTx(tx, sessionCatalogFacetsOperation))
 	}()
 
+	if query.Labels.Enabled() {
+		_, e := buildLabelFilter(ctx, tx, &query)
+		if e != nil {
+			return result, e
+		}
+		result.Labels.Revision = query.Labels.Revision
+		result.Labels.Eligible = make(map[string]bool)
+		for _, id := range query.LabelEligible {
+			result.Labels.Eligible[id] = true
+		}
+
+	}
 	approvalQuery := query
 	if len(query.FacetOverlayIDs) > 0 {
 		query.ExcludeIDs = append(slices.Clone(query.ExcludeIDs), query.FacetOverlayIDs...)

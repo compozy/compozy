@@ -4,11 +4,6 @@ package client
 
 import "time"
 
-// SessionMonitorResponse is a daemon API value.
-type SessionMonitorResponse struct {
-	Monitor SessionMonitorPayload `json:"monitor"`
-}
-
 // SessionMonitorSummaryPayload is a daemon API value.
 type SessionMonitorSummaryPayload struct {
 	Active int `json:"active"`
@@ -447,3 +442,6 @@ type SessionRuntimeRecoveryReason string
 
 // SessionRuntimeStatus is a daemon API value.
 type SessionRuntimeStatus string
+
+// SessionRuntimeTransition is a daemon API value.
+type SessionRuntimeTransition string

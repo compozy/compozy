@@ -25,6 +25,9 @@ func decodeSessionListCursor(raw string, fingerprint string, sortKey string) (*s
 	if err := position.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrListCursorInvalid, err)
 	}
+	if position.LabelVersion != "" {
+		return &position, nil
+	}
 	if sortKey == ListSortName && position.Name == nil {
 		return nil, fmt.Errorf("%w: name cursor key is required", ErrListCursorInvalid)
 	}

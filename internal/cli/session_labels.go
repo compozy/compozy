@@ -1,0 +1,342 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/compozy/compozy/internal/store"
+	"github.com/spf13/cobra"
+)
+
+type sessionLabelClient interface {
+	labelCatalog(context.Context, bool, int, string) (store.SessionLabelCatalog, error)
+	editLabel(context.Context, store.SessionLabelEdit) (store.SessionLabelResult, error)
+	rootLabels(context.Context, string, *store.RootLabelChange) (store.RootLabels, error)
+}
+
+var _ sessionLabelClient = (*daemonClient)(nil)
+
+func (c *daemonClient) labelCatalog(
+	ctx context.Context,
+	archived bool,
+	limit int,
+	cursor string,
+) (v store.SessionLabelCatalog, err error) {
+	q := url.Values{}
+	if archived {
+		q.Set("archived", "true")
+	}
+	if limit != 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	setTrimmedValue(q, "cursor", cursor)
+	err = c.doJSON(ctx, http.MethodGet, "/api/session-labels", q, nil, &v)
+	return v, err
+}
+
+func (c *daemonClient) editLabel(
+	ctx context.Context,
+	e store.SessionLabelEdit,
+) (v store.SessionLabelResult, err error) {
+	err = c.doJSON(ctx, http.MethodPost, "/api/session-labels/edits", nil, e, &v)
+	return v, err
+}
+
+func (c *daemonClient) rootLabels(
+	ctx context.Context,
+	id string,
+	change *store.RootLabelChange,
+) (v store.RootLabels, err error) {
+	path, err := c.sessionScopedPath(ctx, id, "/labels")
+	if err != nil {
+		return v, err
+	}
+	if change == nil {
+		err = c.doJSON(ctx, http.MethodGet, path, nil, nil, &v)
+	} else {
+		err = c.doJSON(ctx, http.MethodPatch, path, nil, change, &v)
+	}
+	return v, err
+}
+
+func labelAction(
+	deps commandDeps,
+	use, short string,
+	args cobra.PositionalArgs,
+	write bool,
+	fn func(*cobra.Command, sessionLabelClient, []string) error,
+) *cobra.Command {
+	cmd := &cobra.Command{Use: use, Short: short, Args: args, RunE: func(cmd *cobra.Command, values []string) error {
+		api, err := clientFromDeps(deps)
+		if err != nil {
+			return err
+		}
+		c, ok := api.(sessionLabelClient)
+		if !ok {
+			return errors.New("cli: session labels unavailable")
+		}
+		return fn(cmd, c, values)
+	}}
+	if write {
+		configureProfileMutationCommand(cmd, deps)
+	} else {
+		configureSingleProfileReadCommand(cmd, deps)
+	}
+	return cmd
+}
+func labelOutput(cmd *cobra.Command, v any, lines []string) error {
+	render := func() (string, error) { return strings.Join(lines, "\n"), nil }
+	return writeCommandOutput(cmd, outputBundle{jsonValue: v, human: render, toon: render})
+}
+func newLabelCommand(deps commandDeps, group bool) *cobra.Command {
+	cmd := &cobra.Command{Use: "label", Short: "Manage session labels for one profile"}
+	ops := []string{"create", "update", "reorder", "archive", "restore"}
+	if group {
+		cmd.Use = "label-group"
+		cmd.Short = "Manage session label groups"
+		ops = []string{"create", "update", "reorder", "delete"}
+	} else {
+		var archived bool
+		var limit int
+		var cursor string
+		list := labelAction(
+			deps,
+			"list",
+			"List label groups and definitions",
+			cobra.NoArgs,
+			false,
+			func(cmd *cobra.Command, c sessionLabelClient, _ []string) error {
+				if cmd.Flags().Changed("limit") && limit < 1 {
+					return errors.New("limit must be positive")
+				}
+				v, err := c.labelCatalog(cmd.Context(), archived, limit, cursor)
+				if err != nil {
+					return err
+				}
+				lines := []string{v.Revision}
+				groups := map[string]string{"": "Ungrouped"}
+				for _, g := range v.Groups {
+					groups[g.ID] = g.Name
+					lines = append(lines, strings.Join([]string{g.Name, g.Mode, g.ID}, "  "))
+				}
+				for _, l := range v.Labels {
+					lines = append(lines, strings.Join([]string{groups[l.Group()], l.Name, l.Color, l.ID}, "  "))
+				}
+				if v.Page != nil && v.Page.HasMore {
+					lines = append(lines, "Next cursor  "+v.Page.NextCursor)
+				}
+				return labelOutput(cmd, v, lines)
+			},
+		)
+		list.Flags().BoolVar(&archived, "archived", false, "List archived labels")
+		list.Flags().IntVar(&limit, "limit", 0, "Archived labels per page (1-100)")
+		list.Flags().StringVar(&cursor, "cursor", "", "Continue the archived page")
+		cmd.AddCommand(list)
+	}
+	for _, op := range ops {
+		cmd.AddCommand(labelEditCommand(deps, group, op))
+	}
+	return cmd
+}
+func labelEditCommand(deps commandDeps, group bool, op string) *cobra.Command {
+	kind := "label"
+	if group {
+		kind = "group"
+	}
+	usage := op + " <id>"
+	var args cobra.PositionalArgs = exactOneNonBlankArg()
+	if op == "create" {
+		usage = op + " <name>"
+	}
+	if op == "reorder" {
+		usage = op + " <id>..."
+		args = cobra.MinimumNArgs(1)
+	}
+	var name, color, mode, parent, revision string
+	var ungroup bool
+	title := " session label"
+	if group {
+		title += " group"
+	}
+	cmd := labelAction(
+		deps,
+		usage,
+		strings.ToUpper(op[:1])+op[1:]+title,
+		args,
+		true,
+		func(cmd *cobra.Command, c sessionLabelClient, values []string) error {
+			f := cmd.Flags()
+			e := store.SessionLabelEdit{Op: op + "_" + kind, ExpectedRevision: revision}
+			if e.ExpectedRevision == "" {
+				catalog, err := c.labelCatalog(cmd.Context(), false, 0, "")
+				if err != nil {
+					return err
+				}
+				e.ExpectedRevision = catalog.Revision
+			}
+			switch {
+			case op == "create":
+				e.Name = &values[0]
+			case op == "reorder" && group:
+				e.Op = "order_groups"
+				e.GroupIDs = values
+			case op == "reorder":
+				e.Op = "order_labels"
+				e.LabelIDs = values
+			case group:
+				e.GroupID = &values[0]
+			default:
+				e.LabelID = values[0]
+			}
+			if f.Changed("name") {
+				e.Name = &name
+			}
+			if f.Changed("mode") {
+				e.Mode = &mode
+			}
+			if f.Changed("color") {
+				e.Color = &color
+			}
+			if f.Changed("group") {
+				if ungroup {
+					return errors.New("choose one destination")
+				}
+				e.GroupID = &parent
+			}
+			e.ChangeGroup = ungroup
+			v, err := c.editLabel(cmd.Context(), e)
+			if err != nil {
+				return err
+			}
+			lines := []string{v.Revision}
+			if v.Label != nil {
+				lines = append(lines, v.Label.Name+"  "+v.Label.ID)
+			}
+			if v.Group != nil {
+				lines = append(lines, v.Group.Name+"  "+v.Group.ID)
+			}
+			if v.Ungrouped != nil {
+				lines = append(lines, fmt.Sprintf("Ungrouped  %d", *v.Ungrouped))
+			}
+			lines = append(lines, v.LabelIDs...)
+			lines = append(lines, v.GroupIDs...)
+			return labelOutput(cmd, v, lines)
+		},
+	)
+	f := cmd.Flags()
+	f.StringVar(&revision, "if-revision", "", "Expected catalog revision (defaults to latest)")
+	if op == "update" {
+		f.StringVar(&name, "name", "", "New name")
+	}
+	if op == "update" || op == "create" {
+		if group {
+			f.StringVar(&mode, "mode", "", "Selection mode (single or multiple)")
+		} else {
+			f.StringVar(&color, "color", "", "Label color (#RRGGBB)")
+		}
+	}
+	if !group && (op == "create" || op == "update" || op == "reorder") {
+		f.StringVar(&parent, "group", "", "Destination group ID")
+		if op == "update" {
+			f.BoolVar(&ungroup, "ungroup", false, "Move to Ungrouped")
+		}
+		if op == "reorder" {
+			f.BoolVar(&ungroup, "ungrouped", false, "Order standalone labels")
+		}
+	}
+	return cmd
+}
+func newRootLabelsCommand(deps commandDeps) *cobra.Command {
+	cmd := &cobra.Command{Use: "labels", Short: "Read or change a root session's labels"}
+	for _, write := range []bool{false, true} {
+		op := "get"
+		if write {
+			op = "update"
+		}
+		var change store.RootLabelChange
+		sub := labelAction(
+			deps,
+			op+" <session-id>",
+			"Inspect or change root labels",
+			exactOneNonBlankArg(),
+			write,
+			func(cmd *cobra.Command, c sessionLabelClient, args []string) error {
+				ctx := cmd.Context()
+				var v store.RootLabels
+				var err error
+				if !write || change.ExpectedRevision == "" || change.CatalogRevision == "" {
+					v, err = c.rootLabels(ctx, args[0], nil)
+					if err != nil {
+						return err
+					}
+				}
+				if write {
+					patch := change
+					if patch.ExpectedRevision == "" {
+						patch.ExpectedRevision = v.Revision
+					}
+					if patch.CatalogRevision == "" {
+						patch.CatalogRevision = v.CatalogRevision
+					}
+					v, err = c.rootLabels(ctx, args[0], &patch)
+					if err != nil {
+						return err
+					}
+				}
+				format, err := resolveInheritedOutputFormat(cmd)
+				if err != nil {
+					return err
+				}
+				names := map[string]string{}
+				if format != OutputJSON && format != OutputJSONL && len(v.LabelIDs) > 0 {
+					catalog, err := c.labelCatalog(ctx, false, 0, "")
+					if err != nil {
+						return err
+					}
+					for _, l := range catalog.Labels {
+						names[l.ID] = l.Name
+					}
+					for _, id := range v.LabelIDs {
+						if names[id] == "" {
+							cursor := ""
+							for {
+								archive, err := c.labelCatalog(ctx, true, 100, cursor)
+								if err != nil {
+									return err
+								}
+								for _, l := range archive.Labels {
+									names[l.ID] = l.Name
+								}
+								if archive.Page == nil || !archive.Page.HasMore {
+									break
+								}
+								cursor = archive.Page.NextCursor
+							}
+							break
+						}
+					}
+				}
+				lines := []string{v.RootID + "  " + v.Revision}
+				for _, id := range v.LabelIDs {
+					lines = append(lines, names[id]+"  "+id)
+				}
+				return labelOutput(cmd, v, lines)
+			},
+		)
+		if write {
+			f := sub.Flags()
+			f.StringArrayVar(&change.Add, "add", nil, "Add a label ID (repeatable)")
+			f.StringArrayVar(&change.Remove, "remove", nil, "Remove a label ID (repeatable)")
+			f.StringVar(&change.ClearGroup, "clear-group", "", "Clear one group ID")
+			f.StringVar(&change.ExpectedRevision, "if-revision", "", "Expected root revision")
+			f.StringVar(&change.CatalogRevision, "catalog-revision", "", "Expected definition revision")
+		}
+		cmd.AddCommand(sub)
+	}
+	return cmd
+}

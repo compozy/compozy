@@ -28017,6 +28017,15 @@
           "palette_usage": {
             "type": "integer"
           },
+          "session_label_assignments": {
+            "type": "integer"
+          },
+          "session_label_groups": {
+            "type": "integer"
+          },
+          "session_labels": {
+            "type": "integer"
+          },
           "skills": {
             "type": "integer"
           },

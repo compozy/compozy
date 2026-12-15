@@ -145,21 +145,24 @@ type DeleteProfileResponse struct {
 
 // ProfileRemovalSummary counts resources removed with a profile.
 type ProfileRemovalSummary struct {
-	AgentInstances      int `json:"agent_instances"`
-	AgentMemoryFiles    int `json:"agent_memory_files"`
-	Agents              int `json:"agents"`
-	Skills              int `json:"skills"`
-	Loops               int `json:"loops"`
-	MCPServers          int `json:"mcp_servers"`
-	ConfigKeys          int `json:"config_keys"`
-	CredentialOverrides int `json:"credential_overrides"`
-	DesktopPartitions   int `json:"desktop_partitions"`
-	PaletteUsage        int `json:"palette_usage"`
-	PaletteQueryHits    int `json:"palette_query_hits"`
-	PalettePins         int `json:"palette_pins"`
-	TerminalApprovals   int `json:"terminal_approvals"`
-	EventSummaries      int `json:"event_summaries"`
-	ArchivedTaskRecords int `json:"archived_task_records"`
+	SessionLabelGroups      int `json:"session_label_groups,omitempty"`
+	SessionLabels           int `json:"session_labels,omitempty"`
+	SessionLabelAssignments int `json:"session_label_assignments,omitempty"`
+	AgentInstances          int `json:"agent_instances"`
+	AgentMemoryFiles        int `json:"agent_memory_files"`
+	Agents                  int `json:"agents"`
+	Skills                  int `json:"skills"`
+	Loops                   int `json:"loops"`
+	MCPServers              int `json:"mcp_servers"`
+	ConfigKeys              int `json:"config_keys"`
+	CredentialOverrides     int `json:"credential_overrides"`
+	DesktopPartitions       int `json:"desktop_partitions"`
+	PaletteUsage            int `json:"palette_usage"`
+	PaletteQueryHits        int `json:"palette_query_hits"`
+	PalettePins             int `json:"palette_pins"`
+	TerminalApprovals       int `json:"terminal_approvals"`
+	EventSummaries          int `json:"event_summaries"`
+	ArchivedTaskRecords     int `json:"archived_task_records"`
 }
 
 // ProfileOperation describes one asynchronous profile lifecycle operation.

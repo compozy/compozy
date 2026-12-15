@@ -7721,6 +7721,9 @@ export type ProfileRemovalSummary = {
   palette_pins: number;
   palette_query_hits: number;
   palette_usage: number;
+  session_label_assignments?: number;
+  session_label_groups?: number;
+  session_labels?: number;
   skills: number;
   terminal_approvals: number;
 };

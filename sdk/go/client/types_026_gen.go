@@ -4,9 +4,6 @@ package client
 
 import "time"
 
-// SessionRuntimeTransition is a daemon API value.
-type SessionRuntimeTransition string
-
 // SessionSideCommandResult is a daemon API value.
 type SessionSideCommandResult struct {
 	SessionID            string `json:"session_id"`
@@ -443,4 +440,9 @@ type SettingsDefaultsPayload struct {
 // SettingsDesktopPayload is a daemon API value.
 type SettingsDesktopPayload struct {
 	EditorCommand string `json:"editor_command"`
+}
+
+// SettingsExtensionDevPayload is a daemon API value.
+type SettingsExtensionDevPayload struct {
+	WatchInterval string `json:"watch_interval"`
 }

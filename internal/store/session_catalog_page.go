@@ -28,8 +28,10 @@ const SessionManualUnplacedPosition = -1
 
 // SessionCatalogPosition is the stable keyset anchor used by bounded catalog reads.
 type SessionCatalogPosition struct {
-	Name          *string `json:"name,omitzero"`
-	NavigatorBand *int    `json:"navigator_band,omitzero"`
+	LabelVersion  string               `json:"label_version,omitempty"`
+	LabelKey      *SessionLabelSortKey `json:"label_key,omitempty"`
+	Name          *string              `json:"name,omitzero"`
+	NavigatorBand *int                 `json:"navigator_band,omitzero"`
 	// ManualFolderRank and ManualPosition anchor the manual sort; see
 	// SessionManualRootRank for sessions outside any folder.
 	ManualFolderRank *int `json:"manual_folder_rank,omitzero"`
@@ -64,6 +66,10 @@ func (p SessionCatalogPosition) Validate() error {
 // explicit profile or the AllProfiles aggregate. Cursor decoding and
 // active-session overlay belong to the session manager.
 type SessionCatalogPageQuery struct {
+	Labels           LabelQuery
+	LabelLive        []LabelLiveRow
+	LabelHidden      []string
+	LabelEligible    []string
 	AnnotationFilter *SessionAnnotationFilter
 	Facets           *SessionListFacets
 	// FacetOverlayIDs removes durable copies of live sessions while retaining their pending approvals.
@@ -153,6 +159,9 @@ func (q SessionCatalogPageQuery) Validate() error {
 
 func (q SessionCatalogPageQuery) validateCursor() error {
 	// The cursor clause dispatches on the trimmed key, so the guards read the same key.
+	if q.After != nil && q.After.LabelVersion != "" && q.Labels.Enabled() {
+		return q.After.Validate()
+	}
 	sort := strings.TrimSpace(q.Sort)
 	if q.After != nil && sort == "pinned" &&
 		(q.After.PinPosition == nil || strings.TrimSpace(q.After.PinRootID) == "") {
@@ -178,6 +187,7 @@ func (q SessionCatalogPageQuery) validateCursor() error {
 // SessionCatalogPage is one bounded durable-catalog result. Total is counted
 // before the keyset anchor and excludes IDs owned by the active overlay.
 type SessionCatalogPage struct {
+	Labels LabelPage
 	// OverlayMains identifies live candidates that are current always-on mains.
 	OverlayMains map[string]SessionCatalogMainOwner
 	Sessions     []SessionInfo
