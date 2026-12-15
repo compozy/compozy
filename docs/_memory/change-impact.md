@@ -20,8 +20,15 @@
   whose multi-select offers no option — is dropped (logged as `elicitation.fields_dropped`) instead
   of declining the form; the form
   declines only when nothing is renderable, with the named cause in the ACP `decline._meta`
-  (`reason`, `error`). Asker-generated declines carry the same named cause. Generic arrays,
+  (`reason`, `error`). Asker-generated declines carry the same named cause. A Codex `user_note`
+  companion whose parent field cannot render is released as its own free-text question instead of
+  vanishing with its parent; the release pass runs after the render pass, so a companion whose key
+  sorts before its parent is released too, and the released companion's answer reaches the provider
+  content. Generic arrays,
   numeric/boolean fields, and enum fields without `oneOf` remain unsupported.
+- **Async recovery.** When an async elicitation resumes after a transport failure, the recovery
+  text carries the marked choice set: the provider values the provider received, in the provider's
+  declared order, plus the trimmed companion note. The operator's selection survives the recovery.
 - **Extension SDK and CLI.** `clarify/ask` and the Go SDK accept `multiple` and return
   `choice_indices`. `compozy session clarify answer --choices 1,3,5` answers a multiple question
   with one-based presentation converted to zero-based indices, and `--choices` accepts a `--text`
@@ -32,7 +39,15 @@
   orphan request validates the same answer shape, and optional `answer_indices`/`answer_text` so
   the winning structured answer is persisted next to its display resolution; existing rows stay
   readable and resolved text keeps the joined labels plus any free-text companion, so a competing
-  retry returns the winning set and its note.
+  retry returns the winning set and its note. The winning companion carries its own 2048-byte
+  limit — the structured winner's limit, not the 240-byte display limit — and is redacted through
+  the public diagnostic redaction before it can reach persistence, so a credential typed into an
+  answer never lands in the database in plain text. The durable budget is an *encoded* budget: a
+  stored choice label is bounded by its JSON-encoded size, a question accepted without room for its
+  answer is shortened so it keeps that room, and the answer's own overhead — the marked indices,
+  the `answer_text` key and the companion's floor — is reserved before the companion is sized. An
+  accepted question therefore stays answerable, and an operator's answer never fails its own
+  commit.
 - **Web, docs and QA.** The clarification dock marks choices and confirms explicitly
   (`aria-pressed`, disabled submit without a mark or allowed text), keeps digit keys as toggles on
   multi-select, shows the truncation warning linked through `aria-describedby`, and sends

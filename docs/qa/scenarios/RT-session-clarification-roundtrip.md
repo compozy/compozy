@@ -193,6 +193,36 @@ its free-text note. A competing answer to the same request returns the winning s
 of collapsing one marked option into `choice`. Walk a custom-only multi-select answer and a
 duplicate orphan answer with a note; selection state is covered by the dock store suite.
 
+QA impact 2026-12-15 (clarification multi-select durable-answer corrections): a Codex `user_note`
+companion whose parent field cannot render is released as its own free-text question instead of
+vanishing with its parent, and the release pass runs after the render pass, so a companion whose
+key sorts before its parent is released too. An async elicitation that resumes after a transport
+failure restates the marked choice set — the provider values in the provider's declared order plus
+the trimmed companion note — so the operator's selection survives the recovery. The winning
+answer's free-text companion has its own 2048-byte limit (the structured winner's limit, not the
+240-byte display limit) and is redacted before it reaches persistence, so a credential typed into
+an answer never lands in the database in plain text. The durable payload budget is an encoded
+budget: a choice label is bounded by its JSON-encoded size, a question accepted without room for
+its answer is shortened so it keeps that room, and the answer's own overhead is reserved before the
+companion is sized. Walk a multi-select answer whose free-text note is long enough to be trimmed,
+confirm the stored note carries exactly one truncation marker and never reads as a complete copy,
+answer a question with eight options whose labels contain escapable characters, and confirm the
+question reaches the dock instead of failing at the durable create. Automated evidence lives in
+`internal/store/session_attention_answer_test.go`,
+`internal/store/globaldb/global_db_session_index_test.go`,
+`internal/acp/elicitation_companion_test.go` and
+`internal/acp/async_clarify_answer_text_test.go`. The scenario stays `untested`: no browser walk
+ran in this round, and the E2E and integration lanes were skipped, so the multi-select path was
+not exercised against a real provider.
+
+Observation 2026-12-15 (out of scope, not a defect of this delivery): the native
+`compozy__session_clarify_answer` tool still answers with one `choice` or one `text`
+(`internal/daemon/native_tool_session_orchestration_input.go` and
+`internal/tools/builtin/sessions_orchestration.go`); it cannot answer a multi-select question with a
+marked set. The multi-select answer path reaches the operator through the Web dock, the HTTP/UDS
+answer endpoint, the CLI `--choices` flag and the extension `clarify/ask` surface. Widening the
+native orchestration tool is a separate surface and stays out of this SPEC's scope.
+
 QA impact 2026-12-10 (#2170, PR #2220) — Codex async `request_user_input_async` after its
 issuing turn ends. The card stays answerable once the original turn has finished; answering it
 makes codex-acp start a continuation turn inside its app-server on the same ACP session. Walk
