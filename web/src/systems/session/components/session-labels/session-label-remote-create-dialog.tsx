@@ -19,6 +19,8 @@ export interface SessionLabelRemoteCreateRequest {
 export interface SessionLabelRemoteCreateDialogProps {
   request: SessionLabelRemoteCreateRequest | null;
   isPending: boolean;
+  error?: string;
+  confirmLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -30,6 +32,8 @@ export interface SessionLabelRemoteCreateDialogProps {
 export function SessionLabelRemoteCreateDialog({
   request,
   isPending,
+  error,
+  confirmLabel = "Create and move",
   onConfirm,
   onCancel,
 }: SessionLabelRemoteCreateDialogProps) {
@@ -42,15 +46,22 @@ export function SessionLabelRemoteCreateDialog({
       title={`Create ${request.labelName} on ${request.computerName} and move this session?`}
       description={`“${request.sessionTitle}” stays where it is until both changes succeed.`}
       body={
-        <div className="flex items-center justify-between gap-2 text-small-body">
-          <span>{request.groupName} · Single</span>
-          <Pill size="md" form="hollow">
-            <Pill.Dot color={request.labelColor} />
-            {request.labelName}
-          </Pill>
+        <div className="flex flex-col gap-2 text-small-body">
+          <div className="flex items-center justify-between gap-2">
+            <span>{request.groupName} · Single</span>
+            <Pill size="md" form="hollow">
+              <Pill.Dot color={request.labelColor} />
+              {request.labelName}
+            </Pill>
+          </div>
+          {error ? (
+            <p className="text-eyebrow text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
         </div>
       }
-      confirmLabel="Create and move"
+      confirmLabel={confirmLabel}
       cancelLabel="Cancel"
       isPending={isPending}
       onConfirm={onConfirm}

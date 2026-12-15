@@ -38,6 +38,13 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { projectSessionGroup } from "../../lib/session-list-groups";
 import { workspaceBadgeIdentity, workspacesListOptions } from "@/systems/workspace";
+import { UIProvider } from "@compozy/ui";
+import { buildSharedLabelFacets, sourceCatalogKey } from "../../lib/session-labels-model";
+import type { SessionLabelSourceCatalog } from "../../lib/session-labels-types";
+import { DEFAULT_SESSION_LABEL_VIEW_STATE } from "../../lib/session-labels-view-state";
+import { buildBoardLabelColumns, planBoardLabelDrop } from "../../lib/session-board-label-columns";
+import { SessionBoardLabelCard } from "../session-board/session-board-label-card";
+import { SessionsBoardLabelColumns } from "../session-board/sessions-board-label-columns";
 
 import { fetchSessionCatalogPage, fetchSessionFacets } from "../../adapters/session-catalog-api";
 import type { SessionLifecycleActionHandlers } from "../../hooks/use-session-lifecycle-actions";
@@ -1376,5 +1383,493 @@ describe("SessionsBoard selection", () => {
     expect(selectedCount()).toHaveTextContent("3 selected");
     expect(renders("c")).toBeGreaterThan(before.c!);
     for (const id of ["a", "b", "d", "e"]) expect(renders(id)).toBe(before[id]);
+  });
+});
+
+// UT-007: Kanban label columns — discriminated IDs, drop/refusal planning, linked child tree
+// disclosure without opening/dragging root, keyboard Move to column, and explicit remote
+// Create and move with cancel + partial-failure retry sending only the root assignment update.
+describe("SessionsBoard label columns (UT-007)", () => {
+  const localCatalog: SessionLabelSourceCatalog = {
+    computerId: "local",
+    computerName: "This computer",
+    profileId: "default",
+    profileName: "default",
+    revision: "c3",
+    status: "ok",
+    canManage: true,
+    groups: [
+      { id: "lg-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+    ],
+    labels: [
+      {
+        id: "ll-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "lg-prio",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "ll-high",
+        name: "High",
+        name_key: "high",
+        color: "#F97316",
+        group_id: "lg-prio",
+        position: 1,
+        archived: false,
+      },
+      {
+        id: "ll-normal",
+        name: "Normal",
+        name_key: "normal",
+        color: "#3B82F6",
+        group_id: "lg-prio",
+        position: 2,
+        archived: false,
+      },
+    ],
+    archivedLabels: [],
+  };
+
+  const omarchyCatalog: SessionLabelSourceCatalog = {
+    computerId: "cmp_omarchy",
+    computerName: "omarchy",
+    profileId: "default",
+    profileName: "default",
+    revision: "c7",
+    status: "ok",
+    canManage: true,
+    groups: [
+      { id: "og-prio", name: "Priority", name_key: "priority", mode: "single", position: 0 },
+    ],
+    labels: [
+      {
+        id: "ol-urgent",
+        name: "Urgent",
+        name_key: "urgent",
+        color: "#EF4444",
+        group_id: "og-prio",
+        position: 0,
+        archived: false,
+      },
+      {
+        id: "ol-high",
+        name: "High",
+        name_key: "high",
+        color: "#F97316",
+        group_id: "og-prio",
+        position: 1,
+        archived: false,
+      },
+    ],
+    archivedLabels: [],
+  };
+
+  it("Should distinguish label column identities from status columns and enforce drop/remote-create boundaries (UT-007)", () => {
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const prioFacet = facets.find(f => f.group?.name_key === "priority")!;
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const sourceBuckets = new Map([
+      [
+        sourceCatalogKey("local", "default"),
+        [
+          { label_id: "ll-urgent", total: 1 },
+          { label_id: "ll-high", total: 0 },
+          {
+            label_id: "ll-old",
+            total: 1,
+            archived_label: {
+              id: "ll-old",
+              name: "Legacy",
+              name_key: "legacy",
+              color: "#64748B",
+              group_id: "lg-prio",
+              position: 3,
+              archived: true,
+            },
+          },
+          { label_id: null, total: 2 },
+        ],
+      ],
+    ]);
+    const columns = buildBoardLabelColumns({ facet: prioFacet, groupRef, sourceBuckets });
+    // Discriminated kind="label" never collides with runtime status column IDs; empty High stays as a target.
+    expect(columns.every(col => col.kind === "label")).toBe(true);
+    expect(columns.map(c => [c.label, c.archived, c.count])).toEqual([
+      ["Urgent", false, 1],
+      ["High", false, 0],
+      ["Normal", false, 0],
+      ["Legacy", true, 1],
+      ["No Priority", false, 2],
+    ]);
+
+    const localRoot = {
+      ...card("root-local"),
+      label_root_id: "root-local",
+      label_revision: "r1",
+      session_labels: [localCatalog.labels[0]!],
+    };
+    const childCard = {
+      ...card("child-1"),
+      label_root_id: "root-local",
+      lineage: { parent_session_id: "root-local" } as ReturnType<typeof card>["lineage"],
+    };
+    const omarchyRoot = {
+      ...card("root-omarchy"),
+      computerId: "cmp_omarchy",
+      label_root_id: "root-omarchy",
+      label_revision: "r4",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+
+    const [urgentCol, highCol, normalCol, archivedCol, noneCol] = columns;
+    // Same column -> noop; empty active High -> set; No Priority -> clear.
+    expect(
+      planBoardLabelDrop({
+        card: localRoot,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: localCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: urgentCol!,
+      }).kind
+    ).toBe("noop");
+    expect(
+      planBoardLabelDrop({
+        card: localRoot,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: localCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: highCol!,
+      })
+    ).toMatchObject({ kind: "set", labelId: "ll-high" });
+    expect(
+      planBoardLabelDrop({
+        card: localRoot,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: localCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: noneCol!,
+      })
+    ).toMatchObject({ kind: "clear", groupId: "lg-prio" });
+
+    // Archived column, child card, offline computer, and cross-band drops are refused.
+    expect(
+      planBoardLabelDrop({
+        card: localRoot,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: localCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: archivedCol!,
+      }).kind
+    ).toBe("refuse");
+    expect(
+      planBoardLabelDrop({
+        card: childCard,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: localCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: highCol!,
+      }).kind
+    ).toBe("refuse");
+    expect(
+      planBoardLabelDrop({
+        card: localRoot,
+        cardComputerId: "local",
+        cardProfileId: "default",
+        sourceCatalog: localCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: highCol!,
+        offline: true,
+      }).kind
+    ).toBe("refuse");
+    expect(
+      planBoardLabelDrop({
+        card: omarchyRoot,
+        cardComputerId: "cmp_omarchy",
+        cardProfileId: "default",
+        sourceCatalog: omarchyCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: highCol!,
+        targetBandComputerId: "local",
+      }).kind
+    ).toBe("refuse");
+
+    // Missing Normal on omarchy with compatible Single group -> remote_create; without canManage -> refuse.
+    expect(
+      planBoardLabelDrop({
+        card: omarchyRoot,
+        cardComputerId: "cmp_omarchy",
+        cardProfileId: "default",
+        sourceCatalog: omarchyCatalog,
+        destinationGroupFacet: prioFacet,
+        targetColumn: normalCol!,
+      })
+    ).toMatchObject({
+      kind: "remote_create",
+      computerId: "cmp_omarchy",
+      proposedName: "Normal",
+      groupId: "og-prio",
+    });
+    expect(
+      planBoardLabelDrop({
+        card: omarchyRoot,
+        cardComputerId: "cmp_omarchy",
+        cardProfileId: "default",
+        sourceCatalog: { ...omarchyCatalog, canManage: false },
+        destinationGroupFacet: prioFacet,
+        targetColumn: normalCol!,
+      }).kind
+    ).toBe("refuse");
+  });
+
+  it("Should toggle linked child tree without opening root and execute keyboard Move to column (UT-007)", async () => {
+    const user = userEvent.setup();
+    const facets = buildSharedLabelFacets([localCatalog]);
+    const prioFacet = facets[0]!;
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const columns = buildBoardLabelColumns({ facet: prioFacet, groupRef });
+    const root = {
+      ...card("root-1"),
+      label_root_id: "root-1",
+      label_revision: "r1",
+      session_labels: [localCatalog.labels[0]!],
+      child_session_summary: {
+        total: 1,
+        working: 0,
+        needs_you: 0,
+        waiting: 0,
+        in_review: 0,
+        done: 1,
+      },
+    };
+    const child = {
+      ...card("child-1"),
+      name: "Nested child work",
+      label_root_id: "root-1",
+      lineage: { parent_session_id: "root-1" } as ReturnType<typeof card>["lineage"],
+    };
+    const onOpen = vi.fn();
+    const onMoveToColumn = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionBoardLabelCard
+            root={root}
+            descendants={[child]}
+            computerId="local"
+            columns={columns}
+            planMoveToColumn={col =>
+              planBoardLabelDrop({
+                card: root,
+                cardComputerId: "local",
+                cardProfileId: "default",
+                sourceCatalog: localCatalog,
+                destinationGroupFacet: prioFacet,
+                targetColumn: col,
+              })
+            }
+            onMoveToColumn={onMoveToColumn}
+            onOpen={onOpen}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    // Toggling child count opens descendant list WITHOUT opening the root session.
+    const toggle = screen.getByTestId("board-label-card-children-toggle-root-1");
+    await user.click(toggle);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByTestId("board-label-card-children-list-root-1")).toBeInTheDocument();
+
+    // Clicking descendant navigates to descendant; no drag handle or label editor on descendant.
+    const childBtn = screen.getByTestId("board-label-child-child-1");
+    expect(childBtn).not.toHaveAttribute("draggable", "true");
+    await user.click(childBtn);
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "child-1" }));
+
+    // Keyboard Move to column triggers the exact column transition.
+    await user.click(screen.getByTestId("board-label-card-move-root-1"));
+    await user.click(await screen.findByTestId("board-label-card-move-root-1-to-ll-high"));
+    expect(onMoveToColumn).toHaveBeenCalledWith(expect.objectContaining({ bucketId: "ll-high" }));
+    qc.clear();
+  });
+
+  it("Should confirm remote Create and move and retry only assignment on partial failure (UT-007)", async () => {
+    const user = userEvent.setup();
+    const facets = buildSharedLabelFacets([localCatalog, omarchyCatalog]);
+    const groupRef = { computerId: "local" as const, profileId: "default", id: "lg-prio" };
+    const omarchyRoot = {
+      ...card("root-omarchy"),
+      name: "Remote checkout fix",
+      computerId: "cmp_omarchy",
+      workspace_id: "ws-remote",
+      profile_name: "default",
+      label_root_id: "root-omarchy",
+      label_revision: "r4",
+      session_labels: [omarchyCatalog.labels[0]!],
+    };
+
+    const requests: Array<{ url: string; method: string; body: unknown }> = [];
+    let failFirstPatch = true;
+    const jsonResp = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    vi.mocked(fetchSessionCatalogPage).mockImplementation(async filters => {
+      if (filters?.label_bucket === "ol-urgent") {
+        return {
+          sessions: [omarchyRoot],
+          ancestors: [],
+          page: { has_more: false, next_cursor: "", limit: 50, total: 1 },
+          label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+        };
+      }
+      return {
+        sessions: [],
+        ancestors: [],
+        page: { has_more: false, next_cursor: "", limit: 50, total: 0 },
+        label_buckets: [{ label_id: "ol-urgent", total: 1 }],
+      };
+    });
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      requests.push({ url, method, body });
+      if (url.includes("/session-labels/edits") && method === "POST") {
+        return jsonResp({
+          revision: "c8",
+          groups: omarchyCatalog.groups,
+          labels: [
+            ...omarchyCatalog.labels,
+            {
+              id: "ol-normal",
+              name: "Normal",
+              name_key: "normal",
+              color: "#3B82F6",
+              group_id: "og-prio",
+              position: 2,
+              archived: false,
+            },
+          ],
+          label: {
+            id: "ol-normal",
+            name: "Normal",
+            name_key: "normal",
+            color: "#3B82F6",
+            group_id: "og-prio",
+            position: 2,
+            archived: false,
+          },
+        });
+      }
+      if (url.includes("/labels") && method === "PATCH") {
+        if (failFirstPatch) {
+          failFirstPatch = false;
+          return jsonResp({ code: "session_label_stale", error: "Temporary conflict" }, 409);
+        }
+        return jsonResp({
+          session_id: "root-omarchy",
+          workspace_id: "ws-remote",
+          profile_id: "default",
+          revision: "r5",
+          catalog_revision: "c8",
+          label_ids: ["ol-normal"],
+          labels: [],
+        });
+      }
+      if (url.includes("/profiles")) {
+        return jsonResp([]);
+      }
+      if (url.includes("/agents/instances")) {
+        return jsonResp({ instances: [] });
+      }
+      return jsonResp({});
+    });
+    onTestFinished(() => fetchMock.mockRestore());
+
+    const bySourceKey = new Map([
+      [sourceCatalogKey("local", "default"), localCatalog],
+      [sourceCatalogKey("cmp_omarchy", "default"), omarchyCatalog],
+    ]);
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <UIProvider reducedMotion="never" skipAnimations>
+          <SessionsBoardLabelColumns
+            scope={{ kind: "all" }}
+            lens={{ profile: "default" }}
+            computerId="cmp_omarchy"
+            labelView={{ ...DEFAULT_SESSION_LABEL_VIEW_STATE, columnGroup: groupRef }}
+            labelSources={{
+              sources: [localCatalog, omarchyCatalog],
+              facets,
+              bySourceKey,
+              isLoading: false,
+              hasAnySupportedSource: true,
+              allUnsupported: false,
+              confirmedGroupInvalidation: () => ({ invalid: false }),
+            }}
+            onLabelViewChange={vi.fn()}
+            onToggleFold={vi.fn()}
+            workspaceNameOf={() => null}
+            onOpen={vi.fn()}
+          />
+        </UIProvider>
+      </QueryClientProvider>
+    );
+
+    // Open Move to column on omarchyRoot -> choose Normal (absent on omarchy) -> opens Create and move dialog.
+    await user.click(await screen.findByTestId("board-label-card-move-root-omarchy"));
+    await user.click(await screen.findByTestId("board-label-card-move-root-omarchy-to-ll-normal"));
+    expect(
+      await screen.findByText(/Create Normal on omarchy and move this session\?/i)
+    ).toBeInTheDocument();
+
+    // Cancel sends zero write requests.
+    await user.click(screen.getByRole("button", { name: /^Cancel$/i }));
+    expect(requests.filter(r => r.method !== "GET")).toHaveLength(0);
+
+    // Reopen and confirm: creates Normal (c7 -> c8), then fails root PATCH (r4, c8) -> Retry sends ONLY PATCH!
+    await user.click(screen.getByTestId("board-label-card-move-root-omarchy"));
+    await user.click(await screen.findByTestId("board-label-card-move-root-omarchy-to-ll-normal"));
+    await user.click(await screen.findByRole("button", { name: /Create and move/i }));
+    expect(
+      await screen.findByText(/Normal was created on omarchy, but assigning it failed/i)
+    ).toBeInTheDocument();
+
+    const beforeRetryPosts = requests.filter(r => r.method === "POST").length;
+    expect(beforeRetryPosts).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: /Retry assignment/i }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Retry assignment/i })).not.toBeInTheDocument()
+    );
+    // Still only ONE create POST; two PATCH attempts (second succeeded with c8 + r4).
+    expect(requests.filter(r => r.method === "POST")).toHaveLength(1);
+    const patches = requests.filter(r => r.method === "PATCH");
+    expect(patches).toHaveLength(2);
+    expect(patches[1]?.body).toEqual({
+      expected_revision: "r4",
+      catalog_revision: "c8",
+      add: ["ol-normal"],
+    });
+    qc.clear();
   });
 });
